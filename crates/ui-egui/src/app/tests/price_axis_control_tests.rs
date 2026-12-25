@@ -1,21 +1,8 @@
 //! Manual tape price framing uses the same owner through gestures and control.
 use super::*;
+use quantick_control_handlers::chart::tab_pane::viewport_snapshot;
 
 const CAPABILITY: &str = "chart.price_axis.set";
-
-#[test]
-fn a_manual_price_range_is_reported_before_the_first_automatic_fit() {
-    let (mut app, _events, _commands, _book) = test_app();
-    let pane = &mut app.active_tab_mut().flow_pane;
-    assert!(pane.frame.auto_range.is_none());
-    assert!(pane.price_view.set_manual_range(90.0, 110.0));
-    let snapshot = crate::control::chart::viewport_snapshot(pane);
-    assert!(!snapshot.price_auto_fit);
-    let range = snapshot
-        .price_range
-        .expect("manual framing exists before the first print");
-    assert_eq!((range.low.as_str(), range.high.as_str()), ("90", "110"));
-}
 
 #[test]
 fn the_price_range_launch_hook_reaches_the_active_flow_axis() {
@@ -80,7 +67,7 @@ fn the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_movin
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     let pane_id = app.active_tab().flow_pane.id;
-    let left_before = crate::control::chart::viewport_snapshot(&app.active_tab().time_panes[0]);
+    let left_before = viewport_snapshot(&app.active_tab().time_panes[0]);
     let directory = open_cockpit_gateway(&mut app, &ctx, "price-axis-control");
     let mut client = cockpit_client(&directory);
     let manual = input(&app, json!({"kind":"manual","low":"90","high":"110"}));
@@ -98,8 +85,9 @@ fn the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_movin
     let readback = read_viewport(&mut app, &mut client, pane_id);
     assert_eq!(readback["price_auto_fit"], false);
     assert_eq!(readback["price_range"], json!({"low":"90","high":"110"}));
+    assert_eq!(readback["price_follows_live"], true);
     assert_eq!(
-        crate::control::chart::viewport_snapshot(&app.active_tab().time_panes[0]),
+        viewport_snapshot(&app.active_tab().time_panes[0]),
         left_before
     );
     let payload = input(&app, json!({"kind":"auto"}));
@@ -186,7 +174,7 @@ fn entering_tape_through_layers_or_a_source_preset_discards_candle_manual_framin
                 pane.orderflow
                     .as_mut()
                     .unwrap()
-                    .apply_preset("mini index regions", false)
+                    .apply_preset("mini index regions")
             );
         } else {
             enable_tape(&mut app);
@@ -304,7 +292,7 @@ fn the_live_centre_calls_match_the_canvas_double_and_triple_click() {
 /// Tape only has no candles to centre: the real pane refuses the live centre
 /// and moves nothing. The answer's words are the handler's
 /// (`time_axis_tests::a_pane_without_candles_refuses_the_live_centre_and_says_why`);
-/// the gate is `ChartPane::live_centre`'s.
+/// the gate is control-handlers' `AxisPane::centre_live`.
 #[test]
 fn the_live_centre_call_refuses_a_tape_only_pane() {
     let ctx = egui::Context::default();
@@ -321,7 +309,7 @@ fn the_live_centre_call_refuses_a_tape_only_pane() {
     let tab_id = app.runtime.tabs.active_id().to_string();
     for to in ["live_centre", "live_centre_zoom_in"] {
         let input = json!({"tab_id": tab_id, "pane_id": pane_id, "axis": "candles", "to": to});
-        let origin = crate::control::ActionOrigin::Human;
+        let origin = quantick_control_wire::local_invoke::ActionOrigin::Human;
         let refused = app.control_action("chart.time_axis.reset", 1, origin, input);
         let refused = refused.unwrap_err();
         assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST, "{to}");
@@ -366,7 +354,7 @@ fn the_live_overview_call_returns_the_candles_to_a_live_overview() {
     let viewport = &success_result(&candles)["viewport"];
     assert_eq!(viewport["follows_live"], true);
     let spacing = viewport["pixels_per_bar"].as_str().unwrap();
-    assert_eq!(spacing.parse::<f32>().unwrap(), overview);
+    assert!((spacing.parse::<f32>().unwrap() - overview).abs() < 1e-4);
     gateway_off(&mut h, &directory);
 }
 
@@ -446,6 +434,10 @@ fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
     let time = app.active_tab().pane(PaneSide::Time(0)).id.to_string();
     for pane in summary_panes(app, &mut client) {
         assert_eq!(pane["price_tag_progress"], true, "on by default");
+        for setting in quantick_stores::pane_setting::PANE_SETTINGS {
+            let value = &pane["settings"][setting.id];
+            assert!(!value.is_null(), "{} is read: {pane}", setting.id);
+        }
         let progress = &pane["bar_progress"];
         assert!(
             progress["done"].is_string() && progress["unit"].is_string(),

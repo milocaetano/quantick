@@ -4,7 +4,6 @@ use super::*;
 use crate::history::Aggression;
 use crate::interaction::cluster_aggressions;
 use crate::projection::dots::{DotHorizon, fold_dots, native_grouping, window_start};
-use crate::projection::tiers::{TierClusters, tier_primitives};
 use std::sync::Arc;
 
 mod profiling;
@@ -32,12 +31,7 @@ impl Scene {
                 0,
                 &[],
                 Some(&bar(0, now_ms)),
-                Some(crate::LiveEdge {
-                    now_ms,
-                    window_ms,
-                    reference_ms: window_ms,
-                    on_newest_bar: true,
-                }),
+                Some(crate::LiveEdge::new(now_ms, window_ms)),
             )
             .with_full_lane_coverage(),
             dots: VolumeDots {
@@ -106,43 +100,30 @@ impl Scene {
                 evicted_through_ms: horizon,
             },
         );
-        let floor = self
-            .config
-            .bubbles
-            .min_quantity_decimal()
-            .unwrap_or_default();
-        let floored_quantity: Decimal = folded
-            .iter()
-            .filter(|cluster| cluster.quantity < floor)
-            .map(|cluster| cluster.quantity)
-            .sum();
+        let floor = self.config.bubbles.display_floor();
+        let floored_quantity = floor.floored(folded.iter().map(|cluster| cluster.quantity));
         let mut expected = published
             .cloned()
             .unwrap_or_else(|| HeatmapProjection::empty(true, native));
         expected.floored_quantity +=
             floored_quantity - facts.map_or(Decimal::ZERO, |facts| facts.floored_quantity);
         expected.tape_facts = Some(Arc::new(TapeFacts {
-            clusters: folded.clone(),
+            clusters: folded.clone().into(),
             evicted_through_ms: horizon,
             floored_quantity,
             opening_bursts: openings,
             floor,
-            seal: None,
+            ..TapeFacts::default()
         }));
         expected.aggressions.retain(|mark| !mark.live);
         let reference = dot_full_quantity(&self.config);
-        expected.aggressions.extend(tier_primitives(
-            TierClusters {
-                tape: folded
-                    .into_iter()
-                    .filter(|cluster| cluster.quantity >= floor)
-                    .collect(),
-                slot: Vec::new(),
-                tape_facts: None,
-            },
+        expected.aggressions.extend(tape_tier(
+            folded
+                .into_iter()
+                .filter(|cluster| floor.shows(cluster.quantity))
+                .collect(),
             &self.timeline,
             self.prices,
-            reference,
             reference,
             Some(&self.dots),
         ));
@@ -223,11 +204,14 @@ fn a_small_pending_suffix_preserves_the_complete_large_prefix_and_late_keys() {
     let mut pending = PendingTape::default();
     record(&mut pending, &scene, &prefix);
     let mut published = scene.reference(None, &prefix, None, pending.opening_bursts(None));
-    for cluster in &mut Arc::make_mut(published.tape_facts.as_mut().unwrap()).clusters {
+    let facts = Arc::make_mut(published.tape_facts.as_mut().unwrap());
+    let mut cells = facts.clusters.to_vec();
+    for cluster in &mut cells {
         cluster.generation = Some(7);
         cluster.matched_quantity = dec("0.125");
         cluster.liquidity_event_ids = vec![cluster.agg_id + 10_000];
     }
+    facts.clusters = cells.into();
     assert_eq!(published.tape_facts.as_ref().unwrap().clusters.len(), 6_500);
     // Non-live state and its floor contribution belong to the published frame.
     let mut slot = published.aggressions[0].clone();

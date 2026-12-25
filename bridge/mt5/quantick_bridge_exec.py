@@ -18,7 +18,7 @@ that secret.
 The wire contract is the "Execution channel" section of PROTOCOL.md, and
 ``crates/broker-mt5`` is its executable counterpart.
 
-Three promises shape this file:
+Five promises shape this file:
 
 - **quantick listens and this bridge dials.** A local process that connects to
   quantick's port can at worst show it a false account; a bridge that listened
@@ -36,11 +36,15 @@ Three promises shape this file:
   silence; one reached at or past it is refused unexecuted, so a bridge that
   hung and wakes on the same socket never fills what quantick already gave up
   on.
+- **A request is for one account.** It names the login and server it was made
+  for. While another is logged in, or none can be read, it is refused, looked
+  at first and again right before ``order_send``.
 - **Nothing is decided here.** The terminal's return code and comment travel
   verbatim; which ones mean success, and what is the trader's and what is
-  another program's, is quantick's to judge. The one refusal this file makes
-  on its own is a close for a position that is not there: on a netting account
-  that deal would *open* a position instead, which no caller ever means.
+  another program's, is quantick's to judge. The refusals this file makes on
+  its own are a close for a position that is not there (on a netting account
+  that deal would *open* a position instead, which no caller ever means) and
+  what the latched kill switch blocks (``quantick_bridge_kill.py``).
 
 Its own process, not a thread of the tick bridge: a history page can keep the
 feed loop busy for seconds, and an order must never wait behind one.
@@ -58,12 +62,14 @@ from collections import OrderedDict
 from quantick_bridge_core import (
     BridgeExit,
     _volume_text,
+    const,
     log,
     mt5,
 )
+from quantick_bridge_kill import DEFAULT_DEVIATION, DEFAULT_MAGIC, HALTED, KillSwitch, account_of, accounts_in
 from quantick_bridge_transport import TransportMixin
 
-EXEC_SCHEMA_VERSION = 2
+EXEC_SCHEMA_VERSION = 3
 EXEC_BRIDGE_NAME = "quantick-mt5-exec-py"
 EXEC_BRIDGE_VERSION = "0.1.0"
 
@@ -110,8 +116,13 @@ MAX_UNRESOLVED_PASSES = 200
 #: a quiet account from a dead bridge.
 STATE_HEARTBEAT_S = 2.0
 
+#: How often an exit looks for the account while it cannot be read, and the
+#: seconds between two looks. Only the reading is repeated, never the send.
+ACCOUNT_LOOKS = 3
+ACCOUNT_LOOK_S = 0.1
+
 #: The request types this channel answers.
-REQUEST_TYPES = ("watch", "submit", "cancel", "modify", "sltp", "close")
+REQUEST_TYPES = ("watch", "submit", "cancel", "modify", "sltp", "close", "halt", "resume")
 
 #: The requests that place or move an order at a price of their own.
 PRICED_REQUEST_TYPES = ("submit", "modify")
@@ -159,11 +170,6 @@ ORDER_STATES = {
 FINAL_ORDER_STATES = frozenset(("canceled", "partial", "filled", "rejected", "expired"))
 
 
-def const(terminal, name: str, fallback: int) -> int:
-    """A terminal constant, or its documented value when the package lacks it."""
-    return int(getattr(terminal, name, fallback))
-
-
 class ReplyCache:
     """Answered requests by id, oldest forgotten first."""
 
@@ -183,14 +189,23 @@ class ReplyCache:
 
 
 class RequestError(Exception):
-    """A request this bridge cannot even put to the terminal."""
+    """A request this bridge cannot even put to the terminal, with what else
+    its reply carries."""
+
+    def __init__(self, text: str, **reply) -> None:
+        super().__init__(text)
+        self.reply = reply
 
 
 class ExecSession(TransportMixin):
     """One connection to quantick's execution listener."""
 
-    def __init__(self, sock, terminal, cache: ReplyCache, instance: str, secret: str, symbol: str = "") -> None:
+    def __init__(
+        self, sock, terminal, cache: ReplyCache, instance: str, secret: str, symbol: str = "", kill: KillSwitch | None = None
+    ) -> None:
         self.sock = sock
+        # Outlives this connection: a latch is the process's, and its file's.
+        self.kill = kill or KillSwitch()
         self.secret = secret
         self.terminal = terminal
         self.cache = cache
@@ -227,6 +242,7 @@ class ExecSession(TransportMixin):
                 "bridge": EXEC_BRIDGE_NAME,
                 "bridge_version": EXEC_BRIDGE_VERSION,
                 "instance": self.instance,
+                "halts_by_account": True,
             }
         )
         self.flush()
@@ -239,9 +255,11 @@ class ExecSession(TransportMixin):
             pass
 
     def pump(self) -> None:
-        """Answer what arrived, then push the state if it moved."""
+        """Answer what arrived, sweep while halted, then push the state if it moved."""
+        self.kill.refresh()
         for request in self.read_requests():
             self.send(self.answer(request))
+        self.kill.sweep(self.terminal)
         self.push_state()
         self.flush()
 
@@ -277,7 +295,9 @@ class ExecSession(TransportMixin):
         try:
             reply = self.execute(request)
         except RequestError as error:
-            reply = {"type": "reply", "id": request_id, "retcode": None, "error": str(error)}
+            reply = {"type": "reply", "id": request_id, "retcode": None, "error": str(error), **error.reply}
+            if str(error).startswith(HALTED) and self.shows_halt():
+                reply["code"] = HALTED
         reply["cached"] = False
         self.cache.put(request_id, reply)
         log(
@@ -294,6 +314,7 @@ class ExecSession(TransportMixin):
         if kind not in REQUEST_TYPES:
             raise RequestError(f"unknown request type {kind!r}")
         if kind == "watch":
+            self.kill.older_app = request.get("halts_by_account") is not True
             symbol = request.get("symbol")
             if not isinstance(symbol, str) or not symbol:
                 raise RequestError("watch needs a symbol")
@@ -309,6 +330,20 @@ class ExecSession(TransportMixin):
                 if not self.terminal.symbol_select(symbol, True):
                     log("EXEC_SYMBOL_SELECT_FAILED", symbol=symbol, mt5_error=str(self.terminal.last_error()))
             return {"type": "reply", "id": request["id"], "retcode": None, "watching": symbol}
+        if kind in ("halt", "resume"):
+            # Never refused as expired: a late halt is still wanted, and a
+            # late resume shows in the next state either way.
+            reply = {"type": "reply", "id": request["id"], "retcode": None}
+            if kind == "halt":
+                reply["durable"] = self.kill.halt(self.terminal, request.get("accounts"))
+            elif (kept := self.kill.resume()) is not None:
+                reply["error"] = kept
+            reply["halted"] = self.kill.latched
+            return reply
+        # First of all: on another account a close would read "not open".
+        self.refuse_other_account(request)
+        if kind == "submit" and self.kill.latched:
+            raise RequestError(self.kill.refusal(self.terminal, kind))
         symbol = request.get("symbol") if isinstance(request.get("symbol"), str) else self.symbol
         if kind in PRICED_REQUEST_TYPES and self.digits(symbol) is None:
             # A price typed for the symbol is in its digits; sent without
@@ -319,10 +354,46 @@ class ExecSession(TransportMixin):
                 f"the terminal has no symbol information for {symbol or 'the watched symbol'}: "
                 "refusing rather than guessing its price digits"
             )
-        trade_request = getattr(self, f"build_{kind}")(request)
-        self.snap_to_tick(trade_request, symbol, self.long_side(kind, request))
-        refuse_if_expired(request)
-        return self.send_order(request["id"], trade_request)
+        while True:
+            # Read first: the last looks before the send are for size and account.
+            closes = self.kill.names(self.terminal, request) if kind == "close" else None
+            trade_request = getattr(self, f"build_{kind}")(request)
+            long = self.long_side(kind, request)
+            self.snap_to_tick(trade_request, symbol, long)
+            refused = self.kill.refusal(self.terminal, kind, trade_request, long, closes)
+            if refused:
+                raise RequestError(refused)
+            waited = self.refuse_other_account(request)
+            refuse_if_expired(request)
+            # A stop may have filled meanwhile: a close is sized and checked anew.
+            if not waited:
+                reply = self.send_order(request["id"], trade_request)
+                self.kill.asked(closes, reply["retcode"], reply.get("order", 0))
+                return reply
+
+    def refuse_other_account(self, request: dict) -> bool:
+        """Refuse a request made for another account than the one logged in, or
+        while that cannot be read; else whether it had to wait. Without the
+        field, quantick is from before it and is served as before."""
+        if "account" not in request:
+            return False
+        meant = accounts_in([request["account"]])
+        here = account_of(self.terminal)
+        waited = here is None
+        for _ in range(ACCOUNT_LOOKS - 1 if request.get("exit") is True else 0):
+            if here is not None:
+                break
+            time.sleep(ACCOUNT_LOOK_S)
+            here = account_of(self.terminal)
+        if meant == [here]:
+            return waited
+        name = "{login} at {server}".format_map
+        raise RequestError(
+            f"not executed: it is for {name(meant[0]) if meant else 'no known account'}, "
+            + (f"and {name(here)} is logged in" if here else "and the account logged in cannot be read"),
+            code="account.other" if here else "account.unread",
+            logged_in=here,
+        )
 
     def long_side(self, kind: str, request: dict) -> bool | None:
         """Whether the protection belongs to a long (True), a short (False),
@@ -525,20 +596,39 @@ class ExecSession(TransportMixin):
         before positions, never a position from one moment beside the deals of
         another.
         """
-        state = {"type": "state", "symbol": self.symbol, "account": self.account()}
+        state = {"type": "state", "symbol": self.symbol, "account": self.account(), "halted": self.shows_halt()}
+        if self.kill.latched:
+            state["halted_on"] = list(self.kill.accounts)
+        elsewhere = self.kill.own_elsewhere(self.terminal, self.symbol)
+        state["own_elsewhere"] = elsewhere or []
+        if elsewhere is None:
+            state["own_elsewhere_unknown"] = True
         if not self.symbol:
             state.update(positions=[], orders=[], deals=[], closed_orders=[])
             return state
-        state["positions"] = [self.position_line(p) for p in self.terminal.positions_get(symbol=self.symbol) or ()]
-        orders = list(self.terminal.orders_get(symbol=self.symbol) or ())
+        positions, orders = self.terminal.positions_get(symbol=self.symbol), self.terminal.orders_get(symbol=self.symbol)
+        if positions is None or orders is None:
+            # A list that failed is not an empty one: named beside no account,
+            # as when logged out, it is never read as nothing open.
+            # Why there is none is said beside it.
+            state["lists_unread"] = state["account"] is not None
+            state.update(account=None, positions=[], orders=[], deals=[], closed_orders=[])
+            return state
+        state["positions"] = [self.position_line(p) for p in positions]
         state["orders"] = [self.order_line(o) for o in orders]
         state["deals"] = self.new_deals()
         state["closed_orders"] = self.closed_orders({int(o.ticket) for o in orders})
         return state
 
+    def shows_halt(self) -> bool:
+        """Whether the app is told of the latch. An older one, latched, leaves
+        a waiting exit to the sweep: not told on an account that gets none,
+        nor is any app before its `watch` says which it is."""
+        return self.kill.latched and (self.kill.older_app is False or self.kill.covers(account_of(self.terminal)))
+
     def account(self) -> dict | None:
         info = self.terminal.account_info()
-        if info is None:
+        if info is None or not int(info.login):
             return None
         return {
             "login": int(info.login),
@@ -573,6 +663,7 @@ class ExecSession(TransportMixin):
             "sl": self.optional_price(float(o.sl)),
             "tp": self.optional_price(float(o.tp)),
             "magic": int(o.magic),
+            "comment": str(getattr(o, "comment", "")),
             "time_setup_msc": int(o.time_setup_msc),
         }
 
@@ -609,6 +700,7 @@ class ExecSession(TransportMixin):
                     "volume": _volume_text(float(d.volume)),
                     "price": self.price(float(d.price)),
                     "magic": int(d.magic),
+                    "comment": str(getattr(d, "comment", "")),
                     "time_msc": int(d.time_msc),
                 }
             )
@@ -731,10 +823,10 @@ def read_secret(path: str) -> str:
     return secret
 
 
-def run_session(args: argparse.Namespace, cache: ReplyCache, instance: str, secret: str) -> None:
+def run_session(args: argparse.Namespace, cache: ReplyCache, instance: str, secret: str, kill: KillSwitch) -> None:
     with socket.create_connection((args.host, args.port), timeout=10) as sock:
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        session = ExecSession(sock, mt5, cache, instance, secret, args.symbol or "")
+        session = ExecSession(sock, mt5, cache, instance, secret, args.symbol or "", kill)
         session.hello()
         log("EXEC_SESSION_STARTED", host=args.host, port=args.port, instance=instance)
         interval = args.poll_ms / 1000.0
@@ -762,6 +854,9 @@ def main() -> int:
         required=True,
         help="file holding quantick's per-run secret (quantick passes it; its log names it)",
     )
+    parser.add_argument("--halt-file", default=None, help="the kill switch's sentinel file (quantick passes it)")
+    parser.add_argument("--magic", type=int, default=None, help="the magic of quantick's own orders")
+    parser.add_argument("--deviation", type=int, default=DEFAULT_DEVIATION, help="slippage a kill-switch close accepts")
     args = parser.parse_args()
     if mt5 is None:
         log("BRIDGE_NO_MT5_PACKAGE", hint="pip install MetaTrader5")
@@ -773,6 +868,10 @@ def main() -> int:
     # know whether the reply memory survived.
     instance = uuid.uuid4().hex
     cache = ReplyCache()
+    if args.halt_file is None or args.magic is None:
+        warning = "a halt without --halt-file ends with this process; without --magic the default is assumed"
+        log("EXEC_KILL_SWITCH_UNCONFIGURED", halt_file=args.halt_file, magic=args.magic, warning=warning)
+    kill = KillSwitch(args.halt_file, DEFAULT_MAGIC if args.magic is None else args.magic, args.deviation)
     try:
         while True:
             # Read again before every dial: the file goes with the quantick run
@@ -788,7 +887,7 @@ def main() -> int:
                 )
                 return 2
             try:
-                run_session(args, cache, instance, secret)
+                run_session(args, cache, instance, secret, kill)
             except BridgeExit:
                 return 2
             except (ConnectionError, OSError, socket.timeout) as error:
@@ -798,6 +897,10 @@ def main() -> int:
                     retry_in_s=args.retry_seconds,
                     hint="is quantick running with [broker.metatrader] enabled, and is --secret-file this run's?",
                 )
+                # A latch keeps flattening with quantick gone.
+                kill.app_left()
+                kill.refresh()
+                kill.sweep(mt5)
                 time.sleep(args.retry_seconds)
     except KeyboardInterrupt:
         log("BRIDGE_STOPPED", reason="interrupted")

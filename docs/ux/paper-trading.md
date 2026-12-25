@@ -54,7 +54,7 @@ Non-negotiables, inherited from `CLAUDE.md` and the sim crate's contract:
 | Right dock | tab **Trading** | the chart-trader panel: position card, order ticket, working orders, session strip |
 | Right dock | tab **Trades** | the ledger: open position pinned, this session's closed trades, saved history, totals |
 | Canvas | own layer above drawings | entry / SL / TP / pending-order price lines with in-plot tags, draggable |
-| Canvas | own layer under the live lines | closed-trade marks and connectors (`closed trade marks` in the layer menu) |
+| Canvas | own layer under the live lines | closed-trade marks and connectors (`Show trades` in the canvas menu) |
 | Status bar | new cell | `SIM ±N pts` (realized + open), hidden when the simulator has never traded |
 | Floating window | `SettingsDialog` mold | the performance report, open–read–close |
 
@@ -180,6 +180,11 @@ drawings' halo):
   back ("a long's stop loss must sit below the price it protects…"). While
   an SL/TP drags, its tag reads the points distance and the live `R:R`
   against the other leg — the read that turns a drag into a decision.
+- **The price in the hand changes only when the hand moves.** The line starts
+  on its own level and travels as far as the pointer does after the 4 px that
+  tell a pull from a click; an axis that rescales or slides under a still
+  pointer changes nothing. The held key's aim obeys the same rule and starts
+  afresh under the pointer each time the key goes down.
 - **Dragging away from the entry line creates the missing bracket leg** —
   the TradingView gesture: pull to the profit side and a take profit is
   born dashed under the pointer, pull to the losing side for the stop;
@@ -248,6 +253,19 @@ what this click will do. Release the modifier and the aim is gone; the
 pointer wears the hand cursor for as long as it is up, everywhere, because
 everywhere is the target. An overlay `×` still takes the press first: a
 cancel under the pointer is never eaten by an order.
+
+**The release sends it, never the press.** A press that travels more than a
+click (6 px) pans the chart and rests nothing, and so does one whose key,
+window focus, pane or symbol went away before the release. The press
+fixes the side, the kind, the price and the size, and the release sends exactly
+those, whatever the axis or a trembling hand did. The wheel still walks the stop
+and target while the button is down, and the order carries the ones the label
+last showed. If the market reaches the price, or the size or the order type
+setting changes, or a stop or target changes too late for the label to show it,
+nothing is sent and a message says why. A press and release in one slow frame
+send only an order an earlier label had already shown. The chart click armed by `BUY` or `SELL`
+follows the same rule, and having no label it takes no change of stop or target
+at all; a drag leaves the ticket armed.
 
 **The aim is the last claimant on the canvas.** Its target is the whole
 plot, so everything already holding a pixel outranks it, and the aim is
@@ -338,11 +356,13 @@ the ruler's step and remembered the same way. Half a declaration is no
 declaration — the symbol goes back to unsized rather than being sized off a
 number still being typed.
 
-**The lock is on.** With a risk per trade set, there is no entry that
-exceeds it: the entry pair disables and the click is refused with the same
-sentence. Where even the smallest tradable size loses more than the budget,
-that is what happens — and the way past it is to raise the risk or turn the
-lock off, both deliberate acts. The kernel itself refuses nothing; it
+**The lock is on.** With a risk per trade set and the trading lock in
+refuse mode (its default), there is no entry that exceeds it: the entry pair
+disables and the click is refused with the same sentence. Where even the
+smallest tradable size loses more than the budget, that is what happens —
+and the way past it is to raise the risk or set the trading lock to warn,
+both deliberate acts. The trading lock's one mode decides for its own rules
+and for the risk per trade alike. The kernel itself refuses nothing; it
 *reports* the over-budget floor with the real number, and the lock is the
 policy that acts on it. That split is what lets a future account-level
 ceiling reuse the same arithmetic.
@@ -364,7 +384,7 @@ Named calls: `trade.risk.set` and `trade.instrument.set_money`, beside
 `risk_amount`, `risk_currency`, `risk_blocks_entry` and `risk_sentence` —
 the last produced by the same function that renders the line on screen, so
 an operator and a trader read one sentence. Launch hook:
-`QUANTICK_PAPER_RISK=<amount>[:<point value>:<size step>:<currency>][:unlocked]`,
+`QUANTICK_PAPER_RISK=<amount>[:<point value>:<size step>:<currency>]`,
 or `<percent>%@<capital>` in place of the amount.
 
 ### Named exit strategies
@@ -410,18 +430,27 @@ one aim would be two answers to one question.
 
 ### Closed-trade marks
 
-Every round trip closed *this session* paints on the chart, under the live
-lines: a filled triangle pointing the trade's way at the entry fill, a
-diamond at the exit, joined by a faint dotted connector — all in the
-**outcome's** colour (win/loss/scratch), direction carried by shape, each
-mark ringed in the canvas colour. Marks anchor to the fill price on the bar
-holding the fill's venue time. Only the session's trades paint — the tape
-on screen proves their fills; rows loaded from earlier sessions stay in the
-ledger. The paint caps at the 200 newest visible trades and says so out
-loud. Hovering a mark answers with the ledger row's own words; the ledger's
-selected trade gains the halo. The `closed trade marks` layer switches all
-of it off independently of `paper orders & position` — hiding history must
-never hide the position you are in.
+Closed round trips paint on the chart, under the live lines: a triangle
+pointing the trade's way at the entry fill, a diamond at the exit, joined by
+a faint dotted connector — all in the **outcome's** colour
+(win/loss/scratch), direction carried by shape. Marks anchor to the fill
+price on the bar holding the fill's venue time, and only where the pane's
+bars reach both fills; the rest are counted in the corner. Each chart picks
+which trades under **Show trades** in its canvas menu: the scope `All`
+(default: this session's trades and the market's journaled ones), `This
+session` or `None`, and the sources `Live`, `Replay` and `Broker` (default
+live and replay). This session's marks are filled and ringed in the canvas
+colour; journaled ones are hollow — read back from disk, not printed by the
+tape on screen. The journal records no feed, so the market's name alone
+ties a journaled trade to a chart. The paint caps at the 200 newest visible
+trades and says so out loud. Hovering a mark answers with the ledger row's
+own words. A row selected in the ledger gains the halo and paints whatever
+the choice says; selecting a row of the chart's market centres the flow
+chart on it (where the bars do not reach it, only the corner count says so),
+and a plain click on the chart outside its marks (or Escape) lets it go. A
+broker trade closed in this session paints filled, as this session's. The choice
+is apart from `paper orders & position` — hiding history must never hide
+the position you are in.
 
 ## 4b. The Trades ledger (dock tab **Trades**)
 

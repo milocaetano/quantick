@@ -9,11 +9,11 @@ use eframe::egui::scroll_area::ScrollBarVisibility::{AlwaysHidden, VisibleWhenNe
 use eframe::egui::text::{CCursor, CCursorRange};
 use eframe::egui::{self, Color32, Key, Modifiers, Rect, RichText, Sense, TextWrapMode, vec2};
 use quantick_appearance::Token;
-use quantick_control_handlers::workspace_book::cell_menu::{self as cells, CellMenuCache, CellRow};
 use quantick_session::colour_popover::{ColourIntent, ColourPopover, Key as PopoverKey};
 use quantick_session::workspace_menu::{self as model, MenuBounds};
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBook;
+use quantick_ui_model::cell_menu::{self as cells, CellMenuCache, CellRow};
 use quantick_ui_model::colour_palette as palette;
 use quantick_ui_model::workspace_menu::{self as marks, Mark, Piece, Sheet};
 use quantick_ui_model::workspace_menu_scene;
@@ -37,7 +37,7 @@ pub(super) type Parts<'a> = (
 
 /// What a sheet's frame did: its press, Enter leaving its field, whether
 /// Save would save, a typed change, the list's offset, its rectangle and a
-/// click outside it.
+/// press outside it.
 #[derive(Default)]
 pub(super) struct Painted {
     pub asked: Asked,
@@ -74,12 +74,13 @@ pub(super) fn chip_menu(
     );
     let rows = cache.menu(book, tab, &keys, live, dark, label);
     let inert = menu.colour.is_some(); // The popover takes the keys and presses.
-    let keys = [Key::ArrowDown, Key::ArrowUp, Key::Enter, Key::Escape];
-    let [down, up, enter, escape] =
+    let id = egui::Id::unique(("tab_workspace_menu", tab));
+    let keys = [Key::ArrowDown, Key::ArrowUp, Key::Enter];
+    let [down, up, enter] =
         ctx.input_mut(|i| keys.map(|k| !inert && i.consume_key(Modifiers::NONE, k)));
+    let escape = crate::popup::take_escape(ctx, id);
     let at = |r: Rect| MenuBounds::new(r.left(), r.top(), r.right(), r.bottom());
     let (n, screen, anchored) = (rows.list.len(), at(ctx.content_rect()), at(anchor));
-    let id = egui::Id::unique(("tab_workspace_menu", tab));
     let laid = ctx.memory(|m| m.area_rect(id)).filter(|_| rows.filters());
     if let Some(shown) = laid {
         filter(ctx, id, shown, menu); // This frame's keystroke, before its keys and size.
@@ -111,7 +112,8 @@ pub(super) fn chip_menu(
     let out = shield.show(ctx, |ui| ui.allocate_rect(cover, Sense::click()));
     let asked = picked.or(keyed).or(painted.asked.filter(|_| !inert)); // Under the popover.
     commands.extend(asked.clone().flatten().map(MenuCommand::Workspace));
-    menu.settle(asked.as_ref(), escape, out.inner.clicked() || off);
+    let out = crate::popup::scrim_pressed(ctx, out.response.layer_id) || off;
+    menu.settle(asked.as_ref(), escape, out);
     drawn.insert(0, (CellRow::menu(n), painted.rect.unwrap_or(anchor)));
     drawn.retain(|_| !fresh); // egui lays a new area out unseen first.
     drawn
@@ -150,10 +152,14 @@ fn colour_popover(
         return (None, false);
     };
     let named = |k: PopoverKey| Key::from_name(k.name()).filter(|_| state.takes(k));
-    let pressed = ctx.input_mut(|i| {
-        PopoverKey::ALL.map(|k| named(k).is_some_and(|k| i.consume_key(Modifiers::NONE, k)))
+    let id = egui::Id::unique("colour_popover");
+    let pressed = PopoverKey::ALL.map(|k| {
+        named(k).is_some_and(|key| match key {
+            Key::Escape => crate::popup::take_escape(ctx, id),
+            key => ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)),
+        })
     });
-    let area = egui::Area::new(egui::Id::unique("colour_popover")).order(egui::Order::Tooltip);
+    let area = egui::Area::new(id).order(egui::Order::Tooltip);
     let area = area.fixed_pos((swatch.left_bottom() + vec2(0.0, palette::DROP_PT)).round());
     let model = quantick_stores::workspaces::palette::palette(book, workspace);
     model.inspect(|model| state.settle(model, dark)); // Kept frame to frame.
@@ -227,7 +233,8 @@ pub(super) fn sheet(
                     let framed = |ui: &mut egui::Ui| frame.stroke(edge).show(ui, lay).inner;
                     let shown = area.order(egui::Order::Tooltip).show(ui.ctx(), framed);
                     let close = Some(WorkspaceCommand::Colour(ColourIntent::Close));
-                    let out = shown.response.clicked_elsewhere();
+                    let (rect, layer) = (shown.response.rect, shown.response.layer_id);
+                    let out = crate::popup::dismissed(ui.ctx(), layer, |at| rect.contains(at));
                     shown.inner.or(out.then_some(close))
                 } else {
                     let mut inline = ui.new_child(egui::UiBuilder::new().max_rect(list));
@@ -259,7 +266,8 @@ pub(super) fn sheet(
         });
     });
     painted.rect = Some(shown.response.rect);
-    painted.out = shown.response.clicked_elsewhere();
+    let (rect, layer) = (shown.response.rect, shown.response.layer_id);
+    painted.out = crate::popup::dismissed(ctx, layer, |at| rect.contains(at));
     drawn.truncate(if fresh { kept } else { drawn.len() }); // Laid out unseen first.
     painted
 }

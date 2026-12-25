@@ -4,19 +4,10 @@ use crate::arrangement::{
     TabId,
     windows::{TabDrag, TabWindows, TransferResult, TransferTarget, WindowError, WindowId},
 };
+use crate::invariant::Invariant;
 
 impl<R> Arrangement<R> {
-    /// Flatten native strips without losing any background runtime. Documents
-    /// keep all markets even though their legacy format restores one strip.
-    pub fn iter_presented(&self) -> impl Iterator<Item = &R> {
-        self.windows
-            .windows()
-            .iter()
-            .flat_map(|window| self.window_indices(window.id))
-            .map(|index| &self.runtimes[index].runtime)
-    }
-
-    /// The ids [`Self::iter_presented`] walks, in the same order.
+    /// The ids of every presented runtime, the strip's first.
     pub fn iter_presented_ids(&self) -> impl Iterator<Item = u64> + '_ {
         self.windows
             .windows()
@@ -29,14 +20,14 @@ impl<R> Arrangement<R> {
         let selected = self
             .windows
             .window(self.windows.focused())
-            .expect("focused window")
+            .invariant("focused window")
             .selected();
         self.windows
             .windows()
             .iter()
             .flat_map(|window| window.tabs())
             .position(|id| *id == selected)
-            .expect("saved selected tab")
+            .invariant("saved selected tab")
     }
 
     pub const fn windows(&self) -> &TabWindows {
@@ -51,7 +42,7 @@ impl<R> Arrangement<R> {
             .flat_map(|window| window.tabs())
             .map(|tab| {
                 self.position(tab.0)
-                    .expect("presentation references an owned runtime")
+                    .invariant("presentation references an owned runtime")
             })
     }
 
@@ -69,12 +60,12 @@ impl<R> Arrangement<R> {
         let window = self
             .windows
             .window(self.windows.presented())
-            .expect("live presentation");
+            .invariant("live presentation");
         window
             .tabs()
             .iter()
             .position(|tab| *tab == window.selected())
-            .expect("selected window tab")
+            .invariant("selected window tab")
     }
 
     pub fn focus_window(&mut self, window: WindowId) -> Result<(), WindowError> {

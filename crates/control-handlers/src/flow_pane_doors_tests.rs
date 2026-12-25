@@ -28,9 +28,9 @@ fn the_config_doors_read_and_write_the_one_config() {
 fn a_preset_is_worn_through_the_bubble_door_and_an_unknown_one_is_refused() {
     let mut pane = pane();
     let theme = quantick_appearance::ResolvedTheme::bundled_dark().orderflow;
-    let name = "Binance BTC perpetual spheres";
-    BubbleLook::wear_preset(&mut pane, name, true, &theme).expect("a stored preset is worn");
+    let name = "Crypto default";
+    BubbleLook::wear_preset(&mut pane, name, &theme).expect("a stored preset is worn");
     assert_eq!(pane.look().look_name(), name);
-    assert!(BubbleLook::wear_preset(&mut pane, "no such look", true, &theme).is_err());
+    assert!(BubbleLook::wear_preset(&mut pane, "no such look", &theme).is_err());
     assert_eq!(AssetSave::asset_key(&pane), None, "no tab bound an asset");
 }

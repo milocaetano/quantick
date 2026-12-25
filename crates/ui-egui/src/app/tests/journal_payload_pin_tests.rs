@@ -39,7 +39,7 @@ fn act(app: &mut QuantickApp, id: &str, input: Value) -> Value {
     app.control_action(
         id,
         quantick_control_handlers::trade::CAPABILITY_VERSION,
-        crate::control::ActionOrigin::Human,
+        quantick_control_wire::local_invoke::ActionOrigin::Human,
         input,
     )
     .unwrap_or_else(|error| panic!("{id} dispatches: {error:?}"))
@@ -76,15 +76,15 @@ fn every_hand_journaled_action_writes_its_pinned_event() {
     act(
         &mut app,
         "indicator.script.attach",
-        json!({ "name": "pin", "source": "//@version=5\nindicator(\"pin\")\nplot(close)\n" }),
+        json!({ "name": "pin.js", "source": "indicator(\"pin\");\nplot(close[0], \"close\");\n" }),
     );
     app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
     settle_indicators(&mut app);
-    let cvd = app.active_tab().flow_pane.indicators.all()[0].slot.0;
+    let pin_script = app.active_tab().flow_pane.indicators.all()[0].slot.0;
     act(
         &mut app,
         "indicator.mouse_vertical_line.set",
-        json!({ "tab_id": tab_id, "pane_id": pane_id, "slot_id": cvd.to_string(), "enabled": true }),
+        json!({ "tab_id": tab_id, "pane_id": pane_id, "slot_id": pin_script.to_string(), "enabled": true }),
     );
     act(
         &mut app,
@@ -100,12 +100,13 @@ fn every_hand_journaled_action_writes_its_pinned_event() {
     assert_eq!(events, PINNED_EVENTS, "a journal payload changed");
 }
 
-const PINNED_EVENTS: [&str; 8] = [
+const PINNED_EVENTS: [&str; 9] = [
     r#"{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"kind":"attention.mark.created","module_id":"attention","payload":{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"note":"pin","target":{"active_tab_id":"0","focused_pane_id":"0","focused_pane_side":"flow","pointer":null,"pointer_availability":{"available":false,"reason":"pointer_is_not_over_a_painted_chart"},"semantic_scene":{"available":true}},"target_source":"pointer"}}"#,
     r#"{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"kind":"annotate.object.created","module_id":"annotate","payload":{"annotation":{"anchors":[{"price":"100","slot":"19","time_unix_ms":3000}],"annotation_id":"1","author":{"actor_kind":"human_ui","client_name":"quantick-ui"},"label":"text-1","pane_id":"0","pane_side":"flow","tab_id":"0","tool_id":"text"}}}"#,
     r#"{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"kind":"annotate.magnet.changed","module_id":"annotate","payload":{"drawing_magnet":{"changed":true,"enabled":true}}}"#,
     r#"{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"kind":"layers.visibility.set","module_id":"layers","payload":{"connection_id":"<connection>","request_id":"ui-4","result":{"changed":true,"layer":{"blocked_reason":null,"effective":true,"id":"bubble_overlap_merge","label":"volume dots (Bookmap style)","persistence":"orderflow_preset","requested":true,"scope":"flow_pane"},"pane_id":"0","tab_id":"0"}}}"#,
-    r#"{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"kind":"indicator.script.attached","module_id":"indicator","payload":{"script":{"declared_inputs":[],"name":"pin","pane_side":"flow","slot_id":"0","tab_id":"0"}}}"#,
+    r#"{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"kind":"indicator.script.attached","module_id":"indicator","payload":{"script":{"declared_inputs":[],"name":"pin.js","pane_side":"flow","slot_id":"0","tab_id":"0"}}}"#,
+    r#"{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"kind":"indicator.native.changed","module_id":"indicator","payload":{"native_indicator":{"removed":false,"slot_id":"1","target":{"pane_id":"0","tab_id":"0"}}}}"#,
     r#"{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"kind":"indicator.mouse_vertical_line.changed","module_id":"indicator","payload":{"indicator_guide":{"enabled":true,"pane_id":"0","slot_id":"0","tab_id":"0"}}}"#,
     r#"{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"kind":"trade.order.placed","module_id":"trade","payload":{"accepted":true,"asked":{"kind":"limit","price":"1","quantity":"1","side":"buy"},"order_id":1,"rejected_because":null,"simulated":true}}"#,
     r#"{"actor":{"client_name":"quantick-ui","kind":"human_ui"},"kind":"notify.raised","module_id":"notify","payload":{"channel":"toast","delivered":true,"message":"pin"}}"#,
@@ -121,7 +122,7 @@ fn a_spent_notification_budget_refuses_in_its_pinned_words() {
             app.control_action(
                 "notify.toast",
                 quantick_control_handlers::trade::CAPABILITY_VERSION,
-                crate::control::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 json!({ "message": "pin" }),
             )
             .err()

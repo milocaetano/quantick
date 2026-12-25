@@ -27,16 +27,19 @@ mod capture_orders;
 mod journal;
 mod lock;
 mod orders;
+mod other_account;
 mod readout;
 mod risk;
 mod ticket_edit;
 mod venues;
 
+pub use auto_flatten::LockCloseNotice;
 pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
 pub use journal::{JournalExport, elide_path, export_csv, journal_export};
-pub use lock::{EntryRefusal, STRATEGY_ENTRY_LOCKED};
+pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED};
 pub use orders::STRATEGIES_SIM_ONLY;
-pub use risk::{RiskEditor, RiskRefusal};
+pub use other_account::EXIT_NOT_SENT;
+pub use risk::RiskRefusal;
 pub use ticket_edit::{MoneyEdit, RiskEdit, RiskEditText};
 pub use venues::{BROKER_TRADES_FOLDER, PARKED_ENTRY_BLOCK, RECONNECTING_BLOCK};
 
@@ -111,6 +114,13 @@ pub struct AccountResponse {
     /// an attempted write, not a persistence acknowledgement: failed writes
     /// may leave uncertain disk state, and still warrant a re-read.
     pub journal_changed: bool,
+    /// The trading lock's close that did not go through, for a popup the
+    /// trader dismisses. The newest replaces the one waiting.
+    pub lock_close: Option<LockCloseNotice>,
+    /// Exits not sent because another account is logged in, for the same popup.
+    pub(crate) unsent_exits: Vec<String>,
+    /// Cancels not sent while the lock's close was followed, for it too.
+    pub(crate) unsent_cancels: Vec<String>,
 }
 
 /// The scripted demo's only state: how many prints it has seen.
@@ -237,6 +247,8 @@ pub struct PaperAccount {
     /// `symbol_widgets` tick): the grid a broker route's prices land on.
     /// `None` until told, and forgotten on a symbol switch.
     price_tick: Option<Decimal>,
+    /// How this market's prices are written, as the host says each frame.
+    prices: crate::format::Prices,
     /// What one trade may lose, and whether an entry over it is refused.
     risk: RiskSettings,
     /// The practice capital, one amount per currency. Never summed across
@@ -350,6 +362,7 @@ impl PaperAccount {
         // ladders in a precision that market has never printed.
         self.tick_scale = 0;
         self.price_tick = None;
+        self.prices = crate::format::Prices::default();
         self.journal_path = None;
         if let Some(broker) = self.venue_broker_mut() {
             // Never closes anything: the broker's orders stay where they are.
@@ -387,6 +400,7 @@ impl PaperAccount {
             selected_strategy: None,
             tick_scale: 0,
             price_tick: None,
+            prices: crate::format::Prices::default(),
             risk: RiskSettings::default(),
             capital: Capital::new(),
             instrument_money: InstrumentBook::new(),
@@ -500,16 +514,16 @@ impl PaperAccount {
         &self.session_journal_paths
     }
 
-    /// Where each of this session's closed trades was journaled,
-    /// index-aligned with [`Self::session_trades`]; `None` where no file
+    /// Where each of this session's simulator closes was journaled,
+    /// index-aligned with [`Self::simulator_trades`]; `None` where no file
     /// under the trades folder holds the close.
     #[must_use]
     pub fn session_trade_at(&self) -> &[Option<JournaledTrade>] {
         &self.session_trade_at
     }
 
-    /// The source each of this session's closed trades closed under,
-    /// index-aligned with [`Self::session_trades`].
+    /// The source each of this session's simulator closes closed under,
+    /// index-aligned with [`Self::simulator_trades`].
     #[must_use]
     pub fn session_trade_sources(&self) -> &[history::SessionSource] {
         &self.session_trade_sources
@@ -583,9 +597,7 @@ impl PaperAccount {
     /// orders and nothing queued — the human's included.
     #[must_use]
     pub fn is_flat(&self) -> bool {
-        self.venue.position().is_none()
-            && self.venue.working_orders().is_empty()
-            && self.venue.in_flight() == 0
+        self.venue.is_idle()
     }
 
     /// The last price the venue was shown, or `None` before the first print.
@@ -671,19 +683,20 @@ impl PaperAccount {
             stop_loss: position.stop_loss.or(guard.stop_loss()),
             take_profit: position.take_profit.or(guard.take_profit()),
             laddered: guard.is_laddered(),
+            last_read: self.last_read(),
         })
     }
 
     /// Exit the open position at the next print; every close button funnels here.
     pub fn close_position(&mut self) -> Vec<VenueEvent> {
-        let events = self.venue.close(CloseAmount::All);
+        let events = self.venue.act(|venue| venue.close(CloseAmount::All));
         self.handle_events(events.clone());
         events
     }
 
     /// Close the position and cancel every pending order.
     pub fn flatten(&mut self) -> Vec<VenueEvent> {
-        let events = self.venue.flatten();
+        let events = self.venue.act(|venue| venue.flatten());
         self.handle_events(events.clone());
         events
     }
@@ -700,9 +713,10 @@ impl PaperAccount {
         ))
     }
 
-    /// This session's closed round trips, oldest first — the trades whose
-    /// fills the current tape can prove, and so the only ones the chart
-    /// paints marks for.
+    /// This session's closed round trips on the venue orders go to, oldest
+    /// first: the simulator's, or the broker's while it is routed. The chart's
+    /// marks read each source on its own (`simulator_trades`, the broker
+    /// journal), not this.
     #[must_use]
     pub fn session_trades(&self) -> &[ClosedTrade] {
         self.venue.closed_trades()
@@ -728,12 +742,12 @@ impl PaperAccount {
         self.venue.active()
     }
 
-    /// The venue, for a caller that talks to it directly: a gesture that
-    /// cancels or moves one order, or a harness that rests its own. What it
+    /// The venue itself, for a test that rests its own orders. What it
     /// answers must still come back through [`Self::handle_events`], or the
     /// journal, the acknowledgements and the bot buffer never hear of it.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn venue_mut(&mut self) -> &mut dyn TradingVenue {
-        self.venue.active_mut()
+        self.venue.shown_mut()
     }
 
     /// The source rebuilt its timeline (replay seek, feed or symbol switch,
@@ -805,8 +819,13 @@ impl PaperAccount {
             if broker {
                 broker_log::log_broker_event(&event, word, &self.symbol);
             }
+            self.note_broker(&event);
+            self.note_lock_close(&event, route);
             match event {
-                VenueEvent::Rejected(reason) => self.set_toast(format!("{word}: {reason}")),
+                VenueEvent::Rejected(reason) => {
+                    let leaves = self.refusal_leaves(&reason);
+                    self.set_toast(format!("{word}: {reason}{leaves}"));
+                }
                 VenueEvent::BracketDropped { reason } => {
                     self.set_toast(format!("{word}: dropped at the fill - {reason}"));
                 }
@@ -821,7 +840,7 @@ impl PaperAccount {
                             "{word} fill: {} {} @ {}",
                             side_word(fill.side),
                             fmt_decimal(fill.quantity),
-                            fmt_decimal(fill.price),
+                            self.prices.average(fill.price),
                         ));
                     }
                 }

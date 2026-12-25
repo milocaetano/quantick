@@ -1,6 +1,10 @@
 //! The toolbar's market button and the palette's switch mode: one tab-market
 //! state, one switch path, drawings kept with each market.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+use super::super::native_windows::present;
 use super::*;
+use quantick_control_handlers::home_tab::show_home;
+use quantick_workspace::arrangement::{TabId, windows::TransferTarget, windows::WindowId};
 use quantick_workspace::market_list::{PaletteIntent, SwitchChoice};
 
 fn painted_starting(output: &egui::FullOutput, prefix: &str) -> Vec<String> {
@@ -9,19 +13,19 @@ fn painted_starting(output: &egui::FullOutput, prefix: &str) -> Vec<String> {
     found
 }
 
-fn switch_to(app: &QuantickApp, symbol: &str) -> PaletteIntent {
+fn switch_to(app: &QuantickApp, symbol: &str, bar: Option<&str>) -> PaletteIntent {
     PaletteIntent::Switch(SwitchChoice {
         tab_id: app.runtime.tabs.active_id(),
         feed_id: "binance".to_owned(),
         symbol: symbol.to_owned(),
-        bar: None,
+        bar: bar.map(str::to_owned),
         workspace: None,
         add: false,
     })
 }
 
 /// Each market keeps its own drawings: a level on A is gone on B and back
-/// on A, and the tab keeps its bar through both switches.
+/// on A, and the tab keeps its bar through both switches until one picks another.
 #[test]
 fn a_switch_keeps_drawings_with_each_market() {
     let (mut h, _commands) = split_harness(200);
@@ -29,9 +33,9 @@ fn a_switch_keeps_drawings_with_each_market() {
     place_level(app, PaneSide::Flow, 100.0);
     h.step();
     let app = h.state_mut();
-    let bars = format!("{:?}", app.active_tab().flow_pane.spec.spec());
+    let bars = app.active_tab().flow_pane.spec.spec();
 
-    let intent = switch_to(app, "ETHUSDT");
+    let intent = switch_to(app, "ETHUSDT", None);
     app.apply_palette_intent(intent);
     h.step();
     let app = h.state_mut();
@@ -41,8 +45,7 @@ fn a_switch_keeps_drawings_with_each_market() {
         "B has none of A's"
     );
 
-    let intent = switch_to(app, "TESTUSDT");
-    app.apply_palette_intent(intent);
+    app.apply_palette_intent(switch_to(app, "TESTUSDT", None));
     h.step();
     let app = h.state_mut();
     assert_eq!(app.active_tab().core.active.1, "TESTUSDT");
@@ -51,29 +54,39 @@ fn a_switch_keeps_drawings_with_each_market() {
         vec![100.0],
         "A's came back"
     );
-    assert_eq!(
-        format!("{:?}", app.active_tab().flow_pane.spec.spec()),
-        bars
-    );
+    assert_eq!(app.active_tab().flow_pane.spec.spec(), bars);
+
+    app.apply_palette_intent(switch_to(app, "ETHUSDT", Some("tick:7")));
+    let bars = app.active_tab().flow_pane.spec.spec();
+    assert_eq!(bars.to_config_string(), "tick:7");
 }
 
-/// A bar picked in switch mode lands on the switched tab's flow pane.
+/// The row of a market already open brings its tab forward, off Home. When
+/// another window shows that tab, the palette's window alone leaves Home.
 #[test]
-fn a_switch_with_a_picked_bar_puts_the_flow_pane_on_it() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(4);
-    run_frame(&mut app, &ctx);
-    let PaletteIntent::Switch(mut choice) = switch_to(&app, "ETHUSDT") else {
-        unreachable!()
-    };
-    choice.bar = Some("tick:7".to_owned());
-    app.apply_palette_intent(PaletteIntent::Switch(choice));
-    assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
-    assert_eq!(
-        app.active_tab().flow_pane.spec.spec().to_config_string(),
-        "tick:7"
-    );
-    assert!(!app.surfaces.market_palette.model_state.is_open());
+fn the_palette_focuses_an_open_tab_by_hand_with_agent_access_off() {
+    let (mut app, _, _, _) = test_app();
+    assert_agent_access_off(&app);
+    let (tab_id, symbol) = (app.runtime.tabs.active_id(), "TESTUSDT".to_owned());
+    let _second = adopt_second_tab(&mut app, "ETHUSDT");
+    assert_ne!(app.runtime.tabs.active_id(), tab_id);
+    show_home(app.as_window()).unwrap();
+    let focus = PaletteIntent::Focus { tab_id, symbol };
+    app.apply_palette_intent(focus.clone());
+    assert!(!app.chrome.title_bar.surface.is_home());
+    assert_eq!(app.runtime.tabs.active_id(), tab_id);
+
+    let (tab, own_window) = (TabId(tab_id), TransferTarget::NewWindow);
+    let moved = app.runtime.tabs.transfer_tab(tab, own_window, 0).unwrap();
+    for window in [moved.destination, WindowId::ROOT] {
+        present(&mut app, window);
+        show_home(app.as_window()).unwrap();
+    }
+    app.apply_palette_intent(focus);
+    for (window, home) in [(WindowId::ROOT, false), (moved.destination, true)] {
+        present(&mut app, window);
+        assert_eq!(app.chrome.title_bar.surface.is_home(), home, "{window:?}");
+    }
 }
 
 /// The market button opens the palette in switch mode on the active tab,
@@ -87,20 +100,11 @@ fn the_market_button_opens_the_palette_in_switch_mode_with_the_roll() {
         std::collections::BTreeMap::from([("TESTUSDT".to_owned(), "ETHUSDT".to_owned())]);
     run_frame(&mut app, &ctx);
     app.apply_toolbar_action(ToolbarAction::SwitchMarket);
-    let palette = app
-        .surfaces
-        .market_palette
-        .model_state
-        .open
-        .as_ref()
-        .expect("open");
-    let target = palette.switch_target().expect("switch mode");
+    let palette = app.surfaces.market_palette.model_state.open.as_ref();
+    let target = palette.expect("open").switch_target().expect("switch mode");
     assert_eq!(target.tab_id, app.runtime.tabs.active_id());
     assert_eq!(target.symbol, "TESTUSDT");
-    assert_eq!(
-        target.roll.as_ref().map(|roll| roll.target.as_str()),
-        Some("ETHUSDT")
-    );
+    assert_eq!(target.roll.as_ref().expect("a roll").target, "ETHUSDT");
     run_frame(&mut app, &ctx);
     let output = run_frame(&mut app, &ctx);
     assert!(app.surfaces.market_palette.model_state.is_open());
@@ -118,15 +122,13 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
     let ctx = egui::Context::default();
     let (mut app, evt_tx, _commands, _book) = test_app();
     let scratch = crate::scratch::ScratchDir::new("contract-roll-palette");
-    app.active_tab_mut()
-        .paper
-        .redirect_history_dir(scratch.path().to_path_buf());
+    let trades = scratch.path().to_path_buf();
+    app.active_tab_mut().paper.redirect_history_dir(trades);
     app.config.feeds[0].contract_rolls =
         std::collections::BTreeMap::from([("TESTUSDT".to_owned(), "ETHUSDT".to_owned())]);
     let tab_id = app.runtime.tabs.active_id();
-    evt_tx
-        .try_send(FeedEvent::Backfilled(vec![trade(2)]))
-        .unwrap();
+    let past = FeedEvent::Backfilled(vec![trade(2)]);
+    evt_tx.try_send(past).unwrap();
     app.active_tab_mut().drain_feed(tab_id);
     app.apply_toolbar_action(ToolbarAction::PaperBuy);
     evt_tx.try_send(FeedEvent::Live(trade(4))).unwrap();
@@ -139,19 +141,12 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
     };
     app.apply_toolbar_action(ToolbarAction::SwitchMarket);
     app.apply_palette_intent(roll());
-    assert_eq!(
-        app.active_tab().core.active.1,
-        "TESTUSDT",
-        "the roll refused"
-    );
+    let symbol = &app.active_tab().core.active.1;
+    assert_eq!(symbol, "TESTUSDT", "the roll refused");
     let refusal = (app.surfaces.market_palette.model_state.open.as_ref())
         .and_then(|palette| palette.refusal().map(str::to_owned));
-    assert!(
-        refusal
-            .as_deref()
-            .is_some_and(|reason| reason.contains("paper position")),
-        "{refusal:?}"
-    );
+    let refusal = refusal.expect("the palette shows the refusal");
+    assert!(refusal.contains("paper position"), "{refusal}");
 
     app.active_tab_mut().paper.close_position();
     evt_tx.try_send(FeedEvent::Live(trade(5))).unwrap();
@@ -159,9 +154,7 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
     assert!(app.active_tab().paper.is_flat(), "the position closed");
     app.apply_palette_intent(roll());
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT", "flat, it rolled");
-    assert!(
-        !app.surfaces.market_palette.model_state.is_open(),
-        "a roll closes the palette"
-    );
+    let open = app.surfaces.market_palette.model_state.is_open();
+    assert!(!open, "a roll closes the palette");
     run_frame(&mut app, &ctx);
 }

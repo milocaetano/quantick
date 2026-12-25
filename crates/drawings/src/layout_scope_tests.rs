@@ -797,3 +797,36 @@ fn a_chart_switched_off_a_deleted_layout_takes_its_selection_back() {
     assert_eq!(drawings.items()[0].layout, Some(FLOWS));
     assert_eq!(drawings.selected(), None, "a pick made since stands");
 }
+
+/// What an assistant placed is visibly its own, and one sweep takes every
+/// one of them back while the trader's own marks stay where they were. With
+/// nothing of an assistant's held, the sweep removes nothing.
+#[test]
+fn the_assistant_sweep_takes_every_assistant_mark_and_leaves_the_traders() {
+    let mut drawings = Drawings::default();
+    for bar in [1.0, 2.0, 3.0] {
+        level_here(&mut drawings, bar, 90.0);
+    }
+    let traders = drawings.items()[1].id;
+    assert_eq!(
+        drawings.authored_count(),
+        0,
+        "a hand-placed mark is no one's"
+    );
+    assert_eq!(drawings.remove_authored(), 0, "nothing of an assistant's");
+    assert_eq!(drawings.items().len(), 3);
+
+    let assistant = DrawingAuthor {
+        actor_kind: "agent".to_owned(),
+        client_name: "assistant".to_owned(),
+    };
+    for index in [0, 2] {
+        drawings.set_author_at(index, Some(assistant.clone()));
+    }
+    assert_eq!(drawings.authored_count(), 2);
+    assert_eq!(drawings.remove_authored(), 2, "one sweep takes back both");
+    let [kept] = drawings.items() else {
+        panic!("the trader's own mark stays, alone");
+    };
+    assert_eq!(kept.id, traders);
+}

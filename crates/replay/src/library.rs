@@ -6,6 +6,7 @@
 //! the thread that asks. Everything that is *not* a session is reported rather
 //! than silently skipped, and so is a scan the cap cut short.
 
+use crate::download_selection::size_label;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -187,14 +188,7 @@ impl SessionEntry {
     /// Size rendered for a person, e.g. `14.6 MB`.
     #[must_use]
     pub fn size_label(&self) -> String {
-        let bytes = self.size_bytes as f64;
-        if bytes >= 1024.0 * 1024.0 {
-            format!("{:.1} MB", bytes / (1024.0 * 1024.0))
-        } else if bytes >= 1024.0 {
-            format!("{:.0} kB", bytes / 1024.0)
-        } else {
-            format!("{} B", self.size_bytes)
-        }
+        size_label(self.size_bytes)
     }
 }
 

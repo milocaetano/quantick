@@ -20,30 +20,29 @@ fn the_lights_round_trip_with_the_tab_and_off_is_not_written() {
     assert!(!old.lights_on() && old.is_open());
     assert!(panel.set_lights(false));
     assert!(panel.is_default());
-    assert_eq!(PanelControl::Lights.id_in_header(), "lights");
 }
 const ETH: &str = "ETHUSDT";
 
 #[test]
-fn both_sections_open_by_default_and_a_fold_belongs_to_its_asset() {
+fn both_sections_start_folded_and_an_open_one_belongs_to_its_asset() {
     let mut folds = AssetFolds::default();
     for section in PanelSection::ALL {
-        assert!(folds.section_open(BTC, section));
+        assert!(!folds.section_open(BTC, section));
     }
-    assert!(folds.set(BTC, PanelSection::Bubbles, false));
-    assert!(!folds.section_open(BTC, PanelSection::Bubbles));
-    assert!(folds.section_open(BTC, PanelSection::L2));
-    assert!(folds.section_open(ETH, PanelSection::Bubbles));
+    assert!(folds.set(BTC, PanelSection::Bubbles, true));
+    assert!(folds.section_open(BTC, PanelSection::Bubbles));
+    assert!(!folds.section_open(BTC, PanelSection::L2));
+    assert!(!folds.section_open(ETH, PanelSection::Bubbles));
 }
 
 #[test]
 fn a_repeat_moves_nothing_and_the_default_is_not_stored() {
     let mut folds = AssetFolds::default();
-    assert!(!folds.set(BTC, PanelSection::L2, true));
-    assert!(folds.is_empty());
-    assert!(folds.set(BTC, PanelSection::L2, false));
     assert!(!folds.set(BTC, PanelSection::L2, false));
+    assert!(folds.is_empty());
     assert!(folds.set(BTC, PanelSection::L2, true));
+    assert!(!folds.set(BTC, PanelSection::L2, true));
+    assert!(folds.set(BTC, PanelSection::L2, false));
     assert!(folds.is_empty(), "back at the default, nothing to say");
 }
 
@@ -133,12 +132,10 @@ fn opening_again_says_nothing_opened_and_keeps_a_new_request() {
 }
 
 #[test]
-fn the_toggle_opens_and_closes_and_a_closed_panel_forgets_its_request() {
+fn a_closed_panel_forgets_its_request() {
     let mut panel = OrderFlowPanel::default();
-    panel.toggle();
-    assert!(panel.is_open());
     panel.open_on(Some(PanelSection::L2));
-    panel.toggle();
+    assert!(panel.close());
     assert!(!panel.is_open());
     assert_eq!(panel.take_request(BTC, &mut AssetFolds::default()), None);
     assert!(!panel.close(), "closing twice moves nothing");
@@ -194,4 +191,17 @@ fn a_file_keeps_what_it_should_and_nothing_else() {
         None,
         "a request is this session's, never the file's"
     );
+}
+
+#[test]
+fn a_fold_an_older_file_wrote_keeps_its_meaning() {
+    let folds: AssetFolds = toml::from_str(
+        "[BTCUSDT]\nl2 = true\nbubbles = false\n[ETHUSDT]\nl2 = false\nbubbles = false\n",
+    )
+    .unwrap();
+    assert!(folds.section_open(BTC, PanelSection::L2));
+    assert!(!folds.section_open(BTC, PanelSection::Bubbles));
+    for section in PanelSection::ALL {
+        assert!(!folds.section_open(ETH, section));
+    }
 }

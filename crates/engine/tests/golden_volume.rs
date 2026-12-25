@@ -1,15 +1,11 @@
 //! Golden test for volume bars, including the large-trade boundary case.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use quantick_engine::test_support::dec;
 use quantick_engine::{VolumeBarBuilder, fixture, golden};
-use rust_decimal::Decimal;
-use std::str::FromStr as _;
 
 const TRADES: &str = include_str!("fixtures/volume_trades.csv");
 const EXPECTED: &str = include_str!("fixtures/volume_t5_expected.csv");
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
 
 #[test]
 fn volume_bars_match_golden() {

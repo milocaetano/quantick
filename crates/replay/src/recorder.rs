@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use quantick_engine::DealSample;
-use quantick_engine::civil::{CivilDate, TzOffset, civil_utc};
+use quantick_engine::civil::{CivilDate, ClockPrecision, TzOffset, fmt_clock};
 
 mod command;
 pub use command::DealEffect;
@@ -53,6 +53,29 @@ pub const FLUSH_EVERY_MS: i64 = 1_000;
 /// A day whose first reading is below this counted from the open: the
 /// counter had barely started when the recording did.
 pub const FROM_OPEN_MAX_DEALS: u64 = 1_000;
+
+/// The directory under the cockpit home when nothing overrides it.
+pub const DEALS_DIR: &str = "deals";
+
+/// Where recordings go this run: the operator's one-run override
+/// (`QUANTICK_DEALS_DIR`, read by the window), then the configured folder,
+/// then [`DEALS_DIR`] under the cockpit home, then [`DEALS_DIR`] relative to
+/// the launch directory for a run with no home. Blank values do not count.
+/// `home` is asked only when nothing before it answers.
+#[must_use]
+pub fn resolve_dir(
+    explicit: Option<&str>,
+    configured: Option<&str>,
+    home: impl FnOnce() -> Option<PathBuf>,
+) -> PathBuf {
+    fn given(value: Option<&str>) -> Option<&str> {
+        value.map(str::trim).filter(|value| !value.is_empty())
+    }
+    if let Some(dir) = given(explicit).or_else(|| given(configured)) {
+        return PathBuf::from(dir);
+    }
+    home().map_or_else(|| PathBuf::from(DEALS_DIR), |home| home.join(DEALS_DIR))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordingHook {
@@ -90,7 +113,6 @@ pub enum DealRecordingAction {
     Start,
     /// Stop writing. What was written stays; the day reopens as partial.
     Stop,
-    ShowAsTrades,
     OpenFolder,
     /// Load the readings of a recorded day into the tab's panes, by index
     /// into [`RecordingView::days`].
@@ -924,9 +946,7 @@ pub fn day_of(time_ms: i64, tz_minutes: i32) -> String {
 /// `HH:MM:SS` of `time_ms` in the display timezone.
 #[must_use]
 pub fn fmt_hms(time_ms: i64, tz_minutes: i32) -> String {
-    let (_, _, _, hours, minutes, seconds) =
-        civil_utc(time_ms.saturating_add(TzOffset::new(tz_minutes).offset_ms()));
-    format!("{hours:02}:{minutes:02}:{seconds:02}")
+    fmt_clock(time_ms, TzOffset::new(tz_minutes), ClockPrecision::Second)
 }
 
 /// `2301455` as `2 301 455`.

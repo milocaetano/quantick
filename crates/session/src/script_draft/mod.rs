@@ -1,14 +1,22 @@
-//! Compile, preview and prepare alarm-only runtime instances on actual closes.
+//! Compile, check, preview and prepare alarm-only runtime instances on actual
+//! closes. A `.js` draft runs on the engine its input lends; any other is
+//! refused.
 mod contract;
-use crate::script_strategies::{NoAccount, ScriptReading, SignalAction};
+mod save_check;
+use crate::script_strategies::{NoAccount, ScriptReading};
 use crate::strategies::TabStrategies;
-pub use contract::{Diagnostic, DraftInput, HistoricalClose, Marker, PreparedAlarm};
+pub use contract::{
+    Checked, Diagnostic, DraftInput, HistoricalClose, Marker, PlotStats, PreparedAlarm,
+};
 use quantick_engine::Side;
-use quantick_strategy::script::{ArmRefusal, Script, ScriptFault, ScriptInstance, WARMUP_BARS};
+use quantick_indicators::javascript::{JsScript, ScriptKind};
+use quantick_indicators::{FootprintBar, IndicatorBar};
+use quantick_strategy::script::{ArmRefusal, ArmSpec, Script, ScriptFault, ScriptInstance};
+pub use save_check::{SaveCheck, check_save};
 
 fn diagnostic(fault: ScriptFault) -> Diagnostic {
     Diagnostic {
-        line: Some(fault.line),
+        line: fault.line,
         code: fault.code.into(),
         message: fault.message,
     }
@@ -17,24 +25,25 @@ fn diagnostic(fault: ScriptFault) -> Diagnostic {
 fn instances<D: Copy>(
     input: &DraftInput<'_, D>,
 ) -> Result<(Script, Vec<ScriptInstance<D>>), Vec<Diagnostic>> {
-    let script = Script::load(input.id, input.source).map_err(|error| {
+    let script = Script::open(input.id, input.source, input.runtime).map_err(|error| {
         vec![match error {
             ArmRefusal::Compile(fault) => diagnostic(fault),
             other => Diagnostic {
-                line: match other {
-                    ArmRefusal::ComputedTitle { line } => Some(line),
-                    _ => None,
-                },
-                code: "ALARM_TITLE".into(),
+                line: None,
+                code: "JS_ONLY".into(),
                 message: other.to_string(),
             },
         }]
     })?;
     let alarms = [Side::Buy, Side::Sell]
         .into_iter()
-        .filter(|side| script.sides().iter().any(|(_, declared)| declared == side))
         .map(|side| {
-            ScriptInstance::arm(0, &script, side, input.placement, &[], SignalAction::Alarm)
+            let spec = ArmSpec {
+                placement: input.placement,
+                repeat: input.repeat,
+                ..ArmSpec::alarm(side)
+            };
+            ScriptInstance::arm(0, &script, spec, Vec::new())
         })
         .collect();
     Ok((script, alarms))
@@ -72,10 +81,73 @@ pub fn preview<D: Copy>(input: DraftInput<'_, D>) -> Result<Vec<Marker>, Vec<Dia
     Ok(markers)
 }
 
+/// The closes as a script reads them.
+fn indicator_bars(history: &[HistoricalClose]) -> Vec<IndicatorBar> {
+    (history.iter())
+        .map(|sample| {
+            IndicatorBar::from(&FootprintBar::with_poc(
+                sample.close.bar.clone(),
+                sample.close.poc,
+            ))
+        })
+        .collect()
+}
+
+/// Check a JavaScript draft over its history: its declaration, each plot's
+/// statistics, and where its alerts would have rung under `input.repeat`.
+///
+/// # Errors
+///
+/// Every problem found, the first fault included: a source that is not
+/// JavaScript, does not load, or faults on a bar.
+pub fn check<D: Copy>(input: DraftInput<'_, D>) -> Result<Checked, Vec<Diagnostic>> {
+    let runtime = input.runtime.ok_or_else(|| {
+        vec![Diagnostic {
+            line: None,
+            code: "JS_ONLY".into(),
+            message: "script.check runs JavaScript only, and this window runs none".into(),
+        }]
+    })?;
+    let mut script = JsScript::load(runtime, input.source).map_err(|error| vec![error.into()])?;
+    let declared = script.declaration().clone();
+    let bars = indicator_bars(input.history);
+    let mut plots: Vec<PlotStats> = (declared.plots.iter())
+        .map(|plot| PlotStats {
+            title: plot.title.clone(),
+            drawn: 0,
+            min: None,
+            max: None,
+            last: None,
+        })
+        .collect();
+    (script.run(&bars, &serde_json::Value::Null, |output| {
+        for (stats, value) in plots.iter_mut().zip(output.plots) {
+            stats.last = value.is_finite().then_some(value);
+            if let Some(value) = stats.last {
+                stats.drawn += 1;
+                stats.min = Some(stats.min.map_or(value, |min| min.min(value)));
+                stats.max = Some(stats.max.map_or(value, |max| max.max(value)));
+            }
+        }
+    }))
+    .map_err(|(_, error)| vec![error.into()])?;
+    let markers = preview(input)?;
+    Ok(Checked {
+        title: declared.title,
+        strategy: declared.kind == ScriptKind::Strategy,
+        inputs: (declared.inputs.iter())
+            .map(|spec| spec.name().to_owned())
+            .collect(),
+        bars: bars.len(),
+        plots,
+        markers,
+    })
+}
+
 pub fn prepare<D: Copy>(input: DraftInput<'_, D>) -> Result<PreparedAlarm<D>, Vec<Diagnostic>> {
     let (script, mut alarms) = instances(&input)?;
     for alarm in &mut alarms {
-        for sample in &input.history[input.history.len().saturating_sub(WARMUP_BARS)..] {
+        for sample in input.history {
             alarm.warm(&sample.close.bar, sample.close.poc);
             if let Some(fault) = alarm.fault() {
                 return Err(vec![diagnostic(fault)]);

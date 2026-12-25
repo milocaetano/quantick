@@ -1,7 +1,7 @@
 //! Money in another currency: only on request, always labelled, never guessed.
 //!
 //! A merged report converts each trade's money at the rate of the civil day it
-//! closed on, read through [`RateSource`] from the local store the feed side fills.
+//! closed on, read through [`StoredRates`] from the local store the feed side fills.
 //! A stored pair converts both ways; a day with no stored rate has none, and no
 //! neighbour is borrowed.
 
@@ -20,12 +20,6 @@ pub const RATES_FILE: &str = "rates.csv";
 
 /// The currency every merged report can always be read in.
 pub const USD: &str = "USD";
-
-/// "How much `to` one `from` is worth on civil day `day`", or that no rate
-/// is known. Equivalent codes are worth exactly one of each other.
-pub trait RateSource {
-    fn rate(&self, from: &Currency, to: &Currency, day: CivilDate) -> Option<Decimal>;
-}
 
 /// The catalog's currency rules: which codes are one currency, and which
 /// pairs the rates store is filled with.
@@ -139,15 +133,18 @@ impl CurrencyRules {
     }
 }
 
-/// The rates store read through the catalog's equivalences: the
-/// [`RateSource`] a merged report converts with.
+/// The rates store read through the catalog's equivalences: what a merged
+/// report converts with.
 pub struct StoredRates<'a> {
     pub rules: &'a CurrencyRules,
     pub store: &'a RateStore,
 }
 
-impl RateSource for StoredRates<'_> {
-    fn rate(&self, from: &Currency, to: &Currency, day: CivilDate) -> Option<Decimal> {
+impl StoredRates<'_> {
+    /// "How much `to` one `from` is worth on civil day `day`", or that no rate
+    /// is known. Equivalent codes are worth exactly one of each other.
+    #[must_use]
+    pub fn rate(&self, from: &Currency, to: &Currency, day: CivilDate) -> Option<Decimal> {
         let (from, to) = (self.rules.canonical(from), self.rules.canonical(to));
         if from == to {
             return Some(Decimal::ONE);

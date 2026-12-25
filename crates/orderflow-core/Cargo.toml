@@ -1,0 +1,30 @@
+[package]
+name = "quantick-orderflow-core"
+description = "Headless order-flow capture core: liquidity history, grouping, interaction, flow read and bar timeline from L2 depth and prints"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The real books the heat tests share, for the tests of a crate that paints
+# them. A dev-dependency asks for it; nothing shipping does.
+test-support = []
+
+[dependencies]
+quantick-engine = { path = "../engine" }
+# The depth-event vocabulary the history consumes: snapshots, level updates,
+# sequence status. `orderbook` is a leaf like `engine`, so this edge points
+# down, never sideways.
+quantick-orderbook = { path = "../orderbook" }
+rust_decimal = { workspace = true }
+# `BubbleSizeReference` is persisted inside the chart's heatmap config.
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
+
+[lints]
+workspace = true

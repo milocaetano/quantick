@@ -4,8 +4,11 @@
 use serde_json::json;
 
 use super::*;
+use crate::call::handler;
 use crate::test_support::{FakeAccess, FakeTab, FakeWindow};
+use quantick_control::envelope::ActorContext;
 use quantick_control_host::{actions::ActionRegistry, journal::EventActor};
+use serde_json::Value;
 
 fn window() -> FakeWindow {
     let mut window = FakeWindow::new(vec![FakeTab::new(7, "BTCUSDT"), FakeTab::new(9, "WIN")]);
@@ -34,7 +37,8 @@ fn call(
 #[test]
 fn reconnect_without_a_tab_recovers_the_one_on_screen_and_keeps_its_timeline() {
     let mut window = window();
-    let result = call(reconnect, &mut window, json!({})).expect("reconnect answers");
+    let result =
+        call(handler::<Reconnect, _, _>(), &mut window, json!({})).expect("reconnect answers");
     assert_eq!(
         result,
         json!({ "tab_id": "9", "symbol": "WIN", "respawned": true, "timeline_kept": true })
@@ -46,7 +50,12 @@ fn reconnect_without_a_tab_recovers_the_one_on_screen_and_keeps_its_timeline() {
 #[test]
 fn a_reload_that_respawned_reports_the_timeline_thrown_away() {
     let mut window = window();
-    let result = call(reload, &mut window, json!({ "tab_id": "7" })).expect("reload answers");
+    let result = call(
+        handler::<Reload, _, _>(),
+        &mut window,
+        json!({ "tab_id": "7" }),
+    )
+    .expect("reload answers");
     assert_eq!(result["timeline_kept"], false);
     assert_eq!(window.tabs[0].recoveries, [Recovery::Reload]);
 }
@@ -55,7 +64,12 @@ fn a_reload_that_respawned_reports_the_timeline_thrown_away() {
 fn a_reload_with_nothing_to_spawn_says_the_timeline_was_kept() {
     let mut window = window();
     window.tabs[0].respawns = false;
-    let result = call(reload, &mut window, json!({ "tab_id": "7" })).expect("reload answers");
+    let result = call(
+        handler::<Reload, _, _>(),
+        &mut window,
+        json!({ "tab_id": "7" }),
+    )
+    .expect("reload answers");
     assert_eq!(result["respawned"], false);
     assert_eq!(result["timeline_kept"], true);
 }
@@ -63,7 +77,12 @@ fn a_reload_with_nothing_to_spawn_says_the_timeline_was_kept() {
 #[test]
 fn an_unknown_tab_is_refused_by_its_id() {
     let mut window = window();
-    let error = call(reconnect, &mut window, json!({ "tab_id": "42" })).expect_err("refused");
+    let error = call(
+        handler::<Reconnect, _, _>(),
+        &mut window,
+        json!({ "tab_id": "42" }),
+    )
+    .expect_err("refused");
     assert_eq!(error.message, "no open tab has id 42");
     assert!(window.tabs.iter().all(|tab| tab.recoveries.is_empty()));
 }
@@ -93,9 +112,11 @@ fn a_reload_journals_who_threw_the_timeline_away() {
         let mut window = window();
         let mut access = FakeAccess::with_budget(0);
         let input = json!({ "tab_id": "7" });
-        reload(&mut window, &mut access, &actor, &input).expect("reload answers");
+        handler::<Reload, _, _>()(&mut window, &mut access, &actor, &input)
+            .expect("reload answers");
         window.tabs[0].respawns = false;
-        reload(&mut window, &mut access, &actor, &input).expect("reload answers");
+        handler::<Reload, _, _>()(&mut window, &mut access, &actor, &input)
+            .expect("reload answers");
         assert_eq!(access.events.len(), 1, "one rebuild, one record");
         let event = &access.events[0];
         assert_eq!(event.module_id.as_str(), "feed");
@@ -119,13 +140,13 @@ fn a_reload_journals_who_threw_the_timeline_away() {
 fn journal_reload_records_only_a_respawn() {
     let trader = FakeWindow::trader();
     let mut access = FakeAccess::default();
-    let kept = reloaded(7, "BTCUSDT".to_owned(), false);
+    let kept = RecoveryResult::reloaded(7, "BTCUSDT".to_owned(), false);
     assert_eq!(
         journal_reload(Some((&mut access, &trader)), &kept).count(),
         0
     );
     assert!(access.events.is_empty(), "a kept timeline records nothing");
-    let rebuilt = reloaded(7, "BTCUSDT".to_owned(), true);
+    let rebuilt = RecoveryResult::reloaded(7, "BTCUSDT".to_owned(), true);
     journal_reload(Some((&mut access, &trader)), &rebuilt).for_each(drop);
     journal_reload::<FakeAccess>(None, &rebuilt).for_each(drop);
     assert_eq!(access.events.len(), 1, "one rebuild, one record");

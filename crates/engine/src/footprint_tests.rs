@@ -1,9 +1,5 @@
 use super::*;
-use core::str::FromStr;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
+use crate::test_support::dec;
 
 fn trade(agg_id: u64, price: &str, quantity: &str, side: Side) -> Trade {
     Trade {
@@ -146,58 +142,7 @@ fn empty_diagonal_neighbour_is_gated_by_min_qty_alone() {
     assert!(fp.imbalances(dec("3"), dec("30")).is_empty());
 }
 
-#[test]
-fn stacked_zones_need_consecutive_same_side_runs() {
-    // Buy imbalances at 10, 11, 12 (each buy dwarfs the sell below);
-    // an isolated one at 15 must not form a zone of its own.
-    let trades = [
-        trade(0, "9", "1", Side::Sell),
-        trade(1, "10", "30", Side::Buy),
-        trade(2, "11", "30", Side::Buy),
-        trade(3, "12", "30", Side::Buy),
-        trade(4, "15", "30", Side::Buy),
-    ];
-    let fp = ladder(&trades, "1");
-    assert_eq!(
-        fp.stacked_zones(dec("3"), dec("20"), 3),
-        vec![StackedZone {
-            low_bucket: 10,
-            high_bucket: 12,
-            side: Side::Buy
-        }]
-    );
-    // A run of two is not a stack of three.
-    assert!(
-        ladder(
-            &[
-                trade(0, "10", "30", Side::Buy),
-                trade(1, "11", "30", Side::Buy),
-            ],
-            "1"
-        )
-        .stacked_zones(dec("3"), dec("20"), 3)
-        .is_empty()
-    );
-}
-
-#[test]
-fn extreme_ratio_reads_the_ladder_ends_and_refuses_one_sided_levels() {
-    // Low level: sell 49.1 vs buy 5 -> 9.82, the reference badge value.
-    let fp = ladder(
-        &[
-            trade(0, "100", "49.1", Side::Sell),
-            trade(1, "100", "5", Side::Buy),
-            trade(2, "101", "1", Side::Buy),
-        ],
-        "1",
-    );
-    assert_eq!(fp.extreme_ratio(Extreme::Low), Some(dec("9.82")));
-    // High level is buy-only: no finite ratio, and no invented stand-in.
-    assert_eq!(fp.extreme_ratio(Extreme::High), None);
-}
-
-/// A corrupt print near `Decimal::MAX` over a sub-unit group must land in a saturated bucket,
-/// and an overflowing extreme ratio must read as "no finite ratio", never a panic.
+/// A corrupt print near `Decimal::MAX` over a sub-unit group must land in a saturated bucket.
 #[test]
 fn absurd_feed_values_saturate_instead_of_panicking() {
     let mut builder = FootprintBuilder::new(dec("0.01"), DEFAULT_LEVEL_CAP);
@@ -218,24 +163,6 @@ fn absurd_feed_values_saturate_instead_of_panicking() {
     let fp = builder.close().unwrap();
     let buckets: Vec<i64> = fp.levels().keys().copied().collect();
     assert_eq!(buckets, vec![i64::MIN, i64::MAX]);
-
-    // Ratio overflow: MAX over a tiny opposite side has no Decimal home.
-    let mut builder = FootprintBuilder::new(dec("1"), DEFAULT_LEVEL_CAP);
-    builder.push(&Trade {
-        agg_id: 0,
-        timestamp_ms: 0,
-        price: dec("100"),
-        quantity: Decimal::MAX,
-        side: Side::Sell,
-    });
-    builder.push(&Trade {
-        agg_id: 1,
-        timestamp_ms: 1,
-        price: dec("100"),
-        quantity: dec("0.0000000000000000000000000001"),
-        side: Side::Buy,
-    });
-    assert_eq!(builder.close().unwrap().extreme_ratio(Extreme::Low), None);
 }
 
 fn venue_bar(low: &str, high: &str, close: &str, buy: &str, sell: &str, trades: u64) -> crate::Bar {

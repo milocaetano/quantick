@@ -7,15 +7,16 @@
 use eframe::egui;
 
 use crate::app::arrangement_host::ArrangementHost;
-use crate::config::AppConfig;
 use crate::loading::LoadingTask;
 use crate::replay_view::ReplayAction;
 use crate::shell::Tab;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceResponse};
-use crate::surfaces::{HostEffect, Surfaces, ViewContext};
-use quantick_ui_model::tool_rail::{Effect, Facts, Intent};
+use crate::surfaces::{Surfaces, ViewContext};
+use quantick_shell_runtime::frame_upkeep;
+use quantick_stores::config::AppConfig;
+use quantick_ui_model::tool_rail::{Facts, Intent};
 
 /// The browser window and, while the *active* tab plays a session, its
 /// transport bar. A background tab's recording keeps advancing on its own
@@ -64,12 +65,13 @@ pub(super) fn draw_replay_browser(
 }
 
 /// The drawing rail, listing and managing the focused pane's objects: what
-/// a click on the canvas would act on.
+/// a click on the canvas would act on. What it asked for goes back to
+/// `settle_drawing_rail`.
 pub(super) fn draw_drawing_rail(
     ui: &mut egui::Ui,
     surfaces: &mut Surfaces,
     tabs: &mut ArrangementHost,
-) {
+) -> SurfaceResponse {
     let ctx = &ui.ctx().clone();
     let side = tabs[tabs.active_index()].focused_side();
     let tab = tabs.runtime_mut(tabs.active_index());
@@ -82,30 +84,10 @@ pub(super) fn draw_drawing_rail(
         all_locked: drawings.all_locked(),
         manager_open: surfaces.drawing_chrome.manager_open(),
     }));
-    let response = surfaces.draw_slot_unscoped(
+    surfaces.draw_slot_unscoped(
         quantick_ui_model::Slot::EdgePanels,
         &mut ViewContext { ctx, ui: Some(ui) },
-    );
-    settle_rail_effects(response, drawings, &mut surfaces.drawing_chrome);
-}
-
-pub(in crate::app) fn settle_rail_effects(
-    response: crate::surfaces::SurfaceResponse,
-    drawings: &mut crate::drawings::Drawings,
-    chrome: &mut crate::surfaces::DrawingChromeSurface,
-) {
-    for effect in response.model_effects {
-        if let HostEffect::ToolRail(effects) = effect {
-            for effect in effects {
-                match effect {
-                    Effect::SetAllHidden(hidden) => drawings.set_all_hidden(hidden),
-                    Effect::SetAllLocked(locked) => drawings.set_all_locked(locked),
-                    Effect::SetManagerOpen(open) => chrome.set_manager_open(open),
-                    Effect::UnknownFavorites(_) => {}
-                }
-            }
-        }
-    }
+    )
 }
 
 /// The right dock. The Trading tab speaks for the market on screen: one tab,
@@ -119,10 +101,10 @@ pub(super) fn draw_dock(
 ) -> SurfaceResponse {
     let ctx = &ui.ctx().clone();
     let (tabs, route) = (&mut runtime.tabs, runtime.broker.sheet());
-    crate::app::paper_wiring::follow_journals(tabs);
+    quantick_shell_runtime::paper_account::follow_journals(tabs);
     let live = if surfaces.dock.model_state.tab() == Some(quantick_workspace::dock::DockTab::Trades)
     {
-        crate::app::paper_wiring::journal_scope(tabs).live
+        quantick_shell_runtime::paper_account::journal_scope(tabs).live
     } else {
         Vec::new()
     };
@@ -145,6 +127,8 @@ pub(super) fn draw_dock(
     )
 }
 
+const OFF_TAPE: &str = "This trade is outside the bars on the flow chart - nothing to centre on.";
+
 /// The ledger's jump-to-trade: center the flow pane on the round trip's
 /// midpoint, the object manager's own "select and centre".
 ///
@@ -156,8 +140,8 @@ pub(super) fn draw_dock(
 ///
 /// The message names the flow chart rather than "the chart": in a split tab
 /// the time pane keeps its own, longer window, so the same round trip can be
-/// off this one and painted on that one.
-pub(in crate::app) fn center_flow_pane_on_trade(tab: &mut Tab, opened: i64, closed: i64) {
+/// off this one and painted on that one. A quiet ask (a picked row) leaves it to the corner.
+pub(in crate::app) fn center_flow_on_trade(tab: &mut Tab, opened: i64, closed: i64, loud: bool) {
     let covered = tab
         .flow_pane
         .covering_slot_at_time(opened)
@@ -182,10 +166,9 @@ pub(in crate::app) fn center_flow_pane_on_trade(tab: &mut Tab, opened: i64, clos
                 closed_ms = closed,
                 "jump-to-trade refused: the flow chart has no bar for the fills"
             );
-            tab.paper.show_toast(
-                "This trade is outside the bars on the flow chart - nothing to centre on."
-                    .to_owned(),
-            );
+            if loud {
+                tab.paper.show_toast(OFF_TAPE.to_owned());
+            }
         }
     }
 }
@@ -196,7 +179,7 @@ pub(in crate::app) fn center_flow_pane_on_trade(tab: &mut Tab, opened: i64, clos
 pub(super) fn observe_connections(
     ctx: &egui::Context,
     tabs: &mut ArrangementHost,
-    config: &crate::config::AppConfig,
+    config: &quantick_stores::config::AppConfig,
     now_ms: i64,
     active_stall: Option<&quantick_sources::recovery::Stall>,
 ) {
@@ -205,15 +188,10 @@ pub(super) fn observe_connections(
         let _ = tabs.runtime_mut(tabs.active_index()).reconnect_feed(config);
     }
     let active = tabs.active_index();
-    for (index, tab) in tabs.iter_mut().enumerate() {
-        if index == active {
-            tab.observe_connection(config, now_ms, active_stall);
-            super::canvas::settle_overlay_control(ctx, tab, config, now_ms);
-        } else if tab.core.connection.background_due(now_ms) {
-            let stall = tab.stall_at(config, now_ms);
-            tab.observe_connection(config, now_ms, stall.as_ref());
-        }
-    }
+    let tab = tabs.runtime_mut(active);
+    tab.observe_connection(config, now_ms, active_stall);
+    super::canvas::settle_overlay_control(ctx, tab, config, now_ms);
+    frame_upkeep::observe_connections(tabs, config, now_ms, |index| index != active);
 }
 
 /// Waits owned by other components, mirrored level-style each frame so the

@@ -8,41 +8,47 @@ use quantick_paper::trading_lock::{LockRules, Preset};
 use quantick_ui_model::discipline::{self, Part, RulesForm, Tone};
 
 use crate::app::GatewayPort;
-use crate::control::ActionOrigin;
-use quantick_control_handlers::wire::windows::DISCIPLINE;
+use quantick_control_handlers::trade_lock;
+use quantick_control_wire::windows::DISCIPLINE;
+use quantick_shell_runtime::hand_calls::{Hand as _, toast_refusal};
 
 /// `QUANTICK_DISCIPLINE=card` and `QUANTICK_WINDOW`'s windows, before the
 /// toolbar draws so the card paints this frame.
 #[cfg(any(feature = "scenario-harness", test))]
-pub(in crate::app) fn harness(
-    mut calls: crate::app::workspace_calls::WorkspaceCalls<'_>,
-    ctx: &egui::Context,
-) {
-    use quantick_control_handlers::window_act::WindowOwner as _;
+pub(in crate::app) fn harness(window: &mut impl GatewayPort, ctx: &egui::Context) {
+    let calls = window.workspace_calls().bound();
     if calls.chrome.harness.take_discipline_card() {
         egui::Popup::open_id(ctx, crate::toolbar::discipline_signal::card_id());
     }
-    for act in calls.chrome.harness.take_windows() {
-        calls.act(act);
+    let acts = calls.chrome.harness.take_windows();
+    for act in acts {
+        _ = quantick_shell_runtime::hand_calls::window_act(window.as_window(), act);
     }
 }
 
 /// Open on the next session's rules once asked, paint the window and keep
-/// what its Save asked for. The hand's Save is
-/// `trade.lock.set`, so it journals alike; without control access the form
-/// saves through the lock itself.
+/// what its Save asked for. Lock now and Save are the hand's
+/// `trade.lock.lock_now` and `trade.lock.set`, so they journal alike; without
+/// control access the form saves through the lock itself.
 pub(in crate::app) fn settle(window: &mut impl GatewayPort, ctx: &egui::Context) {
     let calls = window.workspace_calls();
     if calls.chrome.windows.remove(DISCIPLINE) {
         calls.chrome.discipline = Some(RulesForm::open(&calls.runtime.lock.handle));
     }
     unreadable(window, ctx);
-    let Some(rules) = draw(&mut window.workspace_calls().chrome.discipline, ctx) else {
+    let rules = draw(&mut window.workspace_calls().chrome.discipline, ctx);
+    let form = window.workspace_calls().chrome.discipline.as_mut();
+    if form.is_some_and(|form| std::mem::take(&mut form.lock_now)) {
+        let answer = window.as_window().invoke(trade_lock::lock_now());
+        _ = toast_refusal(window.as_window(), answer);
+    }
+    let Some(rules) = rules else {
         return;
     };
-    let id = quantick_control_handlers::trade_lock::SET_CAPABILITY_ID;
-    let (human, input) = (ActionOrigin::Human, serde_json::json!({ "rules": rules }));
-    let called = window.control_action(id, 1, human, input).is_ok();
+    let called = window
+        .as_window()
+        .invoke(trade_lock::set_rules(rules))
+        .is_ok();
     let calls = window.workspace_calls();
     let (form, lock) = (&mut calls.chrome.discipline, &calls.runtime.lock.handle);
     if called || form.as_mut().is_some_and(|form| form.save(lock)) {
@@ -59,9 +65,7 @@ fn unreadable(window: &mut impl GatewayPort, ctx: &egui::Context) {
     let area = egui::Area::new(egui::Id::unique("lock-unreadable"));
     let area = area.anchor(egui::Align2::CENTER_TOP, [0.0, 96.0]);
     let [restore, settings] = area.show(ctx, |ui| banner_body(ui, &banner)).inner;
-    let id = quantick_control_handlers::trade_lock::RESTORE_CAPABILITY_ID;
-    let (human, input) = (ActionOrigin::Human, serde_json::json!({}));
-    let called = restore && window.control_action(id, 1, human, input).is_ok();
+    let called = restore && window.as_window().invoke(trade_lock::restore()).is_ok();
     if restore && !called {
         _ = lock.restore_last_good(quantick_paper::route::Actor::Trader);
     }
@@ -146,6 +150,9 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
                         ui.add(edit.desired_width(56.0));
                     }
                     Part::Basis => basis(ui, form),
+                    Part::Flag(key, words) => {
+                        _ = form.flag_mut(key).map(|on| ui.checkbox(on, words))
+                    }
                 }
             }
         });
@@ -169,8 +176,11 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
         let [r, g, b] = Tone::Near.rgb(palette.resolved.dark).unwrap_or_default();
         ui.colored_label(egui::Color32::from_rgb(r, g, b), error);
     }
+    // The footer on its own line: a button beside it covers its end.
+    ui.label(faint(&format!("{} {}", icons::LOCK, discipline::FOOTER)));
     ui.horizontal(|ui| {
-        ui.label(faint(&format!("{} {}", icons::LOCK, discipline::FOOTER)));
+        let lock = ui.button(discipline::LOCK_NOW);
+        form.lock_now |= lock.on_hover_text(discipline::LOCK_NOW_HOVER).clicked();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.button("Save").clicked()
         })

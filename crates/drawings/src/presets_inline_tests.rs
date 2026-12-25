@@ -181,6 +181,42 @@ fill_alpha = 10
     let _ = std::fs::remove_file(&path);
 }
 
+/// Every malformed colour costs only the style it is in: the rest of the
+/// file loads. A good one reads the same in either case.
+#[test]
+fn a_malformed_style_colour_costs_only_that_style() {
+    let path = scratch_path("malformed-colours");
+    let style = |colour: &str| {
+        let text = format!(
+            "version = 1
+[tools.\"trend-line\".style]
+color = \"{colour}\"
+width_px = 1.0
+fill_alpha = 10
+[tools.\"rectangle\".style]
+color = \"#8ab4f8\"
+width_px = 1.0
+fill_alpha = 10
+"
+        );
+        std::fs::write(&path, text).unwrap();
+        let store = PresetStore::load_from(&path);
+        let other = store.default_style("rectangle", Ground::Light);
+        assert!(other.is_some(), "{colour}: the other tool keeps its style");
+        store.default_style("trend-line", Ground::Light)
+    };
+    for bad in [
+        "#+1+2+3", "#zz3031", "#d6303", "#d630311", "d63031", "#d63é1",
+    ] {
+        assert_eq!(style(bad), None, "{bad}");
+    }
+    for good in ["#AB12EF", "#ab12ef"] {
+        let read = style(good).map(|style| style.color.to_array());
+        assert_eq!(read, Some([0xAB, 0x12, 0xEF, 0xFF]), "{good}");
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
 /// A width or opacity edited past the slider's range is clamped, not
 /// trusted: the file is editable, and an out-of-range value must not
 /// produce a drawing the UI cannot represent.
@@ -213,4 +249,15 @@ fn an_unknown_file_version_starts_empty_instead_of_guessing() {
     let store = PresetStore::load_from(&path);
     assert!(store.custom_preset_names("fib-retracement").is_empty());
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn a_file_this_build_cannot_read_is_never_written_over() {
+    for (label, text) in [("unreadable", "not = [toml"), ("newer", "version = 9\n")] {
+        let path = crate::scratch::thread_dir(label).join(PRESETS_FILE);
+        std::fs::write(&path, text).unwrap();
+        let mut store = PresetStore::load_from(&path);
+        assert!(store.save_custom_preset("trend-line", "mine", toml::Value::Boolean(true), false));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "{label}");
+    }
 }

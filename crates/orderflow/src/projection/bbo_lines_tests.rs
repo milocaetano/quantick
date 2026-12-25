@@ -1,12 +1,21 @@
 //! The best bid and best ask as stepped lines on the tape: golden step points
-//! from a fixture book, broken at every gap, carried dimmed to the live edge.
+//! from a fixture book, broken at every gap, carried to the live edge.
 
 use super::*;
-use crate::history::bbo_fixture;
+use crate::history::fixtures::bbo_history;
 use crate::projection::{HeatmapProjection, project};
 use crate::timeline::BarTimeline;
 use crate::{LiquidityHistory, LiveEdge};
 use rust_decimal::Decimal;
+
+/// The core's top-of-book sequence, read through the view's config.
+fn bbo_fixture() -> LiquidityHistory {
+    bbo_history(crate::HeatmapConfig {
+        enabled: true,
+        price_grouping: Decimal::ONE,
+        ..crate::HeatmapConfig::default()
+    })
+}
 
 fn line(side: RestingSide, carried: bool, points: &[(i64, i64)]) -> BboLine<StepPoint> {
     BboLine {
@@ -90,10 +99,8 @@ fn timeline(now_ms: i64) -> BarTimeline {
         &[bar],
         None,
         Some(LiveEdge {
-            now_ms,
-            window_ms: 1_000,
             reference_ms: 50,
-            on_newest_bar: true,
+            ..LiveEdge::new(now_ms, 1_000)
         }),
     )
     .with_full_lane_coverage()
@@ -104,7 +111,7 @@ fn prices() -> PriceWindow {
 }
 
 #[test]
-fn the_lane_places_the_steps_on_its_own_clock_and_dims_the_carried_tail() {
+fn the_lane_places_the_steps_on_its_own_clock_and_marks_the_carried_tail() {
     let history = bbo_fixture();
     let timeline = timeline(1_800);
     let (lane_start, lane_end) = timeline.lane_bounds_ms().unwrap();
@@ -171,17 +178,6 @@ fn the_lines_are_purely_additive_to_the_frame() {
         off,
         "cells, marks, gaps and every count are untouched by the switch"
     );
-}
-
-#[test]
-fn a_carried_line_is_as_faint_as_a_carried_band() {
-    let path = |carried| BboPath {
-        side: RestingSide::Ask,
-        carried,
-        points: Vec::new(),
-    };
-    assert_eq!(path(false).alpha(), 1.0);
-    assert_eq!(path(true).alpha(), CARRIED_BOOK_ALPHA);
 }
 
 fn level(price: i64) -> quantick_orderbook::BookLevel {
@@ -325,8 +321,14 @@ fn a_held_tape_places_its_own_lines_on_its_clock() {
     let history = bbo_fixture();
     let grouping =
         crate::EffectiveGrouping::resolve(crate::DisplayGrouping::Native, Decimal::ONE, 50.into());
-    let heat =
-        super::super::project_past_heat(&history, (1_000, 1_700), (0, false), prices(), grouping);
+    let heat = super::super::project_past_heat(
+        &history,
+        (1_000, 1_700),
+        (0, false),
+        300,
+        prices(),
+        grouping,
+    );
     assert_eq!(heat.bbo_lines.len(), 4, "two sides, broken at the gap");
     let placed = heat.placed(1_350, 300, 2);
     assert_eq!(
@@ -415,36 +417,79 @@ fn an_inverted_axis_keeps_each_side_outward() {
     assert_eq!((bid.1, ask.0), (100.0, 100.3));
 }
 
+/// A top that last changed before the window is still the top: both lines
+/// run across the whole lane, carried.
 #[test]
-fn every_halo_is_laid_before_any_line_and_each_line_sits_outward() {
-    use crate::config::painting::{BBO_HALO_PX, BBO_LINE_WIDTH_PX};
-    let path = |side, y| BboPath {
+fn a_top_older_than_the_window_is_carried_across_the_whole_lane() {
+    let history = bbo_fixture();
+    let latest_ms = history.latest_book_ms().unwrap();
+    for quiet_ms in [5_000, 3_600_000] {
+        let timeline = timeline(latest_ms + quiet_ms);
+        let (lane_start, lane_end) = timeline.lane_bounds_ms().unwrap();
+        assert!(
+            latest_ms < lane_start,
+            "the last change is out of the window"
+        );
+        let lines = bbo_lines(history.bbo(), lane_start, latest_ms, Some(lane_end));
+        let drawn: Vec<_> = (lines.iter())
+            .map(|line| (line.side, line.carried, line.points[0].0, line.points[1].0))
+            .collect();
+        assert_eq!(
+            drawn,
+            [
+                (RestingSide::Bid, true, lane_start, lane_end),
+                (RestingSide::Ask, true, lane_start, lane_end),
+            ],
+            "{quiet_ms} ms quiet"
+        );
+        assert_eq!(project_bbo_paths(&history, &timeline, prices()).len(), 2);
+    }
+}
+
+#[test]
+fn each_line_sits_outward_of_its_price_at_one_strength_observed_or_carried() {
+    let path = |side, carried| BboPath {
         side,
-        carried: false,
-        points: vec![[0.0, y], [1.0, y]],
+        carried,
+        points: vec![[0.0, 0.5], [1.0, 0.5]],
     };
-    let paths = [path(RestingSide::Ask, 0.5), path(RestingSide::Bid, 0.5)];
+    let paths = [path(RestingSide::Ask, false), path(RestingSide::Bid, true)];
     let strokes = bbo_strokes(&paths, |[x, y]| [x as f32 * 100.0, y as f32 * 100.0], true);
-    let sides: Vec<_> = strokes.iter().map(|stroke| stroke.side).collect();
-    assert_eq!(
-        sides,
-        vec![None, None, Some(RestingSide::Ask), Some(RestingSide::Bid)]
-    );
-    assert_eq!(strokes[0].width, BBO_LINE_WIDTH_PX + 2.0 * BBO_HALO_PX);
-    assert_eq!(strokes[2].width, BBO_LINE_WIDTH_PX);
     let half = BBO_LINE_WIDTH_PX / 2.0;
+    let drawn: Vec<_> = (strokes.iter())
+        .map(|stroke| (stroke.side, stroke.points[0][1], stroke.alpha))
+        .collect();
     assert_eq!(
-        strokes[2].points[0][1],
-        50.0 - half,
-        "the ask above its price"
+        drawn,
+        [
+            (RestingSide::Ask, 50.0 - half, BBO_LINE_ALPHA),
+            (RestingSide::Bid, 50.0 + half, BBO_LINE_ALPHA),
+        ]
     );
+}
+
+#[test]
+fn the_zoom_alone_says_whether_the_lines_show() {
+    // (tape width in points, seconds of tape, zoom further expected)
+    for (lane_px, seconds, expected) in [
+        (600.0, 15, None),
+        (600.0, 75, None),
+        (600.0, 150, Some(2.0)),
+        (300.0, 75, Some(2.0)),
+        (0.0, 15, Some(120.0)),
+    ] {
+        assert_eq!(
+            bbo_zoom_needed(lane_px, seconds * 1_000),
+            expected,
+            "{seconds} s on {lane_px} pt"
+        );
+    }
+}
+
+#[test]
+fn the_hidden_caption_names_a_zoom_that_shows_the_lines() {
     assert_eq!(
-        strokes[3].points[0][1],
-        50.0 + half,
-        "the bid below its price"
-    );
-    assert!(
-        strokes.iter().all(|stroke| stroke.alpha == 1.0),
-        "full opacity"
+        bbo_hidden_caption(2.91),
+        "bid/ask lines hidden · at 3.0× this zoom"
     );
 }

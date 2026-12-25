@@ -8,6 +8,7 @@ use quantick_orderflow::engine::BookPublished;
 use quantick_orderflow::{HeatmapConfig, TickTuning};
 use quantick_stores::StoreError;
 use quantick_stores::bubble_look::{BubbleLook, LoadedPresets};
+use quantick_workspace::orderflow_panel::PanelSection;
 
 use super::OrderflowPane;
 
@@ -19,8 +20,6 @@ pub struct PanelEdit<'a> {
     /// The capture bucket, whose draft the bucket control edits.
     pub capture_grouping: &'a mut CaptureGrouping,
     pub published: &'a BookPublished,
-    /// The preview's lights, as the panel switches them.
-    pub lights_on: bool,
     /// The flow pane's opening rule an asset worn here carries.
     worn_ignore_opening: Option<bool>,
 }
@@ -36,20 +35,26 @@ impl PanelEdit<'_> {
         }
     }
 
-    /// Wear the tick-sphere preset `name`, or regional FLOW for `None`; a
-    /// refused pick changes nothing.
-    pub fn wear_tick(&mut self, name: Option<&str>) {
-        let worn = self.config.volume_dots.tick_bubbles;
-        if let Ok(style) = self
-            .look
-            .tick_style_tuned(name, TickTuning::default(), worn)
-        {
-            self.config.volume_dots.tick_bubbles = style;
-        }
+    /// The L2 tab's reset: the depth map as the asset opens on it.
+    pub fn reset_l2_visuals(&mut self) {
+        self.config.reset_l2_visuals();
+        self.config.set_heat_model(self.look.factory_heat_model());
+        self.capture_grouping.follow(self.config.price_grouping);
     }
 }
 
 impl<T: WorkerThreads> OrderflowPane<T> {
+    /// A section header's state: the status line's first words, or the look.
+    #[must_use]
+    pub fn panel_section_state(&self, section: PanelSection) -> String {
+        match section {
+            PanelSection::L2 => {
+                quantick_chart::pane_header::book_headline(&self.published().status)
+            }
+            PanelSection::Bubbles => self.look().look_name().to_owned(),
+        }
+    }
+
     /// Lend the panel's controls what they write, then commit the change as
     /// one setting. Answers whether capture must restart because the base
     /// capture resolution changed.
@@ -61,7 +66,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             look: &mut self.look,
             capture_grouping: &mut self.capture_grouping,
             published: &self.published,
-            lights_on: self.settings_panel.lights_on(),
             worn_ignore_opening: None,
         };
         edit(&mut panel);

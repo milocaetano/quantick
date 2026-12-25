@@ -1,0 +1,101 @@
+[package]
+name = "quantick-shell-runtime"
+description = "The shell's non-egui runtime: worker spawns, sound, the wall clock it reads, OS file dialogs and the homes the trader's files live under"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# The recording alert sink, the per-thread wall-clock pin and the layouts
+# redirect the shell's tests use. Named only from a `[dev-dependencies]` table; the graph guard
+# refuses it anywhere else, so a shipped build never carries it.
+test-support = ["quantick-workspace/test-support", "quantick-gateway/test-support"]
+# The control plane's launch hooks: scoped grants, local reads and the
+# harness's own capture.
+control-harness = []
+# The drawing harness demo stagers (gallery, draft, FRVP, AVWAP).
+drawing-harness = [
+    "quantick-drawings/drawing-harness",
+    "quantick-session/drawing-harness",
+    "quantick-ui-model/drawing-harness",
+]
+# The launch scenarios' hook that names the layout a pane opens on.
+scenario-harness = ["quantick-session/scenario-harness", "quantick-ui-model/scenario-harness"]
+
+[dependencies]
+quantick-alerts = { path = "../alerts" }
+# The theme the workspace resolves, and the bubble look a control call dresses.
+quantick-appearance = { path = "../appearance" }
+quantick-chart = { path = "../chart" }
+quantick-chart-interaction = { path = "../chart-interaction" }
+# The refusals and wire ids the workspace owners answer control calls with.
+quantick-control = { path = "../control" }
+# The layout adapter answers the control plane's layout calls and alert targets.
+quantick-control-handlers = { path = "../control-handlers" }
+# The registries, journal and evidence store the control plane's reads run over.
+quantick-control-host = { path = "../control-host" }
+quantick-control-wire = { path = "../control-wire" }
+# The drawing ids and alert geometry a strategy save checks its region against.
+quantick-drawings = { path = "../drawings" }
+quantick-engine = { path = "../engine" }
+# The feed host: the wall clock, the OS worker threads and the lag threshold.
+quantick-feed = { path = "../feed" }
+# The secure identifiers an evidence bundle is named by.
+quantick-gateway = { path = "../gateway" }
+# The layer states a new tab inherits from the tab beside it.
+quantick-layers = { path = "../layers" }
+quantick-orderflow = { path = "../orderflow" }
+quantick-paper = { path = "../paper" }
+# The OS exception: the documents and home folders, file dialogs, sound and
+# the script threads' CPU time.
+quantick-platform = { path = "../platform" }
+quantick-replay = { path = "../replay" }
+# The JavaScript engine behind the `ScriptRuntime` port.
+quantick-script-js = { path = "../script-js" }
+quantick-session = { path = "../session" }
+# The connection state a tab's chip shows.
+quantick-sources = { path = "../sources" }
+quantick-stores = { path = "../stores" }
+quantick-strategy = { path = "../strategy" }
+quantick-ui-model = { path = "../ui-model" }
+quantick-workspace = { path = "../workspace" }
+# The OS entropy an alert target's new drawing identity is drawn from.
+getrandom = { workspace = true }
+# The bounded queue a child window's final paint hands its pixels back on.
+crossbeam-channel = { workspace = true }
+# The ticket size the account route reads.
+rust_decimal = { workspace = true }
+# The strategy-describe provider's HTTP client, on its own worker thread.
+reqwest = { workspace = true }
+# A chart read's canonical query.
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+# The indicator worker's flush the worker tests wait on.
+quantick-chart = { path = "../chart", features = ["test-support"] }
+# The library golden the JavaScript twins answer to.
+quantick-indicators = { path = "../indicators", features = ["test-support"] }
+# `sound::decodes`, which the shipped-clip test runs over the library.
+quantick-platform = { path = "../platform", features = ["test-support"] }
+# The test tab shell the strategy-describe chart and layout adapter tests open their tabs on.
+quantick-session = { path = "../session", features = ["test-support"] }
+# The depth events the absorption tests feed a book worker.
+quantick-orderbook = { path = "../orderbook" }
+# The journal header the report tests write their files with.
+quantick-sim = { path = "../sim" }
+# The broker double the drain test hands the time to.
+quantick-paper = { path = "../paper", features = ["test-support"] }
+# Scratch folders the tests own and remove.
+quantick-test-support = { path = "../test-support" }
+# The exit reasons the order tests read.
+quantick-trading = { path = "../trading" }
+quantick-drawings = { path = "../drawings", features = ["drawing-harness"] }
+quantick-ui-model = { path = "../ui-model", features = ["scenario-harness", "drawing-harness"] }
+toml = { workspace = true }
+
+[lints]
+workspace = true

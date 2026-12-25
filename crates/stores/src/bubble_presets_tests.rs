@@ -1,5 +1,6 @@
 use super::*;
-use quantick_orderflow::{BubbleSizeReference, ConsumptionMark, INV_PHI};
+use crate::removed_looks::RETIRED_LOOK;
+use quantick_orderflow::{BubbleSizeReference, INV_PHI};
 
 #[test]
 fn the_embedded_file_parses_and_carries_a_valid_active_preset() {
@@ -15,21 +16,38 @@ fn the_embedded_file_parses_and_carries_a_valid_active_preset() {
     }
 }
 
+/// Every asset nothing is declared for opens on a look sized by what is on
+/// screen, on every road: a fresh install, a file that names none and one
+/// written before the old look was removed.
 #[test]
-fn the_shipped_default_preset_is_the_code_default() {
-    // The file a new user reads and the behaviour a fresh install gets are
-    // the same thing said twice, so they are asserted to agree. Without
-    // this, changing one default in code silently leaves the published
-    // preset describing a chart the app no longer draws.
-    let shipped = embedded();
-    assert_eq!(
-        shipped.active, "default",
-        "a fresh install opens on the shipped default"
-    );
-    let preset = shipped
-        .get("default")
-        .expect("the shipped file carries a preset named 'default'");
-    assert_eq!(preset.bubbles, BubbleStyle::default());
+fn an_undeclared_asset_opens_on_a_look_sized_by_the_market_on_screen() {
+    let look = opening_look();
+    assert_eq!(look.name, embedded().active);
+    assert_eq!(look.name, "mini index regions");
+    assert_eq!(look.bubbles.size_reference, BubbleSizeReference::VisibleMax);
+    assert!(look.volume_dot_auto_full);
+}
+
+/// A presets file that still holds the removed look loses it alone when read,
+/// and keeps the name it opened on.
+#[test]
+fn a_file_with_the_retired_look_loses_it_and_keeps_the_rest() {
+    let mut old = embedded();
+    old.active = RETIRED_LOOK.to_owned();
+    for name in [RETIRED_LOOK, "mine"] {
+        let mut preset = old.get("Crypto default").unwrap().clone();
+        preset.name = name.to_owned();
+        old.presets.insert(0, preset);
+    }
+    let read = parse(&render(&old).unwrap()).unwrap();
+    assert!(read.presets.iter().all(|look| look.name != RETIRED_LOOK));
+    assert_eq!(read.presets.len(), old.presets.len() - 1);
+    assert_eq!(read.get("mine"), old.get("mine"));
+    assert_eq!(read.active, RETIRED_LOOK);
+    assert_eq!(read.get(RETIRED_LOOK), None);
+
+    let alone = parse("active = 'default'\n[[presets]]\nname = 'default'\n").unwrap();
+    assert!(alone.presets.is_empty() && alone.active == RETIRED_LOOK);
 }
 
 #[test]
@@ -44,7 +62,7 @@ fn every_shipped_preset_draws_the_best_bid_and_ask_lines() {
 fn only_crypto_shipped_presets_opt_into_stable_size_and_depth_averaging() {
     let shipped = embedded();
     for preset in &shipped.presets {
-        let crypto = preset.name.starts_with("Binance BTC") || preset.name == "Crypto default";
+        let crypto = preset.name == "Crypto default";
         assert_eq!(
             preset.bubbles.viewport_scale.is_some(),
             crypto,
@@ -71,27 +89,15 @@ fn only_crypto_shipped_presets_opt_into_stable_size_and_depth_averaging() {
                 tick.reference_mode,
                 quantick_orderflow::TickReferenceMode::VisibleMax
             );
-            assert_eq!(
-                tick.max_radius,
-                if preset.name.contains("perpetual") {
-                    36.0
-                } else {
-                    32.0
-                },
-                "{}",
-                preset.name
-            );
+            assert_eq!(tick.max_radius, 32.0, "{}", preset.name);
             assert_eq!(tick.label_min_radius, 8.0);
             assert_eq!(tick.opacity, 0.9);
             assert!(!tick.zoom_regions, "{}", preset.name);
-            assert!(!tick.peaks(), "{}", preset.name);
         } else if let Some(tick) = preset.tick_bubbles {
             // The mini index: the one look whose spheres pool by the
-            // zoom, one sphere per peak of each region's volume profile,
-            // sized against what is on screen.
+            // zoom, sized against what is on screen.
             assert_eq!(preset.name, "mini index regions");
             assert!(tick.zoom_regions);
-            assert!(tick.peaks());
             assert!(tick.viewport_scale.is_some());
             assert_eq!(
                 tick.reference_mode,
@@ -117,51 +123,15 @@ fn a_retired_key_is_named_rather_than_ignored_in_silence() {
         ";
     assert_eq!(
         retired_keys(legacy),
-        vec![("show_consumption_front", "consumption_mark")]
+        vec![("show_consumption_front", "crown")]
     );
     let parsed = parse(legacy).expect("a legacy file still parses");
-    assert_eq!(
-        parsed.get("mine").expect("preset").bubbles.consumption_mark,
-        ConsumptionMark::Crown
-    );
+    assert!(parsed.get("mine").is_some());
 
     // And a file written today says nothing, so the warning stays rare
-    // enough to mean something — even though the shipped file documents
-    // the migration by name in a comment, which must not count as setting
-    // it.
+    // enough to mean something. A comment is not an assignment.
     assert!(retired_keys(EMBEDDED_DEFAULT).is_empty());
-    assert!(
-        EMBEDDED_DEFAULT.contains("show_consumption_front"),
-        "the shipped file explains the migration, so this test is really \
-             asserting that a comment is not an assignment"
-    );
     assert!(retired_keys("# show_consumption_front = true").is_empty());
-}
-
-#[test]
-fn the_shipped_default_aggregates_before_it_draws() {
-    // The calm the visual language buys is spent immediately if every
-    // print still gets its own mark. These three windows are what keep the
-    // count down, and they were once lost by moving `active` to a preset
-    // that inherited the bare code defaults — the layer stayed correct and
-    // became unreadable. Pinned so that cannot happen quietly again.
-    let preset = embedded()
-        .get("default")
-        .cloned()
-        .expect("the shipped default");
-    assert!(
-        preset.cluster_ms >= 500,
-        "compatible prints inside half a second must become one bubble, not {}",
-        preset.cluster_ms
-    );
-    assert!(
-        preset.dust_merge_ms > 0,
-        "prints too small to read must fold into one bubble per price range"
-    );
-    assert!(
-        preset.candle_summary,
-        "a closed bar must summarize into pies; without it history is a wall of specks"
-    );
 }
 
 #[test]
@@ -206,48 +176,6 @@ fn every_shipped_preset_keeps_its_radii_on_the_golden_ladder() {
             );
         }
     }
-}
-
-#[test]
-fn no_shipped_preset_smears_the_book_or_hollows_a_print() {
-    for preset in embedded().presets {
-        let bubbles = &preset.bubbles;
-        let name = &preset.name;
-        assert!(
-            !bubbles.hollow_small_buys,
-            "'{name}' still draws small buys as an open ring"
-        );
-        // One preset is allowed a trail, and it is the one named for the
-        // marks: a slow tape where the question is which levels got eaten.
-        if bubbles.trail_length > 0.0 {
-            assert_eq!(
-                name, "consumption focus",
-                "'{name}' ships a trail; only the consumption preset may"
-            );
-        }
-        // Nothing ships a near-black consumption colour: over this canvas
-        // that mark is invisible, and over the heat map it is a hole.
-        if let Some([r, g, b]) = bubbles.front_color {
-            assert!(
-                u16::from(r) + u16::from(g) + u16::from(b) > 180,
-                "'{name}' paints its consumption mark almost black: {r},{g},{b}"
-            );
-        }
-    }
-}
-
-/// Every crypto market opens on "Crypto default", a copy of the BTC spot
-/// spheres the trader approved; the original stays so a saved look naming
-/// it still resolves. The two differ by name alone.
-#[test]
-fn the_crypto_default_is_the_btc_spot_spheres_under_its_own_name() {
-    let shipped = embedded();
-    let mut spot = shipped
-        .get("Binance BTC Spot spheres")
-        .expect("the BTC spot preset stays")
-        .clone();
-    spot.name = "Crypto default".to_owned();
-    assert_eq!(shipped.get("Crypto default"), Some(&spot));
 }
 
 #[test]
@@ -327,19 +255,24 @@ fn tape_only_is_a_persisted_preset_mode_with_an_unchanged_default() {
     let mut target = HeatmapConfig::default();
     restored.get("tape only").unwrap().apply_to(&mut target);
     assert!(target.live_lane.tape_only, "the mode survives application");
-    embedded().get("default").unwrap().apply_to(&mut target);
-    assert!(!target.live_lane.tape_only, "the default restores candles");
-    assert!(
-        !target.volume_dots.enabled,
-        "the default keeps legacy bubbles"
-    );
+    let shipped = embedded();
+    let other = shipped.get("Crypto default").unwrap();
+    other.apply_to(&mut target);
+    assert!(!target.live_lane.tape_only, "another look restores candles");
+    plain_look().apply_to(&mut target);
+    assert!(!target.volume_dots.enabled, "a look without dots has none");
+}
+
+/// A look as the compiled defaults draw it: no dots, no tape of its own.
+fn plain_look() -> BubblePreset {
+    BubblePreset::capture("plain", &HeatmapConfig::default())
 }
 
 /// The mini index preset opens the native tape beside the tick candles:
 /// the tape is built from execution time and price, and the candles keep
-/// their side of the divider. No other preset touches either switch.
+/// their side of the divider.
 #[test]
-fn the_mini_index_preset_opens_the_tape_without_changing_other_presets() {
+fn every_shipped_preset_opens_the_tape_beside_the_candles() {
     let presets = embedded();
     let mut config = HeatmapConfig::default();
     presets
@@ -352,20 +285,8 @@ fn the_mini_index_preset_opens_the_tape_without_changing_other_presets() {
     assert!(!config.tape_only());
     assert!(config.volume_dots.enabled);
     for preset in &presets.presets {
-        if !matches!(
-            preset.name.as_str(),
-            "mini index regions"
-                | "Crypto default"
-                | "Binance BTC Spot spheres"
-                | "Binance BTC perpetual spheres"
-        ) {
-            assert!(!preset.live_lane.tape_only, "{} keeps candles", preset.name);
-            assert!(
-                !preset.live_lane.native_tape,
-                "{} keeps its own tape",
-                preset.name
-            );
-        }
+        assert!(!preset.live_lane.tape_only, "{} keeps candles", preset.name);
+        assert!(preset.live_lane.native_tape, "{}", preset.name);
     }
     let mut target = HeatmapConfig::default();
     let mut file = BubblePresetFile::default();
@@ -376,10 +297,10 @@ fn the_mini_index_preset_opens_the_tape_without_changing_other_presets() {
         target.native_tape() && !target.tape_only(),
         "the mode survives"
     );
-    embedded().get("default").unwrap().apply_to(&mut target);
+    plain_look().apply_to(&mut target);
     assert!(
         !target.native_tape(),
-        "the default restores the ordinary tape"
+        "another look restores the ordinary tape"
     );
 }
 
@@ -592,7 +513,7 @@ fn a_save_writes_a_file_a_human_can_review() {
     // 0.7799999713897705) and every save turns into noise.
     let mut file = BubblePresetFile::default();
     file.upsert(BubblePreset {
-        name: "default".to_owned(),
+        name: "mine".to_owned(),
         palette: quantick_orderflow::config::theme::PaletteChoice::Inherited,
         tick_bubbles: None,
         cluster_ms: DEFAULT_BUBBLE_CLUSTER_MS,
@@ -610,7 +531,7 @@ fn a_save_writes_a_file_a_human_can_review() {
         },
         live_lane: LiveLaneStyle::default(),
     });
-    file.active = "default".to_owned();
+    file.active = "mine".to_owned();
 
     let text = render(&file).expect("render");
     assert!(
@@ -619,11 +540,11 @@ fn a_save_writes_a_file_a_human_can_review() {
     );
     assert!(text.contains("opacity = 0.9"), "floats stay short:\n{text}");
     assert!(
-        text.contains("front_length_scale = 0.618"),
+        text.contains("halo_strength = 0.1"),
         "floats stay short:\n{text}"
     );
     assert!(
-        !text.contains("0.61803398"),
+        !text.contains("0.10000000"),
         "no binary expansions:\n{text}"
     );
     assert!(

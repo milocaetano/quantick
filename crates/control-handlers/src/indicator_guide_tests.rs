@@ -1,12 +1,17 @@
 //! `indicator.guide.set` through the fake window.
 use super::*;
-use crate::indicator_host::IndicatorRefusal;
 use crate::test_support::{FakeAccess, FakeWindow};
+use quantick_control_wire::indicator_host::IndicatorRefusal;
 use serde_json::json;
 
 fn call(window: &mut FakeWindow, access: &mut FakeAccess) -> Result<Value, ControlError> {
     let input = json!({ "tab_id": "1", "pane_id": "2", "slot_id": "3", "enabled": true });
-    set(window, access, &FakeWindow::assistant(), &input)
+    crate::call::handler::<Set, FakeWindow, FakeAccess>()(
+        window,
+        access,
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 #[test]

@@ -1,19 +1,16 @@
 //! Bubble magnification over the pane owner's narrow port. One rule says
 //! which bubbles a pane may size; the pane's size sliders and
 //! `orderflow.bubbles.size.set` both ask it, so they cannot disagree.
+use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
-use crate::call::parse;
-use crate::ids::Invariant as _;
-use crate::wire::bubble_scale::{
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use quantick_control::{error::ControlError, id::PreconditionId, registry::RegistryError};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::bubble_scale::{
     BUBBLE_SCALE, BubbleScaleInput, BubbleScaleResult, BubbleScaleTarget,
     DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
 };
-use quantick_control::{
-    error::ControlError, id::PreconditionId, registry::RegistryError, wire::ActorContext,
-};
-use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
-use serde_json::Value;
+use quantick_control_wire::held::Invariant as _;
 
 /// What the bubble size rule reads about a pane.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -26,16 +23,6 @@ pub struct BubbleScalePane {
     pub tape_only: bool,
     /// The tape is on the canvas and draws its bubbles.
     pub tape_bubbles: bool,
-}
-
-/// What a header sample sizes.
-#[must_use]
-pub fn sample_target(sample: quantick_chart::pane_header::BubbleSample) -> BubbleScaleTarget {
-    use quantick_chart::pane_header::BubbleSample;
-    match sample {
-        BubbleSample::Candle => BubbleScaleTarget::Candle,
-        BubbleSample::Tape => BubbleScaleTarget::Tape,
-    }
 }
 
 impl BubbleScalePane {
@@ -135,52 +122,40 @@ pub trait BubbleScalePort {
     ) -> Result<(bool, f32), ControlError>;
 }
 
-pub fn register<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
+pub fn register<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<BubbleScaleInput, BubbleScaleResult>(&BUBBLE_SCALE),
-        set,
-    )
+    dock_call::<BubbleScale, H, A>(registry)
 }
 
-fn set<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: BubbleScaleInput = parse(input)?;
-    let scale = input.validated_scale()?;
-    answer(
-        host.addressed_pane(input.tab_id, input.pane_id)?,
-        input,
-        scale,
-    )
+/// `bubble_scale`: the call, run on the addressed pane.
+pub struct BubbleScale;
+
+impl<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized> Call<H> for BubbleScale {
+    type Input = BubbleScaleInput;
+    type Answer = BubbleScaleResult;
+    const SPEC: CallSpec = CallSpec::traced(BUBBLE_SCALE);
+
+    fn run<A: JournalAccess>(
+        input: BubbleScaleInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<BubbleScaleResult, ControlError> {
+        let scale = input.validated_scale()?;
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        apply_pane(pane, input, scale)
+    }
 }
 
-/// The rule, then the pane's gain, for an input whose scale is in range.
-fn answer<P: BubbleScalePort + ?Sized>(
+fn apply_pane<P: BubbleScalePort + ?Sized>(
     pane: &mut P,
     input: BubbleScaleInput,
     scale: f32,
-) -> Result<Value, ControlError> {
+) -> Result<BubbleScaleResult, ControlError> {
     pane.bubble_scale_pane()?.admit(input.target)?;
     let (changed, kept) = pane.set_bubble_scale(input.target, scale)?;
-    crate::call::answer(&input.result(kept, changed)?)
+    input.result(kept, changed)
 }
-
-use quantick_operability::{Mapping, Source, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "orderflow.bubbles.size.set",
-    title: "Adjust Tape and tick-chart bubble size independently",
-    reach: "drag a sample bubble on the flow pane's header; double-click it for 1x",
-    keys: &[(
-        Source::Authored,
-        "independent sample bubbles appear while their bubble display is active",
-    )],
-    mapping: Mapping::Capabilities(&["orderflow.bubbles.size.set"]),
-}];
 
 #[cfg(test)]
 #[path = "bubble_scale_tests.rs"]

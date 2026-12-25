@@ -1,15 +1,6 @@
 use super::*;
-use crate::panel_test_support::{ShowInRoot as _, TestPass as _};
-
-fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
-    egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers,
-    }
-}
+use crate::event_test_support::key_press_with;
+use crate::panel_test_support::TestPass as _;
 
 /// egui 0.38 reports a lost focus on two passes. The ratio field resets its
 /// buffer to the old ratio on the first, so reading the second as a commit
@@ -24,14 +15,12 @@ fn a_committed_ratio_is_not_reverted_on_the_pass_after() {
             events,
             ..Default::default()
         };
-        let _ = ctx.test_pass(input, |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                LevelList {
-                    payload: &mut *payload,
-                    earlier_edit: false,
-                }
-                .show(ui);
-            });
+        let _ = ctx.panel_pass(input, |ui| {
+            LevelList {
+                payload: &mut *payload,
+                earlier_edit: false,
+            }
+            .show(ui);
         });
     };
     pass(&mut payload, Vec::new());
@@ -43,7 +32,7 @@ fn a_committed_ratio_is_not_reverted_on_the_pass_after() {
         }
         pass(
             &mut payload,
-            vec![key(egui::Key::Tab, egui::Modifiers::NONE)],
+            vec![key_press_with(egui::Key::Tab, egui::Modifiers::NONE)],
         );
         pass(&mut payload, Vec::new());
     }
@@ -53,12 +42,12 @@ fn a_committed_ratio_is_not_reverted_on_the_pass_after() {
     assert!(egui::TextEdit::load_state(&ctx, field).is_some());
     pass(
         &mut payload,
-        vec![key(egui::Key::A, egui::Modifiers::COMMAND)],
+        vec![key_press_with(egui::Key::A, egui::Modifiers::COMMAND)],
     );
     pass(&mut payload, vec![egui::Event::Text("0.7".into())]);
     pass(
         &mut payload,
-        vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        vec![key_press_with(egui::Key::Enter, egui::Modifiers::NONE)],
     );
     assert_eq!(payload.levels[0].ratio, 0.7);
     for _ in 0..3 {

@@ -13,13 +13,12 @@
 use crate::error::SessionError;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::geometry::PixelRect;
-use quantick_chart::state::{BarConfiguration, BarKind};
+use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_drawings::DrawingId;
 use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction};
+use quantick_drawings::{DrawingBand, DrawingId};
 use quantick_engine::DealSample;
-use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_engine::bar_selection::{
     BarInputAvailability, SelectionCommand, SelectionEffect, SelectionError,
 };
@@ -45,6 +44,15 @@ pub trait StackPane {
     fn core_mut(&mut self) -> &mut PaneCore<Self::Threads, Self::Flow>;
 }
 
+/// Where the last frame drew a pane's chart.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawnChart {
+    /// The chart, without its axes and the live lane.
+    pub area: PixelRect,
+    /// Where the candles ended: the lane's divider, or a closed tape's rail.
+    pub candles_right: Option<f32>,
+}
+
 /// A pane a tab holds: its core, plus what the tab builds, resets and reads
 /// on the window's side of it, where the framing the draw measured and the
 /// owners of the layer switches live.
@@ -67,8 +75,22 @@ pub trait TabPane: StackPane + Sized {
     fn visible_slots(&self) -> Option<(usize, usize)>;
     /// Where the last frame drew the pane; `None` while it is off screen.
     fn drawn_area(&self) -> Option<PixelRect>;
+    /// Where the last frame drew the chart inside the pane; `None` before it laid the chart out.
+    fn drawn_chart(&self) -> Option<DrawnChart>;
+    /// The `(low, high)` price range the last auto fit chose; `None` before
+    /// a fit. Apart from [`Self::drawn_chart`], whose chart area it does not wait for.
+    fn auto_range(&self) -> Option<(f64, f64)>;
     /// Drop the lane divider the last frame placed, for a series rebuilt from nothing.
     fn forget_lane_divider(&mut self);
+    /// Refit the price axis when the pane entered another axis mode (tape or
+    /// candles, tape only or not), forgetting the fit the last frame chose.
+    fn sync_price_axis_mode(&mut self);
+    /// Put the candles' time axis, or with `tape` the tape's, back where it
+    /// opened; `false`, and nothing moves, while the last frame laid out no such axis.
+    fn reset_time_axis(&mut self, tape: bool) -> bool;
+    /// Why the last frame's carve takes no anchor on `band`, when it collapsed
+    /// that band; `None` otherwise, the shared rule then deciding.
+    fn carved_band_refusal(&self, band: &DrawingBand) -> Option<&'static str>;
     /// Restore the layer switches in `states` as the trader's own.
     fn apply_layer_states(&mut self, states: &BTreeMap<ChartLayer, bool>);
     /// Open with the inheritable switches `from` shows under `style`, as
@@ -198,25 +220,6 @@ impl<'a, P: StackPane> PaneStack<'a, P> {
         if let Some(pane) = strategies.existing_mut(core.id) {
             pane.sweep_orphans(|id| core.drawings.index_of(id).is_some());
         }
-    }
-
-    /// The `trades` rule the pane at `index` switches to: the one its
-    /// selector retained, or the registry default where no pane is.
-    #[must_use]
-    pub fn trades_spec(self, index: PaneIndex) -> BarConfiguration {
-        self.pane_at(index).map_or_else(
-            || {
-                #[allow(
-                    clippy::expect_used,
-                    reason = "`trades` is a built-in bar kind, registered at startup"
-                )]
-                BUILTIN_BARS
-                    .find(BarKind::Trades.as_ref())
-                    .expect("registered trades")
-                    .default_config()
-            },
-            |pane| *pane.core().spec.retained(BarKind::Trades),
-        )
     }
 
     /// Every pane as the session reads it, flow first: the order an
@@ -355,8 +358,10 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
             else {
                 continue;
             };
-            if interaction.begin_gesture {
-                self.owner_core(owner).drawings.begin_gesture();
+            if interaction.begin_gesture
+                && let Some(core) = self.owner_core(owner)
+            {
+                core.drawings.begin_gesture();
             }
             if let Some(edit) = interaction.edit {
                 if matches!(edit, SharedEdit::Select(_))
@@ -364,10 +369,14 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
                 {
                     pane.core_mut().drawings.select(None);
                 }
-                self.owner_core(owner).shared_marks_mut().apply_edit(edit);
+                if let Some(core) = self.owner_core(owner) {
+                    core.shared_marks_mut().apply_edit(edit);
+                }
             }
-            if interaction.commit_gesture {
-                self.owner_core(owner).drawings.commit_gesture();
+            if interaction.commit_gesture
+                && let Some(core) = self.owner_core(owner)
+            {
+                core.drawings.commit_gesture();
             }
         }
     }
@@ -385,13 +394,10 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
     }
 
     /// The core of the pane at `owner`, which the caller checked is there.
-    fn owner_core(&mut self, owner: PaneIndex) -> &mut PaneCore<P::Threads, P::Flow> {
-        let pane = self.reborrow().pane_at_mut(owner);
-        #[allow(
-            clippy::expect_used,
-            reason = "the caller checked the owner is on this stack"
-        )]
-        pane.expect("owner checked above").core_mut()
+    fn owner_core(&mut self, owner: PaneIndex) -> Option<&mut PaneCore<P::Threads, P::Flow>> {
+        self.reborrow()
+            .pane_at_mut(owner)
+            .map(|pane| pane.core_mut())
     }
 
     /// The stack, lent again for a call that consumes it.
@@ -486,8 +492,8 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
 
     /// Select `spec` on the pane at `index` against what the feed offers and
     /// what the pane's readings hold: the rule to recut on, or `None` when no
-    /// pane is there or the series already cuts by it. The toolbar, the REC
-    /// popover and the control plane all select through here.
+    /// pane is there or the series already cuts by it. The toolbar and the
+    /// control plane both select through here.
     ///
     /// # Errors
     /// The selector's refusal: a rule that does not configure, or one whose

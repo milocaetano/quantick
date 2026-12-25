@@ -24,7 +24,9 @@ fn state(launch: ControlLaunch, access: crate::control::ControlAccess) -> Contro
     state
 }
 
-fn prepare(state: &mut ControlState) -> Option<quantick_control_host::launch::EvidenceCapture> {
+fn prepare(
+    state: &mut ControlState,
+) -> Option<quantick_shell_runtime::control_hosting::launch::EvidenceCapture> {
     let access = state
         .control_access
         .take()
@@ -36,7 +38,7 @@ fn prepare(state: &mut ControlState) -> Option<quantick_control_host::launch::Ev
 
 #[test]
 fn evidence_reexpands_current_grants_and_keeps_its_lifetime_wait_count() {
-    let mut access = crate::control::ControlAccess::new();
+    let mut access = crate::control::new_access();
     access
         .configure_scopes("all-reads,observe.evidence,observe.screenshot")
         .unwrap();
@@ -93,7 +95,7 @@ fn evidence_reexpands_current_grants_and_keeps_its_lifetime_wait_count() {
 fn screenshot_permission_is_checked_before_waiting() {
     let mut state = state(
         launch(&[("QUANTICK_CONTROL_EVIDENCE", "all,screenshot")]),
-        crate::control::ControlAccess::new(),
+        crate::control::new_access(),
     );
     let capture = prepare(&mut state).unwrap();
     assert!(capture.screenshot_not_granted);
@@ -124,7 +126,7 @@ fn local_launch_panel_requires_the_current_host_and_opens_before_scope_refusal()
     };
     state.apply_launch(input(), &mut surfaces.access_panel);
     assert!(!surfaces.access_panel.model_state.open);
-    state.control_access = Some(crate::control::ControlAccess::new());
+    state.control_access = Some(crate::control::new_access());
     assert!(
         !surfaces.access_panel.model_state.open,
         "no deferred accepted-open flag survives an absent host"

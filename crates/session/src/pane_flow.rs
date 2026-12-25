@@ -11,6 +11,8 @@ use std::cell::RefCell;
 
 use quantick_backpressure::progress::ProgressSnapshot;
 use quantick_backpressure::worker::WorkerThreads;
+use quantick_chart::flow_geometry::FlowWindow;
+use quantick_chart::price_axis_fit::window_slices;
 use quantick_chart::{connection_state::Link, state::ChartState};
 use quantick_engine::{Bar, Trade};
 use quantick_orderbook::DepthEvent;
@@ -21,8 +23,8 @@ use quantick_orderflow::pane_tape::PaneTape;
 use quantick_orderflow::projection::flow_tape::{FlowSession, FlowThread};
 use quantick_orderflow::projection::{RebuildThread, TapeRebuilds};
 use quantick_orderflow::{
-    BubbleScaleTarget, HeatmapConfig, LaneView, LaneWindow, LiveLaneStyle, lane_window_pick,
-    reserved_span_ms,
+    BubbleScaleTarget, HeatColours, HeatmapConfig, LaneSide, LaneView, LaneWindow, LiveLaneStyle,
+    lane_window_pick, reserved_span_ms,
 };
 use quantick_stores::StoreError;
 use quantick_stores::bubble_asset_store::{AssetBinding, SaveSwitch};
@@ -31,9 +33,13 @@ use quantick_stores::bubble_look::{BubbleLook, LoadedPresets};
 use quantick_stores::bubble_presets::BubblePresetFile;
 use rust_decimal::Decimal;
 
+mod bar_book;
 mod doors;
 mod frame;
+mod hidden;
+mod outgoing;
 mod panel;
+mod revive;
 pub use panel::PanelEdit;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -46,8 +52,13 @@ mod tests;
 pub struct VisibleBarTimeline<'a> {
     revision: u64,
     first_bar_index: usize,
+    /// The most slots a window of the view's zoom spans
+    /// ([`FlowWindow::zoom_slots`]); zero when no window says.
+    zoom_slots: usize,
     closed: &'a [Bar],
     partial: Option<&'a Bar>,
+    /// Where the bar after the last one opens, none past the newest.
+    next_open_ms: Option<i64>,
 }
 
 impl<'a> VisibleBarTimeline<'a> {
@@ -61,9 +72,42 @@ impl<'a> VisibleBarTimeline<'a> {
         Self {
             revision,
             first_bar_index,
+            zoom_slots: 0,
             closed,
             partial,
+            next_open_ms: None,
         }
+    }
+
+    /// The bars `window` projects ([`FlowWindow::projected`]) of the venue
+    /// prefix, closed bars and forming bar in `series`, at `revision`.
+    #[must_use]
+    pub fn of_window(
+        revision: u64,
+        window: &FlowWindow,
+        series: (&'a [Bar], &'a [Bar], Option<&'a Bar>),
+    ) -> Self {
+        let (_, closed, partial) = window_slices(series, window.projected);
+        let end = window.projected.1;
+        let (_, after, forming) = window_slices(series, (end, end + 1));
+        Self {
+            zoom_slots: window.zoom_slots,
+            next_open_ms: after.first().or(forming).map(|bar| bar.open_time),
+            ..Self::new(revision, window.first_state_slot, closed, partial)
+        }
+    }
+
+    /// The closed bars, the last one up to the next one's open, as every bar
+    /// before it: a bar keeps its heat when the view's edge crosses it. A next
+    /// bar that opens no later, a late print's, leaves the last its own close.
+    fn closed_bars(&self) -> Vec<Bar> {
+        let mut closed = self.closed.to_vec();
+        if let (Some(last), Some(next_ms)) = (closed.last_mut(), self.next_open_ms)
+            && next_ms > last.open_time
+        {
+            last.close_time = next_ms;
+        }
+        closed
     }
 }
 
@@ -92,8 +136,12 @@ macro_rules! orderflow_pane {
             /// `price_grouping` (auto-base can rewrite it); the mirror adopts
             /// engine changes through [`OrderflowPane::sync_published`].
             $vis config: HeatmapConfig,
+            /// The profile the app config reads this asset in, for the trader
+            /// who chose no colours.
+            pub(crate) declared_heat: quantick_orderflow::HeatProfile,
             /// The book thread: commands in, publications out.
             $vis worker: BookWorker,
+            pub(crate) revival: revive::Revival,
             $vis published: BookPublished,
             /// The capture bucket the engine chose last, a change staged until
             /// the feed answers, and the panel's draft of it.
@@ -121,15 +169,42 @@ macro_rules! orderflow_pane {
             $vis tape_dots: RefCell<quantick_orderflow::projection::TapeDotMemory>,
             /// The tape's reconciliations too large for a frame, run beside it.
             pub(crate) tape_rebuilds: RefCell<TapeRebuilds<RebuildThread<T>>>,
-            /// Where the tape's right edge is held, and the frozen past it draws.
+            /// Where the tape's right edge is held.
             pub(crate) tape_end: quantick_orderflow::tape_view::TapeEnd,
-            $vis past_dots: RefCell<quantick_orderflow::projection::PastTapeMemory>,
+            /// Counts its moves by the trader or a call, not by retention.
+            pub(crate) tape_end_moves: u32,
             pub(crate) past_heat: RefCell<quantick_orderflow::projection::PlacedPastHeat>,
+            /// The tape's last dots, carried while a held tape moves.
+            pub(crate) tape_motion: RefCell<quantick_orderflow::projection::MovingTape>,
+            /// The tape a change of look replaced, until the new one is there.
+            pub(crate) outgoing: Option<outgoing::Replaced>,
+            /// The style the tape was last painted in.
+            pub(crate) tape_style: RefCell<Option<quantick_orderflow::config::theme::OrderflowRenderStyle>>,
+            /// This frame's bubbles as the depth pass placed them, kept for its
+            /// bubble pass, under the address of the frame they were placed for.
+            pub(crate) placed: RefCell<Option<(usize, quantick_chart::flow_scene::bubbles::PaintedBubbles)>>,
+            /// The price axis the last depth pass painted the book on, so the
+            /// pointer reads its rows where they were painted.
+            pub(crate) painted_axis: std::cell::Cell<Option<(f64, f64)>>,
+            /// What the pane keeps on screen until its replacement is there.
+            pub(crate) kept: quantick_orderflow::kept_screen::KeptScreen,
+            /// Whether each side showed depth-only marks last frame.
+            pub(crate) depth_only_zoom: quantick_chart::flow_scene::liquidity_events::DepthOnlyZoom,
+            /// How far the best bid and ask lines have faded in.
+            pub(crate) bbo_fade: quantick_chart::flow_scene::bbo_lines::BboFade,
+            /// The colours the current book's strip had last frame.
+            pub(crate) strip_glide: quantick_chart::flow_scene::strip_glide::StripGlide,
             /// The lane divider's drag in progress, from press to release.
             pub(crate) lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
             /// The live strip's width left of the divider, as the pane's last
             /// frame carved it.
             pub trail_strip_px: f32,
+            /// The venue bars before the first state bar, as the pane's last
+            /// frame counted them: no book was recorded under them.
+            pub prefix_len: usize,
+            pub(crate) stage_timings: RefCell<quantick_orderflow::frame_stages::FrameStageTimings>,
+            /// `(from_ms, to_ms)` of the tab's feed gaps, which the tape marks.
+            pub(crate) feed_gaps: Vec<(i64, i64)>,
         }
     };
 }
@@ -151,7 +226,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             flow_execution: Default::default(),
             flow_paint: Default::default(),
             worker,
+            revival: Default::default(),
             symbol: symbol.into(),
+            declared_heat: config.heat_profile,
             config,
             settings_panel: Default::default(),
             published: BookPublished::initial(),
@@ -165,14 +242,28 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_dots: Default::default(),
             tape_rebuilds: Default::default(),
             tape_end: Default::default(),
-            past_dots: Default::default(),
+            tape_end_moves: 0,
             past_heat: Default::default(),
+            tape_motion: Default::default(),
+            outgoing: None,
+            tape_style: Default::default(),
+            placed: Default::default(),
+            painted_axis: Default::default(),
+            kept: Default::default(),
+            depth_only_zoom: Default::default(),
+            bbo_fade: Default::default(),
+            strip_glide: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
+            prefix_len: 0,
+            stage_timings: Default::default(),
+            feed_gaps: Vec::new(),
         }
     }
 
-    /// The book publication this frame mirrors, for the painters.
+    /// The book publication this frame mirrors, for the painters. It does not synchronize with the
+    /// worker, so a control capture reads the frame the user saw and one scope cannot advance
+    /// another underneath it.
     #[must_use]
     pub fn published(&self) -> &BookPublished {
         &self.published
@@ -187,31 +278,18 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// The frame the chart most recently painted ([`PaneTape::drawn`]).
     #[must_use]
     pub fn drawn_frame(&self) -> Option<&std::sync::Arc<VisibleOrderflow>> {
-        self.pane_tape.drawn(self.published.frame.as_ref())
-    }
-
-    /// The volume-dot rungs in use, for the bubble painter's sizing.
-    #[must_use]
-    pub fn dot_rungs(&self) -> &quantick_orderflow::DotRungMemory {
-        &self.dot_rungs
+        let published = self.published.frame_of(LaneSide::Trail);
+        (self.pane_tape).drawn(published.or_else(|| self.kept.standing_in()))
     }
 
     /// The tape's memories the bubble painter places prints through: its
-    /// dots, its rebuilds and its held past, shared with [`Self::project_visible`].
+    /// dots, live and held, and its rebuilds, shared with [`Self::project_visible`].
     #[must_use]
     pub fn tape_memories(&self) -> TapeMemories<'_, T> {
-        (&self.tape_dots, &self.tape_rebuilds, &self.past_dots)
+        (&self.tape_dots, &self.tape_rebuilds)
     }
-    /// The health mirror already used by the last application frame. Unlike [`Self::health`] it
-    /// does not synchronize with the worker, so a control capture reads the frame the user saw and
-    /// one scope cannot advance another underneath it.
-    #[must_use]
-    pub fn cached_health(&self) -> &OrderflowHealth {
-        &self.published.health
-    }
-
-    /// The live lane's right edge as the last application frame published it, under the same
-    /// no-sync contract as [`Self::cached_health`]. `None` when no flow layer is drawn: a chart
+    /// The live lane's right edge as the last application frame published it, under the no-sync
+    /// contract of [`Self::published`]. `None` when no flow layer is drawn: a chart
     /// with no lane has no edge to report.
     #[must_use]
     pub fn cached_live_end_ms(&self) -> Option<i64> {
@@ -234,11 +312,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let held_past = self
             .tape_end
             .past_ms()
-            .and(self.published.past_tape.as_deref());
+            .and(self.last_past().map(|past| &**past));
         self.pane_tape.price_range(
             &self.config,
             held_past,
-            self.published.frame.as_deref(),
+            self.last_frame().map(|frame| &**frame),
             |now_ms, window_ms| {
                 self.tape_rebuilds
                     .borrow()
@@ -256,7 +334,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Pull the newest worker snapshot into this frame's mirror. Cheap: one
     /// mutex lock and a small clone (frames are shared through `Arc`).
     pub fn sync_published(&mut self) {
+        self.revive_worker();
         self.published = self.pane_tape.admit(self.worker.publication());
+        self.show_fallen_worker();
         let base = self.published.base_price_grouping;
         self.capture_grouping.adopt(base, &mut self.config);
     }
@@ -265,6 +345,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// The UI mirror can lag while its consumers are hidden. Reading through here keeps
     /// profile and footprint rows from depending on a diagnostics log having run.
     pub fn capture_grouping_now(&mut self) -> Decimal {
+        self.revive_worker();
         let base = self.worker.published_base_grouping();
         // The mirror adopts the same base as every drawing consumer.
         self.published.base_price_grouping = base;
@@ -304,7 +385,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let before = self.config.clone();
         let changed = edit(&mut self.config.live_lane);
         if changed {
-            self.commit_lane_switch(before);
+            self.commit_config_changes(before);
         }
         changed
     }
@@ -343,20 +424,18 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         )
     }
 
-    fn commit_lane_switch(&mut self, before: HeatmapConfig) {
-        if !self.config.depth_visible_anywhere() {
-            // Drop the local frame immediately; the worker clears its own.
-            self.published.frame = None;
-        }
-        self.commit_config_changes(before);
-    }
-
     /// The band's width on a canvas this wide, zero when the tape is off. The number the tape
     /// switch reaches the canvas through, and the one [`Self::live_lane`] reports when there is a
     /// live edge to anchor the band on.
     #[must_use]
     pub fn lane_width_px(&self, chart_width: f32) -> f32 {
         self.config.live_lane.resolved_width_px(chart_width)
+    }
+
+    /// What the pane's last frame carved and counted: the live strip's
+    /// width left of the divider, and the venue bars before the first state bar.
+    pub fn set_slice_marks(&mut self, trail_strip_px: f32, prefix_len: usize) {
+        (self.trail_strip_px, self.prefix_len) = (trail_strip_px, prefix_len);
     }
 
     /// State that a surface other than the bubbles (the live strip beside the price axis) reads the
@@ -370,6 +449,24 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let before = self.config.clone();
         self.config.projection_demand = wanted;
         self.commit_config_changes(before);
+    }
+
+    /// State the heat profile the pane's asset reads in, from the app config's
+    /// `symbol_heat_profiles`, which the colours the trader chose outrank.
+    /// The tab says it every frame; only a change reaches the book worker.
+    pub fn set_heat_profile(&mut self, profile: quantick_orderflow::HeatProfile) {
+        if self.declared_heat == profile {
+            return;
+        }
+        self.declared_heat = profile;
+        self.apply_config(self.config.clone());
+    }
+
+    /// The profile in force: the colours chosen for the asset, else the
+    /// declared one, whatever a draft or a worn look carried in.
+    fn resolve_heat_profile(&mut self) {
+        let chosen = self.config.heat_colours.map(HeatColours::profile);
+        self.config.heat_profile = chosen.unwrap_or(self.declared_heat);
     }
 
     /// Latest exchange timestamp for which live book state is known, while the
@@ -413,7 +510,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             .drag_lane_divider(&mut self.lane_drag, delta_px, chart_width);
         // The width is navigation; a view is a setting.
         if moved {
-            self.commit_lane_switch(before);
+            self.commit_config_changes(before);
         } else {
             self.apply_config(before);
         }
@@ -486,7 +583,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// FLOW's execution is running, so its opening-scale preference applies.
     #[must_use]
     pub fn flow_execution_active(&self) -> bool {
-        FlowSession::<FlowThread<T>>::active(&self.config)
+        FlowSession::<FlowThread<T>>::active(self.flow_config())
     }
 
     #[must_use]
@@ -550,8 +647,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// provider task only after the new feed handle is installed.
     pub fn reset_for_symbol(&mut self, symbol: impl Into<String>) {
         self.reset_flow_executions();
+        self.kept
+            .clear(quantick_orderflow::kept_screen::Cleared::AnotherMarket);
+        self.tape_motion.get_mut().clear();
         self.symbol = symbol.into();
         self.pane_tape.reset_clock();
+        self.revival = Default::default();
         self.config.enabled = false;
         // A hold and a hand's stand-down are about the market being left. Here and not
         // in a preset's `apply_to`, which keeps them: a look chosen mid-spell is no
@@ -580,10 +681,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             return;
         }
         self.config.enabled = enabled;
-        if !enabled {
-            // Drop the local frame immediately; the worker clears its own.
-            self.published.frame = None;
-        }
         self.worker.send(BookCommand::SetEnabled {
             enabled,
             generation_floor,
@@ -630,9 +727,31 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         );
     }
 
+    /// Record a backfill's prints for the aggression overlay, in one worker command: the
+    /// worker publishes them on its next rebuild, so a day of history never sits in the
+    /// same-frame overlay the live prints use.
+    pub fn record_history(&mut self, trades: &[Trade]) {
+        if !self.config.records_prints() || trades.is_empty() {
+            return;
+        }
+        self.revive_worker();
+        let pending = self.pane_tape.pending_mut();
+        for trade in trades {
+            pending.observe_opening_burst(trade.timestamp_ms);
+        }
+        self.worker
+            .send(BookCommand::HistoryTrades(trades.to_vec()));
+    }
+
     /// Record a factual aggregate trade for the aggression overlay.
     pub fn record_trade(&mut self, trade: &Trade) {
-        if !self.config.any_layer_enabled() || self.starved_at(trade.timestamp_ms) {
+        if !self.config.records_prints() || self.starved_at(trade.timestamp_ms) {
+            return;
+        }
+        self.revive_worker();
+        if !self.config.any_layer_enabled() {
+            // Only a script reads it: recorded, never drawn.
+            self.worker.send(BookCommand::Trade(trade.clone()));
             return;
         }
         self.pane_tape
@@ -704,6 +823,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Generation and symbol filtering happen engine-side; only an accepted
     /// timestamped event becomes a latency observation.
     pub fn handle_depth_event_at(&mut self, event: DepthEvent, received_at_ms: i64) {
+        // A hidden tab reads no publication, and records all the same.
+        self.revive_worker();
         self.worker.send(BookCommand::Depth {
             event,
             received_at_ms,
@@ -731,19 +852,17 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.config.depth_visible() && self.published.status.is_syncing()
     }
 
-    /// The book as the connection state reads it: off when nobody asked to see it.
+    /// The book as the connection state reads it: off when nobody asked to
+    /// see it, unless its worker stays down, which stops the bubbles too.
     #[must_use]
     pub fn connection_book(&self) -> quantick_chart::connection_state::Book {
-        let drawn = self.config.depth_visible();
+        let drawn = self.config.depth_visible() || self.revival.gave_up;
         quantick_chart::connection_state::Book::when_drawn(drawn, &self.published.status)
     }
 
     /// A setting changed: the asset on screen files it at the next frame.
     pub fn commit_config_changes(&mut self, before: HeatmapConfig) -> bool {
-        if quantick_chart::orderflow_layers::drops_frame(&before, &self.config) {
-            // Drop the local frame immediately; the worker clears its own.
-            self.published.frame = None;
-        }
+        self.resolve_heat_profile();
         self.look.note_config_change(&before, &self.config);
         self.apply_config(before)
     }
@@ -770,18 +889,24 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// The same without a setting: a gesture, or an asset's settings worn.
     fn apply_config(&mut self, before: HeatmapConfig) -> bool {
+        self.resolve_heat_profile();
         self.config.sanitize();
         let Some(commit) = ConfigCommit::between(&before, &self.config) else {
             return false;
         };
-        if commit.regroups_tape {
+        if commit.restarts_tape {
+            self.restart_tape(&before);
+        } else if commit.regroups_tape {
             self.tape_rebuilds
                 .get_mut()
                 .start_over(self.tape_dots.get_mut());
-            self.past_dots.get_mut().clear();
         }
-        if commit.restarts_tape {
-            self.reset_pending_tape();
+        // Carried dots stay the answer through a change of the lane's window
+        // or the heat's colours alone, else until others are drawn.
+        let mut windowed = before.in_colours_of(&self.config);
+        windowed.live_lane.window = self.config.live_lane.window;
+        if windowed != self.config {
+            self.tape_motion.get_mut().restyle();
         }
         self.capture_grouping.take(commit.grouping);
         self.worker.send(BookCommand::ApplyVisualConfig(Box::new(
@@ -856,28 +981,25 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.look.set_save_changes(on)
     }
 
-    /// Start the same-frame tape over: its prints, their dots and its held
-    /// end go, and the worker hears the new epoch.
+    /// Another source: the tape goes at once, its held end and the one it
+    /// replaces with it, and the worker hears the new epoch.
     pub fn reset_pending_tape(&mut self) {
-        self.tape_dots.get_mut().clear();
-        self.tape_rebuilds.get_mut().discard();
-        self.past_dots.get_mut().clear();
+        *self.past_heat.get_mut() = Default::default();
+        self.outgoing = None;
         self.set_tape_end(quantick_orderflow::tape_view::TapeEnd::Live);
         let epoch = self.pane_tape.reset();
-        self.published.frame = None;
-        self.worker.send(BookCommand::TapeEpoch(epoch));
+        self.forget_tape(epoch);
     }
 
     pub fn apply_named_preset_with(
         &mut self,
         name: &str,
-        spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> Result<bool, StoreError> {
         let before = self.config.clone();
-        let changed =
-            self.look
-                .apply_named_preset_with(name, &mut self.config, spheres, appearance)?;
+        let changed = self
+            .look
+            .apply_named_preset_with(name, &mut self.config, appearance)?;
         if changed {
             self.commit_config_changes(before);
         }
@@ -946,54 +1068,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 pub type TapeMemories<'a, T> = (
     &'a RefCell<quantick_orderflow::projection::TapeDotMemory>,
     &'a RefCell<TapeRebuilds<RebuildThread<T>>>,
-    &'a RefCell<quantick_orderflow::projection::PastTapeMemory>,
 );
 
 /// Shortcuts and doors for app's controller tests.
 #[cfg(any(test, feature = "test-support"))]
 impl<T: WorkerThreads> OrderflowPane<T> {
-    /// Whether the aggression layer is on over the candles. Independent of the
-    /// depth map: it reads the trade stream the chart already consumes.
-    #[must_use]
-    pub fn bubbles_enabled(&self) -> bool {
-        self.config.show_aggressions
-    }
-
-    /// Whether the tape is on the canvas at all.
-    #[must_use]
-    pub fn lane_enabled(&self) -> bool {
-        self.config.lane_enabled()
-    }
-
-    /// The candles' depth switch alone, whatever capture lets through it. [`Self::depth_visible`]
-    /// answers "is it drawn" (renderer); this answers "did anyone ask for it" (persistence). On a
-    /// source with no book the map is undrawn however the switch stands, and saving that as the
-    /// trader's answer would outrank the shipped default on every market. The rule
-    /// [`quantick_chart::orderflow_layers::write_switch`] uses.
-    #[must_use]
-    pub fn depth_switched_on(&self) -> bool {
-        self.config.show_depth
-    }
-
-    /// Whether aggression bubbles are switched on for the tape.
-    #[cfg(test)]
-    #[must_use]
-    pub fn lane_bubbles_enabled(&self) -> bool {
-        self.config.lane_aggressions_visible()
-    }
-
-    /// Whether the canvas's compact visual key is drawn.
-    #[must_use]
-    pub fn legend_visible(&self) -> bool {
-        self.config.show_legend
-    }
-
-    /// The last capture bucket adopted into the UI mirror.
-    #[must_use]
-    pub fn base_capture_grouping(&self) -> Decimal {
-        self.published.base_price_grouping
-    }
-
     /// Deterministic shorthand for tests that do not inspect arrival latency.
     pub fn handle_depth_event(&mut self, event: DepthEvent) {
         let received_at_ms = match &event {
@@ -1005,28 +1084,17 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     #[cfg(test)]
-    pub fn apply_named_preset(&mut self, name: &str, spheres: bool) -> Result<bool, StoreError> {
+    pub fn apply_named_preset(&mut self, name: &str) -> Result<bool, StoreError> {
         self.apply_named_preset_with(
             name,
-            spheres,
             &quantick_appearance::ResolvedTheme::bundled_dark().orderflow,
         )
     }
 
     /// The whole-look pick as the settings picker makes it
     /// ([`BubbleLook::apply_preset`]).
-    pub fn apply_preset(&mut self, name: &str, spheres: bool) -> bool {
-        self.look.apply_preset(name, &mut self.config, spheres)
-    }
-
-    /// Name of the preset the panel currently wears.
-    pub fn active_preset_for_test(&self) -> &str {
-        self.look.look_name()
-    }
-
-    /// Read-only view of the heatmap config, for app-level assertions.
-    pub fn config_for_test(&self) -> &HeatmapConfig {
-        &self.config
+    pub fn apply_preset(&mut self, name: &str) -> bool {
+        self.look.apply_preset(name, &mut self.config)
     }
 
     pub fn stage_capture_grouping_for_test(&mut self, grouping: Decimal) -> bool {

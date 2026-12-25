@@ -1,15 +1,17 @@
 //! The `APP_HEALTH_SUMMARY` line, the warnings its figures call for, and
-//! `CANDLE_STYLE_CHANGED`.
+//! `CANDLE_STYLE_CHANGED`; the live envelope observed over the window's
+//! panes, and the `APP_WORKER_PROGRESS` line each worker writes.
 //!
-//! Contract: `app` reads the window into a [`HealthReading`] at summary
+//! Contract: `ui-egui` reads the window into a [`HealthReading`] at summary
 //! cadence; this module decides what the line says and which thresholds are
 //! breached. The field names, their order and the `quantick::app` target are
 //! read by name by `tools/live_envelope/frame_timing.py`,
-//! `tools/stress/replay_stress.py` and app's layer_control and
+//! `tools/stress/replay_stress.py` and `ui-egui`'s layer_control and
 //! worker_progress tests; `tests/health_summary_fields.rs` pins them.
 //! Thresholds arrive as figures, so the chart never depends on the feed.
 
-use quantick_backpressure::envelope::watch::EnvelopeReading;
+use quantick_backpressure::envelope::watch::{EnvelopeReading, EnvelopeWatch, rate_class};
+use quantick_backpressure::progress::ProgressSnapshot;
 use quantick_chart_interaction::frame_stats::FrameStats;
 use quantick_orderflow::TapeAge;
 use quantick_orderflow::engine::OrderflowHealth;
@@ -367,6 +369,83 @@ pub fn emit_style_changed(style: &ChartStyle, revision: u64, applied_preset: Opt
         action = "redraw_only",
         "candle appearance changed"
     );
+}
+
+/// One pane's share of the live envelope: who it is, its workers' progress
+/// by kind, and the tape it retains.
+pub struct EnvelopePane<W> {
+    pub tab: u64,
+    pub pane: u64,
+    pub workers: W,
+    pub retained_trades: usize,
+    pub retained_bars: usize,
+}
+
+/// The live envelope, observed at summary cadence, and its warnings, said
+/// once per event.
+///
+/// Window-wide on purpose. The rest of the summary speaks for the active
+/// tab, but an overflow in a background tab's pane is an overflow all the
+/// same, so every queue figure sums, and the retained tape maxes, over every
+/// pane of every tab. The one exception is the depth rate the live-rate class
+/// reads, which is the active tab's.
+#[derive(Default)]
+pub struct LiveEnvelope {
+    watch: EnvelopeWatch,
+}
+
+impl LiveEnvelope {
+    /// Sum every pane's workers, keep the pane retaining the most tape, and
+    /// classify the measured rates.
+    #[must_use]
+    pub fn observe<W>(
+        window_trades_per_s: f64,
+        active_depth_per_s: f64,
+        panes: impl IntoIterator<Item = EnvelopePane<W>>,
+    ) -> EnvelopeReading
+    where
+        W: IntoIterator<Item = (&'static str, ProgressSnapshot)>,
+    {
+        let mut reading = EnvelopeReading {
+            live_rate: rate_class(window_trades_per_s, active_depth_per_s),
+            ..EnvelopeReading::default()
+        };
+        for pane in panes {
+            for (_kind, progress) in pane.workers {
+                reading.add(&progress);
+            }
+            if reading.retained_owner.is_none() || pane.retained_trades > reading.retained_trades {
+                reading.retained_trades = pane.retained_trades;
+                reading.retained_bars = pane.retained_bars;
+                reading.retained_owner = Some((pane.tab, pane.pane));
+            }
+        }
+        reading
+    }
+
+    /// Warn about what `reading` shows that the last one did not.
+    pub fn warn(&mut self, reading: &EnvelopeReading) {
+        self.watch.warn(reading);
+    }
+}
+
+/// The `APP_WORKER_PROGRESS` line: one owned worker's progress, attributed
+/// to its tab, pane, side and kind.
+pub fn record_worker_progress(
+    tab: u64,
+    pane: u64,
+    side: usize,
+    kind: &str,
+    progress: &ProgressSnapshot,
+) {
+    // Serialization happens only every two seconds, after releasing the ledger.
+    // An internal JSON payload preserves typed unavailable/invalid age readings.
+    let observation = serde_json::to_string(progress)
+        .unwrap_or_else(|error| format!("unserializable worker observation: {error}"));
+    tracing::info!(target: "quantick::app", schema_version = 1_u8,
+        event_code = "APP_WORKER_PROGRESS", tab, pane, side, kind,
+        instance = progress.instance, clock_unit = "ns",
+        observation = %observation, "owned worker progress");
 }
 
 #[cfg(test)]

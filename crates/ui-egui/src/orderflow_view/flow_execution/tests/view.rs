@@ -54,7 +54,7 @@ fn viewport_readback_uses_last_painted_frame_and_rejects_a_changed_look_or_sourc
             x_units_per_pixel: 1.0 / 22.0,
             price_units_per_pixel: 1.0,
         }),
-        ..quantick_orderflow::TickBubbleStyle::fixed(100.0)
+        ..quantick_orderflow::TickBubbleStyle::at_least(100.0)
     });
     let mut state = ChartState::new(BarSpec::Tick(1));
     state.ingest_live(&Trade {

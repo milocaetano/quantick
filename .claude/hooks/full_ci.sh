@@ -11,15 +11,14 @@
 #
 # The list is every job that carries part of the full verification, not a
 # summary of it. `gate` runs beside the rest; `classify` decides the mode.
-# Linux runs as five parallel jobs so the app's harness feature builds and its workspace
-# test run overlap instead of queueing, and Windows as four so its workspace
-# test run is dealt across two; each one is named here, because a job nothing
-# requires is a job that can be dropped without anyone noticing.
+# Linux runs as three parallel jobs beside `gate`, and Windows as four; each one
+# is named here, because a job nothing requires is a job that can be dropped
+# without anyone noticing.
 # `guardrails_test.sh` fails when a name here has no job in ci.yml, and
-# `tools/ci/windows_test_coverage.py` fails when the three Windows test
-# selectors stop being exactly the workspace.
+# `tools/ci/windows_test_coverage.py` fails when the test jobs of
+# either platform stop covering each workspace crate exactly once.
 #
-# Draft pushes run `gate` and `fast`, so the other jobs are *skipped* on them.
+# Draft pushes run only `gate`, so the other jobs are *skipped* on them.
 # A skipped run carries no verdict and is ignored rather than counted as
 # passing; a commit with nothing but skipped runs has no full CI at all. The
 # check runs are read per commit rather than through `gh pr checks`, because

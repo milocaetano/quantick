@@ -37,6 +37,8 @@ pub trait BookOwners {
     fn capturing(&self) -> bool;
     /// The capture epoch generations are allocated from.
     fn epoch(&mut self) -> &mut u64;
+    /// Whether the attached feed session was asked for the book.
+    fn session_asked(&mut self) -> &mut bool;
     /// Put `command` on the feed's channel.
     fn send(&mut self, command: BookCommand) -> Delivery;
     /// Commit a queued start or stop to the tape.
@@ -55,17 +57,50 @@ pub trait BookOwners {
 /// what lets a hidden heatmap come back with its history intact.
 ///
 /// Recording with nobody watching stays inside the retention budget the
-/// heatmap already had — `retention_ms` (30 min by default) bounded by
+/// heatmap already had — `retention_ms` (10 h by default) bounded by
 /// `max_history_runs` / `max_history_bytes` — so the ceiling is the same
 /// one an open map pays for, not a new one.
 ///
 /// Idempotent, so the frame loop can call it as a heartbeat: already
 /// recording sends nothing and burns no generation.
 pub fn ensure(facts: BookFacts<'_>, owners: &mut impl BookOwners) {
-    if owners.capturing() || !facts.supported {
+    if !facts.supported {
+        return;
+    }
+    // A stopped tape (a reset) restarts whoever was asked before; only a
+    // tape still recording skips a session that already has its book.
+    if owners.capturing() {
+        if !*owners.session_asked() {
+            resume(facts, owners);
+        }
         return;
     }
     request(facts, true, owners);
+}
+
+/// Ask a freshly attached feed session for the book the tape is still
+/// recording. A reconnect keeps the tab's history but not the old session's
+/// subscription: without this the new session never streams depth.
+fn resume(facts: BookFacts<'_>, owners: &mut impl BookOwners) {
+    let generation = next_generation(owners.epoch());
+    let command = BookCommand::SetCapture {
+        enabled: true,
+        initial_generation: generation,
+    };
+    match owners.send(command) {
+        Delivery::Sent => *owners.session_asked() = true,
+        Delivery::Busy => tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "HEATMAP_COMMAND_BACKPRESSURE",
+            symbol = facts.symbol,
+            enabled = true,
+            generation,
+            action = "retry_on_next_frame",
+            "book capture command channel is full"
+        ),
+        Delivery::Gone => {}
+    }
 }
 
 /// Start or stop the depth pipeline without touching trades or candle
@@ -86,12 +121,23 @@ pub fn request(facts: BookFacts<'_>, enabled: bool, owners: &mut impl BookOwners
     }
 
     let generation = next_generation(owners.epoch());
-    let command = BookCommand::SetCapture {
-        enabled,
-        initial_generation: generation,
+    // A session already streaming keeps its capture and sends only changes:
+    // a tape that lost its book needs a restart, which opens on a snapshot.
+    let command = if enabled && *owners.session_asked() {
+        BookCommand::Restart {
+            initial_generation: generation,
+        }
+    } else {
+        BookCommand::SetCapture {
+            enabled,
+            initial_generation: generation,
+        }
     };
     match owners.send(command) {
-        Delivery::Sent => owners.set_enabled(enabled, generation),
+        Delivery::Sent => {
+            *owners.session_asked() = enabled;
+            owners.set_enabled(enabled, generation);
+        }
         Delivery::Busy => tracing::warn!(
             target: "quantick::app",
             schema_version = 1_u8,

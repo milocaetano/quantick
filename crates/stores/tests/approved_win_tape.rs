@@ -34,6 +34,7 @@
 //! not relax the comparison: the approved tape changes only with the trader's
 //! approval, and then the new golden is the file the failing run wrote, read
 //! and approved first.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -46,8 +47,10 @@ use quantick_chart::viewport::Viewport;
 use quantick_engine::fixture::parse_trades;
 use quantick_engine::{Bar, BarSpec, Side, Trade};
 use quantick_orderbook::DepthEvent;
+use quantick_orderflow::book_worker::SettledCadence;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, BookPublished, ProjectionRequest, VisibleOrderflow};
+use quantick_orderflow::heat_profile::OWN_RAMP_HEAT_PROFILE;
 use quantick_orderflow::pane_tape::PaneTape;
 use quantick_orderflow::projection::{
     AggressionPrimitive, TapeDotFrame, TapeDotGeometry, TapeDotMemory, TapeHorizontalGeometry,
@@ -250,6 +253,7 @@ struct Worker {
     through_ordinal: u64,
     tape_receipt: Option<(u64, u64)>,
     mailbox: (BookPublished, Option<(u64, u64)>),
+    cadence: SettledCadence,
 }
 
 impl Worker {
@@ -262,6 +266,7 @@ impl Worker {
             through_ordinal: 0,
             tape_receipt: None,
             mailbox: (BookPublished::initial(), None),
+            cadence: SettledCadence::default(),
         }
     }
 
@@ -288,7 +293,6 @@ impl Worker {
                 }
                 Command::TapeEpoch(epoch) => {
                     self.tape_epoch = epoch;
-                    self.through_ordinal = 0;
                     self.tape_receipt = None;
                     self.last_request = None;
                     incoming = None;
@@ -311,7 +315,10 @@ impl Worker {
         }
         if let Some(request) = &self.last_request
             && self.engine.any_layer_enabled()
-            && self.engine.project_at(request, cache_now).is_some()
+            && self
+                .cadence
+                .project(&mut self.engine, request, cache_now, || cache_now)
+                .is_some()
         {
             self.tape_receipt = Some((self.tape_epoch, self.through_ordinal));
         }
@@ -336,7 +343,12 @@ impl View {
     /// A chart opens on the presets file's active preset.
     fn new() -> Self {
         let presets = bubble_presets::embedded();
-        let mut config = HeatmapConfig::default();
+        // The approved depth was measured in plain cuts on the palette's own
+        // ramp; what an asset opens on is another test's.
+        let mut config = HeatmapConfig {
+            heat_profile: OWN_RAMP_HEAT_PROFILE,
+            ..HeatmapConfig::default()
+        };
         presets
             .get(&presets.active)
             .expect("the shipped presets name their active preset")
@@ -530,6 +542,7 @@ impl View {
         let request = ProjectionRequest {
             timeline_revision,
             first_bar_index,
+            zoom_slots: 0,
             closed: closed.to_vec(),
             partial: partial.cloned(),
             lane,
@@ -724,6 +737,7 @@ impl Pane {
                 lane_width,
                 viewport,
                 total_bars: total,
+                price_range,
             },
         );
 

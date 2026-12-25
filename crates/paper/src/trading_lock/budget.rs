@@ -11,7 +11,7 @@
 
 use rust_decimal::Decimal;
 
-use super::day::flatten_sentence;
+use super::day::{CLOSING, flatten_sentence};
 use super::{
     Entry, Flattened, LockMode, LockRefusal, LockRule, LockRules, LossRule, RouteDay, Verdict, fmt,
     said, stop_breach,
@@ -209,5 +209,5 @@ pub(super) fn fire(
         at_ms: now_ms,
         loss_points: counted,
     });
-    Some(flatten_sentence(rules, counted))
+    Some(flatten_sentence(rules, counted, CLOSING))
 }

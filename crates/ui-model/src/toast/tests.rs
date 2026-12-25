@@ -1,5 +1,6 @@
 use super::*;
 use crate::Model as _;
+use quantick_chart_interaction::pane::PaneSide;
 const MS: i128 = 1_000_000;
 fn note(state: &mut State, message: &'static str, now: i128) {
     assert_eq!(
@@ -19,7 +20,8 @@ fn undo_note(state: &mut State, message: &'static str, now: i128) {
             state,
             Intent::NoteWithUndo {
                 message: message.into(),
-                now
+                now,
+                panes: vec![(0, Default::default())],
             }
         ),
         Effects::default()
@@ -111,7 +113,7 @@ fn migration_preserves_state_and_effects() {
     note(&mut state, "latest", 2 * MS);
     assert_eq!(
         Model::update(&mut state, Intent::Undo),
-        Effects { undo_drawing: true }
+        Effects { undo_drawing: vec![(0, Default::default())] }
     );
     assert_eq!(state.message(), None, "Undo does not eagerly promote");
     tick(&mut state, WINDOW);
@@ -130,7 +132,7 @@ fn late_plain_notice_preserves_the_deferred_slot_after_expiry_or_undo() {
         undo_note(&mut state, "delete", 0);
         note(&mut state, "held", MS);
         if used {
-            assert!(Model::update(&mut state, Intent::Undo).undo_drawing);
+            assert!(!Model::update(&mut state, Intent::Undo).undo_drawing.is_empty());
         }
         note(&mut state, "late", WINDOW);
         tick(&mut state, WINDOW);
@@ -187,4 +189,46 @@ fn settlement_pick_keeps_the_watched_message_and_names_the_first_background_mark
         assert_eq!(got_background.as_deref(), background, "{name}: background");
         assert_eq!(drained, settled.len(), "{name}: every tab is settled");
     }
+}
+
+/// The click carries its own target: the panes the offer was raised for, and
+/// nothing once the offer expired, was replaced or was taken.
+#[test]
+fn the_undo_carries_the_panes_of_the_offer_that_is_showing() {
+    let panes: Panes = vec![(3, PaneSide::Time(0)), (4, PaneSide::Flow)];
+    let raise = |state: &mut State, panes: Panes, now| {
+        Model::update(
+            state,
+            Intent::NoteWithUndo {
+                message: "deleted".into(),
+                now,
+                panes,
+            },
+        );
+    };
+    let mut state = State::default();
+    raise(&mut state, panes.clone(), 0);
+    assert_eq!(Model::update(&mut state, Intent::Undo).undo_drawing, panes);
+    assert!(Model::update(&mut state, Intent::Undo).undo_drawing.is_empty());
+
+    raise(&mut state, panes.clone(), 0);
+    tick(&mut state, WINDOW);
+    assert!(Model::update(&mut state, Intent::Undo).undo_drawing.is_empty());
+
+    raise(&mut state, panes, 0);
+    raise(&mut state, vec![(5, PaneSide::Flow)], MS);
+    assert_eq!(
+        Model::update(&mut state, Intent::Undo).undo_drawing,
+        vec![(5, PaneSide::Flow)],
+        "a newer offer replaces the older one's panes"
+    );
+}
+
+#[test]
+fn only_a_toast_with_something_to_press_takes_the_pointer() {
+    let mut state = State::default();
+    note(&mut state, "Saved.", 0);
+    assert!(!state.takes_pointer());
+    undo_note(&mut state, "Line deleted.", 0);
+    assert!(state.takes_pointer());
 }

@@ -39,6 +39,22 @@ fn open(state: &mut State) {
 }
 
 #[test]
+fn enter_and_escape_both_keep_the_chart() {
+    let mut state = State::default();
+    open(&mut state);
+    let asked = question(state.prompt().unwrap());
+    let enter = asked.enter.unwrap();
+    assert_eq!(asked.buttons[enter], "Cancel");
+    assert_eq!(asked.buttons[asked.escape], "Cancel");
+    assert_eq!(asked.buttons.len(), RemoveAnswer::ALL.len());
+    assert_eq!(
+        Model::update(&mut state, Intent::Chose(enter)),
+        Effects::Act(None)
+    );
+    assert_eq!(state.pending(), None, "kept");
+}
+
+#[test]
 fn migration_preserves_state_and_effects() {
     let mut state = State::default();
     open(&mut state);
@@ -167,6 +183,10 @@ fn pane_menu_pick_is_consumed_once_in_its_tab() {
     Model::update(&mut state, Intent::ToggleMenu(0));
     Model::update(&mut state, Intent::ToggleMenu(1));
     assert_eq!(state.menu_open(), Some(1), "only one slot owns the menu");
+    Model::update(&mut state, Intent::ToggleFolds(1));
+    assert_eq!((state.menu_open(), state.folds_open()), (None, Some(1)), "a list is no menu");
+    Model::update(&mut state, Intent::ToggleMenu(1));
+    assert_eq!((state.menu_open(), state.folds_open()), (Some(1), None));
     Model::update(&mut state, Intent::DismissMenu);
     assert_eq!(state.menu_open(), None);
     Model::update(&mut state, Intent::Pick(0, PaneMenuItem::Minimize));

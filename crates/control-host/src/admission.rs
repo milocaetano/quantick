@@ -20,31 +20,23 @@
 //! table feeds, so the order of the checks is written once and cannot drift
 //! between hosts.
 
-use quantick_control::id::static_id;
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::{ControlError, codes, unregistered_capability},
-    id::{CapabilityId, ErrorCode, PermissionId},
+    id::{CapabilityId, PermissionId},
     registry::{CapabilityDescriptor, ControlRegistry, RegistryError, RevisionPolicy},
     schema::CompiledSchema,
-    wire::RequestEnvelope,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// Compiled schemas by capability ID and version.
 pub type CompiledCapabilitySchemas = BTreeMap<CapabilityId, BTreeMap<u32, CompiledSchema>>;
 
-/// One `control.*` failure, built from a code the contract declares. Every
-/// host surface answers with the same shape, so a client never has to guess
-/// which one refused it.
-pub fn known_error(code: &str, message: impl AsRef<str>, retryable: bool) -> ControlError {
-    ControlError::new(static_id(ErrorCode::new(code)), message.as_ref(), retryable)
-}
-
 /// Register one capability, its handler and its compiled schemas together, so
 /// a capability can never be registered without the validators
-/// [`CapabilityAdmitted::admit_payload`] and [`output_is_valid`] need. `P` is whatever the host dispatches to.
+/// [`CapabilityAdmitted::admit_payload`] needs. `P` is whatever the host dispatches to.
 pub fn register_capability<P>(
     registry: &mut ControlRegistry,
     handlers: &mut BTreeMap<(CapabilityId, u32), P>,
@@ -137,7 +129,7 @@ pub fn admit_capability<'a>(
         .capability(&envelope.capability_id, envelope.capability_version)
         .ok_or_else(|| unregistered_capability(envelope.capability_id.as_str()))?;
     if !descriptor.required_permissions.is_subset(effective_scopes) {
-        return Err(known_error(
+        return Err(ControlError::known(
             codes::PERMISSION_DENIED,
             "connection lacks a required capability permission",
             false,
@@ -174,7 +166,7 @@ impl<'a> CapabilityAdmitted<'a> {
                 .get(&descriptor.id)
                 .and_then(|versions| versions.get(&descriptor.version))
                 .ok_or_else(|| {
-                    known_error(
+                    ControlError::known(
                         codes::CAPABILITY_UNAVAILABLE,
                         "registered observer capability has no input validator",
                         false,
@@ -237,7 +229,7 @@ impl<'a, A> PayloadAdmitted<'a, A> {
             .difference(effective_scopes)
             .map(ToString::to_string)
             .collect::<Vec<_>>();
-        let mut error = known_error(
+        let mut error = ControlError::known(
             codes::SCOPE_DENIED,
             "one or more requested snapshot scopes are outside the connection grant",
             false,
@@ -247,18 +239,4 @@ impl<'a, A> PayloadAdmitted<'a, A> {
             vec!["Enable the required read scopes in Quantick, then reconnect.".to_owned()];
         Err(error)
     }
-}
-
-/// Whether `result` matches the compiled output schema of a registered
-/// capability. An unregistered capability or version is never valid.
-pub fn output_is_valid(
-    output_validators: &CompiledCapabilitySchemas,
-    capability_id: &CapabilityId,
-    capability_version: u32,
-    result: &Value,
-) -> bool {
-    output_validators
-        .get(capability_id)
-        .and_then(|versions| versions.get(&capability_version))
-        .is_some_and(|validator| validator.validate(result).is_ok())
 }

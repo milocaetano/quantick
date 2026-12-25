@@ -400,7 +400,7 @@ impl CanvasState {
     }
 
     /// Bring a maximized pane back to its place, folded if it was; else
-    /// unfold a minimized pane, or every pane of the rail it folded to.
+    /// unfold a minimized pane, or one folded to a rail at the size it had.
     ///
     /// # Errors
     /// The canvas holds no such pane.
@@ -625,7 +625,7 @@ impl CanvasState {
             .filter(|index| matches!(self.floating[*index].host, FloatHost::OsWindow { .. }))
             .ok_or_else(|| self.missing_or(slot, CanvasRefusal::NotInOsWindow(slot)))?;
         let FloatHost::OsWindow { rect, .. } = self.floating[index].host else {
-            unreachable!("filtered to an OS window above");
+            crate::invariant::broken("filtered to an OS window above");
         };
         let size = CanvasRect::new(0.0, 0.0, rect.w.min(canvas.w), rect.h.min(canvas.h));
         self.floating[index].host = FloatHost::Canvas {

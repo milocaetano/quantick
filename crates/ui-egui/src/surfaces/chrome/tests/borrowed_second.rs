@@ -59,7 +59,7 @@ impl crate::surfaces::View<Model> for View {
             return SurfaceResponse::default();
         };
         assert!(env.replay.is_none());
-        assert_eq!(env.timezone, crate::timezone::TzOffset::default());
+        assert_eq!(env.timezone, quantick_engine::civil::TzOffset::default());
         let mut settings = env.paper.cmd_trading();
         let observed = settings.enabled;
         session.update(Intent::Observe(observed));

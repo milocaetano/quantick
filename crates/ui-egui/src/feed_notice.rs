@@ -82,7 +82,7 @@ pub fn popup_open_from_env() -> bool {
     // A capture hook: compiled only with the scenario harness (or under test).
     #[cfg(any(feature = "scenario-harness", test))]
     {
-        popup_open_from(crate::hooks::captured::var("QUANTICK_FEED_POPUP").as_deref())
+        popup_open_from(quantick_feed::hooks::captured::var("QUANTICK_FEED_POPUP").as_deref())
     }
     #[cfg(not(any(feature = "scenario-harness", test)))]
     {
@@ -324,7 +324,7 @@ pub fn draw_popup(
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_FEED_POPUP"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_FEED_POPUP"];
 
 #[cfg(test)]
 mod tests;

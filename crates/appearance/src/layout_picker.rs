@@ -6,7 +6,7 @@
 //! can, never less than [`FILL_CONTRAST`], or gives way to a wider edge.
 //! Graded headless; the painter only reads the bytes.
 
-use crate::color::{RgbaExt, with_opacity};
+use crate::color::{mix, with_opacity};
 use crate::contrast::{contrast_ratio, legible_at, over};
 use crate::{PremultipliedRgba, ResolvedTheme, Token};
 
@@ -172,19 +172,6 @@ fn time_edge(ring: PremultipliedRgba, ground: PremultipliedRgba) -> Premultiplie
         }
         alpha = alpha.saturating_add(TIME_EDGE_STEP);
     }
-}
-
-/// `share` of the way from `from` to `to`, both opaque.
-fn mix(from: PremultipliedRgba, to: PremultipliedRgba, share: f32) -> PremultipliedRgba {
-    let channel = |a: u8, b: u8| -> u8 {
-        let (a, b) = (f32::from(a), f32::from(b));
-        (a + (b - a) * share).round().clamp(0.0, 255.0) as u8
-    };
-    PremultipliedRgba::from_rgb(
-        channel(from.r(), to.r()),
-        channel(from.g(), to.g()),
-        channel(from.b(), to.b()),
-    )
 }
 
 #[cfg(test)]

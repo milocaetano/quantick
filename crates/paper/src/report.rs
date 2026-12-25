@@ -3,7 +3,7 @@
 //! [`load_history`] reads every session file under the journal folder into one
 //! closing-order timeline; [`ReportView::cut`] filters it by source and a period
 //! (measured back from the newest trade, never a clock) or picked civil days.
-//! The window and its colours stay in `app`.
+//! The window and its colours stay in `ui-egui`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -11,16 +11,18 @@ use std::path::{Path, PathBuf};
 use quantick_sim::history;
 /// The report numbers and a session's source, as this module hands them out.
 pub use quantick_sim::{PerformanceReport, history::SessionSource};
-use quantick_trading::ClosedTrade;
+use quantick_trading::{ClosedTrade, Positions};
 
 use quantick_engine::civil::sanitize_symbol;
 use quantick_engine::civil::{CivilDate, DAY_MS, TzOffset};
 
+pub mod chart_trades;
 pub mod fit;
 pub mod journals;
 pub mod layout;
 pub mod ledger_state;
 pub mod merge;
+pub mod positions;
 pub mod readout;
 pub mod scope;
 pub mod scroll_probe;
@@ -80,7 +82,7 @@ impl LoadedHistory {
     pub fn scan_summary(&self) -> String {
         format!(
             "Loaded history total · {} trade(s), {} journal file(s) checked",
-            self.rows.len(),
+            positions::of_rows(&self.rows).len(),
             self.files
         )
     }
@@ -392,8 +394,11 @@ pub struct ReportView {
     pub hidden_outside: usize,
     /// Loaded trades excluded by the source filter or session/day scope, before the time window.
     pub hidden_by_source_or_scope: usize,
-    /// The filtered trades, each still carrying its symbol folder and session source.
+    /// The filtered trades' exits, each still carrying its symbol folder and
+    /// session source.
     pub rows: Vec<HistoryRow>,
+    /// The positions `rows` came out of: what a "trade" counts.
+    pub positions: Positions,
     /// The realized-equity walk over `rows`, cut with the view rather than
     /// re-walked on every frame.
     pub equity: EquityWalks,
@@ -437,45 +442,68 @@ impl ReportView {
         tz: TzOffset,
         scope: Option<&scope::ReportRequest>,
     ) -> Self {
-        Self::cut_matching(history, period, source, days, tz, |row| {
-            scope.is_none_or(|scope| scope.admits(row, tz))
+        Self::cut_matching(history, period, source, days, tz, |row, closed_ms| {
+            scope.is_none_or(|scope| scope.admits(row, closed_ms, tz))
         })
     }
 
-    /// Apply a journal restriction independently of the currently selected dates.
+    /// Apply a journal restriction independently of the currently selected
+    /// dates. A position is kept or left out whole: `admits` is asked about
+    /// each exit with the position's last exit time, one yes keeps it, and
+    /// the period and days read that same time.
     pub fn cut_matching(
         history: &LoadedHistory,
         period: ReportPeriod,
         source: impl Into<SourceSelection>,
         days: &calendar::DaySet,
         tz: TzOffset,
-        admits: impl Fn(&HistoryRow) -> bool,
+        admits: impl Fn(&HistoryRow, i64) -> bool,
     ) -> Self {
         let source = source.into();
-        let in_scope: Vec<&HistoryRow> = history
+        let sourced: Vec<&HistoryRow> = history
             .rows
             .iter()
             .filter(|row| source.admits(row.source))
-            .filter(|row| admits(row))
             .collect();
-        let hidden_by_source_or_scope = history.rows.len().saturating_sub(in_scope.len());
-        let anchor_ms = in_scope.last().map(|row| row.trade.closed_ms);
+        let grouped = positions::of_rows(sourced.iter().copied());
+        let in_scope: Vec<_> = grouped
+            .all()
+            .iter()
+            .filter(|position| {
+                let closed_ms = position.total.closed_ms;
+                position
+                    .exits
+                    .iter()
+                    .any(|&at| admits(sourced[at], closed_ms))
+            })
+            .collect();
+        let hidden_by_source_or_scope = positions::of_rows(&history.rows)
+            .len()
+            .saturating_sub(in_scope.len());
+        let anchor_ms = in_scope.last().map(|position| position.total.closed_ms);
         let cutoff = if days.is_empty() {
             anchor_ms.and_then(|anchor| period.cutoff_ms(anchor, tz))
         } else {
             None
         };
-        let rows: Vec<HistoryRow> = in_scope
+        let kept: Vec<_> = in_scope
             .iter()
-            .filter(|row| {
-                (days.is_empty() || days.contains_ms(row.trade.closed_ms, tz))
-                    && cutoff.is_none_or(|cutoff| row.trade.closed_ms >= cutoff)
+            .filter(|position| {
+                let closed_ms = position.total.closed_ms;
+                (days.is_empty() || days.contains_ms(closed_ms, tz))
+                    && cutoff.is_none_or(|cutoff| closed_ms >= cutoff)
             })
-            .map(|row| (*row).clone())
             .collect();
-        let hidden_outside = in_scope.len().saturating_sub(rows.len());
+        let hidden_outside = in_scope.len().saturating_sub(kept.len());
+        let mut exits: Vec<usize> = kept
+            .iter()
+            .flat_map(|position| position.exits.iter().copied())
+            .collect();
+        exits.sort_unstable();
+        let rows: Vec<HistoryRow> = exits.iter().map(|&at| sourced[at].clone()).collect();
         let trades: Vec<ClosedTrade> = rows.iter().map(|row| row.trade.clone()).collect();
-        let report = PerformanceReport::from_trades(&trades);
+        let positions = positions::of_rows(&rows);
+        let report = PerformanceReport::from_positions(&trades, &positions);
         let equity = EquityWalks::single(EquityWalk::of(&rows));
         Self {
             period,
@@ -486,6 +514,7 @@ impl ReportView {
             hidden_outside,
             hidden_by_source_or_scope,
             rows,
+            positions,
             equity,
             report,
             pnl_rows: Vec::new(),
@@ -514,7 +543,7 @@ impl ReportView {
             "Applied: {window} · closes in {} · {} · {} trade(s)",
             self.tz.label(),
             self.source.label(),
-            self.rows.len()
+            self.report.trades
         );
         if self.hidden_outside > 0 {
             let place = if self.days.is_empty() {

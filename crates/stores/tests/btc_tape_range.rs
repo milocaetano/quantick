@@ -1,9 +1,10 @@
 //! The shipped BTC tape looks over unchanged, attributed Binance recordings.
 //! Native cells are admitted only after their 100 ms window closes, so every
 //! measured group has the same causal history as an incrementally drawn tape.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use quantick_engine::test_support::dec;
 use std::collections::{BTreeMap, BTreeSet};
-use std::str::FromStr as _;
 use std::time::Instant;
 
 use quantick_engine::{Bar, Side, Trade};
@@ -24,10 +25,6 @@ mod viewport;
 
 const WINDOW_MS: i64 = 60_000;
 const CELL_MS: i64 = 100;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
 
 fn recordings() -> [(&'static str, &'static str); 4] {
     [
@@ -80,11 +77,6 @@ impl Recording {
     fn with_display(name: &str, csv: &str, legacy: bool) -> Self {
         let prints = trades(csv);
         let perpetual = name.starts_with("perpetual");
-        let preset = if perpetual {
-            "Binance BTC perpetual spheres"
-        } else {
-            "Binance BTC Spot spheres"
-        };
         let mut config = HeatmapConfig {
             enabled: false,
             show_aggressions: true,
@@ -92,9 +84,15 @@ impl Recording {
             ..HeatmapConfig::default()
         };
         bubble_presets::embedded()
-            .get(preset)
+            .get("Crypto default")
             .unwrap()
             .apply_to(&mut config);
+        if perpetual {
+            // What an asset saved on the removed perpetual look still holds.
+            config.volume_dots.full_quantity = 10.0;
+            config.bubbles.size_reference_quantity = 80.0;
+            config.bubbles.display_scale = Default::default();
+        }
         // Retain the previous saved fixed-display policy as the comparator.
         // The viewport tests opt into the new shipped presentation explicitly.
         config.bubbles.viewport_scale = None;
@@ -127,12 +125,7 @@ impl Recording {
             0,
             &bars,
             Some(&partial),
-            Some(LiveEdge {
-                now_ms: start_ms + WINDOW_MS,
-                window_ms: WINDOW_MS,
-                reference_ms: WINDOW_MS,
-                on_newest_bar: true,
-            }),
+            Some(LiveEdge::new(start_ms + WINDOW_MS, WINDOW_MS)),
         )
         .with_full_lane_coverage();
         let prices = PriceWindow::new(

@@ -1,11 +1,18 @@
 //! Admitted alert operations over one persistent owner; no delivery on mutation.
-use crate::call::parse;
-use crate::ids::Invariant as _;
-use crate::lend::lent_host;
-use crate::wire::alerts as schema;
-use quantick_alerts::{AlertCommand, AlertError, AlertSpec, AlertView, CommandResult};
-use quantick_control::{error::ControlError, wire::ActorContext};
+//!
+//! Every alert call is a [`Call`] over a host that lends the [`Alerts`]
+//! family, so the trader's hand, invoked from the window, and an agent reach
+//! the same handler and journal the same `alerts.changed` row.
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call, parse};
+use crate::lend::{Family, Lend};
+use quantick_alerts::{AlertCommand, AlertError, AlertId, AlertSpec, AlertView, CommandResult};
+use quantick_control::registry::CapabilityDescriptor;
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::EmptyInput;
+use quantick_control_wire::alerts::{self as schema, wire_price, wire_spec};
+use quantick_control_wire::command::Invoke;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
@@ -26,65 +33,103 @@ pub trait AlertDefinitionsPort {
     fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime;
 }
 
-lent_host! {
-    /// The door to the window's [`AlertDefinitionsPort`].
-    pub trait AlertsHost {
-        fn alerts(&mut self) -> Box<dyn AlertDefinitionsPort + '_>;
-    }
-    impl From;
+/// The alerts family: every call borrows the window's [`AlertDefinitionsPort`].
+pub struct Alerts;
+
+impl Family for Alerts {
+    type Lent<'a> = Box<dyn AlertDefinitionsPort + 'a>;
 }
 
-/// A test window lends itself by reference.
-impl<T: AlertDefinitionsPort + ?Sized> AlertDefinitionsPort for &mut T {
-    fn alert_open(&mut self) -> Result<(), AlertError> {
-        (**self).alert_open()
-    }
-    fn alert_resolve_target(
-        &mut self,
-        selector: schema::DrawingSelector,
-    ) -> Result<quantick_alerts::DurableDrawingRef, schema::TargetResolveError> {
-        (**self).alert_resolve_target(selector)
-    }
-    fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime {
-        (**self).alert_runtime()
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: AlertDefinitionsPort + 'a> From<T> for Box<dyn AlertDefinitionsPort + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
 }
 
-pub fn register<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
+/// # Errors
+/// A capability is already docked.
+pub fn register<H: Lend<Alerts> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
-) -> Result<(), quantick_control::registry::RegistryError> {
-    macro_rules! action {
-        ($id:ident, $handler:ident) => {
-            registry.register_outside_replay(schema::descriptor(schema::$id), $handler::<H, A>)?;
+) -> Result<(), RegistryError> {
+    dock_call::<Open, H, A>(registry)?;
+    dock_call::<List, H, A>(registry)?;
+    dock_call::<Read, H, A>(registry)?;
+    dock_call::<Validate, H, A>(registry)?;
+    dock_call::<Create, H, A>(registry)?;
+    dock_call::<Edit, H, A>(registry)?;
+    dock_call::<Pause, H, A>(registry)?;
+    dock_call::<Resume, H, A>(registry)?;
+    dock_call::<Rearm, H, A>(registry)?;
+    dock_call::<Delete, H, A>(registry)?;
+    dock_call::<History, H, A>(registry)?;
+    dock_call::<ClearHistory, H, A>(registry)?;
+    dock_call::<ResolveTarget, H, A>(registry)
+}
+
+/// The call one alert definition change runs as, its spec in wire prices.
+pub fn invoke(command: AlertCommand) -> Invoke {
+    use schema::{EditInput, RevisionInput, SpecInput};
+    let revised = |command, id: AlertId, expected_revision| {
+        let input = RevisionInput {
+            id: id.0,
+            expected_revision,
         };
+        Invoke::new(command, &input)
+    };
+    match command {
+        AlertCommand::Create(spec) => {
+            let spec = wire_spec(&spec, spec.fixed_prices());
+            Invoke::new(schema::CREATE_COMMAND, &SpecInput { spec })
+        }
+        AlertCommand::Edit {
+            spec,
+            expected_revision,
+        } => {
+            let spec = wire_spec(&spec, spec.fixed_prices());
+            let input = EditInput {
+                spec,
+                expected_revision,
+            };
+            Invoke::new(schema::EDIT_COMMAND, &input)
+        }
+        AlertCommand::Pause {
+            id,
+            expected_revision,
+        } => revised(schema::PAUSE_COMMAND, id, expected_revision),
+        AlertCommand::Resume {
+            id,
+            expected_revision,
+        } => revised(schema::RESUME_COMMAND, id, expected_revision),
+        AlertCommand::Rearm {
+            id,
+            expected_revision,
+        } => revised(schema::REARM_COMMAND, id, expected_revision),
+        AlertCommand::Delete {
+            id,
+            expected_revision,
+        } => revised(schema::DELETE_COMMAND, id, expected_revision),
+        AlertCommand::ClearHistory => schema::clear_history(),
     }
-    action!(OPEN, open);
-    action!(LIST, list);
-    action!(READ, read);
-    action!(VALIDATE, validate);
-    action!(CREATE, create);
-    action!(EDIT, edit);
-    action!(PAUSE, pause);
-    action!(RESUME, resume);
-    action!(REARM, rearm);
-    action!(DELETE, delete);
-    action!(HISTORY, history);
-    action!(CLEAR_HISTORY, clear_history);
-    action!(TARGET_RESOLVE, resolve);
-    Ok(())
 }
-fn open<H: AlertsHost + ?Sized, A>(
-    host: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    if input != &json!({}) {
-        return Err(ControlError::invalid_request("expected an empty object"));
+
+/// `alerts.open`: bring the manager up beside the chart.
+pub struct Open;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for Open {
+    type Input = EmptyInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::OPEN_SPEC);
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        _: EmptyInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        host.lend().alert_open().map_err(domain)?;
+        Ok(json!({"open":true}))
     }
-    host.alerts().alert_open().map_err(domain)?;
-    Ok(json!({"open":true}))
 }
+
 fn domain(error: AlertError) -> ControlError {
     use quantick_control::error::codes;
     let code = match error {
@@ -94,11 +139,7 @@ fn domain(error: AlertError) -> ControlError {
         AlertError::UnsupportedVersion(_) => codes::VERSION_UNSUPPORTED,
         _ => codes::INVALID_REQUEST,
     };
-    let mut result = ControlError::new(
-        quantick_control::id::ErrorCode::new(code).invariant("static code"),
-        format!("{error:?}"),
-        false,
-    );
+    let mut result = ControlError::known(code, format!("{error:?}"), false);
     result.context.details = Some(match error {
         AlertError::Invalid { field, reason } => json!({"field":field,"reason":reason}),
         AlertError::StaleRevision { actual } => json!({"actual_revision":actual}),
@@ -107,132 +148,164 @@ fn domain(error: AlertError) -> ControlError {
     });
     result
 }
-/// One alert call through the runtime's flush path, journaled as
-/// `alerts.changed` under the actor `journal` names, with the operation its
-/// capability names; with no journal it runs and records nothing. Every
-/// admitted mutation, the trader's hand included, goes through here, so each
-/// leaves the same record.
-pub fn hand_call<A: crate::JournalAccess>(
-    runtime: &mut quantick_stores::alerts::AlertRuntime,
-    journal: crate::workspace_book::Journal<'_, A>,
-    now_ms: i64,
-    capability: &str,
-    input: &Value,
+
+/// One alert command through the runtime's flush path, stamped by the
+/// access's clock and journaled as `alerts.changed` under the caller's actor
+/// with the operation `operation` names. The trader's hand reaches it through
+/// the same call an agent does, so each leaves the same record.
+fn change<H: Lend<Alerts> + ?Sized, A: JournalAccess>(
+    host: &mut H,
+    cx: &mut CallCx<'_, A>,
+    operation: &str,
+    command: AlertCommand,
 ) -> Result<Value, ControlError> {
-    let command = command_of(capability, input)?;
-    let value = result(runtime.command(command, now_ms).map_err(domain)?);
-    if let Some((access, actor)) = journal {
-        record(access, actor, capability, value.clone());
-    }
-    Ok(value)
+    let now_ms = cx.access.now_unix_ms();
+    let mut owner = host.lend();
+    let value = result(
+        owner
+            .alert_runtime()
+            .command(command, now_ms)
+            .map_err(domain)?,
+    );
+    Ok(record(cx.access, cx.actor, operation, value))
 }
-/// The capability and wire input that give `command`: what the editor's
-/// hand sends, so it takes the door an agent's call takes.
-pub fn call(command: &AlertCommand) -> (&'static str, Value) {
-    let revision = |id: &quantick_alerts::AlertId, expected_revision| json!({"id":id.0,"expected_revision":expected_revision});
-    match command {
-        AlertCommand::Create(spec) => (schema::CREATE, json!({"spec":wire_spec(spec)})),
-        AlertCommand::Edit {
-            spec,
-            expected_revision,
-        } => (
-            schema::EDIT,
-            json!({"spec":wire_spec(spec),"expected_revision":expected_revision}),
-        ),
-        AlertCommand::Pause {
-            id,
-            expected_revision,
-        } => (schema::PAUSE, revision(id, expected_revision)),
-        AlertCommand::Resume {
-            id,
-            expected_revision,
-        } => (schema::RESUME, revision(id, expected_revision)),
-        AlertCommand::Rearm {
-            id,
-            expected_revision,
-        } => (schema::REARM, revision(id, expected_revision)),
-        AlertCommand::Delete {
-            id,
-            expected_revision,
-        } => (schema::DELETE, revision(id, expected_revision)),
-        AlertCommand::ClearHistory => (schema::CLEAR_HISTORY, json!({})),
+
+pub struct Create;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for Create {
+    type Input = schema::SpecInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::CREATE_COMMAND.id));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::SpecInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let command = AlertCommand::Create(read_spec(input.spec)?);
+        change(host, cx, schema::CREATE, command)
     }
 }
-/// The command a mutating alert call's input names; any other capability is refused.
-fn command_of(capability: &str, input: &Value) -> Result<AlertCommand, ControlError> {
-    let revision = || -> Result<_, ControlError> {
-        let input: schema::RevisionInput = parse(input)?;
-        Ok((quantick_alerts::AlertId(input.id), input.expected_revision))
-    };
-    Ok(match capability {
-        schema::CREATE => AlertCommand::Create(read_spec(parse::<schema::SpecInput>(input)?.spec)?),
-        schema::EDIT => {
-            let input: schema::EditInput = parse(input)?;
-            let expected_revision = input.expected_revision;
-            let spec = read_spec(input.spec)?;
-            AlertCommand::Edit {
-                spec,
-                expected_revision,
-            }
-        }
-        schema::PAUSE => {
-            let (id, expected_revision) = revision()?;
-            AlertCommand::Pause {
-                id,
-                expected_revision,
-            }
-        }
-        schema::RESUME => {
-            let (id, expected_revision) = revision()?;
-            AlertCommand::Resume {
-                id,
-                expected_revision,
-            }
-        }
-        schema::REARM => {
-            let (id, expected_revision) = revision()?;
-            AlertCommand::Rearm {
-                id,
-                expected_revision,
-            }
-        }
-        schema::DELETE => {
-            let (id, expected_revision) = revision()?;
-            AlertCommand::Delete {
-                id,
-                expected_revision,
-            }
-        }
-        schema::CLEAR_HISTORY => {
-            let _: quantick_control_host::authority::EmptyInput = parse(input)?;
-            AlertCommand::ClearHistory
-        }
-        _ => return Err(ControlError::invalid_request("not an alert command")),
-    })
+
+pub struct Edit;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for Edit {
+    type Input = schema::EditInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::EDIT_COMMAND.id));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::EditInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let command = AlertCommand::Edit {
+            expected_revision: input.expected_revision,
+            spec: read_spec(input.spec)?,
+        };
+        change(host, cx, schema::EDIT, command)
+    }
 }
-/// An admitted mutation, stamped by the access's clock and journaled under its actor.
-macro_rules! mutation {
-    ($function:ident, $id:ident) => {
-        fn $function<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
-            host: &mut H,
-            access: &mut A,
-            actor: &ActorContext,
-            input: &Value,
-        ) -> Result<Value, ControlError> {
-            let now_ms = access.now_unix_ms();
-            let mut owner = host.alerts();
-            let journal = Some((access, actor));
-            hand_call(owner.alert_runtime(), journal, now_ms, schema::$id, input)
-        }
-    };
+
+pub struct Pause;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for Pause {
+    type Input = schema::RevisionInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::PAUSE_COMMAND.id));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::RevisionInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let (id, expected_revision) = (AlertId(input.id), input.expected_revision);
+        let command = AlertCommand::Pause {
+            id,
+            expected_revision,
+        };
+        change(host, cx, schema::PAUSE, command)
+    }
 }
-mutation!(create, CREATE);
-mutation!(edit, EDIT);
-mutation!(pause, PAUSE);
-mutation!(resume, RESUME);
-mutation!(rearm, REARM);
-mutation!(delete, DELETE);
-mutation!(clear_history, CLEAR_HISTORY);
+
+pub struct Resume;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for Resume {
+    type Input = schema::RevisionInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::RESUME_COMMAND.id));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::RevisionInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let (id, expected_revision) = (AlertId(input.id), input.expected_revision);
+        let command = AlertCommand::Resume {
+            id,
+            expected_revision,
+        };
+        change(host, cx, schema::RESUME, command)
+    }
+}
+
+pub struct Rearm;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for Rearm {
+    type Input = schema::RevisionInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::REARM_COMMAND.id));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::RevisionInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let (id, expected_revision) = (AlertId(input.id), input.expected_revision);
+        let command = AlertCommand::Rearm {
+            id,
+            expected_revision,
+        };
+        change(host, cx, schema::REARM, command)
+    }
+}
+
+pub struct Delete;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for Delete {
+    type Input = schema::RevisionInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::removal_spec(
+        schema::DELETE_COMMAND.id,
+        schema::DELETE_DESCRIPTION,
+    ));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::RevisionInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let (id, expected_revision) = (AlertId(input.id), input.expected_revision);
+        let command = AlertCommand::Delete {
+            id,
+            expected_revision,
+        };
+        change(host, cx, schema::DELETE, command)
+    }
+}
+
+pub struct ClearHistory;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for ClearHistory {
+    type Input = EmptyInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::removal_spec(
+        schema::CLEAR_HISTORY_COMMAND.id,
+        schema::CLEAR_HISTORY_DESCRIPTION,
+    ));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        _: EmptyInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        change(host, cx, schema::CLEAR_HISTORY, AlertCommand::ClearHistory)
+    }
+}
+
 fn result(value: CommandResult) -> Value {
     json!({"id":value.id.map(|id|id.0),"revision":value.revision})
 }
@@ -246,10 +319,9 @@ fn view(value: AlertView) -> Value {
             ("suspended", Some(format!("{reason:?}")))
         }
     };
-    json!({"spec":wire_spec(&value.spec),"revision":value.revision,"status":status,"reason":reason,"summary":value.summary})
+    json!({"spec":wire_spec(&value.spec, value.spec.fixed_prices()),"revision":value.revision,"status":status,"reason":reason,"summary":value.summary})
 }
-fn page(input: &Value) -> Result<schema::PageInput, ControlError> {
-    let page: schema::PageInput = parse(input)?;
+fn page(page: schema::PageInput) -> Result<schema::PageInput, ControlError> {
     if page.limit == 0 || page.limit > 32 {
         return Err(ControlError::invalid_request(
             "limit must be between 1 and 32",
@@ -257,98 +329,138 @@ fn page(input: &Value) -> Result<schema::PageInput, ControlError> {
     }
     Ok(page)
 }
-fn list<H: AlertsHost + ?Sized, A>(
-    host: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let page = page(input)?;
-    let views = bounded_page(
-        host.alerts()
+
+/// `alerts.list`: one page of definitions after a cursor.
+pub struct List;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for List {
+    type Input = schema::PageInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::read_spec(schema::LIST));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::PageInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let page = page(input)?;
+        let views = bounded_page(
+            host.lend()
+                .alert_runtime()
+                .views()
+                .map_err(domain)?
+                .into_iter()
+                .filter(|view| view.spec.id.0 > page.after)
+                .take(page.limit)
+                .map(view),
+        )?;
+        let next_after = views.last().and_then(|view| view["spec"]["id"].as_u64());
+        Ok(json!({"alerts":views,"next_after":next_after}))
+    }
+}
+
+/// `alerts.read`: one definition.
+pub struct Read;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for Read {
+    type Input = schema::ReadInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::read_spec(schema::READ));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::ReadInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        host.lend()
             .alert_runtime()
             .views()
             .map_err(domain)?
             .into_iter()
-            .filter(|view| view.spec.id.0 > page.after)
-            .take(page.limit)
-            .map(view),
-    )?;
-    let next_after = views.last().and_then(|view| view["spec"]["id"].as_u64());
-    Ok(json!({"alerts":views,"next_after":next_after}))
+            .find(|view| view.spec.id.0 == input.id)
+            .map(view)
+            .ok_or_else(|| domain(AlertError::UnknownId))
+    }
 }
-fn read<H: AlertsHost + ?Sized, A>(
-    host: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: schema::ReadInput = parse(input)?;
-    host.alerts()
-        .alert_runtime()
-        .views()
-        .map_err(domain)?
-        .into_iter()
-        .find(|view| view.spec.id.0 == input.id)
-        .map(view)
-        .ok_or_else(|| domain(AlertError::UnknownId))
-}
-fn validate<H: AlertsHost + ?Sized, A>(
-    host: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: schema::SpecInput = parse(input)?;
-    host.alerts()
-        .alert_runtime()
-        .validate(&read_spec(input.spec)?)
-        .map_err(domain)?;
-    Ok(json!({"valid":true}))
-}
-fn history<H: AlertsHost + ?Sized, A>(
-    host: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let page = page(input)?;
-    let events = bounded_page(
-        host.alerts()
+
+/// `alerts.validate`: whether a spec would be accepted, changing nothing.
+pub struct Validate;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for Validate {
+    type Input = schema::SpecInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::read_spec(schema::VALIDATE));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::SpecInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let spec = read_spec(input.spec)?;
+        host.lend()
             .alert_runtime()
-            .history(page.after, page.limit)
-            .map_err(domain)?
-            .into_iter()
-            .map(|event| {
-                let mut value = json!(event);
-                value["spec"] = wire_spec(&event.spec);
-                value["price"] = json!(wire_price(event.price));
-                value
-            }),
-    )?;
-    let next_after = events.last().and_then(|event| event["sequence"].as_u64());
-    Ok(json!({"events":events,"next_after":next_after}))
+            .validate(&spec)
+            .map_err(domain)?;
+        Ok(json!({"valid":true}))
+    }
 }
-fn resolve<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let target = host
-        .alerts()
-        .alert_resolve_target(parse(input)?)
-        .map_err(|error| {
-            let mut result = ControlError::invalid_request("drawing target could not be committed");
-            result.context.details = Some(json!({"reason":error}));
-            result
-        })?;
-    Ok(record(
-        access,
-        actor,
-        schema::TARGET_RESOLVE,
-        json!({"target":target}),
-    ))
+
+/// `alerts.history`: one page of recorded events after a cursor.
+pub struct History;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for History {
+    type Input = schema::PageInput;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::read_spec(schema::HISTORY));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        input: schema::PageInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let page = page(input)?;
+        let events = bounded_page(
+            host.lend()
+                .alert_runtime()
+                .history(page.after, page.limit)
+                .map_err(domain)?
+                .into_iter()
+                .map(|event| {
+                    let mut value = json!(event);
+                    value["spec"] = wire_spec(&event.spec, event.spec.fixed_prices());
+                    value["price"] = json!(wire_price(event.price));
+                    value
+                }),
+        )?;
+        let next_after = events.last().and_then(|event| event["sequence"].as_u64());
+        Ok(json!({"events":events,"next_after":next_after}))
+    }
+}
+
+/// `alerts.target.resolve`: persist a drawing's durable identity and journal it.
+pub struct ResolveTarget;
+impl<H: Lend<Alerts> + ?Sized> Call<H> for ResolveTarget {
+    type Input = schema::DrawingSelector;
+    type Answer = Value;
+    const SPEC: CallSpec = CallSpec::untraced(schema::change_spec(schema::TARGET_RESOLVE));
+    const PUBLISH: fn(&mut CapabilityDescriptor) = schema::publish;
+    fn run<A: JournalAccess>(
+        selector: schema::DrawingSelector,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Value, ControlError> {
+        let target = host
+            .lend()
+            .alert_resolve_target(selector)
+            .map_err(|error| {
+                let mut result =
+                    ControlError::invalid_request("drawing target could not be committed");
+                result.context.details = Some(json!({"reason":error}));
+                result
+            })?;
+        Ok(record(
+            cx.access,
+            cx.actor,
+            schema::TARGET_RESOLVE,
+            json!({"target":target}),
+        ))
+    }
 }
 
 /// Decimal strings are the control wire contract; only the domain sees f64.
@@ -376,30 +488,9 @@ fn read_spec(mut value: Value) -> Result<AlertSpec, ControlError> {
     }
     parse(&value)
 }
-fn wire_spec(spec: &AlertSpec) -> Value {
-    let mut value = json!(spec);
-    let wires = value["conditions"]
-        .as_array_mut()
-        .invariant("alert conditions serialize as an array");
-    for (condition, wire) in spec.conditions.iter().zip(wires) {
-        if let quantick_alerts::TargetRef::Value(price) = condition.target {
-            wire["target"]["Value"] = json!(wire_price(price));
-        }
-    }
-    value
-}
-
 #[cfg(test)]
 #[path = "alerts_tests.rs"]
 mod tests;
-
-fn wire_price(price: f64) -> String {
-    if price == 0.0 {
-        "0".to_owned()
-    } else {
-        price.to_string()
-    }
-}
 
 /// Reserve envelope space and stop before the next item exceeds the wire cap.
 /// The last returned identity is the continuation cursor, so no item is lost.
@@ -414,7 +505,7 @@ fn bounded_page(values: impl IntoIterator<Item = Value>) -> Result<Vec<Value>, C
             + 1;
         if bytes + size > BUDGET {
             if page.is_empty() {
-                return Err(quantick_control_host::admission::known_error(
+                return Err(ControlError::known(
                     quantick_control::error::codes::PAYLOAD_TOO_LARGE,
                     "one alert exceeds the response byte limit",
                     false,
@@ -429,7 +520,7 @@ fn bounded_page(values: impl IntoIterator<Item = Value>) -> Result<Vec<Value>, C
 }
 
 fn record(
-    access: &mut impl crate::JournalAccess,
+    access: &mut impl JournalAccess,
     actor: &ActorContext,
     operation: &str,
     receipt: Value,
@@ -447,7 +538,6 @@ fn record(
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "alerts.list",
     title: "List local alerts and manage their definitions, monitoring and history",
-    reach: "window menu, Alerts\u{2026}",
     keys: &[(Source::MenuEntry, "Alerts\u{2026}")],
     mapping: Mapping::Capabilities(&[
         "alerts.open",

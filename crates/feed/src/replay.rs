@@ -18,6 +18,7 @@
 //! The clock itself lives in [`quantick_replay::clock`], is deterministic, and
 //! never reads a wall clock — this module measures the time and tells it.
 
+use crate::invariant::Invariant;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -25,11 +26,12 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 use quantick_replay::clock::Playback;
-pub use quantick_replay::clock::ReplayControl;
+use quantick_replay::clock::ReplayControl;
 use quantick_replay::{PlaybackConfig, Playhead, Session};
 
-use super::{FeedCommand, FeedEvent, FeedHandle};
-use crate::config::FeedCapabilities;
+use super::{FeedCommand, FeedHandle};
+use quantick_sources::config::FeedCapabilities;
+use quantick_sources::feed_event::FeedEvent;
 
 /// How often the worker wakes while playing. Finer than a 60 fps frame, so the
 /// chart never waits on the clock for a print that is already due.
@@ -237,7 +239,7 @@ pub fn spawn(request: ReplayRequest) -> FeedHandle {
     std::thread::Builder::new()
         .name("quantick-replay".into())
         .spawn(move || play(session, playhead, status, tx, cmd_rx))
-        .expect("spawn replay thread");
+        .invariant("spawn replay thread");
 
     FeedHandle {
         events: rx,
@@ -342,9 +344,9 @@ fn context_reply(
     let until_ms = before_ms.unwrap_or(first_print_ms);
     let Some(context) = context else {
         return FeedEvent::OhlcvHistory {
-            interval_ms: crate::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: Vec::new(),
-            slice: crate::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         };
     };
     let earliest = until_ms.saturating_sub(span_ms);
@@ -372,7 +374,7 @@ fn context_reply(
         // Short for either of two reasons, and both are the same answer to the
         // caller: the download itself was clipped, or this span does not reach
         // the whole of what the file has before it.
-        slice: crate::OhlcvSlice::Last {
+        slice: quantick_sources::ohlcv::OhlcvSlice::Last {
             complete: context.complete && bars.len() == reachable,
         },
         bars,

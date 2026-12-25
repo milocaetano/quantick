@@ -6,11 +6,11 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use quantick_control::{
+    envelope::ActorContext,
     error::ControlError,
     id::CapabilityId,
     registry::{CapabilityDescriptor, RegistryError},
     schema::CompiledSchema,
-    wire::ActorContext,
 };
 use serde_json::Value;
 
@@ -54,6 +54,10 @@ pub enum ReplayTrace {
     /// Acts on something the tape does not own — the trader's own trades
     /// journal: never recorded, and never run from a trace that holds it.
     Excluded,
+    /// [`Self::Recorded`] when an agent calls it, never when the trader's
+    /// hand does: his own trades on a replay are practice, which a rerun
+    /// must not place again, and how he folds or fills his chart is his view.
+    AgentsOnly,
 }
 
 /// One docked action: what `describe` publishes, what runs, and the three
@@ -74,15 +78,17 @@ impl<H: ?Sized, A> RegisteredAction<H, A> {
     /// Whether a replay's control trace records this call. `from_trace` is a
     /// call the trace itself makes: refused for an action no trace may hold,
     /// which a build from before the rule may still have written there.
+    /// `by_hand` is a call the trader's hand makes.
     ///
     /// # Errors
     ///
     /// `control.capability_unavailable` for a traced call to an
     /// [`ReplayTrace::Excluded`] action.
-    pub fn traced(&self, from_trace: bool) -> Result<bool, ControlError> {
+    pub fn traced(&self, from_trace: bool, by_hand: bool) -> Result<bool, ControlError> {
         match self.replay_trace {
             ReplayTrace::Recorded => Ok(true),
-            ReplayTrace::Excluded if from_trace => Err(crate::admission::known_error(
+            ReplayTrace::AgentsOnly => Ok(!by_hand),
+            ReplayTrace::Excluded if from_trace => Err(ControlError::known(
                 quantick_control::error::codes::CAPABILITY_UNAVAILABLE,
                 "this action acts outside every replay and is never run from a control trace",
                 false,
@@ -112,29 +118,21 @@ impl<H: ?Sized, A> ActionRegistry<H, A> {
         }
     }
 
-    /// Dock one action whose input is already what it will do.
+    /// Dock one action whose input is already what it will do; `replay_trace`
+    /// says whether a replay's trace records it and may run it.
     pub fn register(
         &mut self,
         descriptor: CapabilityDescriptor,
         handler: ActionHandler<H, A>,
+        replay_trace: ReplayTrace,
     ) -> Result<(), RegistryError> {
         let canonical = descriptor.input_schema.clone();
-        self.register_resolved(descriptor, handler, identity_resolution, canonical)
-    }
-
-    /// Dock one action that acts outside every replay — on the trader's own
-    /// trades journal: a replay's trace never records it and never runs it.
-    pub fn register_outside_replay(
-        &mut self,
-        descriptor: CapabilityDescriptor,
-        handler: ActionHandler<H, A>,
-    ) -> Result<(), RegistryError> {
-        let canonical = descriptor.input_schema.clone();
-        self.dock(
+        self.register_resolved(
             descriptor,
-            (handler, identity_resolution),
+            handler,
+            identity_resolution,
             canonical,
-            ReplayTrace::Excluded,
+            replay_trace,
         )
     }
 
@@ -143,26 +141,13 @@ impl<H: ?Sized, A> ActionRegistry<H, A> {
     /// here and reused for every invocation. `canonical_schema` describes the
     /// resolved input — what the control trace records and what a replay
     /// hands back — and is not published to clients: a caller writes the
-    /// descriptor's `input_schema` and the resolver produces this.
+    /// descriptor's `input_schema` and the resolver produces this. An
+    /// [`ReplayTrace::Excluded`] action's is never handed back.
     pub fn register_resolved(
         &mut self,
         descriptor: CapabilityDescriptor,
         handler: ActionHandler<H, A>,
         resolve: ActionResolver<H>,
-        canonical_schema: Value,
-    ) -> Result<(), RegistryError> {
-        self.dock(
-            descriptor,
-            (handler, resolve),
-            canonical_schema,
-            ReplayTrace::Recorded,
-        )
-    }
-
-    fn dock(
-        &mut self,
-        descriptor: CapabilityDescriptor,
-        (handler, resolve): (ActionHandler<H, A>, ActionResolver<H>),
         canonical_schema: Value,
         replay_trace: ReplayTrace,
     ) -> Result<(), RegistryError> {

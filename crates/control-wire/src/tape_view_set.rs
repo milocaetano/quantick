@@ -4,14 +4,12 @@
 //! releases the market's hold as asking that fold open does.
 
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
-use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 use quantick_orderflow::LaneView;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
-
-pub const TAPE_VIEW_SET_CAPABILITY_ID: &str = "orderflow.tape.view.set";
+use crate::readback::{EVERY_OPTIONAL_TEST, snapshot};
 
 /// What the flow pane shows: names the side shown.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -46,20 +44,44 @@ impl From<LaneView> for TapeView {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct TapeViewSetInput {
-    pub tab_id: WireU64,
-    pub pane_id: WireU64,
-    pub view: TapeView,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct TapeViewSetResult {
-    pub tab_id: WireU64,
-    pub pane_id: WireU64,
-    pub view: TapeView,
-    pub changed: bool,
+crate::define_capability! {
+    pub const TAPE_VIEW_SET_CAPABILITY_ID: &str = "orderflow.tape.view.set";
+    input: struct TapeViewSetInput {
+        pub tab_id: WireU64,
+        pub pane_id: WireU64,
+        pub view: TapeView,
+    },
+    result: struct TapeViewSetResult {
+        pub tab_id: WireU64,
+        pub pane_id: WireU64,
+        pub view: TapeView,
+        pub changed: bool,
+    },
+    spec: TAPE_VIEW_SET = {
+        module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
+        title: "Show the trail, the tape, or both",
+        description: "Sets what a flow pane shows, as its Trail and Tape switches, Ctrl+Shift+R and Ctrl+Shift+T do. Trail is the candles side: beside shows candles and tape, arriving at the default width share, candles shows the candles alone, tape shows the tape alone. Allowed from any view, and a side closed by dragging the divider to its edge already is one of these views. Beside on a pane the market holds away releases the hold, as orderflow.tape.fold.set open does. Presentation only: executions are untouched, and the tape's layer switches keep their state.",
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(
+            "Stable tab and pane IDs select the pane; repeating a view has no further effect, and the result and orderflow.bubbles report the view kept.",
+        ),
+        posture: DURABLE,
+    },
+    readbacks: [
+        snapshot(
+            TAPE_VIEW_SET_CAPABILITY_ID,
+            IdempotencyPolicy::Optional,
+            quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
+            "tabs[].panes[].bubbles.tape_view",
+            "the addressed pane reports which of its three views it shows",
+            &[
+                "the_tape_view_is_named_retry_safe_refused_without_a_lane_and_read_back",
+                EVERY_OPTIONAL_TEST,
+            ],
+        )
+        .replays_stateful(),
+    ],
+    documents: [],
 }
 
 impl TapeViewSetInput {
@@ -73,32 +95,6 @@ impl TapeViewSetInput {
         }
     }
 }
-
-pub const TAPE_VIEW_SET: Spec = Spec {
-    id: TAPE_VIEW_SET_CAPABILITY_ID,
-    module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
-    title: "Show the trail, the tape, or both",
-    description: "Sets what a flow pane shows, as its Trail and Tape switches, Ctrl+Shift+R and Ctrl+Shift+T do. Trail is the candles side: beside shows candles and tape, arriving at the default width share, candles shows the candles alone, tape shows the tape alone. Allowed from any view, and a side closed by dragging the divider to its edge already is one of these views. Beside on a pane the market holds away releases the hold, as orderflow.tape.fold.set open does. Presentation only: executions are untouched, and the tape's layer switches keep their state.",
-    permissions: LAYOUT_PERMISSIONS,
-    stale_input_safety: Some(
-        "Stable tab and pane IDs select the pane; repeating a view has no further effect, and the result and orderflow.bubbles report the view kept.",
-    ),
-    posture: DURABLE,
-    pagination: None,
-};
-
-pub const READBACKS: &[Readback] = &[snapshot(
-    TAPE_VIEW_SET_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
-    "tabs[].panes[].bubbles.tape_view",
-    "the addressed pane reports which of its three views it shows",
-    &[
-        "the_tape_view_is_named_retry_safe_refused_without_a_lane_and_read_back",
-        EVERY_OPTIONAL_TEST,
-    ],
-)
-.replays_stateful()];
 
 #[cfg(test)]
 #[path = "tape_view_set_tests.rs"]

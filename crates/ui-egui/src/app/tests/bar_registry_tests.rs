@@ -4,34 +4,6 @@ use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
 
 #[test]
-fn subfloor_shared_bar_operation_applies_only_the_effective_configuration() {
-    let (mut app, _commands) = app_with_history(50);
-    for id in ["volume", "dollar"] {
-        let raw = BUILTIN_BARS.parse(&format!("{id}:0.000000001")).unwrap();
-        let effective = raw.clamped();
-        let tab = app.active_tab_mut();
-        assert!(tab.set_pane_bar_spec(0, raw).unwrap());
-        assert_eq!(tab.flow_pane.series.state.spec(), &effective);
-        assert_eq!(tab.flow_pane.spec.spec(), effective);
-        let revision = tab.flow_pane.series.state.series_revision();
-        tab.apply_spec_changes();
-        tab.apply_spec_changes();
-        assert_eq!(tab.flow_pane.spec.pending(), None);
-        assert_eq!(
-            tab.flow_pane.series.state.series_revision(),
-            revision,
-            "no deferred second rebuild"
-        );
-        assert!(!tab.set_pane_bar_spec(0, raw).unwrap());
-        assert_eq!(
-            tab.flow_pane.series.state.series_revision(),
-            revision,
-            "repeated request is a no-op"
-        );
-    }
-}
-
-#[test]
 fn subfloor_admitted_bar_requests_are_idempotent_and_do_not_rebuild_again() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
@@ -138,7 +110,7 @@ fn bar_registry_commands_match_admitted_remote_changes_and_refuse_missing_inputs
         assert!(
             matches!(
                 response.outcome,
-                quantick_control::wire::ResponseOutcome::Success { .. }
+                quantick_control::envelope::ResponseOutcome::Success { .. }
             ),
             "{text}: {:?}",
             response.outcome
@@ -200,7 +172,7 @@ fn a_remote_bar_change_shows_on_that_panes_header() {
     );
     assert!(matches!(
         response.outcome,
-        quantick_control::wire::ResponseOutcome::Success { .. }
+        quantick_control::envelope::ResponseOutcome::Success { .. }
     ));
     let texts = painted_text(&run_frame(&mut app, &ctx));
     assert!(
@@ -247,9 +219,9 @@ fn remote_bar_call(
     ctx: &egui::Context,
     client: &mut quantick_control_local::client::LocalClient,
     payload: serde_json::Value,
-) -> quantick_control::wire::ResponseEnvelope {
+) -> quantick_control::envelope::ResponseEnvelope {
     let request_id = client
-        .send_versioned("layout.pane.set_bar_spec", 2, payload)
+        .send_versioned_with_key("layout.pane.set_bar_spec", 2, payload, None)
         .unwrap();
     wait_for_bar_response(app, ctx, client, &request_id);
     let response = client.read().unwrap();
@@ -312,7 +284,11 @@ impl BarResponseGate {
             .control_access
             .as_mut()
             .unwrap()
-            .enable_before_write_for_test(ctx, directory.to_path_buf(), before_write);
+            .enable_before_write_for_test(
+                crate::control::repaint(ctx),
+                directory.to_path_buf(),
+                before_write,
+            );
         wait_for_test_gateway_descriptor(app, ctx);
         Self {
             target,
@@ -446,10 +422,11 @@ fn delayed_bar_response_fixture(unwind: bool) {
             .unwrap();
     let config = BUILTIN_BARS.parse("dollar:500").unwrap();
     let request_id = client
-        .send_versioned(
+        .send_versioned_with_key(
             "layout.pane.set_bar_spec",
             2,
             serde_json::json!({"pane":"0", "spec":"dollar:500"}),
+            None,
         )
         .unwrap();
     gate.arm(&mut app, &request_id);
@@ -484,7 +461,7 @@ fn delayed_bar_response_fixture(unwind: bool) {
     assert_eq!(response.request_id, request_id);
     assert!(matches!(
         response.outcome,
-        quantick_control::wire::ResponseOutcome::Success { .. }
+        quantick_control::envelope::ResponseOutcome::Success { .. }
     ));
     assert_eq!(app.active_tab().flow_pane.series.state.spec(), &config);
     assert!(
@@ -506,18 +483,54 @@ fn delayed_bar_response_fixture(unwind: bool) {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
-/// Show as trades the selector refuses reaches the window's toast with its
-/// reason (here, the test feed has no counter).
+/// Show as trades toasts the selector's reason while the feed has no counter,
+/// and recuts the pane once a reading is in.
 #[test]
-fn show_as_trades_refused_toasts_the_selectors_reason() {
+fn show_as_trades_by_hand_toasts_a_refusal_and_recuts_with_agent_access_off() {
     use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
     let (mut app, _feed, _commands, _book) = test_app();
-    app.apply_toolbar_action(crate::toolbar::ToolbarAction::DealRecording(
-        crate::deal_recording::DealRecordingAction::ShowAsTrades,
-    ));
+    assert_agent_access_off(&app);
+    app.apply_toolbar_action(ToolbarAction::ShowAsTrades);
     let refusal = SelectionError::Unavailable(BarUnavailable::DealCounter).to_string();
+    let toast = app.surfaces.toast.model_state.message();
+    assert_eq!(toast, Some(refusal.as_str()));
+    let tab = app.active_tab_mut();
+    tab.link.feed_capabilities.deal_counter = true;
+    tab.observe_deal_counter(quantick_engine::DealSample {
+        time_ms: 1_000,
+        session_deals: 100,
+    });
+    app.apply_toolbar_action(ToolbarAction::ShowAsTrades);
+    let bars = app.active_tab().flow_pane.series.state.spec().definition();
+    assert!(bars.needs_deal_counter());
+}
+
+/// The quick bar switch's choice runs as the trader's hand: the pane it
+/// opened over recuts, and a refusal reaches the toast.
+#[test]
+fn the_bar_switch_hand_call_recuts_its_pane_and_toasts_a_refusal() {
+    let (mut app, _commands) = app_with_history(20);
+    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
+    // The context pane is built by the frames after the layout change.
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    run_frame(&mut app, &ctx);
+    let request = quantick_ui_model::bar_switch::BarSwitchRequest {
+        tab: app.runtime.tabs.active_id(),
+        side: PaneSide::Time(0),
+        config: BUILTIN_BARS.parse("time:5m").unwrap(),
+    };
+    let gone = quantick_ui_model::bar_switch::BarSwitchRequest {
+        tab: u64::MAX,
+        ..request
+    };
+    app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
+        hand: vec![request.call(), gone.call()],
+        ..Default::default()
+    });
     assert_eq!(
-        app.surfaces.toast.model_state.message(),
-        Some(refusal.as_str())
+        app.active_tab().pane(PaneSide::Time(0)).series.state.spec(),
+        &request.config
     );
+    assert!(app.surfaces.toast.model_state.message().is_some());
 }

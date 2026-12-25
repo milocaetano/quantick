@@ -3,11 +3,12 @@ use std::path::Path;
 
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_sim::history::normalize_tags;
+use quantick_trading::Tally;
 use rust_decimal::Decimal;
 
 use super::session_edit::{SessionEditError, resolve};
 use super::sessions::SessionKey;
-use super::{HistoryRow, LoadedHistory, SourceFilter, journals};
+use super::{HistoryRow, LoadedHistory, SourceFilter, journals, positions};
 
 /// Which book a day or tag report reads. Simulator and broker results are
 /// never summed into one figure.
@@ -109,12 +110,14 @@ impl ReportRequest {
         }
     }
 
-    pub fn admits(&self, row: &HistoryRow, tz: TzOffset) -> bool {
+    /// Whether `row`, of a position whose last exit is `closed_ms`, is in
+    /// this scope.
+    pub fn admits(&self, row: &HistoryRow, closed_ms: i64, tz: TzOffset) -> bool {
         self.source().admits(row.source)
             && self.admits_journal_row(row)
             && self
                 .day()
-                .is_none_or(|day| CivilDate::from_ms(row.trade.closed_ms, tz) == day)
+                .is_none_or(|day| CivilDate::from_ms(closed_ms, tz) == day)
     }
 
     /// The journal restriction survives replacing or clearing the requested day.
@@ -189,6 +192,7 @@ pub fn prepare(
         ReportRequest::Day { .. } => {}
     }
     let history = journals::load(dir, None, &[]);
+    let grouped = positions::of_rows(&history.rows);
     if let ReportRequest::Session { session, day } = &request {
         if !history.sessions.contains_key(session) {
             return Err(SessionEditError::Unreadable(
@@ -197,30 +201,32 @@ pub fn prepare(
             ));
         }
         if let Some(day) = *day
-            && !history.rows.iter().any(|row| {
-                row.session.as_ref() == Some(session)
-                    && CivilDate::from_ms(row.trade.closed_ms, tz) == day
+            && !grouped.all().iter().any(|position| {
+                history.rows[position.exits[0]].session.as_ref() == Some(session)
+                    && CivilDate::from_ms(position.total.closed_ms, tz) == day
             })
         {
             return Err(SessionEditError::DayNotInSession(day));
         }
     }
-    let mut trades = 0;
-    let mut net_points = Decimal::ZERO;
-    for row in history.rows.iter().filter(|row| request.admits(row, tz)) {
-        trades += 1;
-        net_points = net_points.saturating_add(row.trade.net_points());
+    let mut tally = Tally::default();
+    for position in grouped.all() {
+        let closed_ms = position.total.closed_ms;
+        let admitted = |&at: &usize| request.admits(&history.rows[at], closed_ms, tz);
+        if position.exits.iter().any(admitted) {
+            tally.add(position.total.net_points());
+        }
     }
     let title = request.title(&history, tz);
-    if trades == 0 && !matches!(request, ReportRequest::Session { .. }) {
+    if tally.count == 0 && !matches!(request, ReportRequest::Session { .. }) {
         return Err(SessionEditError::EmptyScope(title));
     }
     Ok(PreparedReport {
         receipt: ReportReceipt {
             request,
             title,
-            trades,
-            net_points,
+            trades: tally.count as usize,
+            net_points: tally.net,
         },
         history,
         symbols: journals::symbols(dir),

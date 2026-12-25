@@ -26,13 +26,13 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_indicators::Rgba8;
+use quantick_chart::Rgba8;
 
 use crate::chart;
-use crate::indicator_worker::SlotId;
-use crate::indicators::IndicatorView;
 use crate::indicators::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON, PANE_DISCLOSURE_PX};
 use crate::theme;
+use quantick_chart::indicator_session::SlotId;
+use quantick_chart::indicator_views::IndicatorView;
 use quantick_chart::indicator_views::legend::{
     COLLAPSE_HINT, EXPAND_HINT, FRAME_PADDING_Y_PX, LEGEND_MARGIN_PX, MAX_PUCK_DOTS,
     ROW_SPACING_PX, folded_summary, folded_views, survives_collapse,
@@ -255,6 +255,7 @@ fn draw_row(
     actions: &mut Vec<LegendAction>,
 ) {
     let palette = theme::get(ui.ctx());
+    let asking = ui.scope_id().with(("legend-delete", view.slot.0));
     ui.horizontal(|ui| {
         if chevron(ui, leads.then_some(EXPANDED_CHEVRON))
             .is_some_and(|response| response.on_hover_text(COLLAPSE_HINT).clicked())
@@ -328,7 +329,7 @@ fn draw_row(
                         .filter(|(spec, value)| {
                             crate::indicator_panel::split_section(spec.title()).0
                                 == crate::indicator_panel::DISPLAY_SECTION
-                                && **value == quantick_indicators::InputValue::Bool(false)
+                                && **value == quantick_chart::InputValue::Bool(false)
                         })
                         .count();
                     if layers_off > 0 {
@@ -381,9 +382,12 @@ fn draw_row(
             .on_hover_text("remove this indicator from every chart of this layout")
             .clicked()
         {
-            actions.push(LegendAction::Remove(view.slot));
+            crate::widgets::ask_delete(ui, asking, view.label());
         }
     });
+    if crate::widgets::asked_delete(ui, asking, view.label()) {
+        actions.push(LegendAction::Remove(view.slot));
+    }
 }
 
 /// The row's colour dot: the first plot's own colour, so the row and the

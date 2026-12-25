@@ -1,5 +1,5 @@
-//! Adversarial ledger protocol schedules frozen independently in
-//! Q8-PERF-001-repair1-independent-schedules.md (S1-S4). Direct enqueue plus
+//! Adversarial ledger protocol schedules frozen independently
+//! (S1-S4). Direct enqueue plus
 //! the production record_send helper exposes the bookkeeping interval; it is
 //! not a replacement for ordinary send-wrapper or domain-worker tests.
 //! Repair 2 preserves the schedules while local acceptance replaces the old

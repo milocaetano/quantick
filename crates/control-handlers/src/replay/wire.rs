@@ -16,8 +16,8 @@ use quantick_control::wire::{CanonicalDecimal, WireU64};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
-use crate::wire::session::REPLAY_SCOPE_ID;
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
+use quantick_control_wire::session::REPLAY_SCOPE_ID;
 
 pub const TRANSPORT_SET_CAPABILITY_ID: &str = "replay.transport.set";
 

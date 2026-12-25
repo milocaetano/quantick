@@ -22,7 +22,7 @@ gh project item-edit --id "$ITEM" --project-id PVT_kwHOA0fkv84BeK9c \
 
 1. No concrete deliverable yet: suggest a GitHub Discussion and stop; issues are actionable work only.
 2. Ask at most 2–3 questions, only for what cannot be inferred: context (the problem, why it matters), scope (in and explicitly out), acceptance criteria (checkboxes for "done").
-3. Title `type(area): imperative description`, like existing issues (`feat(engine): tick bars (close after N trades)`); all English.
+3. Title `type(area): imperative description`, like existing issues (`feat(engine): tick bars (close after N trades)`).
 4. `gh issue create --body-file -` with `## Context`, `## Scope`, `## Acceptance criteria`, the labels and the milestone.
 5. Add it to the board in Todo; report number and URL.
 
@@ -33,6 +33,5 @@ No number: list open issues in the milestone (`gh issue list --milestone "v0.1 -
 1. `gh issue view <N>`; missing or closed → stop and report.
    Summarize scope and acceptance criteria back — they are the work checklist.
 2. Branch `<prefix>/<short-kebab-slug-from-title>`, prefix from labels: `bug` or `type:fix` → `fix/`, `type:docs` → `docs/`, else `feat/`.
-3. Cut or reuse the worktree per `CLAUDE.md` (never a second one for the same issue), arm the guards, then prepare the work with `/implement`.
+3. Cut or reuse the worktree per `CLAUDE.md` (never a second one for the same issue), then prepare the work with `/implement`.
 4. Move the card to In Progress; report branch, worktree, card and the criteria as a checklist.
-   For `area:engine`: test-first — fixture trades and expected bars before the implementation.

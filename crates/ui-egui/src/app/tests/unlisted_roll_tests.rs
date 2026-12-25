@@ -1,7 +1,7 @@
 //! A contract the venue no longer lists rolls to the one its feed config names
 //! next: offered on the notice popup, and taken by itself on a restored tab.
 use super::*;
-use quantick_feed::FeedNotice;
+use quantick_sources::feed_event::FeedNotice;
 
 /// What the MetaTrader bridge's `BRIDGE_SYMBOL_NOT_FOUND` reaches a tab as.
 fn unlisted(symbol: &str) -> FeedNotice {
@@ -224,24 +224,23 @@ fn a_refused_roll_keeps_reconnect_and_says_why() {
 
 /// Restore (or import) a saved workspace of one TESTUSDT tab.
 fn restore_testusdt(app: &mut QuantickApp) {
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab {
-                split_fraction: Some(0.4),
-                focus: Some(ui_state::SavedFocus::Flow),
-                time_bars: Some("time:5m".to_owned()),
-                ..ui_state::SavedTab::new(
-                    "binance",
-                    "TESTUSDT",
-                    crate::config::DeclaredLayout::TimeAndFlow,
-                    "dollar:250000",
-                )
-            }],
-            None,
-        ));
+    app.restore_workspace(Workspace::new(
+        true,
+        None,
+        0,
+        vec![SavedTab {
+            split_fraction: Some(0.4),
+            focus: Some(SavedFocus::Flow),
+            time_bars: Some("time:5m".to_owned()),
+            ..SavedTab::new(
+                "binance",
+                "TESTUSDT",
+                quantick_stores::config::DeclaredLayout::TimeAndFlow,
+                "dollar:250000",
+            )
+        }],
+        None,
+    ));
 }
 
 #[test]
@@ -324,9 +323,10 @@ fn an_import_does_not_license_a_tab_that_already_connected() {
     let (app, _commands) = rolling_app();
     let mut h = app_harness(app, TEST_WINDOW);
     let app = h.state_mut();
-    app.active_tab_mut()
-        .link
-        .set_connection(quantick_feed::FeedConnectionState::Connected, 0);
+    app.active_tab_mut().link.set_connection(
+        quantick_sources::feed_event::FeedConnectionState::Connected,
+        0,
+    );
     restore_testusdt(app);
     assert!(!app.active_tab().link.auto_roll.is_armed());
     app.active_tab_mut().link.notice = unlisted("TESTUSDT");
@@ -362,7 +362,7 @@ fn a_hand_switch_takes_a_restored_tab_over() {
 
 /// `feed.contract.roll` as an agent calls it.
 fn roll_by_agent(app: &mut QuantickApp) -> serde_json::Value {
-    let mut access = crate::control::ControlAccess::new();
+    let mut access = crate::control::new_access();
     let actor = crate::app::control_host::tests::fake::FakeWindow::assistant();
     let input = serde_json::json!({
         "tab_id": app.runtime.tabs.active_id().to_string(),

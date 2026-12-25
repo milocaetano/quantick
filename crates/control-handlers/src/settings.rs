@@ -5,8 +5,8 @@
 //! [`SettingsOwner::settle`], so a named call and a click cannot disagree.
 //! Rate class: a human or an agent changing a setting. Never per trade.
 
-use crate::wire::settings_sections::SettingsSection;
 use quantick_control::error::ControlError;
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings, SettingsSection};
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_stores::appearance::Builtin;
@@ -15,12 +15,14 @@ use serde::{Deserialize, Serialize};
 
 pub const SETTINGS_OPEN_CAPABILITY_ID: &str = "settings.open";
 pub const SETTINGS_SET_CAPABILITY_ID: &str = "settings.set";
+pub const APPEARANCE_OPEN_CAPABILITY_ID: &str = "settings.appearance.open";
 
 /// Open the Settings window.
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsOpenInput {
-    /// The section to show. Left out, Display. `agent_access` is refused.
+    /// The section to show. Left out, Display. `agent_access` is
+    /// refused to a connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<SettingsSection>,
 }
@@ -44,6 +46,9 @@ pub struct SettingsSetInput {
     pub progressive_history: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub venue_lead_in: Option<bool>,
+    /// Record deals by default, wherever a feed carries a deal counter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_deals: Option<bool>,
 }
 
 /// What the Settings rows show after the call.
@@ -59,55 +64,11 @@ pub struct SettingsResult {
     pub record_deals: bool,
 }
 
-/// What a Settings row asks the window to do, for the rows a connection may
-/// settle too. The Agent access rows widen a connection's own authority, so
-/// they are not acts here: only the window's own draw carries them out.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SettingsAct {
-    OpenAppearance,
-    Theme(Builtin),
-    Timezone(TzOffset),
-    PerfReadings(bool),
-    ProgressiveHistory(bool),
-    VenueLeadIn(bool),
-    RecordDeals(bool),
-}
-
-/// Why an act did not land.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SettleError {
-    /// The theme could not be applied, in the words its menu shows.
-    Theme(String),
-}
-
-impl From<SettleError> for ControlError {
-    fn from(error: SettleError) -> Self {
-        match error {
-            SettleError::Theme(message) => Self::invalid_request(message),
-        }
-    }
-}
-
-/// The values the rows show, read from their owners.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SettingsReadings {
-    pub timezone: TzOffset,
-    /// The bundled theme in use; `None` when a custom one is.
-    pub theme: Option<Builtin>,
-    pub show_perf: bool,
-    pub progressive_history: bool,
-    pub venue_lead_in: bool,
-    pub record_deals: bool,
-}
-
 /// The owner of every value a Settings row shows.
 pub trait SettingsOwner {
     fn readings(&self) -> SettingsReadings;
     /// Carry out one act, as the row's click does.
-    ///
-    /// # Errors
-    /// Why the act did not land; a refused act changed nothing.
-    fn settle(&mut self, act: SettingsAct) -> Result<(), SettleError>;
+    fn settle(&mut self, act: SettingsAct);
 }
 
 impl From<SettingsReadings> for SettingsResult {
@@ -144,22 +105,18 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "history.progressive.toggle",
         title: "Build venue history backwards a week at a time, or in one request",
-        reach: "window menu",
         keys: &[(Source::MenuEntry, "Progressive venue history")],
         mapping: Mapping::Capabilities(&["settings.set"]),
     },
     UiBehaviour {
         id: "history.venue_lead_in.toggle",
         title: "Put venue minute candles in front of bars cut by trades",
-        reach: "window menu",
         keys: &[(Source::MenuEntry, "Venue candles on charts cut by trades")],
         mapping: Mapping::Capabilities(&["settings.set"]),
     },
     UiBehaviour {
         id: "settings.open",
         title: "Open the Settings window on a section",
-        reach: "window menu, Ctrl+Comma, the status-bar clock; the Agent on pill opens the \
-                section a call is refused",
         keys: &[
             (Source::Hotkey, "SETTINGS_SHORTCUT"),
             (Source::MenuEntry, "Settings…"),
@@ -169,7 +126,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "control.access.open",
         title: "Open the local agent access panel",
-        reach: "Settings, Agent access, Manage clients…",
         keys: &[
             (Source::MenuEntry, "Manage clients…"),
             (Source::MenuEntry, "Local agent access"),
@@ -184,14 +140,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "view.perf_readings.toggle",
         title: "Show fps, frame time and trade count on the status bar",
-        reach: "Settings window",
         keys: &[(Source::MenuEntry, "Perf readings")],
         mapping: Mapping::Capabilities(&["settings.set"]),
     },
     UiBehaviour {
         id: "view.timezone.set",
         title: "Change the timezone the time axis is labelled in",
-        reach: "Settings window, Timezone",
         keys: &[(Source::MenuEntry, "Timezone")],
         mapping: Mapping::Capabilities(&["settings.set"]),
     },

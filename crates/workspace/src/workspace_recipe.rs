@@ -2,7 +2,7 @@
 //!
 //! A recipe holds the canvas, the indicators on each pane by role, the layer
 //! toggles, the footprint style, each pane's bar rule (the flow bar and the
-//! context charts' intervals) and each pane's on/off switches, so a workspace
+//! context charts' intervals) and each pane's registered settings, so a workspace
 //! reopens on the timeframes it saved. It never
 //! holds drawings, anchored studies or the paper position: those belong to
 //! the market the tab shows. `Default` names no bar rule: its
@@ -18,6 +18,7 @@
 //! reaches another tab until Save to.
 use crate::canvas::{CanvasState, PaneKind, PaneTree, Seats, preset, shown_seats};
 use crate::indicator_document::SavedIndicator;
+use crate::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -117,8 +118,8 @@ impl DeclaredLayout {
 }
 
 /// What a recipe keeps for one pane; its role is its place in
-/// [`WorkspaceRecipe::panes`]. A per-pane setting is a field here and nowhere
-/// else; an on/off one is a row of [`Self::switches`].
+/// [`WorkspaceRecipe::panes`]. A registered per-pane setting is an entry of
+/// [`Self::settings`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PaneRecipe {
     /// This pane's indicators, in display order.
@@ -131,20 +132,36 @@ pub struct PaneRecipe {
     /// This pane's bar rule, e.g. `tick:2000`; absent keeps the tab's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bars: Option<String>,
-    /// This pane's on/off switches by stable switch id, only those off the
-    /// default their descriptor gives this pane's place; an absent switch is
-    /// that default. The descriptors live with the pane model they switch.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub switches: BTreeMap<String, bool>,
-    /// The drag flip as a save kept it before switches, read and never
-    /// written: a recipe read folds it into [`Self::switches`].
+    /// This pane's settings by stable setting id, only those off the default
+    /// their descriptor gives this pane's place; an absent setting is that
+    /// default. The descriptors live with the pane models they set. A save
+    /// before non-boolean settings kept the on/off ones under `switches`.
+    #[serde(
+        default,
+        alias = "switches",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub settings: BTreeMap<String, toml::Value>,
+    /// The drag flip as a save kept it before settings, read and never
+    /// written: a recipe read folds it into [`Self::settings`].
     #[serde(default, rename = "flip_on_drag", skip_serializing)]
     pub legacy_flip_on_drag: Option<bool>,
 }
 
-/// The key a save kept the drag flip under before [`PaneRecipe::switches`];
-/// it is also that switch's id, so a read folds it in unchanged.
+/// The key a save kept the drag flip under before [`PaneRecipe::settings`];
+/// it is also that setting's id, so a read folds it in unchanged.
 const LEGACY_FLIP_ON_DRAG: &str = "flip_on_drag";
+/// The key a save kept every pane's footprint style under before
+/// [`PaneRecipe::settings`]; it is also that setting's id.
+const LEGACY_FOOTPRINT_STYLE: &str = "footprint_style";
+
+/// Layer switches no build has any more: "Show trades" replaced the closed
+/// trade marks. A read drops them, as no pane reports one: kept, every tab on
+/// a workspace that saved one reads as edited.
+const REMOVED_LAYERS: [&str; 1] = ["trade_paint"];
+
+/// How [`WorkspaceRecipe::changes_from`] names a canvas that moved.
+pub const PANES_CHANGE: &str = "panes";
 
 /// The flow pane's place in [`WorkspaceRecipe::panes`].
 pub const FLOW_PANE: usize = 0;
@@ -173,9 +190,6 @@ pub struct WorkspaceRecipe {
     /// Each pane's keeping: [`FLOW_PANE`] first, then the context panes top
     /// to bottom. Never empty: a read puts a bare flow pane in.
     pub panes: Vec<PaneRecipe>,
-    /// The footprint style's id; absent keeps the window's footprint style.
-    #[serde(default)]
-    pub footprint_style: Option<String>,
     /// Reset pane layer and footprint overrides before applying this recipe.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reset_presentation: bool,
@@ -201,7 +215,8 @@ pub struct WorkspaceRecipe {
 /// save read alike. A save written before `panes` kept the flow pane's
 /// settings at the top (`flow_indicators`, `layers`, `flow_bars`,
 /// `flow_flip_on_drag`) and the rest under `context_panes`; they read as
-/// `panes`, and no save writes them again.
+/// `panes`, and no save writes them again. A save before pane settings kept
+/// one `footprint_style` every pane took; each pane reads it as its own.
 #[derive(Deserialize)]
 struct StoredRecipe {
     layout: DeclaredLayout,
@@ -271,10 +286,12 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             panes = std::iter::once(flow).chain(context_panes).collect();
         }
         for pane in &mut panes {
+            (pane.layers).retain(|id, _| !REMOVED_LAYERS.contains(&id.as_str()));
             if let Some(on) = pane.legacy_flip_on_drag.take() {
-                pane.switches
+                let settings = &mut pane.settings;
+                settings
                     .entry(LEGACY_FLIP_ON_DRAG.to_owned())
-                    .or_insert(on);
+                    .or_insert(on.into());
             }
         }
         let canvas = canvas.map(|canvas| canvas.with_folds(context_collapsed, flow_collapsed));
@@ -285,7 +302,7 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             (context_collapsed, flow_collapsed),
             CanvasState::flow_side_folds,
         );
-        Self {
+        let mut recipe = Self {
             layout,
             split_fraction,
             context_collapsed,
@@ -293,12 +310,23 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             context_heights,
             context_panes_collapsed,
             panes,
-            footprint_style,
             reset_presentation,
             candle_styles,
             legacy_context_bars,
             canvas,
+        };
+        if let Some(style) = footprint_style {
+            // The style reached every pane the canvas shows, listed or not.
+            let shown = recipe.shown_panes().max(recipe.panes.len());
+            recipe.panes.resize_with(shown, PaneRecipe::default);
+            for pane in &mut recipe.panes {
+                let settings = &mut pane.settings;
+                settings
+                    .entry(LEGACY_FOOTPRINT_STYLE.to_owned())
+                    .or_insert(style.clone().into());
+            }
         }
+        recipe
     }
 }
 
@@ -314,7 +342,6 @@ impl Default for WorkspaceRecipe {
             context_heights: Vec::new(),
             context_panes_collapsed: Vec::new(),
             panes: vec![PaneRecipe::default()],
-            footprint_style: None,
             reset_presentation: false,
             candle_styles: None,
             legacy_context_bars: Vec::new(),
@@ -340,7 +367,7 @@ impl WorkspaceRecipe {
         self.canvas.clone().unwrap_or_else(|| {
             CanvasState::from_preset(
                 preset(self.layout.preset_id())
-                    .expect("every declared layout is a registered preset"),
+                    .invariant("every declared layout is a registered preset"),
             )
         })
     }
@@ -400,58 +427,60 @@ impl WorkspaceRecipe {
             .map_or((&[], &NOTHING), |pane| (&pane.indicators, &pane.layers))
     }
 
-    /// The pane at `index`'s switch `id`: what the recipe keeps, else
-    /// `default`, the switch's default for that pane.
+    /// The pane at `index`'s setting `id`, `None` where the recipe leaves it
+    /// at its default.
     #[must_use]
-    pub fn switch(&self, index: usize, id: &str, default: bool) -> bool {
-        self.switches_of(index).get(id).copied().unwrap_or(default)
+    pub fn setting(&self, index: usize, id: &str) -> Option<&toml::Value> {
+        self.settings_of(index).get(id)
     }
 
-    /// The switches the pane at `index` keeps off their defaults.
-    fn switches_of(&self, index: usize) -> &BTreeMap<String, bool> {
-        static NONE: BTreeMap<String, bool> = BTreeMap::new();
-        self.panes.get(index).map_or(&NONE, |pane| &pane.switches)
+    /// The settings the pane at `index` keeps off their defaults.
+    fn settings_of(&self, index: usize) -> &BTreeMap<String, toml::Value> {
+        static NONE: BTreeMap<String, toml::Value> = BTreeMap::new();
+        self.panes.get(index).map_or(&NONE, |pane| &pane.settings)
     }
 
-    /// Keep the pane at `index`'s switch `id`, as [`Self::switch`] reads it.
-    /// The default is kept as absent, so a recipe that never moved it reads,
-    /// compares and writes as one from before the switch existed.
-    pub fn set_switch(&mut self, index: usize, id: &str, default: bool, on: bool) {
+    /// Keep the pane at `index`'s setting `id`, as [`Self::setting`] reads
+    /// it. The default is kept as absent, so a recipe that never moved it
+    /// reads, compares and writes as one from before the setting existed.
+    pub fn set_setting(
+        &mut self,
+        index: usize,
+        id: &str,
+        default: Option<&toml::Value>,
+        value: toml::Value,
+    ) {
+        let at_default = default == Some(&value);
         if index >= self.panes.len() {
-            if on == default {
+            if at_default {
                 return;
             }
             self.panes.resize_with(index + 1, Default::default);
         }
-        let switches = &mut self.panes[index].switches;
-        if on == default {
-            switches.remove(id);
+        let settings = &mut self.panes[index].settings;
+        if at_default {
+            settings.remove(id);
         } else {
-            switches.insert(id.to_owned(), on);
+            settings.insert(id.to_owned(), value);
         }
     }
 
-    /// Drop each switch `is_default` says holds its pane's default, so the
+    /// Drop each setting `is_default` says holds its pane's default, so the
     /// sparse map keeps non-defaults only, as a hand-written file may not.
-    pub fn drop_default_switches(&mut self, is_default: impl Fn(&str, usize, bool) -> bool) {
+    pub fn drop_default_settings(
+        &mut self,
+        is_default: impl Fn(&str, usize, &toml::Value) -> bool,
+    ) {
         for (index, pane) in self.panes.iter_mut().enumerate() {
-            pane.switches.retain(|id, on| !is_default(id, index, *on));
+            pane.settings
+                .retain(|id, value| !is_default(id, index, value));
         }
     }
 
-    /// What a new workspace starts from: this recipe with every pane bare of
-    /// indicators. The canvas, its sizes and folds, the
-    /// layer switches and the footprint style stay as the tab reads them back,
-    /// so the tab on it reads clean once its panes stand again.
-    #[must_use]
-    pub fn emptied(&self) -> Self {
-        let bare = |pane: &PaneRecipe| PaneRecipe {
-            indicators: Vec::new(),
-            ..pane.clone()
-        };
-        Self {
-            panes: self.panes.iter().map(bare).collect(),
-            ..self.clone()
+    /// Store each script under the name `current` gives its saved one.
+    pub fn rename_scripts(&mut self, current: impl Fn(&str) -> &str) {
+        for indicator in self.panes.iter_mut().flat_map(|pane| &mut pane.indicators) {
+            indicator.kind.rename_script(&current);
         }
     }
 
@@ -611,7 +640,7 @@ impl WorkspaceRecipe {
 
     /// What differs from `base`, in the words the close prompt lists: each
     /// indicator added, removed or changed by name, then `panes`, `layers`,
-    /// `footprint style` and `timeframe` once each, then each moved switch by
+    /// `candle style` and `timeframe` once each, then each moved setting by
     /// its id read as words (`flip_on_drag` is `flip on drag`). Empty when
     /// nothing differs.
     #[must_use]
@@ -631,6 +660,19 @@ impl WorkspaceRecipe {
                 note(&indicator.kind.display_name());
             }
         }
+        words.extend(self.arrangement_changes_from(base));
+        words
+    }
+
+    /// [`Self::changes_from`] with the indicators left out.
+    #[must_use]
+    pub fn arrangement_changes_from(&self, base: &Self) -> Vec<String> {
+        let mut words: Vec<String> = Vec::new();
+        let mut note = |word: &str| {
+            if !words.iter().any(|held| held == word) {
+                words.push(word.to_owned());
+            }
+        };
         let canvas = |recipe: &Self| {
             (
                 recipe.layout,
@@ -648,7 +690,7 @@ impl WorkspaceRecipe {
             )
         };
         if canvas(self) != canvas(base) {
-            note("panes");
+            note(PANES_CHANGE);
         }
         let (mine, theirs) = (self.panes.iter(), base.panes.iter());
         if (mine.clone().map(|pane| &pane.layers)).ne(theirs.clone().map(|pane| &pane.layers)) {
@@ -657,14 +699,11 @@ impl WorkspaceRecipe {
         if self.candle_styles != base.candle_styles {
             note("candle style");
         }
-        if self.footprint_style != base.footprint_style {
-            note("footprint style");
-        }
         if (mine.map(|pane| &pane.bars)).ne(theirs.map(|pane| &pane.bars)) {
             note("timeframe");
         }
         for index in 0..self.panes.len().max(base.panes.len()) {
-            let (mine, theirs) = (self.switches_of(index), base.switches_of(index));
+            let (mine, theirs) = (self.settings_of(index), base.settings_of(index));
             for id in mine.keys().chain(theirs.keys()) {
                 if mine.get(id) != theirs.get(id) {
                     note(&id.replace('_', " "));

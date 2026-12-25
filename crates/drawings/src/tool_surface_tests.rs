@@ -15,7 +15,7 @@ fn tool(id: &str) -> DrawingTool {
 fn a_new_anchored_vwap_paints_each_light_surface_its_own_vwap_colour() {
     let light = ResolvedTheme::parse(LIGHT).unwrap();
     let vwap = tool("anchored-vwap");
-    let born = crate::ToolCatalog::themed_style(vwap, Some(&light));
+    let born = DrawingTool::themed_style(vwap, Some(&light));
     let paper = vwap.painted_style(born, &light).color.to_array();
     assert_eq!(paper, [0x2B, 0x36, 0x40, 255]);
     let flow = vwap.painted_style(born, light.bookmap()).color.to_array();
@@ -44,7 +44,7 @@ fn an_authored_colour_on_the_flow_surface_keeps_the_legibility_rule() {
     }
     // A trend line born in Light's slate still reads as the flow default.
     let line = tool("trend-line");
-    let born = crate::ToolCatalog::themed_style(line, Some(&light));
+    let born = DrawingTool::themed_style(line, Some(&light));
     let painted = line.painted_style(born, flow).color;
     assert_eq!(
         painted,
@@ -56,7 +56,7 @@ fn an_authored_colour_on_the_flow_surface_keeps_the_legibility_rule() {
 fn dark_paints_every_default_as_born() {
     let dark = ResolvedTheme::default();
     for tool in DRAWING_TOOLS {
-        let born = crate::ToolCatalog::themed_style(tool, Some(&dark));
+        let born = DrawingTool::themed_style(tool, Some(&dark));
         let painted = tool.painted_style(born, dark.bookmap());
         assert_eq!(painted, born, "{}", tool.id());
     }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_support::{FakeDoor, FlowPane};
+use serde_json::Value;
 use serde_json::json;
 
 /// Repeating a value changes nothing, and a bad input or a pane without
@@ -7,7 +8,10 @@ use serde_json::json;
 #[test]
 fn the_setting_is_kept_and_a_repeat_says_so() {
     let call = |pane: &mut FlowPane, input: Value| {
-        answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
+        crate::call::answer(&apply_pane(
+            pane,
+            serde_json::from_value(input).map_err(crate::invalid)?,
+        )?)
     };
     let input = json!({"tab_id": "1", "pane_id": "0", "enabled": false});
     let mut pane = FlowPane::with(FakeDoor::default());

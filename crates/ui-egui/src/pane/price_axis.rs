@@ -13,11 +13,11 @@ use crate::drawings;
 /// already saying about a price or an instant that *matters*. Two of them
 /// sharing a row is not two facts, it is an unreadable row.
 ///
-/// Four, and no more: the chips an axis draws *itself* — the pointer's tag,
-/// the crosshair's and the last price's, two rows while it carries progress.
+/// Eight, and no more: what an axis draws *itself* — the pointer's or the crosshair's
+/// tag, the last price's, two rows while it carries progress, and the day lock's marks.
 /// The levels a drawing declares are chained in at the check rather than
 /// copied in here, which keeps this off the heap once per frame.
-pub(crate) type AxisClaims = smallvec::SmallVec<[f32; 4]>;
+pub(crate) type AxisClaims = smallvec::SmallVec<[f32; 8]>;
 
 /// One price a drawing declares for the price axis to tag.
 ///
@@ -27,7 +27,7 @@ pub(crate) type AxisClaims = smallvec::SmallVec<[f32; 4]>;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PriceAxisLevel {
     /// The object that declared it.
-    pub id: drawings::DrawingId,
+    pub id: quantick_drawings::DrawingId,
     /// Where it sits on the axis, in screen pixels.
     pub y: f32,
     /// What that height reads as on the pane's price scale.

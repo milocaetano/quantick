@@ -304,8 +304,8 @@ impl ManageDialog {
 
     /// A frame's keys over `rows` (each name, and whether it is protected
     /// from rename and delete) at `now_ms`: the arrows move the row focus and
-    /// stop at the ends; F2, Del and C act on the focused row; Enter confirms
-    /// an armed delete; Esc closes the innermost; Ctrl+Z undoes.
+    /// stop at the ends; F2, Del and C act on the focused row; Enter keeps an
+    /// armed delete; Esc closes the innermost; Ctrl+Z undoes.
     pub fn keys(
         &mut self,
         keys: ManageKeys,
@@ -333,8 +333,12 @@ impl ManageDialog {
             return Some(ManageIntent::Undo { now_ms });
         }
         let staged = std::mem::take(&mut self.confirm_staged);
-        if (staged || keys.has(ManageKey::Enter)) && self.armed.is_some() {
+        if staged && self.armed.is_some() {
             return Some(ManageIntent::Delete { now_ms });
+        }
+        // Enter never deletes: it keeps the armed row, as every confirm does.
+        if keys.has(ManageKey::Enter) && self.armed.take().is_some() {
+            return None;
         }
         let (name, protected) = self.focus.and_then(|at| rows.get(at))?;
         let name = name.clone();

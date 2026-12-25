@@ -4,11 +4,9 @@
 //! `cell_menu`'s, the menu's size `workspace_menu`'s; the window only turns
 //! these marks into pixels and presses.
 
+use crate::cell_menu::{CAPTION, CellMenu, CellRow, RowKind, UNSAVED};
 use quantick_appearance::Token;
 use quantick_appearance::workspace_menu::{MenuChrome, RowTint, RowWords, chrome};
-use quantick_control_handlers::workspace_book::cell_menu::{
-    CAPTION, CellMenu, CellRow, RowKind, UNSAVED,
-};
 use quantick_session::workspace_menu::{
     CHIP_MENU_BORDER_PT, CHIP_MENU_CAPTION_PT, CHIP_MENU_FILTER_PT, CHIP_MENU_FOOTER_PT,
     CHIP_MENU_HEADER_PT, CHIP_MENU_LIST_PAD_PT as PAD, CHIP_MENU_ROW_PT, ChipMenuLayout,

@@ -1,11 +1,71 @@
-//! One route's day: the result, the losing run and what they lock.
+//! One route and asset's day: the result, the losing run and what they lock.
 
 use quantick_engine::Side;
-use quantick_trading::ClosedTrade;
+use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use super::{LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
+use super::{ClockTime, LockDay, LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
+use crate::route::Route;
+
+/// A route and the asset traded on it: one day ledger, judged by that
+/// asset's rules ([`LockRules::for_asset`]). The asset is the market key
+/// market settings use (`WIN` for every WIN contract). An empty asset is the
+/// route's own ledger, what an account told no asset trades on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RouteAsset<'a> {
+    pub route: Route,
+    pub asset: &'a str,
+}
+
+impl From<Route> for RouteAsset<'static> {
+    fn from(route: Route) -> Self {
+        Self { route, asset: "" }
+    }
+}
+
+impl RouteAsset<'_> {
+    /// The day's key for this ledger: `real:WIN`, or the bare route id.
+    #[must_use]
+    pub fn key(self) -> String {
+        match self.asset {
+            "" => self.route.id().to_owned(),
+            asset => format!("{}:{asset}", self.route.id()),
+        }
+    }
+
+    /// The asset a day's key names; empty for a bare route id.
+    #[must_use]
+    pub fn asset_of(key: &str) -> &str {
+        key.split_once(':').map_or("", |(_, asset)| asset)
+    }
+}
+
+impl LockDay {
+    /// `at`'s own ledger.
+    #[must_use]
+    pub fn ledger(&self, at: RouteAsset<'_>) -> Option<&RouteDay> {
+        self.routes.get(&at.key())
+    }
+
+    /// `at`'s ledger to change.
+    pub(super) fn ledger_mut(&mut self, at: RouteAsset<'_>) -> &mut RouteDay {
+        self.routes.entry(at.key()).or_default()
+    }
+
+    /// What stands against any entry on `at` now: its own ledger's lock,
+    /// else its route's bare ledger's - a day saved before assets, whose
+    /// trades name no asset - which stands for every asset that date.
+    pub(super) fn breach(
+        &self,
+        at: RouteAsset<'_>,
+        rules: &LockRules,
+        now_ms: i64,
+    ) -> Option<LockRefusal> {
+        let bare = (self.routes.get(at.route.id())).filter(|_| !at.asset.is_empty());
+        (self.ledger(at).into_iter().chain(bare)).find_map(|day| day.day_breach(rules, now_ms))
+    }
+}
 
 const MINUTE_MS: i64 = 60_000;
 
@@ -30,6 +90,14 @@ pub struct RouteDay {
     /// the session date, and it never fires again that date.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flattened: Option<Flattened>,
+    /// The cutoff's sentence, once it tripped: entries stay locked for the
+    /// rest of the session date, whatever closes later.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cutoff: Option<String>,
+    /// The trader locked entries for the rest of the session date
+    /// ([`super::TradingLock::lock_now`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
     /// The position the last close belonged to, so a partial exit counts
     /// with the rest of its position, not as a losing close of its own.
     last: Option<PositionMark>,
@@ -59,14 +127,9 @@ struct PositionMark {
 }
 
 impl RouteDay {
-    /// Count one close under the day's `rules`, at `now_ms`.
+    /// Count one close; a partial exit is one too, so count positions by `PositionMark`.
     pub(super) fn record(&mut self, rules: &LockRules, trade: &ClosedTrade, now_ms: i64) {
-        let pnl = trade.pnl_points;
-        self.net_points += pnl;
-        if pnl < Decimal::ZERO {
-            self.gross_loss_points -= pnl;
-        }
-        self.best_points = self.best_points.max(self.net_points);
+        self.count_points(rules, trade.pnl_points);
         self.count_streak(trade);
         let pause = &rules.pause;
         if pause.enabled && pause.after_losses > 0 && self.losing_streak >= pause.after_losses {
@@ -77,6 +140,14 @@ impl RouteDay {
                 last.spent = true;
             }
         }
+    }
+
+    pub(super) fn count_points(&mut self, rules: &LockRules, pnl: Decimal) {
+        self.net_points += pnl;
+        if pnl < Decimal::ZERO {
+            self.gross_loss_points -= pnl;
+        }
+        self.best_points = self.best_points.max(self.net_points);
         let loss = &rules.daily_loss;
         if loss.enabled && self.locked.is_none() {
             let counted = self.loss_points(loss.basis);
@@ -106,11 +177,42 @@ impl RouteDay {
             return;
         };
         last.pnl_points += trade.pnl_points;
-        self.losing_streak = match (last.pnl_points < Decimal::ZERO, last.spent) {
-            (false, _) => 0,
-            (true, false) => last.streak_before + 1,
-            (true, true) => last.streak_before,
+        // The lock reads the result before fees; a spent position adds nothing.
+        let run = Positions::losing_run_after(last.streak_before, last.pnl_points);
+        self.losing_streak = if last.spent {
+            run.min(last.streak_before)
+        } else {
+            run
         };
+    }
+
+    /// Trip the cutoff once `time` reached it while a switched-on condition
+    /// holds; whether it tripped now.
+    pub(super) fn trip_cutoff(&mut self, rules: &LockRules, time: ClockTime) -> bool {
+        let cutoff = &rules.cutoff;
+        if !cutoff.enabled || self.cutoff.is_some() || time < cutoff.at {
+            return false;
+        }
+        let last = self
+            .last
+            .as_ref()
+            .map_or(Decimal::ZERO, |last| last.pnl_points);
+        let mut why = Vec::new();
+        if cutoff.when_day_negative && self.net_points < Decimal::ZERO {
+            why.push(format!("the day is at {} pts", fmt(self.net_points)));
+        }
+        if cutoff.when_last_trade_lost && last < Decimal::ZERO {
+            why.push(format!("the last position lost {} pts", fmt(-last)));
+        }
+        if why.is_empty() {
+            return false;
+        }
+        self.cutoff = Some(format!(
+            "from {} {} - no entries until the next session",
+            cutoff.at,
+            why.join(" and "),
+        ));
+        true
     }
 
     /// The day's loss as `basis` counts it, never negative.
@@ -136,18 +238,30 @@ impl RouteDay {
         }
     }
 
-    /// What stands against any entry now: the auto-flatten, the day's
-    /// limit, then a pause.
+    /// What stands against any entry now: the trader's lock, the
+    /// auto-flatten, the day's limit, the cutoff, then a pause.
     pub(super) fn day_breach(&self, rules: &LockRules, now_ms: i64) -> Option<LockRefusal> {
+        if self.manual {
+            return Some(LockRefusal {
+                rule: LockRule::Manual,
+                sentence: MANUAL_SENTENCE.to_owned(),
+            });
+        }
         if let Some(flattened) = &self.flattened {
             return Some(LockRefusal {
                 rule: LockRule::AutoFlatten,
-                sentence: flatten_sentence(rules, flattened.loss_points),
+                sentence: flatten_sentence(rules, flattened.loss_points, ""),
             });
         }
         if let Some(sentence) = &self.locked {
             return Some(LockRefusal {
                 rule: LockRule::DailyLoss,
+                sentence: sentence.clone(),
+            });
+        }
+        if let Some(sentence) = &self.cutoff {
+            return Some(LockRefusal {
+                rule: LockRule::Cutoff,
                 sentence: sentence.clone(),
             });
         }
@@ -175,13 +289,22 @@ impl RouteDay {
     }
 }
 
+/// What a trader's own lock says.
+const MANUAL_SENTENCE: &str =
+    "you locked entries here for the rest of the day - no entries until the next session";
+
+/// What the lock does as its auto-flatten fires; nothing has filled yet.
+pub(super) const CLOSING: &str = "the lock is closing the position; ";
+
 /// The auto-flatten's sentence, e.g. `day loss -1104 with open positions
-/// passed your limit of -1000 by more than 100 pts - the lock flattened ...`.
+/// passed your limit of -1000 by 100 pts or more - no entries until ...`, led
+/// in refuse mode by what the lock is `doing`: [`CLOSING`] as it fires,
+/// nothing for the rest of the day, when only the broker knows how it went.
 /// Warn mode flattens nothing and says so.
-pub(super) fn flatten_sentence(rules: &LockRules, loss: Decimal) -> String {
+pub(super) fn flatten_sentence(rules: &LockRules, loss: Decimal, doing: &str) -> String {
     let done = match rules.mode {
-        LockMode::Refuse => "the lock flattened the account; no entries until the next session",
-        LockMode::Warn => "warn mode: nothing was flattened",
+        LockMode::Refuse => format!("{doing}no entries until the next session"),
+        LockMode::Warn => "warn mode: nothing was flattened".to_owned(),
     };
     format!(
         "day loss -{} with open positions passed your limit of -{} by {} pts or more - {done}",

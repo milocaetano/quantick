@@ -1,8 +1,11 @@
 //! Signed exemption lists: one `<key> <reason>` per line.
 //!
-//! Several guards let a reviewed line in a data file stand a rule down for one file or one crate; one reader refuses an exemption with no reason, a key the guard cannot exempt, and a key listed twice, the same way everywhere.
+//! Several guards let a reviewed line in a data file stand a rule down for one
+//! file or one crate, and every one of them has to refuse the same three
+//! mistakes the same way: an exemption with no reason, a key the guard cannot
+//! exempt, and a key listed twice. One reader, so a typo can never widen one
+//! list while it would be refused in another.
 
-use std::fs;
 use std::path::Path;
 
 use crate::Finding;
@@ -16,29 +19,25 @@ pub struct Exemption {
     pub line: usize,
 }
 
-/// Read `file` under `root`. Blank lines and `#` comments are skipped; every other line is `<key> <reason>`. A malformed line is a finding carrying `remedy` and no exemption; `invalid` names what is wrong with a key this guard cannot exempt.
+/// Read `[section]` of `file` under `root`. Blank lines and `#` comments are skipped; every
+/// other line is `<key> <reason>`. A malformed line is a finding carrying
+/// `remedy` and no exemption. `invalid` names what is wrong with a key this
+/// guard cannot exempt, or `None` for one it can.
 ///
-/// With a `directive`, only lines opening with it are exemptions (`<directive> <key> <reason>`); the rest is the ratchet's. An error only when the file cannot be read.
+/// An error only when the file itself cannot be read.
 pub fn read(
     root: &Path,
     file: &str,
-    directive: Option<&str>,
+    section: &str,
     remedy: &'static str,
     invalid: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(Vec<Exemption>, Vec<Finding>), GuardError> {
-    let text = fs::read_to_string(root.join(file))
-        .map_err(|e| GuardError::unreadable(format!("  {file}"), e))?;
+    let lines = crate::guard_manifest::read_section(root, file, section)?;
     let mut found: Vec<Exemption> = Vec::new();
     let mut findings = Vec::new();
-    for (index, raw) in text.lines().enumerate() {
-        let line = index + 1;
-        let content = match directive {
-            Some(name) => match crate::ratchet::directive(raw, name) {
-                Some(rest) => rest,
-                None => continue,
-            },
-            None => raw.trim(),
-        };
+    for section_line in &lines {
+        let line = section_line.line + 1;
+        let content = section_line.raw.trim();
         if content.is_empty() || content.starts_with('#') {
             continue;
         }

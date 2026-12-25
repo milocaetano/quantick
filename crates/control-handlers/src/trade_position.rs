@@ -13,15 +13,13 @@
 //! is the docking, the refusals' codes and the journal; the family's posture
 //! and permission are `crate::trade`'s.
 
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
 use quantick_control::registry::RegistryError;
-use quantick_control::wire::ActorContext;
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID};
 use quantick_operability::{Mapping, Source, UiBehaviour};
-use quantick_paper::PaperAccount;
 use quantick_session::paper::{
     CANCEL_ALL_EVENT_KIND, CLOSE_EVENT_KIND, CancelAllInput, ClosePositionInput,
     PROTECT_EVENT_KIND, ProtectInput, TradeCommand, TradeRefusal, TradeResult,
@@ -30,9 +28,11 @@ use serde_json::{Value, json};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::trade::{PaperHost, PaperOwner, RISK_REDUCING, TRADE, no_chart_open};
-use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, snapshot};
-use crate::wire::session::PAPER_SCOPE_ID;
+use crate::lend::Lend;
+use crate::trade::{Paper, PaperOwner, RISK_REDUCING, TRADE, no_chart_open};
+use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, snapshot};
+use quantick_control_wire::session::PAPER_SCOPE_ID;
 
 pub const CLOSE_CAPABILITY_ID: &str = "trade.position.close";
 
@@ -40,20 +40,28 @@ pub const PROTECT_CAPABILITY_ID: &str = "trade.position.protect";
 
 pub const CANCEL_ALL_CAPABILITY_ID: &str = "trade.order.cancel_all";
 
-/// Run the command `state` reads off the active desk's account, refusing
-/// what the tab refused, and answer what the desk shows after it.
+pub const CLOSE_COMMAND: CommandId<ClosePositionInput> = CommandId::new(CLOSE_CAPABILITY_ID);
+pub const CANCEL_ALL_COMMAND: CommandId<CancelAllInput> = CommandId::new(CANCEL_ALL_CAPABILITY_ID);
+
+/// Shift+X.
+#[must_use]
+pub fn cancel_all() -> Invoke {
+    Invoke::new(CANCEL_ALL_COMMAND, &CancelAllInput {})
+}
+
+/// Run `command` on the active desk, refusing what the tab refused, and
+/// answer what the desk shows after it. The desk reads the account, not the
+/// caller: while the broker venue is away it would read flat.
 fn run<E: ToString>(
     paper: &mut dyn PaperOwner,
     actor: &ActorContext,
-    state: impl FnOnce(&PaperAccount) -> Result<TradeCommand, E>,
+    command: Result<TradeCommand, E>,
 ) -> Result<TradeResult, ControlError> {
     // A broker order from anyone but the trader's hand is the config's to
     // allow, an exit included: the route's rule, not this family's.
-    if let Some(refusal) = paper.broker_write_block(crate::trade_account::actor_of(actor)) {
-        return Err(crate::trade_account::refusal_error(refusal));
-    }
+    crate::trade_account::write_allowed(paper, actor)?;
     let desk = paper.active_desk_mut().ok_or_else(no_chart_open)?;
-    let command = state(desk.account()).map_err(crate::invalid)?;
+    let command = command.map_err(crate::invalid)?;
     let outcome = desk.execute_as(command, crate::trade_account::origin_of(actor));
     if let Some(refusal) = outcome.refusal {
         return Err(match refusal {
@@ -62,7 +70,7 @@ fn run<E: ToString>(
             // None of these grows exposure, so the desync gate never holds
             // one; answered all the same rather than assumed away.
             TradeRefusal::Paused(gate) => {
-                known_error(codes::CAPABILITY_UNAVAILABLE, gate.sentence(), true)
+                ControlError::known(codes::CAPABILITY_UNAVAILABLE, gate.sentence(), true)
             }
         });
     }
@@ -86,10 +94,10 @@ fn entry(asked: Value, answer: &Value) -> Value {
 }
 
 /// Close one position, over [`ClosePositionInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct ClosePosition;
 
-impl<H: PaperHost + ?Sized> Call<H> for ClosePosition {
+impl<H: Lend<Paper> + ?Sized> Call<H> for ClosePosition {
     type Input = ClosePositionInput;
     type Answer = TradeResult;
 
@@ -107,16 +115,15 @@ impl<H: PaperHost + ?Sized> Call<H> for ClosePosition {
             pagination: None,
         },
         CLOSE_EVENT_KIND,
-    );
+    )
+    .untraced_by_hand();
 
     fn run<A: JournalAccess>(
         input: ClosePositionInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
-        run(&mut *host.paper(), cx.actor, |_| {
-            TradeCommand::try_from(input)
-        })
+        run(&mut *host.lend(), cx.actor, TradeCommand::try_from(input))
     }
 
     fn entry(asked: Value, answer: &Value) -> Value {
@@ -125,10 +132,10 @@ impl<H: PaperHost + ?Sized> Call<H> for ClosePosition {
 }
 
 /// Protect one position, over [`ProtectInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct ProtectPosition;
 
-impl<H: PaperHost + ?Sized> Call<H> for ProtectPosition {
+impl<H: Lend<Paper> + ?Sized> Call<H> for ProtectPosition {
     type Input = ProtectInput;
     type Answer = TradeResult;
 
@@ -153,9 +160,8 @@ impl<H: PaperHost + ?Sized> Call<H> for ProtectPosition {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
-        run(&mut *host.paper(), cx.actor, |account| {
-            TradeCommand::try_from((input, account))
-        })
+        let command = Ok::<_, String>(TradeCommand::Protect(Box::new(input)));
+        run(&mut *host.lend(), cx.actor, command)
     }
 
     fn entry(asked: Value, answer: &Value) -> Value {
@@ -164,10 +170,10 @@ impl<H: PaperHost + ?Sized> Call<H> for ProtectPosition {
 }
 
 /// Cancel every working order, over [`CancelAllInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct CancelAllOrders;
 
-impl<H: PaperHost + ?Sized> Call<H> for CancelAllOrders {
+impl<H: Lend<Paper> + ?Sized> Call<H> for CancelAllOrders {
     type Input = CancelAllInput;
     type Answer = TradeResult;
 
@@ -187,16 +193,15 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelAllOrders {
             pagination: None,
         },
         CANCEL_ALL_EVENT_KIND,
-    );
+    )
+    .untraced_by_hand();
 
     fn run<A: JournalAccess>(
         input: CancelAllInput,
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
-        run(&mut *host.paper(), cx.actor, |_| {
-            TradeCommand::try_from(input)
-        })
+        run(&mut *host.lend(), cx.actor, TradeCommand::try_from(input))
     }
 
     fn entry(asked: Value, answer: &Value) -> Value {
@@ -207,7 +212,7 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelAllOrders {
 /// Dock the family: one row in the manifest, nothing else opens.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: PaperHost + ?Sized,
+    H: Lend<Paper> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<ClosePosition, _, _>(registry)?;
@@ -249,39 +254,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.orders.cancel_all",
         title: "Cancel every working order without trading",
-        reach: "Trading panel, Shift+X",
         keys: &[(Source::Hotkey, "PAPER_CANCEL_SHORTCUT")],
         mapping: Mapping::Capabilities(&["trade.order.cancel_all"]),
     },
     UiBehaviour {
-        id: "trade.position.breakeven",
-        title: "Move the position's stop to its entry while in profit",
-        reach: "the Trading panel's position card",
-        keys: &[(Source::Authored, "the position card Breakeven button")],
-        mapping: Mapping::Capabilities(&["trade.position.protect"]),
-    },
-    UiBehaviour {
-        id: "trade.position.bracket",
-        title: "Set or remove the open position's stop and target",
-        reach: "the Trading panel's position card SL and TP rows",
-        keys: &[(
-            Source::Authored,
-            "the position card SL and TP rows, their Set and clear buttons",
-        )],
-        mapping: Mapping::Capabilities(&["trade.position.protect"]),
-    },
-    UiBehaviour {
         id: "trade.position.close",
         title: "Exit the open position at the next print",
-        reach: "toolbar trade group, Trading panel",
         keys: &[(Source::ToolbarAction, "PaperClose")],
-        mapping: Mapping::Capabilities(&["trade.position.close"]),
-    },
-    UiBehaviour {
-        id: "trade.position.close_half",
-        title: "Close half the open position at the next print",
-        reach: "the Trading panel's position card",
-        keys: &[(Source::Authored, "the position card Close 50% button")],
         mapping: Mapping::Capabilities(&["trade.position.close"]),
     },
 ];

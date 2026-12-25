@@ -1,4 +1,5 @@
 //! A neutral extension fixture imported by engine, chart and runner tests.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use quantick_engine::bar_registry::{
     BarDefinition, NumberEditor, ParameterDescriptor, definitions::TICK,
 };

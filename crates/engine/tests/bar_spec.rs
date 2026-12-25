@@ -1,8 +1,9 @@
 //! The bar vocabulary (`tick:50`, `time:1m`, `imbalance:volume:500`) as the one definition every
 //! consumer reads: what parses, what is refused, what a spec writes back, what a zero becomes,
 //! and that the builder a spec names cuts each golden into its committed bars.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::str::FromStr as _;
+use quantick_engine::test_support::dec;
 
 use quantick_engine::{
     Bar, BarKind, BarSpec, BarSpecError, DECIMAL_PARAM_FLOOR, DEFAULT_TIME_INTERVAL_MS,
@@ -10,10 +11,6 @@ use quantick_engine::{
     fmt_time_interval, golden,
 };
 use rust_decimal::Decimal;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
 
 /// One committed golden per kind, named by the spec string a trader would type for it.
 const GOLDENS: [(&str, &str, &str); 5] = [

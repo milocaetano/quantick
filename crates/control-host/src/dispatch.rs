@@ -1,8 +1,7 @@
 //! Bounded request dispatch, cancellation and correlated failure responses.
 
-use quantick_control::id::static_id;
-use quantick_control::wire::{RequestEnvelope, ResponseEnvelope, ResponseOutcome};
-use quantick_control::{error::ControlError, id::ErrorCode};
+use quantick_control::envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome};
+use quantick_control::error::ControlError;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 const QUEUED: u8 = 0;
@@ -66,8 +65,8 @@ impl DispatchState {
         if !cancelled && !read_only {
             return ControlError::outcome_unknown(code);
         }
-        let mut error = ControlError::new(
-            static_id(ErrorCode::new(code)),
+        let mut error = ControlError::known(
+            code,
             if cancelled {
                 "request cancelled before application dispatch"
             } else {

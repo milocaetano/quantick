@@ -136,6 +136,38 @@ pub fn civil_utc(timestamp_ms: i64) -> (i64, i64, i64, i64, i64, i64) {
     )
 }
 
+/// How far a time of day is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClockPrecision {
+    /// `HH:MM`.
+    Minute,
+    /// `HH:MM:SS`.
+    Second,
+}
+
+/// The time of day of `timestamp_ms` in `tz`: the one way a clock is written.
+#[must_use]
+pub fn fmt_clock(timestamp_ms: i64, tz: TzOffset, precision: ClockPrecision) -> String {
+    let (.., hour, minute, second) = civil_utc(timestamp_ms.saturating_add(tz.offset_ms()));
+    match precision {
+        ClockPrecision::Minute => format!("{hour:02}:{minute:02}"),
+        ClockPrecision::Second => format!("{hour:02}:{minute:02}:{second:02}"),
+    }
+}
+
+/// A length of time: `00:52` below an hour, `1:04:12` from there. The one way
+/// a duration is written; whole seconds, and nothing below zero.
+#[must_use]
+pub fn fmt_duration(ms: i64) -> String {
+    let seconds = ms.max(0) / 1_000;
+    let (hours, minutes, seconds) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes:02}:{seconds:02}")
+    }
+}
+
 /// `(year, month, day)` from a day number counted from 1970-01-01 —
 /// Hinnant's `civil_from_days`.
 #[must_use]
@@ -396,13 +428,18 @@ impl DateRange {
     }
 }
 
-/// Read a `YYYY-MM-DD` date, refusing anything that is not one. The
+/// Read a `YYYY-MM-DD` date, refusing anything that is not one. The year is
+/// exactly four digits, so a mistyped one is never read as a far year. The
 /// parse must round-trip: `2026-02-30` normalises to March 2nd inside the
 /// civil algorithm, and silently answering a question nobody asked is
 /// exactly the guess this refuses to make.
 pub fn parse_iso_date(text: &str) -> Option<CivilDate> {
     let mut parts = text.trim().split('-');
-    let year: i64 = parts.next()?.parse().ok()?;
+    let year = parts.next()?;
+    if year.len() != 4 || !year.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let year: i64 = year.parse().ok()?;
     let month: i64 = parts.next()?.parse().ok()?;
     let day: i64 = parts.next()?.parse().ok()?;
     if parts.next().is_some() {

@@ -15,7 +15,7 @@ fn volume_settings_restore_the_native_inputs_and_alpha() {
             width: None,
         }],
     };
-    save(&path, &[saved]);
+    save(&path, &[saved]).unwrap();
     let restored = load(&path);
     assert_eq!(restored[0].kind, SavedKind::native("native.volume"));
     assert!(restored[0].hidden);
@@ -45,7 +45,7 @@ fn sample() -> Vec<SavedIndicator> {
         },
         SavedIndicator {
             kind: SavedKind::Script {
-                name: "zigzag.pine".to_owned(),
+                name: "zigzag.js".to_owned(),
             },
             hidden: true,
             mouse_vertical_line: true,
@@ -91,7 +91,7 @@ hidden = true
 hidden = false
 
              [indicators.kind.script]
-name = \"zigzag.pine\"
+name = \"zigzag.js\"
 ",
     )
     .unwrap();
@@ -116,7 +116,7 @@ name = \"zigzag.pine\"
     assert_eq!(
         loaded[2].kind,
         SavedKind::Script {
-            name: "zigzag.pine".to_owned()
+            name: "zigzag.js".to_owned()
         },
         "scripts never had a spelling change and must not have acquired one"
     );
@@ -140,7 +140,8 @@ fn this_build_writes_the_catalog_spelling() {
             inputs: Vec::new(),
             plot_styles: Vec::new(),
         }],
-    );
+    )
+    .unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(
         text.contains("native.ema"),
@@ -188,7 +189,7 @@ fn the_state_round_trips_through_disk() {
     let dir = crate::scratch::ScratchDir::new("indicator-state");
     let path = dir.join("indicators-state.toml");
     let saved = sample();
-    save(&path, &saved);
+    save(&path, &saved).unwrap();
     assert_eq!(load(&path), saved);
     std::fs::remove_file(&path).ok();
 }
@@ -233,7 +234,8 @@ fn an_unstyled_workspace_writes_no_style_tables() {
             inputs: vec![SavedInput::Int(21)],
             plot_styles: Vec::new(),
         }],
-    );
+    )
+    .unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("plot_styles"), "written: {text}");
     std::fs::remove_file(&path).ok();
@@ -293,7 +295,7 @@ fn a_missing_or_unusable_file_starts_empty_and_is_kept() {
     crate::versioned_store::fixture::assert_kept_through_a_save(
         &dir.join("bad-state.toml"),
         |path| assert!(load(path).is_empty()),
-        |path| save(path, &[]),
+        |path| save(path, &[]).unwrap(),
     );
 }
 

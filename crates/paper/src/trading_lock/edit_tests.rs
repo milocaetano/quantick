@@ -128,12 +128,12 @@ fn an_edit_applies_today_only_while_quiet_and_flat() {
         let day = before.day.clone().expect("today was told");
         // At the edit, and when the app starts on the saved day.
         let edited = LockHandle::new(TradingLock::new(LockRules::default(), Some(day.clone())));
-        edited.tell(at(30), today());
+        edited.tell(at(30), today(), ClockTime::hm(9, 0));
         let edited_seat = seated(&edited, seat);
         edited.set_rules(profile()).expect("valid rules");
         let loaded = LockHandle::new(TradingLock::new(profile(), Some(day)));
         let loaded_seat = seated(&loaded, seat);
-        loaded.tell(at(30), today());
+        loaded.tell(at(30), today(), ClockTime::hm(9, 0));
         for (door, lock, _seat) in [("edit", edited, edited_seat), ("load", loaded, loaded_seat)] {
             // With no account at all, a load waits for the first seat.
             let applies = quiet && !(door == "load" && matches!(seat, Seat::None));
@@ -158,7 +158,7 @@ fn an_edit_applies_today_only_while_quiet_and_flat() {
                     "{name}"
                 );
             }
-            lock.tell(at(30), tomorrow());
+            lock.tell(at(30), tomorrow(), ClockTime::hm(9, 0));
             assert_eq!(lock.report().rules, profile(), "{name}: the next session");
         }
     }
@@ -179,7 +179,7 @@ fn seated(lock: &LockHandle, seat: Seat) -> Option<LockSeat> {
 
 fn close_on(day: &mut LockDay, route: &str, pnl: i64) {
     let mut lock = TradingLock::new(LockRules::default(), Some(day.clone()));
-    lock.tell(at(5), today());
+    lock.tell(at(5), today(), ClockTime::hm(9, 0));
     let route = ROUTES
         .into_iter()
         .find(|kind| kind.id() == route)
@@ -195,7 +195,7 @@ fn a_loosening_edit_never_unlocks_today() {
 
     lock.set_rules(Preset::Off.rules(LockMode::Refuse))
         .expect("valid rules");
-    lock.tell(at(50), today());
+    lock.tell(at(50), today(), ClockTime::hm(9, 0));
     assert_eq!(
         seen(&lock.judge(Route::Sim, None)),
         Refuse(DailyLoss),
@@ -203,7 +203,7 @@ fn a_loosening_edit_never_unlocks_today() {
     );
     assert!(lock.report().routes[0].locked);
 
-    lock.tell(at(50), tomorrow());
+    lock.tell(at(50), tomorrow(), ClockTime::hm(9, 0));
     assert_eq!(
         seen(&lock.judge(Route::Sim, None)),
         Pass,
@@ -283,7 +283,7 @@ fn the_host_saves_an_edit_once_and_a_restart_reads_it() {
     let rules_path = dir.path().join(store::RULES_FILE);
     let day_path = dir.path().join(store::DAY_FILE);
     let hosted = store::HostedLock::open(rules_path.clone(), day_path.clone());
-    hosted.handle.tell(OPEN_MS, today());
+    hosted.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     hosted.handle.set_rules(profile()).expect("valid rules");
     hosted.save();
     assert_eq!(hosted.handle.take_rules_changed(), None, "saved once");
@@ -295,7 +295,7 @@ fn the_host_saves_an_edit_once_and_a_restart_reads_it() {
     );
 
     let reopened = store::HostedLock::open(rules_path, day_path);
-    reopened.handle.tell(at(1), today());
+    reopened.handle.tell(at(1), today(), ClockTime::hm(9, 0));
     let report = reopened.handle.report();
     assert_eq!(report.rules, profile(), "the quiet day took the edit");
     assert_eq!(report.next_rules, None, "nothing waits");
@@ -416,6 +416,28 @@ fn a_set_loosens_when_any_rule_on_today_relaxes() {
         !off_numbers.loosens(&LockRules::default()),
         "a number of a rule off today relaxes nothing"
     );
+    // The mode decides the risk per trade too, so it counts with rules off.
+    let off = |mode| LockRules {
+        enabled: false,
+        mode,
+        ..LockRules::default()
+    };
+    assert!(
+        off(LockMode::Warn).loosens(&off(LockMode::Refuse)),
+        "every rule off"
+    );
+    let section = |mode| LockRules {
+        assets: BTreeMap::from([("WIN".to_owned(), off(mode))]),
+        ..LockRules::default()
+    };
+    assert!(
+        section(LockMode::Warn).loosens(&section(LockMode::Refuse)),
+        "an asset's section off"
+    );
+    assert!(
+        !off(LockMode::Refuse).loosens(&off(LockMode::Warn)),
+        "back to refuse"
+    );
 }
 
 #[test]
@@ -445,10 +467,10 @@ fn an_agent_tightens_today_but_its_loosening_waits_for_the_next_session() {
         lock.take_changed().map(|day| day.rules),
         Some(strict.clone())
     );
-    lock.tell(at(5), today());
+    lock.tell(at(5), today(), ClockTime::hm(9, 0));
     assert_eq!(lock.report().rules, strict, "a later tick adopts nothing");
 
-    lock.tell(at(5), tomorrow());
+    lock.tell(at(5), tomorrow(), ClockTime::hm(9, 0));
     assert_eq!(lock.report().rules, off, "the next session starts with it");
 }
 
@@ -474,7 +496,7 @@ fn an_agents_waiting_loosening_survives_a_restart_on_the_same_quiet_day() {
     let rules_path = dir.path().join(store::RULES_FILE);
     let day_path = dir.path().join(store::DAY_FILE);
     let hosted = store::HostedLock::open(rules_path.clone(), day_path.clone());
-    hosted.handle.tell(OPEN_MS, today());
+    hosted.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     hosted.handle.set_rules(profile()).expect("valid rules");
     let off = Preset::Off.rules(LockMode::Refuse);
     (hosted.handle.set_rules_by(off.clone(), Actor::Agent)).expect("valid rules");
@@ -484,11 +506,11 @@ fn an_agents_waiting_loosening_survives_a_restart_on_the_same_quiet_day() {
     // A seat told flat: what lets a quiet day adopt the rules wanted.
     let seat = reopened.handle.seat();
     seat.tell_open(Route::Sim, None);
-    reopened.handle.tell(at(1), today());
+    reopened.handle.tell(at(1), today(), ClockTime::hm(9, 0));
     let report = reopened.handle.report();
     assert_eq!(report.rules, profile(), "the quiet day adopts nothing");
     assert_eq!(report.next_rules, Some(off.clone()));
-    reopened.handle.tell(at(1), tomorrow());
+    reopened.handle.tell(at(1), tomorrow(), ClockTime::hm(9, 0));
     assert_eq!(reopened.handle.report().rules, off, "the next session");
 }
 
@@ -511,7 +533,7 @@ fn before_any_date_an_agent_may_tighten_but_not_loosen_the_first_days_rules() {
         let strict = Preset::Strict.rules(LockMode::Refuse);
         lock.set_rules_by(strict.clone(), Actor::Agent)
             .expect("a tightening goes");
-        lock.tell(OPEN_MS, tomorrow());
+        lock.tell(OPEN_MS, tomorrow(), ClockTime::hm(9, 0));
         assert_eq!(lock.report().rules, strict, "{name}");
     }
 }

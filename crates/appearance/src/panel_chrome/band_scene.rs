@@ -47,7 +47,7 @@ pub fn band(
     let ink: Ink = BAND.ink.into();
     let (inside, y) = (left + BAND_PAD_X_PX, (top + bottom) / 2.0);
     let mut prims = vec![
-        ScenePrim::CornerRect(rect, [radius, radius, foot, foot], look.fill.into()),
+        ScenePrim::Plate(rect, [radius, radius, foot, foot], look.fill.into(), None),
         fold_triangle([inside + FOLD_ICON_PX / 2.0, y], shown.openness, ink),
     ];
     let at = [inside + FOLD_ICON_PX + shown.icon_gap, y];

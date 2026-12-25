@@ -104,17 +104,7 @@ impl McpServer {
     /// A server over one link, advertising the tool list for one profile
     /// ceiling. The ceiling is known when the adapter starts (contract §8).
     pub fn new(link: Box<dyn ControlLink>, profile_ceiling: &str) -> Self {
-        Self::new_with_recovery(link, profile_ceiling, false)
-    }
-
-    /// Advertise the explicitly requested recovery ceiling; the gateway
-    /// still intersects every requested permission with the window grant.
-    pub fn new_with_recovery(
-        link: Box<dyn ControlLink>,
-        profile_ceiling: &str,
-        allow_recovery: bool,
-    ) -> Self {
-        Self::new_with_opt_ins(link, profile_ceiling, allow_recovery, false, false)
+        Self::new_with_opt_ins(link, profile_ceiling, false, false, false)
     }
 
     /// Explicit sensitive scopes still require matching grants in the window.

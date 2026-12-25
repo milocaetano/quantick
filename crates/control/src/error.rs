@@ -92,7 +92,16 @@ impl ControlError {
         }
     }
 
-    pub(crate) fn known(code: &'static str, message: impl Into<String>, retryable: bool) -> Self {
+    /// The one way to answer with a fixed code, so every surface refuses in
+    /// the same shape.
+    ///
+    /// # Panics
+    ///
+    /// When `code` is not a valid [`ErrorCode`]. A code read from data goes
+    /// through [`ErrorCode::new`] and [`ControlError::new`] instead.
+    #[must_use]
+    #[track_caller]
+    pub fn known(code: &str, message: impl Into<String>, retryable: bool) -> Self {
         Self::new(static_id(ErrorCode::new(code)), message, retryable)
     }
 
@@ -110,7 +119,7 @@ impl ControlError {
         );
         error.context.details = Some(serde_json::json!({ "outcome": "unknown" }));
         error.context.next_steps = vec![
-            "Do not repeat the mutation. Read the state back with snapshot.read or events.read using the capability's readback in docs/control-plane/retry-matrix.md. A new connection does not retain this connection's idempotency keys.".to_owned(),
+            "Do not repeat the mutation. Read the state back with snapshot.read or events.read using the readback the retry matrix lists for this capability. A new connection does not retain this connection's idempotency keys.".to_owned(),
         ];
         error
     }

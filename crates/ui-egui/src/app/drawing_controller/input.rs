@@ -7,6 +7,7 @@ use crate::toolrail::ToolRail;
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
 use quantick_chart_interaction::drawing_commands::{DrawingKeyPress, KeyAct};
+use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::drawing_chrome::{PasteChord, PasteKeys};
 use std::time::Instant;
 /// Ctrl/Cmd+V or Shift+Insert; [`PasteChord`] owns which frame pastes.
@@ -24,13 +25,14 @@ fn paste_keys(input: &egui::InputState) -> PasteKeys {
     }
 }
 fn read_keys(ctx: &egui::Context, paste_chord: &mut PasteChord) -> DrawingKeyPress {
+    let held = crate::popup::escape_held(ctx);
     ctx.input(|input| {
         let pressed = |key| input.key_pressed(key);
         DrawingKeyPress {
             command: input.modifiers.command,
             shift: input.modifiers.shift,
             alt: input.modifiers.alt,
-            escape: pressed(egui::Key::Escape),
+            escape: !held && pressed(egui::Key::Escape),
             delete: pressed(egui::Key::Delete),
             backspace: pressed(egui::Key::Backspace),
             z: pressed(egui::Key::Z),
@@ -66,7 +68,7 @@ impl DrawingControllerAccess<'_> {
         &mut self,
         host: &mut DrawingAccess<'_>,
         tools: &mut ToolRail,
-        alerts: &mut dyn crate::audio::AlertSink,
+        alerts: &mut dyn quantick_alerts::delivery::AlertSink,
         ctx: &egui::Context,
         now: Instant,
         pointer_on_dock: bool,
@@ -83,7 +85,9 @@ impl DrawingControllerAccess<'_> {
             quantick_chart_interaction::drawing_commands::plan(&keys, drafting, pointer_on_dock)
         {
             match act {
-                KeyAct::CancelLayer => self.cancel_one_layer(host, tools),
+                KeyAct::CancelLayer => {
+                    effects.cancel_history |= self.cancel_one_layer(ctx, host, tools)
+                }
                 KeyAct::StepBackDraft => drop(host.update(DrawingIntent::StepBackDraft)),
                 KeyAct::DeleteSelected => self.request_delete_selected(host, &mut effects, now),
                 // Undoing a rectangle's placement takes its drawing away from
@@ -98,7 +102,7 @@ impl DrawingControllerAccess<'_> {
                 KeyAct::Copy => self.copy_selected(host, &mut effects),
                 KeyAct::Paste => {
                     if host.paste_ready()
-                        && let Some((drawing, count)) = self.chrome.next_drawing_paste()
+                        && let Some((drawing, count)) = self.chrome.edit().next_drawing_paste()
                     {
                         host.paste(&drawing, DUPLICATE_OFFSET_BARS * count as f32);
                     }
@@ -109,7 +113,13 @@ impl DrawingControllerAccess<'_> {
         effects
     }
 
-    fn cancel_one_layer(&mut self, host: &mut DrawingAccess<'_>, tools: &mut ToolRail) {
+    /// Cancel one layer; whether it was the history run, which the caller cancels.
+    fn cancel_one_layer(
+        &mut self,
+        ctx: &egui::Context,
+        host: &mut DrawingAccess<'_>,
+        tools: &mut ToolRail,
+    ) -> bool {
         use quantick_chart_interaction::drawing_commands::{EscapeLayer, consume_escape};
         consume_escape(|layer| match layer {
             EscapeLayer::Rail => tools.drag_active(),
@@ -117,9 +127,10 @@ impl DrawingControllerAccess<'_> {
             EscapeLayer::Confirmation => {
                 let pending = self.chrome.delete_confirm();
                 if pending {
-                    self.chrome.set_delete_confirm(false);
+                    self.chrome.edit().set_delete_confirm(false);
                 }
-                pending
+                // Any other question keeps its own Esc: the ladder stops here.
+                pending || crate::widgets::confirm_pending(ctx)
             }
             EscapeLayer::QuickRange => self.chrome.quick_range().dismiss(),
             EscapeLayer::InlineText => {
@@ -145,8 +156,8 @@ impl DrawingControllerAccess<'_> {
                 selected
             }
             EscapeLayer::Pointer => tools.put_down(),
-            EscapeLayer::HistoryRun => host.cancel_history(),
-        });
+            EscapeLayer::HistoryRun => host.history_running(),
+        }) == Some(EscapeLayer::HistoryRun)
     }
     fn copy_selected(&mut self, host: &mut DrawingAccess<'_>, effects: &mut DrawingEffects) {
         if let Some(drawing) = host
@@ -154,8 +165,8 @@ impl DrawingControllerAccess<'_> {
             .selected()
             .and_then(|index| host.drawings().items().get(index))
         {
-            self.chrome.copy_drawing(drawing);
-            effects.note("Drawing copied. Press Ctrl+V to paste.", Instant::now());
+            self.chrome.edit().copy_drawing(drawing);
+            effects.note("Drawing copied. Press Ctrl+V to paste.", instant_now());
         }
     }
 }
@@ -182,7 +193,7 @@ fn nudge_selected(host: &mut DrawingAccess<'_>, bars: f32, px: f32) {
 }
 
 use quantick_drawings::DrawingIntent;
-use quantick_ui_model::drawing_chrome::execute::{self, DUPLICATE_OFFSET_BARS};
+use quantick_ui_model::drawing_chrome::execute::{self, DUPLICATE_OFFSET_BARS, DrawingDesk};
 impl DrawingControllerAccess<'_> {
     pub(crate) fn request_delete_selected(
         &mut self,
@@ -199,8 +210,8 @@ impl DrawingControllerAccess<'_> {
         &mut self,
         host: &mut DrawingAccess<'_>,
         effects: &mut DrawingEffects,
-        alerts: &mut dyn crate::audio::AlertSink,
+        alerts: &mut dyn quantick_alerts::delivery::AlertSink,
     ) {
-        effects.absorb(execute::duplicate(host, alerts), Instant::now());
+        effects.absorb(execute::duplicate(host, alerts), instant_now());
     }
 }

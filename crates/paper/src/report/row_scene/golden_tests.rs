@@ -12,7 +12,7 @@ use quantick_trading::{ClosedTrade, TradeMode};
 use super::*;
 use crate::pnl::PnlReader;
 use crate::report::fit::{fit_pieces, fit_session_head};
-use crate::report::ledger_rows::TradeMeta;
+use crate::report::ledger_rows::{Exit, Item, TradeMeta};
 use crate::report::{HistoryRow, LoadedHistory, ReportPeriod, SourceFilter};
 
 const ROW: [f32; 4] = [10.0, 20.0, 330.0, 44.0];
@@ -53,7 +53,9 @@ fn describe(prims: &[ScenePrim]) -> Vec<String> {
             ScenePrim::Rect(bounds, radius, ink) => {
                 format!("rect {} r{radius} {}", rect(bounds), hex(ink))
             }
-            ScenePrim::EndsRect(bounds, [top, bottom], ink) => {
+            ScenePrim::Plate(bounds, [top, ne, bottom, se], ink, None)
+                if top == ne && bottom == se =>
+            {
                 format!("ends {} r{top}/{bottom} {}", rect(bounds), hex(ink))
             }
             ScenePrim::RectStroke(bounds, radius, s) => {
@@ -319,7 +321,15 @@ fn trade_scene(
     (selected, hovered): (bool, bool),
     available: f32,
 ) -> Vec<String> {
-    let row = TradeRow::lay(words, selected, ">", available, theme, &HalfMeasure);
+    let row = TradeRow::lay(
+        words,
+        selected,
+        ">",
+        [">", "v"],
+        available,
+        theme,
+        &HalfMeasure,
+    );
     let plate = [10.0, 20.0, 10.0 + available, 20.0 + row.height()];
     let scene = row.scene(plate, hovered, theme);
     let mut got = vec![format!("h{}", row.height())];
@@ -368,7 +378,13 @@ fn trade_rows_set_gains_losses_and_sources_on_their_plates() {
     let mut got = Vec::new();
     for (name, theme) in themes() {
         for (case, trade, meta, state, available) in &cases {
-            let words = TradeWords::closed(trade, *meta, ("WINZ26", "WINZ26"), tz);
+            let exit = Exit {
+                trade,
+                live: None,
+                meta: *meta,
+            };
+            let row = Item::new("WINZ26", vec![exit]).unwrap();
+            let words = TradeWords::closed(&row, "WINZ26", tz, false);
             got.push(format!("{name} {case}"));
             got.extend(trade_scene(&theme, &words, *state, *available));
         }
@@ -383,30 +399,27 @@ fn trade_rows_set_gains_losses_and_sources_on_their_plates() {
             "edge clip 10,20 13,63",
             "rect 10,20 330,63 r3 #1b6e2eff",
             "spans 22,26 centred \"LONG 1\" Monospace11 #202020ff | \"  100 → 112\" Monospace11 #505050ff",
-            "spans 265.4,26 bottom \"+12 \" Monospace11 #1b6e2eff | \"pts \" Monospace11 #202020ff | \"×1\" Monospace11 #202020ff",
-            "spans 265,26 bottom \"+12 \" Monospace11 #1b6e2eff | \"pts \" Monospace11 #202020ff | \"×1\" Monospace11 #202020ff",
-            "spans 22,43 centred \"Sim \" Monospace10 #505050ff | \"10:00:00\" Monospace10 #505050ff | \" · 1m 35s\" Monospace10 #505050ff | \" · manual\" Monospace10 #505050ff",
-            "spans 250,43 bottom \"— \" Monospace10 #505050ff | \"set \" Monospace10 #505050ff | \"pt \" Monospace10 #505050ff | \"value\" Monospace10 #505050ff",
+            "spans 281.9,26 bottom \"+12 \" Monospace11 #1b6e2eff | \"pts\" Monospace11 #202020ff",
+            "spans 281.5,26 bottom \"+12 \" Monospace11 #1b6e2eff | \"pts\" Monospace11 #202020ff",
+            "spans 22,43 centred \"Sim \" Monospace10 #505050ff | \"10:00:00\" Monospace10 #505050ff | \" · 01:35\" Monospace10 #505050ff",
             "light broker loss selected",
             "h43",
             "rect 10,20 330,63 r3 #d6e6fbff",
             "edge clip 10,20 13,63",
             "rect 10,20 330,63 r3 #b3261eff",
             "spans 22,26 centred \"SHORT 1\" Monospace11 #202020ff | \"  100 → 107\" Monospace11 #202020ff",
-            "spans 270.9,26 bottom \"-7 \" Monospace11 #88181eff | \"pts \" Monospace11 #202020ff | \"×1\" Monospace11 #202020ff",
-            "spans 270.5,26 bottom \"-7 \" Monospace11 #88181eff | \"pts \" Monospace11 #202020ff | \"×1\" Monospace11 #202020ff",
-            "spans 22,43 centred \"DEMO \" Monospace10 #b23824ff | \"10:40:00\" Monospace10 #202020ff | \" · 1m 35s\" Monospace10 #202020ff | \" · manual · #fade\" Monospace10 #202020ff",
-            "spans 250,43 bottom \"— \" Monospace10 #202020ff | \"set \" Monospace10 #202020ff | \"pt \" Monospace10 #202020ff | \"value\" Monospace10 #202020ff",
+            "spans 287.4,26 bottom \"-7 \" Monospace11 #88181eff | \"pts\" Monospace11 #202020ff",
+            "spans 287,26 bottom \"-7 \" Monospace11 #88181eff | \"pts\" Monospace11 #202020ff",
+            "spans 22,43 centred \"10:40:00\" Monospace10 #202020ff | \" · 01:35\" Monospace10 #202020ff | \" · #fade\" Monospace10 #202020ff",
             "light replay scratch hovered",
             "h43",
             "rect 10,20 330,63 r3 #e2e2e2ff",
             "edge clip 10,20 13,63",
             "rect 10,20 330,63 r3 #9aa1abff",
             "spans 22,26 centred \"LONG 1\" Monospace11 #202020ff | \"  100 → 100\" Monospace11 #505050ff",
-            "spans 276.4,26 bottom \"0 \" Monospace11 #202020ff | \"pts \" Monospace11 #202020ff | \"×1\" Monospace11 #202020ff",
-            "spans 276,26 bottom \"0 \" Monospace11 #202020ff | \"pts \" Monospace11 #202020ff | \"×1\" Monospace11 #202020ff",
-            "spans 22,43 centred \"> \" Monospace10 #7832aaff | \"11:40:00\" Monospace10 #505050ff | \" · 1m 35s\" Monospace10 #505050ff | \" · manual\" Monospace10 #505050ff",
-            "spans 250,43 bottom \"— \" Monospace10 #505050ff | \"set \" Monospace10 #505050ff | \"pt \" Monospace10 #505050ff | \"value\" Monospace10 #505050ff",
+            "spans 292.9,26 bottom \"0 \" Monospace11 #202020ff | \"pts\" Monospace11 #202020ff",
+            "spans 292.5,26 bottom \"0 \" Monospace11 #202020ff | \"pts\" Monospace11 #202020ff",
+            "spans 22,43 centred \"> \" Monospace10 #7832aaff | \"11:40:00\" Monospace10 #505050ff | \" · 01:35\" Monospace10 #505050ff",
             "light narrow loss",
             "h44",
             "rect 10,20 160,64 r3 #ffffffff",
@@ -414,38 +427,35 @@ fn trade_rows_set_gains_losses_and_sources_on_their_plates() {
             "rect 10,20 160,64 r3 #b3261eff",
             "spans 22,26 centred \"SHORT 1\" Monospace11 #202020ff | \"  100 → 107\" Monospace11 #505050ff",
             "spans 22,43.5 centred \"? \" Monospace10 #505050ff | \"10:40:00\" Monospace10 #505050ff",
-            "spans 100.9,43 bottom \"-7 \" Monospace11 #88181eff | \"pts \" Monospace11 #202020ff | \"×1\" Monospace11 #202020ff",
-            "spans 100.5,43 bottom \"-7 \" Monospace11 #88181eff | \"pts \" Monospace11 #202020ff | \"×1\" Monospace11 #202020ff",
+            "spans 117.4,43 bottom \"-7 \" Monospace11 #88181eff | \"pts\" Monospace11 #202020ff",
+            "spans 117,43 bottom \"-7 \" Monospace11 #88181eff | \"pts\" Monospace11 #202020ff",
             "dark live gain",
             "h43",
             "rect 10,20 330,63 r3 #1e2330ff",
             "edge clip 10,20 13,63",
             "rect 10,20 330,63 r3 #26a69aff",
             "spans 22,26 centred \"LONG 1\" Monospace11 #d2dae2ff | \"  100 → 112\" Monospace11 #96a0afff",
-            "spans 265.4,26 bottom \"+12 \" Monospace11 #88cec7ff | \"pts \" Monospace11 #d2dae2ff | \"×1\" Monospace11 #d2dae2ff",
-            "spans 265,26 bottom \"+12 \" Monospace11 #88cec7ff | \"pts \" Monospace11 #d2dae2ff | \"×1\" Monospace11 #d2dae2ff",
-            "spans 22,43 centred \"Sim \" Monospace10 #96a0afff | \"10:00:00\" Monospace10 #96a0afff | \" · 1m 35s\" Monospace10 #96a0afff | \" · manual\" Monospace10 #96a0afff",
-            "spans 250,43 bottom \"— \" Monospace10 #96a0afff | \"set \" Monospace10 #96a0afff | \"pt \" Monospace10 #96a0afff | \"value\" Monospace10 #96a0afff",
+            "spans 281.9,26 bottom \"+12 \" Monospace11 #88cec7ff | \"pts\" Monospace11 #d2dae2ff",
+            "spans 281.5,26 bottom \"+12 \" Monospace11 #88cec7ff | \"pts\" Monospace11 #d2dae2ff",
+            "spans 22,43 centred \"Sim \" Monospace10 #96a0afff | \"10:00:00\" Monospace10 #96a0afff | \" · 01:35\" Monospace10 #96a0afff",
             "dark broker loss selected",
             "h43",
             "rect 10,20 330,63 r3 #2b3f63ff",
             "edge clip 10,20 13,63",
             "rect 10,20 330,63 r3 #ef5350ff",
             "spans 22,26 centred \"SHORT 1\" Monospace11 #d2dae2ff | \"  100 → 107\" Monospace11 #d2dae2ff",
-            "spans 270.9,26 bottom \"-7 \" Monospace11 #f6a09fff | \"pts \" Monospace11 #d2dae2ff | \"×1\" Monospace11 #d2dae2ff",
-            "spans 270.5,26 bottom \"-7 \" Monospace11 #f6a09fff | \"pts \" Monospace11 #d2dae2ff | \"×1\" Monospace11 #d2dae2ff",
-            "spans 22,43 centred \"DEMO \" Monospace10 #ff6347ff | \"10:40:00\" Monospace10 #d2dae2ff | \" · 1m 35s\" Monospace10 #d2dae2ff | \" · manual · #fade\" Monospace10 #d2dae2ff",
-            "spans 250,43 bottom \"— \" Monospace10 #d2dae2ff | \"set \" Monospace10 #d2dae2ff | \"pt \" Monospace10 #d2dae2ff | \"value\" Monospace10 #d2dae2ff",
+            "spans 287.4,26 bottom \"-7 \" Monospace11 #f6a09fff | \"pts\" Monospace11 #d2dae2ff",
+            "spans 287,26 bottom \"-7 \" Monospace11 #f6a09fff | \"pts\" Monospace11 #d2dae2ff",
+            "spans 22,43 centred \"10:40:00\" Monospace10 #d2dae2ff | \" · 01:35\" Monospace10 #d2dae2ff | \" · #fade\" Monospace10 #d2dae2ff",
             "dark replay scratch hovered",
             "h43",
             "rect 10,20 330,63 r3 #2e3648ff",
             "edge clip 10,20 13,63",
             "rect 10,20 330,63 r3 #26a69aff",
             "spans 22,26 centred \"LONG 1\" Monospace11 #d2dae2ff | \"  100 → 100\" Monospace11 #96a0afff",
-            "spans 276.4,26 bottom \"0 \" Monospace11 #d2dae2ff | \"pts \" Monospace11 #d2dae2ff | \"×1\" Monospace11 #d2dae2ff",
-            "spans 276,26 bottom \"0 \" Monospace11 #d2dae2ff | \"pts \" Monospace11 #d2dae2ff | \"×1\" Monospace11 #d2dae2ff",
-            "spans 22,43 centred \"> \" Monospace10 #f0b90bff | \"11:40:00\" Monospace10 #96a0afff | \" · 1m 35s\" Monospace10 #96a0afff | \" · manual\" Monospace10 #96a0afff",
-            "spans 250,43 bottom \"— \" Monospace10 #96a0afff | \"set \" Monospace10 #96a0afff | \"pt \" Monospace10 #96a0afff | \"value\" Monospace10 #96a0afff",
+            "spans 292.9,26 bottom \"0 \" Monospace11 #d2dae2ff | \"pts\" Monospace11 #d2dae2ff",
+            "spans 292.5,26 bottom \"0 \" Monospace11 #d2dae2ff | \"pts\" Monospace11 #d2dae2ff",
+            "spans 22,43 centred \"> \" Monospace10 #f0b90bff | \"11:40:00\" Monospace10 #96a0afff | \" · 01:35\" Monospace10 #96a0afff",
             "dark narrow loss",
             "h44",
             "rect 10,20 160,64 r3 #1e2330ff",
@@ -453,8 +463,8 @@ fn trade_rows_set_gains_losses_and_sources_on_their_plates() {
             "rect 10,20 160,64 r3 #ef5350ff",
             "spans 22,26 centred \"SHORT 1\" Monospace11 #d2dae2ff | \"  100 → 107\" Monospace11 #96a0afff",
             "spans 22,43.5 centred \"? \" Monospace10 #96a0afff | \"10:40:00\" Monospace10 #96a0afff",
-            "spans 100.9,43 bottom \"-7 \" Monospace11 #f6a09fff | \"pts \" Monospace11 #d2dae2ff | \"×1\" Monospace11 #d2dae2ff",
-            "spans 100.5,43 bottom \"-7 \" Monospace11 #f6a09fff | \"pts \" Monospace11 #d2dae2ff | \"×1\" Monospace11 #d2dae2ff",
+            "spans 117.4,43 bottom \"-7 \" Monospace11 #f6a09fff | \"pts\" Monospace11 #d2dae2ff",
+            "spans 117,43 bottom \"-7 \" Monospace11 #f6a09fff | \"pts\" Monospace11 #d2dae2ff",
         ],
     );
 }
@@ -563,7 +573,7 @@ fn the_trade_list_lines_its_header_and_bands_its_rows() {
             "spans 180,25 bottom \"WINZ26\" Monospace10 #202020ff",
             "spans 246,25 bottom \"LONG \" Monospace10 #202020ff | \"1\" Monospace10 #202020ff",
             "spans 302,25 bottom \"100 \" Monospace10 #202020ff | \"→ \" Monospace10 #202020ff | \"112\" Monospace10 #202020ff",
-            "spans 424,25 bottom \"1m \" Monospace10 #202020ff | \"35s\" Monospace10 #202020ff",
+            "spans 424,25 bottom \"01:35\" Monospace10 #202020ff",
             "spans 476,25 bottom \"manual\" Monospace10 #202020ff",
             "spans 550,25 bottom \"+12 \" Monospace10 #1b6e2eff | \"pts \" Monospace10 #202020ff | \"× \" Monospace10 #202020ff | \"1 \" Monospace10 #202020ff | \"· \" Monospace10 #202020ff | \"— \" Monospace10 #202020ff | \"set \" Monospace10 #202020ff | \"pt \" Monospace10 #202020ff | \"value\" Monospace10 #202020ff",
             "spans 746,25 bottom \"+12 \" Monospace10 #1b6e2eff | \"pts/ct\" Monospace10 #202020ff",
@@ -575,7 +585,7 @@ fn the_trade_list_lines_its_header_and_bands_its_rows() {
             "spans 180,25 bottom \"WINZ26\" Monospace10 #202020ff",
             "spans 246,25 bottom \"SHORT \" Monospace10 #202020ff | \"1\" Monospace10 #202020ff",
             "spans 302,25 bottom \"100 \" Monospace10 #202020ff | \"→ \" Monospace10 #202020ff | \"107\" Monospace10 #202020ff",
-            "spans 424,25 bottom \"1m \" Monospace10 #202020ff | \"35s\" Monospace10 #202020ff",
+            "spans 424,25 bottom \"01:35\" Monospace10 #202020ff",
             "spans 476,25 bottom \"manual\" Monospace10 #202020ff",
             "spans 550,25 bottom \"-7 \" Monospace10 #88181eff | \"pts \" Monospace10 #202020ff | \"× \" Monospace10 #202020ff | \"1 \" Monospace10 #202020ff | \"· \" Monospace10 #202020ff | \"— \" Monospace10 #202020ff | \"set \" Monospace10 #202020ff | \"pt \" Monospace10 #202020ff | \"value\" Monospace10 #202020ff",
             "spans 746,25 bottom \"+5 \" Monospace10 #1b6e2eff | \"pts/ct\" Monospace10 #202020ff",
@@ -587,7 +597,7 @@ fn the_trade_list_lines_its_header_and_bands_its_rows() {
             "spans 180,25 bottom \"WINZ26\" Monospace10 #202020ff",
             "spans 246,25 bottom \"LONG \" Monospace10 #202020ff | \"1\" Monospace10 #202020ff",
             "spans 302,25 bottom \"100 \" Monospace10 #202020ff | \"→ \" Monospace10 #202020ff | \"100\" Monospace10 #202020ff",
-            "spans 424,25 bottom \"1m \" Monospace10 #202020ff | \"35s\" Monospace10 #202020ff",
+            "spans 424,25 bottom \"01:35\" Monospace10 #202020ff",
             "spans 476,25 bottom \"manual\" Monospace10 #202020ff",
             "spans 550,25 bottom \"0 \" Monospace10 #202020ff | \"pts \" Monospace10 #202020ff | \"× \" Monospace10 #202020ff | \"1 \" Monospace10 #202020ff | \"· \" Monospace10 #202020ff | \"— \" Monospace10 #202020ff | \"set \" Monospace10 #202020ff | \"pt \" Monospace10 #202020ff | \"value\" Monospace10 #202020ff",
             "spans 746,25 bottom \"+5 \" Monospace10 #1b6e2eff | \"pts/ct\" Monospace10 #202020ff",
@@ -611,7 +621,7 @@ fn the_trade_list_lines_its_header_and_bands_its_rows() {
             "spans 180,25 bottom \"WINZ26\" Monospace10 #d2dae2ff",
             "spans 246,25 bottom \"LONG \" Monospace10 #26a69aff | \"1\" Monospace10 #26a69aff",
             "spans 302,25 bottom \"100 \" Monospace10 #96a0afff | \"→ \" Monospace10 #96a0afff | \"112\" Monospace10 #96a0afff",
-            "spans 424,25 bottom \"1m \" Monospace10 #96a0afff | \"35s\" Monospace10 #96a0afff",
+            "spans 424,25 bottom \"01:35\" Monospace10 #96a0afff",
             "spans 476,25 bottom \"manual\" Monospace10 #96a0afff",
             "spans 550,25 bottom \"+12 \" Monospace10 #26a69aff | \"pts \" Monospace10 #26a69aff | \"× \" Monospace10 #26a69aff | \"1 \" Monospace10 #26a69aff | \"· \" Monospace10 #26a69aff | \"— \" Monospace10 #26a69aff | \"set \" Monospace10 #26a69aff | \"pt \" Monospace10 #26a69aff | \"value\" Monospace10 #26a69aff",
             "spans 746,25 bottom \"+12 \" Monospace10 #26a69aff | \"pts/ct\" Monospace10 #26a69aff",
@@ -623,7 +633,7 @@ fn the_trade_list_lines_its_header_and_bands_its_rows() {
             "spans 180,25 bottom \"WINZ26\" Monospace10 #d2dae2ff",
             "spans 246,25 bottom \"SHORT \" Monospace10 #ef5350ff | \"1\" Monospace10 #ef5350ff",
             "spans 302,25 bottom \"100 \" Monospace10 #96a0afff | \"→ \" Monospace10 #96a0afff | \"107\" Monospace10 #96a0afff",
-            "spans 424,25 bottom \"1m \" Monospace10 #96a0afff | \"35s\" Monospace10 #96a0afff",
+            "spans 424,25 bottom \"01:35\" Monospace10 #96a0afff",
             "spans 476,25 bottom \"manual\" Monospace10 #96a0afff",
             "spans 550,25 bottom \"-7 \" Monospace10 #ef5350ff | \"pts \" Monospace10 #ef5350ff | \"× \" Monospace10 #ef5350ff | \"1 \" Monospace10 #ef5350ff | \"· \" Monospace10 #ef5350ff | \"— \" Monospace10 #ef5350ff | \"set \" Monospace10 #ef5350ff | \"pt \" Monospace10 #ef5350ff | \"value\" Monospace10 #ef5350ff",
             "spans 746,25 bottom \"+5 \" Monospace10 #26a69aff | \"pts/ct\" Monospace10 #26a69aff",
@@ -635,7 +645,7 @@ fn the_trade_list_lines_its_header_and_bands_its_rows() {
             "spans 180,25 bottom \"WINZ26\" Monospace10 #d2dae2ff",
             "spans 246,25 bottom \"LONG \" Monospace10 #26a69aff | \"1\" Monospace10 #26a69aff",
             "spans 302,25 bottom \"100 \" Monospace10 #96a0afff | \"→ \" Monospace10 #96a0afff | \"100\" Monospace10 #96a0afff",
-            "spans 424,25 bottom \"1m \" Monospace10 #96a0afff | \"35s\" Monospace10 #96a0afff",
+            "spans 424,25 bottom \"01:35\" Monospace10 #96a0afff",
             "spans 476,25 bottom \"manual\" Monospace10 #96a0afff",
             "spans 550,25 bottom \"0 \" Monospace10 #96a0afff | \"pts \" Monospace10 #96a0afff | \"× \" Monospace10 #96a0afff | \"1 \" Monospace10 #96a0afff | \"· \" Monospace10 #96a0afff | \"— \" Monospace10 #96a0afff | \"set \" Monospace10 #96a0afff | \"pt \" Monospace10 #96a0afff | \"value\" Monospace10 #96a0afff",
             "spans 746,25 bottom \"+5 \" Monospace10 #26a69aff | \"pts/ct\" Monospace10 #26a69aff",

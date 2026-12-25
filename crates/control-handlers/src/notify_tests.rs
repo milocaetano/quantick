@@ -4,8 +4,37 @@
 use serde_json::json;
 
 use super::*;
-use crate::test_support::{FakeAccess, FakeWindow};
+use crate::test_support::{FakeAccess, FakeWindow, run_call};
+use quantick_control::envelope::ActorContext;
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::notify::{AgentPopup, NOTIFICATION_EVENT_KIND};
+
+fn raise_popup(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    run_call::<Popup, _>(window, access, actor, input)
+}
+
+fn raise_toast(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    run_call::<Toast, _>(window, access, actor, input)
+}
+
+fn sound_alert(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    run_call::<Sound, _>(window, access, actor, input)
+}
 
 #[test]
 fn a_toast_lands_on_the_fake_windows_lane_with_its_author() {
@@ -115,5 +144,30 @@ fn only_the_sound_asks_for_its_own_scope() {
         let id = descriptor.id.as_str();
         let needs_sound = descriptor.required_permissions.contains(&sound);
         assert_eq!(needs_sound, id == SOUND_CAPABILITY_ID, "{id}");
+    }
+}
+
+/// Every channel journals the caller's message, the field a client that lost
+/// the answer reads back to learn whether it was raised.
+#[test]
+fn every_channel_journals_the_message_it_raised() {
+    let mut registry = ActionRegistry::<FakeWindow, FakeAccess>::new();
+    register(&mut registry).expect("the notify descriptors are valid");
+    for (capability, channel) in [
+        ("notify.popup", "popup"),
+        ("notify.sound", "sound"),
+        ("notify.toast", "toast"),
+    ] {
+        let (mut window, mut access) = (FakeWindow::new(Vec::new()), FakeAccess::with_budget(1));
+        let action = registry.lookup(capability, 1).expect("registered");
+        let message = format!("{channel} message");
+        let input = json!({ "message": message });
+        (action.handler)(&mut window, &mut access, &FakeWindow::assistant(), &input)
+            .unwrap_or_else(|error| panic!("{capability}: {error:?}"));
+        let [event] = &access.events[..] else {
+            panic!("{capability}: one journaled event");
+        };
+        assert_eq!(event.payload["channel"], channel, "{capability}");
+        assert_eq!(event.payload["message"], message, "{capability}");
     }
 }

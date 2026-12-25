@@ -12,7 +12,7 @@
 //! What is decided here is the whole capability: the input's parse, the
 //! pane it names, every anchor resolved before anything is placed, the
 //! intent folded into that pane's marks, the journal entry and the answer.
-//! The window lends its tabs and panes through [`AnnotateHost`] (an
+//! The window lends its tabs and panes as the [`Annotate`] family (an
 //! [`AnnotateOwner`] built from the lent calls) and
 //! [`AnnotatedPane`], and the replayed author through [`JournalAccess`].
 //!
@@ -20,52 +20,40 @@
 //! per frame.
 
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
-use crate::ids::Invariant as _;
-use crate::lend::lent_host;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::{Family, Lend};
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},
-    quick_range::{Owner, PlaceRequest, RangeContext},
+    pane::PaneSide,
+    quick_range::{Action, Owner, PlaceRequest, RangeContext},
 };
+use quantick_control::registry::CapabilityDescriptor;
 use quantick_control::{
     annotation::{
-        ANCHORED_VWAP_CAPABILITY_ID, ANNOTATE_CHART_PERMISSION_ID, ANNOTATE_MODULE_ID,
-        ANNOTATION_CREATED_EVENT_KIND, ANNOTATION_PRICE_DECIMALS, ANNOTATION_REMOVED_EVENT_KIND,
-        ARROW_CAPABILITY_ID, ARROW_MARK_DOWN_CAPABILITY_ID, ARROW_MARK_UP_CAPABILITY_ID,
-        ARROW_TOOL_ID, AnnotationBand, AnnotationInput, AnnotationResult, AnnotationTarget,
-        ChartAnnotationAnchor, ChartAnnotationInput, ChartAnnotationResult,
-        ChartAnnotationSetResult, ChartReference, DATE_RANGE_CAPABILITY_ID, ELLIPSE_CAPABILITY_ID,
-        EXTENDED_LINE_CAPABILITY_ID, FIB_CAPABILITY_VERSION, FIB_PROJECTION_CAPABILITY_ID,
-        FIB_RETRACEMENT_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_ID,
-        HORIZONTAL_LEVELS_CAPABILITY_VERSION, HORIZONTAL_LINE_TOOL_ID,
-        HORIZONTAL_RAY_CAPABILITY_ID, LABEL_CAPABILITY_ID, LABEL_TOOL_ID,
-        LONG_POSITION_CAPABILITY_ID, LONG_POSITION_TOOL_ID, MEASURE_CAPABILITY_ID,
-        PARALLEL_CHANNEL_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_VERSION,
-        PARALLEL_CHANNEL_TOOL_ID, POSITION_CAPABILITY_VERSION, PRICE_RANGE_CAPABILITY_ID,
-        PROFILE_CAPABILITY_ID, PROFILE_CAPABILITY_VERSION, PositionLeg, PositionPlanResult,
-        RAY_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, RECTANGLE_CAPABILITY_VERSION,
-        REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult, ResolvedAnchor, SHAPE_CAPABILITY_VERSION,
-        SHORT_POSITION_CAPABILITY_ID, SHORT_POSITION_TOOL_ID, TREND_LINE_CAPABILITY_ID,
-        TREND_LINE_CAPABILITY_VERSION, TREND_LINE_TOOL_ID, TRIANGLE_CAPABILITY_ID,
-        VERTICAL_LINE_CAPABILITY_ID, ZONE_CAPABILITY_ID, ZONE_TOOL_ID, canonical_bar_position,
-        parse_price,
+        ANNOTATE_CHART_PERMISSION_ID, ANNOTATE_MODULE_ID, ANNOTATION_CREATED_EVENT_KIND,
+        ANNOTATION_PRICE_DECIMALS, ANNOTATION_REMOVED_EVENT_KIND, AnnotationBand, AnnotationInput,
+        AnnotationResult, AnnotationTarget, CAPABILITY_VERSION, ChartAnnotationAnchor,
+        ChartAnnotationInput, ChartAnnotationResult, ChartAnnotationSetResult, ChartReference,
+        HORIZONTAL_LEVELS_CAPABILITY_ID, HORIZONTAL_LINE_TOOL_ID, PROFILE_CAPABILITY_ID,
+        PROFILE_CAPABILITY_VERSION, PaneSideDto, PositionLeg, PositionPlanResult,
+        RECTANGLE_CAPABILITY_ID, REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult, ResolvedAnchor,
+        canonical_bar_position, parse_price,
     },
+    envelope::{ActorContext, ActorKind},
     error::{ControlError, codes},
     registry::{IdempotencyPolicy, RegistryError},
-    wire::{ActorContext, ActorKind, WireU64},
+    wire::{WireU64, canonical_f64, wire_usize},
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
     ANNOTATE_EFFECT_ID, ANNOTATE_PERMISSION_ID, DURABLE, Posture, Spec,
 };
 use quantick_control_host::{
-    admission::known_error,
     journal::NewEvent,
-    wire::{
-        PaneSideDto, acting_author, actor_kind_name, canonical_f64, chart_resolved_anchor,
-        wire_usize,
-    },
+    wire::{acting_author, actor_kind_name, chart_resolved_anchor},
 };
+use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::held::Invariant as _;
 use quantick_drawings::{
     ChartPoint, DrawingAuthor, DrawingBand, DrawingEffect, DrawingId, DrawingIntent, DrawingTool,
     Drawings, NewDrawing, PaneKey, Placement, PlacementFailure, PositionMeasured, position_plan,
@@ -73,39 +61,9 @@ use quantick_drawings::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::marker::PhantomData;
 
-use crate::tabs::{TabDirectory, tab_index};
-
-/// Which pane of a tab an annotation lands on: the flow pane, or a context
-/// chart by its slot in the stack, top to bottom from `0`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PaneSide {
-    Flow,
-    Time(usize),
-}
-
-pub fn annotated_side(side: quantick_chart_interaction::pane::PaneSide) -> PaneSide {
-    match side {
-        quantick_chart_interaction::pane::PaneSide::Flow => PaneSide::Flow,
-        quantick_chart_interaction::pane::PaneSide::Time(slot) => PaneSide::Time(slot),
-    }
-}
-
-pub fn pane_side(side: PaneSide) -> quantick_chart_interaction::pane::PaneSide {
-    match side {
-        PaneSide::Flow => quantick_chart_interaction::pane::PaneSide::Flow,
-        PaneSide::Time(slot) => quantick_chart_interaction::pane::PaneSide::Time(slot),
-    }
-}
-
-impl From<PaneSide> for PaneSideDto {
-    fn from(side: PaneSide) -> Self {
-        match side {
-            PaneSide::Flow => Self::Flow,
-            PaneSide::Time(_) => Self::Time,
-        }
-    }
-}
+use crate::tabs::{TabDirectory, pane_side_dto, tab_index};
 
 /// One chart pane as an annotation lands on it: the series its anchors
 /// resolve against, and its marks.
@@ -161,12 +119,19 @@ pub trait AnnotateOwner: TabDirectory {
     fn pane_mut(&mut self, index: usize, side: PaneSide) -> &mut dyn AnnotatedPane;
 }
 
-lent_host! {
-    /// The window lends its [`AnnotateOwner`] for one call.
-    pub trait AnnotateHost {
-        fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_>;
+/// The annotate family: every call, and `annotate.text.*` in
+/// `crate::drawing_text`, borrows the window's [`AnnotateOwner`] for its length.
+pub struct Annotate;
+
+impl Family for Annotate {
+    type Lent<'a> = Box<dyn AnnotateOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: AnnotateOwner + 'a> From<T> for Box<dyn AnnotateOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
-    impl From;
 }
 
 /// An annotation adds one object and edits nothing, behind the annotate
@@ -196,227 +161,11 @@ const fn placing(id: &'static str, title: &'static str, description: &'static st
     })
 }
 
-/// The v1 placements on market-time anchors, by index into [`PLACE`].
-pub struct Place<const N: usize>;
+/// A placement on market-time anchors, the v1 shape.
+pub struct Place<T>(PhantomData<T>);
 
-/// Each v1 placement's spec and drawing tool.
-const PLACE: [(CallSpec, &str); 9] = [
-    (
-        placing(
-            LABEL_CAPABILITY_ID,
-            "Place a label",
-            "Places an anchored note at one chart coordinate, attributed to its author and removable in one action.",
-        ),
-        LABEL_TOOL_ID,
-    ),
-    (
-        placing(
-            ARROW_CAPABILITY_ID,
-            "Place an arrow",
-            "Draws an arrow between two chart coordinates, attributed to its author and removable in one action.",
-        ),
-        ARROW_TOOL_ID,
-    ),
-    (
-        placing(
-            ZONE_CAPABILITY_ID,
-            "Place a zone",
-            "Draws a rectangular region between two chart coordinates, attributed to its author and removable in one action.",
-        ),
-        ZONE_TOOL_ID,
-    ),
-    (
-        placing(
-            PROFILE_CAPABILITY_ID,
-            "Place a fixed-range volume profile",
-            "Folds traded volume over the market-time range between two chart coordinates and places the result as an attributed drawing.",
-        ),
-        PROFILE_TOOL_ID,
-    ),
-    (
-        placing(
-            HORIZONTAL_RAY_CAPABILITY_ID,
-            "Place a horizontal ray",
-            "Draws a horizontal ray from one chart coordinate to the right edge.",
-        ),
-        "horizontal-ray",
-    ),
-    (
-        placing(
-            VERTICAL_LINE_CAPABILITY_ID,
-            "Place a vertical line",
-            "Draws a vertical line at one chart coordinate's bar, across every band.",
-        ),
-        "vertical-line",
-    ),
-    (
-        placing(
-            ARROW_MARK_UP_CAPABILITY_ID,
-            "Place an up arrow mark",
-            "Places an up arrow mark at one chart coordinate.",
-        ),
-        "arrow-mark-up",
-    ),
-    (
-        placing(
-            ARROW_MARK_DOWN_CAPABILITY_ID,
-            "Place a down arrow mark",
-            "Places a down arrow mark at one chart coordinate.",
-        ),
-        "arrow-mark-down",
-    ),
-    (
-        placing(
-            ANCHORED_VWAP_CAPABILITY_ID,
-            "Place an anchored VWAP",
-            "Anchors a volume-weighted average price at one chart coordinate's bar and draws it to the live edge.",
-        ),
-        "anchored-vwap",
-    ),
-];
-
-/// The placements on chart anchors, future space included, by index into
-/// [`CHART`].
-pub struct Chart<const N: usize>;
-
-/// Each chart-anchor placement's spec, drawing tool and version.
-const CHART: [(CallSpec, &str, u32); 15] = [
-    (
-        placing(
-            PROFILE_CAPABILITY_ID,
-            "Place a fixed-range volume profile",
-            "Folds traded volume over a chart range, including projected space beyond the latest bar.",
-        ),
-        PROFILE_TOOL_ID,
-        PROFILE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            FIB_RETRACEMENT_CAPABILITY_ID,
-            "Place a Fibonacci retracement",
-            "Draws retracement levels over one move between two chart coordinates.",
-        ),
-        "fib-retracement",
-        FIB_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            FIB_PROJECTION_CAPABILITY_ID,
-            "Place a Fibonacci projection",
-            "Projects one measured move forward from its second chart coordinate; a legacy third coordinate is the projection origin.",
-        ),
-        "fib-extension",
-        FIB_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            RECTANGLE_CAPABILITY_ID,
-            "Place a rectangle",
-            "Draws a rectangle on two chart coordinates, including projected space beyond the latest bar.",
-        ),
-        ZONE_TOOL_ID,
-        RECTANGLE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            TREND_LINE_CAPABILITY_ID,
-            "Place a trend line",
-            "Draws a trend line between two chart coordinates.",
-        ),
-        TREND_LINE_TOOL_ID,
-        TREND_LINE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            PARALLEL_CHANNEL_CAPABILITY_ID,
-            "Place a parallel channel",
-            "Draws a channel whose base joins the first two chart coordinates and whose width reaches the third.",
-        ),
-        PARALLEL_CHANNEL_TOOL_ID,
-        PARALLEL_CHANNEL_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            LONG_POSITION_CAPABILITY_ID,
-            "Place a long position plan",
-            "Draws a long plan: the first chart coordinate is the entry, the second the stop below it or the target above it; the other leg is projected by the default risk/reward (risk 1 : reward N, 1:1 out of the box). A drawing, never an order.",
-        ),
-        LONG_POSITION_TOOL_ID,
-        POSITION_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            SHORT_POSITION_CAPABILITY_ID,
-            "Place a short position plan",
-            "Draws a short plan: the first chart coordinate is the entry, the second the stop above it or the target below it; the other leg is projected by the default risk/reward (risk 1 : reward N, 1:1 out of the box). A drawing, never an order.",
-        ),
-        SHORT_POSITION_TOOL_ID,
-        POSITION_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            RAY_CAPABILITY_ID,
-            "Place a ray",
-            "Draws a ray from the first chart coordinate through the second, extended past it.",
-        ),
-        "ray",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            EXTENDED_LINE_CAPABILITY_ID,
-            "Place an extended line",
-            "Draws a line through two chart coordinates, extended both ways.",
-        ),
-        "extended-line",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            ELLIPSE_CAPABILITY_ID,
-            "Place an ellipse",
-            "Draws an ellipse inside the box two chart coordinates span.",
-        ),
-        "ellipse",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            MEASURE_CAPABILITY_ID,
-            "Place a ruler",
-            "Measures the leg between two chart coordinates in points, percent, bars and time.",
-        ),
-        "measure",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            DATE_RANGE_CAPABILITY_ID,
-            "Place a date range",
-            "Marks the bars and time between two chart coordinates, across every band.",
-        ),
-        "date-range",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            PRICE_RANGE_CAPABILITY_ID,
-            "Place a price range",
-            "Marks the price distance between two chart coordinates.",
-        ),
-        "price-range",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-    (
-        placing(
-            TRIANGLE_CAPABILITY_ID,
-            "Place a triangle",
-            "Draws a triangle on three chart coordinates.",
-        ),
-        "triangle",
-        SHAPE_CAPABILITY_VERSION,
-    ),
-];
+/// A placement on chart anchors, future space included.
+pub struct Chart<T>(PhantomData<T>);
 
 /// Two chart anchors in, one horizontal line per distinct price out.
 pub struct HorizontalLevels;
@@ -424,77 +173,48 @@ pub struct HorizontalLevels;
 /// Dock the annotate tier's actions.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: AnnotateHost + ?Sized,
+    H: Lend<Annotate> + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<Place<0>, _, _>(registry)?;
-    dock_call::<Place<1>, _, _>(registry)?;
-    dock_call::<Place<2>, _, _>(registry)?;
-    dock_call::<Place<3>, _, _>(registry)?;
-    dock_call::<Place<4>, _, _>(registry)?;
-    dock_call::<Place<5>, _, _>(registry)?;
-    dock_call::<Place<6>, _, _>(registry)?;
-    dock_call::<Place<7>, _, _>(registry)?;
-    dock_call::<Place<8>, _, _>(registry)?;
-    chart::<0, H, A>(registry)?;
-    chart::<1, H, A>(registry)?;
-    chart::<2, H, A>(registry)?;
-    chart::<3, H, A>(registry)?;
-    chart::<4, H, A>(registry)?;
-    chart::<5, H, A>(registry)?;
-    chart::<6, H, A>(registry)?;
-    chart::<7, H, A>(registry)?;
-    chart::<8, H, A>(registry)?;
-    chart::<9, H, A>(registry)?;
-    chart::<10, H, A>(registry)?;
-    chart::<11, H, A>(registry)?;
-    chart::<12, H, A>(registry)?;
-    chart::<13, H, A>(registry)?;
-    chart::<14, H, A>(registry)?;
-    dock_call_with::<HorizontalLevels, _, _>(registry, |descriptor| {
-        descriptor.version = HORIZONTAL_LEVELS_CAPABILITY_VERSION;
-    })?;
+    tools::dock_tools(registry)?;
+    dock_call::<Place<tools::MarketProfile>, _, _>(registry)?;
+    dock_call::<Chart<tools::ChartProfile>, _, _>(registry)?;
+    dock_call::<Place<tools::Zone>, _, _>(registry)?;
+    dock_call::<Chart<tools::Rectangle>, _, _>(registry)?;
+    dock_call::<HorizontalLevels, _, _>(registry)?;
     dock_call::<RemoveAnnotation, _, _>(registry)
 }
 
-/// Dock [`Chart<N>`] at the version its shape publishes.
-fn chart<const N: usize, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
-where
-    H: AnnotateHost + ?Sized,
-    A: JournalAccess,
-{
-    dock_call_with::<Chart<N>, H, A>(registry, |descriptor| descriptor.version = CHART[N].2)
-}
-
-impl<H: AnnotateHost + ?Sized, const N: usize> Call<H> for Place<N> {
+impl<H: Lend<Annotate> + ?Sized, T: ToolCall> Call<H> for Place<T> {
     type Input = AnnotationInput;
     type Answer = AnnotationResult;
-    const SPEC: CallSpec = PLACE[N].0;
+    const SPEC: CallSpec = T::SPEC;
 
     fn run<A: JournalAccess>(
         input: AnnotationInput,
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<AnnotationResult, ControlError> {
-        place(&mut *app.annotate(), cx.access, cx.actor, input, PLACE[N].1)
+        place(&mut *app.lend(), cx.access, cx.actor, input, T::TOOL)
     }
 }
 
-impl<H: AnnotateHost + ?Sized, const N: usize> Call<H> for Chart<N> {
+impl<H: Lend<Annotate> + ?Sized, T: ToolCall> Call<H> for Chart<T> {
     type Input = ChartAnnotationInput;
     type Answer = ChartAnnotationResult;
-    const SPEC: CallSpec = CHART[N].0;
+    const SPEC: CallSpec = T::SPEC;
+    const PUBLISH: fn(&mut CapabilityDescriptor) = |descriptor| descriptor.version = T::VERSION;
 
     fn run<A: JournalAccess>(
         input: ChartAnnotationInput,
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ChartAnnotationResult, ControlError> {
-        place_chart(&mut *app.annotate(), cx.access, cx.actor, input, CHART[N].1)
+        place_chart(&mut *app.lend(), cx.access, cx.actor, input, T::TOOL)
     }
 }
 
-impl<H: AnnotateHost + ?Sized> Call<H> for HorizontalLevels {
+impl<H: Lend<Annotate> + ?Sized> Call<H> for HorizontalLevels {
     type Input = ChartAnnotationInput;
     type Answer = ChartAnnotationSetResult;
     const SPEC: CallSpec = placing(
@@ -508,15 +228,15 @@ impl<H: AnnotateHost + ?Sized> Call<H> for HorizontalLevels {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ChartAnnotationSetResult, ControlError> {
-        place_horizontal_levels(&mut *app.annotate(), cx.access, cx.actor, input)
+        place_horizontal_levels(&mut *app.lend(), cx.access, cx.actor, input)
     }
 }
 
 /// Remove an annotation, over [`RemoveInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct RemoveAnnotation;
 
-impl<H: AnnotateHost + ?Sized> Call<H> for RemoveAnnotation {
+impl<H: Lend<Annotate> + ?Sized> Call<H> for RemoveAnnotation {
     type Input = RemoveInput;
     type Answer = RemoveResult;
     const SPEC: CallSpec = CallSpec::traced(Spec {
@@ -537,12 +257,9 @@ impl<H: AnnotateHost + ?Sized> Call<H> for RemoveAnnotation {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<RemoveResult, ControlError> {
-        remove(&mut *app.annotate(), cx.access, cx.actor, input)
+        remove(&mut *app.lend(), cx.access, cx.actor, input)
     }
 }
-
-/// The fixed-range volume profile's tool id.
-const PROFILE_TOOL_ID: &str = quantick_drawings::frvp::TOOL_ID;
 
 /// The v1 placement path: resolve the target pane, resolve every anchor's
 /// market time against that pane's series, then fold the placement through
@@ -617,7 +334,7 @@ fn place<H: AnnotateOwner + ?Sized, A: JournalAccess>(
         annotation_id: WireU64::new(annotation_id),
         tab_id: WireU64::new(tab_id),
         pane_id: WireU64::new(pane_id),
-        pane_side: side.into(),
+        pane_side: pane_side_dto(side),
         tool_id: tool.id().to_owned(),
         anchors: resolved,
         author: acting_author(actor),
@@ -783,11 +500,39 @@ fn remove<H: AnnotateOwner + ?Sized, A: JournalAccess>(
     Ok(result)
 }
 
-/// Serialize a quick-range gesture's exact operation as the input of the
-/// admitted capability it runs through, so the gesture and a call share one
-/// path.
+/// The call a quick-range action places through, at the version it publishes.
+#[must_use]
+pub const fn quick_range_command(action: Action) -> CommandId<ChartAnnotationInput> {
+    let (id, version) = match action {
+        Action::Profile => (PROFILE_CAPABILITY_ID, PROFILE_CAPABILITY_VERSION),
+        Action::Retracement => (tools::FIB_RETRACEMENT_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::Projection => (tools::FIB_PROJECTION_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::Rectangle => (RECTANGLE_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::TrendLine => (tools::TREND_LINE_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::Horizontal => (HORIZONTAL_LEVELS_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::Channel => (tools::PARALLEL_CHANNEL_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::LongPosition => (tools::LONG_POSITION_CAPABILITY_ID, CAPABILITY_VERSION),
+        Action::ShortPosition => (tools::SHORT_POSITION_CAPABILITY_ID, CAPABILITY_VERSION),
+    };
+    CommandId::versioned(id, version)
+}
+
+/// A quick-range gesture's exact operation as the call it runs through, run
+/// as the trader's hand, so the gesture and an agent's call share one path;
+/// `None` when its coordinates cannot be encoded.
+#[must_use]
+pub fn by_hand(request: &PlaceRequest, side: PaneSide) -> Option<Invoke> {
+    let input = quick_range_chart_input(request, side)?;
+    Some(Invoke::new(quick_range_command(request.action), &input))
+}
+
+/// [`by_hand`]'s input alone, as the wire carries it.
 #[must_use]
 pub fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<Value> {
+    by_hand(request, side).map(|call| call.input)
+}
+
+fn quick_range_chart_input(request: &PlaceRequest, side: PaneSide) -> Option<ChartAnnotationInput> {
     let pane_slot = match side {
         PaneSide::Flow => None,
         PaneSide::Time(slot) => Some(WireU64::new(u64::try_from(slot).ok()?)),
@@ -803,10 +548,10 @@ pub fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<Value
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    serde_json::to_value(ChartAnnotationInput {
+    Some(ChartAnnotationInput {
         target: Some(AnnotationTarget {
             tab_id: Some(WireU64::new(request.context.owner.tab)),
-            pane_side: Some(side.into()),
+            pane_side: Some(pane_side_dto(side)),
             pane_slot,
         }),
         anchors,
@@ -818,7 +563,6 @@ pub fn quick_range_input(request: &PlaceRequest, side: PaneSide) -> Option<Value
         }),
         band: band_dto(&request.band),
     })
-    .ok()
 }
 
 /// The band a chart annotation names, as the pane's marks key it — refused
@@ -989,7 +733,7 @@ fn chart_result(
         annotation_id: WireU64::new(annotation_id),
         tab_id: WireU64::new(tab_id),
         pane_id: WireU64::new(pane_id),
-        pane_side: side.into(),
+        pane_side: pane_side_dto(side),
         tool_id: tool.id().to_owned(),
         anchors,
         author: acting_author(actor),
@@ -1183,18 +927,21 @@ fn refused(refusal: Refusal) -> ControlError {
 /// A capability that exists but cannot act right now — a pane that is not
 /// open, a chart with no bars yet. Retryable: the condition is the session's,
 /// not the request's.
-fn capability_unavailable(message: impl AsRef<str>) -> ControlError {
-    known_error(codes::CAPABILITY_UNAVAILABLE, message, true)
+fn capability_unavailable(message: impl Into<String>) -> ControlError {
+    ControlError::known(codes::CAPABILITY_UNAVAILABLE, message, true)
 }
 
 /// The refusal that keeps this tier under the cockpit: an operator asked for
 /// something only the trader's own hand may do.
-fn permission_denied(message: impl AsRef<str>) -> ControlError {
-    known_error(codes::PERMISSION_DENIED, message, false)
+fn permission_denied(message: impl Into<String>) -> ControlError {
+    ControlError::known(codes::PERMISSION_DENIED, message, false)
 }
 
 mod behaviours;
+pub mod tools;
 pub use behaviours::BEHAVIOURS;
+pub use tools::READBACKS;
+use tools::ToolCall;
 #[cfg(test)]
 #[path = "annotate_tests.rs"]
 mod annotate_tests;

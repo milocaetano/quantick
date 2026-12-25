@@ -1,5 +1,7 @@
 //! The tab's armed strategies, judged without a pane: drawings are plain
 //! ids, their existence and regions closures.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use crate::error::SessionError;
 use quantick_engine::{Bar, Side};

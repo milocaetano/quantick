@@ -7,10 +7,12 @@
 //! into a [`SessionPress`] — an edit leaves as the same [`JournalEdit`] the
 //! `session.journal.set` capability makes.
 
+use crate::widgets::confirm_row;
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_appearance::Token;
 use quantick_appearance::paper::{RowKind, SESSION_HEAD_PAD, SIDE_GAP_PX, ledger_row};
+use quantick_paper::report::SourceSelection;
 use quantick_paper::report::fit::fit_session_head;
 use quantick_paper::report::ledger_state::{
     LedgerEdit, LedgerViewChange, SessionPress, complete_tag, tag_suggestions,
@@ -25,7 +27,7 @@ use super::{LEDGER_ROW_HEIGHT_PX, Paint, SourceFilter};
 use crate::paper_calendar::{DayFace, draw_month, today};
 use crate::paper_chrome::pill_toggle;
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_ui_model::paper_report::LedgerIntent;
 
 /// Indent of the hidden-session line under its caption.
@@ -39,20 +41,34 @@ const PICKER_CELL_PX: egui::Vec2 = egui::vec2(30.0, 24.0);
 
 pub(super) use quantick_paper::report::ledger_rows::SessionHead;
 
+/// The ledger's and report's source pills: the selection a click asks for.
+pub(super) fn source_pills(ui: &mut egui::Ui, lit: SourceSelection) -> Option<SourceSelection> {
+    let mut asked = None;
+    for source in SourceFilter::PILLS {
+        let on = lit.contains(source);
+        if pill_toggle(ui, source.label(), on, source.hover()).clicked() {
+            asked = Some(lit.toggled(source));
+        }
+    }
+    asked
+}
+
 impl Paint<'_, '_> {
-    /// Source pills, the date picker and the search box. The cut follows
-    /// the filter by itself.
+    /// The source pills, each toggling its own origin in or out.
+    pub(super) fn draw_source_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            if let Some(source) = source_pills(ui, self.sessions().view.filter.source) {
+                self.ledger(LedgerIntent::View(LedgerViewChange {
+                    source: Some(source),
+                    ..Default::default()
+                }));
+            }
+        });
+    }
+
+    /// The date picker and the search box; the cut follows by itself.
     pub(super) fn draw_filter_row(&mut self, ui: &mut egui::Ui, tz: TzOffset) {
         ui.horizontal_wrapped(|ui| {
-            for pill in SourceFilter::PILLS {
-                let on = self.sessions().view.filter.source == pill;
-                if pill_toggle(ui, pill.label(), on, pill.hover()).clicked() {
-                    self.ledger(LedgerIntent::View(LedgerViewChange {
-                        source: Some(pill),
-                        ..Default::default()
-                    }));
-                }
-            }
             self.draw_date_button(ui, tz);
             let mut search = self.sessions().view.filter.search.clone();
             ui.add(
@@ -74,10 +90,8 @@ impl Paint<'_, '_> {
     }
 
     fn draw_date_button(&mut self, ui: &mut egui::Ui, tz: TzOffset) {
-        let label = match self.sessions().view.filter.range {
-            Some(range) => format!("{} {}", icons::CALENDAR_BLANK, range.label()),
-            None => format!("{} any date", icons::CALENDAR_BLANK),
-        };
+        let dates = self.sessions().view.filter.dates_label();
+        let label = format!("{} {dates}", icons::CALENDAR_BLANK);
         let button = pill_toggle(
             ui,
             &label,
@@ -96,32 +110,20 @@ impl Paint<'_, '_> {
             return;
         };
         let mut calendar = self.ledger_calendar();
-        crate::popup::below_widget(
-            ui,
-            id,
-            &button,
-            egui::PopupCloseBehavior::CloseOnClickOutside,
-            |ui| {
-                if let Some(day) = draw_month(
-                    ui,
-                    days,
-                    &mut calendar.month,
-                    &|day| calendar.selection.contains(day),
-                    DayFace::Trades,
-                    PICKER_CELL_PX,
-                    today(tz),
-                ) {
-                    calendar.selection = calendar.selection.click(day);
-                }
-            },
-        );
-        if (calendar.month, calendar.selection, calendar.open)
-            != (
-                self.ledger_calendar().month,
-                self.ledger_calendar().selection,
-                self.ledger_calendar().open,
-            )
-        {
+        crate::popup::below_widget(ui, id, &button, |ui| {
+            if let Some(day) = draw_month(
+                ui,
+                days,
+                &mut calendar.month,
+                &|day| calendar.selection.contains(day),
+                DayFace::Trades,
+                PICKER_CELL_PX,
+                today(tz),
+            ) {
+                calendar.selection = calendar.selection.click(day);
+            }
+        });
+        if calendar != self.ledger_calendar() {
             self.ledger(LedgerIntent::Calendar(calendar));
         }
     }
@@ -145,7 +147,7 @@ impl Paint<'_, '_> {
             );
             if ui
                 .small_button("clear")
-                .on_hover_text("drop every filter: both sources, any date, no search")
+                .on_hover_text("drop every filter: every source, any date, no search")
                 .clicked()
             {
                 self.ledger(LedgerIntent::View(LedgerViewChange {
@@ -356,7 +358,7 @@ pub(super) fn draw_inline(
                     if std::mem::take(focus) {
                         field.request_focus();
                     }
-                    hold_escape(ui, &field, true);
+                    hold_escape(ui, &field);
                     // Enter ends the field's focus as it commits; nothing
                     // asks for the focus again before this reads it.
                     let enter =
@@ -376,33 +378,16 @@ pub(super) fn draw_inline(
                     label,
                     trades,
                 } => {
-                    ui.label(
-                        egui::RichText::new(format!("Delete \"{label}\"? {trades} trade(s)"))
-                            .monospace()
-                            .small()
-                            .color(palette.warn()),
-                    );
-                    // Keep holds the focus: Enter is the safe answer.
-                    let keep = ui.small_button("Keep");
-                    if std::mem::take(focus) {
-                        keep.request_focus();
-                    }
-                    hold_escape(ui, &keep, false);
-                    let escape = escape_pressed(ui, &keep);
-                    if keep.clicked() || escape {
-                        press = Some(SessionPress::Cancel);
-                    }
-                    if ui
-                        .small_button(egui::RichText::new("Delete session").color(palette.warn()))
-                        .on_hover_text(
-                            "moves the file to .deleted in the trades folder - recoverable by hand",
-                        )
-                        .clicked()
-                    {
-                        press = Some(SessionPress::Apply(JournalEdit::Delete {
+                    let question = format!("Delete \"{label}\"? {trades} trade(s)");
+                    let hover =
+                        "moves the file to .deleted in the trades folder - recoverable by hand";
+                    let answer = confirm_row(ui, &question, "Delete session", hover);
+                    press = answer.map(|delete| match delete {
+                        true => SessionPress::Apply(JournalEdit::Delete {
                             session: session.clone(),
-                        }));
-                    }
+                        }),
+                        false => SessionPress::Cancel,
+                    });
                 }
             }
         },
@@ -410,15 +395,14 @@ pub(super) fn draw_inline(
     press
 }
 
-/// Keep the keyboard on `held` through Esc. egui drops the focus on Esc
-/// before any panel draws, and the chart's Esc would then act on the same
-/// press; held, the inline row answers it alone. `arrows` keeps the arrow
-/// keys a text field's.
-fn hold_escape(ui: &egui::Ui, held: &egui::Response, arrows: bool) {
+/// Keep the keyboard on a text field through Esc, and its arrow keys. egui
+/// drops the focus on Esc before any panel draws, and the chart's Esc would
+/// then act on the same press.
+fn hold_escape(ui: &egui::Ui, held: &egui::Response) {
     let filter = egui::EventFilter {
         escape: true,
-        horizontal_arrows: arrows,
-        vertical_arrows: arrows,
+        horizontal_arrows: true,
+        vertical_arrows: true,
         tab: false,
     };
     ui.memory_mut(|memory| memory.set_focus_lock_filter(held.id, filter));

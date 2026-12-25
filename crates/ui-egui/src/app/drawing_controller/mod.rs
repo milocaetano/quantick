@@ -6,7 +6,7 @@ mod access;
 mod input;
 mod response;
 mod view;
-pub(crate) use access::{ChromeFacts, DrawingAccess, DrawingReadAccess};
+pub(crate) use access::{DrawingAccess, DrawingReadAccess};
 #[cfg(test)]
 pub(super) use quantick_ui_model::drawing_chrome::execute::DUPLICATE_OFFSET_BARS;
 pub(crate) use response::resolve_drawing_response;
@@ -34,7 +34,7 @@ impl DrawingController {
     }
     pub(crate) fn new() -> Self {
         Self {
-            presets: quantick_drawings::presets::PresetStore::load_from(crate::store_home::path(
+            presets: quantick_shell_runtime::drawing_presets::open(crate::store_home::path(
                 quantick_drawings::presets::PRESETS_FILE,
             )),
             paste_chord: Default::default(),
@@ -52,8 +52,8 @@ pub(crate) fn apply_effects(
         tools.pick(crate::toolrail::Tool::Drawing(tool));
     }
     for (message, now, undo) in effects.notices {
-        if undo {
-            crate::surfaces::toast::note_with_undo(toast, message, now);
+        if !undo.is_empty() {
+            crate::surfaces::toast::note_with_undo(toast, message, now, undo);
         } else {
             crate::surfaces::toast::note(toast, message, now);
         }

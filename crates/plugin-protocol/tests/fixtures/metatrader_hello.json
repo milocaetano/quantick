@@ -1,0 +1,1 @@
+{"type":"hello","protocol":1,"plugin_id":"metatrader5","version":"0.1.0","secret":"a1b2c3d4e5f60718293a4b5c6d7e8f90","data_mode":"realtime","capabilities":{"book_capture":true,"history_paging":true,"traded_volume":true,"deal_counter":true,"ohlcv_history":true,"ohlcv_aggressor_split":false,"native_candle_intervals":false,"order_routing":false}}

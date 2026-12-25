@@ -1,18 +1,20 @@
 //! What the broker venue refuses, and what it never does: send twice, touch
 //! another program's exposure, trade a hedging account, close on a reset,
 //! or pretend a lost link is a live one.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 
 use quantick_broker_mt5::LinkState;
 use quantick_broker_mt5::machine::{
-    FOREIGN_EXPOSURE, LINK_DOWN, NO_ACCOUNT, NO_CANCEL_AT, NO_FLAT_ONLY, NO_LADDER, NOT_NETTING,
+    FOREIGN_EXPOSURE, LINK_DOWN, LISTS_UNREAD, NO_ACCOUNT, NO_CANCEL_AT, NO_FLAT_ONLY, NO_LADDER,
+    NOT_NETTING, OwnElsewhere,
 };
 use quantick_engine::Side;
 use quantick_trading::fake::print_at;
 use quantick_trading::{
     Bracket, CloseAmount, ExitPart, OrderIntent, RejectReason, TradingVenue, VenueEvent,
-    VenueNotice,
+    VenueNotice, VenueRequest,
 };
 use support::{
     LOGIN, MAGIC, Snapshot, account, connected, dec, ids, notices, only, order, position, reply,
@@ -76,15 +78,9 @@ fn a_request_resent_after_a_dropped_link_carries_the_same_id_and_is_applied_once
 }
 
 #[test]
-fn a_request_the_bridge_never_received_is_reported_unknown_not_executed() {
+fn an_order_the_bridge_never_received_is_said_to_be_not_sent() {
     let (mut venue, bridge) = connected();
-    let id = match venue
-        .submit(OrderIntent::market(Side::Buy, dec(1)))
-        .as_slice()
-    {
-        [VenueEvent::Placed(order)] => order.id,
-        other => panic!("{other:?}"),
-    };
+    venue.submit(OrderIntent::market(Side::Buy, dec(1)));
     // Lost on the way: the link dropped before the bridge read it.
     bridge.take_sent();
     bridge.disconnect();
@@ -102,7 +98,9 @@ fn a_request_the_bridge_never_received_is_reported_unknown_not_executed() {
     let events = venue.poll();
     assert_eq!(
         notices(&events),
-        vec![VenueNotice::OutcomeUnknown { id: Some(id) }]
+        vec![VenueNotice::NotSent {
+            request: VenueRequest::Submit
+        }]
     );
     assert_eq!(venue.in_flight(), 0, "no longer waiting for a fill");
 }
@@ -126,7 +124,10 @@ fn nothing_is_resent_to_a_bridge_that_restarted() {
     assert_eq!(
         notices(&events),
         vec![
-            VenueNotice::OutcomeUnknown { id: Some(id) },
+            VenueNotice::OutcomeUnknown {
+                request: VenueRequest::Submit,
+                id: Some(id)
+            },
             VenueNotice::LinkRestored
         ]
     );
@@ -212,6 +213,11 @@ fn a_log_out_then_in_as_someone_else_is_still_a_change() {
     let (mut venue, bridge) = connected();
     let mut logged_out = Snapshot::new().line();
     logged_out["account"] = serde_json::Value::Null;
+    let mut lists_failed = logged_out.clone();
+    lists_failed["lists_unread"] = serde_json::json!(true);
+    bridge.push(&lists_failed);
+    venue.poll();
+    assert_eq!(venue.core().write_block(), Some(LISTS_UNREAD));
     bridge.push(&logged_out);
     venue.poll();
     assert!(venue.account().is_none());
@@ -388,4 +394,55 @@ fn a_bridge_of_another_protocol_version_is_never_written_to() {
     venue.poll();
     assert!(bridge.take_sent().is_empty());
     assert!(venue.entry_block().is_some());
+}
+
+#[test]
+fn the_bridges_latch_and_its_own_exposure_elsewhere_are_carried_as_reported() {
+    let (mut venue, bridge) = connected();
+    assert!(!venue.core().bridge_halted());
+    let mut line = Snapshot::new().line();
+    line["halted"] = serde_json::json!(true);
+    line["own_elsewhere"] = serde_json::json!([
+        {"symbol": "WDOZ26", "net_volume": "-2", "positions": 1, "orders": 3},
+    ]);
+    bridge.push(&line);
+    venue.poll();
+    assert!(venue.core().bridge_halted());
+    assert_eq!(
+        venue.core().own_elsewhere(),
+        [OwnElsewhere {
+            symbol: "WDOZ26".into(),
+            net_volume: Some(dec(-2)),
+            positions: 1,
+            orders: 3,
+        }]
+    );
+    assert!(!venue.core().own_elsewhere_unknown());
+    let malformed = venue.core().malformed_lines();
+    let mut unread = Snapshot::new().line();
+    unread["own_elsewhere"] = serde_json::json!([
+        {"symbol": "WDOZ26", "net_volume": "lots", "positions": 1, "orders": 0},
+    ]);
+    unread["own_elsewhere_unknown"] = serde_json::json!(true);
+    bridge.push(&unread);
+    venue.poll();
+    let kept = &venue.core().own_elsewhere()[0];
+    assert_eq!(
+        (kept.net_volume, kept.positions),
+        (None, 1),
+        "kept, not dropped"
+    );
+    assert_eq!(venue.core().malformed_lines(), malformed + 1);
+    bridge.push(&unread);
+    venue.poll();
+    assert_eq!(
+        venue.core().malformed_lines(),
+        malformed + 1,
+        "counted once"
+    );
+    assert!(venue.core().own_elsewhere_unknown());
+    bridge.push(&Snapshot::new().line());
+    venue.poll();
+    assert!(!venue.core().bridge_halted(), "a resumed bridge says so");
+    assert!(venue.core().own_elsewhere().is_empty());
 }

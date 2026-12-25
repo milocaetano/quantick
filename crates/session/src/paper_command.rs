@@ -23,13 +23,18 @@ use quantick_paper::PaperAccount;
 use quantick_paper::account::EntryRefusal;
 use quantick_paper::trading_lock::LockRefusal;
 use quantick_sources::sync::Desync;
-use quantick_trading::{Bracket, Command, OrderId, OrderIntent, TradeOrigin, VenueEvent};
+use quantick_trading::{
+    Bracket, Command, OrderId, OrderIntent, POSITION_UNKNOWN, TradeOrigin, VenueEvent,
+};
 use rust_decimal::Decimal;
 
 use super::{ProtectInput, TabPaper};
 
 /// Why a reversal of no position is refused.
 pub const NOTHING_TO_REVERSE: &str = "the account is flat: there is no position to reverse";
+
+/// Why one chart's desk refuses the kill switch: it reaches every chart.
+const KILL_ELSEWHERE: &str = "the kill switch runs through the window's route, not one chart";
 
 /// One paper-trading action, said once for every surface. The two variants
 /// that carry a ladder box it, so a bare press stays a small value.
@@ -86,6 +91,12 @@ pub enum TradeCommand {
     Reverse,
     /// Exit the open position and remove every working order.
     Flatten,
+    /// Trip (`on`) or clear the kill switch (`trade.kill.trip`,
+    /// `trade.kill.clear`): the window's route runs it on every venue.
+    Kill {
+        /// Trip it; `false` clears it.
+        on: bool,
+    },
 }
 
 impl TradeCommand {
@@ -172,7 +183,7 @@ impl TradeOutcome {
                 refusal: Some(TradeRefusal::Locked(refusal)),
                 ..Self::default()
             },
-            EntryRefusal::Risk(refusal) => Self::refused(refusal.sentence()),
+            EntryRefusal::Risk(_) | EntryRefusal::ReverseWaits => Self::refused(refusal.sentence()),
         }
     }
 }
@@ -186,6 +197,14 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 refusal: Some(TradeRefusal::Paused(gate)),
                 ..TradeOutcome::default()
             };
+        }
+        // Whatever is not named here waits for the broker venue.
+        let waits = !matches!(
+            command,
+            TradeCommand::Market { .. } | TradeCommand::Place { .. } | TradeCommand::Kill { .. }
+        );
+        if waits && let Some(refused) = self.core_mut().nothing_goes_out() {
+            return TradeOutcome::sent(refused);
         }
         match command {
             TradeCommand::Market { side } => self.market_entry(side),
@@ -212,6 +231,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             TradeCommand::Close => TradeOutcome::sent(self.core_mut().close_position()),
             TradeCommand::Reverse => self.reverse(),
             TradeCommand::Flatten => TradeOutcome::sent(self.core_mut().flatten()),
+            // Every venue, every chart: the route session's (`BrokerSession::kill`).
+            TradeCommand::Kill { .. } => TradeOutcome::refused(KILL_ELSEWHERE.to_owned()),
         }
     }
 
@@ -280,6 +301,9 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// is refused without a toast: a press on nothing stays silent, and a
     /// named caller learns its read went stale.
     fn reverse(&mut self) -> TradeOutcome {
+        if self.core().venue().position_unknown() {
+            return self.refused_aloud(POSITION_UNKNOWN.to_owned());
+        }
         let Some((side, reference)) = self.core().reverse_aim() else {
             return TradeOutcome::refused(NOTHING_TO_REVERSE.to_owned());
         };

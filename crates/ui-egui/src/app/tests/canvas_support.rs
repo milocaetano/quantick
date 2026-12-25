@@ -1,5 +1,14 @@
 use super::*;
+use crate::app::chrome::settings::settle;
+pub(super) use crate::event_test_support::{
+    key_press, key_press_with, key_release_with, middle_button, pointer_button, press_at,
+    secondary_button, wheel_at,
+};
+pub(super) use crate::paint_test_support::{painted_text, painted_text_center, painted_texts_at};
 use crate::panel_test_support::TestPass as _;
+use quantick_shell_runtime::hand_calls::settings_call;
+use quantick_ui_model::access_panel::Phase;
+use quantick_ui_model::settings_window::Action as SettingsAction;
 
 /// The slot a stored fractional anchor sits on, asked of the one owner.
 ///
@@ -125,44 +134,6 @@ pub(super) fn painted_rects(output: &egui::FullOutput) -> Vec<&egui::epaint::Rec
     found
 }
 
-/// Every string the frame painted, panels and chart alike.
-pub(super) fn painted_text(output: &egui::FullOutput) -> Vec<String> {
-    (painted_texts_at(output).into_iter())
-        .map(|(text, _)| text)
-        .collect()
-}
-
-/// Every string the frame painted with its visual centre, in paint order.
-pub(super) fn painted_texts_at(output: &egui::FullOutput) -> Vec<(String, egui::Pos2)> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<(String, egui::Pos2)>) {
-        match shape {
-            egui::Shape::Text(text) => {
-                let center = text.visual_bounding_rect().center();
-                found.push((text.galley.text().to_owned(), center));
-            }
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, found);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
-}
-
-/// The visual centre of one exact painted label, for tests that operate the
-/// same egui popup or submenu a trader clicks.
-pub(super) fn painted_text_center(output: &egui::FullOutput, wanted: &str) -> Option<egui::Pos2> {
-    (painted_texts_at(output).into_iter())
-        .find(|(text, _)| text == wanted)
-        .map(|(_, center)| center)
-}
-
 /// Whether the frame drew the price axis over the test's price range —
 /// the labels only exist once the chart really scaled and painted itself.
 pub(super) fn has_price_axis(texts: &[String]) -> bool {
@@ -170,6 +141,29 @@ pub(super) fn has_price_axis(texts: &[String]) -> bool {
         text.parse::<f64>()
             .is_ok_and(|price| (95.0..=115.0).contains(&price))
     })
+}
+
+/// Run `count` frames and return the last one's output.
+pub(super) fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
+    for _ in 1..count {
+        run_frame(app, ctx);
+    }
+    run_frame(app, ctx)
+}
+
+/// Where the active tab's menu drew the control `id`, if it did.
+pub(super) fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
+    (app.active_tab().ui.menus.drawn.iter())
+        .find(|control| control.id == id)
+        .map(|control| control.rect)
+}
+
+/// The layout label or the open strip of `side`'s pane, as the scene lists it.
+pub(super) fn layout_foot(h: &AppHarness, side: PaneSide) -> crate::toolbar::DrawnControl {
+    let tab = h.state().active_tab();
+    let id = format!("layout_strip.{}", tab.pane(side).id);
+    let mut rows = tab.ui.menus.drawn.iter();
+    rows.find(|row| row.id == id).expect("a label").clone()
 }
 
 pub(super) fn run_frame(app: &mut QuantickApp, ctx: &egui::Context) -> egui::FullOutput {
@@ -280,7 +274,10 @@ pub(super) fn step_with(
 /// The bare drawing canvas under kittest: 200 trades of history, the tape
 /// chart off, in the test window.
 pub(super) fn canvas_harness() -> AppHarness {
-    app_harness(super::bare_canvas::app_with_history(200).0, TEST_WINDOW)
+    app_harness(
+        super::bare_canvas::bare_app_with_history(200).0,
+        TEST_WINDOW,
+    )
 }
 
 /// [`canvas_harness`] with the drawing tool `id` armed from the rail.
@@ -309,6 +306,17 @@ pub(super) fn frame_with(harness: &mut AppHarness, events: Vec<egui::Event>) -> 
     harness.output().clone()
 }
 
+/// One frame's `events` with `keys` held, as the window stamps them.
+pub(super) fn held(keys: egui::Modifiers, mut events: Vec<egui::Event>) -> Vec<egui::Event> {
+    for event in &mut events {
+        if let egui::Event::PointerButton { modifiers, .. } = event {
+            *modifiers = keys;
+        }
+    }
+    events.insert(0, egui::Event::ModifiersChanged(keys));
+    events
+}
+
 /// [`step_with`] with `modifiers` held through its frames and released on
 /// the frame after, as the shared drivers' next frame does.
 pub(super) fn step_with_modifiers(
@@ -316,8 +324,8 @@ pub(super) fn step_with_modifiers(
     frames: impl IntoIterator<Item = Vec<egui::Event>>,
     modifiers: egui::Modifiers,
 ) {
-    let held = |events| [vec![egui::Event::ModifiersChanged(modifiers)], events].concat();
-    step_with(harness, frames.into_iter().map(held));
+    let frames = frames.into_iter().map(|events| held(modifiers, events));
+    step_with(harness, frames);
     let released = egui::Event::ModifiersChanged(egui::Modifiers::NONE);
     harness.input_mut().events.push(released);
 }
@@ -334,11 +342,8 @@ pub(super) fn frame_with_modifiers(
 
 /// [`click_at`] with `modifiers` held.
 pub(super) fn click_with(harness: &mut AppHarness, at: egui::Pos2, modifiers: egui::Modifiers) {
-    step_with_modifiers(
-        harness,
-        [press_at(at, true), press_at(at, false)],
-        modifiers,
-    );
+    let frames = [press_at(at, true), press_at(at, false)];
+    step_with_modifiers(harness, frames, modifiers);
 }
 
 /// The pointer moved to `at` with `modifiers` held, and what that painted.
@@ -367,11 +372,6 @@ pub(super) fn step_events(harness: &mut AppHarness, events: Vec<egui::Event>) {
     step_with(harness, [events]);
 }
 
-/// The pointer at `at` and its primary button going down or up there.
-pub(super) fn press_at(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-    vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)]
-}
-
 /// A primary click at `at`, a frame for the press and one for the release:
 /// kittest clicks widgets by label, never at a point.
 pub(in crate::app) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
@@ -381,10 +381,8 @@ pub(in crate::app) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
 /// A press at `start`, a move to `end` and the release there, a frame each.
 pub(super) fn drag_on(harness: &mut AppHarness, start: egui::Pos2, end: egui::Pos2) {
     let moved = vec![egui::Event::PointerMoved(end)];
-    step_with(
-        harness,
-        [press_at(start, true), moved, press_at(end, false)],
-    );
+    let frames = [press_at(start, true), moved, press_at(end, false)];
+    step_with(harness, frames);
 }
 
 /// A press-drag-release in a window of `size`.
@@ -395,29 +393,14 @@ pub(super) fn drag_sized(
     start: egui::Pos2,
     end: egui::Pos2,
 ) {
-    for events in [
-        vec![
-            egui::Event::PointerMoved(start),
-            pointer_button(start, true),
-        ],
-        vec![egui::Event::PointerMoved(end)],
-        vec![egui::Event::PointerMoved(end), pointer_button(end, false)],
-    ] {
+    let moved = vec![egui::Event::PointerMoved(end)];
+    for events in [press_at(start, true), moved, press_at(end, false)] {
         run_frame_sized(app, ctx, size, events, egui::Modifiers::NONE);
     }
 }
 
 pub(super) fn run_frame_at(app: &mut QuantickApp, ctx: &egui::Context, size: egui::Vec2) {
     run_frame_sized(app, ctx, size, Vec::new(), egui::Modifiers::NONE);
-}
-
-pub(super) fn pointer_button(position: egui::Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
 }
 
 pub(in crate::app) fn click_chart(
@@ -439,24 +422,11 @@ pub(super) fn drag_chart(
 
 /// The time pane's chart rect and price scale, as it last drew them.
 pub(super) fn time_pane_projection(app: &QuantickApp) -> (egui::Rect, PriceScale) {
-    let time_pane = app
-        .active_tab()
-        .time_pane()
-        .expect("the split built a time pane");
-    let chart = time_pane
-        .frame
-        .chart_area
-        .expect("the time pane drew")
-        .egui();
-    let (lo, hi) = time_pane
-        .price_view
-        .resolve(time_pane.frame.auto_range.expect("the pane has a range"));
-    let scale = PriceScale::from_range(
-        lo,
-        hi,
-        time_pane.frame.chart_top,
-        time_pane.frame.chart_top + time_pane.frame.chart_height,
-    );
+    let pane = (app.active_tab().time_pane()).expect("the split built a time pane");
+    let chart = pane.frame.chart_area.expect("the time pane drew").egui();
+    let auto = pane.frame.auto_range.expect("the pane has a range");
+    let ((lo, hi), top) = (pane.price_view.resolve(auto), pane.frame.chart_top);
+    let scale = PriceScale::from_range(lo, hi, top, top + pane.frame.chart_height);
     (chart, scale)
 }
 
@@ -476,37 +446,24 @@ pub(super) fn click_sized(
     position: egui::Pos2,
 ) {
     for pressed in [true, false] {
-        let events = vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, pressed),
-        ];
+        let events = press_at(position, pressed);
         run_sized_frame(app, ctx, size, events);
     }
 }
 
-pub(super) fn key_press(key: egui::Key) -> egui::Event {
-    key_press_with(key, egui::Modifiers::NONE)
-}
-
-pub(super) fn key_press_with(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
-    egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers,
-    }
-}
-
-/// The release half of a chord — the only half the platform is guaranteed
-/// to deliver for a paste shortcut.
-pub(super) fn key_release_with(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
-    egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: false,
-        repeat: false,
-        modifiers,
+/// Shift, then Ctrl, each held for a few frames as egui-winit sends them: the
+/// modifier state plus the modifier key's own press, repeated, then released.
+pub(super) fn hold_shift_then_ctrl(app: &mut QuantickApp, ctx: &egui::Context) {
+    let held = [
+        (egui::Key::ShiftLeft, egui::Modifiers::SHIFT),
+        (egui::Key::ControlLeft, egui::Modifiers::CTRL),
+    ];
+    for (key, modifiers) in held {
+        for _ in 0..4 {
+            run_frame_with_modifiers(app, ctx, vec![key_press_with(key, modifiers)], modifiers);
+        }
+        let none = egui::Modifiers::NONE;
+        run_frame_with_modifiers(app, ctx, vec![key_release_with(key, none)], none);
     }
 }
 
@@ -543,6 +500,28 @@ pub(in crate::app) fn split_state(count: u64) -> (QuantickApp, mpsc::Receiver<Fe
     (h.into_state(), commands)
 }
 
+/// The kinds of the rows the window's journal holds, oldest first.
+pub(super) fn journal_kinds(app: &QuantickApp) -> Vec<String> {
+    let access = app.control.control_access.as_ref().unwrap();
+    let events = access.journal().read(1, 256, 1 << 20).events;
+    let kinds = events.iter().map(|event| event.kind.as_str().to_owned());
+    kinds.collect()
+}
+
+/// Carry out what a Settings row asks, as the window does once it has drawn.
+pub(super) fn press_settings(app: &mut QuantickApp, action: SettingsAction) {
+    match action.invoke() {
+        Some(call) => _ = settings_call(app.as_window(), call),
+        None => settle(&mut app.workspace_calls(), &Default::default(), action),
+    }
+}
+
+/// The Agent access switch is off, so only the trader's hand makes a call.
+pub(super) fn assert_agent_access_off(app: &QuantickApp) {
+    let access = app.control.control_access.as_ref().unwrap().panel_facts();
+    assert_eq!(access.phase, Phase::Disabled);
+}
+
 /// `open_second_tab` under kittest: the `+`'s bookkeeping, then one frame.
 pub(super) fn open_second_tab_on(h: &mut AppHarness, symbol: &str) -> TabEnds {
     let ends = adopt_second_tab(h.state_mut(), symbol);
@@ -552,24 +531,16 @@ pub(super) fn open_second_tab_on(h: &mut AppHarness, symbol: &str) -> TabEnds {
 
 /// A point inside the pane on `side`, for a click that focuses it.
 pub(in crate::app) fn pane_point(app: &QuantickApp, side: PaneSide) -> egui::Pos2 {
-    app.active_tab()
-        .pane(side)
-        .frame
-        .chart_area
-        .expect("the pane reported its rect")
-        .egui()
-        .center()
+    let area = app.active_tab().pane(side).frame.chart_area;
+    area.expect("the pane reported its rect").egui().center()
 }
 
 /// Where `price` sits on `side`'s axis, computed the way that pane's own
 /// frame computes it.
 pub(super) fn price_y(app: &QuantickApp, side: PaneSide, price: f64) -> f32 {
     let pane = app.active_tab().pane(side);
-    let chart = pane
-        .frame
-        .chart_area
-        .expect("the pane reported its rect")
-        .egui();
+    let chart = (pane.frame.chart_area).expect("the pane reported its rect");
+    let chart = chart.egui();
     let auto = pane.frame.auto_range.expect("the pane fitted a range");
     let (lo, hi) = pane.price_view.resolve(auto);
     PriceScale::from_range(lo, hi, chart.top(), chart.bottom()).y(price)

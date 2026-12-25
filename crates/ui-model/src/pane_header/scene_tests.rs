@@ -1,9 +1,9 @@
 //! Golden paint lists for pane header chrome: strip rule, indicators button,
-//! flow band backdrop & mark, side plates, caret selectors, bare keys, sample
-//! dots & floating value pill, layer hover patch, and Trail/Tape side segments.
+//! flow band backdrop & mark, side plates, caret selectors, bare keys, the
+//! size's floating value pill, layer hover patch, and Trail/Tape side segments.
 use quantick_appearance::Token;
-use quantick_chart::pane_header::{CapsuleSide, FlowHeaderState, SideSegment};
 use quantick_appearance::scene::testkit::{FixedMeasure, assert_golden};
+use quantick_chart::pane_header::{CapsuleSide, FlowHeaderState, SideSegment};
 use quantick_orderflow::{LaneSide, LiveLaneStyle};
 
 use super::*;
@@ -33,7 +33,11 @@ fn indicators_button_and_width_reflect_hover_and_words() {
     assert_eq!(prims.len(), 2);
     assert_eq!(
         prims[0],
-        ScenePrim::Rect([10.0, 2.0, 101.0, 24.0], HOVER_ROUNDING, Token::BareHover.into())
+        ScenePrim::Rect(
+            [10.0, 2.0, 101.0, 24.0],
+            HOVER_ROUNDING,
+            Token::BareHover.into()
+        )
     );
     match &prims[1] {
         ScenePrim::Spans(spans) => {
@@ -62,7 +66,7 @@ fn mark_and_side_plate_carry_letter_spacing_and_outline() {
     let plate = side_plate([8.0, 4.0, 56.0, 22.0], CapsuleSide::Candles);
     assert_golden(
         &[plate[0].clone()],
-        &["outlined 8,4 56,22 r3 Inset*1 w1 Border*1"],
+        &["plate 8,4 56,22 r[3.0, 3.0, 3.0, 3.0] Inset*1 w1 Border*1"],
     );
     match &plate[1] {
         ScenePrim::Spans(spans) => {
@@ -76,46 +80,90 @@ fn mark_and_side_plate_carry_letter_spacing_and_outline() {
 
 #[test]
 fn bars_control_double_strikes_at_rest_and_single_strikes_while_rebuilding() {
-    let rest = bars_control([0.0, 0.0, 80.0, 24.0], [4.0, 2.0], false, false, "5m", "v", true);
+    let rest = bars_control(
+        [0.0, 0.0, 80.0, 24.0],
+        [4.0, 2.0],
+        false,
+        false,
+        "5m",
+        "v",
+        true,
+    );
     assert_eq!(rest.len(), 2);
-    let rebuilding =
-        bars_control([0.0, 0.0, 80.0, 24.0], [4.0, 2.0], true, true, "5m", "v", false);
+    let rebuilding = bars_control(
+        [0.0, 0.0, 80.0, 24.0],
+        [4.0, 2.0],
+        true,
+        true,
+        "5m",
+        "v",
+        false,
+    );
     assert_eq!(rebuilding.len(), 2);
     assert_eq!(
         rebuilding[0],
-        ScenePrim::Rect([0.0, 0.0, 80.0, 24.0], HOVER_ROUNDING, Token::BareHover.into())
+        ScenePrim::Rect(
+            [0.0, 0.0, 80.0, 24.0],
+            HOVER_ROUNDING,
+            Token::BareHover.into()
+        )
     );
 }
 
 #[test]
-fn bare_key_emits_well_glow_and_centred_glyph() {
-    let prims = bare_key(
-        [100.0, 4.0, 124.0, 26.0],
-        "B",
-        true,
-        false,
-        Some(Token::FlowBulbLit),
-        1.0,
-    );
+fn bare_key_emits_well_and_centred_glyph() {
+    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", true, false, false, 1.0);
     assert_golden(
         &prims,
         &[
             "rect 100,4 124,26 r3 FlowKeyDown*1",
             "segment 103,5.5 121,5.5 w1 FlowKeyDownShade*1",
-            "circle 112,15 r10 FlowBulbLit*0.08",
-            "circle 112,15 r8.5 FlowBulbLit*0.2",
-            "text \"B\" 112,15 Centre Body@14 FlowBulbLit*1",
+            "text \"B\" 112,15 Centre Body@14 FlowKeyUpInk*1",
         ],
     );
 }
 
 #[test]
-fn sample_marks_and_layer_hover_pin_shapes() {
-    assert_golden(&[sample_off([20.0, 14.0])], &["ring 20,14 r6 w1.2 Off*1"]);
-    assert_golden(
-        &[sample_dot([20.0, 14.0], 1.0)],
-        &["circle 20,14 r5.181818 TextPrimary*1"],
+fn the_band_ends_on_the_gear_then_the_lamp_and_each_press_asks_for_its_flip() {
+    let keys: Vec<BandKey> = band_keys(true, Some(false)).collect();
+    assert_eq!(keys.len(), 2);
+    let (gear, lamp) = (keys[0], keys[1]);
+    assert_eq!(lamp.control, PanelControl::Lights);
+    assert_eq!(
+        (lamp.name, lamp.lit, lamp.sunk),
+        (LIGHTS_NAME, false, false)
     );
+    assert_eq!(lamp.press, HeaderIntent::SetLights(true));
+    assert_eq!(gear.control, PanelControl::Gear);
+    assert_eq!((gear.name, gear.lit, gear.sunk), (GEAR_NAME, false, true));
+    assert_eq!(gear.press, HeaderIntent::ToggleSettings);
+    let on: Vec<BandKey> = band_keys(false, Some(true)).collect();
+    assert!(on[1].lit && on[1].glyph != lamp.glyph);
+    assert_eq!(on[1].press, HeaderIntent::SetLights(false));
+    assert_eq!(
+        on[1].prims([0.0, 0.0, 20.0, 20.0], false, false, 1.0).len(),
+        1
+    );
+    // A one-ground theme has no lamp.
+    assert_eq!(
+        band_keys(false, None).collect::<Vec<_>>(),
+        [BandKey {
+            sunk: false,
+            ..gear
+        }]
+    );
+}
+
+#[test]
+fn a_lit_bare_key_is_its_glyph_alone_in_the_lamps_yellow() {
+    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, true, 1.0);
+    assert_golden(&prims, &["text \"B\" 112,15 Centre Body@14 #ffc83dff"]);
+    let unlit = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, false, 1.0);
+    assert_golden(&unlit, &["text \"B\" 112,15 Centre Body@14 FlowGearInk*1"]);
+}
+
+#[test]
+fn the_size_value_and_layer_hover_pin_shapes() {
     assert_golden(
         &sample_value([10.0, 2.0, 30.0, 22.0], 24.0, "1.5x", &FixedMeasure),
         &[

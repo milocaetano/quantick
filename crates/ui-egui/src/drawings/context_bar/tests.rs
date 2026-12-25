@@ -71,7 +71,7 @@ fn the_bar_is_one_row_of_touch_targets() {
 fn every_offered_width_is_inside_the_models_range() {
     for step in WIDTH_STEPS_PX {
         assert!(
-            (super::super::MIN_DRAWING_WIDTH_PX..=super::super::MAX_DRAWING_WIDTH_PX)
+            (quantick_drawings::MIN_DRAWING_WIDTH_PX..=quantick_drawings::MAX_DRAWING_WIDTH_PX)
                 .contains(&step),
             "{step} px is outside the drawing model's own range"
         );

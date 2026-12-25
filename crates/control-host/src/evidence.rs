@@ -30,8 +30,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::admission::known_error;
-
 /// The name the page cursor carries for the resource it walks.
 ///
 /// Shaped like a snapshot scope because that is the field the contract's
@@ -270,14 +268,14 @@ impl EvidenceStore {
             // grant it was collected under is gone, so the bundle is not
             // retained and the client is told the resource is not there —
             // which is exactly what it will find if it asks.
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::RESOURCE_GONE,
                 "local access was withdrawn while this capture was being encoded",
                 false,
             ));
         }
         if bundle.encoded_bytes > state.max_bundle_bytes {
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::BACKPRESSURE,
                 "the capture is larger than one retained evidence bundle may be",
                 false,
@@ -315,7 +313,7 @@ impl EvidenceStore {
                 &bundle.evidence_id == evidence_id && bundle.expires_at_unix_ms > now_unix_ms
             })
             .ok_or_else(|| {
-                known_error(
+                ControlError::known(
                     codes::RESOURCE_GONE,
                     "no retained evidence bundle has that identifier",
                     false,
@@ -327,7 +325,7 @@ impl EvidenceStore {
                 .difference(granted_scopes)
                 .map(ToString::to_string)
                 .collect::<Vec<_>>();
-            let mut error = known_error(
+            let mut error = ControlError::known(
                 codes::SCOPE_DENIED,
                 "this connection no longer holds every scope the bundle aggregated",
                 false,
@@ -358,7 +356,7 @@ impl EvidenceStore {
             None => 0,
         };
         if start > bundle.chunks.len() {
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::CURSOR_INVALID,
                 "the cursor names a chunk past the end of the bundle",
                 false,

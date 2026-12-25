@@ -12,12 +12,12 @@ use quantick_appearance::Token;
 use quantick_control_handlers::widgets::{
     self as handlers, WidgetDeck, WidgetError, WidgetFeed, WidgetSpec,
 };
-use quantick_control_handlers::wire::widget::WidgetRead;
+use quantick_control_wire::widget::WidgetRead;
 use quantick_engine::civil::TzOffset;
 
-use crate::app::arrangement_host::ArrangementHost;
-use crate::config::AppConfig;
+type ArrangementHost = quantick_workspace::arrangement::Arrangement<crate::shell::Tab>;
 use crate::pane::PaneSide;
+use quantick_stores::config::AppConfig;
 
 #[rustfmt::skip]
 pub(crate) const WIDGET_SURFACES: [WidgetSpec; 2] = [
@@ -26,7 +26,7 @@ pub(crate) const WIDGET_SURFACES: [WidgetSpec; 2] = [
 ];
 
 /// Whether a feed with `capabilities` serves the surface `id`.
-pub(crate) fn serves(id: &str, capabilities: &crate::config::FeedCapabilities) -> bool {
+pub(crate) fn serves(id: &str, capabilities: &quantick_stores::config::FeedCapabilities) -> bool {
     (WIDGET_SURFACES.iter()).any(|spec| spec.id == id && (spec.gate)(capabilities))
 }
 
@@ -126,7 +126,7 @@ pub(crate) fn draw(
             let scene = surfaces.deck.scene(spec, &feed, size);
             let mut shown = true;
             egui::Window::new(spec.title)
-                .id(egui::Id::unique(("widget", id)))
+                .id(window_id(id))
                 .title_bar(false)
                 .default_pos(corner)
                 .default_size(egui::vec2(BODY.0, BODY.1 + header))
@@ -162,28 +162,38 @@ pub(crate) fn draw(
     closed
 }
 
-/// The widget panes' owner for one control call: the panes beside the tab
-/// they paint for.
-pub(crate) struct WidgetDesk<'a> {
-    pub(crate) surfaces: &'a mut WidgetSurfaces,
-    pub(crate) tabs: &'a mut ArrangementHost,
-    pub(crate) reads: (&'a AppConfig, TzOffset),
+fn window_id(id: &str) -> egui::Id {
+    egui::Id::unique(("widget", id))
 }
 
-impl quantick_control_handlers::widgets::WidgetOwner for WidgetDesk<'_> {
-    fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, WidgetError> {
+/// Whether `layer` is a widget's window.
+pub(crate) fn is_window(layer: egui::Id) -> bool {
+    WIDGET_SURFACES
+        .iter()
+        .any(|spec| window_id(spec.id) == layer)
+}
+
+impl WidgetSurfaces {
+    /// One control call: open or close the pane `id` when `open` says so,
+    /// then what it paints for the active tab of `tabs`; or why not.
+    pub(crate) fn widget(
+        &mut self,
+        tabs: &mut ArrangementHost,
+        reads: (&AppConfig, TzOffset),
+        id: &str,
+        open: Option<bool>,
+    ) -> Result<WidgetRead, WidgetError> {
         let spec = handlers::find(&WIDGET_SURFACES, id)?;
-        let surfaces = &mut *self.surfaces;
         if let Some(open) = open {
-            surfaces.deck.set_open(spec.id, open);
+            self.deck.set_open(spec.id, open);
         }
-        let size = surfaces.sizes.get(spec.id).copied().unwrap_or(BODY);
-        with_feed(self.tabs, self.reads, |feed, market| {
-            let state = handlers::state(spec, &surfaces.deck, &feed.capabilities);
+        let size = self.sizes.get(spec.id).copied().unwrap_or(BODY);
+        with_feed(tabs, reads, |feed, market| {
+            let state = handlers::state(spec, &self.deck, &feed.capabilities);
             Ok(handlers::read(
                 state,
                 market,
-                surfaces.deck.scene(spec, &feed, size),
+                self.deck.scene(spec, &feed, size),
             ))
         })
     }
@@ -194,11 +204,11 @@ impl WidgetSurfaces {
     /// Open what `QUANTICK_WIDGETS` lists, once, on the first frame.
     fn apply_hook(&mut self) {
         if !std::mem::replace(&mut self.hooked, true) {
-            let ids = crate::hooks::captured::var("QUANTICK_WIDGETS").unwrap_or_default();
+            let ids = quantick_feed::hooks::captured::var("QUANTICK_WIDGETS").unwrap_or_default();
             self.deck.open_listed(&WIDGET_SURFACES, &ids);
         }
     }
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_WIDGETS"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_WIDGETS"];

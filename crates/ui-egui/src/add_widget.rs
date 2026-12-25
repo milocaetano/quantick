@@ -8,7 +8,7 @@ use eframe::egui::{self, Align2, Rect, Sense, Stroke, vec2};
 use egui_phosphor::regular as icons;
 use quantick_appearance::chrome_widgets;
 use quantick_appearance::scene::{Ink, Stroke as SceneStroke};
-use quantick_control_handlers::canvas::add_act;
+use quantick_control_wire::canvas::ADD_WIDGET_CAPABILITY_ID;
 use quantick_workspace::canvas::{AddMenuRefusal, AddRow, WidgetSpec};
 
 use crate::scene_painter::{self, boxed, premultiplied};
@@ -82,13 +82,10 @@ pub(crate) fn hang(
                     }
                 });
         });
-    let pressed = ctx.input(|input| input.pointer.any_click());
-    let pointer = ctx.pointer_latest_pos().unwrap_or_default();
-    let outside = !shown.response.contains_pointer() && !door.contains(pointer);
-    let escape = ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    let (rect, layer) = (shown.response.rect, shown.response.layer_id);
     session.update(quantick_ui_model::canvas_popovers::Intent::DismissAdd {
-        outside: pressed && outside,
-        escaped: escape,
+        outside: crate::popup::dismissed(ctx, layer, |at| rect.contains(at) || door.contains(at)),
+        escaped: crate::popup::take_escape(ctx, layer.id),
     });
 }
 
@@ -119,13 +116,12 @@ fn row(
         response.hovered(),
     );
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
-    let (capability, _) = add_act(widget);
     menu.drawn.push(DrawnControl {
         id: format!("add_widget.{}", widget.id),
         label: widget.title.to_owned(),
         rect,
         selected: false,
-        capability: Some(capability),
+        capability: Some(ADD_WIDGET_CAPABILITY_ID),
         description: None,
     });
     ready && response.clicked()

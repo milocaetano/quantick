@@ -5,13 +5,14 @@
 use quantick_control::{
     canonical::{Sha256Digest, raw_digest},
     cursor::{Page, PageContext, PaginationConsistency},
+    envelope::{ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
-    id::{ErrorCode, EvidenceId, InstanceId, ProcessNonce, ResourceId, SnapshotScopeId, static_id},
+    id::{EvidenceId, InstanceId, ProcessNonce, ResourceId, SnapshotScopeId, static_id},
     limits::{
         CONTROL_EVIDENCE_CHUNK_BYTES, CONTROL_EVIDENCE_MAX_BUNDLE_BYTES,
         CONTROL_EVIDENCE_MAX_CHUNKS_PER_PAGE,
     },
-    wire::{Base64Bytes, ResponseEnvelope, ResponseOutcome, WireU64},
+    wire::{Base64Bytes, WireU64},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -411,16 +412,12 @@ fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, ControlError
 }
 
 fn invalid(message: &str) -> ControlError {
-    ControlError::new(
-        static_id(ErrorCode::new(codes::INVALID_REQUEST)),
-        message,
-        false,
-    )
+    ControlError::invalid_request(message)
 }
 
 fn too_large() -> ControlError {
-    ControlError::new(
-        static_id(ErrorCode::new(codes::PAYLOAD_TOO_LARGE)),
+    ControlError::known(
+        codes::PAYLOAD_TOO_LARGE,
         "evidence exceeds the reviewed capture byte budget",
         false,
     )

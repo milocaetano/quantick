@@ -103,19 +103,9 @@ pub(super) fn timeline(lead_ms: i64) -> BarTimeline {
         sell_volume: Decimal::ONE,
         trade_count: 2,
     };
-    BarTimeline::from_bars(
-        0,
-        &[bar],
-        None,
-        Some(LiveEdge {
-            now_ms: NOW_MS,
-            window_ms: WINDOW_MS,
-            reference_ms: WINDOW_MS,
-            on_newest_bar: true,
-        }),
-    )
-    .with_full_lane_coverage()
-    .with_lane_lead_ms(lead_ms)
+    BarTimeline::from_bars(0, &[bar], None, Some(LiveEdge::new(NOW_MS, WINDOW_MS)))
+        .with_full_lane_coverage()
+        .with_lane_lead_ms(lead_ms)
 }
 
 pub(super) fn project(history: &LiquidityHistory, timeline: &BarTimeline) -> Vec<HeatmapCell> {
@@ -125,7 +115,6 @@ pub(super) fn project(history: &LiquidityHistory, timeline: &BarTimeline) -> Vec
         timeline,
         PriceWindow::new(94.into(), 102.into()).unwrap(),
         grouping,
-        130.into(),
     )
     .0
 }

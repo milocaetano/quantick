@@ -1,8 +1,17 @@
 use super::*;
+
+/// A style whose heat reads the palette's own ramp.
+fn on_the_palettes_ramp() -> OrderflowRenderStyle {
+    OrderflowRenderStyle {
+        heat_profile: crate::heat_profile::OWN_RAMP_HEAT_PROFILE,
+        ..Default::default()
+    }
+}
+
 #[test]
 fn configured_dark_preserves_every_historical_palette_byte_and_ramp_sample() {
     let inherited = &quantick_appearance::ResolvedTheme::bundled_dark().orderflow;
-    let mut style = OrderflowRenderStyle::default();
+    let mut style = on_the_palettes_ramp();
     style.resolve_palette(PaletteChoice::Inherited, inherited);
     let p = style.colors(|c| c);
     let old = Palette::for_theme(HeatmapTheme::Bookmap, |c| c);
@@ -26,7 +35,7 @@ fn authored_palette_changes_fresh_defaults_while_historical_choices_keep_exact_o
     let authored = quantick_appearance::ResolvedTheme::parse(
         "version=1\nname='Authored palette'\n[orderflow]\nramp=['#000000','#111111','#222222','#333333','#444444','#555555','#666666','#777777','#888888']\n[orderflow.colors]\nbuy='#007752'\nseparator='#223344AA'",
     ).unwrap();
-    let mut style = OrderflowRenderStyle::default();
+    let mut style = on_the_palettes_ramp();
     style.resolve_palette(PaletteChoice::Inherited, &authored.orderflow);
     assert_ne!(
         style.thermal_rgb(0.5),

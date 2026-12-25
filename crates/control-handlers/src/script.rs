@@ -1,115 +1,103 @@
-//! An indicator written in conversation: compile Quantick Pine, read the
-//! diagnostics as data, attach what compiled, detach it again.
-//!
-//! `quantick_pine::compile` returns `Vec<PineError>` with a stable code, a
-//! byte span, a message and notes, and the indicator host is headless. This
-//! family refuses to render them into a string first: an agent that has to
-//! parse "line 4, column 12: …" back out of prose cannot fix its own script
-//! reliably.
-use crate::call::parse;
-use crate::indicator_host::IndicatorControlHost;
-use crate::tabs::JournalAccess;
-use crate::wire::script::{
+//! An indicator written in conversation: load its JavaScript, read the
+//! diagnostics as data, attach what loaded, detach it again.
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::indicator_host::Indicators;
+use crate::lend::Lend;
+use crate::script_strategy::ScriptStrategyHost;
+use crate::tabs::{JournalAccess, tab_closed, tab_index};
+use quantick_control::{
+    envelope::ActorContext, error::ControlError, registry::RegistryError, wire::WireU64,
+};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::{authority::SCRIPT_MODULE_ID, journal::NewEvent};
+use quantick_control_wire::script::{
     ATTACH, AttachInput, AttachResult, DETACH, DetachInput, DetachResult,
     SCRIPT_ATTACHED_EVENT_KIND, SCRIPT_DETACHED_EVENT_KIND, declared_inputs,
 };
-use quantick_control::{
-    error::ControlError,
-    registry::RegistryError,
-    wire::{ActorContext, ActorKind, WireU64},
-};
-use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::{authority::SCRIPT_MODULE_ID, journal::NewEvent};
 use quantick_operability::{Mapping, Source, UiBehaviour};
-use serde::Serialize;
 use serde_json::{Value, json};
 
 /// Dock the script attach and detach.
+///
+/// # Errors
+/// A capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: IndicatorControlHost + ?Sized,
+    H: ScriptStrategyHost + Lend<Indicators> + ?Sized,
     A: JournalAccess,
 {
-    registry.register(
-        spec_descriptor::<AttachInput, AttachResult>(&ATTACH),
-        attach,
-    )?;
-    registry.register(
-        spec_descriptor::<DetachInput, DetachResult>(&DETACH),
-        detach,
-    )
+    dock_call::<Attach, H, A>(registry)?;
+    dock_call::<Detach, H, A>(registry)
 }
 
-fn attach<H, A>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError>
-where
-    H: IndicatorControlHost + ?Sized,
-    A: JournalAccess,
-{
-    let input: AttachInput = parse(input)?;
-    // Compile before touching the chart: the diagnostics are the point of
-    // this capability, and a script that cannot run never becomes a slot the
-    // trader has to clean up.
-    let declared_inputs = declared_inputs(&input.source, &input.name)?;
-    // Attached *by an operator* when it was not the trader's own hand, which
-    // is what the detach then checks before it removes anything. A rerun asks
-    // the recorded run whose hand it was, exactly as an annotation does:
-    // replaying a script the trader attached by hand as automation's would
-    // hand this tier a detach on the trader's own indicator.
-    let attached_by = access
-        .recorded_actor()
-        .map_or(actor.actor_kind, |(kind, _)| kind);
-    let by_operator = attached_by != ActorKind::HumanUi;
-    let attached = host
-        .indicators()
-        .attach_script(input.name.clone(), input.source, by_operator);
-    let result = AttachResult {
-        slot_id: WireU64::new(attached.slot),
-        tab_id: WireU64::new(attached.tab_id),
-        pane_side: attached.pane_side,
-        name: input.name,
-        declared_inputs,
-    };
-    journal(access, actor, SCRIPT_ATTACHED_EVENT_KIND, &result)?;
-    serde_json::to_value(&result)
-        .map_err(|error| ControlError::invalid_request(format!("attach result: {error}")))
-}
-
-fn detach<H, A>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError>
-where
-    H: IndicatorControlHost + ?Sized,
-    A: JournalAccess,
-{
-    let input: DetachInput = parse(input)?;
-    let detached = host
-        .indicators()
-        .detach_operator_script(input.slot_id.get())?;
-    let result = DetachResult {
-        slot_id: input.slot_id,
-        detached,
-    };
-    if detached {
-        journal(access, actor, SCRIPT_DETACHED_EVENT_KIND, &result)?;
+/// `indicator.script.attach`: load, then attach what loaded.
+pub struct Attach;
+impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for Attach {
+    type Input = AttachInput;
+    type Answer = AttachResult;
+    const SPEC: CallSpec = CallSpec::journaled(ATTACH, SCRIPT_ATTACHED_EVENT_KIND);
+    fn run<A: JournalAccess>(
+        input: AttachInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<AttachResult, ControlError> {
+        // Load before touching the chart: the diagnostics are the point of
+        // this capability, and a script that cannot run never becomes a slot the
+        // trader has to clean up.
+        let index = tab_index(host, None)?;
+        let runtime = host.script_tab(index).ok_or_else(tab_closed)?.runtime;
+        let declared_inputs = declared_inputs(runtime, &input.source, &input.name)?;
+        // Attached *by an operator* when it was not the trader's own hand, which
+        // is what the detach then checks before it removes anything. A rerun asks
+        // the recorded run whose hand it was, exactly as an annotation does:
+        // replaying a script the trader attached by hand as automation's would
+        // hand this tier a detach on the trader's own indicator.
+        let by_operator = !cx.by_hand();
+        let attached = host
+            .lend()
+            .attach_script(input.name.clone(), input.source, by_operator);
+        Ok(AttachResult {
+            slot_id: WireU64::new(attached.slot),
+            tab_id: WireU64::new(attached.tab_id),
+            pane_side: attached.pane_side,
+            name: input.name,
+            declared_inputs,
+        })
     }
-    serde_json::to_value(&result)
-        .map_err(|error| ControlError::invalid_request(format!("detach result: {error}")))
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "script": answer })
+    }
 }
 
-fn journal<T: Serialize>(
+/// `indicator.script.detach`: detach an operator's slot; journaled only when
+/// something was detached.
+pub struct Detach;
+impl<H: Lend<Indicators> + ?Sized> Call<H> for Detach {
+    type Input = DetachInput;
+    type Answer = DetachResult;
+    const SPEC: CallSpec = CallSpec::traced(DETACH);
+    fn run<A: JournalAccess>(
+        input: DetachInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<DetachResult, ControlError> {
+        let detached = host.lend().detach_operator_script(input.slot_id.get())?;
+        let result = DetachResult {
+            slot_id: input.slot_id,
+            detached,
+        };
+        if detached {
+            journal(cx.access, cx.actor, SCRIPT_DETACHED_EVENT_KIND, &result)?;
+        }
+        Ok(result)
+    }
+}
+
+fn journal(
     access: &mut impl JournalAccess,
     actor: &ActorContext,
     kind: &str,
-    payload: &T,
+    payload: &DetachResult,
 ) -> Result<(), ControlError> {
     let payload = serde_json::to_value(payload)
         .map_err(|error| ControlError::invalid_request(format!("script event: {error}")))?;
@@ -120,8 +108,7 @@ fn journal<T: Serialize>(
 
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.script.add",
-    title: "Load a Pine script from the library",
-    reach: "toolbar indicator picker",
+    title: "Load a script from the library",
     keys: &[(Source::ToolbarAction, "AddScriptIndicator")],
     mapping: Mapping::Capabilities(&["indicator.script.attach"]),
 }];

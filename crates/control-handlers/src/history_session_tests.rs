@@ -1,6 +1,8 @@
 //! The History press and its cancel against a real tab session: one press,
 //! one page and one cancel through the handlers leave the session exactly as
 //! the same acts sent straight to [`TabSession::dispatch`] do.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use std::time::Instant;
 
@@ -14,15 +16,14 @@ use quantick_sources::history_reach::{HistoryReach, Outage, ReachBounds};
 use quantick_sources::recovery::Recovery;
 use quantick_stores::config::AppConfig;
 use rust_decimal::Decimal;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::contract_roll::AutoRoll;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome, SourceRefusal};
-use crate::tabs::TabDirectory;
-use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
+use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config, run_call};
 
 const MINUTE: i64 = 60 * 1_000;
 const HOUR: i64 = 60 * MINUTE;
@@ -147,6 +148,13 @@ impl MarketTab for Live {
             }
         }
     }
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
+        unreachable!("this feed serves trades only")
+    }
     fn session(&self) -> SessionSnapshot {
         self.session.snapshot()
     }
@@ -173,17 +181,7 @@ impl SessionTab {
     }
 }
 
-impl TabDirectory for SessionTab {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == TAB).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        TAB
-    }
-}
+crate::test_support::fake_tab_directory!(SessionTab, |_host| [TAB]);
 
 impl crate::OpenTabs for SessionTab {
     type Tab = Live;
@@ -220,23 +218,9 @@ impl MarketTabHost for SessionTab {
     }
 }
 
-fn call(
-    handler: fn(
-        &mut SessionTab,
-        &mut FakeAccess,
-        &ActorContext,
-        &Value,
-    ) -> Result<Value, ControlError>,
-    tab: &mut SessionTab,
-    input: Value,
-) -> Value {
-    handler(
-        tab,
-        &mut FakeAccess::with_budget(0),
-        &FakeWindow::assistant(),
-        &input,
-    )
-    .expect("answered")
+fn call<C: Call<SessionTab>>(tab: &mut SessionTab, input: Value) -> Value {
+    let mut access = FakeAccess::with_budget(0);
+    run_call::<C, _>(tab, &mut access, &FakeWindow::assistant(), &input).expect("answered")
 }
 
 #[test]
@@ -245,7 +229,7 @@ fn press_page_and_cancel_through_the_handlers_match_the_session_bus() {
     let page = older_page();
 
     let mut tab = SessionTab::new(now);
-    let pressed = call(load, &mut tab, json!({ "reach": YESTERDAY.token() }));
+    let pressed = call::<Load>(&mut tab, json!({ "reach": YESTERDAY.token() }));
     assert_eq!(pressed["press"], "started");
     assert_eq!(pressed["status"]["state"], "loading");
     assert_eq!(tab.window_default, YESTERDAY);
@@ -255,7 +239,7 @@ fn press_page_and_cancel_through_the_handlers_match_the_session_bus() {
         Act::HistoryPage(&page),
         now,
     );
-    let cancelled = call(cancel, &mut tab, json!({}));
+    let cancelled = call::<Cancel>(&mut tab, json!({}));
     assert_eq!(cancelled["cancelled"], "run");
     assert_eq!(cancelled["status"]["state"], "idle");
 
@@ -272,9 +256,9 @@ fn press_page_and_cancel_through_the_handlers_match_the_session_bus() {
 #[test]
 fn a_press_refused_while_a_run_pages_leaves_the_window_default_alone() {
     let mut tab = SessionTab::new(Instant::now());
-    call(load, &mut tab, json!({ "reach": YESTERDAY.token() }));
+    call::<Load>(&mut tab, json!({ "reach": YESTERDAY.token() }));
     tab.window_default = FAKE_DEFAULT_REACH;
-    let again = call(load, &mut tab, json!({ "reach": "hours:1" }));
+    let again = call::<Load>(&mut tab, json!({ "reach": "hours:1" }));
     assert_eq!(again["press"], "already_running");
     assert_eq!(again["status"]["main_reach"], YESTERDAY.token());
     assert_eq!(tab.window_default, FAKE_DEFAULT_REACH);

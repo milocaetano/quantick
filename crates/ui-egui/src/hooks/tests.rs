@@ -1,30 +1,5 @@
 use super::*;
 
-/// The committed registry is what the generator emits today.
-///
-/// The authoritative half of the pair: `crates/guards` compares name sets
-/// textually in a second, which catches the common mistake; this compares
-/// the whole file, which catches every mistake — a reworded prose cell
-/// that was never regenerated moves no name and is invisible to a set
-/// comparison.
-#[test]
-fn the_committed_registry_is_what_the_generator_emits() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(std::path::Path::parent)
-        .expect("crates/ui-egui sits two levels below the workspace root")
-        .join(".claude/skills/ui-harness/references/hook-registry.md");
-    let committed = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-    let generated = hook_registry_markdown().expect("the prose half is readable");
-    assert_eq!(
-        committed, generated,
-        "the committed hook registry is stale. Regenerate it:\n  \
-             cargo run -p quantick-ui-egui -- --dump-hook-registry > \
-             .claude/skills/ui-harness/references/hook-registry.md"
-    );
-}
-
 /// A `QUANTICK_*` nothing declares is reported.
 ///
 /// This is the `QUANTICK_DRAWING_MANAGER` case: the registry documented a
@@ -51,7 +26,7 @@ fn an_unrecognised_hook_is_reported_rather_than_ignored() {
 /// harness's hooks, each declared once, not the operator configuration.
 #[test]
 fn scenario_inputs_cover_the_scenario_owners_alone() {
-    let names = quantick_feed::hooks::names(SCENARIO_OWNERS);
+    let names = quantick_operability::hooks::names(SCENARIO_OWNERS);
     assert!(names.contains("QUANTICK_INVERTED"));
     assert!(names.contains("QUANTICK_POINTER"));
     assert!(!names.contains("QUANTICK_CONFIG"));

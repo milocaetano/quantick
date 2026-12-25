@@ -65,8 +65,14 @@ fn a_bucket_change_with_capture_off_applies_now() {
 }
 
 #[test]
-fn a_native_tape_or_volume_dot_switch_restarts_the_pending_tape() {
-    let rows: [(&str, Edit, bool); 3] = [
+fn only_a_change_of_what_a_bubble_holds_restarts_the_tape() {
+    let rows: [(&str, Edit, bool); 5] = [
+        (
+            "aggression budget",
+            |c| c.max_aggression_primitives /= 2,
+            true,
+        ),
+        ("fill opacity", |c| c.bubbles.opacity /= 2.0, false),
         ("native tape off", |c| c.live_lane.native_tape = false, true),
         ("volume dots off", |c| c.volume_dots.enabled = false, true),
         ("lane width", |c| c.live_lane.width_share *= 0.5, false),

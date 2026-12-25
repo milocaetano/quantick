@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::{key_press, pointer_button};
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
@@ -40,16 +41,7 @@ fn trade_actions_keep_readable_labels() {
                     events: if hovered {
                         vec![egui::Event::PointerMoved(egui::pos2(40.0, 20.0))]
                     } else if state == 2 {
-                        vec![
-                            egui::Event::PointerGone,
-                            egui::Event::Key {
-                                key: egui::Key::Tab,
-                                physical_key: None,
-                                pressed: true,
-                                repeat: false,
-                                modifiers: egui::Modifiers::NONE,
-                            },
-                        ]
+                        vec![egui::Event::PointerGone, key_press(egui::Key::Tab)]
                     } else {
                         vec![egui::Event::PointerGone]
                     },
@@ -263,7 +255,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                         history: HistoryButton {
                             main: HistoryReach::default(),
                             status: RunStatus::Idle,
-                            tz: crate::timezone::TzOffset::default(),
+                            tz: quantick_engine::civil::TzOffset::default(),
                         },
                         history_candles: 0,
                         older_candles: quantick_session::OlderCandles::NotArrivedYet,
@@ -319,7 +311,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     history: HistoryButton {
                         main: HistoryReach::default(),
                         status: RunStatus::Idle,
-                        tz: crate::timezone::TzOffset::default(),
+                        tz: quantick_engine::civil::TzOffset::default(),
                     },
                     history_candles: 0,
                     older_candles: quantick_session::OlderCandles::NotArrivedYet,
@@ -423,7 +415,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     history: HistoryButton {
                         main: HistoryReach::default(),
                         status: RunStatus::Idle,
-                        tz: crate::timezone::TzOffset::default(),
+                        tz: quantick_engine::civil::TzOffset::default(),
                     },
                     history_candles: 0,
                     older_candles: quantick_session::OlderCandles::NotArrivedYet,
@@ -474,14 +466,12 @@ fn paint_trade(paper: &PaperTradeModel) -> (TradeRects, Vec<(String, bool)>) {
     };
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        let output = ctx.test_pass(input(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                // Left to right, as in the toolbar's left run.
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
-                    let mut actions = Vec::new();
-                    draw_trade(ui, paper, &mut actions);
-                    assert!(actions.is_empty(), "no clicks, no actions");
-                });
+        let output = ctx.panel_pass(input(), |ui| {
+            // Left to right, as in the toolbar's left run.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                let mut actions = Vec::new();
+                draw_trade(ui, paper, &mut actions);
+                assert!(actions.is_empty(), "no clicks, no actions");
             });
         });
         shapes = output.shapes;
@@ -643,12 +633,7 @@ fn reverse_shows_only_beside_an_open_position() {
 fn click_trade(paper: &PaperTradeModel, at: egui::Pos2) -> Vec<ToolbarAction> {
     let ctx = egui::Context::default();
     theme::apply(&ctx);
-    let button = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
+    let button = |pressed| pointer_button(at, pressed);
     let mut actions = Vec::new();
     for events in [
         vec![egui::Event::PointerMoved(at)],
@@ -664,11 +649,9 @@ fn click_trade(paper: &PaperTradeModel, at: egui::Pos2) -> Vec<ToolbarAction> {
             events,
             ..Default::default()
         };
-        let _ = ctx.test_pass(input, |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                let row = egui::Layout::left_to_right(egui::Align::Min);
-                ui.with_layout(row, |ui| draw_trade(ui, paper, &mut actions));
-            });
+        let _ = ctx.panel_pass(input, |ui| {
+            let row = egui::Layout::left_to_right(egui::Align::Min);
+            ui.with_layout(row, |ui| draw_trade(ui, paper, &mut actions));
         });
     }
     actions

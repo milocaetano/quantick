@@ -5,6 +5,7 @@
 //! flow to the UI as [`FeedEvent`]s; the UI's [`FeedCommand`]s (e.g. "load older
 //! history") are serviced between live trades.
 
+use crate::invariant::Invariant;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
@@ -27,15 +28,14 @@ use quantick_feed_binance::{
 use quantick_sources::reconnect::Backoff;
 use quantick_sources::trade_admission::{RecentTradeIds, TradeAdmission};
 
-use super::{
-    FeedCapabilities, FeedCommand, FeedEvent, FeedHandle, FeedNotice, connection_notice,
-    initial_backfill_target,
-};
-use crate::config::ProviderKind;
+use super::{FeedCommand, FeedHandle, connection_notice, initial_backfill_target};
 use crate::venue_loop::{
     CommandPlan, Slot, answer_unsupported_interval, ohlcv_reply_frees_slot, plan_command,
     send_or_break,
 };
+use quantick_sources::config::FeedCapabilities;
+use quantick_sources::config::ProviderKind;
+use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 
 /// Default number of REST depth levels requested per side.
 const DEFAULT_BOOK_DEPTH: u16 = 1_000;
@@ -88,12 +88,12 @@ pub fn spawn_market(symbol: &str, market: BinanceMarket) -> FeedHandle {
                 .worker_threads(2)
                 .enable_all()
                 .build()
-                .expect("build feed runtime");
+                .invariant("build feed runtime");
             runtime.block_on(feed_task(
                 symbol, tx, book_tx, notice_tx, caps_tx, cmd_rx, source,
             ));
         })
-        .expect("spawn feed thread");
+        .invariant("spawn feed thread");
     FeedHandle {
         events: rx,
         book_events: book_rx,
@@ -157,7 +157,7 @@ pub(crate) async fn feed_task(
         crate::day_reference::spawn_daily_open(tx.clone(), move |day_start, now| {
             let (klines, symbol) = (klines.clone(), symbol.clone());
             async move {
-                let daily = crate::OHLCV_DAILY_INTERVAL_MS;
+                let daily = quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS;
                 let day = fetch_history(&klines, &symbol, KLINE_INTERVAL_1D, daily, day_start, now);
                 day.await.bars
             }
@@ -233,7 +233,11 @@ pub(crate) async fn feed_task(
 /// One reply from a candle fetch: the bars of one window and where it sits.
 /// One candle reply: the interval it was served at, its bars, its place in
 /// the run.
-type OhlcvReply = (i64, Vec<quantick_engine::Bar>, crate::OhlcvSlice);
+type OhlcvReply = (
+    i64,
+    Vec<quantick_engine::Bar>,
+    quantick_sources::ohlcv::OhlcvSlice,
+);
 
 /// Send the opening history, returning the earliest agg_id to page back from,
 /// or `Break` when the UI is gone.
@@ -302,7 +306,7 @@ impl BinanceLoop {
         &mut self,
         interval_ms: i64,
         bars: Vec<quantick_engine::Bar>,
-        slice: crate::OhlcvSlice,
+        slice: quantick_sources::ohlcv::OhlcvSlice,
     ) -> ControlFlow<()> {
         if ohlcv_reply_frees_slot(slice) {
             self.ohlcv_task = None;
@@ -390,7 +394,11 @@ impl BinanceLoop {
                 // `load_older` never returns silence either. `Refused` rather
                 // than a short answer: nothing was fetched because nobody
                 // looked, which is not a statement about the venue's record.
-                let refused = (interval_ms, Vec::new(), crate::OhlcvSlice::Refused);
+                let refused = (
+                    interval_ms,
+                    Vec::new(),
+                    quantick_sources::ohlcv::OhlcvSlice::Refused,
+                );
                 send_or_break(&self.ohlcv_tx, refused).await?; // UI gone
             }
             CommandPlan::StartOhlcv {
@@ -666,9 +674,9 @@ fn spawn_ohlcv(
                 );
             }
             let slice = if window.last {
-                crate::OhlcvSlice::Last { complete }
+                quantick_sources::ohlcv::OhlcvSlice::Last { complete }
             } else {
-                crate::OhlcvSlice::More
+                quantick_sources::ohlcv::OhlcvSlice::More
             };
             // A closed channel means the feed loop is gone, which is not this
             // task's problem to report: it is already being reported there.

@@ -1,12 +1,68 @@
-use crate::error::ModelError;
 use super::*;
+use crate::error::ModelError;
 use crate::strategy_describe::{Phase, Turn};
 use quantick_engine::Bar;
+use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits};
 use quantick_session::{script_strategies::ScriptPlacement, strategies::LiveClose};
 use rust_decimal::Decimal;
+use serde_json::{Value, json};
 
 const SOURCE: &str =
-    "//@version=5\nindicator(\"Up close\")\nalertcondition(close > open, title=\"Buy up close\")";
+    "indicator(\"Up close\");\nif (close[0] > open[0]) alert(\"Up close\", { side: \"buy\" });";
+
+/// A stand-in for the engine only the shell links: `const = ;` does not
+/// parse, `strategy("` declares a strategy, and each bar rings buy on an up
+/// close; a source naming `while (true)` runs out of fuel on a down close.
+struct Engine;
+struct Loaded {
+    strategy: bool,
+    spins: bool,
+}
+impl ScriptRuntime for Engine {
+    fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        if source.contains("const = ;") {
+            return Err(ScriptFault::Syntax {
+                message: "unexpected token".into(),
+                lines: vec![2],
+            });
+        }
+        Ok(Box::new(Loaded {
+            strategy: source.contains("strategy(\""),
+            spins: source.contains("while (true)"),
+        }))
+    }
+}
+impl Script for Loaded {
+    fn call(&mut self, hook: &str, input: &Value, _: u64) -> Result<Value, ScriptFault> {
+        if hook == "__quantickDeclare" {
+            let kind = if self.strategy {
+                "strategy"
+            } else {
+                "indicator"
+            };
+            return Ok(json!({
+                "declared": {"kind": kind, "title": "Up close", "overlay": false},
+                "inputs": [],
+                "plots": [],
+            }));
+        }
+        let mut results = Vec::new();
+        for row in input["bars"].as_array().into_iter().flatten() {
+            let (open, close) = (row[0].as_f64(), row[3].as_f64());
+            if self.spins && close < open {
+                return Err(ScriptFault::OutOfFuel);
+            }
+            let alerts = if close > open {
+                json!([["Up close", "buy"]])
+            } else {
+                json!([])
+            };
+            results.push(json!([[], alerts, null]));
+        }
+        Ok(json!({"state": "{}", "results": results}))
+    }
+}
+static ENGINE: Engine = Engine;
 
 #[derive(Default)]
 struct FakeProvider {
@@ -94,8 +150,8 @@ pub(in crate::strategy_describe) fn close(slot: usize, open: i64, close: i64) ->
     }
 }
 impl Chart for FakeChart {
-    fn capture(&mut self) -> Context {
-        Context {
+    fn capture(&mut self) -> Option<Context> {
+        Some(Context {
             workspace: quantick_workspace::lifetime::WorkspaceId(7),
             tab: self.tab,
             pane: 24,
@@ -107,7 +163,7 @@ impl Chart for FakeChart {
             drawings: vec![],
             availability: vec![],
             history: self.history.clone(),
-        }
+        })
     }
     fn shows(&self, context: &Context) -> bool {
         context.tab == self.tab
@@ -116,10 +172,15 @@ impl Chart for FakeChart {
         self.opened += 1;
     }
     fn check_region(&self, _: &Context, _: DrawingId) -> Result<(), ModelError> {
-        self.region_fault.clone().map_or(Ok(()), |fault| Err(fault.into()))
+        self.region_fault
+            .clone()
+            .map_or(Ok(()), |fault| Err(fault.into()))
     }
-    fn warm_history(&self, _: &Context) -> Vec<HistoricalClose> {
-        self.warm.clone()
+    fn warm_history(&self, _: &Context) -> Result<Vec<HistoricalClose>, ModelError> {
+        Ok(self.warm.clone())
+    }
+    fn runtime(&self) -> Option<&'static dyn ScriptRuntime> {
+        Some(&ENGINE)
     }
     fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError> {
         if let Some(fault) = &self.store_fault {
@@ -128,8 +189,8 @@ impl Chart for FakeChart {
         self.stored.push((id.into(), source.into()));
         Ok(())
     }
-    fn strategies(&mut self, _: &Context) -> &mut TabStrategies<DrawingId> {
-        &mut self.strategies
+    fn strategies(&mut self, _: &Context) -> Result<&mut TabStrategies<DrawingId>, ModelError> {
+        Ok(&mut self.strategies)
     }
 }
 
@@ -171,8 +232,16 @@ fn save(
     provider: &mut FakeProvider,
     chart: &mut FakeChart,
 ) -> Result<Status, ControlError> {
+    save_as(state, provider, chart, "up_close.js")
+}
+fn save_as(
+    state: &mut State,
+    provider: &mut FakeProvider,
+    chart: &mut FakeChart,
+    id: &str,
+) -> Result<Status, ControlError> {
     let revision = state.status.revision;
-    let id = "up_close.pine".to_string();
+    let id = id.to_string();
     dispatch(
         state,
         provider,
@@ -326,6 +395,29 @@ fn a_candidate_is_previewed_on_the_pinned_history() {
 
 #[test]
 fn an_invalid_candidate_is_sent_back_for_repair() {
+    for (source, code) in [
+        ("indicator(\"bad\");\nconst = ;", "JS_SYNTAX"),
+        ("strategy(\"Up close\");", "JS_DECLARATION"),
+    ] {
+        let (mut state, mut provider, mut chart) = (
+            State::default(),
+            FakeProvider::default(),
+            FakeChart::default(),
+        );
+        open(&mut state, &mut provider, &mut chart);
+        submit(&mut state, &mut provider, &mut chart);
+        let status = reply_with(&mut state, &mut provider, &mut chart, source);
+        assert_eq!(status.phase, Phase::Waiting, "{code}");
+        let repair = provider.sent.last().and_then(|r| r.repair.as_ref());
+        assert!(
+            repair.is_some_and(|(_, diagnostics)| diagnostics[0].code == code),
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn a_name_that_is_not_javascript_is_refused_before_the_store() {
     let (mut state, mut provider, mut chart) = (
         State::default(),
         FakeProvider::default(),
@@ -333,21 +425,11 @@ fn an_invalid_candidate_is_sent_back_for_repair() {
     );
     open(&mut state, &mut provider, &mut chart);
     submit(&mut state, &mut provider, &mut chart);
-    let revision = state.status.revision;
-    let reply = Ok(Reply::Candidate {
-        source: "indicator(\"bad\")\nx = missing_symbol".into(),
-        summary: "Broken".into(),
-    });
-    let status = dispatch(
-        &mut state,
-        &mut provider,
-        &mut chart,
-        Intent::Replied { revision, reply },
-    )
-    .unwrap();
-    assert_eq!(status.phase, Phase::Waiting);
-    let repair = provider.sent.last().and_then(|r| r.repair.as_ref());
-    assert!(repair.is_some_and(|(_, diagnostics)| !diagnostics.is_empty()));
+    reply(&mut state, &mut provider, &mut chart);
+    let status = save_as(&mut state, &mut provider, &mut chart, "up_close.pine").unwrap();
+    assert_eq!(status.phase, Phase::Failed);
+    assert_eq!(status.message, NOT_JAVASCRIPT);
+    assert!(chart.stored.is_empty());
 }
 
 #[test]
@@ -362,10 +444,10 @@ fn save_stores_the_source_before_arming_it() {
     reply(&mut state, &mut provider, &mut chart);
     let status = save(&mut state, &mut provider, &mut chart).unwrap();
     assert_eq!(status.phase, Phase::Saved);
-    assert_eq!(status.message, "Saved up_close.pine and armed its alarms");
+    assert_eq!(status.message, "Saved up_close.js and armed its alarms");
     assert_eq!(
         chart.stored,
-        [("up_close.pine".to_string(), SOURCE.to_string())]
+        [("up_close.js".to_string(), SOURCE.to_string())]
     );
     assert!(
         chart
@@ -400,7 +482,7 @@ fn a_region_that_can_no_longer_arm_stops_the_save_before_the_store() {
         FakeChart::default(),
     );
     chart.region_fault = Some("Region was deleted".into());
-    let mut context = chart.capture();
+    let mut context = chart.capture().unwrap();
     context.placement = ScriptPlacement::Region(DrawingId(3));
     update(&mut state, Intent::Opened(context.into()));
     submit(&mut state, &mut provider, &mut chart);
@@ -415,37 +497,25 @@ fn a_region_that_can_no_longer_arm_stops_the_save_before_the_store() {
 }
 
 #[test]
-fn frame_runs_the_queued_command_then_delivers_a_finished_reply() {
+fn frame_delivers_a_finished_reply_and_a_stale_command_is_refused() {
     let (mut state, mut provider, mut chart) = (
         State::default(),
         FakeProvider::default(),
         FakeChart::default(),
     );
-    let opened = frame(
-        &mut state,
-        &mut provider,
-        &mut chart,
-        Some(Command::Open),
-        None,
-    );
-    assert!(opened.is_ok());
+    let open = Intent::Command(Command::Open);
+    assert!(dispatch(&mut state, &mut provider, &mut chart, open).is_ok());
     assert_eq!(chart.opened, 1);
     submit(&mut state, &mut provider, &mut chart);
     let revision = state.status.revision;
     provider
         .replies
         .push((revision, Ok(Reply::Question("Which side?".into()))));
-    frame(&mut state, &mut provider, &mut chart, None, None).unwrap();
+    frame(&mut state, &mut provider, &mut chart);
     assert_eq!(state.status.phase, Phase::Question);
 
-    let stale = Command::Cancel { revision: 0 };
-    let refused = frame(
-        &mut state,
-        &mut provider,
-        &mut chart,
-        None,
-        Some(Effects::Dispatch(stale)),
-    );
+    let stale = Intent::Command(Command::Cancel { revision: 0 });
+    let refused = dispatch(&mut state, &mut provider, &mut chart, stale);
     assert_eq!(
         refused.unwrap_err().message,
         "This conversation revision has expired"
@@ -509,23 +579,13 @@ fn a_warmup_fault_fails_the_save_before_the_store() {
     );
     chart.history = vec![close(4, 10, 11)];
     chart.warm = vec![close(5, 11, 10), close(6, 10, 12)];
-    let fault = "indicator(\"loop\")
-alertcondition(true,title=\"Buy signal\")
-x = 0.0
-if bar_index == 1
-    while x >= 0
-        x := x + 1
-plot(x)";
+    let fault = "indicator(\"loop\");\nif (close[0] < open[0]) while (true) {}";
     open(&mut state, &mut provider, &mut chart);
     submit(&mut state, &mut provider, &mut chart);
     let previewed = reply_with(&mut state, &mut provider, &mut chart, fault);
     assert_eq!(previewed.phase, Phase::Preview);
     let status = save(&mut state, &mut provider, &mut chart).unwrap();
     assert_eq!(status.phase, Phase::Failed);
-    assert!(
-        status
-            .message
-            .starts_with("Warmup failed: PINE_LOOP_BUDGET ")
-    );
+    assert!(status.message.starts_with("Warmup failed: JS_OUT_OF_FUEL "));
     assert!(chart.stored.is_empty());
 }

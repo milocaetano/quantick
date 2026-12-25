@@ -3,12 +3,13 @@
 //! words are `quantick_ui_model::discipline::DayCard`, the read
 //! `trade.lock.read` answers.
 use eframe::egui;
-use quantick_ui_model::discipline::{DayCard, Tone};
+use quantick_ui_model::chrome_toolbar::Action;
+use quantick_ui_model::discipline::{DayCard, LOCK_NOW, LOCK_NOW_HOVER, Tone};
 
 const WIDTH_PX: f32 = 420.0;
 
-/// Paint `card`; `true` when "Discipline rules…" was pressed.
-pub(crate) fn draw(ui: &mut egui::Ui, card: &DayCard) -> bool {
+/// Paint `card`; the action of the button pressed.
+pub(crate) fn draw(ui: &mut egui::Ui, card: &DayCard) -> Option<Action> {
     let palette = crate::theme::get(ui.ctx());
     let faint = |text: &str| {
         egui::RichText::new(text)
@@ -52,5 +53,10 @@ pub(crate) fn draw(ui: &mut egui::Ui, card: &DayCard) -> bool {
     // whole height.
     let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
     let layout = egui::Layout::right_to_left(egui::Align::Center);
-    (ui.allocate_ui_with_layout(row, layout, |ui| ui.button("Discipline rules…").clicked())).inner
+    let pressed = |ui: &mut egui::Ui| {
+        let rules = ui.button("Discipline rules…").clicked();
+        let lock = ui.button(LOCK_NOW).on_hover_text(LOCK_NOW_HOVER).clicked();
+        (rules.then_some(Action::OpenDiscipline)).or(lock.then_some(Action::LockNow))
+    };
+    (ui.allocate_ui_with_layout(row, layout, pressed)).inner
 }

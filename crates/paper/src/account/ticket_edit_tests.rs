@@ -84,7 +84,6 @@ fn a_risk_edit_stamps_its_amount_and_declares_its_capital() {
         amount: Some(" 50 "),
         capital: Some("1000"),
         currency: Some("brl"),
-        lock: Some(false),
         ..text("amount")
     })
     .expect("valid edit");
@@ -95,7 +94,6 @@ fn a_risk_edit_stamps_its_amount_and_declares_its_capital() {
     assert_eq!(risk.basis, RiskBasis::Amount);
     assert_eq!(risk.amount, dec("50"));
     assert_eq!(risk.amount_currency, Currency::new("BRL"));
-    assert!(!risk.lock);
     assert_eq!(account.capital().get("BRL"), Some(&dec("1000")));
 
     let clear = RiskEdit::parse(RiskEditText {
@@ -168,28 +166,10 @@ fn a_declaration_needs_a_symbol() {
 #[test]
 fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
     use crate::route::Actor;
-    // Each row starts from a risk of 50 or 1% (by `basis`), the lock on and
+    // Each row starts from a risk of 50 or 1% (by `basis`) and
     // 1000 BRL declared, then makes `edit`: `None` goes for anyone, a
     // sentence is what an agent is refused with; the trader's goes always.
-    let cases: [(&str, &str, RiskEditText<'_>, Option<&str>); 15] = [
-        (
-            "the lock left on",
-            "amount",
-            RiskEditText {
-                lock: Some(true),
-                ..text("amount")
-            },
-            None,
-        ),
-        (
-            "the lock off",
-            "amount",
-            RiskEditText {
-                lock: Some(false),
-                ..text("amount")
-            },
-            Some("an agent may not take the risk lock down - only the trader can"),
-        ),
+    let cases: [(&str, &str, RiskEditText<'_>, Option<&str>); 13] = [
         (
             "a lower amount",
             "amount",
@@ -323,7 +303,6 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
                 percent: Some("1"),
                 capital: Some("1000"),
                 currency: Some("BRL"),
-                lock: Some(true),
                 ..text(basis)
             })
             .expect("valid start");
@@ -564,5 +543,66 @@ fn a_first_declaration_keeps_the_strictest_catalog_minimum_of_any_feed() {
         (money.min_size, money.max_size),
         (dec("5"), None),
         "feed b's catalog minimum stands, not feed a's nor the size step"
+    );
+}
+
+/// An amount typed on the ticket's draft is stamped with the currency of the
+/// instrument it was typed on; in refuse mode, an entry on an instrument
+/// in another currency is then refused, not sized as if the amount were in
+/// that currency.
+#[test]
+fn an_amount_typed_on_a_brl_instrument_is_stamped_brl_and_refused_on_usd() {
+    let mut account = account("WINZ25");
+    declare(&mut account, None, [Some("0.2"), Some("1"), Some("BRL")]).expect("declared");
+    declare(
+        &mut account,
+        Some("ESZ5"),
+        [Some("50"), Some("1"), Some("USD")],
+    )
+    .expect("declared");
+    let mut draft = account.risk_draft();
+    draft.settings.basis = RiskBasis::Amount;
+    draft.settings.amount = dec("100");
+    account.apply_risk_draft(draft);
+    let risk = account.risk_settings();
+    assert_eq!(risk.amount_currency, Currency::new("BRL"));
+
+    account.set_symbol("ESZ5");
+    account.seed(&quantick_engine::Trade {
+        agg_id: 0,
+        timestamp_ms: 0,
+        price: dec("100"),
+        quantity: Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    });
+    let intent = quantick_trading::OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE)
+        .with_bracket(quantick_trading::Bracket::whole(Some(dec("99")), None));
+    assert_eq!(
+        account.risk_refusal_for(&intent).as_deref(),
+        Some(
+            "risk budget is 100 BRL; this instrument trades in USD - nothing here converts \
+             between currencies. Set a risk in USD, or set the trading lock to warn."
+        )
+    );
+}
+
+/// A declaration typed on the ticket's draft over this feed's catalog money
+/// keeps the strictest minimum any feed reads the symbol with.
+#[test]
+fn the_tickets_declaration_keeps_the_strictest_minimum_of_another_feed() {
+    let mut account = catalog_account("a");
+    let mut draft = account.risk_draft();
+    let seeded = draft.seeded.clone();
+    assert_eq!(seeded.as_ref().map(|money| money.min_size), Some(dec("2")));
+    let typed = InstrumentMoney::declared(("BRL", dec("0.2"), dec("1")), seeded.as_ref());
+    draft
+        .book
+        .insert("WINZ25".to_owned(), typed.expect("whole"));
+    account.apply_risk_draft(draft);
+    let money = &account.instrument_money()["WINZ25"];
+    assert_eq!(
+        (money.min_size, money.max_size),
+        (dec("5"), None),
+        "feed b's minimum of 5 stands on feed a's tab"
     );
 }

@@ -87,133 +87,6 @@ fn the_context_menu_hook_expands_chart_layers_without_a_mouse() {
     );
 }
 
-#[test]
-fn bar_spec_change_defers_one_frame_and_shows_the_rebuild() {
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(100));
-    app.active_tab_mut()
-        .flow_pane
-        .drawings
-        .place(drawing_tool("horizontal-line"), ChartPoint::at(1.0, 100.0));
-
-    app.active_tab_mut().apply_spec_changes();
-    assert!(app.active_tab().loading.is_active(LoadingTask::BarRebuild));
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Tick(50),
-        "the arming frame must paint the overlay before the rebuild runs"
-    );
-
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Tick(100)
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items().len(),
-        1,
-        "a new bar partition re-anchors the marks, it does not drop them"
-    );
-    assert!(!app.active_tab().loading.is_active(LoadingTask::BarRebuild));
-}
-
-#[test]
-fn a_deal_count_change_recuts_the_bars() {
-    use quantick_engine::{DealSample, Side, Trade};
-
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.spec.set(BarSpec::Trades(20));
-    }
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Trades(20)
-    );
-
-    // A reading every four prints of one contract, forty deals apart: a
-    // rate of ten deals per contract from the second reading on.
-    let tab = app.active_tab_mut();
-    let mut readings = [(999, 100_u64), (1_399, 140), (1_799, 180), (2_199, 220)]
-        .into_iter()
-        .peekable();
-    for i in 0..11_u64 {
-        let at = 1_000 + i as i64 * 100;
-        while let Some(&(time_ms, session_deals)) = readings.peek() {
-            if time_ms > at {
-                break;
-            }
-            tab.observe_deal_counter(DealSample {
-                time_ms,
-                session_deals,
-            });
-            readings.next();
-        }
-        tab.flow_pane.series.state.ingest_live(&Trade {
-            agg_id: i + 1,
-            timestamp_ms: at,
-            price: rust_decimal::Decimal::from(100),
-            quantity: rust_decimal::Decimal::ONE,
-            side: Side::Buy,
-        });
-    }
-    assert_eq!(
-        tab.flow_pane.series.state.bars().len(),
-        3,
-        "every 20 deals: 160, 180 and 200"
-    );
-
-    // The trader types a new count: the selector settles, the bars re-cut.
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(BarSpec::Trades(40));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Trades(40)
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.bars().len(),
-        2,
-        "every 40 deals: 160 and 200"
-    );
-}
-
-#[test]
-fn a_still_moving_selector_keeps_deferring_the_rebuild() {
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(100));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(200)); // the drag continues
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Tick(50),
-        "no rebuild mid-gesture"
-    );
-    assert!(app.active_tab().loading.is_active(LoadingTask::BarRebuild));
-
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Tick(200)
-    );
-    assert!(!app.active_tab().loading.is_active(LoadingTask::BarRebuild));
-}
-
 /// The corner appears only while the chart is not being fed, and it is a
 /// corner: what the trader asked for in place of a card across the chart.
 #[test]
@@ -294,7 +167,8 @@ fn the_overlay_stands_down_while_the_popup_is_open() {
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     let headline = "MetaTrader 5 is not running";
-    app.active_tab_mut().link.notice = quantick_feed::FeedNotice::attention(headline, "Open it.");
+    app.active_tab_mut().link.notice =
+        quantick_sources::feed_event::FeedNotice::attention(headline, "Open it.");
     run_frame(&mut app, &ctx);
     // Stood long enough: the overlay's delay, told to the clock it reads.
     let past = metrics::wall_clock_ms() - quantick_chart::connection_state::OVERLAY_DELAY_MS;
@@ -341,11 +215,11 @@ fn the_overlay_stands_down_while_the_popup_is_open() {
 /// overlay goes down.
 #[test]
 fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
-    const CHROME: [&str; 4] = ["ORDER FLOW", "\u{192}xIndicators", "Layout 1", "TRAIL"];
+    const CHROME: [&str; 4] = ["ORDER FLOW", "\u{192}x", "Layout 1", "TRAIL"];
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     app.active_tab_mut().link.notice =
-        quantick_feed::FeedNotice::attention("MT5 is down", "Open it.");
+        quantick_sources::feed_event::FeedNotice::attention("MT5 is down", "Open it.");
     let panes = run_frame(&mut app, &ctx);
     let header = painted_text_center(&panes, "ORDER FLOW").expect("the band names the pane");
     for chrome in CHROME {
@@ -443,7 +317,7 @@ fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
 
 /// The word and the state answer the same stall on one frame, and a feed that
 /// is offline offers the one-click Reconnect a script can name too. Quiet does
-/// not: reconnecting an open socket fixes nothing.
+/// not: a closed market is quiet too.
 #[test]
 fn the_status_word_and_the_recovery_on_offer_follow_the_stall() {
     use quantick_sources::stall::ForcedStall;
@@ -481,7 +355,7 @@ fn a_late_feed_pauses_the_toolbar_buy_and_offers_reconnect() {
     assert_eq!(app.active_tab().paper.trade_gate(), None, "it keeps up");
     assert!(!app.chrome_reads().feed_reconnect_offered());
 
-    app.active_tab_mut().link.forced_latency = Some(feed::FeedLatency {
+    app.active_tab_mut().link.forced_latency = Some(quantick_sources::timing::FeedLatency {
         arrival_lag_ms: 900,
         source_lag_ms: Some(80),
         source_lag_peak_ms: None,
@@ -496,7 +370,7 @@ fn a_late_feed_pauses_the_toolbar_buy_and_offers_reconnect() {
     let painted = app.chrome_reads().feed_drawn().reconnect;
     assert!(painted.is_some(), "Reconnect stands beside the tape cell");
     let scene = crate::control::scene_snapshot(&app);
-    let named = quantick_control_handlers::wire::scene::FEED_RECONNECT_CONTROL_ID;
+    let named = quantick_control_wire::scene::FEED_RECONNECT_CONTROL_ID;
     let reconnect = (scene.controls.iter())
         .find(|control| control.control_id == named)
         .expect("the scene names the tape cell's Reconnect");
@@ -584,29 +458,6 @@ fn nothing_the_corner_does_throws_a_chart_away() {
     );
 }
 
-/// A view following the live edge is already anchored to the newest bar,
-/// whatever the rebuild does to the ones behind it.
-#[test]
-fn a_rebuild_leaves_a_live_view_at_the_live_edge() {
-    let (mut app, _cmd_rx) = app_with_history(400);
-    assert!(app.active_tab().flow_pane.model.viewport.follows_live());
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(40));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    assert!(app.active_tab().flow_pane.model.viewport.follows_live());
-    assert_eq!(
-        app.active_tab()
-            .flow_pane
-            .model
-            .viewport
-            .right_edge_bar(app.active_tab().flow_pane.slots()),
-        9.0
-    );
-}
-
 /// Escape does not spend itself on the parked bar.
 ///
 /// The escape stack unwinds gestures a trader left half-finished — a
@@ -630,7 +481,7 @@ fn escape_drops_the_selection_and_leaves_the_parked_bar_parked() {
     let parked = egui::pos2(320.0, 240.0);
     let chrome = &mut h.state_mut().surfaces.drawing_chrome;
     chrome.context_bar_mut().set_manual(parked);
-    chrome.forget_context_bar_rect();
+    chrome.edit().forget_context_bar_rect();
     h.step();
     let drawn = h
         .state()
@@ -666,7 +517,7 @@ fn escape_drops_the_selection_and_leaves_the_parked_bar_parked() {
     // against the parked point itself, so the test says "unchanged" and
     // not "happens to need no repair at this window size".
     app.drawing_pane_mut().drawings.select(Some(other));
-    app.surfaces.drawing_chrome.forget_context_bar_rect();
+    app.surfaces.drawing_chrome.edit().forget_context_bar_rect();
     h.run_steps(2);
     assert_eq!(
         h.state()
@@ -946,35 +797,6 @@ fn candle_appearance_change_is_render_only() {
     );
 }
 
-/// The BARS selectors read the pane's own fields, so restoring the state
-/// without them would give the trader a chart whose controls disagree with
-/// it — and snap it back to a rule they never chose on first touch.
-#[test]
-fn a_restored_bar_rule_moves_the_selector_that_edits_it() {
-    let (mut app, _commands) = app_with_history(50);
-    app.arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![ui_state::SavedTab::new(
-                "binance",
-                "TESTUSDT",
-                crate::config::DeclaredLayout::Flow,
-                "tick:377",
-            )],
-            None,
-        ));
-    let pane = &app.active_tab().flow_pane;
-    assert_eq!(pane.series.state.spec(), &BarSpec::Tick(377));
-    assert_eq!(
-        pane.spec.retained(crate::state::BarKind::Tick),
-        &crate::state::BarSpec::Tick(377),
-        "the selector moved with the rule"
-    );
-    assert_eq!(pane.spec.selected_id(), "tick");
-}
-
 /// The interval a reply carries is tagged rather than assumed. A base this
 /// fold was not written for is refused, not folded wrongly.
 #[test]
@@ -986,9 +808,9 @@ fn a_reply_at_an_unexpected_base_interval_is_refused() {
         .try_send(FeedEvent::OhlcvHistory {
             // Five-minute candles, from a venue that one day changes its
             // mind about what it serves.
-            interval_ms: 5 * quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: 5 * quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();

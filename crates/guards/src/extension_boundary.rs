@@ -1,6 +1,8 @@
 //! Exact canonical root/port shapes and per-root implementation line caps.
 //!
-//! Protects explicit source authority, not arbitrary semantic coupling; see `docs/quality/native-indicator-boundary.md` for the grammar and limits.
+//! This protects explicit source authority, not arbitrary semantic coupling.
+//! See `docs/quality/native-indicator-boundary.md` for the grammar,
+//! origin contributions and macro/alias/free-helper limits.
 
 mod lex;
 mod scan;
@@ -12,24 +14,32 @@ use std::path::Path;
 use crate::Finding;
 use crate::error::GuardError;
 use crate::ratchet::{Policy, SHAPE_DIRECTIVE, directive};
+use crate::walk::{self, Links};
 
-/// The root caps with their `!budget`, and one `!shape` line per protected declaration.
-pub const BASELINE_FILE: &str = "crates/guards/extension-roots-baseline.txt";
+/// The root caps with their `!budget`, written with a little room above
+/// each root so a small fix edits nothing here, and one `!shape <target>\t<shape>`
+/// line per protected declaration with its amendment notes beside it.
+pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
+/// The source trees the protected roots live in: the window, and the
+/// headless chart crate `ChartState` moved to. Both are walked as one tree,
+/// so a root keeps its cap and its shape wherever its declaration sits.
 const SOURCES: [&str; 2] = ["crates/ui-egui/src", "crates/chart/src"];
 const REMEDY: &str = "Keep focused operation code behind its existing port. Restore the protected \
-    shape or explicitly review a contract amendment. Root caps are separate; do not transfer \
-    growth between roots. Unsupported scope must be diagnosed, not exempted.";
+    shape or explicitly review a contract amendment. Root caps are separate, are not raised \
+    and take no raise file; do not transfer growth between roots. Unsupported scope must be diagnosed, not exempted.";
 
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
+    section: "extension-boundary",
     threshold: 0,
+    // A cap takes no raise file and is never lowered by `--tighten`.
+    raised: false,
     slack: 0,
     budget_slack: 0,
     budget_headroom: 0,
     unit: "root production lines",
     remedy: REMEDY,
     budget_remedy: REMEDY,
-    budget_slack_remedy: REMEDY,
     baseline_remedy: REMEDY,
 };
 
@@ -45,7 +55,14 @@ pub struct Inventory {
 pub fn inventory(root: &Path) -> Result<Inventory, GuardError> {
     let mut paths = Vec::new();
     for source in SOURCES {
-        walk(root, source, &mut paths)?;
+        // The walk names a file the guard cannot vouch for rather than reading
+        // around it, and a linked source would be the same file under two paths.
+        let rust = |path: &str| path.ends_with(".rs");
+        let listing = walk::files(root, source, Links::Refuse, &walk::outside_tests, &rust);
+        if let Some(missed) = listing.missed.first() {
+            return Err(GuardError::located(&missed.path, &missed.reason));
+        }
+        paths.extend(listing.files);
     }
     paths.sort();
     let mut result = Inventory::default();
@@ -70,7 +87,8 @@ pub fn inventory(root: &Path) -> Result<Inventory, GuardError> {
         for (name, lines) in &file.lines {
             *totals.get_mut(name).unwrap() += lines.len();
         }
-        // A contribution owns only lines not already credited to an enclosing protected item; the sum is the union.
+        // A contribution owns only lines not already credited to an enclosing
+        // protected item in this file; the sum is the union, never double-counted.
         let mut credited: BTreeMap<String, std::collections::BTreeSet<usize>> = BTreeMap::new();
         let flags = crate::size::production_flags(&source);
         for (name, start, end) in file.spans {
@@ -95,42 +113,12 @@ pub fn inventory(root: &Path) -> Result<Inventory, GuardError> {
     Ok(result)
 }
 
-fn walk(root: &Path, relative: &str, paths: &mut Vec<String>) -> Result<(), GuardError> {
-    let entries = fs::read_dir(root.join(relative)).map_err(|error| {
-        GuardError::located(relative, format!("unreadable source directory: {error}"))
-    })?;
-    for entry in entries {
-        let entry = entry.map_err(|error| {
-            GuardError::located(relative, format!("unreadable directory entry: {error}"))
-        })?;
-        let name = entry
-            .file_name()
-            .to_str()
-            .ok_or_else(|| GuardError::located(relative, "non-UTF-8 source path"))?
-            .to_owned();
-        let path = format!("{relative}/{name}");
-        let kind = entry.file_type().map_err(|error| {
-            GuardError::located(&path, format!("unreadable file type: {error}"))
-        })?;
-        if kind.is_symlink() {
-            return Err(GuardError::located(&path, "unsupported source symlink"));
-        }
-        if kind.is_dir() && name != "tests" && name != "target" {
-            walk(root, &path, paths)?;
-        } else if kind.is_file() && name.ends_with(".rs") {
-            paths.push(path);
-        }
-    }
-    Ok(())
-}
-
 fn shapes(root: &Path) -> Result<BTreeMap<String, String>, GuardError> {
-    let text = fs::read_to_string(root.join(BASELINE_FILE)).map_err(|error| {
-        GuardError::located(BASELINE_FILE, format!("unreadable baseline: {error}"))
-    })?;
+    let lines = crate::guard_manifest::read_section(root, BASELINE_FILE, POLICY.section)?;
     let mut result = BTreeMap::new();
-    for (line, content) in text.lines().enumerate() {
-        let Some(content) = directive(content, SHAPE_DIRECTIVE) else {
+    for section_line in &lines {
+        let line = section_line.line;
+        let Some(content) = directive(&section_line.raw, SHAPE_DIRECTIVE) else {
             continue;
         };
         let (name, shape) = content.split_once('\t').ok_or_else(|| {
@@ -230,20 +218,17 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     }
 }
 
-/// The root production lines today, or why the scan could not count them; never `0` for a failed scan.
+/// The root production lines today, or why the scan could not count them.
+/// Never `0` for a failed scan (#365): zero is the best number a count
+/// can be, and a failure has to read as one.
 pub fn measured(root: &Path) -> Result<usize, crate::ratchet::Unmeasured> {
     match inventory(root) {
         Ok(inventory) => Ok(crate::ratchet::total(&inventory.counts)),
+        // The inventory stops at its first failure, so it names one path.
         Err(reason) => Err(crate::ratchet::Unmeasured {
             missed: vec![format!("  {reason}")],
         }),
     }
-}
-
-pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    baseline(root)?;
-    let inventory = inventory(root)?;
-    POLICY.tighten(root, &inventory.counts, 0)
 }
 
 #[cfg(test)]

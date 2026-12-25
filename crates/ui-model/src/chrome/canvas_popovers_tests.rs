@@ -174,7 +174,7 @@ fn add_dismissals_and_unavailable_rows_never_emit_an_action() {
                 available: true
             }
         ),
-        Effects(Some(add_act(widget).1))
+        Effects(Some(CanvasCommand::add_widget(widget)))
     );
     assert!(!state.projection().add_open);
     assert_eq!(

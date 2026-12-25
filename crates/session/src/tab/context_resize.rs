@@ -8,7 +8,7 @@ use quantick_workspace::canvas::CanvasRect;
 use quantick_workspace::canvas_layout::{
     ContextPairResult, ContextResizeError, ContextStack, ResizeContextPair, StackFrame,
 };
-use quantick_workspace::canvas_layout::{PaneKind, PaneWidth, STRIP_HEIGHT, split};
+use quantick_workspace::canvas_layout::{PaneKind, PaneWidth, split};
 
 use super::layout::TabCanvas;
 use crate::pane_stack::StackPane;
@@ -72,13 +72,12 @@ impl TabCanvas {
         let (column, heights) = self
             .context_column(time_panes)
             .ok_or(ContextResizeError::NotDrawn)?;
-        let dividers = split::split_column(column.y, column.h, heights)
+        let dividers = split::split(column.y, column.h, heights)
             .dividers()
             .to_vec();
         let index = self.context_stack.pair_index(&request)?;
         let wanted = request.wanted_y;
-        let result =
-            self.on_stack(|stack| stack.resize(index, wanted, column, &dividers, STRIP_HEIGHT))?;
+        let result = self.on_stack(|stack| stack.resize(index, wanted, column, &dividers))?;
         if result.changed {
             tracing::info!(target: "quantick::app", event_code = "LAYOUT_CONTEXT_PAIR_RESIZED",
                 tab_id = tab_id, upper_pane_id = request.upper_pane_id,

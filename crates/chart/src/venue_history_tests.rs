@@ -1,16 +1,7 @@
 use super::*;
+use quantick_engine::test_support::flat_bar;
 fn bar(ms: i64) -> Bar {
-    Bar {
-        open_time: ms,
-        close_time: ms + 1,
-        open: 1.into(),
-        high: 1.into(),
-        low: 1.into(),
-        close: 1.into(),
-        buy_volume: 1.into(),
-        sell_volume: 0.into(),
-        trade_count: 1,
-    }
+    flat_bar(ms, ms + 1)
 }
 #[test]
 fn admission_owns_storage_and_preserves_lead_only_prefix() {

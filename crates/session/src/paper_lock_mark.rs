@@ -24,9 +24,10 @@ use quantick_chart_interaction::pane_menu::{Entry, LockMarkFact, lock_mark_entri
 use quantick_drawings::{
     Align, Align2, FontSpec, MarkScene, MarkShape, Px, PxRect, Stroke, TextMetrics,
 };
+use quantick_engine::display::display_decimal;
 use quantick_paper::PaperAccount;
-use quantick_paper::format::fmt_decimal;
-use quantick_paper::trading_lock::{LockMarks, MarkDisplay};
+use quantick_paper::format::Prices;
+use quantick_paper::trading_lock::{LockMarks, MarkDisplay, SideMarks};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -120,18 +121,26 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     pub fn lock_mark_scene(&self, frame: &MarkFrame<'_>, fonts: &dyn TextMetrics) -> MarkScene {
         let mut scene = MarkScene::default();
         if let Some(marks) = self.lock_marks() {
-            let display = self.core().lock_mark();
             let forced = self.desk.gesture.order_hover_force;
-            paint(&mut scene, &marks, display, frame, fonts, forced);
+            paint(&mut scene, &marks, self.core(), frame, fonts, forced);
         }
         scene
+    }
+
+    /// The heights the marks take on the price axis of `scale`: a round number
+    /// there gives way, as it does under a price tag.
+    pub fn lock_mark_rows(&self, scale: PriceScale) -> impl Iterator<Item = f32> + use<A> {
+        let display = self.core().lock_mark();
+        let sides = self.lock_marks().into_iter().flat_map(|marks| marks.sides);
+        let prices = sides.flat_map(move |side| shown(side, display));
+        prices.map(move |(_, price, _)| stand(price, &scale).0)
     }
 
     /// The price axis menu's day-lock section; empty while no mark stands.
     #[must_use]
     pub fn lock_mark_menu(&self) -> Vec<Entry> {
         self.lock_marks()
-            .map(|marks| lock_mark_entries(&menu_fact(&marks, self.core().lock_mark())))
+            .map(|marks| lock_mark_entries(&menu_fact(&marks, self.core())))
             .unwrap_or_default()
     }
 
@@ -150,17 +159,18 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
 }
 
 /// The section's headings, worded from the marks.
-fn menu_fact(marks: &LockMarks, display: MarkDisplay) -> LockMarkFact {
+fn menu_fact(marks: &LockMarks, account: &PaperAccount) -> LockMarkFact {
+    let (display, prices) = (account.lock_mark(), account.prices());
     let lock_heading = if marks.locked {
         "DAY LOCK \u{b7} the day is locked".to_owned()
     } else if marks.sides.iter().all(|side| side.lock.is_none()) {
         "DAY LOCK \u{b7} the limit is reached".to_owned()
     } else {
-        heading("DAY LOCK", marks, Kind::Lock)
+        heading("DAY LOCK", marks, Kind::Lock, prices)
     };
     let break_even_heading = display.break_even.then(|| {
         if marks.sides.iter().any(|side| side.break_even.is_some()) {
-            heading("BREAK-EVEN", marks, Kind::BreakEven)
+            heading("BREAK-EVEN", marks, Kind::BreakEven, prices)
         } else {
             "BREAK-EVEN \u{b7} the day is at zero".to_owned()
         }
@@ -175,21 +185,21 @@ fn menu_fact(marks: &LockMarks, display: MarkDisplay) -> LockMarkFact {
 }
 
 /// `<WHAT> · <price>[ / <price>] · <n> pts away with <qty>`.
-fn heading(what: &str, marks: &LockMarks, kind: Kind) -> String {
-    let prices: Vec<Decimal> = marks
+fn heading(what: &str, marks: &LockMarks, kind: Kind, prices: Prices) -> String {
+    let levels: Vec<Decimal> = marks
         .sides
         .iter()
         .filter_map(|side| price_of(side, kind))
         .collect();
-    let listed: Vec<String> = prices.iter().copied().map(fmt_decimal).collect();
-    let away = prices
+    let listed: Vec<String> = (levels.iter().map(|price| prices.average(*price))).collect();
+    let away = levels
         .first()
         .map_or(Decimal::ZERO, |price| marks.distance(*price));
     format!(
         "{what} \u{b7} {} \u{b7} {} pts away with {}",
         listed.join(" / "),
-        fmt_decimal(away),
-        fmt_decimal(marks.quantity),
+        display_decimal(away),
+        display_decimal(marks.quantity),
     )
 }
 
@@ -200,31 +210,47 @@ fn price_of(side: &quantick_paper::trading_lock::SideMarks, kind: Kind) -> Optio
     }
 }
 
+/// The marks of one side `display` shows, in painting order: which, its price
+/// and whether it is dashed.
+fn shown(side: SideMarks, display: MarkDisplay) -> impl Iterator<Item = (Kind, Decimal, bool)> {
+    let break_even = side.break_even.filter(|_| display.break_even);
+    let marks = [
+        (Kind::BreakEven, break_even, display.break_even_dashed),
+        (Kind::Lock, side.lock, display.lock_dashed),
+    ];
+    (marks.into_iter()).filter_map(|(kind, price, dashed)| Some((kind, price?, dashed)))
+}
+
+/// The height a mark at `price` stands at, and whether it is pinned to the pane
+/// edge it lies beyond: `true` to the top one.
+fn stand(price: Decimal, scale: &PriceScale) -> (f32, Option<bool>) {
+    let (top, bottom) = scale.rows();
+    let y = scale.y(price.to_f64().unwrap_or_default());
+    if y < top {
+        (top + PIN_INSET_PX, Some(true))
+    } else if y > bottom {
+        (bottom - PIN_INSET_PX, Some(false))
+    } else {
+        (y, None)
+    }
+}
+
 fn paint(
     scene: &mut MarkScene,
     marks: &LockMarks,
-    display: MarkDisplay,
+    account: &PaperAccount,
     frame: &MarkFrame<'_>,
     fonts: &dyn TextMetrics,
     forced: bool,
 ) {
     let theme = usize::from(frame.dark);
+    let (display, prices) = (account.lock_mark(), account.prices());
     for side in &marks.sides {
-        let kinds = [
-            (
-                Kind::BreakEven,
-                display.break_even,
-                display.break_even_dashed,
-            ),
-            (Kind::Lock, true, display.lock_dashed),
-        ];
-        for (kind, shown, dashed) in kinds {
-            let Some(price) = price_of(side, kind).filter(|_| shown) else {
-                continue;
-            };
+        for (kind, price, dashed) in shown(*side, display) {
             let mark = Mark {
                 kind,
                 price,
+                prices,
                 dashed,
                 tag: tag_text(marks, side.long, kind),
                 ink: fade(
@@ -249,12 +275,15 @@ fn paint(
 /// What the tag says: the mark, and while flat which entry it measures.
 fn tag_text(marks: &LockMarks, long: bool, kind: Kind) -> String {
     let mut text = match kind {
-        Kind::Lock => format!("day lock \u{b7} -{}", fmt_decimal(marks.limit_points)),
+        Kind::Lock => format!("day lock \u{b7} -{}", display_decimal(marks.limit_points)),
         Kind::BreakEven => "break-even \u{b7} day back to 0".to_owned(),
     };
     if !marks.position {
         let way = if long { "long" } else { "short" };
-        text.push_str(&format!(" \u{b7} if {way} {}", fmt_decimal(marks.quantity)));
+        text.push_str(&format!(
+            " \u{b7} if {way} {}",
+            display_decimal(marks.quantity)
+        ));
     }
     text
 }
@@ -275,6 +304,7 @@ fn fade(color: PremultipliedRgba, position: bool) -> PremultipliedRgba {
 struct Mark {
     kind: Kind,
     price: Decimal,
+    prices: Prices,
     dashed: bool,
     tag: String,
     ink: PremultipliedRgba,
@@ -293,20 +323,13 @@ impl Mark {
         forced: bool,
     ) {
         let chart = frame.chart;
-        let wanted = frame.scale.y(self.price.to_f64().unwrap_or_default());
-        let (top, bottom) = (chart.min.y + PIN_INSET_PX, chart.max.y - PIN_INSET_PX);
-        // Off screen, the mark pins to the edge it lies beyond.
-        let pinned = if wanted < chart.min.y {
-            Some((top, true))
-        } else if wanted > chart.max.y {
-            Some((bottom, false))
-        } else {
-            None
-        };
-        let y = pinned.map_or(wanted, |(y, _)| y);
-        let tick_right = frame.gutter.max.x - TICK_INSET_PX;
+        let (y, pinned) = stand(self.price, frame.scale);
+        // Beside a closed axis the marks stand inside the plot, where its tags do.
+        let gutter = frame.gutter;
+        let (axis_left, axis_right) = (frame.scale).tag_column(gutter.min.x, gutter.max.x);
+        let tick_right = axis_right - TICK_INSET_PX;
         let tick_left = tick_right - TICK_LEN_PX;
-        if let Some((_, up)) = pinned {
+        if let Some(up) = pinned {
             self.tick(scene, tick_left, tick_right, y);
             let tip = if up { y - ARROW_H_PX } else { y + ARROW_H_PX };
             let x = tick_left - 2.0 - ARROW_W_PX / 2.0;
@@ -323,8 +346,8 @@ impl Mark {
         }
         let hovered = forced
             || frame.pointer.is_some_and(|pointer| {
-                pointer.x >= frame.gutter.min.x
-                    && pointer.x <= frame.gutter.max.x
+                pointer.x >= axis_left
+                    && pointer.x <= axis_right
                     && (pointer.y - y).abs() <= HOVER_BAND_PX
             });
         if self.dashed {
@@ -351,14 +374,33 @@ impl Mark {
             if hovered {
                 let font = FontSpec::proportional(LABEL_PX);
                 let size = fonts.size(&self.tag, font);
-                let left = chart.max.x - TAG_MARGIN_PX - size.x - 2.0 * PLATE_PAD_X_PX;
+                let right = chart.max.x.min(axis_left);
+                let left = right - TAG_MARGIN_PX - size.x - 2.0 * PLATE_PAD_X_PX;
                 self.plate(scene, left, y, &self.tag, font, fonts);
             }
         }
         if self.dashed || hovered {
-            let price = fmt_decimal(self.price);
-            let left = frame.gutter.min.x + PLATE_PAD_X_PX;
-            self.plate(scene, left, y, &price, FontSpec::monospace(LABEL_PX), fonts);
+            let price = self.prices.axis(self.price);
+            let font = FontSpec::monospace(LABEL_PX);
+            if frame.scale.inside_tags().is_some() {
+                let left = axis_right - fonts.size(&price, font).x - 2.0 * PLATE_PAD_X_PX;
+                self.outlined().plate(scene, left, y, &price, font, fonts);
+            } else {
+                let left = axis_left + PLATE_PAD_X_PX;
+                self.plate(scene, left, y, &price, font, fonts);
+            }
+        }
+    }
+
+    /// This mark with its plate outlined on the axis's ground: beside a closed
+    /// axis the last price is the one filled price tag.
+    fn outlined(&self) -> Self {
+        Self {
+            tag: String::new(),
+            ink: self.ring_fill,
+            plate_ink: self.ink,
+            halo: Some(self.ink),
+            ..*self
         }
     }
 

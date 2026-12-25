@@ -32,6 +32,10 @@ quantick-broker-mt5 = { path = "../broker-mt5" }
 # published in, with the control descriptor's protections.
 quantick-control-local = { path = "../control-local" }
 quantick-trading = { path = "../trading" }
+# The one durable, session-gated replace for a file the trader keeps.
+quantick-workspace = { path = "../workspace" }
+# The worker port the window's threads implement.
+quantick-backpressure = { path = "../backpressure" }
 # The async runtimes and the background threads live at this level of the
 # graph, never below it. See `README.md`.
 tokio = { workspace = true }
@@ -59,7 +63,9 @@ workspace = true
 [dev-dependencies]
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
+# The per-thread write refusal the rates test turns on.
+quantick-workspace = { path = "../workspace", features = ["test-support"] }
 # The status bar's hover formatter, so the tape cell's tests read as it does.
-quantick-orderflow = { path = "../orderflow" }
+quantick-orderflow-core = { path = "../orderflow-core" }
 futures-util = { workspace = true }
 tokio-tungstenite = { workspace = true }

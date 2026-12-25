@@ -74,12 +74,15 @@ fn edges(rect: egui::Rect) -> [f32; 4] {
     [rect.left(), rect.top(), rect.right(), rect.bottom()]
 }
 
-impl super::ReportState {
+impl super::ReportWindow {
     pub(crate) fn arm_scroll_probe(&mut self, value: &str) {
-        self.adapter.view.scroll_probe.arm(value);
+        self.native.scroll_probe.arm(value);
     }
-    pub(crate) fn push_scroll_probe(&mut self, input: &mut egui::RawInput) {
-        let open = self.report_open();
-        self.adapter.view.scroll_probe.push(open, input);
+    pub(crate) fn push_scroll_probe(
+        &mut self,
+        state: &super::ReportState,
+        input: &mut egui::RawInput,
+    ) {
+        self.native.scroll_probe.push(state.report_open(), input);
     }
 }

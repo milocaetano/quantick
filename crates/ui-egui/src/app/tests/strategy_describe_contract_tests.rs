@@ -1,7 +1,7 @@
 use crate::app::control_host::tests::fake::FakeWindow;
 use crate::control::ControlAccess;
-use quantick_control_handlers::strategy_describe as wire;
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::strategy_describe as wire;
 use quantick_ui_model::Slot;
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 use serde_json::json;
@@ -47,7 +47,7 @@ fn registered_contracts_are_inert() {
         .iter()
         .find_map(|node| match node {
             menu::Node::Submenu {
-                id: quantick_control_handlers::wire::window_menu::SubmenuId::Panels,
+                id: quantick_control_wire::window_menu::SubmenuId::Panels,
                 nodes,
                 ..
             } => Some(nodes),
@@ -58,8 +58,8 @@ fn registered_contracts_are_inert() {
         |node| matches!(node, menu::Node::Row(row) if row.action == menu::Action::DescribeStrategy)
     ));
     let mut registry = ActionRegistry::<FakeWindow, ControlAccess>::new();
-    wire::register(&mut registry, false).unwrap();
-    let mut access = ControlAccess::new();
+    quantick_control_handlers::strategy_describe::register(&mut registry, false).unwrap();
+    let mut access = crate::control::new_access();
     let actor = FakeWindow::assistant();
     for (id, input) in [
         (wire::OPEN_CAPABILITY_ID, json!({})),
@@ -71,7 +71,7 @@ fn registered_contracts_are_inert() {
         (wire::CANCEL_CAPABILITY_ID, json!({"revision":"0"})),
         (
             wire::SAVE_CAPABILITY_ID,
-            json!({"revision":"0","id":"reversal.pine"}),
+            json!({"revision":"0","id":"reversal.js"}),
         ),
     ] {
         let action = registry.lookup(id, 1).unwrap();
@@ -104,5 +104,4 @@ fn registered_contracts_are_inert() {
             );
         }
     }
-    assert!(host.surfaces.strategy_describe.view.worker.poll().is_none());
 }

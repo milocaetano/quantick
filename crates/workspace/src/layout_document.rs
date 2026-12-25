@@ -34,6 +34,7 @@
 //! indicators they had.
 //!
 use crate::indicator_document::SavedIndicator;
+use crate::invariant::Invariant;
 #[path = "layout_persistence.rs"]
 mod persistence;
 use serde::{Deserialize, Serialize};
@@ -435,6 +436,26 @@ impl LayoutBook {
             .find(|layout| layout.id == id)
     }
 
+    /// Store each script under the name `current` gives its saved one, a
+    /// tab's own copies included.
+    pub fn rename_scripts(&mut self, current: impl Fn(&str) -> &str) {
+        let layouts = self.layouts.iter_mut().chain(&mut self.private);
+        for entry in layouts.flat_map(|layout| &mut layout.indicators) {
+            entry.kind.rename_script(&current);
+        }
+    }
+
+    /// Every saved entry of library script `name`, a tab's own copies
+    /// included.
+    pub fn script_entries_mut<'a>(
+        &'a mut self,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a mut SavedIndicator> + 'a {
+        let layouts = self.layouts.iter_mut().chain(&mut self.private);
+        let entries = layouts.flat_map(|layout| &mut layout.indicators);
+        entries.filter(move |entry| entry.kind.is_script(name))
+    }
+
     /// Whether `id` is a tab's own copy rather than a strip layout.
     #[must_use]
     pub fn is_private(&self, id: LayoutId) -> bool {
@@ -612,7 +633,7 @@ impl LayoutBook {
         (1..)
             .map(|n| format!("{DEFAULT_NAME_PREFIX}{n}"))
             .find(|candidate| self.layouts.iter().all(|layout| layout.name != *candidate))
-            .expect("the naturals are not exhausted")
+            .invariant("the naturals are not exhausted")
     }
 }
 

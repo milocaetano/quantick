@@ -24,28 +24,25 @@
 //! option set is an enumeration, not prose, so its value is published like any
 //! other name.
 //!
-//! `observer_resolves_mirrored_drawings_without_leaking_user_text` guards the
-//! drawing half, and now captures this module's enumerating scope alongside
-//! the pointer scopes it already covered.
+//! `the_listing_says_a_mark_was_named_without_its_text_and_reads_hide_all`
+//! guards the drawing half: neither a typed name nor a note's words cross.
 //!
 //! Each open tab hands its panes over through [`AnalysisTab`], and the
 //! window lends its tabs and the tool rail's magnet through [`OpenTabs`]:
 //! each pane's indicator views and marks, both already headless, with the
 //! side it sits on. Everything the two scopes decide from those is here.
 
-pub use crate::wire::analysis::*;
+pub use quantick_control_wire::analysis::*;
 
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
 use quantick_control::{
+    annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
     limits::{CONTROL_SNAPSHOT_MAX_DRAWINGS_PER_PANE, CONTROL_SNAPSHOT_MAX_INDICATORS_PER_PANE},
     registry::ModuleDescriptor,
-    wire::WireU64,
+    wire::{WireU64, wire_usize},
 };
-use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistryError},
-    wire::{PaneSideDto, wire_usize},
-};
+use quantick_control_host::projection::ProjectionRegistryError;
 use quantick_drawings::{Drawing, DrawingBand, DrawingTool, Drawings};
 
 use crate::OpenTabs;
@@ -128,7 +125,7 @@ where
         // defaults, so this scope answers only once the trader grants it
         // rather than leaking script prose to a default observer.
         &["observe", "observe.indicators", "observe.user_text"],
-        project_indicators::<H>,
+        |app, _| indicators_snapshot(app),
     )?;
     registry.register_scope(
         crate::ids::registry_id(SnapshotScopeId::new(DRAWINGS_SCOPE_ID))?,
@@ -137,7 +134,7 @@ where
         "Drawings",
         "Reports each pane's drawings with tool, band, scope, lock and visibility state, and the author of anything the trader did not place by hand.",
         &["observe", "observe.drawings"],
-        project_drawings::<H>,
+        |app, _| drawings_snapshot(app),
     )
 }
 
@@ -289,20 +286,6 @@ struct IndicatorAnalysisRevisionKey {
     declaration: String,
 }
 
-fn project_indicators<P: OpenTabs<Tab: AnalysisTab> + ?Sized>(
-    app: &P,
-    _context: CaptureContext,
-) -> IndicatorsSnapshot {
-    indicators_snapshot(app)
-}
-
-fn project_drawings<P: OpenTabs<Tab: AnalysisTab> + ?Sized>(
-    app: &P,
-    _context: CaptureContext,
-) -> DrawingsSnapshot {
-    drawings_snapshot(app)
-}
-
 fn indicators_snapshot<P: OpenTabs<Tab: AnalysisTab> + ?Sized>(app: &P) -> IndicatorsSnapshot {
     IndicatorsSnapshot {
         tabs: per_tab(app, |tab_id, panes| TabIndicatorsSnapshot {
@@ -330,10 +313,15 @@ fn pane_indicators(pane: &dyn AnalysisPane, side: PaneSideDto) -> PaneIndicators
     }
 }
 
+/// Whether a script made `view`: every view a native kernel did not.
+pub(crate) fn is_script(view: &IndicatorView) -> bool {
+    !view.kind.starts_with("native.")
+}
+
 fn indicator_snapshot(view: &IndicatorView) -> IndicatorSnapshot {
     // A script's diagnostics are the trader's own words; a native kernel's are
     // ours. The distinction decides every redaction below.
-    let script = !view.kind.starts_with("native.");
+    let script = is_script(view);
     IndicatorSnapshot {
         slot_id: WireU64::new(view.slot.0),
         kind: view.kind.to_string(),
@@ -425,8 +413,8 @@ pub fn drawing_selection(
     pane_side: PaneSideDto,
     index: usize,
     drawing: &Drawing<DrawingTool>,
-) -> crate::wire::interaction::DrawingSelectionSnapshot {
-    crate::wire::interaction::DrawingSelectionSnapshot {
+) -> quantick_control_wire::interaction::DrawingSelectionSnapshot {
+    quantick_control_wire::interaction::DrawingSelectionSnapshot {
         pane_id: WireU64::new(pane_id),
         pane_side,
         drawing_id: WireU64::new(drawing.id.0),

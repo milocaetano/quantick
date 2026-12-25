@@ -1,7 +1,7 @@
 //! Harness hook values, read once by the application's composition root.
 //!
 //! No owner reads the process environment. `quantick-ui-egui`'s `main` captures
-//! every declared harness hook into a [`super::CapturedInputs`] before a
+//! every declared harness hook into a [`quantick_operability::hooks::CapturedInputs`] before a
 //! thread or a window exists and [`install`]s its values here; an owner — a feed adapter, a
 //! surface, the paper ticket — asks [`var`] for its name. A test states its
 //! inputs with [`set_on_this_thread`] instead of inheriting whatever the
@@ -26,7 +26,7 @@ thread_local! {
 
 /// Keep what the launch set in `inputs`, captured once by the composition
 /// root. A later call is ignored: the launch inputs are the first launch's.
-pub fn install(inputs: &super::CapturedInputs) {
+pub fn install(inputs: &quantick_operability::hooks::CapturedInputs) {
     let values = (inputs.set_values())
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect();

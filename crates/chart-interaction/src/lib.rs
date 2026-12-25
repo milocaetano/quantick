@@ -1,11 +1,14 @@
 //! Deterministic interaction owners, driven by supplied chart facts.
 //! Rendering, transport admission and drawing-store mutation belong to callers.
 
+mod invariant;
+
 pub mod annotation;
 mod constants;
 pub mod drawing_commands;
 pub mod drawing_model;
 pub mod frame_stats;
+pub mod frame_watch;
 pub mod input_probe;
 pub mod live_trade_plan;
 pub mod panel_placement;
@@ -39,3 +42,4 @@ pub mod pane_history;
 
 pub mod pane_ask;
 pub mod pane_menu;
+pub mod trade_display;

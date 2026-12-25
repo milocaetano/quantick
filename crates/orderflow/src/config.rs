@@ -2,6 +2,15 @@
 
 use rust_decimal::Decimal;
 
+use crate::capture::{CaptureConfig, CaptureSettings};
+pub use crate::capture::{
+    DEFAULT_ADAPTIVE_ROWS, DEFAULT_BUBBLE_CLUSTER_MS, DEFAULT_LIQUIDITY_CORRELATION_MS,
+    DEFAULT_RETENTION_MS, DisplayGrouping, IntensityMode, MAX_ADAPTIVE_ROWS, MAX_BUBBLE_CLUSTER_MS,
+    MAX_DISPLAY_GROUP_MULTIPLE, MAX_LIQUIDITY_CORRELATION_MS, MAX_RETENTION_MS, MIN_ADAPTIVE_ROWS,
+    MIN_RETENTION_MS,
+};
+use crate::heat_profile::HeatProfile;
+
 mod bubble_colors;
 mod bubble_display_scale;
 pub use bubble_colors::{BubbleColors, BubbleEdge, BubbleRing};
@@ -12,12 +21,13 @@ pub use bubble_display_scale::{
 };
 pub mod crown;
 pub mod dressing;
-mod exact;
-pub mod labels;
+pub(crate) mod exact;
+mod heat_look;
+pub use crate::heat_profile::HeatColours;
+pub use heat_look::HeatModel;
 mod lane;
 mod lane_fold;
 mod lane_view;
-pub mod legend;
 mod palette;
 pub mod theme;
 mod tick_bubbles;
@@ -25,26 +35,27 @@ mod viewport_bubbles;
 pub use tick_bubbles::{TickBubbleStyle, TickLook, TickReferenceMode, TickTuning};
 pub use viewport_bubbles::ViewportBubbleScale;
 
+pub use crate::lane_window::{
+    DEFAULT_LIVE_LANE_ZOOM, LANE_WINDOW_PRESETS_MS, LaneWindow, MAX_LIVE_LANE_WINDOW_MS,
+    MAX_LIVE_LANE_ZOOM, MIN_LIVE_LANE_WINDOW_MS, MIN_LIVE_LANE_ZOOM, format_window_ms,
+    lane_lag_label, lane_time_ticks, lane_window_label, lane_window_options, lane_window_pick,
+    same_lane_window,
+};
 pub use bubbles::{
-    BubbleRenderMode, BubbleSizeReference, BubbleStyle, ConsumptionMark, DEFAULT_BUBBLE_MAX_RADIUS,
+    BubbleRenderMode, BubbleSizeReference, BubbleStyle, DEFAULT_BUBBLE_MAX_RADIUS,
     DEFAULT_BUBBLE_MIN_RADIUS, DEFAULT_BUBBLE_OPACITY, DEFAULT_DETAIL_MIN_RADIUS,
-    DEFAULT_FRONT_LENGTH_SCALE, DEFAULT_LABEL_MIN_RADIUS, DEFAULT_LABEL_MIN_RADIUS_SHARE,
-    DEFAULT_READABLE_MIN_RADIUS, DEFAULT_SPHERE_HIGHLIGHT, DEFAULT_SPHERE_SHADING, GOLDEN_ANGLE,
-    INV_PHI, INV_PHI_2, INV_PHI_3, MAX_BUBBLE_MAX_RADIUS, MAX_BUBBLE_MIN_RADIUS,
-    MAX_READABLE_MIN_RADIUS, MIN_BUBBLE_MAX_RADIUS, PHI, bubble_halo_padding,
-    bubble_impact_ring_padding, bubble_radius, side_offset_y,
+    DEFAULT_LABEL_MIN_RADIUS, DEFAULT_LABEL_MIN_RADIUS_SHARE, DEFAULT_READABLE_MIN_RADIUS,
+    DEFAULT_SPHERE_HIGHLIGHT, DEFAULT_SPHERE_SHADING, DisplayFloor, GOLDEN_ANGLE, INV_PHI,
+    INV_PHI_2, INV_PHI_3, MAX_BUBBLE_MAX_RADIUS, MAX_BUBBLE_MIN_RADIUS, MAX_READABLE_MIN_RADIUS,
+    MIN_BUBBLE_MAX_RADIUS, PHI, bubble_halo_padding, bubble_radius, side_offset_y,
 };
 pub use lane::{
     CANDLE_DOT_RADIUS_SHARE, DEFAULT_LIVE_LANE_RADIUS_SCALE, DEFAULT_LIVE_LANE_SHARE,
-    DEFAULT_LIVE_LANE_ZOOM, DOT_TAPE_WINDOW_MS, LANE_WINDOW_PRESETS_MS, LaneWindow, LiveLaneStyle,
-    MAX_LIVE_LANE_RADIUS_SCALE, MAX_LIVE_LANE_SHARE, MAX_LIVE_LANE_WINDOW_MS, MAX_LIVE_LANE_ZOOM,
+    DOT_TAPE_WINDOW_MS, LiveLaneStyle, MAX_LIVE_LANE_RADIUS_SCALE, MAX_LIVE_LANE_SHARE,
     MIN_LIVE_LANE_RADIUS_SCALE, MIN_LIVE_LANE_SHARE, MIN_LIVE_LANE_WIDTH_PX,
-    MIN_LIVE_LANE_WINDOW_MS, MIN_LIVE_LANE_ZOOM, format_window_ms, lane_lag_label, lane_time_ticks,
-    lane_window_label, lane_window_options, lane_window_pick, same_lane_window,
 };
 pub use lane_fold::{
-    FoldRail, LANE_FOLD_AT_PX, LANE_FOLD_HIT_PX, LANE_FOLD_RAIL_PX, LaneDividerDrag, LaneFold,
-    MarketHold, OldTapeFold,
+    FoldRail, LANE_FOLD_AT_PX, LANE_FOLD_HIT_PX, LaneDividerDrag, LaneFold, MarketHold, OldTapeFold,
 };
 pub use lane_view::{LaneSide, LaneView};
 
@@ -101,20 +112,6 @@ pub fn sane_volume_dot_full_quantity(quantity: f64) -> f64 {
     }
 }
 
-pub const MIN_RETENTION_MS: i64 = 1_000;
-pub const MAX_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
-/// Default history window: thirty minutes, so the visible past keeps its
-/// story — where a wall lived, when it was eaten and when it was pulled.
-pub const DEFAULT_RETENTION_MS: i64 = 30 * 60 * 1_000;
-/// Default number of price rows requested by adaptive visual grouping.
-/// Thin rows are the Bookmap look: aggregating too much sums liquidity until
-/// every band saturates into one yellow wall.
-pub const DEFAULT_ADAPTIVE_ROWS: u32 = 128;
-pub const MIN_ADAPTIVE_ROWS: u32 = 16;
-pub const MAX_ADAPTIVE_ROWS: u32 = 2_000;
-pub const MAX_DISPLAY_GROUP_MULTIPLE: u32 = 1_000_000;
-pub const DEFAULT_BUBBLE_CLUSTER_MS: i64 = 200;
-pub const MAX_BUBBLE_CLUSTER_MS: i64 = 2_000;
 /// Default window over which prints too small to read are folded together.
 pub const DEFAULT_BUBBLE_DUST_MERGE_MS: i64 = 1_500;
 pub const MAX_BUBBLE_DUST_MERGE_MS: i64 = 30_000;
@@ -123,59 +120,6 @@ pub const MAX_BUBBLE_REGION_ROWS: u32 = 64;
 /// Default temporal window of one regional fold.
 pub const DEFAULT_BUBBLE_REGION_MS: i64 = 1_000;
 pub const MAX_BUBBLE_REGION_MS: i64 = 10_000;
-/// Default distance accepted when correlating a depth reduction and aggression.
-pub const DEFAULT_LIQUIDITY_CORRELATION_MS: i64 = 250;
-pub const MAX_LIQUIDITY_CORRELATION_MS: i64 = 10_000;
-
-/// Renderer-only price grouping layered over the exact capture buckets.
-///
-/// Changing this setting never asks [`LiquidityHistory`](super::history::LiquidityHistory)
-/// to reinterpret or reset retained history.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DisplayGrouping {
-    /// Render each captured base bucket independently.
-    Native,
-    /// Combine this many adjacent base buckets.
-    Multiple(u32),
-    /// Choose an integer base-bucket multiple near the requested row count.
-    Adaptive {
-        /// Approximate number of rows across the visible price window.
-        target_rows: u32,
-    },
-}
-
-impl Default for DisplayGrouping {
-    fn default() -> Self {
-        Self::Adaptive {
-            target_rows: DEFAULT_ADAPTIVE_ROWS,
-        }
-    }
-}
-
-impl DisplayGrouping {
-    /// The words the settings picker names this grouping by.
-    #[must_use]
-    pub fn label(self) -> String {
-        match self {
-            Self::Native => "Native \u{b7} 1\u{d7}".to_owned(),
-            Self::Multiple(multiple) => format!("Range \u{b7} {multiple}\u{d7}"),
-            Self::Adaptive { target_rows } => format!("Auto \u{b7} {target_rows} rows"),
-        }
-    }
-
-    fn sanitized(self) -> Self {
-        match self {
-            Self::Native => Self::Native,
-            Self::Multiple(multiple) => {
-                Self::Multiple(multiple.clamp(1, MAX_DISPLAY_GROUP_MULTIPLE))
-            }
-            Self::Adaptive { target_rows: 0 } => Self::default(),
-            Self::Adaptive { target_rows } => Self::Adaptive {
-                target_rows: target_rows.clamp(MIN_ADAPTIVE_ROWS, MAX_ADAPTIVE_ROWS),
-            },
-        }
-    }
-}
 
 /// Visual palette selected by the renderer.
 #[derive(
@@ -190,24 +134,6 @@ pub enum HeatmapTheme {
     HighContrast,
     /// Palette that avoids relying on red/green discrimination.
     ColorBlind,
-}
-
-/// How displayed liquidity is normalized before applying the colour ramp.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IntensityMode {
-    /// Use the 99th percentile of positive quantities visible in this frame.
-    VisibleP99,
-    /// Use an explicit quantity as full intensity.
-    Fixed(Decimal),
-}
-
-impl IntensityMode {
-    fn sanitized(self) -> Self {
-        match self {
-            Self::Fixed(maximum) if maximum > Decimal::ZERO => Self::Fixed(maximum),
-            Self::Fixed(_) | Self::VisibleP99 => Self::VisibleP99,
-        }
-    }
 }
 
 fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
@@ -320,13 +246,11 @@ pub struct HeatmapConfig {
     pub liquidity_correlation_ms: i64,
     /// Whether the renderer should show its visual legend.
     pub show_legend: bool,
-    /// Retired with the book's badge: nothing reads it. Kept so a stored asset
-    /// written while it was a setting still parses.
-    pub show_status_badge: bool,
     pub palette: theme::PaletteChoice,
     /// Maximum number of closed RLE runs retained. Active levels are separate.
     pub max_history_runs: usize,
-    /// Approximate byte budget for closed runs and aggressions.
+    /// Approximate byte budget for the whole retained history; see
+    /// [`CaptureConfig::max_history_bytes`](crate::capture::CaptureConfig::max_history_bytes).
     pub max_history_bytes: usize,
     /// Maximum number of aggressive executions retained.
     pub max_aggressions: usize,
@@ -336,22 +260,33 @@ pub struct HeatmapConfig {
     /// Maximum number of aggression primitives returned by one projection.
     pub max_aggression_primitives: usize,
     pub intensity_mode: IntensityMode,
+    /// How this asset's book reads as heat: its band cuts and ramp. Never
+    /// persisted: the pane reads it from [`Self::heat_colours`], else from the
+    /// app config's `symbol_heat_profiles`.
+    pub heat_profile: HeatProfile,
+    /// The colours the trader chose for this asset; `None` follows the app
+    /// config, which reads bluish unless it picks another.
+    pub heat_colours: Option<HeatColours>,
+    /// Whether a script on the tab reads the book's facts, so prints are
+    /// recorded with every layer off ([`Self::records_prints`]). Not a user
+    /// setting and never persisted: the tab states it every frame. Never read
+    /// by a projection or a painter.
+    pub script_demand: bool,
 }
 
 impl Default for HeatmapConfig {
     fn default() -> Self {
+        let capture = CaptureConfig::default();
         Self {
             enabled: false,
-            retention_ms: DEFAULT_RETENTION_MS,
-            price_grouping: Decimal::new(1, 2),
+            retention_ms: capture.retention_ms,
+            price_grouping: capture.price_grouping,
             display_grouping: DisplayGrouping::default(),
             opacity: 0.9,
-            // Above one so quiet liquidity sinks into the dark canvas and only
-            // real walls glow; below one paints a dense book edge-to-edge.
-            gamma: 1.8,
+            gamma: capture.gamma,
             show_aggressions: false,
             projection_demand: false,
-            bubble_cluster_ms: DEFAULT_BUBBLE_CLUSTER_MS,
+            bubble_cluster_ms: capture.bubble_cluster_ms,
             bubble_dust_merge_ms: DEFAULT_BUBBLE_DUST_MERGE_MS,
             bubble_region_rows: 1,
             bubble_region_ms: DEFAULT_BUBBLE_REGION_MS,
@@ -368,16 +303,18 @@ impl Default for HeatmapConfig {
             show_gaps: true,
             min_unattributed_reduction: 0.5,
             min_unattributed_pull_share: 0.25,
-            liquidity_correlation_ms: DEFAULT_LIQUIDITY_CORRELATION_MS,
+            liquidity_correlation_ms: capture.liquidity_correlation_ms,
             show_legend: true,
-            show_status_badge: true,
             palette: theme::PaletteChoice::Inherited,
-            max_history_runs: 500_000,
-            max_history_bytes: 64 * 1024 * 1024,
-            max_aggressions: 100_000,
+            max_history_runs: capture.max_history_runs,
+            max_history_bytes: capture.max_history_bytes,
+            max_aggressions: capture.max_aggressions,
             max_visible_cells: 12_000,
             max_aggression_primitives: 700,
-            intensity_mode: IntensityMode::VisibleP99,
+            intensity_mode: capture.intensity_mode,
+            heat_profile: capture.heat_profile,
+            heat_colours: None,
+            script_demand: false,
         }
     }
 }
@@ -497,6 +434,18 @@ impl HeatmapConfig {
                 || (self.live_lane.native_tape && self.volume_dots.enabled))
     }
 
+    /// Whether the native tape draws volume dots, and whether those keep one
+    /// fixed size: a stable lane, no automatic full size, a fixed reference.
+    #[must_use]
+    pub fn native_dots(&self) -> (bool, bool) {
+        let native = self.native_tape() && self.volume_dots.enabled;
+        let fixed = native
+            && self.live_lane.stable_size
+            && !self.volume_dots.auto_full
+            && self.bubbles.size_reference == BubbleSizeReference::Fixed;
+        (native, fixed)
+    }
+
     /// Whether the pane draws a print on the frame it arrives, before the
     /// worker publishes it: a native tape of volume dots.
     #[must_use]
@@ -515,7 +464,7 @@ impl HeatmapConfig {
     }
 
     /// Restore the depth map's defaults, keeping capture, its bucket and the whole
-    /// bubble layer, which owns its own panel and reset.
+    /// bubble layer, its palette included, which owns its own panel and reset.
     pub fn reset_l2_visuals(&mut self) {
         *self = Self {
             enabled: self.enabled,
@@ -529,25 +478,8 @@ impl HeatmapConfig {
             bubble_region_ms: self.bubble_region_ms,
             bubbles: self.bubbles.clone(),
             live_lane: self.live_lane.clone(),
+            palette: self.palette,
             ..Self::default()
-        };
-    }
-
-    /// Restore the bubble layer's defaults. The native tape and tape only
-    /// are the pane's mode, not its look, and stay.
-    pub fn reset_bubble_visuals(&mut self) {
-        let defaults = Self::default();
-        self.bubble_cluster_ms = defaults.bubble_cluster_ms;
-        self.bubble_dust_merge_ms = defaults.bubble_dust_merge_ms;
-        self.bubble_candle_summary = defaults.bubble_candle_summary;
-        self.volume_dots = defaults.volume_dots;
-        self.bubble_region_rows = defaults.bubble_region_rows;
-        self.bubble_region_ms = defaults.bubble_region_ms;
-        self.bubbles = defaults.bubbles;
-        self.live_lane = LiveLaneStyle {
-            native_tape: self.live_lane.native_tape,
-            tape_only: self.live_lane.tape_only,
-            ..defaults.live_lane
         };
     }
 
@@ -567,6 +499,15 @@ impl HeatmapConfig {
         self.show_aggressions || self.lane_aggressions_drawn()
     }
 
+    /// Whether any pane draws what the settled half holds: finished bars'
+    /// heat, gaps, reductions or bubbles. With none, new history alone never
+    /// rebuilds it, whatever else keeps the projection on
+    /// ([`any_layer_enabled`](Self::any_layer_enabled)).
+    #[must_use]
+    pub fn settled_half_drawn(&self) -> bool {
+        self.depth_visible_anywhere() || self.aggressions_visible_anywhere()
+    }
+
     /// Whether any order-flow layer asks for a projection.
     ///
     /// The depth map and the aggression bubbles are independent: either one
@@ -579,6 +520,14 @@ impl HeatmapConfig {
             || self.aggressions_visible_anywhere()
             || self.projection_demand
             || (self.lane_enabled() && self.live_lane.bbo_lines)
+    }
+
+    /// Whether prints reach the history: some layer asks for a projection, or
+    /// a script reads the book, whose drops a print labels. Only recording
+    /// follows the script: it builds no frame and paints nothing.
+    #[must_use]
+    pub fn records_prints(&self) -> bool {
+        self.any_layer_enabled() || self.script_demand
     }
 
     /// Whether displayed-liquidity reductions need to be computed at all.
@@ -600,19 +549,21 @@ impl HeatmapConfig {
     /// Sanitize in place, returning whether any field was changed.
     pub fn sanitize(&mut self) -> bool {
         let before = self.clone();
-        self.retention_ms = self.retention_ms.clamp(MIN_RETENTION_MS, MAX_RETENTION_MS);
-        if self.price_grouping <= Decimal::ZERO {
-            self.price_grouping = Decimal::new(1, 2);
-        }
+        let capture = self.capture().sanitized();
+        self.retention_ms = capture.retention_ms;
+        self.price_grouping = capture.price_grouping;
+        self.gamma = capture.gamma;
+        self.bubble_cluster_ms = capture.bubble_cluster_ms;
+        self.liquidity_correlation_ms = capture.liquidity_correlation_ms;
+        self.max_history_runs = capture.max_history_runs;
+        self.max_history_bytes = capture.max_history_bytes;
+        self.max_aggressions = capture.max_aggressions;
+        self.intensity_mode = capture.intensity_mode;
         self.display_grouping = self.display_grouping.sanitized();
         if !self.opacity.is_finite() {
             self.opacity = 0.9;
         }
         self.opacity = self.opacity.clamp(0.0, 1.0);
-        if !self.gamma.is_finite() || self.gamma <= 0.0 {
-            self.gamma = 1.0;
-        }
-        self.gamma = self.gamma.clamp(0.1, 5.0);
         if !self.min_unattributed_reduction.is_finite() {
             self.min_unattributed_reduction = 0.5;
         }
@@ -621,7 +572,6 @@ impl HeatmapConfig {
             self.min_unattributed_pull_share = 0.25;
         }
         self.min_unattributed_pull_share = self.min_unattributed_pull_share.clamp(0.0, 1.0);
-        self.bubble_cluster_ms = self.bubble_cluster_ms.clamp(0, MAX_BUBBLE_CLUSTER_MS);
         self.bubble_dust_merge_ms = self.bubble_dust_merge_ms.clamp(0, MAX_BUBBLE_DUST_MERGE_MS);
         self.bubble_region_rows = self.bubble_region_rows.clamp(1, MAX_BUBBLE_REGION_ROWS);
         self.bubble_region_ms = self.bubble_region_ms.clamp(0, MAX_BUBBLE_REGION_MS);
@@ -632,16 +582,36 @@ impl HeatmapConfig {
         self.volume_dots.full_quantity =
             sane_volume_dot_full_quantity(self.volume_dots.full_quantity);
         self.live_lane.sanitize();
-        self.liquidity_correlation_ms = self
-            .liquidity_correlation_ms
-            .clamp(0, MAX_LIQUIDITY_CORRELATION_MS);
-        self.max_history_runs = self.max_history_runs.clamp(1, 10_000_000);
-        self.max_history_bytes = self.max_history_bytes.clamp(1_024, 2 * 1024 * 1024 * 1024);
-        self.max_aggressions = self.max_aggressions.clamp(1, 5_000_000);
         self.max_visible_cells = self.max_visible_cells.clamp(1, 4_000_000);
         self.max_aggression_primitives = self.max_aggression_primitives.clamp(1, 1_000_000);
-        self.intensity_mode = self.intensity_mode.clone().sanitized();
         *self != before
+    }
+}
+
+impl CaptureSettings for HeatmapConfig {
+    fn sanitized(self) -> Self {
+        HeatmapConfig::sanitized(self)
+    }
+
+    fn capture(&self) -> CaptureConfig {
+        CaptureConfig {
+            price_grouping: self.price_grouping,
+            retention_ms: self.retention_ms,
+            bubble_cluster_ms: self.bubble_cluster_ms,
+            liquidity_correlation_ms: self.liquidity_correlation_ms,
+            max_history_runs: self.max_history_runs,
+            max_history_bytes: self.max_history_bytes,
+            max_aggressions: self.max_aggressions,
+            intensity_mode: self.intensity_mode.clone(),
+            gamma: self.gamma,
+            heat_profile: self.heat_profile,
+            size_reference: self.bubbles.size_reference,
+            fixed_size_reference: self.bubbles.fixed_reference_decimal().unwrap_or_default(),
+        }
+    }
+
+    fn set_price_grouping(&mut self, grouping: Decimal) {
+        self.price_grouping = grouping;
     }
 }
 
@@ -651,4 +621,3 @@ mod config_tests;
 
 pub mod controls;
 pub mod painting;
-pub mod preview;

@@ -9,18 +9,17 @@
 //! while a recording is linked — the replay as a [`ReplayReading`]. Everything the
 //! two scopes decide from those is here.
 
-pub use crate::wire::session::*;
+pub use quantick_control_wire::session::*;
 
 use quantick_control::{
     id::{ModuleId, SnapshotScopeId},
     limits::{CONTROL_SNAPSHOT_MAX_CLOSED_TRADES, CONTROL_SNAPSHOT_MAX_WORKING_ORDERS},
     registry::ModuleDescriptor,
-    wire::WireU64,
+    wire::{WireU64, canonical_decimal, canonical_f32, unavailable, wire_usize},
 };
 use quantick_control_host::{
     projection::{CaptureContext, ProjectionRegistryError},
     trace::ReplayTraceFile,
-    wire::{canonical_decimal, canonical_f32, unavailable, wire_usize},
 };
 use quantick_paper::{format::PositionSummary, risk_sizing::RiskState};
 use quantick_replay::Session;
@@ -128,6 +127,8 @@ fn revision<P: OpenTabs<Tab: SessionTab> + ?Sized>(app: &P) -> Vec<SessionRevisi
             position: desk
                 .position_summary()
                 .map(|summary| (summary.side.as_str(), summary.quantity, summary.avg_price)),
+            last_read: (desk.position_summary()).is_some_and(|summary| summary.last_read),
+            flat: desk.account().is_flat(),
             working_orders: desk
                 .working_orders()
                 .iter()
@@ -147,6 +148,9 @@ struct SessionRevisionKey {
     symbol: String,
     replay: Option<ReplayRevisionKey>,
     position: Option<(&'static str, rust_decimal::Decimal, rust_decimal::Decimal)>,
+    last_read: bool,
+    /// With no position: flat, or one the broker lists and did not read.
+    flat: bool,
     working_orders: Vec<OrderRevisionKey>,
     closed_trades: usize,
     selected_trade_row: Option<usize>,
@@ -283,7 +287,7 @@ fn tab_paper_snapshot(tab_id: u64, tab: &dyn SessionTab) -> TabPaperSnapshot {
             .and_then(|strategy| strategy.validate().err())
             .map(|error| error.advice().to_owned()),
         ruler_ticks: desk.ruler_ticks(),
-        tick_size: canonical_decimal(account.tick_size()),
+        tick_size: canonical_decimal(account.tick()),
         risk_state: risk_state.code().to_owned(),
         risk_quantity: risk_state.derived_quantity().map(canonical_decimal),
         risk_amount: risk_amount
@@ -307,6 +311,7 @@ fn tab_paper_snapshot(tab_id: u64, tab: &dyn SessionTab) -> TabPaperSnapshot {
             .map(closed_trade_snapshot)
             .collect(),
         closed_trade_count: wire_usize(trades.len()),
+        closed_position_count: Some(wire_usize(account.session_position_count())),
         closed_trades_truncated: trade_page_start > 0,
         closed_trades_page_start: wire_usize(trade_page_start),
         selected_trade_row: desk.selected_trade_index().map(wire_usize),
@@ -331,6 +336,7 @@ fn position_snapshot(summary: PositionSummary) -> PaperPositionSnapshot {
         stop_loss: summary.stop_loss.map(canonical_decimal),
         take_profit: summary.take_profit.map(canonical_decimal),
         laddered: summary.laddered,
+        last_read: summary.last_read,
     }
 }
 

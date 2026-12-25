@@ -3,7 +3,5 @@
 
 pub(crate) mod levels_tab;
 
-pub(super) use levels_tab::{draw_levels_tab, remember_drawing_color};
-
 #[cfg(test)]
 mod tests;

@@ -34,18 +34,18 @@ fn automatic_default_and_legacy_file_have_distinct_ownership_after_real_reload()
         colors(&config, &ResolvedTheme::default())
     );
     assert!(
-        look.apply_named_preset_with("default", &mut config, false, &authored.orderflow)
+        look.apply_named_preset_with("mini index regions", &mut config, &authored.orderflow)
             .unwrap()
     );
     assert_eq!(config.palette, PaletteChoice::Snapshot(authored.orderflow));
     assert!(
         !look
-            .apply_named_preset_with("default", &mut config, false, &authored.orderflow)
+            .apply_named_preset_with("mini index regions", &mut config, &authored.orderflow)
             .unwrap()
     );
     look.reload(bubble_presets::load_from(Some(path.clone())), &mut config);
     assert_eq!(config.palette, PaletteChoice::Snapshot(authored.orderflow));
-    std::fs::write(&path, "active = 'default'\n[[presets]]\nname = 'default'\n").unwrap();
+    std::fs::write(&path, "active = 'old'\n[[presets]]\nname = 'old'\n").unwrap();
     let mut legacy = HeatmapConfig::default();
     let _ = BubbleLook::open(bubble_presets::load_from(Some(path)), &mut legacy);
     assert_eq!(legacy.palette, PaletteChoice::legacy());
@@ -53,11 +53,11 @@ fn automatic_default_and_legacy_file_have_distinct_ownership_after_real_reload()
         colors(&legacy, &authored),
         colors(&legacy, &ResolvedTheme::default())
     );
-    // Authored shipped RGB is never normalized away.
+    // Authored RGB is never normalized away.
+    let text = "[[presets]]\nname = 'own'\n[presets.bubbles]\nfront_color = [255, 246, 205]\n";
+    let own = bubble_presets::parse(text).unwrap();
     assert_eq!(
-        bubble_presets::embedded()
-            .get("consumption focus")
-            .map(|p| p.bubbles.front_color),
+        own.get("own").map(|p| p.bubbles.front_color),
         Some(Some([255, 246, 205]))
     );
 }
@@ -193,13 +193,7 @@ fn shipped_feed_declared_looks_inherit_authored_and_manual_selection_captures_it
         assert_eq!(settings.look.name, expected);
         assert_eq!(settings.look.palette, PaletteChoice::Inherited);
     }
-    for name in [
-        "Crypto default",
-        "Binance BTC Spot spheres",
-        "Binance BTC perpetual spheres",
-        "live lane pie",
-        "mini index regions",
-    ] {
+    for name in ["Crypto default", "mini index regions"] {
         let mut config = HeatmapConfig::default();
         let mut look =
             BubbleLook::open((presets.clone(), PresetSource::Embedded, None), &mut config);
@@ -207,7 +201,7 @@ fn shipped_feed_declared_looks_inherit_authored_and_manual_selection_captures_it
         assert_eq!(config.palette, PaletteChoice::Inherited, "{name}");
         assert_eq!(colors(&config, &authored), [0, 119, 82], "{name}");
         assert!(
-            look.apply_named_preset_with(name, &mut config, true, &authored.orderflow)
+            look.apply_named_preset_with(name, &mut config, &authored.orderflow)
                 .unwrap()
         );
         assert_eq!(

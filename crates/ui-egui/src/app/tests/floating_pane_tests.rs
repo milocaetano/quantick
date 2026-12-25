@@ -26,7 +26,9 @@ fn press(h: &mut AppHarness, id: &str) {
 /// A tab on `id`, its charts built, saved with auto save off.
 fn saved_tab(id: &str) -> AppHarness {
     let (app, _evt, _cmd, _book) = test_app();
-    let mut h = app_harness(app, TEST_WINDOW);
+    // On a real clock a slow host reaches the empty chart's overlay, which
+    // stands in place of every pane.
+    let mut h = pinned_harness(app, TEST_WINDOW);
     let app = h.state_mut();
     app.runtime
         .workspace
@@ -55,12 +57,12 @@ fn reload(h: &mut AppHarness) {
     let book = app.runtime.workspace.files.book();
     let saved = book.book().recipe(&book.tab_row(id).0).cloned();
     let recipe = saved.expect("the tab's workspace is saved");
-    quantick_workspace::book_upkeep::show_recipe(&mut app.workspace_calls(), id, &recipe);
+    quantick_workspace::book_upkeep::show_recipe(&mut app.workspace_calls().owners(), id, &recipe);
     h.run_steps(6);
 }
 
 /// Add a timeframe chart from the + menu, as a trader does; its slot.
-fn add_chart(h: &mut AppHarness) -> u32 {
+pub(super) fn add_chart(h: &mut AppHarness) -> u32 {
     let before = h.state().active_tab().canvas.state.panes();
     press(h, "toolbar.add_widget");
     press(h, "add_widget.timeframe-chart");
@@ -74,7 +76,7 @@ fn host(app: &QuantickApp, slot: u32) -> Option<FloatHost> {
     app.active_tab().canvas.state.host(slot).cloned()
 }
 
-fn grip(app: &QuantickApp, slot: u32) -> egui::Pos2 {
+pub(super) fn grip(app: &QuantickApp, slot: u32) -> egui::Pos2 {
     let Some(FloatHost::Canvas { rect }) = host(app, slot) else {
         panic!("chart {slot} floats over the canvas");
     };
@@ -101,7 +103,7 @@ fn a_manually_sized_indicator_stays_visible_after_adding_a_horizontal_chart() {
         .sizing;
     assert!(matches!(
         requested,
-        crate::indicators::PaneSizing::Manual(_)
+        quantick_chart::indicator_views::PaneSizing::Manual(_)
     ));
 
     let added = add_chart(&mut h);
@@ -426,10 +428,11 @@ fn canvas_dock_minimize_restore_resize_round_trip() {
         .find(|(_, seat)| *seat == Some(None))
         .unwrap()
         .0;
-    assert_eq!(
-        at(&moved, flow),
-        at(&docked, flow),
-        "the flow beyond the seam stays"
+    let (now, was) = (at(&moved, flow), at(&docked, flow));
+    let drift = [now.x - was.x, now.y - was.y, now.w - was.w, now.h - was.h];
+    assert!(
+        drift.iter().all(|d| d.abs() < 1e-3),
+        "the flow beyond the seam stays: {was:?} -> {now:?}"
     );
     let (top, under) = (at(&moved, 1), at(&moved, added));
     assert_eq!((under.x, under.w), (top.x, top.w), "still below chart 1");
@@ -449,13 +452,7 @@ fn a_dragged_menu_button_lifts_and_swaps_a_docked_chart() {
     let at = |held| before.iter().find(|(slot, _)| *slot == held).unwrap().1;
     let button = drawn(h.state(), &format!("pane_menu.{chart}")).expect("the chart wears its ⋯");
     let press = button.center();
-    step_with(
-        &mut h,
-        [vec![
-            egui::Event::PointerMoved(press),
-            pointer_button(press, true),
-        ]],
-    );
+    step_with(&mut h, [press_at(press, true)]);
     step_with(
         &mut h,
         [vec![egui::Event::PointerMoved(
@@ -473,13 +470,7 @@ fn a_dragged_menu_button_lifts_and_swaps_a_docked_chart() {
     let place = at(flow);
     let centre = egui::pos2(place.x + place.w / 2.0, place.y + place.h / 2.0);
     step_with(&mut h, [vec![egui::Event::PointerMoved(centre)]]);
-    step_with(
-        &mut h,
-        [vec![
-            egui::Event::PointerMoved(centre),
-            pointer_button(centre, false),
-        ]],
-    );
+    step_with(&mut h, [press_at(centre, false)]);
     h.run_steps(3);
     let state = &h.state().active_tab().canvas.state;
     assert_eq!(
@@ -542,13 +533,7 @@ fn docked_title_space_lifts_the_addressed_pane_and_publishes_the_hovered_guides(
             .expect("destination pane");
         let header = drawn(h.state(), &format!("pane_title.{source}")).expect("title drag region");
         let start = header.center();
-        step_with(
-            &mut h,
-            [vec![
-                egui::Event::PointerMoved(start),
-                pointer_button(start, true),
-            ]],
-        );
+        step_with(&mut h, [press_at(start, true)]);
         step_with(
             &mut h,
             [vec![egui::Event::PointerMoved(

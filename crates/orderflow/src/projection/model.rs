@@ -148,13 +148,16 @@ pub struct HeatmapCell {
     /// Normalized top and bottom positions.
     pub y0: f64,
     pub y1: f64,
-    /// Gamma-adjusted colour-ramp position.
+    /// Colour-ramp position of the band's largest base level on the book's
+    /// [`HeatScale`](super::HeatScale) in force when the band began; at
+    /// least the presence band whenever `quantity` is positive.
     pub intensity: f32,
     /// Final alpha after applying configured opacity.
     pub alpha: f32,
-    /// The live book carried past its last confirmation to the lane's live
-    /// edge ([`BookCarry`](super::BookCarry)), not depth observed over this
-    /// stretch; drawn dimmer ([`CARRIED_BOOK_ALPHA`](super::CARRIED_BOOK_ALPHA)).
+    /// The live book carried past its last update to the lane's live edge
+    /// ([`BookCarry`](super::BookCarry)): no update changed the level over
+    /// this stretch, so it is drawn as the level stands. Also a band standing
+    /// in for a read still on its way ([`Self::carried_over`]), drawn fainter.
     pub carried: bool,
     /// Quantity is a duration-weighted mean over this displayed interval.
     pub time_averaged: bool,
@@ -170,6 +173,23 @@ pub struct HeatmapCell {
     /// `x0` and `x1` both stand at a lane edge; [`FlowCellHit::from_cell`]
     /// reports it on the lane. `None` for every other cell.
     pub lead_span: Option<(f64, f64)>,
+}
+
+impl HeatmapCell {
+    /// This band standing in over `x0..x1` for a read still on its way:
+    /// marked carried and fainter
+    /// ([`CARRIED_BOOK_ALPHA`](super::CARRIED_BOOK_ALPHA)). Never applied to
+    /// its own answer, which would fade it twice.
+    #[must_use]
+    pub fn carried_over(&self, (x0, x1): (f64, f64)) -> Self {
+        Self {
+            x0,
+            x1,
+            carried: true,
+            alpha: self.alpha * super::CARRIED_BOOK_ALPHA,
+            ..self.clone()
+        }
+    }
 }
 
 /// One aggressive execution ready for circles, footprint cells or tooltips.
@@ -241,11 +261,13 @@ pub struct LiquidityEventPrimitive {
     pub price_bucket: Decimal,
     /// Exchange timestamp of the before/after observation.
     pub timestamp_ms: i64,
-    /// Displayed quantity immediately before the reduction.
+    /// Opening quantity of the run held before the reduction, not the live depth: the
+    /// run's total may have drifted up to 10% (churn band) since it opened, so `before`
+    /// and `removed` carry that tolerance and reductions under 10% are not events.
     pub before: Decimal,
     /// Displayed quantity immediately after the reduction.
     pub after: Decimal,
-    /// Exact factual reduction.
+    /// `before - after`, within the same band.
     pub removed: Decimal,
     /// `[0,1]` reduction fraction relative to `before`.
     pub fraction: f32,
@@ -270,6 +292,11 @@ pub struct LiquidityEventPrimitive {
 /// Exported so a renderer's label table matches on it, not on the literal.
 pub const BEFORE_CAPTURE: &str = "book_unavailable_before_capture";
 
+/// Reason for the stretch whose book was recorded and then evicted by
+/// retention or a cap ([`LiquidityHistory::book_eviction`](crate::LiquidityHistory::book_eviction)):
+/// history beyond retention, never an empty book.
+pub const HISTORY_EVICTED: &str = "book_evicted_beyond_retention";
+
 /// Reason for the stretch of a held tape whose book has not been read yet: a
 /// drag outran the published blocks. Unknown, never an empty book.
 pub const BOOK_PENDING: &str = "book_pending_for_held_tape";
@@ -280,9 +307,8 @@ pub const BOOK_PENDING: &str = "book_pending_for_held_tape";
 /// not read this far out. Never an empty book.
 pub const BOOK_BEYOND_LEAD: &str = "book_not_read_beyond_tape_lead";
 
-/// Reason for the inset past NOW while the live tape's current book is no
-/// longer current ([`book_is_current`](crate::projection::book_is_current)):
-/// there is no book to preview there, and a stale one is never carried.
+/// Reason for the stretch of a held tape past the book it read: the book
+/// went on, and the tape shows none there until it reads again.
 pub const BOOK_NOT_CURRENT: &str = "book_not_current_past_now";
 
 /// A visible interval that must not be filled or connected.
@@ -305,16 +331,18 @@ pub struct GapPrimitive {
 }
 
 impl GapPrimitive {
-    /// Whether this is the leading stretch that predates local capture, as
-    /// opposed to a discontinuity inside covered time.
+    /// Whether this is the leading stretch with no kept book — before local
+    /// capture, or evicted by retention — as opposed to a discontinuity
+    /// inside covered time.
     #[must_use]
     pub fn precedes_capture(&self) -> bool {
-        self.reason == BEFORE_CAPTURE
+        self.reason == BEFORE_CAPTURE || self.reason == HISTORY_EVICTED
     }
 
-    /// Whether the painter marks only this gap's capture boundary, as it
-    /// marks the stretch before capture across the chart; in a native tape's
-    /// inset the stretch is filled, or it would read as an empty book.
+    /// Whether this gap has no left boundary to mark: the stretch with no
+    /// kept book across the chart begins at the viewport, not at a moment
+    /// coverage ended. It is filled like any gap, so it never reads as an
+    /// empty book; in a native tape's inset it keeps both boundaries.
     #[must_use]
     pub fn marks_boundary_only(&self) -> bool {
         self.precedes_capture() && self.lead_span.is_none()
@@ -324,6 +352,9 @@ impl GapPrimitive {
 /// Complete pure output for one chart frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeatmapProjection {
+    /// The heat profile the bands were ranked in, whose ramp paints them;
+    /// `None` leaves it to the painter's settings.
+    pub heat_profile: Option<crate::heat_profile::HeatProfile>,
     /// Whether the feature was enabled in sanitized configuration.
     pub enabled: bool,
     /// Exact quantity the trader's own display floor
@@ -338,7 +369,12 @@ pub struct HeatmapProjection {
     /// Visible heatmap rectangles.
     ///
     /// Shared: rebuilt on the projection cadence, the frame around it per frame.
+    /// The sealed bars' bands are in [`tiles`](Self::tiles): read both, placed,
+    /// through [`Self::heat_cells`].
     pub cells: Arc<Vec<HeatmapCell>>,
+    /// The sealed bars' bands, one tile a bar, placed by the painter
+    /// ([`super::HeatTile`]).
+    pub tiles: Arc<Vec<super::HeatTile>>,
     pub aggressions: Vec<AggressionPrimitive>,
     /// Native tape facts before the user floor, for exact pending handoff.
     pub tape_facts: Option<Arc<TapeFacts>>,
@@ -349,50 +385,96 @@ pub struct HeatmapProjection {
     /// so the biggest paints on top.
     pub volume_dots: bool,
     /// Visible factual displayed-liquidity reductions.
-    pub liquidity_events: Vec<LiquidityEventPrimitive>,
+    pub liquidity_events: FrameEvents,
     /// Visible continuity gaps. Shared for the reason [`cells`](Self::cells) is.
     pub gaps: Arc<Vec<GapPrimitive>>,
     /// The tape's best bid and best ask as stepped lines
     /// ([`super::project_bbo_paths`]), set by the engine on a live tape;
     /// empty while their switch is off or the tape is held.
     pub bbo_lines: Arc<Vec<super::BboPath>>,
-    /// The one book every current row ([`HeatmapCell::current_book`]) was
-    /// read from, so a reader checks their freshness once, in O(1)
-    /// ([`super::book_is_current`]); `None` when the frame read none.
+    /// The synchronized book the lane was drawn from, with its last stamp:
+    /// what a pane counts the book's age from
+    /// ([`super::book_age_caption`]). `None` when the frame read none.
     pub current_book: Option<BookSource>,
     /// Normalized x the live edge has reached inside the lane, and the signal
     /// that this frame has a lane at all. `None` when it follows no live edge.
     pub live_now_x: Option<f64>,
+    /// The lane's `(start, end)` market time its cells, gaps and reductions
+    /// were placed on, which a painter maps onto the tape's clock
+    /// ([`MarketTransform`](super::MarketTransform)); `None` keeps them where they are.
+    pub lane_ms: Option<(i64, i64)>,
+    /// The forming bar's slot `(start, end)` market time its reductions were
+    /// placed on while it stretches to the live edge, which a painter
+    /// stretches to the clock it paints
+    /// ([`MarketTransform`](super::MarketTransform)); `None` when it does not.
+    pub forming_ms: Option<(i64, i64)>,
+    /// The price window its rows, gaps, reductions and best bid and ask were
+    /// placed on, which a painter maps onto the axis it paints now
+    /// ([`MarketTransform`](super::MarketTransform)); `None` keeps them where they are.
+    pub price_window: Option<PriceWindow>,
     /// Exact visual grouping resolved for this frame.
     pub effective_grouping: EffectiveGrouping,
-    /// Quantity that maps to full cell intensity.
-    pub liquidity_reference: Decimal,
     /// Quantity that maps to full aggression size for a single-print bubble.
     pub aggression_reference: Decimal,
     /// Quantity that maps to full size for a closed-bar summary. Equal to
     /// [`aggression_reference`](Self::aggression_reference) whenever nothing
     /// is summarized, which is when both regions share one size scale.
     pub summary_reference: Decimal,
+    /// The tape's book past its share of the cell cap: the longest column of
+    /// market time its runs were merged in, each row showing its largest size
+    /// there. Rows read off the screen count. `None` when no run was merged;
+    /// rows left out are in [`dropped_cells`](Self::dropped_cells) alone.
+    pub heat_column_ms: Option<i64>,
     /// Cells omitted by the configured primitive cap.
     pub dropped_cells: usize,
     /// Aggressions omitted by the configured primitive cap.
     pub folded_aggressions: usize,
     /// Liquidity events omitted by the visible-cell safety cap.
     pub dropped_liquidity_events: usize,
+    /// The live tape marks this frame leaves to its sealed tape cells
+    /// ([`tape_facts`](Self::tape_facts)), which the painter places itself;
+    /// `None` while [`aggressions`](Self::aggressions) carries them.
+    pub unbuilt_live_marks: Option<UnbuiltMarks>,
 }
 
 /// Exact native dots and their retention horizon across an asynchronous swap.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Equal when the facts are: the [`carry`](Self::carry) is the worker's
+/// bookkeeping for its next pass, and a painter's frame never holds one.
+#[derive(Debug, Clone, Default)]
 pub struct TapeFacts {
-    pub clusters: Vec<crate::interaction::AggressionCluster>,
+    pub clusters: super::NativeCells,
     pub evicted_through_ms: Option<i64>,
     pub floored_quantity: Decimal,
     /// First recorded native window per recent UTC date, not the visible front.
     pub opening_bursts: Vec<i64>,
     /// The display floor the frame's marks were cut at.
-    pub floor: Decimal,
+    pub floor: crate::config::DisplayFloor,
     /// The cells a painter may keep from an earlier frame; `None` rereads all.
     pub seal: Option<super::TapeSeal>,
+    /// What the next live pass needs to continue this tape exactly, depth
+    /// evidence included; `None` folds the whole tape again.
+    pub carry: Option<Arc<super::TapeCarry>>,
+}
+
+impl PartialEq for TapeFacts {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            clusters,
+            evicted_through_ms,
+            floored_quantity,
+            opening_bursts,
+            floor,
+            seal,
+            carry: _,
+        } = self;
+        *clusters == other.clusters
+            && *evicted_through_ms == other.evicted_through_ms
+            && *floored_quantity == other.floored_quantity
+            && *opening_bursts == other.opening_bursts
+            && *floor == other.floor
+            && *seal == other.seal
+    }
 }
 
 impl HeatmapProjection {
@@ -410,25 +492,31 @@ impl HeatmapProjection {
     /// Not `cfg(test)`: those tests live in the crate that links this one.
     pub fn empty(enabled: bool, effective_grouping: EffectiveGrouping) -> Self {
         Self {
+            heat_profile: None,
             enabled,
             summarized: false,
             floored_quantity: Decimal::ZERO,
             cells: Arc::new(Vec::new()),
+            tiles: Arc::new(Vec::new()),
             aggressions: Vec::new(),
             tape_facts: None,
             volume_dots: false,
-            liquidity_events: Vec::new(),
+            liquidity_events: FrameEvents::default(),
             gaps: Arc::new(Vec::new()),
             bbo_lines: Arc::new(Vec::new()),
             current_book: None,
             live_now_x: None,
+            lane_ms: None,
+            forming_ms: None,
+            price_window: None,
             effective_grouping,
-            liquidity_reference: Decimal::ZERO,
             aggression_reference: Decimal::ZERO,
             summary_reference: Decimal::ZERO,
+            heat_column_ms: None,
             dropped_cells: 0,
             folded_aggressions: 0,
             dropped_liquidity_events: 0,
+            unbuilt_live_marks: None,
         }
     }
 }
@@ -448,12 +536,19 @@ pub struct SettledProjection {
     pub volume_dots: bool,
     pub enabled: bool,
     pub cells: Arc<Vec<HeatmapCell>>,
+    /// The sealed bars' bands ([`HeatmapProjection::tiles`]).
+    pub tiles: Arc<Vec<super::HeatTile>>,
     /// Bubbles of the bars that are done.
     pub aggressions: Vec<AggressionPrimitive>,
-    pub liquidity_events: Vec<LiquidityEventPrimitive>,
+    /// Shared with every frame built on this half ([`FrameEvents`]).
+    pub liquidity_events: Arc<Vec<LiquidityEventPrimitive>>,
     pub gaps: Arc<Vec<GapPrimitive>>,
     pub effective_grouping: EffectiveGrouping,
-    pub liquidity_reference: Decimal,
+    /// The scale in force at the newest book
+    /// ([`LiquidityHistory::heat_scale_at`](crate::history::LiquidityHistory::heat_scale_at));
+    /// each band colours on the one in force when it began, on both halves.
+    /// `None` when no book was measured.
+    pub heat_scale: Option<super::HeatScale>,
     pub aggression_reference: Decimal,
     pub summary_reference: Decimal,
     pub dropped_cells: usize,
@@ -471,7 +566,131 @@ pub struct SettledProjection {
     ///
     /// Handed over rather than matched: the prints that could account for them
     /// are the ones the live half rebuilds.
-    pub live_events: Vec<LiquidityEvent>,
+    pub live_events: HandedReductions,
+    /// Those of [`live_events`](Self::live_events) drawn even when no print
+    /// matches them.
+    pub live_unmatched: HandedReductions,
+    /// [`live_events`](Self::live_events) holds every reduction up to and
+    /// including this instant; the live half sweeps the book after it itself,
+    /// so a reduction never waits for this half's cadence.
+    pub live_events_through_ms: Option<i64>,
+    /// Whether [`live_events`](Self::live_events) starts at
+    /// [`live_from_ms`](Self::live_from_ms): not while the open bar's book is
+    /// still being read.
+    pub live_events_whole: bool,
+}
+
+/// Reductions a [`HandedReductions`] chunk holds at most.
+const HANDED_CHUNK: usize = 4_096;
+
+/// Reductions in time order, held in shared chunks: a half that keeps the
+/// ones it was handed before copies none of them.
+#[derive(Debug, Clone, Default)]
+pub struct HandedReductions {
+    /// None is empty.
+    chunks: Vec<Arc<Vec<LiquidityEvent>>>,
+}
+
+impl PartialEq for HandedReductions {
+    fn eq(&self, other: &Self) -> bool {
+        self.iter().eq(other.iter())
+    }
+}
+
+impl From<Vec<LiquidityEvent>> for HandedReductions {
+    fn from(events: Vec<LiquidityEvent>) -> Self {
+        let mut handed = Self::default();
+        handed.extend(events);
+        handed
+    }
+}
+
+impl HandedReductions {
+    pub fn iter(&self) -> impl Iterator<Item = &LiquidityEvent> {
+        self.chunks.iter().flat_map(|chunk| chunk.iter())
+    }
+
+    /// Chunks whose newest reduction `gone` accepts: they come first.
+    fn chunks_while(&self, gone: impl Fn(i64) -> bool) -> usize {
+        self.chunks
+            .partition_point(|chunk| chunk.last().is_none_or(|event| gone(event.timestamp_ms)))
+    }
+
+    /// The reductions at or after `from_ms`.
+    #[must_use]
+    pub(crate) fn since(&self, from_ms: i64) -> Vec<LiquidityEvent> {
+        self.iter_since(from_ms).cloned().collect()
+    }
+
+    /// [`Self::since`], copying none.
+    pub(crate) fn iter_since(&self, from_ms: i64) -> impl Iterator<Item = &LiquidityEvent> {
+        let first = self.chunks_while(|time_ms| time_ms < from_ms);
+        self.chunks[first..].iter().flat_map(move |chunk| {
+            let skip = chunk.partition_point(|event| event.timestamp_ms < from_ms);
+            chunk[skip..].iter()
+        })
+    }
+
+    /// Add `events`, which follow every reduction held, in time order.
+    pub(crate) fn extend(&mut self, events: Vec<LiquidityEvent>) {
+        let mut events = events.into_iter();
+        if let Some(last) = self.chunks.last_mut()
+            && last.len() < HANDED_CHUNK
+            && events.len() > 0
+        {
+            let room = HANDED_CHUNK - last.len();
+            Arc::make_mut(last).extend(events.by_ref().take(room));
+        }
+        while events.len() > 0 {
+            let chunk = events.by_ref().take(HANDED_CHUNK).collect();
+            self.chunks.push(Arc::new(chunk));
+        }
+    }
+
+    /// Forget the reductions at or before `after_ms`.
+    pub(crate) fn drop_through(&mut self, after_ms: i64) {
+        let gone = self.chunks_while(|time_ms| time_ms <= after_ms);
+        self.chunks.drain(..gone);
+        if let Some(first) = self.chunks.first_mut() {
+            let cut = first.partition_point(|event| event.timestamp_ms <= after_ms);
+            if cut > 0 {
+                Arc::make_mut(first).drain(..cut);
+            }
+        }
+    }
+
+    /// Add `events`, which precede every reduction held, in time order.
+    pub(crate) fn prepend(&mut self, events: Vec<LiquidityEvent>) {
+        let front = events
+            .chunks(HANDED_CHUNK)
+            .map(|chunk| Arc::new(chunk.to_vec()));
+        self.chunks.splice(0..0, front);
+    }
+
+    /// The reductions in `(after_ms, through_ms]`, sharing every chunk that
+    /// lies whole inside it.
+    #[must_use]
+    pub(crate) fn between(&self, after_ms: i64, through_ms: i64) -> Self {
+        let inside = |time_ms: i64| time_ms > after_ms && time_ms <= through_ms;
+        let first = self.chunks_while(|time_ms| time_ms <= after_ms);
+        let mut chunks = Vec::new();
+        for chunk in &self.chunks[first..] {
+            let from = chunk.partition_point(|event| event.timestamp_ms <= after_ms);
+            let to = chunk.partition_point(|event| event.timestamp_ms <= through_ms);
+            match (from, to) {
+                (0, to) if to == chunk.len() => chunks.push(Arc::clone(chunk)),
+                (from, to) if from < to => chunks.push(Arc::new(chunk[from..to].to_vec())),
+                _ => {}
+            }
+            if chunk
+                .last()
+                .is_some_and(|event| !inside(event.timestamp_ms))
+            {
+                break;
+            }
+        }
+        Self { chunks }
+    }
 }
 
 /// The marks of the part of the chart that is still moving.
@@ -495,10 +714,15 @@ pub struct LiveMarks {
     pub cells: Vec<HeatmapCell>,
     /// The coverage gaps inside the tape's lead (`lane_heat::lead_gaps`).
     pub gaps: Vec<GapPrimitive>,
-    /// Tape bands the visible-cell cap left out.
+    /// Tape bands the visible-cell cap merged or left out.
     pub dropped_cells: usize,
+    /// [`HeatmapProjection::heat_column_ms`].
+    pub heat_column_ms: Option<i64>,
     /// The book the current rows among [`cells`](Self::cells) were read from.
     pub current_book: Option<BookSource>,
+    /// The tape marks this half left to its native cells
+    /// ([`HeatmapProjection::unbuilt_live_marks`]).
+    pub unbuilt: Option<UnbuiltMarks>,
 }
 
 impl SettledProjection {
@@ -509,18 +733,22 @@ impl SettledProjection {
             volume_dots: false,
             floored_quantity: Decimal::ZERO,
             cells: Arc::new(Vec::new()),
+            tiles: Arc::new(Vec::new()),
             aggressions: Vec::new(),
-            liquidity_events: Vec::new(),
+            liquidity_events: Arc::new(Vec::new()),
             gaps: Arc::new(Vec::new()),
             effective_grouping,
-            liquidity_reference: Decimal::ZERO,
+            heat_scale: None,
             aggression_reference: Decimal::ZERO,
             summary_reference: Decimal::ZERO,
             dropped_cells: 0,
             folded_aggressions: 0,
             dropped_liquidity_events: 0,
             live_from_ms: None,
-            live_events: Vec::new(),
+            live_events: HandedReductions::default(),
+            live_unmatched: HandedReductions::default(),
+            live_events_through_ms: None,
+            live_events_whole: true,
         }
     }
 
@@ -531,26 +759,26 @@ impl SettledProjection {
     /// zooming the candles out empty the tape.
     #[must_use]
     pub fn with_live(&self, live: LiveMarks, config: &HeatmapConfig) -> HeatmapProjection {
-        let _ = config;
         let folded_aggressions = self.folded_aggressions + live.folded_aggressions;
-        let mut aggressions = Vec::with_capacity(self.aggressions.len() + live.aggressions.len());
-        aggressions.extend(self.aggressions.iter().cloned());
-        aggressions.extend(live.aggressions);
         // Folded first, then ordered by time, so a chart over the budget stacks its
-        // bubbles the same way as one under it.
-        aggressions.sort_by(|a, b| {
-            a.first_timestamp_ms
-                .cmp(&b.first_timestamp_ms)
-                .then_with(|| a.last_timestamp_ms.cmp(&b.last_timestamp_ms))
-                .then_with(|| a.live.cmp(&b.live))
-                .then_with(|| a.price_bucket.cmp(&b.price_bucket))
-                .then_with(|| a.agg_id.cmp(&b.agg_id))
-        });
-        // Dots overlap by design, so the smallest paints first and the biggest
-        // stays on top; a tie keeps the time order above.
-        if self.volume_dots {
-            aggressions.sort_by_key(|mark| mark.quantity);
+        // bubbles the same way as one under it; dots, smallest first. This half
+        // was put in that order when it was built (`order_marks`), so only the
+        // live half is sorted here and the two runs are merged, ties to this
+        // half: the order one stable sort of both, this half first, gives.
+        let mut live_marks = live.aggressions;
+        order_marks(&mut live_marks, self.volume_dots);
+        let mut aggressions = Vec::with_capacity(self.aggressions.len() + live_marks.len());
+        let mut settled = self.aggressions.iter().peekable();
+        let mut live_marks = live_marks.into_iter().peekable();
+        while let (Some(left), Some(right)) = (settled.peek(), live_marks.peek()) {
+            if mark_order(right, left, self.volume_dots).is_lt() {
+                aggressions.extend(live_marks.next());
+            } else {
+                aggressions.extend(settled.next().cloned());
+            }
         }
+        aggressions.extend(settled.cloned());
+        aggressions.extend(live_marks);
 
         // The display switches are not applied here: the projection is the observed
         // fact several surfaces read (bubbles, consumption carve, the live strip's
@@ -558,16 +786,25 @@ impl SettledProjection {
 
         // Both halves capped themselves; the join is capped again so the markers a
         // frame draws stay inside one budget rather than one per half.
-        let mut liquidity_events = self.liquidity_events.clone();
-        liquidity_events.extend(live.liquidity_events);
+        let joined = self.liquidity_events.len() + live.liquidity_events.len();
         let dropped_liquidity_events = self.dropped_liquidity_events
             + live.dropped_liquidity_events
-            + liquidity_events
-                .len()
-                .saturating_sub(config.max_visible_cells);
-        cap_events(&mut liquidity_events, config.max_visible_cells);
+            + joined.saturating_sub(config.max_visible_cells);
+        let liquidity_events = if joined <= config.max_visible_cells {
+            FrameEvents {
+                settled: Arc::clone(&self.liquidity_events),
+                live: live.liquidity_events,
+            }
+        } else {
+            let mut events = Vec::with_capacity(joined);
+            events.extend(self.liquidity_events.iter().cloned());
+            events.extend(live.liquidity_events);
+            cap_events(&mut events, config.max_visible_cells);
+            FrameEvents::from(events)
+        };
 
         HeatmapProjection {
+            heat_profile: Some(config.heat_profile),
             enabled: self.enabled,
             summarized: self.summarized,
             floored_quantity: self.floored_quantity + live.floored_quantity,
@@ -578,6 +815,7 @@ impl SettledProjection {
             } else {
                 Arc::new(self.cells.iter().cloned().chain(live.cells).collect())
             },
+            tiles: Arc::clone(&self.tiles),
             aggressions,
             tape_facts: live.tape_facts,
             volume_dots: self.volume_dots,
@@ -590,26 +828,246 @@ impl SettledProjection {
             bbo_lines: Arc::new(Vec::new()),
             current_book: live.current_book,
             live_now_x: live.live_now_x,
+            lane_ms: None,
+            forming_ms: None,
+            price_window: None,
             effective_grouping: self.effective_grouping,
-            liquidity_reference: self.liquidity_reference,
             aggression_reference: self.aggression_reference,
             summary_reference: self.summary_reference,
+            heat_column_ms: live.heat_column_ms,
             dropped_cells: self.dropped_cells + live.dropped_cells,
             folded_aggressions,
             dropped_liquidity_events,
+            unbuilt_live_marks: live.unbuilt,
         }
     }
+}
+
+/// A frame's reductions: the settled half's, shared by every frame built on
+/// that half instead of copied into each, then the live half's. Read as one
+/// list, in that order.
+#[derive(Debug, Clone, Default)]
+pub struct FrameEvents {
+    settled: Arc<Vec<LiquidityEventPrimitive>>,
+    live: Vec<LiquidityEventPrimitive>,
+}
+
+impl FrameEvents {
+    pub fn iter(&self) -> impl Iterator<Item = &LiquidityEventPrimitive> {
+        self.settled.iter().chain(&self.live)
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.settled.len() + self.live.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl From<Vec<LiquidityEventPrimitive>> for FrameEvents {
+    fn from(live: Vec<LiquidityEventPrimitive>) -> Self {
+        Self {
+            settled: Arc::default(),
+            live,
+        }
+    }
+}
+
+impl<'a> IntoIterator for &'a FrameEvents {
+    type Item = &'a LiquidityEventPrimitive;
+    type IntoIter = std::iter::Chain<
+        std::slice::Iter<'a, LiquidityEventPrimitive>,
+        std::slice::Iter<'a, LiquidityEventPrimitive>,
+    >;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.settled.iter().chain(self.live.iter())
+    }
+}
+
+impl std::ops::Index<usize> for FrameEvents {
+    type Output = LiquidityEventPrimitive;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        match index.checked_sub(self.settled.len()) {
+            None => &self.settled[index],
+            Some(live) => &self.live[live],
+        }
+    }
+}
+
+impl PartialEq for FrameEvents {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && self.iter().eq(other.iter())
+    }
+}
+
+impl PartialEq<Vec<LiquidityEventPrimitive>> for FrameEvents {
+    fn eq(&self, other: &Vec<LiquidityEventPrimitive>) -> bool {
+        self.len() == other.len() && self.iter().eq(other.iter())
+    }
+}
+
+/// What a frame's readers ask of the live marks it left unbuilt
+/// ([`HeatmapProjection::unbuilt_live_marks`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UnbuiltMarks {
+    /// How many live marks the frame would carry.
+    pub count: usize,
+    /// Where they traded, `(low, high)`: [`super::tape_price_range`] of them.
+    pub price_range: Option<(f64, f64)>,
+}
+
+impl HeatmapProjection {
+    /// The marks the frame carries, live marks it left unbuilt included.
+    #[must_use]
+    pub fn mark_count(&self) -> usize {
+        self.aggressions.len() + self.unbuilt_live_marks.map_or(0, |unbuilt| unbuilt.count)
+    }
+
+    /// Where the frame's live marks traded, `(low, high)`, built or not.
+    #[must_use]
+    pub fn live_price_range(&self) -> Option<(f64, f64)> {
+        match self.unbuilt_live_marks {
+            Some(unbuilt) => unbuilt.price_range,
+            None => super::tape_price_range(&self.aggressions),
+        }
+    }
+}
+
+/// The order a frame paints its marks in ([`SettledProjection::with_live`]):
+/// by time (first and last print, settled before live, range, id) and, for
+/// dots, by quantity first, so the smallest paints first and the biggest stays
+/// on top.
+pub(super) fn mark_order(
+    a: &AggressionPrimitive,
+    b: &AggressionPrimitive,
+    volume_dots: bool,
+) -> std::cmp::Ordering {
+    let key = |mark: &AggressionPrimitive| {
+        mark_key(
+            mark,
+            volume_dots.then_some(mark.quantity),
+            mark.price_bucket,
+        )
+    };
+    key(a).cmp(&key(b))
+}
+
+/// [`mark_order`]'s key, its quantity (`None` without dots) and range as
+/// decimals or as [`exact_keys`].
+fn mark_key<Q: Ord>(
+    mark: &AggressionPrimitive,
+    quantity: Option<Q>,
+    bucket: Q,
+) -> (Option<Q>, i64, i64, bool, Q, u64) {
+    (
+        quantity,
+        mark.first_timestamp_ms,
+        mark.last_timestamp_ms,
+        mark.live,
+        bucket,
+        mark.agg_id,
+    )
+}
+
+/// Put one half's marks in paint order ([`mark_order`]), stably, on
+/// [`exact_keys`].
+pub(super) fn order_marks(marks: &mut Vec<AggressionPrimitive>, volume_dots: bool) {
+    let quantities = if volume_dots {
+        exact_keys(marks.iter().map(|mark| mark.quantity))
+    } else {
+        Vec::new()
+    };
+    let buckets = exact_keys(marks.iter().map(|mark| mark.price_bucket));
+    keep_ranked(marks, usize::MAX, |index, mark| {
+        mark_key(mark, volume_dots.then(|| quantities[index]), buckets[index])
+    });
+}
+
+/// Keep the `limit` items `key` ranks first, in its order. Equal keys keep
+/// their original order, as a stable sort and truncate would, but each item
+/// moves once and only the keys are sorted.
+pub(super) fn keep_ranked<T, K: Ord>(
+    items: &mut Vec<T>,
+    limit: usize,
+    key: impl Fn(usize, &T) -> K,
+) {
+    let mut keys: Vec<(K, usize)> = items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| (key(index, item), index))
+        .collect();
+    if limit < keys.len() {
+        keys.select_nth_unstable(limit);
+        keys.truncate(limit);
+    }
+    // The index makes every key distinct, so unstable is the stable order.
+    keys.sort_unstable();
+    // Reordered in place, never through a copy of the items: the rank each
+    // kept item takes, by its index, none for a dropped one.
+    let mut rank = vec![usize::MAX; items.len()];
+    for (position, &(_, index)) in keys.iter().enumerate() {
+        rank[index] = position;
+    }
+    drop(keys);
+    let mut index = 0;
+    items.retain(|_| {
+        index += 1;
+        rank[index - 1] != usize::MAX
+    });
+    rank.retain(|&position| position != usize::MAX);
+    // Each swap puts one item at its rank, so the cycles end.
+    for start in 0..rank.len() {
+        while rank[start] != start {
+            let target = rank[start];
+            items.swap(start, target);
+            rank.swap(start, target);
+        }
+    }
+}
+
+/// A decimal ranked without rescaling: as an integer on its column's
+/// largest scale, or as itself when a value of the column does not fit an
+/// `i128` there. [`exact_keys`] gives a column one variant, so the derived
+/// order is the decimals'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum DecimalKey {
+    Scaled(i128),
+    Decimal(Decimal),
+}
+
+/// `values` as [`DecimalKey`] keys, ordered as the decimals are.
+pub(super) fn exact_keys(values: impl Iterator<Item = Decimal> + Clone) -> Vec<DecimalKey> {
+    let scale = values.clone().map(|value| value.scale()).max().unwrap_or(0);
+    // Sized up front: collecting through an `Option` cannot see the length.
+    let mut scaled = Vec::with_capacity(values.size_hint().0);
+    for value in values.clone() {
+        let key = 10_i128
+            .checked_pow(scale - value.scale())
+            .and_then(|factor| factor.checked_mul(value.mantissa()));
+        match key {
+            Some(key) => scaled.push(DecimalKey::Scaled(key)),
+            None => return values.map(DecimalKey::Decimal).collect(),
+        }
+    }
+    scaled
 }
 
 /// How the safety cap ranks reductions, wherever it is applied: aligned
 /// evidence first, because it is what a bubble points at, then the biggest
 /// reduction, then time and id so the same book always yields the same markers.
-pub(super) fn event_cap_key(
+/// `removed` is the decimal or its [`DecimalKey`] key.
+pub(super) fn event_cap_key<Q: Ord>(
     evidence: LiquidityEvidence,
-    removed: Decimal,
+    removed: Q,
     timestamp_ms: i64,
     event_id: u64,
-) -> (Reverse<bool>, Reverse<Decimal>, i64, u64) {
+) -> (Reverse<bool>, Reverse<Q>, i64, u64) {
     (
         Reverse(matches!(evidence, LiquidityEvidence::AggressionAligned)),
         Reverse(removed),
@@ -623,27 +1081,15 @@ fn cap_events(events: &mut Vec<LiquidityEventPrimitive>, limit: usize) {
     if events.len() <= limit {
         return;
     }
-    events.sort_by_key(|event| {
+    let removed = exact_keys(events.iter().map(|event| event.removed));
+    keep_ranked(events, limit, |index, event| {
         event_cap_key(
             event.evidence,
-            event.removed,
+            removed[index],
             event.timestamp_ms,
             event.event_id,
         )
     });
-    events.truncate(limit);
-}
-
-/// Shared with the live strip in the chart, which normalizes its
-/// depth rows against the same reference the heatmap cells used, so one wall
-/// reads with one colour on both sides of the chart edge.
-pub fn normalized_log_intensity(quantity: Decimal, reference: Decimal, gamma: f32) -> f32 {
-    if quantity <= Decimal::ZERO || reference <= Decimal::ZERO {
-        return 0.0;
-    }
-    let ratio = (quantity / reference).to_f64().unwrap_or(0.0).max(0.0);
-    let logarithmic = ((1.0 + 9.0 * ratio).ln() / 10.0_f64.ln()).clamp(0.0, 1.0);
-    logarithmic.powf(f64::from(gamma)) as f32
 }
 
 /// Shared with the live strip's aggression histogram, which sizes its bars by

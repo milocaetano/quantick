@@ -16,7 +16,7 @@ pub enum SavedKind {
         /// error slot, never as a different indicator.
         id: String,
     },
-    /// A library script, by its menu name (`zigzag.pine`).
+    /// A library script, by its menu name (`ema.js`).
     Script {
         /// The library entry name.
         name: String,
@@ -24,13 +24,19 @@ pub enum SavedKind {
 }
 
 impl SavedKind {
-    /// The short name a prompt lists: `native.rsi` is `RSI`, `zigzag.pine`
-    /// is `zigzag`.
+    /// The short name a prompt lists: `native.rsi` is `RSI`, `ema.js` is
+    /// `ema`.
     #[must_use]
     pub fn display_name(&self) -> String {
         match self {
             Self::Native { id } => id.strip_prefix("native.").unwrap_or(id).to_uppercase(),
-            Self::Script { name } => name.strip_suffix(".pine").unwrap_or(name).to_owned(),
+            Self::Script { name } => name.strip_suffix(".js").unwrap_or(name).to_owned(),
+        }
+    }
+    /// Store a script under the name `current` gives its saved one.
+    pub fn rename_script(&mut self, current: impl Fn(&str) -> &str) {
+        if let Self::Script { name } = self {
+            *name = current(name).to_owned();
         }
     }
     /// The name the file stores: the catalog id or the library entry name.
@@ -85,7 +91,7 @@ enum CurrentKind {
         /// The catalog id.
         id: String,
     },
-    /// `script = { name = "zigzag.pine" }`
+    /// `script = { name = "ema.js" }`
     Script {
         /// The library entry name.
         name: String,

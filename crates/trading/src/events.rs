@@ -3,81 +3,9 @@
 use quantick_engine::Side;
 use rust_decimal::Decimal;
 
-use crate::order::{Order, OrderId};
+use crate::fill::Fill;
+use crate::order::{EntryKind, Order, OrderId};
 use crate::position::ClosedTrade;
-
-/// Why an exit fill happened. Persisted in the trade history, so each
-/// variant has a stable token (see [`ExitReason::as_str`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExitReason {
-    /// The protective stop was traded at or through.
-    StopLoss,
-    /// The protective limit was traded at or through.
-    TakeProfit,
-    /// The user closed or flattened at market.
-    Manual,
-    /// An opposite entry order netted against the position.
-    Reversal,
-    /// The session was reset (a replay seek rebuilds the past); the
-    /// simulator flattens at the last mark rather than pretend continuity.
-    Reset,
-}
-
-impl ExitReason {
-    /// Stable snake_case token used in the trade-history format.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::StopLoss => "stop_loss",
-            Self::TakeProfit => "take_profit",
-            Self::Manual => "manual",
-            Self::Reversal => "reversal",
-            Self::Reset => "reset",
-        }
-    }
-
-    /// Inverse of [`as_str`](Self::as_str); `None` for an unknown token.
-    #[must_use]
-    pub fn parse(token: &str) -> Option<Self> {
-        match token {
-            "stop_loss" => Some(Self::StopLoss),
-            "take_profit" => Some(Self::TakeProfit),
-            "manual" => Some(Self::Manual),
-            "reversal" => Some(Self::Reversal),
-            "reset" => Some(Self::Reset),
-            _ => None,
-        }
-    }
-}
-
-/// What a simulated execution was for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FillRole {
-    /// An entry order (market, limit or stop) met the market.
-    Entry(OrderId),
-    /// The position's protective stop fired.
-    StopLoss,
-    /// The position's protective limit fired.
-    TakeProfit,
-    /// A user-commanded market close.
-    Close,
-    /// A session reset flattened the position at the last mark. The only
-    /// fill not proven by a print — labeled so the history never lies.
-    Reset,
-}
-
-/// One simulated execution. `agg_id`/`timestamp_ms` are those of the print
-/// that caused the fill — the audit trail back to the tape.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Fill {
-    pub timestamp_ms: i64,
-    pub agg_id: u64,
-    /// Direction of this execution (not of the position).
-    pub side: Side,
-    pub price: Decimal,
-    pub quantity: Decimal,
-    pub role: FillRole,
-}
 
 /// Why an order was removed without filling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,6 +134,34 @@ impl VenueRequest {
             Self::Close => "close",
         }
     }
+
+    /// What is said when its answer does not say whether it was carried out.
+    #[must_use]
+    pub const fn unclear(self) -> &'static str {
+        match self {
+            Self::Submit => "no answer: the order may be live, check the terminal",
+            Self::Cancel => "no answer: the cancel may have gone through, check the terminal",
+            Self::Modify => {
+                "no answer: the change may have gone through, check the terminal - the prices shown are not confirmed"
+            }
+            Self::Stops => {
+                "no answer: the stop and target change may have gone through, check the terminal - the prices shown are not confirmed"
+            }
+            Self::Close => "no answer: the close may have gone through, check the terminal",
+        }
+    }
+
+    /// What is said when the broker never got it.
+    #[must_use]
+    pub const fn not_sent(self) -> &'static str {
+        match self {
+            Self::Submit => "nothing was sent: the order never reached the broker",
+            Self::Cancel => "nothing was sent: the cancel never reached the broker",
+            Self::Modify => "nothing was sent: the change never reached the broker",
+            Self::Stops => "nothing was sent: the stop and target change never reached the broker",
+            Self::Close => "nothing was sent: the close never reached the broker",
+        }
+    }
 }
 
 /// Why a command was refused. Messages are written for a beginner: they say
@@ -243,11 +199,51 @@ pub enum RejectReason {
         message: VenueText,
         request: Option<VenueRequest>,
     },
+    /// The venue's answer does not say whether it carried `request` out:
+    /// neither done nor refused. `code` and `message` as in [`Self::Venue`].
+    Unclear {
+        code: Option<i64>,
+        message: VenueText,
+        request: VenueRequest,
+    },
     /// The venue adapter will not carry the command to the venue at all:
     /// the link is down, the account cannot be traded here, or the command
     /// asks for something the venue has no native way to do. The sentence
     /// says which, and what to do instead.
     Blocked(&'static str),
+    /// The kill switch is latched: no new entry, no price move and no stop
+    /// moved away from the price until it is cleared.
+    KillHalted,
+    /// The kill switch's own close of this position is on its way: this one,
+    /// which was not sent, would turn it.
+    KillCloses,
+}
+
+impl RejectReason {
+    /// Why a `kind` entry cannot rest at `price` with the market at `mark`, or
+    /// `None` where it can. Asked before an order leaves for any venue: a broker
+    /// may fill or turn an order that is already through the market.
+    #[must_use]
+    pub fn of_resting(
+        side: Side,
+        kind: EntryKind,
+        price: Decimal,
+        mark: Option<Decimal>,
+    ) -> Option<Self> {
+        let Some(mark) = mark else {
+            return Some(Self::NoMarketPrice);
+        };
+        let (above, below) = (price > mark, price < mark);
+        let rests = match (kind, side) {
+            (EntryKind::Limit, Side::Buy) | (EntryKind::Stop, Side::Sell) => below,
+            (EntryKind::Limit, Side::Sell) | (EntryKind::Stop, Side::Buy) => above,
+            (EntryKind::Market, _) => true,
+        };
+        (!rests).then_some(match kind {
+            EntryKind::Limit => Self::LimitOnWrongSide(side),
+            _ => Self::StopOnWrongSide(side),
+        })
+    }
 }
 
 impl std::fmt::Display for RejectReason {
@@ -338,7 +334,15 @@ impl std::fmt::Display for RejectReason {
                 message,
                 ..
             } => write!(f, "the broker bridge refused: {message}"),
+            Self::Unclear { request, .. } => f.write_str(request.unclear()),
             Self::Blocked(sentence) => f.write_str(sentence),
+            Self::KillHalted => write!(
+                f,
+                "the kill switch is latched - no new entries, price moves or loosened stops until it is cleared; closes and cancels still go"
+            ),
+            Self::KillCloses => f.write_str(
+                "the kill switch is already closing this position - wait for it, this close was not sent",
+            ),
         }
     }
 }
@@ -405,10 +409,48 @@ pub enum VenueNotice {
     AccountChanged,
     /// The venue's account cannot be traded from here; the sentence says why.
     AccountRefused(&'static str),
-    /// An action was sent but its answer was lost with the link, and
+    /// An action was sent but its answer was lost or not clear, and
     /// resending it could repeat it. Its outcome is whatever the venue's own
     /// state shows next, never assumed.
-    OutcomeUnknown { id: Option<OrderId> },
+    OutcomeUnknown {
+        request: VenueRequest,
+        id: Option<OrderId>,
+    },
+    /// An action never reached the venue, and never will.
+    NotSent { request: VenueRequest },
+    /// The same, because the venue is not on the account the request was made
+    /// for, or could not say which it is on. An `exit` leaves a position the
+    /// trader may believe closed or protected.
+    OtherAccount {
+        request: VenueRequest,
+        made_for: Option<String>,
+        logged_in: Option<String>,
+        exit: bool,
+    },
+    /// The cancel of `order` was not sent over the account: it still waited for
+    /// its ticket when the login changed, or the venue is not on `made_for`.
+    CancelNotSent { order: String, made_for: String },
+    /// An exit was pressed while an order was still on its way: the rest of it
+    /// waits for that order.
+    ExitWaits,
+    /// A close was sized while the venue's reads of the position kept
+    /// changing under it: it may leave some open.
+    CloseWhileChanging,
+    /// A waiting exit was given up, with its symbol or account or after a gap,
+    /// before anything of it was sent.
+    ExitDropped,
+    /// The same with `sent` of it sent already.
+    ExitCut { sent: Decimal },
+    /// An own position the book no longer held, closed at the broker: no round trip.
+    UnattributedClose {
+        side: Side,
+        volume: Decimal,
+        price: Decimal,
+        reason: String,
+        pnl_points: Option<Decimal>,
+    },
+    /// Own exposure at the broker in the first state, taken as the baseline.
+    AdoptedAtConnect { net: Decimal, orders: usize },
 }
 
 impl std::fmt::Display for VenueNotice {
@@ -437,13 +479,68 @@ impl std::fmt::Display for VenueNotice {
                 "the terminal is logged into a different account now - nothing from the previous one carries over"
             ),
             Self::AccountRefused(sentence) => f.write_str(sentence),
-            Self::OutcomeUnknown { id: Some(id) } => write!(
+            Self::OutcomeUnknown {
+                request: VenueRequest::Submit,
+                id: Some(id),
+            } => write!(
                 f,
-                "the answer for order {id} was lost with the link - check the broker's state before acting again"
+                "no clear answer for order {id}: it may be live at the broker - check the terminal before acting again"
             ),
-            Self::OutcomeUnknown { id: None } => write!(
+            Self::OutcomeUnknown { request, .. } => f.write_str(request.unclear()),
+            Self::NotSent { request } => f.write_str(request.not_sent()),
+            Self::OtherAccount {
+                request,
+                made_for,
+                logged_in,
+                ..
+            } => {
+                let made_for = made_for.as_deref().unwrap_or("no known account");
+                let sent = request.not_sent();
+                match logged_in {
+                    Some(here) => write!(
+                        f,
+                        "{sent} - it was for account {made_for}, and {here} is logged in"
+                    ),
+                    None => write!(
+                        f,
+                        "{sent} - it was for account {made_for}, and the terminal did not say which account is logged in"
+                    ),
+                }
+            }
+            Self::CancelNotSent { order, made_for } => write!(
                 f,
-                "the answer for an action was lost with the link - check the broker's state before acting again"
+                "nothing was sent: the cancel of {order} never reached the broker - it was for account {made_for}, where the order may still be resting"
+            ),
+            Self::ExitWaits => write!(
+                f,
+                "an order is still on its way - the exit closes what is left as soon as it is answered"
+            ),
+            Self::CloseWhileChanging => write!(
+                f,
+                "the position was still changing when it was closed - check what is left"
+            ),
+            Self::ExitDropped => write!(
+                f,
+                "the exit that was waiting was NOT sent - check the position and press again"
+            ),
+            Self::ExitCut { sent } => write!(
+                f,
+                "only {sent} of the exit was sent, the rest was NOT - check the position before you press again"
+            ),
+            Self::UnattributedClose {
+                side,
+                volume,
+                price,
+                reason,
+                pnl_points,
+            } => {
+                let pnl = pnl_points.map_or("P&L unknown".to_owned(), |p| format!("{p} points"));
+                let deal = format!("{} {volume} @ {price} ({reason})", side.as_str());
+                write!(f, "unattributed broker close: {deal}, {pnl}")
+            }
+            Self::AdoptedAtConnect { net, orders } => write!(
+                f,
+                "own exposure at the broker at connect, taken as the starting point: net {net}, {orders} working order(s)"
             ),
         }
     }

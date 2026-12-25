@@ -8,7 +8,7 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 
 use crate::panel_chrome::line_inside;
-use crate::drawings::DrawingTool;
+use quantick_drawings::DrawingTool;
 use crate::scene_painter::{self, FontMeasure, boxed};
 use crate::theme;
 use crate::widgets::{IconButton, MarkerEdge, TOOLRAIL_ICON};
@@ -45,7 +45,7 @@ pub(crate) use quantick_ui_model::tool_rail::scene::{
     FLYOUT_GLYPH_CENTER_X_PX, FLYOUT_ICON_BOX_PX,
 };
 #[cfg(test)]
-const TOOLBOX_BUTTON_COUNT: usize = crate::drawings::DRAWING_TOOLS.len() + 4;
+const TOOLBOX_BUTTON_COUNT: usize = quantick_drawings::DRAWING_TOOLS.len() + 4;
 
 pub use quantick_ui_model::tool_rail::Tool;
 use quantick_ui_model::tool_rail::{RailSlot, tool_slots};

@@ -1,10 +1,12 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
-use crate::TabDirectory;
 use crate::contract_roll::AutoRoll;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome, SourceRefusal};
+use crate::test_support::run_call;
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
-use quantick_control::{registry::RevisionPolicy, wire::ActorContext};
+use quantick_control::registry::RevisionPolicy;
 use quantick_control_host::{actions::ActionRegistry, journal::EventActor};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
@@ -20,6 +22,7 @@ struct Market {
     replay: bool,
     switches: usize,
     answer: SourceOutcome,
+    held: Option<String>,
 }
 impl MarketTab for Market {
     fn market(&self) -> FeedSelection {
@@ -40,6 +43,9 @@ impl MarketTab for Market {
     fn paper_open(&self) -> bool {
         false
     }
+    fn leave_block(&self) -> Option<String> {
+        self.held.clone()
+    }
     fn unlisted(&self) -> Option<String> {
         None
     }
@@ -54,6 +60,13 @@ impl MarketTab for Market {
     }
     fn history(&mut self, _config: &AppConfig, _act: HistoryAct) -> HistoryOutcome {
         unreachable!("a source switch never presses History")
+    }
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
+        unreachable!("a source switch never asks for candles")
     }
     fn session(&self) -> SessionSnapshot {
         unreachable!("a source switch never presses History")
@@ -75,6 +88,7 @@ impl Window {
                 replay: false,
                 switches: 0,
                 answer: SourceOutcome::Applied,
+                held: None,
             },
             config: fake_config(&[
                 ("spot", &["BTCUSDT"], &[]),
@@ -84,17 +98,7 @@ impl Window {
         }
     }
 }
-impl TabDirectory for Window {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, id: u64) -> Option<usize> {
-        (id == 7).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        7
-    }
-}
+crate::test_support::fake_tab_directory!(Window, |_host| [7]);
 impl crate::OpenTabs for Window {
     type Tab = Market;
     type Workspace = Self;
@@ -129,17 +133,8 @@ impl MarketTabHost for Window {
         0
     }
 }
-/// `feed.source.set` as `dock_call` docks it.
-fn select(
-    window: &mut Window,
-    access: &mut FakeAccess,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    crate::call::handler::<FeedSourceInput, Window, FakeAccess>()(window, access, actor, input)
-}
 fn call(window: &mut Window, input: Value) -> Result<Value, ControlError> {
-    select(
+    run_call::<FeedSourceInput, _>(
         window,
         &mut FakeAccess::with_budget(0),
         &FakeWindow::assistant(),
@@ -248,8 +243,10 @@ fn a_changed_source_journals_who_switched_it_from_what_to_what() {
         let mut window = Window::on("spot", "BTCUSDT");
         let mut access = FakeAccess::with_budget(0);
         let input = json!({"tab_id":"7","feed_id":"futures","symbol":"BTCUSDT.p"});
-        let result = select(&mut window, &mut access, &actor, &input).expect("the switch answers");
-        select(&mut window, &mut access, &actor, &input).expect("the repeat answers");
+        let result = run_call::<FeedSourceInput, _>(&mut window, &mut access, &actor, &input)
+            .expect("the switch answers");
+        run_call::<FeedSourceInput, _>(&mut window, &mut access, &actor, &input)
+            .expect("the repeat answers");
         assert_eq!(window.tab.switches, 1);
         assert_eq!(access.events.len(), 1, "one switch, one record");
         let event = &access.events[0];
@@ -315,6 +312,20 @@ fn tab_market_set_is_the_source_switch_under_market_names() {
     assert_eq!(ids, ["feed.source.set", "tab.market.set"]);
 }
 
+/// What the broker holds on the tab's asset refuses another symbol in its own
+/// words, before the source owner is asked.
+#[test]
+fn a_switch_off_an_asset_the_broker_holds_is_refused_with_its_reason() {
+    let mut window = Window::on("spot", "BTCUSDT");
+    window.tab.held = Some("BTCUSDT is held".to_owned());
+    let (mut access, actor) = (FakeAccess::with_budget(0), FakeWindow::assistant());
+    let input = json!({"tab_id":"7","feed_id":"futures","symbol":"BTCUSDT.p"});
+    let error = run_call::<FeedSourceInput, _>(&mut window, &mut access, &actor, &input)
+        .expect_err("refused");
+    assert_eq!(error.message, "BTCUSDT is held");
+    assert_eq!((window.tab.switches, access.events.len()), (0, 0));
+}
+
 /// A switch the tab's source owner refuses or snaps back claims nothing, under
 /// either name: the answer names the owner's reason, says `changed: false`,
 /// shows the pair still on screen, and nothing is journaled.
@@ -349,7 +360,8 @@ fn a_switch_the_source_owner_does_not_apply_says_why_and_claims_nothing() {
         let mut access = FakeAccess::with_budget(0);
         let actor = FakeWindow::assistant();
         let input = json!({"tab_id":"7","feed_id":"futures","symbol":"BTCUSDT.p"});
-        let result = select(&mut window, &mut access, &actor, &input).expect(row);
+        let result =
+            run_call::<FeedSourceInput, _>(&mut window, &mut access, &actor, &input).expect(row);
         let expected = json!({
             "tab_id": "7",
             "feed_id": "spot",
@@ -598,4 +610,42 @@ fn a_stall_names_its_first_recovery_and_publishes_none_of_its_words() {
     assert_eq!(stall.primary_recovery, Recovery::Reload.wire_name());
     assert!(stall.needs_attention);
     assert_eq!(stall.text_availability, "redacted_pending_attention_scope");
+}
+
+/// Each switch call is docked under the name it is asked by, and the
+/// trader's hand gets the agent's answer and journals the agent's row.
+#[test]
+fn each_switch_call_runs_alike_for_the_hand_and_an_agent() {
+    use quantick_control_wire::command::Invoke;
+    let mut actions = ActionRegistry::<Window, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let set = TabMarketSetInput {
+        tab: WireU64::new(7),
+        feed: "futures".to_owned(),
+        symbol: "BTCUSDT.p".to_owned(),
+    };
+    let set = Invoke::new(TAB_MARKET_SET_COMMAND, &set);
+    let source = json!({"tab_id": "7", "feed_id": "futures", "symbol": "BTCUSDT.p"});
+    let rows = [
+        (set.id, set.version, set.input, "tab.market.set"),
+        (FEED_SOURCE_CAPABILITY_ID, 1, source, "feed.source.set"),
+    ];
+    for (id, version, input, named) in rows {
+        let action = actions.lookup(id, version).unwrap();
+        assert_eq!(action.descriptor.id.as_str(), named);
+        let [agent, hand] = [FakeWindow::assistant(), FakeWindow::trader()].map(|actor| {
+            let mut window = Window::on("spot", "BTCUSDT");
+            let mut access = FakeAccess::with_budget(0);
+            let answer = (action.handler)(&mut window, &mut access, &actor, &input).unwrap();
+            let [event] = &access.events[..] else {
+                unreachable!("{named} journals one row")
+            };
+            let who = event.actor.clone();
+            assert_eq!(who, Some(EventActor::from(&actor)), "{named}");
+            let row = (event.module_id.clone(), event.kind.clone());
+            (answer, row, event.payload.clone())
+        });
+        assert_eq!(agent, hand, "{named}");
+        assert_eq!(agent.0["changed"], true, "{named}");
+    }
 }

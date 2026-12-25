@@ -1,6 +1,6 @@
 //! Where designer B's parts stand, read off the marks the window paints.
 
-use quantick_control_handlers::workspace_book::cell_menu::{QUIET_SAVE, cell_menu};
+use crate::cell_menu::{QUIET_SAVE, cell_menu};
 use quantick_stores::workspaces::{WorkspaceBook, WorkspaceRecipe};
 use quantick_workspace::canvas::{PaneKind, PaneTree};
 
@@ -17,16 +17,18 @@ fn menu(autosave: bool, edited: bool) -> CellMenu {
     let mut book = WorkspaceBook::default();
     book.open_tab(1);
     book.set_autosave(false);
-    let saved = WorkspaceRecipe {
-        footprint_style: Some("heatmap".to_owned()),
-        ..WorkspaceRecipe::default()
+    let saved = {
+        let mut recipe = WorkspaceRecipe::default();
+        recipe.set_setting(0, "footprint_style", None, "heatmap".into());
+        recipe
     };
     book.observe(1, &saved).unwrap();
     book.save_as(1, "Scalp").unwrap();
     if edited {
-        let edit = WorkspaceRecipe {
-            footprint_style: Some("bars".to_owned()),
-            ..saved
+        let edit = {
+            let mut recipe = saved;
+            recipe.set_setting(0, "footprint_style", None, "bars".into());
+            recipe
         };
         book.observe(1, &edit).unwrap();
     }

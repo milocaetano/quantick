@@ -25,7 +25,8 @@ pub const MARK_EVENT_KIND: &str = "attention.mark.created";
 /// The version of `attention.mark.create` the hotkey and the hook invoke.
 pub const MARK_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
 
-pub const MARK_TEST: &str = "an_interrupted_attention_mark_is_resolved_by_its_readback";
+/// The owner test that journals a mark with its note.
+pub const MARK_TEST: &str = "a_mark_resolves_the_pointer_and_a_replay_names_its_source";
 /// How a client reconciles an interrupted attention mark.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs

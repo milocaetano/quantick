@@ -1,10 +1,13 @@
 //! Disk-level independence of drawing persistence and workspace configuration.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use quantick_stores::{layouts, market_settings, ui_state, workspaces::WorkspaceBookStore};
 use quantick_workspace::indicator_document::{SavedIndicator, SavedKind};
 use quantick_workspace::layout_commit::LAYOUTS_SAVE_DEBOUNCE;
 use quantick_workspace::layout_document::{LayoutBook, LayoutId, SavedDrawing};
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::market_settings::{DrawingKey, DrawingScope, MarketSettings};
+use quantick_workspace::workspace_document::Workspace;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -38,7 +41,7 @@ fn fixture(label: &str) -> (PathBuf, LayoutStore) {
     let dir = scratch::thread_dir(label);
     let book = LayoutBook::default();
     let path = dir.join("layouts.toml");
-    assert!(layouts::save(&path, &book));
+    assert!(layouts::save(&path, &book).is_ok());
     (dir, LayoutStore::new(book, path, false))
 }
 
@@ -97,11 +100,11 @@ fn cockpit_save_commits_manual_layout_choices_without_committing_drawings() {
         research.0
     ))
     .unwrap();
-    let document = ui_state::Workspace::new(false, None, 0, vec![tab], None);
+    let document = Workspace::new(false, None, 0, vec![tab], None);
     assert!(!document.auto_save && !document.save_on_exit);
     let desk = dir.join("ui-state.toml");
 
-    assert!(ui_state::save_cockpit(&desk, &document, &mut store, "test"));
+    assert!(ui_state::save_cockpit(&desk, &document, &mut store, "test").is_ok());
     let reopened = read_layouts(&dir);
     assert_eq!(reopened, *store.book());
     assert_eq!(reopened.active_id(), research);
@@ -116,8 +119,8 @@ fn cockpit_save_commits_manual_layout_choices_without_committing_drawings() {
 fn cockpit_save_reports_layout_and_desk_failures_and_retries() {
     let (dir, mut store) = fixture("cockpit-save-retry");
     let desk = dir.join("ui-state.toml");
-    let before = ui_state::Workspace::default();
-    assert!(ui_state::save(&desk, &before));
+    let before = Workspace::default();
+    assert!(ui_state::save(&desk, &before).is_ok());
     let original = store.book().active_id();
     let original_name = store.book().active().name.clone();
     store.session_mut().rename(original, "Pending").unwrap();
@@ -125,14 +128,12 @@ fn cockpit_save_reports_layout_and_desk_failures_and_retries() {
     document.window = Some([900.0, 600.0]);
     let layout_obstacle = store.path().with_extension("toml.tmp");
     std::fs::create_dir(&layout_obstacle).unwrap();
-    assert!(!ui_state::save_cockpit(
-        &desk, &document, &mut store, "test"
-    ));
+    assert!(ui_state::save_cockpit(&desk, &document, &mut store, "test").is_err());
     assert_eq!(ui_state::load(&desk), before);
     assert_eq!(read_layouts(&dir).active().name, original_name);
     assert!(store.configuration_changed());
     std::fs::remove_dir(layout_obstacle).unwrap();
-    assert!(ui_state::save_cockpit(&desk, &document, &mut store, "test"));
+    assert!(ui_state::save_cockpit(&desk, &document, &mut store, "test").is_ok());
     assert_eq!(ui_state::load(&desk), document);
     assert_eq!(read_layouts(&dir).active().name, "Pending");
 
@@ -141,12 +142,10 @@ fn cockpit_save_reports_layout_and_desk_failures_and_retries() {
     store.session_mut().rename(original, "Next").unwrap();
     let desk_obstacle = desk.with_extension("toml.tmp");
     std::fs::create_dir(&desk_obstacle).unwrap();
-    assert!(!ui_state::save_cockpit(
-        &desk, &document, &mut store, "test"
-    ));
+    assert!(ui_state::save_cockpit(&desk, &document, &mut store, "test").is_err());
     assert_eq!(ui_state::load(&desk), saved);
     std::fs::remove_dir(desk_obstacle).unwrap();
-    assert!(ui_state::save_cockpit(&desk, &document, &mut store, "test"));
+    assert!(ui_state::save_cockpit(&desk, &document, &mut store, "test").is_ok());
     assert_eq!(ui_state::load(&desk), document);
     assert_eq!(read_layouts(&dir).active().name, "Next");
 }
@@ -255,7 +254,7 @@ fn a_failed_drawing_write_keeps_disk_state_and_retries_the_pending_edit() {
     assert!(store.market().is_dirty());
 
     std::fs::remove_dir(obstacle).unwrap();
-    market_settings::save_settled(&mut store, now + LAYOUTS_SAVE_DEBOUNCE);
+    market_settings::save_settled(&mut store, None, now + LAYOUTS_SAVE_DEBOUNCE);
     assert_eq!(read_drawings(&dir).drawings(&own), &[level(200.0)]);
     assert!(!store.market().owes_write());
 }
@@ -318,7 +317,7 @@ fn drawings_wait_for_a_new_layout_identity_to_reach_disk() {
     assert!(store.market().owes_write());
 
     std::fs::remove_dir(&blocked_temp).unwrap();
-    market_settings::save_settled(&mut store, now + LAYOUTS_SAVE_DEBOUNCE);
+    market_settings::save_settled(&mut store, None, now + LAYOUTS_SAVE_DEBOUNCE);
     let mut reopened = read_layouts(&dir);
     assert!(reopened.get(new_layout).is_none());
     assert!(reopened.create(Some("Research")).unwrap().0 > new_layout.0);

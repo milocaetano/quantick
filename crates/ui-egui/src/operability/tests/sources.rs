@@ -54,7 +54,7 @@ fn read(relative: &str) -> String {
 /// production half of the file ends.
 ///
 /// The `mod` is part of the marker on purpose: `#[cfg(test)]` also sits on
-/// individual items — `toolrail.rs` puts one on a constant two hundred lines
+/// individual items — `toolrail/mod.rs` puts one on a constant two hundred lines
 /// above the enum this scan needs — and cutting there would throw away most of
 /// the file and report the registry as gone.
 const TEST_MODULE_MARKER: &str = "\n#[cfg(test)]\nmod ";
@@ -350,7 +350,7 @@ fn menu_labels() -> (Vec<String>, usize) {
         labels.push(literal[..end].to_owned());
     }
     // Settings paints its rows from this table, so its labels are read here.
-    for section in quantick_control_handlers::wire::settings_sections::SettingsSection::ALL {
+    for section in quantick_control_wire::settings_sections::SettingsSection::ALL {
         labels.extend(section.rows().iter().map(|row| row.label().to_owned()));
     }
     assert!(
@@ -386,7 +386,7 @@ pub(crate) fn registered() -> Vec<Registered> {
     for toggle in quantick_chart::pane_header::LayerToggle::ALL {
         entries.push(Registered::new(Source::LayerToggle, format!("{toggle:?}")));
     }
-    for tool in crate::drawings::DRAWING_TOOLS {
+    for tool in quantick_drawings::DRAWING_TOOLS {
         entries.push(Registered::new(Source::DrawingTool, tool.id()));
     }
     // By variant name, out of the `Tool` enum itself. A literal
@@ -416,14 +416,14 @@ pub(crate) fn registered() -> Vec<Registered> {
     for label in labels {
         entries.push(Registered::new(Source::MenuEntry, label));
     }
-    for row in quantick_control_handlers::wire::window_menu::ROWS {
+    for row in quantick_control_wire::window_menu::ROWS {
         entries.push(Registered::new(Source::MenuEntry, row.label));
     }
-    for window in quantick_control_handlers::wire::windows::WINDOWS {
+    for window in quantick_control_wire::windows::WINDOWS {
         entries.push(Registered::new(Source::MenuEntry, window.label));
     }
-    for id in quantick_control_handlers::wire::window_menu::SUBMENUS {
-        let label = quantick_control_handlers::wire::window_menu::submenu(*id).0;
+    for id in quantick_control_wire::window_menu::SUBMENUS {
+        let label = quantick_control_wire::window_menu::submenu(*id).0;
         entries.push(Registered::new(Source::MenuEntry, label));
     }
 

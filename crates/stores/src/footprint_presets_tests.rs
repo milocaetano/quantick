@@ -23,7 +23,7 @@ fn presets_round_trip_through_disk() {
     let mut store = PresetStore::default();
     assert!(store.insert("scalp", &stance(4, false)));
     assert!(store.insert("swing", &stance(2, true)));
-    store.save(&path);
+    store.save(&path).unwrap();
 
     let loaded = PresetStore::load(&path);
     assert_eq!(loaded.names().collect::<Vec<_>>(), ["scalp", "swing"]);
@@ -38,7 +38,7 @@ fn a_missing_or_unusable_file_costs_no_chart_and_is_kept() {
     crate::versioned_store::fixture::assert_kept_through_a_save(
         &default_path(),
         |path| assert_eq!(PresetStore::load(path).names().count(), 0),
-        |path| PresetStore::default().save(path),
+        |path| PresetStore::default().save(path).unwrap(),
     );
 }
 

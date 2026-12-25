@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::{FakePane, FakeTab, FakeWindow};
+use crate::test_support::{FakeAccess, FakePane, FakeTab, FakeWindow};
 use quantick_chart_interaction::pane::LockMarkPick;
 use quantick_control::error::codes;
 use quantick_orderflow::LaneWindow;
@@ -15,12 +15,27 @@ fn window() -> FakeWindow {
     FakeWindow::new(vec![tab])
 }
 
-fn call(
-    handler: fn(&mut FakeWindow, &mut (), &ActorContext, &Value) -> Result<Value, ControlError>,
-    window: &mut FakeWindow,
-    input: Value,
-) -> Result<Value, ControlError> {
-    handler(window, &mut (), &FakeWindow::assistant(), &input)
+type Handler = quantick_control_host::actions::ActionHandler<FakeWindow, FakeAccess>;
+
+fn call(handler: Handler, window: &mut FakeWindow, input: Value) -> Result<Value, ControlError> {
+    let mut access = FakeAccess::with_budget(0);
+    handler(window, &mut access, &FakeWindow::assistant(), &input)
+}
+
+fn invoke() -> Handler {
+    crate::call::handler::<PaneMenuChoice, _, _>()
+}
+
+fn invoke_v1() -> Handler {
+    crate::call::handler::<PaneMenuV1, _, _>()
+}
+
+fn set_price_tag_progress() -> Handler {
+    crate::call::handler::<PriceTagProgressInput, _, _>()
+}
+
+fn set_flip_on_drag() -> Handler {
+    crate::call::handler::<PriceAxisFlipInput, _, _>()
 }
 
 /// Each wire choice reaches the owner as the row's own intent, and the
@@ -67,7 +82,7 @@ fn each_wire_choice_reaches_the_owner_as_the_rows_intent() {
     for (choice, intent) in rows {
         let mut window = window();
         let input = json!({"tab_id": "4", "pane_id": "11", "choice": choice});
-        let answer = call(invoke, &mut window, input.clone()).expect("applies");
+        let answer = call(invoke(), &mut window, input.clone()).expect("applies");
         assert_eq!(
             answer["choice"],
             serde_json::to_value(&intent).unwrap(),
@@ -97,7 +112,10 @@ fn a_bad_address_or_choice_is_refused_before_anything_changes() {
         json!({"tab_id": "4", "pane_id": "10", "choice": {"set_price_inverted": true}, "extra": 1}),
         json!({"tab_id": "4", "pane_id": "10"}),
     ] {
-        assert!(call(invoke, &mut window, input.clone()).is_err(), "{input}");
+        assert!(
+            call(invoke(), &mut window, input.clone()).is_err(),
+            "{input}"
+        );
     }
     assert!(window.menu_choices.is_empty());
 }
@@ -108,12 +126,12 @@ fn a_bad_address_or_choice_is_refused_before_anything_changes() {
 fn the_price_tag_alias_switches_through_the_menu_door() {
     let mut window = window();
     let off = json!({"tab_id": "4", "pane_id": "11", "on": false});
-    let first = call(set_price_tag_progress, &mut window, off.clone()).unwrap();
+    let first = call(set_price_tag_progress(), &mut window, off.clone()).unwrap();
     assert_eq!(
         first,
         json!({"tab_id": "4", "pane_id": "11", "on": false, "changed": true})
     );
-    let again = call(set_price_tag_progress, &mut window, off).unwrap();
+    let again = call(set_price_tag_progress(), &mut window, off).unwrap();
     assert_eq!(again["changed"], false, "the same value is no change");
     assert_eq!(
         window.menu_choices,
@@ -128,7 +146,7 @@ fn the_price_tag_alias_switches_through_the_menu_door() {
         json!({"tab_id": "4", "pane_id": "10", "on": "no"}),
     ] {
         assert!(
-            call(set_price_tag_progress, &mut window, input.clone()).is_err(),
+            call(set_price_tag_progress(), &mut window, input.clone()).is_err(),
             "{input}"
         );
     }
@@ -147,12 +165,12 @@ fn flips(window: &FakeWindow) -> Vec<bool> {
 fn the_flip_call_switches_the_addressed_pane_alone_and_answers_what_stands() {
     let mut window = window();
     let off = json!({"tab_id": "4", "pane_id": "10", "on": false});
-    let first = call(set_flip_on_drag, &mut window, off.clone()).unwrap();
+    let first = call(set_flip_on_drag(), &mut window, off.clone()).unwrap();
     assert_eq!(
         first,
         json!({"tab_id": "4", "pane_id": "10", "on": false, "changed": true})
     );
-    let again = call(set_flip_on_drag, &mut window, off).unwrap();
+    let again = call(set_flip_on_drag(), &mut window, off).unwrap();
     assert_eq!(again["changed"], false, "the same value is no change");
     assert_eq!(flips(&window), [false, true]);
     for input in [
@@ -162,8 +180,32 @@ fn the_flip_call_switches_the_addressed_pane_alone_and_answers_what_stands() {
         json!({"tab_id": "4", "pane_id": "10"}),
         json!({"tab_id": "4", "pane_id": "10", "on": "no"}),
     ] {
-        let error = call(set_flip_on_drag, &mut window, input.clone()).unwrap_err();
+        let error = call(set_flip_on_drag(), &mut window, input.clone()).unwrap_err();
         assert_eq!(error.code.as_str(), codes::INVALID_REQUEST, "{input}");
     }
     assert_eq!(flips(&window), [false, true], "moved nothing");
+}
+
+/// Version 1 keeps the choices `v0.1.0` published: a later choice is refused
+/// there before anything changes, and version 2 applies it.
+#[test]
+fn a_choice_added_after_version_1_is_refused_there_and_applied_at_version_2() {
+    let input = json!({"tab_id": "4", "pane_id": "11", "choice": {"set_trade_scope": "session"}});
+    let mut window = window();
+    let refused = call(invoke_v1(), &mut window, input.clone()).unwrap_err();
+    assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST, "{refused:?}");
+    assert!(window.menu_choices.is_empty());
+    call(invoke(), &mut window, input).expect("applies at version 2");
+    assert_eq!(
+        window.menu_choices,
+        [(11, MenuIntent::SetTradeScope(TradeScope::Session))]
+    );
+    let v1 = v1_descriptor().input_schema.to_string();
+    assert!(!v1.contains("set_trade_scope") && !v1.contains("TradeScope"));
+    assert!(
+        v2_descriptor()
+            .input_schema
+            .to_string()
+            .contains("set_trade_scope")
+    );
 }

@@ -4,11 +4,11 @@
 //! Chrome, not data: everything it names keeps drawing while it is hidden,
 //! and it stands down rather than print over a stack of indicator chips.
 
-use quantick_appearance::color::{RgbaExt, TRANSPARENT};
+use crate::flow_words::legend::{LegendGlyph, legend_entries};
+use quantick_appearance::color::TRANSPARENT;
 use quantick_appearance::scene::{Align, Mesh, ScenePrim, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, PremultipliedRgba};
 use quantick_orderflow::config::BubbleColors;
-use quantick_orderflow::config::legend::{LegendGlyph, legend_entries};
 use quantick_orderflow::config::painting::{
     LEGEND_BAND_WIDTH_PX, LEGEND_BORDER_WIDTH_PX, LEGEND_CORNER_RADIUS_PX, LEGEND_DOT_WIDTH_PX,
     LEGEND_ENTRY_GAP_PX, LEGEND_ENTRY_HEIGHT_PX, LEGEND_ENTRY_PADDING_PX, LEGEND_FONT_PX,
@@ -23,6 +23,7 @@ use crate::flow_execution::{
     place_flow_chrome,
 };
 use crate::flow_geometry::FlowRect;
+use crate::geometry::lerp;
 
 use super::{dashed_vertical, rgba, stroke};
 
@@ -273,8 +274,4 @@ fn around(center: [f32; 2], size: [f32; 2]) -> [f32; 4] {
         center[0] + half[0],
         center[1] + half[1],
     ]
-}
-
-fn lerp(start: f32, end: f32, t: f32) -> f32 {
-    (1.0 - t) * start + t * end
 }

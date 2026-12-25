@@ -1,6 +1,6 @@
 use super::*;
 use crate::bar_extension_fixture as seventh_bar;
-use crate::panel_test_support::ShowInRoot as _;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::TestPass as _;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarRegistry};
 use quantick_engine::{fixture, golden};
@@ -17,10 +17,8 @@ fn passive_decimal_editor_preserves_legacy_range_clamping() {
         let ctx = egui::Context::default();
         // An open bars menu draws this control even without input.
         // Its historical widget range is narrower than parser acceptance.
-        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                draw(ui, &mut selection, BarInputAvailability::PRINTS);
-            });
+        let _ = ctx.panel_pass(egui::RawInput::default(), |ui| {
+            draw(ui, &mut selection, BarInputAvailability::PRINTS);
         });
         assert_eq!(selection.spec().parameter(), expected, "{text}");
     }
@@ -42,18 +40,11 @@ fn paint(selection: &mut BarSelection, ctx: &egui::Context, clicks: &[&str]) -> 
                 .center();
             input.events.push(egui::Event::PointerMoved(at));
             for pressed in [true, false] {
-                input.events.push(egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                });
+                input.events.push(pointer_button(at, pressed));
             }
         }
-        let output = ctx.test_pass(input, |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                ui.horizontal(|ui| draw(ui, selection, BarInputAvailability::PRINTS));
-            });
+        let output = ctx.panel_pass(input, |ui| {
+            ui.horizontal(|ui| draw(ui, selection, BarInputAvailability::PRINTS));
         });
         texts = output
             .shapes
@@ -218,11 +209,9 @@ fn a_quote_driven_feed_draws_the_menu_of_every_kind() {
     for definition in BUILTIN_BARS.definitions() {
         let mut selection = BarSelection::new(definition.default_config());
         let ctx = egui::Context::default();
-        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                draw_kinds(ui, &mut selection, inputs);
-                draw(ui, &mut selection, inputs);
-            });
+        let _ = ctx.panel_pass(egui::RawInput::default(), |ui| {
+            draw_kinds(ui, &mut selection, inputs);
+            draw(ui, &mut selection, inputs);
         });
     }
 }
@@ -242,10 +231,8 @@ fn seventh_kind_reaches_real_editor_and_chart() {
     let ctx = egui::Context::default();
     let mut text = String::new();
     for _ in 0..2 {
-        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                draw(ui, &mut selection, BarInputAvailability::PRINTS);
-            });
+        let output = ctx.panel_pass(egui::RawInput::default(), |ui| {
+            draw(ui, &mut selection, BarInputAvailability::PRINTS);
         });
         for shape in output.shapes {
             if let egui::epaint::Shape::Text(shape) = shape.shape {

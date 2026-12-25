@@ -1,48 +1,28 @@
 use crate::HeatmapConfig;
 
 #[test]
-fn saved_tick_styles_default_to_fixed_and_mode_changes_only_the_tick_cache() {
+fn a_saved_fixed_scale_reads_as_the_visible_one_and_changes_only_the_tick_cache() {
     let old =
         "reference_quantity = 1.0\nmax_radius = 32.0\nlabel_min_radius = 8.0\nopacity = 0.9\n";
-    let fixed: super::TickBubbleStyle = toml::from_str(old).unwrap();
-    assert_eq!(fixed.reference_mode, super::TickReferenceMode::Fixed);
-    assert_eq!(fixed.viewport_scale, None);
-    assert!(!toml::to_string(&fixed).unwrap().contains("reference_mode"));
-    assert!(!toml::to_string(&fixed).unwrap().contains("viewport_scale"));
-    assert_eq!(fixed.peak_spheres, None, "a saved style without the key");
-    assert!(!fixed.peaks());
-    assert!(!toml::to_string(&fixed).unwrap().contains("peak_spheres"));
-    let unticked = super::TickBubbleStyle {
-        peak_spheres: Some(false),
-        ..fixed
-    };
-    assert!(
-        toml::to_string(&unticked)
-            .unwrap()
-            .contains("peak_spheres = false")
-    );
-    assert_eq!(unticked.fingerprint(), fixed.fingerprint(), "both draw off");
-    let peaks = super::TickBubbleStyle {
-        peak_spheres: Some(true),
-        ..fixed
-    };
-    assert_eq!(peaks.bubbles(), fixed.bubbles(), "one radius for both");
-    assert_eq!(
-        toml::from_str::<super::TickBubbleStyle>(&toml::to_string(&peaks).unwrap()).unwrap(),
-        peaks
-    );
-    assert_ne!(peaks.fingerprint(), fixed.fingerprint());
+    let plain: super::TickBubbleStyle = toml::from_str(old).unwrap();
+    let fixed = format!("reference_mode = \"fixed\"\n{old}");
+    assert_eq!(toml::from_str::<super::TickBubbleStyle>(&fixed), Ok(plain));
+    assert_eq!(plain.viewport_scale, None);
+    // An earlier version reads a style without a mode as fixed.
+    let written = toml::to_string(&plain).unwrap();
+    assert!(written.contains("reference_mode = \"visible_max\""));
+    assert!(!written.contains("viewport_scale"));
     let visible = super::TickBubbleStyle {
-        reference_mode: super::TickReferenceMode::VisibleMax,
-        ..fixed
+        reference_quantity: 4.0,
+        ..plain
     };
     assert_eq!(
         toml::from_str::<super::TickBubbleStyle>(&toml::to_string(&visible).unwrap()).unwrap(),
         visible
     );
-    assert_ne!(visible.fingerprint(), fixed.fingerprint());
+    assert_ne!(visible.fingerprint(), plain.fingerprint());
     let mut config = HeatmapConfig::default();
-    config.volume_dots.tick_bubbles = Some(fixed);
+    config.volume_dots.tick_bubbles = Some(plain);
     let mut changed = config.clone();
     changed.volume_dots.tick_bubbles = Some(visible);
     assert!(config.same_tape_settings(&changed));
@@ -107,6 +87,21 @@ fn every_native_tape_keeps_groups_across_window_changes() {
     );
 }
 
+/// A style saved with the removed peak spheres switch on loads without them.
+#[test]
+fn a_saved_peak_spheres_switch_loads_as_off() {
+    let plain = "reference_quantity = 1.0
+zoom_regions = true
+max_radius = 18.0
+label_min_radius = 8.0
+opacity = 0.9
+";
+    let read = |text: &str| toml::from_str::<super::TickBubbleStyle>(text).unwrap();
+    let saved = read(&format!("peak_spheres = true\n{plain}"));
+    assert_eq!(saved, read(plain));
+    assert!(!toml::to_string(&saved).unwrap().contains("peak_spheres"));
+}
+
 /// A tuning changes only what it names, and an opacity out of range is
 /// sanitized like a stored one.
 #[test]
@@ -122,32 +117,20 @@ zoom_regions = true
     .unwrap();
     style.sanitize();
     assert_eq!(super::TickTuning::default().apply(style), style);
-    let tuned = super::TickTuning {
-        peak_spheres: Some(true),
-        opacity: Some(0.5),
-    }
-    .apply(style);
-    assert!(tuned.peaks() && tuned.zoom_regions);
+    let tuned = super::TickTuning { opacity: Some(0.5) }.apply(style);
+    assert!(tuned.zoom_regions);
     assert_eq!(tuned.opacity, 0.5);
     assert_eq!(super::TickTuning::worn(tuned).apply(style), tuned);
-    let worn = super::TickBubbleStyle {
-        peak_spheres: Some(false),
-        ..tuned
-    };
-    let kept = super::TickTuning {
-        opacity: Some(0.6),
-        ..Default::default()
-    }
-    .or_worn(Some(worn));
+    let kept = super::TickTuning::default().or_worn(Some(tuned));
     assert_eq!(
-        kept.peak_spheres,
-        Some(false),
+        kept.opacity,
+        Some(0.5),
         "an omitted field keeps what is worn"
     );
-    assert_eq!(kept.opacity, Some(0.6));
+    let named = super::TickTuning { opacity: Some(0.6) }.or_worn(Some(tuned));
+    assert_eq!(named.opacity, Some(0.6));
     let clear = super::TickTuning {
         opacity: Some(f32::NAN),
-        ..Default::default()
     }
     .apply(style);
     assert!(clear.opacity.is_finite());
@@ -158,9 +141,14 @@ zoom_regions = true
 #[test]
 fn an_invalid_reference_falls_back_to_the_named_quantity() {
     for invalid in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
-        let mut style = super::TickBubbleStyle::fixed(invalid);
+        let mut style = super::TickBubbleStyle::at_least(invalid);
         style.sanitize();
         assert_eq!(style.reference_quantity, super::FALLBACK_REFERENCE_QUANTITY);
         assert_eq!(style.reference(), rust_decimal::Decimal::from(40));
     }
+    assert_eq!(
+        rust_decimal::prelude::FromPrimitive::from_f64(super::FALLBACK_REFERENCE_QUANTITY),
+        Some(super::FALLBACK_REFERENCE),
+        "the decimal fallback is the named quantity"
+    );
 }

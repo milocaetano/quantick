@@ -7,6 +7,7 @@
 //! is not stored, it is the script's declared defaults.
 
 use crate::StoreError;
+use crate::error::report_unsaved;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -53,9 +54,17 @@ impl PresetStore {
         let Some(file) = versioned_store::open(path, "Indicator presets", parse).loaded() else {
             return Self::default();
         };
-        let mut store = Self {
-            presets: file.presets,
-        };
+        // A preset saved on a retired built-in belongs to its twin; one the
+        // twin already has under that name wins.
+        let (renamed, presets): (Vec<_>, Vec<_>) =
+            (file.presets.into_iter()).partition(|entry| twin_kind(&entry.kind).is_some());
+        let mut store = Self { presets };
+        for entry in renamed {
+            let kind = twin_kind(&entry.kind).unwrap_or(entry.kind);
+            if store.get(&kind, &entry.name).is_none() {
+                store.presets.push(PresetEntry { kind, ..entry });
+            }
+        }
         store.sort();
         store
     }
@@ -115,25 +124,20 @@ impl PresetStore {
         self.presets.len() != before
     }
 
-    pub fn save(&self, path: &Path) {
+    pub fn save(&self, path: &Path) -> Result<(), StoreError> {
         let file = PresetsFile {
             version: FORMAT_VERSION,
             presets: self.presets.clone(),
         };
-        let Ok(text) = toml::to_string_pretty(&file) else {
-            return;
-        };
-        if let Err(error) = crate::atomic_write::atomic_write(path, text) {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "INDICATOR_PRESETS_WRITE_FAILED",
-                path = %path.display(),
-                %error,
-                action = "presets_not_saved",
-                "could not save the indicator presets"
-            );
-        }
+        let written = toml::to_string_pretty(&file)
+            .map_err(StoreError::parse)
+            .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
+        report_unsaved(
+            written,
+            path,
+            "INDICATOR_PRESETS_WRITE_FAILED",
+            "presets_not_saved",
+        )
     }
 
     /// By kind's TOML form (`SavedKind` has no `Ord`), then name.
@@ -149,6 +153,17 @@ impl PresetStore {
 /// The bundle section gate: why `text` is not an indicator-presets file.
 pub fn validate(text: &str) -> Result<(), StoreError> {
     versioned_store::validate::<PresetsFile>(text, &FORMAT, "indicator-presets")
+}
+
+/// The kind a preset saved on a retired built-in now belongs to.
+fn twin_kind(kind: &SavedKind) -> Option<SavedKind> {
+    let SavedKind::Script { name } = kind else {
+        return None;
+    };
+    let twin = crate::script_library::twin_name(name);
+    (twin != name).then(|| SavedKind::Script {
+        name: twin.to_owned(),
+    })
 }
 
 #[cfg(test)]

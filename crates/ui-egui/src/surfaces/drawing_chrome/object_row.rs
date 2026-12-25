@@ -70,15 +70,6 @@ pub(crate) fn object_row(
 /// never one stray click — and locked objects go too, which the question says
 /// out loud. `Some(true)` deletes, `Some(false)` keeps, `None` is unanswered.
 pub(crate) fn delete_all_question(ui: &mut egui::Ui, count: usize) -> Option<bool> {
-    let mut answer = None;
-    ui.horizontal(|ui| {
-        ui.label(format!("Delete all {count} drawing(s), locked included?"));
-        if ui.button("Delete all").clicked() {
-            answer = Some(true);
-        }
-        if ui.button("Keep").clicked() {
-            answer = Some(false);
-        }
-    });
-    answer
+    let question = format!("Delete all {count} drawing(s), locked included?");
+    crate::widgets::confirm_row(ui, &question, "Delete all", "")
 }

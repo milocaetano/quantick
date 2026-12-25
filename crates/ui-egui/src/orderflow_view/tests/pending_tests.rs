@@ -1,7 +1,6 @@
 //! The first visible tape frame must not depend on worker scheduling.
 use super::*;
-use crate::panel_test_support::TestPass as _;
-use crate::worker_progress::{
+use quantick_backpressure::progress::{
     Phase, WorkerProgress,
     test_support::{Gate, Hold},
 };
@@ -63,6 +62,7 @@ fn frame(view: &mut OrderflowView, prints: &[Trade]) -> Option<Arc<VisibleOrderf
             height_px: 400.0,
             lane_bars: vec![(partial.open_time, partial.close_time)],
         }),
+        &mut (),
     )
 }
 
@@ -102,23 +102,8 @@ fn an_accepted_tape_print_is_drawable_on_the_same_frame_with_the_worker_held() {
         "pending prices feed the same-frame fit"
     );
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 400.0));
-    let output = egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
-        view.draw_aggressions(
-            &ctx.layer_painter(egui::LayerId::background()),
-            rect,
-            &Viewport::new(),
-            1,
-            &immediate,
-            egui::Color32::BLACK,
-            rect.width(),
-            false,
-            (90.0, 110.0),
-            true,
-        );
-    });
     assert!(
-        output
-            .shapes
+        super::tests::aggression_shapes(&view, &immediate, rect, (90.0, 110.0))
             .iter()
             .any(|shape| matches!(shape.shape, egui::Shape::Circle(_) | egui::Shape::Mesh(_)))
     );

@@ -5,8 +5,7 @@ use crate::panel_test_support::TestPass as _;
 
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
-use crate::surfaces::chart_settings::ChartSettingsTab;
-use crate::ui_state::PanelSection;
+use quantick_stores::candle_settings::ChartSettingsTab;
 
 const SCREEN: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 700.0));
 
@@ -54,7 +53,8 @@ fn click(app: &mut QuantickApp, menu: &egui::Context, label: &str) {
             pointer_button(pos, false),
         ],
     );
-    crate::app::canvas_wiring::settle_pane_asks(workspace_calls!(bound app));
+    let calls = crate::app::canvas_wiring::settle_pane_asks(app);
+    quantick_shell_runtime::hand_calls::run_all(app.as_window(), calls);
 }
 
 #[test]
@@ -75,23 +75,20 @@ fn the_flow_menu_groups_its_settings_doors() {
 }
 
 #[test]
-fn the_l2_and_bubbles_entries_open_the_gears_panel_on_their_section() {
+fn the_l2_and_bubbles_entries_open_the_gears_panel_on_its_page() {
     let menu = egui::Context::default();
-    for (label, section) in [
-        ("configure L2", PanelSection::L2),
-        ("configure bubbles", PanelSection::Bubbles),
-    ] {
+    for label in ["configure L2", "configure bubbles"] {
         let (mut app, _events, _commands, _book) = test_app();
         assert!(!app.active_tab().tape().settings_panel.is_open());
         click(&mut app, &menu, label);
         let symbol = app.active_tab().core.symbol.clone();
-        let mut folds = crate::ui_state::AssetFolds::default();
+        let mut folds = quantick_workspace::orderflow_panel::AssetFolds::default();
         let panel = &mut app.active_tab_mut().tape_mut().settings_panel;
         assert!(panel.is_open(), "{label} opens the panel");
         assert_eq!(
             panel.take_request(&symbol, &mut folds),
-            Some(section),
-            "{label} lands on its own section"
+            None,
+            "{label} lands on the page at the top, on no section"
         );
     }
 }
@@ -111,14 +108,8 @@ fn the_footprint_entry_opens_the_footprint_window() {
 
 /// A secondary click at `at`, a frame for the press and one for the release.
 fn right_click(h: &mut AppHarness, at: egui::Pos2) {
-    let secondary = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
-    let down = vec![egui::Event::PointerMoved(at), secondary(true)];
-    step_with(h, [down, vec![secondary(false)], vec![]]);
+    let down = vec![egui::Event::PointerMoved(at), secondary_button(at, true)];
+    step_with(h, [down, vec![secondary_button(at, false)], vec![]]);
 }
 
 const DOOR: &str = "configure footprint\u{2026}";
@@ -151,7 +142,7 @@ fn a_context_charts_footprint_door_edits_that_chart() {
     );
 }
 
-/// Wiring for [`quantick_ui_model::menu_close`]: a second right-click on the
+/// Wiring for [`crate::popup::settle`]: a second right-click on the
 /// chart keeps its context menu open and moves it to the new point.
 #[test]
 fn a_second_right_click_moves_the_context_menu() {

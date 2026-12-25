@@ -2,7 +2,7 @@
 //! memory or on disk; an accepted one reaches both.
 
 use super::*;
-use crate::config::{ConfigSource, EMBEDDED_DEFAULT, FeedConfig, MetaTraderSettings, ProviderKind};
+use crate::config::{ConfigSource, EMBEDDED_DEFAULT, FeedConfig, ProviderKind};
 use crate::scratch::ScratchFile;
 
 /// Two MetaTrader feeds, each offering its own symbol, with `US500` mapped
@@ -10,10 +10,10 @@ use crate::scratch::ScratchFile;
 fn two_metatrader_feeds() -> AppConfig {
     let mut ports = std::collections::BTreeMap::new();
     ports.insert("US500".to_string(), 9102_u16);
-    AppConfig {
-        default_feed: "tickmill".to_string(),
-        default_symbol: "US500".to_string(),
-        feeds: vec![
+    let mut config = AppConfig::with_feeds(
+        "tickmill",
+        "US500",
+        vec![
             FeedConfig::new(
                 "tickmill",
                 "MetaTrader 5 — Tickmill",
@@ -27,15 +27,9 @@ fn two_metatrader_feeds() -> AppConfig {
                 &["WIN$N"],
             ),
         ],
-        broker: Default::default(),
-        metatrader: MetaTraderSettings {
-            ports,
-            ..Default::default()
-        },
-        paper: Default::default(),
-        deals: Default::default(),
-        history: Default::default(),
-    }
+    );
+    config.metatrader.ports = ports;
+    config
 }
 
 /// The catalogue's three borrows, owned by the test.

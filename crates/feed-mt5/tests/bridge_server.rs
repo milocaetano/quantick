@@ -2,6 +2,7 @@
 //!
 //! These prove the whole in-process path — accept → hello → backfill → live →
 //! goodbye — without MetaTrader, using the exact wire format the EA emits.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::time::Duration;
 
@@ -1514,6 +1515,58 @@ async fn a_block_that_never_ended_is_discarded_not_half_delivered() {
                 assert_eq!(reason, "bye: test_done");
                 break;
             }
+            _ => {}
+        }
+    }
+}
+
+/// A bridge that redials in the same instant it hung up is the same bridge
+/// coming back, never a second one: the old session's end is read first.
+#[tokio::test]
+async fn an_immediate_redial_is_the_next_session_not_a_second_bridge() {
+    use std::io::Write as _;
+    let (addr, mut rx) = start_server("WIN$N").await;
+    let dial = || {
+        let mut socket = std::net::TcpStream::connect(&addr).unwrap();
+        socket.write_all(hello("WIN$N").as_bytes()).unwrap();
+        socket
+    };
+    let mut socket = dial();
+    for round in 0..400 {
+        loop {
+            match next_event(&mut rx).await {
+                Mt5Event::Status(Mt5Status::Connected { .. }) => break,
+                Mt5Event::SessionBusy { .. } => panic!("round {round}: refused as busy"),
+                _ => {}
+            }
+        }
+        // Nothing yields between these two, so the server sees the old
+        // session's end and the new dial at once.
+        drop(socket);
+        socket = dial();
+    }
+}
+
+/// The same redial while the old session still has a backlog to deliver, so
+/// its end cannot be read in the same instant.
+#[tokio::test]
+async fn a_redial_behind_a_backlog_is_still_the_next_session() {
+    let (addr, mut rx) = start_server("WIN$N").await;
+    let mut socket = TcpStream::connect(&addr).await.unwrap();
+    socket.write_all(hello("WIN$N").as_bytes()).await.unwrap();
+    // More prints than the event channel holds, none of them read yet.
+    let backlog: String = (1..=1_500)
+        .map(|seq| tick(seq, if seq % 2 == 0 { "130005" } else { "130000" }, 1))
+        .collect();
+    socket.write_all(backlog.as_bytes()).await.unwrap();
+    drop(socket);
+    let mut socket = TcpStream::connect(&addr).await.unwrap();
+    socket.write_all(hello("WIN$N").as_bytes()).await.unwrap();
+    let mut sessions = 0;
+    while sessions < 2 {
+        match next_event(&mut rx).await {
+            Mt5Event::Status(Mt5Status::Connected { .. }) => sessions += 1,
+            Mt5Event::SessionBusy { .. } => panic!("refused as busy"),
             _ => {}
         }
     }

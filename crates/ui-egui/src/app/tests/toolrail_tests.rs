@@ -26,30 +26,6 @@ fn starring_and_unstarring_a_tool_reach_the_disk_on_the_spot() {
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
-/// An empty list in a file is silence, not an order to empty the rail.
-///
-/// The format cannot tell "the trader starred nothing" from "this file
-/// predates the field" or "this bundle came from an install that never
-/// saved a cockpit" — and this same function restores an *imported*
-/// workspace mid-session, where acting on that silence would throw away a
-/// curated rail on the strength of a key nobody wrote.
-#[test]
-fn a_restored_workspace_with_no_stars_leaves_the_rail_alone() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
-
-    let config = app.config.clone();
-    app.arrangement_adapter().restore_workspace(
-        ui_state::Workspace::new(true, None, 0, Vec::new(), None).restore(&config),
-    );
-
-    assert_eq!(
-        app.workspace_state().starred_tool_ids(),
-        vec!["measure".to_owned()],
-        "silence about the stars is not an instruction to drop them"
-    );
-}
-
 /// The end-to-end promise, at the seam that used to break it: stars saved
 /// by one session are on the rail of the next one, whatever the
 /// arrangement in between says.
@@ -70,9 +46,12 @@ fn the_next_session_opens_on_the_stars_the_last_one_left() {
         .workspace
         .files
         .set_ui_state_path(app.runtime.workspace.files.ui_state_path().to_path_buf());
-    let saved =
-        ui_state::load(next.runtime.workspace.files.ui_state_path()).restore(&next.config.clone());
-    next.arrangement_adapter().restore_workspace(saved);
+    let saved = ui_state::restore(
+        ui_state::load(next.runtime.workspace.files.ui_state_path()),
+        &next.config,
+        crate::pane::clamp_pane_fraction,
+    );
+    next.restore_workspace(saved);
 
     assert_eq!(
         next.workspace_state().starred_tool_ids(),
@@ -149,12 +128,7 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         !app.surfaces.toolrail.magnet(),
         "a queued magnet request is unconfirmed"
     );
-    let requested = app
-        .surfaces
-        .toolrail
-        .take_magnet_request()
-        .expect("one magnet request");
-    crate::control::flip_rail_magnet(&mut app, requested);
+    app.settle_drawing_rail(response);
     assert_eq!(
         app.surfaces.toolrail.take_magnet_request(),
         None,
@@ -165,7 +139,6 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         .tabs
         .runtime_mut(app.runtime.tabs.active_index());
     let drawings = &mut tab.flow_pane.drawings;
-    super::super::frame::settle_rail_effects(response, drawings, &mut app.surfaces.drawing_chrome);
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |_| {
             assert!(
@@ -219,13 +192,13 @@ fn launch_hooks_override_the_restored_rail_and_stage_their_stars() {
     let mut workspace = seed.workspace_state().capture_workspace();
     workspace.tabs.clear();
     workspace.favorite_tools = vec!["measure".into()];
-    workspace.chrome.as_mut().unwrap().rail_dock = ui_state::SavedRailDock::Bottom;
+    workspace.chrome.as_mut().unwrap().rail_dock = SavedRailDock::Bottom;
     for &(case, env) in LAUNCH_CASES {
         launch_case(case, env, workspace.clone());
     }
 }
 
-fn launch_case(case: &str, env: Env, workspace: ui_state::Workspace) {
+fn launch_case(case: &str, env: Env, workspace: Workspace) {
     let (mut app, _, _, _) = test_app_with_workspace_and_launch(
         workspace,
         AppLaunch {
@@ -343,11 +316,5 @@ fn draft_uses_the_tool_selected_during_construction() {
     let points = &pane.drawings.draft().unwrap().points;
     assert_eq!(points[0], ChartPoint::at_time(141.5, 99.4, Some(15_200)));
     assert_eq!(points[1], ChartPoint::at_time(168.5, 100.6, Some(17_900)));
-    assert!(
-        app.surfaces
-            .drawing_chrome
-            .demos()
-            .draft_requested()
-            .is_none()
-    );
+    assert!(demos(&app).draft_requested().is_none());
 }

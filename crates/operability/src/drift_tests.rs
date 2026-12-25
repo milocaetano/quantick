@@ -3,49 +3,14 @@
 
 use super::*;
 
-/// A row that claims nothing and declares nothing is drift, not a gesture.
-///
-/// The two used to be the same thing: a row with no keys was counted among
-/// the behaviours no registry stands behind, and the generated document
-/// said so to its reader. A forgotten key looks exactly like that from the
-/// outside, so the document was making a claim about the interface on the
-/// evidence of an empty list.
+/// A row no registry stands behind claims nothing, and that is not drift.
 #[test]
-fn a_row_that_claims_and_declares_nothing_is_drift() {
-    let capabilities = registered_capability_ids().expect("the inventory parses");
-    let rows = [UiBehaviour {
-        id: "fixture.forgotten",
-        title: "A row whose author forgot the key",
-        reach: "somewhere",
-        keys: &[],
-        mapping: Mapping::Excluded {
-            class: ExclusionClass::PendingCapability,
-            reason: "a fixture, long enough for the legibility check to accept it",
-        },
-    }];
-
-    let findings = drift(&rows, &[], &[], &capabilities);
-    assert_eq!(
-        findings,
-        vec![Drift::Unclassified {
-            behaviour: "fixture.forgotten",
-        }]
-    );
-}
-
-/// And a declaration is accepted rather than treated as a claim on some
-/// registry: an `authored` key is a reason, so no walk can orphan it.
-#[test]
-fn an_authored_declaration_is_not_a_claim() {
-    let capabilities = registered_capability_ids().expect("the inventory parses");
+fn a_row_with_no_keys_is_accepted() {
+    let capabilities = BTreeSet::new();
     let rows = [UiBehaviour {
         id: "fixture.gesture",
         title: "A drag nothing registers",
-        reach: "the canvas",
-        keys: &[(
-            Source::Authored,
-            "a pointer drag the canvas handles directly",
-        )],
+        keys: &[],
         mapping: Mapping::Excluded {
             class: ExclusionClass::PendingCapability,
             reason: "a fixture, long enough for the legibility check to accept it",
@@ -71,14 +36,12 @@ fn clean_fixture() -> ([UiBehaviour; 2], Interface) {
         UiBehaviour {
             id: "fixture.mark",
             title: "Mark the chart",
-            reach: "a hotkey",
             keys: &[(Source::Hotkey, "MARK_SHORTCUT")],
             mapping: Mapping::Capabilities(&["fixture.mark.create"]),
         },
         UiBehaviour {
             id: "fixture.brush",
             title: "Paint with the brush",
-            reach: "the tool rail",
             keys: &[(Source::DrawingTool, "brush")],
             mapping: Mapping::Excluded {
                 class: ExclusionClass::PendingCapability,

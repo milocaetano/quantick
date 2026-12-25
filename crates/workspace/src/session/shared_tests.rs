@@ -5,11 +5,11 @@
 //! writes what they all show. Tabs on two workspaces never share.
 use super::*;
 use crate::book_upkeep::{
-    TabRecipeHost, Upkeep, maintain, show_recipe, tab_holdings, take_shown_sets,
+    TabRecipeHost, Upkeep, maintain, show_recipe, show_recipe_as, tab_holdings, take_shown_sets,
 };
 use crate::indicator_document::SavedKind;
 use crate::workspace_book::{SaveOutcome, WorkspaceBook};
-use crate::workspace_recipe::{PaneRecipe, WorkspaceRecipe};
+use crate::workspace_recipe::{DeclaredLayout, PaneRecipe, WorkspaceRecipe};
 use crate::workspace_sync::TabRecipeSync;
 use std::time::{Duration, Instant};
 
@@ -72,13 +72,24 @@ struct Desk {
 impl Desk {
     /// `tabs` open in strip order on `Default`, autosave off.
     fn open(tabs: &[u64]) -> Self {
+        Self::open_with(tabs, &[], |_| false)
+    }
+
+    /// [`Self::open`] over a `Force` strip layout already holding `strip`; the
+    /// context pane of each tab `on_force` shows `Force` too, not `Trend`.
+    fn open_with(tabs: &[u64], strip: &[SavedIndicator], on_force: impl Fn(u64) -> bool) -> Self {
         let mut session = LayoutSession::new(LayoutBook::starter(Vec::new()));
         let force = session.book().active_id();
+        session
+            .indicators_mut(force)
+            .unwrap()
+            .extend_from_slice(strip);
         let trend = session.create(Some("Trend")).unwrap();
         let mut book = WorkspaceBook::default();
         book.set_autosave(false);
         for &tab in tabs {
-            for (pane, layout) in panes(tab).into_iter().zip([force, trend]) {
+            let context = if on_force(tab) { force } else { trend };
+            for (pane, layout) in panes(tab).into_iter().zip([force, context]) {
                 session.register_in(tab, pane, Some(layout));
                 session.seed(pane, None, None);
             }
@@ -283,8 +294,10 @@ impl TabRecipeHost for Desk {
     fn recipe_tab_layout(&self, _tab: u64) -> Option<String> {
         None
     }
+    /// As the window builds it: the strip layout's set on every pane.
     fn new_tab_recipe(&self, _tab: u64) -> WorkspaceRecipe {
-        WorkspaceRecipe::default()
+        let strip = &self.session.book().active().indicators;
+        WorkspaceRecipe::new_tab_arrangement(DeclaredLayout::TimeAndFlow, strip)
     }
     fn recipe_signal(&self, tab: u64) -> u64 {
         use std::hash::{Hash, Hasher};
@@ -297,11 +310,11 @@ impl TabRecipeHost for Desk {
     fn apply_recipe_switches(&mut self, _tab: u64, _recipe: &WorkspaceRecipe) {}
     /// What the window does: the copies follow first, then each pane the
     /// session names shows the set it names.
-    fn apply_recipe_indicators(&mut self, tab: u64, recipe: &WorkspaceRecipe) {
+    fn apply_recipe_indicators(&mut self, tab: u64, recipe: &WorkspaceRecipe, told: bool) {
         self.share();
         let wanted = (panes(tab).into_iter().enumerate())
             .map(|(role, pane)| (pane, recipe.for_pane(role).0));
-        let shown = self.session.landing_sets(wanted);
+        let shown = self.session.landing_sets(wanted, told);
         for (pane, set) in shown {
             let copy = self.session.layout(pane);
             *self.session.indicators_mut(copy).unwrap() = set;
@@ -380,8 +393,8 @@ fn a_tab_landing_on_a_held_workspace_takes_what_its_tabs_show() {
     desk.on("Swing", &[20]);
     let shown = vec![native("native.cvd")];
     desk.add(11, native("native.cvd"));
-    desk.add(21, script("force_bar.pine"));
-    desk.add(21, script("cvd.pine"));
+    desk.add(21, script("force_bar.js"));
+    desk.add(21, script("cvd.js"));
     desk.frames(2);
     let stored = desk.book.recipe("Scalp").cloned().unwrap();
     assert!(
@@ -400,6 +413,7 @@ fn a_tab_landing_on_a_held_workspace_takes_what_its_tabs_show() {
         desk.modified(10) && desk.modified(20),
         "one held edit, on both"
     );
+    assert_eq!(desk.book.recipe("Scalp"), Some(&stored), "as saved");
 
     // Its save writes what both show, and both read clean: one edit, once.
     let saved = desk.save(20);
@@ -451,8 +465,8 @@ fn an_edit_two_tabs_show_is_written_once() {
 /// and autosave writes nothing.
 #[test]
 fn tabs_restored_apart_tie_to_the_first_tab_and_the_heal_is_no_edit() {
-    let first = vec![script("force_bar.pine"), native("native.cvd")];
-    let second = vec![script("force_bar.pine"), script("cvd.pine")];
+    let first = vec![script("force_bar.js"), native("native.cvd")];
+    let second = vec![script("force_bar.js"), script("cvd.js")];
     let stored = showing(first.clone(), Vec::new());
     let tabs = [(20, first.clone()), (10, second)];
     let mut desk = Desk::restored("Scalp", &stored, &tabs, true);
@@ -467,9 +481,9 @@ fn tabs_restored_apart_tie_to_the_first_tab_and_the_heal_is_no_edit() {
 /// The fuller set wins over strip order.
 #[test]
 fn tabs_restored_apart_heal_to_the_fullest_set() {
-    let fuller = vec![script("force_bar.pine"), script("cvd.pine")];
+    let fuller = vec![script("force_bar.js"), script("cvd.js")];
     let stored = showing(fuller.clone(), Vec::new());
-    let tabs = [(20, vec![script("force_bar.pine")]), (10, fuller.clone())];
+    let tabs = [(20, vec![script("force_bar.js")]), (10, fuller.clone())];
     let desk = Desk::restored("Scalp", &stored, &tabs, false);
     assert_eq!(desk.session.layout(11), desk.session.layout(21));
     assert_eq!(
@@ -533,6 +547,81 @@ fn a_held_edit_outlives_a_switch_away_from_one_tab() {
 #[test]
 fn a_held_edit_outlives_a_close_without_saving() {
     held_edit_outlives(|desk| desk.close(10));
+}
+
+/// The trader's report: two tabs on one workspace show an edited set, so both
+/// read held at every close, and Close without saving on each left the edit:
+/// each took the set the other still showed. A discard puts the saved set
+/// back on both, whether the edit added or took out, a rename between or not,
+/// and its undo brings the edit back on both.
+#[test]
+fn a_discard_puts_the_saved_set_back_on_every_tab_showing_the_edit() {
+    let cvd = || native("native.cvd");
+    let ema = || native("native.ema");
+    for (row, edited, renamed) in [
+        ("an indicator taken out", vec![ema()], false),
+        ("one added", vec![ema(), cvd(), native("native.rsi")], false),
+        ("one taken out, then a rename", vec![ema()], true),
+    ] {
+        let saved = vec![ema(), cvd()];
+        let mut desk = Desk::open(&[10, 20]);
+        desk.add(11, ema());
+        desk.add(11, cvd());
+        desk.on("Scalp", &[10, 20]);
+        let copy = desk.session.layout(21);
+        desk.session
+            .indicators_mut(copy)
+            .unwrap()
+            .clone_from(&edited);
+        desk.frames(3);
+        if renamed {
+            desk.book.rename("Scalp", "Pair").unwrap();
+        }
+        assert!(desk.modified(10) && desk.modified(20), "{row}: held");
+        let shown = |desk: &Desk| [11, 21].map(|pane| desk.set(pane));
+
+        for tab in [10, 20] {
+            if desk.book.revert(tab).unwrap().changed {
+                let recipe = desk.book.tab_copy(tab).cloned().unwrap();
+                show_recipe_as(&mut desk, tab, &recipe, true);
+            }
+        }
+        desk.frames(2);
+        assert_eq!(shown(&desk), [saved.clone(), saved], "{row}: discarded");
+        assert!(!desk.modified(10) && !desk.modified(20), "{row}: clean");
+
+        assert!(desk.book.undo_revert(10).unwrap().changed, "{row}");
+        let recipe = desk.book.tab_copy(10).cloned().unwrap();
+        show_recipe_as(&mut desk, 10, &recipe, true);
+        desk.frames(2);
+        assert_eq!(shown(&desk), [edited.clone(), edited], "{row}: undone");
+        assert!(desk.modified(10) && desk.modified(20), "{row}: held again");
+    }
+}
+
+/// Only a discard or its undo says so: a save from another tab, or a tab that
+/// joins, redraws around an edit no frame has read yet and leaves it on.
+#[test]
+fn a_save_or_a_switch_leaves_an_unread_edit_on_screen() {
+    let edited = [native("native.ema"), native("native.cvd")];
+    for (row, joins) in [("a save", false), ("a switch", true)] {
+        let mut desk = Desk::open(&[10, 20]);
+        desk.add(11, native("native.ema"));
+        desk.on("Scalp", if joins { &[10] } else { &[10, 20] });
+        desk.add(11, native("native.cvd"));
+        if joins {
+            desk.book.set(20, "Scalp").unwrap();
+            let recipe = desk.book.tab_copy(20).cloned().unwrap();
+            show_recipe(&mut desk, 20, &recipe);
+        } else {
+            let mut edit = desk.book.tab_copy(20).cloned().unwrap();
+            edit.flow_collapsed = !edit.flow_collapsed;
+            desk.book.observe(20, &edit).unwrap();
+            desk.save(20);
+        }
+        desk.frames(2);
+        assert_eq!(desk.set(11), edited, "{row}");
+    }
 }
 
 /// Save as from the tab that holds an edit it shows writes what it shows.
@@ -680,7 +769,7 @@ fn a_heal_beside_an_edit_of_another_kind_marks_no_landing_tab() {
     let signal = desk.recipe_signal(10);
     desk.sync.reread(10, live, signal);
     let mut copy = desk.book.tab_copy(10).cloned().unwrap();
-    copy.footprint_style = Some("mine".to_owned());
+    copy.set_setting(0, "footprint_style", None, "mine".into());
     desk.book.observe(10, &copy).unwrap();
     let stored = desk.book.recipe("Scalp").cloned().unwrap();
     desk.book.set(20, "Scalp").unwrap();
@@ -689,4 +778,72 @@ fn a_heal_beside_an_edit_of_another_kind_marks_no_landing_tab() {
     assert_eq!(desk.set(21), [native("native.cvd")], "the healed set");
     assert!(desk.modified(10), "its footprint edit");
     assert!(!desk.modified(20), "a heal marks no tab");
+}
+
+/// The review's case: workspace W saved from tab 10, whose flow pane is on the
+/// strip layout tab 20 shows everywhere and whose context pane is on its own
+/// layout on purpose. Tab 20 lands W healed, and autosave on rewrites nothing:
+/// W stays as saved and tab 10's own-layout pane keeps its own set.
+#[test]
+fn a_heal_on_one_tab_never_reaches_another_tabs_own_layout_pane() {
+    let mut desk = Desk::open_with(&[10, 20], &[], |tab| tab == 20);
+    desk.add(11, native("native.ema"));
+    desk.add(11, native("native.cvd"));
+    desk.on("W", &[10]);
+    desk.book.set_autosave(true);
+    desk.frames(4);
+    let stored = desk.book.recipe("W").cloned().unwrap();
+    assert_eq!(stored.panes[0].indicators.len(), 2);
+    assert!(
+        stored.context_panes()[0].indicators.is_empty(),
+        "Trend holds none"
+    );
+    assert!(desk.set(22).is_empty());
+
+    desk.book.set(20, "W").unwrap();
+    show_recipe(&mut desk, 20, &stored);
+    // Frames until the three panes' sets stop moving, writes gathered on the way.
+    let (mut written, mut last) = (Vec::new(), None);
+    for _ in 0..30 {
+        written.extend(desk.frames(1));
+        let now = [12, 21, 22].map(|pane| desk.set(pane));
+        if last.as_ref() == Some(&now) {
+            break;
+        }
+        last = Some(now);
+    }
+    assert_eq!(
+        [21, 22].map(|pane| desk.set(pane).len()),
+        [2, 2],
+        "tab 20 healed"
+    );
+    assert!(
+        written.is_empty(),
+        "nothing of the landing to write: {written:?}"
+    );
+    assert!(!desk.modified(20), "no edit");
+    assert_eq!(desk.book.recipe("W"), Some(&stored), "W as saved");
+    assert!(desk.set(12).is_empty(), "tab 10's own-layout pane");
+    assert_ne!(desk.session.layout(12), desk.session.layout(22));
+}
+
+/// A tab switched onto the factory Default shows the strip layout's set, never
+/// a bare canvas, and reads clean.
+#[test]
+fn switching_onto_the_factory_default_shows_the_strip_layouts_set() {
+    let strip = vec![native("native.ema")];
+    let mut desk = Desk::open_with(&[10], &strip, |_| false);
+    desk.on("Scalp", &[10]);
+    desk.add(11, native("native.cvd"));
+    desk.frames(2);
+    assert_eq!(desk.set(11).len(), 2, "Scalp's tab holds an edit");
+    desk.book.set(10, "Default").unwrap();
+    let recipe = desk.book.tab_copy(10).cloned().unwrap();
+    show_recipe(&mut desk, 10, &recipe);
+    desk.frames(3);
+    assert_eq!(desk.set(11), strip);
+    assert!(
+        !desk.modified(10),
+        "the arrangement it landed on is no edit"
+    );
 }

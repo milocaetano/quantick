@@ -1,12 +1,14 @@
+use crate::event_test_support::{key_press, pointer_button};
 use crate::panel_test_support::TestPass as _;
 use crate::panel_test_support::ShowInRoot as _;
 use super::super::Surface as _;
 use super::*;
+use quantick_ui_model::alerts::DrawingChoice;
 use quantick_alerts::{
     AlertBook, AlertCommand, AlertError, AlertId, AlertStatus, DurableDrawingRef, MarketRef,
     Operator, SourceContext, TargetKind, TargetRef,
 };
-use quantick_control_handlers::wire::alerts::DrawingSelector;
+use quantick_control_wire::alerts::DrawingSelector;
 
 /// An open surface; with `context`, its new draft too.
 fn surface(context: Option<&Context>) -> AlertSurface {
@@ -90,18 +92,8 @@ mod confirmation {
             ctx,
             vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    modifiers: egui::Modifiers::NONE,
-                },
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    modifiers: egui::Modifiers::NONE,
-                },
+                pointer_button(pos, true),
+                pointer_button(pos, false),
             ],
         )
         .1
@@ -120,29 +112,21 @@ mod confirmation {
         let (_, response) = frame(
             &mut surface,
             &ctx,
-            vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
+            vec![key_press(egui::Key::Escape)],
         );
         assert!(response.late().alerts.is_none());
         assert!(!draft(&surface).confirming_delete);
         assert!(click(&mut surface, &ctx, "Delete").late().alerts.is_none());
-        assert!(click(&mut surface, &ctx, "Keep alert").late().alerts.is_none());
+        assert!(click(&mut surface, &ctx, "Keep").late().alerts.is_none());
         assert!(!draft(&surface).confirming_delete);
         assert!(click(&mut surface, &ctx, "Delete").late().alerts.is_none());
-        let response = click(&mut surface, &ctx, "Confirm delete");
-        let calls = response.late().calls;
+        let response = click(&mut surface, &ctx, "Delete");
+        let invokes = response.late().alert_invokes;
         let delete = AlertCommand::Delete {
             id: AlertId(7),
             expected_revision: 3,
         };
-        let (capability, input) = quantick_control_handlers::alerts::call(&delete);
-        assert_eq!(calls.len(), 1);
-        assert_eq!((calls[0].capability, &calls[0].input), (capability, &input));
+        assert_eq!(invokes, [quantick_control_handlers::alerts::invoke(delete)]);
     }
 }
 fn context() -> Context {
@@ -326,13 +310,7 @@ fn alert_surface_harness() {
             assert_eq!(draft(&surface).spec.market, context.market);
             let _ = ctx.test_pass(
                 egui::RawInput {
-                    events: vec![egui::Event::Key {
-                        key: egui::Key::Escape,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers::NONE,
-                    }],
+                    events: vec![key_press(egui::Key::Escape)],
                     ..Default::default()
                 },
                 |ctx| {
@@ -452,18 +430,8 @@ fn alert_manager_actions_match_status() {
             egui::RawInput {
                 events: vec![
                     egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed: true,
-                        modifiers: egui::Modifiers::NONE,
-                    },
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed: false,
-                        modifiers: egui::Modifiers::NONE,
-                    },
+                    pointer_button(pos, true),
+                    pointer_button(pos, false),
                 ],
                 ..Default::default()
             },

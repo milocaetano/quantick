@@ -1,7 +1,9 @@
+//! The indicator paths that stay in the window: the control plane's script
+//! owner and the canvas menu's frame. The mirror over the panes is
+//! `quantick_ui_model::tab_layout`'s, tested there.
 use super::*;
 use crate::panel_test_support::TestPass as _;
 
-use quantick_stores::indicator_state::SavedKind;
 use quantick_workspace::layout_commit::LayoutSave;
 
 fn assert_one_indicator_save(app: &mut QuantickApp) {
@@ -18,80 +20,24 @@ fn assert_one_indicator_save(app: &mut QuantickApp) {
 }
 
 #[test]
-fn human_script_operations_mirror_two_panes_and_save_once() {
-    let (mut app, _commands) = split_state(40);
-    let tab = app.runtime.tabs.active_id();
-    let layout = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
-    assert_eq!(
-        layout,
-        app.runtime
-            .layout_state()
-            .pane_layout(tab, PaneSide::Time(0))
-    );
-    app.runtime.workspace.files.layouts_mut().take_flush();
-    let index = app
-        .runtime
-        .indicators
-        .script_library
-        .entries()
-        .iter()
-        .position(|entry| entry.name == "ema.pine")
-        .unwrap();
-    app.apply_toolbar_action(ToolbarAction::AddScriptIndicator(index));
-    settle_indicators(&mut app);
-    assert_one_indicator_save(&mut app);
-    assert_eq!(pane_set(&app, PaneSide::Flow).len(), 1);
-    let targets: Vec<_> = app
-        .runtime
-        .indicators
-        .registry
-        .slot_kinds()
-        .iter()
-        .map(|(target, _)| *target)
-        .collect();
-    assert_eq!(targets.len(), 2);
-    assert_eq!(
-        targets[0].slot, targets[1].slot,
-        "pane-local slot numbers collide"
-    );
-    for side in [PaneSide::Flow, PaneSide::Time(0)] {
-        let views = app.active_tab().pane(side).indicators.all();
-        assert_eq!(views.len(), 1);
-        assert!(views[0].error.is_none());
-        assert!(views[0].label().contains("EMA"));
-    }
-    // Remove from the other pane, with focus left on the original pane.
-    // The legend captures this address; mirroring must not reinterpret focus.
-    let origin = targets
-        .iter()
-        .find(|target| target.side != app.active_tab().focused_side())
-        .copied()
-        .unwrap();
-    assert_ne!(app.active_tab().focused_side(), origin.side);
-    app.indicator_wiring()
-        .apply_indicator_edit(crate::app::indicator_manager::IndicatorEdit::Remove(origin));
-    settle_indicators(&mut app);
-    assert_one_indicator_save(&mut app);
-    assert!(pane_set(&app, PaneSide::Flow).is_empty());
-    assert!(app.runtime.indicators.registry.slot_kinds().is_empty());
-    for side in [PaneSide::Flow, PaneSide::Time(0)] {
-        assert!(app.active_tab().pane(side).indicators.all().is_empty());
-    }
-}
-
-#[test]
 fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
     let (mut app, _commands) = split_state(40);
+    // The hand's own add: the legend unfolds, one save, and no journal row.
+    let journal = journal_kinds(&app);
+    app.runtime.workspace.files.layouts_mut().take_flush();
+    app.focused_pane_mut().legend_collapsed = true;
     app.apply_toolbar_action(ToolbarAction::AddScriptIndicator(0));
+    assert!(!app.focused_pane().legend_collapsed);
     settle_indicators(&mut app);
+    assert_eq!(journal_kinds(&app), journal);
     let saved = app.runtime.layout_state().layouts().clone();
     let human_targets = app.runtime.indicators.registry.slot_kinds().to_vec();
-    app.runtime.workspace.files.layouts_mut().take_flush();
+    assert_one_indicator_save(&mut app);
     let attached = app
         .run_agent_action(
             "indicator.script.attach",
             serde_json::json!({
-                "name": "overlay", "source": "//@version=5\nindicator(\"overlay\")\nplot(close)\n"
+                "name": "overlay.js", "source": "indicator(\"overlay\");\nplot(close[0], \"close\");\n"
             }),
         )
         .unwrap();
@@ -106,14 +52,12 @@ fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
         app.runtime.indicators.registry.slot_kinds().len(),
         human_targets.len() + 1
     );
-    let slot = attached["slot_id"].as_str().unwrap();
-    let detached = app
-        .run_agent_action(
-            "indicator.script.detach",
-            serde_json::json!({"slot_id": slot}),
-        )
-        .unwrap();
-    assert_eq!(detached["detached"], true);
+    // The picker's eye stays on the window's path; its remove is the detach.
+    let slot = attached["slot_id"].as_str().unwrap().parse().unwrap();
+    app.apply_toolbar_action(ToolbarAction::ToggleIndicatorHidden(slot));
+    let views = app.active_tab().focused_pane().indicators.all();
+    assert!(views.iter().any(|view| view.slot.0 == slot && view.hidden));
+    app.apply_toolbar_action(ToolbarAction::RemoveIndicator(slot));
     settle_indicators(&mut app);
     assert_one_indicator_save(&mut app);
     assert_eq!(app.runtime.indicators.registry.slot_kinds(), human_targets);
@@ -130,10 +74,8 @@ fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
         refused.code.as_str(),
         quantick_control::error::codes::PERMISSION_DENIED
     );
-    assert_eq!(
-        app.runtime.workspace.files.layouts_mut().take_flush(),
-        LayoutSave::Wait
-    );
+    let save = app.runtime.workspace.files.layouts_mut().take_flush();
+    assert_eq!(save, LayoutSave::Wait);
     assert_eq!(app.runtime.indicators.registry.slot_kinds(), human_targets);
     assert_eq!(*app.runtime.layout_state().layouts(), saved);
 }
@@ -148,14 +90,14 @@ fn invalid_control_script_leaves_both_panes_layout_and_save_intent_unchanged() {
     let owners = app.runtime.indicators.registry.operator_slots().clone();
     app.runtime.workspace.files.layouts_mut().take_flush();
     let input = serde_json::json!({
-        "name": "broken", "source": "//@version=5\nindicator(\"broken\")\nplot(\n"
+        "name": "broken.js", "source": "indicator(\"broken\");\nplot(\n"
     });
     for human in [true, false] {
         let result = if human {
             app.control_action(
                 "indicator.script.attach",
                 1,
-                crate::control::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 input.clone(),
             )
         } else {
@@ -169,103 +111,10 @@ fn invalid_control_script_leaves_both_panes_layout_and_save_intent_unchanged() {
         assert_eq!(*app.runtime.layout_state().layouts(), before);
         assert_eq!(app.runtime.indicators.registry.slot_kinds(), slots);
         assert_eq!(*app.runtime.indicators.registry.operator_slots(), owners);
-        assert_eq!(
-            app.runtime.workspace.files.layouts_mut().take_flush(),
-            LayoutSave::Wait
-        );
+        let save = app.runtime.workspace.files.layouts_mut().take_flush();
+        assert_eq!(save, LayoutSave::Wait);
         for side in [PaneSide::Flow, PaneSide::Time(0)] {
             assert_eq!(app.active_tab().pane(side).indicators.all().len(), 1);
-        }
-    }
-}
-
-#[test]
-fn invalid_library_script_retains_mirrored_error_slots_for_repair() {
-    let (mut app, _commands) = split_state(40);
-    let directory = crate::scratch::ScratchDir::new("f1-broken-script");
-    std::fs::write(
-        directory.path().join("broken.pine"),
-        "//@version=5\nindicator(\"broken\")\nplot(\n",
-    )
-    .unwrap();
-    app.runtime.indicators.script_library =
-        crate::indicators::library::ScriptLibrary::scan_dir(directory.path());
-    let index = app
-        .runtime
-        .indicators
-        .script_library
-        .entries()
-        .iter()
-        .position(|entry| entry.name == "broken.pine")
-        .unwrap();
-    app.runtime.workspace.files.layouts_mut().take_flush();
-    app.apply_toolbar_action(ToolbarAction::AddScriptIndicator(index));
-    settle_indicators(&mut app);
-    assert_one_indicator_save(&mut app);
-    assert_eq!(
-        app.runtime.indicators.registry.script_files().len(),
-        2,
-        "both slots still follow the source file"
-    );
-    assert_eq!(app.runtime.indicators.registry.slot_kinds().len(), 2);
-    assert_eq!(
-        pane_set(&app, PaneSide::Flow)[0].kind,
-        SavedKind::Script {
-            name: "broken.pine".into()
-        }
-    );
-    for side in [PaneSide::Flow, PaneSide::Time(0)] {
-        let views = app.active_tab().pane(side).indicators.all();
-        assert_eq!(views.len(), 1);
-        assert!(
-            views[0].error.is_some(),
-            "the invalid source remains visible for repair"
-        );
-    }
-}
-
-#[test]
-fn native_toolbar_operations_mirror_two_panes_and_save_once() {
-    for (id, has_error) in [("native.ema", false), ("native.nonesuch", true)] {
-        let (mut app, _commands) = split_state(40);
-        let tab = app.runtime.tabs.active_id();
-        let layout = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
-        assert_eq!(
-            layout,
-            app.runtime
-                .layout_state()
-                .pane_layout(tab, PaneSide::Time(0))
-        );
-        app.runtime.workspace.files.layouts_mut().take_flush();
-        app.apply_toolbar_action(ToolbarAction::AddNative(id));
-        settle_indicators(&mut app);
-        assert_one_indicator_save(&mut app);
-        assert!(app.runtime.indicators.registry.operator_slots().is_empty());
-        let targets = app.runtime.indicators.registry.slot_kinds().to_vec();
-        assert_eq!(targets.len(), 2);
-        for (target, kind) in &targets {
-            assert_eq!(target.tab, tab);
-            assert_eq!(*kind, SavedKind::Native { id: id.into() });
-        }
-        assert_eq!(pane_set(&app, PaneSide::Flow).len(), 1);
-        for side in [PaneSide::Flow, PaneSide::Time(0)] {
-            let views = app.active_tab().pane(side).indicators.all();
-            assert_eq!(views.len(), 1);
-            assert_eq!(views[0].error.is_some(), has_error);
-        }
-        let other = targets
-            .iter()
-            .find(|(target, _)| target.side != app.active_tab().focused_side())
-            .unwrap()
-            .0;
-        app.indicator_wiring()
-            .apply_indicator_edit(crate::app::indicator_manager::IndicatorEdit::Remove(other));
-        settle_indicators(&mut app);
-        assert_one_indicator_save(&mut app);
-        assert!(app.runtime.indicators.registry.slot_kinds().is_empty());
-        assert!(pane_set(&app, PaneSide::Flow).is_empty());
-        for side in [PaneSide::Flow, PaneSide::Time(0)] {
-            assert!(app.active_tab().pane(side).indicators.all().is_empty());
         }
     }
 }

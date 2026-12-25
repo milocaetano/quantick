@@ -5,6 +5,7 @@
 //! reached on another test's thread is cached as "never" against that
 //! thread's empty dispatcher. So the oracle reads only callsites no other test
 //! reaches: the bundle's unknown-section notice and [`validate_logged`].
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod scratch {
     quantick_test_support::scratch!();

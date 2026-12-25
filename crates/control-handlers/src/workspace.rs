@@ -8,20 +8,21 @@
 //! market windows, which workspace and colour a tab row joins, and how the
 //! history reach reads in both its frozen v1 vocabulary and its target.
 
-use crate::ids::Invariant as _;
 use crate::tabs::OpenTabs;
-use crate::wire::workspace::{
-    CanvasView, LayoutTabSnapshot, MODULE_ID, SCHEMA_VERSION, SCOPE_ID,
-    SPLIT_FRACTION_DECIMAL_PLACES, WorkspacePane, WorkspaceSnapshot, WorkspaceTab,
-};
 use quantick_control::{
+    annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
     registry::ModuleDescriptor,
-    wire::WireU64,
+    wire::{WireU64, canonical_f32, wire_usize},
 };
 use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistry, ProjectionRegistryError},
-    wire::{CanvasLayoutDto, PaneSideDto, canonical_f32, wire_usize},
+    projection::{ProjectionRegistry, ProjectionRegistryError},
+    wire::CanvasLayoutDto,
+};
+use quantick_control_wire::held::Invariant as _;
+use quantick_control_wire::workspace::{
+    CanvasView, LayoutTabSnapshot, MODULE_ID, SCHEMA_VERSION, SCOPE_ID,
+    SPLIT_FRACTION_DECIMAL_PLACES, WorkspacePane, WorkspaceSnapshot, WorkspaceTab,
 };
 use quantick_engine::civil::TzOffset;
 use quantick_session::HistorySettings;
@@ -67,6 +68,9 @@ pub struct WorkspaceTabReading<'a> {
     pub split_fraction: f32,
     /// The context and flow folds.
     pub folds: (bool, bool),
+    /// What the context charts' toggle asks for, as
+    /// [`CanvasModel::context_toggle`](quantick_session::canvas_model::CanvasModel::context_toggle).
+    pub context_toggle: Option<bool>,
     pub canvas: CanvasView,
 }
 
@@ -114,15 +118,8 @@ where
         "Workspace summary",
         "Reports every tab and pane with stable IDs, visibility, and focus.",
         &["observe", "observe.workspace", "observe.market"],
-        project::<H>,
+        |host, _| snapshot(host),
     )
-}
-
-fn project<H: WorkspaceScopePort + OpenTabs<Tab: WorkspaceScopeTab> + ?Sized>(
-    host: &H,
-    _context: CaptureContext,
-) -> WorkspaceSnapshot {
-    snapshot(host)
 }
 
 /// The workspace as the window shows it now.

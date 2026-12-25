@@ -1,5 +1,6 @@
 //! Drawing ownership and write preferences, independent of saved arrangements.
 use super::{DrawingKey, MarketKey, MarketSettings, PaneRole};
+use crate::invariant::Invariant;
 use crate::layout_document::{LayoutBook, LayoutId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -118,7 +119,7 @@ impl MarketSettings {
                 if possible.len() != 1 {
                     return true;
                 }
-                let scope = *possible.first().expect("one candidate");
+                let scope = *possible.first().invariant("one candidate");
                 if paused
                     .iter()
                     .any(|off| off.market == key.market && off.scope == Some(scope))

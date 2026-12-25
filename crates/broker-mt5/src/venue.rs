@@ -62,7 +62,10 @@ impl Mt5Venue {
     /// [`crate::machine::STALE_AFTER_MS`] is declared lost.
     pub fn tick(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         self.link.clock(now_ms);
-        self.core.on_clock(now_ms)
+        let mut events = self.core.on_clock(now_ms);
+        events.extend(self.core.drop_old_exit());
+        events.extend(self.core.read_overdue());
+        events
     }
 
     fn flush(&mut self) {
@@ -150,6 +153,18 @@ impl TradingVenue for Mt5Venue {
         self.write(|core| core.flatten())
     }
 
+    fn halt(&mut self) -> Vec<VenueEvent> {
+        self.write(BrokerCore::halt)
+    }
+
+    fn resume(&mut self) -> Vec<VenueEvent> {
+        self.write(BrokerCore::resume)
+    }
+
+    fn halted(&self) -> bool {
+        self.core.halted()
+    }
+
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         self.core.seed(trade);
         self.poll()
@@ -175,6 +190,10 @@ impl TradingVenue for Mt5Venue {
         self.core.book()
     }
 
+    fn position_unknown(&self) -> bool {
+        self.core.position_unknown()
+    }
+
     fn working_orders(&self) -> &[Order] {
         self.core.working_orders()
     }
@@ -197,6 +216,10 @@ impl TradingVenue for Mt5Venue {
 impl BrokerVenue for Mt5Venue {
     fn poll(&mut self) -> Vec<VenueEvent> {
         Mt5Venue::poll(self)
+    }
+
+    fn clock(&mut self, now_ms: i64) {
+        self.core.tell_time(now_ms);
     }
 
     fn tick(&mut self, now_ms: i64) -> Vec<VenueEvent> {
@@ -228,11 +251,66 @@ impl BrokerVenue for Mt5Venue {
         self.core.ticket(id)
     }
 
+    fn closes_in_flight(&self) -> usize {
+        self.core.closes_in_flight()
+    }
+
+    fn exit_waits(&self) -> bool {
+        self.core.exit_waits()
+    }
+
+    fn state_reads(&self) -> u64 {
+        self.core.state_reads()
+    }
+
+    fn is_read(&self) -> bool {
+        self.core.is_read()
+    }
+
+    fn own_open_on(&self, symbol: &str) -> bool {
+        self.core.own_open_on(symbol)
+    }
+
+    fn exit_unread_on(&self, symbol: &str) -> bool {
+        self.core.exit_unread_on(symbol)
+    }
+
+    fn unread_fill_on(&self, symbol: &str) -> bool {
+        self.core.unread_fill_on(symbol)
+    }
+
     fn position_ref(&self) -> Option<u64> {
         self.core.position_ticket()
     }
 
     fn is_acknowledged(&self, id: OrderId) -> bool {
         self.core.is_acknowledged(id)
+    }
+
+    fn hold_halt(
+        &mut self,
+        accounts: &[quantick_trading::broker::HaltedAccount],
+    ) -> Vec<VenueEvent> {
+        self.write(|core| core.hold_halt(accounts))
+    }
+
+    fn kill_bridge(&self) -> quantick_trading::broker::KillBridge {
+        self.core.kill_bridge()
+    }
+
+    fn reconcile(&self) -> quantick_trading::reconcile::ReconcileReport {
+        self.core.reconcile_report()
+    }
+
+    fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
+        self.core.ack_reconcile(revision)
+    }
+
+    fn doubt_on(&self) -> Option<String> {
+        self.core.doubt_on()
+    }
+
+    fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
+        self.core.ack_doubts(revision)
     }
 }

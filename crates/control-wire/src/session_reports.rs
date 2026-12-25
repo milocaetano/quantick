@@ -4,7 +4,11 @@ use quantick_control_host::authority::{COCKPIT_PERMISSIONS, Posture, Spec, TRANS
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::command::CommandId;
+
 pub const REPORT_OPEN_CAPABILITY_ID: &str = "session.report.open";
+/// `session.report.open` by name, with the input it decodes.
+pub const REPORT_OPEN_COMMAND: CommandId<ReportInput> = CommandId::new(REPORT_OPEN_CAPABILITY_ID);
 pub const EVENT_KIND: &str = "session.report.opened";
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

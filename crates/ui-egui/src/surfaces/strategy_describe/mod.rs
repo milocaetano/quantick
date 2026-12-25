@@ -4,32 +4,37 @@ use quantick_ui_model::strategy_describe::{
     Command, Effects, Intent, MAX_TEXT_BYTES, Model, Phase, State, Turn,
 };
 mod preview;
-pub(crate) mod provider;
 
 #[derive(Default)]
 pub(crate) struct View {
-    pub(crate) worker: provider::Worker,
-    pub(crate) command: Option<Command>,
+    pub(crate) worker: quantick_shell_runtime::strategy_describe::Worker,
+    /// This pass presents the focused window: only then do its buttons
+    /// send, as the conversation only steps on the focused chart.
+    pub(crate) ready: bool,
+    /// A command clicked on a pass that could not send it, held for the
+    /// next pass that can, so a click and its typed text are never lost.
+    pending: Option<Command>,
     pub(crate) library: Option<std::path::PathBuf>,
     pub(crate) viewport: egui::ViewportId,
     text: String,
     name: String,
     hidden: Option<u64>,
-    keyboard: Vec<egui::Event>,
-    keys: Option<std::collections::HashSet<egui::Key>>,
-}
-fn keyboard_event(event: &egui::Event) -> bool {
-    matches!(
-        event,
-        egui::Event::Key { .. }
-            | egui::Event::Text(_)
-            | egui::Event::Ime(_)
-            | egui::Event::Paste(_)
-            | egui::Event::Cut
-            | egui::Event::Copy
-    )
+    keys: Option<crate::widgets::HeldKeys>,
 }
 impl View {
+    /// Send the latest command once the conversation can take it: a provider
+    /// is configured and this pass presents the focused window. Until then
+    /// the command waits, as the old queued command did.
+    pub(crate) fn send(&mut self, command: Option<Command>) -> Option<Intent> {
+        use quantick_ui_model::strategy_describe::conversation::Provider as _;
+        if command.is_some() {
+            self.pending = command;
+        }
+        if !(self.ready && self.worker.available()) {
+            return None;
+        }
+        self.pending.take().map(Intent::Send)
+    }
     pub(crate) fn open(&mut self, viewport: egui::ViewportId) {
         self.viewport = viewport;
         self.text.clear();
@@ -39,7 +44,6 @@ impl View {
 }
 impl super::View<Model> for View {
     fn capture_keyboard(&mut self, state: &State, ctx: &egui::Context) {
-        self.keyboard.clear();
         self.keys = None;
         let field = match state.status.phase {
             Phase::Ready | Phase::Question => "message",
@@ -52,17 +56,7 @@ impl super::View<Model> for View {
         {
             return;
         }
-        ctx.input_mut(|input| {
-            input.events.retain(|event| {
-                if keyboard_event(event) {
-                    self.keyboard.push(event.clone());
-                    false
-                } else {
-                    true
-                }
-            });
-            self.keys = Some(std::mem::take(&mut input.keys_down));
-        });
+        self.keys = Some(crate::widgets::hold_keys(ctx));
     }
     fn id(&self) -> &'static str {
         "strategy_describe"
@@ -76,7 +70,7 @@ impl super::View<Model> for View {
         let status = &state.status;
         if let (Some(context), Some(env)) = (state.context(), env) {
             if context.tab != env.active_tab {
-                return None;
+                return self.send(None);
             }
             self.viewport = target.context().viewport_id();
         }
@@ -84,17 +78,15 @@ impl super::View<Model> for View {
             || matches!(status.phase, Phase::Unavailable | Phase::Closed)
             || self.hidden == Some(status.revision)
         {
-            return None;
+            return self.send(None);
         }
         let revision = status.revision;
+        let mut sent = None;
         let mut open = true;
         let ctx = target.context();
         let typing = self.keys.is_some();
-        if let Some(keys) = self.keys.take() {
-            ctx.input_mut(|input| {
-                input.events.append(&mut self.keyboard);
-                input.keys_down = keys;
-            });
+        if let Some(held) = self.keys.take() {
+            crate::widgets::release_keys(ctx, held);
         }
         egui::Window::new("Describe a strategy")
             .id(egui::Id::unique(self.id()))
@@ -145,7 +137,7 @@ impl super::View<Model> for View {
                                     )
                                 ));
                             }
-                            ui.collapsing("Generated Pine source", |ui| {
+                            ui.collapsing("Generated JavaScript source", |ui| {
                                 ui.monospace(&draft.source);
                             });
                         }
@@ -166,7 +158,7 @@ impl super::View<Model> for View {
                             )
                             .clicked()
                         {
-                            self.command = Some(Command::Submit {
+                            sent = Some(Command::Submit {
                                 revision,
                                 text: std::mem::take(&mut self.text),
                             });
@@ -181,7 +173,7 @@ impl super::View<Model> for View {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.name)
                                 .id(egui::Id::unique("strategy_describe").with("filename"))
-                                .hint_text("my-alarm.pine")
+                                .hint_text("my-alarm.js")
                                 .char_limit(128),
                         );
                         if ui
@@ -191,7 +183,7 @@ impl super::View<Model> for View {
                             )
                             .clicked()
                         {
-                            self.command = Some(Command::Save {
+                            sent = Some(Command::Save {
                                 revision,
                                 id: std::mem::take(&mut self.name),
                             });
@@ -200,45 +192,39 @@ impl super::View<Model> for View {
                     Phase::Failed | Phase::Saved | Phase::Cancelled
                         if ui.button("New conversation").clicked() =>
                     {
-                        self.command = Some(Command::Open);
+                        sent = Some(Command::Open);
                     }
                     _ => {}
                 }
                 if state.context().is_some() && ui.button("Cancel conversation").clicked() {
-                    self.command = Some(Command::Cancel { revision });
+                    sent = Some(Command::Cancel { revision });
                 }
             });
         if typing {
-            ctx.input_mut(|input| {
-                input.events.retain(|event| !keyboard_event(event));
-                input.keys_down.clear();
-            });
+            drop(crate::widgets::hold_keys(ctx));
         }
         if !open {
             self.hidden = Some(revision);
             if state.context().is_some() {
                 self.hidden = Some(revision + 1);
-                self.command = Some(Command::Cancel { revision });
+                sent = Some(Command::Cancel { revision });
             }
         }
-        None
+        self.send(sent)
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
-        use quantick_ui_model::strategy_describe::conversation::Provider as _;
-        if self.worker.available()
-            && crate::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE").as_deref() == Some("1")
-        {
-            self.command = Some(Command::Open);
-        }
-        None
+        let asked = quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE");
+        self.send((asked.as_deref() == Some("1")).then_some(Command::Open))
     }
 }
+/// A command the window sent, as the trader's `strategy.describe.*` call.
 pub(crate) fn effects(effect: Effects) -> SurfaceResponse {
-    SurfaceResponse::effect_if(
-        effect != Effects::None,
-        super::HostEffect::StrategyDescribe(effect),
-    )
+    let model_effects = match effect {
+        Effects::Dispatch(command) => vec![super::HostEffect::Hand(command.call())],
+        _ => Vec::new(),
+    };
+    SurfaceResponse { model_effects }
 }
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_STRATEGY_DESCRIBE"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_STRATEGY_DESCRIBE"];

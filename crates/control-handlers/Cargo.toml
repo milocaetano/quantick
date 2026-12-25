@@ -31,8 +31,9 @@ quantick-drawings = { path = "../drawings" }
 quantick-engine = { path = "../engine" }
 # The native catalog and input specs the native indicator edit validates against.
 quantick-indicators = { path = "../indicators" }
+# The layer catalog a pane's registered layers are read back under.
+quantick-layers = { path = "../layers" }
 quantick-operability = { path = "../operability" }
-quantick-orderbook = { path = "../orderbook" }
 # The published book, health and heatmap setup the order-flow scopes read.
 quantick-orderflow = { path = "../orderflow" }
 # The trades journal's sessions: the listing, the filter and the edits the
@@ -40,6 +41,8 @@ quantick-orderflow = { path = "../orderflow" }
 quantick-paper = { path = "../paper" }
 # The recorded session the replay scope describes.
 quantick-replay = { path = "../replay" }
+# What `script.check` reads in a source without running it.
+quantick-script-lint = { path = "../script-lint" }
 # The tab session the History press and its cancel are acts of: the handler
 # picks the act and judges the session's answer.
 quantick-session = { path = "../session" }
@@ -60,6 +63,9 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
+# The fake script engine (`javascript::fake`).
+quantick-indicators = { path = "../indicators", features = ["test-support"] }
 # The simulated venue's trade history the session-report tests read.
 quantick-sim = { path = "../sim" }
 # Scratch directories the tests own and remove.
@@ -70,6 +76,8 @@ quantick-workspace = { path = "../workspace", features = ["test-support"] }
 toml = { workspace = true }
 # The order-flow pane fixture its control doors' smoke tests drive.
 quantick-session = { path = "../session", features = ["test-support"] }
+# The broker double a trader's acknowledgement is answered by.
+quantick-paper = { path = "../paper", features = ["test-support"] }
 
 [lints]
 workspace = true

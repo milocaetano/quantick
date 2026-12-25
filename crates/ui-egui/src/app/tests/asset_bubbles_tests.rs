@@ -1,11 +1,11 @@
 //! Bubble settings belong to an asset: what one market's tab changes never
 //! dresses another market, and a market shown again comes back as it was left.
 use super::*;
-use crate::bubble_presets::BubblePreset;
 use quantick_layers::OrderflowSwitch;
 use quantick_orderflow::LaneWindow;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
 use quantick_stores::bubble_assets::{AssetBubbles, AssetSource};
+use quantick_stores::bubble_presets::BubblePreset;
 
 pub(super) fn shipped_config() -> AppConfig {
     toml::from_str(include_str!("../../../config/feeds.toml")).expect("shipped feeds parse")
@@ -13,7 +13,7 @@ pub(super) fn shipped_config() -> AppConfig {
 
 pub(super) fn look(app: &QuantickApp) -> BubblePreset {
     let tape = app.active_tab().tape();
-    BubblePreset::capture(tape.active_preset_for_test(), tape.cached_config())
+    BubblePreset::capture(tape.look().look_name(), tape.cached_config())
 }
 
 fn candle_aggression(app: &QuantickApp) -> bool {
@@ -50,7 +50,7 @@ fn candle_aggression_switched_on_win_stays_with_win() {
     assert_eq!(asset.key(), "WDOX26");
     assert_eq!(
         look(&app).name,
-        "live lane pie",
+        "mini index regions",
         "an unlisted roll wears its tab feed's look"
     );
 }
@@ -73,11 +73,11 @@ fn candle_aggression_on_a_win_tab_does_not_reach_a_btc_tab_after_a_restart() {
         .mask(&win.runtime.style);
     win.runtime.workspace.files.layers_mut().record(mask);
     switch_layer(&mut win, ChartLayer::CandleAggression, true);
-    win.layers().maintain(&egui::Context::default());
+    win.layers().maintain(false);
 
     let mut btc = app_on(shipped_config(), "binance", "BTCUSDT");
     btc.runtime.workspace.files.set_chart_layers_path(path);
-    btc.layers().restore();
+    btc.layers().restore(&crate::pane::registered_layers());
     assert!(
         !candle_aggression(&btc),
         "the BTC tab opens without WIN's candle aggression"
@@ -111,8 +111,7 @@ fn an_inactive_tabs_old_closed_tape_is_never_lost_unapplied() {
     app.active_tab_mut()
         .tape_mut()
         .bind_asset(binding, &settings);
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
     assert_eq!(app.runtime.tabs.active_index(), 1, "WIN is inactive");
     let filed = |store: &SharedAssetBubbles| store.borrow().get(&key).map(|entry| entry.fold);
 
@@ -145,7 +144,7 @@ fn an_inactive_tabs_old_closed_tape_is_never_lost_unapplied() {
 }
 
 pub(super) fn maintain(app: &mut QuantickApp) {
-    app.layers().maintain(&egui::Context::default());
+    app.layers().maintain(false);
 }
 
 fn source(app: &QuantickApp) -> AssetSource {
@@ -154,33 +153,6 @@ fn source(app: &QuantickApp) -> AssetSource {
         .asset()
         .expect("a bound asset")
         .source()
-}
-
-/// Review round 1, finding 1: wheeling the tape's window moves the view.
-/// It writes nothing and does not make the asset's settings its own.
-#[test]
-fn wheeling_the_tape_window_is_navigation_not_a_setting() {
-    let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    let window = app.active_tab().tape().live_lane_window();
-    app.active_tab_mut().tape_mut().zoom_live_lane(2.0);
-    assert_ne!(app.active_tab().tape().live_lane_window(), window);
-    maintain(&mut app);
-    assert_eq!(source(&app), AssetSource::Declared);
-    assert!(
-        !crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE).exists(),
-        "navigation writes nothing"
-    );
-
-    // A window chosen on purpose is a setting, written once, even the one
-    // the wheel already shows.
-    let tape = app.active_tab_mut().tape_mut();
-    let wheeled = tape.live_lane_window();
-    tape.set_live_lane_window(wheeled);
-    maintain(&mut app);
-    assert_eq!(source(&app), AssetSource::Stored);
-    assert!(crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE).is_file());
-    let tape = app.active_tab().tape();
-    assert_eq!(tape.asset().expect("bound").unsaved(), None);
 }
 
 /// Test agent D2 (review round 2, finding 7): the launch window hook is
@@ -193,6 +165,8 @@ fn the_launch_window_hook_holds_through_a_switch_and_files_nothing() {
         ..AppLaunch::default()
     };
     let (mut app, _evt, _cmd, _book) = test_app_with_launch(launch);
+    let filed = crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE);
+    let before = std::fs::read_to_string(&filed).expect("the fixture's own file");
     let held = LaneWindow::Fixed { ms: 90_000 };
     assert_eq!(app.active_tab().tape().live_lane_window(), held);
     app.config = shipped_config();
@@ -203,8 +177,9 @@ fn the_launch_window_hook_holds_through_a_switch_and_files_nothing() {
     assert_eq!(tape.live_lane_window(), held, "the held window too");
     maintain(&mut app);
     assert_eq!(source(&app), AssetSource::Declared);
-    assert!(
-        !crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE).exists(),
+    assert_eq!(
+        std::fs::read_to_string(&filed).unwrap(),
+        before,
         "a launch hook writes nothing"
     );
 }
@@ -221,7 +196,7 @@ fn the_bubbles_autostart_hook_holds_through_a_switch_and_files_nothing() {
         ..AppLaunch::default()
     };
     let (mut app, _evt, _cmd, _book) = test_app_with_launch(launch);
-    assert!(app.active_tab().tape().bubbles_enabled());
+    assert!(app.active_tab().tape().cached_config().show_aggressions);
     app.config = shipped_config();
     // The trader switched the mini index's bubbles off in an earlier run.
     let store = app.runtime.workspace.files.bubble_assets().clone();
@@ -245,7 +220,7 @@ fn the_bubbles_autostart_hook_holds_through_a_switch_and_files_nothing() {
     select_market(&mut app, "binance", "WINV26");
     let tape = app.active_tab().tape();
     assert_eq!(tape.asset().expect("bound").key(), "WIN*");
-    assert!(tape.bubbles_enabled(), "held on through the switch");
+    assert!(tape.cached_config().show_aggressions);
     maintain(&mut app);
     assert_eq!(stored(), Some(off.clone()), "and filed nowhere");
     let tape = app.active_tab_mut().tape_mut();
@@ -266,7 +241,7 @@ fn the_bubbles_autostart_hook_holds_through_a_switch_and_files_nothing() {
     assert_eq!(stored().map(|win| win.bubbles), Some(false));
     select_market(&mut app, "binance", "BTCUSDT");
     select_market(&mut app, "binance", "WINV26");
-    assert!(!app.active_tab().tape().bubbles_enabled(), "released");
+    assert!(!app.active_tab().tape().cached_config().show_aggressions);
 }
 
 /// Review round 2, finding 3: an export carries an edit no frame filed

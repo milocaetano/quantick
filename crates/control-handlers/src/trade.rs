@@ -29,8 +29,8 @@
 //! `quantick_trading::TradingVenue`, these actions reach it unchanged, and
 //! the permission that guards them is already carved out.
 //!
-//! The family reaches the desk through the window's [`PaperOwner`], lent by
-//! [`PaperHost`] — a blanket over the window's one
+//! The family reaches the desk through the window's [`PaperOwner`], lent as
+//! [`Paper`] by the one blanket over the window's
 //! [`WorkspaceLender`](crate::lend::WorkspaceLender), so the window names no
 //! paper impl: the active tab's paper desk as [`TradeDesk`] — the account,
 //! the ruler and the one `execute` the tab's own buttons trade through — and
@@ -43,15 +43,16 @@ pub use quantick_control_host::authority::CAPABILITY_VERSION;
 pub use quantick_control_host::authority::{TRADE_MODULE_ID, TRADE_PERMISSION_ID};
 
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
-    wire::ActorContext,
 };
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT};
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
+/// The ledger pick a [`PaperOwner`] takes, named where its hosts import it.
+pub use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
@@ -72,10 +73,11 @@ use std::ops::DerefMut;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
-use crate::lend::lent_host;
-use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
-use crate::wire::session::PAPER_SCOPE_ID;
+use crate::lend::{Family, Lend};
 use quantick_control::registry::IdempotencyPolicy::{Forbidden, Optional};
+use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
+use quantick_control_wire::session::PAPER_SCOPE_ID;
 
 pub const PLACE_CAPABILITY_ID: &str = "trade.order.place";
 
@@ -101,6 +103,37 @@ pub const FLATTEN_CAPABILITY_ID: &str = "trade.position.flatten";
 
 pub const REVERSE_CAPABILITY_ID: &str = "trade.position.reverse";
 
+pub const PLACE_COMMAND: CommandId<PlaceInput> = CommandId::new(PLACE_CAPABILITY_ID);
+pub const FLATTEN_COMMAND: CommandId<FlattenInput> = CommandId::new(FLATTEN_CAPABILITY_ID);
+pub const REVERSE_COMMAND: CommandId<ReverseInput> = CommandId::new(REVERSE_CAPABILITY_ID);
+
+/// BUY or SELL as the toolbar and Shift+B or Shift+S press it: a market
+/// order the ticket sizes.
+#[must_use]
+pub fn market_by_ticket(side: quantick_engine::Side) -> Invoke {
+    let input = PlaceInput {
+        side: side.into(),
+        kind: ActionEntryKind::Market,
+        quantity: None,
+        price: None,
+        stop_loss: None,
+        take_profit: None,
+    };
+    Invoke::new(PLACE_COMMAND, &input)
+}
+
+/// Shift+R and the toolbar's Reverse.
+#[must_use]
+pub fn reverse() -> Invoke {
+    Invoke::new(REVERSE_COMMAND, &ReverseInput {})
+}
+
+/// Shift+F.
+#[must_use]
+pub fn flatten() -> Invoke {
+    Invoke::new(FLATTEN_COMMAND, &FlattenInput {})
+}
+
 /// The order vocabulary the trade calls state, from its owner.
 pub use quantick_trading::{ActionEntryKind, ActionSide};
 
@@ -110,7 +143,7 @@ pub use quantick_trading::{ActionEntryKind, ActionSide};
 /// point of answering rather than indexing is that the control plane must
 /// not be the thing that discovers otherwise by taking a live session down.
 pub fn no_chart_open() -> ControlError {
-    known_error(
+    ControlError::known(
         codes::CAPABILITY_UNAVAILABLE,
         "this window has no chart open",
         true,
@@ -209,8 +242,9 @@ pub struct SetRiskInput {
     /// The currency `capital` is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
-    /// Whether an entry over the risk per trade is refused. Left out, the
-    /// lock stays as it is.
+    /// Retired: any value is refused. The trading lock's mode decides
+    /// whether an entry over the risk per trade is refused, set with
+    /// `trade.lock.set`. Kept so the published schema still reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock: Option<bool>,
 }
@@ -254,6 +288,39 @@ pub trait DeskReport {
     /// Apply `change` to the desk's Trades ledger — an empty one only reads —
     /// and answer what it shows and whether that moved.
     fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool);
+}
+
+/// The account a tab's paper trades on, when that account keeps the report's
+/// state: the host's own account, never a desk that reaches one, so the
+/// answer below cannot recurse.
+pub trait ReportingAccount: DeskReport {}
+
+/// Any host that dereferences to the tab's paper ([`TabPaper`]) answers its
+/// report through the account it trades on.
+impl<D, A> DeskReport for D
+where
+    D: DerefMut<Target = TabPaper<A>>,
+    A: ReportingAccount,
+{
+    fn show_report(&mut self, report: quantick_paper::report::scope::PreparedReport) {
+        self.account_mut().show_report(report);
+    }
+    fn reset_report(&mut self) {
+        self.account_mut().reset_report();
+    }
+    fn report_change(
+        &mut self,
+        change: Option<quantick_paper::report::snapshot::ReportChange>,
+        tz: TzOffset,
+    ) -> quantick_paper::report::snapshot::ReportReadout {
+        self.account_mut().report_change(change, tz)
+    }
+    fn selected_trade_index(&self) -> Option<usize> {
+        self.account().selected_trade_index()
+    }
+    fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool) {
+        self.account_mut().ledger_view(change)
+    }
 }
 
 /// The active tab's paper desk as a trade action reaches it: the account the
@@ -344,6 +411,17 @@ pub trait PaperOwner {
     /// Apply one edit exactly as the ledger's gesture does, and have every
     /// open ledger and report re-read the folder.
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError>;
+    /// Pick a row of the active tab's Trades ledger, or with `None` clear
+    /// the pick, through the transition a row click takes
+    /// (`quantick_ui_model::paper_report::State::pick`), and centre the flow
+    /// chart as the click does. Answers whether it centred.
+    ///
+    /// # Errors
+    ///
+    /// The ledger holds no such row, or this host keeps no ledger.
+    fn pick_ledger_trade(&mut self, _pick: Option<ChartPick<'_>>) -> Result<bool, PickRefusal> {
+        Err(PickRefusal::NoLedger)
+    }
     /// Where orders go: the route session joined with the tabs it routes
     /// for, `None` where the host keeps no route. The three calls below are
     /// answered through it.
@@ -390,12 +468,19 @@ pub trait PaperOwner {
     }
 }
 
-lent_host! {
-    /// The window lends its [`PaperOwner`] for one call.
-    pub trait PaperHost {
-        fn paper(&mut self) -> Box<dyn PaperOwner + '_>;
+/// The paper family: the trade, P&L, Trades ledger and journal export calls
+/// borrow the window's [`PaperOwner`] for their length.
+pub struct Paper;
+
+impl Family for Paper {
+    type Lent<'a> = Box<dyn PaperOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: PaperOwner + 'a> From<T> for Box<dyn PaperOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
-    impl From;
 }
 
 /// The active desk's answer to `events`, whatever the call was.
@@ -431,9 +516,7 @@ fn run(
 ) -> Result<TradeResult, ControlError> {
     // A broker order from anyone but the trader's hand is the config's to
     // allow; refused before it reaches the desk.
-    if let Some(refusal) = paper.broker_write_block(crate::trade_account::actor_of(actor)) {
-        return Err(crate::trade_account::refusal_error(refusal));
-    }
+    crate::trade_account::write_allowed(paper, actor)?;
     let outcome = paper
         .active_desk_mut()
         .ok_or_else(no_chart_open)?
@@ -453,7 +536,7 @@ fn run(
 /// details name the reading, as the `health` scope's `trade_gate` does.
 fn paused_error(gate: &quantick_sources::sync::Desync) -> ControlError {
     let code = quantick_control::error::codes::CAPABILITY_UNAVAILABLE;
-    let mut error = quantick_control_host::admission::known_error(code, gate.sentence(), true);
+    let mut error = ControlError::known(code, gate.sentence(), true);
     error.context.details = Some(json!({
         "trade_gate": gate.reading.word(),
         "link": gate.link.word(),
@@ -462,14 +545,14 @@ fn paused_error(gate: &quantick_sources::sync::Desync) -> ControlError {
     }));
     error.context.next_steps = vec![format!(
         "retry once the chart catches up, or call {} first",
-        crate::wire::recovery::RECONNECT_CAPABILITY_ID
+        quantick_control_wire::recovery::RECONNECT_CAPABILITY_ID
     )];
     error
 }
 
 /// Every order and position call runs the command its input states where a
 /// click runs it.
-fn order<C, H: PaperHost + ?Sized>(
+fn order<C, H: Lend<Paper> + ?Sized>(
     call: C,
     host: &mut H,
     actor: &ActorContext,
@@ -478,14 +561,14 @@ where
     TradeCommand: TryFrom<C, Error = quantick_session::error::SessionError>,
 {
     let command = TradeCommand::try_from(call).map_err(invalid)?;
-    run(&mut *host.paper(), actor, command)
+    run(&mut *host.lend(), actor, command)
 }
 
 /// Place a simulated order, over [`PlaceInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct PlaceOrder;
 
-impl<H: PaperHost + ?Sized> Call<H> for PlaceOrder {
+impl<H: Lend<Paper> + ?Sized> Call<H> for PlaceOrder {
     type Input = PlaceInput;
     type Answer = TradeResult;
 
@@ -503,7 +586,7 @@ impl<H: PaperHost + ?Sized> Call<H> for PlaceOrder {
             pagination: None,
         },
         event: Some(PLACE_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
+        replay: ReplayTrace::AgentsOnly,
     };
 
     fn run<A: JournalAccess>(
@@ -520,10 +603,10 @@ impl<H: PaperHost + ?Sized> Call<H> for PlaceOrder {
 }
 
 /// Attach a bracket to a working order, over [`BracketInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct AttachBracket;
 
-impl<H: PaperHost + ?Sized> Call<H> for AttachBracket {
+impl<H: Lend<Paper> + ?Sized> Call<H> for AttachBracket {
     type Input = BracketInput;
     type Answer = TradeResult;
 
@@ -558,10 +641,10 @@ impl<H: PaperHost + ?Sized> Call<H> for AttachBracket {
 }
 
 /// Cancel a working order, over [`CancelInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct CancelOrder;
 
-impl<H: PaperHost + ?Sized> Call<H> for CancelOrder {
+impl<H: Lend<Paper> + ?Sized> Call<H> for CancelOrder {
     type Input = CancelInput;
     type Answer = TradeResult;
 
@@ -596,10 +679,10 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelOrder {
 }
 
 /// Flatten the position, over [`FlattenInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct FlattenPosition;
 
-impl<H: PaperHost + ?Sized> Call<H> for FlattenPosition {
+impl<H: Lend<Paper> + ?Sized> Call<H> for FlattenPosition {
     type Input = FlattenInput;
     type Answer = TradeResult;
 
@@ -617,7 +700,7 @@ impl<H: PaperHost + ?Sized> Call<H> for FlattenPosition {
             pagination: None,
         },
         event: Some(FLATTEN_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
+        replay: ReplayTrace::AgentsOnly,
     };
 
     fn run<A: JournalAccess>(
@@ -634,10 +717,10 @@ impl<H: PaperHost + ?Sized> Call<H> for FlattenPosition {
 }
 
 /// Reverse the position, over [`ReverseInput`]: a local marker, since the wire
-/// input's crate is not this one (the orphan rule, once `Call` moves out).
+/// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct ReversePosition;
 
-impl<H: PaperHost + ?Sized> Call<H> for ReversePosition {
+impl<H: Lend<Paper> + ?Sized> Call<H> for ReversePosition {
     type Input = ReverseInput;
     type Answer = TradeResult;
 
@@ -655,7 +738,7 @@ impl<H: PaperHost + ?Sized> Call<H> for ReversePosition {
             pagination: None,
         },
         event: Some(REVERSE_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
+        replay: ReplayTrace::AgentsOnly,
     };
 
     fn run<A: JournalAccess>(
@@ -673,12 +756,12 @@ impl<H: PaperHost + ?Sized> Call<H> for ReversePosition {
 
 /// Edit the active desk's ticket with `edit`, persist `change` when it
 /// names one, and answer what the desk now shows.
-fn ticket<H: PaperHost + ?Sized>(
+fn ticket<H: Lend<Paper> + ?Sized>(
     host: &mut H,
     change: Option<SharedChange>,
     edit: impl FnOnce(&mut dyn TradeDesk) -> Result<(), ControlError>,
 ) -> Result<TradeResult, ControlError> {
-    let mut owner = host.paper();
+    let mut owner = host.lend();
     let paper = &mut *owner;
     edit(paper.active_desk_mut().ok_or_else(no_chart_open)?)?;
     if let Some(change) = change {
@@ -687,7 +770,7 @@ fn ticket<H: PaperHost + ?Sized>(
     answer(paper, &[])
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for SelectStrategyInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for SelectStrategyInput {
     type Input = Self;
     type Answer = TradeResult;
 
@@ -733,7 +816,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SelectStrategyInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for SetRulerInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for SetRulerInput {
     type Input = Self;
     type Answer = TradeResult;
 
@@ -770,7 +853,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRulerInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for SetRiskInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for SetRiskInput {
     type Input = Self;
     type Answer = TradeResult;
 
@@ -779,7 +862,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRiskInput {
             id: SET_RISK_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Set the risk per trade",
-            description: "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. An agent may only tighten it: taking the lock down, moving the basis off the one in force, raising the amount or percent in force, stamping the amount with another currency, or raising or clearing the capital a percent risk is sized on is refused as control.permission_denied for anyone but the trader. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
+            description: "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - an entry whose stop risks more than that is refused while the trading lock's mode is refuse, and only warned while it is warn (trade.lock.set sets it; a `lock` field here is refused) - in refuse mode an entry on an instrument trading in another currency than a fixed amount's is refused too, since nothing here converts. An agent may only tighten it: moving the basis off the one in force, raising the amount or percent in force, stamping the amount with another currency, or raising or clearing the capital a percent risk is sized on is refused as control.permission_denied for anyone but the trader. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "The call answers with the risk that is now set and with what it makes of the entry the ticket is holding, including the reason when it can name no size, so a caller sees the same sentence the trader is reading. It changes nothing that is already working.",
@@ -800,7 +883,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRiskInput {
         let actor = crate::trade_account::actor_of(cx.actor);
         ticket(host, Some(SharedChange::RiskSettings), |desk| {
             (desk.account_mut().apply_risk_edit(edit, actor)).map_err(|refusal| {
-                known_error(codes::PERMISSION_DENIED, refusal.to_string(), false)
+                ControlError::known(codes::PERMISSION_DENIED, refusal.to_string(), false)
             })
         })
     }
@@ -810,7 +893,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRiskInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for SetInstrumentMoneyInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for SetInstrumentMoneyInput {
     type Input = Self;
     type Answer = TradeResult;
 
@@ -851,7 +934,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetInstrumentMoneyInput {
 /// else opens.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: PaperHost + ?Sized,
+    H: Lend<Paper> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<SelectStrategyInput, _, _>(registry)?;
@@ -867,9 +950,6 @@ where
     crate::session_journal_export::register(registry)?;
     crate::trade_lock::register(registry)
 }
-
-pub const TRADE_SHAPING_TEST: &str =
-    "a_dropped_trade_shaping_answer_is_replayed_and_the_ticket_changes_once";
 
 /// How a client reconciles an interrupted call on the paper ticket.
 ///
@@ -938,7 +1018,7 @@ pub const READBACKS: &[Readback] = &[
         PAPER_SCOPE_ID,
         "tabs[].ruler_ticks",
         "the ruler stands at the distance the call answered with",
-        &[TRADE_SHAPING_TEST, TRADE_UNREACHABLE_TEST],
+        &[TRADE_UNREACHABLE_TEST],
     ),
     snapshot(
         "trade.strategy.select",
@@ -953,26 +1033,8 @@ pub const READBACKS: &[Readback] = &[
 /// The UI behaviours these calls perform, joined into the matrix by the manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
-        id: "trade.aim.bracket",
-        title: "Send an entry with its stop and target attached",
-        reach: "the ticket's bracket fields, and the aim on the chart",
-        keys: &[(
-            Source::Authored,
-            "the ticket bracket fields and the aim on the chart",
-        )],
-        mapping: Mapping::Capabilities(&["trade.order.bracket"]),
-    },
-    UiBehaviour {
-        id: "trade.instrument.money.set",
-        title: "Declare what one point of an instrument is worth",
-        reach: "the Trading panel's instrument section",
-        keys: &[(Source::Authored, "the Trading panel instrument section")],
-        mapping: Mapping::Capabilities(&["trade.instrument.set_money"]),
-    },
-    UiBehaviour {
         id: "trade.market.buy",
         title: "Buy at market, simulated",
-        reach: "toolbar trade group, Trading panel, Shift+B",
         keys: &[
             (Source::ToolbarAction, "PaperBuy"),
             (Source::Hotkey, "PAPER_BUY_SHORTCUT"),
@@ -982,7 +1044,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.market.sell",
         title: "Sell at market, simulated",
-        reach: "toolbar trade group, Trading panel, Shift+S",
         keys: &[
             (Source::ToolbarAction, "PaperSell"),
             (Source::Hotkey, "PAPER_SELL_SHORTCUT"),
@@ -990,52 +1051,19 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["trade.order.place"]),
     },
     UiBehaviour {
-        id: "trade.order.place_at_price",
-        title: "Rest an order at the price under the pointer",
-        reach: "the canvas right-click menu's trade section",
-        keys: &[(
-            Source::Authored,
-            "the canvas right-click menu trade section, resolved per click",
-        )],
-        mapping: Mapping::Capabilities(&["trade.order.place"]),
-    },
-    UiBehaviour {
         id: "trade.position.flatten",
         title: "Close the position and cancel every working order",
-        reach: "Trading panel, Shift+F",
         keys: &[(Source::Hotkey, "PAPER_FLATTEN_SHORTCUT")],
         mapping: Mapping::Capabilities(&["trade.position.flatten"]),
     },
     UiBehaviour {
         id: "trade.position.reverse",
         title: "Reverse the simulated position",
-        reach: "toolbar trade group, Trading panel, Shift+R",
         keys: &[
             (Source::Hotkey, "PAPER_REVERSE_SHORTCUT"),
             (Source::ToolbarAction, "PaperReverse"),
         ],
         mapping: Mapping::Capabilities(&["trade.position.reverse"]),
-    },
-    UiBehaviour {
-        id: "trade.ticket.risk.set",
-        title: "Say what one trade may lose",
-        reach: "the Trading panel's risk section",
-        keys: &[(Source::Authored, "the Trading panel risk field")],
-        mapping: Mapping::Capabilities(&["trade.risk.set"]),
-    },
-    UiBehaviour {
-        id: "trade.ticket.ruler.set",
-        title: "Walk the projected stop and target out from the aim",
-        reach: "the ruler wheel on the chart's aim",
-        keys: &[(Source::Authored, "the ruler wheel on the chart aim")],
-        mapping: Mapping::Capabilities(&["trade.ruler.set"]),
-    },
-    UiBehaviour {
-        id: "trade.ticket.strategy.select",
-        title: "Choose the ticket's exit ladder",
-        reach: "the Trading panel's strategy selector",
-        keys: &[(Source::Authored, "the Trading panel strategy selector")],
-        mapping: Mapping::Capabilities(&["trade.strategy.select"]),
     },
 ];
 

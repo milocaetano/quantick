@@ -18,25 +18,31 @@
 //! and poll (`auto_flatten.rs`).
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{Bracket, ClosedTrade, OrderId, TradeMode};
 use rust_decimal::Decimal;
 
-use super::{PaperAccount, RiskRefusal};
-use crate::format::fmt_decimal;
+use super::{AccountEnv, PaperAccount, RiskRefusal};
 use crate::route::Route;
 use crate::trading_lock::{
-    Entry, LockHandle, LockMarks, LockRefusal, MarkBasis, MarkDisplay, Verdict,
+    Entry, LockHandle, LockMarks, LockMode, LockRefusal, LockSeat, MarkBasis, MarkDisplay,
+    RouteAsset, Verdict,
 };
 
 /// Why an armed strategy's entry is refused while the trading lock stands.
 pub const STRATEGY_ENTRY_LOCKED: &str = "the trading lock refuses new entries";
 
-/// Why an entry never reached the venue: the risk per trade or the
-/// trading lock.
+/// Why Reverse is off: it is sized on the position shown, which an order or a
+/// close still on its way is about to change.
+pub const REVERSE_WAITS: &str = "an order is still on its way - wait until it is answered, then press Reverse; Close and Flatten work now";
+
+/// Why an entry never reached the venue: the risk per trade, the trading
+/// lock, or a reverse pressed while something was on its way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryRefusal {
     Risk(RiskRefusal),
     Lock(LockRefusal),
+    ReverseWaits,
 }
 
 impl EntryRefusal {
@@ -46,6 +52,7 @@ impl EntryRefusal {
         match self {
             Self::Risk(refusal) => refusal.sentence(),
             Self::Lock(refusal) => refusal.sentence.clone(),
+            Self::ReverseWaits => REVERSE_WAITS.to_owned(),
         }
     }
 }
@@ -84,6 +91,37 @@ impl PaperAccount {
         }
     }
 
+    /// The asset this account trades, as market settings key it (`WIN`
+    /// for every WIN contract): its day and rules at the lock are that
+    /// asset's on its route. Told after the lock, whose seat keeps it.
+    pub fn set_lock_asset(&mut self, asset: &str) {
+        if let Some(seat) = &mut self.lock
+            && seat.asset() != asset
+        {
+            seat.set_asset(asset);
+            let _ = self.told_lock();
+        }
+    }
+
+    /// Where this account stands at the lock: its route and asset.
+    #[must_use]
+    pub fn lock_at(&self) -> RouteAsset<'_> {
+        RouteAsset {
+            route: self.route_kind(),
+            asset: self.lock.as_ref().map_or("", LockSeat::asset),
+        }
+    }
+
+    /// Whether this account's orders are refused or only warned, by the
+    /// trading lock's rules and by its risk per trade alike: the lock's mode
+    /// for its asset, refuse until the host hands a lock.
+    #[must_use]
+    pub fn lock_mode(&self) -> LockMode {
+        self.lock
+            .as_ref()
+            .map_or_else(LockMode::default, |seat| seat.handle().mode(seat.asset()))
+    }
+
     /// The lock this account answers to, once the host handed one.
     #[must_use]
     pub fn trading_lock(&self) -> Option<&LockHandle> {
@@ -95,14 +133,15 @@ impl PaperAccount {
     /// The open position's result at the last price, in points times
     /// contracts; `None` while flat or unpriced.
     /// `0` while a position is held unpriced, or while the broker shown
-    /// cannot say (no link, reconnecting): `None` only while known flat.
+    /// cannot say (no link, reconnecting, not read): `None` only while known
+    /// flat.
     pub(super) fn open_points(&self) -> Option<Decimal> {
         let venue = self.venue();
-        match venue.position() {
+        match venue.position().filter(|_| !self.last_read()) {
             Some(position) => {
                 Some((venue.mark_price()).map_or(Decimal::ZERO, |mark| position.open_points(mark)))
             }
-            None => self.cannot_write().then_some(Decimal::ZERO),
+            None => (self.cannot_write() || venue.position_unknown()).then_some(Decimal::ZERO),
         }
     }
 
@@ -110,7 +149,7 @@ impl PaperAccount {
     /// back the lock to judge by.
     pub(super) fn told_lock(&self) -> Option<&LockHandle> {
         let seat = self.lock.as_ref()?;
-        seat.tell_open(self.route_kind(), self.open_points());
+        seat.tell_open(self.lock_at(), self.open_points());
         Some(seat.handle())
     }
 
@@ -118,33 +157,30 @@ impl PaperAccount {
     /// route now, before an order is in view: what the entry buttons show.
     #[must_use]
     pub fn lock_standing(&self) -> Verdict {
-        (self.told_lock()).map_or(Verdict::Pass, |lock| lock.judge(self.route_kind(), None))
+        (self.told_lock()).map_or(Verdict::Pass, |lock| lock.judge(self.lock_at(), None))
     }
 
     /// Where the lock's price-axis marks stand on this account's route
     /// (`crate::trading_lock::mark`): from the open position, else from an
     /// entry of `ticket_quantity` at the last price. `None` without a lock,
-    /// with the daily-loss rule off, or flat with no price or quantity yet.
+    /// with the daily-loss rule off, flat with no price or quantity yet, or
+    /// while the broker's position is not read, or only as it was read last.
     #[must_use]
     pub fn lock_marks(&self, ticket_quantity: Option<Decimal>) -> Option<LockMarks> {
-        let lock = self.trading_lock()?;
+        let lock = self.trading_lock().filter(|_| !self.last_read())?;
         let basis = match self.venue().position() {
             Some(open) => MarkBasis::Position {
                 long: open.side == Side::Buy,
                 entry: open.avg_price,
                 quantity: open.quantity,
             },
+            None if self.venue().position_unknown() => return None,
             None => MarkBasis::Flat {
                 price: self.mark_price()?,
                 quantity: ticket_quantity?,
             },
         };
-        // The grid a broker prints on, as `snap` reads it; the tape's
-        // precision on the simulator.
-        let tick = (self.price_tick)
-            .filter(|_| self.route_kind() != Route::Sim)
-            .unwrap_or_else(|| self.tick());
-        lock.marks(self.route_kind(), &basis, tick)
+        lock.marks(self.lock_at(), &basis, self.tick())
     }
 
     /// How the trader wants the marks drawn.
@@ -193,6 +229,33 @@ impl PaperAccount {
         )
     }
 
+    /// The size and bracket an entry at `price` goes out with, as
+    /// [`Self::place_resting`] works them out: the risk per trade or the typed
+    /// size, then the lock's trim. `None` where one of them refuses it.
+    #[must_use]
+    pub fn entry_as_sent(
+        &self,
+        side: Side,
+        price: Decimal,
+        ticket: Bracket,
+        env: &AccountEnv,
+    ) -> Option<(Decimal, Bracket)> {
+        let (state, resting) = self.risk_sized(side, price, ticket, env);
+        if state.blocks_entry(self.lock_mode()) {
+            return None;
+        }
+        let (quantity, bracket) = match state.derived_quantity() {
+            Some(quantity) => (quantity, resting),
+            None => {
+                let quantity = env.form.quantity.clone().ok()?;
+                let bracket = self.aim_bracket(side, price, quantity, ticket, env);
+                (quantity, bracket)
+            }
+        };
+        let admit = self.lock_entry(side, quantity, price, &bracket).ok()?;
+        Some((admit.quantity, bracket))
+    }
+
     /// The lock's word on moving working order `id` to `price`: judged as
     /// the entry it becomes there, its stop measured from the new price,
     /// when it would grow exposure. A working order keeps its size, so one
@@ -211,7 +274,7 @@ impl PaperAccount {
                 sentence: format!(
                     "a working order of {} is not trimmed - cancel it and place the size \
                      allowed ({})",
-                    fmt_decimal(order.quantity),
+                    display_decimal(order.quantity),
                     note.sentence,
                 ),
             }),
@@ -240,7 +303,7 @@ impl PaperAccount {
         else {
             return Ok(Admit::whole(order.quantity));
         };
-        gate(order.quantity, lock.judge_stop(self.route_kind(), &entry))
+        gate(order.quantity, lock.judge_stop(self.lock_at(), &entry))
     }
 
     /// The lock's word on giving the open position the stop `stop_loss`:
@@ -274,7 +337,7 @@ impl PaperAccount {
             exposure: quantity,
             stop_points: stop_points(&to, away),
         };
-        gate(quantity, lock.judge_stop(self.route_kind(), &entry))
+        gate(quantity, lock.judge_stop(self.lock_at(), &entry))
     }
 
     fn judge_entry(
@@ -287,7 +350,7 @@ impl PaperAccount {
         let Some((lock, entry)) = self.growing_entry(side, quantity, except, stop_points) else {
             return Ok(Admit::whole(quantity));
         };
-        gate(quantity, lock.judge(self.route_kind(), Some(&entry)))
+        gate(quantity, lock.judge(self.lock_at(), Some(&entry)))
     }
 
     /// The lock to ask and what an order of `quantity` on `side` would do,
@@ -326,7 +389,9 @@ impl PaperAccount {
     /// Count a journaled close on the route it closed on.
     pub(super) fn count_close(&self, trade: &ClosedTrade, broker_account: Option<TradeMode>) {
         if let Some(lock) = self.trading_lock() {
-            lock.record_close(broker_account.map_or(Route::Sim, Route::of_mode), trade);
+            let route = broker_account.map_or(Route::Sim, Route::of_mode);
+            let asset = self.lock_at().asset;
+            lock.record_close(RouteAsset { route, asset }, trade);
         }
     }
 

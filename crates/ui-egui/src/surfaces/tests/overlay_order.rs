@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::TestPass as _;
 use quantick_ui_model::Slot;
 fn registry() -> Surfaces {
@@ -111,7 +112,9 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
         vec![
             HostEffect::First((3, 10)),
             HostEffect::Second((8, 17)),
-            HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: true })
+            HostEffect::Toast(quantick_ui_model::toast::Effects {
+                undo_drawing: vec![(0, Default::default())]
+            })
         ]
     );
     registry.phase_trace.as_mut().unwrap().clear();
@@ -192,8 +195,8 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
             model_effects: vec![
                 HostEffect::First(effect),
                 HostEffect::StrategyPopup(quantick_ui_model::strategy_popup::Effects {
-                    test_alert: Some(crate::audio::Cue::new(
-                        crate::audio::AlertSound::default(),
+                    test_alert: Some(quantick_strategy::sound::Cue::new(
+                        quantick_strategy::sound::AlertSound::default(),
                         Some(1),
                     )),
                     ..Default::default()
@@ -211,8 +214,8 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
             model_effects: vec![
                 HostEffect::Second(effect),
                 HostEffect::StrategyPopup(quantick_ui_model::strategy_popup::Effects {
-                    test_alert: Some(crate::audio::Cue::new(
-                        crate::audio::AlertSound::default(),
+                    test_alert: Some(quantick_strategy::sound::Cue::new(
+                        quantick_strategy::sound::AlertSound::default(),
                         Some(2),
                     )),
                     ..Default::default()
@@ -226,13 +229,18 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         .update(quantick_ui_model::strategy_popup::Intent::Open {
             tab: 0,
             side: crate::pane::PaneSide::Flow,
-            drawing: crate::drawings::DrawingId(1),
+            drawing: quantick_drawings::DrawingId(1),
             form: Box::new(quantick_strategy::presets::StoredPreset::starting_point(
                 quantick_engine::Side::Buy,
             )),
         });
     let now = Instant::now();
-    crate::surfaces::toast::note_with_undo(&mut registry.toast, "removed fixture", now);
+    crate::surfaces::toast::note_with_undo(
+        &mut registry.toast,
+        "removed fixture",
+        now,
+        vec![(0, Default::default())],
+    );
     let ctx = egui::Context::default();
     let env = SurfaceEnv::quiet(now);
     let input = |events| egui::RawInput {
@@ -268,12 +276,7 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         let _ = ctx.test_pass(
             input(vec![
                 egui::Event::PointerMoved(at),
-                egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
+                pointer_button(at, pressed),
             ]),
             |ctx| {
                 response = registry.draw_all(ctx, &env);
@@ -288,8 +291,8 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         .partition(|effect| matches!(effect, HostEffect::StrategyPopup(_)));
     assert_eq!(
         quantick_ui_model::late_effects::LateEffects::fold(auditions).test_alert,
-        Some(crate::audio::Cue::new(
-            crate::audio::AlertSound::default(),
+        Some(quantick_strategy::sound::Cue::new(
+            quantick_strategy::sound::AlertSound::default(),
             Some(1)
         ))
     );
@@ -297,7 +300,9 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         fixtures,
         vec![
             HostEffect::First((5, 10)),
-            HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: true }),
+            HostEffect::Toast(quantick_ui_model::toast::Effects {
+                undo_drawing: vec![(0, Default::default())]
+            }),
             HostEffect::Second((8, 17))
         ]
     );

@@ -1,10 +1,12 @@
 //! Closed-trade paint: entry/exit marks and their connectors on the chart,
 //! as the one layer the window's scene painter draws.
 //!
-//! Only this session's trades are painted — their fills happened on the
-//! tape on screen, which is what makes the marks honest. Trades loaded from
-//! earlier sessions stay in the ledger and the report; the chart has no
-//! proof of their prints, so it does not draw them.
+//! Which trades paint is the pane's "Show trades" choice ([`TradeDisplay`]),
+//! applied by [`shown_trades`]: this session's closes, filled, and with the
+//! scope `All` the market's journaled ones too, hollow, so a mark read back
+//! from disk never passes for one the tape on screen printed. Each passes only
+//! while its source (live, replay, broker) is on. The trade picked in the
+//! ledger paints whatever the choice says, and stops once the pick is let go.
 //!
 //! The same test runs per trade, against the bars the pane holds *now*: a
 //! fill whose instant is older than the oldest bar, or newer than the newest
@@ -13,7 +15,7 @@
 //! trade would be clamped onto whichever bar sits at the edge and accumulate
 //! there — marks at the start of the day for fills the tape has not reached.
 //! How many were left off is said in the corner, beside the cap's own count:
-//! an empty chart under a switched-on layer must not read as a lost ledger.
+//! an empty chart with trades shown must not read as a lost ledger.
 //! That line says "bars", not "tape": the canvas has a surface *called* the
 //! tape, and a trader reading the corner must not think the count is about
 //! that lane.
@@ -25,9 +27,11 @@
 //! on the bar that held the fill's venue time, and every mark wears a ring
 //! in the canvas colour so it survives a same-coloured candle behind it.
 //!
-//! Switched off (the `closed trade marks` layer), nothing here is asked for;
-//! nothing is forgotten either — the trades stay in the ledger and on disk.
+//! With the scope `None` nothing but the pick paints; nothing is forgotten
+//! either — the trades stay in the ledger and on disk.
 
+use quantick_engine::civil::fmt_duration;
+use quantick_engine::display::display_decimal;
 use std::fmt::Write as _;
 
 use quantick_appearance::color::rgba_unmultiplied;
@@ -38,10 +42,14 @@ use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PriceScale;
 use quantick_chart::indicator_scene::SceneLayer;
 use quantick_chart::time_marks::fmt_time;
+use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
-use quantick_paper::format::{exit_reason_word, fmt_decimal, fmt_duration_ms, position_word};
+use quantick_paper::PaperAccount;
+use quantick_paper::format::{exit_reason_word, position_word};
 use quantick_paper::pnl::SymbolPnl;
+use quantick_paper::report::chart_trades::{ChartPick, JournaledTrades};
+use quantick_paper::report::{HistoryRow, SessionSource};
 use quantick_trading::ClosedTrade;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -66,6 +74,8 @@ const CONNECTOR_GAP_PX: f32 = 3.0;
 const CONNECTOR_ALPHA: u8 = 115;
 /// Emphasis width of a selected trade's connector.
 const SELECTED_CONNECTOR_WIDTH_PX: f32 = 1.5;
+/// Outline width of a journaled trade's hollow mark.
+const HOLLOW_OUTLINE_PX: f32 = 1.5;
 /// How far past a mark's edge the selection halo reaches.
 const SELECTION_HALO_EXTRA_PX: f32 = 3.5;
 /// At most this many trades paint, newest first; past it the paint is
@@ -102,6 +112,93 @@ pub struct TradeAxes<'a> {
     pub x_at_slot: &'a dyn Fn(usize) -> f32,
 }
 
+/// One round trip a pane paints, and whether it was read back from a journal.
+#[derive(Debug, Clone, Copy)]
+pub struct ShownTrade<'a> {
+    pub trade: &'a ClosedTrade,
+    pub journaled: bool,
+}
+
+/// The trades `display` lets a pane paint, journaled ones first (they closed
+/// earlier), then this session's: the broker's, read back from the files it
+/// still writes, and the simulator's `(closes, sources)`, index-aligned; and
+/// where among them the ledger's `pick` stands. The pick paints even where
+/// the display hides it.
+#[must_use]
+pub fn shown_trades<'a>(
+    display: TradeDisplay,
+    (session, sources): (&'a [ClosedTrade], &[SessionSource]),
+    (journaled, session_broker): (&'a [HistoryRow], &'a [HistoryRow]),
+    pick: Option<ChartPick<'_>>,
+) -> (Vec<ShownTrade<'a>>, Option<usize>) {
+    // A file from before sources were recorded was live trading.
+    let wanted = |journaled: bool, source: Option<SessionSource>| {
+        let source_on = match source {
+            None | Some(SessionSource::Live) => display.live,
+            Some(SessionSource::Replay) => display.replay,
+            Some(SessionSource::Broker(_)) => display.broker,
+        };
+        display.shown && (display.journaled || !journaled) && source_on
+    };
+    let mut shown = Vec::new();
+    let mut selected = None;
+    let mut offer = |trade, journaled, source, picked: bool| {
+        if picked {
+            selected = Some(shown.len());
+        }
+        if picked || wanted(journaled, source) {
+            shown.push(ShownTrade { trade, journaled });
+        }
+    };
+    let rows = (journaled.iter().map(|row| (row, true)))
+        .chain(session_broker.iter().map(|row| (row, false)));
+    for (row, journaled) in rows {
+        let picked = matches!(pick, Some(ChartPick::Journaled(session, at))
+            if row.session.as_ref() == Some(session) && row.trade_ref == at);
+        offer(&row.trade, journaled, row.source, picked);
+    }
+    for (index, trade) in session.iter().enumerate() {
+        let picked = pick == Some(ChartPick::Session(index));
+        offer(trade, false, sources.get(index).copied(), picked);
+    }
+    (shown, selected)
+}
+
+/// [`shown_trades`] over `account`'s session closes and `journaled`'s rows.
+#[must_use]
+pub fn account_trades<'a>(
+    display: TradeDisplay,
+    account: &'a PaperAccount,
+    journaled: &'a JournaledTrades,
+    pick: Option<ChartPick<'_>>,
+) -> (Vec<ShownTrade<'a>>, Option<usize>) {
+    let session = (account.simulator_trades(), account.session_trade_sources());
+    let journal = (journaled.rows(), journaled.session_broker_rows());
+    shown_trades(display, session, journal, pick)
+}
+
+/// Where the picked trade's two marks stand, so the host can tell a click on
+/// the pick from one outside it; `None` with no pick or where these bars do
+/// not reach its fills.
+#[must_use]
+pub fn picked_marks(
+    frame: &TradeFrame<'_>,
+    trades: &[ShownTrade<'_>],
+    selected: Option<usize>,
+    axes: &TradeAxes<'_>,
+) -> Option<[Point; 2]> {
+    let trade = trades.get(selected?)?.trade;
+    endpoints(frame, trade, axes).map(|(entry, exit)| [entry, exit])
+}
+
+/// Whether a chart click at `pointer` lands off the [`picked_marks`]: farther
+/// from both than the tooltip reaches, or anywhere when none stand.
+#[must_use]
+pub fn off_pick(marks: Option<[Point; 2]>, pointer: Point) -> bool {
+    !marks
+        .is_some_and(|marks| (marks.iter()).any(|mark| distance(*mark, pointer) <= HOVER_RADIUS_PX))
+}
+
 /// One drawable mark, kept for the hover pass.
 struct Mark {
     position: Point,
@@ -112,12 +209,12 @@ fn distance(a: Point, b: Point) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
-/// The session's closed trades as one layer: connectors under marks, newest
-/// trades first when the cap bites, the selected trade emphasized.
+/// The [`shown_trades`] as one layer: connectors under marks, newest trades
+/// first when the cap bites, the selected one emphasized.
 #[must_use]
 pub fn trade_scene(
     frame: &TradeFrame<'_>,
-    trades: &[ClosedTrade],
+    trades: &[ShownTrade<'_>],
     selected: Option<usize>,
     axes: &TradeAxes<'_>,
     measure: &dyn TextMeasure,
@@ -128,7 +225,7 @@ pub fn trade_scene(
     let mut drawn = 0usize;
     let mut withheld = 0usize;
     let mut off_tape = 0usize;
-    for (index, trade) in trades.iter().enumerate().rev() {
+    for (index, &ShownTrade { trade, journaled }) in trades.iter().enumerate().rev() {
         let Some((entry, exit)) = endpoints(frame, trade, axes) else {
             off_tape += 1;
             continue;
@@ -171,13 +268,24 @@ pub fn trade_scene(
         ));
         let ink = Ink::from(token);
         let inverted = frame.scale.is_inverted();
-        let ring = Stroke {
-            width: MARKER_RING_PX,
-            ink: frame.background.into(),
+        // Filled in its ring for this session; hollow, the canvas inside an
+        // outcome-coloured outline, for a trade read back from the journal.
+        let (fill, ring) = if journaled {
+            let outline = Stroke {
+                width: HOLLOW_OUTLINE_PX,
+                ink,
+            };
+            (frame.background.into(), outline)
+        } else {
+            let ring = Stroke {
+                width: MARKER_RING_PX,
+                ink: frame.background.into(),
+            };
+            (ink, ring)
         };
         let entry_mark = entry_triangle(entry, trade.side, inverted);
-        prims.extend(marker(entry_mark, ink, ring, is_selected));
-        prims.extend(marker(exit_diamond(exit), ink, ring, is_selected));
+        prims.extend(marker(entry_mark, fill, ring, is_selected));
+        prims.extend(marker(exit_diamond(exit), fill, ring, is_selected));
         for position in [entry, exit] {
             marks.push(Mark {
                 position,
@@ -192,7 +300,13 @@ pub fn trade_scene(
             .filter(|mark| distance(mark.position, pointer) <= HOVER_RADIUS_PX)
             .min_by(|a, b| distance(a.position, pointer).total_cmp(&distance(b.position, pointer)))
     {
-        tooltip(&mut prims, frame, pointer, &trades[mark.trade], measure);
+        tooltip(
+            &mut prims,
+            frame,
+            pointer,
+            trades[mark.trade].trade,
+            measure,
+        );
     }
     SceneLayer {
         clip: Some(chart),
@@ -202,9 +316,9 @@ pub fn trade_scene(
 }
 
 /// Both ways a round trip can fail to reach the screen are said out loud
-/// — the cap, and the tape not covering the fill. An empty chart with the
-/// layer switched *on* is otherwise indistinguishable from the layer being
-/// off, from a bug, or from the trades having been lost; after a replay
+/// — the cap, and the tape not covering the fill. An empty chart with
+/// trades shown is otherwise indistinguishable from trades hidden,
+/// from a bug, or from the trades having been lost; after a replay
 /// seek that is every trade of the session at once. Nothing is allocated
 /// on a frame with nothing to report.
 fn notice(
@@ -332,16 +446,16 @@ fn tooltip(
     let head = format!(
         "{} {} · {} → {} · {}",
         position_word(trade.side),
-        fmt_decimal(trade.quantity),
-        fmt_decimal(trade.entry_price),
-        fmt_decimal(trade.exit_price),
+        display_decimal(trade.quantity),
+        display_decimal(trade.entry_price),
+        display_decimal(trade.exit_price),
         frame.pnl.compact(trade),
     );
     let detail = format!(
         "{} · {} · {}",
         exit_reason_word(trade.exit_reason),
         fmt_time(trade.closed_ms, frame.tz),
-        fmt_duration_ms(trade.closed_ms.saturating_sub(trade.opened_ms)),
+        fmt_duration(trade.closed_ms.saturating_sub(trade.opened_ms)),
     );
     let [head_width, head_height] = measure.measure(&head, FontRole::ChartAxis, 11.0);
     let [detail_width, detail_height] = measure.measure(&detail, FontRole::ChartAxis, 10.0);

@@ -448,18 +448,20 @@ fn embedded_default_parses_and_validates() {
         "127.0.0.1:9100"
     );
 
-    // Both MetaTrader feeds open on the pie summary. Every crypto market
+    // Both MetaTrader feeds open on the mini index look. Every crypto market
     // opens on one look, declared per symbol: a symbol a crypto feed does
     // not list keeps the operator's look.
-    assert_eq!(b3.bubble_preset.as_deref(), Some("live lane pie"));
-    assert_eq!(tickmill.bubble_preset.as_deref(), Some("live lane pie"));
+    assert_eq!(b3.bubble_preset.as_deref(), Some("mini index regions"));
+    assert_eq!(
+        tickmill.bubble_preset.as_deref(),
+        Some("mini index regions")
+    );
     let futures = config.feed("binance-futures").expect("USD-M feed");
     for crypto in [binance, futures, hyperliquid] {
         assert_eq!(crypto.bubble_preset, None, "{}", crypto.id);
     }
-    // The mini index alone reads regionally; the mini dollar beside it
-    // falls back to the feed-wide look. That ladder is the whole point of
-    // per-symbol declarations.
+    // The mini index has an entry of its own; the mini dollar beside it
+    // falls back to the feed-wide look.
     assert_eq!(
         b3.bubble_preset_for("WIN$N").as_deref(),
         Some("mini index regions")
@@ -470,7 +472,7 @@ fn embedded_default_parses_and_validates() {
     );
     assert_eq!(
         b3.bubble_preset_for("WDO$N").as_deref(),
-        Some("live lane pie")
+        Some("mini index regions")
     );
     for crypto in [binance, futures, hyperliquid] {
         for symbol in &crypto.symbols {

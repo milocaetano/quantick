@@ -2,9 +2,10 @@
 #[path = "market_palette/scene.rs"]
 pub mod scene;
 use crate::error::ModelError;
+use quantick_control_wire::held::Invariant as _;
 use std::sync::Arc;
 
-use quantick_control_handlers::market_palette::default_bar_size;
+use quantick_control_wire::market_palette::default_bar_size;
 use quantick_workspace::market_list::{
     ClosedMarket, MarketListing, MarketPalette, MarketSnapshot, PaletteFocus, PaletteIntent,
     PaletteKey, RecentMarkets, SwitchTarget,
@@ -25,7 +26,7 @@ impl State {
     }
     /// Projection used only while the palette is open.
     pub fn palette(&self) -> &MarketPalette {
-        self.open.as_ref().expect("open palette during paint")
+        self.open.as_ref().invariant("open palette during paint")
     }
     pub fn bar_parts(&self) -> ((String, String), bool) {
         (
@@ -82,7 +83,7 @@ pub enum Intent {
     Workspace(String),
     Finish {
         escape: bool,
-        scrim_clicked: bool,
+        scrim_pressed: bool,
         dropdown_open: bool,
     },
 }
@@ -186,10 +187,10 @@ impl crate::Model for Model {
             }
             Intent::Finish {
                 escape,
-                scrim_clicked,
+                scrim_pressed,
                 dropdown_open,
             } => {
-                if escape || (scrim_clicked && !dropdown_open) {
+                if escape || (scrim_pressed && !dropdown_open) {
                     return Self::update(state, Intent::Close);
                 }
                 return state.pending.take();

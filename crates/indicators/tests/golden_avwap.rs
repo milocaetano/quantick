@@ -4,8 +4,10 @@
 //! model — from the anchor bar onward, `vwap = Σ(src·vol)/Σvol`, band
 //! `±k·σ` with the volume-weighted `σ² = Σ(src²·vol)/Σvol − vwap²` — with
 //! binary-exact numbers so the expected CSV is checkable by hand.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::TickBarBuilder;
+use quantick_engine::test_support::flat_bar;
 use quantick_indicators::native::AnchoredVwap;
 use quantick_indicators::{Ctx, Indicator, IndicatorBar, InputValue, PlotId, SourceId, golden};
 
@@ -98,8 +100,6 @@ fn anchor_on_the_last_bar_reads_that_bar_alone() {
 #[test]
 fn zero_volume_bars_read_na_without_dividing() {
     let bar = IndicatorBar {
-        open_time: ANCHOR_MS,
-        close_time: ANCHOR_MS + 100,
         open: 100.0,
         high: 101.0,
         low: 99.0,
@@ -107,7 +107,7 @@ fn zero_volume_bars_read_na_without_dividing() {
         buy_volume: 0.0,
         sell_volume: 0.0,
         trade_count: 0.0,
-        poc: None,
+        ..IndicatorBar::from(&flat_bar(ANCHOR_MS, ANCHOR_MS + 100))
     };
     let mut indicator = fixture_indicator();
     let cvd = [0.0];

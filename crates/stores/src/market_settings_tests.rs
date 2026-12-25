@@ -132,7 +132,7 @@ fn a_broken_market_file_is_set_aside_and_never_written_over() {
             assert!(!opened.blocked);
             assert_eq!(opened.settings, MarketSettings::default());
         },
-        |path| assert!(save(path, &MarketSettings::default())),
+        |path| assert!(save(path, &MarketSettings::default()).is_ok()),
     );
 }
 
@@ -283,7 +283,7 @@ fn a_debounced_write_that_fails_is_owed_again() {
     let (mut market, flow, _) = held_with_two_sets(nowhere);
     market.set_held(false);
     let now = std::time::Instant::now();
-    act_on(&mut market, LayoutSave::Write, now);
+    act_on(&mut market, LayoutSave::Write, None, now);
     assert!(market.is_dirty());
     assert!(market.owes_write());
     market.set_held(true);

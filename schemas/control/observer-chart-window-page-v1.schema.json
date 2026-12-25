@@ -336,6 +336,50 @@
       ],
       "type": "object"
     },
+    "TradeDisplaySnapshot": {
+      "description": "One pane's \"Show trades\" choice. The sources filter only while `scope`\nshows some trades; a trade picked in the trades list paints whatever this says.",
+      "properties": {
+        "broker": {
+          "type": "boolean"
+        },
+        "live": {
+          "type": "boolean"
+        },
+        "replay": {
+          "type": "boolean"
+        },
+        "scope": {
+          "$ref": "#/$defs/TradeScopeSnapshot"
+        }
+      },
+      "required": [
+        "scope",
+        "live",
+        "replay",
+        "broker"
+      ],
+      "type": "object"
+    },
+    "TradeScopeSnapshot": {
+      "description": "How far back a pane marks closed trades: the scope `set_trade_scope` sets.",
+      "oneOf": [
+        {
+          "const": "all",
+          "description": "This session's trades and every journaled one of the pane's market.",
+          "type": "string"
+        },
+        {
+          "const": "session",
+          "description": "Only the trades this session closed.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No trade marks at all.",
+          "type": "string"
+        }
+      ]
+    },
     "ViewportSnapshot": {
       "properties": {
         "chart_width_px": {
@@ -372,6 +416,20 @@
         "price_axis_inverted": {
           "type": "boolean"
         },
+        "price_axis_open": {
+          "description": "Whether the price axis is open, or closed to a ruler strip with its\ntags inside the chart (`chart.price_axis.open.set`). Optional on the\nwire, as `price_axis_flip_on_drag` is.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "price_follows_live": {
+          "description": "Whether market movement keeps the last price inside `price_range`:\n`false` while the view is held in the past, or once the pane drew a\nmanual framing that left the price off screen. Optional on the wire, as\n`price_axis_flip_on_drag` is.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "price_range": {
           "anyOf": [
             {
@@ -395,6 +453,17 @@
             }
           ],
           "description": "The native tape's own time frame; absent without a native tape."
+        },
+        "trades": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TradeDisplaySnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which closed trades the pane marks: the \"Show trades\" choice\n`chart.pane_menu.invoke` sets (`set_trade_scope` and the switches\n`trades_live`, `trades_replay`, `trades_broker`). Optional on the wire,\nas `price_axis_flip_on_drag` is."
         },
         "visible_end_slot_exclusive": {
           "$ref": "#/$defs/WireU64"

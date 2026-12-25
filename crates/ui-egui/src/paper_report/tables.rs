@@ -102,7 +102,7 @@ pub(super) fn draw_trade_list(
     ui.horizontal(|ui| {
         ui.label(caption(&palette, "TRADES BEHIND THIS CURVE"));
         ui.label(
-            egui::RichText::new(format!("{}", view.rows.len()))
+            egui::RichText::new(format!("{}", view.report.trades))
                 .color(palette.text_muted())
                 .small(),
         );
@@ -271,7 +271,7 @@ pub(super) fn draw_exit_reason_grid(ui: &mut egui::Ui, report: &PerformanceRepor
                     egui::RichText::new(exit_reason_word(reason.reason))
                         .color(palette.text_muted()),
                 );
-                ui.label(format!("{} trade(s)", reason.trades));
+                ui.label(format!("{} exit(s)", reason.exits));
                 ui.label(format!("{} pts", fmt_signed_points(reason.net_points)));
                 ui.end_row();
             }

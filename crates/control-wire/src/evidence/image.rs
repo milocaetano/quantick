@@ -17,7 +17,7 @@ use super::{
     EvidenceControlRegion, EvidenceGap, EvidenceImage, EvidenceScreenshot, screenshot_gap,
 };
 use crate::scene::{SceneBoundsSnapshot, SceneSnapshot};
-use quantick_control_host::wire::{canonical_f32, canonical_f64, wire_usize};
+use quantick_control::wire::{canonical_f32, canonical_f64, wire_usize};
 // The one thing this file borrows from the other side of the seam: the
 // digest helper, so an image and a chunk are hashed the same way.
 use quantick_control_host::evidence::raw_sha256;

@@ -54,8 +54,7 @@ pub struct BubbleAssetSnapshot {
     /// `saved`), `declared` (the preset the feed config declares) or
     /// `default` (the presets file's active look).
     pub source: String,
-    /// The preset the look on screen started from; empty once the panel's
-    /// defaults replaced it.
+    /// The preset the look on screen started from.
     pub preset: String,
     /// The asset's "Save changes for this asset" (default on), the same in
     /// every tab on it; `orderflow.bubbles.save_changes.set` switches it.
@@ -162,8 +161,7 @@ pub fn page(
     let offset = usize::try_from(input.offset.get()).map_err(|_| PageError::OffsetTooLarge)?;
     let revision = quantick_control::canonical::canonical_digest(&serde_json::json!(
         look.presets()
-            .presets
-            .iter()
+            .looks()
             .map(|preset| &preset.name)
             .collect::<Vec<_>>()
     ))
@@ -179,7 +177,7 @@ pub fn page(
     let names = look
         .preset_page(offset, input.limit)
         .map_err(PageError::Store)?;
-    let total = look.presets().presets.len();
+    let total = look.presets().looks().count();
     let next = offset + names.len();
     Ok(ListResult {
         tab_id: input.tab_id,
@@ -196,7 +194,7 @@ pub const BUBBLE_PRESET_APPLY: Spec = Spec {
     id: BUBBLE_PRESET_CAPABILITY_ID,
     module: ORDERFLOW_MODULE_ID,
     title: "Apply whole bubble preset",
-    description: "Applies or reapplies an exact named whole look through the Bubbles picker owner. Discover names with orderflow.bubbles.presets.list. Preset tape navigation and appearance are applied; layer visibility is preserved. Changes follow the asset save switch, including session-only changes when off. Read selection and effective policies in orderflow.bubbles; tick-only selection remains independent.",
+    description: "Applies or reapplies an exact named whole look through the Bubbles picker owner. Discover names with orderflow.bubbles.presets.list. The preset's appearance is applied; layer visibility, the bubble sizes (orderflow.bubbles.size.set), the Tape's window and width, the Trail's own style and whether the Trail shows are preserved (orderflow.bubbles.tick.set and orderflow.tape.view.set change the last two). Changes follow the asset save switch, including session-only changes when off. Read selection and effective policies in orderflow.bubbles; tick-only selection remains independent.",
     permissions: LAYOUT_PERMISSIONS,
     stale_input_safety: Some(
         "Stable tab/pane IDs and exact preset names are checked before mutation. Same-name drift is corrected; identical selection and configuration are a no-op. Keyed retries replay the first answer.",
@@ -209,7 +207,7 @@ pub const BUBBLE_RESET: Spec = Spec {
     id: BUBBLE_RESET_CAPABILITY_ID,
     module: ORDERFLOW_MODULE_ID,
     title: "Reset bubble look to the asset's factory preset",
-    description: "Does what the Bubbles settings button reset bubble visuals does: puts back the look a fresh open of the pane's asset shows, tick spheres included. That is the preset the feed config declares for the asset as the shipped presets hold it (never the operator's edited copy of that name); without a shipped declared preset, the look the operator's presets open the asset on. Only the look, the native tape it sets included: the pane's tape-only view stays. A pane with no asset gets the code defaults and an empty preset; otherwise preset names the look worn. Changes follow the asset save switch. Read selection and effective policies in orderflow.bubbles.",
+    description: "Does what the Bubbles settings button reset bubble visuals does: puts back the look a fresh open of the pane's asset shows, tick spheres included. That is the preset the feed config declares for the asset as the shipped presets hold it (never the operator's edited copy of that name); without a shipped declared preset, the look the operator's presets open the asset on. Only the look, the native tape it sets included: the pane's tape-only view stays. A pane with no asset gets the look the presets open on, without tick spheres. preset names the look worn. Changes follow the asset save switch. Read selection and effective policies in orderflow.bubbles.",
     permissions: LAYOUT_PERMISSIONS,
     stale_input_safety: Some(
         "Stable tab/pane IDs are checked before mutation. A pane already on its factory look is a no-op answering changed false. Keyed retries replay the first answer.",
@@ -222,7 +220,7 @@ pub const BUBBLE_PRESETS_LIST: Spec = Spec {
     id: BUBBLE_PRESETS_LIST_CAPABILITY_ID,
     module: ORDERFLOW_MODULE_ID,
     title: "List whole bubble presets",
-    description: "Lists 1..64 exact whole-look names in picker order for a pane, with selected name, total and next_offset. Offset starts at zero. Reloading presets may change the order; restart pagination after a reload. This read does not apply or save anything.",
+    description: "Lists 1..64 exact whole-look names for a pane, the presets file's in file order, then the shipped ones it lacks (the settings picker shows those of the asset's venue), with selected name, total and next_offset. Offset starts at zero. Reloading presets may change the order; restart pagination after a reload. This read does not apply or save anything.",
     permissions: &["observe", "observe.orderflow"],
     stale_input_safety: None,
     posture: READ,
@@ -246,7 +244,7 @@ pub const READBACKS: &[crate::readback::Readback] = &[
         IdempotencyPolicy::Optional,
         ORDERFLOW_BUBBLES_SCOPE_ID,
         "tabs[].panes[].bubbles.preset",
-        "the addressed pane reports the factory look it wears after the reset, or an empty preset on the code defaults",
+        "the addressed pane reports the factory look it wears after the reset",
         &[crate::readback::EVERY_OPTIONAL_TEST],
     ).replays_stateful(),
 ];

@@ -43,8 +43,8 @@ impl DrawingDesk for Desk {
     fn record(&mut self, _tab: u64, _side: PaneSide, index: usize, before: super::super::Drawing) {
         self.drawings.record_edit_of(index, before);
     }
-    fn remove_authored(&mut self) -> usize {
-        self.drawings.remove_authored()
+    fn remove_authored(&mut self) -> (usize, crate::toast::Panes) {
+        (self.drawings.remove_authored(), vec![self.target()])
     }
     fn delete_all_drawings(&mut self) -> usize {
         self.drawings.delete_all()
@@ -104,7 +104,7 @@ fn run(desk: &mut Desk, state: &mut State, ask: DrawingChromeAsk) -> DrawingOutc
 fn texts(out: &DrawingOutcome) -> Vec<(&str, bool)> {
     let notices = out.notices.iter();
     notices
-        .map(|notice| (notice.text.as_str(), notice.undo))
+        .map(|notice| (notice.text.as_str(), !notice.undo.is_empty()))
         .collect()
 }
 

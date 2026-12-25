@@ -6,6 +6,7 @@
 
 use std::any::Any;
 
+use quantick_workspace::workspace_colour::{hex, parse_hex};
 use serde::{Deserialize, Serialize};
 
 use super::DrawingPayload;
@@ -214,23 +215,6 @@ pub fn set_plan_ratio(
     Ok(())
 }
 
-/// `#RRGGBB`.
-#[must_use]
-pub fn rgb_hex([r, g, b]: Rgb) -> String {
-    format!("#{r:02X}{g:02X}{b:02X}")
-}
-
-/// `#RRGGBB`, either case, the `#` required.
-#[must_use]
-pub fn parse_rgb_hex(text: &str) -> Option<Rgb> {
-    let digits = text.strip_prefix('#')?;
-    if digits.len() != 6 || !digits.is_ascii() {
-        return None;
-    }
-    let byte = |at: usize| u8::from_str_radix(&digits[at..at + 2], 16).ok();
-    Some([byte(0)?, byte(2)?, byte(4)?])
-}
-
 /// The look a preset and a saved default carry. Every field is optional on read: an older
 /// payload takes the factory colours.
 #[derive(Serialize, Deserialize)]
@@ -258,8 +242,8 @@ impl PositionPayload {
         PresetData {
             version: FORMAT_VERSION,
             ratio: self.ratio,
-            target_color: Some(rgb_hex(self.target_rgb)),
-            stop_color: Some(rgb_hex(self.stop_rgb)),
+            target_color: Some(hex(self.target_rgb)),
+            stop_color: Some(hex(self.stop_rgb)),
             zone_opacity_pct: Some(self.zone_opacity_pct),
         }
     }
@@ -267,7 +251,7 @@ impl PositionPayload {
     /// keeps this payload's, which opened on the pane's ground.
     fn read_look(&self, data: &PresetData) -> Option<(f64, Rgb, Rgb, u8)> {
         let colour = |text: &Option<String>, held| match text {
-            Some(text) => parse_rgb_hex(text),
+            Some(text) => parse_hex(text),
             None => Some(held),
         };
         let opacity = data.zone_opacity_pct.unwrap_or(self.zone_opacity_pct);

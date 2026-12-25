@@ -41,12 +41,14 @@
 //! ```
 //!
 //! Its output is committed as `docs/quality/session-length/long.txt`.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use super::*;
-use crate::indicator_worker::{IndicatorCommand, IndicatorSource, LaneTransport};
-use crate::live_envelope::{RETAINED_TRADES_PER_PANE, SUSTAINED_TRADES_PER_S};
 use crate::state::ChartState;
 use crate::work_meter::{self, Tally};
+use quantick_backpressure::envelope::{RETAINED_TRADES_PER_PANE, SUSTAINED_TRADES_PER_S};
+use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, LaneTransport};
 use quantick_engine::Trade;
 use quantick_orderflow::BubbleSizeReference;
 use std::time::{Duration, Instant};
@@ -174,7 +176,7 @@ const FRAME_WORKER: Budget = Budget {
     allocs: 2_000.0,
     bytes: 1_048_576.0,
     copy_bytes: 1_048_576.0,
-    folds: (crate::indicator_worker::MAX_LANE_RUNGS
+    folds: (quantick_chart::indicator_session::MAX_LANE_RUNGS
         * (quantick_engine::forming_run::CHECKPOINT_SPACING - 1)
         + PRINTS_PER_FRAME) as f64,
     entries: 0.0,
@@ -550,7 +552,7 @@ struct AppRig {
     app: QuantickApp,
     events: mpsc::Sender<FeedEvent>,
     next: u64,
-    worker_before: crate::indicator_worker::LaneProbe,
+    worker_before: quantick_chart::indicator_session::LaneProbe,
     traffic_before: usize,
     acc: Acc,
 }
@@ -562,13 +564,13 @@ impl AppRig {
         app.active_tab_mut().apply_spec_changes();
         app.active_tab_mut().apply_spec_changes();
         assert_eq!(app.active_tab().flow_pane.series.state.spec(), spec);
-        assert!(
-            app.active_tab_mut()
-                .tape_mut()
-                .apply_preset("dense tape btc", false),
-            "the dense preset puts a lane on screen"
+        let tape = app.active_tab().tape();
+        assert_eq!(
+            tape.look().look_name(),
+            "my prints",
+            "print bubbles beside a lane"
         );
-        // A bubble is labelled only past a radius, and the preset sizes radii
+        // A bubble is labelled only past a radius, and this look sizes radii
         // against the session's print scale (`VisibleP99`), so the two
         // sessions would label different shares of the same window's
         // bubbles: work that tracks the picture, not the session's length.
@@ -578,7 +580,7 @@ impl AppRig {
                 config.bubbles.size_reference = BubbleSizeReference::Fixed;
                 config.bubbles.size_reference_quantity = FIXED_BUBBLE_REFERENCE;
             }),
-            "the dense preset sizes bubbles on the session's scale"
+            "this look sizes bubbles on the session's scale"
         );
         app.active_tab_mut()
             .flow_pane

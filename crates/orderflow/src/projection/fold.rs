@@ -13,6 +13,7 @@ use rust_decimal::prelude::ToPrimitive as _;
 use super::constants::MAX_FOLD_IDS;
 
 use super::model::{AggressionPrimitive, normalized_area_size};
+use super::tiers::SizeScale;
 use crate::config::LiveLaneStyle;
 use crate::history::AggressorSide;
 use crate::timeline::BarTimeline;
@@ -57,7 +58,7 @@ pub(super) fn pane_budgets(limit: usize, lane: &LiveLaneStyle) -> (usize, usize)
 fn merge_marks(
     mark: &mut AggressionPrimitive,
     other: &mut AggressionPrimitive,
-    reference: Decimal,
+    reference: SizeScale<'_>,
 ) {
     debug_assert_eq!(mark.live, other.live, "a fold may not cross the panes");
     debug_assert_eq!(mark.side, other.side, "a fold may not cross sides");
@@ -104,9 +105,9 @@ fn merge_marks(
     }
     mark.price_bucket = low;
     mark.price_span = (high - low).max(mark.price_span);
-    // Sized against the reference the pane was already drawn on: merging must
-    // not rescale the marks it left alone.
-    mark.size = normalized_area_size(mark.quantity, reference);
+    // Sized against the reference the pane was already drawn on, in force when
+    // the fold began: merging must not rescale the marks it left alone.
+    mark.size = normalized_area_size(mark.quantity, reference.at(mark.first_timestamp_ms));
 }
 
 /// Put one finished fold's id lists back in order, once, and bound them.
@@ -123,7 +124,7 @@ fn settle_ids(mark: &mut AggressionPrimitive) {
 /// heaviest of them — the group's point of control.
 fn fold_chunk(
     mut chunk: Vec<AggressionPrimitive>,
-    reference: Decimal,
+    reference: SizeScale<'_>,
 ) -> Option<AggressionPrimitive> {
     let heaviest = chunk
         .iter()
@@ -170,7 +171,7 @@ pub(super) fn fold_to_budget(
     marks: &mut Vec<AggressionPrimitive>,
     limit: usize,
     order: FoldOrder,
-    reference: Decimal,
+    reference: SizeScale<'_>,
     bars: Option<&BarTimeline>,
 ) {
     let limit = limit.max(2);

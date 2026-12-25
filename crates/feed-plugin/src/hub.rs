@@ -9,12 +9,18 @@
 //!   `fetch_ohlcv` and `load_older`.
 //! - Wire-to-domain conversion into `quantick_engine::Trade`,
 //!   `quantick_engine::Bar`, `quantick_orderbook::DepthEvent`, and
-//!   `quantick_sources::feed_event::FeedEvent`.
+//!   `quantick_sources::feed_event::FeedEvent`, with deal counter readings
+//!   derived from the prints' `deal_count` ([`crate::deal_tally`]).
+//! - A late subscriber to a symbol already streaming hears the tape delivered so far
+//!   ([`crate::tape_cache`]).
+//! - A subscriber too slow for its prints is told the gap ([`crate::tape_out`]).
 //! - Clean plugin shutdown when the last active subscriber drops.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use quantick_engine::{Bar, DealSample, Side, Trade};
 use quantick_orderbook::{
@@ -22,7 +28,7 @@ use quantick_orderbook::{
 };
 use quantick_sources::config::FeedCapabilities;
 use quantick_sources::day_reference::{DayReference, UTC_DAY_MS};
-use quantick_sources::feed_event::FeedEvent;
+use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap};
 use quantick_sources::ohlcv::OhlcvSlice;
 use quantick_sources::plugin::{
     HostToPluginMsg, PluginBookLevelWire, PluginCandleWire, PluginManifest, PluginNoticeLevel,
@@ -33,9 +39,12 @@ use tokio::sync::{mpsc, watch};
 use tracing::{debug, warn};
 
 use crate::PluginError;
+use crate::deal_tally::DealTally;
 use crate::supervisor::{
     PluginHello, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
 };
+use crate::tape_cache::TapeCache;
+use crate::tape_out::TapeOut;
 
 /// Transport or operator notice emitted by a plugin session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,9 +130,16 @@ enum HubControl {
     },
 }
 
+/// Book events a subscriber may queue before the hub falls back to re-sending
+/// a whole image: the built-in feeds' depth (`feed::binance`) and the UI's
+/// per-frame drain are sized for this, so a frame stall at a full-book venue's
+/// few thousand updates a second does not cut a gap.
+pub const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
+
 struct SubscriberState {
     symbol: String,
-    events_tx: mpsc::Sender<FeedEvent>,
+    /// The way into the tab's events, which marks prints that did not fit.
+    tape: TapeOut,
     book_tx: mpsc::Sender<DepthEvent>,
     notices_tx: mpsc::Sender<PluginNotice>,
     caps_tx: watch::Sender<FeedCapabilities>,
@@ -131,6 +147,11 @@ struct SubscriberState {
     book_generation: u64,
     book_synchronized: bool,
     book_last_update_id: u64,
+    book_needs_resync: bool,
+    /// A snapshot already went out at `book_generation`: the next one must
+    /// advance it, because the order-flow history accepts one snapshot per
+    /// generation and drops every delta after a repeated one.
+    book_image_sent: bool,
 }
 
 struct CachedBook {
@@ -214,6 +235,51 @@ impl CachedBook {
     }
 }
 
+impl SubscriberState {
+    fn try_publish_book_image(&mut self, cached: &CachedBook, price_step: Option<Decimal>) -> bool {
+        if self.book_tx.capacity() < 2 {
+            self.book_needs_resync = true;
+            return false;
+        }
+        let (snapshot, bid_levels, ask_levels) = cached.to_snapshot();
+        let symbol = self.symbol.clone();
+        let sequence = cached.last_update_id;
+        // Each UI capture epoch reserves `BOOK_GENERATION_STRIDE` generations
+        // for exactly this: a re-sent image is a reconnect generation.
+        if self.book_image_sent {
+            self.book_generation = self.book_generation.saturating_add(1);
+        }
+        self.book_image_sent = true;
+        let snapshot_sent = self.book_tx.try_send(DepthEvent::Snapshot {
+            symbol: symbol.clone(),
+            generation: self.book_generation,
+            observed_at_ms: cached.last_timestamp_ms,
+            effective_at_ms: cached.last_timestamp_ms,
+            price_step,
+            snapshot,
+        });
+        let status_sent = snapshot_sent.is_ok()
+            && self
+                .book_tx
+                .try_send(DepthEvent::Status {
+                    symbol,
+                    generation: self.book_generation,
+                    status: DepthStatus::Synchronized {
+                        last_update_id: sequence,
+                        bid_levels,
+                        ask_levels,
+                    },
+                })
+                .is_ok();
+        self.book_needs_resync = !status_sent;
+        if status_sent {
+            self.book_synchronized = true;
+            self.book_last_update_id = sequence;
+        }
+        status_sent
+    }
+}
+
 struct HubActor {
     plugin_id: String,
     reader: SessionReader,
@@ -226,7 +292,10 @@ struct HubActor {
     book_refcounts: BTreeMap<String, usize>,
     cached_books: BTreeMap<String, CachedBook>,
     trade_agg_ids: BTreeMap<String, u64>,
+    deal_tally: DealTally,
+    tape_cache: TapeCache,
     last_trade_price: BTreeMap<String, Decimal>,
+    last_trade_side: BTreeMap<String, Side>,
     book_sequences: BTreeMap<String, u64>,
     symbol_tick_sizes: BTreeMap<String, Decimal>,
     pending_ohlcv: BTreeMap<u64, (u64, i64)>,
@@ -260,7 +329,7 @@ impl PluginSessionHub {
         transport: SessionTransport,
         process: Option<SupervisedProcess>,
     ) -> Self {
-        let initial_caps = hello.capabilities.to_feed_capabilities();
+        let initial_caps = FeedCapabilities::from(hello.capabilities);
         let plugin_id = hello.plugin_id.clone();
         let (control_tx, control_rx) = mpsc::channel(CONTROL_CHANNEL_CAPACITY);
         let (reader, writer) = transport.into_split();
@@ -277,7 +346,10 @@ impl PluginSessionHub {
             book_refcounts: BTreeMap::new(),
             cached_books: BTreeMap::new(),
             trade_agg_ids: BTreeMap::new(),
+            deal_tally: DealTally::default(),
+            tape_cache: TapeCache::default(),
             last_trade_price: BTreeMap::new(),
+            last_trade_side: BTreeMap::new(),
             book_sequences: BTreeMap::new(),
             symbol_tick_sizes: BTreeMap::new(),
             pending_ohlcv: BTreeMap::new(),
@@ -319,7 +391,7 @@ impl PluginSessionHub {
     ) -> Result<PluginSubscription, PluginError> {
         let sub_id = NEXT_SUBSCRIBER_ID.fetch_add(1, Ordering::Relaxed);
         let (events_tx, events) = mpsc::channel(2048);
-        let (book_tx, book_events) = mpsc::channel(256);
+        let (book_tx, book_events) = mpsc::channel(BOOK_EVENT_CHANNEL_CAPACITY);
         let (notices_tx, notices) = mpsc::channel(32);
         let (caps_tx, capabilities) = watch::channel(self.initial_caps);
         let (commands, mut commands_rx) = mpsc::channel::<SubscriberCommand>(64);
@@ -369,8 +441,16 @@ impl PluginSessionHub {
 
 impl HubActor {
     async fn run(mut self, mut control_rx: mpsc::Receiver<HubControl>) {
+        let mut catch_up = tokio::time::interval(Duration::from_millis(100));
+        catch_up.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
+                _ = catch_up.tick() => {
+                    self.retry_book_images();
+                    for sub in self.subscribers.values_mut() {
+                        sub.tape.mark_gap();
+                    }
+                }
                 control = control_rx.recv() => {
                     match control {
                         Some(msg) => {
@@ -428,7 +508,7 @@ impl HubActor {
                     sub_id,
                     SubscriberState {
                         symbol: symbol.clone(),
-                        events_tx,
+                        tape: TapeOut::new(events_tx),
                         book_tx,
                         notices_tx,
                         caps_tx,
@@ -436,6 +516,8 @@ impl HubActor {
                         book_generation: 0,
                         book_synchronized: false,
                         book_last_update_id: 0,
+                        book_needs_resync: false,
+                        book_image_sent: false,
                     },
                 );
 
@@ -449,6 +531,16 @@ impl HubActor {
                             backfill_count,
                         })
                         .await;
+                } else if let (Some(replay), Some(sub)) = (
+                    self.tape_cache.replay(&symbol),
+                    self.subscribers.get_mut(&sub_id),
+                ) {
+                    for event in replay.events {
+                        sub.tape.send(&symbol, event);
+                    }
+                    if replay.connected {
+                        let _ = sub.notices_tx.try_send(PluginNotice::Connected);
+                    }
                 }
                 true
             }
@@ -488,10 +580,12 @@ impl HubActor {
                 };
                 let symbol = sub.symbol.clone();
                 sub.book_generation = initial_generation;
+                sub.book_image_sent = false;
 
                 if enabled && !sub.book_enabled {
                     sub.book_enabled = true;
                     sub.book_synchronized = false;
+                    sub.book_needs_resync = false;
                     let _ = sub.book_tx.try_send(DepthEvent::Status {
                         symbol: symbol.clone(),
                         generation: initial_generation,
@@ -510,35 +604,15 @@ impl HubActor {
                     } else if let Some(cached) = self.cached_books.get(&symbol) {
                         // Replay the maintained book image so late subscribers
                         // initialize their local OrderBook before any deltas.
-                        let (snapshot, bid_count, ask_count) = cached.to_snapshot();
-                        let last_update_id = cached.last_update_id;
-                        let timestamp_ms = cached.last_timestamp_ms;
                         let price_step = self.symbol_tick_sizes.get(&symbol).copied();
                         if let Some(sub) = self.subscribers.get_mut(&sub_id) {
-                            let _ = sub.book_tx.try_send(DepthEvent::Snapshot {
-                                symbol: symbol.clone(),
-                                generation: initial_generation,
-                                observed_at_ms: timestamp_ms,
-                                effective_at_ms: timestamp_ms,
-                                price_step,
-                                snapshot,
-                            });
-                            let _ = sub.book_tx.try_send(DepthEvent::Status {
-                                symbol,
-                                generation: initial_generation,
-                                status: DepthStatus::Synchronized {
-                                    last_update_id,
-                                    bid_levels: bid_count,
-                                    ask_levels: ask_count,
-                                },
-                            });
-                            sub.book_synchronized = true;
-                            sub.book_last_update_id = last_update_id;
+                            sub.try_publish_book_image(cached, price_step);
                         }
                     }
                 } else if !enabled && sub.book_enabled {
                     sub.book_enabled = false;
                     sub.book_synchronized = false;
+                    sub.book_needs_resync = false;
                     let _ = sub.book_tx.try_send(DepthEvent::Status {
                         symbol: symbol.clone(),
                         generation: sub.book_generation,
@@ -553,20 +627,30 @@ impl HubActor {
                 };
                 let symbol = sub.symbol.clone();
                 sub.book_generation = initial_generation;
+                sub.book_image_sent = false;
                 sub.book_synchronized = false;
+                sub.book_needs_resync = false;
                 if sub.book_enabled {
                     let _ = sub.book_tx.try_send(DepthEvent::Status {
                         symbol: symbol.clone(),
                         generation: initial_generation,
                         status: DepthStatus::Connecting,
                     });
-                    let _ = self
-                        .writer
-                        .send(&HostToPluginMsg::SubscribeBook {
-                            symbol,
-                            depth: None,
-                        })
-                        .await;
+                    // The kept book is the snapshot this tab needs. The plugin
+                    // is asked only without one: a second subscribe would
+                    // reach every tab on the symbol.
+                    if let Some(cached) = self.cached_books.get(&symbol) {
+                        let price_step = self.symbol_tick_sizes.get(&symbol).copied();
+                        sub.try_publish_book_image(cached, price_step);
+                    } else {
+                        let _ = self
+                            .writer
+                            .send(&HostToPluginMsg::SubscribeBook {
+                                symbol,
+                                depth: None,
+                            })
+                            .await;
+                    }
                 }
             }
             SubscriberCommand::FetchOhlcv {
@@ -593,7 +677,7 @@ impl HubActor {
                 {
                     self.pending_ohlcv.remove(&request_id);
                     if let Some(sub) = self.subscribers.get(&sub_id) {
-                        let _ = sub.events_tx.try_send(FeedEvent::OhlcvHistory {
+                        sub.tape.pass(FeedEvent::OhlcvHistory {
                             interval_ms,
                             bars: Vec::new(),
                             slice: OhlcvSlice::Last { complete: false },
@@ -620,11 +704,21 @@ impl HubActor {
                 {
                     self.pending_load_older.remove(&request_id);
                     if let Some(sub) = self.subscribers.get(&sub_id) {
-                        let _ = sub
-                            .events_tx
-                            .try_send(FeedEvent::HistoryPrepended(Vec::new()));
+                        sub.tape.pass(FeedEvent::HistoryPrepended(Vec::new()));
                     }
                 }
+            }
+        }
+    }
+
+    fn retry_book_images(&mut self) {
+        for sub in self.subscribers.values_mut() {
+            if sub.book_enabled
+                && sub.book_needs_resync
+                && let Some(cached) = self.cached_books.get(&sub.symbol)
+            {
+                let price_step = self.symbol_tick_sizes.get(&sub.symbol).copied();
+                sub.try_publish_book_image(cached, price_step);
             }
         }
     }
@@ -632,40 +726,46 @@ impl HubActor {
     fn handle_plugin_msg(&mut self, msg: PluginToHostMsg) {
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
-                let converted = self.convert_trade(&symbol, &trade);
-                for sub in self.subscribers.values() {
-                    if sub.symbol == symbol {
-                        let _ = sub.events_tx.try_send(FeedEvent::Live(converted.clone()));
-                    }
+                let (reading, mut converted) = self.convert_prints(&symbol, &[trade]);
+                self.tape_cache.live(&symbol, &converted);
+                if let Some(trade) = converted.pop() {
+                    self.deliver_prints(&symbol, reading, || FeedEvent::Live(trade.clone()));
                 }
             }
             PluginToHostMsg::TradesBatch { symbol, trades } => {
                 if trades.is_empty() {
                     return;
                 }
-                let converted: Vec<Trade> = trades
-                    .iter()
-                    .map(|t| self.convert_trade(&symbol, t))
-                    .collect();
-                for sub in self.subscribers.values() {
-                    if sub.symbol == symbol {
-                        let _ = sub
-                            .events_tx
-                            .try_send(FeedEvent::LiveBatch(converted.clone()));
-                    }
-                }
+                let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.tape_cache.live(&symbol, &converted);
+                self.deliver_prints(&symbol, reading, || FeedEvent::LiveBatch(converted.clone()));
             }
             PluginToHostMsg::TapeBackfill { symbol, trades, .. } => {
-                let converted: Vec<Trade> = trades
-                    .iter()
-                    .map(|t| self.convert_trade(&symbol, t))
-                    .collect();
-                for sub in self.subscribers.values() {
-                    if sub.symbol == symbol {
-                        let _ = sub
-                            .events_tx
-                            .try_send(FeedEvent::Backfilled(converted.clone()));
-                    }
+                // A frame still in flight when the last tab closed would open a tape holding only
+                // the day's tail, and the resubscribe's full day joins it after that tail.
+                if !self.tape_refcounts.contains_key(&symbol) {
+                    return;
+                }
+                let (reading, converted) = self.convert_prints(&symbol, &trades);
+                self.tape_cache.backfilled(&symbol, &converted);
+                self.deliver_prints(&symbol, reading, || {
+                    FeedEvent::Backfilled(converted.clone())
+                });
+            }
+            PluginToHostMsg::TapeGap {
+                symbol,
+                from_ms,
+                to_ms,
+            } => {
+                let gap = FeedGap { from_ms, to_ms };
+                self.tape_cache.gap(&symbol, gap);
+                let continuity = FeedContinuity::unrecorded(gap);
+                for sub in self
+                    .subscribers
+                    .values_mut()
+                    .filter(|sub| sub.symbol == symbol)
+                {
+                    sub.tape.send(&symbol, FeedEvent::Continuity(continuity));
                 }
             }
             PluginToHostMsg::BookSnapshot {
@@ -678,37 +778,19 @@ impl HubActor {
                 let update_id = self.next_book_sequence(&symbol, sequence);
                 let bid_levels = convert_book_levels(&bids);
                 let ask_levels = convert_book_levels(&asks);
-                let bid_count = bid_levels.len();
-                let ask_count = ask_levels.len();
-                self.cached_books.insert(
-                    symbol.clone(),
-                    CachedBook::from_snapshot(update_id, timestamp_ms, &bid_levels, &ask_levels),
-                );
-                let snapshot =
-                    BookSnapshot::new(update_id, bid_levels, ask_levels, BookCoverage::Full);
+                let book =
+                    CachedBook::from_snapshot(update_id, timestamp_ms, &bid_levels, &ask_levels);
                 let price_step = self.symbol_tick_sizes.get(&symbol).copied();
-
+                let cached: &CachedBook = match self.cached_books.entry(symbol.clone()) {
+                    Entry::Occupied(mut slot) => {
+                        slot.insert(book);
+                        slot.into_mut()
+                    }
+                    Entry::Vacant(slot) => slot.insert(book),
+                };
                 for sub in self.subscribers.values_mut() {
                     if sub.symbol == symbol && sub.book_enabled {
-                        let _ = sub.book_tx.try_send(DepthEvent::Snapshot {
-                            symbol: symbol.clone(),
-                            generation: sub.book_generation,
-                            observed_at_ms: timestamp_ms,
-                            effective_at_ms: timestamp_ms,
-                            price_step,
-                            snapshot: snapshot.clone(),
-                        });
-                        let _ = sub.book_tx.try_send(DepthEvent::Status {
-                            symbol: symbol.clone(),
-                            generation: sub.book_generation,
-                            status: DepthStatus::Synchronized {
-                                last_update_id: update_id,
-                                bid_levels: bid_count,
-                                ask_levels: ask_count,
-                            },
-                        });
-                        sub.book_synchronized = true;
-                        sub.book_last_update_id = update_id;
+                        sub.try_publish_book_image(cached, price_step);
                     }
                 }
             }
@@ -726,8 +808,16 @@ impl HubActor {
                     cached.apply_delta(update_id, timestamp_ms, &bid_levels, &ask_levels);
                 }
 
+                let cached = self.cached_books.get(&symbol);
+                let price_step = self.symbol_tick_sizes.get(&symbol).copied();
                 for sub in self.subscribers.values_mut() {
                     if sub.symbol == symbol && sub.book_enabled {
+                        if sub.book_needs_resync || !sub.book_synchronized {
+                            if let Some(cached) = cached {
+                                sub.try_publish_book_image(cached, price_step);
+                            }
+                            continue;
+                        }
                         let mut delta = BookDelta::new(
                             update_id,
                             update_id,
@@ -737,13 +827,21 @@ impl HubActor {
                         if sub.book_synchronized && update_id > sub.book_last_update_id {
                             delta = delta.with_previous_update_id(sub.book_last_update_id);
                         }
-                        sub.book_last_update_id = update_id;
-                        let _ = sub.book_tx.try_send(DepthEvent::Update {
-                            symbol: symbol.clone(),
-                            generation: sub.book_generation,
-                            event_time_ms: timestamp_ms,
-                            delta,
-                        });
+                        if sub
+                            .book_tx
+                            .try_send(DepthEvent::Update {
+                                symbol: symbol.clone(),
+                                generation: sub.book_generation,
+                                event_time_ms: timestamp_ms,
+                                delta,
+                            })
+                            .is_ok()
+                        {
+                            sub.book_last_update_id = update_id;
+                        } else {
+                            sub.book_needs_resync = true;
+                            sub.book_synchronized = false;
+                        }
                     }
                 }
             }
@@ -768,7 +866,7 @@ impl HubActor {
                     } else {
                         OhlcvSlice::More
                     };
-                    let _ = sub.events_tx.try_send(FeedEvent::OhlcvHistory {
+                    sub.tape.pass(FeedEvent::OhlcvHistory {
                         interval_ms,
                         bars,
                         slice,
@@ -783,14 +881,20 @@ impl HubActor {
             } => {
                 if let Some(sub_id) = self.pending_load_older.remove(&request_id) {
                     let mut local_prev_price: Option<Decimal> = None;
+                    let mut local_prev_side: Option<Side> = None;
                     let converted: Vec<Trade> = trades
                         .iter()
-                        .map(|t| self.convert_historical_trade(&symbol, t, &mut local_prev_price))
+                        .map(|t| {
+                            self.convert_historical_trade(
+                                &symbol,
+                                t,
+                                &mut local_prev_price,
+                                &mut local_prev_side,
+                            )
+                        })
                         .collect();
                     if let Some(sub) = self.subscribers.get(&sub_id) {
-                        let _ = sub
-                            .events_tx
-                            .try_send(FeedEvent::HistoryPrepended(converted));
+                        sub.tape.pass(FeedEvent::HistoryPrepended(converted));
                     }
                 }
             }
@@ -801,6 +905,15 @@ impl HubActor {
                 next_step,
                 unlisted,
             } => {
+                match level {
+                    PluginNoticeLevel::Connected => {
+                        self.tape_cache.connected(symbol.as_deref(), true);
+                    }
+                    PluginNoticeLevel::Reconnecting => {
+                        self.tape_cache.connected(symbol.as_deref(), false);
+                    }
+                    _ => {}
+                }
                 let notice = convert_notice(level, headline, next_step, unlisted);
                 for sub in self.subscribers.values() {
                     if symbol.as_deref().is_none_or(|sym| sym == sub.symbol) {
@@ -813,7 +926,7 @@ impl HubActor {
                 capabilities,
                 ..
             } => {
-                let caps = capabilities.to_feed_capabilities();
+                let caps = FeedCapabilities::from(capabilities);
                 self.symbol_caps.insert(symbol.clone(), caps);
                 for sub in self.subscribers.values() {
                     if sub.symbol == symbol {
@@ -830,9 +943,9 @@ impl HubActor {
                     time_ms: timestamp_ms,
                     session_deals: deals,
                 };
-                for sub in self.subscribers.values() {
+                for sub in self.subscribers.values_mut() {
                     if sub.symbol == symbol {
-                        let _ = sub.events_tx.try_send(FeedEvent::DealCounter(sample));
+                        sub.tape.send(&symbol, FeedEvent::DealCounter(sample));
                     }
                 }
             }
@@ -850,7 +963,7 @@ impl HubActor {
                     let decimals = tick.normalize().scale();
                     for sub in self.subscribers.values() {
                         if sub.symbol == symbol {
-                            let _ = sub.events_tx.try_send(FeedEvent::PriceDecimals(decimals));
+                            sub.tape.pass(FeedEvent::PriceDecimals(decimals));
                         }
                     }
                 }
@@ -866,9 +979,7 @@ impl HubActor {
                     );
                     for sub in self.subscribers.values() {
                         if sub.symbol == symbol {
-                            let _ = sub
-                                .events_tx
-                                .try_send(FeedEvent::DayReference(Some(reference)));
+                            sub.tape.pass(FeedEvent::DayReference(Some(reference)));
                         }
                     }
                 }
@@ -876,6 +987,16 @@ impl HubActor {
             PluginToHostMsg::Hello { .. }
             | PluginToHostMsg::Pong { .. }
             | PluginToHostMsg::SymbolsList { .. } => {}
+            PluginToHostMsg::ExecAccount { .. }
+            | PluginToHostMsg::ExecLink { .. }
+            | PluginToHostMsg::ExecStatus { .. }
+            | PluginToHostMsg::OrderReport(_)
+            | PluginToHostMsg::PositionReport(_)
+            | PluginToHostMsg::RequestResult { .. }
+            | PluginToHostMsg::FlattenResult { .. }
+            | PluginToHostMsg::ExecSnapshot { .. } => {
+                debug!(plugin_id = %self.plugin_id, "execution message on a market-data session ignored");
+            }
         }
     }
 
@@ -884,6 +1005,7 @@ impl HubActor {
             *count = count.saturating_sub(1);
             if *count == 0 {
                 self.tape_refcounts.remove(symbol);
+                self.tape_cache.forget(symbol);
                 let _ = self
                     .writer
                     .send(&HostToPluginMsg::UnsubscribeTape {
@@ -921,7 +1043,7 @@ impl HubActor {
     fn handle_disconnect(&mut self, reason: &str) {
         for (_req_id, (sub_id, interval_ms)) in std::mem::take(&mut self.pending_ohlcv) {
             if let Some(sub) = self.subscribers.get(&sub_id) {
-                let _ = sub.events_tx.try_send(FeedEvent::OhlcvHistory {
+                sub.tape.pass(FeedEvent::OhlcvHistory {
                     interval_ms,
                     bars: Vec::new(),
                     slice: OhlcvSlice::Last { complete: false },
@@ -930,9 +1052,7 @@ impl HubActor {
         }
         for (_req_id, sub_id) in std::mem::take(&mut self.pending_load_older) {
             if let Some(sub) = self.subscribers.get(&sub_id) {
-                let _ = sub
-                    .events_tx
-                    .try_send(FeedEvent::HistoryPrepended(Vec::new()));
+                sub.tape.pass(FeedEvent::HistoryPrepended(Vec::new()));
             }
         }
         let notice = PluginNotice::Reconnecting {
@@ -949,11 +1069,49 @@ impl HubActor {
         id
     }
 
+    /// Convert tape prints in order, with the deal reading to deliver ahead of them. A batch
+    /// yields only its newest reading: a long backfill must not flood the subscriber channel
+    /// (its earlier prints then go uncounted, which deal bars say).
+    fn convert_prints(
+        &mut self,
+        symbol: &str,
+        wires: &[PluginTradeWire],
+    ) -> (Option<DealSample>, Vec<Trade>) {
+        let reading = wires
+            .iter()
+            .filter_map(|wire| self.deal_tally.count(symbol, wire))
+            .last();
+        let trades = wires
+            .iter()
+            .map(|t| self.convert_trade(symbol, t))
+            .collect();
+        (reading, trades)
+    }
+
+    /// Send `symbol`'s subscribers the reading, then the prints it stamps.
+    fn deliver_prints(
+        &mut self,
+        symbol: &str,
+        reading: Option<DealSample>,
+        prints: impl Fn() -> FeedEvent,
+    ) {
+        for sub in (self.subscribers.values_mut()).filter(|sub| sub.symbol == symbol) {
+            if let Some(reading) = reading {
+                sub.tape.send(symbol, FeedEvent::DealCounter(reading));
+            }
+            sub.tape.send(symbol, prints());
+        }
+    }
+
     fn convert_trade(&mut self, symbol: &str, wire: &PluginTradeWire) -> Trade {
         let mut prev = self.last_trade_price.get(symbol).copied();
-        let trade = self.convert_historical_trade(symbol, wire, &mut prev);
+        let mut prev_side = self.last_trade_side.get(symbol).copied();
+        let trade = self.convert_historical_trade(symbol, wire, &mut prev, &mut prev_side);
         if let Some(price) = prev {
             self.last_trade_price.insert(symbol.to_string(), price);
+        }
+        if let Some(side) = prev_side {
+            self.last_trade_side.insert(symbol.to_string(), side);
         }
         trade
     }
@@ -963,6 +1121,7 @@ impl HubActor {
         symbol: &str,
         wire: &PluginTradeWire,
         prev_price: &mut Option<Decimal>,
+        prev_side: &mut Option<Side>,
     ) -> Trade {
         let agg_entry = self.trade_agg_ids.entry(symbol.to_string()).or_insert(0);
         *agg_entry = agg_entry.saturating_add(1);
@@ -973,10 +1132,12 @@ impl HubActor {
             PluginTradeSide::Sell => Side::Sell,
             PluginTradeSide::Unknown => match *prev_price {
                 Some(prev) if wire.price < prev => Side::Sell,
+                Some(prev) if wire.price == prev => prev_side.unwrap_or(Side::Buy),
                 _ => Side::Buy,
             },
         };
         *prev_price = Some(wire.price);
+        *prev_side = Some(side);
 
         Trade {
             agg_id,

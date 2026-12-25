@@ -23,13 +23,15 @@ use quantick_control::schema::schema_document;
 use quantick_control::wire::WireU64;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{READ, STRATEGY_MODULE_ID, Spec, TRADE_PERMISSION_ID};
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 use quantick_session::script_strategies::SignalAction;
 use quantick_session::strategy_desk::{
-    self as desk, Asset, DeskAction, DeskLink, DeskOutcome, DeskTab, InstanceRef,
-    StrategyDeskCommand, StrategyDeskView, StrategyDetail,
+    self as desk, Asset, DeskAction, DeskCommand as Command, DeskLink, DeskOutcome,
+    DeskSent as Sent, DeskTab, InstanceRef, Replay, StrategyDeskCommand, StrategyDeskView,
+    StrategyDetail, Warmup,
 };
 use quantick_stores::script_library::ScriptLibrary;
 use quantick_trading::ActionSide;
@@ -43,17 +45,20 @@ use std::path::Path;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
+use crate::lend::Lend;
 use crate::market_tab::MarketTabHost;
+use crate::notify::{Notify, toast};
 use crate::script_strategy::{
     DEFAULT_LIBRARY, FireAction, Placement, READ_PERMISSIONS, SCRIPT_ACTION, ScriptPane,
-    ScriptStrategyHost, ScriptTab, action_words, footprint_warmup, placement, signal_action,
+    ScriptStrategyHost, ScriptTab, action_words, chart_warmup, footprint_warmup, placement,
+    signal_action,
 };
 use crate::session::SessionTab;
 use crate::tabs::{tab_closed, tab_index};
-use crate::wire::readback::{
+use quantick_control_wire::readback::{
     EVERY_FORBIDDEN_TEST, Expect, Readback, TRADE_UNREACHABLE_TEST, journal,
 };
-use crate::wire::script::{SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
+use quantick_control_wire::script::{SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
 
 pub const LIST_CAPABILITY_ID: &str = "strategy.desk.list";
 pub const DETAIL_CAPABILITY_ID: &str = "strategy.desk.detail";
@@ -78,10 +83,6 @@ pub const EVERY_DESK_ACTION_TEST: &str = "every_desk_action_has_a_call";
 
 /// The handler test that sets a script's action and reads it back.
 pub const ACTION_SET_TEST: &str = "script_action_set_reads_back_through_list";
-
-pub type Command = StrategyDeskCommand<DrawingId>;
-/// One command for the tab it names.
-pub type Sent = (u64, Command);
 
 /// The longest symbol or bar type an asset call may give.
 pub const ASSET_TEXT_MAX_BYTES: usize = 64;
@@ -131,7 +132,7 @@ pub struct SaveAsInput {
     pub tab_id: WireU64,
     /// A script instance.
     pub instance: InstanceId,
-    /// The new library file: letters, digits, `_` or `-`, then `.pine`.
+    /// The new library file: letters, digits, `_` or `-`, then `.js`.
     #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
     pub name: String,
 }
@@ -192,6 +193,11 @@ pub struct DeskRow {
     /// The script's file name, or the drawn instance's preset.
     pub name: String,
     pub state: DeskState,
+    /// True while a `watching` script still runs its warm-up off the frame:
+    /// it judges no bar, so it rings and places nothing yet; `status` says
+    /// how far it got.
+    #[serde(default)]
+    pub warming_up: bool,
     pub ended_reason: Option<String>,
     pub link: Link,
     pub action: FireAction,
@@ -385,6 +391,7 @@ pub fn groups<H: StrategyDeskHost + ?Sized>(host: &mut H) -> Vec<desk::DeskGroup
         else {
             continue;
         };
+        strategies.catch_up_scripts();
         let bar_types = bar_types(&panes);
         let tab = DeskTab {
             tab_id,
@@ -438,7 +445,8 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for Detail {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<DetailResult, ControlError> {
-        let detail = instance_detail(host, input.tab_id.get(), instance_ref(input.instance))?;
+        let id = instance_ref(input.instance);
+        let detail = instance_detail(host, input.tab_id.get(), id, Replay::InLine)?;
         let action = match input.instance {
             InstanceId::Script { id } => script_actions(host)
                 .get(&(input.tab_id.get(), id.get()))
@@ -462,15 +470,16 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for Detail {
             stop,
             gain,
             code: detail.code,
-            history_slots: (detail.history.into_iter())
-                .map(|slot| u64::try_from(slot).unwrap_or(u64::MAX))
+            history_slots: (detail.history.fired().unwrap_or_default().iter())
+                .map(|slot| u64::try_from(*slot).unwrap_or(u64::MAX))
                 .collect(),
         })
     }
 }
 
-/// Instance `id` on tab `tab_id` in full, history markers included: what
-/// `strategy.desk.detail` answers and the strategy window paints.
+/// Instance `id` on tab `tab_id` in full, its history markers replayed
+/// where `replay` says: what `strategy.desk.detail` answers, in line, and
+/// the strategy window paints, off the frame.
 ///
 /// # Errors
 /// No open tab has `tab_id`, or no instance on it has `id`.
@@ -478,12 +487,14 @@ pub fn instance_detail<H: StrategyDeskHost + ?Sized>(
     host: &mut H,
     tab_id: u64,
     id: InstanceRef<DrawingId>,
+    replay: Replay,
 ) -> Result<StrategyDetail<DrawingId>, ControlError> {
     let index = tab_index(host, Some(WireU64::new(tab_id)))?;
     let symbol = host.desk_symbol(index).ok_or_else(tab_closed)?;
     let ScriptTab {
         strategies, panes, ..
     } = host.script_tab(index).ok_or_else(tab_closed)?;
+    strategies.catch_up_scripts();
     let bar_types = bar_types(&panes);
     let tab = DeskTab {
         tab_id,
@@ -497,13 +508,10 @@ pub fn instance_detail<H: StrategyDeskHost + ?Sized>(
             |pane_id, drawing| drawing_name(&panes, pane_id, drawing),
             |pane_id| pane(&panes, pane_id).map_or_else(Vec::new, |p| closed_bars(&p.series)),
             |pane_id, drawing, slot| region(pane(&panes, pane_id)?.drawings, drawing, slot),
+            replay,
         )
         .ok_or_else(|| invalid(NO_SUCH))
 }
-
-/// These calls sit in the indicator-script tier, below the trade tier, so
-/// none of them lets a drawn strategy start placing paper orders again.
-const MAY_START_ORDERS: bool = false;
 
 const NO_SUCH: &str = "no armed strategy on this tab has that id; read strategy.desk.list again";
 
@@ -553,10 +561,11 @@ impl<H: StrategyDeskHost + ?Sized, C: DeskCommand> Call<H> for Desk<C> {
     fn run<A: JournalAccess>(
         input: C::Input,
         host: &mut H,
-        _cx: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<CommandResult, ControlError> {
         let (tab_id, command) = (C::SEND)(input);
-        send(host, tab_id, command, MAY_START_ORDERS)
+        // Only the trader's own hand restarts a drawn instance's paper orders.
+        send(host, tab_id, command, cx.by_hand())
     }
 }
 
@@ -661,7 +670,7 @@ impl DeskCommand for SaveAsInput {
     const SPEC: CallSpec = command(
         SAVE_AS_CAPABILITY_ID,
         "Save a script strategy as",
-        "Writes the source a script strategy was armed with to the strategy library as a new .pine file; the name must be free. The instance is unchanged. A drawn strategy has no script and is refused. Journaled as strategy.desk.changed.",
+        "Writes the source a script strategy was armed with to the strategy library as a new .js file; the name must be free. The instance is unchanged. A drawn strategy has no script and is refused. Journaled as strategy.desk.changed.",
         SAVED_ONCE,
     );
     const SEND: fn(Self) -> Sent = |input| {
@@ -749,6 +758,66 @@ const fn capability(command: &Command) -> &'static str {
     }
 }
 
+/// The call that carries `sent` as the trader's hand, or the command back
+/// when no call is made for it (an action change, which has its own tier).
+///
+/// # Errors
+/// The command itself, for the caller to send through [`send_by_hand`].
+pub fn by_hand(sent: Sent) -> Result<Invoke, Sent> {
+    let (tab_id, command) = sent;
+    let on = |id, instance: InstanceRef<DrawingId>| {
+        let input = InstanceInput {
+            tab_id: WireU64::new(tab_id),
+            instance: instance_id(instance),
+        };
+        Invoke::new(CommandId::new(id), &input)
+    };
+    let of_asset = |id, Asset { symbol, bar_type }: Asset| {
+        Invoke::new(CommandId::new(id), &AssetInput { symbol, bar_type })
+    };
+    Ok(match command {
+        StrategyDeskCommand::Pause(i) => on(PAUSE_CAPABILITY_ID, i),
+        StrategyDeskCommand::Resume(i) => on(RESUME_CAPABILITY_ID, i),
+        StrategyDeskCommand::Remove(i) => on(REMOVE_CAPABILITY_ID, i),
+        StrategyDeskCommand::Arm(i) => on(ARM_CAPABILITY_ID, i),
+        StrategyDeskCommand::Duplicate(i) => on(DUPLICATE_CAPABILITY_ID, i),
+        StrategyDeskCommand::PauseAsset(a) => of_asset(ASSET_PAUSE_CAPABILITY_ID, a),
+        StrategyDeskCommand::ResumeAsset(a) => of_asset(ASSET_RESUME_CAPABILITY_ID, a),
+        StrategyDeskCommand::SaveAs { instance, name } => {
+            let input = SaveAsInput {
+                tab_id: WireU64::new(tab_id),
+                instance: instance_id(instance),
+                name,
+            };
+            Invoke::new(CommandId::new(SAVE_AS_CAPABILITY_ID), &input)
+        }
+        command @ StrategyDeskCommand::SetAction { .. } => return Err((tab_id, command)),
+    })
+}
+
+/// Send `sent` as the trader's hand sends it, and post what the trader must
+/// read: the session's refusal or the library file a save wrote.
+pub fn send_by_hand<H: StrategyDeskHost + Lend<Notify> + ?Sized>(host: &mut H, sent: Sent) {
+    let (tab_id, command) = sent;
+    let answer = send(host, tab_id, command, TRADER_MAY_START_ORDERS);
+    if let Some(text) = hand_toast(answer.map(|result| result.saved_as)) {
+        toast(host, text);
+    }
+}
+
+/// The trader may start a drawn instance's paper orders again; an agent
+/// through `strategy.desk.*` may not.
+const TRADER_MAY_START_ORDERS: bool = true;
+
+/// What the trader reads after a send whose answer named the library file it
+/// saved, if any; `None` when nothing needs saying.
+pub fn hand_toast(answer: Result<Option<String>, ControlError>) -> Option<String> {
+    match answer {
+        Ok(saved) => saved.map(|file| format!("saved to the library as {file}")),
+        Err(refused) => Some(refused.message),
+    }
+}
+
 /// Send `command` to the instances it names, and write what a save hands
 /// back to the library: the one path the `strategy.desk.*` calls and the
 /// Strategies tab share. An instance command reaches tab `tab_id`; an asset
@@ -783,6 +852,7 @@ pub fn send<H: StrategyDeskHost + ?Sized>(
         strategies,
         panes,
         library,
+        ..
     } = host.script_tab(index).ok_or_else(tab_closed)?;
     let bar_types = bar_types(&panes);
     let tab = DeskTab {
@@ -790,8 +860,11 @@ pub fn send<H: StrategyDeskHost + ?Sized>(
         symbol: &symbol,
         panes: &bar_types,
     };
-    let warmup = |pane_id: u64, depth: usize| {
-        pane(&panes, pane_id).map_or_else(Vec::new, |p| footprint_warmup(&p.series, depth))
+    let warmup = |pane_id: u64, which: Warmup| {
+        pane(&panes, pane_id).map_or_else(Vec::new, |p| match which {
+            Warmup::Drawn(depth) => footprint_warmup(&p.series, depth),
+            Warmup::Chart => chart_warmup(&p.series),
+        })
     };
     let check = |pane_id: u64, drawing: DrawingId| {
         let held = pane(&panes, pane_id).ok_or("the chart closed while the call ran")?;
@@ -816,6 +889,9 @@ pub fn send<H: StrategyDeskHost + ?Sized>(
             result.created = Some(instance_id(copy));
         }
         DeskOutcome::Save { name, source } => {
+            if !quantick_indicators::script_runtime::is_javascript(&name) {
+                return Err(invalid(quantick_session::script_strategies::NOT_JAVASCRIPT));
+            }
             let folder = Path::new(library.unwrap_or(DEFAULT_LIBRARY));
             let saved = ScriptLibrary::open(folder).save_as(&name, &source);
             result.saved_as = Some(saved.map_err(invalid)?.id);
@@ -914,6 +990,7 @@ fn group(group: &desk::DeskGroup<DrawingId>) -> DeskGroup {
 fn row(row: &desk::DeskRow<DrawingId>) -> DeskRow {
     let (state, ended_reason) = match &row.state {
         desk::DeskState::Watching => (DeskState::Watching, None),
+        desk::DeskState::WarmingUp => (DeskState::Watching, None),
         desk::DeskState::Paused => (DeskState::Paused, None),
         desk::DeskState::Ended { reason } => (DeskState::Ended, Some(reason.clone())),
     };
@@ -923,6 +1000,7 @@ fn row(row: &desk::DeskRow<DrawingId>) -> DeskRow {
         instance: instance_id(row.id),
         name: row.name.clone(),
         state,
+        warming_up: row.state == desk::DeskState::WarmingUp,
         ended_reason,
         link: match &row.link {
             DeskLink::Drawing { drawing, name } => Link::Drawing {
@@ -954,7 +1032,7 @@ pub const READBACKS: &[Readback] = &[
     changed(SAVE_AS_CAPABILITY_ID).replays(
         1,
         Expect::Stays,
-        r#"{"tab_id": {tab_id}, "instance": {"kind": "script", "id": "1"}, "name": "keyed.pine"}"#,
+        r#"{"tab_id": {tab_id}, "instance": {"kind": "script", "id": "1"}, "name": "keyed.js"}"#,
     ),
     changed(DUPLICATE_CAPABILITY_ID).replays(1, Expect::Stays, INSTANCE_SAMPLE),
     journal(
@@ -995,31 +1073,19 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "strategy.script.action.set",
         title: "Switch an armed script between ringing an alarm and placing paper orders",
-        reach: "a script row's action chip in the Strategies tab: its order switch and Apply",
-        keys: &[(
-            Source::Authored,
-            "the Strategies tab action chip order switch",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
     UiBehaviour {
         id: "strategy.script.order.protection",
         title: "Set how far a script order's stop and gain sit from its entry",
-        reach: "a script row's action chip in the Strategies tab: its stop and gain fields",
-        keys: &[(
-            Source::Authored,
-            "the Strategies tab action chip stop and gain fields",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
     UiBehaviour {
         id: "strategy.script.order.quantity",
         title: "Size a script's orders: a fixed contract count or the ticket's quantity",
-        reach: "a script row's action chip in the Strategies tab: its ticket switch and quantity",
-        keys: &[(
-            Source::Authored,
-            "the Strategies tab action chip quantity field",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
 ];

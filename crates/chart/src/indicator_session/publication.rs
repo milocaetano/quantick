@@ -18,16 +18,11 @@ pub(crate) fn publish_deltas(
         let Some(host_id) = mirror.host_id else {
             continue;
         };
-        let Some(plots) = host.plots(host_id) else {
+        // The host registers a descriptor with every instance that has plots.
+        let (Some(plots), Some(descriptor)) = (host.plots(host_id), host.descriptor(host_id))
+        else {
             continue;
         };
-        #[allow(
-            clippy::expect_used,
-            reason = "the host registers a descriptor with every instance, and `plots` just returned Some for this host id"
-        )]
-        let descriptor = host
-            .descriptor(host_id)
-            .expect("instance with plots has a descriptor");
         let rows = plots.len();
 
         if rebuilt || !mirror.synced {
@@ -53,6 +48,11 @@ pub(crate) fn publish_deltas(
                 stale: mirror.stale.clone(),
                 inputs: mirror.values.clone(),
             });
+            let kinds = host.reads(host_id);
+            if kinds != mirror.reads {
+                mirror.reads.clone_from(&kinds);
+                effects.event(IndicatorEvent::Reads { slot, kinds });
+            }
             mirror.known_rows = rows;
             mirror.synced = true;
             mirror.error_reported = false;

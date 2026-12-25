@@ -1,5 +1,6 @@
 //! Native viewport adapters over one retained workspace and headless membership.
-use super::{ArrangementHost, GatewayPort as _, QuantickApp, title_bar::TitleBarState};
+use super::menu_bar::{MenuCommand, apply_menu_command_on};
+use super::{ArrangementHost, QuantickApp, title_bar::TitleBarState};
 use eframe::egui;
 use quantick_session::{close_queue::*, workspace_menu::WorkspaceCommand};
 use quantick_workspace::arrangement::{
@@ -13,17 +14,19 @@ mod control;
 pub(super) struct NativeWindows {
     pub(super) pump: quantick_platform::HiddenRootPump,
     current: WindowId,
-    capture_scene: Option<quantick_control_handlers::wire::scene::SceneSnapshot>,
+    capture_scene: Option<quantick_control_wire::scene::SceneSnapshot>,
     titles: BTreeMap<WindowId, TitleBarState>,
     strips: BTreeMap<WindowId, Strip>,
     positions: BTreeMap<WindowId, Point>,
-    placements: BTreeMap<WindowId, quantick_control_handlers::wire::workspace::PhysicalPlacement>,
-    observed: BTreeMap<WindowId, quantick_control_handlers::wire::workspace::NativeObservation>,
+    placements: BTreeMap<WindowId, quantick_control_wire::workspace::PhysicalPlacement>,
+    observed: BTreeMap<WindowId, quantick_control_wire::workspace::NativeObservation>,
     pub(super) gesture: Gesture,
     pointer: Option<Point>,
     released: bool,
     escape: bool,
     final_exit: bool,
+    /// The last tick has had no paint after it.
+    pub(super) unpainted: bool,
     #[cfg(test)]
     pub(super) exposed_for_test: Option<WindowId>,
 }
@@ -95,11 +98,59 @@ pub(super) fn present(app: &mut QuantickApp, window: WindowId) {
     }
 }
 
-pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
-    let ctx = &ui.ctx().clone();
+/// One tick, painted after or not: what the last one owed when no paint
+/// settled it, the sources and workers, then what was asked of the windows.
+pub(super) fn tick(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
     let focused = app.runtime.tabs.windows().focused();
     present(app, focused);
-    super::frame::process(app, ui, now);
+    let hidden = std::mem::replace(&mut app.presentation.native.unpainted, true);
+    if hidden {
+        app.health.frames.pause();
+        super::frame::settle(app, ctx, now);
+    }
+    super::frame::process(app, ctx, now);
+    let live = app.runtime.tabs.windows().windows().iter();
+    let windows: Vec<_> = live.map(|window| window.id).collect();
+    for window in &windows {
+        let native = &mut app.presentation.native;
+        let title = if *window == native.current {
+            Some(&mut app.chrome.title_bar)
+        } else {
+            native.titles.get_mut(window)
+        };
+        if let Some(state) = title.and_then(|title| title.requests.take()) {
+            super::title_bar::send_state(ctx, viewport(*window), state);
+        }
+    }
+    answer_close(app, ctx, WindowId::ROOT, egui::ViewportId::ROOT);
+    // While nothing paints, no status line watches the connections and no
+    // child answers for itself.
+    if hidden {
+        control::observe_hidden(&mut app.presentation.native, ctx);
+        let now_ms = app.active_tab().core.now.wall_ms;
+        let (tabs, config) = (&mut app.runtime.tabs, &app.config);
+        quantick_shell_runtime::frame_upkeep::observe_connections(tabs, config, now_ms, |_| true);
+        for window in windows.into_iter().filter(|id| *id != WindowId::ROOT) {
+            if app.runtime.tabs.windows().window(window).is_some() {
+                answer_close(app, ctx, window, viewport(window));
+            }
+        }
+    }
+}
+
+/// The app exits: a last tick nothing painted after is still owed its settle.
+pub(super) fn exit(app: &mut QuantickApp) {
+    app.presentation.native.pump.set_active(false);
+    let owed = std::mem::take(&mut app.presentation.native.unpainted);
+    if let Some(ctx) = app.presentation.context.clone().filter(|_| owed) {
+        app.presentation.native.unpainted = true;
+        super::frame::settle(app, &ctx, super::instant_now());
+    }
+}
+
+pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
+    let ctx = &ui.ctx().clone();
+    app.presentation.native.unpainted = false;
     app.presentation.native.released = false;
     app.presentation.native.escape = false;
     if app.runtime.tabs.windows().window(WindowId::ROOT).is_some() {
@@ -107,13 +158,6 @@ pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
         let (widgets, reads) = (&mut app.surfaces.widgets, (&app.config, app.runtime.tz));
         for id in crate::widget_surfaces::draw(ctx, widgets, &mut app.runtime.tabs, reads) {
             super::control_host::close_widget(app, id);
-        }
-    } else {
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-        if app.presentation.native.final_exit {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        } else if ctx.input(|input| input.viewport().close_requested()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
     }
     let windows: Vec<_> = app
@@ -167,7 +211,7 @@ pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     finish_drag(&mut app.presentation.native, &mut app.runtime.tabs, ctx);
     let focused = app.runtime.tabs.windows().focused();
     present(app, focused);
-    super::frame::settle(app, ui, now);
+    super::frame::settle(app, ctx, now);
     let (live, native) = (app.runtime.tabs.windows(), &mut app.presentation.native);
     // Final-child close queues a root Close event for the next update.
     // Keep scheduling until eframe consumes it and calls on_exit.
@@ -179,58 +223,89 @@ pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     native.positions.retain(|id, _| live.window(*id).is_some());
     native.observed.retain(|id, _| live.window(*id).is_some());
     native.placements.retain(|id, _| live.window(*id).is_some());
-    ctx.request_repaint_after(std::time::Duration::from_millis(16));
 }
 
-/// The close or switch prompt, in the `focused` window: the answer the trader gave.
+/// The close or switch prompt in the `focused` window, which takes every key: the answer given.
 pub(super) fn prompt_answer(
     focused: WindowId,
     menu: &quantick_session::workspace_menu::WorkspaceMenuState,
     ctx: &egui::Context,
 ) -> Option<WorkspaceCommand> {
-    let asked = quantick_control_handlers::workspace_book::menu_prompt(menu);
-    let asked = asked.filter(|_| viewport(focused) == ctx.viewport_id());
-    let at = asked.and_then(|prompt| crate::widgets::ask(ctx, &prompt))?;
-    quantick_control_handlers::workspace_book::prompt_answer(menu, at)
+    let ask = |prompt: &_| {
+        let answer = crate::widgets::ask(ctx, prompt);
+        drop(crate::widgets::hold_keys(ctx));
+        answer
+    };
+    (viewport(focused) == ctx.viewport_id())
+        .then(|| quantick_shell_runtime::frame_upkeep::answer_workspace_prompt(menu, ask))
+        .flatten()
+}
+
+/// Answer a close of `window`, shown in `target`: whether one was asked. An
+/// exit that has a question for the trader brings a minimised window back to
+/// ask it.
+fn answer_close(
+    app: &mut QuantickApp,
+    ctx: &egui::Context,
+    window: WindowId,
+    target: egui::ViewportId,
+) -> bool {
+    let info = ctx.input(|input| input.raw.viewports.get(&target).cloned());
+    let info = info.unwrap_or_default();
+    let asked = info.close_requested();
+    let tell = |command| ctx.send_viewport_cmd_to(target, command);
+    if app.runtime.tabs.windows().window(window).is_none() {
+        tell(egui::ViewportCommand::Visible(false));
+        if app.presentation.native.final_exit {
+            tell(egui::ViewportCommand::Close);
+        } else if asked {
+            tell(egui::ViewportCommand::CancelClose);
+        }
+    } else if asked {
+        if app.runtime.tabs.windows().windows().len() == 1 && !app.presentation.native.final_exit {
+            let tabs = app.runtime.tabs.iter_with_ids().map(|(id, _)| id).collect();
+            let exit = WorkspaceCommand::Close(CloseScope::App, tabs);
+            apply_menu_command_on(app, ctx, MenuCommand::Workspace(exit));
+            let close = &mut app.chrome.window_menu.tab_workspace.close;
+            if !app.presentation.native.exit_when_settled(close, ctx) {
+                tell(egui::ViewportCommand::CancelClose);
+                if info.minimized == Some(true) {
+                    tell(egui::ViewportCommand::Minimized(false));
+                }
+            }
+            return true;
+        }
+        let closed = match app.runtime.tabs.close_window(window) {
+            Ok(closed) => closed,
+            Err(error) => {
+                tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_CLOSE_REFUSED", window = window.0, ?error, action = "cancel_close", "a native window could not be closed");
+                tell(egui::ViewportCommand::CancelClose);
+                return true;
+            }
+        };
+        match closed {
+            Some(_) => {
+                tell(egui::ViewportCommand::CancelClose);
+                // A child told from a hidden tick has no paint to drop it.
+                if window == WindowId::ROOT || target != ctx.viewport_id() {
+                    tell(egui::ViewportCommand::Visible(false));
+                }
+            }
+            None => {
+                app.presentation.native.final_exit = true;
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+            }
+        }
+    }
+    asked
 }
 
 pub(super) fn paint(app: &mut QuantickApp, ui: &mut egui::Ui, window: WindowId, now: Instant) {
     let ctx = &ui.ctx().clone();
     if window != WindowId::ROOT {
         quantick_platform::attach_dpi_child(window.0);
-    }
-    if ctx.input(|input| input.viewport().close_requested()) {
-        if app.runtime.tabs.windows().windows().len() == 1 && !app.presentation.native.final_exit {
-            let tabs = app.runtime.tabs.iter_with_ids().map(|(id, _)| id).collect();
-            let exit = WorkspaceCommand::Close(CloseScope::App, tabs);
-            app.workspace_calls().apply_workspace_command(exit);
-            let close = &mut app.chrome.window_menu.tab_workspace.close;
-            if !app.presentation.native.exit_when_settled(close, ctx) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            }
+        if answer_close(app, ctx, window, ctx.viewport_id()) {
             return;
-        }
-        let closed = match app.runtime.tabs.close_window(window) {
-            Ok(closed) => closed,
-            Err(error) => {
-                tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_CLOSE_REFUSED", window = window.0, ?error, action = "cancel_close", "a native window could not be closed");
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                return;
-            }
-        };
-        match closed {
-            Some(_) => {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                if window == WindowId::ROOT {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                }
-                return;
-            }
-            None => {
-                app.presentation.native.final_exit = true;
-                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
-                return;
-            }
         }
     }
     present(app, window);
@@ -288,15 +363,16 @@ fn capture_frame(app: &mut QuantickApp, ctx: &egui::Context, before: bool) {
         .control
         .control_access
         .as_ref()
-        .is_some_and(crate::control::ControlAccess::needs_window_frame)
+        .is_some_and(super::control_host::ControlAccess::needs_window_frame)
     {
         return;
     }
     super::control_host::lend_gateway(app, |access, app| {
         if before {
-            access.harvest_screenshot(app, ctx);
+            super::screenshot::harvest_screenshot(access, app, ctx);
         } else {
-            access.finish_window_frame(app, ctx);
+            let reads = super::window_health::WindowReads { ctx, surface: None };
+            access.finish_window_frame(app, &reads);
         }
     });
 }

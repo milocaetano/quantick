@@ -11,7 +11,9 @@ use quantick_trading::{BracketTarget, EntryKind, OrderId, RejectReason, TradeMod
 
 use super::*;
 use crate::scratch::ScratchDir;
-use crate::trading_lock::{LockHandle, LockMode, LockRules, RouteDay, TradingLock, Verdict};
+use crate::trading_lock::{
+    ClockTime, LockHandle, LockMode, LockRules, RouteDay, TradingLock, Verdict,
+};
 
 fn print(agg_id: u64, price: i64) -> Trade {
     Trade {
@@ -38,7 +40,7 @@ fn env(quantity: i64) -> AccountEnv {
 /// inside `dir` too.
 fn account_under(dir: &ScratchDir, rules: LockRules) -> (PaperAccount, LockHandle) {
     let lock = LockHandle::new(TradingLock::new(rules, None));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
     let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
     account.set_symbol("LOCKX");
     account.set_trading_lock(lock.clone());
@@ -68,6 +70,12 @@ fn locked_account(dir: &ScratchDir, mode: LockMode) -> (PaperAccount, LockHandle
     rules.daily_loss.limit_points = Decimal::from(5);
     rules.daily_loss.contract_margin_points = Decimal::ONE;
     rules.daily_loss.final_contract_points = Decimal::ONE;
+    lost_a_contract(dir, rules)
+}
+
+/// Long 1 at 100 with a buy limit working at 80 under `rules`, after a
+/// partial exit of -10 points.
+fn lost_a_contract(dir: &ScratchDir, rules: LockRules) -> (PaperAccount, LockHandle) {
     let (mut account, lock) = account_under(dir, rules);
     account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(2));
     account.on_trade(&print(1, 100));
@@ -190,6 +198,51 @@ fn entry_doors_refuse_and_reducing_doors_go_while_the_lock_stands() {
 }
 
 #[test]
+fn from_the_cutoff_on_a_losing_day_an_entry_is_refused_and_a_reduction_goes() {
+    let dir = ScratchDir::new("account-lock-cutoff");
+    let mut rules = LockRules::default();
+    rules.cutoff.enabled = true;
+    let (mut account, lock) = lost_a_contract(&dir, rules);
+    assert!(rest_buy(&mut account, 79, Bracket::none()), "before 12:00");
+    lock.tell(1, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(12, 0));
+    assert!(!account.market(Side::Buy, Decimal::from(90), Bracket::none(), &env(1)));
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(
+        toast.contains("from 12:00 the day is at -10 pts"),
+        "{toast}"
+    );
+    assert!(account.market(Side::Sell, Decimal::from(90), Bracket::none(), &env(1)));
+}
+
+#[test]
+fn lock_now_refuses_the_accounts_asset_only_and_a_reduction_goes() {
+    let dir = ScratchDir::new("account-lock-now");
+    let (mut win, lock) = account_under(&dir, LockRules::default());
+    win.set_lock_asset("WIN");
+    win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(2));
+    win.on_trade(&print(1, 100));
+    lock.lock_now(win.lock_at()).expect("a date is told");
+    assert!(!win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+    let toast = win.take_toast().unwrap_or_default();
+    assert!(toast.contains("you locked entries here"), "{toast}");
+    assert!(win.market(Side::Sell, Decimal::from(100), Bracket::none(), &env(1)));
+    win.on_trade(&print(2, 90));
+    let report = lock.report();
+    let row = (report.routes.iter()).find(|view| view.asset.as_deref() == Some("WIN"));
+    assert_eq!(
+        row.map(|view| view.result_points.as_str()),
+        Some("-10"),
+        "the close is WIN's"
+    );
+
+    let mut btc = PaperAccount::with_trades_dir(dir.path().join("btc"));
+    btc.set_trading_lock(lock.clone());
+    btc.set_lock_asset("BTC");
+    btc.seed(&print(0, 100));
+    assert!(btc.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+}
+
+#[test]
 fn the_size_counts_every_order_already_working_or_in_flight() {
     let mut rules = LockRules::default();
     rules.max_size.enabled = true;
@@ -284,6 +337,74 @@ fn a_close_at_a_parked_broker_counts_on_its_route() {
         ("demo", "-10")
     );
     assert_eq!(report.routes[0].result_points, "-10", "SIM kept its own");
+}
+
+fn unattributed(price: i64, pnl_points: Option<i64>) -> VenueEvent {
+    VenueEvent::Notice(quantick_trading::VenueNotice::UnattributedClose {
+        side: Side::Sell,
+        volume: Decimal::ONE,
+        price: Decimal::from(price),
+        reason: "sl".to_owned(),
+        pnl_points: pnl_points.map(Decimal::from),
+    })
+}
+
+#[test]
+fn a_losing_unattributed_close_at_the_broker_trips_the_daily_limit_and_is_journaled() {
+    let dir = ScratchDir::new("account-lock-unattributed");
+    let mut rules = LockRules::default();
+    rules.daily_loss.enabled = true;
+    rules.daily_loss.limit_points = Decimal::from(5);
+    let (mut account, lock) = account_under(&dir, rules);
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    account.on_trade(&print(1, 100));
+    script.borrow_mut().on_tick.push(unattributed(94, Some(-6)));
+    script.borrow_mut().on_tick.push(unattributed(95, None));
+    let _ = account.poll_broker(0);
+    let report = lock.report();
+    let demo = report.routes.iter().find(|r| r.route == "demo").unwrap();
+    assert_eq!(demo.result_points, "-6", "on DEMO's day");
+    assert_eq!(demo.losing_streak, 0, "no round trip, so no losing run");
+    let at = crate::trading_lock::RouteAsset {
+        route: crate::route::Route::Demo,
+        asset: account.lock_at().asset,
+    };
+    let verdict = lock.judge(at, None);
+    assert!(
+        matches!(verdict, Verdict::Refuse(_)),
+        "the limit stands: {verdict:?}"
+    );
+    assert!(
+        account.session_trades().is_empty(),
+        "no round trip invented"
+    );
+    let folder = dir.path().join("real-trades").join("LOCKX");
+    let file = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
+    let text = std::fs::read_to_string(file.path()).unwrap();
+    for row in [
+        "# unattributed broker close: sell 1 @ 94 (sl), -6 points\n",
+        "# unattributed broker close: sell 1 @ 95 (sl), P&L unknown\n",
+    ] {
+        assert!(text.contains(row), "{text}");
+    }
+    let parsed = quantick_sim::history::parse(&text).unwrap();
+    assert!(parsed.trades.is_empty() && parsed.problems.is_empty());
+}
+
+#[test]
+fn an_unattributed_close_at_a_parked_broker_counts_on_its_own_route() {
+    let dir = ScratchDir::new("account-lock-unattributed-parked");
+    let (mut account, lock) = account_under(&dir, LockRules::default());
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    account.on_trade(&print(1, 100));
+    account.park_broker();
+    script.borrow_mut().on_tick.push(unattributed(97, Some(-3)));
+    let _ = account.poll_broker(0);
+    let report = lock.report();
+    let demo = report.routes.iter().find(|r| r.route == "demo").unwrap();
+    assert_eq!(demo.result_points, "-3", "the broker's route, not SIM's");
 }
 
 #[test]
@@ -405,9 +526,10 @@ fn locked_after(
         session_date: "2026-12-03".to_owned(),
         rules: rules.clone(),
         routes: [("sim".to_owned(), day)].into(),
+        killed: false,
     };
     let lock = LockHandle::new(TradingLock::new(rules, Some(today)));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
     account.set_trading_lock(lock);
     account
 }
@@ -749,3 +871,30 @@ fn a_dragged_position_leg_asks_only_when_it_loosens_the_stop() {
 
 #[path = "lock_budget_tests.rs"]
 mod lock_budget_tests;
+
+#[test]
+fn a_kill_switch_trip_refuses_every_asset_for_the_rest_of_the_day_and_the_next_allows() {
+    let dir = ScratchDir::new("account-kill-lock");
+    let (mut win, lock) = account_under(&dir, LockRules::default());
+    assert!(win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+    lock.trip_day().expect("a date is told");
+    assert!(!win.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+    let toast = win.take_toast().unwrap_or_default();
+    assert!(toast.contains("kill switch tripped today"), "{toast}");
+
+    // A chart opened since, on another asset, after the kill switch cleared.
+    let mut btc = PaperAccount::with_trades_dir(dir.path().join("btc"));
+    btc.set_trading_lock(lock.clone());
+    btc.set_lock_asset("BTC");
+    btc.seed(&print(0, 100));
+    assert!(!btc.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+    let saved = lock.take_changed().expect("kept with the day");
+    assert!(saved.killed, "a restart keeps it");
+
+    lock.tell(
+        86_400_000,
+        CivilDate::from_ymd(2026, 12, 4),
+        ClockTime::hm(9, 0),
+    );
+    assert!(btc.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(1)));
+}

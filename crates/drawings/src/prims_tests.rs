@@ -137,7 +137,7 @@ fn every_shape_paints_as_one_prim_in_order_on_dark() {
             "dashed 100,100 170,110 w2 #475c7bff 6/4",
             "rect 140,90 340,210 r3 #141e2850",
             "outline 140,90 340,210 r3 w2 #475c7bff",
-            "outlined 140,90 340,210 r3 #141e2850 w2 #475c7bff",
+            "plate 140,90 340,210 r[3.0, 3.0, 3.0, 3.0] #141e2850 w2 #475c7bff",
             "circle 260,150 r40 #141e2850",
             "ring 260,150 r40 w2 #475c7bff",
             "disc 260,150 r40 #141e2850 w2 #475c7bff",

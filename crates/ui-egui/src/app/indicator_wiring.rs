@@ -1,18 +1,18 @@
 //! The indicator owner's worker, layout and control recipients at the frame boundary.
-use super::indicator_manager::{IndicatorEdit, draw_legend};
-use super::{layout_wiring::LayoutAdapter, workspace_runtime::WorkspaceRuntime};
+use super::indicator_manager::draw_legend;
+use super::workspace_runtime::WorkspaceRuntime;
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::indicator_legend::LegendAction;
-use crate::indicator_worker::SlotId;
 use crate::pane::PaneSide;
 use eframe::egui;
-use quantick_ui_model::indicator_manager::LegendOutcome;
+use quantick_shell_runtime::{indicator_ops::legend_step, workspace_owners as owners};
 use quantick_ui_model::indicator_settings::Change;
+use quantick_ui_model::{indicator_layout::IndicatorEdit, indicator_manager::LegendOutcome};
 use smallvec::SmallVec;
 
 /// The ports an indicator edit lands on: the workspace, the library, and the
 /// layout chrome an edit can toast or confirm through.
-pub(super) struct IndicatorWiring<'a> {
+pub(crate) struct IndicatorWiring<'a> {
     pub(super) runtime: &'a mut WorkspaceRuntime,
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
     #[cfg(any(feature = "scenario-harness", test))]
@@ -20,32 +20,6 @@ pub(super) struct IndicatorWiring<'a> {
 }
 
 impl IndicatorWiring<'_> {
-    pub(super) fn layout(&mut self) -> LayoutAdapter<'_> {
-        layout_adapter!(self.runtime, self.surfaces)
-    }
-
-    /// Attach library script `index` to the focused pane, its legend open:
-    /// the toolbar's pick and `indicator.script_editor.set`'s add share it.
-    pub(super) fn add_library_script_at(&mut self, index: usize) {
-        self.runtime
-            .active_tab_mut()
-            .focused_pane_mut()
-            .legend_collapsed = false;
-        let target = (
-            self.runtime.tabs.active_id(),
-            self.runtime.active_tab().focused_side(),
-        );
-        let runtime = &mut *self.runtime;
-        let tabs = &mut runtime.tabs;
-        let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(target.1);
-        if let Some((_, added)) = runtime.indicators.add_library(pane, target, index) {
-            if let Some(attached) = added.attachment {
-                self.apply_indicator_edit(IndicatorEdit::Attached(attached));
-            }
-            self.runtime.indicators.watch_attachment(added.watch);
-        }
-    }
-
     /// Open the indicator library on the pane at `side`. Focus moves there first:
     /// every indicator command lands on the focused pane (§11), so the library
     /// and what it attaches can only agree if the pane it was opened for has focus.
@@ -62,29 +36,11 @@ impl IndicatorWiring<'_> {
 
     /// Execute persistence only after the owner has prepared the indicator edit.
     pub(super) fn apply_indicator_edit(&mut self, edit: IndicatorEdit) {
-        if self.runtime.validate_target(edit.target()).is_err() {
-            return;
-        }
-        self.layout().apply_indicator_edit(edit);
+        owners::apply_indicator_edit(self.runtime, super::layout_lender(self.surfaces), edit);
     }
 
     pub(super) fn apply_indicator_settings_change(&mut self, change: Change) {
-        if self.runtime.validate_target(change.target()).is_err() {
-            return;
-        }
-        let worker = change.worker_target().and_then(|target| {
-            self.runtime
-                .tabs
-                .by_id(target.tab)
-                .map(|tab| &tab.pane(target.side).indicator_worker)
-        });
-        let (edit, command) = change.route();
-        if let (Some(worker), Some(command)) = (worker, command) {
-            worker.send(command);
-        }
-        if let Some(edit) = edit {
-            self.apply_indicator_edit(edit);
-        }
+        owners::apply_settings_change(self.runtime, super::layout_lender(self.surfaces), change);
     }
 
     /// Actions carry the pane that drew them, never a later focus lookup.
@@ -94,36 +50,21 @@ impl IndicatorWiring<'_> {
         side: PaneSide,
         action: LegendAction,
     ) {
-        let Some(tab) = self.runtime.tabs.by_id_mut(tab_id) else {
-            return;
-        };
-        let pane = tab.pane_mut(side);
-        let pane_id = pane.id;
-        let views = &mut pane.core.indicators;
-        let collapsed = &mut pane.core.legend_collapsed;
-        match self
-            .runtime
-            .indicators
-            .legend(action, views, collapsed, (tab_id, side), pane_id)
-        {
+        let (outcome, call) = legend_step(self.runtime, (tab_id, side), action);
+        self.runtime.indicators.hand_calls.extend(call);
+        match outcome {
             LegendOutcome::None => {}
-            LegendOutcome::Settings(intent) => {
-                self.surfaces.indicator_settings.update(intent);
-            }
+            LegendOutcome::Settings(intent) => _ = self.surfaces.indicator_settings.update(intent),
             LegendOutcome::Edit(edit) => self.apply_indicator_edit(edit),
         }
     }
 
-    pub(super) fn open_settings(&mut self, slot: u64) -> bool {
-        let at = self.runtime.target_slot(SlotId(slot));
-        self.apply_indicator_legend_action(at.tab, at.side, LegendAction::OpenSettings(at.slot));
-        self.surfaces.indicator_settings.model_state.target() == Some(at)
-    }
-
     /// Hook requests are resolved at their original frame phase; a pane's
-    /// are asks its canvas settles. Answers the hook's guide switch, as a
-    /// control-action input: the window carries it out through its gateway.
-    pub(super) fn service_indicator_requests(&mut self) -> Vec<serde_json::Value> {
+    /// are asks its canvas settles. Answers the hook's guide switch, as the
+    /// call the window invokes through its gateway.
+    pub(super) fn service_indicator_requests(
+        &mut self,
+    ) -> Vec<quantick_control_wire::command::Invoke> {
         #[cfg(any(feature = "scenario-harness", test))]
         {
             let tab_id = self.runtime.tabs.active_id();
@@ -155,10 +96,12 @@ impl IndicatorWiring<'_> {
             if let Some((pane_id, slot)) = target {
                 self.harness.indicator_mouse_line_opened();
                 let tab_id = self.runtime.tabs.active_id();
-                return vec![guide_input(tab_id, pane_id, slot, true)];
+                return vec![quantick_control_wire::indicator_guide::set(
+                    tab_id, pane_id, slot.0, true,
+                )];
             }
         }
-        Vec::new()
+        std::mem::take(&mut self.runtime.indicators.hand_calls)
     }
 
     pub(super) fn draw_indicator_surfaces(&mut self, ctx: &egui::Context) {
@@ -195,6 +138,8 @@ impl IndicatorWiring<'_> {
                 target: valid_target,
                 view,
                 kind,
+                reloads_by_name: valid_target
+                    .is_some_and(|at| self.runtime.indicators.reloads_by_name(at)),
                 presets: &mut self.runtime.indicators.indicator_presets,
                 presets_path: self.runtime.workspace.files.indicator_presets_path(),
             });
@@ -241,15 +186,4 @@ impl IndicatorWiring<'_> {
             self.apply_indicator_legend_action(tab_id, side, action);
         }
     }
-}
-
-/// The `indicator.guide.set` input that switches `slot`'s mouse-following
-/// line on the pane `pane_id` of tab `tab_id`.
-pub(super) fn guide_input(
-    tab_id: u64,
-    pane_id: u64,
-    slot: SlotId,
-    enabled: bool,
-) -> serde_json::Value {
-    serde_json::json!({"tab_id":tab_id.to_string(),"pane_id":pane_id.to_string(),"slot_id":slot.0.to_string(),"enabled":enabled})
 }

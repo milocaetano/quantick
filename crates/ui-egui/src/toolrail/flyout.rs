@@ -6,7 +6,7 @@ use super::{
     RailSlot, TOOLBOX_CARET_ZONE_PX, TOOLBOX_FLYOUT_ROW_HEIGHT_PX, TOOLBOX_FLYOUT_WIDTH_PX,
     TOOLBOX_ITEM_GAP_PX, TOOLBOX_MARGIN_PX, Tool, ToolboxDock, tool_slots,
 };
-use crate::drawings::{DrawingTool, ToolFamily};
+use quantick_drawings::{DrawingTool, ToolFamily};
 use crate::scene_painter::{self, boxed};
 use crate::theme;
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
@@ -103,7 +103,8 @@ impl RailPaint<'_, '_> {
             return;
         };
 
-        if ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
+        let id = egui::Id::unique("toolbox_family_flyout");
+        if crate::popup::take_escape(ctx, id) {
             self.update(Intent::CloseFlyout);
             return;
         }
@@ -124,7 +125,7 @@ impl RailPaint<'_, '_> {
         );
         let position = position.clamp(screen.min, max_position);
 
-        let area = egui::Area::new(egui::Id::unique("toolbox_family_flyout"))
+        let area = egui::Area::new(id)
             .order(egui::Order::Foreground)
             .fixed_pos(position)
             .show(ctx, |ui| {
@@ -159,17 +160,10 @@ impl RailPaint<'_, '_> {
                     });
             });
 
-        // A press anywhere outside closes the flyout without arming.
-        if self.flyout.is_some() {
-            let pressed_outside = ctx.input(|input| {
-                input.pointer.any_pressed()
-                    && input.pointer.interact_pos().is_some_and(|position| {
-                        !area.response.rect.contains(position) && !anchor.contains(position)
-                    })
-            });
-            if pressed_outside {
-                self.update(Intent::CloseFlyout);
-            }
+        let (rect, layer) = (area.response.rect, area.response.layer_id);
+        let inside = |at| rect.contains(at) || anchor.contains(at);
+        if self.flyout.is_some() && crate::popup::dismissed(ctx, layer, inside) {
+            self.update(Intent::CloseFlyout);
         }
     }
 

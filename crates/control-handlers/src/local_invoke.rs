@@ -24,19 +24,19 @@
 //! Rate class: per request. An action is a human gesture; opening the trace
 //! sidecar is rare and off the frame path.
 
-use crate::ids::Invariant as _;
+use quantick_control_wire::held::Invariant as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use quantick_control::{
+    envelope::{ActorContext, ActorKind, RequestEnvelope},
     error::{ControlError, codes},
     handshake::CURRENT_PROTOCOL_VERSION,
     id::{CapabilityId, ConnectionId, ErrorCode, InstanceId, PrincipalId, RequestId},
-    wire::{ActorContext, ActorKind, RequestEnvelope, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::{
     actions::{ActionRegistry, RegisteredAction},
-    admission::known_error,
     trace::{
         ControlTrace, NoTrace, ReplayTraceFile, TRACE_VERSION, TraceEntry, TraceError,
         result_digest,
@@ -44,7 +44,8 @@ use quantick_control_host::{
 };
 use serde_json::Value;
 
-use crate::wire::trace_replay::TraceWalks;
+use quantick_control_wire::local_invoke::{ActionOrigin, RecordedActor};
+use quantick_control_wire::trace_replay::TraceWalks;
 
 /// What the journal records as the author of a human action taken in the
 /// window. Self-declared like every client name, and honest.
@@ -52,49 +53,6 @@ pub const UI_ACTOR_CLIENT_NAME: &str = "quantick-ui";
 
 /// The reason a replayed call's actor carries.
 pub const REPLAYED_REASON: &str = "replayed from the control trace";
-
-/// Where an action came from: the human at this window, whose action during a
-/// replay is recorded in the control trace; the control trace itself replaying
-/// that action, which must not be recorded again; or an authorized client on
-/// the local gateway, carrying the actor the *connection* proved — never one
-/// the payload claimed.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ActionOrigin {
-    Human,
-    /// The trace speaking, carrying the operator the recorded run attributed
-    /// the action to. Automation is what *acts* now — that is what a mark
-    /// reports as its target source — but what the action produces belongs to
-    /// whoever produced it the first time, or to nobody when that was the
-    /// trader's own hand. A rerun that stamped every object "automation"
-    /// would not be the session it claims to reproduce.
-    TraceReplay(Box<RecordedActor>),
-    Remote(Box<ActorContext>),
-    /// A launch hook acting as an agent, which no replay's trace records.
-    LaunchHook(Box<ActorContext>),
-}
-
-/// Who a recorded action belonged to, as its trace line says.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RecordedActor {
-    pub actor_kind: ActorKind,
-    pub client_name: String,
-}
-
-impl ActionOrigin {
-    #[must_use]
-    pub fn actor_kind(&self) -> ActorKind {
-        match self {
-            Self::Human => ActorKind::HumanUi,
-            Self::TraceReplay(_) => ActorKind::Automation,
-            Self::Remote(actor) | Self::LaunchHook(actor) => actor.actor_kind,
-        }
-    }
-
-    #[must_use]
-    pub fn is_trace_replay(&self) -> bool {
-        matches!(self, Self::TraceReplay(_))
-    }
-}
 
 /// One in-process call, as the window received it.
 pub struct LocalCall<'a> {
@@ -163,23 +121,20 @@ where
     } = call;
     let actor_kind = origin.actor_kind();
     let Some(local_actor) = local_actor else {
-        return Err(known_error(
-            codes::CAPABILITY_UNAVAILABLE,
-            "local actions need a process identity, which failed to generate",
-            false,
-        ));
+        return Err(no_identity());
     };
     let action = registry
         .lookup(capability_id, capability_version)
         .ok_or_else(|| {
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNKNOWN,
                 "capability ID or version is not a registered action",
                 false,
             )
         })?;
     let hook = matches!(origin, ActionOrigin::LaunchHook(_));
-    let traced = action.traced(origin.is_trace_replay())? && !hook;
+    let by_hand = matches!(origin, ActionOrigin::Human);
+    let traced = action.traced(origin.is_trace_replay(), by_hand)? && !hook;
     let actor = match &origin {
         // A remote caller's actor is what the connection proved at the
         // handshake, so an agent cannot sign an action as the trader.
@@ -204,7 +159,7 @@ where
             .map_err(|error| ControlError::invalid_request(error.to_string()))?;
         let resolved = (action.resolve)(host, &actor, input)?;
         action.canonical.validate(&resolved).map_err(|error| {
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 format!("the action resolved an input it cannot record: {error}"),
                 false,
@@ -221,7 +176,7 @@ where
     let mut trace: Box<dyn ControlTrace> = match &replaying {
         Some((session_path, _)) if !origin.is_trace_replay() => {
             Box::new(ReplayTraceFile::open(session_path).map_err(|error| {
-                known_error(
+                ControlError::known(
                     codes::CAPABILITY_UNAVAILABLE,
                     format!("the replay's control trace cannot be written: {error}"),
                     true,
@@ -247,7 +202,7 @@ where
         result_digest: None,
     };
     trace.append_intent(&entry).map_err(|error| {
-        known_error(
+        ControlError::known(
             codes::CAPABILITY_UNAVAILABLE,
             format!("the action could not be recorded before it ran: {error}"),
             true,
@@ -264,6 +219,15 @@ where
     })
 }
 
+/// The refusal of a local action when the window has no process identity.
+#[must_use]
+pub fn no_identity() -> ControlError {
+    ControlError::known(
+        codes::CAPABILITY_UNAVAILABLE,
+        "local actions need a process identity, which failed to generate",
+        false,
+    )
+}
 /// Everything after the handler: the result checked against the output
 /// schema, the result line appended, and — for every origin but the trace's
 /// own re-injection — the recording's walk taught the action, so an
@@ -293,7 +257,7 @@ pub fn finish<H: ?Sized, A>(
             .map_err(|error| ControlError::invalid_request(error.to_string()))
     });
     entry.result_code = Some(match &outcome {
-        Ok(_) => crate::ids::static_id(ErrorCode::new("control.ok")),
+        Ok(_) => quantick_control::id::static_id(ErrorCode::new("control.ok")),
         Err(error) => error.code.clone(),
     });
     entry.result_digest = outcome.as_ref().ok().and_then(result_digest);

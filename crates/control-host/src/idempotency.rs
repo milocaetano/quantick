@@ -88,7 +88,6 @@
 //!
 //! [`IdempotencyPolicy::Optional`]: quantick_control::registry::IdempotencyPolicy::Optional
 
-use quantick_control::id::static_id;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex, MutexGuard},
@@ -96,13 +95,14 @@ use std::{
 
 use quantick_control::{
     canonical::{Sha256Digest, canonical_sha256},
+    envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
-    id::{CapabilityId, ErrorCode, IdempotencyKey, InstanceId, PrincipalId},
+    id::{CapabilityId, IdempotencyKey, InstanceId, PrincipalId},
     limits::{
         CONTROL_IDEMPOTENCY_MAX_ENTRIES, CONTROL_IDEMPOTENCY_RECORD_MAX_BYTES,
         CONTROL_IDEMPOTENCY_RETENTION_MS,
     },
-    wire::{ModuleRevision, RequestEnvelope, ResponseEnvelope, ResponseOutcome},
+    wire::ModuleRevision,
 };
 use serde_json::json;
 
@@ -275,8 +275,8 @@ impl IdempotencyStore {
                 envelope,
                 Vec::new(),
                 ResponseOutcome::Failure {
-                    error: ControlError::new(
-                        static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)),
+                    error: ControlError::known(
+                        codes::CAPABILITY_UNAVAILABLE,
                         "this instance cannot account for idempotency keys",
                         false,
                     ),
@@ -389,8 +389,8 @@ impl IdempotencyStore {
         envelope: &RequestEnvelope,
         now_unix_ms: i64,
     ) {
-        let mut error = ControlError::new(
-            static_id(ErrorCode::new(codes::TIMEOUT)),
+        let mut error = ControlError::known(
+            codes::TIMEOUT,
             "the outcome of this call under this idempotency key is unknown",
             false,
         );

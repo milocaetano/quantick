@@ -9,14 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::civil::{DateRange, TzOffset};
 use quantick_sim::history::{self, SessionSource};
-use quantick_trading::ClosedTrade;
+use quantick_trading::{ClosedTrade, Positions};
 
 use super::session_edit::JournalEdit;
 use super::sessions::{
-    JournaledTrade, LedgerFilter, SessionKey, SessionLabel, TradeRef, kept_rows, session_labels,
-    tag_counts,
+    JournaledTrade, LedgerFilter, SessionKey, SessionLabel, TradeRef, kept_positions,
+    session_labels, tag_counts,
 };
-use super::{LoadedHistory, SourceFilter};
+use super::{LoadedHistory, SourceSelection};
 
 /// One of this session's closed trades as the ledger lists it: where it was
 /// journaled, and the tags its file gives it.
@@ -30,25 +30,49 @@ pub struct LiveTrade<'a> {
     pub tags: &'a [String],
 }
 
-/// What the ledger lists: its filter, and the sessions folded shut inside
-/// their day. Not persisted — the ledger opens on everything.
+/// Which position of the ledger: its session file, opening time and side,
+/// what [`Positions`] groups by. A position no file holds has no session.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PositionRef {
+    pub session: Option<SessionKey>,
+    pub opened_ms: i64,
+    pub long: bool,
+}
+
+impl PositionRef {
+    #[must_use]
+    pub fn of(session: Option<&SessionKey>, trade: &ClosedTrade) -> Self {
+        Self {
+            session: session.cloned(),
+            opened_ms: trade.opened_ms,
+            long: trade.side == quantick_engine::Side::Buy,
+        }
+    }
+}
+
+/// What the ledger lists: its filter, the sessions folded shut inside their
+/// day and the positions opened to their exits. Not persisted — the ledger
+/// opens on everything, each position on one row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LedgerView {
     pub filter: LedgerFilter,
     pub folded: BTreeSet<SessionKey>,
+    pub expanded: BTreeSet<PositionRef>,
 }
 
 /// One change to a [`LedgerView`]; what it leaves `None` stays as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LedgerViewChange {
-    /// Drop every filter first: both sources, any date, no search.
+    /// Drop every filter first: every source, any date, no search.
     pub clear: bool,
-    pub source: Option<SourceFilter>,
+    pub source: Option<SourceSelection>,
     /// `Some(None)` drops the date span.
     pub range: Option<Option<DateRange>>,
     pub search: Option<String>,
     /// Sessions to fold (`true`) or open.
     pub fold: Vec<(SessionKey, bool)>,
+    /// Positions to open to their exits (`true`) or close.
+    pub expand: Vec<(PositionRef, bool)>,
 }
 
 impl LedgerView {
@@ -70,7 +94,18 @@ impl LedgerView {
         for (key, folded) in &change.fold {
             self.set_folded(key.clone(), *folded);
         }
+        for (position, expanded) in &change.expand {
+            self.set_expanded(position.clone(), *expanded);
+        }
         *self != before
+    }
+
+    pub fn set_expanded(&mut self, position: PositionRef, expanded: bool) {
+        if expanded {
+            self.expanded.insert(position);
+        } else {
+            self.expanded.remove(&position);
+        }
     }
 
     pub fn set_folded(&mut self, key: SessionKey, folded: bool) {
@@ -147,8 +182,10 @@ pub struct LedgerCut {
     tz: TzOffset,
     filter: LedgerFilter,
     live: usize,
-    /// Positions in the history's rows, oldest first.
-    pub kept: Vec<usize>,
+    /// Each kept position as its history rows, oldest last exit first.
+    pub kept: Vec<Vec<usize>>,
+    /// How many positions the history holds, kept or not.
+    pub saved: usize,
     pub labels: BTreeMap<SessionKey, SessionLabel>,
 }
 
@@ -170,6 +207,9 @@ pub struct LedgerState {
     pub known_tags: Vec<(String, usize)>,
     /// The filter's cut; [`Self::ensure_cut`] keeps it current.
     pub cut: Option<LedgerCut>,
+    /// Moves on every journal write, edit, import or folder change the
+    /// ledger hears of: what reads the journals beside it reads again.
+    pub journal_generation: u64,
 }
 
 impl LedgerState {
@@ -181,6 +221,9 @@ impl LedgerState {
         self.known_tags = tag_counts(history);
         let held = |key: &SessionKey| history.sessions.contains_key(key);
         self.view.folded.retain(held);
+        self.view
+            .expanded
+            .retain(|position| position.session.as_ref().is_none_or(held));
         if self.focused.as_ref().is_some_and(|key| !held(key)) {
             self.focused = None;
         }
@@ -231,14 +274,15 @@ impl LedgerState {
             return None;
         }
         let labels = session_labels(history, live.journaled(), tz);
-        let kept = history.map_or_else(Vec::new, |history| {
-            kept_rows(history, &labels, &self.view.filter, tz)
+        let (kept, saved) = history.map_or_else(Default::default, |history| {
+            kept_positions(history, &labels, &self.view.filter, tz)
         });
         Some(LedgerCut {
             tz,
             filter: self.view.filter.clone(),
             live: closes,
             kept,
+            saved,
             labels,
         })
     }
@@ -304,10 +348,11 @@ impl LedgerState {
         }
     }
 
-    /// This session's closed trades the filter in force keeps, newest
-    /// first, and how many it hides — said on screen, never dropped. `at`
-    /// and `sources` are index-aligned with `trades`; tags are read from
-    /// each trade's own file, the label from the standing cut.
+    /// This session's positions the filter in force keeps, newest first,
+    /// each as its exits in closing order, and how many it hides — said on
+    /// screen, never dropped. `at` and `sources` are index-aligned with
+    /// `trades`; tags are read from each trade's own file, the label from the
+    /// standing cut.
     #[must_use]
     pub fn live_trades<'a>(
         &self,
@@ -316,26 +361,43 @@ impl LedgerState {
         sources: &[SessionSource],
         history: Option<&'a LoadedHistory>,
         tz: TzOffset,
-    ) -> (Vec<LiveTrade<'a>>, usize) {
+    ) -> (Vec<Vec<LiveTrade<'a>>>, usize) {
         let matcher = self.view.filter.matcher(tz);
         let labels = self.cut.as_ref().map(|cut| &cut.labels);
+        let journaled = |index: usize| at.get(index).and_then(Option::as_ref);
+        let grouped = Positions::group(
+            trades
+                .iter()
+                .enumerate()
+                .map(|(index, trade)| (journaled(index).map(|at| &at.session), trade)),
+        );
         let mut hidden = 0;
         let mut kept = Vec::new();
-        for (index, trade) in trades.iter().enumerate().rev() {
-            let at = at.get(index).and_then(Option::as_ref);
-            let source = sources.get(index).copied();
-            let tags = at
-                .and_then(|at| Some((history?.sessions.get(&at.session)?, at)))
-                .map_or(&[][..], |(info, at)| info.tags_of(&at.trade));
-            let label = at.and_then(|at| labels?.get(&at.session));
-            if matcher.admits(source, trade, tags, label) {
-                kept.push(LiveTrade {
-                    index,
-                    trade,
-                    at,
-                    source,
-                    tags,
-                });
+        for position in grouped.all().iter().rev() {
+            let exits: Vec<LiveTrade<'a>> = position
+                .exits
+                .iter()
+                .map(|&index| {
+                    let at = journaled(index);
+                    LiveTrade {
+                        index,
+                        trade: &trades[index],
+                        at,
+                        source: sources.get(index).copied(),
+                        tags: at
+                            .and_then(|at| Some((history?.sessions.get(&at.session)?, at)))
+                            .map_or(&[][..], |(info, at)| info.tags_of(&at.trade)),
+                    }
+                })
+                .collect();
+            let label = exits
+                .first()
+                .and_then(|exit| labels?.get(&exit.at?.session));
+            let tags: Vec<String> = exits.iter().flat_map(|exit| exit.tags.to_vec()).collect();
+            let admits =
+                |exit: &LiveTrade<'_>| matcher.admits(exit.source, &position.total, &tags, label);
+            if exits.iter().any(admits) {
+                kept.push(exits);
             } else {
                 hidden += 1;
             }

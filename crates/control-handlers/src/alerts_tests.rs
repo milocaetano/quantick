@@ -1,7 +1,9 @@
 //! A second host consumes published wire schemas and the real admission gate.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use crate::scratch;
-use quantick_control::{error::codes, id::*, wire::*};
+use quantick_control::{envelope::*, error::codes, id::*};
 use quantick_control_host::{
     actions::ActionRegistry, admission::TierPolicy, authority, contract::CapabilityContract,
     idempotency::IdempotencyStore, projection::ProjectionRegistry,
@@ -21,7 +23,7 @@ struct Host {
     runtime: quantick_stores::alerts::AlertRuntime,
     resolutions: usize,
 }
-impl AlertDefinitionsPort for Host {
+impl AlertDefinitionsPort for &mut Host {
     fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime {
         &mut self.runtime
     }
@@ -493,7 +495,7 @@ fn alert_wire_prices_reject_precision_loss() {
         let mut spec = draft();
         spec["conditions"][0]["target"]["Value"] = json!(price);
         let parsed = read_spec(spec.clone()).unwrap();
-        assert_eq!(wire_spec(&parsed), spec);
+        assert_eq!(wire_spec(&parsed, parsed.fixed_prices()), spec);
     }
     for price in ["1.00000000000000000001", "-0", "1.0", "1e3"] {
         let mut spec = draft();
@@ -593,82 +595,82 @@ fn alert_removal_contract_is_irreversible_and_separately_granted() {
     }
 }
 
-/// The trader's own call journals as an agent's does, under the hand that
-/// gave it; a window with no journal still runs it and records nothing.
+/// Opening the manager on a window that has none is refused as unavailable.
 #[test]
-fn a_hand_call_journals_under_the_hand_that_gave_it() {
+fn opening_where_no_manager_exists_is_unavailable() {
     use crate::test_support::{FakeAccess, FakeWindow};
-    let path = scratch::thread_dir("alert-hand").join("alerts.toml");
-    let mut runtime = quantick_stores::alerts::AlertRuntime::open(path, 100);
-    let input = json!({"spec":draft()});
+    let path = scratch::thread_dir("alert-open").join("alerts.toml");
+    let mut host = Host {
+        runtime: quantick_stores::alerts::AlertRuntime::open(path, 100),
+        resolutions: 0,
+    };
     let (mut access, trader) = (FakeAccess::default(), FakeWindow::trader());
-    let journal = Some((&mut access, &trader));
-    let created = hand_call(&mut runtime, journal, 100, schema::CREATE, &input).unwrap();
-    assert_eq!(access.events.len(), 1, "one command, one record");
-    let event = &access.events[0];
-    assert_eq!(event.kind.as_str(), schema::CHANGED_EVENT);
-    let actor = quantick_control_host::journal::EventActor::from(&trader);
-    assert_eq!(event.actor, Some(actor));
-    assert_eq!(event.payload["operation"], schema::CREATE);
-    assert_eq!(event.payload["receipt"], created);
-    hand_call::<FakeAccess>(&mut runtime, None, 100, schema::CREATE, &input).unwrap();
-    assert_eq!(
-        runtime.views().unwrap().len(),
-        2,
-        "the unjournaled create ran"
-    );
-    assert_eq!(
-        access.events.len(),
-        1,
-        "with no journal nothing is recorded"
-    );
-    let refused = hand_call::<FakeAccess>(&mut runtime, None, 100, schema::LIST, &json!({}));
-    assert!(refused.is_err(), "a read is not a hand command");
+    let open = crate::call::handler::<Open, Host, FakeAccess>();
+    let error = open(&mut host, &mut access, &trader, &json!({})).unwrap_err();
+    assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
+    assert!(access.events.is_empty(), "opening journals nothing");
 }
 
-/// Every command the editor gives is the call an agent makes: its input
-/// passes the published schema, a resolved drawing target included, and
-/// reads back as the same command.
+/// Every definition change the window raises is the call its id names: the
+/// invoke reaches that call through the registry under the trader's hand,
+/// and the `alerts.changed` row it leaves carries that call's operation.
 #[test]
-fn an_editor_command_is_the_call_an_agent_makes() {
+fn each_alert_command_invokes_the_call_its_id_names() {
+    use crate::test_support::FakeWindow;
+    let path = scratch::thread_dir("alert-invokes").join("alerts.toml");
+    let mut host = Host {
+        runtime: quantick_stores::alerts::AlertRuntime::open(path, 100),
+        resolutions: 0,
+    };
+    let client = Client::new();
+    let trader = FakeWindow::trader();
     let spec = read_spec(draft()).unwrap();
-    let mut on_drawing = spec.clone();
-    on_drawing.conditions[0].target = quantick_alerts::TargetRef::Drawing(
-        serde_json::from_value(json!({"workspace":"desk","origin":"origin","pane":"flow",
-            "drawing":4,"incarnation":"first"}))
-        .unwrap(),
-    );
-    let (id, expected_revision) = (quantick_alerts::AlertId(7), 3);
+    let revised = |revision: u64| {
+        let id = AlertId(1);
+        [
+            AlertCommand::Pause {
+                id,
+                expected_revision: revision,
+            },
+            AlertCommand::Resume {
+                id,
+                expected_revision: revision + 1,
+            },
+            AlertCommand::Rearm {
+                id,
+                expected_revision: revision + 2,
+            },
+            AlertCommand::Delete {
+                id,
+                expected_revision: revision + 3,
+            },
+        ]
+    };
+    let mut edited = spec.clone();
+    edited.id = AlertId(1);
     let commands = [
-        AlertCommand::Create(spec.clone()),
-        AlertCommand::Create(on_drawing),
+        AlertCommand::Create(spec),
         AlertCommand::Edit {
-            spec,
-            expected_revision,
+            spec: edited,
+            expected_revision: 1,
         },
-        AlertCommand::Pause {
-            id,
-            expected_revision,
-        },
-        AlertCommand::Resume {
-            id,
-            expected_revision,
-        },
-        AlertCommand::Rearm {
-            id,
-            expected_revision,
-        },
-        AlertCommand::Delete {
-            id,
-            expected_revision,
-        },
-        AlertCommand::ClearHistory,
-    ];
-    for command in commands {
-        let (capability, input) = call(&command);
-        let published = schema::descriptor(capability).input_schema;
-        quantick_control::schema::validate_instance(&published, &input)
-            .unwrap_or_else(|error| panic!("{capability}: {error:?}"));
-        assert_eq!(command_of(capability, &input).unwrap(), command);
+    ]
+    .into_iter()
+    .chain(revised(2))
+    .chain([AlertCommand::ClearHistory]);
+    for (at, command) in commands.enumerate() {
+        let call = invoke(command);
+        let action = client.actions.lookup(call.id, call.version).unwrap();
+        let mut access = client.access.borrow_mut();
+        (action.handler)(&mut host, &mut access, &trader, &call.input).unwrap();
+        let event = &access.events[at];
+        assert_eq!(event.kind.as_str(), schema::CHANGED_EVENT);
+        assert_eq!(event.payload["operation"], call.id, "{at}");
+        assert_eq!(event.actor.as_ref().unwrap().kind, ActorKind::HumanUi);
     }
+    assert_eq!(client.access.borrow().events.len(), 7);
+    assert!(
+        host.runtime.views().unwrap().is_empty(),
+        "the delete removed it"
+    );
 }

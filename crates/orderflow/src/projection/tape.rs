@@ -11,11 +11,45 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use super::dots::window_start;
-use super::{AggressionPrimitive, DotSizing, normalized_area_size};
+use super::{AggressionPrimitive, DotSizing, HeatmapProjection, normalized_area_size};
 use crate::config::{BubbleStyle, LiveLaneStyle};
 use crate::history::{AggressorSide, RestingSide};
 
 use super::constants::SMALLER_DOT_OVERLAP_SHARE;
+
+/// The live tape: its frame, presentation, geometry and pending prints.
+pub(in crate::projection) mod live {
+    pub(in crate::projection) mod pending;
+    pub(in crate::projection) mod pending_overlay;
+    pub(in crate::projection) mod tape_display;
+    pub(in crate::projection) mod tape_frame;
+    pub(in crate::projection) mod tape_geometry;
+}
+
+/// The tape held at a past instant, and the book and heat beside it.
+pub(in crate::projection) mod held {
+    pub(in crate::projection) mod carried;
+    pub(in crate::projection) mod past_book;
+    pub(in crate::projection) mod past_heat;
+    pub(in crate::projection) mod past_tape;
+}
+
+/// Prints grouped into dots: tiers, native cells, groups and their memory.
+pub(in crate::projection) mod aggregate {
+    pub(in crate::projection) mod native_cells;
+    pub(in crate::projection) mod tape_group;
+    pub(in crate::projection) mod tape_memory;
+    pub(in crate::projection) mod tiers;
+}
+
+/// What a pass may keep of the tape, and the rebuilds run beside the frame.
+pub(in crate::projection) mod seal {
+    pub(in crate::projection) mod bubble_chunks;
+    pub(in crate::projection) mod tape_rebuild;
+    pub(in crate::projection) mod tape_rebuild_thread;
+    pub(in crate::projection) mod tape_reuse;
+    pub(in crate::projection) mod tape_seal;
+}
 
 /// The linear drawing space of the tape, after any common edge padding.
 /// Both the painter and this projection must use the same effective span.
@@ -79,6 +113,29 @@ pub fn position_tape_at(
         lane_start_x,
         Some(dot_window_ms),
     );
+}
+
+/// `projection`'s tape marks alone, at their execution times on a tape held
+/// at `now_ms`; those outside it, or holding a print after it, are left out.
+/// What a held tape without volume dots draws until the marks of its own end
+/// are projected; empty when that end is a window or more before the marks.
+#[must_use]
+pub fn held_marks_at(
+    projection: &HeatmapProjection,
+    now_ms: i64,
+    lane_window_ms: i64,
+    lane_start_x: f64,
+) -> HeatmapProjection {
+    let live = projection.aggressions.iter().filter(|mark| mark.live);
+    let mut aggressions: Vec<_> = live.cloned().collect();
+    position_tape_with(&mut aggressions, now_ms, lane_window_ms, lane_start_x, None);
+    aggressions
+        .retain(|mark| mark.last_timestamp_ms <= now_ms && (lane_start_x..=1.0).contains(&mark.x));
+    HeatmapProjection {
+        aggressions,
+        price_window: projection.price_window,
+        ..HeatmapProjection::empty(projection.enabled, projection.effective_grouping)
+    }
 }
 
 /// [`position_tape_at`], with the forming dot's pin at now optional: a
@@ -614,14 +671,24 @@ pub(super) fn combine_tape_facts<'a>(
     marks: impl IntoIterator<Item = &'a AggressionPrimitive>,
 ) -> Option<AggressionPrimitive> {
     let mut marks = marks.into_iter();
-    let mut first = marks.next()?.clone();
+    let first = marks.next()?;
+    Some(combine_from(first, marks))
+}
+
+/// [`combine_tape_facts`] for a group that has a first fact by construction:
+/// the first and the rest, so no empty group is ever asked about.
+pub(super) fn combine_from<'a>(
+    first: &AggressionPrimitive,
+    rest: impl IntoIterator<Item = &'a AggressionPrimitive>,
+) -> AggressionPrimitive {
+    let mut first = first.clone();
     first.x = 0.0;
     first.y = 0.0;
     let mut moment = TapeMoment::new(first, 1.0);
-    for mark in marks {
+    for mark in rest {
         moment.absorb_fact(mark);
     }
-    Some(moment.finish(Decimal::ONE))
+    moment.finish(Decimal::ONE)
 }
 
 #[cfg(test)]

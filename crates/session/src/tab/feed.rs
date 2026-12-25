@@ -19,7 +19,7 @@ use crate::HistoryPolicy;
 use crate::feed_state::FeedState;
 use crate::live_sync::LiveSync;
 use crate::pane_live_trade::StackPrint;
-use crate::pane_stack::{PaneStackMut, TabPane};
+use crate::pane_stack::{PaneStackMut, StackPane as _, TabPane};
 use crate::tab_core::TabCore;
 use crate::tab_core::book::{self, BookFacts, BookOwners};
 use crate::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
@@ -61,14 +61,12 @@ impl<S: TabShell> DrainOwners for TabDrain<'_, S> {
             time_panes,
             ..
         } = &mut *self.tab;
-        let replay = link.replay.as_ref();
         DrainParts {
             core,
             seams: &mut link.seams,
             integrity: &mut link.feed_integrity,
             quote: &mut link.quote,
             latest_trade_ms: &mut link.latest_trade_ms,
-            replay: replay.map(|replay| replay.session.path.as_path()),
             stack: crate::pane_stack::PaneStackMut {
                 flow: flow_pane,
                 context: time_panes,
@@ -194,6 +192,9 @@ impl<S: TabShell> BookOwners for TabBook<'_, S> {
     }
     fn epoch(&mut self) -> &mut u64 {
         &mut self.link.book.capture_epoch
+    }
+    fn session_asked(&mut self) -> &mut bool {
+        &mut self.link.book.session_asked
     }
     fn send(&mut self, command: BookCommand) -> Delivery {
         self.port.request(LinkRequest::Book(command))
@@ -397,6 +398,14 @@ impl<S: TabShell> Tab<S> {
         for stage in stages {
             match stage {
                 TabDrainStage::ReceiveSource => {
+                    // Before the source drains, so a newly selected market's
+                    // first book is read in its own profile.
+                    let profile = config.heat_profile(&self.core.feed_id, &self.core.symbol);
+                    for pane in self.panes_mut() {
+                        if let Some(orderflow) = pane.core_mut().orderflow.as_mut() {
+                            orderflow.set_heat_profile(profile);
+                        }
+                    }
                     self.drain_feed_with_stages(
                         tab_id,
                         quantick_chart_interaction::source_drain_plan::SourceDrainPlan::stages(),
@@ -405,6 +414,7 @@ impl<S: TabShell> Tab<S> {
                     self.paper.follow_feed(self.core.declared_sync(config));
                 }
                 TabDrainStage::ApplyIndicatorResults => {
+                    self.join_bar_books(self.capabilities(config).book_capture);
                     for pane in self.panes_mut() {
                         pane.apply_indicator_events();
                     }
@@ -572,6 +582,11 @@ impl<S: TabShell> Tab<S> {
         self.link.tape_age_at(self.tape().last_event_ms(), now_ms)
     }
 
+    /// How many depth events wait on the feed's book channel.
+    pub fn book_queue_len(&self) -> usize {
+        self.port.book_queue_len()
+    }
+
     /// Data-honesty label for how each print is known, and its hover, on the
     /// running feed rather than the still-uncommitted selection
     /// ([`AppConfig::print_note`]).
@@ -582,6 +597,7 @@ impl<S: TabShell> Tab<S> {
 
     /// Make a recorded session the chart's source
     /// ([`SourceCommand::OpenRecording`]); the live selection is untouched.
+    /// Refused, with the reason as the toast, while the broker holds something here.
     pub fn open_replay(&mut self, config: &AppConfig, request: S::Recording) {
         let open = SourceCommand::OpenRecording(request);
         let _ = super::source_owners::execute(self, config, open, &mut S::spawn_live);
@@ -758,7 +774,7 @@ impl<S: TabShell> Tab<S> {
 
     /// Load back to `reach` (begin now, or queue behind the opening fill) and
     /// say what this press did; the reach menu and `feed.history.load` press
-    /// here via `TabsMut::press_history`, the main click via `request_older_history`.
+    /// here via `run_history`, the main click via `request_older_history`.
     pub fn load_history(&mut self, config: &AppConfig, reach: HistoryReach) -> Press {
         self.run_session(Some(config), Act::PressHistory(reach));
         self.core

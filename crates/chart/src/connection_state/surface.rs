@@ -2,7 +2,7 @@
 
 use super::{
     BLIP_MS, ConnectionTracker, Dot, Link, NO_CONNECTION_VERB, NO_TRADES_VERB, OVERLAY_DELAY_MS,
-    OverlayWords, StatusWord, Stream, attempt_dots, book_dot, clock_age, spoken_ago, stream_dot,
+    OverlayWords, StatusWord, Stream, attempt_dots, book_dot, spoken_ago, stream_dot,
 };
 
 impl ConnectionTracker {
@@ -165,9 +165,9 @@ impl ConnectionTracker {
                 Some(StatusWord {
                     age: (!overlay)
                         .then(|| {
-                            state
-                                .last_data_at
-                                .map(|at| clock_age(now_ms.saturating_sub(at)))
+                            state.last_data_at.map(|at| {
+                                quantick_engine::civil::fmt_duration(now_ms.saturating_sub(at))
+                            })
                         })
                         .flatten(),
                     reconnect: !overlay || !self.control_fits,

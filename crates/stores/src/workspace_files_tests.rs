@@ -1,14 +1,16 @@
 //! What the window's files adopt from a restored workspace, over scratch.
 
+use std::time::Instant;
+
 use quantick_workspace::arrangement_document::{DeclaredLayout, SavedTab};
-use quantick_workspace::layout_document::LayoutBook;
+use quantick_workspace::layout_document::{LayoutBook, LayoutId};
 use quantick_workspace::layout_store::LayoutStore;
 
 use crate::paths::ResolvedStorePaths;
 use crate::scratch::ScratchDir;
-use crate::ui_state::Workspace;
 use crate::workspace_files::WorkspaceFiles;
 use crate::workspaces::WorkspaceBookStore;
+use quantick_workspace::workspace_document::{NamedArrangement, Workspace};
 
 /// Workspace files over a fresh scratch directory; nothing on disk yet.
 pub(crate) fn scratch_files(label: &str) -> (ScratchDir, WorkspaceFiles) {
@@ -63,5 +65,57 @@ fn adopting_saved_settings_takes_autosave_the_on_disk_flag_and_the_parked_notice
         assert!(!files.session().save_on_exit(), "{row}: save on exit");
         assert_eq!(files.session().parked(), parked, "{row}: parked");
         assert_eq!(files.session().recent(), ["desk.toml"], "{row}: recent");
+    }
+}
+
+/// A tab waiting for its market, at startup or in a bookmark, keeps the
+/// private layouts it names: only one no tab names goes.
+#[test]
+fn a_tab_that_could_not_open_keeps_its_private_layouts() {
+    let (_dir, mut files) = scratch_files("workspace-files-prune");
+    let mut layouts = LayoutBook::default();
+    let strip = layouts.active_id();
+    let mut copy = || layouts.make_private_copy(strip).unwrap();
+    let [open, waiting, listed, listed_waiting, orphan] = std::array::from_fn(|_| copy());
+    files.layouts_mut().set_book(layouts);
+    let on = |layout: LayoutId| {
+        let mut tab = SavedTab::new("mt5", "WINZ26", DeclaredLayout::Flow, "tick:50");
+        tab.flow_layout = Some(layout.0);
+        tab
+    };
+    let mut workspace = Workspace::new(false, None, 0, vec![on(open)], None);
+    workspace.parked = vec![on(waiting)];
+    workspace.saved = vec![NamedArrangement {
+        name: "Morning".to_owned(),
+        window: None,
+        active_tab: 0,
+        tabs: vec![on(listed)],
+        parked: vec![on(listed_waiting)],
+        chrome: None,
+    }];
+
+    files.prune_after_restore(&[], Instant::now());
+    let unread = files.layouts().book().get(open).is_some();
+    assert!(unread, "a desk that could not be read drops nothing");
+
+    files.adopt_saved_settings(&workspace);
+    files.prune_after_restore(&workspace.tabs, Instant::now());
+    // An open tab beside each waiting one, on its layout, closes.
+    let session = files.layouts_mut().session_mut();
+    for (pane, shared) in [(1, waiting), (2, listed), (3, listed_waiting)] {
+        session.register_in(pane, pane, Some(shared));
+        session.own_copies([(pane, pane)]);
+        session.remove_pane(pane);
+    }
+
+    let kept = |id| files.layouts().book().get(id).is_some();
+    for (row, id, keeps) in [
+        ("an open tab's", open, true),
+        ("a parked tab's", waiting, true),
+        ("a bookmarked tab's", listed, true),
+        ("a bookmark's parked tab's", listed_waiting, true),
+        ("one no tab names", orphan, false),
+    ] {
+        assert_eq!(kept(id), keeps, "{row}");
     }
 }

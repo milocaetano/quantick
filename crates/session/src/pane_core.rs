@@ -10,6 +10,7 @@
 
 mod history_worker;
 
+use quantick_backpressure::progress::ProgressSnapshot;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::indicator_session::{
     IndicatorCommand, IndicatorSource, IndicatorWorker, LaneTransport, MAX_LANE_RUNGS, SlotId,
@@ -22,20 +23,21 @@ use quantick_chart::state::{BarConfiguration, ChartState, SpecSelector};
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::Model;
 use quantick_chart_interaction::pane_history::PrefixInstallEffect;
+use quantick_chart_interaction::viewport::Viewport;
 use quantick_drawings::gesture::{
     Band, DrawingProjection, PaneGestures, PaneMarksMut, SharedMarksMut, band_of,
 };
 use quantick_drawings::{DrawingTool, TextSpacing};
 use quantick_engine::{Bar, Trade};
-use quantick_indicators::FootprintBar;
-use quantick_layers::{ChartLayer, LayerBlock, LayerState};
+use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerState};
+use quantick_orderflow::LaneSide;
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::pane_style::PanePresentation;
 use quantick_workspace::layout_document::LayoutId;
 use quantick_workspace::pane_layout::PaneLayout;
 use rust_decimal::Decimal;
 
-use crate::pane_layers::{FlowLayers, PaneLayerRead};
+use crate::pane_layers::{FlowLayers, PaneLayerRead, PaneLayerWrite};
 use crate::series::{PaneSeries, SeriesEffect};
 pub use history_worker::HistoryWorker;
 
@@ -46,15 +48,46 @@ pub type Drawings = quantick_drawings::Drawings<DrawingTool>;
 /// none; a flow pane's view hears every print and every grid change.
 pub trait PaneFlow {
     fn record_trade(&mut self, trade: &Trade);
+    /// Prints the feed delivered as history, oldest first: real prints, recorded beside the
+    /// live ones, handed over in one batch.
+    fn record_history(&mut self, trades: &[Trade]);
     fn observe_tape_price_grid(&mut self, step: Decimal, reference_price: Option<Decimal>);
     fn reset_flow_executions(&mut self);
+    /// The progress of the worker this flow owns, if it owns one.
+    fn worker_progress(&self) -> Option<ProgressSnapshot> {
+        None
+    }
 }
 
 /// A view that hears nothing: what a test pane carries.
 impl PaneFlow for () {
     fn record_trade(&mut self, _: &Trade) {}
+    fn record_history(&mut self, _: &[Trade]) {}
     fn observe_tape_price_grid(&mut self, _: Decimal, _: Option<Decimal>) {}
     fn reset_flow_executions(&mut self) {}
+}
+
+/// A shell's wrapper around the flow it derefs to. Marking a wrapper is its
+/// whole [`PaneFlow`]: every door passes through to the flow beneath, so a
+/// new door is one method here, not one in every shell.
+pub trait FlowWrapper: std::ops::DerefMut<Target: PaneFlow> {}
+
+impl<W: FlowWrapper> PaneFlow for W {
+    fn record_trade(&mut self, trade: &Trade) {
+        (**self).record_trade(trade);
+    }
+    fn record_history(&mut self, trades: &[Trade]) {
+        (**self).record_history(trades);
+    }
+    fn observe_tape_price_grid(&mut self, step: Decimal, reference_price: Option<Decimal>) {
+        (**self).observe_tape_price_grid(step, reference_price);
+    }
+    fn reset_flow_executions(&mut self) {
+        (**self).reset_flow_executions();
+    }
+    fn worker_progress(&self) -> Option<ProgressSnapshot> {
+        (**self).worker_progress()
+    }
 }
 
 /// Pixels of lane the ladder spends one rung on.
@@ -89,6 +122,10 @@ pub struct RecutMark {
     /// nothing in the new cut.
     old_slots: usize,
 }
+
+/// Hears each bar a live print closed: the pane, the bar, its point of
+/// control, and the bar's slot.
+pub type CloseObserver<'a, S> = dyn FnMut(&S, &Bar, Option<Decimal>, usize) + 'a;
 
 /// One pane's headless state. `T` runs the history recut; `F` is the
 /// order-flow view a flow pane carries.
@@ -136,13 +173,46 @@ pub struct PaneCore<T: WorkerThreads, F> {
     /// Requested switches not already owned by another feature, and the
     /// headless catalog that resolves policy for every layer.
     pub layers: LayerState,
+    /// Layer rows its menu chose, which the window runs as the hand's calls.
+    pub menu_layers: Vec<(ChartLayer, bool)>,
     /// The candle footprint layer and candle style as this pane has them.
     pub presentation: PanePresentation,
     /// Manual price-axis pan/zoom (auto-fit until the user drags vertically).
     pub price_view: PriceView,
+    pub(crate) hand: PaneHand,
+    /// It has an order in it ([`Self::keep_hand`]).
+    pub(crate) hand_keeps: bool,
+    /// The side the held primary button went down on ([`Self::order_side`]).
+    pub(crate) order_press: Option<LaneSide>,
+    /// A pan moved the view with the hand ([`Self::take_pan`]).
+    pub(crate) hand_panned: bool,
+    /// The pane's own bars at the last hand, and the time of the first.
+    pub(crate) hand_bars: (usize, Option<i64>),
+}
+
+/// What the trader's hand does on a pane, and when, on the host's monotonic
+/// clock in seconds.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PaneHand {
+    /// It holds something drawn there: a button down, a drawing half placed,
+    /// an order aimed.
+    pub held: bool,
+    /// It works there: held, or the wheel turning, a menu or a text open.
+    pub busy: bool,
+    pub now: f64,
 }
 
 impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
+    /// Every worker this pane owns, by kind, with its progress now. The one
+    /// list the worker diagnostics and the live-envelope figures both read,
+    /// so a worker added to a pane cannot be observed by one and missed by
+    /// the other.
+    pub fn workers(&self) -> impl Iterator<Item = (&'static str, ProgressSnapshot)> + use<T, F> {
+        let flow = self.orderflow.as_ref().and_then(PaneFlow::worker_progress);
+        std::iter::once(("indicator", self.indicator_worker.progress()))
+            .chain(flow.map(|progress| ("orderflow", progress)))
+    }
+
     /// A pane on `spec`, its indicators on `indicator_worker`, its marks in
     /// `drawings`, its layer switches over `layers`' catalog; `orderflow`
     /// makes it a flow pane.
@@ -175,8 +245,14 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             layout: PaneLayout::default(),
             legend_collapsed: false,
             layers,
+            menu_layers: Vec::new(),
             presentation: PanePresentation::default(),
             price_view,
+            hand: PaneHand::default(),
+            hand_keeps: false,
+            order_press: None,
+            hand_panned: false,
+            hand_bars: (0, None),
         }
     }
 
@@ -291,6 +367,12 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         self.model.history.changed();
     }
 
+    /// Whether the trader's hand works on the pane now.
+    #[must_use]
+    pub fn hand_busy(&self) -> bool {
+        self.hand.busy
+    }
+
     // The slot reads, each one line onto the composed series that owns its
     // rule and its documentation: `quantick_chart::pane_series::PaneSeriesRead`.
     pub fn slots(&self) -> usize {
@@ -342,8 +424,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         self.replay_indicators();
     }
 
-    /// Replay the bars into the indicators alone: a ladder refold's need.
-    fn replay_indicators(&mut self) {
+    /// Replay the bars into the indicators alone: a ladder refold's need,
+    /// and a script's that starts reading the book.
+    pub(crate) fn replay_indicators(&mut self) {
         self.lane.reset();
         self.indicator_worker.send(IndicatorCommand::Rebuild(
             self.series_read().closed_footprint_bars(),
@@ -410,7 +493,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             .series
             .indicator_row_drift(self.id, &mut self.indicators, |views| {
                 let counts = worker.progress().counts;
-                let idle = counts.queued + counts.inflight + counts.parked + counts.deferred == 0;
+                // Bars held for their book facts are in flight too.
+                let idle = counts.queued + counts.inflight + counts.parked + counts.deferred == 0
+                    && worker.held_for_books() == 0;
                 if idle {
                     worker
                         .drain_events()
@@ -420,6 +505,12 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
                 idle
             });
         self.apply_series_effects(rebuild);
+        // Prints are built only while a script reads them; the history it
+        // has not seen them on is replayed once.
+        let wants = self.indicators.reads("prints");
+        if self.series.state.print_ranges_mut().want(wants) && wants {
+            self.replay_indicators();
+        }
     }
 
     fn drain_indicator_events(&mut self) {
@@ -450,6 +541,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// Take a backfill batch into the series and hand the indicators the bars
     /// it produced.
     pub fn ingest_backfill(&mut self, trades: &[Trade]) {
+        if let Some(orderflow) = self.orderflow.as_mut() {
+            orderflow.record_history(trades);
+        }
         let effects = self.series.ingest_backfill(&mut self.model.history, trades);
         self.apply_series_effects(effects);
     }
@@ -639,17 +733,13 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// back into one. Closed bars stay per trade — each is a distinct event
     /// the indicators have to see.
     ///
-    /// `alarm_tag` rides each close to the indicators and back on the
-    /// alarms it raises, naming the market and the bars it closed on.
-    ///
-    /// `closed_observer` hears each bar the print closed, with its footprint,
+    /// `closed_observer` hears each bar the print closed, with its point of control,
     /// at its *composed* slot (venue history prefix + live bars) — the space
     /// the drawings' anchors live in, which is why the tab queues strategy closes from it.
     pub fn ingest_live_trade_observed(
         &mut self,
         trade: &Trade,
-        alarm_tag: u64,
-        closed_observer: &mut dyn FnMut(&Self, &FootprintBar, usize),
+        closed_observer: &mut CloseObserver<Self>,
     ) {
         if let Some(orderflow) = self.orderflow.as_mut() {
             orderflow.record_trade(trade);
@@ -659,10 +749,15 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         self.apply_series_effects(ingest.backfilled.map(SeriesEffect::BackfillIndicators));
         for index in ingest.closed {
             let closed = self.series_read().footprint_bar(index);
-            closed_observer(self, &closed, self.series.history_prefix.len() + index);
+            closed_observer(
+                self,
+                &closed.bar,
+                closed.poc,
+                self.series.history_prefix.len() + index,
+            );
             self.lane.reset();
             self.indicator_worker
-                .send(IndicatorCommand::BarClosed(closed, alarm_tag));
+                .send(IndicatorCommand::BarClosed(closed));
         }
     }
 
@@ -683,6 +778,24 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     }
 }
 
+/// The pane as the indicator registry attaches to and removes from it.
+impl<T: WorkerThreads, F: PaneFlow> quantick_chart::indicator_registry::IndicatorHost
+    for PaneCore<T, F>
+{
+    fn pane_id(&self) -> u64 {
+        self.id
+    }
+    fn add(&mut self, source: IndicatorSource) -> SlotId {
+        self.add_indicator(source)
+    }
+    fn remove(&mut self, slot: SlotId) {
+        // Render-side removal precedes the worker command; in-flight events
+        // for a removed slot are discarded by the views.
+        self.indicators.remove(slot);
+        self.indicator_worker.send(IndicatorCommand::Remove(slot));
+    }
+}
+
 impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
     /// The layer answers — see [`PaneLayerRead`].
     pub fn layer_read(&self) -> PaneLayerRead<'_, F> {
@@ -694,6 +807,21 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
             style: &self.presentation.candles,
             drawings: &self.drawings,
         }
+    }
+    /// The layer switches — see [`PaneLayerWrite`].
+    pub fn layer_write(&mut self) -> PaneLayerWrite<'_, F> {
+        PaneLayerWrite {
+            pane: self.id,
+            layers: &mut self.layers,
+            orderflow: self.orderflow.as_mut(),
+            state: &self.series.state,
+            presentation: &mut self.presentation,
+            drawings: &mut self.drawings,
+        }
+    }
+    /// Switch `layer`, leaving in `out` what only the window can settle.
+    pub fn set_layer_visible(&mut self, layer: ChartLayer, on: bool, out: &mut LayerActions) {
+        quantick_layers::set_visible(&mut self.layer_write(), layer, on, out);
     }
     pub fn layer_visible(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
         self.layer_read().visible(layer, style)
@@ -709,6 +837,71 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
             let config = view.config();
             (config.shows_tape_alone(), config.native_tape())
         })
+    }
+
+    /// The price view of `side`; both share one for now. A pointer reads the side
+    /// `quantick_chart::pane_split::side_at` answers, a drawing always the trail.
+    #[must_use]
+    pub fn price_view_of(&self, side: LaneSide) -> &PriceView {
+        match side {
+            LaneSide::Trail | LaneSide::Tape => &self.price_view,
+        }
+    }
+
+    /// [`Self::price_view_of`], to write.
+    pub fn price_view_mut(&mut self, side: LaneSide) -> &mut PriceView {
+        match side {
+            LaneSide::Trail | LaneSide::Tape => &mut self.price_view,
+        }
+    }
+
+    /// Fit the pane's price axis to its newest bar before the frame is laid out,
+    /// while it has shown no price yet ([`PriceView::open_gutter`]).
+    pub fn open_gutter(&mut self) {
+        let series = self.series.read(&self.spec);
+        let last = series.closed_bar(series.closed_slots().saturating_sub(1));
+        let newest = self.series.state.partial().or(last).cloned();
+        let side = self.axis_side();
+        self.price_view_mut(side).open_gutter(newest.as_ref());
+    }
+
+    /// The side the pane's price axis is of where no pointer names one: the
+    /// trail while it is shown, else the tape.
+    #[must_use]
+    pub fn axis_side(&self) -> LaneSide {
+        if self.tape_modes().0 {
+            LaneSide::Tape
+        } else {
+            LaneSide::Trail
+        }
+    }
+
+    /// The side this frame's order gestures price on: the one the primary
+    /// button went down on until its release is read, `held` on that frame
+    /// too, else the one `under` the pointer.
+    pub fn order_side(&mut self, under: Option<LaneSide>, pressed: bool, held: bool) -> LaneSide {
+        if pressed {
+            self.order_press = under;
+        } else if !held {
+            self.order_press = None;
+        }
+        (self.order_press.or(under)).unwrap_or_else(|| self.axis_side())
+    }
+
+    /// Whether the hand panned the pane since this last said so. A frame with
+    /// a press waits: it sends the price the trader read before it.
+    pub fn take_pan(&mut self, pressed: bool) -> bool {
+        !pressed && std::mem::take(&mut self.hand_panned)
+    }
+
+    /// The candle view on screen: the stored one, or on a tape-only pane the
+    /// live edge, a copy, so the stored one waits for the candles untouched.
+    pub fn shown_viewport(&self) -> Viewport {
+        let mut view = self.model.viewport;
+        if self.tape_modes().0 {
+            view.snap_to_live();
+        }
+        view
     }
 
     /// Width reserved for the live strip this frame. The aggression histogram runs on the trade
@@ -744,7 +937,7 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
 impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// [`Self::ingest_live_trade_observed`], with nobody listening.
     pub fn ingest_live_trade(&mut self, trade: &Trade) {
-        self.ingest_live_trade_observed(trade, 0, &mut |_, _, _| {});
+        self.ingest_live_trade_observed(trade, &mut |_, _, _, _| {});
     }
 
     /// Put `bars` in front of the trade-derived series, or take the prefix

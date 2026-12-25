@@ -75,9 +75,9 @@ fn profile_fixture_unadopted(ctx: &egui::Context, collapsed: bool) -> QuantickAp
 }
 
 fn place_profile(pane: &mut ChartPane, start: f32, end: f32) {
-    let tool = crate::drawings::DRAWING_TOOLS
+    let tool = quantick_drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .unwrap();
     assert!(!pane.drawings.place(tool, ChartPoint::at(start, 100_000.0)));
     assert!(pane.drawings.place(tool, ChartPoint::at(end, 100_020.0)));
@@ -88,7 +88,7 @@ fn place_profile(pane: &mut ChartPane, start: f32, end: f32) {
         .unwrap()
         .payload
         .as_any_mut()
-        .downcast_mut::<crate::drawings::FrvpPayload>()
+        .downcast_mut::<quantick_drawings::FrvpPayload>()
         .unwrap();
     payload.value_area_pct = 70;
     payload.approximate_history = false;
@@ -99,7 +99,7 @@ fn output(pane: &ChartPane) -> ProfileOutput<'_> {
     pane.drawings.items()[0]
         .payload
         .as_any()
-        .downcast_ref::<crate::drawings::FrvpPayload>()
+        .downcast_ref::<quantick_drawings::FrvpPayload>()
         .unwrap()
         .cache
         .as_ref()
@@ -132,7 +132,7 @@ fn collapsed_flow_adopts_published_grid_before_context_profiles_draw() {
     let ctx = egui::Context::default();
     let mut app = profile_fixture_unadopted(&ctx, false);
     app.active_tab_mut().canvas.fold(true, true);
-    let before = app.active_tab_mut().tape_mut().base_capture_grouping();
+    let before = app.active_tab().tape().published().base_price_grouping;
     assert_ne!(before, Decimal::from(5), "the view mirror must start stale");
     for side in [PaneSide::Time(0), PaneSide::Time(1)] {
         let pane = app.active_tab_mut().pane_mut(side);
@@ -142,7 +142,7 @@ fn collapsed_flow_adopts_published_grid_before_context_profiles_draw() {
     // Fix the summary clock so diagnostics cannot adopt the worker's grid.
     let now = Instant::now();
     app.health.last_summary = now;
-    app.health.frames = crate::metrics::FrameStats::new(120);
+    app.health.frames = quantick_chart_interaction::frame_stats::FrameStats::new(120);
     let _ = ctx.test_pass(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, TEST_WINDOW)),

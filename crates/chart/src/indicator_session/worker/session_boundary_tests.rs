@@ -1,4 +1,6 @@
 //! Before-extraction characterizations through the actual bounded worker.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use crate::indicator_session::{IndicatorSource, SlotId};
 use quantick_backpressure::progress::{Phase, test_support::Gate};
@@ -35,7 +37,8 @@ fn an_applying_error_blocks_later_markers_and_keeps_raw_event_order() {
     ] {
         assert!(commands.send(command).is_ok());
     }
-    let thread = std::thread::spawn(move || run_observed(&rx, &output, observed, str::to_owned));
+    let thread =
+        std::thread::spawn(move || run_observed(&rx, &output, observed, str::to_owned, None));
     let deadline = Instant::now() + Duration::from_secs(10);
     while commands.snapshot().counts.output_blocked == 0 {
         assert!(Instant::now() < deadline, "Applying send did not block");
@@ -121,18 +124,41 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_sees_its_position() {
         IndicatorCommand::Add {
             slot: SlotId(0),
             source: IndicatorSource::Script {
-                name: "marker.pine".into(),
-                text: "//@version=5\nindicator(\"marker\")\nk = input.int(1, \"k\")\nplot(close * k)\n".into(),
+                name: "marker.js".into(),
+                text: quantick_indicators::javascript::fake::closes("marker", 1),
             },
-        }.into(),
-        IndicatorCommand::SetInputs { slot: SlotId(0), values: vec![InputValue::Int(2)] }.into(),
+        }
+        .into(),
+        IndicatorCommand::SetInputs {
+            slot: SlotId(0),
+            values: vec![InputValue::Int(2)],
+            declared: vec![],
+        }
+        .into(),
         WorkerCommand::Flush(ack_tx),
         IndicatorCommand::Remove(SlotId(99)).into(),
-        IndicatorCommand::SetInputs { slot: SlotId(0), values: vec![InputValue::Int(3)] }.into(),
-        IndicatorCommand::PartialUpdated { partial: Some(one.into()), run: vec![first], rungs: 2 }.into(),
+        IndicatorCommand::SetInputs {
+            slot: SlotId(0),
+            values: vec![InputValue::Int(3)],
+            declared: vec![],
+        }
+        .into(),
+        IndicatorCommand::PartialUpdated {
+            partial: Some(one.into()),
+            run: vec![first],
+            rungs: 2,
+        }
+        .into(),
         WorkerCommand::InspectLane(probe_tx),
-        IndicatorCommand::PartialUpdated { partial: Some(partial.into()), run: vec![second], rungs: 2 }.into(),
-    ] { worker.send(command); }
+        IndicatorCommand::PartialUpdated {
+            partial: Some(partial.into()),
+            run: vec![second],
+            rungs: 2,
+        }
+        .into(),
+    ] {
+        worker.send(command);
+    }
     let thread = std::thread::spawn(run);
     publication.reached();
     let at_marker = probe.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -182,10 +208,12 @@ fn applying_effect_unwind_keeps_the_reached_subsets_in_the_actual_runtime_guard(
         IndicatorCommand::SetInputs {
             slot: SlotId(9),
             values: vec![],
+            declared: vec![],
         },
         IndicatorCommand::SetInputs {
             slot: SlotId(9),
             values: vec![],
+            declared: vec![],
         },
         IndicatorCommand::PartialUpdated {
             partial: Some(partial.clone().into()),

@@ -1,8 +1,8 @@
 //! The `⋮` window menu and the strip beside it, operated the way a trader does.
 use super::*;
 
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
-use quantick_control_handlers::wire::window_menu::KEBAB_CONTROL;
+use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::window_menu::KEBAB_CONTROL;
 
 fn kebab(app: &QuantickApp) -> egui::Rect {
     app.chrome.title_bar.control_rect(KEBAB_CONTROL).unwrap()
@@ -61,13 +61,7 @@ fn f10_opens_and_closes_the_menu_and_leaves_the_tabs_alone() {
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     let tabs = app.runtime.tabs.len();
-    let press = vec![egui::Event::Key {
-        key: egui::Key::F10,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    }];
+    let press = vec![key_press(egui::Key::F10)];
     let output = run_sized_frame(&mut app, &ctx, TEST_WINDOW, press.clone());
     assert!(app.chrome.window_menu.open);
     assert_eq!(app.runtime.tabs.len(), tabs);
@@ -137,10 +131,8 @@ fn settings_opens_with_the_switches_that_left_the_menus() {
         click_entry(&mut app, &ctx, &output, section.title());
         run_frame(&mut app, &ctx);
         output = run_frame(&mut app, &ctx);
-        assert_eq!(
-            app.surfaces.settings_window.model_state.shown(),
-            Some(section)
-        );
+        let shown = app.surfaces.settings_window.model_state.shown();
+        assert_eq!(shown, Some(section));
         for row in section.rows() {
             let label = row.label();
             assert!(painted_text_center(&output, label).is_some(), "{label}");
@@ -188,10 +180,8 @@ fn the_status_bar_clock_opens_settings_on_display() {
     let clock = painted_text_center(&output, &clock).expect("the clock is on the status bar");
     click_sized(&mut app, &ctx, TEST_WINDOW, clock);
     run_frame(&mut app, &ctx);
-    assert_eq!(
-        app.surfaces.settings_window.model_state.shown(),
-        Some(SettingsSection::Display)
-    );
+    let shown = app.surfaces.settings_window.model_state.shown();
+    assert_eq!(shown, Some(SettingsSection::Display));
 }
 
 #[test]
@@ -201,7 +191,7 @@ fn the_kebab_reads_pressed_while_held_and_while_its_menu_is_open() {
     run_frame(&mut app, &ctx);
     assert!(!app.chrome.title_bar.kebab_pressed);
     let at = kebab(&app).center();
-    let held = vec![egui::Event::PointerMoved(at), pointer_button(at, true)];
+    let held = press_at(at, true);
     run_sized_frame(&mut app, &ctx, TEST_WINDOW, held);
     assert!(
         app.chrome.title_bar.kebab_pressed,
@@ -339,15 +329,7 @@ fn the_top_right_corner_of_a_restored_window_closes_rather_than_resizes() {
     run_frame(&mut app, &ctx);
     let close = app.chrome.title_bar.control_rect("close").unwrap();
     let corner = close.right_top() + egui::vec2(-1.0, 1.0);
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(corner),
-            pointer_button(corner, true),
-        ],
-    );
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, press_at(corner, true));
     let output = run_sized_frame(
         &mut app,
         &ctx,
@@ -466,10 +448,10 @@ fn list_door_opens_window_menu_below_itself() {
 }
 
 #[test]
-fn local_agent_menu_opens_registered_panel_in_the_same_frame() {
+fn manage_clients_with_agent_access_off_opens_its_panel_in_the_same_frame() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
-    app.control.control_access = Some(crate::control::ControlAccess::new());
+    assert_agent_access_off(&app);
     let agent = SettingsSection::AgentAccess;
     let (menu, settings) = (
         &mut app.chrome.window_menu,
@@ -479,7 +461,7 @@ fn local_agent_menu_opens_registered_panel_in_the_same_frame() {
     run_frame(&mut app, &ctx);
     let output = run_frame(&mut app, &ctx);
     fn button_center(shape: &egui::Shape) -> Option<egui::Pos2> {
-        use quantick_control_handlers::wire::settings_sections::SettingRow;
+        use quantick_control_wire::settings_sections::SettingRow;
         match shape {
             egui::Shape::Text(text) if text.galley.text() == SettingRow::ManageClients.label() => {
                 Some(text.visual_bounding_rect().center())
@@ -504,24 +486,8 @@ fn local_agent_menu_opens_registered_panel_in_the_same_frame() {
             .area_rect(egui::Id::unique("control_access_panel"))
             .is_none()
     }));
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(manage),
-            pointer_button(manage, true),
-        ],
-    );
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(manage),
-            pointer_button(manage, false),
-        ],
-    );
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, press_at(manage, true));
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, press_at(manage, false));
     assert!(app.surfaces.access_panel.model_state.open);
     assert!(ctx.memory(|memory| {
         memory
@@ -640,7 +606,7 @@ fn a_recent_desk_click_imports_its_file() {
         .set_recent_on_disk(vec![input.to_path_buf()]);
     let output = open_bundle_menu(&mut app, &ctx, TEST_WINDOW);
     let submenu = click_bundle_label(&mut app, &ctx, TEST_WINDOW, &output, "Open recent");
-    let label = crate::workspace_bundle::recent_label(&input);
+    let label = quantick_stores::bundle::recent_label(&input);
     assert_eq!(label, "chosen");
     click_bundle_label(&mut app, &ctx, TEST_WINDOW, &submenu, &label);
     assert!(app.added_symbols.contains("binance", "REOPENUSDT"));
@@ -662,7 +628,10 @@ fn a_recent_desk_click_imports_its_file() {
 fn a_second_desk_open_keeps_the_pending_picker() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
-    let sender = pending_picker(&mut app, crate::workspace_store::WorkspacePick::Export);
+    let sender = pending_picker(
+        &mut app,
+        quantick_shell_runtime::workspace_picker::WorkspacePick::Export,
+    );
     for label in ["Export desk to file…", "Import desk from file…"] {
         let output = open_bundle_menu(&mut app, &ctx, TEST_WINDOW);
         click_bundle_label(&mut app, &ctx, TEST_WINDOW, &output, label);

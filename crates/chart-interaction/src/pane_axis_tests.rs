@@ -92,7 +92,7 @@ fn inverted_axis_drag_mirrors_but_wheel_does_not_flip() {
         update(
             &mut model,
             Intent::Axis(AxisGesture::Scale {
-                target: ScaleTarget::Price,
+                target: ScaleTarget::Price { tape: true },
                 reset: true,
                 drag: 150.0,
                 scroll: 200.0,
@@ -103,11 +103,11 @@ fn inverted_axis_drag_mirrors_but_wheel_does_not_flip() {
         ),
         [
             Effect::Scale {
-                target: ScaleTarget::Price,
+                target: ScaleTarget::Price { tape: true },
                 action: ScaleAction::Reset
             },
             Effect::Scale {
-                target: ScaleTarget::Price,
+                target: ScaleTarget::Price { tape: true },
                 action: ScaleAction::Zoom {
                     factor: (-1.0_f64).exp(),
                     auto,
@@ -115,7 +115,7 @@ fn inverted_axis_drag_mirrors_but_wheel_does_not_flip() {
                 }
             },
             Effect::Scale {
-                target: ScaleTarget::Price,
+                target: ScaleTarget::Price { tape: true },
                 action: ScaleAction::Zoom {
                     factor: (-1.0_f64).exp(),
                     auto,

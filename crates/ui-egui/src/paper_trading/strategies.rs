@@ -7,11 +7,11 @@
 //! the desk's [`StrategyEditor`], and the list is the account's.
 
 use eframe::egui;
-use quantick_paper::PaperAccount as Core;
 use quantick_paper::desk::StrategyEditor;
 use quantick_paper::order_strategies::{
     MAX_ROWS, MAX_RUNG_TICKS, NEW_RUNG_TICKS, OrderStrategy, StrategyEdit,
 };
+use quantick_shell_runtime::paper_account::PaperAccount as Account;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -25,7 +25,7 @@ use crate::theme;
 /// Returns true when the selection changed, so the app can remember it.
 pub(super) fn draw_strategy_row(
     ui: &mut egui::Ui,
-    account: &mut Core,
+    account: &mut Account,
     editor: &mut StrategyEditor,
 ) -> bool {
     let palette = theme::get(ui.ctx());
@@ -96,7 +96,7 @@ pub(super) fn draw_strategy_row(
 /// Returns true when anything changed, so the app can persist it.
 pub(super) fn draw_strategy_editor(
     ctx: &egui::Context,
-    account: &mut Core,
+    account: &mut Account,
     editor: &mut StrategyEditor,
 ) -> bool {
     let palette = theme::get(ctx);
@@ -136,16 +136,22 @@ pub(super) fn draw_strategy_editor(
                         account.add_order_strategy(fresh);
                         editor.added(account.order_strategies().len());
                     }
-                    if let Some(index) = editor.editing
-                        && ui
+                    if let Some(index) = editor.editing {
+                        let name = account.order_strategies()[index].name.clone();
+                        let asking = egui::Id::unique(("strategy_delete", index));
+                        if ui
                             .small_button("Delete")
                             .on_hover_text("remove this strategy")
                             .clicked()
-                    {
-                        // The account keeps the selection on the strategy
-                        // it named, not on the slot that shifts under it.
-                        account.remove_order_strategy(index);
-                        editor.removed(index, account.order_strategies().len());
+                        {
+                            crate::widgets::ask_delete(ui, asking, &name);
+                        }
+                        if crate::widgets::asked_delete(ui, asking, &name) {
+                            // The account keeps the selection on the strategy
+                            // it named, not on the slot that shifts under it.
+                            account.remove_order_strategy(index);
+                            editor.removed(index, account.order_strategies().len());
+                        }
                     }
                 });
                 ui.separator();
@@ -165,7 +171,7 @@ pub(super) fn draw_strategy_editor(
 }
 
 /// The open strategy's name and rungs; every change is a [`StrategyEdit`].
-fn draw_strategy_rows(ui: &mut egui::Ui, account: &mut Core, editing: Option<usize>) -> bool {
+fn draw_strategy_rows(ui: &mut egui::Ui, account: &mut Account, editing: Option<usize>) -> bool {
     let palette = theme::get(ui.ctx());
     let Some(index) = editing else {
         ui.label(

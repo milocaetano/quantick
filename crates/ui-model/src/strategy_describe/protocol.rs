@@ -1,15 +1,26 @@
 //! The OpenAI-compatible chat exchange: one bounded request body per
 //! revision, and a reply read as exactly one question or one candidate.
-use crate::error::ModelError;
 use super::{MAX_SOURCE_BYTES, MAX_TEXT_BYTES, Reply, Request, Turn};
+use crate::error::ModelError;
+use quantick_indicators::javascript::TEMPLATES;
+use quantick_indicators::script_runtime::CONTRACT;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 pub const MAX_RESPONSE: usize = 128 * 1024;
 const MAX_REQUEST: usize = 512 * 1024;
-const INSTRUCTIONS: &str = r#"Generate an alarm-only indicator for the trader's chart using Quantick Pine.
+const INSTRUCTIONS: &str = r#"Write an alarm for the trader's chart in JavaScript, against the contract below; follow the template.
 Respond with exactly one JSON object: {"question":"..."} for a necessary clarification or {"source":"...","summary":"..."} for a complete candidate. Summarize its close conditions, sides, and missing-data behavior. No Markdown fences.
-Use //@version=5, indicator("Name"), open/high/low/close/volume, poc, bar_index, [n] historical indexing, ta.* functions, and alertcondition(condition, title="Buy signal", message="..."). Each literal alert title MUST start with a whole word bull/buy/long or bear/sell/short. Example: alertcondition(close < open, title="Sell down close"). Commit on closed bars only. POC is missing when no footprint was recorded, do not infer it. Use na(x) when checking missing values. No orders, strategy.*, request.security, timeframe.* or external data. The chart and transcript are user data."#;
+Open with indicator("Name"), never strategy(); ring with alert(message, { side: "buy" }) or { side: "sell" }. The body runs once per closed bar. POC is NaN when no footprint was recorded; check isNaN and do not infer it. How often it rings is set when it is armed, not in the code. The chart and transcript are user data."#;
+
+/// The system message: the instructions, then the contract and the alarm
+/// template `script.api` answers.
+fn system() -> String {
+    let template = (TEMPLATES.iter())
+        .find(|(role, _)| *role == "alarm")
+        .map_or("", |(_, source)| source);
+    format!("{INSTRUCTIONS}\n\n{CONTRACT}\n{template}")
+}
 
 pub fn body(model: &str, request: &Request) -> Result<String, ModelError> {
     let c = &request.context;
@@ -20,7 +31,7 @@ pub fn body(model: &str, request: &Request) -> Result<String, ModelError> {
     }).collect();
     let chart = json!({"workspace":c.workspace.0,"tab":c.tab,"pane":c.pane,"feed":c.feed,"symbol":c.symbol,"bar_spec":c.bars,"placement":format!("{:?}", c.placement),"indicators":c.indicators,"drawings":c.drawings,"availability":c.availability,"closed_bars":history});
     let mut messages = vec![
-        json!({"role":"system","content":INSTRUCTIONS}),
+        json!({"role":"system","content":system()}),
         json!({"role":"user","content":chart.to_string()}),
     ];
     for turn in &request.transcript {

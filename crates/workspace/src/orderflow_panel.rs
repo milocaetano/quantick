@@ -89,14 +89,14 @@ pub enum PanelControl {
     Section(PanelSection),
     /// The title line's ×.
     Close,
-    /// The light bulb beside the gear: the flow pane's lights.
+    /// The lamp right of the gear: the flow pane's ground, white while lit.
     Lights,
 }
 
-/// The bulb's name, on its tooltip's first line and in the scene.
-pub const LIGHTS_NAME: &str = "Lights";
-/// What the bulb does, in the words its tooltip and the scene both carry.
-pub const LIGHTS_DESCRIPTION: &str = "Paints the order-flow pane, Trail and Tape, on white: liquidity in grey with only the wall in plum, flat bubbles, and drawings and VWAP in the chart's own colours. Off, the pane keeps its dark island. Light theme only; kept with the tab.";
+/// The lamp's name, on its tooltip and in the scene.
+pub const LIGHTS_NAME: &str = "Light";
+/// What the lamp does, in the words the scene carries.
+pub const LIGHTS_DESCRIPTION: &str = "Switches the order-flow pane, Trail and Tape, between the dark ground and the white one. The L2 colours stay.";
 
 impl PanelControl {
     /// The control's stable name inside its pane's header.
@@ -111,26 +111,14 @@ impl PanelControl {
     }
 }
 
-const fn open() -> bool {
-    true
-}
-
-/// One asset's two headers. Both open is what an asset never touched reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// One asset's two headers. Both folded is what an asset never touched reads:
+/// the page above them carries what is changed most.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SectionFolds {
-    #[serde(default = "open")]
+    #[serde(default)]
     pub l2: bool,
-    #[serde(default = "open")]
+    #[serde(default)]
     pub bubbles: bool,
-}
-
-impl Default for SectionFolds {
-    fn default() -> Self {
-        Self {
-            l2: open(),
-            bubbles: open(),
-        }
-    }
 }
 
 /// Which sections are open, per asset, for the whole window. An asset left at
@@ -192,7 +180,7 @@ pub struct OrderFlowPanel {
     open: bool,
     #[serde(default = "default_width", skip_serializing_if = "is_default_width")]
     width: f32,
-    /// The bulb beside the gear: the flow pane paints on its theme's lit
+    /// The white ground: the flow pane paints on its theme's lit
     /// surface, where the theme authors one.
     #[serde(default, skip_serializing_if = "is_false")]
     lights: bool,
@@ -272,13 +260,6 @@ impl OrderFlowPanel {
     pub fn hand_moved(&mut self, moved: bool) {
         if moved {
             self.landing = None;
-        }
-    }
-
-    /// The gear's left click and the key.
-    pub fn toggle(&mut self) {
-        if !self.close() {
-            self.open_on(None);
         }
     }
 

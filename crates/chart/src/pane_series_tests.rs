@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::state::BarSpec;
+use quantick_engine::test_support::flat_bar;
 use quantick_engine::time_bucket::{CALENDAR_MONTH_MS, DAY_MS, WEEK_MS};
 use quantick_engine::{Bar, Side, Trade};
 use rust_decimal::Decimal;
@@ -28,21 +29,6 @@ fn tape(count: u64, per_bar: u64) -> ChartState {
     let trades: Vec<_> = (0..count).map(print_at).collect();
     state.ingest_backfill(&trades);
     state
-}
-
-/// A flat one-unit bar from `open_time` to `close_time`.
-fn bar(open_time: i64, close_time: i64) -> Bar {
-    Bar {
-        open_time,
-        close_time,
-        open: Decimal::ONE,
-        high: Decimal::ONE,
-        low: Decimal::ONE,
-        close: Decimal::ONE,
-        buy_volume: Decimal::ONE,
-        sell_volume: Decimal::ZERO,
-        trade_count: 1,
-    }
 }
 
 fn read<'a>(
@@ -111,7 +97,7 @@ fn a_venue_prefix_covers_its_own_instants() {
     let spec = SpecSelector::new(BarSpec::Tick(4));
     let prefix: Vec<_> = (0..2)
         .map(|index: i64| {
-            bar(
+            flat_bar(
                 TAPE_START_MS - 120_000 + index * 60_000,
                 TAPE_START_MS - 61_000 + index * 60_000,
             )
@@ -164,7 +150,7 @@ fn minute_candles(count: usize) -> Vec<Bar> {
     (0..count)
         .map(|index| {
             let open = BAR_ZERO_MS + index as i64 * 60_000;
-            bar(open, open + 59_999)
+            flat_bar(open, open + 59_999)
         })
         .collect()
 }
@@ -244,8 +230,8 @@ fn a_monthly_future_slot_opens_on_the_next_calendar_month() {
     // The February bar opened on its first trade, the 5th.
     let february = FEB_2024_MS + 4 * DAY_MS;
     let prefix = [
-        bar(JAN_2024_MS, JAN_2024_MS + DAY_MS - 1),
-        bar(february, february + DAY_MS - 1),
+        flat_bar(JAN_2024_MS, JAN_2024_MS + DAY_MS - 1),
+        flat_bar(february, february + DAY_MS - 1),
     ];
     let series = read(&prefix, &state, &spec);
     assert_eq!(series.slots(), 2);
@@ -266,7 +252,7 @@ fn a_weekly_future_slot_opens_on_the_next_monday() {
     let state = ChartState::new(BarSpec::Time(WEEK_MS));
     let spec = SpecSelector::new(BarSpec::Time(WEEK_MS));
     let opened = monday + 2 * DAY_MS;
-    let prefix = [bar(opened, opened + DAY_MS - 1)];
+    let prefix = [flat_bar(opened, opened + DAY_MS - 1)];
     let series = read(&prefix, &state, &spec);
     assert_eq!(series.anchor_time(1.5), Some(monday + WEEK_MS));
     assert_eq!(series.future_slot_at_time(monday + WEEK_MS), Some(1.0));
@@ -287,7 +273,7 @@ fn footprint_bars_carry_the_poc_only_while_ladders_are_folded() {
     for (id, price) in [(1, 100), (2, 101), (3, 102)] {
         state.ingest_live(&priced(id, price));
     }
-    let prefix = [bar(0, 1)];
+    let prefix = [flat_bar(0, 1)];
     let off = read(&prefix, &state, &spec);
     assert_eq!(off.footprint_bar(0).poc, None, "footprints are off");
     assert_eq!(off.partial_footprint_bar().map(|bar| bar.poc), Some(None));

@@ -1,5 +1,7 @@
 use super::*;
 use crate::scratch::ScratchDir;
+use quantick_workspace::indicator_document::{SavedIndicator, SavedKind};
+use quantick_workspace::workspace_recipe::DeclaredLayout;
 use quantick_workspace::write_refusal::{WritesRefused, refuse_writes_on_this_thread};
 
 fn saved_book() -> WorkspaceBook {
@@ -54,6 +56,34 @@ fn the_store_reads_a_stranger_as_clean_default_and_writes_beside_the_layouts() {
     store.persist().unwrap();
     let reopened = WorkspaceBookStore::open_beside(&dir.join("layouts.toml"));
     assert!(reopened.book().recipe("Scalp").is_some());
+}
+
+/// A tab reads "cvd.pine" back as "cvd.js"; the workspace that saved the old
+/// name must not make that an edit.
+#[test]
+fn a_workspace_saved_under_a_retired_name_opens_unedited() {
+    let dir = ScratchDir::new("workspaces-retired-name");
+    let path = dir.join(WORKSPACES_FILE);
+    let holding = |name: &str| {
+        let kind = SavedKind::Script {
+            name: name.to_owned(),
+        };
+        let cvd = SavedIndicator {
+            kind,
+            hidden: false,
+            mouse_vertical_line: false,
+            inputs: Vec::new(),
+            plot_styles: Vec::new(),
+        };
+        WorkspaceRecipe::new_tab_arrangement(DeclaredLayout::Flow, &[cvd])
+    };
+    let mut book = saved_book();
+    book.restore_tab(1, "Scalp", Some(holding("cvd.pine")));
+    book.save_to(1).unwrap();
+    save(&path, &book).unwrap();
+    let store = WorkspaceBookStore::open_at(path);
+    let saved = store.book().recipe("Scalp").unwrap();
+    assert!(saved.holds(&holding("cvd.js")), "{saved:?}");
 }
 
 /// The upkeep's word decides the write: nothing to save leaves the disk alone.
@@ -122,6 +152,7 @@ fn a_blocked_store_refuses_with_the_reason_and_writes_nothing() {
         blocked: true,
         sync: TabRecipeSync::default(),
         drawing_reservation: Cell::new((0, None)),
+        writer: None,
     };
     assert!(
         store

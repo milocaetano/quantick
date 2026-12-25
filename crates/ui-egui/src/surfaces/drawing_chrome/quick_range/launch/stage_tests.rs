@@ -1,5 +1,4 @@
 use super::*;
-use crate::drawings;
 use crate::pane::PaneSide;
 
 #[test]
@@ -37,7 +36,7 @@ fn each_captured_mode_stages_the_real_owner_and_is_consumed_once() {
         quick.stage_demo(owner, |band, requested_future| {
             assert_eq!(requested_future, future);
             assert_eq!(*band, DrawingBand::Price, "no `@`: the candles");
-            let tool = drawings::DrawingTool::by_id("measure").unwrap();
+            let tool = quantick_drawings::DrawingTool::by_id("measure").unwrap();
             Ok(Some((
                 [ChartPoint::at(1.5, 100.0), ChartPoint::at(10.5, 101.0)],
                 NewDrawing::explicit(tool.default_style(), tool.default_payload()),

@@ -6,7 +6,6 @@
 //! nothing here knows a pixel it did not compute from the tree.
 
 use super::presets::{LAYOUT_PRESETS, LayoutPreset, PaneKind, PresetGroup};
-use super::seams::tree_rails;
 use super::state::{CanvasState, FloatHost, PaneMode};
 pub use super::tree::inset_seams;
 use super::tree::{CanvasRect, PaneSlot, PaneTree};
@@ -66,15 +65,21 @@ impl Seats {
 #[must_use]
 pub fn shown_seats(state: &CanvasState, seats: &Seats) -> Vec<usize> {
     let seats = seats.current(state);
+    (time_slots(state).iter())
+        .filter_map(|slot| (seats.held.iter()).find_map(|(on, seat)| (on == slot).then_some(*seat)))
+        .collect()
+}
+
+/// The slots of the time charts `state` shows, in [`shown_seats`]'s order,
+/// which is a recipe's context panes' order.
+#[must_use]
+pub fn time_slots(state: &CanvasState) -> Vec<PaneSlot> {
     let docked = state.tree().panes().into_iter();
     let floating = (state.floating().iter()).map(|pane| (pane.slot, pane.kind));
-    let time = docked
+    docked
         .chain(floating)
-        .filter(|(_, kind)| *kind == PaneKind::Time);
-    time.filter_map(|(slot, _)| {
-        (seats.held.iter()).find_map(|(on, seat)| (*on == slot).then_some(*seat))
-    })
-    .collect()
+        .filter_map(|(slot, kind)| (kind == PaneKind::Time).then_some(slot))
+        .collect()
 }
 
 /// One docked pane of the tree, ready to paint.
@@ -88,7 +93,7 @@ pub struct TreeBand {
     pub rect: CanvasRect,
     /// Folded to its strip by the canvas model.
     pub minimized: bool,
-    /// Folded with its node to one rail ([`super::tree_rails`] paints it),
+    /// Folded to a rail ([`super::tree_rails`] stands its handle),
     /// so there is no strip to draw. Never while it is maximized: then it
     /// draws its chart over the canvas, and goes back to the rail on restore.
     pub railed: bool,
@@ -110,15 +115,12 @@ pub fn tree_bands(
 ) -> Vec<TreeBand> {
     let panes = seated(state, seats);
     let seat = |slot| seat_of(&panes, seats, slot);
-    let rails: Vec<CanvasRect> = (tree_rails(state, area, divider).iter())
-        .map(|rail| rail.rect)
-        .collect();
     (state.rects(area).into_iter())
         .filter_map(|(slot, rect)| {
             Some(TreeBand {
                 slot,
                 seat: seat(slot)?,
-                rect: meet_rails(inset_seams(rect, area, divider), &rails, divider),
+                rect: inset_seams(rect, area, divider),
                 minimized: state.mode(slot) == Some(PaneMode::Minimized),
                 railed: state.railed().contains(&slot) && state.maximized() != Some(slot),
             })
@@ -214,28 +216,6 @@ fn seat_of(
         Some((_, seat)) => Some(Some(*seat)),
         None => (flow.map(|(held, ..)| *held) == Some(slot)).then_some(None),
     }
-}
-
-/// `rect` grown across the `divider`-wide gutter to every rail beside it:
-/// the seam there is no line, so the pane comes up to the rail's edge.
-fn meet_rails(mut rect: CanvasRect, rails: &[CanvasRect], divider: f32) -> CanvasRect {
-    const SLACK: f32 = 0.5;
-    let near = |a: f32, b: f32| (a - b).abs() < SLACK;
-    let overlap = |a: (f32, f32), b: (f32, f32)| a.0 < b.1 - SLACK && b.0 < a.1 - SLACK;
-    for rail in rails {
-        let rows = overlap((rect.y, rect.bottom()), (rail.y, rail.bottom()));
-        let columns = overlap((rect.x, rect.right()), (rail.x, rail.right()));
-        if rows && near(rect.right() + divider, rail.x) {
-            rect.w += divider;
-        } else if rows && near(rail.right() + divider, rect.x) {
-            (rect.x, rect.w) = (rect.x - divider, rect.w + divider);
-        } else if columns && near(rect.bottom() + divider, rail.y) {
-            rect.h += divider;
-        } else if columns && near(rail.bottom() + divider, rect.y) {
-            (rect.y, rect.h) = (rect.y - divider, rect.h + divider);
-        }
-    }
-    rect
 }
 
 /// The recipe signal's reading of a canvas: every pane's slot, kind and

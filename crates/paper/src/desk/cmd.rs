@@ -280,11 +280,13 @@ pub struct CmdPreview {
     pub kind: EntryKind,
     /// Snapped price, for the label and the gutter chip.
     pub price: Decimal,
-    /// Raw pointer price: a click hands it to `place_resting`, which snaps itself.
+    /// The aim's raw price: a click hands it to `place_resting`, which snaps itself.
     pub raw_price: f64,
-    /// The aiming pointer: y is the price, x is where the label rides; paint
-    /// and press lay out from this same position.
+    /// Where the aim rides: x is the hand's, y the row of [`Self::raw_price`],
+    /// which leaves the hand's when the axis moves under it.
     pub pointer: Point,
+    /// It was priced on the tape's axis, so it paints on the tape's scale.
+    pub tape: bool,
     /// This aim was invented by the capture hook, not by a held key: it paints
     /// for the screenshot and never places, so a stray click writes no orders.
     pub forced: bool,

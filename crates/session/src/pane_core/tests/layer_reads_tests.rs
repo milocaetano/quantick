@@ -34,7 +34,10 @@ fn book_and_prints() -> FeedCapabilities {
 
 #[test]
 fn a_layer_is_blocked_only_by_a_capability_the_feed_lacks() {
-    let pane = flow_pane();
+    let mut pane = flow_pane();
+    // Dots on the candles also wait for a price grid; print bubbles do not.
+    let flow = pane.orderflow.as_mut().expect("a flow pane");
+    assert!(flow.edit_config(&mut crate::pane_flow::test_support::wear_prints));
     let rows = [
         (
             "heatmap without a book",
@@ -113,5 +116,31 @@ fn the_live_strip_is_reserved_only_beside_the_candles_of_a_feed_that_fills_it() 
         time.live_strip_width(book_and_prints()),
         0.0,
         "a time pane has no tape"
+    );
+}
+
+#[test]
+fn the_tape_alone_shows_the_live_edge_and_keeps_the_parked_view() {
+    let mut pane = flow_pane();
+    pane.model.viewport.pan_pixels(200.0, 100);
+    let parked = pane.model.viewport.right_edge_bar(100);
+    assert!(parked < 99.0, "the fixture parks the view in the past");
+    let shown = pane.shown_viewport();
+    assert!(
+        !shown.follows_live(),
+        "beside the candles, the stored view shows"
+    );
+    assert_eq!(shown.right_edge_bar(100), parked);
+
+    let flow = pane.orderflow.as_mut().expect("a flow pane has a tape");
+    flow.edit_config(&mut |config| _ = config.live_lane.set_tape_only(true));
+    assert!(
+        pane.shown_viewport().follows_live(),
+        "the tape alone reads live"
+    );
+    assert_eq!(
+        pane.model.viewport.right_edge_bar(100),
+        parked,
+        "the parked view waits for the candles"
     );
 }

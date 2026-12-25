@@ -2,8 +2,9 @@
 //! takes, and what the pane cannot show.
 use super::*;
 use crate::test_support::{FakePane, FakeTab, FakeTape, FakeWindow};
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::codes;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// One tab (id 1) whose pane (id 2) has no native tape.
 fn window() -> FakeWindow {
@@ -14,6 +15,21 @@ fn window() -> FakeWindow {
 
 fn pane(window: &FakeWindow) -> &FakePane {
     &window.tabs[0].panes[0]
+}
+
+fn reset_time<H: AddressedPanePort<Pane: AxisPane> + ?Sized>(
+    host: &mut H,
+    _: &mut (),
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    let mut access = crate::test_support::FakeAccess::default();
+    crate::call::handler::<TimeAxisReset, H, crate::test_support::FakeAccess>()(
+        host,
+        &mut access,
+        actor,
+        input,
+    )
 }
 
 #[test]
@@ -42,11 +58,11 @@ fn a_time_reset_takes_the_gesture_path_and_refuses_what_the_pane_cannot_show() {
     assert_eq!(pane(&window).time_acts, vec!["centre", "opening"]);
 }
 
-/// Each candles target takes its own gesture and answers whether a price
-/// centring follows; the tape has only its opening; an axis the schema does
+/// Each target takes its own gesture and answers whether a price centring
+/// follows; the tape has every one but the overview; an axis the schema does
 /// not name is refused before any act.
 #[test]
-fn each_target_takes_its_gesture_and_the_tape_has_only_its_opening() {
+fn each_target_takes_its_gesture_and_the_tape_has_no_overview() {
     let (mut window, actor) = (window(), FakeWindow::assistant());
     window.tabs[0].panes[0].tape = Some(FakeTape::default());
     let reset =
@@ -62,6 +78,14 @@ fn each_target_takes_its_gesture_and_the_tape_has_only_its_opening() {
         assert_eq!(answer["pane_id"], "2", "{to}");
         assert_eq!(pane(&window).time_acts.last(), Some(&act), "{to}");
     }
+    for (to, act) in [
+        ("live_centre", "tape_centre"),
+        ("live_centre_zoom_in", "tape_centre_zoom_in"),
+    ] {
+        let answer = reset_time(&mut window, &mut (), &actor, &reset("tape", to)).unwrap();
+        assert_eq!(answer["price_centre_pending"], true, "{to}");
+        assert_eq!(pane(&window).time_acts.last(), Some(&act), "{to}");
+    }
     let omitted = json!({"tab_id": "1", "pane_id": "2", "axis": "tape"});
     let tape = reset_time(&mut window, &mut (), &actor, &omitted).unwrap();
     assert_eq!(
@@ -70,10 +94,13 @@ fn each_target_takes_its_gesture_and_the_tape_has_only_its_opening() {
     );
     assert_eq!(pane(&window).time_acts.last(), Some(&"tape_opening"));
     let acts = pane(&window).time_acts.len();
-    for to in ["live_overview", "live_centre", "live_centre_zoom_in"] {
-        let error = reset_time(&mut window, &mut (), &actor, &reset("tape", to)).unwrap_err();
-        assert_eq!(error.code.as_str(), codes::INVALID_REQUEST, "{to}");
-    }
+    let error = reset_time(
+        &mut window,
+        &mut (),
+        &actor,
+        &reset("tape", "live_overview"),
+    );
+    assert_eq!(error.unwrap_err().code.as_str(), codes::INVALID_REQUEST);
     let unknown = reset_time(&mut window, &mut (), &actor, &reset("price", "opening"));
     assert_eq!(
         unknown.unwrap_err().code.as_str(),

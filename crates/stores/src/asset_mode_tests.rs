@@ -11,12 +11,11 @@ use crate::config::AssetMode;
 use crate::scratch::ScratchDir;
 use quantick_orderflow::HeatmapConfig;
 
-const SPOT_SPHERES: &str = "Binance BTC Spot spheres";
 /// The look every crypto market opens on and resets to.
 const CRYPTO_DEFAULT: &str = "Crypto default";
 
 fn shipped() -> AppConfig {
-    toml::from_str(crate::config::EMBEDDED_DEFAULT).unwrap()
+    crate::config::embedded()
 }
 
 fn mode(unit: &str) -> AssetMode {
@@ -67,7 +66,7 @@ fn venue_config() -> AppConfig {
     other.symbols.push("BTCUSDT".to_owned());
     other
         .symbol_bubble_presets
-        .insert("BTCUSDT".to_owned(), "dense tape".to_owned());
+        .insert("BTCUSDT".to_owned(), "mini index regions".to_owned());
     other
         .symbol_asset_modes
         .insert("BTCUSDT".to_owned(), mode("BTC"));
@@ -278,7 +277,7 @@ fn tick_choices_and_the_unit_follow_the_mode() {
         assert_eq!(look.quantity_unit(), unit, "{feed}/{symbol}");
         assert_eq!(!look.tick_presets().is_empty(), unit.is_some());
         assert_eq!(
-            look.tick_style(Some(SPOT_SPHERES)).is_ok(),
+            look.tick_style(Some(CRYPTO_DEFAULT)).is_ok(),
             unit.is_some(),
             "{feed}/{symbol}"
         );
@@ -296,53 +295,59 @@ fn tick_choices_and_the_unit_follow_the_mode() {
     }
 }
 
-/// The verdict is the tick sphere rule's (control-handlers TickSpherePane),
-/// which every door asks: it admits no asset without the mode, and no chart
-/// but a tick chart. Where it refuses, the pick leaves the spheres the look
-/// wears as they were; it never takes the preset's in their place.
+/// The Trail is not a whole look's: a pick leaves the style it wears (the
+/// spheres, or none) and leaves it shown or hidden as it was, on every asset.
 #[test]
-fn a_whole_preset_brings_spheres_only_where_the_rule_admits_them() {
+fn a_whole_preset_pick_leaves_the_trail_as_it_was() {
     let config = mode_less();
-    for (feed, symbol, spheres) in [
-        ("binance", "BTCUSDT", true),
-        ("binance-futures", "BTCUSDT.p", false),
-        ("binance", "ETHUSDT", false),
-        ("metatrader-b3", "WIN$N", false),
+    for (feed, symbol) in [
+        ("binance", "BTCUSDT"),
+        ("binance-futures", "BTCUSDT.p"),
+        ("binance", "ETHUSDT"),
+        ("metatrader-b3", "WIN$N"),
     ] {
-        let (mut look, mut screen) = look(&config, feed, symbol);
-        let worn = screen.volume_dots.tick_bubbles;
-        let carried = look.presets().get(SPOT_SPHERES).unwrap().tick_bubbles;
-        assert!(carried.is_some());
-        assert!(look.apply_preset(SPOT_SPHERES, &mut screen, spheres));
-        assert_eq!(
-            screen.volume_dots.tick_bubbles,
-            if spheres { carried } else { worn },
-            "{feed}/{symbol}"
-        );
+        for tape_only in [false, true] {
+            let (mut look, mut screen) = look(&config, feed, symbol);
+            screen.live_lane.tape_only = tape_only;
+            screen.live_lane.width_share = 0.37;
+            let (worn, window) = (screen.volume_dots.tick_bubbles, screen.live_lane.window);
+            for name in [CRYPTO_DEFAULT, "mini index regions"] {
+                let at = format!("{feed}/{symbol}, {name}, tape only {tape_only}");
+                assert!(look.apply_preset(name, &mut screen), "{at}");
+                assert_eq!(screen.volume_dots.tick_bubbles, worn, "{at}");
+                assert_eq!(screen.live_lane.tape_only, tape_only, "{at}");
+                assert_eq!(
+                    (screen.live_lane.window, screen.live_lane.width_share),
+                    (window, 0.37),
+                    "{at}: the Tape's window and width are the trader's"
+                );
+                assert!(screen.live_lane.enabled, "{at}: the Tape is still drawn");
+            }
+        }
     }
     let mut declared = mode_less();
     feed(&mut declared, "binance")
         .symbol_bubble_presets
-        .insert("ETHUSDT".to_owned(), SPOT_SPHERES.to_owned());
+        .insert("ETHUSDT".to_owned(), CRYPTO_DEFAULT.to_owned());
     let (_, opened) = bind(
         &AssetBubblesStore::default().shared(),
         &declared,
         "binance",
         "ETHUSDT",
     );
-    assert_eq!(opened.look.name, SPOT_SPHERES);
+    assert_eq!(opened.look.name, CRYPTO_DEFAULT);
     assert_eq!(
         opened.look.tick_bubbles, None,
         "a declared look brings no spheres without the mode"
     );
 }
 
-/// Review round 2, R2-1: given no spheres by the rule, a whole preset leaves
-/// the spheres the look wears exactly as they were, whatever the preset
-/// carries or lacks, and brings none to a look that wears none. Both doors
-/// (the picker's and the control call's) leave the same screen.
+/// Review round 2, R2-1: a whole preset leaves the spheres the look wears
+/// exactly as they were, whatever the preset carries or lacks, and brings
+/// none to a look that wears none. Both doors (the picker's and the control
+/// call's) leave the same screen.
 #[test]
-fn whole_preset_without_the_sphere_verdict_leaves_the_looks_own() {
+fn a_whole_preset_leaves_the_looks_own_spheres_through_both_doors() {
     let (config, presets) = (mode_less(), bubble_presets::embedded());
     for market in [
         ("binance", "BTCUSDT"),
@@ -359,13 +364,9 @@ fn whole_preset_without_the_sphere_verdict_leaves_the_looks_own() {
         };
         let ((mut by_pick, mut picked), (mut by_name, mut named)) = (open(), open());
         let worn = picked.volume_dots.tick_bubbles;
-        for name in [
-            SPOT_SPHERES,
-            "Binance BTC perpetual spheres",
-            "mini index regions",
-        ] {
-            assert!(by_pick.apply_preset(name, &mut picked, false));
-            by_name.apply_named_preset(name, &mut named, false).unwrap();
+        for name in [CRYPTO_DEFAULT, "mini index regions"] {
+            assert!(by_pick.apply_preset(name, &mut picked));
+            by_name.apply_named_preset(name, &mut named).unwrap();
             for (door, screen) in [("apply_preset", &picked), ("apply_named_preset", &named)] {
                 assert_eq!(
                     screen.volume_dots.tick_bubbles, worn,
@@ -383,16 +384,14 @@ fn whole_preset_without_the_sphere_verdict_leaves_the_looks_own() {
 #[test]
 fn volume_chart_whole_preset_pick_leaves_the_tick_charts_spheres() {
     let (config, presets) = (shipped(), bubble_presets::embedded());
-    for name in [SPOT_SPHERES, "mini index regions"] {
+    for name in [CRYPTO_DEFAULT, "mini index regions"] {
         let store = AssetBubblesStore::default().shared();
         let pane = || wearing(&store, &presets, &config, ("binance", "BTCUSDT"));
         let ((mut tick, mut tick_screen), (mut volume, mut volume_screen)) = (pane(), pane());
         let spheres = tick_screen.volume_dots.tick_bubbles;
         assert!(spheres.is_some(), "BTC wears its declared spheres");
 
-        volume
-            .apply_named_preset(name, &mut volume_screen, false)
-            .unwrap();
+        volume.apply_named_preset(name, &mut volume_screen).unwrap();
         volume.sync(&volume_screen, false, false);
         let filed = tick.sync(&tick_screen, false, false);
         if name == "mini index regions" {
@@ -419,7 +418,7 @@ fn volume_chart_whole_preset_pick_leaves_the_tick_charts_spheres() {
 fn reapplying_a_sphere_preset_without_its_spheres_changes_nothing() {
     let (mut look, mut screen) = look(&mode_less(), "binance", "ETHUSDT");
     let pick = |look: &mut BubbleLook, screen: &mut HeatmapConfig| {
-        look.apply_named_preset(SPOT_SPHERES, screen, false)
+        look.apply_named_preset(CRYPTO_DEFAULT, screen)
     };
     assert_eq!(pick(&mut look, &mut screen), Ok(true));
     assert_eq!(screen.volume_dots.tick_bubbles, None);
@@ -440,7 +439,7 @@ fn venue_identity_is_market_specific_and_current_feed_presets_cannot_leak() {
     let other = config.bubble_asset("hyperliquid", "BTCUSDT");
     assert_eq!(other.key, "hyperliquid:BTCUSDT");
     assert_ne!(other.key, spot.key);
-    assert_eq!(other.preset.as_deref(), Some("dense tape"));
+    assert_eq!(other.preset.as_deref(), Some("mini index regions"));
     assert_eq!(spot.preset.as_deref(), Some(CRYPTO_DEFAULT));
 }
 
@@ -475,8 +474,12 @@ fn legacy_look_survives_a_moved_key_through_spot_edits_resets_and_restarts() {
     let path = dir.join(ASSETS_FILE);
     let config = venue_config();
     let mut file = AssetBubblesFile::default();
-    let mut legacy =
-        AssetBubbles::declared(bubble_presets::embedded().get("default").unwrap(), false);
+    let mut legacy = AssetBubbles::declared(
+        bubble_presets::embedded()
+            .get("mini index regions")
+            .unwrap(),
+        false,
+    );
     legacy.look.bubbles.max_radius = 21.0;
     file.assets.insert("BTCUSDT".to_owned(), legacy.clone());
     save_to(&path, &file).unwrap();
@@ -553,9 +556,16 @@ fn a_moved_key_keeps_a_look_already_stored_under_it() {
     let config = venue_config();
     let key = config.bubble_asset("hyperliquid", "BTCUSDT").key;
     let mut file = AssetBubblesFile::default();
-    let legacy = AssetBubbles::declared(bubble_presets::embedded().get("default").unwrap(), false);
-    let scoped =
-        AssetBubbles::declared(bubble_presets::embedded().get("dense tape").unwrap(), false);
+    let legacy = AssetBubbles::declared(
+        bubble_presets::embedded()
+            .get("mini index regions")
+            .unwrap(),
+        false,
+    );
+    let scoped = AssetBubbles::declared(
+        bubble_presets::embedded().get(CRYPTO_DEFAULT).unwrap(),
+        false,
+    );
     file.assets.insert("BTCUSDT".to_owned(), legacy);
     file.assets.insert(key, scoped.clone());
     file.save_changes_off.insert("BTCUSDT".to_owned());
@@ -585,7 +595,7 @@ fn tick_calibration_survives_restart_without_replacing_a_saved_tape() {
     );
     let mut spheres = saved.clone();
     spheres.look.tick_bubbles = bubble_presets::embedded()
-        .get(SPOT_SPHERES)
+        .get(CRYPTO_DEFAULT)
         .unwrap()
         .tick_bubbles;
     // Calibrated off the shipped spheres, which the perpetual opens on too:
@@ -620,8 +630,12 @@ fn tick_calibration_survives_restart_without_replacing_a_saved_tape() {
 fn the_move_runs_at_load_and_writes_only_when_a_copy_lands() {
     let dir = ScratchDir::new("asset-mode-move-at-load");
     let path = dir.join(ASSETS_FILE);
-    let mut legacy =
-        AssetBubbles::declared(bubble_presets::embedded().get("default").unwrap(), false);
+    let mut legacy = AssetBubbles::declared(
+        bubble_presets::embedded()
+            .get("mini index regions")
+            .unwrap(),
+        false,
+    );
     legacy.look.bubbles.max_radius = 23.0;
     let mut file = AssetBubblesFile::default();
     file.assets.insert("BTCUSDT".to_owned(), legacy.clone());
@@ -669,7 +683,12 @@ fn the_move_runs_at_load_and_writes_only_when_a_copy_lands() {
 fn a_mode_added_after_the_first_migration_still_moves_its_look() {
     let dir = ScratchDir::new("asset-mode-added-later");
     let path = dir.join(ASSETS_FILE);
-    let mut btc = AssetBubbles::declared(bubble_presets::embedded().get("default").unwrap(), false);
+    let mut btc = AssetBubbles::declared(
+        bubble_presets::embedded()
+            .get("mini index regions")
+            .unwrap(),
+        false,
+    );
     btc.look.bubbles.max_radius = 23.0;
     let mut eth = btc.clone();
     eth.look.bubbles.max_radius = 27.0;
@@ -687,7 +706,7 @@ fn a_mode_added_after_the_first_migration_still_moves_its_look() {
     other.symbols.push("ETHUSDT".to_owned());
     other
         .symbol_bubble_presets
-        .insert("ETHUSDT".to_owned(), "dense tape".to_owned());
+        .insert("ETHUSDT".to_owned(), "mini index regions".to_owned());
     other
         .symbol_asset_modes
         .insert("ETHUSDT".to_owned(), mode("ETH"));
@@ -708,8 +727,10 @@ fn a_mode_added_after_the_first_migration_still_moves_its_look() {
 fn a_file_main_rewrote_reads_back_whole() {
     let dir = ScratchDir::new("asset-mode-main-rewrite");
     let path = dir.join(ASSETS_FILE);
-    std::fs::write(&path, MAIN_REWRITE).unwrap();
-    let file = crate::bubble_assets::parse(MAIN_REWRITE).expect("main's file reads here");
+    // Its BTC looks under the kept name: a removed one moves on load.
+    let written = MAIN_REWRITE.replace("Binance BTC Spot spheres", CRYPTO_DEFAULT);
+    std::fs::write(&path, &written).unwrap();
+    let file = crate::bubble_assets::parse(&written).expect("main's file reads here");
     assert_eq!(
         file.assets.keys().collect::<Vec<_>>(),
         ["BTCUSDT", "WIN*", "hyperliquid:BTCUSDT"]
@@ -734,3 +755,110 @@ fn a_file_main_rewrote_reads_back_whole() {
 /// A store as main (ef882174) writes it: format version 1, its own fields and
 /// none of this build's. Written by main's `save_to` in a scratch worktree.
 const MAIN_REWRITE: &str = include_str!("../tests/fixtures/bubble-assets-main-rewrite.toml");
+
+/// A hand is offered its venue's looks: the ones its own feed declares
+/// first, then those no feed declares, never another venue's. The look worn
+/// is always there, and a feed declaring nothing offers every look.
+#[test]
+fn an_asset_is_offered_its_venues_looks_and_always_the_one_it_wears() {
+    let mut presets = bubble_presets::embedded();
+    presets.upsert(bubble_presets::BubblePreset::capture(
+        "mine",
+        &HeatmapConfig::default(),
+    ));
+    let offered = |config: &AppConfig, feed: &str, symbol: &str, worn: Option<&str>| {
+        let store = AssetBubblesStore::default().shared();
+        let (mut look, mut screen) = wearing(&store, &presets, config, (feed, symbol));
+        if let Some(name) = worn {
+            assert!(look.apply_preset(name, &mut screen));
+        }
+        let names: Vec<String> = (look.offered_looks().iter())
+            .map(|preset| preset.name.clone())
+            .collect();
+        names
+    };
+    let has = |names: &[String], name: &str| names.iter().any(|offered| offered == name);
+    let mut undeclared = shipped();
+    let b3 = feed(&mut undeclared, "metatrader-b3");
+    (b3.bubble_preset, b3.symbol_bubble_presets) = (None, Default::default());
+    let all = presets.presets.len();
+    let b3 = ("metatrader-b3", "WIN$N");
+    for (config, (feed, symbol), worn, first, shown, hidden) in [
+        (
+            shipped(),
+            b3,
+            None,
+            "mini index regions",
+            "mine",
+            Some(CRYPTO_DEFAULT),
+        ),
+        (
+            shipped(),
+            ("binance", "BTCUSDT"),
+            None,
+            CRYPTO_DEFAULT,
+            "mine",
+            Some("mini index regions"),
+        ),
+        (
+            shipped(),
+            ("hyperliquid", "BTC"),
+            None,
+            CRYPTO_DEFAULT,
+            "mine",
+            Some("mini index regions"),
+        ),
+        (
+            shipped(),
+            b3,
+            Some(CRYPTO_DEFAULT),
+            "mini index regions",
+            CRYPTO_DEFAULT,
+            None,
+        ),
+        (
+            undeclared,
+            b3,
+            None,
+            "mini index regions",
+            CRYPTO_DEFAULT,
+            None,
+        ),
+    ] {
+        let at = format!("{feed}/{symbol} wearing {worn:?}");
+        let names = offered(&config, feed, symbol, worn);
+        assert_eq!(names.first().map(String::as_str), Some(first), "{at}");
+        assert!(has(&names, shown), "{at}: {shown} is offered");
+        match hidden {
+            Some(hidden) => assert!(!has(&names, hidden), "{at}: {hidden} is another venue's"),
+            None if worn.is_none() => assert_eq!(names.len(), all, "{at}: every look"),
+            None => {}
+        }
+    }
+}
+
+/// A pick files the look alone: a width the trader only navigated to stays
+/// on screen and never becomes the asset's saved one.
+#[test]
+fn a_pick_never_files_the_lane_navigation_shows() {
+    let (config, presets) = (shipped(), bubble_presets::embedded());
+    let store = AssetBubblesStore::default().shared();
+    let open = || wearing(&store, &presets, &config, ("binance", "BTCUSDT"));
+    let (mut look, mut screen) = open();
+    let lane = |screen: &HeatmapConfig| (screen.live_lane.window, screen.live_lane.width_share);
+    let (filed, setting) = (lane(&screen), look.lane_window_setting());
+    let moved = (quantick_orderflow::LaneWindow::Fixed { ms: 6_000 }, 0.37);
+    assert_ne!(moved.0, filed.0);
+    (screen.live_lane.window, screen.live_lane.width_share) = moved;
+    assert!(look.apply_preset("mini index regions", &mut screen));
+    look.sync(&screen, false, false);
+    assert_eq!(lane(&screen), moved, "kept on screen");
+    assert_eq!(look.lane_window_setting(), setting);
+    let (reopened, saved) = open();
+    assert_eq!(
+        reopened.look_name(),
+        "mini index regions",
+        "the look is filed"
+    );
+    assert_eq!(lane(&saved), filed, "the navigated lane is not");
+}

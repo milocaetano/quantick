@@ -57,7 +57,7 @@ fn every_kind_of_config_change_moves_the_engine_revision_key() {
         ("tick spheres", |c| {
             c.volume_dots.tick_bubbles = Some(TickBubbleStyle {
                 label_min_radius: 12.0,
-                ..TickBubbleStyle::fixed(1.0)
+                ..TickBubbleStyle::at_least(1.0)
             });
         }),
         ("a fixed intensity", |c| {

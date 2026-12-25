@@ -24,13 +24,16 @@
 //! attached to and out of every layout: they are an agent's overlay, removed
 //! by the agent, and were never part of what a trader keeps.
 
+use crate::input_orders::InputOrders;
 use quantick_chart::indicator_registry::{IndicatorHost, IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};
 use quantick_chart::indicator_style::{PlotOverride, StyleOverride};
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
-use quantick_control_handlers::indicator_host::IndicatorRefusal;
-use quantick_control_handlers::native_indicator_wire as wire;
-use quantick_indicators::InputValue;
+use quantick_control_wire::held::Invariant as _;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_control_wire::native_indicator as wire;
+use quantick_indicators::script_runtime::is_javascript;
+use quantick_indicators::{InputSpec, InputValue, carry_by_name};
 use quantick_stores::indicator_state::{SavedInputExt as _, SavedPlotStyleExt as _};
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary, script_title};
 use quantick_workspace::indicator_document::SavedPlotStyle;
@@ -107,6 +110,8 @@ pub struct IndicatorLayout<'a, P> {
     pub registry: &'a mut IndicatorRegistry,
     pub store: &'a mut LayoutStore,
     pub library: &'a ScriptLibrary,
+    /// What order each script's saved input values are in.
+    pub orders: &'a mut InputOrders,
     /// When this edit happens: it starts the layout store's save clock.
     pub now: Instant,
 }
@@ -172,7 +177,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                     values: Vec::new(),
                 };
                 let slot = self.panes.host(at)?.add(source);
-                let owner = self.slot_at(at, slot).expect("existing indicator pane");
+                let owner = self.slot_at(at, slot).invariant("existing indicator pane");
                 self.registry.register_restored(owner, kind.clone());
                 return Some(slot);
             }
@@ -181,8 +186,21 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
         // A script the library lacks or cannot read still takes a slot, an
         // error slot saying so: the layout addresses its panes by entry
         // index, so a missing slot would land every later edit one entry off.
-        let loaded = self.library.load(name);
+        let library = self.library;
+        let loaded = library.load(name);
         let index = loaded.index();
+        // A retired built-in's name loads, and is saved again as, its twin.
+        let renamed;
+        let (name, kind) = match index.map(|index| &library.entries()[index].name) {
+            Some(resolved) if resolved != name => {
+                renamed = SavedKind::Script {
+                    name: resolved.clone(),
+                };
+                (resolved, &renamed)
+            }
+            _ => (name, kind),
+        };
+        self.orders.forget_unless_running(self.registry, name);
         let file_info = index.and_then(|index| self.library.file_info(index));
         let added = match loaded {
             LoadedScript::Read { text, .. } => {
@@ -223,7 +241,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 views.show_unloaded_script(name, script_title(name), message)
             }
         };
-        let owner = self.slot_at(at, slot).expect("existing indicator pane");
+        let owner = self.slot_at(at, slot).invariant("existing indicator pane");
         self.registry.register_restored(owner, kind.clone());
         if let (Some(index), Some((_, mtime))) = (index, file_info) {
             self.registry.watch_script(owner, index, mtime);
@@ -234,7 +252,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
     /// Take every layout slot off one pane, view and worker alike.
     pub fn remove_layout_indicators(&mut self, at: PaneAt) {
         for slot in self.registry.layout_slots_at(at.0, at.1) {
-            let target = self.slot_at(at, slot).expect("existing indicator pane");
+            let target = self.slot_at(at, slot).invariant("existing indicator pane");
             self.remove_silently(target);
         }
     }
@@ -251,11 +269,15 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
             let Some(slot) = self.add(at, entry.kind) else {
                 continue;
             };
-            let owner = self.slot_at(at, slot).expect("existing indicator pane");
+            let owner = self.slot_at(at, slot).invariant("existing indicator pane");
             match entry.inputs {
                 SavedInputs::Bind(values) => {
-                    self.panes
-                        .send(at, IndicatorCommand::SetInputs { slot, values });
+                    let command = IndicatorCommand::SetInputs {
+                        slot,
+                        values,
+                        declared: Vec::new(),
+                    };
+                    self.panes.send(at, command);
                 }
                 SavedInputs::Dropped { saved, readable } => tracing::warn!(
                     target: "quantick::app",
@@ -352,9 +374,8 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
     }
 
     /// The origin's own view, for the edit a mirror copies.
-    fn view_at(&self, at: TabSlot) -> Option<&IndicatorView> {
-        let pane = self.panes.pane((at.tab, at.side))?;
-        pane.views.all().iter().find(|view| view.slot == at.slot)
+    pub(crate) fn view_at(&self, at: TabSlot) -> Option<&IndicatorView> {
+        view_at(&self.panes, at)
     }
 
     fn view_mut(&mut self, at: TabSlot) -> Option<&mut IndicatorView> {
@@ -411,25 +432,58 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
 
     /// Mirror committed inputs: the entry records the values the trader
     /// applied, and the same position on every other pane of the layout is
-    /// sent them.
+    /// sent them, each value under its input's name: a pane may run another
+    /// version of the script than the origin.
     ///
     /// Committed, never previewed: the settings dialog's live preview goes
     /// to the origin's worker alone and never reaches here, so a slider
     /// mid-drag can never land in the file or on another chart.
     fn mirror_inputs(&mut self, origin: TabSlot, values: &[InputValue]) {
-        let saved = values.iter().map(SavedInput::from_value).collect();
+        let view = self.view_at(origin);
+        let declared = view.map_or_else(Vec::new, |view| view.descriptor.inputs.clone());
+        let in_order = self.in_saved_order(origin, &declared, values);
+        let saved = in_order.iter().map(SavedInput::from_value).collect();
         let Some(targets) = self.mirror_slots(origin, LayoutEdit::Inputs(saved)) else {
             return;
         };
         for target in targets {
             let at = (target.tab, target.side);
             if self.panes.pane(at).is_some() {
-                let (slot, values) = (target.slot, values.to_vec());
-                self.panes
-                    .send(at, IndicatorCommand::SetInputs { slot, values });
+                let command = IndicatorCommand::SetInputs {
+                    slot: target.slot,
+                    values: values.to_vec(),
+                    declared: declared.clone(),
+                };
+                self.panes.send(at, command);
             }
         }
         self.mark_dirty();
+    }
+
+    /// `values`, edited on `origin` under the inputs `declared`, as its entry
+    /// saves them: a JavaScript script's by input name, in the order its
+    /// saved values are in, an input `declared` lacks keeping what it had.
+    fn in_saved_order(
+        &self,
+        origin: TabSlot,
+        declared: &[InputSpec],
+        values: &[InputValue],
+    ) -> Vec<InputValue> {
+        let ordered = saved_order_of(&self.panes, self.registry, self.orders, origin);
+        let entry = saved_entry(&self.panes, self.registry, self.store, origin);
+        match (ordered, entry) {
+            (Some(ordered), Some(entry)) if !declared.is_empty() => {
+                let current: Vec<_> = entry.inputs.iter().map(SavedInput::to_value).collect();
+                carry_by_name(declared, values, &ordered, &current)
+            }
+            _ => values.to_vec(),
+        }
+    }
+
+    /// The inputs script `name`'s saved values are ordered by; see
+    /// [`saved_order`].
+    pub(crate) fn saved_order(&self, name: &str) -> Option<Vec<InputSpec>> {
+        saved_order(&self.panes, self.registry, self.orders, name)
     }
 
     /// Mirror the origin's style layer: the entry records it, and the same
@@ -460,7 +514,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
         let Some(at) = self.locate(tab, pane) else {
             return false;
         };
-        let origin = self.slot_at(at, slot).expect("addressed indicator pane");
+        let origin = self.slot_at(at, slot).invariant("addressed indicator pane");
         if self.edit_coordinates(origin).is_none() || !self.set_guide_view(origin, enabled) {
             return false;
         }
@@ -542,6 +596,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 let command = IndicatorCommand::SetInputs {
                     slot,
                     values: values.clone(),
+                    declared: Vec::new(),
                 };
                 self.panes.send(at, command);
                 IndicatorEdit::Inputs(owner, values)
@@ -565,7 +620,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 IndicatorEdit::Hidden(owner)
             }
             wire::Prepared::Remove => IndicatorEdit::Remove(owner),
-            wire::Prepared::Add(_) => unreachable!("add dispatched above"),
+            wire::Prepared::Add(_) => quantick_control_wire::held::broken("add dispatched above"),
         };
         self.apply(edit);
         Ok(slot.0)
@@ -625,6 +680,70 @@ fn saved_entry<'s>(
 ) -> Option<&'s SavedIndicator> {
     let (layout, index) = edit_coordinates(panes, registry, store, owner)?;
     store.book().get(layout)?.indicators.get(index)
+}
+
+pub(crate) fn view_at(panes: &impl PaneReads, at: TabSlot) -> Option<&IndicatorView> {
+    let pane = panes.pane((at.tab, at.side))?;
+    pane.views.all().iter().find(|view| view.slot == at.slot)
+}
+
+/// The inputs script `name`'s saved values are ordered by: the order
+/// remembered, else what a view running the file declares, else what one
+/// still on an older version does. `None` before any view has answered.
+fn saved_order(
+    panes: &impl PaneReads,
+    registry: &IndicatorRegistry,
+    orders: &InputOrders,
+    name: &str,
+) -> Option<Vec<InputSpec>> {
+    if let Some(ordered) = orders.get(name) {
+        return Some(ordered.to_vec());
+    }
+    let views = (registry.script_slots(name)).filter_map(|owner| view_at(panes, owner));
+    let declaring = views.filter(|view| !view.descriptor.inputs.is_empty());
+    let running = declaring.min_by_key(|view| view.stale.is_some())?;
+    Some(running.descriptor.inputs.clone())
+}
+
+/// [`saved_order`] of the script `owner` runs, when it is JavaScript: any
+/// other kind's saved values are in its view's own order.
+fn saved_order_of(
+    panes: &impl PaneReads,
+    registry: &IndicatorRegistry,
+    orders: &InputOrders,
+    owner: TabSlot,
+) -> Option<Vec<InputSpec>> {
+    match registry.kind(owner)? {
+        SavedKind::Script { name } if is_javascript(name) => {
+            saved_order(panes, registry, orders, name)
+        }
+        _ => None,
+    }
+}
+
+/// [`saved_inputs`] in the order `view`, `owner`'s own, declares its inputs.
+/// The view shows the version before the last save until its worker answers,
+/// and the saved values are already in the new version's order: each goes to
+/// its input's name, and an input only the view has keeps what it runs with.
+pub fn saved_inputs_for(
+    panes: &impl PaneReads,
+    registry: &IndicatorRegistry,
+    store: &LayoutStore,
+    orders: &InputOrders,
+    (owner, view): (TabSlot, &IndicatorView),
+) -> Option<Vec<InputValue>> {
+    let saved = saved_inputs(panes, registry, store, owner)?;
+    let declared = &view.descriptor.inputs;
+    let ordered = saved_order_of(panes, registry, orders, owner);
+    Some(match ordered.filter(|ordered| ordered != declared) {
+        // No value was saved: every input is at its default.
+        Some(_) if saved.is_empty() => saved,
+        Some(ordered) => {
+            let running: Vec<_> = view.input_values.iter().cloned().map(Some).collect();
+            carry_by_name(&ordered, &saved, declared, &running)
+        }
+        None => saved,
+    })
 }
 
 /// Read the same durable values materialisation uses, never a live preview.

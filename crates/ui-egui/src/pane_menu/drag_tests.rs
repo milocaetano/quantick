@@ -1,16 +1,8 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_workspace::canvas::{CanvasRect, PaneKind, preset};
-
-fn pointer(at: egui::Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
 
 fn frame(
     ctx: &egui::Context,
@@ -56,7 +48,10 @@ fn header_drag_preserves_click_threshold_and_child_button_priority() {
             &mut menus,
             &state,
             slot,
-            vec![egui::Event::PointerMoved(start), pointer(start, true)],
+            vec![
+                egui::Event::PointerMoved(start),
+                pointer_button(start, true),
+            ],
         );
         frame(
             &ctx,
@@ -75,7 +70,13 @@ fn header_drag_preserves_click_threshold_and_child_button_priority() {
             vec![egui::Event::PointerMoved(end)],
         );
         assert_eq!(menus.lift, Some(slot), "free title space moves the pane");
-        frame(&ctx, &mut menus, &state, slot, vec![pointer(end, false)]);
+        frame(
+            &ctx,
+            &mut menus,
+            &state,
+            slot,
+            vec![pointer_button(end, false)],
+        );
     }
     let button = egui::pos2(60.0, 27.0);
     frame(
@@ -83,10 +84,28 @@ fn header_drag_preserves_click_threshold_and_child_button_priority() {
         &mut menus,
         &state,
         slot,
-        vec![egui::Event::PointerMoved(button), pointer(button, true)],
+        vec![
+            egui::Event::PointerMoved(button),
+            pointer_button(button, true),
+        ],
     );
-    assert!(frame(&ctx, &mut menus, &state, slot, vec![pointer(button, false)]).0);
-    frame(&ctx, &mut menus, &state, slot, vec![pointer(button, true)]);
+    assert!(
+        frame(
+            &ctx,
+            &mut menus,
+            &state,
+            slot,
+            vec![pointer_button(button, false)]
+        )
+        .0
+    );
+    frame(
+        &ctx,
+        &mut menus,
+        &state,
+        slot,
+        vec![pointer_button(button, true)],
+    );
     frame(
         &ctx,
         &mut menus,
@@ -115,7 +134,10 @@ fn a_pop_out_header_requests_native_movement_instead_of_lifting_to_canvas() {
         &mut menus,
         &state,
         slot,
-        vec![egui::Event::PointerMoved(start), pointer(start, true)],
+        vec![
+            egui::Event::PointerMoved(start),
+            pointer_button(start, true),
+        ],
     );
     let (_, output) = frame(
         &ctx,

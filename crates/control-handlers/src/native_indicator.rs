@@ -1,29 +1,25 @@
 //! Native mutation validation and dispatch over the existing indicator owner.
-use crate::call::{answer, journal_answer, parse};
-use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, NativePort};
-use crate::native_indicator_wire as wire;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::indicator_host::{Indicators, NativePort};
+use crate::lend::Lend;
 use crate::tabs::JournalAccess;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
-use quantick_control_host::{actions::ActionRegistry, authority::spec_descriptor};
+use quantick_control::{error::ControlError, registry::RegistryError};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_control_wire::native_indicator as wire;
 use quantick_operability::{Mapping, Source, UiBehaviour};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// Dock the native indicator edit and list, and the saved slot set.
-pub fn register<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
+///
+/// # Errors
+/// A capability is already docked.
+pub fn register<H: Lend<Indicators> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<wire::EditInput, wire::EditResult>(&wire::EDIT),
-        edit_request,
-    )?;
-    registry.register(
-        spec_descriptor::<wire::SlotSetInput, wire::EditResult>(&wire::SLOT_SET),
-        slot_set_request,
-    )?;
-    registry.register(
-        spec_descriptor::<wire::ListInput, wire::ListResult>(&wire::LIST),
-        list_request,
-    )
+    dock_call::<Edit, H, A>(registry)?;
+    dock_call::<SlotSet, H, A>(registry)?;
+    dock_call::<List, H, A>(registry)
 }
 
 /// The page of `input.target`'s native indicators.
@@ -39,7 +35,8 @@ pub fn list(
     Ok(wire::capture(input, saved)?)
 }
 
-/// Validate and apply one native edit.
+/// Validate and apply one native edit. The trader's own hand edits while
+/// the settings dialog is open, as the toolbar always did; control waits.
 ///
 /// # Errors
 ///
@@ -47,6 +44,7 @@ pub fn list(
 pub fn edit(
     host: &mut (impl NativePort + ?Sized),
     input: wire::EditInput,
+    by_hand: bool,
 ) -> Result<wire::EditResult, IndicatorRefusal> {
     let slot = input.operation.slot();
     let saved = host.saved(&input.target)?;
@@ -62,7 +60,8 @@ pub fn edit(
         },
         selected,
     )?;
-    let prepared = wire::prepare(input.operation, state.entries.first(), host.settings_open())?;
+    let settings_open = host.settings_open() && !by_hand;
+    let prepared = wire::prepare(input.operation, state.entries.first(), settings_open)?;
     let removed = matches!(prepared, wire::Prepared::Remove);
     let slot = host.apply(&input.target, slot, prepared)?;
     Ok(wire::EditResult {
@@ -73,7 +72,8 @@ pub fn edit(
 }
 
 /// Hide, show or remove one saved slot of any kind, native or script, the
-/// trader's own included: the `cockpit.indicators` consent covers it.
+/// trader's own included: the `cockpit.indicators` consent covers it. The
+/// trader's own hand goes through an open settings dialog, as [`edit`]'s does.
 ///
 /// # Errors
 ///
@@ -81,11 +81,12 @@ pub fn edit(
 pub fn slot_set(
     host: &mut (impl NativePort + ?Sized),
     input: wire::SlotSetInput,
+    by_hand: bool,
 ) -> Result<wire::EditResult, IndicatorRefusal> {
     let slot = input.slot_id.get();
     let saved = host.saved(&input.target)?;
     let loaded = saved.iter().find(|(id, ..)| *id == slot).map(|s| s.2);
-    let prepared = wire::prepare_slot(input.op, loaded, host.settings_open())?;
+    let prepared = wire::prepare_slot(input.op, loaded, host.settings_open() && !by_hand)?;
     let removed = matches!(prepared, wire::Prepared::Remove);
     let slot = host.apply(&input.target, Some(slot), prepared)?;
     Ok(wire::EditResult {
@@ -95,82 +96,73 @@ pub fn slot_set(
     })
 }
 
-fn slot_set_request<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input = parse(input)?;
-    let result = slot_set(&mut *host.indicators(), input)?;
-    journal_answer(
-        access,
-        actor,
-        "indicator",
-        wire::SLOT_EVENT,
-        Some("indicator_slot"),
-        &result,
-    )
+/// `indicator.slot.set`: hide, show or remove one saved slot.
+pub struct SlotSet;
+impl<H: Lend<Indicators> + ?Sized> Call<H> for SlotSet {
+    type Input = wire::SlotSetInput;
+    type Answer = wire::EditResult;
+    const SPEC: CallSpec = CallSpec::journaled(wire::SLOT_SET, wire::SLOT_EVENT);
+    fn run<A: JournalAccess>(
+        input: wire::SlotSetInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<wire::EditResult, ControlError> {
+        Ok(slot_set(&mut *host.lend(), input, cx.by_hand())?)
+    }
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "indicator_slot": answer })
+    }
 }
 
-fn edit_request<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input = parse(input)?;
-    let result = edit(&mut *host.indicators(), input)?;
-    journal_answer(
-        access,
-        actor,
-        "indicator",
-        wire::EVENT,
-        Some("native_indicator"),
-        &result,
-    )
+/// `indicator.native.edit`: one validated native edit.
+pub struct Edit;
+impl<H: Lend<Indicators> + ?Sized> Call<H> for Edit {
+    type Input = wire::EditInput;
+    type Answer = wire::EditResult;
+    const SPEC: CallSpec = CallSpec::journaled(wire::EDIT, wire::EVENT);
+    fn run<A: JournalAccess>(
+        input: wire::EditInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<wire::EditResult, ControlError> {
+        Ok(edit(&mut *host.lend(), input, cx.by_hand())?)
+    }
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "native_indicator": answer })
+    }
 }
 
-fn list_request<H: IndicatorControlHost + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input = parse(input)?;
-    let result = list(&mut *host.indicators(), input)?;
-    answer(&result)
+/// `indicator.native.list`: one page of a pane's native indicators.
+pub struct List;
+impl<H: Lend<Indicators> + ?Sized> Call<H> for List {
+    type Input = wire::ListInput;
+    type Answer = wire::ListResult;
+    const SPEC: CallSpec = CallSpec::traced(wire::LIST);
+    fn run<A: JournalAccess>(
+        input: wire::ListInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<wire::ListResult, ControlError> {
+        Ok(list(&mut *host.lend(), input)?)
+    }
 }
 
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "indicator.hidden.toggle",
         title: "Hide an indicator's drawing without removing it",
-        reach: "the eye on the legend row, and the indicator picker",
         keys: &[(Source::ToolbarAction, "ToggleIndicatorHidden")],
         mapping: Mapping::Capabilities(&[wire::SLOT_SET_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "indicator.native.add",
         title: "Add a native indicator from the catalog",
-        reach: "toolbar indicator picker",
         keys: &[(Source::ToolbarAction, "AddNative")],
-        mapping: Mapping::Capabilities(&[wire::EDIT_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "indicator.native.remove",
-        title: "Remove a native indicator",
-        reach: "the legend row's close, and the indicator picker",
-        keys: &[(
-            Source::Authored,
-            "the legend row close, which the toolbar enum sees only as `RemoveIndicator`",
-        )],
         mapping: Mapping::Capabilities(&[wire::EDIT_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "indicator.script.remove",
         title: "Remove a script indicator",
-        reach: "the legend row's close, and the indicator picker",
         keys: &[(Source::ToolbarAction, "RemoveIndicator")],
         mapping: Mapping::Capabilities(&[wire::SLOT_SET_CAPABILITY_ID, "indicator.script.detach"]),
     },

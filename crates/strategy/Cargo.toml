@@ -11,21 +11,21 @@ quantick-alerts = { path = "../alerts" }
 quantick-engine = { path = "../engine" }
 # The bar projection and `Indicator` contract a script runs behind.
 quantick-indicators = { path = "../indicators" }
-# The compiler, the alert titles it reads and the runtime fault it keeps.
-quantick-pine = { path = "../pine" }
 quantick-trading = { path = "../trading" }
-# The one store-write gate (DS7) the bank asks before it writes.
-quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
-# The preset bank is a versioned TOML document.
+# A preset is a serde row of the bank `quantick-stores` keeps.
 serde = { workspace = true }
+# The JSON values a script hook takes and returns.
+serde_json = { workspace = true }
 thiserror = { workspace = true }
-toml = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-# Scratch directories the tests own and remove.
-quantick-test-support = { path = "../test-support" }
+quantick-engine = { path = "../engine", features = ["test-support"] }
+# The fake script engine (`javascript::fake`).
+quantick-indicators = { path = "../indicators", features = ["test-support"] }
+# Preset rows parsed and written as the bank file holds them.
+toml = { workspace = true }
 # `tests/full_operation.rs` runs the kernel against the paper simulator.
 quantick-sim = { path = "../sim" }
 

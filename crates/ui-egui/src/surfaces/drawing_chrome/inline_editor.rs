@@ -17,7 +17,6 @@ const INLINE_TEXT_AREA_ID: &str = "inline-text-editor";
 /// What an empty note's field says before anything is typed.
 pub(crate) const INLINE_TEXT_HINT: &str = "Add text";
 
-
 /// Draw this frame.
 pub(crate) fn draw(
     chrome: &mut Chrome,
@@ -78,9 +77,11 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
     if chrome.inline.target().is_none() {
         return ask;
     }
-    let (Some(chart), Some(bbox), Some(selected)) =
-        (env.facts.chart_area, env.selected_bbox, env.selected.as_ref())
-    else {
+    let (Some(chart), Some(bbox), Some(selected)) = (
+        env.facts.chart_area,
+        env.selected_bbox,
+        env.selected.as_ref(),
+    ) else {
         return ask;
     };
     let drawing = selected.drawing;
@@ -104,7 +105,9 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
         ask.merge(chrome.emit(super::Intent::EndInline));
         return ask;
     }
-    env.store.note_display().observe(payload, env.facts.text_spacing);
+    env.store
+        .note_display()
+        .observe(payload, env.facts.text_spacing);
     let format = payload.format_at(env.facts.text_spacing);
     let legacy = payload.appearance == quantick_drawings::text::TextAppearance::default();
     let color = crate::drawings::to_color32(if legacy {
@@ -115,11 +118,14 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
     // Reverse the measured body bounds to recover the chart anchor. Navigation changes this
     // projection every frame; the editor must never clamp or flip at an edge.
     let anchor = quantick_drawings::text::anchor_from_bounds(
-        crate::drawings::px_rect(bbox.shrink(crate::pane::DRAWING_ANCHOR_RADIUS_PX)),
+        crate::drawings::px_rect(bbox.shrink(quantick_drawings::gesture::DRAWING_ANCHOR_RADIUS_PX)),
         payload.appearance,
     );
-    let bounds =
-        crate::drawings::egui_rect(payload.bounds_at(anchor, &crate::drawings::text::TextFonts(ctx), env.facts.text_spacing));
+    let bounds = crate::drawings::egui_rect(payload.bounds_at(
+        anchor,
+        &crate::drawings::text::TextFonts(ctx),
+        env.facts.text_spacing,
+    ));
     let pad = payload.appearance.padding();
     let background = if legacy {
         crate::drawings::text_backing(&palette, color, palette.chrome()).unwrap_or(palette.chrome())
@@ -137,36 +143,38 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
         .constrain(false)
         .show(ctx, |ui| {
             ui.set_clip_rect(chart);
-            crate::panel_chrome::stroke_inside(egui::Frame::NONE
-                .fill(background)
-                .stroke(egui::Stroke::new(1.0_f32, palette.accent()))
-                .inner_margin(egui::Margin::from(pad)))
-                .show(ui, |ui| {
-                    let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _width: f32| {
-                        crate::drawings::text::layout(ui.ctx(), text.as_str(), format, color)
-                    };
-                    let response = ui.add(
-                        egui::TextEdit::multiline(&mut buffer)
-                            .font(crate::drawings::text::font_id(format))
-                            .layouter(&mut layouter)
-                            .text_color(color)
-                            .hint_text(INLINE_TEXT_HINT)
-                            .desired_rows(1)
-                            .margin(0.0)
-                            .frame(egui::Frame::NONE)
-                            .desired_width(
-                                format
-                                    .appearance
-                                    .wrap_width_px
-                                    .unwrap_or(bounds.width() - 2.0 * pad),
-                            ),
-                    );
-                    if !response.has_focus() && ui.memory(|memory| memory.focused().is_none()) {
-                        response.request_focus();
-                    }
-                    response
-                })
-                .inner
+            crate::panel_chrome::stroke_inside(
+                egui::Frame::NONE
+                    .fill(background)
+                    .stroke(egui::Stroke::new(1.0_f32, palette.accent()))
+                    .inner_margin(egui::Margin::from(pad)),
+            )
+            .show(ui, |ui| {
+                let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _width: f32| {
+                    crate::drawings::text::layout(ui.ctx(), text.as_str(), format, color)
+                };
+                let response = ui.add(
+                    egui::TextEdit::multiline(&mut buffer)
+                        .font(crate::drawings::text::font_id(format))
+                        .layouter(&mut layouter)
+                        .text_color(color)
+                        .hint_text(INLINE_TEXT_HINT)
+                        .desired_rows(1)
+                        .margin(0.0)
+                        .frame(egui::Frame::NONE)
+                        .desired_width(
+                            format
+                                .appearance
+                                .wrap_width_px
+                                .unwrap_or(bounds.width() - 2.0 * pad),
+                        ),
+                );
+                if !response.has_focus() && ui.memory(|memory| memory.focused().is_none()) {
+                    response.request_focus();
+                }
+                response
+            })
+            .inner
         })
         .inner;
 

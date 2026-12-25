@@ -2,7 +2,7 @@
 //! divider, capture and grouping, scripted starvation and the pipeline's
 //! projection, on the test host's threads.
 use super::super::*;
-use super::pane_on;
+use super::{pane_on, print_pane_on};
 use quantick_backpressure::worker::test_threads::TestThreads;
 use quantick_chart::live_strip;
 use quantick_layers::OrderflowSwitch;
@@ -19,7 +19,7 @@ fn a_direct_read_of_the_capture_bucket_leaves_the_mirror_agreeing() {
     // The worker is flushed but the view is deliberately NOT synced: a sync
     // would write the mirror by itself and the test would pass either way.
     let mut view = pane_on("WINV26");
-    let before = view.base_capture_grouping();
+    let before = view.published().base_price_grouping;
     view.observe_tape_price_grid(Decimal::from(5), Some(Decimal::from(140_000)));
     view.worker.flush();
 
@@ -27,7 +27,7 @@ fn a_direct_read_of_the_capture_bucket_leaves_the_mirror_agreeing() {
     assert_ne!(direct, before, "the engine never took the tape's grid");
     assert_eq!(direct, Decimal::from(5));
     assert_eq!(
-        view.base_capture_grouping(),
+        view.published().base_price_grouping,
         direct,
         "the mirror the other pane reads disagrees with the mailbox this one read",
     );
@@ -39,19 +39,25 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
     view.config.show_depth = true;
     view.config.show_aggressions = true;
     // The tape opens with both layers, whatever the candles are doing.
-    assert!(view.lane_enabled(), "and with a band to draw them on");
-    assert!(view.config.lane_depth_visible() && view.lane_bubbles_enabled());
+    assert!(
+        view.cached_config().lane_enabled(),
+        "and with a band to draw them on"
+    );
+    assert!(view.config.lane_depth_visible() && view.cached_config().lane_aggressions_visible());
 
     // Movement 1 and 2: both layers off on the candles.
     view.switch_layer(OrderflowSwitch::Depth, false);
     view.switch_layer(OrderflowSwitch::Bubbles, false);
-    assert!(!view.depth_visible() && !view.bubbles_enabled());
+    assert!(!view.depth_visible() && !view.cached_config().show_aggressions);
     assert!(view.enabled(), "hiding the book never stops its recorder");
     assert!(
         view.config.lane_depth_visible(),
         "the tape still has the book — the whole point"
     );
-    assert!(view.lane_bubbles_enabled(), "and the prints");
+    assert!(
+        view.cached_config().lane_aggressions_visible(),
+        "and the prints"
+    );
     assert!(
         view.config.depth_visible_anywhere(),
         "a frame the tape is still reading may not be dropped under it"
@@ -64,9 +70,9 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
     view.switch_layer(OrderflowSwitch::TapeBubbles, false);
     view.switch_layer(OrderflowSwitch::Depth, true);
     view.switch_layer(OrderflowSwitch::Bubbles, true);
-    assert!(view.depth_visible() && view.bubbles_enabled());
+    assert!(view.depth_visible() && view.cached_config().show_aggressions);
     assert!(
-        !view.config.lane_depth_visible() && !view.lane_bubbles_enabled(),
+        !view.config.lane_depth_visible() && !view.cached_config().lane_aggressions_visible(),
         "the candles come back alone: the toolbar is not the tape's switch"
     );
 
@@ -74,12 +80,18 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
     // toolbar's to move — the case a fresh launch is in.
     let mut fresh = pane_on("BTCUSDT");
     fresh.config.enabled = true;
-    assert!(!fresh.bubbles_enabled(), "the candles open without them");
-    assert!(fresh.lane_bubbles_enabled(), "the tape opens with them");
+    assert!(
+        !fresh.cached_config().show_aggressions,
+        "the candles open without them"
+    );
+    assert!(
+        fresh.cached_config().lane_aggressions_visible(),
+        "the tape opens with them"
+    );
     fresh.switch_layer(OrderflowSwitch::Bubbles, true);
     fresh.switch_layer(OrderflowSwitch::Bubbles, false);
     assert!(
-        fresh.lane_bubbles_enabled(),
+        fresh.cached_config().lane_aggressions_visible(),
         "there and back again, and the tape never moved"
     );
 }
@@ -91,10 +103,10 @@ fn the_tape_switch_takes_the_band_away_and_gives_it_back_unchanged() {
     let mut view = pane_on("BTCUSDT");
     view.config.enabled = true;
     view.switch_layer(OrderflowSwitch::TapeDepth, false);
-    assert!(view.lane_enabled() && view.lane_bubbles_enabled());
+    assert!(view.cached_config().lane_enabled() && view.cached_config().lane_aggressions_visible());
 
     view.switch_layer(OrderflowSwitch::Tape, false);
-    assert!(!view.lane_enabled());
+    assert!(!view.cached_config().lane_enabled());
     assert_eq!(
         view.config.live_lane.resolved_width_px(1_000.0),
         0.0,
@@ -105,14 +117,14 @@ fn the_tape_switch_takes_the_band_away_and_gives_it_back_unchanged() {
         "and nothing is projected for a tape that is not there"
     );
     assert!(
-        view.lane_bubbles_enabled() && !view.config.lane_depth_visible(),
+        view.cached_config().lane_aggressions_visible() && !view.config.lane_depth_visible(),
         "the tape's own layer switches are not touched"
     );
 
     view.switch_layer(OrderflowSwitch::Tape, true);
-    assert!(view.lane_enabled());
+    assert!(view.cached_config().lane_enabled());
     assert!(
-        view.lane_bubbles_enabled() && !view.config.lane_depth_visible(),
+        view.cached_config().lane_aggressions_visible() && !view.config.lane_depth_visible(),
         "the tape that comes back is the tape that went away"
     );
 }
@@ -271,14 +283,18 @@ fn presets_apply_only_the_bubble_section() {
         (presets, PresetSource::Embedded, None),
         &mut HeatmapConfig::default(),
     );
-    assert!(view.apply_preset("wide", false), "a stored name applies");
+    assert!(view.apply_preset("wide"), "a stored name applies");
     assert_eq!(view.config.bubbles.max_radius, 42.0);
     assert_eq!(view.config.bubble_cluster_ms, 100);
     assert_eq!(view.config.bubble_dust_merge_ms, 3_000);
     assert!(view.config.bubble_candle_summary);
-    assert_eq!(view.config.live_lane.width_share, 0.5);
-    assert_eq!(view.config.live_lane.window, LaneWindow::Auto { zoom: 2.0 });
     assert_eq!(view.config.live_lane.cluster_ms, Some(50));
+    // The Tape's width and window are the trader's, never a look's.
+    let (kept, lane) = (&before.live_lane, &view.config.live_lane);
+    assert_eq!(
+        (lane.width_share, &lane.window),
+        (kept.width_share, &kept.window)
+    );
     assert_eq!(view.look.look_name(), "wide");
     assert_eq!(view.look.name_draft(), "wide");
     // Untouched: the layer switch, retention, grouping, gamma, capture bucket.
@@ -290,7 +306,7 @@ fn presets_apply_only_the_bubble_section() {
 
     // An unknown name changes nothing at all, and says so.
     let after = view.config.clone();
-    assert!(!view.apply_preset("nope", false));
+    assert!(!view.apply_preset("nope"));
     assert_eq!(view.config, after);
     assert_eq!(view.look.look_name(), "wide");
 }
@@ -329,6 +345,67 @@ fn bar(open_time: i64, close_time: i64) -> Bar {
 
 fn visible_timeline(bars: &[Bar]) -> VisibleBarTimeline<'_> {
     VisibleBarTimeline::new(0, 0, bars, None)
+}
+
+/// The last bar of a view panned back ends where the next one opens, as it
+/// does inside a view; the newest closed bar at the forming one's open.
+#[test]
+fn a_view_panned_back_ends_where_its_next_bar_opens() {
+    use quantick_chart::flow_geometry::{FlowRect, FlowWindowInputs};
+    let closed: Vec<Bar> = (0..300)
+        .map(|at| bar(at * 1_000, at * 1_000 + 700))
+        .collect();
+    let forming = bar(300_000, 300_100);
+    let canvas = FlowRect {
+        left: 0.0,
+        top: 0.0,
+        right: 100.0,
+        bottom: 100.0,
+    };
+    let viewport = quantick_chart::viewport::Viewport::new();
+    for prefix_len in [0, 20] {
+        let window = FlowWindow::new(FlowWindowInputs {
+            viewport: &viewport,
+            total: 301,
+            prefix_len,
+            start: 100,
+            end: 110,
+            closed_total: 300,
+            chart: canvas,
+            history: canvas,
+            lane_width_px: 0.0,
+        });
+        let (prefix, own) = closed.split_at(prefix_len);
+        for end in [window.projected.1, 300, 301] {
+            let mut window = window.clone();
+            window.projected.1 = end;
+            let series = (prefix, own, Some(&forming));
+            let view = VisibleBarTimeline::of_window(1, &window, series);
+            let last = view.closed_bars().pop().expect("a bar");
+            let ends = if end > 300 {
+                299_700
+            } else {
+                end as i64 * 1_000
+            };
+            assert_eq!(last.close_time, ends, "prefix {prefix_len}, to {end}");
+        }
+    }
+    let late = bar(299_000, 300_100);
+    let mut window = FlowWindow::new(FlowWindowInputs {
+        viewport: &viewport,
+        total: 301,
+        prefix_len: 0,
+        start: 290,
+        end: 300,
+        closed_total: 300,
+        chart: canvas,
+        history: canvas,
+        lane_width_px: 0.0,
+    });
+    window.projected.1 = 300;
+    let view = VisibleBarTimeline::of_window(1, &window, (&[], &closed, Some(&late)));
+    let last = view.closed_bars().pop().expect("a bar");
+    assert_eq!(last.close_time, 299_700, "the next bar opens no later");
 }
 
 #[test]
@@ -375,6 +452,7 @@ fn worker_round_trip_publishes_book_state_and_frame() {
         None,
         (98.0, 102.0),
         None,
+        &mut (),
     );
     assert!(first.is_none());
     view.flush_for_test();
@@ -386,6 +464,7 @@ fn worker_round_trip_publishes_book_state_and_frame() {
             None,
             (98.0, 102.0),
             None,
+            &mut (),
         )
         .expect("published frame");
     assert!(frame.projection.enabled);
@@ -466,7 +545,7 @@ fn dragging_the_divider_resizes_the_lane_and_closes_at_the_edges() {
 /// The tape's own zoom, and the bounds that keep it a tape.
 #[test]
 fn zooming_the_lane_scales_its_window_and_stops_at_the_bounds() {
-    let mut view = pane_on("BTCUSDT");
+    let mut view = print_pane_on("BTCUSDT");
     let bars = [bar(0, 8_000), bar(8_000, 16_000)];
     let unzoomed = view.live_lane_window_ms(&bars);
     assert_eq!(unzoomed, 8_000, "one typical bar of market time");
@@ -511,6 +590,7 @@ fn the_projection_request_window_clips_the_published_ladder() {
         None,
         (100.0, 102.0),
         None,
+        &mut (),
     );
     view.flush_for_test();
 
@@ -738,6 +818,7 @@ fn bubbles_project_while_book_capture_stays_off() {
         None,
         (98.0, 102.0),
         None,
+        &mut (),
     );
     view.flush_for_test();
     let frame = view
@@ -748,6 +829,7 @@ fn bubbles_project_while_book_capture_stays_off() {
             None,
             (98.0, 102.0),
             None,
+            &mut (),
         )
         .expect("published frame");
     // One print, two marks, and both are meant: the tape draws it where it
@@ -775,14 +857,21 @@ fn bubbles_project_while_book_capture_stays_off() {
         1,
         "and its bar counts it into the summary"
     );
-    assert!(frame.projection.cells.is_empty(), "no map without capture");
+    assert_eq!(
+        frame.projection.heat_cell_count(),
+        0,
+        "no map without capture"
+    );
 
     // Turning the bubbles off over the candles does *not* close the
     // pipeline: the tape draws them too, and it was never asked to stop.
     // This is the split's whole point — the projection now answers to both
     // panes, so it stands down only when neither is reading it.
     view.switch_layer(OrderflowSwitch::Bubbles, false);
-    assert!(view.lane_bubbles_enabled(), "the tape kept them");
+    assert!(
+        view.cached_config().lane_aggressions_visible(),
+        "the tape kept them"
+    );
     assert!(
         view.project_visible(
             visible_timeline(&bars),
@@ -790,7 +879,8 @@ fn bubbles_project_while_book_capture_stays_off() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_some(),
         "a tape nobody switched off may not lose the frame that feeds it"
@@ -809,7 +899,8 @@ fn bubbles_project_while_book_capture_stays_off() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_none()
     );
@@ -827,7 +918,10 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
     view.switch_layer(OrderflowSwitch::Tape, false);
     view.set_projection_demand(true);
     assert!(!view.enabled(), "a strip must not start book capture");
-    assert!(!view.bubbles_enabled(), "and it draws no bubbles");
+    assert!(
+        !view.cached_config().show_aggressions,
+        "and it draws no bubbles"
+    );
 
     view.record_trade(&Trade {
         agg_id: 1,
@@ -847,6 +941,7 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
         None,
         (98.0, 102.0),
         None,
+        &mut (),
     );
     view.flush_for_test();
     let frame = view
@@ -857,6 +952,7 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
             None,
             (98.0, 102.0),
             None,
+            &mut (),
         )
         .expect("the strip's own frame");
     // The one print reaches the frame twice on purpose: once on the tape,
@@ -891,7 +987,8 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_none()
     );
@@ -905,7 +1002,7 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
 #[test]
 fn volume_dots_leave_the_live_strip_totals_alone() {
     let strip = |dots: bool, px_per_tick: f64| {
-        let mut view = pane_on("BTCUSDT");
+        let mut view = print_pane_on("BTCUSDT");
         view.set_projection_demand(true);
         let before = view.config.clone();
         view.config.volume_dots.enabled = dots;
@@ -945,6 +1042,7 @@ fn volume_dots_leave_the_live_strip_totals_alone() {
                 None,
                 (98.0, 102.0),
                 Some(geometry.clone()),
+                &mut (),
             )
         };
         project(&mut view);
@@ -958,7 +1056,7 @@ fn volume_dots_leave_the_live_strip_totals_alone() {
         );
         (rows, frame.projection.volume_dots, tick)
     };
-    let dot_px = 2.0 * f64::from(pane_on("BTCUSDT").config.bubbles.max_radius);
+    let dot_px = 2.0 * f64::from(print_pane_on("BTCUSDT").config.bubbles.max_radius);
     // One tick taller than a dot: one-tick levels.
     let (off, off_dots, tick) = strip(false, dot_px * 2.0);
     let (on, on_dots, _) = strip(true, dot_px * 2.0);
@@ -1007,7 +1105,7 @@ fn volume_dots_leave_the_live_strip_totals_alone() {
 /// window.
 #[test]
 fn volume_dots_draw_a_fixed_tape() {
-    let mut view = pane_on("BTCUSDT");
+    let mut view = print_pane_on("BTCUSDT");
     let short = [bar(0, 1_000), bar(1_000, 2_000)];
     let long = [bar(0, 60_000), bar(60_000, 120_000)];
     let (off_short, off_long) = (
@@ -1071,6 +1169,7 @@ fn a_candle_price_refit_never_touches_the_config() {
                 height_px: 400.0,
                 lane_bars: vec![(1_000, 200_000), (200_000, 401_000)],
             }),
+            &mut (),
         );
         view.flush_for_test();
         assert_eq!(view.config, settled, "a refit to {price_range:?}");
@@ -1090,6 +1189,7 @@ fn disabling_capture_drops_the_published_frame() {
         None,
         (98.0, 102.0),
         None,
+        &mut (),
     );
     view.flush_for_test();
     assert!(
@@ -1099,7 +1199,8 @@ fn disabling_capture_drops_the_published_frame() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_some()
     );
@@ -1111,7 +1212,7 @@ fn disabling_capture_drops_the_published_frame() {
     view.set_enabled(false, 11);
     view.flush_for_test();
     assert!(
-        view.lane_bubbles_enabled(),
+        view.cached_config().lane_aggressions_visible(),
         "the tape was never asked to stop"
     );
     assert!(
@@ -1121,7 +1222,8 @@ fn disabling_capture_drops_the_published_frame() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_some()
     );
@@ -1135,7 +1237,8 @@ fn disabling_capture_drops_the_published_frame() {
             true,
             None,
             (98.0, 102.0),
-            None
+            None,
+            &mut ()
         )
         .is_none()
     );
@@ -1220,4 +1323,167 @@ fn a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down() {
         view.cached_config().live_lane.market_held(),
         "the new market's own closed spell folds"
     );
+}
+
+/// A reopened chart's backfill is the day so far: every print of it becomes a bubble, and the
+/// default retention keeps a whole B3 futures day (09:00 to 18:25).
+#[test]
+fn a_whole_day_of_history_reaches_the_bubbles_and_stays() {
+    let mut view = pane_on("WINZ26");
+    view.switch_layer(OrderflowSwitch::Bubbles, true);
+    let minutes = 9 * 60 + 25;
+    let day: Vec<Trade> = (0..=minutes)
+        .map(|minute| Trade {
+            agg_id: minute,
+            timestamp_ms: i64::try_from(minute).expect("fits") * 60_000,
+            price: Decimal::from(131_500),
+            quantity: Decimal::ONE,
+            side: quantick_engine::Side::Buy,
+        })
+        .collect();
+    view.record_history(&day);
+    view.record_history(&[]);
+    view.flush_for_test();
+    assert_eq!(view.health().aggression_count, day.len());
+}
+
+/// The heatmap lamp reads the switch, not the capture. While capture is off
+/// (the first seconds of every launch, or a source with no book) the map is
+/// rightly undrawn, but a lamp that read that would show dark, and a trader
+/// pressing a dark button switches off the layer they were reaching for.
+#[test]
+fn the_depth_switch_reads_on_while_capture_is_off() {
+    let quantick_layers::LayerSource::Orderflow(lamp) =
+        quantick_layers::ChartLayer::Heatmap.0.source
+    else {
+        panic!("the heatmap lamp reads an order-flow switch");
+    };
+    assert_eq!(lamp, OrderflowSwitch::Depth);
+    let mut view = pane_on("BTCUSDT");
+    view.config.enabled = true;
+    view.switch_layer(OrderflowSwitch::Depth, true);
+    view.set_enabled(false, 0);
+    assert!(
+        !view.depth_visible(),
+        "the renderer is right to draw nothing; this test is about the lamp"
+    );
+    assert!(view.cached_config().show_depth, "the switch itself is on");
+    assert!(
+        quantick_chart::orderflow_layers::switch_on(&view.config, lamp),
+        "the lamp reads the switch, so it stays lit while capture catches up"
+    );
+    view.switch_layer(OrderflowSwitch::Depth, false);
+    assert!(
+        !quantick_chart::orderflow_layers::switch_on(&view.config, lamp),
+        "switched off is the only way it darkens"
+    );
+}
+
+/// Bubbles are a display choice: switching them leaves a running capture
+/// alone, and hiding the book leaves the bubbles on.
+#[test]
+fn the_bubble_and_book_switches_leave_capture_and_each_other_alone() {
+    let mut view = pane_on("BTCUSDT");
+    view.config.enabled = true;
+    view.switch_layer(OrderflowSwitch::Depth, true);
+    view.switch_layer(OrderflowSwitch::Bubbles, true);
+    for on in [false, true] {
+        view.switch_layer(OrderflowSwitch::Bubbles, on);
+        assert_eq!(view.cached_config().show_aggressions, on);
+        assert!(view.enabled(), "bubbles {on}: capture keeps running");
+    }
+    view.switch_layer(OrderflowSwitch::Depth, false);
+    assert!(
+        view.cached_config().show_aggressions,
+        "hiding the book must not stop the bubbles"
+    );
+    assert!(view.enabled(), "and hiding it never stops its recorder");
+}
+
+/// The heat reads in the colours the trader chose, else in the profile the
+/// tab states, whatever profile a panel edit, a draft or a worn look carries:
+/// the book never flips to other cuts and back between frames.
+#[test]
+fn the_chosen_colours_outrank_the_profile_the_tab_states() {
+    use quantick_orderflow::HeatColours;
+    use quantick_orderflow::heat_profile::{BLUISH_HEAT_PROFILE, OWN_RAMP_HEAT_PROFILE};
+    let mut view = pane_on("BTCUSDT");
+    assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE, "the default");
+    view.set_heat_profile(OWN_RAMP_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, OWN_RAMP_HEAT_PROFILE);
+    view.edit_config_for_test(|config| {
+        config.show_depth = !config.show_depth;
+        config.heat_profile = BLUISH_HEAT_PROFILE;
+    });
+    assert_eq!(view.config.heat_profile, OWN_RAMP_HEAT_PROFILE);
+
+    assert!(view.edit_config(|config| config.heat_colours = Some(HeatColours::Bluish)));
+    assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE);
+    view.set_heat_profile(OWN_RAMP_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE, "his choice");
+
+    view.edit_panel(|panel| panel.reset_l2_visuals());
+    assert_eq!(view.config.heat_colours, None);
+    assert_eq!(view.config.heat_profile, OWN_RAMP_HEAT_PROFILE);
+}
+
+/// One pick in, one pick out: Black and white and back to the colours before
+/// leaves every other setting of the pane as it was.
+#[test]
+fn a_colour_picked_and_picked_back_changes_nothing_else() {
+    use quantick_orderflow::HeatColours;
+    let mut view = pane_on("BTCUSDT");
+    assert!(view.edit_config(|config| config.heat_colours = Some(HeatColours::Bluish)));
+    let before = view.config.clone();
+    assert!(view.edit_config(|config| config.heat_colours = Some(HeatColours::BlackAndWhite)));
+    let between = view.config.clone();
+    assert_eq!(between.heat_profile, HeatColours::BlackAndWhite.profile());
+    let other = quantick_orderflow::HeatmapConfig {
+        heat_colours: before.heat_colours,
+        heat_profile: before.heat_profile,
+        ..between
+    };
+    assert_eq!(other, before, "only the colours moved");
+    assert!(view.edit_config(|config| config.heat_colours = Some(HeatColours::Bluish)));
+    assert_eq!(view.config, before);
+}
+
+/// A new market keeps no heat of the last one: bars of the same timeframe
+/// share their opens, so a kept tile would land on the new market's bar.
+#[test]
+fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
+    use quantick_orderflow::kept_screen::PaintAsk;
+    use quantick_orderflow::projection::HeatTile;
+    use quantick_orderflow::{DisplayGrouping, EffectiveGrouping, HeatmapProjection};
+    use std::sync::Arc;
+
+    let mut view = pane_on("BTCUSDT");
+    let mut projection = HeatmapProjection::empty(
+        true,
+        EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, Decimal::from(100)),
+    );
+    projection.tiles = Arc::new(vec![HeatTile {
+        slot: (0.0, 0.5),
+        stretch: 1.0,
+        cells: Arc::default(),
+    }]);
+    let frame = Arc::new(VisibleOrderflow {
+        on_newest_bar: false,
+        opens: [0, 1_000].into(),
+        ..VisibleOrderflow::fixture(Arc::new(projection), 2)
+    });
+    let ask = || PaintAsk {
+        first_slot: 0,
+        opens: [0, 1_000],
+        bucket: Decimal::ONE,
+        axis: (0.0, 1.0),
+    };
+    let stays = |view: &mut OrderflowPane<TestThreads>| view.kept.open_paint(ask(), None).is_some();
+    view.kept.open_paint(ask(), Some(&frame));
+    assert!(
+        stays(&mut view),
+        "the bar stays while the worker owes a frame"
+    );
+    view.reset_for_symbol("NEXT");
+    assert!(!stays(&mut view), "nothing kept for the next market");
 }

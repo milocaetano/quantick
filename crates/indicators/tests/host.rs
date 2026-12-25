@@ -1,6 +1,7 @@
 //! Host behavior: rollback discipline, error isolation, catch-up, replace
 //! and rebuild — the §6 property tests of the plan, written against the
 //! public host API only.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::{Bar, BarBuilder as _, TickBarBuilder, fixture, golden as engine_golden};
 use quantick_indicators::{
@@ -249,6 +250,34 @@ fn replace_recomputes_the_full_history() {
         "EMA(2)",
         "descriptor follows the replacement"
     );
+}
+
+/// A newcomer that fails, over the history or on the forming bar, never
+/// takes the running instance's place; one that runs does.
+#[test]
+fn replace_if_sound_swaps_only_for_a_newcomer_that_runs() {
+    let (bars, partial) = bars_and_partial(5);
+    let partial = partial.expect("the fixture leaves a forming bar");
+    let mut host = IndicatorHost::new();
+    let id = host.add(Box::new(Ema::new(3, SourceId::Close)));
+    host.rebuild(&bars, Some(&partial));
+    let (column, preview) = (plot0(&host, id), host.preview(id).cloned());
+    for failing in [FailingAt::new(1), FailingAt::failing_preview()] {
+        let refused = host.replace_if_sound(id, Box::new(failing));
+        assert!(refused.is_err());
+        assert!(host.error(id).is_none());
+        assert!(same_column(&plot0(&host, id), &column));
+        assert_eq!(host.preview(id), preview.as_ref());
+    }
+    let newer = || Box::new(Ema::new(2, SourceId::Close));
+    assert_eq!(host.replace_if_sound(id, newer()), Ok(true));
+    let mut fresh = IndicatorHost::new();
+    let fresh_id = fresh.add(newer());
+    fresh.rebuild(&bars, Some(&partial));
+    assert!(same_column(&plot0(&host, id), &plot0(&fresh, fresh_id)));
+    assert_eq!(host.preview(id), fresh.preview(fresh_id));
+    host.remove(id);
+    assert_eq!(host.replace_if_sound(id, newer()), Ok(false), "unknown id");
 }
 
 #[test]
@@ -601,7 +630,7 @@ fn a_failing_instance_drops_out_of_the_ladder_without_taking_its_neighbour() {
 /// Paints the bars whose index is listed, and nothing else.
 ///
 /// Deliberately a **native** indicator with no script anywhere near it: the
-/// bar paint channel belongs to the [`Indicator`] contract, and a Pine-only
+/// bar paint channel belongs to the [`Indicator`] contract, and a script-only
 /// feature that merely looked like a port would pass every other test here.
 struct Painter {
     descriptor: IndicatorDescriptor,

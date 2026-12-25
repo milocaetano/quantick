@@ -24,7 +24,7 @@ const STRIP: FlowRect = FlowRect {
 const OPEN_MS: i64 = 1_700_000_000_000;
 
 fn scale() -> PriceScale {
-    PriceScale::from_range(100.0, 200.0, CHART.top, CHART.bottom)
+    PriceScale::from_range(100.0, 200.0, CHART.top, CHART.bottom).with_decimals(2)
 }
 
 fn bar(interval_ms: Option<i64>) -> PointerBar {
@@ -143,6 +143,16 @@ fn the_price_mark_ticks_out_of_the_gutter_into_its_tag() {
             "segment 400,50 405,50 w1 TextPrimary*1",
             "rect 403,43.5 442,56.5 r2 #e2e2e2ff",
             "text \"175.00\" 406,44.5 TopLeft ChartAxis@11 #202020ff",
+        ],
+    );
+    // Beside a closed gutter: the chip alone, ending at the strip.
+    let closed = scale().with_tag_room(-60.0);
+    let hit = readout(Some([120.0, 50.0]), CHART, &closed, None).expect("over the chart");
+    assert_golden(
+        &price_mark(400.0, &hit, &dark, &FixedMeasure),
+        &[
+            "plate 361,43.5 400,56.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1 #d2dae2ff",
+            "text \"175.00\" 364,44.5 TopLeft ChartAxis@11 #d2dae2ff",
         ],
     );
 }

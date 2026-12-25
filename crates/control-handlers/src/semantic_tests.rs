@@ -1,9 +1,10 @@
 //! The frame emitter over a fake source: the first frame records nothing,
 //! and every later frame records only what changed, in the journal's words.
 
-use crate::wire::interaction::SelectionSnapshot;
 use quantick_chart::indicator_views::IndicatorViews;
-use quantick_control_host::wire::{PaneSideDto, available};
+use quantick_control::annotation::PaneSideDto;
+use quantick_control::wire::available;
+use quantick_control_wire::interaction::SelectionSnapshot;
 use quantick_drawings::{DrawingTool, Drawings};
 use serde_json::{Value, json};
 
@@ -120,6 +121,7 @@ impl SemanticSource for Source {
             focused_pane_side: quantick_chart_interaction::pane::PaneSide::Flow,
             drawing: self.drawing,
             paper_trade_row: None,
+            journaled_trade: None,
         }
     }
     fn selection_snapshot(&self) -> SelectionSnapshot {
@@ -129,6 +131,7 @@ impl SemanticSource for Source {
             focused_pane_side: PaneSideDto::Flow,
             drawing: None,
             paper_trade_row: None,
+            journaled_trade: None,
             event_row: available(),
         }
     }
@@ -142,22 +145,21 @@ impl SemanticSource for Source {
     }
 }
 
-#[derive(Default)]
-struct Journal(Vec<(String, Value)>);
-
-impl SemanticJournal for Journal {
-    fn record_observed(&mut self, _module: &str, kind: &str, payload: Value, now: i64) {
-        assert_eq!(now, 1_700_000_000_000, "the frame's clock, handed in");
-        self.0.push((kind.to_owned(), payload));
-    }
-}
-
 const NOW: i64 = 1_700_000_000_000;
 
 fn frame(baseline: &mut SemanticBaseline, source: &Source) -> Vec<(String, Value)> {
-    let mut journal = Journal::default();
+    let (mut journal, _ticks) = EventJournal::new();
     baseline.emit(source, &mut journal, NOW);
-    journal.0
+    let slice = journal.read(1, usize::MAX, usize::MAX);
+    let recorded = slice.events.into_iter().map(|event| {
+        assert_eq!(
+            event.recorded_at_unix_ms, NOW,
+            "the frame's clock, handed in"
+        );
+        assert_eq!(event.actor, None, "observed, not caused");
+        (event.kind.as_str().to_owned(), event.payload)
+    });
+    recorded.collect()
 }
 
 #[test]
@@ -361,4 +363,60 @@ fn every_rename_records_an_edit_and_says_only_whether_the_name_was_typed() {
         1,
         "a typed name to another typed name is an edit"
     );
+}
+
+/// An indicator the worker rebuilt into a slot is attached once; a mark
+/// placed already named is created once, and locking it is one edit that
+/// says it was named; no payload carries the name.
+#[test]
+fn attaching_an_indicator_and_placing_a_mark_record_each_once() {
+    use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing};
+    use quantick_indicators::IndicatorDescriptor;
+    const NAME: &str = "CANARY_JOURNAL_secret note";
+    let mut source = Source::new(vec![Tab::new(1, "WIN")]);
+    let mut baseline = SemanticBaseline::capture(&source);
+    let kinds = |events: &[(String, Value)]| -> Vec<String> {
+        assert!(
+            events
+                .iter()
+                .all(|(_, payload)| !payload.to_string().contains(NAME)),
+            "never the name"
+        );
+        events.iter().map(|(kind, _)| kind.clone()).collect()
+    };
+
+    let indicators = &mut source.tabs[0].panes[0].indicators;
+    let slot = indicators.allocate_slot("native.cvd");
+    let descriptor = IndicatorDescriptor {
+        title: "CVD".to_owned(),
+        short_title: None,
+        overlay: false,
+        plots: Vec::new(),
+        fills: Vec::new(),
+        inputs: Vec::new(),
+    };
+    indicators.apply(crate::test_support::rebuilt(slot, descriptor, Vec::new()));
+    let events = frame(&mut baseline, &source);
+    assert_eq!(kinds(&events), ["analysis.indicator.attached"]);
+
+    let drawings = &mut source.tabs[0].panes[0].drawings;
+    let tool = DRAWING_TOOLS
+        .into_iter()
+        .find(|tool| tool.id() == "horizontal-line")
+        .unwrap();
+    let point = ChartPoint::at_time(3.0, 100.0, Some(NOW));
+    assert!(
+        drawings.place_with(tool, &DrawingBand::Price, point, |tool| {
+            NewDrawing::explicit(DrawingStyle::default(), tool.default_payload())
+        })
+    );
+    drawings.rename_at(0, NAME);
+    let events = frame(&mut baseline, &source);
+    assert_eq!(kinds(&events), ["analysis.drawing.created"]);
+
+    source.tabs[0].panes[0].drawings.set_locked_at(0, true);
+    let events = frame(&mut baseline, &source);
+    assert_eq!(kinds(&events), ["analysis.drawing.edited"]);
+    assert_eq!(events[0].1["user_label_present"], json!(true), "named");
+    assert!(frame(&mut baseline, &source).is_empty(), "then quiet");
 }

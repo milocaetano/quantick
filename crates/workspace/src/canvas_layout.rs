@@ -62,13 +62,13 @@ impl PaneIdAllocator {
 }
 
 pub use crate::canvas::{
-    CANVAS_DIVIDER_PX, COLLAPSE_AT_PX, COLLAPSED_HIT_PX, COLLAPSED_PANE_WIDTH_PX, LAYOUT_PRESETS,
-    LayoutPreset, MAX_CANVAS_PANES, MIN_PANE_WIDTH_PX, PaneKind, PresetGroup, preset,
+    CANVAS_DIVIDER_PX, COLLAPSE_AT_PX, COLLAPSED_HIT_PX, LAYOUT_PRESETS, LayoutPreset,
+    MAX_CANVAS_PANES, MIN_PANE_WIDTH_PX, PaneKind, PresetGroup, preset,
 };
 
-/// The layout strip's height under each chart, in pixels: one text line, its
-/// padding, and a floating horizontal scrollbar when the pane cannot hold the
-/// whole catalogue. A context resize keeps it clear.
+/// The open layout strip's height over a chart's foot, in pixels: one text
+/// line, its padding, and a floating horizontal scrollbar when the pane cannot
+/// hold the whole catalogue.
 pub const STRIP_HEIGHT: f32 = 28.0;
 
 pub mod column;
@@ -87,7 +87,7 @@ pub use named::{CanvasLayout, lay_recipe_canvas, recipe_canvas};
 pub use split::{Span, Split, split};
 pub use stack::{
     ContextPairResult, ContextResizeError, ContextStack, ResizeContextPair, StackFrame, on_stack,
-    stack_collapsed,
+    stack_collapsed, stack_rails,
 };
 
 /// Most context panes one tab may stack beside the flow pane.
@@ -137,8 +137,8 @@ pub enum PaneWidth {
     Auto,
     /// The trader dragged a divider to this share of the canvas.
     Manual(f32),
-    /// Collapsed by hand. Takes [`COLLAPSED_PANE_WIDTH_PX`] however much room
-    /// there is, and springs back to `restore` when it is expanded — so a
+    /// Collapsed by hand. Takes no room, its handle standing on the
+    /// neighbours' divider ([`crate::canvas::Rail`]), and springs back to `restore` when it is expanded — so a
     /// pane returns to the width it had rather than to a default that would
     /// silently discard the trader's own sizing.
     Collapsed { restore: f32 },
@@ -152,42 +152,19 @@ impl PaneWidth {
     }
 }
 
-/// What the dividers around the pane at `index` will take out of its share.
-///
-/// A pane's share buys the span between two divider *centres*, and each
-/// divider is painted half inside each neighbour. An interior pane therefore
-/// pays a full divider, an edge pane half of one. A collapsed pane has to buy
-/// that back, or its rail would come out narrower than the grip it carries.
-fn divider_cost_px(index: usize, count: usize) -> f32 {
-    let half = CANVAS_DIVIDER_PX / 2.0;
-    let before = if index > 0 { half } else { 0.0 };
-    let after = if index + 1 < count { half } else { 0.0 };
-    before + after
-}
-
 /// Resolve `widths` into the share of `total_px` each pane asks for.
 ///
 /// `shares` holds one slot per entry of `widths`, so a per-frame caller decides
-/// where they live. Shares sum to one. Collapsed panes are converted to the share their rail
-/// costs, `Auto` panes divide what is left evenly, and `Manual` panes keep
+/// where they live. Shares sum to one. Collapsed panes get none, `Auto` panes divide what is left evenly, and `Manual` panes keep
 /// what they were dragged to.
 pub fn resolve_shares(widths: &[PaneWidth], total_px: f32, shares: &mut [f32]) {
-    let count = widths.len();
-    let collapsed_share = |index: usize| {
-        if total_px > 0.0 {
-            (COLLAPSED_PANE_WIDTH_PX + divider_cost_px(index, count)) / total_px
-        } else {
-            0.0
-        }
-    };
-
     // Pass one: the panes that named a size get served first, exactly as
     // `indicators::split_panes` serves explicit heights before automatic ones.
     let mut claimed = 0.0_f32;
     let mut auto_count = 0_usize;
-    for (index, width) in widths.iter().enumerate() {
+    for width in widths {
         match *width {
-            PaneWidth::Collapsed { .. } => claimed += collapsed_share(index),
+            PaneWidth::Collapsed { .. } => {}
             PaneWidth::Manual(share) => claimed += share.clamp(0.0, 1.0),
             PaneWidth::Auto => auto_count += 1,
         }
@@ -201,7 +178,7 @@ pub fn resolve_shares(widths: &[PaneWidth], total_px: f32, shares: &mut [f32]) {
     };
     for (index, width) in widths.iter().enumerate() {
         shares[index] = match *width {
-            PaneWidth::Collapsed { .. } => collapsed_share(index),
+            PaneWidth::Collapsed { .. } => 0.0,
             PaneWidth::Manual(share) => share.clamp(0.0, 1.0),
             PaneWidth::Auto => auto_share,
         };
@@ -230,8 +207,7 @@ pub fn resolve_shares(widths: &[PaneWidth], total_px: f32, shares: &mut [f32]) {
 /// Skipped entirely when the row cannot afford every pane its floor: a window
 /// dragged narrower than its panes need is a real state, and the honest answer
 /// is thin panes rather than a layout that overflows the canvas it was given.
-/// Collapsed panes are never raised — a rail is a deliberate width, not a pane
-/// that lost an argument with the arithmetic.
+/// Collapsed panes are never raised: no width is what their fold asked for.
 fn apply_min_width(shares: &mut [f32], widths: &[PaneWidth], total_px: f32) {
     if total_px <= 0.0 || shares.len() < 2 {
         return;
@@ -239,16 +215,8 @@ fn apply_min_width(shares: &mut [f32], widths: &[PaneWidth], total_px: f32) {
     let floor = MIN_PANE_WIDTH_PX / total_px;
     let open = |index: usize| !widths[index].is_collapsed();
 
-    let mut committed = 0.0_f32;
-    let mut open_count = 0_usize;
-    for (index, share) in shares.iter().enumerate() {
-        if open(index) {
-            open_count += 1;
-        } else {
-            committed += *share;
-        }
-    }
-    if open_count == 0 || committed + floor * open_count as f32 > 1.0 {
+    let open_count = (0..shares.len()).filter(|index| open(*index)).count();
+    if open_count == 0 || floor * open_count as f32 > 1.0 {
         return;
     }
 

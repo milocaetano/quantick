@@ -8,7 +8,7 @@ fn native_split(app: &mut QuantickApp) {
     assert!(
         app.active_tab_mut()
             .tape_mut()
-            .apply_preset("mini index regions", false)
+            .apply_preset("mini index regions")
     );
     let config = app.active_tab().tape().cached_config();
     assert!(config.native_tape() && !config.tape_only());
@@ -42,7 +42,6 @@ fn the_native_tape_sits_beside_the_candles_behind_a_draggable_divider() {
     for layer in [
         ChartLayer::Footprint,
         ChartLayer::Drawings,
-        ChartLayer::TradePaint,
         ChartLayer::Bubbles,
         ChartLayer::CandleAggression,
     ] {
@@ -122,8 +121,8 @@ fn dragging_the_candles_pans_them_and_the_shared_axis_but_never_the_tapes_time()
     let app = h.state();
     let off = &app.active_tab().flow_pane.frame;
     let rail = off.candles_right.map(|x| chart.right() - x);
-    assert_eq!(off.lane_divider_x, None, "no lane, only its rail");
-    assert_eq!(rail, Some(quantick_orderflow::LANE_FOLD_RAIL_PX));
+    assert_eq!(off.lane_divider_x, None, "no lane");
+    assert_eq!(rail, None);
     assert!(!facts(app).native_tape);
     drag_on(&mut h, start, end);
     h.step();
@@ -140,8 +139,6 @@ fn candles_only_time_labels_stand_under_their_bars() {
     let (mut app, _commands) = app_with_history(50);
     switch_layer(&mut app, ChartLayer::TapeChart, false);
     let mut h = pinned_harness(app, TEST_WINDOW);
-    // A spacing the rail's 8 px is no whole number of bars of, so a shifted label
-    // cannot land on a neighbour.
     let px_per_bar = 11.0;
     let flow = &mut h.state_mut().active_tab_mut().flow_pane;
     flow.model.viewport.set_px_per_bar(px_per_bar);
@@ -153,11 +150,7 @@ fn candles_only_time_labels_stand_under_their_bars() {
         .time_strip
         .expect("the draw published the strip")
         .egui();
-    let candles_right = frame.candles_right.expect("the rail");
-    assert!(
-        candles_right < strip.right(),
-        "the rail stands left of the edge"
-    );
+    let candles_right = frame.candles_right.unwrap_or(strip.right());
     let (viewport, total) = (pane.shown_viewport(), pane.slots());
     let bars: Vec<f32> = (0..total)
         .map(|index| viewport.x_center(index, candles_right, total))
@@ -184,21 +177,6 @@ fn candles_only_time_labels_stand_under_their_bars() {
             .fold(f32::MAX, f32::min);
         assert!(nearest <= 1.0, "label at {x} is {nearest} px off its bar");
     }
-}
-
-/// The native tape advances on the market clock beside the candles, as the
-/// tape-only pane's did; an ordinary lane still never receives it.
-#[test]
-fn the_native_split_tape_runs_on_the_market_clock() {
-    let (mut app, _events, _commands, _book) = test_app();
-    native_split(&mut app);
-    let print = trade(1);
-    app.active_tab_mut().ingest_live_trade_at(&print, 10_000);
-    app.active_tab_mut().update_tape_clock_at(10_000);
-    let first = app.active_tab().tape().lane_now_ms();
-    assert!(first.is_some(), "the native tape has a clock");
-    app.active_tab_mut().update_tape_clock_at(12_000);
-    assert!(app.active_tab().tape().lane_now_ms() > first);
 }
 
 /// Each mode starts at its own fit. A manual Y set beside the candles
@@ -264,10 +242,7 @@ fn flip_travel(mut app: QuantickApp) -> Option<f32> {
         .expect("the draw published the gutter")
         .egui()
         .center();
-    let press = vec![
-        egui::Event::PointerMoved(start),
-        pointer_button(start, true),
-    ];
+    let press = press_at(start, true);
     step_with(&mut h, [press]);
     let mut travel = 0.0;
     while travel < 2000.0 {

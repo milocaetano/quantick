@@ -23,4 +23,4 @@ pub fn forced_from_env() -> Option<ForcedStall> {
 }
 
 #[cfg(any(test, feature = "harness"))]
-crate::hooks::declare_hooks!["QUANTICK_FEED_STALL"];
+quantick_operability::declare_hooks!["QUANTICK_FEED_STALL"];

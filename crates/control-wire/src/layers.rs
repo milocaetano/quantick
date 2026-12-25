@@ -5,6 +5,7 @@ use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 
 use schemars::JsonSchema;
 
+use crate::command::{CommandId, Invoke};
 use crate::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_control::registry::IdempotencyPolicy::Optional;
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,7 @@ pub const SET_VISIBILITY: Spec = Spec {
     id: SET_VISIBILITY_CAPABILITY_ID,
     module: MODULE_ID,
     title: "Set chart layer visibility",
-    description: "Sets an existing registered display switch on a stable pane ID through the same operation as the menu; grid affects only the addressed pane. A switch whose persistence is orderflow_preset belongs to the asset the pane shows and is saved only while that asset's save switch is on (orderflow.bubbles asset.save_changes); chart_layers switches are saved for every market.",
+    description: "Sets an existing registered display switch on a stable pane ID through the same operation as the menu; grid affects only the addressed pane. A switch whose persistence is orderflow_preset belongs to the asset the pane shows and is saved only while that asset's save switch is on (orderflow.bubbles asset.save_changes); a chart_layers switch made on the Default workspace is what every chart opens with, and on any other workspace is that workspace's edit, except the drawings switch, saved for every chart.",
     permissions: LAYOUT_PERMISSIONS,
     stale_input_safety: Some(
         "Stable tab and pane IDs are resolved before mutation; a stale requested visibility affects display only, and the result names its actual scope.",
@@ -26,6 +27,9 @@ pub const SET_VISIBILITY: Spec = Spec {
 };
 
 pub const SET_VISIBILITY_CAPABILITY_ID: &str = "layers.visibility.set";
+/// `layers.visibility.set` by name, with the input it decodes.
+pub const SET_VISIBILITY_COMMAND: CommandId<SetVisibilityInput> =
+    CommandId::new(SET_VISIBILITY_CAPABILITY_ID);
 
 pub const EVENT_KIND: &str = "layers.visibility.set";
 
@@ -43,6 +47,23 @@ pub struct SetVisibilityInput {
     #[schemars(length(min = 1, max = quantick_layers::MAX_LAYER_ID_BYTES))]
     pub layer_id: String,
     pub visible: bool,
+}
+
+/// The `layers.visibility.set` call that switches `layer` of pane `pane_id` on
+/// tab `tab_id` to `visible`.
+#[must_use]
+pub fn layer_call(
+    (tab_id, pane_id): (u64, u64),
+    layer: quantick_layers::ChartLayer,
+    visible: bool,
+) -> Invoke {
+    let input = SetVisibilityInput {
+        tab_id: WireU64::new(tab_id),
+        pane_id: WireU64::new(pane_id),
+        layer_id: layer.id().to_owned(),
+        visible,
+    };
+    Invoke::new(SET_VISIBILITY_COMMAND, &input)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]

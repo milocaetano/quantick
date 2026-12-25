@@ -2,9 +2,9 @@
 //!
 //! Which backend streams a feed, what that backend can and cannot report, and
 //! how the MetaTrader listener is addressed. These types describe the adapters
-//! in `quantick-feed`, which re-exports them; they are declared here, below
-//! it, so the cockpit's config document (`quantick-stores`) reads them without
-//! linking the runtimes and venues the feed host owns.
+//! in `quantick-feed`; they are declared here, below it, so the cockpit's
+//! config document (`quantick-stores`) reads them without linking the
+//! runtimes and venues the feed host owns.
 
 use std::collections::BTreeMap;
 
@@ -13,8 +13,12 @@ use serde::Deserialize;
 use crate::error::SourceError;
 
 mod broker;
+mod broker_symbols;
 
-pub use broker::{BrokerSettings, MAX_DEVIATION_POINTS, MetaTraderBrokerSettings};
+pub use broker::{
+    BrokerSettings, MAX_DEVIATION_POINTS, MetaTraderBrokerSettings, PluginVenueSettings, VenueGrant,
+};
+pub use broker_symbols::{MapRefusal, Mapped, SymbolMap};
 
 /// Which backend streams a feed. This is the one place a config string is mapped
 /// to a code path; adding a provider means adding a variant here and a matching
@@ -415,17 +419,6 @@ impl FeedCapabilities {
             ohlcv_aggressor_split: false,
             native_candle_intervals: false,
             order_routing: false,
-        }
-    }
-
-    /// The generation of the answer to a candle request at
-    /// `base_interval_ms`: days for a day or longer, minutes otherwise.
-    #[must_use]
-    pub fn ohlcv_generation_for(&self, base_interval_ms: i64) -> u64 {
-        if base_interval_ms >= quantick_engine::time_bucket::DAY_MS {
-            self.ohlcv_daily_generation
-        } else {
-            self.ohlcv_generation
         }
     }
 }

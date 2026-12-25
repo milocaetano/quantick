@@ -40,12 +40,12 @@
 //! snapshot.
 
 use crate::scene::{CONTROLS_SCOPE_ID as SCENE_CONTROLS_SCOPE_ID, SceneSnapshot};
+use quantick_control::wire::wire_usize;
 use quantick_control_host::authority::EVIDENCE_PERMISSION_ID;
 use quantick_control_host::events::read_page;
 use quantick_control_host::journal::{EventJournal, EventPage};
 use quantick_control_host::projection::{SerializedSnapshotCapture, SnapshotCapture};
 use quantick_control_host::system::SystemSnapshot;
-use quantick_control_host::wire::{known_error, wire_usize};
 use quantick_stores::config::{
     AppConfig, DeclaredLayout, FeedConfig, Mt5SideSource, ProviderKind, split_host_port,
 };
@@ -56,7 +56,9 @@ use quantick_control::{
     canonical::{Sha256Digest, canonical_json},
     cursor::{EventCursor, PageCursor},
     error::{ControlError, codes},
-    id::{EvidenceId, InstanceId, PermissionId, ProcessNonce, ResourceId, SnapshotScopeId},
+    id::{
+        EvidenceId, InstanceId, PermissionId, ProcessNonce, ResourceId, SnapshotScopeId, static_id,
+    },
     limits::{
         CONTROL_DEFAULT_PAGE_ITEMS, CONTROL_EVIDENCE_CHUNK_BYTES,
         CONTROL_EVIDENCE_MAX_BUNDLE_BYTES, CONTROL_MAX_SNAPSHOT_SCOPES, CONTROL_SCENE_MAX_CONTROLS,
@@ -570,7 +572,7 @@ impl EvidenceCapture {
     /// answered with an identifier nothing can read.
     pub fn into_manifest(self) -> Result<(EvidenceManifest, WireU64), ControlError> {
         let snapshot = self.snapshot.into_serialized().map_err(|error| {
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 format!("the evidence capture could not be serialized: {error}"),
                 false,
@@ -591,9 +593,8 @@ impl EvidenceCapture {
         // deserialized straight out of the value the capture already built.
         let scene = match snapshot
             .scopes
-            .get(&crate::held::static_id(SnapshotScopeId::new(
-                SCENE_CONTROLS_SCOPE_ID,
-            ))) {
+            .get(&static_id(SnapshotScopeId::new(SCENE_CONTROLS_SCOPE_ID)))
+        {
             None => {
                 gaps.push(region_gap("scene_scope_not_captured"));
                 None
@@ -756,7 +757,7 @@ impl EvidenceCapture {
 /// about to be chunked give for free.
 pub fn canonical_bytes(document: &EvidenceDocument) -> Result<Vec<u8>, ControlError> {
     let value = serde_json::to_value(document).map_err(|error| {
-        known_error(
+        ControlError::known(
             codes::CAPABILITY_UNAVAILABLE,
             format!("the evidence bundle could not be encoded: {error}"),
             false,
@@ -765,7 +766,7 @@ pub fn canonical_bytes(document: &EvidenceDocument) -> Result<Vec<u8>, ControlEr
     canonical_json(&value)
         .map(String::into_bytes)
         .map_err(|error| {
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 format!("the evidence bundle is not canonicalizable: {error}"),
                 false,
@@ -1101,7 +1102,7 @@ pub fn source_scopes<'a>(
 }
 
 pub fn permission(id: &'static str) -> PermissionId {
-    crate::held::static_id(PermissionId::new(id))
+    static_id(PermissionId::new(id))
 }
 
 #[cfg(test)]

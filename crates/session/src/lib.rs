@@ -1,7 +1,3 @@
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
 //! One tab's session core: every decision a tab makes about reaching back,
 //! behind one command bus.
 //!
@@ -59,11 +55,13 @@ pub mod switch_prompt;
 pub mod tab;
 pub mod tab_chip;
 pub mod tab_core;
+pub mod tab_layers;
 pub mod tab_quote;
 pub mod tab_shell;
 pub mod trade_scene;
 mod venue;
 mod view;
+pub mod window_act;
 pub mod workspace_menu;
 
 use std::collections::VecDeque;
@@ -646,7 +644,9 @@ impl TabSession {
                 self.paging.poll(step);
             }
             Act::PaneAdded { tab_id } => {
-                self.paging.count_copies(step.tab.panes.len());
+                // A pane's copy of the tape counts against a running
+                // campaign's memory ceiling.
+                self.paging.run.set_tape_copies(step.tab.panes.len());
                 return self.apply_candles(Act::PaneAdded { tab_id }, step);
             }
             Act::PollCandles { .. }
@@ -746,7 +746,7 @@ impl TabSession {
     #[must_use]
     pub fn snapshot(&self) -> SessionSnapshot {
         SessionSnapshot {
-            run: self.paging.status(),
+            run: self.paging.run.status(),
             main_reach: self.paging.main_reach(),
             last_press: self.paging.last_press,
             last_cancel: self.paging.last_cancel,
@@ -775,7 +775,7 @@ impl TabSession {
     /// Where this tab's run stands.
     #[must_use]
     pub fn history_status(&self) -> RunStatus {
-        self.paging.status()
+        self.paging.run.status()
     }
 
     /// What the main click would load.
@@ -812,7 +812,7 @@ impl TabSession {
     /// Whether a run is paging. Read by the toolbar and the control plane.
     #[must_use]
     pub const fn history_reach_running(&self) -> bool {
-        self.paging.holds_pages()
+        self.paging.run.holds_pages()
     }
 
     /// Whether a page that landed under a reconnect's resume floor is the
@@ -832,7 +832,7 @@ impl TabSession {
     /// Whether a page request is out, perhaps from a run since cancelled.
     #[must_use]
     pub const fn awaiting_reply(&self) -> bool {
-        self.paging.awaiting_reply()
+        self.paging.run.awaiting_reply()
     }
 
     /// This frame's History button facts, as last mirrored.
@@ -844,7 +844,7 @@ impl TabSession {
     /// The pane copies the running campaign's memory ceiling counts.
     #[must_use]
     pub fn history_tape_copies(&self) -> Option<usize> {
-        self.paging.tape_copies()
+        self.paging.run.tape_copies()
     }
 
     /// How many venue candles this tab holds, at the base interval. Zero on a

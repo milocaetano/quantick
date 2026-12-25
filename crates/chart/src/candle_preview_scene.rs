@@ -12,6 +12,7 @@ use quantick_appearance::{ResolvedTheme, Token};
 
 use crate::candle_pixels::{CandleYs, lone_candle};
 use crate::candle_scene::pixel_prims;
+use crate::geometry::lerp;
 use crate::style::{ChartStyle, ResolvedCandlePaint};
 
 /// How tall the preview is, in points.
@@ -23,11 +24,6 @@ const BAND_ALPHAS: [u8; 4] = [36, 54, 78, 48];
 
 fn ink([r, g, b, a]: [u8; 4]) -> Ink {
     Ink::Rgba(rgba_unmultiplied(r, g, b, a))
-}
-
-/// The renderer's `lerp` across `[from, to]`.
-fn lerp(from: f32, to: f32, t: f32) -> f32 {
-    (1.0 - t) * from + t * to
 }
 
 /// The preview of `style` in `rect` (`[left, top, right, bottom]`), in

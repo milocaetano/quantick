@@ -2,39 +2,21 @@
 //! through the same sweep as the drawn instances.
 
 use crate::error::SessionError;
+use quantick_engine::test_support::dec;
 use quantick_engine::{Bar, Side};
+use quantick_indicators::javascript::fake::{BREAKS, FAKE_RUNTIME, POC_FLIP, STEADY};
 use quantick_strategy::Region;
 use quantick_strategy::runner::StrategyPort;
 use quantick_trading::{Command, EntryKind, Order, OrderId, OrderRole, VenueEvent};
 use rust_decimal::Decimal;
 
 use crate::script_strategies::{
-    OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, SignalAction, SignalOrder,
+    ArmSpec, OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, SignalAction, SignalOrder,
 };
 use crate::strategies::{DRAWING_REMOVED, LiveClose, Print, TabStrategies};
 use crate::strategies_tests::{DrawingId, RecordingPort};
 
 const PANE: u64 = 4;
-
-const RENKO_POC_FLIP: &str = include_str!("../../ui-egui/scripts/renko_poc_flip.pine");
-
-const BREAKS_ON_THE_THIRD_BAR: &str = "//@version=5\n\
-    indicator(\"breaks\")\n\
-    alertcondition(close > open, title=\"Buy now\")\n\
-    x = 0.0\n\
-    if bar_index == 2\n\
-    \x20   while x >= 0\n\
-    \x20       x := x + 1\n\
-    plot(x)\n";
-
-const ALWAYS_RINGS: &str = "//@version=5\n\
-    indicator(\"steady\")\n\
-    alertcondition(close > open, title=\"Long up\")\n\
-    plot(close)\n";
-
-fn dec(text: &str) -> Decimal {
-    text.parse().expect("fixture decimal")
-}
 
 fn close(index: i64, open: &str, close: &str, poc: Option<&str>) -> LiveClose {
     let (open, close) = (dec(open), dec(close));
@@ -66,11 +48,13 @@ fn arm_side(
         pane_id: PANE,
         script,
         source,
-        side,
-        place,
-        action: SignalAction::Alarm,
+        runtime: Some(&FAKE_RUNTIME),
+        spec: ArmSpec {
+            placement: place,
+            ..ArmSpec::alarm(side)
+        },
     };
-    strategies.arm_script(request, |_| warmup)
+    strategies.arm_script(request, || warmup)
 }
 
 fn arm(
@@ -81,7 +65,7 @@ fn arm(
     arm_side(strategies, script, Side::Buy, place, Vec::new())
 }
 
-const FLIP: (&str, &str) = ("renko_poc_flip.pine", RENKO_POC_FLIP);
+const FLIP: (&str, &str) = ("renko_poc_flip.js", POC_FLIP.source);
 
 /// Queue `closes` on the pane and sweep, the region of drawing 3 sitting
 /// around the flip's close; answers how many alarms rang.
@@ -106,7 +90,7 @@ fn sweep(
             |_, drawing, _| (drawing == DrawingId(3)).then_some((region, true)),
             |_| None,
         )
-        .alarms
+        .rings
         .len()
 }
 
@@ -153,8 +137,8 @@ fn a_footprint_warmup_rings_a_flip_on_the_first_live_brick() {
 #[test]
 fn a_failing_script_disarms_alone_and_its_sibling_keeps_ringing() {
     let mut strategies = TabStrategies::default();
-    let breaks = ("breaks.pine", BREAKS_ON_THE_THIRD_BAR);
-    let steady = ("steady.pine", ALWAYS_RINGS);
+    let breaks = ("breaks.js", BREAKS.source);
+    let steady = ("steady.js", STEADY.source);
     arm(&mut strategies, breaks, ScriptPlacement::Anywhere).expect("arms");
     arm(&mut strategies, steady, ScriptPlacement::Anywhere).expect("arms");
 
@@ -174,7 +158,7 @@ fn a_failing_script_disarms_alone_and_its_sibling_keeps_ringing() {
         .disarm_reason
         .as_deref()
         .expect("the failure disarmed it");
-    assert!(reason.starts_with("line 6: PINE_LOOP_BUDGET "), "{reason}");
+    assert!(reason.starts_with("JS_THROWN line 4: "), "{reason}");
     assert_eq!(readings[1].disarm_reason, None, "{:?}", readings[1]);
     assert_eq!(
         sweep(&mut strategies, &[up(3)], true),
@@ -184,28 +168,16 @@ fn a_failing_script_disarms_alone_and_its_sibling_keeps_ringing() {
 }
 
 #[test]
-fn arming_refuses_a_script_with_no_alert_and_a_side_no_title_names() {
+fn arming_refuses_a_pine_file_and_arms_nothing() {
     let mut strategies = TabStrategies::default();
-    let rsi = ("rsi.pine", include_str!("../../ui-egui/scripts/rsi.pine"));
-    let silent = arm(&mut strategies, rsi, ScriptPlacement::Anywhere);
-    assert!(
-        silent.is_err_and(|refusal| refusal.to_string().contains("`rsi.pine` cannot be armed")),
-        "an indicator with no alertcondition never rings"
-    );
-    let steady = ("steady.pine", ALWAYS_RINGS);
-    let sell = arm_side(
-        &mut strategies,
-        steady,
-        Side::Sell,
-        ScriptPlacement::Anywhere,
-        Vec::new(),
-    );
+    let rsi = ("rsi.pine", FLIP.1);
+    let refused = arm(&mut strategies, rsi, ScriptPlacement::Anywhere);
     assert_eq!(
-        sell,
-        Err(SessionError::arm(
-            "`steady.pine` cannot be armed to sell: none of its alert titles (`Long up`) \
-             names that side"
-        ))
+        refused,
+        Err(SessionError::arm(format!(
+            "`rsi.pine` cannot be armed: {}",
+            quantick_strategy::script::NOT_JAVASCRIPT
+        )))
     );
     assert!(strategies.script_readings().is_empty(), "nothing armed");
     assert!(!strategies.any_armed());
@@ -339,13 +311,15 @@ fn script_order_quantity_follows_its_setting() {
         };
         let request = ScriptArm {
             pane_id: PANE,
-            script: "steady.pine",
-            source: ALWAYS_RINGS,
-            side: Side::Buy,
-            place: ScriptPlacement::Anywhere,
-            action: SignalAction::Order(order),
+            script: "steady.js",
+            source: STEADY.source,
+            runtime: Some(&FAKE_RUNTIME),
+            spec: ArmSpec {
+                action: SignalAction::Order(order),
+                ..ArmSpec::alarm(Side::Buy)
+            },
         };
-        let reading = strategies.arm_script(request, |_| Vec::new());
+        let reading = strategies.arm_script(request, Vec::new);
         assert_eq!(
             reading.map(|reading| reading.action),
             Ok(SignalAction::Order(order))
@@ -393,15 +367,15 @@ fn a_ticket_order_holds_while_the_ticket_says_nothing() {
     };
     let request = ScriptArm {
         pane_id: PANE,
-        script: "steady.pine",
-        source: ALWAYS_RINGS,
-        side: Side::Buy,
-        place: ScriptPlacement::Anywhere,
-        action: SignalAction::Order(order),
+        script: "steady.js",
+        source: STEADY.source,
+        runtime: Some(&FAKE_RUNTIME),
+        spec: ArmSpec {
+            action: SignalAction::Order(order),
+            ..ArmSpec::alarm(Side::Buy)
+        },
     };
-    strategies
-        .arm_script(request, |_| Vec::new())
-        .expect("arms");
+    strategies.arm_script(request, Vec::new).expect("arms");
     let up = close(0, "100", "101", None);
     strategies.queue_closed(PANE, &up.bar, up.poc, up.slot, true);
     let mut account = Ticketed {
@@ -479,15 +453,16 @@ fn every_way_an_order_script_ends_sweeps_its_pending_entry() {
     ] {
         let request = ScriptArm {
             pane_id: PANE,
-            script: "steady.pine",
-            source: ALWAYS_RINGS,
-            side: Side::Buy,
-            place,
-            action: order,
+            script: "steady.js",
+            source: STEADY.source,
+            runtime: Some(&FAKE_RUNTIME),
+            spec: ArmSpec {
+                placement: place,
+                action: order,
+                ..ArmSpec::alarm(Side::Buy)
+            },
         };
-        strategies
-            .arm_script(request, |_| Vec::new())
-            .expect("arms");
+        strategies.arm_script(request, Vec::new).expect("arms");
     }
     let up = close(0, "100", "101", None);
     strategies.queue_closed(PANE, &up.bar, up.poc, up.slot, true);
@@ -542,17 +517,19 @@ fn an_order_with_no_size_or_a_negative_distance_is_refused() {
     for (quantity, stop) in [(Decimal::ZERO, Decimal::ONE), (Decimal::ONE, -Decimal::ONE)] {
         let request = ScriptArm {
             pane_id: PANE,
-            script: "steady.pine",
-            source: ALWAYS_RINGS,
-            side: Side::Buy,
-            place: ScriptPlacement::Anywhere,
-            action: SignalAction::Order(SignalOrder {
-                quantity: OrderQuantity::Fixed(quantity),
-                stop,
-                gain: Decimal::ONE,
-            }),
+            script: "steady.js",
+            source: STEADY.source,
+            runtime: Some(&FAKE_RUNTIME),
+            spec: ArmSpec {
+                action: SignalAction::Order(SignalOrder {
+                    quantity: OrderQuantity::Fixed(quantity),
+                    stop,
+                    gain: Decimal::ONE,
+                }),
+                ..ArmSpec::alarm(Side::Buy)
+            },
         };
-        let refused = strategies.arm_script(request, |_| Vec::new());
+        let refused = strategies.arm_script(request, Vec::new);
         assert!(refused.is_err(), "{quantity} / {stop}");
     }
     assert!(strategies.script_readings().is_empty());

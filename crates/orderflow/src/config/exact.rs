@@ -1,10 +1,9 @@
 //! Whether two configs are the same setting, field for field, without
 //! formatting either: floats and decimals compare by representation.
 use super::{
-    BubbleDisplayScale, BubbleRenderMode, BubbleSizeReference, BubbleStyle, ConsumptionMark,
-    DisplayGrouping, HeatmapConfig, HeatmapTheme, IntensityMode, LaneView, LaneWindow,
-    LiveLaneStyle, MarketHold, OldTapeFold, TickBubbleStyle, TickReferenceMode,
-    ViewportBubbleScale, VolumeDotStyle,
+    BubbleDisplayScale, BubbleRenderMode, BubbleSizeReference, BubbleStyle, DisplayGrouping,
+    HeatmapConfig, HeatmapTheme, IntensityMode, LaneView, LaneWindow, LiveLaneStyle, MarketHold,
+    OldTapeFold, TickBubbleStyle, TickReferenceMode, ViewportBubbleScale, VolumeDotStyle,
 };
 use rust_decimal::Decimal;
 
@@ -45,21 +44,36 @@ exact_by_eq!(
     super::theme::PaletteChoice,
     BubbleRenderMode,
     BubbleSizeReference,
-    ConsumptionMark,
     TickReferenceMode,
     MarketHold,
     OldTapeFold,
     LaneView,
+    crate::heat_profile::HeatProfile,
+    Option<super::HeatColours>,
 );
+
+/// The first field, in declaration order, two values differ in exactly.
+pub(crate) trait FirstDifference {
+    fn first_difference(&self, other: &Self) -> Option<&'static str>;
+}
 
 /// Every field by name: the destructuring has no `..`, so a field added to
 /// one of these structs does not compile until it is compared here too.
 macro_rules! exact_fields {
     ($($ty:ident { $($field:ident),+ $(,)? })+) => {$(
+        impl FirstDifference for $ty {
+            fn first_difference(&self, other: &Self) -> Option<&'static str> {
+                let $ty { $($field),+ } = self;
+                $(if !$field.exact(&other.$field) {
+                    return Some(stringify!($field));
+                })+
+                None
+            }
+        }
+
         impl Exact for $ty {
             fn exact(&self, other: &Self) -> bool {
-                let $ty { $($field),+ } = self;
-                $($field.exact(&other.$field))&&+
+                self.first_difference(other).is_none()
             }
         }
     )+};
@@ -73,25 +87,26 @@ exact_fields! {
         live_lane, show_depth, show_liquidity, show_buy_aggressions, show_sell_aggressions,
         show_aligned_depletion, show_unattributed_reductions, show_gaps,
         min_unattributed_reduction, min_unattributed_pull_share, liquidity_correlation_ms,
-        show_legend, show_status_badge, palette, max_history_runs, max_history_bytes,
+        show_legend, palette, max_history_runs, max_history_bytes,
         max_aggressions, max_visible_cells, max_aggression_primitives, intensity_mode,
+        // Last: a first difference here is the only one.
+        heat_profile, heat_colours, script_demand,
     }
     VolumeDotStyle {
         tick_bubbles, enabled, full_quantity, auto_full, ignore_opening_burst_in_scale,
     }
     TickBubbleStyle {
-        reference_quantity, reference_mode, viewport_scale, zoom_regions, peak_spheres,
-        max_radius, label_min_radius, opacity,
+        reference_quantity, reference_mode, viewport_scale, zoom_regions, max_radius,
+        label_min_radius, opacity,
     }
     ViewportBubbleScale { x_units_per_pixel, price_units_per_pixel }
     BubbleStyle {
         min_radius, max_radius, opacity, outline_width, halo_strength, detail_min_radius,
-        readable_min_radius, hollow_small_buys, render_mode, sphere_shading,
+        readable_min_radius, render_mode, sphere_shading,
         sphere_highlight, size_reference, size_reference_quantity, min_quantity,
-        side_offset, consumption_mark, front_width, front_length_scale, show_impact_ring,
-        impact_ring_width, trail_length, trail_opacity, show_quantity_labels,
+        side_offset, show_quantity_labels,
         show_trade_count, label_min_radius, buy_color, sell_color, front_color,
-        trail_color, label_color, viewport_scale, display_scale,
+        label_color, viewport_scale, display_scale,
     }
     BubbleDisplayScale { tape, candle }
     LiveLaneStyle {
@@ -143,8 +158,8 @@ impl Exact for IntensityMode {
     fn exact(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Fixed(maximum), Self::Fixed(other)) => maximum.exact(other),
-            (Self::VisibleP99, Self::VisibleP99) => true,
-            (Self::VisibleP99 | Self::Fixed(_), _) => false,
+            (Self::BookScale, Self::BookScale) => true,
+            (Self::BookScale | Self::Fixed(_), _) => false,
         }
     }
 }

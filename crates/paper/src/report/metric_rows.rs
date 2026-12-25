@@ -4,10 +4,12 @@
 //! denominator. Worded here, beside the report's arithmetic, so a test reads
 //! the window's tables without a window; the window only lays them out.
 
+use quantick_engine::civil::fmt_duration;
+use quantick_engine::display::display_decimal;
 use quantick_sim::{PerformanceReport, SideReport};
 use rust_decimal::Decimal;
 
-use crate::format::{fmt_duration_ms, fmt_points, fmt_signed_points};
+use crate::format::fmt_signed_points;
 
 /// One metric grid row: its label, its value and what it means.
 pub type MetricRow = (&'static str, String, &'static str);
@@ -19,12 +21,12 @@ pub type SideValue = Box<dyn Fn(&SideReport) -> String>;
 #[must_use]
 pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
     let blank = || "—".to_owned();
-    let pts = |value: Decimal| format!("{} pts", fmt_points(value));
+    let pts = |value: Decimal| format!("{} pts", display_decimal(value));
     let opt_pts = |value: Option<Decimal>| {
-        value.map_or_else(blank, |value| format!("{} pts", fmt_points(value)))
+        value.map_or_else(blank, |value| format!("{} pts", display_decimal(value)))
     };
-    let opt_plain = |value: Option<Decimal>| value.map_or_else(blank, fmt_points);
-    let duration = |value: Option<i64>| value.map_or_else(blank, fmt_duration_ms);
+    let opt_plain = |value: Option<Decimal>| value.map_or_else(blank, display_decimal);
+    let duration = |value: Option<i64>| value.map_or_else(blank, fmt_duration);
     let mut rows = Vec::new();
     let mut row = |label, value, explain| rows.push((label, value, explain));
     row(
@@ -40,7 +42,7 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
         format!(
             "{} / {} / {} pts",
             fmt_signed_points(report.gross_points()),
-            fmt_points(report.fees_points),
+            display_decimal(report.fees_points),
             fmt_signed_points(report.net_points)
         ),
         "points before fees, the commission paid on both sides, and what was kept; every other row reads trades after their fees",
@@ -64,8 +66,8 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
         "gross profit / loss",
         format!(
             "{} / {} pts",
-            fmt_points(report.gross_profit),
-            fmt_points(report.gross_loss)
+            display_decimal(report.gross_profit),
+            display_decimal(report.gross_loss)
         ),
         "winners' points and losers' magnitude, before netting",
     );
@@ -85,9 +87,9 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
     );
     row(
         "expectancy",
-        report
-            .expectancy_points
-            .map_or_else(blank, |value| format!("{} pts/trade", fmt_points(value))),
+        report.expectancy_points.map_or_else(blank, |value| {
+            format!("{} pts/trade", display_decimal(value))
+        }),
         "net profit per trade: what one average trade pays",
     );
     row(
@@ -125,8 +127,8 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
         "largest win / loss",
         format!(
             "{} / {} pts",
-            fmt_points(report.largest_win),
-            fmt_points(report.largest_loss)
+            display_decimal(report.largest_win),
+            display_decimal(report.largest_loss)
         ),
         "best single trade and worst single trade magnitude",
     );
@@ -135,7 +137,7 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
         report.avg_winner_mae_points.map_or_else(blank, |value| {
             format!(
                 "{} pts (over {} of {})",
-                fmt_points(value),
+                display_decimal(value),
                 report.winners_with_mae,
                 report.wins
             )
@@ -148,7 +150,7 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
         report.avg_loser_mfe_points.map_or_else(blank, |value| {
             format!(
                 "{} pts (over {} of {})",
-                fmt_points(value),
+                display_decimal(value),
                 report.losers_with_mfe,
                 report.losses
             )
@@ -163,7 +165,7 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
 #[must_use]
 pub fn side_rows() -> [(&'static str, SideValue); 7] {
     fn opt_plain(value: Option<Decimal>) -> String {
-        value.map_or_else(|| "—".to_owned(), fmt_points)
+        value.map_or_else(|| "—".to_owned(), display_decimal)
     }
     [
         ("trades", Box::new(|side| side.trades.to_string())),
@@ -174,8 +176,10 @@ pub fn side_rows() -> [(&'static str, SideValue); 7] {
         (
             "win rate",
             Box::new(|side| {
-                side.win_rate_pct
-                    .map_or_else(|| "—".to_owned(), |rate| format!("{}%", fmt_points(rate)))
+                side.win_rate_pct.map_or_else(
+                    || "—".to_owned(),
+                    |rate| format!("{}%", display_decimal(rate)),
+                )
             }),
         ),
         (

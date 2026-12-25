@@ -11,52 +11,58 @@
 //! Rate class: a human or an agent asking about, or flipping, the recorder.
 //! Never per trade.
 
-use crate::call::parse;
-use crate::ids::Invariant as _;
-use crate::wire::deal_recording::{
-    DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
-};
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use quantick_control::{
     error::{ControlError, codes},
-    id::ErrorCode,
     registry::RegistryError,
-    wire::{ActorContext, WireU64},
+    wire::WireU64,
 };
-use quantick_control_host::authority::spec_descriptor;
+use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::deal_recording::{
+    DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};
 
-use serde_json::Value;
-
-use crate::deal_recorder::DealRefusal;
-use crate::desk::{DeskHost, unavailable};
-use crate::settings::SettingsAct;
+use crate::desk::{Desk, unavailable};
+use crate::lend::Lend;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::settings_sections::SettingsAct;
 
 /// Dock `feed.deal_recording.set`.
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<H: DeskHost + TabDirectory + ?Sized, A>(
+pub fn register<H: Lend<Desk> + TabDirectory + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<DealRecordingInput, DealRecordingResult>(&SET),
-        set,
-    )
+    dock_call::<DealRecordingInput, H, A>(registry)
 }
 
-fn set<H: DeskHost + TabDirectory + ?Sized, A>(
+impl<H: Lend<Desk> + TabDirectory + ?Sized> Call<H> for DealRecordingInput {
+    type Input = Self;
+    type Answer = DealRecordingResult;
+    const SPEC: CallSpec = CallSpec::traced(SET);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<DealRecordingResult, ControlError> {
+        set(host, cx.actor.requested_at_unix_ms, input)
+    }
+}
+
+fn set<H: Lend<Desk> + TabDirectory + ?Sized>(
     host: &mut H,
-    _access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: DealRecordingInput = parse(input)?;
+    requested_at_unix_ms: i64,
+    input: DealRecordingInput,
+) -> Result<DealRecordingResult, ControlError> {
     let index = tab_index(host, input.tab_id)?;
     let tab_id = host.tab_id_at(index);
-    let mut desk = host.desk().ok_or_else(unavailable)?;
+    let mut desk = host.lend().ok_or_else(unavailable)?;
     let tab = desk.deal_recorder(index).ok_or_else(tab_closed)?;
     if tab.replaying() {
         return Err(replaying(tab_id));
@@ -83,22 +89,37 @@ fn set<H: DeskHost + TabDirectory + ?Sized, A>(
         ],
     };
     for action in acts.into_iter().flatten() {
-        (tab.act_on_recorder(action, actor.requested_at_unix_ms)).map_err(recording_error)?;
+        (tab.act_on_recorder(action, requested_at_unix_ms)).map_err(recording_error)?;
     }
     if let Some(on) = input.record_by_default {
-        desk.settle(SettingsAct::RecordDeals(on))?;
+        desk.settle(SettingsAct::RecordDeals(on));
     }
     let tab = desk.deal_recorder(index).ok_or_else(tab_closed)?;
-    let result = DealRecordingResult {
+    Ok(DealRecordingResult {
         tab_id: WireU64::new(tab_id),
         symbol: tab.recorded_symbol().to_owned(),
         recording: tab.recorder_view().as_ref().map(snapshot),
-    };
-    serde_json::to_value(result).map_err(|error| {
-        ControlError::invalid_request(format!(
-            "the deal recording result could not be encoded: {error}"
-        ))
     })
+}
+
+/// The call that runs `action` as the trader's hand on `tab_id`, or the
+/// action back when no call carries it (a day by index, the folder).
+///
+/// # Errors
+/// The action itself, for the caller to hand to the owner.
+pub fn by_hand(tab_id: u64, action: DealRecordingAction) -> Result<Invoke, DealRecordingAction> {
+    let enabled = match action {
+        DealRecordingAction::Start => true,
+        DealRecordingAction::Stop => false,
+        other => return Err(other),
+    };
+    let input = DealRecordingInput {
+        tab_id: Some(WireU64::new(tab_id)),
+        enabled: Some(enabled),
+        load_day: None,
+        record_by_default: None,
+    };
+    Ok(Invoke::new(CommandId::new(SET.id), &input))
 }
 
 /// The view, on the wire.
@@ -168,16 +189,10 @@ pub fn recorded_day(
         .ok_or_else(unknown)
 }
 
-/// A recorder or selector refusal, on the wire. Only storage can succeed on
-/// a retry.
-pub fn recording_error(error: DealRefusal) -> ControlError {
-    let retryable = matches!(error, DealRefusal::Recorder(DealRecordingError::Storage(_)));
-    ControlError::new(
-        ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)
-            .invariant("the control error code is registered"),
-        error.to_string(),
-        retryable,
-    )
+/// A recorder refusal, on the wire. Only storage can succeed on a retry.
+pub fn recording_error(error: DealRecordingError) -> ControlError {
+    let retryable = matches!(error, DealRecordingError::Storage(_));
+    ControlError::known(codes::CAPABILITY_UNAVAILABLE, error.to_string(), retryable)
 }
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
@@ -185,18 +200,21 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "feed.deal_recording.set",
     title: "Record the venue's deal counter, stop, load a recorded day, or show the pane as \
                 trades bars",
-    reach: "the REC control beside the symbol and its popover; the Settings window's \
-                `Record deals by default` row",
-    // The call's `record_by_default` is the same choice as the Settings row.
+    // The Settings row sends `settings.set`; `record_by_default` is the same choice.
     keys: &[
         (Source::ToolbarAction, "DealRecording"),
+        (Source::ToolbarAction, "ShowAsTrades"),
         (Source::MenuEntry, "Record deals by default"),
     ],
-    // `ShowAsTrades` is the popover's shortcut to the `trades` rule, the
-    // same recut `layout.pane.set_bar_spec` drives; `OpenFolder` reveals
+    // `ShowAsTrades` is the popover's shortcut to the `trades` rule, sent as
+    // `layout.pane.set_bar_spec`; `OpenFolder` reveals
     // the recording directory in the OS file browser, a hand-only
     // convenience whose path `feed.status` reports as `file`.
-    mapping: Mapping::Capabilities(&["feed.deal_recording.set", "layout.pane.set_bar_spec"]),
+    mapping: Mapping::Capabilities(&[
+        "feed.deal_recording.set",
+        "layout.pane.set_bar_spec",
+        "settings.set",
+    ]),
 }];
 
 #[cfg(test)]

@@ -43,8 +43,7 @@ impl FootprintLevel {
     }
 }
 
-/// Which end of a bar's ladder [`extreme_ratio`](BarFootprint::extreme_ratio)
-/// inspects.
+/// Which end of a bar's ladder an extreme badge reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Extreme {
     /// The lowest traded level of the bar.
@@ -303,65 +302,6 @@ impl BarFootprint {
             }
         }
         found
-    }
-
-    /// Maximal runs of at least `min_run` consecutive same-side imbalances; a gap breaks the stack.
-    /// Ascending by `low_bucket`, buy before sell.
-    #[must_use]
-    pub fn stacked_zones(
-        &self,
-        ratio: Decimal,
-        min_qty: Decimal,
-        min_run: usize,
-    ) -> Vec<StackedZone> {
-        let imbalances = self.imbalances(ratio, min_qty);
-        let mut zones = Vec::new();
-        for side in [Side::Buy, Side::Sell] {
-            let buckets: Vec<i64> = imbalances
-                .iter()
-                .filter(|i| i.side == side)
-                .map(|i| i.bucket)
-                .collect();
-            let mut run_start = 0usize;
-            for i in 0..buckets.len() {
-                let run_breaks = i + 1 == buckets.len() || buckets[i + 1] != buckets[i] + 1;
-                if run_breaks {
-                    if i + 1 - run_start >= min_run.max(1) {
-                        zones.push(StackedZone {
-                            low_bucket: buckets[run_start],
-                            high_bucket: buckets[i],
-                            side,
-                        });
-                    }
-                    run_start = i + 1;
-                }
-            }
-        }
-        zones.sort_by_key(|zone| (zone.low_bucket, zone.side == Side::Sell));
-        zones
-    }
-
-    /// The aggression ratio at one extreme of the bar: dominant side over the other at that level.
-    /// `None` for an empty ladder or a zero smaller side: no finite ratio, and a stand-in would
-    /// lie.
-    #[must_use]
-    pub fn extreme_ratio(&self, extreme: Extreme) -> Option<Decimal> {
-        let (_, level) = match extreme {
-            Extreme::Low => self.levels.iter().next()?,
-            Extreme::High => self.levels.iter().next_back()?,
-        };
-        let (dominant, other) = if level.buy >= level.sell {
-            (level.buy, level.sell)
-        } else {
-            (level.sell, level.buy)
-        };
-        if other.is_zero() {
-            return None;
-        }
-        // `checked_div` for the same reason the fold saturates: quantities
-        // come from an untrusted feed, and a ratio too large for `Decimal`
-        // must read as "no finite ratio", never as a panic.
-        dominant.checked_div(other)
     }
 
     fn fold(&mut self, trade: &Trade, level_cap: usize) {

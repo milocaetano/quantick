@@ -1,12 +1,15 @@
 //! Workspace, tab, layout, and focus snapshot.
 
-use quantick_control_host::wire::{CanvasLayoutDto, PaneSideDto};
+use quantick_control::annotation::PaneSideDto;
+use quantick_control_host::wire::CanvasLayoutDto;
 
 use quantick_control::registry::EffectPersistence;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_control_host::authority::{Posture, TRANSIENT};
 
 use schemars::JsonSchema;
+
+use crate::command::{CommandId, Invoke};
 
 use quantick_stores::workspaces::WorkspaceColour;
 use quantick_stores::workspaces::hex;
@@ -43,6 +46,125 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const BAR_SPEC_CAPABILITY_ID: &str = "layout.pane.set_bar_spec";
 pub const TAB_SWITCH_CAPABILITY_ID: &str = "layout.tab.switch";
 pub const TAB_CREATE_CAPABILITY_ID: &str = "layout.tab.create";
+pub const COLLAPSE_CAPABILITY_ID: &str = "layout.pane.collapse";
+pub const EXPAND_CAPABILITY_ID: &str = "layout.pane.expand";
+pub const FLOW_COLLAPSE_CAPABILITY_ID: &str = "layout.flow.collapse";
+pub const APPLY_PRESET_CAPABILITY_ID: &str = "layout.preset.apply";
+pub const MOVE_PANE_CAPABILITY_ID: &str = "layout.pane.move";
+/// The desk call a launch names.
+pub const DESK_SAVE_CAPABILITY_ID: &str = "desk.save";
+
+/// Which tab a call is about. Omitted means the one the trader is looking at —
+/// the same default the chrome's own commands take.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+pub struct TabTarget {
+    /// The tab's id, as `observe.workspace` reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<WireU64>,
+}
+
+/// Apply a named arrangement from the layout registry.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct ApplyPresetInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// A preset id from the registry — `describe` lists them.
+    pub preset_id: String,
+}
+
+/// Move one context chart within the stack.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct MovePaneInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// The pane's address now. `0` is the flow pane and cannot be moved.
+    pub from: WireU64,
+    /// Where it should sit.
+    pub to: WireU64,
+}
+
+/// Which layout tab a call is about: by id, by name, or — omitted — the
+/// active one. An id and a name that disagree are refused rather than
+/// resolved, because a caller that gave both meant both.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+pub struct LayoutTabTarget {
+    /// The layout's id, as `observe.workspace` reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout_id: Option<WireU64>,
+    /// The layout's name, as the strip shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Put a layout on one pane.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+pub struct SwitchLayoutTabInput {
+    #[serde(flatten)]
+    pub layout: LayoutTabTarget,
+    /// Which tab's pane changes layout. Omitted: the active tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<WireU64>,
+    /// The pane's address (`0` the flow pane, `1..` the context stack).
+    /// Omitted: the focused pane — the pane the strip's own click switches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<WireU64>,
+}
+
+/// The layout calls a menu row, a shortcut or the toolbar runs as the
+/// trader's hand, by name with the input each decodes.
+pub const APPLY_PRESET_COMMAND: CommandId<ApplyPresetInput> =
+    CommandId::new(APPLY_PRESET_CAPABILITY_ID);
+pub const MOVE_PANE_COMMAND: CommandId<MovePaneInput> = CommandId::new(MOVE_PANE_CAPABILITY_ID);
+/// The calls that rearrange the chart on screen, which Home hides.
+pub const REARRANGES: [&str; 2] = [APPLY_PRESET_CAPABILITY_ID, MOVE_PANE_CAPABILITY_ID];
+pub const TAB_SWITCH_COMMAND: CommandId<SwitchLayoutTabInput> =
+    CommandId::new(TAB_SWITCH_CAPABILITY_ID);
+
+/// `layout.preset.apply` of `preset_id` on the active tab.
+#[must_use]
+pub fn apply_preset(preset_id: &str) -> Invoke {
+    let input = ApplyPresetInput {
+        target: TabTarget::default(),
+        preset_id: preset_id.to_owned(),
+    };
+    Invoke::new(APPLY_PRESET_COMMAND, &input)
+}
+
+/// `layout.pane.move` of the active tab's context chart at `from` to `to`.
+#[must_use]
+pub fn move_chart(from: usize, to: usize) -> Invoke {
+    let input = MovePaneInput {
+        target: TabTarget::default(),
+        from: WireU64::new(from as u64),
+        to: WireU64::new(to as u64),
+    };
+    Invoke::new(MOVE_PANE_COMMAND, &input)
+}
+
+/// `layout.pane.collapse` or `layout.pane.expand` of the active tab's context
+/// charts.
+#[must_use]
+pub fn fold_context(collapse: bool) -> Invoke {
+    let id = if collapse {
+        COLLAPSE_CAPABILITY_ID
+    } else {
+        EXPAND_CAPABILITY_ID
+    };
+    Invoke::new(CommandId::new(id), &TabTarget::default())
+}
+
+/// `layout.tab.switch` of the active tab's focused pane to `layout_id`.
+#[must_use]
+pub fn switch_layout(layout_id: u64) -> Invoke {
+    let input = SwitchLayoutTabInput {
+        layout: LayoutTabTarget {
+            layout_id: Some(WireU64::new(layout_id)),
+            name: None,
+        },
+        ..SwitchLayoutTabInput::default()
+    };
+    Invoke::new(TAB_SWITCH_COMMAND, &input)
+}
 
 /// One layout tab, as the strip lists it.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -412,4 +534,59 @@ pub struct MarketWindowSnapshot {
     pub omitted_tabs: WireU64,
     /// None until this native viewport has supplied an observation.
     pub observed: Option<NativeObservation>,
+}
+
+/// A column pair of the layout picker's grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutGroupDto {
+    WithFlow,
+    Timeframes,
+}
+
+/// One cell of the layout picker.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LayoutPickerCell {
+    /// What `canvas.layout.pick` takes.
+    pub preset_id: String,
+    /// The one display name: the cell's, the header's and the scene's.
+    pub name: String,
+    /// The cell's tooltip.
+    pub hint: String,
+    pub group: LayoutGroupDto,
+    /// Its place on the 4 x 4 grid, from the top left.
+    pub row: u32,
+    pub column: u32,
+    /// The canvas draws it.
+    pub current: bool,
+    /// The workspace saved it.
+    pub saved: bool,
+}
+
+/// The layout picker of the active tab, as its header and cells say it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LayoutPickerResult {
+    /// The picker hangs open below the toolbar's layout button.
+    pub open: bool,
+    /// The tab's workspace, whose layout this is.
+    pub workspace: String,
+    /// The header's save state: `Saved: <layout>` or `Not saved · Ctrl+S`.
+    pub status: String,
+    /// The layout differs from the workspace's save.
+    pub unsaved: bool,
+    /// The preset the canvas draws; absent for a custom arrangement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_id: Option<String>,
+    /// The preset the workspace saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_id: Option<String>,
+    /// While a pick confirms: `Changed to <layout>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<String>,
+    /// While a pick confirms: the preset Ctrl+Z or the header's `was` words
+    /// restore, which `canvas.layout.pick` takes too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo_id: Option<String>,
+    /// Every cell, in catalogue order.
+    pub cells: Vec<LayoutPickerCell>,
 }

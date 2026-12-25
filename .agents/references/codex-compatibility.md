@@ -13,7 +13,6 @@ Resolve references relative to the canonical file that names them; load them onl
 - An explicit request to implement, fix or create a PR authorizes execution without another planning handoff.
   Use a supplied plan or record its missing execution facts, then follow [execute.md](../../.claude/skills/implement/references/execute.md) with these mappings.
   A fresh goal or worker reads both; only an explicit goal request permits `create_goal`.
-- `$feature` loads its [canonical workflow](../../.claude/skills/feature/SKILL.md), including serial lanes for work without trader-visible behaviour.
 
 ## Host mechanics
 
@@ -23,8 +22,7 @@ Resolve references relative to the canonical file that names them; load them onl
   Select an available model at the call: fast for retrieval, balanced for checklists, strongest for judgment; do not pass Claude model names.
 - `/code-review` means native review or an independent subagent inspecting the named diff, never the implementer's self-review.
   Preserve the level, findings and verdict line.
-  Codex has no `review-verdict` hook: the user records the marker as [pr-gate instructs](../../.claude/hooks/README.md#the-implement-tier); agents never write it or emulate that hook.
-- Run canonical background checks once in a resumable command session; retain its ID.
-  Before handing off, the command's owner collects its verdict and passes the revision and log paths; never assume session IDs transfer or rerun checks merely to own their evidence.
+- Run canonical background checks once in a resumable command session and keep its ID.
+  Before handoff its owner collects the verdict and passes revision and log paths; session IDs never transfer, and checks are never rerun only to own their evidence.
 - Translate POSIX examples without changing order, worktree, markers or failure.
 - `.codex/hooks.json` runs shared guardrails without adding permissions.

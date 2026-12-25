@@ -2,8 +2,8 @@
 //! read-only port.
 //!
 //! Contract: [`TabRecordRead`] and [`PaneRecordRead`] only read. The session
-//! tab implements the first here, the window's chart pane the second in
-//! `app`, and each keeps its state and every write; this module answers the saved row ([`saved_tab_of`]), the recipe a
+//! tab implements the first here, and every session pane the second
+//! through its core; each keeps its state and every write; this module answers the saved row ([`saved_tab_of`]), the recipe a
 //! tab shows ([`shown_recipe`]), the cheap signal that moves with it
 //! ([`recipe_signal`]), the bar rules a recipe puts on the panes
 //! ([`put_bar_rules`]) and the rest it puts on each pane through the pane's
@@ -14,7 +14,6 @@ use crate::error::ModelError;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use quantick_chart::pane_switch::{self, PANE_SWITCHES};
 use quantick_chart::price_view::PriceView;
 use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
@@ -26,7 +25,8 @@ use quantick_session::series::PaneSeries;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::config::AppConfig;
-use quantick_stores::footprint_config::{FootprintConfig, FootprintStyle};
+use quantick_stores::footprint_config::FootprintConfig;
+use quantick_stores::pane_setting::{self, PANE_SETTINGS, PaneRead, PaneWrite};
 use quantick_stores::symbols_file::AddedSymbols;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::arrangement::{Arrangement, TabRuntime};
@@ -43,6 +43,8 @@ use quantick_workspace::workspace_book::{WorkspaceBook, capture_recipe};
 use quantick_workspace::workspace_recipe::WorkspaceRecipe;
 
 use crate::pane_menu_apply::PaneMenuWrite;
+use quantick_backpressure::worker::WorkerThreads;
+use quantick_session::pane_core::{PaneCore, PaneFlow};
 use quantick_session::pane_layers::{FlowLayers, PaneLayerRead};
 
 /// One chart pane, as the record reads it.
@@ -58,6 +60,31 @@ pub trait PaneRecordRead {
     fn layer_read(&self) -> PaneLayerRead<'_, Self::Flow>;
     /// The price axis: which way up it is drawn, and whether its drag flips.
     fn price_view(&self) -> &PriceView;
+}
+
+/// Any session pane, read off the core it derefs to.
+impl<P, T, F> PaneRecordRead for P
+where
+    P: std::ops::Deref<Target = PaneCore<T, F>>,
+    T: WorkerThreads + 'static,
+    F: FlowLayers + PaneFlow + 'static,
+{
+    type Flow = F;
+    fn series(&self) -> &PaneSeries {
+        &self.series
+    }
+    fn layout_id(&self) -> Option<LayoutId> {
+        PaneCore::layout_id(self)
+    }
+    fn legend_collapsed(&self) -> bool {
+        self.legend_collapsed
+    }
+    fn layer_read(&self) -> PaneLayerRead<'_, F> {
+        PaneCore::layer_read(self)
+    }
+    fn price_view(&self) -> &PriceView {
+        &self.price_view
+    }
 }
 
 /// One market tab, as the record reads it: the market itself through
@@ -271,8 +298,7 @@ impl<T: TabRecordRead> ArrangementRead<'_, T> {
 }
 
 /// What `tab` shows as a recipe, before its canvas is laid on: the saved row,
-/// each pane's layer switches and pane switches, and the flow pane's footprint
-/// style.
+/// each pane's layer switches and pane settings.
 pub fn shown_recipe<T: TabRecordRead>(
     tab: &T,
     style: &ChartStyle,
@@ -282,21 +308,14 @@ pub fn shown_recipe<T: TabRecordRead>(
     let layers: Vec<_> = (panes(tab))
         .map(|pane| recipe_layers(pane.layer_read().states(style)))
         .collect();
-    let footprint = tab
-        .flow_pane()
-        .layer_read()
-        .footprint
-        .config
-        .resolve(window);
-    let saved = saved_tab_of(tab);
-    let mut recipe = capture_recipe(
-        &saved,
-        layouts,
-        &layers,
-        Some(footprint.style.id().to_owned()),
-    );
+    let mut recipe = capture_recipe(&saved_tab_of(tab), layouts, &layers);
     for (index, pane) in panes(tab).enumerate() {
-        pane_switch::capture(&mut recipe, index, pane.price_view(), PANE_SWITCHES);
+        pane_setting::capture(
+            &mut recipe,
+            index,
+            settings_read(pane, window),
+            PANE_SETTINGS,
+        );
     }
     recipe
 }
@@ -325,10 +344,9 @@ pub fn recipe_signal<T: TabRecordRead>(
             let read = pane.layer_read();
             read.style.revision().hash(&mut hash);
             let spec = pane.series().state.spec();
-            let footprint = read.footprint.config.resolve(window).style;
-            pane_switch::hash_into(pane.price_view(), PANE_SWITCHES, &mut hash);
+            pane_setting::hash_into(settings_read(pane, window), PANE_SETTINGS, &mut hash);
             (pane.layout_id(), read.mask(style)).hash(&mut hash);
-            (footprint.id(), spec.id(), spec.parameter(), spec.choice()).hash(&mut hash);
+            (spec.id(), spec.parameter(), spec.choice()).hash(&mut hash);
         }
     }
     hash.finish()
@@ -356,8 +374,8 @@ pub fn put_bar_rules(
 
 /// Put the rest of `recipe`'s keeping for the pane at `index` on it: its
 /// layer switches over `registered` (the footprint's own setup dropped first
-/// when the recipe resets presentation), the footprint style the recipe
-/// names over the window's `window` setup, and its pane switches.
+/// when the recipe resets presentation), and its pane settings over the
+/// window's `window` footprint setup.
 pub fn put_pane_recipe<F: FlowLayers>(
     pane: PaneMenuWrite<'_, F>,
     recipe: &WorkspaceRecipe,
@@ -373,10 +391,22 @@ pub fn put_pane_recipe<F: FlowLayers>(
         &mut layer,
         &recipe_states(registered, recipe.for_pane(index).1, reset),
     );
-    if let Some(style) = (recipe.footprint_style.as_deref()).and_then(FootprintStyle::from_id) {
-        layer.presentation.footprint.config.pin_style(style, window);
+    let footprint = Some((&mut layer.presentation.footprint.config, window));
+    let mut settings = PaneWrite {
+        view: pane.price_view,
+        footprint,
+    };
+    pane_setting::apply(recipe, index, &mut settings, PANE_SETTINGS);
+}
+
+/// What the pane settings read on `pane`, its footprint resolved over the
+/// window's `window` setup.
+fn settings_read<'a, P: PaneRecordRead>(pane: &'a P, window: &'a FootprintConfig) -> PaneRead<'a> {
+    let footprint = pane.layer_read().footprint.config.resolve(window);
+    PaneRead {
+        view: pane.price_view(),
+        footprint: Some(footprint),
     }
-    pane_switch::apply(recipe, index, pane.price_view, PANE_SWITCHES);
 }
 
 /// The symbols of `tabs` that are still open, in the order asked.

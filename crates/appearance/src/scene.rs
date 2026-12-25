@@ -43,6 +43,8 @@ pub struct Stroke {
 pub enum Align {
     Left,
     Centre,
+    /// The middle of what a [`FixedRun`]'s glyphs ink, not of their line box.
+    InkCentre,
     Right,
     /// The top-left corner, for a builder that measured the text.
     TopLeft,
@@ -212,9 +214,6 @@ pub enum ScenePrim {
     /// A filled `[left, top, right, bottom]` rectangle, its corners rounded
     /// by the radius.
     Rect([f32; 4], f32, Ink),
-    /// A filled rectangle given as for [`ScenePrim::Rect`], its top corners
-    /// rounded by the first radius and its bottom ones by the second.
-    EndsRect([f32; 4], [f32; 2], Ink),
     /// The outline of a rectangle given as for [`ScenePrim::Rect`].
     RectStroke([f32; 4], f32, Stroke),
     /// A filled rectangle given as for [`ScenePrim::Rect`], each corner its
@@ -243,12 +242,6 @@ pub enum ScenePrim {
     /// A text run kept to one row of at most this many points, cut where it
     /// no longer fits.
     FittedText(TextRun, f32),
-    /// A rectangle given as for [`ScenePrim::Rect`], filled and outlined as
-    /// one shape: the fill's soft edge blends into the outline's ink.
-    OutlinedRect([f32; 4], f32, Ink, Stroke),
-    /// A rectangle filled as for [`ScenePrim::Rect`] with its own radius at
-    /// each corner: top-left, top-right, bottom-left, bottom-right.
-    CornerRect([f32; 4], [f32; 4], Ink),
     /// A rectangle filled as for [`ScenePrim::Rect`], its edge blurred over
     /// the last many points: a soft shadow.
     BlurredRect([f32; 4], f32, Ink, f32),
@@ -259,6 +252,53 @@ pub enum ScenePrim {
     /// Unwrapped text in a fixed face, rotated clockwise by `angle` radians
     /// around its anchored corner.
     RotatedText(FixedRun, f32),
+}
+
+impl Ink {
+    /// This ink at `opacity` of itself.
+    #[must_use]
+    pub fn faded(self, opacity: f32) -> Self {
+        match self {
+            Self::Token(token, own) => Self::Token(token, own * opacity),
+            Self::Rgba(rgba) => Self::Rgba(rgba.gamma_multiply(opacity)),
+        }
+    }
+}
+
+impl ScenePrim {
+    /// Every colour it paints at `opacity` of itself: one side of a crossfade.
+    pub fn fade(&mut self, opacity: f32) {
+        let ink = |ink: &mut Ink| *ink = ink.faded(opacity);
+        let rgba = |color: &mut PremultipliedRgba| *color = color.gamma_multiply(opacity);
+        match self {
+            Self::Rect(.., fill)
+            | Self::Circle(.., fill)
+            | Self::Polygon(_, fill)
+            | Self::BlurredRect(_, _, fill, _) => ink(fill),
+            Self::RectStroke(.., line)
+            | Self::Line(_, line)
+            | Self::Segment(_, line)
+            | Self::Ring(.., line)
+            | Self::Dashed(_, line, ..) => ink(&mut line.ink),
+            Self::Plate(.., fill, line) => {
+                ink(fill);
+                line.iter_mut().for_each(|line| ink(&mut line.ink));
+            }
+            Self::OutlinedPolygon(_, fill, line) | Self::OutlinedCircle(.., fill, line) => {
+                ink(fill);
+                ink(&mut line.ink);
+            }
+            Self::Text(run) | Self::FittedText(run, _) => ink(&mut run.ink),
+            Self::FixedText(run) | Self::RotatedText(run, _) => ink(&mut run.ink),
+            Self::Spans(spans) => spans.runs.iter_mut().for_each(|run| ink(&mut run.ink)),
+            Self::SpanRun(run) => run.spans.iter_mut().for_each(|(_, own)| ink(own)),
+            Self::Mesh(mesh) => mesh.vertices.iter_mut().for_each(|(_, color)| rgba(color)),
+            Self::Quads(quads) => quads.0.iter_mut().for_each(|quad| {
+                rgba(&mut quad.left);
+                rgba(&mut quad.right);
+            }),
+        }
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]

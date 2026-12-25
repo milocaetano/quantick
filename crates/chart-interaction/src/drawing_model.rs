@@ -1,6 +1,6 @@
 //! The value types of a drawn mark: its anchors, its identity, the axis it
 //! belongs to and who placed it. The mark itself, which holds the tool that
-//! paints it, and the per-pane store stay with the drawing tools in `app`;
+//! paints it, and the per-pane store stay with the drawing tools in `ui-egui`;
 //! these are the plain facts every consumer of a drawing names.
 
 /// One anchor of a drawing.
@@ -78,7 +78,7 @@ pub enum DrawingScope {
 /// Durable identity of one indicator pane inside a chart pane.
 ///
 /// `kind` is the constructor the indicator was added through (`native.cvd`,
-/// `script.zigzag.pine`), `ordinal` distinguishes two instances of the same
+/// `script.ema.js`), `ordinal` distinguishes two instances of the same
 /// kind in add order. Deliberately *not* the `SlotId`: slots are a monotonic
 /// counter, so removing an indicator and adding it back always yields a new
 /// one, and every drawing on that pane would orphan on the most common

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use crate::panel_test_support::TestPass as _;
 use quantick_orderflow::HeatmapConfig;
@@ -46,7 +48,7 @@ fn painted_region_with_backing(
         2,
         2,
         FlowTapeView {
-            reference: FlowReference::Typed(9187.into()),
+            reference: FlowReference::VisibleRegionsAtLeast(9187.into()),
             merge_support_radius: 12.0,
             ..FlowTapeView::window(
                 0..1,
@@ -58,7 +60,6 @@ fn painted_region_with_backing(
     );
     frame.dots[0].mark.buy_share = 0.0;
     let mut config = HeatmapConfig::default();
-    config.bubbles.hollow_small_buys = true;
     config.bubbles.detail_min_radius = 32.0;
     config.bubbles.readable_min_radius = 32.0;
     config.bubbles.halo_strength = 1.0;
@@ -338,7 +339,7 @@ fn dense_flow_fixture(dot_count: u64) -> FlowTapeFrame {
         trades.len(),
         trades.len(),
         FlowTapeView {
-            reference: FlowReference::Typed(12780.into()),
+            reference: FlowReference::VisibleRegionsAtLeast(12780.into()),
             ..FlowTapeView::window(
                 0..slot_count,
                 PriceWindow::new(90.into(), 140.into()).unwrap(),
@@ -354,7 +355,7 @@ fn dense_flow_fixture(dot_count: u64) -> FlowTapeFrame {
 /// The tick spheres the dense fixture is drawn with: rims from 3.5 px,
 /// labels from 8 px.
 const DENSE_TICK: quantick_orderflow::TickBubbleStyle =
-    quantick_orderflow::TickBubbleStyle::fixed(2964.0);
+    quantick_orderflow::TickBubbleStyle::at_least(2964.0);
 
 /// The dense fixture at sphere size: radii up to 30 px, so most spheres
 /// carry a rim and a label and many labels collide.
@@ -696,9 +697,7 @@ fn per_frame_labels(
     labels: &[quantick_chart::flow_execution::FlowQuantityLabel],
 ) {
     use quantick_chart::flow_scene::bubbles::{LABEL_MAX_HEIGHT_SCALE, LABEL_MAX_WIDTH_SCALE};
-    use quantick_orderflow::config::painting::{
-        LABEL_FONT_SCALE, LABEL_MAX_FONT_PX, LABEL_MIN_FONT_PX,
-    };
+    use quantick_orderflow::config::painting::label_font_px;
     const LABEL_SHADOW_ALPHA: u8 = 190;
     const LABEL_SHADOW_OFFSET_PX: egui::Vec2 = egui::vec2(1.0, 1.0);
     // The clear margin the placement keeps around every label.
@@ -709,9 +708,7 @@ fn per_frame_labels(
         let radius = label.radius;
         let galley = clip.layout_no_wrap(
             label.text.clone(),
-            egui::FontId::proportional(
-                (radius * LABEL_FONT_SCALE).clamp(LABEL_MIN_FONT_PX, LABEL_MAX_FONT_PX),
-            ),
+            egui::FontId::proportional(label_font_px(radius)),
             crate::theme::TEXT_PRIMARY,
         );
         if galley.size().x <= radius * LABEL_MAX_WIDTH_SCALE

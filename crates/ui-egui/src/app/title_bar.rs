@@ -3,9 +3,9 @@ use crate::theme;
 use eframe::egui;
 
 use super::workspace_runtime::WorkspaceRuntime;
-use crate::config::AppConfig;
-use quantick_control_handlers::wire::native_window::WindowState;
-use quantick_ui_model::chrome_tab_strip::{MarketFace, market_face};
+use quantick_control_wire::native_window::WindowState;
+pub(super) use quantick_shell_runtime::tab_chips::chips_of;
+use quantick_stores::config::AppConfig;
 mod resize;
 
 #[derive(Default)]
@@ -15,7 +15,7 @@ pub(crate) struct TitleBarState {
     pub(crate) surface: quantick_workspace::arrangement::strip::StripSurface,
     pub(crate) strip: crate::tabstrip::StripDrawn,
     pub(crate) controls: Vec<(&'static str, egui::Rect)>,
-    pub(crate) requests: quantick_control_handlers::wire::native_window::WindowRequests,
+    pub(crate) requests: quantick_control_wire::native_window::WindowRequests,
     /// Local agent access is on, so the strip shows its pill.
     pub(crate) agent_on: bool,
     pub(crate) menu_open: bool,
@@ -44,7 +44,7 @@ pub(super) fn push_scripted_menu(
     raw_input: &mut egui::RawInput,
 ) -> bool {
     let chrome = &mut app.chrome;
-    let kebab = quantick_control_handlers::wire::window_menu::KEBAB_CONTROL;
+    let kebab = quantick_control_wire::window_menu::KEBAB_CONTROL;
     let window = chrome.title_bar.control_rect(kebab);
     let history = chrome.history_menu_rect;
     chrome
@@ -52,69 +52,21 @@ pub(super) fn push_scripted_menu(
         .push_menu_input(ctx, raw_input, window, history)
 }
 
-fn send_state(ctx: &egui::Context, state: WindowState) {
-    match state {
-        WindowState::Normal => {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
-        }
-        WindowState::Maximized => {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
-        }
-        WindowState::Minimized => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+pub(super) fn send_state(ctx: &egui::Context, target: egui::ViewportId, state: WindowState) {
+    let tell = |command| ctx.send_viewport_cmd_to(target, command);
+    if state == WindowState::Minimized {
+        return tell(egui::ViewportCommand::Minimized(true));
     }
+    tell(egui::ViewportCommand::Minimized(false));
+    tell(egui::ViewportCommand::Maximized(
+        state == WindowState::Maximized,
+    ));
 }
 
 pub(super) use crate::surfaces::chrome_title_bar::{HEIGHT, WINDOW_BUTTON_WIDTH};
 
 /// The tabs and their workspace book, and the config the venues' codes come from.
 pub(super) type Market<'a> = (&'a WorkspaceRuntime, &'a AppConfig);
-
-/// A tab's icon and quote, as its chip paints them and the scene tells them.
-pub(crate) fn tab_face(tab: &crate::shell::Tab, config: &AppConfig) -> MarketFace {
-    let (state, feed) = (&tab.flow_pane.series.state, config.feed(&tab.core.feed_id));
-    market_face(
-        feed,
-        &tab.core.symbol,
-        state.trades().last(),
-        &tab.link.quote,
-    )
-}
-
-/// One chip per tab of this strip: symbol, venue code, the feed's mark when
-/// it is not healthy and live, and its workspace's colour for `theme`.
-pub(super) fn chips_of(
-    (runtime, config): Market<'_>,
-    indices: &[usize],
-    theme: &quantick_appearance::ResolvedTheme,
-) -> Vec<crate::tabstrip::TabChip> {
-    let (tabs, book) = (&runtime.tabs, runtime.workspace.files.book().book());
-    indices
-        .iter()
-        .map(|index| {
-            let (tab, id) = (&tabs[*index], tabs.id_at(*index));
-            let (icon, quote) = tab_face(tab, config);
-            crate::tabstrip::TabChip {
-                id,
-                label: tab.core.chip_label().to_owned(),
-                workspace: book.tab_workspace(id).to_owned(),
-                venue_code: config.feed_code(&tab.core.feed_id).into_owned(),
-                tag_fill: tab.paper.account.route_tone().rgb(),
-                icon,
-                quote,
-                look: (book.tab_colour(id))
-                    .map(|c| quantick_stores::workspaces::WorkspaceLook::of(c, theme)),
-                feed: quantick_workspace::arrangement::strip::TabFeed::of_link(
-                    tab.link.replay.is_some(),
-                    tab.link.feed_connection == quantick_feed::FeedConnectionState::Connected,
-                    tab.link.feed_connection == quantick_feed::FeedConnectionState::Reconnecting,
-                    matches!(tab.link.notice, quantick_feed::FeedNotice::Attention { .. }),
-                ),
-            }
-        })
-        .collect()
-}
 
 pub(super) fn draw(
     ui: &mut egui::Ui,
@@ -142,7 +94,7 @@ pub(super) fn draw(
     let indices: Vec<_> = tabs.window_indices(tabs.windows().presented()).collect();
     let chips = chips_of(market, &indices, &root.resolved);
     if let Some(state) = title.requests.take() {
-        send_state(ctx, state);
+        send_state(ctx, ctx.viewport_id(), state);
     }
     ctx.input(|input| {
         title.maximized = input.viewport().maximized.unwrap_or(false);
@@ -246,9 +198,15 @@ pub(super) fn draw(
             HostEffect::ChromeTitleBar(effect) => {
                 for action in effect.0 {
                     match action {
-                        model::Action::Minimize => send_state(ctx, WindowState::Minimized),
-                        model::Action::Maximize => send_state(ctx, WindowState::Maximized),
-                        model::Action::Restore => send_state(ctx, WindowState::Normal),
+                        model::Action::Minimize => {
+                            send_state(ctx, ctx.viewport_id(), WindowState::Minimized)
+                        }
+                        model::Action::Maximize => {
+                            send_state(ctx, ctx.viewport_id(), WindowState::Maximized)
+                        }
+                        model::Action::Restore => {
+                            send_state(ctx, ctx.viewport_id(), WindowState::Normal)
+                        }
                         model::Action::Close => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                         model::Action::StartDrag => {
                             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag)

@@ -13,6 +13,7 @@
 
 use quantick_chart_interaction::live_trade_plan::LiveTradeStage;
 use quantick_engine::Trade;
+use quantick_indicators::ScriptAlarm;
 use quantick_strategy::sound::Cue;
 
 use crate::live_trade::LiveTradeOwners;
@@ -29,6 +30,9 @@ pub struct TabMarket<D> {
     /// machine making noise and where blocking on an operating-system call
     /// would be on the tape's path.
     alarms: Vec<Cue>,
+    /// What the armed scripts rang, tagged, oldest first, until the window
+    /// records them.
+    rings: Vec<ScriptAlarm>,
 }
 
 impl<D> Default for TabMarket<D> {
@@ -36,6 +40,7 @@ impl<D> Default for TabMarket<D> {
         Self {
             strategies: TabStrategies::default(),
             alarms: Vec::new(),
+            rings: Vec::new(),
         }
     }
 }
@@ -50,6 +55,11 @@ impl<D: Copy + PartialEq> TabMarket<D> {
     /// Take the alarm sounds waiting to be played, oldest first.
     pub fn drain_alarms(&mut self) -> std::vec::Drain<'_, Cue> {
         self.alarms.drain(..)
+    }
+
+    /// Take the script rings waiting to be recorded, oldest first.
+    pub fn drain_rings(&mut self) -> std::vec::Drain<'_, ScriptAlarm> {
+        self.rings.drain(..)
     }
 
     /// Carry `trade` through `owners` in `stages` order. Production passes
@@ -83,8 +93,10 @@ impl<D: Copy + PartialEq> TabMarket<D> {
                     } else {
                         0
                     };
-                    let alarms = owners.evaluate_strategies(&mut self.strategies, now_ms);
-                    self.alarms.extend(alarms);
+                    let answer = owners.evaluate_strategies(&mut self.strategies, now_ms);
+                    self.alarms.extend(answer.alarms);
+                    self.rings
+                        .extend(answer.rings.into_iter().map(|(_, ring)| ring));
                 }
             }
         }

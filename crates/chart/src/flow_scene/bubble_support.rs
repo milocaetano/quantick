@@ -4,6 +4,7 @@
 use super::bubble::BubbleColors;
 use super::bubbles::aggression_bubbles;
 use super::context::RenderContext;
+use super::pane::KeptFlow;
 use crate::flow_geometry::FlowRect;
 use quantick_appearance::FontRole;
 use quantick_appearance::PremultipliedRgba;
@@ -11,10 +12,23 @@ use quantick_appearance::scene::{ScenePrim, TextMeasure};
 use quantick_engine::Side;
 use quantick_orderbook::BookSide;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette};
+use quantick_orderflow::kept_screen::KeptScreen;
 use quantick_orderflow::{
     AggressionPrimitive, BubbleStyle, DotSizing, HeatmapConfig, HeatmapProjection, HeatmapTheme,
 };
 use rust_decimal::Decimal;
+
+/// A pane that keeps `screen` and nothing else beside its frame.
+pub(super) fn kept_only(screen: &KeptScreen) -> KeptFlow<'_> {
+    KeptFlow {
+        held: None,
+        screen,
+        depth_only_zoom: None,
+        bbo_fade: None,
+        now_ms: None,
+        strip: None,
+    }
+}
 
 /// Text too wide for any bubble, so a pass draws no label.
 struct NoRoom;
@@ -121,15 +135,13 @@ pub(super) fn projection(marks: Vec<AggressionPrimitive>) -> HeatmapProjection {
     projection
 }
 
-/// The cheap-dot look: one circle per print, no halo, trail or label.
+/// The cheap-dot look: one circle per print, no halo or label.
 pub(super) fn cheap_dots(min_radius: f32, max_radius: f32) -> BubbleStyle {
     BubbleStyle {
         min_radius,
         max_radius,
         detail_min_radius: 100.0,
-        hollow_small_buys: false,
         halo_strength: 0.0,
-        trail_length: 0.0,
         show_quantity_labels: false,
         show_trade_count: false,
         ..BubbleStyle::default()
@@ -167,5 +179,16 @@ pub(super) fn tape_config(tape_only: bool) -> HeatmapConfig {
     let mut config = HeatmapConfig::default();
     config.volume_dots.enabled = true;
     config.live_lane.tape_only = tape_only;
+    config
+}
+
+/// A native tape on the lane, its book time-averaged when `depth_time_averaging`.
+pub(super) fn native_config(depth_time_averaging: bool) -> HeatmapConfig {
+    let mut config = tape_config(false);
+    config.live_lane.native_tape = true;
+    config.live_lane.depth_time_averaging = depth_time_averaging;
+    config.show_aggressions = true;
+    config.live_lane.enabled = true;
+    config.live_lane.show_aggressions = true;
     config
 }

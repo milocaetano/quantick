@@ -3,29 +3,22 @@
 
 use crate::error::SessionError;
 use quantick_engine::{Bar, Side};
+use quantick_indicators::javascript::fake::{FAKE_RUNTIME, POC_FLIP, STEADY};
 use quantick_strategy::{ArmedState, Region};
 use rust_decimal::Decimal;
 
 use crate::script_strategies::{
-    OrderQuantity, ScriptArm, ScriptPlacement, SignalAction, SignalOrder,
+    ArmSpec, OrderQuantity, ScriptArm, ScriptPlacement, SignalAction, SignalOrder,
 };
 use crate::strategies::{Print, TabStrategies};
 use crate::strategies_tests::{DrawingId, RecordingPort, instance};
 use crate::strategy_desk::{
-    Asset, DAY_MS, DeskAction, DeskLink, DeskOutcome, DeskState, DeskTab, InstanceRef,
-    StrategyDeskCommand, StrategyDeskView,
+    Asset, DAY_MS, DeskAction, DeskHistory, DeskLink, DeskOutcome, DeskState, DeskTab, InstanceRef,
+    Replay, StrategyDeskCommand, StrategyDeskView,
 };
 
 const TICK: u64 = 1;
 const TIME: u64 = 2;
-
-const ALWAYS_RINGS: &str = "//@version=5\n\
-    indicator(\"Steady rise\")\n\
-    len = input.int(14, title=\"Length\")\n\
-    alertcondition(close > open, title=\"Long up\")\n\
-    plot(ta.sma(close, len))\n";
-
-const RENKO_POC_FLIP: &str = include_str!("../../ui-egui/scripts/renko_poc_flip.pine");
 
 fn panes() -> Vec<(u64, String)> {
     vec![(TICK, "tick(4)".to_owned()), (TIME, "time(1m)".to_owned())]
@@ -75,13 +68,15 @@ fn arm_script(
 ) -> u64 {
     let request = ScriptArm {
         pane_id,
-        script: "steady.pine",
+        script: "steady.js",
         source,
-        side: Side::Buy,
-        place,
-        action: SignalAction::Alarm,
+        runtime: Some(&FAKE_RUNTIME),
+        spec: ArmSpec {
+            placement: place,
+            ..ArmSpec::alarm(Side::Buy)
+        },
     };
-    let armed = strategies.arm_script(request, |_| Vec::new());
+    let armed = strategies.arm_script(request, Vec::new);
     armed.expect("the fixture arms").id
 }
 
@@ -109,7 +104,7 @@ fn sweep(
             |_, _, _| Some((region, true)),
             |_| None,
         );
-        if !answer.alarms.is_empty() {
+        if !answer.rings.is_empty() {
             rang.push(slot);
         }
     }
@@ -149,7 +144,7 @@ fn groups_instances_by_asset() {
     arm_script(
         &mut strategies,
         TIME,
-        ALWAYS_RINGS,
+        STEADY.source,
         ScriptPlacement::Anywhere,
     );
 
@@ -179,7 +174,7 @@ fn groups_instances_by_asset() {
         }
     );
     let script = &groups[1].rows[0];
-    assert_eq!(script.name, "steady.pine");
+    assert_eq!(script.name, "steady.js");
     assert_eq!(script.link, DeskLink::Chart, "unlinked reads as the chart");
     assert_eq!(script.action, DeskAction::Alarm);
     assert_eq!(script.id, InstanceRef::Script(1));
@@ -192,7 +187,7 @@ fn paused_instance_does_not_fire() {
     let script = InstanceRef::Script(arm_script(
         &mut strategies,
         TICK,
-        ALWAYS_RINGS,
+        STEADY.source,
         ScriptPlacement::Anywhere,
     ));
     strategies
@@ -269,13 +264,13 @@ fn asset_pause_spans_its_instances_only() {
     arm_script(
         &mut strategies,
         TICK,
-        ALWAYS_RINGS,
+        STEADY.source,
         ScriptPlacement::Anywhere,
     );
     arm_script(
         &mut strategies,
         TIME,
-        ALWAYS_RINGS,
+        STEADY.source,
         ScriptPlacement::Anywhere,
     );
 
@@ -341,7 +336,7 @@ fn remove_drops_only_that_instance() {
     let script = arm_script(
         &mut strategies,
         TICK,
-        ALWAYS_RINGS,
+        STEADY.source,
         ScriptPlacement::Anywhere,
     );
     let gone = InstanceRef::Script(script);
@@ -363,14 +358,14 @@ fn duplicate_and_save_as() {
         level: Decimal::from(100),
         rising: true,
     };
-    let original = InstanceRef::Script(arm_script(&mut strategies, TICK, ALWAYS_RINGS, line));
+    let original = InstanceRef::Script(arm_script(&mut strategies, TICK, STEADY.source, line));
 
     let copy = command(&mut strategies, StrategyDeskCommand::Duplicate(original));
 
     assert_eq!(copy, Ok(DeskOutcome::Duplicated(InstanceRef::Script(2))));
     let rows = &view(&strategies)[0].rows;
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[1].name, "steady.pine");
+    assert_eq!(rows[1].name, "steady.js");
     assert_eq!(rows[1].state, DeskState::Paused, "a copy is armed paused");
     let readings = strategies.script_readings();
     assert_eq!(readings[1].place, line, "the copy keeps the placement");
@@ -379,14 +374,14 @@ fn duplicate_and_save_as() {
         &mut strategies,
         StrategyDeskCommand::SaveAs {
             instance: original,
-            name: "steady_copy.pine".to_owned(),
+            name: "steady_copy.js".to_owned(),
         },
     );
     assert_eq!(
         saved,
         Ok(DeskOutcome::Save {
-            name: "steady_copy.pine".to_owned(),
-            source: ALWAYS_RINGS.to_owned(),
+            name: "steady_copy.js".to_owned(),
+            source: STEADY.source.to_owned(),
         })
     );
     strategies
@@ -400,7 +395,7 @@ fn duplicate_and_save_as() {
     };
     let refused = StrategyDeskCommand::SaveAs {
         instance: drawn,
-        name: "x.pine".to_owned(),
+        name: "x.js".to_owned(),
     };
     assert!(
         command(&mut strategies, refused).is_err(),
@@ -425,41 +420,43 @@ fn a_draft_committed_script_can_be_duplicated_and_saved() {
         rising: true,
     };
     let prepared = crate::script_draft::prepare(crate::script_draft::DraftInput {
-        id: "drafted.pine",
-        source: ALWAYS_RINGS,
+        id: "drafted.js",
+        source: STEADY.source,
         placement: line,
         history: &[],
+        runtime: Some(&FAKE_RUNTIME),
+        repeat: quantick_strategy::RepeatPolicy::OncePerBar,
     })
     .expect("the draft compiles");
     let readings = crate::script_draft::commit(&mut strategies, TICK, prepared);
-    assert_eq!(readings.len(), 1, "the script declares one side");
+    assert_eq!(readings.len(), 2, "a draft arms both sides");
     let drafted = InstanceRef::Script(readings[0].id);
 
     let copy = command(&mut strategies, StrategyDeskCommand::Duplicate(drafted));
 
-    let copy_id = readings[0].id + 1;
+    let copy_id = readings[1].id + 1;
     assert_eq!(
         copy,
         Ok(DeskOutcome::Duplicated(InstanceRef::Script(copy_id)))
     );
     let rows = &view(&strategies)[0].rows;
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[1].name, "drafted.pine");
-    assert_eq!(rows[1].state, DeskState::Paused, "a copy is armed paused");
-    assert_eq!(strategies.script_readings()[1].place, line);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2].name, "drafted.js");
+    assert_eq!(rows[2].state, DeskState::Paused, "a copy is armed paused");
+    assert_eq!(strategies.script_readings()[2].place, line);
 
     let saved = command(
         &mut strategies,
         StrategyDeskCommand::SaveAs {
             instance: drafted,
-            name: "drafted_copy.pine".to_owned(),
+            name: "drafted_copy.js".to_owned(),
         },
     );
     assert_eq!(
         saved,
         Ok(DeskOutcome::Save {
-            name: "drafted_copy.pine".to_owned(),
-            source: ALWAYS_RINGS.to_owned(),
+            name: "drafted_copy.js".to_owned(),
+            source: STEADY.source.to_owned(),
         })
     );
 }
@@ -470,7 +467,7 @@ fn detail_reports_inputs_and_fires_today() {
     let id = InstanceRef::Script(arm_script(
         &mut strategies,
         TICK,
-        ALWAYS_RINGS,
+        STEADY.source,
         ScriptPlacement::Anywhere,
     ));
     let yesterday = 2 * DAY_MS + 5_000;
@@ -486,6 +483,7 @@ fn detail_reports_inputs_and_fires_today() {
             |_, _| None,
             |_| Vec::new(),
             |_, _, _| None,
+            Replay::InLine,
         )
         .expect("the instance exists");
 
@@ -494,7 +492,7 @@ fn detail_reports_inputs_and_fires_today() {
     assert_eq!(detail.row.action, DeskAction::Alarm);
     assert_eq!(detail.inputs, [("Length".to_owned(), "14".to_owned())]);
     assert_eq!(detail.fires_today, 2, "yesterday's ring is not today's");
-    assert_eq!(detail.code.as_deref(), Some(ALWAYS_RINGS));
+    assert_eq!(detail.code.as_deref(), Some(STEADY.source));
 }
 
 #[test]
@@ -511,18 +509,24 @@ fn history_markers_match_live_fires() {
     let id = InstanceRef::Script(arm_script(
         &mut live,
         TICK,
-        RENKO_POC_FLIP,
+        POC_FLIP.source,
         ScriptPlacement::Anywhere,
     ));
     let fired = sweep(&mut live, TICK, &bars, 0, 0);
     assert_eq!(fired, [1, 5], "the fixture flips twice");
 
-    let markers = live.history_markers(id, &bars, |_, _| None);
-    assert_eq!(markers.as_deref(), Some(fired.as_slice()));
+    let in_line = live.history(id, bars.to_vec(), |_, _| None, Replay::InLine);
+    assert_eq!(in_line, Some(DeskHistory::Fired(fired.clone())));
     assert_eq!(
-        live.history_markers(id, &bars, |_, _| None),
-        markers,
+        live.history(id, bars.to_vec(), |_, _| None, Replay::InLine),
+        in_line,
         "deterministic"
+    );
+    let mut off_frame = live.history(id, bars.to_vec(), |_, _| None, Replay::OffFrame);
+    off_frame.as_mut().map(DeskHistory::settle);
+    assert_eq!(
+        off_frame, in_line,
+        "the default engine runs the job at once"
     );
 }
 
@@ -536,7 +540,7 @@ fn a_caller_without_the_trade_tier_cannot_restart_an_order_strategy() {
     arm_script(
         &mut strategies,
         TICK,
-        ALWAYS_RINGS,
+        STEADY.source,
         ScriptPlacement::Anywhere,
     );
     let drawn = InstanceRef::Drawing {
@@ -580,7 +584,7 @@ fn only_the_trader_turns_a_script_into_an_order_strategy() {
     let script = InstanceRef::Script(arm_script(
         &mut strategies,
         TICK,
-        ALWAYS_RINGS,
+        STEADY.source,
         ScriptPlacement::Anywhere,
     ));
     let order = SignalAction::Order(SignalOrder {
@@ -683,7 +687,7 @@ fn arm_and_duplicate_pass_the_chart_check_a_fresh_arm_passes() {
     let id = arm_script(
         &mut strategies,
         TICK,
-        ALWAYS_RINGS,
+        STEADY.source,
         ScriptPlacement::Region(DrawingId(3)),
     );
     let script = InstanceRef::Script(id);
@@ -707,4 +711,37 @@ fn arm_and_duplicate_pass_the_chart_check_a_fresh_arm_passes() {
         run(StrategyDeskCommand::Duplicate(script)),
         Err(SessionError::region("drawing 3 is gone"))
     );
+}
+
+#[test]
+fn the_desk_never_turns_a_javascript_alarm_into_orders() {
+    let mut strategies = TabStrategies::default();
+    let request = ScriptArm {
+        pane_id: TICK,
+        script: "ring.js",
+        source: POC_FLIP.source,
+        runtime: Some(&FAKE_RUNTIME),
+        spec: ArmSpec::alarm(Side::Buy),
+    };
+    let id = strategies
+        .arm_script(request, Vec::new)
+        .expect("the alarm arms")
+        .id;
+    let order = SignalAction::Order(SignalOrder {
+        quantity: OrderQuantity::Fixed(Decimal::ONE),
+        stop: Decimal::TEN,
+        gain: Decimal::TEN,
+    });
+    let refused = command(
+        &mut strategies,
+        StrategyDeskCommand::SetAction {
+            id: InstanceRef::Script(id),
+            action: order,
+        },
+    );
+    let refused = refused
+        .expect_err("an alarm script places no orders")
+        .to_string();
+    assert!(refused.contains("an alarm script"), "{refused}");
+    assert_eq!(strategies.script_readings()[0].action, SignalAction::Alarm);
 }

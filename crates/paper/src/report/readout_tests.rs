@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use quantick_appearance::ResolvedTheme;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
 use quantick_sim::history;
@@ -12,6 +13,7 @@ use quantick_sim::history;
 use super::*;
 use crate::instruments::InstrumentCatalog;
 use crate::pnl::{PnlBook, PnlSettings, UNSET_MONEY};
+use crate::report::row_scene::tiles;
 use crate::report::{LoadedHistory, ReportPeriod, SourceFilter};
 use crate::risk_sizing::InstrumentBook;
 
@@ -154,12 +156,13 @@ fn the_strip_sums_what_is_in_scope_and_says_what_is_held_back() {
     let whole = LedgerScopeTotals::Whole {
         symbol: "WINZ26",
         own: &own,
+        at: &[],
     };
     let all = saved.in_scope(world.reader(), Some(&rows), whole);
     assert_eq!((all.trades, all.wins), (3, 2));
-    assert_eq!(all.summary(false, 3), "3 trades · 66% win");
+    assert_eq!(all.summary(false, 3), "3 trades · 67% win");
     let cut = LedgerScopeTotals::Cut {
-        kept: &[1],
+        kept: &[vec![1]],
         live: Vec::new(),
     };
     let kept = saved.in_scope(world.reader(), Some(&rows), cut);
@@ -535,7 +538,7 @@ fn a_trade_row_reads_as_eleven_inked_cells_and_its_hover_repeats_them() {
         ("WINZ26", CellInk::Primary),
         ("LONG 2", CellInk::Side(Side::Buy)),
         ("100 → 100", CellInk::Muted),
-        ("0s", CellInk::Muted),
+        ("00:00", CellInk::Muted),
         ("take profit", CellInk::Muted),
         ("+80.00 BRL · +200 pts × 2", CellInk::Outcome(d("400"))),
         ("+80.00 BRL", CellInk::Outcome(d("80"))),
@@ -550,7 +553,7 @@ fn a_trade_row_reads_as_eleven_inked_cells_and_its_hover_repeats_them() {
     }
     assert_eq!(
         view.trade_hover(0),
-        "#1 · LONG 2 · 100 to 100 · +80.00 BRL · +200 pts × 2 · take profit · held 0s · Broker DEMO"
+        "#1 · LONG 2 · 100 to 100 · +80.00 BRL · +200 pts × 2 · take profit · held 00:00 · Broker DEMO"
     );
     for (ordinal, (source, ink)) in [
         (1, ("Sim live", CellInk::Faint)),
@@ -559,5 +562,113 @@ fn a_trade_row_reads_as_eleven_inked_cells_and_its_hover_repeats_them() {
     ] {
         let [.., (text, cell_ink)] = view.trade_cells(ordinal);
         assert_eq!((text.as_str(), cell_ink), (source, ink), "row {ordinal}");
+    }
+}
+
+/// A short left in two exits is one trade to the strip and the calendar, on
+/// the day of its last exit; the same opening time under another symbol is
+/// another trade.
+#[test]
+fn partial_exits_are_one_trade_to_the_strip_and_the_calendar() {
+    let day = 86_400_000_i64;
+    let exit = |symbol: &str, closed_ms: i64, pnl_points: &str, quantity: &str| {
+        let mut row = row(symbol, closed_ms, pnl_points, quantity);
+        row.trade.opened_ms = 1_000;
+        row
+    };
+    let rows = vec![
+        exit("WINZ26", 2_000, "300", "2"),
+        exit("WINZ26", day + 3_000, "-100", "1"),
+        exit("WDOZ26", 4_000, "5", "1"),
+    ];
+    let world = World::new(Some(PnlPrimary::PointsPerContract));
+    let totals = LedgerTotals::of_rows(world.reader(), &rows[..2]);
+    assert_eq!((totals.trades, totals.wins), (1, 1));
+    let positions = crate::report::positions::of_rows(&rows);
+    assert_eq!(positions.len(), 2);
+    let utc = quantick_engine::civil::TzOffset::new(0);
+    let index = crate::report::calendar::DayIndex::build(
+        rows.iter()
+            .map(|row| (crate::report::positions::journal_of(row), &row.trade)),
+        utc,
+    );
+    let day_of = |ms| quantick_engine::civil::CivilDate::from_ms(ms, utc);
+    assert_eq!(
+        index.stat(day_of(day + 3_000)).map(|stat| stat.trades),
+        Some(1)
+    );
+    assert_eq!(index.stat(day_of(2_000)).map(|stat| stat.trades), Some(1));
+}
+
+/// A position tagged on one exit is kept whole by a filter, never split.
+#[test]
+fn a_filter_keeps_every_exit_of_a_position_it_admits_one_of() {
+    let exit = |closed_ms: i64| {
+        let mut row = row("WINZ26", closed_ms, "5", "1");
+        row.trade.opened_ms = 500;
+        row
+    };
+    let mut rows = vec![exit(1_000), exit(2_000), row("WINZ26", 3_000, "5", "1")];
+    rows[0].tags = vec!["msc".to_owned()];
+    let kept = crate::report::positions::admitted(&rows, |_| true, |row| !row.tags.is_empty());
+    let closed: Vec<i64> = kept.iter().map(|row| row.trade.closed_ms).collect();
+    assert_eq!(closed, [1_000, 2_000]);
+}
+
+/// The walk's drawdown, pinned over its tie rules, an all-losing run and an
+/// empty one, in money and in points.
+#[test]
+fn the_walk_drawdown_holds_its_ties_in_money_and_points() {
+    type Case = (&'static [i64], Option<(usize, usize, i64)>);
+    let cases: [Case; 5] = [
+        (&[10, -5, 5, -5], Some((1, 2, 5))),
+        (&[10, -5, 5, -6], Some((1, 4, 6))),
+        (&[-3, -4], Some((0, 2, 7))),
+        (&[5, 0, 5], None),
+        (&[], None),
+    ];
+    for primary in [PnlPrimary::Money, PnlPrimary::PointsTimesQty] {
+        for (values, drawdown) in cases {
+            let values = values.iter().map(|&value| Decimal::from(value));
+            let walk = EquityWalk::walk(values, primary, "u".to_owned());
+            let drawdown = drawdown.map(|(peak, trough, depth)| (peak, trough, depth.into()));
+            assert_eq!(walk.drawdown, drawdown, "{primary:?} {:?}", walk.points);
+        }
+    }
+}
+
+/// The strip under the ledger and the headline tile read one win rate:
+/// two of three is 67% on both, and a midpoint (1 of 8) rounds alike.
+#[test]
+fn the_ledger_strip_rounds_the_win_rate_as_the_headline_tile_does() {
+    let theme = ResolvedTheme::parse(quantick_appearance::LIGHT).expect("a bundled theme");
+    let one_in_eight = (0..8)
+        .map(|at| {
+            row(
+                "WINZ26",
+                at * 1_000 + 1,
+                if at == 0 { "5" } else { "-1" },
+                "1",
+            )
+        })
+        .collect();
+    for (rows, shown) in [(win_rows(), "67%"), (one_in_eight, "12%")] {
+        let history = LoadedHistory {
+            rows,
+            files: 1,
+            unreadable_files: 0,
+            problem_rows: 0,
+            sessions: BTreeMap::new(),
+        };
+        let view = ReportView::cut(
+            &history,
+            ReportPeriod::All,
+            SourceFilter::All,
+            &Default::default(),
+            TzOffset::new(0),
+        );
+        let strip = LedgerTotals::of_rows(PnlReader::plain(), &history.rows).summary(false, 0);
+        assert!(strip.ends_with(&format!(" · {shown} win")), "{strip}");
+        assert_eq!(tiles(&view, &theme)[1].value, shown);
     }
 }

@@ -108,7 +108,7 @@ fn title_bar_narrow_overflow_keeps_selection_plus_and_window_buttons_reachable()
 
 #[test]
 fn title_bar_window_requests_emit_native_commands_without_mutating_markets() {
-    use quantick_control_handlers::wire::native_window::WindowState;
+    use quantick_control_wire::native_window::WindowState;
     let mut h = app_harness(test_app().0, egui::vec2(1200.0, 760.0));
     let identity = h.state().runtime.tabs.active_id();
     for state in [
@@ -190,7 +190,7 @@ fn title_bar_native_clicks_traverse_registered_view_model_and_host() {
                     &mut app,
                     &ctx,
                     maximized,
-                    vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)],
+                    press_at(at, pressed),
                     1.1 + f64::from(click) * 0.1 + if pressed { 0.0 } else { 0.02 },
                 );
                 native.extend(
@@ -296,10 +296,7 @@ fn title_bar_idle_frames_preserve_text_focus_and_native_close_uses_normal_shutdo
         &mut app,
         &ctx,
         egui::vec2(1200.0, 760.0),
-        vec![
-            egui::Event::PointerMoved(close),
-            pointer_button(close, true),
-        ],
+        press_at(close, true),
         egui::Modifiers::NONE,
     );
     let output = run_frame_sized(

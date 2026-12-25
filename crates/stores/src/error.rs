@@ -67,6 +67,12 @@ impl From<quantick_sources::error::SourceError> for StoreError {
     }
 }
 
+impl From<quantick_sources::plugin::ProtocolError> for StoreError {
+    fn from(error: quantick_sources::plugin::ProtocolError) -> Self {
+        Self::Invalid(error.to_string())
+    }
+}
+
 impl PartialEq for StoreError {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
@@ -101,4 +107,26 @@ impl From<quantick_workspace::write_refusal::WritesRefused> for StoreError {
     fn from(refused: quantick_workspace::write_refusal::WritesRefused) -> Self {
         Self::Refused(refused.to_string())
     }
+}
+
+/// Log a store's failed write and hand the result back, so a caller that only
+/// needs the log may drop it.
+pub(crate) fn report_unsaved(
+    written: Result<(), StoreError>,
+    path: &std::path::Path,
+    event_code: &'static str,
+    action: &'static str,
+) -> Result<(), StoreError> {
+    if let Err(error) = &written {
+        tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code,
+            path = %path.display(),
+            %error,
+            action,
+            "a store file was not saved"
+        );
+    }
+    written
 }

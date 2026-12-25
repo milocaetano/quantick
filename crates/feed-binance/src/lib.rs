@@ -9,8 +9,9 @@
 //! populated. The live WebSocket stream and reconnect handling build on top in
 //! later milestones.
 
+mod invariant;
+
 pub mod backfill;
-pub mod continuity;
 pub mod depth;
 pub mod klines;
 pub mod market;
@@ -22,7 +23,6 @@ pub use backfill::{
     AggTradeSource, BackfillBatch, BinanceHttp, FeedError, backfill, backfill_before,
     backfill_before_with_boundary, backfill_with_boundary,
 };
-pub use continuity::{Anomaly, ContinuityTracker};
 pub use klines::{
     BinanceKlineHttp, KLINE_INTERVAL_1D, KLINE_INTERVAL_1M, Kline, KlineHistory, KlineSource,
     ONE_MINUTE_MS, fetch_history, kline_interval_for,

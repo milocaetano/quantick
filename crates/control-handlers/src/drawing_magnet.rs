@@ -4,37 +4,29 @@
 //! rail ([`RailMagnetHost::tool_rail`]) or the addressed pane
 //! ([`AddressedPanePort::addressed_pane`]).
 
-use crate::call::{answer, parse};
-pub use crate::wire::drawing_magnet::*;
-use quantick_control::annotation::ANNOTATE_MODULE_ID;
-use quantick_control::error::ControlError;
-use quantick_control::registry::RegistryError;
-use quantick_control::wire::{ActorContext, WireU64};
-use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::journal::NewEvent;
-use quantick_drawings::{DrawingId, DrawingTool, Drawings};
-use serde_json::Value;
-
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
-use crate::drawing_scope;
-use crate::lend::lent_host;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::drawing_scope::{
+    DRAWING_SCOPE, DRAWING_SCOPE_EVENT_KIND, DrawingScopeInput, DrawingScopeResult, set_scope,
+};
+use crate::lend::{Family, Lend};
 use crate::pane_marks::PaneMarks;
+use quantick_control::error::ControlError;
+use quantick_control::registry::RegistryError;
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::drawing_magnet::{
+    DRAWING_MAGNET_EVENT_KIND, DrawingMagnetInput, DrawingMagnetResult, OBJECT_MAGNET,
+    OBJECT_MAGNET_EVENT_KIND, ObjectMagnetInput, ObjectMagnetResult, RAIL_MAGNET, RailMagnetPort,
+};
+use quantick_drawings::DrawingId;
+use serde_json::{Value, json};
 
-/// The drawing rail's magnet switch, implemented by the tool rail's state.
-pub trait RailMagnetPort {
-    /// Turn the rail magnet on or off; answers whether it moved.
-    fn switch_rail_magnet(&mut self, on: bool) -> bool;
-}
+/// The tool rail's family: every call borrows the window's [`RailMagnetPort`].
+pub struct RailMagnet;
 
-lent_host! {
-    /// The door to the window's tool rail, the [`RailMagnetPort`] owner.
-    pub trait RailMagnetHost {
-        /// The rail, borrowed for one call.
-        fn tool_rail(&mut self) -> Box<dyn RailMagnetPort + '_>;
-    }
-    impl From;
+impl Family for RailMagnet {
+    type Lent<'a> = Box<dyn RailMagnetPort + 'a>;
 }
 
 /// Dock the magnet's two calls and `annotate.drawing_scope.set`: the rail's
@@ -45,143 +37,82 @@ lent_host! {
 /// A capability already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: RailMagnetHost + AddressedPanePort<Pane: PaneMarks> + ?Sized,
+    H: Lend<RailMagnet> + AddressedPanePort<Pane: PaneMarks> + ?Sized,
     A: JournalAccess,
 {
-    registry.register(
-        spec_descriptor::<DrawingMagnetInput, DrawingMagnetResult>(&RAIL_MAGNET),
-        rail,
-    )?;
-    registry.register(
-        spec_descriptor::<ObjectMagnetInput, ObjectMagnetResult>(&OBJECT_MAGNET),
-        object,
-    )?;
-    registry.register(
-        spec_descriptor::<drawing_scope::DrawingScopeInput, drawing_scope::DrawingScopeResult>(
-            &drawing_scope::DRAWING_SCOPE,
-        ),
-        scope,
-    )
+    dock_call::<Rail, H, A>(registry)?;
+    dock_call::<Object, H, A>(registry)?;
+    dock_call::<Scope, H, A>(registry)
 }
 
-/// Record a call's result under `ANNOTATE_MODULE_ID`.
-fn journal<'a, A: JournalAccess>(
-    access: &'a mut A,
-    actor: &'a ActorContext,
-) -> impl FnOnce(&'static str, Value) -> WireU64 + 'a {
-    |kind, value| access.record_event(NewEvent::by(ANNOTATE_MODULE_ID, kind, actor, value))
+/// The journal payload of a magnet call: the result, named for its reader.
+fn magnet_entry(answer: &Value) -> Value {
+    json!({ "drawing_magnet": answer })
 }
 
-fn rail<H: RailMagnetHost + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    set_rail(
-        input,
-        |on| host.tool_rail().switch_rail_magnet(on),
-        journal(access, actor),
-    )
+/// `annotate.magnet.set`: flip the rail magnet and answer whether it moved.
+pub struct Rail;
+impl<H: Lend<RailMagnet> + ?Sized> Call<H> for Rail {
+    type Input = DrawingMagnetInput;
+    type Answer = DrawingMagnetResult;
+    const SPEC: CallSpec = CallSpec::journaled(RAIL_MAGNET, DRAWING_MAGNET_EVENT_KIND);
+    fn run<A: JournalAccess>(
+        input: DrawingMagnetInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<DrawingMagnetResult, ControlError> {
+        Ok(DrawingMagnetResult {
+            enabled: input.enabled,
+            changed: Lend::<RailMagnet>::lend(host).switch_rail_magnet(input.enabled),
+        })
+    }
+    fn entry(_: Value, answer: &Value) -> Value {
+        magnet_entry(answer)
+    }
 }
 
-fn object<H: AddressedPanePort<Pane: PaneMarks> + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    set_object(
-        input,
-        move |tab, pane| Ok(host.addressed_pane(tab, pane)?.marks()),
-        journal(access, actor),
-    )
-}
-
-fn scope<H: AddressedPanePort<Pane: PaneMarks> + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    drawing_scope::call(
-        input,
-        move |tab, pane| {
-            let pane = host.addressed_pane(tab, pane)?;
-            let bars = pane.marks_bars().to_config_string();
-            Ok((pane.marks(), bars))
-        },
-        journal(access, actor),
-    )
-}
-
-/// The rail's call: `set` flips the rail magnet and answers whether it moved,
-/// `journal` records the result under its event kind.
+/// `annotate.drawing_magnet.set`: one drawing's own magnet, one undo step.
 ///
-/// # Errors
-/// Malformed input.
-pub fn set_rail<J>(
-    input: &Value,
-    set: impl FnOnce(bool) -> bool,
-    journal: impl FnOnce(&'static str, Value) -> J,
-) -> Result<Value, ControlError> {
-    let input: DrawingMagnetInput = parse(input)?;
-    let result = DrawingMagnetResult {
-        enabled: input.enabled,
-        changed: set(input.enabled),
-    };
-    let _ = journal(
-        DRAWING_MAGNET_EVENT_KIND,
-        serde_json::json!({ "drawing_magnet": result }),
-    );
-    answer(&result)
+/// Refuses an id the named pane does not hold, and on for a tool that snaps
+/// by its own rule.
+pub struct Object;
+impl<H: AddressedPanePort<Pane: PaneMarks> + ?Sized> Call<H> for Object {
+    type Input = ObjectMagnetInput;
+    type Answer = ObjectMagnetResult;
+    const SPEC: CallSpec = CallSpec::journaled(OBJECT_MAGNET, OBJECT_MAGNET_EVENT_KIND);
+    fn run<A: JournalAccess>(
+        input: ObjectMagnetInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<ObjectMagnetResult, ControlError> {
+        let drawings = host.addressed_pane(input.tab_id, input.pane_id)?.marks();
+        let changed = drawings.set_own_magnet(DrawingId(input.drawing_id.get()), input.enabled);
+        Ok(input.result(changed.map_err(|tool| input.refusal(tool))?))
+    }
+    fn entry(_: Value, answer: &Value) -> Value {
+        magnet_entry(answer)
+    }
 }
 
-/// One drawing's call: `pane` finds the named pane's store, `journal` records
-/// the result under its event kind. The switch is one undo step.
-///
-/// # Errors
-/// Malformed input, a pane `pane` refuses, an id the store does not hold, and
-/// on for a tool that snaps by its own rule.
-pub fn set_object<'a, J>(
-    input: &Value,
-    pane: impl FnOnce(WireU64, WireU64) -> Result<&'a mut Drawings<DrawingTool>, ControlError>,
-    journal: impl FnOnce(&'static str, Value) -> J,
-) -> Result<Value, ControlError> {
-    let input: ObjectMagnetInput = parse(input)?;
-    let drawings = pane(input.tab_id, input.pane_id)?;
-    let changed = drawings.set_own_magnet(DrawingId(input.drawing_id.get()), input.enabled);
-    let result = input.result(changed.map_err(|tool| input.refusal(tool))?);
-    let _ = journal(
-        OBJECT_MAGNET_EVENT_KIND,
-        input.event_payload(result.changed),
-    );
-    answer(&result)
+/// `annotate.drawing_scope.set`: where one drawing shows.
+pub struct Scope;
+impl<H: AddressedPanePort<Pane: PaneMarks> + ?Sized> Call<H> for Scope {
+    type Input = DrawingScopeInput;
+    type Answer = DrawingScopeResult;
+    const SPEC: CallSpec = CallSpec::journaled(DRAWING_SCOPE, DRAWING_SCOPE_EVENT_KIND);
+    fn run<A: JournalAccess>(
+        input: DrawingScopeInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<DrawingScopeResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        let bars = pane.marks_bars().to_config_string();
+        set_scope(pane.marks(), &input, &bars)
+    }
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "drawing_scope": answer })
+    }
 }
-
-use quantick_operability::{Mapping, Source, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "toolrail.magnet.toggle",
-        title: "Snap drawing anchors to the candle's open, high, low or close",
-        reach: "tool rail magnet button; the rail's More menu on its narrowest stage",
-        keys: &[(
-            Source::Authored,
-            "the rail's magnet button and its More menu entry are widgets, not registry entries",
-        )],
-        mapping: Mapping::Capabilities(&["annotate.magnet.set"]),
-    },
-    UiBehaviour {
-        id: "drawing.magnet.toggle",
-        title: "Snap one drawing to the candle's open, high, low or close, whatever the rail says",
-        reach: "the object context bar's magnet button, beside Lock",
-        keys: &[(
-            Source::Authored,
-            "the context bar's magnet button is a widget, not a registry entry",
-        )],
-        mapping: Mapping::Capabilities(&["annotate.drawing_magnet.set"]),
-    },
-];
 
 #[cfg(test)]
 #[path = "drawing_magnet_tests.rs"]

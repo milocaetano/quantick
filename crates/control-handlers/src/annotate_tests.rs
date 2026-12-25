@@ -3,18 +3,12 @@
 
 use quantick_chart_interaction::annotation::slot_at_position;
 use quantick_chart_interaction::quick_range::Action;
-use quantick_control::annotation::{
-    ANCHORED_VWAP_CAPABILITY_ID, ARROW_MARK_DOWN_CAPABILITY_ID, ARROW_MARK_UP_CAPABILITY_ID,
-    CAPABILITY_VERSION, DATE_RANGE_CAPABILITY_ID, ELLIPSE_CAPABILITY_ID,
-    EXTENDED_LINE_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_ID, HORIZONTAL_RAY_CAPABILITY_ID,
-    LONG_POSITION_CAPABILITY_ID, MEASURE_CAPABILITY_ID, PRICE_RANGE_CAPABILITY_ID,
-    RAY_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, REMOVE_CAPABILITY_ID, SHAPE_CAPABILITY_VERSION,
-    SHORT_POSITION_CAPABILITY_ID, TREND_LINE_CAPABILITY_ID, TRIANGLE_CAPABILITY_ID,
-    VERTICAL_LINE_CAPABILITY_ID,
-};
+use quantick_control::annotation::{TREND_LINE_TOOL_ID, ZONE_CAPABILITY_ID};
 use quantick_control_host::actions::ActionRegistry;
+use quantick_operability::{Mapping, Source};
 use serde_json::json;
 
+use super::tools::*;
 use super::*;
 use crate::test_support::FakeAccess;
 use crate::test_support::FakeWindow as Actors;
@@ -130,17 +124,7 @@ struct Lent<'a> {
     flow: &'a mut FakePane,
 }
 
-impl TabDirectory for Lent<'_> {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == 7).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        7
-    }
-}
+crate::test_support::fake_tab_directory!(Lent<'_>, |_host| [7]);
 
 impl AnnotateOwner for Lent<'_> {
     fn tab_count(&self) -> usize {
@@ -163,8 +147,8 @@ impl AnnotateOwner for Lent<'_> {
     }
 }
 
-impl AnnotateHost for FakeWindow {
-    fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_> {
+impl Lend<Annotate> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn AnnotateOwner + '_> {
         Box::new(Lent {
             flow: &mut self.flow,
         })
@@ -231,7 +215,7 @@ fn a_label_call_and_its_drawing_intent_give_the_same_mark_and_effect() {
     let answer = call(&mut window, &mut access, LABEL_CAPABILITY_ID, input).expect("placed");
     let answer: AnnotationResult = serde_json::from_value(answer).expect("a v1 result");
 
-    let tool = DrawingTool::by_id(LABEL_TOOL_ID).expect("registered");
+    let tool = DrawingTool::by_id("text").expect("registered");
     let mut mirror = Drawings::default();
     let effects = update(
         &mut mirror,
@@ -239,7 +223,7 @@ fn a_label_call_and_its_drawing_intent_give_the_same_mark_and_effect() {
             tool,
             points: vec![ChartPoint::at_time(1.5, 101.5, Some(2_000))],
             band: DrawingBand::Price,
-            opening: window.annotate().new_drawing(0, PaneSide::Flow, tool),
+            opening: window.lend().new_drawing(0, PaneSide::Flow, tool),
             author: assistant_author(),
             name: Some("bid wall".to_owned()),
             text: Some("absorption".to_owned()),
@@ -297,7 +281,7 @@ fn horizontal_levels_and_their_intent_place_the_same_lines() {
         tool,
         points: vec![ChartPoint::at_time(0.5, price, Some(1_000))],
         band: DrawingBand::Price,
-        opening: window.annotate().new_drawing(0, PaneSide::Flow, tool),
+        opening: window.lend().new_drawing(0, PaneSide::Flow, tool),
         author: assistant_author(),
         name: None,
         text: None,
@@ -384,20 +368,17 @@ fn each_shape_capability_places_its_own_tool() {
             2,
         ),
         (
-            (
-                PARALLEL_CHANNEL_CAPABILITY_ID,
-                PARALLEL_CHANNEL_CAPABILITY_VERSION,
-            ),
+            (PARALLEL_CHANNEL_CAPABILITY_ID, CAPABILITY_VERSION),
             "parallel-channel",
             3,
         ),
         (
-            (FIB_RETRACEMENT_CAPABILITY_ID, FIB_CAPABILITY_VERSION),
+            (FIB_RETRACEMENT_CAPABILITY_ID, CAPABILITY_VERSION),
             "fib-retracement",
             2,
         ),
         (
-            (FIB_PROJECTION_CAPABILITY_ID, FIB_CAPABILITY_VERSION),
+            (FIB_PROJECTION_CAPABILITY_ID, CAPABILITY_VERSION),
             "fib-extension",
             2,
         ),
@@ -420,51 +401,55 @@ fn each_shape_capability_places_its_own_tool() {
         let placed = window.flow.drawings.items();
         assert_eq!(placed.len(), 1, "{}", capability.0);
         assert_eq!(placed[0].points.len(), count, "{}", capability.0);
+        assert_eq!(placed[0].author, assistant_author(), "{}", capability.0);
     }
 }
 
-/// Each rail tool the later shapes dock: (capability, version, tool, anchors,
-/// whether its anchors are v1 market-time ones).
-const LATER_SHAPES: [(&str, u32, &str, usize, bool); 12] = [
-    (RAY_CAPABILITY_ID, SHAPE_CAPABILITY_VERSION, "ray", 2, false),
+/// Each rail tool the later shapes and the v1 arrow and zone dock:
+/// (capability, version, tool, anchors, whether its anchors are v1
+/// market-time ones).
+const LATER_SHAPES: [(&str, u32, &str, usize, bool); 14] = [
+    (ARROW_CAPABILITY_ID, CAPABILITY_VERSION, "arrow", 2, true),
+    (ZONE_CAPABILITY_ID, CAPABILITY_VERSION, "rectangle", 2, true),
+    (RAY_CAPABILITY_ID, CAPABILITY_VERSION, "ray", 2, false),
     (
         EXTENDED_LINE_CAPABILITY_ID,
-        SHAPE_CAPABILITY_VERSION,
+        CAPABILITY_VERSION,
         "extended-line",
         2,
         false,
     ),
     (
         ELLIPSE_CAPABILITY_ID,
-        SHAPE_CAPABILITY_VERSION,
+        CAPABILITY_VERSION,
         "ellipse",
         2,
         false,
     ),
     (
         MEASURE_CAPABILITY_ID,
-        SHAPE_CAPABILITY_VERSION,
+        CAPABILITY_VERSION,
         "measure",
         2,
         false,
     ),
     (
         DATE_RANGE_CAPABILITY_ID,
-        SHAPE_CAPABILITY_VERSION,
+        CAPABILITY_VERSION,
         "date-range",
         2,
         false,
     ),
     (
         PRICE_RANGE_CAPABILITY_ID,
-        SHAPE_CAPABILITY_VERSION,
+        CAPABILITY_VERSION,
         "price-range",
         2,
         false,
     ),
     (
         TRIANGLE_CAPABILITY_ID,
-        SHAPE_CAPABILITY_VERSION,
+        CAPABILITY_VERSION,
         "triangle",
         3,
         false,
@@ -533,7 +518,7 @@ fn each_later_shape_places_attributed_refuses_and_removes() {
         assert!(window.flow.drawings.items().is_empty(), "{capability}");
 
         let held = DrawingTool::by_id(TREND_LINE_TOOL_ID).expect("registered");
-        let opening = window.annotate().new_drawing(0, PaneSide::Flow, held);
+        let opening = window.lend().new_drawing(0, PaneSide::Flow, held);
         let point = ChartPoint::at_time(0.5, 100.0, None);
         let drawings = &mut window.flow.drawings;
         assert!(!drawings.place_with(held, &DrawingBand::Price, point, |_| opening));
@@ -595,7 +580,7 @@ fn a_mark_drawn_by_hand_is_refused_and_stays() {
 fn a_draft_in_progress_refuses_before_anything_is_placed() {
     let mut window = FakeWindow::new();
     let tool = DrawingTool::by_id(TREND_LINE_TOOL_ID).expect("registered");
-    let opening = window.annotate().new_drawing(0, PaneSide::Flow, tool);
+    let opening = window.lend().new_drawing(0, PaneSide::Flow, tool);
     let point = ChartPoint::at_time(0.5, 100.0, None);
     let band = quantick_drawings::DrawingBand::Price;
     assert!(
@@ -626,7 +611,7 @@ fn a_draft_in_progress_refuses_before_anything_is_placed() {
 fn a_levels_call_that_cannot_place_leaves_no_drawing_and_no_journal_entry() {
     let mut window = FakeWindow::new();
     let tool = DrawingTool::by_id(TREND_LINE_TOOL_ID).expect("registered");
-    let opening = window.annotate().new_drawing(0, PaneSide::Flow, tool);
+    let opening = window.lend().new_drawing(0, PaneSide::Flow, tool);
     let point = ChartPoint::at_time(0.5, 100.0, None);
     let band = quantick_drawings::DrawingBand::Price;
     assert!(
@@ -745,6 +730,49 @@ fn a_price_range_writes_no_band_and_reads_back_as_the_price_band() {
     );
     let parsed: ChartAnnotationInput = serde_json::from_value(input).expect("a v2 input");
     assert_eq!(parsed.band, AnnotationBand::Price);
+}
+
+/// Each quick-range action names the call and version its gesture runs.
+#[test]
+fn each_quick_range_action_runs_its_own_call_at_its_published_version() {
+    let rows = [
+        (Action::Profile, PROFILE_CAPABILITY_ID, 2),
+        (Action::Retracement, FIB_RETRACEMENT_CAPABILITY_ID, 1),
+        (Action::Projection, FIB_PROJECTION_CAPABILITY_ID, 1),
+        (Action::Rectangle, RECTANGLE_CAPABILITY_ID, 1),
+        (Action::TrendLine, TREND_LINE_CAPABILITY_ID, 1),
+        (
+            Action::Horizontal,
+            HORIZONTAL_LEVELS_CAPABILITY_ID,
+            CAPABILITY_VERSION,
+        ),
+        (
+            Action::Channel,
+            PARALLEL_CHANNEL_CAPABILITY_ID,
+            CAPABILITY_VERSION,
+        ),
+        (
+            Action::LongPosition,
+            LONG_POSITION_CAPABILITY_ID,
+            CAPABILITY_VERSION,
+        ),
+        (
+            Action::ShortPosition,
+            SHORT_POSITION_CAPABILITY_ID,
+            CAPABILITY_VERSION,
+        ),
+    ];
+    assert_eq!(
+        rows.map(|row| row.0),
+        Action::ALL,
+        "every action has its row"
+    );
+    for (action, id, version) in rows {
+        let command = quick_range_command(action);
+        assert_eq!((command.id, command.version), (id, version), "{action:?}");
+        let call = by_hand(&range_on(action, DrawingBand::Price), PaneSide::Flow).unwrap();
+        assert_eq!((call.id, call.version), (id, version), "{action:?} by hand");
+    }
 }
 
 #[test]
@@ -974,6 +1002,25 @@ fn a_position_plan_answers_the_legs_it_placed() {
         json!({ "entry": "100", "stop": "95", "target": "105", "ratio": "1", "measured": "stop" })
     );
     assert_eq!(access.events.len(), 1, "journaled as one object");
+    let short = json!({
+        "anchors": [
+            { "time_unix_ms": 1_000, "bar_position": "0.5", "price": "100" },
+            { "time_unix_ms": 3_000, "bar_position": "2.5", "price": "105" },
+        ],
+    });
+    call(
+        &mut window,
+        &mut access,
+        SHORT_POSITION_CAPABILITY_ID,
+        short,
+    )
+    .expect("placed");
+    let placed = window.flow.drawings.items();
+    assert_eq!(placed.len(), 2, "one drawing per plan");
+    assert!(
+        placed.iter().all(|plan| plan.author == assistant_author()),
+        "each plan is attributed to its caller"
+    );
 }
 
 #[test]
@@ -1070,4 +1117,47 @@ fn a_profile_range_released_past_the_newest_tick_bar_places_on_that_slot() {
     assert_eq!(placed["anchors"][1]["time_projected"], true);
     let points = &window.flow.drawings.items()[0].points;
     assert_eq!(points[1], end, "the released slot, stamped by the pane");
+}
+
+/// Every registered drawing tool has one matrix row, in tool id order; each
+/// call its row names is docked and has one readback; and no create call is
+/// left out of the rows.
+#[test]
+fn each_drawing_tool_has_one_behaviour_and_each_of_its_calls_one_spec_and_readback() {
+    let mut registry = ActionRegistry::<FakeWindow, FakeAccess>::new();
+    register(&mut registry).expect("the annotate descriptors are valid");
+    let docked: Vec<_> = registry
+        .descriptors()
+        .map(|call| (call.id.as_str(), call.version))
+        .collect();
+    let mut tools = Vec::new();
+    let mut named = Vec::new();
+    for row in TOOL_BEHAVIOURS {
+        let [(Source::DrawingTool, tool)] = row.keys else {
+            panic!("{} claims one drawing tool", row.id);
+        };
+        assert_eq!(row.id, format!("tool.{tool}"));
+        tools.push(*tool);
+        let Mapping::Capabilities(calls) = row.mapping else {
+            assert_eq!(*tool, "brush", "only the brush has no call");
+            continue;
+        };
+        for call in calls {
+            let readbacks = READBACKS.iter().filter(|row| row.capability == *call);
+            assert_eq!(readbacks.count(), 1, "{call} has one readback");
+            named.push((*call, CAPABILITY_VERSION));
+            if *call == PROFILE_CAPABILITY_ID {
+                named.push((*call, PROFILE_CAPABILITY_VERSION));
+            }
+        }
+    }
+    let mut registered = quantick_drawings::DRAWING_TOOLS.map(|tool| tool.id());
+    registered.sort_unstable();
+    assert_eq!(tools, registered);
+    named.sort_unstable();
+    let creates: Vec<_> = docked
+        .into_iter()
+        .filter(|(id, _)| id.ends_with(".create"))
+        .collect();
+    assert_eq!(named, creates);
 }

@@ -11,7 +11,7 @@
 //! and Close reverts the chart to the last committed values.
 
 use eframe::egui;
-use quantick_indicators::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
+use quantick_chart::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
 
 use crate::indicator_style::{MAX_PLOT_WIDTH_PX, MIN_PLOT_WIDTH_PX, ResolvedPlot, StyleOverride};
 use crate::theme;
@@ -38,7 +38,8 @@ const PRESET_NAME_FIELD_WIDTH_PX: f32 = 110.0;
 
 use quantick_ui_model::UpdateSession;
 use quantick_ui_model::indicator_settings::{
-    DEFAULT_PRESET, Intent, Model, NumericControl, NumericInput, SettingsOutcome, row_order,
+    DEFAULT_PRESET, Intent, Model, NumericControl, NumericInput, SettingsOutcome, close_words,
+    row_order,
 };
 pub(crate) use quantick_ui_model::indicator_settings::{
     DISPLAY_SECTION, SettingsTab, split_section,
@@ -74,105 +75,98 @@ pub(crate) fn draw(
     let has_style = !plots.is_empty();
     let muted = palette.text_muted();
     let window = egui::Window::new(format!("Settings — {}", dialog.title));
-    crate::popup::centred(
-        window,
-        egui::Id::unique(("indicator-settings", slot_id)),
-        ctx,
-    )
-    .open(&mut open)
-    .collapsible(false)
-    .resizable(false)
-    .show(ctx, |ui| {
-        if has_style {
-            ui.horizontal(|ui| {
-                for tab in [SettingsTab::Inputs, SettingsTab::Style] {
-                    let label = match tab {
-                        SettingsTab::Inputs => "Inputs",
-                        SettingsTab::Style => "Style",
-                    };
-                    if ui
-                        .selectable_label(
-                            session
-                                .state()
-                                .dialog()
-                                .is_some_and(|dialog| dialog.tab == tab),
-                            label,
-                        )
-                        .clicked()
-                    {
-                        session.update(Intent::SelectTab(tab));
+    let id = egui::Id::unique(("indicator-settings", slot_id));
+    crate::popup::centred(window, id, ctx)
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .show(ctx, |ui| {
+            if has_style {
+                ui.horizontal(|ui| {
+                    for tab in [SettingsTab::Inputs, SettingsTab::Style] {
+                        let label = match tab {
+                            SettingsTab::Inputs => "Inputs",
+                            SettingsTab::Style => "Style",
+                        };
+                        if ui
+                            .selectable_label(
+                                session
+                                    .state()
+                                    .dialog()
+                                    .is_some_and(|dialog| dialog.tab == tab),
+                                label,
+                            )
+                            .clicked()
+                        {
+                            session.update(Intent::SelectTab(tab));
+                        }
                     }
-                }
-            });
-            ui.separator();
-        }
-        if session
-            .state()
-            .dialog()
-            .is_some_and(|dialog| dialog.tab == SettingsTab::Style)
-        {
-            style_changed = draw_style(ui, plots, style);
-            draw_buttons(ui, previewed, &mut outcome);
-            return;
-        }
-        if let Some(names) = presets {
-            let Some(dialog) = session.state().dialog() else {
-                return;
-            };
-            let mut name = dialog.preset_name_draft.clone();
-            let label = &dialog.preset_label;
-            preset_row(ui, slot_id, names, label, &mut name, &mut outcome);
+                });
+                ui.separator();
+            }
             if session
                 .state()
                 .dialog()
-                .is_some_and(|dialog| name != dialog.preset_name_draft)
+                .is_some_and(|dialog| dialog.tab == SettingsTab::Style)
             {
-                session.update(Intent::EditPresetName(name));
+                style_changed = draw_style(ui, plots, style);
+                draw_buttons(ui, previewed, &mut outcome);
+                return;
             }
-            ui.separator();
-        }
-        let order = row_order(specs);
-        egui::Grid::new("indicator-settings-grid")
-            .num_columns(2)
-            .spacing([12.0, 8.0])
-            .show(ui, |ui| {
-                let mut current_section: Option<&str> = None;
-                for &index in &order {
-                    let spec = &specs[index];
-                    let (section, label) = split_section(spec.title());
-                    if !section.is_empty() && current_section != Some(section) {
-                        current_section = Some(section);
-                        ui.label(egui::RichText::new(section).strong().color(muted));
-                        ui.label("");
+            if let Some(names) = presets {
+                let Some(dialog) = session.state().dialog() else {
+                    return;
+                };
+                let mut name = dialog.preset_name_draft.clone();
+                let label = &dialog.preset_label;
+                preset_row(ui, slot_id, names, label, &mut name, &mut outcome);
+                if session
+                    .state()
+                    .dialog()
+                    .is_some_and(|dialog| name != dialog.preset_name_draft)
+                {
+                    session.update(Intent::EditPresetName(name));
+                }
+                ui.separator();
+            }
+            let order = row_order(specs);
+            egui::Grid::new("indicator-settings-grid")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    let mut current_section: Option<&str> = None;
+                    for &index in &order {
+                        let spec = &specs[index];
+                        let (section, label) = split_section(spec.title());
+                        if !section.is_empty() && current_section != Some(section) {
+                            current_section = Some(section);
+                            ui.label(egui::RichText::new(section).strong().color(muted));
+                            ui.label("");
+                            ui.end_row();
+                        }
+                        let Some((draft, committed)) = session.state().values_at(index) else {
+                            continue;
+                        };
+                        let mut value = draft.clone();
+                        changed |= input_row(ui, spec, &mut value, committed, label);
+                        if value != *draft {
+                            session.update(Intent::EditInput { index, value });
+                        }
                         ui.end_row();
                     }
-                    let Some(dialog) = session.state().dialog() else {
-                        break;
-                    };
-                    let mut value = dialog.draft[index].clone();
-                    changed |= input_row(ui, spec, &mut value, &dialog.committed[index], label);
-                    if session
-                        .state()
-                        .dialog()
-                        .is_some_and(|dialog| value != dialog.draft[index])
-                    {
-                        session.update(Intent::EditInput { index, value });
-                    }
-                    ui.end_row();
-                }
-            });
-        if specs.is_empty() {
-            ui.label(egui::RichText::new("this indicator declares no settings").color(muted));
-        }
-        draw_buttons(ui, previewed, &mut outcome);
-    });
+                });
+            if specs.is_empty() {
+                ui.label(egui::RichText::new("this indicator declares no settings").color(muted));
+            }
+            draw_buttons(ui, previewed, &mut outcome);
+        });
     Intent::FinishPaint {
         changed,
         style_changed,
         outcome,
         window_closed: !open,
         // Read after fields have consumed Escape to cancel their own edits.
-        escape: ctx.input(|input| input.key_pressed(egui::Key::Escape)),
+        escape: crate::popup::take_escape(ctx, id),
     }
 }
 
@@ -189,16 +183,7 @@ fn draw_buttons(ui: &mut egui::Ui, previewed: bool, outcome: &mut SettingsOutcom
         {
             *outcome = SettingsOutcome::Apply;
         }
-        // While a preview is pending the same button destroys work, and its
-        // name must say so (trader-ux review).
-        let (close_label, close_hover) = if previewed {
-            (
-                "Discard",
-                "close and revert the chart to the applied values",
-            )
-        } else {
-            ("Close", "close without applying the current edits")
-        };
+        let (close_label, close_hover) = close_words(previewed);
         if ui.button(close_label).on_hover_text(close_hover).clicked() {
             *outcome = SettingsOutcome::Close;
         }
@@ -412,6 +397,7 @@ fn preset_row(
     preset_name_draft: &mut String,
     outcome: &mut SettingsOutcome,
 ) {
+    let asking = egui::Id::unique(("indicator-preset-delete", slot_id));
     let palette = theme::get(ui.ctx());
     ui.horizontal(|ui| {
         ui.label(
@@ -440,7 +426,7 @@ fn preset_row(
                         *outcome = SettingsOutcome::LoadPreset(Some(name.clone()));
                     }
                     if row.secondary_clicked() {
-                        *outcome = SettingsOutcome::DeletePreset(name.clone());
+                        crate::widgets::ask_delete(ui, asking.with(name), name);
                     }
                 }
             });
@@ -458,6 +444,11 @@ fn preset_row(
             *outcome = SettingsOutcome::SavePreset(preset_name_draft.trim().to_owned());
         }
     });
+    for name in names {
+        if crate::widgets::asked_delete(ui, asking.with(name), name) {
+            *outcome = SettingsOutcome::DeletePreset(name.clone());
+        }
+    }
 }
 
 /// One label + widget row. The value enum always matches its spec variant

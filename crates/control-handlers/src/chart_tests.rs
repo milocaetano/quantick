@@ -2,8 +2,8 @@
 //! models: the summary's wire shape, the window read's refusals and pages,
 //! and the marks a bar short of its bucket carries.
 
-use crate::wire::chart::ChartWindowRange;
 use quantick_control::id::InstanceId;
+use quantick_control_wire::chart::ChartWindowRange;
 
 use super::*;
 use crate::test_support::{FakePane, FakeTab, FakeWindow, trade};
@@ -166,9 +166,62 @@ fn a_window_read_pages_closed_bars_and_carries_the_forming_one() {
     );
 }
 
+/// A well-formed question the pane cannot answer yet: unavailable and
+/// retryable, with a next step, never "malformed".
 #[test]
 fn a_visible_read_before_any_frame_laid_the_pane_out_is_refused() {
-    assert!(read(&window(), &query(10, ChartWindowRange::Visible)).is_err());
+    let error = read(&window(), &query(10, ChartWindowRange::Visible)).unwrap_err();
+    assert_eq!(
+        error.code.as_str(),
+        quantick_control::error::codes::CAPABILITY_UNAVAILABLE
+    );
+    assert!(error.retryable);
+    assert!(!error.context.next_steps.is_empty());
+}
+
+/// A cursor survives a live append and reads on from where it stopped; a
+/// rewrite of the prefix moves the pane's pagination revision and the same
+/// cursor is refused as stale and retryable.
+#[test]
+fn a_cursor_survives_an_append_and_goes_stale_on_a_prefix_change() {
+    let mut window = window();
+    let pane = &mut window.tabs[0].panes[0];
+    for id in 6..=9 {
+        pane.state.ingest_live(&trade(id, 100 + id as i64));
+    }
+    let paged = ChartWindowQuery {
+        page_size: 2,
+        ..query(10, all_slots())
+    };
+    let first = read(&window, &paged).expect("a page");
+    let slots = |page: &ChartWindowPage| -> Vec<u64> {
+        page.bars.items.iter().map(|bar| bar.slot.get()).collect()
+    };
+    assert_eq!(slots(&first), [0, 1]);
+    let cursor = first.bars.next_cursor.expect("more closed bars remain");
+
+    let pane = &mut window.tabs[0].panes[0];
+    pane.state.ingest_live(&trade(10, 110));
+    let canonical = serde_json::to_value(&paged).expect("a query serializes");
+    let reread = |window: &FakeWindow| {
+        chart_window_prevalidated(
+            window,
+            &instance(),
+            &paged,
+            &canonical,
+            Some(&cursor),
+            1_234,
+        )
+    };
+    assert_eq!(slots(&reread(&window).expect("an append")), [2, 3]);
+
+    window.tabs[0].panes[0].pagination_revision += 1;
+    let error = reread(&window).unwrap_err();
+    assert_eq!(
+        error.code.as_str(),
+        quantick_control::error::codes::PAGE_STALE
+    );
+    assert!(error.retryable);
 }
 
 #[test]

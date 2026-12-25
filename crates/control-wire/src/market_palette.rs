@@ -8,9 +8,11 @@ use quantick_control_host::authority::{
     CATALOG_MODULE_ID, DESK_PERMISSIONS, LAYOUT_PERMISSIONS, MARKET_MODULE_ID,
     OBSERVE_PERMISSION_ID, Posture, READ, Spec, TRANSIENT,
 };
+use quantick_engine::bar_registry::BUILTIN_BARS;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::command::{CommandId, Invoke};
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 
 const RESULT_MAX_BYTES: usize = 1024;
@@ -210,7 +212,7 @@ const BOUNDED: Posture = Posture {
 };
 
 pub const MARKET_OPEN: Spec = Spec {
-    id: MARKET_OPEN_CAPABILITY_ID,
+    id: OPEN_COMMAND.id,
     module: MARKET_MODULE_ID,
     title: "Open a market in a tab",
     description: "Opens a configured feed and symbol in a new tab on a bar and a workspace, as the Open a market palette's Enter does. A tab already showing that market on the same bar and workspace is focused instead and the answer says focused true; the other tab is never changed. With background true the tab on screen stays. An unknown feed or symbol, a bar that does not parse or that the feed cannot build, and an unknown workspace are refused before anything opens.",
@@ -223,7 +225,7 @@ pub const MARKET_OPEN: Spec = Spec {
 };
 
 pub const MARKET_PALETTE_OPEN: Spec = Spec {
-    id: MARKET_PALETTE_OPEN_CAPABILITY_ID,
+    id: PALETTE_OPEN_COMMAND.id,
     module: MARKET_MODULE_ID,
     title: "Show the Open a market palette",
     description: "Puts the Open a market palette over the chart, as + and Ctrl+T do, with the field holding query, and journals market.palette.opened. Nothing opens until Enter or market.open. With switch true it opens in switch mode, as the toolbar's market button does: Enter switches the active tab (tab.market.set) or rolls it to its next contract (feed.contract.roll); refused when the active tab is a recording.",
@@ -236,7 +238,7 @@ pub const MARKET_PALETTE_OPEN: Spec = Spec {
 };
 
 pub const CATALOG_REMOVE: Spec = Spec {
-    id: CATALOG_REMOVE_CAPABILITY_ID,
+    id: CATALOG_REMOVE_COMMAND.id,
     module: CATALOG_MODULE_ID,
     title: "Remove a market you added",
     description: "Takes a symbol the trader added back out of its feed's list and out of the added-symbols file, as Delete on its palette row does. Refused with the reason for a symbol the config file declares and for one a tab is showing; close the tab first. When the added-symbols file cannot be written the symbol stays listed and the call is refused with control.capability_unavailable: details.code catalog.write_failed when the write failed, which a retry may land; catalog.writes_refused when saving is off for this session, which a retry here never changes.",
@@ -250,7 +252,7 @@ pub const CATALOG_REMOVE: Spec = Spec {
 };
 
 pub const CATALOG_ADD: Spec = Spec {
-    id: CATALOG_ADD_CAPABILITY_ID,
+    id: CATALOG_ADD_COMMAND.id,
     module: CATALOG_MODULE_ID,
     title: "Add a market to a venue's list",
     description: "Puts a symbol in its feed's list and in the added-symbols file, as Enter on the palette's no-match row does before it opens the market; market.open opens it after. The symbol is taken exactly as written. Refused with the reason for an unknown feed, a symbol the feed already offers (the config file's or one added before) and one the feed's config would reject; nothing is written then. When the added-symbols file cannot be written nothing is listed and the call is refused with control.capability_unavailable: details.code catalog.write_failed when the write failed, which a retry may land; catalog.writes_refused when saving is off for this session, which a retry here never changes.",
@@ -264,7 +266,7 @@ pub const CATALOG_ADD: Spec = Spec {
 };
 
 pub const MARKET_LIST: Spec = Spec {
-    id: MARKET_LIST_CAPABILITY_ID,
+    id: LIST_COMMAND.id,
     module: MARKET_MODULE_ID,
     title: "List markets as the Open a market palette does",
     description: "Answers the palette's list for query, groups in its order: empty browses (the open and recent markets, then each venue's), anything else filters by symbol, venue, asset or alias, and no match offers each live venue an add row (catalog.add). Each row gives feed, symbol, kind, user_added, its status (open_tab with its place, closed, add, ...), the bar market.open would open it on and its context charts. At most 200 rows are sent; row_count and truncated say how many there are. A query starting with > lists commands and is refused. Changes nothing.",
@@ -273,6 +275,28 @@ pub const MARKET_LIST: Spec = Spec {
     posture: READ,
     pagination: None,
 };
+
+/// The palette's calls, each named with the input it decodes.
+pub const OPEN_COMMAND: CommandId<MarketOpenInput> = CommandId::new(MARKET_OPEN_CAPABILITY_ID);
+pub const PALETTE_OPEN_COMMAND: CommandId<MarketPaletteOpenInput> =
+    CommandId::new(MARKET_PALETTE_OPEN_CAPABILITY_ID);
+pub const CATALOG_REMOVE_COMMAND: CommandId<CatalogRemoveInput> =
+    CommandId::new(CATALOG_REMOVE_CAPABILITY_ID);
+pub const CATALOG_ADD_COMMAND: CommandId<CatalogAddInput> =
+    CommandId::new(CATALOG_ADD_CAPABILITY_ID);
+pub const LIST_COMMAND: CommandId<MarketListInput> = CommandId::new(MARKET_LIST_CAPABILITY_ID);
+
+/// `market.palette.open` with an empty field, as `+`, Ctrl+T and Home's Open
+/// a market show it; with `switch`, in switch mode, as the toolbar's market
+/// button does.
+#[must_use]
+pub fn show_palette(switch: bool) -> Invoke {
+    let input = MarketPaletteOpenInput {
+        query: String::new(),
+        switch,
+    };
+    Invoke::new(PALETTE_OPEN_COMMAND, &input)
+}
 
 pub const READBACKS: &[Readback] = &[
     snapshot(
@@ -316,6 +340,16 @@ pub const READBACKS: &[Readback] = &[
         r#"{"feed": {feed_id}, "symbol": "RETRYADDUSDT"}"#,
     ),
 ];
+
+/// The size a bar kind opens on when the trader picks it: its registry
+/// default, as the config writes it; empty for a kind the registry lacks.
+#[must_use]
+pub fn default_bar_size(kind: &str) -> String {
+    (BUILTIN_BARS.find(kind)).map_or_else(
+        |_| String::new(),
+        |bar| bar.parameter.format(bar.parameter.default),
+    )
+}
 
 #[cfg(test)]
 #[path = "market_palette_tests.rs"]

@@ -13,7 +13,7 @@ use quantick_session::pane_stack::TabPane;
 
 const LANE_PX: f32 = 350.0;
 
-fn bar(low: i64, high: i64, close: i64) -> Bar {
+pub(super) fn bar(low: i64, high: i64, close: i64) -> Bar {
     Bar {
         open_time: 0,
         close_time: 0,
@@ -35,11 +35,11 @@ fn a_native_split_pane_fits_the_shared_axis_to_visible_candles_and_tape() {
     let pane = ChartPane::flow(1, BarSpec::Tick(50), "WINV26".to_owned());
     let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1_000.0, 600.0));
     let chart = pane
-        .plot_areas(rect, crate::config::FeedCapabilities::none())
+        .plot_areas(rect, quantick_stores::config::FeedCapabilities::none())
         .chart;
     let bars = [bar(400, 1_600, 1_000), bar(990, 1_010, 1_005)];
     let layout = |native_tape: bool| FrameLayout {
-        areas: pane.plot_areas(rect, crate::config::FeedCapabilities::none()),
+        areas: pane.plot_areas(rect, quantick_stores::config::FeedCapabilities::none()),
         chart_rect: chart,
         history_rect: egui::Rect::from_min_max(
             chart.min,

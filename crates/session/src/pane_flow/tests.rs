@@ -1,12 +1,14 @@
 //! The order-flow pane's tests, on the test host's threads and the embedded
 //! presets; its control doors' smoke tests sit beside those doors in
 //! control-handlers.
-use super::test_support::{pane, pane_on};
+use super::test_support::{pane, pane_on, print_pane_on};
 use quantick_orderflow::LaneView;
 
 mod asset_look_tests;
 mod controller_tests;
 mod pending_tests;
+mod revive_tests;
+mod sides_tests;
 
 #[test]
 fn a_divider_drag_resizes_the_lane_and_the_menu_door_switches_its_view() {
@@ -23,7 +25,7 @@ fn a_divider_drag_resizes_the_lane_and_the_menu_door_switches_its_view() {
 /// keeps its event-anchored clock and is never handed the host's instant.
 #[test]
 fn an_ordinary_lane_never_receives_the_new_clock() {
-    let mut pane = pane();
+    let mut pane = print_pane_on("BTCUSDT");
     pane.set_live_clock_at(Some(1_000), 10_000);
     assert_eq!(pane.lane_now_ms(), None);
     pane.set_live_clock_at(Some(1_000), 20_000);
@@ -42,4 +44,16 @@ fn a_tape_only_live_frame_keeps_moving_without_new_events_and_resets_on_source_c
     assert_eq!(pane.lane_now_ms(), Some(1_016));
     pane.reset_for_symbol("WINV26");
     assert_eq!(pane.lane_now_ms(), None);
+}
+
+/// A kept book's age is read against the market's clock, never the tape
+/// window's end: it runs on with no print and no book update, beside a tape
+/// and beside an ordinary lane alike.
+#[test]
+fn a_kept_books_age_is_read_against_the_market_clock() {
+    for mut pane in [pane_on("WINV26"), print_pane_on("BTCUSDT")] {
+        pane.set_live_clock_at(Some(1_000), 10_000);
+        pane.set_live_clock_at(Some(1_000), 70_000);
+        assert_eq!(pane.kept_flow(None).now_ms, Some(61_000));
+    }
 }

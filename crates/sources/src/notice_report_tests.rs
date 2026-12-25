@@ -144,6 +144,9 @@ fn the_popup_says_what_reload_costs() {
         RELOAD_CAPTION.contains("paper position") && RELOAD_CAPTION.contains("strateg"),
         "the caption has to name both things Reload ends: {RELOAD_CAPTION}"
     );
+    for text in [RELOAD_CAPTION, Recovery::Reload.cost()] {
+        assert!(text.contains("erases the recorded L2"), "{text}");
+    }
 }
 /// A roll is a market switch, which disarms the tab's strategies; the
 /// control says so before it is pressed, as Reload's does.
@@ -156,8 +159,9 @@ fn the_roll_says_it_disarms_the_strategies() {
 }
 #[test]
 fn a_quiet_tape_gets_controls_and_not_an_alarm() {
-    let stall = silent_stall();
+    let provider = crate::config::ProviderKind::MetaTrader;
+    let stall = crate::stall::ForcedStall::Silent.stall(provider, "MetaTrader 5");
     let report = from_stall(&stall);
     assert!(!report.needs_user);
-    assert_eq!(report.primary, Recovery::Reload);
+    assert_eq!(report.primary, Recovery::Reconnect);
 }

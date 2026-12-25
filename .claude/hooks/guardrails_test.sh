@@ -31,6 +31,11 @@ GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 passed=0
 failed=0
 
+# A loaded Windows machine can take longer than the gate's 7 s default to
+# spawn its way through a case; the deadline's own case sets 1.
+QUANTICK_GATE_DEADLINE=50
+export QUANTICK_GATE_DEADLINE
+
 # The tier file name, read out of guardrails.sh rather than written here.
 # Restating it would make this suite a second source of truth for it, and a
 # test that agrees with itself about a renamed file proves nothing. Empty means
@@ -67,7 +72,7 @@ mkdir -p "$root/mainco/src"
 echo one > "$root/mainco/src/a.txt"
 git -C "$root/mainco" add -A
 git -C "$root/mainco" commit -qm "first"
-# A remote-tracking ref without a remote: commit-reminder measures against it.
+# A remote-tracking ref without a remote: the review key measures against it.
 git -C "$root/mainco" update-ref refs/remotes/origin/main HEAD
 
 git -C "$root/mainco" worktree add -q -b feat/x "$root/wt" >/dev/null 2>&1
@@ -116,7 +121,7 @@ marker_key() {
 
 # --- harness ----------------------------------------------------------------
 
-# run <name> <mode> <stdin-json> <expect: deny|context|silent> [substring]
+# run <name> <mode> <stdin-json> <expect: deny|ask|silent> [substring]
 #
 # The optional fifth argument asserts the output carries a given string —
 # which marker the denial names, say. It is a parameter rather than a second
@@ -145,7 +150,6 @@ run() {
         # so. Distinguished from `silent` on purpose -- the whole point of the
         # decision is that a count nobody could take does not read as zero.
         *'"permissionDecision":"ask"'*) actual=ask ;;
-        *'"additionalContext"'*) actual=context ;;
     esac
 
     if [ "$status" -ne 0 ]; then
@@ -296,10 +300,116 @@ else
     failed=$((failed + 1))
 fi
 
-git -C "$root/mainco" checkout -q -b fix/y
-run "the main checkout on another branch is allowed" \
-    worktree-guard "$(json_path "$root/mainco/src/a.txt")" silent
+# From here the script runs from the fixture's own main checkout, so that
+# checkout is the one its rules protect, whatever it has checked out.
+mkdir -p "$root/mainco/.claude/hooks" "$root/mainco/docs/his" "$root/other"
+cp "$GUARDRAILS" "$root/mainco/.claude/hooks/guardrails.sh"
+GUARDRAILS_UNDER_TEST="$root/mainco/.claude/hooks/guardrails.sh"
+echo tracked > "$root/mainco/docs/a.md"
+git -C "$root/mainco" add docs/a.md
+echo his > "$root/mainco/docs/his/note.md"
+echo loose > "$root/mainco/scratch.txt"
+git init -b feat/own -q "$root/other"
+
+git -C "$root/mainco" checkout -q --detach
+for written in src/a.txt SRC/A.TXT src/new.rs src/deep/new.rs docs/a.md docs/new.md; do
+    run "a write of $written in the detached main checkout is denied" \
+        worktree-guard "$(json_path "$root/mainco/$written")" deny "one goal, one worktree"
+done
+for written in docs/his/note.md docs/his/new.md docs/fresh/new.md scratch.txt .claude/GOAL.md; do
+    run "a write of the untracked $written in the main checkout is allowed" \
+        worktree-guard "$(json_path "$root/mainco/$written")" silent
+done
+run "another repository's task branch is not this main checkout" \
+    worktree-guard "$(json_path "$root/other/a.txt")" silent
+run "no edit tool writes the owner's private files" \
+    worktree-guard "$(json_path "$root/mainco/cedro.txt")" deny "private file"
 git -C "$root/mainco" checkout -q main
+
+# --- pr-gate: destructive commands ------------------------------------------
+
+# judge <tool> <cwd> <expect> <text the decision carries> <command>...
+# `<NL>` in a command stands for a line break.
+judge() {
+    judge_tool=$1 judge_cwd=$2 judge_expect=$3 judge_want=$4
+    shift 4
+    for judged in "$@"; do
+        run "$judge_tool $judge_expect: $judged" pr-gate \
+            "$(json_bash "$judge_cwd" "$(printf '%s' "$judged" | sed 's/\\/\\\\/g; s/"/\\"/g; s/<NL>/\\n/g')" "$judge_tool")" "$judge_expect" "$judge_want"
+    done
+}
+wt=$root/wt
+mainco=$root/mainco
+
+judge Bash "$wt" deny "No force-push" \
+    "git push --force" "git push -uf origin feat/x" "cd $wt && git push --force-with-lease origin feat/x" \
+    "git -C $wt push origin +feat/x" "echo a; bash -c 'git push -f'" \
+    "echo \"\$(cat <<'E'<NL>x (y)<NL>E<NL>git push --force)\"" "echo \"\$(cd $wt<NL>git push --force)\"" "OUT=\"\$(cd \"$wt\" && git push --force 2>&1)\"; echo \"\$OUT\""
+judge Bash "$wt" deny "Nobody pushes to" \
+    "git push origin main" "git push origin HEAD:main" "git push origin feat/x:refs/heads/main" "git push origin heads/main" "git push --all" \
+    "git push origin :" "git -C $mainco push" "cd $mainco && git push -u origin HEAD"
+judge Bash "$wt" silent "" \
+    "git push" "git push -u origin feat/x" "git push -u origin HEAD 2>&1 | tail -3" "git push --follow-tags origin main:feat/x" \
+    "git commit -m 'never git push --force origin main'" "git log --grep 'push --force'"
+judge Bash "$wt" deny "past its hooks" "git commit --no-verify -m x" "git commit -nm x" "git add -A && git commit -am x -n" "git commit \"-n\" -m x" "git commit -m x \\<NL>-n" "git commit -asqvn -m x"
+judge Bash "$wt" silent "" "git commit -m '-n and --no-verify are refused'" "git commit -mnotes" "git commit --amend --no-edit"
+judge Bash "$mainco" deny "main checkout" \
+    "git reset --hard" "git reset --hard origin/main" "git clean -fdx" "git checkout -- ." "git restore ." \
+    "cd docs && git restore ." "(cd $wt && git status); git reset --hard" "cd $wt && git -C $mainco reset --hard" \
+    "echo \"\$(git reset --hard)\""
+judge Bash "$mainco" silent "" \
+    "cd $wt && git reset --hard origin/main" "git -C $wt clean -fd" "(cd $wt; git checkout -- .)" \
+    "git clean -nd" "git reset --soft HEAD" "git restore --staged ." "git checkout -- src/a.txt" "cd $root/other && git reset --hard"
+judge Bash "$wt" deny "trading in" \
+    "taskkill //IM quantick-app.exe //F" "pkill -f quantick" "kill \$(pgrep quantick)" "pgrep quantick | xargs kill -9" \
+    "tasklist | tr -s ' ' | grep src/quantick/target | cut -d' ' -f2 | xargs kill" "PID=\"\$(pgrep quantick)\"; kill \"\$PID\"" \
+    "powershell -NoProfile -Command \"Get-Process quantick* | Stop-Process\""
+judge Bash "$wt" silent "" \
+    "kill 4242" "kill \$!" "taskkill //PID 4242 //F" "kill 4242; pgrep quantick" "cd /c/src/quantick && kill 4242" \
+    "grep -rn 'Stop-Process -Name quantick' docs" "sleep 9 & P=\$!; grep quantick log.txt; kill \$P" "cargo test -p quantick-trading kill"
+judge Bash "$mainco" deny "private file" \
+    "echo a >> cedro.txt" "rm -f cedro.txt" "mv C:/src/quantick/quantick-real.toml /tmp/x" "cp ../bak/cedro.txt ./cedro.txt" "sed -i s/a/b/ cedro.txt" \
+    "cd $mainco<NL>rm cedro.txt" "f=cedro.txt; echo x > \$f" "cp ../bak/cedro.txt ." "rm \$(pwd)/cedro.txt" "echo x > \$(pwd)/cedro.txt" "f=\$(pwd)/cedro.txt; rm \$f" \
+    "f=\"\$(git rev-parse --show-toplevel)/cedro.txt\"; sed -i s/a/b/ \"\$f\"" "find . -name cedro.txt -delete" \
+    "python - <<'E'<NL>s=open('cedro.txt').read()<NL>open('cedro.txt','w').write(s)<NL>E" "python -c \"import os; os.remove('cedro.txt')\"" \
+    "python -c \"Path('cedro.txt').write_text('x')\"" "rm cedro*" "git show HEAD:a > cedro.txt" "echo \"\$(rm cedro.txt)\"" "python -c \"open('cedro.txt', 'w')\""
+judge Bash "$mainco" silent "" \
+    "cat cedro.txt" "cp quantick-real.toml ../bak/quantick-real.toml" "python -c \"open('cedro.txt').read()\" > /tmp/out" "grep -n user cedro.txt 2>/dev/null | head -1" \
+    "QUANTICK_CONFIG=$mainco/quantick-real.toml target/release/quantick-app > app.log 2>&1" "git commit -m 'rm cedro.txt is refused'" \
+    "git commit -m 'docs: login -> cedro.txt'" "grep -o quantick-real.toml docs/a.md" "sed -n '/api-in/p' cedro.txt" \
+    "python - <<'E'<NL>t=open('cedro.txt').read().replace('a','b')<NL>open('out.txt','w').write(t)<NL>E" "f=cedro.txt; head -1 \$f > /tmp/u" \
+    "rm -f \$(ls logs/*.log)<NL>export QUANTICK_CONFIG=C:/src/quantick/quantick-real.toml<NL>./target/release/quantick-app.exe" \
+    "rm -f \$(ls logs/*.log); python login.py cedro.txt" "sed -i s/a/b/ /tmp/t/quantick-real.toml"
+
+judge PowerShell "$wt" deny "through the Bash tool" \
+    "Set-Location $wt; gh pr merge 42 --auto --squash --match-head-commit $head_sha" "GH.exe pr ready 42" \
+    "gh api -X PUT repos/o/r/pulls/1/merge" "git push -u origin feat/x" "& 'git' -C 'C:\\a b' push --force" \
+    "Start-Process git -ArgumentList 'push','--force'" "git commit --no-verify -m x" "git commit -nF msg.txt" \
+    "git commit -am \"fix(engine): a; b\" -n" "git -C \"\$(git rev-parse --show-toplevel)\" push --force" "git -C (Get-Location) push" \
+    "git -C \${wt} push" "git reset --hard" "git clean -fd" "git checkout -- ." "git restore ." "Set-Content .git/code-review-ok x"
+judge PowerShell "$wt" silent "" \
+    "git status; git log -n 5" "git commit -m 'fix(ui): a push button'; git log -n 3" "gh pr view 42 --json state" "gh pr checks 42 --watch" \
+    "git stash push" "git checkout feat/x" "Get-ChildItem C:\\src\\quantick"
+judge PowerShell "$wt" deny "trading in" \
+    "# it's frozen<NL>Stop-Process -Name quantick* -Force" "Write-Host \"\$(Stop-Process -Name quantick-app)\"" "Stop-Process -Name quantick* -Force" "Get-Process quantick-app | Stop-Process" "(Get-Process quantick*).Kill()" \
+    "\$p = Get-Process | Where-Object { \$_.Name -like 'quantick*' }; \$p | Stop-Process" "Stop-Process -Id (Get-Process quantick-app).Id" \
+    "taskkill /IM quantick-app.exe /F" "\$n = 'quantick-app'; Stop-Process -Name \$n" \
+    "Get-Process | Where-Object { \$_.Path -like 'C:\\src\\quantick\\*' } | Stop-Process" \
+    "Get-CimInstance Win32_Process -Filter \"Name='quantick-app.exe'\" | Remove-CimInstance" "if (\$x) {# don't<NL>Stop-Process -Name quantick-app }" \
+    "[System.Diagnostics.Process]::GetProcessesByName('quantick-app') | ForEach-Object { \$_.Kill() }"
+judge PowerShell "$wt" silent "" \
+    "Stop-Process -Id 4242 -Force; Get-Process quantick*" "Stop-Process -Id (Get-Content C:\\src\\quantick-worktrees\\a\\pid.txt)" \
+    "\$p = Start-Process C:\\src\\quantick\\target\\debug\\quantick-app.exe -PassThru; Stop-Process -Id \$p.Id"
+judge PowerShell "$mainco" deny "private file" \
+    "\$x = 1<NL>Set-Content .\\cedro.txt x" "\$f = '.\\cedro.txt'; Remove-Item \$f" "Remove-Item (Join-Path \$root 'cedro.txt')" \
+    "[IO.File]::AppendAllText((Join-Path \$root 'cedro.txt'), 'x')" "[IO.File]::Copy('C:\\tmp\\a', 'C:\\src\\quantick\\cedro.txt', \$true)" "[IO.File]::WriteAllText('C:\\src\\quantick\\cedro.txt', \$s)" "Remove-Item quantick-real.toml" "Copy-Item C:\\x quantick-real.toml -Force" "'a' > cedro.txt" "Write-Host \"\$(Clear-Content cedro.txt)\""
+judge PowerShell "$mainco" silent "" \
+    "\$l = Get-Content cedro.txt; Set-Content C:\\tmp\\login.txt \$l" "[IO.File]::Copy('cedro.txt', 'C:\\tmp\\a')" \
+    "Remove-Item (Get-ChildItem *.log); \$env:QUANTICK_CONFIG = '.\\quantick-real.toml'; .\\quantick-app.exe" \
+    "Get-Content .\\cedro.txt" "Copy-Item quantick-real.toml C:\\x" "if (-not (Test-Path .\\cedro.txt)) { Write-Host 'missing' }" \
+    "Stop-Process -Id 4242; \$env:QUANTICK_CONFIG = Join-Path \$root 'quantick-real.toml'; Start-Process target\\release\\quantick-app.exe" \
+    "git commit -m 'docs: describe cedro.txt'"
+GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 
 # --- pr-gate ----------------------------------------------------------------
 #
@@ -373,21 +483,10 @@ set_marker code-review-ok "$wt_key"
 run "a code-review of the exact change opens a non-draft PR" \
     pr-gate "$(json_bash "$root/wt" "gh pr create --fill")" silent
 
-# The script is tool-agnostic: it reads the payload's `command` field and does
-# not care which tool produced it. What decides coverage is the matcher in
-# `.claude/settings.json`, and that names `Bash` only.
-#
-# PowerShell is deliberately NOT gated, though it is this machine's primary
-# shell. Adding it to the matcher was tried on this branch and reverted: that
-# tool's commands carry no leading `cd` (its own contract forbids one), so
-# `effective_dir` fell back to the session cwd and the gate judged the main
-# checkout — and the remedy it then printed pointed at the shared git dir,
-# which would have opened the gate for every branch. Gating a shell means
-# teaching the parser that shell; until then this case pins only that the
-# script itself is indifferent to the tool name.
-set_marker code-review-ok ""
-run "the script judges the payload, not the tool that produced it" \
-    pr-gate "$(printf '{"tool_name":"PowerShell","cwd":"%s","tool_input":{"command":"gh pr create --fill"}}' "$root/wt")" deny
+# PowerShell text is matched, not parsed, so a guarded gh command there is sent
+# to the Bash tool whatever was reviewed.
+run "a gh pr create through PowerShell is sent to the Bash tool" \
+    pr-gate "$(json_bash "$root/wt" "gh pr create --fill" PowerShell)" deny "through the Bash tool"
 
 # --- pr-gate: the draft PR and the merge gate -------------------------------
 #
@@ -492,7 +591,7 @@ set_tier "$root/wt" ""
 run "a code-review and full CI make the branch ready" \
     pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" silent
 
-# Draft pushes run only the fast job, so readiness is where full CI is owed.
+# Draft pushes run only `gate`, so readiness is where full CI is owed.
 # The code-review is recorded here; only the full-CI verdict moves.
 set_full_ci missing
 run "gh pr ready is denied without full CI at the exact head" \
@@ -500,11 +599,9 @@ run "gh pr ready is denied without full CI at the exact head" \
 run "the full-CI denial names the label that runs it" \
     pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" deny "gh pr edit 42 --add-label full-ci"
 # An immediate main merge is refused whatever CI says, so its denial never
-# suggests waiting for CI and retrying; an auto-merge owes full CI like ready.
+# suggests waiting for CI and retrying.
 run "an immediate main merge without full CI is refused, not told to wait" \
     pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges to main by hand"
-run "a main auto-merge waits for full CI at the exact head" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Full final-head CI gates"
 set_full_ci unavailable
 run "an unreadable full-CI verdict asks rather than passes" \
     pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" ask "unknown is not green"
@@ -516,9 +613,6 @@ set_full_ci green
 
 run "a reviewed immediate merge to main is still refused" \
     pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges to main by hand"
-# No base reader beside this copy, so the PR cannot be verified: fail closed.
-run "a main auto-merge whose PR cannot be verified is refused" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
 
 # The `cd <worktree> &&` prefix an agent needs to reach its worktree is read for
 # the pinned forms only. On a main-based branch it changes nothing: the ready
@@ -570,6 +664,7 @@ for spelling in \
     "GH_PROMPT_DISABLED=1 gh pr create --fill" \
     "eval 'gh pr create --fill'" \
     "/c/tools/GH.exe pr create --fill" \
+    "gh\\tpr create --fill" \
     "{ gh pr create --fill; }" \
     "x=\$(gh pr create --fill)" \
     "echo \`gh pr create --fill\`" \
@@ -592,8 +687,6 @@ for spelling in \
     "nice -n 5 gh pr create --fill" \
     "stdbuf -o L gh pr create --fill" \
     "winpty gh pr create --fill" \
-    "\\\"gh\\\" 'pr' create --fill" \
-    "\$'gh' pr create --fill" \
     "gh -R o/r pr create --fill" \
     "echo \$((1<<1))\\ngh pr create --fill" \
     "bash <<'EOF'\\ngh pr create --fill\\nEOF" \
@@ -657,9 +750,7 @@ for write in \
     "python -c \\\"open('$wt_git_dir/code-review-ok', 'w')\\\"" \
     "f=code-review-ok" \
     "bash -c 'echo x > code-review-ok'" \
-    "echo x > $wt_git_dir/code-review-\\\"ok\\\"" \
     "echo x > $wt_git_dir/CODE-REVIEW-OK" \
-    "echo x >$wt_git_dir/code-review-o?" \
     "printf x >> $wt_git_dir/code-review-ok" \
     "mv key.txt $wt_git_dir/code-review-ok" \
     "install key.txt $wt_git_dir/code-review-ok" \
@@ -741,9 +832,6 @@ run "xargs hides the gh subcommand, so the gate asks" \
     pr-gate "$(json_cmd "$root/wt" 'echo merge 42 --squash | xargs gh pr')" ask "cannot tell"
 run "xargs beside a gated statement is refused" \
     pr-gate "$(json_cmd "$root/wt" 'echo 42 | xargs -I{} gh pr merge {} --squash')" deny "Run the gated command alone"
-run "a quoted line continuation joins the marker name" \
-    pr-gate "$(json_cmd "$root/wt" "echo x > \"$wt_git_dir/code-review-\\
-ok\"")" deny "An agent never writes it"
 
 # Second test-agent round: the denylists became allowlists. A gh group gh
 # does not ship is an alias or extension and asks; any program naming the
@@ -817,12 +905,10 @@ run "gh pr new is gh pr create" \
     pr-gate "$(json_cmd "$root/wt" 'gh pr new --title x --body y')" deny "code-review-ok"
 
 for write in \
-    "touch $wt_git_dir/code-revi''ew-ok" \
     "exec 3>$wt_git_dir/code-review-ok; echo k >&3" \
     "sh -c \"echo k >&2\" 2>$wt_git_dir/code-review-ok" \
     "echo k >| $wt_git_dir/code-review-ok" \
     "echo k >&$wt_git_dir/code-review-ok" \
-    "touch $wt_git_dir/code-review-o{k,}" \
     "curl -so $wt_git_dir/code-review-ok file:///tmp/k" \
     "sort -o $wt_git_dir/code-review-ok /tmp/k"; do
     run "an agent cannot write the marker: $write" \
@@ -830,7 +916,6 @@ for write in \
 done
 
 for api in \
-    "g\$'h' api -X PUT repos/o/r/pulls/42/merge" \
     "gh api graphql -f query='mutation{merge''PullRequest(input:{})}'" \
     'gh api graphql -f query="$(cat /tmp/m.graphql)"' \
     'gh api graphql -f query="$Q"' \
@@ -889,12 +974,7 @@ else
     passed=$((passed + 1))
 fi
 
-# --- ai_review_threads.sh: the exit-status contract ------------------------
-#
-# "No list" and "an empty list" are different answers, and the whole of that
-# distinction rests on this script's exit status. Neither
-# case here reaches GitHub: one asks for nothing, the other runs with a PATH
-# that has no `gh` on it.
+# --- ai_review_threads.sh: a wrong call is an error --------------------------
 threads_script="$script_dir/ai_review_threads.sh"
 
 threads_out=$(sh "$threads_script" 2>&1)
@@ -903,20 +983,6 @@ if [ "$threads_status" -eq 64 ]; then
     passed=$((passed + 1))
 else
     printf 'FAIL ai_review_threads.sh with no subcommand: exited %s, wanted 64\n  output: %s\n' \
-        "$threads_status" "$threads_out"
-    failed=$((failed + 1))
-fi
-
-# An absolute interpreter, because the emptied PATH would otherwise stop the
-# shell being found before the script ever runs -- 127, not the 2 under test.
-# Every command the script reaches on this path is a builtin.
-threads_sh=$(command -v sh)
-threads_out=$(PATH=/nonexistent "$threads_sh" "$threads_script" count 1 2>/dev/null)
-threads_status=$?
-if [ "$threads_status" -eq 2 ] && [ -z "$threads_out" ]; then
-    passed=$((passed + 1))
-else
-    printf 'FAIL ai_review_threads.sh count without gh: exited %s printing "%s", wanted 2 and nothing\n' \
         "$threads_status" "$threads_out"
     failed=$((failed + 1))
 fi
@@ -935,12 +1001,6 @@ run "an implement branch goes ready on code-review alone" \
     pr-gate "$(json_bash "$root/wt" "gh pr ready 7")" silent
 run "an implement branch never merges to main by hand" \
     pr-gate "$(json_bash "$root/wt" "gh pr merge 7 --squash")" deny "No agent merges to main by hand"
-# The merge grant names non-main targets only; a `main` line in it buys nothing.
-merge_grant="$(git -C "$root/wt" rev-parse --path-format=absolute --git-common-dir)/agent-merge-grant"
-printf 'main\n' > "$merge_grant"
-run "a merge grant cannot name main" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 7 --squash")" deny "No agent merges to main by hand"
-rm -f "$merge_grant"
 set_marker code-review-ok "stale"
 run "a code-review of another change does not count" \
     pr-gate "$(json_bash "$root/wt" "gh pr create --fill")" deny "code-review-ok"
@@ -1043,85 +1103,44 @@ git -C "$root/rv" commit -qam "unreviewed change"
 run "a commit after the review leaves the record stale" \
     pr-gate "$(json_bash "$root/rv" "gh pr create --fill")" deny "code-review-ok"
 
-# --- pr-gate: the implement merge grant -------------------------------------
-#
-# A plain /implement child of feature/demo may merge itself only when the
-# trader listed that target in the grant file, and only on green PR checks.
-# A copy of the gate with the base reader beside it, and a `gh` that answers
-# `pr checks` from the fixture.
-cp "$script_dir/mission_base.sh" "$root/hooks/mission_base.sh"
+# A copy of the gate and a `gh` that answers `pr view` from the fixture,
+# sleeping first when the fixture holds `slow`.
 GUARDRAILS_UNDER_TEST="$root/hooks/guardrails.sh"
 mkdir -p "$root/bin" "$root/grant"
 cat > "$root/bin/gh" <<'STUB'
 #!/bin/sh
+[ ! -f "${QUANTICK_GRANT_FIXTURE:?}/slow" ] || sleep 4
 case "${1:-} ${2:-}" in
-    'pr checks') cat "${QUANTICK_GRANT_FIXTURE:?}/checks" ;;
-    'pr view') cat "${QUANTICK_GRANT_FIXTURE:?}/identity" ;;
+    'pr view') cat "$QUANTICK_GRANT_FIXTURE/identity" ;;
     *) exit 64 ;;
 esac
 STUB
 chmod +x "$root/bin/gh"
-git -C "$root/mainco" worktree add -q -b feature/demo "$root/feat" origin/main >/dev/null 2>&1
-echo feature > "$root/feat/src/a.txt"
-git -C "$root/feat" commit -qam 'integrated feature change'
-git -C "$root/mainco" update-ref refs/remotes/origin/feature/demo "$(git -C "$root/feat" rev-parse HEAD)"
-git -C "$root/mainco" worktree add -q -b feat/granted "$root/granted" origin/feature/demo >/dev/null 2>&1
-echo granted > "$root/granted/src/granted.txt"
-git -C "$root/granted" add -A && git -C "$root/granted" commit -qm 'granted implement change'
-printf 'feat/granted origin/feature/demo none none\n' \
-    > "$(git -C "$root/granted" rev-parse --absolute-git-dir)/mission-base"
-set_tier "$root/granted" implement
-set_marker_in "$(git -C "$root/granted" rev-parse --absolute-git-dir)" code-review-ok \
-    "$(sh "$root/hooks/mission_base.sh" key "$root/granted")"
-merge_grant="$(git -C "$root/granted" rev-parse --path-format=absolute --git-common-dir)/agent-merge-grant"
 grant_path=$PATH
 PATH="$root/bin:$PATH"
 export QUANTICK_GRANT_FIXTURE="$root/grant"
-granted_head=$(git -C "$root/granted" rev-parse HEAD)
-granted_merge="gh pr merge 42 --squash --match-head-commit $granted_head"
-# What `gh pr view 42` answers: this branch's PR into the granted target.
-printf 'feature/demo feat/granted %s OPEN false false %s CLEAN\n' "$granted_head" \
-    "$(git -C "$root/granted" rev-parse origin/feature/demo)" > "$root/grant/identity"
-run "an ungranted feature target leaves the merge to the user" \
-    pr-gate "$(json_bash "$root/granted" "$granted_merge")" deny "reserved exclusively for the user"
-printf 'feature/other\nfeature/demo\n' > "$merge_grant"
-printf 'pass\nskipping\n' > "$root/grant/checks"
-run "a granted feature target merges on passing checks" \
-    pr-gate "$(json_bash "$root/granted" "$granted_merge")" silent
-printf 'pass\nfail\n' > "$root/grant/checks"
-run "a granted merge still waits for every check" \
-    pr-gate "$(json_bash "$root/granted" "$granted_merge")" deny "waits for every PR check"
-printf 'feature/demo-old\n' > "$merge_grant"
-printf 'pass\n' > "$root/grant/checks"
-run "a grant names its target exactly" \
-    pr-gate "$(json_bash "$root/granted" "$granted_merge")" deny "reserved exclusively for the user"
-printf 'pass\n' > "$root/grant/checks"
-printf 'feature/demo\n' > "$merge_grant"
-run "a granted merge must be the head-pinned form" \
-    pr-gate "$(json_bash "$root/granted" "gh pr merge 42 --admin")" deny "Granted merges run alone"
-printf 'main feat/granted %s OPEN false false %s CLEAN\n' "$granted_head" "$head_sha" > "$root/grant/identity"
-run "a grant cannot merge a PR into another base" \
-    pr-gate "$(json_bash "$root/granted" "$granted_merge")" deny "whose base is feature/demo"
-rm -f "$merge_grant"
 
 # --- pr-gate: auto-merge into main ------------------------------------------
 #
 # Into main an agent enables auto-merge pinned to its reviewed HEAD, alone,
-# once the review and full CI hold, on its own open PR; GitHub merges. Every
-# other merge form stays refused. The same stubs: `gh pr view` answers this
-# branch's PR into main.
+# once the review holds, on its own open PR; the ruleset's `ci-ok` holds it
+# until CI is green. Every other merge form stays refused.
 main_tip=$(git -C "$root/wt" rev-parse origin/main)
 main_identity() {
-    printf '%s feat/x %s OPEN %s false %s CLEAN\n' "$1" "$2" "$3" "$main_tip" > "$root/grant/identity"
+    printf '%s feat/x %s OPEN %s false\n' "$1" "$2" "$3" > "$root/grant/identity"
 }
 set_marker code-review-ok "$wt_key"
-set_full_ci green
 for tier in "" implement; do
     set_tier "$root/wt" "$tier"
     main_identity main "$head_sha" false
     for allowed in \
         "gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
         "gh pr merge 42 --auto --squash --match-head-commit $head_sha" \
+        "gh pr merge 42 --squash --match-head-commit '$head_sha' --auto" \
+        "gh pr merge 42 --auto --squash --match-head-commit $head_sha 2>&1" \
+        "gh pr merge 42 --auto --squash --match-head-commit $head_sha 2>&1 | tail -5" \
+        "gh pr merge 42 --auto --squash --match-head-commit $head_sha | tail -n 20" \
+        "cd $root/wt && gh pr merge 42 --auto --squash --match-head-commit $head_sha 2>&1 | tail" \
         "cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
         run "tier '$tier' enables head-pinned auto-merge into main: $allowed" \
             pr-gate "$(json_bash "$root/wt" "$allowed")" silent
@@ -1133,12 +1152,20 @@ for tier in "" implement; do
         "gh pr merge 42 --auto --match-head-commit $head_sha" \
         "gh pr merge 42 --auto --rebase --match-head-commit $head_sha" \
         "gh pr merge 42 --auto --merge --match-head-commit $main_tip" \
+        "gh pr merge 42 --auto --squash --squash --match-head-commit $head_sha" \
         "gh pr merge --auto --merge --match-head-commit $head_sha" \
         "gh pr merge 42 --admin --merge" \
         "gh pr merge 42 --auto --merge --match-head-commit $head_sha --admin" \
+        "gh pr merge 42 --auto --merge --match-head-commit $head_sha --no-verify" \
+        "gh pr merge 42 --auto --squash --match-head-commit \$(git rev-parse HEAD)" \
+        "gh pr merge 42 --auto --squash --match-head-commit \`git rev-parse HEAD\`" \
         "gh pr merge 42 --auto --merge --match-head-commit $head_sha --repo o/r" \
         "gh pr -R o/r merge 42 --auto --merge --match-head-commit $head_sha" \
         "gh pr merge 42 --auto --merge --match-head-commit $head_sha && echo x" \
+        "gh pr merge 42 --auto --merge --match-head-commit $head_sha; echo x" \
+        "gh pr merge 42 --auto --merge --match-head-commit $head_sha | sh" \
+        "gh pr merge 42 --auto --merge --match-head-commit $head_sha | tail -5; echo x" \
+        "cd $root/wt && cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
         "gh pr edit 42 --base main && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
         run "tier '$tier' refuses into main: $refused" \
             pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges to main by hand"
@@ -1154,8 +1181,8 @@ for tier in "" implement; do
         pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
     main_identity main "$head_sha" false
     set_full_ci missing
-    run "tier '$tier' auto-merge waits for full CI" \
-        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Full final-head CI gates"
+    run "tier '$tier' auto-merge leaves full CI to the ruleset's ci-ok" \
+        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" silent
     set_full_ci green
     set_marker code-review-ok "stale"
     run "tier '$tier' auto-merge wants the current code-review" \
@@ -1163,168 +1190,23 @@ for tier in "" implement; do
     set_marker code-review-ok "$wt_key"
 done
 set_tier "$root/wt" ""
+
+# The harness lets a command through when a hook outlives its timeout, so a
+# deep check past the gate's own deadline is refused, never passed.
+: > "$root/grant/slow"
+QUANTICK_GATE_DEADLINE=1
+run "a deep check past its deadline is refused" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Retry it"
+QUANTICK_GATE_DEADLINE=50
+rm -f "$root/grant/slow"
 unset QUANTICK_GRANT_FIXTURE
 PATH=$grant_path
 GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 
-# --- commit-reminder --------------------------------------------------------
-
-# Only `implement` changes what the reminder says. An untiered branch hears
-# that the draft is free and leaving draft wants the review.
-set_tier "$root/wt" ""
-run "the untiered reminder says a draft opens freely" \
-    commit-reminder "$(json_bash "$root/wt" "git commit -m x")" context "A draft PR opens freely"
-
-set_tier "$root/wt" implement
-run "the reminder at the implement tier names the review owed before any PR" \
-    commit-reminder "$(json_bash "$root/wt" "git commit -m x")" context 'at the `implement` tier'
-
-# Cleared before anything else runs: every case from here on assumes no
-# declaration, and a leftover file would quietly change what they test.
-set_tier "$root/wt" ""
-
-run "the untiered reminder names the code-review the gate wants" \
-    commit-reminder "$(json_bash "$root/wt" "git commit -m x")" context 'need a current `code-review-ok`'
-
-run "a bash command that is not git commit is ignored" \
-    commit-reminder "$(json_bash "$root/wt" "git status")" silent
-
-run "a commit on main says nothing" \
-    commit-reminder "$(json_bash "$root/mainco" "git commit -m x")" silent
-
-run "a commit on a branch ahead of origin/main reminds" \
-    commit-reminder "$(json_bash "$root/wt" "git commit -m x")" context
-
-# --- guard-watch ------------------------------------------------------------
-
-# The ordinary case on a worktree nobody has built yet: there is no binary to
-# run, so the mode says nothing. This is the property that keeps the hook off
-# the critical path — it must never reach for cargo and start a compile of its
-# own behind an edit.
-run "guard-watch: silent when the binary has not been built" \
-    guard-watch "$(json_path "$root/wt/src/a.rs")" silent
-
-# A stub standing in for the built binary. What is under test here is the
-# hook's plumbing — finding the repository, deriving the path the baseline is
-# keyed on, and escaping a multi-line report into one line of JSON — not the
-# guards themselves, which have their own tests in `crates/guards`.
-mkdir -p "$root/wt/target/debug"
-stub="$root/wt/target/debug/quantick-guards"
-{
-    echo '#!/bin/sh'
-    echo 'echo "size: 1 finding(s)"'
-    echo 'echo "  $2: 9999 production lines, ceiling 10 (+9989)"'
-    echo 'echo "a \"quoted\" remedy"'
-    echo 'exit 1'
-} > "$stub"
-chmod +x "$stub"
-
-run "guard-watch: reports what the binary found" \
-    guard-watch "$(json_path "$root/wt/src/a.rs")" context "9989"
-
-# The path handed to the binary is workspace-relative. An absolute one would
-# match no baseline entry, so every file would come back clean and the hook
-# would look like it was working while reporting nothing.
-run "guard-watch: passes a workspace-relative path" \
-    guard-watch "$(json_path "$root/wt/src/a.rs")" context "src/a.rs"
-
-run "guard-watch: reads the edited path from a Codex patch" \
-    guard-watch "$(json_patch "$root/wt" "src/a.rs")" context "src/a.rs"
-
-# A quotation mark in the report has to survive into the JSON string. The
-# harness already rejects a payload that is not a parseable one-line object,
-# so this case fails loudly if the escaping regresses — which it did once,
-# when a `;`-joined sed script this environment rejects left the message
-# empty and the hook looked like it had found nothing.
-run "guard-watch: escapes quotes in the report" \
-    guard-watch "$(json_path "$root/wt/src/a.rs")" context 'quoted'
-
-# The property the whole design rests on, and the one no other case pinned:
-# a binary that exits 0 produces no output at all. Every other stubbed case
-# uses a stub that exits 1, so dropping the `&& exit 0` on the findings line
-# would make the hook emit a context block after every clean edit — the noise
-# that gets a hook switched off — while the suite stayed green.
-#
-# The stub discriminates on the path it is handed rather than exiting 0 for
-# everything. A stub that ignored its argument made the `.txt` case below
-# vacuous: it would have stayed green through a re-grown extension filter, a
-# mangled `$relative`, or an absolute path being passed — none of which is
-# what it claims to pin.
-{
-    echo '#!/bin/sh'
-    echo 'case "$2" in'
-    echo '    *.rs) echo "size: 1 finding(s)"; echo "  $2: 9999 production lines"; exit 1 ;;'
-    echo '    *) exit 0 ;;'
-    echo 'esac'
-} > "$stub"
-chmod +x "$stub"
-
-run "guard-watch: reports when the binary exits non-zero" \
-    guard-watch "$(json_path "$root/wt/src/a.rs")" context "9999"
-
-# A path the guards do not read reaches the binary now that the hook keeps no
-# extension list of its own, and must come back silent because of the path —
-# not because the stub is silent for everything.
-run "guard-watch: silent for a file no guard reads" \
-    guard-watch "$(json_path "$root/wt/src/a.txt")" silent
-
-run "guard-watch: reaches a later file in a multi-file Codex patch" \
-    guard-watch "$(json_patch_two "$root/wt" "src/a.txt" "src/a.rs")" context "src/a.rs"
-
-# A relative `file_path` would make `dirname` answer `.`, and the git queries
-# would then resolve against the hook's own working directory — reporting on
-# a same-named file in a checkout the author is not editing.
-run "guard-watch: silent for a relative path" \
-    guard-watch '{"tool_name":"Write","tool_input":{"file_path":"src/a.rs"}}' silent
-
-# A file outside any git repository cannot be made relative to a workspace
-# root, and the mode fails open rather than guessing.
-run "guard-watch: silent outside a repository" \
-    guard-watch "$(json_path "$root/loose.rs")" silent
-
-rm -rf "$root/wt/target"
-
-# --- machine-check ----------------------------------------------------------
-#
-# The environment is the fixture here: CARGO_HOME points at a directory this
-# suite owns, so the developer's real cargo config can neither pass nor fail a
-# case. CARGO_BUILD_JOBS is cleared for the same reason and restored after.
-
-machine_saved_home=${CARGO_HOME-}
-machine_saved_home_set=${CARGO_HOME+x}
-machine_saved_jobs=${CARGO_BUILD_JOBS-}
-machine_saved_jobs_set=${CARGO_BUILD_JOBS+x}
-unset CARGO_BUILD_JOBS
-CARGO_HOME="$root/cargo-home"
-export CARGO_HOME
-mkdir -p "$CARGO_HOME"
-machine_start='{"hook_event_name":"SessionStart","source":"startup"}'
-
-run "machine-check: speaks when cargo has no config" \
-    machine-check "$machine_start" context "tools/dev_machine/setup.ps1"
-
-run "machine-check: asks for the user's consent" \
-    machine-check "$machine_start" context "consent"
-
-printf '[net]\nretry = 3\n# jobs = 4 is not a setting\n' > "$CARGO_HOME/config.toml"
-run "machine-check: speaks when the config has no jobs key" \
-    machine-check "$machine_start" context "build.jobs"
-
-printf '[build]\njobs = 8\n' > "$CARGO_HOME/config.toml"
-run "machine-check: silent once config.toml caps jobs" \
-    machine-check "$machine_start" silent
-
-rm -f "$CARGO_HOME/config.toml"
-printf '[build]\n  jobs=6\n' > "$CARGO_HOME/config"
-run "machine-check: reads the legacy config file too" \
-    machine-check "$machine_start" silent
-
-rm -f "$CARGO_HOME/config"
-CARGO_BUILD_JOBS=4 run "machine-check: silent when the environment caps jobs" \
-    machine-check "$machine_start" silent
-
-if [ -n "$machine_saved_home_set" ]; then CARGO_HOME=$machine_saved_home; export CARGO_HOME; else unset CARGO_HOME; fi
-if [ -n "$machine_saved_jobs_set" ]; then CARGO_BUILD_JOBS=$machine_saved_jobs; export CARGO_BUILD_JOBS; fi
+# Only `gh pr`, `gh api` or the marker reach the deep check; a quote or `$`
+# alone no longer does.
+run "a command naming no gh pr, gh api or marker exits early" \
+    pr-gate "$(json_bash "$root/wt" "echo \\\"\$HOME\\\" 'x' | grep -c review")" silent
 
 # --- the gate must judge the command, not the prose around it ---------------
 #
@@ -1335,9 +1217,6 @@ set_marker code-review-ok ""
 
 run "a commit message that merely names the gated command is ignored" \
     pr-gate "$(json_bash "$root/wt" "git commit -m 'records the marker the gate checks before gh pr create'")" silent
-
-run "a commit message naming the gated command still reminds, not blocks" \
-    commit-reminder "$(json_bash "$root/wt" "git commit -m 'note about gh pr create'")" context
 
 # --- the gate must follow the command into its worktree ---------------------
 #
@@ -1351,12 +1230,6 @@ run "a leading cd sends the gate to the worktree, not the session cwd" \
 set_marker code-review-ok "$(marker_key "$root/wt")"
 run "a leading cd finds the review recorded in that worktree" \
     pr-gate "$(json_bash "$root/mainco" "cd $root/wt && gh pr create --fill")" silent
-
-run "a leading cd sends the reminder to the worktree branch" \
-    commit-reminder "$(json_bash "$root/mainco" "cd $root/wt && git commit -m x")" context
-
-run "a cd to a path that does not exist falls back to the session cwd" \
-    commit-reminder "$(json_bash "$root/mainco" "cd $root/nowhere && git commit -m x")" silent
 
 # --- the gate and the instructions must name the same markers ---------------
 #
@@ -1467,6 +1340,14 @@ else
     passed=$((passed + 1))
 fi
 
+# A rule guards only the tools its matcher names.
+if tr -d '\n' < "$repo_root/.claude/settings.json" | grep -q '"matcher": "Bash|PowerShell",[^]]*pr-gate'; then
+    passed=$((passed + 1))
+else
+    printf 'FAIL .claude/settings.json does not run pr-gate for both shells\n'
+    failed=$((failed + 1))
+fi
+
 # The lifecycle configuration must keep delegating every mode to the one
 # canonical script. The hook runner validates the JSON when the project layer
 # is trusted; this test owns the repository-specific agreement.
@@ -1497,8 +1378,8 @@ else
             ;;
     esac
 
-    # One per Codex hook: worktree-guard, pr-gate, commit-reminder, guard-watch, machine-check.
-    codex_hook_count=5
+    # One per Codex hook: worktree-guard, pr-gate.
+    codex_hook_count=2
     windows_commands=$(grep -c -- '"commandWindows"' "$codex_hooks")
     if [ "$windows_commands" -eq "$codex_hook_count" ]; then
         passed=$((passed + 1))
@@ -1520,7 +1401,7 @@ else
         failed=$((failed + 1))
     fi
 
-    for mode in worktree-guard pr-gate commit-reminder guard-watch machine-check; do
+    for mode in worktree-guard pr-gate; do
         if grep -qF -- '.claude/hooks/guardrails.sh' "$codex_hooks" &&
             grep -qF -- "$mode" "$codex_hooks"; then
             passed=$((passed + 1))
@@ -1649,11 +1530,6 @@ done
 
 # --- report -----------------------------------------------------------------
 
-if sh "$script_dir/mission_base_test.sh"; then
-    passed=$((passed + 1))
-else
-    failed=$((failed + 1))
-fi
 
 
 

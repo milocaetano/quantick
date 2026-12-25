@@ -1,0 +1,351 @@
+# A store saved while the removed bubble looks existed: one asset on each of
+# them, and looks the trader made, with and without a removed drawing.
+
+version = 1
+save_changes_off = ["XAUUSD"]
+
+[assets."BTCUSDT"]
+bubbles = true
+candle_aggression = true
+
+[assets."BTCUSDT".look]
+name = "Binance BTC Spot spheres"
+cluster_ms = 500
+overlap_merge = true
+volume_dot_full_quantity = 1.0
+volume_dot_auto_full = false
+
+[assets."BTCUSDT".look.bubbles]
+max_radius = 15.0
+buy_color = [10, 20, 30]
+display_scale = { tape = 1.9, candle = 0.8 }
+
+[assets."BTCUSDT".look.tick_bubbles]
+reference_quantity = 1.0
+reference_mode = "visible_max"
+max_radius = 28.0
+label_min_radius = 9.0
+opacity = 0.7
+
+[assets."BTCUSDT".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."binance-futures:BTCUSDT.p"]
+bubbles = true
+candle_aggression = true
+
+[assets."binance-futures:BTCUSDT.p".look]
+name = "Binance BTC perpetual spheres"
+cluster_ms = 500
+overlap_merge = true
+volume_dot_full_quantity = 10.0
+volume_dot_auto_full = false
+
+[assets."binance-futures:BTCUSDT.p".look.bubbles]
+size_reference = "fixed"
+size_reference_quantity = 80.0
+
+[assets."binance-futures:BTCUSDT.p".look.tick_bubbles]
+reference_quantity = 10.0
+reference_mode = "visible_max"
+max_radius = 36.0
+label_min_radius = 9.0
+opacity = 0.7
+
+[assets."binance-futures:BTCUSDT.p".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."binance:ETHUSDT"]
+bubbles = true
+candle_aggression = true
+
+[assets."binance:ETHUSDT".look]
+name = "3d spheres"
+cluster_ms = 200
+
+[assets."binance:ETHUSDT".look.bubbles]
+max_radius = 16.0
+sell_color = [40, 50, 60]
+
+[assets."binance:ETHUSDT".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."hyperliquid:BTC"]
+bubbles = true
+flow_ignore_opening = true
+fold_market_closed = false
+
+[assets."hyperliquid:BTC".look]
+name = "dense tape btc"
+cluster_ms = 500
+candle_summary = true
+
+[assets."hyperliquid:BTC".look.bubbles]
+max_radius = 14.0
+label_color = [70, 80, 90]
+
+[assets."hyperliquid:BTC".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."hyperliquid:ETH"]
+bubbles = true
+candle_aggression = true
+
+[assets."hyperliquid:ETH".look]
+name = "dense tape"
+cluster_ms = 500
+volume_dot_ignore_opening_burst_in_scale = true
+
+[assets."hyperliquid:ETH".look.bubbles]
+max_radius = 11.0
+
+[assets."hyperliquid:ETH".look.live_lane]
+width_share = 0.5
+time_zoom = 2.0
+tape_only = true
+bbo_lines = true
+
+[assets."hyperliquid:GONE"]
+bubbles = true
+candle_aggression = true
+
+[assets."hyperliquid:GONE".look]
+name = "live lane pie"
+candle_summary = true
+
+[assets."hyperliquid:GONE".look.bubbles]
+max_radius = 13.0
+
+[assets."hyperliquid:GONE".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."WIN*"]
+bubbles = true
+candle_aggression = true
+
+[assets."WIN*".look]
+name = "mini index sweeps"
+cluster_ms = 300
+candle_summary = true
+
+[assets."WIN*".look.bubbles]
+max_radius = 18.0
+
+[assets."WIN*".look.tick_bubbles]
+zoom_regions = true
+peak_spheres = true
+reference_quantity = 1.0
+reference_mode = "visible_max"
+max_radius = 24.0
+label_min_radius = 9.0
+opacity = 0.7
+
+[assets."WIN*".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."WDO$N"]
+bubbles = true
+candle_aggression = true
+
+[assets."WDO$N".look]
+name = "live lane pie"
+candle_summary = true
+
+[assets."WDO$N".look.bubbles]
+max_radius = 13.0
+front_color = [1, 2, 3]
+
+[assets."WDO$N".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."XAUUSD"]
+bubbles = true
+candle_aggression = true
+
+[assets."XAUUSD".look]
+name = "consumption focus"
+cluster_ms = 200
+
+[assets."XAUUSD".look.bubbles]
+max_radius = 12.0
+render_mode = "flat"
+consumption_mark = "front"
+front_width = 2.0
+show_impact_ring = true
+trail_length = 22.0
+front_color = [255, 246, 205]
+trail_color = [255, 190, 90]
+
+[assets."XAUUSD".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."VALE3"]
+bubbles = true
+candle_aggression = true
+
+[assets."VALE3".look]
+name = "default"
+cluster_ms = 500
+
+[assets."VALE3".look.bubbles]
+max_radius = 14.0
+
+[assets."VALE3".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."ETHUSDT"]
+bubbles = true
+candle_aggression = true
+
+[assets."ETHUSDT".look]
+name = "my pie"
+cluster_ms = 640
+candle_summary = true
+
+[assets."ETHUSDT".look.bubbles]
+max_radius = 13.0
+consumption_mark = "crown"
+show_impact_ring = false
+trail_length = 0.0
+hollow_small_buys = false
+
+[assets."ETHUSDT".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."hyperliquid:SOL"]
+bubbles = true
+candle_aggression = true
+
+[assets."hyperliquid:SOL".look]
+name = "my fronts"
+cluster_ms = 640
+overlap_merge = true
+
+[assets."hyperliquid:SOL".look.bubbles]
+min_radius = 3.0
+max_radius = 27.0
+label_min_radius = 11.0
+consumption_mark = "front"
+front_color = [200, 100, 50]
+
+[assets."hyperliquid:SOL".look.tick_bubbles]
+reference_quantity = 1.0
+reference_mode = "visible_max"
+max_radius = 26.0
+label_min_radius = 9.0
+opacity = 0.7
+
+[assets."hyperliquid:SOL".look.live_lane]
+width_share = 0.4
+window_ms = 45000
+time_zoom = 1.0
+radius_scale = 1.4
+show_depth = false
+
+[assets."hyperliquid:HYPE"]
+bubbles = true
+candle_aggression = true
+
+[assets."hyperliquid:HYPE".look]
+name = "my rings"
+cluster_ms = 640
+
+[assets."hyperliquid:HYPE".look.bubbles]
+max_radius = 25.0
+hollow_small_buys = true
+buy_color = [5, 6, 7]
+
+[assets."hyperliquid:HYPE".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."hyperliquid:ZEC"]
+bubbles = true
+candle_aggression = true
+
+[assets."hyperliquid:ZEC".look]
+name = "my trails"
+cluster_ms = 640
+
+[assets."hyperliquid:ZEC".look.bubbles]
+max_radius = 24.0
+trail_length = 9.0
+
+[assets."hyperliquid:ZEC".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."US500"]
+bubbles = true
+candle_aggression = true
+
+[assets."US500".look]
+name = "my impact"
+cluster_ms = 640
+
+[assets."US500".look.bubbles]
+max_radius = 23.0
+show_impact_ring = true
+
+[assets."US500".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false
+
+[assets."hyperliquid:XRP"]
+bubbles = true
+candle_aggression = true
+
+[assets."hyperliquid:XRP".look]
+name = "my fixed spheres"
+cluster_ms = 640
+
+[assets."hyperliquid:XRP".look.bubbles]
+max_radius = 22.0
+
+[assets."hyperliquid:XRP".look.tick_bubbles]
+reference_quantity = 7.0
+max_radius = 28.0
+label_min_radius = 9.0
+opacity = 0.7
+
+[assets."hyperliquid:XRP".look.live_lane]
+width_share = 0.35
+window_ms = 30000
+time_zoom = 1.0
+show_marks = false

@@ -8,30 +8,23 @@
 
 use crate::scene_painter::EguiRect;
 use crate::toolrail::ToolRailExt as _;
-pub(crate) use quantick_control_handlers::wire::scene::*;
+pub(crate) use quantick_control_wire::scene::*;
 
 use crate::app::{ChromePort, TabsPort};
 use eframe::egui;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::tool_rail::RailControl;
 use quantick_control_handlers::scene::{
-    DockLend, DrawnRow, FeedDrawn, FeedLend, HeaderRow, PaneRow, QuickRangeRow, SceneLens,
-    SceneSource, ScreenRect, StripRow, TitleBar,
+    DockLend, DrawnRow, FeedDrawn, FeedLend, HeaderRow, PaneRow, QuickRangeRow, SceneSource,
+    ScreenRect, StripRow, TitleBar,
 };
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
-use quantick_control_handlers::workspace_book::cell_menu::CellRow;
+use quantick_control_wire::settings_sections::SettingsShown;
 
 use super::types::visible_panes;
 
 /// What is on screen, as the scope publishes it.
 pub(crate) fn scene_snapshot<P: TabsPort + ChromePort + ?Sized>(app: &P) -> SceneSnapshot {
     quantick_control_handlers::scene::scene_snapshot(&Painted(app))
-}
-
-impl<P: TabsPort + ChromePort + ?Sized> SceneLens<P> for super::registry::Lens {
-    fn scene(host: &P) -> SceneSnapshot {
-        scene_snapshot(host)
-    }
 }
 
 /// The window's ports, read as the scene walk asks.
@@ -136,7 +129,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
     }
 
     fn visit_quick_range(&self, visit: &mut dyn FnMut(QuickRangeRow)) {
-        use crate::surfaces::drawing_chrome::QuickRangeActionUi as _;
+        use quantick_control_handlers::annotate::quick_range_command;
         for control in self
             .0
             .chrome_reads()
@@ -146,7 +139,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         {
             visit(QuickRangeRow {
                 action: control.action,
-                capability_id: control.action.capability_id(),
+                capability_id: quick_range_command(control.action).id,
                 unavailable_reason: control.unavailable_reason,
                 rect: screen(control.rect),
             });
@@ -202,9 +195,9 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         }
     }
 
-    fn visit_cell_menu(&self, visit: &mut dyn FnMut(&CellRow, ScreenRect)) {
+    fn visit_cell_menu(&self, visit: &mut dyn FnMut(SceneParts<'_>, ScreenRect)) {
         for (row, rect) in self.0.chrome_reads().cell_menu() {
-            visit(row, screen(*rect));
+            visit(row.scene_parts(), screen(*rect));
         }
     }
 
@@ -229,8 +222,8 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         })
     }
 
-    fn settings_section(&self) -> Option<SettingsSection> {
-        self.0.chrome_reads().settings_section()
+    fn settings_shown(&self) -> SettingsShown {
+        self.0.chrome_reads().settings
     }
 
     fn feed_drawn(&self) -> FeedDrawn {
@@ -244,7 +237,10 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
     fn feed_status(&self) -> FeedLend<'_> {
         let (reads, chrome, tab) = (self.0.tab_reads(), self.0.chrome_reads(), self.active());
         // The wall clock is the window's to read; the stall it dates is lent.
-        let stall = tab.stall_at(reads.config(), crate::metrics::wall_clock_ms());
+        let stall = tab.stall_at(
+            reads.config(),
+            quantick_shell_runtime::metrics::wall_clock_ms(),
+        );
         FeedLend {
             word: chrome
                 .feed_word()
@@ -270,7 +266,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
                 label: tab.core.chip_label(),
                 rect: drawn.map(|&(_, rect, ..)| screen(rect)),
                 description: drawn.map(|&(.., stage, corner)| {
-                    let (_, quote) = crate::app::title_bar::tab_face(tab, config);
+                    let (_, quote) = quantick_shell_runtime::tab_chips::tab_face(tab, config);
                     quantick_ui_model::chrome_tab_strip::tab_words(corner, quote.scene_words(stage))
                 }),
             };

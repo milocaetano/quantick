@@ -12,18 +12,19 @@ use quantick_paper::report::calendar::{DayPreset, DaySet};
 use quantick_ui_model::paper_report::Intent;
 
 use super::curve::draw_equity_curve;
+use super::sessions::source_pills;
 use super::tables::{
     draw_exit_reason_grid, draw_report_grid, draw_report_tiles, draw_side_grid, draw_trade_list,
 };
 use super::{
     CALENDAR_CELL_H_PX, CALENDAR_CELL_W_PX, CURVE_MIN_H_PX, CUSTOM_PERIOD_FIELD_PX, Paint,
     REPORT_DEFAULT_H_PX, REPORT_DEFAULT_W_PX, REPORT_FOOTER_RESERVE_PX, REPORT_GRID_MIN_H_PX,
-    REPORT_MIN_HEIGHT_PX, REPORT_MIN_WIDTH_PX, ReportEnv, SourceFilter,
+    REPORT_MIN_HEIGHT_PX, REPORT_MIN_WIDTH_PX, ReportEnv,
 };
 use crate::paper_calendar::{CivilDate, DayFace, draw_month, today};
 use crate::paper_chrome::{pill_toggle, pnl_mode_switch};
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 
 impl Paint<'_, '_> {
     /// The performance report, computed from what is actually on disk.
@@ -83,11 +84,8 @@ impl Paint<'_, '_> {
                 }
                 self.draw_report_dates(ui, tz, env);
                 self.ensure_report_view(tz, env.pnl);
-                if let Some(view) = self.report_view() {
-                    ui.label(
-                        egui::RichText::new(view.scope_line())
-                            .color(theme::get(ui.ctx()).text_support()),
-                    );
+                if let Some(line) = self.scope_line() {
+                    ui.label(egui::RichText::new(line).color(theme::get(ui.ctx()).text_support()));
                 }
                 ui.separator();
                 let list_open = self.report_list_open();
@@ -145,9 +143,7 @@ impl Paint<'_, '_> {
     fn draw_report_empty(&mut self, ui: &mut egui::Ui, env: &ReportEnv<'_>) {
         let palette = theme::get(ui.ctx());
         ui.add_space(8.0);
-        ui.label(
-            egui::RichText::new("No saved trades for this filter.").color(palette.text_primary()),
-        );
+        ui.label(egui::RichText::new(self.empty_headline()).color(palette.text_primary()));
         ui.label(egui::RichText::new(self.empty_hint()).color(palette.text_support()));
         if self.filters_narrowed(env.symbol)
             && ui
@@ -204,11 +200,8 @@ impl Paint<'_, '_> {
                     .color(palette.text_muted())
                     .small(),
             );
-            for source in SourceFilter::PILLS {
-                let on = self.report_source().contains(source);
-                if pill_toggle(ui, source.label(), on, source.hover()).clicked() {
-                    self.update(Intent::Source(self.report_source().toggled(source)));
-                }
+            if let Some(sources) = source_pills(ui, self.report_source()) {
+                self.update(Intent::Source(sources));
             }
             ui.separator();
             ui.label(
@@ -339,14 +332,9 @@ impl Paint<'_, '_> {
         let today = today(tz);
         let popover = self.popover(ui, button.rect, today);
         let toggles = [Some(button.rect), chip.map(|chip| chip.rect)];
-        let outside = ui.input(|input| {
-            input.pointer.any_pressed()
-                && input.pointer.interact_pos().is_some_and(|pos| {
-                    !popover.rect.contains(pos)
-                        && !toggles.iter().flatten().any(|r| r.contains(pos))
-                })
-        });
-        if outside {
+        let inside =
+            |at| popover.rect.contains(at) || toggles.iter().flatten().any(|r| r.contains(at));
+        if crate::popup::dismissed(ui.ctx(), popover.layer_id, inside) {
             self.update(Intent::DatesOpen(false));
         }
     }

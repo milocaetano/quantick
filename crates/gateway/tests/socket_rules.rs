@@ -1,6 +1,7 @@
 //! The rules the gateway keeps on its sockets — handshake, capacity, rate,
 //! timeouts, idempotency of request IDs, parked waits and shutdown — proved
 //! against a running gateway with no window behind it (`support`).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 
@@ -11,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use quantick_control::codec::{BoundedCodec, FrameRole};
+use quantick_control::envelope::{RequestEnvelope, ResponseOutcome};
 use quantick_control::error::codes;
 use quantick_control::handshake::{
     BearerToken, CURRENT_PROTOCOL_VERSION, HandshakeRequest, ProtocolVersionRange,
@@ -24,7 +26,6 @@ use quantick_control::limits::{
     CONTROL_MAX_PARKED_WAITERS, CONTROL_MAX_PARKED_WAITERS_PER_CONNECTION,
     CONTROL_REQUEST_TIMEOUT_MS, CONTROL_WAIT_TIMEOUT_MAX_MS,
 };
-use quantick_control::wire::{RequestEnvelope, ResponseOutcome};
 use quantick_control_host::authority::{DESCRIBE_CAPABILITY_ID, SNAPSHOT_CAPABILITY_ID};
 use quantick_control_host::gateway_limits::GatewayLimits;
 use quantick_control_host::journal::NewEvent;
@@ -469,6 +470,7 @@ fn gateway_rejects_a_duplicate_request_id_while_the_first_is_in_flight() {
             SNAPSHOT_CAPABILITY_ID,
             1,
             system_info(),
+            None,
         )
         .unwrap();
     gateway.wait_for_queued(1);
@@ -478,6 +480,7 @@ fn gateway_rejects_a_duplicate_request_id_while_the_first_is_in_flight() {
             SNAPSHOT_CAPABILITY_ID,
             1,
             system_info(),
+            None,
         )
         .unwrap();
     // The duplicate is refused at once, before the first has been served.
@@ -581,11 +584,17 @@ fn gateway_rejects_a_duplicate_request_id_while_a_wait_is_parked() {
     let mut client = gateway.connect();
     let request_id = RequestId::new("parked-1").unwrap();
     client
-        .send_with_request_id(request_id.clone(), "events.wait", 1, parked_wait(300))
+        .send_with_request_id(request_id.clone(), "events.wait", 1, parked_wait(300), None)
         .unwrap();
     // The same ID while the wait is parked: refused, never answered twice.
     client
-        .send_with_request_id(request_id.clone(), DESCRIBE_CAPABILITY_ID, 1, json!({}))
+        .send_with_request_id(
+            request_id.clone(),
+            DESCRIBE_CAPABILITY_ID,
+            1,
+            json!({}),
+            None,
+        )
         .unwrap();
     let refused = client.read().unwrap();
     assert_eq!(refused.request_id, request_id);
@@ -603,7 +612,13 @@ fn gateway_rejects_a_duplicate_request_id_while_a_wait_is_parked() {
     // the ID before it was written (#425), so this reuse is sent once, with
     // no wait, and an ID the gateway had not released fails here (#411).
     client
-        .send_with_request_id(request_id.clone(), DESCRIBE_CAPABILITY_ID, 1, json!({}))
+        .send_with_request_id(
+            request_id.clone(),
+            DESCRIBE_CAPABILITY_ID,
+            1,
+            json!({}),
+            None,
+        )
         .unwrap();
     let reused = client.read().unwrap();
     assert_eq!(reused.request_id, request_id);
@@ -650,7 +665,13 @@ fn a_client_that_reads_its_answer_can_reuse_the_request_id_at_once() {
     // A read the application thread serves: its response worker writes the
     // answer, then is held.
     client
-        .send_with_request_id(request_id.clone(), SNAPSHOT_CAPABILITY_ID, 1, system_info())
+        .send_with_request_id(
+            request_id.clone(),
+            SNAPSHOT_CAPABILITY_ID,
+            1,
+            system_info(),
+            None,
+        )
         .unwrap();
     gateway.wait_for_queued(1);
     gateway.drain();
@@ -672,7 +693,13 @@ fn a_client_that_reads_its_answer_can_reuse_the_request_id_at_once() {
     // The reuse, sent the moment the answer is read, while that thread is
     // still held.
     client
-        .send_with_request_id(request_id.clone(), DESCRIBE_CAPABILITY_ID, 1, json!({}))
+        .send_with_request_id(
+            request_id.clone(),
+            DESCRIBE_CAPABILITY_ID,
+            1,
+            json!({}),
+            None,
+        )
         .unwrap();
     let reused = client.read().unwrap();
     assert_eq!(reused.request_id, request_id);
@@ -733,12 +760,12 @@ fn a_parked_wait_holds_no_ui_slot_and_wakes_on_an_append() {
 fn send_count(client: &mut LocalClient, request_id: &str) -> RequestId {
     let key = IdempotencyKey::new("count-key-1".to_owned()).unwrap();
     client
-        .send_with_idempotency_key(
+        .send_with_request_id(
             RequestId::new(request_id).unwrap(),
             COUNT_CAPABILITY_ID,
             1,
             json!({}),
-            key,
+            Some(key),
         )
         .unwrap()
 }
@@ -823,7 +850,9 @@ fn a_keyed_call_that_expired_before_the_application_saw_it_leaves_its_key_free()
     );
 
     // Each retry is served as soon as it is queued, so its own deadline is
-    // never spent waiting; an in-flight refusal means the window is open.
+    // rarely spent waiting. An in-flight refusal means the window is open; a
+    // timeout means a loaded machine let the retry's own deadline lapse too
+    // (#410). Neither is the answer this waits for, so try again.
     let deadline = Instant::now() + GATEWAY_TEST_WAIT;
     let mut attempt = 0;
     let answered = loop {
@@ -833,9 +862,10 @@ fn a_keyed_call_that_expired_before_the_application_saw_it_leaves_its_key_free()
             .serve_until_reply(&mut client)
             .unwrap_or_else(|| panic!("no answer to retry-{attempt}"));
         assert_eq!(response.request_id, sent);
-        let in_progress = !is_success(&response)
-            && response_error(&response).code.as_str() == codes::REQUEST_IN_PROGRESS;
-        if !in_progress {
+        let try_again = !is_success(&response)
+            && [codes::REQUEST_IN_PROGRESS, codes::TIMEOUT]
+                .contains(&response_error(&response).code.as_str());
+        if !try_again {
             break response;
         }
         assert!(Instant::now() < deadline, "the settle window never closed");

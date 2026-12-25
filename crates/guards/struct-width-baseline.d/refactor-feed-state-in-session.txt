@@ -1,7 +1,0 @@
-# The 28-field feed link is deleted: its state moves to the headless
-# `session::feed_state::FeedState` and its channels to `feed::FeedPort`, both
-# under the wide-struct threshold. The tab holds them as two fields, the state
-# (`link`) and the port (`port`), so it takes one of the freed slots.
-feed::FeedLink -28
-ui-egui::Tab +1
-!budget -27

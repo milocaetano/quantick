@@ -6,11 +6,10 @@
 //! resolution, so they cannot disagree. Ticks only: money enters via `crate::risk_sizing`.
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{Bracket, ExitPart, LadderError, MAX_EXIT_PARTS};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-
-use crate::format::fmt_decimal;
 
 /// The most rows one strategy may carry: the simulator's own ladder bound, so the
 /// editor can refuse an extra row while it is typed.
@@ -197,23 +196,18 @@ impl OrderStrategy {
     /// The new row takes what is left of 100%, and when nothing is left it halves the
     /// last row, so a strategy never turns invalid the instant a row appears.
     ///
-    /// # Panics
-    ///
-    /// When the shares already reach 100% and there is no row to halve,
-    /// which a strategy with shares has not got.
+    /// With the shares at 100% the last row gives half of its share to the new
+    /// one; with no row to halve (a strategy with no shares) the new row takes
+    /// the whole of it.
     pub fn push_row(&mut self) {
         let assigned: Decimal = self.rows.iter().map(|row| row.share_percent).sum();
-        let share = if assigned < Decimal::ONE_HUNDRED {
-            Decimal::ONE_HUNDRED - assigned
-        } else {
-            #[allow(clippy::expect_used, reason = "shares of 100% imply a row exists")]
-            let last = self
-                .rows
-                .last_mut()
-                .expect("a strategy always has a row to split");
-            let half = (last.share_percent / Decimal::TWO).round_dp(2);
-            last.share_percent -= half;
-            half
+        let share = match self.rows.last_mut() {
+            Some(last) if assigned >= Decimal::ONE_HUNDRED => {
+                let half = (last.share_percent / Decimal::TWO).round_dp(2);
+                last.share_percent -= half;
+                half
+            }
+            _ => Decimal::ONE_HUNDRED - assigned,
         };
         self.rows.push(StrategyRow {
             share_percent: share,
@@ -235,7 +229,7 @@ impl OrderStrategy {
                 let loss = row
                     .loss_ticks
                     .map_or_else(|| "no stop".to_owned(), |ticks| format!("-{ticks}"));
-                format!("{}% {gain}/{loss}", fmt_decimal(row.share_percent))
+                format!("{}% {gain}/{loss}", display_decimal(row.share_percent))
             })
             .collect();
         rungs.join(" · ")

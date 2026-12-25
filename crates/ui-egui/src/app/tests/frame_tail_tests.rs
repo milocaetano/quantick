@@ -1,5 +1,6 @@
 use super::*;
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::{ReportHarness as _, ReportTestControls as _};
 
 const WINDOW: egui::Vec2 = egui::vec2(2000.0, 1200.0);
 
@@ -94,34 +95,26 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
     let dir = crate::scratch::ScratchDir::new("frame-tail-reload");
     let calls = std::cell::Cell::new(0);
     let mut endpoints = Vec::new();
-    let mut spawn =
-        |provider, symbol: &str, _settings: &quantick_feed::config::MetaTraderSettings, _cache| {
-            assert_eq!(provider, ProviderKind::Binance);
-            assert_eq!(symbol, "TESTUSDT");
-            calls.set(calls.get() + 1);
-            let (events, event_rx) = mpsc::channel(64);
-            let (book, book_rx) = mpsc::channel(64);
-            let (commands, command_rx) = mpsc::channel(16);
-            endpoints.push((events, book, command_rx));
-            FeedHandle {
-                events: event_rx,
-                book_events: book_rx,
-                notices: feed::silent_notices(),
-                capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-                latency: feed::unsplit_latency(),
-                commands,
-                replay: None,
-            }
-        };
+    let mut spawn = |provider,
+                     symbol: &str,
+                     _settings: &quantick_sources::config::MetaTraderSettings,
+                     _cache| {
+        assert_eq!(provider, ProviderKind::Binance);
+        assert_eq!(symbol, "TESTUSDT");
+        calls.set(calls.get() + 1);
+        let (feed, ends) = stub_feed();
+        endpoints.push(ends);
+        feed
+    };
     let _ = frame(&mut app, &ctx, Vec::new(), &mut spawn, late);
     let drawing;
     {
         let pane = &mut app.active_tab_mut().flow_pane;
         let rectangle = drawing_tool("rectangle");
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 90.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(0.0, 90.0));
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(60.0, 120.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(60.0, 120.0));
         drawing = pane.drawings.items().last().unwrap().id;
     }
     let form = quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
@@ -185,18 +178,8 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
     );
     let click = vec![
         egui::Event::PointerMoved(at),
-        egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        },
-        egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        },
+        pointer_button(at, true),
+        pointer_button(at, false),
     ];
     let clicked = frame(&mut app, &ctx, click, &mut spawn, late);
     assert!(app.active_tab().paper.position_summary().is_none());
@@ -222,6 +205,14 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
         assert_eq!(closed.closed_ms, print(2, 105).timestamp_ms);
         assert_eq!(closed.exit_reason.as_str(), "reset");
     }
+    // The close is read beside the frame: asked for by the tail after the
+    // drain that closed it, painted by the next frame.
+    let clicked = if late || failed {
+        clicked
+    } else {
+        settle_workers(&mut app);
+        frame(&mut app, &ctx, Vec::new(), &mut spawn, late)
+    };
     let visible = report_text(&ctx, &clicked);
     if late || failed {
         assert!(
@@ -269,6 +260,8 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
                 .contains("could not save")
         );
     }
+    frame(&mut app, &ctx, Vec::new(), &mut spawn, late);
+    settle_workers(&mut app);
     let following = frame(&mut app, &ctx, Vec::new(), &mut spawn, late);
     let following_text = report_text(&ctx, &following);
     assert_eq!(
@@ -300,7 +293,7 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
 fn timeline_rebuilds(app: &QuantickApp) -> usize {
     let access = app.control.control_access.as_ref().unwrap();
     let events = access.journal().read(1, 256, 1 << 20).events;
-    let hand = Some(quantick_control::wire::ActorKind::HumanUi);
+    let hand = Some(quantick_control::envelope::ActorKind::HumanUi);
     (events.iter())
         .filter(|event| event.kind.as_str() == "feed.timeline.rebuilt")
         .inspect(|event| assert_eq!(event.actor.as_ref().map(|actor| actor.kind), hand))
@@ -333,21 +326,11 @@ fn frame_tail_recoveries_read_the_tab_facts_and_spawn_through_the_injected_spawn
     );
     let calls = std::cell::Cell::new(0);
     let mut endpoints = Vec::new();
-    let mut spawn = |_, _: &str, _: &quantick_feed::config::MetaTraderSettings, _| {
+    let mut spawn = |_, _: &str, _: &quantick_sources::config::MetaTraderSettings, _| {
         calls.set(calls.get() + 1);
-        let (tx, rx) = mpsc::channel(64);
-        let (book, books) = mpsc::channel(64);
-        let (commands, command_rx) = mpsc::channel(16);
-        endpoints.push((tx, book, command_rx));
-        FeedHandle {
-            events: rx,
-            book_events: books,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands,
-            replay: None,
-        }
+        let (feed, ends) = stub_feed();
+        endpoints.push(ends);
+        feed
     };
     let (tab, config) = app.active_with_config();
     assert!(!tab.reload_feed_with_spawn(config, &mut spawn));
@@ -389,6 +372,7 @@ fn a_warm_trades_dock_follows_broker_closes_on_either_tab_with_performance_close
             &mut |_, _, _, _| panic!("ledger paint must not spawn"),
             false,
         );
+        app.active_tab_mut().paper.land_report();
     };
     for i in [1, 0] {
         app.runtime.tabs.select(i);
@@ -404,7 +388,7 @@ fn a_warm_trades_dock_follows_broker_closes_on_either_tab_with_performance_close
     }
     for (writer, expected) in [(0, 1), (1, 2)] {
         let paper = &mut app.runtime.tabs.runtime_mut(writer).paper;
-        paper.account_mut().attach_broker(broker(TradeMode::Demo).0);
+        paper.core_mut().attach_broker(broker(TradeMode::Demo).0);
         paper.seed(&print(0, 100));
         paper.market(quantick_engine::Side::Buy);
         paper.on_trade(&print(1, 100));
@@ -428,7 +412,7 @@ fn a_warm_trades_dock_follows_broker_closes_on_either_tab_with_performance_close
                 .paper
                 .report_state()
                 .saved_rows_loaded()
-                .is_none(),
+                .is_some_and(|rows| rows.is_empty()),
             "invalidating a hidden ledger defers its disk read"
         );
     }
@@ -447,11 +431,12 @@ fn frame_tail_a_closed_report_consumes_the_hint_and_reads_the_saved_close_on_ope
     paper.on_trade(&print(2, 105));
     assert!(!paper.report_state().is_open());
     paper.on_timeline_reset();
-    paper.settle();
-    assert!(!paper.account_mut().take_journal_changed());
+    quantick_shell_runtime::frame_upkeep::settle_panel(paper);
+    assert!(!paper.core_mut().take_journal_changed());
     assert!(paper.report_state().snapshot().is_none());
     let (report, env) = paper.report_parts();
     report.open(&env);
+    report.finish_reads(&env);
     let output = frame(
         &mut app,
         &ctx,
@@ -488,7 +473,8 @@ fn frame_tail_none_settles_every_tab_and_preserves_toast_priority() {
     app.runtime
         .tabs
         .append(opening, third.runtime.tabs.into_single_runtime());
-    app.runtime.tabs.select(0);
+    // Watching the last tab, so the watched message is not merely the first.
+    app.runtime.tabs.select(2);
     app.runtime.tabs.runtime_mut(1).core.symbol = "BACKGROUND".to_owned();
     let run = |app: &mut QuantickApp| {
         let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
@@ -530,13 +516,14 @@ fn frame_tail_none_settles_every_tab_and_preserves_toast_priority() {
         tab.paper.show_toast(format!("message{index}"));
     }
     run(&mut app);
-    assert_eq!(app.surfaces.toast.model_state.message(), Some("message0"));
+    assert_eq!(app.surfaces.toast.model_state.message(), Some("message2"));
     assert!(
         app.runtime
             .tabs
             .iter_mut()
             .all(|tab| tab.paper.take_toast().is_none())
     );
+    app.runtime.tabs.select(0);
     app.runtime
         .tabs
         .runtime_mut(1)
@@ -733,7 +720,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
                 ..Default::default()
             }),
             crate::surfaces::HostEffect::Toast(quantick_ui_model::toast::Effects {
-                undo_drawing: true,
+                undo_drawing: vec![(0, Default::default())],
             }),
         ],
     };
@@ -756,7 +743,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
                 ..Default::default()
             }),
             crate::surfaces::HostEffect::Toast(quantick_ui_model::toast::Effects {
-                undo_drawing: true,
+                undo_drawing: vec![(0, Default::default())],
             }),
         ],
     };

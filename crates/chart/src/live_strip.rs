@@ -9,7 +9,7 @@
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use quantick_appearance::color::{PremultipliedRgba, RgbaExt as _};
+use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, Token};
 use quantick_engine::BarFootprint;

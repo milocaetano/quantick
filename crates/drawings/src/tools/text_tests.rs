@@ -80,3 +80,74 @@ fn an_out_of_range_preset_size_is_clamped_not_trusted() {
     assert!(payload.import_preset(&toml::Value::Table(table)));
     assert_eq!(payload.size_px, MAX_TEXT_PX);
 }
+
+struct Metrics;
+impl crate::TextMetrics for Metrics {
+    fn size(&self, text: &str, font: FontSpec) -> Px {
+        vec2(text.len() as f32 * font.size_px * 0.6, font.size_px)
+    }
+}
+
+/// What the note puts on the canvas, with the editor open or closed.
+fn painted(payload: &TextPayload, content_editing: bool) -> usize {
+    let scale = crate::chart::PriceScale::from_range(0.0, 100.0, 0.0, 500.0);
+    let anchors = [crate::ChartPoint::at(1.0, 20.0)];
+    let theme = quantick_appearance::ResolvedTheme::bundled_dark();
+    let ctxt = DrawContext {
+        appearance: theme,
+        px_per_bar: 10.0,
+        content_editing,
+        text: &Metrics,
+        ..DrawContext::base(payload, &anchors, &scale)
+    };
+    let mut scene = MarkScene::default();
+    Text.paint(
+        &mut scene,
+        PxRect::from_min_max(Px::ZERO, crate::pos2(900.0, 500.0)),
+        DrawingStyle::default(),
+        &[crate::pos2(100.0, 400.0)],
+        &ctxt,
+    );
+    scene.shapes.len()
+}
+
+/// One note, one placeholder: the object paints "Note" when empty and the
+/// editor offers its own, so while the editor holds the words the object
+/// stands down; closed again, an empty note says it is there.
+#[test]
+fn the_note_stops_painting_itself_while_its_editor_is_open() {
+    let empty = TextPayload::default();
+    assert_eq!(painted(&empty, true), 0, "nothing under the open field");
+    assert!(painted(&empty, false) > 0, "findable once nothing edits it");
+    let words = TextPayload {
+        text: "swing low".to_owned(),
+        ..TextPayload::default()
+    };
+    assert_eq!(painted(&words, true), 0);
+}
+
+/// Typing is one edit, not one per keystroke: the editor keeps the note as
+/// it was when it opened, and recording that once at close makes undo take
+/// the whole note back.
+#[test]
+fn undo_after_typing_takes_the_whole_note_back() {
+    let tool = crate::DrawingTool::by_id("text").expect("the note tool is registered");
+    let mut drawings = crate::Drawings::default();
+    drawings.place(tool, crate::ChartPoint::at(3.0, 10.0));
+    let before = drawings.items()[0].clone();
+    for word in ["swing ", "swing low"] {
+        let drawing = drawings.selected_mut().expect("the new note is selected");
+        tool.set_inline_text(drawing.payload.as_mut(), word.to_owned());
+    }
+    drawings.record_edit_of(0, before);
+    assert_eq!(
+        tool.inline_text(drawings.items()[0].payload.as_ref()),
+        Some("swing low")
+    );
+    assert!(drawings.undo());
+    assert_eq!(
+        tool.inline_text(drawings.items()[0].payload.as_ref()),
+        Some(""),
+        "one undo, the whole note"
+    );
+}

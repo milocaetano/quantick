@@ -1,15 +1,10 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
+use quantick_engine::test_support::dec;
 use std::time::Duration;
 
 use super::*;
 
-impl BookEngine {
-    /// The tests' shorthand for "as of now": the production caller passes
-    /// its own instant to [`BookEngine::project_at`], and a test that does
-    /// not care about the cache cadence reads the clock here instead.
-    fn project(&mut self, request: &ProjectionRequest) -> Option<Arc<VisibleOrderflow>> {
-        self.project_at(request, Instant::now())
-    }
-}
 use crate::LiveLaneStyle;
 use quantick_engine::Side;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
@@ -46,13 +41,8 @@ fn first_heat_slot_names_the_oldest_covered_bar() {
         lead_span: None,
     };
     let frame = |projection: HeatmapProjection| VisibleOrderflow {
-        projection: Arc::new(projection),
         first_bar_index: 40,
-        slot_count: 10,
-        live_edge: None,
-        volume_dots: None,
-        tape_overlay: None,
-        current_book_live: true,
+        ..VisibleOrderflow::fixture(Arc::new(projection), 10)
     };
 
     // No cells: no boundary — the paint must not invent a cut.
@@ -169,11 +159,7 @@ fn auto_base_sizes_the_capture_bucket_from_the_first_snapshot() {
     assert!(engine.history.book().is_initialized());
 }
 
-fn dec(text: &str) -> Decimal {
-    std::str::FromStr::from_str(text).expect("test literal is a decimal")
-}
-
-fn snapshot_event(generation: u64) -> DepthEvent {
+pub(super) fn snapshot_event(generation: u64) -> DepthEvent {
     DepthEvent::Snapshot {
         symbol: "BTCUSDT".to_owned(),
         generation,
@@ -191,7 +177,7 @@ fn snapshot_event(generation: u64) -> DepthEvent {
     }
 }
 
-fn bar(open_time: i64, close_time: i64) -> Bar {
+pub(super) fn bar(open_time: i64, close_time: i64) -> Bar {
     Bar {
         open_time,
         close_time,
@@ -205,10 +191,11 @@ fn bar(open_time: i64, close_time: i64) -> Bar {
     }
 }
 
-fn request(bars: &[Bar], price_range: (f64, f64)) -> ProjectionRequest {
+pub(super) fn request(bars: &[Bar], price_range: (f64, f64)) -> ProjectionRequest {
     ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed: bars.to_vec(),
         partial: None,
         lane: true,
@@ -629,7 +616,7 @@ fn arrival_latency_only_tracks_depth_data_the_engine_accepts() {
     );
 }
 
-fn confirmation(update_id: u64, event_time_ms: i64) -> DepthEvent {
+pub(super) fn confirmation(update_id: u64, event_time_ms: i64) -> DepthEvent {
     DepthEvent::Update {
         symbol: "BTCUSDT".to_owned(),
         generation: 10,
@@ -761,7 +748,7 @@ fn volume_dots_need_the_setting_and_the_zoom() {
             dot_zoom,
             ..request(&[bar(900, 1_100)], (98.0, 102.0))
         };
-        let frame = engine.project(&request).unwrap();
+        let frame = engine.project(&request, SettledAge::Recent).unwrap();
         (*frame.projection).clone()
     };
     let plain = frame(&mut engine_with(false), None);
@@ -794,7 +781,11 @@ fn volume_dots_need_the_setting_and_the_zoom() {
         dot_zoom: Some(zoom(100, 1, 1)),
         ..request(&[bar(900, 1_100)], (98.0, 102.0))
     };
-    let scale = engine.project(&reported).unwrap().volume_dots.clone();
+    let scale = engine
+        .project(&reported, SettledAge::Recent)
+        .unwrap()
+        .volume_dots
+        .clone();
     let scale = scale.expect("the rungs are reported");
     assert_eq!(
         (
@@ -841,7 +832,9 @@ fn a_print_reaches_the_next_frame_without_waiting_for_the_cadence() {
     });
     let bars = [bar(900, 1_100)];
 
-    let before = engine.project(&request(&bars, (98.0, 102.0))).unwrap();
+    let before = engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
     assert!(before.projection.aggressions.is_empty());
     assert_eq!(engine.projection_builds, 1);
 
@@ -853,7 +846,9 @@ fn a_print_reaches_the_next_frame_without_waiting_for_the_cadence() {
         side: Side::Buy,
     });
 
-    let after = engine.project(&request(&bars, (98.0, 102.0))).unwrap();
+    let after = engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
     assert_eq!(
         after.projection.aggressions.len(),
         1,
@@ -876,18 +871,21 @@ fn projection_is_cached_at_depth_cadence_and_gap_invalidates_it() {
     // Every request composes its own frame — the live half is rebuilt for
     // each one — so what the cadence saves is the *settled* half, and that
     // is what the counters and the identical cells below assert.
-    let first = engine.project(&request(&bars, (98.0, 102.0))).unwrap();
-    let second = engine.project(&request(&bars, (98.0, 102.0))).unwrap();
+    let first = engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
+    let second = engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
     assert_eq!(engine.projection_builds, 1);
     assert_eq!(engine.projection_cache_hits, 1);
-    assert_eq!(
-        first.projection.liquidity_reference,
-        second.projection.liquidity_reference
-    );
+    assert_eq!(first.projection.cells, second.projection.cells);
 
-    // A price-window change (pan/zoom, auto-fit shift) must rebuild:
-    // cached cell positions are normalized against the old window.
-    engine.project(&request(&bars, (97.0, 103.0))).unwrap();
+    // A price window past the rows held around the axis must rebuild:
+    // cached cells were built over the old rows only.
+    engine
+        .project(&request(&bars, (110.0, 114.0)), SettledAge::Recent)
+        .unwrap();
     assert_eq!(engine.projection_builds, 2);
 
     engine.handle_depth_event(DepthEvent::Status {
@@ -901,10 +899,15 @@ fn projection_is_cached_at_depth_cadence_and_gap_invalidates_it() {
             },
         },
     });
-    let _ = engine.project(&request(&bars, (98.0, 102.0))).unwrap();
+    let _ = engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
     assert_eq!(engine.projection_builds, 3);
 }
 
+/// The settled half is keyed by what it was built from: asking for fresh
+/// history alone rebuilds nothing, and new history waits for the worker's
+/// cadence ([`crate::book_worker::SettledCadence`]), which coalesces a burst.
 #[test]
 fn clean_projection_cache_survives_cadence_and_dirty_updates_coalesce() {
     let mut engine = BookEngine::new("BTCUSDT");
@@ -913,11 +916,13 @@ fn clean_projection_cache_survives_cadence_and_dirty_updates_coalesce() {
     let bars = [bar(900, 1_100)];
     let request = request(&bars, (98.0, 102.0));
     let started = Instant::now();
+    let mut cadence = crate::book_worker::SettledCadence::default();
+    let mut project = |engine: &mut BookEngine, at: Instant| {
+        cadence.project(engine, &request, at, || at).unwrap();
+    };
 
-    engine.project_at(&request, started).unwrap();
-    engine
-        .project_at(&request, started + PROJECTION_INTERVAL * 2)
-        .unwrap();
+    project(&mut engine, started);
+    project(&mut engine, started + PROJECTION_INTERVAL * 2);
     assert_eq!(
         engine.projection_builds, 1,
         "elapsed cadence alone must not rescan unchanged history"
@@ -935,7 +940,7 @@ fn clean_projection_cache_survives_cadence_and_dirty_updates_coalesce() {
         ),
     });
     let rebuilt_at = started + PROJECTION_INTERVAL * 2;
-    engine.project_at(&request, rebuilt_at).unwrap();
+    project(&mut engine, rebuilt_at);
     assert_eq!(
         engine.projection_builds, 2,
         "the first update after an idle period rebuilds immediately"
@@ -952,20 +957,16 @@ fn clean_projection_cache_survives_cadence_and_dirty_updates_coalesce() {
             vec![BookLevel::new(Decimal::from(101), Decimal::from(8)).unwrap()],
         ),
     });
-    engine
-        .project_at(&request, rebuilt_at + Duration::from_millis(1))
-        .unwrap();
+    project(&mut engine, rebuilt_at + Duration::from_millis(1));
     assert_eq!(
         engine.projection_builds, 2,
         "a second update inside the cadence is coalesced"
     );
 
     let after_cadence = rebuilt_at + PROJECTION_INTERVAL + Duration::from_millis(1);
-    engine.project_at(&request, after_cadence).unwrap();
+    project(&mut engine, after_cadence);
     assert_eq!(engine.projection_builds, 3);
-    engine
-        .project_at(&request, after_cadence + PROJECTION_INTERVAL * 2)
-        .unwrap();
+    project(&mut engine, after_cadence + PROJECTION_INTERVAL * 2);
     assert_eq!(
         engine.projection_builds, 3,
         "the rebuilt clean revision stays cached across later cadences"
@@ -987,11 +988,11 @@ fn the_callers_clock_times_the_settled_and_live_halves() {
         start + Duration::from_millis(3) * reads
     };
     engine
-        .project_timed(&request(&bars, (98.0, 102.0)), start, stepping)
+        .project_timed(&request(&bars, (98.0, 102.0)), SettledAge::Due, stepping)
         .unwrap();
     assert_eq!(engine.projection_builds, 1);
-    assert_eq!(engine.last_projection_ms, 3.0, "the settled half");
-    assert_eq!(engine.last_live_ms, 3.0, "the live half");
+    assert_eq!(engine.stats.projection_ms, 3.0, "the settled half");
+    assert_eq!(engine.stats.live_ms, 3.0, "the live half");
 }
 
 #[test]
@@ -1003,17 +1004,15 @@ fn a_new_bar_timeline_rebuilds_an_otherwise_identical_layout() {
     first.timeline_revision = 7;
     let mut recut = request(&[bar(800, 1_000)], (98.0, 102.0));
     recut.timeline_revision = 8;
+    let rows = super::price_rows::PriceRows::next(None, first.price_range);
     assert_eq!(
-        first.layout(),
-        recut.layout(),
+        first.layout(&rows),
+        recut.layout(&rows),
         "the regression requires the same superficial viewport identity"
     );
-    let started = Instant::now();
 
-    engine.project_at(&first, started).unwrap();
-    engine
-        .project_at(&recut, started + PROJECTION_INTERVAL * 2)
-        .unwrap();
+    engine.project(&first, SettledAge::Due).unwrap();
+    engine.project(&recut, SettledAge::Due).unwrap();
 
     assert_eq!(
         engine.projection_builds, 2,
@@ -1022,22 +1021,24 @@ fn a_new_bar_timeline_rebuilds_an_otherwise_identical_layout() {
 }
 
 #[test]
-fn sub_quantum_price_wiggle_reuses_the_settled_half() {
+fn a_price_pan_inside_the_held_rows_reuses_the_settled_half() {
     let mut engine = BookEngine::new("BTCUSDT");
     engine.set_enabled(true, 10);
     engine.handle_depth_event(snapshot_event(10));
     let bars = [bar(900, 1_100)];
 
-    let first = engine.project(&request(&bars, (98.0, 102.0))).unwrap();
-    // The auto-fit range wiggles by far less than 1/500 of the span almost
-    // every frame on a live book; the quantized cache key must absorb it
-    // (a cached frame is at most ~1/500 of the span off vertically).
+    let first = engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
+    // The auto-fit range wiggles almost every frame on a live book, and a
+    // drag moves it further; inside the rows held past the axis, neither
+    // rebuilds.
     let wiggled = engine
-        .project(&request(&bars, (98.000_5, 102.000_5)))
+        .project(&request(&bars, (98.000_5, 102.000_5)), SettledAge::Recent)
         .unwrap();
     assert_eq!(
         engine.projection_builds, 1,
-        "sub-quantum shift reuses the settled half"
+        "a shift inside the rows reuses the settled half"
     );
     assert_eq!(engine.projection_cache_hits, 1);
     let settled = |frame: &VisibleOrderflow| {
@@ -1055,9 +1056,52 @@ fn sub_quantum_price_wiggle_reuses_the_settled_half() {
         "and draws the very same map"
     );
 
-    // A shift past the quantum is a real pan and must rebuild.
-    engine.project(&request(&bars, (98.05, 102.05))).unwrap();
+    engine
+        .project(&request(&bars, (101.0, 105.0)), SettledAge::Recent)
+        .unwrap();
+    assert_eq!(engine.projection_builds, 1, "a screen-high pan is inside");
+    // A pan up to the rows' edge opens new ones and must rebuild.
+    engine
+        .project(&request(&bars, (104.0, 108.0)), SettledAge::Recent)
+        .unwrap();
     assert_eq!(engine.projection_builds, 2);
+}
+
+/// A setting, a snapshot or a gap landing in the middle of a drag drops the
+/// settled half; the rows it was built over stay, and with them the span
+/// the grouping is measured on.
+#[test]
+fn an_invalidation_keeps_the_rows_and_the_span_they_group_on() {
+    let mut engine = BookEngine::new("BTCUSDT");
+    engine.set_enabled(true, 10);
+    engine.handle_depth_event(snapshot_event(10));
+    let bars = [bar(900, 1_100)];
+    let rows = |engine: &BookEngine| engine.settled_cache.rows.expect("rows");
+
+    engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
+    let opened = rows(&engine);
+    // Wider, inside the zoom band and the rows: neither is read again.
+    let dragged = request(&bars, (97.0, 103.5));
+    engine.project(&dragged, SettledAge::Recent).unwrap();
+    assert_eq!(rows(&engine), opened, "the drag stays on the held rows");
+
+    engine.invalidate_projection(crate::rebuild_cause::Invalidation::Snapshot);
+    engine.project(&dragged, SettledAge::Recent).unwrap();
+    assert_eq!(engine.projection_builds, 2, "the settled half is rebuilt");
+    assert_eq!(rows(&engine), opened, "on the rows it was built over");
+
+    // A zoom past the band still opens new rows, grouped on the new span.
+    let zoomed = (90.0, 110.0);
+    engine
+        .project(&request(&bars, zoomed), SettledAge::Recent)
+        .unwrap();
+    assert_eq!(
+        rows(&engine),
+        super::price_rows::PriceRows::next(None, zoomed),
+        "a zoom reads and groups again"
+    );
 }
 
 #[test]
@@ -1066,7 +1110,9 @@ fn soft_invalidation_keeps_the_last_frame_published() {
     engine.set_enabled(true, 10);
     engine.handle_depth_event(snapshot_event(10));
     let bars = [bar(900, 1_100)];
-    let frame = engine.project(&request(&bars, (98.0, 102.0))).unwrap();
+    let frame = engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
 
     // A gap invalidates the cache but the published frame survives, so the
     // UI never flashes to an empty heatmap while the rebuild is queued.
@@ -1098,7 +1144,9 @@ fn cached_preview_keeps_source_identity_and_gap_removes_only_current_rows() {
     engine.set_enabled(true, 10);
     engine.handle_depth_event(snapshot_event(10));
     let bars = [bar(900, 1_100)];
-    let frame = engine.project(&request(&bars, (98.0, 102.0))).unwrap();
+    let frame = engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
     assert!(frame.projection.cells.iter().any(|cell| cell.current_book));
     let source = frame.projection.current_book.unwrap();
     assert_eq!(source.update_id, Some(10));
@@ -1144,7 +1192,9 @@ fn a_hidden_map_keeps_recording_and_costs_nothing_to_draw() {
     engine.set_enabled(true, 10);
     engine.handle_depth_event(snapshot_event(10));
     let bars = [bar(900, 1_100)];
-    engine.project(&request(&bars, (98.0, 102.0))).unwrap();
+    engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
     assert_eq!(engine.projection_builds, 1);
 
     // Hidden on *both* panes: the map on the candles is only half the
@@ -1205,7 +1255,9 @@ fn a_hidden_map_keeps_recording_and_costs_nothing_to_draw() {
         ..engine.config.clone()
     };
     engine.apply_visual_config(shown);
-    let reopened = engine.project(&request(&bars, (98.0, 102.0))).unwrap();
+    let reopened = engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
     assert!(!reopened.projection.cells.is_empty());
     assert!(engine.published().ladder.is_some());
 }

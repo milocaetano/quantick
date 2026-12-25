@@ -52,9 +52,10 @@ fn ctx<'a>(
 }
 
 #[test]
-fn the_lock_is_on_until_the_trader_turns_it_off() {
-    assert!(
-        RiskSettings::default().lock,
+fn the_lock_refuses_until_the_trader_sets_warn() {
+    assert_eq!(
+        LockMode::default(),
+        LockMode::Refuse,
         "a risk per trade that can be exceeded by default is not a risk per trade"
     );
 }
@@ -69,7 +70,7 @@ fn fixed_risk_off_leaves_the_quantity_to_the_trader() {
     );
     assert_eq!(state, RiskState::Off);
     assert_eq!(state.derived_quantity(), None);
-    assert!(!state.blocks_entry(true));
+    assert!(!state.blocks_entry(LockMode::Refuse));
     assert!(state.sentence().is_empty());
 }
 
@@ -86,7 +87,7 @@ fn a_symbol_with_no_declared_money_says_so_instead_of_sizing() {
     assert!(state.sentence().contains("WDO$N"));
     assert!(state.sentence().contains("point value"));
     assert!(
-        !state.blocks_entry(true),
+        !state.blocks_entry(LockMode::Refuse),
         "an unknown instrument is not an over-budget one: the lock lets it through"
     );
 }
@@ -102,7 +103,7 @@ fn a_sized_entry_carries_the_quantity_and_lets_it_through() {
     assert_eq!(state.derived_quantity(), Some(d("2")));
     assert_eq!(state.code(), "short_of_budget");
     assert!(
-        !state.blocks_entry(true),
+        !state.blocks_entry(LockMode::Refuse),
         "inside the budget, nothing blocks"
     );
     assert!(state.sentence().contains("80 BRL"));
@@ -120,10 +121,10 @@ fn a_stop_too_wide_for_the_budget_is_blocked_while_the_lock_is_on() {
     );
     assert_eq!(state.code(), "clamped_at_minimum");
     assert_eq!(state.derived_quantity(), Some(Decimal::ONE));
-    assert!(state.blocks_entry(true), "the lock refuses it");
+    assert!(state.blocks_entry(LockMode::Refuse), "the lock refuses it");
     assert!(
-        !state.blocks_entry(false),
-        "turning the lock off is how a trader takes it anyway"
+        !state.blocks_entry(LockMode::Warn),
+        "warn mode is how a trader takes it anyway"
     );
 }
 
@@ -191,7 +192,7 @@ fn an_entry_with_no_stop_is_reported_by_the_kernels_own_name() {
     assert_eq!(state.code(), "refused");
     assert!(state.sentence().contains("needs a stop"));
     assert!(
-        !state.blocks_entry(true),
+        !state.blocks_entry(LockMode::Refuse),
         "an unsizable entry is not an over-budget one - the trader still types a size"
     );
 }
@@ -244,7 +245,7 @@ fn a_restated_risk_over_the_budget_becomes_an_over_budget_state() {
     let state = with_restated_risk(sized, Money::new(d("120"), brl()));
     assert_eq!(state.code(), "clamped_at_minimum");
     assert!(
-        state.blocks_entry(true),
+        state.blocks_entry(LockMode::Refuse),
         "a ladder that rounded past the budget is refused like any other"
     );
 }
@@ -254,7 +255,6 @@ fn the_hook_stands_a_fixed_risk_up_with_no_instrument_declared() {
     let hook = parse_hook("100").expect("parses");
     assert_eq!(hook.settings.basis, RiskBasis::Amount);
     assert_eq!(hook.settings.amount, d("100"));
-    assert!(hook.settings.lock, "the lock stands unless asked otherwise");
     assert_eq!(
         hook.money, None,
         "an undeclared instrument is a state worth photographing"
@@ -268,15 +268,6 @@ fn the_hook_can_declare_the_instruments_money_too() {
     assert_eq!(money.point_value, d("0.20"));
     assert_eq!(money.size_step, Decimal::ONE);
     assert_eq!(money.currency, brl());
-}
-
-#[test]
-fn the_hook_takes_the_lock_down_on_request() {
-    let hook = parse_hook("100:0.20:1:BRL:unlocked").expect("parses");
-    assert!(
-        !hook.settings.lock,
-        "the only way a capture reaches an over-budget entry that still places"
-    );
 }
 
 #[test]
@@ -302,6 +293,8 @@ fn a_hook_that_does_not_parse_is_refused_rather_than_defaulted() {
         "100:0.20",
         "100:0.20:1",
         "100:0.20:1:BRL:extra",
+        // Retired: warn mode lives in the trading lock's rules file now.
+        "100:0.20:1:BRL:unlocked",
         // A percentage with no currency has no capital to key.
         "2%@10000",
         "2%@0:0.20:1:BRL",
@@ -392,7 +385,7 @@ fn an_amount_entered_in_another_currency_is_refused_not_restamped() {
     assert_eq!(
         refusal,
         BudgetRefusal::AmountInAnotherCurrency {
-            amount: brl(),
+            budget: Money::new(d("100"), brl()),
             instrument: usdt,
         }
     );

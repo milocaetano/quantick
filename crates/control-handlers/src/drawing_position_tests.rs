@@ -205,6 +205,29 @@ fn malformed_or_out_of_range_input_changes_nothing() {
     assert!(set(&mut marks, &input(id + 99, json!({}))).is_err());
 }
 
+/// A colour is `#` and six hex digits, in either case; anything else is
+/// refused with the reason and changes nothing.
+#[test]
+fn a_set_takes_only_a_colour_of_six_hex_digits() {
+    let (mut marks, id) = marks();
+    let before = marks.items()[0].clone();
+    for key in ["target_color", "stop_color"] {
+        for bad in [
+            "#+1+2+3", "#zz3031", "#d6303", "#d630311", "d63031", "#d63é1",
+        ] {
+            let error = set(&mut marks, &input(id, json!({ key: bad }))).unwrap_err();
+            assert_eq!(error, invalid("a colour is #RRGGBB"), "{key} {bad}");
+            assert_eq!(marks.items()[0], before, "{key} {bad}");
+        }
+    }
+    for good in ["#AB12EF", "#ab12ef"] {
+        let edits = json!({ "target_color": good, "stop_color": good });
+        let look = set(&mut marks, &input(id, edits)).unwrap().look;
+        assert_eq!(look.target_color, "#AB12EF", "{good}");
+        assert_eq!(look.stop_color, "#AB12EF", "{good}");
+    }
+}
+
 #[test]
 fn a_locked_position_takes_colours_and_refuses_prices_and_width() {
     let (mut marks, id) = marks();

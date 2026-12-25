@@ -3,13 +3,15 @@
 //!
 //! A line holds its price until the top moves, then steps; it breaks at a gap,
 //! a new generation or an empty side. The carried stretch is its own line,
-//! flagged [`carried`](BboLine::carried) so the painter dims it.
+//! flagged [`carried`](BboLine::carried), and drawn as strong as the rest.
 
 use rust_decimal::Decimal;
 
-use super::lane_heat::{CARRIED_BOOK_ALPHA, book_carry};
+use super::lane_heat::book_carry;
 use super::model::PriceWindow;
-use crate::history::{BboStep, BboTrail, LiquidityHistory, RestingSide};
+use crate::LiquidityHistory;
+use crate::config::painting::{BBO_LINE_ALPHA, BBO_LINE_WIDTH_PX, BBO_SHOWN_FROM_PT_PER_S};
+use crate::history::{BboStep, BboTrail, RestingSide};
 use crate::timeline::BarTimeline;
 
 /// A step vertex in market terms: `(time_ms, price)`.
@@ -31,17 +33,6 @@ pub struct BboLine<P> {
 pub type BboPath = BboLine<[f64; 2]>;
 
 impl<P> BboLine<P> {
-    /// The share of its side's colour the line is drawn at: a carried line
-    /// as faint as a carried band ([`CARRIED_BOOK_ALPHA`]).
-    #[must_use]
-    pub fn alpha(&self) -> f32 {
-        if self.carried {
-            CARRIED_BOOK_ALPHA
-        } else {
-            1.0
-        }
-    }
-
     /// The same line on other vertices; `None` when one does not map.
     pub fn map<Q>(&self, point: impl FnMut(&P) -> Option<Q>) -> Option<BboLine<Q>> {
         Some(BboLine {
@@ -84,7 +75,7 @@ fn spans_time(points: &[StepPoint]) -> bool {
 /// The stepped best-bid and best-ask lines over `[from_ms, observed_until_ms)`,
 /// then, when `carried_until_ms` is past it, the top in force at
 /// `observed_until_ms` — a step starting exactly there included — carried
-/// out to there. Bid lines first, then ask, each in time order with its
+/// out to there, from `from_ms` when the top last changed before it. Bid lines first, then ask, each in time order with its
 /// carried line last.
 #[must_use]
 pub fn bbo_lines(
@@ -94,10 +85,14 @@ pub fn bbo_lines(
     carried_until_ms: Option<i64>,
 ) -> Vec<BboLine<StepPoint>> {
     let mut lines = Vec::new();
-    if observed_until_ms < from_ms {
-        return lines;
-    }
-    let steps: Vec<&BboStep> = trail.steps_between(from_ms, observed_until_ms).collect();
+    // A top last changed before the window has no step inside it: only the
+    // carried line is left to draw.
+    let steps: Vec<&BboStep> = if observed_until_ms < from_ms {
+        Vec::new()
+    } else {
+        trail.steps_between(from_ms, observed_until_ms).collect()
+    };
+    let carried_from_ms = observed_until_ms.max(from_ms);
     let held = trail
         .step_at(observed_until_ms)
         .filter(|step| step.generation.is_some());
@@ -137,12 +132,12 @@ pub fn bbo_lines(
             points,
         }));
         if let (Some(until_ms), Some(value)) = (carried_until_ms, held.and_then(price))
-            && until_ms > observed_until_ms
+            && until_ms > carried_from_ms
         {
             lines.push(BboLine {
                 side,
                 carried: true,
-                points: vec![(observed_until_ms, value), (until_ms, value)],
+                points: vec![(carried_from_ms, value), (until_ms, value)],
             });
         }
     }
@@ -151,8 +146,8 @@ pub fn bbo_lines(
 }
 
 /// The lines of the live tape on `timeline`, placed in `prices`: observed up
-/// to the book's last confirmation, carried from there to the lane's live
-/// edge while the book is current. Empty while
+/// to the book's last update, carried from there to the lane's live edge.
+/// Empty while
 /// [`LiveLaneStyle::bbo_lines`](crate::config::LiveLaneStyle::bbo_lines) is
 /// off, or with no lane.
 #[must_use]
@@ -225,15 +220,12 @@ pub fn bbo_outward_offset_px(side: RestingSide, stroke_px: f32, high_price_up: b
     }
 }
 
-/// One stroke the painter lays, in paint order: a halo (`side` `None`, the
-/// theme's shadow colour) or a side's line (its side colour).
+/// One line the painter lays, [`BBO_LINE_WIDTH_PX`] wide.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BboStroke {
-    /// Whose colour: `None` is the halo.
-    pub side: Option<RestingSide>,
-    /// Stroke width, pixels.
-    pub width: f32,
-    /// Share of the colour: dimmed on the carried stretch only.
+    /// Whose colour.
+    pub side: RestingSide,
+    /// Share of the colour ([`BboLine::alpha`]).
     pub alpha: f32,
     /// Screen vertices, decimated to the pixel column.
     pub points: Vec<[f32; 2]>,
@@ -241,17 +233,14 @@ pub struct BboStroke {
 
 /// The strokes of `paths` on screen: each placed by `place`, moved outward
 /// off the spread ([`bbo_outward_offset_px`]) and decimated
-/// ([`decimate_columns`]); every halo first, so no halo covers the other
-/// side's colour, then every line at
-/// [`BBO_LINE_WIDTH_PX`](crate::config::painting::BBO_LINE_WIDTH_PX).
+/// ([`decimate_columns`]).
 #[must_use]
 pub fn bbo_strokes(
     paths: &[BboPath],
     place: impl Fn([f64; 2]) -> [f32; 2],
     high_price_up: bool,
 ) -> Vec<BboStroke> {
-    use crate::config::painting::{BBO_HALO_PX, BBO_LINE_WIDTH_PX};
-    let lines: Vec<(&BboPath, Vec<[f32; 2]>)> = paths
+    paths
         .iter()
         .map(|path| {
             let lift = bbo_outward_offset_px(path.side, BBO_LINE_WIDTH_PX, high_price_up);
@@ -259,19 +248,34 @@ pub fn bbo_strokes(
                 let [x, y] = place(point);
                 [x, y + lift]
             };
-            (path, decimate_columns(path.points.iter().map(at)))
+            BboStroke {
+                side: path.side,
+                alpha: BBO_LINE_ALPHA,
+                points: decimate_columns(path.points.iter().map(at)),
+            }
         })
-        .collect();
-    let stroke = |(path, points): &(&BboPath, Vec<[f32; 2]>), halo: bool| BboStroke {
-        side: (!halo).then_some(path.side),
-        width: BBO_LINE_WIDTH_PX + if halo { 2.0 * BBO_HALO_PX } else { 0.0 },
-        alpha: path.alpha(),
-        points: points.clone(),
-    };
-    let halos = lines.iter().map(|line| stroke(line, true));
-    halos
-        .chain(lines.iter().map(|line| stroke(line, false)))
         .collect()
+}
+
+/// How many times further a tape `lane_px` points wide showing `window_ms` of
+/// market time must zoom in before its BBO lines show: `None` while a second
+/// spans at least [`BBO_SHOWN_FROM_PT_PER_S`]. The zoom alone decides, never
+/// the quotes: at an unchanged zoom the lines neither come nor go. Hidden,
+/// the shell says so with [`bbo_hidden_caption`].
+#[must_use]
+pub fn bbo_zoom_needed(lane_px: f32, window_ms: i64) -> Option<f32> {
+    let seconds = window_ms.max(1) as f32 / 1_000.0;
+    let further = BBO_SHOWN_FROM_PT_PER_S * seconds / lane_px.max(1.0);
+    (further > 1.0).then_some(further)
+}
+
+/// What a tape hiding its BBO lines says in their place: they are hidden,
+/// and how much further in they draw, rounded up so the zoom it names
+/// shows them.
+#[must_use]
+pub fn bbo_hidden_caption(further: f32) -> String {
+    let further = (further * 10.0).ceil() / 10.0;
+    format!("bid/ask lines hidden · at {further:.1}× this zoom")
 }
 
 /// `points` — screen `[x, y]`, `x` non-decreasing — cut to what one pixel

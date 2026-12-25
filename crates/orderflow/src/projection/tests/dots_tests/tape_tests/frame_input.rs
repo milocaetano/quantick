@@ -44,12 +44,7 @@ fn borrowed_and_owned_tape_input_keep_the_same_complete_retained_frame() {
     let mut owned_memory = TapeDotMemory::default();
     let mut borrowed_memory = TapeDotMemory::default();
     for now_ms in [3_060, 3_070, 3_110, 3_400] {
-        let edge = crate::LiveEdge {
-            now_ms,
-            window_ms: 1_500,
-            reference_ms: 1_500,
-            on_newest_bar: true,
-        };
+        let edge = crate::LiveEdge::new(now_ms, 1_500);
         let owned = project_tape_frame(
             native.aggressions.clone(),
             Some(&mut owned_memory),
@@ -119,12 +114,7 @@ fn stateless_tape_preview_copies_borrowed_input_before_repositioning() {
         width_px: 640.0,
         height_px: 400.0,
     };
-    let edge = crate::LiveEdge {
-        now_ms: 3_400,
-        window_ms: 1_500,
-        reference_ms: 1_500,
-        on_newest_bar: true,
-    };
+    let edge = crate::LiveEdge::new(3_400, 1_500);
     let current_prices = prices("0", "200");
     let owned = project_tape_frame(
         marks.clone(),

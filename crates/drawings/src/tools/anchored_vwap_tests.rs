@@ -1,7 +1,7 @@
 use super::*;
 use crate::chart::PriceScale;
 use crate::test_prelude::*;
-use crate::{ChartPoint, ValueUnit};
+use crate::ChartPoint;
 use quantick_indicators::native::AVWAP_PLOT_COUNT as AVWAP_ROW_WIDTH;
 
 fn cache_with_rows(first_slot: usize, rows: &[[f64; AVWAP_ROW_WIDTH]]) -> AverageOutput<'_> {
@@ -155,20 +155,7 @@ fn hit_test_finds_the_line_and_na_breaks_it() {
     let chart_rect = PxRect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 400.0));
     // Anchor bar 10 sits at x=100 with 20 px per bar.
     let anchor_screen = [pos2(100.0, scale.y(100.0))];
-    let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: &payload,
-        anchors: &anchors,
-        scale: &scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
-        selected: false,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
-    };
+    let ctxt = DrawContext::base(&payload, &anchors, &scale);
     let y = scale.y(100.0);
     // On the line at slot 10 and slot 12.
     assert!(hit_output(

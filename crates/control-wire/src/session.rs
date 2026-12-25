@@ -4,7 +4,7 @@
 //! simulator holds while they do. Both read state the application already
 //! maintains; neither recomputes anything inside a capture.
 
-use quantick_control_host::wire::{AvailabilitySnapshot, canonical_decimal};
+use quantick_control::wire::{AvailabilitySnapshot, canonical_decimal};
 
 use quantick_control::{
     limits::{CONTROL_SNAPSHOT_MAX_CLOSED_TRADES, CONTROL_SNAPSHOT_MAX_WORKING_ORDERS},
@@ -208,6 +208,10 @@ pub struct TabPaperSnapshot {
     #[schemars(length(max = CONTROL_SNAPSHOT_MAX_CLOSED_TRADES))]
     pub closed_trades: Vec<PaperClosedTradeSnapshot>,
     pub closed_trade_count: WireU64,
+    /// The trades those rows are exits of: closes of one position count once,
+    /// as the report and the Trades ledger count them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_position_count: Option<WireU64>,
     /// True when `closed_trades` was cut at its page limit. The newest rows
     /// are kept: a ledger is read from its end.
     pub closed_trades_truncated: bool,
@@ -252,6 +256,10 @@ pub struct PaperPositionSnapshot {
     /// whole level the position holds besides them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub laddered: bool,
+    /// True while the broker's account cannot be read: this is the position
+    /// as it was read last, not confirmed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub last_read: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

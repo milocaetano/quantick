@@ -8,13 +8,16 @@
 
 use std::path::PathBuf;
 
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::price_view::PriceView;
 use quantick_engine::{Side, Trade};
-use quantick_paper::PaperAccount;
+use quantick_paper::route::UNREAD_BLOCK;
+use quantick_paper::{PaperAccount, fake_broker};
 use quantick_strategy::runner::StrategyPort;
-use quantick_trading::{Command, VenueEvent};
+use quantick_trading::{Command, OrderId, POSITION_UNKNOWN, RejectReason, TradeMode, VenueEvent};
 use rust_decimal::Decimal;
 
-use crate::paper::{CaptureHooks, TabPaper, TradeCommand};
+use crate::paper::{CaptureHooks, TabPaper, TradeCommand, order_tag_band};
 
 fn flat() -> TabPaper {
     TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new()))
@@ -27,6 +30,38 @@ fn print(agg_id: u64, price: i64) -> Trade {
         price: Decimal::from(price),
         quantity: Decimal::ONE,
         side: Side::Buy,
+    }
+}
+
+/// A closed axis takes its price tags' width off the band's right, whether the
+/// candles or the whole plot hold it; candles ending short of them, an open axis
+/// and no scale at all change nothing.
+#[test]
+fn a_closed_axis_keeps_the_order_tags_clear_of_its_price_tags() {
+    let across = |right: f32| FlowRect {
+        left: 0.0,
+        top: 0.0,
+        right,
+        bottom: 400.0,
+    };
+    let mut view = PriceView::new();
+    let open = view.scale((90.0, 110.0), 0.0, 400.0);
+    assert!(view.set_axis_open(false));
+    let closed = view.scale((90.0, 110.0), 0.0, 400.0);
+    let clear = 800.0 - closed.inside_tags().expect("a closed axis's tags");
+    assert!((500.0..800.0).contains(&clear), "{clear}");
+    let plot = across(800.0);
+    for (candles, scale, band) in [
+        (800.0, Some(&open), 800.0),
+        (800.0, None, 800.0),
+        (500.0, Some(&open), 500.0),
+        (800.0, Some(&closed), clear),
+        (500.0, Some(&closed), 500.0),
+        (0.0, Some(&open), 800.0),
+        (0.0, Some(&closed), clear),
+    ] {
+        let found = order_tag_band(across(candles), plot, scale);
+        assert_eq!(found, across(band), "candles end at {candles}");
     }
 }
 
@@ -184,6 +219,37 @@ fn the_first_symbol_of_a_session_keeps_a_standing_ruler() {
     assert_eq!(paper.ruler_ticks(), 0, "leaving one still forgets");
 }
 
+/// Leaving the symbol, or a drawing tool taking the hand, ends a press on an
+/// entry: its release then sends nothing.
+#[test]
+fn a_new_symbol_and_another_owner_of_the_hand_end_the_press() {
+    use quantick_paper::desk::gesture::{EntryPress, PressedEntry};
+    let ends: [fn(&mut TabPaper); 2] = [TabPaper::stand_down, |paper| {
+        assert!(paper.set_symbol("WIN$N"));
+    }];
+    for end in ends {
+        let mut paper = flat();
+        assert!(paper.set_symbol("BTCUSDT"));
+        paper.desk.gesture.entry_press = Some(EntryPress {
+            pane: 0,
+            pass: 0,
+            at: quantick_paper::desk::Point::default(),
+            entry: PressedEntry {
+                armed: None,
+                side: Side::Buy,
+                kind: None,
+                raw_price: 100.0,
+                price: Decimal::from(100),
+                quantity: None,
+                bracket: None,
+            },
+            refusal: None,
+        });
+        end(&mut paper);
+        assert_eq!(paper.desk.gesture.entry_press, None);
+    }
+}
+
 #[test]
 fn a_timeline_reset_flattens_and_empties_the_hand() {
     let mut paper = flat();
@@ -328,4 +394,59 @@ fn staged_capture_orders_rest_on_the_first_print_once() {
     assert_eq!(paper.working_orders().len(), 2, "one rung, both sides");
     paper.on_trade(&print(2, 100_000));
     assert_eq!(paper.working_orders().len(), 2, "a second print adds none");
+}
+
+/// One rule for every command but an entry: while the broker has not said what
+/// is open, each is refused aloud, where a press on nothing would be silent.
+#[test]
+fn no_command_is_silent_before_the_broker_is_read() {
+    let commands = [
+        TradeCommand::Cancel { id: OrderId(1) },
+        TradeCommand::CancelAll,
+        TradeCommand::protect_leg(true, None),
+        TradeCommand::ClosePartial {
+            quantity: Decimal::ONE,
+        },
+        TradeCommand::Close,
+        TradeCommand::Reverse,
+        TradeCommand::Flatten,
+    ];
+    let (venue, script) = fake_broker::broker(TradeMode::Real);
+    script.borrow_mut().unread = true;
+    let mut paper = flat();
+    paper.account.attach_broker(venue);
+    let refused = VenueEvent::Rejected(RejectReason::Blocked(UNREAD_BLOCK));
+    for command in commands {
+        let outcome = paper.execute(command.clone());
+        assert_eq!(
+            outcome.events,
+            std::slice::from_ref(&refused),
+            "{command:?}"
+        );
+        assert!(paper.take_toast().is_some(), "{command:?}");
+    }
+}
+
+/// A listed position that does not read is not "flat": what needs its side or
+/// size is refused in those words, and a flatten goes out.
+#[test]
+fn a_position_that_does_not_read_is_refused_by_name_and_flattened() {
+    let (venue, script) = fake_broker::broker(TradeMode::Real);
+    script.borrow_mut().position_unknown = true;
+    let mut paper = flat();
+    paper.account.attach_broker(venue);
+    for command in [
+        TradeCommand::protect_leg(true, None),
+        TradeCommand::ClosePartial {
+            quantity: Decimal::ONE,
+        },
+        TradeCommand::Close,
+        TradeCommand::Reverse,
+    ] {
+        let _ = paper.execute(command.clone());
+        let toast = paper.take_toast().unwrap_or_default();
+        assert!(toast.contains(POSITION_UNKNOWN), "{command:?}: {toast}");
+    }
+    let _ = paper.execute(TradeCommand::Flatten);
+    assert_eq!(script.borrow().flattens, 1);
 }

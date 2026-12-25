@@ -8,13 +8,16 @@
 //! runs many threads that move keys, so the line is pinned here instead: this
 //! file holds this one test, and its process reaches the line from one thread
 //! only. A second test that moves a key belongs in the unit tests, never here.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
 
 use quantick_stores::bubble_asset_store::AssetBubblesStore;
 use quantick_stores::bubble_assets::AssetBubbles;
 use quantick_stores::bubble_presets;
-use quantick_stores::config::{AppConfig, AssetMode, EMBEDDED_DEFAULT};
+use quantick_stores::config::{
+    AppConfig, AssetMode, ConfigSource, EMBEDDED_DEFAULT, parse_config_source,
+};
 
 /// The shipped config with Hyperliquid also offering `symbol` on a look of its
 /// own and a mode switched on for it: a market whose key the mode moves off
@@ -28,7 +31,7 @@ fn with_mode(mut config: AppConfig, symbol: &str, unit: &str) -> AppConfig {
     venue.symbols.push(symbol.to_owned());
     venue
         .symbol_bubble_presets
-        .insert(symbol.to_owned(), "dense tape".to_owned());
+        .insert(symbol.to_owned(), "mini index regions".to_owned());
     venue.symbol_asset_modes.insert(
         symbol.to_owned(),
         AssetMode {
@@ -59,8 +62,12 @@ impl std::io::Write for Capture {
 /// reopen, is the unit test `a_mode_added_after_the_first_migration_still_moves_its_look`.
 #[test]
 fn a_mode_added_after_the_first_migration_logs_its_move_and_a_settled_one_stays_silent() {
-    let declared =
-        AssetBubbles::declared(bubble_presets::embedded().get("default").unwrap(), false);
+    let declared = AssetBubbles::declared(
+        bubble_presets::embedded()
+            .get("mini index regions")
+            .unwrap(),
+        false,
+    );
     let mut btc = declared.clone();
     btc.look.bubbles.max_radius = 23.0;
     let mut eth = declared.clone();
@@ -69,7 +76,9 @@ fn a_mode_added_after_the_first_migration_logs_its_move_and_a_settled_one_stays_
     assert!(store.record("BTCUSDT", &btc, &declared));
     assert!(store.record("ETHUSDT", &eth, &declared));
 
-    let shipped: AppConfig = toml::from_str(EMBEDDED_DEFAULT).unwrap();
+    let no_additions = std::path::Path::new("no-added-symbols.toml");
+    let shipped = parse_config_source(EMBEDDED_DEFAULT, &ConfigSource::Embedded, no_additions);
+    let shipped = shipped.unwrap();
     let first = with_mode(shipped, "BTCUSDT", "BTC");
     store.migrate_identities(&first);
     assert_eq!(store.get("hyperliquid:BTCUSDT"), Some(&btc));

@@ -8,6 +8,7 @@
 //! start the application: with no descriptor there is no instance, and the
 //! report says so with a next step instead of inventing one (ADR 0001 §1).
 
+use crate::invariant::Invariant;
 use std::{
     collections::BTreeSet,
     io::Write as _,
@@ -19,13 +20,13 @@ use std::{
 use quantick_control::{
     codec::{BoundedCodec, FrameRole},
     descriptor::InstanceDescriptor,
+    envelope::{RequestEnvelope, ResponseEnvelope},
     error::{ControlError, codes},
     handshake::{
         CURRENT_PROTOCOL_VERSION, HandshakeRequest, HandshakeResponse, ProtocolVersionRange,
     },
-    id::{CapabilityId, ErrorCode, IdempotencyKey, InstanceId, PermissionId, ProfileId, RequestId},
+    id::{CapabilityId, IdempotencyKey, InstanceId, PermissionId, ProfileId, RequestId},
     limits::{CONTROL_HANDSHAKE_TIMEOUT_MS, CONTROL_REQUEST_ID_MAX_BYTES},
-    wire::{RequestEnvelope, ResponseEnvelope},
 };
 use serde_json::Value;
 
@@ -82,7 +83,7 @@ impl ConnectOptions {
         Self {
             client_name: client_name.into(),
             client_version: client_version.into(),
-            requested_profile: ProfileId::new(profile).expect("a static profile ID is valid"),
+            requested_profile: ProfileId::new(profile).invariant("a static profile ID is valid"),
             requested_scopes,
         }
     }
@@ -145,13 +146,13 @@ impl LocalClient {
         // the same code the gateway would answer.
         let own_versions =
             ProtocolVersionRange::new(CURRENT_PROTOCOL_VERSION, CURRENT_PROTOCOL_VERSION)
-                .expect("the current protocol range is valid");
+                .invariant("the current protocol range is valid");
         if descriptor
             .protocol_versions
             .negotiate(own_versions)
             .is_none()
         {
-            return Err(known_error(
+            return Err(ControlError::known(
                 codes::VERSION_UNSUPPORTED,
                 "the instance advertises protocol versions this client does not implement",
                 false,
@@ -232,17 +233,7 @@ impl LocalClient {
     /// to correlate the reply with; a connection multiplexes bounded in-flight
     /// work, so replies may arrive in any order.
     pub fn send(&mut self, capability_id: &str, payload: Value) -> Result<RequestId, ControlError> {
-        self.send_versioned(capability_id, FIRST_CAPABILITY_VERSION, payload)
-    }
-
-    /// [`Self::send`] for an explicit capability version.
-    pub fn send_versioned(
-        &mut self,
-        capability_id: &str,
-        capability_version: u32,
-        payload: Value,
-    ) -> Result<RequestId, ControlError> {
-        self.send_versioned_with_key(capability_id, capability_version, payload, None)
+        self.send_versioned_with_key(capability_id, FIRST_CAPABILITY_VERSION, payload, None)
     }
 
     /// Send with an optional key and an automatically allocated request ID.
@@ -258,7 +249,7 @@ impl LocalClient {
         let request_id = RequestId::new(raw)
             .map_err(|error| ControlError::invalid_request(error.to_string()))?;
         self.next_request = self.next_request.saturating_add(1);
-        self.dispatch(
+        self.send_with_request_id(
             request_id,
             capability_id,
             capability_version,
@@ -271,44 +262,17 @@ impl LocalClient {
     /// opaque to the gateway, but it must be unique while in flight on this
     /// connection: the gateway refuses a duplicate with
     /// `control.invalid_request` until the first reply has been sent.
-    pub fn send_with_request_id(
-        &mut self,
-        request_id: RequestId,
-        capability_id: &str,
-        capability_version: u32,
-        payload: Value,
-    ) -> Result<RequestId, ControlError> {
-        self.dispatch(request_id, capability_id, capability_version, payload, None)
-    }
-
-    /// Send under the idempotency key the capability's descriptor allows.
     ///
-    /// A capability declaring `IdempotencyPolicy::Optional` deduplicates the
+    /// `idempotency_key` is the key the capability's descriptor allows. A
+    /// capability declaring `IdempotencyPolicy::Optional` deduplicates the
     /// same key on this connection while its bounded record is retained.
     /// Records can expire or be evicted, so a missing mutation result needs
     /// readback even with a key.
     /// Transport loss ends that guarantee: reconcile instead of reconnecting
     /// and repeating the mutation, even with the same key.
-    /// Use `send_versioned_with_key` when the caller does not need to choose
-    /// its own correlation ID.
-    pub fn send_with_idempotency_key(
-        &mut self,
-        request_id: RequestId,
-        capability_id: &str,
-        capability_version: u32,
-        payload: Value,
-        idempotency_key: IdempotencyKey,
-    ) -> Result<RequestId, ControlError> {
-        self.dispatch(
-            request_id,
-            capability_id,
-            capability_version,
-            payload,
-            Some(idempotency_key),
-        )
-    }
-
-    fn dispatch(
+    /// Use [`Self::send_versioned_with_key`] when the caller does not need to
+    /// choose its own correlation ID.
+    pub fn send_with_request_id(
         &mut self,
         request_id: RequestId,
         capability_id: &str,
@@ -464,7 +428,7 @@ impl LiveInstances {
                     .iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>();
-                let mut error = known_error(
+                let mut error = ControlError::known(
                     codes::INSTANCE_AMBIGUOUS,
                     "more than one live Quantick instance is available",
                     false,
@@ -537,7 +501,7 @@ fn connect_candidates(report: DescriptorDiscovery, options: &ConnectOptions) -> 
 /// connection failure alone never says *why*; the next step tells the user
 /// what to check.
 pub fn instance_gone_error() -> ControlError {
-    let mut error = known_error(
+    let mut error = ControlError::known(
         codes::INSTANCE_GONE,
         "the advertised Quantick instance is no longer reachable",
         true,
@@ -547,14 +511,6 @@ pub fn instance_gone_error() -> ControlError {
             .to_owned(),
     ];
     error
-}
-
-fn known_error(code: &str, message: &str, retryable: bool) -> ControlError {
-    ControlError::new(
-        ErrorCode::new(code).expect("static error code is valid"),
-        message,
-        retryable,
-    )
 }
 
 #[cfg(test)]

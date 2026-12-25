@@ -2,26 +2,6 @@ use super::*;
 use crate::config::HeatmapConfig;
 
 #[test]
-fn the_default_bubble_never_hollows_a_print_or_smears_the_book() {
-    let bubbles = BubbleStyle::default();
-    assert!(
-        !bubbles.hollow_small_buys,
-        "a small print is a solid disc: hollowing it spends the disc's own area \
-             to say something the luminance gap and the side nudge already say"
-    );
-    assert_eq!(
-        bubbles.trail_length, 0.0,
-        "the trail painted over the strip of heat map that answers the question \
-             it raised — whether the level refilled"
-    );
-    assert!(
-        !bubbles.show_impact_ring,
-        "the crown already says the print ate; a closed ring on top of it \
-             restates the fact in the one shape that blurs the disc's own edge"
-    );
-}
-
-#[test]
 fn the_default_radii_are_rungs_of_one_golden_ladder() {
     let bubbles = BubbleStyle::default();
     // The rungs really are successive powers of φ, not four numbers that
@@ -58,7 +38,6 @@ fn the_default_radii_are_rungs_of_one_golden_ladder() {
             bubbles.readable_min_radius,
             bubbles.max_radius * INV_PHI_2,
         ),
-        ("front length scale", bubbles.front_length_scale, INV_PHI),
     ] {
         assert!(
             (actual - expected).abs() <= tolerance,
@@ -70,33 +49,34 @@ fn the_default_radii_are_rungs_of_one_golden_ladder() {
     assert!(bubbles.readable_min_radius < bubbles.max_radius);
 }
 
+/// Every mark setting the crown replaced is read and left out: a preset that
+/// still carries them loads with the rest of its values.
 #[test]
-fn a_preset_written_before_the_crown_still_loads_and_gains_it() {
-    // Exactly the shape every shipped preset had before this change: the
-    // old boolean switch, and no `consumption_mark` key at all.
-    let legacy = "
+fn a_preset_with_the_removed_marks_still_loads_without_them() {
+    let old = "
             min_radius = 2.0
             max_radius = 15.0
             show_consumption_front = true
+            consumption_mark = \"front\"
             front_width = 3.0
             front_length_scale = 2.1
             hollow_small_buys = true
+            show_impact_ring = true
+            impact_ring_width = 2.0
+            trail_length = 22.0
+            trail_opacity = 0.5
+            trail_color = [1, 2, 3]
         ";
-    let style: BubbleStyle = toml::from_str(legacy).expect("a legacy preset still parses");
-    assert_eq!(style.max_radius, 15.0, "its own values survive");
+    let style: BubbleStyle = toml::from_str(old).expect("an old preset still parses");
+    let plain = BubbleStyle {
+        min_radius: 2.0,
+        max_radius: 15.0,
+        ..BubbleStyle::default()
+    };
+    assert_eq!(style, plain, "its own values survive, the marks do not");
     assert_eq!(
         style.viewport_scale, None,
         "old presets retain their size policy"
-    );
-    assert_eq!(style.front_width, 3.0);
-    assert!(
-        style.hollow_small_buys,
-        "a preset that asked for hollow buys keeps them"
-    );
-    assert_eq!(
-        style.consumption_mark,
-        ConsumptionMark::Crown,
-        "the key it never carried takes the new default"
     );
 }
 
@@ -149,8 +129,6 @@ fn bubble_style_sanitizes_invalid_geometry() {
         min_radius: f32::NAN,
         max_radius: -3.0,
         opacity: 12.0,
-        front_width: 0.0,
-        trail_length: f32::INFINITY,
         side_offset: -5.0,
         min_quantity: -1.0,
         size_reference_quantity: 0.0,
@@ -160,8 +138,6 @@ fn bubble_style_sanitizes_invalid_geometry() {
     assert_eq!(style.min_radius, DEFAULT_BUBBLE_MIN_RADIUS);
     assert!(style.max_radius >= style.min_radius);
     assert_eq!(style.opacity, 1.0);
-    assert_eq!(style.front_width, 0.5);
-    assert_eq!(style.trail_length, 0.0);
     assert_eq!(style.side_offset, 0.0);
     assert_eq!(style.min_quantity, 0.0);
     assert_eq!(style.size_reference_quantity, 100.0);
@@ -196,10 +172,9 @@ fn bubble_defaults_separate_the_two_sides_and_stay_bounded() {
         bubbles.side_offset > 0.0,
         "buy and sell must not stack on the same row by default"
     );
-    assert_eq!(bubbles.consumption_mark, ConsumptionMark::Crown);
     assert_eq!(bubbles.size_reference, BubbleSizeReference::VisibleP99);
     assert_eq!(bubbles.min_quantity, 0.0, "nothing is hidden by default");
-    assert_eq!(bubbles.min_quantity_decimal(), None);
+    assert!(bubbles.display_floor().shows(Decimal::ZERO));
     assert_eq!(bubbles.render_mode, BubbleRenderMode::Sphere);
     assert!((0.0..=1.0).contains(&bubbles.sphere_shading));
     assert!((0.0..=1.0).contains(&bubbles.sphere_highlight));

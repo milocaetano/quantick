@@ -115,8 +115,18 @@ impl PnlPrimary {
     pub fn label(self, currency: Option<&Currency>) -> String {
         match self {
             Self::Money => currency.map_or_else(|| "money".to_owned(), |c| c.code().to_owned()),
-            Self::PointsPerContract => "pts/ct".to_owned(),
-            Self::PointsTimesQty => "pts×qty".to_owned(),
+            Self::PointsPerContract => "Avg pts".to_owned(),
+            Self::PointsTimesQty => "Total pts".to_owned(),
+        }
+    }
+
+    /// What the figure means, as the switch's hover says it.
+    #[must_use]
+    pub fn explain(self) -> &'static str {
+        match self {
+            Self::Money => "Money the account made or lost",
+            Self::PointsPerContract => "Each trade counts once, at its average points per contract",
+            Self::PointsTimesQty => "Points × contracts. Follows the money",
         }
     }
 }

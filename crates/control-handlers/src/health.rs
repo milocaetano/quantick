@@ -8,25 +8,26 @@
 //! wrong, the loading work actually in flight, no tape at all while nothing
 //! was measured, and a revision key that ignores the per-frame averages.
 
-use crate::wire::health::{
-    DrainTimeSnapshot, FeedIntegritySnapshot, FrameHealthSnapshot, HealthSnapshot,
-    IndicatorHealthRead, LoadingTaskSnapshot, MODULE_ID, PaneHealthSnapshot, SCHEMA_VERSION,
-    SCOPE_ID, TabHealthRevisionKey, TabHealthSnapshot, TapeHealthSnapshot, TradeGateSnapshot,
-};
 use quantick_chart::{
     indicator_views::IndicatorViews,
     loading::{LoadingTask, LoadingTracker},
 };
 use quantick_control::{
+    annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
     registry::ModuleDescriptor,
-    wire::WireU64,
+    wire::{WireU64, wire_usize},
 };
-use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistryError},
-    wire::{PaneSideDto, wire_usize},
+use quantick_control_host::projection::ProjectionRegistryError;
+use quantick_control_wire::health::{
+    DrainTimeSnapshot, FeedIntegritySnapshot, FlowDiagnosisSnapshot, FrameHealthSnapshot,
+    HealthSnapshot, IndicatorHealthRead, LoadingTaskSnapshot, MODULE_ID, PaneHealthSnapshot,
+    SCHEMA_VERSION, SCOPE_ID, TabHealthRevisionKey, TabHealthSnapshot, TapeHealthSnapshot,
+    TradeGateSnapshot,
 };
 use quantick_orderflow::engine::OrderflowHealth;
+use quantick_orderflow::frame_stages::StageReading;
+use quantick_orderflow::rebuild_cause::RebuildRecord;
 use quantick_sources::sync::Desync;
 use quantick_sources::timing::FeedLatency;
 
@@ -50,6 +51,10 @@ pub struct PaneHealthRead<'a> {
     pub indicators: &'a IndicatorViews,
     /// The health its order-flow engine last published, when it has one.
     pub orderflow: Option<&'a OrderflowHealth>,
+    /// Its order-flow frame's stages over recent frames; empty without one.
+    pub frame_stages: Vec<StageReading>,
+    /// Its order-flow projection's rebuilds by cause; `None` without one.
+    pub rebuilds: Option<&'a RebuildRecord>,
 }
 
 /// One tab as the health scope reads it.
@@ -112,7 +117,7 @@ where
             "observe.indicators",
             "observe.orderflow",
         ],
-        project::<H>,
+        |host, _| snapshot(host),
     )
 }
 
@@ -120,13 +125,6 @@ fn revision<H: HealthScopePort + OpenTabs<Tab: HealthTab> + ?Sized>(
     host: &H,
 ) -> Vec<TabHealthRevisionKey> {
     snapshot(host).revision_keys(H::HIGH_LAG_MS)
-}
-
-fn project<H: HealthScopePort + OpenTabs<Tab: HealthTab> + ?Sized>(
-    host: &H,
-    _context: CaptureContext,
-) -> HealthSnapshot {
-    snapshot(host)
 }
 
 /// The health summary as the window reads now.
@@ -209,6 +207,10 @@ fn tape_health(tab: &dyn HealthTab) -> Option<TapeHealthSnapshot> {
     if arrival_latency_ms.is_none() && split.is_none() {
         return None;
     }
+    #[allow(
+        deprecated,
+        reason = "the retired `intake_lag` is still sent, always `null`, until its removal"
+    )]
     Some(TapeHealthSnapshot {
         arrival_latency_ms,
         feed_arrival_latency_ms: split.map(|s| s.arrival_lag_ms),
@@ -223,7 +225,7 @@ fn tape_health(tab: &dyn HealthTab) -> Option<TapeHealthSnapshot> {
 }
 
 fn pane_health(pane: &PaneHealthRead<'_>) -> PaneHealthSnapshot {
-    PaneHealthSnapshot::from_indicators(
+    let mut snapshot = PaneHealthSnapshot::from_indicators(
         pane.pane_id,
         pane.side,
         pane.indicators
@@ -236,7 +238,10 @@ fn pane_health(pane: &PaneHealthRead<'_>) -> PaneHealthSnapshot {
                 stale: view.stale.is_some(),
             }),
         pane.orderflow,
-    )
+    );
+    snapshot.flow_diagnosis =
+        (pane.rebuilds).map(|rebuilds| FlowDiagnosisSnapshot::new(&pane.frame_stages, rebuilds));
+    snapshot
 }
 
 /// A feed's integrity counters as the health scope reports them.

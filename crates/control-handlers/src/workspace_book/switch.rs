@@ -48,6 +48,7 @@ pub fn ask<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     // What the switch drops: drawings are the market's, and stay.
     let (workspace, changes) = (book.tab_workspace(tab).to_owned(), book.layout_changes(tab));
     let followers = book.save_to_preview(tab).unwrap_or_default();
+    let saving = super::save_effects(book, tab);
     Ok(Some(SwitchQuestion {
         tab,
         symbol: app.tab_symbols(&[tab]).pop().unwrap_or_default(),
@@ -55,11 +56,12 @@ pub fn ask<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
         workspace,
         target: name.to_owned(),
         changes,
+        saving,
     }))
 }
 
-/// [`ask`] journaling nothing: the market palette's hand journals nothing,
-/// as the window's other source changes do.
+/// [`ask`] journaling nothing: the market palette's hand asks before its
+/// switch, whose `feed.source.changed` row is the only one it journals.
 ///
 /// # Errors
 /// As [`ask`].
@@ -81,7 +83,7 @@ impl JournalAccess for Unjournaled {
     fn now_unix_ms(&self) -> i64 {
         match *self {}
     }
-    fn recorded_actor(&self) -> Option<(quantick_control::wire::ActorKind, &str)> {
+    fn recorded_actor(&self) -> Option<(quantick_control::envelope::ActorKind, &str)> {
         match *self {}
     }
 }
@@ -161,6 +163,7 @@ fn unsaved(asked: &SwitchQuestion) -> ControlError {
         workspace,
         target,
         changes,
+        saving,
         followers,
         ..
     } = asked;
@@ -171,7 +174,7 @@ fn unsaved(asked: &SwitchQuestion) -> ControlError {
     };
     let mut error = ControlError::invalid_request(format!(
         "{} Call {keep} first to keep them, or pass edits discard to switch to {target} without saving.",
-        text::close_prompt_body(workspace, changes, followers),
+        text::close_prompt_body(workspace, changes, saving, followers),
     ));
     error.context.details = Some(json!({ "code": UNSAVED_EDITS_CODE, "workspace": workspace,
         "target": target, "followers": followers, "changes": changes }));
@@ -180,7 +183,7 @@ fn unsaved(asked: &SwitchQuestion) -> ControlError {
 
 /// The window's words for the switch up: `Switch WINZ26 to Swing`, what
 /// changed and who follows a save, then Cancel / Switch without saving /
-/// Save to Scalp, with Enter on the save and Esc on Cancel.
+/// Save to Scalp, with Enter on the save, as on a close, and Esc on Cancel.
 #[must_use]
 pub fn prompt(prompt: &SwitchPrompt) -> Option<Prompt> {
     let asked = prompt.question()?;
@@ -192,10 +195,15 @@ pub fn prompt(prompt: &SwitchPrompt) -> Option<Prompt> {
     Some(Prompt {
         id: format!("workspace_switch_prompt_{}", asked.tab),
         title: text::switch_prompt_title(&asked.symbol, &asked.target),
-        body: text::close_prompt_body(&asked.workspace, &asked.changes, &asked.followers),
+        body: text::close_prompt_body(
+            &asked.workspace,
+            &asked.changes,
+            &asked.saving,
+            &asked.followers,
+        ),
         note: None,
         buttons: SwitchAnswer::BUTTONS.map(label).to_vec(),
-        enter: SwitchAnswer::BUTTONS.len() - 1,
+        enter: super::enter_saves(&asked.saving, SwitchAnswer::BUTTONS.len()),
         escape: 0,
     })
 }
@@ -210,7 +218,7 @@ pub fn menu_prompt(menu: &WorkspaceMenuState) -> Option<Prompt> {
 /// What the button at `at` of [`menu_prompt`]'s question answers.
 #[must_use]
 pub fn prompt_answer(menu: &WorkspaceMenuState, at: usize) -> Option<WorkspaceCommand> {
-    if menu.close.question().is_some() {
+    if menu.close.question().is_some() || menu.close.script_question().is_some() {
         return CloseAnswer::BUTTONS
             .get(at)
             .copied()

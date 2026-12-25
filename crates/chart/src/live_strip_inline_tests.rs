@@ -1,10 +1,6 @@
 use super::*;
 use quantick_engine::Side;
-use std::str::FromStr as _;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
+use quantick_engine::test_support::dec;
 
 /// A minimal cluster: only the fields the histogram reads carry data.
 fn cluster(side: Side, bucket: &str, quantity: &str, last_ms: i64) -> AggressionPrimitive {
@@ -98,12 +94,7 @@ fn a_tape_alone_keeps_every_row_of_the_forming_bar() {
         0,
         &closed,
         Some(&bar(OPEN_MS, 20_000)),
-        Some(LiveEdge {
-            now_ms: 20_000,
-            window_ms: 5_000,
-            reference_ms: 5_000,
-            on_newest_bar: true,
-        }),
+        Some(LiveEdge::new(20_000, 5_000)),
     );
     let prices = PriceWindow::new(dec("95"), dec("125")).unwrap();
     let settled = project_settled(&history, &timeline, prices, None);

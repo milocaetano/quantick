@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 #[test]
 fn builtins_preserve_main_default_typography_and_spacing() {
     // egui 0.29's defaults, written out: 0.33 raised the text sizes (#7521)
@@ -97,12 +98,7 @@ fn a_press_that_turns_into_a_drag_outside_a_field_takes_its_focus() {
     let pointer = |pos: egui::Pos2, pressed: Option<bool>| {
         let mut events = vec![egui::Event::PointerMoved(pos)];
         if let Some(pressed) = pressed {
-            events.push(egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            });
+            events.push(pointer_button(pos, pressed));
         }
         events
     };

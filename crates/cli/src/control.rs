@@ -17,9 +17,11 @@ use std::time::Duration;
 
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
+use quantick_control::annotation::PaneSideDto;
 use quantick_control::id::{InstanceId, SnapshotScopeId};
 use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
 use quantick_control::wire::WireU64;
+use quantick_control::wire::canonical_decimal;
 use quantick_control_handlers::OpenTabs;
 use quantick_control_handlers::TabDirectory;
 use quantick_control_handlers::chart::{
@@ -27,11 +29,10 @@ use quantick_control_handlers::chart::{
 };
 use quantick_control_handlers::chart_layer::LayerRead;
 use quantick_control_handlers::feed_source::{SideOrigin, market_data_provenance};
-use quantick_control_handlers::wire::chart::{BarProvenanceContext, ViewportSnapshot};
-use quantick_control_handlers::wire::layers::LayerSnapshot;
 use quantick_control_host::clock::HostClock;
 use quantick_control_host::projection::ProjectionRegistry;
-use quantick_control_host::wire::{PaneSideDto, canonical_decimal};
+use quantick_control_wire::chart::{BarProvenanceContext, ViewportSnapshot};
+use quantick_control_wire::layers::LayerSnapshot;
 use quantick_stores::config::AppConfig;
 use rust_decimal::Decimal;
 
@@ -145,6 +146,9 @@ impl ChartPaneSource for Host {
             price_auto_fit: false,
             price_axis_inverted: false,
             price_axis_flip_on_drag: None,
+            price_axis_open: None,
+            trades: None,
+            price_follows_live: None,
             price_range: None,
             chart_width_px: None,
             tape: None,

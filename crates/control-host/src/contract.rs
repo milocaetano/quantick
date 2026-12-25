@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::{ControlError, codes},
     id::{CapabilityId, PermissionId, SnapshotScopeId},
     registry::{
@@ -13,12 +14,11 @@ use quantick_control::{
         PermissionDescriptor, ProfileDescriptor, RegistryError,
     },
     schema::CompiledSchema,
-    wire::RequestEnvelope,
 };
 use serde_json::Value;
 
 use crate::{
-    admission::{self, CompiledCapabilitySchemas, TierPolicy, known_error},
+    admission::{self, CompiledCapabilitySchemas, TierPolicy},
     catalogue::{self, SnapshotScopeDescriptor},
     projection::ProjectionRegistry,
 };
@@ -223,7 +223,7 @@ impl<P> CapabilityContract<P> {
             .bindings
             .get(&(envelope.capability_id.clone(), envelope.capability_version))
             .ok_or_else(|| {
-                known_error(
+                ControlError::known(
                     codes::CAPABILITY_UNAVAILABLE,
                     "registered observer capability has no handler",
                     false,
@@ -237,7 +237,7 @@ impl<P> CapabilityContract<P> {
                         schemas.matches(&envelope.capability_id, envelope.capability_version)
                     })
                     .ok_or_else(|| {
-                        known_error(
+                        ControlError::known(
                             codes::CAPABILITY_UNAVAILABLE,
                             "registered observer capability has no input validator",
                             false,

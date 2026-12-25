@@ -159,6 +159,16 @@ impl AlertSpec {
             message => format!("{}: {message}", self.name),
         }
     }
+
+    /// Each condition's fixed price, in order; `None` where it watches a drawing.
+    pub fn fixed_prices(&self) -> impl Iterator<Item = Option<f64>> + '_ {
+        self.conditions
+            .iter()
+            .map(|condition| match condition.target {
+                TargetRef::Value(price) => Some(price),
+                TargetRef::Drawing(_) => None,
+            })
+    }
 }
 
 #[cfg(test)]

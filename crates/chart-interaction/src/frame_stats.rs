@@ -1,7 +1,7 @@
 //! A rolling window of frame durations: the mean, the rate and the worst.
 //!
 //! The app records one interval per frame and reads these back for its
-//! health summary; the math reads no clock, so it lives below `app`.
+//! health summary; the math reads no clock, so it lives below `ui-egui`.
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -41,6 +41,11 @@ impl FrameStats {
         if let Some(last) = self.last_frame.replace(now) {
             self.record(now.saturating_duration_since(last).as_secs_f32() * 1000.0);
         }
+    }
+
+    /// Nothing was shown since: the next interval is not a frame's.
+    pub const fn pause(&mut self) {
+        self.last_frame = None;
     }
 
     /// When the last frame [`Self::record_frame`] saw began.

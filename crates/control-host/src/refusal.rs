@@ -17,8 +17,6 @@ use quantick_control::{
     error::{ControlError, codes},
 };
 
-use crate::admission::known_error;
-
 /// The first step every such refusal carries. Conditional on purpose: the
 /// gateway sends this without knowing the capability, and a read that was
 /// refused for its size changed nothing.
@@ -31,7 +29,7 @@ pub fn unencodable(error: &CodecError) -> ControlError {
         CodecError::PayloadTooLarge { .. }
         | CodecError::StringTooLarge { .. }
         | CodecError::JsonTooDeep { .. } => (
-            known_error(
+            ControlError::known(
                 codes::PAYLOAD_TOO_LARGE,
                 "response exceeds the negotiated protocol limit",
                 false,
@@ -39,7 +37,7 @@ pub fn unencodable(error: &CodecError) -> ControlError {
             false,
         ),
         _ => (
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 "response could not be encoded under the negotiated protocol rules",
                 false,
@@ -57,3 +55,7 @@ pub fn unencodable(error: &CodecError) -> ControlError {
     }
     refusal
 }
+
+#[cfg(test)]
+#[path = "refusal_tests.rs"]
+mod refusal_tests;

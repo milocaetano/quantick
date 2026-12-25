@@ -31,6 +31,10 @@ use crate::order::{Bracket, Order, OrderId};
 use crate::origin::TradeOrigin;
 use crate::position::{Book, ClosedTrade, Position};
 
+/// What a venue that lists a position it could not read says, and why it
+/// refuses an entry then ([`TradingVenue::position_unknown`]).
+pub const POSITION_UNKNOWN: &str = "the broker lists a position here that could not be read: its side, size, price or stop is unknown, so new orders are refused and the trading lock does not count its result - check the terminal; Flatten still asks the broker to close it";
+
 /// An execution backend: orders in, fills and refusals out.
 ///
 /// Object-safe on purpose — a chart holds one of these behind a `Box` and
@@ -58,6 +62,20 @@ pub trait TradingVenue {
 
     /// Cancel every working order and close the position.
     fn flatten(&mut self) -> Vec<VenueEvent>;
+
+    /// Latch the kill switch: take what is working and open off, and refuse
+    /// every new entry and every price move ([`RejectReason::KillHalted`])
+    /// until [`Self::resume`]. Cancels, closes and tightened stops still go.
+    ///
+    /// [`RejectReason::KillHalted`]: crate::RejectReason::KillHalted
+    fn halt(&mut self) -> Vec<VenueEvent>;
+
+    /// Ask to clear the kill switch. A venue whose latch lives elsewhere
+    /// stays [`Self::halted`] until that latch says it is clear.
+    fn resume(&mut self) -> Vec<VenueEvent>;
+
+    /// Whether the kill switch is latched.
+    fn halted(&self) -> bool;
 
     /// Price later fills with `costs`. A simulator applies them; a broker
     /// charges what it charges, so the default ignores them.
@@ -106,12 +124,21 @@ pub trait TradingVenue {
         self.book().position()
     }
 
+    /// Whether the venue lists an own position it could not read: then
+    /// [`Self::position`] is `None` and does not mean flat. Until a state
+    /// reads, entries are refused, no close is sized, and a flatten still
+    /// goes out. A decorator must forward it.
+    fn position_unknown(&self) -> bool {
+        false
+    }
+
     /// Orders resting at a price, in placement order.
     fn working_orders(&self) -> &[Order];
 
     /// Actions accepted but not yet answered by the market — a market
     /// order between the click and the print that fills it, a close
-    /// waiting for the same. A count rather than the actions themselves:
+    /// waiting for the same; at a broker, everything sent that may still
+    /// change the position. A count rather than the actions themselves:
     /// nothing paints them, and most callers only ask whether the account
     /// is truly idle.
     fn in_flight(&self) -> usize;
@@ -144,7 +171,10 @@ pub trait TradingVenue {
 
     /// Nothing open, nothing working, nothing in flight.
     fn is_idle(&self) -> bool {
-        self.position().is_none() && self.working_orders().is_empty() && self.in_flight() == 0
+        self.position().is_none()
+            && !self.position_unknown()
+            && self.working_orders().is_empty()
+            && self.in_flight() == 0
     }
 
     /// The working order with this id, if it is still working.

@@ -30,23 +30,22 @@ use super::{
     PreparedCapability, PreparedDispatch, PreparedUiRead, PreparedWorkerRead, SerializedUiRead,
     SnapshotReadInput, UiReadExecution, UiReadPort, WorkerReadPort,
 };
-use crate::wire::scene::CONTROLS_SCOPE_ID as SCENE_CONTROLS_SCOPE_ID;
-use crate::wire::{
+use quantick_control_host::{
+    events::{EventsReadInput, EventsWaitInput, complete_wait_page},
+    journal::EventPage,
+    projection::{SerializedSnapshotCapture, SnapshotCapture},
+};
+use quantick_control_wire::scene::CONTROLS_SCOPE_ID as SCENE_CONTROLS_SCOPE_ID;
+use quantick_control_wire::{
     chart::ChartWindowPage,
     evidence::{
         EvidenceCapture, EvidenceCaptureInput, EvidenceChunkPage, EvidenceManifest,
         EvidenceReadInput, source_scopes,
     },
 };
-use quantick_control_host::{
-    admission::known_error,
-    events::{EventsReadInput, EventsWaitInput, complete_wait_page},
-    journal::EventPage,
-    projection::{SerializedSnapshotCapture, SnapshotCapture},
-};
 
 fn serialization_failed(what: &str) -> ControlError {
-    known_error(
+    ControlError::known(
         codes::CAPABILITY_UNAVAILABLE,
         format!("{what} could not be serialized"),
         false,
@@ -72,7 +71,7 @@ impl PreparedWorkerRead for DescribeInvocation {
             effective_limits.clone(),
         ))
         .map_err(|_| {
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 "observer worker result serialization failed",
                 false,
@@ -350,7 +349,7 @@ pub(super) fn prepare_events_read(
 ) -> Result<PreparedCapability, ControlError> {
     let input: EventsReadInput = crate::call::parse(payload)?;
     if input.cursor.is_some() == input.start.is_some() {
-        return Err(known_error(
+        return Err(ControlError::known(
             codes::CURSOR_INVALID,
             "event read must supply either one cursor or one explicit start",
             false,
@@ -372,7 +371,7 @@ pub(super) fn prepare_events_wait(
 ) -> Result<PreparedCapability, ControlError> {
     let input: EventsWaitInput = crate::call::parse(payload)?;
     if input.cursor.is_some() == input.start.is_some() {
-        return Err(known_error(
+        return Err(ControlError::known(
             codes::CURSOR_INVALID,
             "event wait must supply either one cursor or one explicit start",
             false,
@@ -399,7 +398,7 @@ pub(super) fn prepare_diagnostics(
     let _: EmptyInput = crate::call::parse(payload)?;
     Ok(PreparedCapability {
         dispatch: PreparedDispatch::Ui(Box::new(SnapshotInvocation {
-            scopes: vec![crate::ids::static_id(SnapshotScopeId::new(
+            scopes: vec![quantick_control::id::static_id(SnapshotScopeId::new(
                 "health.summary",
             ))],
             window_id: None,
@@ -414,11 +413,11 @@ pub(super) fn prepare_scene(
     _scopes: ScopeCatalogue<'_>,
     payload: &Value,
 ) -> Result<PreparedCapability, ControlError> {
-    let input: crate::wire::scene::SceneReadInput = crate::call::parse(payload)?;
+    let input: quantick_control_wire::scene::SceneReadInput = crate::call::parse(payload)?;
     Ok(PreparedCapability {
         dispatch: PreparedDispatch::Ui(Box::new(SnapshotInvocation {
             window_id: input.window_id,
-            scopes: vec![crate::ids::static_id(SnapshotScopeId::new(
+            scopes: vec![quantick_control::id::static_id(SnapshotScopeId::new(
                 SCENE_CONTROLS_SCOPE_ID,
             ))],
         })),
@@ -452,9 +451,10 @@ pub(super) fn bindings() -> [(CapabilityDescriptor, PrepareHandler); 9] {
             prepare_diagnostics,
         ),
         (
-            spec_descriptor::<crate::wire::scene::SceneReadInput, SerializedSnapshotCapture>(
-                &SCENE,
-            ),
+            spec_descriptor::<
+                quantick_control_wire::scene::SceneReadInput,
+                SerializedSnapshotCapture,
+            >(&SCENE),
             prepare_scene,
         ),
         (

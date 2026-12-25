@@ -406,3 +406,48 @@ fn a_playhead_with_nothing_joined_is_the_one_that_was_always_there() {
         Playhead::new(&trades, PlaybackConfig::default())
     );
 }
+
+/// A playing head with gap skipping off, so only the clock moves the position.
+fn steady(trades: &[Trade], speed: f32) -> Playhead {
+    let mut head = Playhead::new(
+        trades,
+        PlaybackConfig {
+            speed,
+            skip_idle_over_ms: None,
+            ..Default::default()
+        },
+    );
+    head.play();
+    head
+}
+
+#[test]
+fn steps_under_a_millisecond_add_up_instead_of_vanishing() {
+    let trades = ticks(5);
+    let mut head = steady(&trades, 1.0);
+    for _ in 0..100 {
+        head.advance(&trades, 0.4);
+    }
+    assert_eq!(head.position_ms(), 10_040);
+}
+
+#[test]
+fn a_tenth_speed_keeps_its_fraction_across_frames() {
+    let trades = ticks(5);
+    let mut head = steady(&trades, 0.1);
+    for _ in 0..1_000 {
+        head.advance(&trades, 8.5);
+    }
+    let moved = head.position_ms() - 10_000;
+    assert!((849..=851).contains(&moved), "moved {moved} ms");
+}
+
+#[test]
+fn a_seek_drops_the_carried_fraction() {
+    let trades = ticks(5);
+    let mut head = steady(&trades, 1.0);
+    head.advance(&trades, 0.9);
+    head.seek_to(&trades, 11_000);
+    head.advance(&trades, 0.2);
+    assert_eq!(head.position_ms(), 11_000);
+}

@@ -14,7 +14,7 @@ mod saved_file_form_tests;
 #[path = "saved_tests.rs"]
 mod saved_tests;
 
-pub trait SavedDrawingExt {
+pub(crate) trait SavedDrawingExt {
     #[must_use]
     fn from_drawing(drawing: &Drawing<DrawingTool>) -> Self;
     #[must_use]

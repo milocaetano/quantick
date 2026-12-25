@@ -2,14 +2,9 @@
 //! it, and fold or open a section for the asset on screen. The gear, its menu, the
 //! key and the headers reach the same state, through the panel's narrow port.
 
-use quantick_control::{
-    error::ControlError,
-    registry::{IdempotencyPolicy, RegistryError},
-    wire::WireU64,
-};
+use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_MODULE_ID, Spec};
-use quantick_stores::ui_state::{
+use quantick_workspace::orderflow_panel::{
     AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
 };
 use schemars::JsonSchema;
@@ -17,127 +12,33 @@ use serde::{Deserialize, Serialize};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::lend::lent_host;
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
-use crate::wire::scene::SceneRoleDto;
+use crate::lend::{Family, Lend};
+use quantick_control_wire::orderflow_settings::{
+    CLOSE, CLOSE_CAPABILITY_ID, LIGHTS, LIGHTS_CAPABILITY_ID, OPEN, OPEN_CAPABILITY_ID, SECTION,
+    SECTION_CAPABILITY_ID, SettingsCloseInput, SettingsLightsInput, SettingsOpenInput,
+    SettingsResult, SettingsSectionInput,
+};
+use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
 
-pub const OPEN_CAPABILITY_ID: &str = "orderflow.settings.open";
-pub const CLOSE_CAPABILITY_ID: &str = "orderflow.settings.close";
-pub const SECTION_CAPABILITY_ID: &str = "orderflow.settings.section.set";
-pub const LIGHTS_CAPABILITY_ID: &str = "orderflow.settings.lights.set";
-/// The panel's state, read off the tab: no paint needed, unlike the scene's controls.
-pub const SETTINGS_SCOPE_ID: &str = "orderflow.settings";
-
-/// A section of the panel, as a call names it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SettingsSection {
-    L2,
-    Bubbles,
-}
-
-/// A launch's open of the panel on `section`, as the window menu opens it.
+/// What `panel` and `folds` say now about `asset`, under a theme that does
+/// or does not offer the lights.
 #[must_use]
-pub fn launch_open(
-    tab_id: u64,
-    section: PanelSection,
-) -> Option<crate::wire::launch_calls::LaunchCall> {
-    let input = SettingsOpenInput {
-        tab_id: WireU64::new(tab_id),
-        section: Some(section.into()),
-    };
-    Some((OPEN_CAPABILITY_ID, serde_json::to_value(input).ok()?))
-}
-
-impl From<PanelSection> for SettingsSection {
-    fn from(section: PanelSection) -> Self {
-        match section {
-            PanelSection::L2 => Self::L2,
-            PanelSection::Bubbles => Self::Bubbles,
-        }
-    }
-}
-
-impl From<SettingsSection> for PanelSection {
-    fn from(section: SettingsSection) -> Self {
-        match section {
-            SettingsSection::L2 => Self::L2,
-            SettingsSection::Bubbles => Self::Bubbles,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsOpenInput {
-    pub tab_id: WireU64,
-    /// Expand this section and scroll it into view.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub section: Option<SettingsSection>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsCloseInput {
-    pub tab_id: WireU64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsSectionInput {
-    pub tab_id: WireU64,
-    pub section: SettingsSection,
-    pub open: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsLightsInput {
-    pub tab_id: WireU64,
-    /// On paints the flow pane on the theme's lit surface; off, its dark island.
-    pub on: bool,
-}
-
-/// The panel after a call, whichever one it was.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct SettingsResult {
-    pub tab_id: WireU64,
-    /// The asset whose sections these are.
-    pub asset: String,
-    pub open: bool,
-    pub l2_open: bool,
-    pub bubbles_open: bool,
-    /// The flow pane paints lit now: the lights are saved on and the theme
-    /// authors a lit surface (Light).
-    #[serde(default)]
-    pub lights_on: bool,
-    /// The lights as saved with the tab, whatever the theme paints.
-    #[serde(default)]
-    pub lights_saved: bool,
-    pub changed: bool,
-}
-
-impl SettingsResult {
-    /// What `panel` and `folds` say now about `asset`, under a theme that
-    /// does or does not offer the lights.
-    #[must_use]
-    pub fn read(
-        tab_id: WireU64,
-        asset: &str,
-        (panel, lights_offered): (&OrderFlowPanel, bool),
-        folds: &AssetFolds,
-        changed: bool,
-    ) -> Self {
-        Self {
-            tab_id,
-            asset: asset.to_owned(),
-            open: panel.is_open(),
-            l2_open: folds.section_open(asset, PanelSection::L2),
-            bubbles_open: folds.section_open(asset, PanelSection::Bubbles),
-            lights_on: panel.lights_on() && lights_offered,
-            lights_saved: panel.lights_on(),
-            changed,
-        }
+pub fn read(
+    tab_id: WireU64,
+    asset: &str,
+    (panel, lights_offered): (&OrderFlowPanel, bool),
+    folds: &AssetFolds,
+    changed: bool,
+) -> SettingsResult {
+    SettingsResult {
+        tab_id,
+        asset: asset.to_owned(),
+        open: panel.is_open(),
+        l2_open: folds.section_open(asset, PanelSection::L2),
+        bubbles_open: folds.section_open(asset, PanelSection::Bubbles),
+        lights_on: panel.lights_on() && lights_offered,
+        lights_saved: panel.lights_on(),
+        changed,
     }
 }
 
@@ -175,7 +76,7 @@ impl TabSettingsSnapshot {
         (panel, lights_offered): (&OrderFlowPanel, bool),
         folds: &AssetFolds,
     ) -> Self {
-        let read = SettingsResult::read(tab_id, asset, (panel, lights_offered), folds, false);
+        let read = read(tab_id, asset, (panel, lights_offered), folds, false);
         Self {
             tab_id: read.tab_id,
             asset: read.asset,
@@ -187,18 +88,6 @@ impl TabSettingsSnapshot {
         }
     }
 }
-
-/// One control's row in the scene: its label, role, whether it is selected,
-/// why it cannot be operated, the call that operates it, and what its tooltip
-/// says where it says more than its label.
-pub type SceneRow = (
-    &'static str,
-    SceneRoleDto,
-    bool,
-    Option<&'static str>,
-    &'static str,
-    Option<&'static str>,
-);
 
 /// One panel control in the scene, as a [`SceneRow`].
 #[must_use]
@@ -251,7 +140,7 @@ pub struct PanelSeat<'a> {
     pub asset: &'a str,
     /// The tab is showing its flow pane, which the panel is attached to.
     pub flow_shown: bool,
-    /// The theme authors a lit flow pane, so the bulb is offered.
+    /// The theme authors a lit flow pane, so the white ground is offered.
     pub lights_offered: bool,
 }
 
@@ -281,99 +170,71 @@ pub trait OrderflowSettingsOwner {
     fn panel_seat(&mut self, tab: u64) -> Result<PanelSeat<'_>, ControlError>;
 }
 
-lent_host! {
-    /// The window lends its [`OrderflowSettingsOwner`] for one call.
-    pub trait OrderflowSettingsHost {
-        fn panel_owner(&mut self) -> Box<dyn OrderflowSettingsOwner + '_>;
+/// The order-flow panel's family: every call borrows the window's
+/// [`OrderflowSettingsOwner`].
+pub struct OrderflowSettings;
+
+impl Family for OrderflowSettings {
+    type Lent<'a> = Box<dyn OrderflowSettingsOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: OrderflowSettingsOwner + 'a> From<T> for Box<dyn OrderflowSettingsOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
-    impl From;
 }
 
-/// Every panel call: the cockpit's layout tier, nothing journaled. A tab
-/// saves its panel and the window its asset's folds.
-const fn spec(
-    id: &'static str,
-    title: &'static str,
-    description: &'static str,
-    stale_input_safety: &'static str,
-) -> CallSpec {
-    CallSpec::traced(Spec {
-        id,
-        module: ORDERFLOW_MODULE_ID,
-        title,
-        description,
-        permissions: LAYOUT_PERMISSIONS,
-        stale_input_safety: Some(stale_input_safety),
-        posture: DURABLE,
-        pagination: None,
-    })
-}
-
-const BY_TAB: &str = "A stable tab ID selects the panel; repeating a call has no further effect, and the result and the orderflow.settings scope report the state.";
-
-impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsOpenInput {
+// Every panel call: the cockpit's layout tier, nothing journaled. A tab
+// saves its panel and the window its asset's folds.
+impl<H: Lend<OrderflowSettings> + ?Sized> Call<H> for SettingsOpenInput {
     type Input = Self;
     type Answer = SettingsResult;
 
-    const SPEC: CallSpec = spec(
-        OPEN_CAPABILITY_ID,
-        "Open the order-flow settings panel",
-        "Opens the panel attached to the tab's flow pane, holding the L2 and Bubbles settings. With a section (l2 or bubbles) it also expands that section and scrolls to it. Refused on a tab not showing its flow pane. Presentation only: looking is not enabling, so no layer switches.",
-        BY_TAB,
-    );
+    const SPEC: CallSpec = CallSpec::traced(OPEN);
 
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<SettingsResult, ControlError> {
-        let mut owner = host.panel_owner();
+        let mut owner = host.lend();
         let mut seat = owner.panel_seat(input.tab_id.get())?;
         let changed = seat.open(input.section.map(PanelSection::from))?;
         Ok(answer(input.tab_id, &seat, changed))
     }
 }
 
-impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsCloseInput {
+impl<H: Lend<OrderflowSettings> + ?Sized> Call<H> for SettingsCloseInput {
     type Input = Self;
     type Answer = SettingsResult;
 
-    const SPEC: CallSpec = spec(
-        CLOSE_CAPABILITY_ID,
-        "Close the order-flow settings panel",
-        "Closes the panel attached to the tab's flow pane, and the chart takes back its width. Presentation only.",
-        BY_TAB,
-    );
+    const SPEC: CallSpec = CallSpec::traced(CLOSE);
 
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<SettingsResult, ControlError> {
-        let mut owner = host.panel_owner();
+        let mut owner = host.lend();
         let seat = owner.panel_seat(input.tab_id.get())?;
         let closed = seat.panel.close();
         Ok(answer(input.tab_id, &seat, closed))
     }
 }
 
-impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsSectionInput {
+impl<H: Lend<OrderflowSettings> + ?Sized> Call<H> for SettingsSectionInput {
     type Input = Self;
     type Answer = SettingsResult;
 
-    const SPEC: CallSpec = spec(
-        SECTION_CAPABILITY_ID,
-        "Fold or open a section of the order-flow settings panel",
-        "Folds or opens the L2 or the Bubbles section for the asset the tab shows; every tab on that asset reads the same. Whether or not the panel is open. Presentation only.",
-        "A stable tab ID selects the asset; repeating a value has no further effect, and the result and the orderflow.settings scope report it, the panel open or not.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(SECTION);
 
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<SettingsResult, ControlError> {
-        let mut owner = host.panel_owner();
+        let mut owner = host.lend();
         let seat = owner.panel_seat(input.tab_id.get())?;
         if !input.open {
             seat.panel.drop_request(input.section.into());
@@ -383,23 +244,18 @@ impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsSectionInput {
     }
 }
 
-impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsLightsInput {
+impl<H: Lend<OrderflowSettings> + ?Sized> Call<H> for SettingsLightsInput {
     type Input = Self;
     type Answer = SettingsResult;
 
-    const SPEC: CallSpec = spec(
-        LIGHTS_CAPABILITY_ID,
-        "Switch the order-flow pane's lights",
-        "Sets the bulb beside the order-flow band's gear. On, the flow pane (Trail and Tape) paints on the theme's lit surface: a white plot, liquidity in grey with only the wall in plum, flat rimmed bubbles, and drawings, VWAP and plot inks in the theme's own paper colours. Off, it keeps its dark island. Switching on is refused while the theme authors no lit surface (Dark); off is always taken and clears a choice saved under another theme. lights_on reports what paints now, lights_saved what is kept with the tab and restored on restart. Presentation only: executions, the book and the layers are untouched.",
-        "A stable tab ID selects the tab; repeating a value has no further effect, and the result and the orderflow.settings scope report it.",
-    );
+    const SPEC: CallSpec = CallSpec::traced(LIGHTS);
 
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<SettingsResult, ControlError> {
-        let mut owner = host.panel_owner();
+        let mut owner = host.lend();
         let seat = owner.panel_seat(input.tab_id.get())?;
         // Off is always taken: it clears a choice saved under another theme.
         if input.on && !seat.lights_offered {
@@ -414,12 +270,12 @@ impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsLightsInput {
 
 fn answer(tab: WireU64, seat: &PanelSeat<'_>, changed: bool) -> SettingsResult {
     let panel = (&*seat.panel, seat.lights_offered);
-    SettingsResult::read(tab, seat.asset, panel, seat.folds, changed)
+    read(tab, seat.asset, panel, seat.folds, changed)
 }
 
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: OrderflowSettingsHost + ?Sized,
+    H: Lend<OrderflowSettings> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<SettingsOpenInput, _, _>(registry)?;
@@ -428,88 +284,13 @@ where
     dock_call::<SettingsLightsInput, _, _>(registry)
 }
 
-const fn readback(
-    capability: &'static str,
-    field: &'static str,
-    applied_when: &'static str,
-) -> Readback {
-    snapshot(
-        capability,
-        IdempotencyPolicy::Optional,
-        SETTINGS_SCOPE_ID,
-        field,
-        applied_when,
-        &[EVERY_OPTIONAL_TEST],
-    )
-}
-
-pub const READBACKS: &[Readback] = &[
-    readback(
-        OPEN_CAPABILITY_ID,
-        "tabs[].open",
-        "the tab's row reads open, and the section asked for reads open too",
-    )
-    .replays_stateful(),
-    readback(
-        CLOSE_CAPABILITY_ID,
-        "tabs[].open",
-        "the tab's row no longer reads open",
-    )
-    .replays_stateful(),
-    readback(
-        LIGHTS_CAPABILITY_ID,
-        "tabs[].lights_on",
-        "the tab's row reads the value asked for",
-    )
-    .replays_stateful(),
-    readback(
-        SECTION_CAPABILITY_ID,
-        "tabs[].l2_open",
-        "the tab's row reads the value asked for in l2_open or bubbles_open",
-    )
-    .replays_stateful(),
-];
-
 use quantick_operability::{Mapping, Source, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "orderflow.settings.open",
-        title: "Open the order-flow panel, on the L2 or the Bubbles section if one is named",
-        reach: "the flow pane's gear and its right-click menu; window menu, Panels; a capsule glyph's right-click; Ctrl+Shift+O",
-        keys: &[(Source::Hotkey, "ORDERFLOW_SETTINGS_SHORTCUT")],
-        mapping: Mapping::Capabilities(&["orderflow.settings.open"]),
-    },
-    UiBehaviour {
-        id: "orderflow.settings.close",
-        title: "Close the order-flow panel",
-        reach: "the panel's ×; the gear's left click; Ctrl+Shift+O",
-        keys: &[(
-            Source::Authored,
-            "the panel's close button is drawn by the panel, not a pane header entry",
-        )],
-        mapping: Mapping::Capabilities(&["orderflow.settings.close"]),
-    },
-    UiBehaviour {
-        id: "orderflow.settings.section.set",
-        title: "Fold or open a section of the order-flow panel, for the asset on screen",
-        reach: "a click on the section's header in the panel",
-        keys: &[(
-            Source::Authored,
-            "the panel's collapsible headers are drawn by the panel, not a pane header entry",
-        )],
-        mapping: Mapping::Capabilities(&["orderflow.settings.section.set"]),
-    },
-    UiBehaviour {
-        id: "orderflow.settings.lights.set",
-        title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
-        reach: "the light bulb beside the gear on the flow pane's ORDER FLOW band, Light theme only",
-        keys: &[(
-            Source::Authored,
-            "the bulb is drawn by the flow pane's band, beside the gear, not a registry entry",
-        )],
-        mapping: Mapping::Capabilities(&["orderflow.settings.lights.set"]),
-    },
-];
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "orderflow.settings.open",
+    title: "Open the order-flow panel, on the L2 or the Bubbles section if one is named",
+    keys: &[(Source::Hotkey, "ORDERFLOW_SETTINGS_SHORTCUT")],
+    mapping: Mapping::Capabilities(&["orderflow.settings.open"]),
+}];
 
 #[cfg(test)]
 #[path = "orderflow_settings_tests.rs"]

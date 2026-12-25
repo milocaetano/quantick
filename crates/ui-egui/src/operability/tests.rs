@@ -1,6 +1,6 @@
 use quantick_control_handlers::ui_behaviour_matrix::UI_BEHAVIOURS;
 use quantick_operability::registry::NOT_A_BEHAVIOUR;
-use quantick_operability::{Source, drift, registered_capability_ids};
+use quantick_operability::{Source, drift};
 
 use super::sources;
 
@@ -12,7 +12,15 @@ use super::sources;
 /// fail, so it prints every finding rather than the first.
 #[test]
 fn the_matrix_covers_every_registered_behaviour() {
-    let capabilities = registered_capability_ids().expect("the control registry builds");
+    let capabilities = quantick_shell_runtime::control_hosting::docs::standard_contract::<
+        crate::app::ControlWindow,
+        crate::control::registry::Lens,
+    >()
+    .expect("the control registry builds")
+    .registry()
+    .capabilities()
+    .map(|descriptor| descriptor.id.as_str().to_owned())
+    .collect();
     let findings = drift(
         UI_BEHAVIOURS,
         &sources::registered(),
@@ -30,7 +38,7 @@ fn the_matrix_covers_every_registered_behaviour() {
     );
 }
 
-/// Every source the enum calls walked is actually walked.
+/// Every source is actually walked.
 ///
 /// `Source` is closed on purpose — a registry the enum does not know about
 /// is one nothing walks — but closing it puts the variant, its name and
@@ -42,12 +50,9 @@ fn the_matrix_covers_every_registered_behaviour() {
 fn every_walked_source_yields_at_least_one_registration() {
     let registered = sources::registered();
     for source in Source::ALL {
-        if !source.is_walked() {
-            continue;
-        }
         assert!(
             registered.iter().any(|entry| entry.source == source),
-            "`Source::{}` says it is walked and `sources::registered` yields nothing for it",
+            "`sources::registered` yields nothing for `Source::{}`",
             source.as_str()
         );
     }

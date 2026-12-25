@@ -175,13 +175,6 @@ impl ForceTrigger {
             last: None,
         }
     }
-
-    /// The full verdict on the last bar, for callers that want more than
-    /// the fired/not-fired answer (the chart's tooltip does).
-    #[must_use]
-    pub fn last_verdict(&self) -> Option<&BarVerdict> {
-        self.last.as_ref()
-    }
 }
 
 impl Trigger for ForceTrigger {

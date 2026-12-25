@@ -9,7 +9,8 @@ use quantick_drawings::{
     MAX_WIDTH_FRAC, MIN_WIDTH_FRAC, RectanglePayload,
 };
 
-use super::{Drawing, DrawingPayload, DrawingTool, PresetContext, PresetHost, StyleColor32, fib};
+use super::{Drawing, StyleColor32, fib};
+use quantick_drawings::{DrawingPayload, DrawingTool, PresetContext, PresetHost};
 
 /// One tool's inspector tab: draws it, answering whether anything changed.
 /// The presets are the edited pane's, whose ground a "new objects" default
@@ -27,8 +28,8 @@ fn tab_drawer(tool_id: &str) -> Option<TabDrawer> {
         "rectangle" => |ui, drawing, _| draw_rectangle_tab(ui, drawing),
         "text" => |ui, drawing, _| super::text_properties::draw(ui, drawing),
         "fib-retracement" | "fib-extension" => |ui, drawing, presets| {
-            fib::remember_drawing_color(ui, drawing.style.color32());
-            fib::draw_levels_tab(ui, drawing, presets)
+            fib::levels_tab::remember_drawing_color(ui, drawing.style.color32());
+            fib::levels_tab::draw_levels_tab(ui, drawing, presets)
         },
         _ => return None,
     })
@@ -230,10 +231,14 @@ pub(super) fn preset_picker(
     {
         edited = true;
     }
+    let asking = selected_id.with("delete");
     if ui
         .add_enabled(has_selection, egui::Button::new("Delete").small())
         .clicked()
     {
+        crate::widgets::ask_delete(ui, asking, &selected);
+    }
+    if crate::widgets::asked_delete(ui, asking, &selected) {
         host.delete_custom_preset(tool_id, &selected);
     }
     (has_selection.then_some(selected), edited)

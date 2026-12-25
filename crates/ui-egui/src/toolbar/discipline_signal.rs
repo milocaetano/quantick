@@ -37,11 +37,10 @@ pub(crate) fn draw(ui: &mut egui::Ui, day: &DayView, actions: &mut Vec<Action>) 
     if response.clicked() {
         egui::Popup::toggle_id(ui.ctx(), id);
     }
-    let close = egui::PopupCloseBehavior::CloseOnClickOutside;
-    crate::popup::below_widget(ui, id, &response, close, |ui| {
-        if super::discipline_card::draw(ui, &day.card) {
+    crate::popup::below_widget(ui, id, &response, |ui| {
+        if let Some(action) = super::discipline_card::draw(ui, &day.card) {
             egui::Popup::close_all(ui.ctx());
-            actions.push(Action::OpenDiscipline);
+            actions.push(action);
         }
     });
 }

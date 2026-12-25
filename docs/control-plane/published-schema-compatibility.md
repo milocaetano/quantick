@@ -19,16 +19,33 @@ or rendering them. The source core and application schema catalogs were checked
 against the complete `*.schema.json` inventory at that commit. This is a
 historical main baseline, not a claim that the campaign candidate is on main.
 
+Each release directory holds its manifest and `schemas.jsonl`, one line per
+document with its original filename and schema. Rendering a line as two-space
+pretty JSON with a trailing newline gives back the published file byte for
+byte, which the manifest's SHA-256 per file proves on every test run.
+
 The manifest itself has the pinned raw-byte SHA-256
 `fff12d5cc40eb0219ae336693b7aaea2e3f52695964d5da3a99b71c04ee87079`.
-The shared test helper verifies that digest, source identity, each file digest
-and the complete released directory inventory. Removing a manifest entry, losing
-a released file or editing its bytes fails before compatibility is evaluated.
+The shared test helper verifies that digest, source identity, each unpacked
+document's digest, and that the pack and directory hold nothing else. Removing a
+manifest entry, losing a packed schema or editing it fails before compatibility
+is evaluated.
 Repository LF normalization keeps raw-byte checks portable across Windows and CI.
 
-Treat this directory as immutable release evidence. The existing
+[`schemas/control/released/v0.1.0/manifest.json`](../../schemas/control/released/v0.1.0/manifest.json)
+records all 413 JSON Schema documents the `v0.1.0` tag published, at commit
+`cf686b020e9b6d8c8897ef1e72dc7d866fde3b5c`: 10 core schemas and 403
+application schemas, call schemas and version 2 documents included. It was
+built the same way, `git show v0.1.0:SOURCE_PATH` per file, so each unpacked
+document is the tag's Git blob byte for byte; the tag's CI ran the snapshot
+tests, which hold every committed file equal to its generator. A document is
+core when the tag's `public_schema_documents()` names it, application otherwise.
+Its manifest also records `source_tag` and has the pinned raw-byte SHA-256
+`5945559131f00a735e13683c91226659304a7b8f37ced6ef1e99d7019fbd124d`.
+
+Treat both directories as immutable release evidence. The existing
 `regenerate_public_contracts` and `regenerate_observer_schemas` regeneration
-tests (ignored; run by name) write only their existing files directly under `schemas/control`; neither writes
+tests (ignored; run by name) write directly under `schemas/control`, where git ignores every file not already committed; neither writes
 the release directory or manifest. A future release needs its own explicitly
 reviewed baseline and provenance. Updating current snapshots is not permission
 to replace this baseline. Hash pins detect accidental drift; repository review
@@ -39,8 +56,10 @@ is still required to prevent a deliberate edit to both fixtures and pins.
 The [core suite](../../crates/control/tests/published_schema_compatibility.rs)
 calls `public_schema_documents()`. The
 [application suite](../../crates/control-handlers/src/published_schema_compatibility_tests.rs)
-calls the handlers' `schema_documents::documents()`. Neither uses
-current snapshot JSON as the candidate schema.
+calls the same folded catalog the observer snapshot test writes: the
+handlers' `schema_documents::documents()` plus every call schema none of them
+carries. Neither uses current snapshot JSON as the candidate schema. Both
+suites check every retained release.
 
 Both compile the same
 [test-only support](../../crates/control/tests/support/published_schema.rs).
@@ -62,23 +81,31 @@ behavior.
 Real-schema variants demonstrate the production version policy:
 
 - Requiring the previously optional request-envelope `reason` fails at v1.
-- Lowering observer events-read `limit.maximum` from 256 to 128 fails at v1.
-- Adding an optional `client_note` property passes at v1 for both schemas.
-- Both breaking variants are accepted at explicit v2 while still classified
-  `Breaking`; zero and decreasing versions are rejected.
+- Requiring the previously optional observer events-read `limit` fails at v1.
+- Deleting `intake_lag`, which `observer-health-summary-v1` published at
+  v0.1.0, fails at v1, although the field now carries the retired-field
+  marker of the control contract, section 2.2.
+- Adding an optional `client_note` property passes at v1.
+- The request-envelope breaking variant is accepted at explicit v2 while still
+  classified `Breaking`; zero and decreasing versions are rejected.
 
-The first two variants run through the same complete generated-document gate
+The breaking variants run through the same complete generated-document gate
 as the normal tests, so they fail even if a current snapshot were regenerated
 to match the incompatible candidate.
 
 ## Scope and limits
 
 This change preserves all existing generated JSON fixtures and runtime
-request/result/error/permission behavior. Rust additions compile only in tests;
-the sole existing-code edit registers an application test module. It adds no
+request/result/error/permission behavior. Rust additions compile only in tests. It adds no
 runtime validation, per-request cost, dependency, product capability or policy
 relaxation. Every touched path is test/CI-only or rare documentation tooling;
 there is no per-trade, per-depth or per-frame performance claim to benchmark.
+
+The ids in `chart.summary`'s `panes[].settings` map and the words of a choice are
+data to a schema, so the comparison cannot see one removed or renamed, or an id
+change between a switch and a word. The test
+`published_setting_ids_keep_their_name_kind_and_words` in `quantick-stores` holds
+them; a new release baseline adds that release's ids and words to it.
 
 The capability catalogs and canonical JSON vectors are data documents, not
 JSON Schemas, and are not release-comparison inputs. Schema compatibility does
@@ -95,7 +122,7 @@ Run these standalone tests from the repository root without update flags:
 
 ```sh
 cargo test -p quantick-control --test published_schema_compatibility
-cargo test -p quantick-control-handlers published_schema_compatibility_tests
+cargo test -p quantick-control-handlers published_schema_compatibility
 cargo test -p quantick-control --test schema_snapshots --test schema_compatibility --test registry_contract
 cargo test -p quantick-control-handlers --lib observer_schemas_are_versioned_valid_and_ui_framework_free
 cargo test -p quantick-control-handlers --lib observer_capability_catalog_is_registry_derived_and_versioned
@@ -105,15 +132,8 @@ Both new suites are unignored and run in normal `cargo test --workspace` and CI.
 Before every commit, run `cargo fmt --all -- --check`,
 `cargo clippy --workspace --all-targets`, `cargo build --workspace`, then
 `cargo test --workspace` in that order. Run `cargo test -p quantick-guards`
-after each edit batch.
+after each group of edits.
 
-The implementation base is `origin/campaign/architecture-a` at
-`c3a92d58bb8a41ec4d78d73e60312b5f765b4da5`. Issue #333 and its PR retain the
-source requests and acceptance results. Raw UTF-8 commands, merged
-output and exit codes live in
-`C:/Users/camil/AppData/Local/Temp/quantick-architecture-a/Q2-validation/` for
-coordinator handoff. The coordinator records the final immutable head, log
-hashes, independent architecture/AI/delivery outcomes and exact-head CI in
-[issue #333](https://github.com/milocaetano/quantick/issues/333) and its PR.
-Those review and CI outcomes are pending at implementation handoff; local test
-results do not substitute for them. Campaign merges remain serialized.
+[Issue #333](https://github.com/milocaetano/quantick/issues/333) and
+[PR #339](https://github.com/milocaetano/quantick/pull/339) retain the source
+requests and acceptance results.

@@ -11,7 +11,9 @@ use super::{DrawingChromeAsk, State, quick_range};
 use quantick_alerts::delivery::AlertSink;
 use quantick_chart_interaction::quick_range::conversion_plan::PlacementOutcome;
 use quantick_control::error::ControlError;
+use quantick_control_handlers::annotate;
 use quantick_control_wire::alerts::DrawingSelector;
+use quantick_control_wire::command::Invoke;
 use quantick_drawings::{ChartPoint, DrawingId, DrawingTool, presets::PresetStore};
 use std::time::Instant;
 
@@ -24,18 +26,21 @@ pub const QUICK_RANGE_REFUSED: &str =
 /// covers that without a heap queue; a ninth notice spills rather than panics.
 #[derive(Default)]
 pub struct DrawingEffects {
-    pub notices: smallvec::SmallVec<[(String, Instant, bool); 8]>,
+    pub notices: smallvec::SmallVec<[(String, Instant, crate::toast::Panes); 8]>,
     pub inspector_moved: bool,
     /// Pick this tool as the rail does: a conversion left a draft to finish,
     /// or the bar's pencil was clicked.
     pub arm: Option<DrawingTool>,
     /// The selection's own magnet, when the bar's applied edit moved it.
     pub own_magnet: Option<(DrawingId, bool)>,
+    /// Esc reached the active tab's running history: the keys' caller invokes
+    /// its cancel. Only the keys set it.
+    pub cancel_history: bool,
 }
 
 impl DrawingEffects {
     pub fn note(&mut self, text: impl Into<String>, now: Instant) {
-        self.notices.push((text.into(), now, false));
+        self.notices.push((text.into(), now, Vec::new()));
     }
     /// Stamp the executor's notices with `now`, keeping their order.
     pub fn absorb(&mut self, outcome: DrawingOutcome, now: Instant) {
@@ -62,13 +67,8 @@ pub trait DrawingHost {
     where
         Self: 'a;
     fn parts(&mut self) -> Parts<'_, Self::Desk<'_>>;
-    /// One registered capability, as the trader's own hand.
-    fn control_action(
-        &mut self,
-        capability: &str,
-        version: u32,
-        input: serde_json::Value,
-    ) -> Result<(), ControlError>;
+    /// One registered call, as the trader's own hand.
+    fn invoke(&mut self, call: Invoke) -> Result<(), ControlError>;
     /// The context bar's Create alert: open the editor on this drawing.
     fn open_alert_target(&mut self, selector: DrawingSelector);
     /// The temporary range stands down, view geometry included.
@@ -114,7 +114,6 @@ pub fn resolve<H: DrawingHost + ?Sized>(host: &mut H, mut ask: DrawingChromeAsk,
 
 /// A conversion that runs as its registered capability.
 fn run_registered<H: DrawingHost + ?Sized>(host: &mut H, ask: &mut DrawingChromeAsk, now: Instant) {
-    use quick_range::ActionUi as _;
     if ask.dismiss_quick_range {
         host.dismiss_quick_range();
     }
@@ -126,9 +125,7 @@ fn run_registered<H: DrawingHost + ?Sized>(host: &mut H, ask: &mut DrawingChrome
     };
     let operation = request.conversion.request();
     let action = operation.action;
-    let side = quantick_control_handlers::annotate::annotated_side(request.side);
-    let Some(input) = quantick_control_handlers::annotate::quick_range_input(operation, side)
-    else {
+    let Some(call) = annotate::by_hand(operation, request.side) else {
         host.parts()
             .state
             .quick_range
@@ -136,7 +133,7 @@ fn run_registered<H: DrawingHost + ?Sized>(host: &mut H, ask: &mut DrawingChrome
         tracing::warn!(target:"quantick::control",event_code="QUICK_RANGE_INPUT_INVALID","the quick-range drawing coordinates could not be serialized");
         return;
     };
-    let result = host.control_action(action.capability_id(), action.capability_version(), input);
+    let result = host.invoke(call);
     let outcome = PlacementOutcome::of(result.is_ok());
     let explain = host
         .parts()

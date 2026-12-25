@@ -3,7 +3,7 @@
 
 use quantick_engine::civil::CivilDate;
 use quantick_paper::trading_lock::{
-    LockDay, LockHandle, LockMode, LockRule, LockRules, Preset, TradingLock,
+    ClockTime, LockDay, LockHandle, LockMode, LockRule, LockRules, Preset, TradingLock,
 };
 
 use super::*;
@@ -22,14 +22,19 @@ fn lock(rules: &LockRules, sim: &str) -> LockHandle {
             toml::from_str(sim).expect("a route's day"),
         )]
         .into(),
+        killed: false,
     };
     let lock = LockHandle::new(TradingLock::new(rules.clone(), Some(day)));
-    lock.tell(OPEN_MS, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(
+        OPEN_MS,
+        CivilDate::from_ymd(2026, 12, 3),
+        ClockTime::hm(9, 0),
+    );
     lock
 }
 
 fn view(rules: &LockRules, sim: &str) -> Option<DayView> {
-    DayView::of(&lock(rules, sim).report(), "sim")
+    DayView::of(&lock(rules, sim).report(), "sim", "")
 }
 
 /// A day's name, rules and SIM table, then the signal's tone, label, fill
@@ -85,7 +90,7 @@ fn the_signal_follows_the_day_through_its_four_states() {
             &standard,
             &pause,
             Tone::Pause,
-            "PAUSE 2:41",
+            "PAUSE 02:41",
             Some(0.0),
             "0 / -1000",
         ),
@@ -135,7 +140,7 @@ fn the_signal_hides_only_while_every_rule_is_off_today_and_next() {
     edited
         .set_rules(Preset::Light.rules(LockMode::Refuse))
         .expect("valid rules");
-    let shown = DayView::of(&edited.report(), "sim").expect("the next session has a rule");
+    let shown = DayView::of(&edited.report(), "sim", "").expect("the next session has a rule");
     assert_eq!(shown.signal.tone, Tone::Calm);
     assert_eq!(shown.signal.figures, "day +120", "no limit in force today");
     assert!(shown.card.note.starts_with(EDITED_NOTE));
@@ -216,7 +221,13 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
 
     form.apply(Preset::Standard);
     assert_eq!(form.preset(), Some(Preset::Standard));
-    assert!(form.rows().iter().all(|row| row.enabled));
+    use LockRule::{AutoFlatten, DailyLoss, MaxSize, Pause, Stop};
+    let rows = form.rows();
+    let on = rows.iter().filter(|row| row.enabled).map(|row| row.rule);
+    assert!(
+        on.eq([DailyLoss, AutoFlatten, MaxSize, Stop, Pause]),
+        "no preset sets the cutoff"
+    );
     *form.text_mut("max_size.contracts") = "3".to_owned();
     assert_eq!(form.preset(), None, "an edited number is custom");
 
@@ -244,6 +255,12 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     form.set_enabled(LockRule::Stop, false);
     form.set_enabled(LockRule::AutoFlatten, false);
     form.set_mode(LockMode::Warn);
+    *form.text_mut("cutoff.at") = "11:30".to_owned();
+    form.set_enabled(LockRule::Cutoff, true);
+    *form
+        .flag_mut("cutoff.when_last_trade_lost")
+        .expect("a flag") = false;
+    assert_eq!(form.flag_mut("pause.minutes"), None, "not a flag");
     assert!(form.save(&lock), "{:?}", form.error);
     let mut wanted = Preset::Standard.rules(LockMode::Warn);
     wanted.max_size.contracts = 3.into();
@@ -252,10 +269,13 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     wanted.daily_loss.final_contract_points = 50.into();
     wanted.auto_flatten.enabled = false;
     wanted.auto_flatten.overshoot_points = 0.into();
+    wanted.cutoff.enabled = true;
+    wanted.cutoff.at = ClockTime::hm(11, 30);
+    wanted.cutoff.when_last_trade_lost = false;
     let report = lock.report();
     assert_eq!(report.rules, wanted, "a quiet day takes the edit today");
     assert_eq!(report.next_rules, None);
-    let card = DayView::of(&report, "sim").expect("rules on").card;
+    let card = DayView::of(&report, "sim", "").expect("rules on").card;
     assert_eq!(card.note, TODAY_NOTE, "until the day's first trade");
     assert_eq!(
         RulesForm::new(&wanted).rules(),
@@ -325,5 +345,48 @@ fn two_unreadable_numbers_name_the_first_in_the_locks_table_order() {
             .err()
             .as_deref(),
         Some("the contract margin is not a number: 'y'")
+    );
+}
+
+#[test]
+fn the_card_shows_the_accounts_asset_under_its_own_rules_and_a_traders_lock() {
+    // Warn mode: the trader's own lock still refuses, so it reads LOCKED.
+    let mut rules = LockRules {
+        mode: LockMode::Warn,
+        ..LockRules::default()
+    };
+    let mut btc = LockRules::default();
+    btc.daily_loss.enabled = true;
+    rules.assets.insert("BTC".to_owned(), btc);
+    let lock = lock(&rules, "");
+    lock.lock_now(quantick_paper::trading_lock::RouteAsset {
+        route: quantick_paper::route::Route::Sim,
+        asset: "WIN",
+    })
+    .expect("a date is told");
+    // A tab showing BTC holds a seat there.
+    let seat = lock.seat();
+    seat.tell_open(
+        quantick_paper::trading_lock::RouteAsset {
+            route: quantick_paper::route::Route::Sim,
+            asset: "BTC",
+        },
+        None,
+    );
+    let report = lock.report();
+    let btc = DayView::of(&report, "sim", "BTC").expect("BTC's rules are on");
+    assert_eq!(btc.card.route, "SIM BTC");
+    assert_ne!(btc.card.rows[1].value, "off", "BTC's day loss limit");
+    let win = DayView::of(&report, "sim", "WIN").expect("locked by the trader");
+    assert_eq!(
+        (win.signal.tone, win.signal.label.as_str()),
+        (Tone::Locked, "LOCKED")
+    );
+    assert!(win.card.why.is_some_and(|why| why.contains("you locked")));
+    assert!(
+        win.card
+            .routes
+            .iter()
+            .any(|line| line.starts_with("SIM WIN") && line.ends_with("locked"))
     );
 }

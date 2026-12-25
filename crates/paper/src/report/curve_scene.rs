@@ -10,12 +10,13 @@ use quantick_appearance::color::with_opacity;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, ResolvedTheme, Token};
 use quantick_engine::civil::fmt_offset_minute;
+use quantick_engine::display::display_decimal;
 use rust_decimal::Decimal;
 
 use super::ReportView;
 use super::layout::{CURVE_FILL_ALPHA, CURVE_GRID_LINE_ALPHA, CURVE_GUTTER_PX, CURVE_MAX_POINTS};
 use super::readout::EquityWalk;
-use crate::format::{fmt_decimal, fmt_points, position_word};
+use crate::format::position_word;
 
 /// The size every curve word is set in, in reference points.
 const WORD_SIZE: f32 = 10.0;
@@ -49,6 +50,7 @@ pub fn curve_scene(
             bottom - 14.0,
         ],
         n: view.rows.len(),
+        trades: view.report.trades as usize,
         low: walk.low,
         span: (walk.high - walk.low).max(f32::EPSILON),
         walk,
@@ -66,6 +68,8 @@ struct CurveFrame<'a> {
     plot: [f32; 4],
     /// Trades plotted; the walk holds `n + 1` points.
     n: usize,
+    /// Positions behind the curve; `n` counts its exits.
+    trades: usize,
     low: f32,
     span: f32,
     walk: &'a EquityWalk,
@@ -145,7 +149,8 @@ impl CurveFrame<'_> {
             let y = self.y_at(tick);
             self.prims
                 .push(ScenePrim::Segment([[left, y], [right, y]], line));
-            let text = fmt_points(Decimal::from_f64_retain(f64::from(tick)).unwrap_or_default());
+            let text =
+                display_decimal(Decimal::from_f64_retain(f64::from(tick)).unwrap_or_default());
             let at = [left - 6.0, y];
             self.word(
                 at,
@@ -237,7 +242,7 @@ impl CurveFrame<'_> {
             mono,
             faint,
         );
-        let last = self.n.to_string();
+        let last = self.trades.to_string();
         self.word([right, bottom], Align::BottomRight, last, mono, faint);
         let centre = (left + right) / 2.0;
         let unit = "trades".to_owned();
@@ -267,10 +272,11 @@ impl CurveFrame<'_> {
         } else {
             let row = &view.rows[k - 1];
             format!(
-                "#{k} · {} · {} {} · {}",
+                "#{} · {} · {} {} · {}",
+                view.positions.ordinal(k - 1) + 1,
                 row.symbol,
                 position_word(row.trade.side),
-                fmt_decimal(row.trade.quantity),
+                display_decimal(row.trade.quantity),
                 view.trade_text(k - 1),
             )
         };

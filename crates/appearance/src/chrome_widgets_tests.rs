@@ -6,7 +6,7 @@ use crate::chrome_widgets::{
     add_button, add_row, feed_popup, icon_button, layout_strip_chrome, layout_strip_tab,
     layout_tab_width, market_chip, toolbar_separator, vector_icon,
 };
-use crate::color::{RgbaExt, WHITE};
+use crate::color::WHITE;
 use crate::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, texts};
 use crate::{FontRole, PremultipliedRgba, Token, Typography};
 
@@ -34,14 +34,14 @@ fn market_chip_outlines_inset_and_centres_venue_letter() {
     assert_eq!(prims.len(), 2);
     assert_eq!(
         prims[0],
-        ScenePrim::OutlinedRect(
+        ScenePrim::Plate(
             [10.0, 14.0, 26.0, 30.0],
-            4.0,
+            [4.0; 4],
             Token::Inset.into(),
-            Stroke {
+            Some(Stroke {
                 width: 1.0,
                 ink: Token::Border.into(),
-            },
+            }),
         ),
     );
     assert_eq!(texts(&prims).collect::<Vec<_>>(), vec!["B"]);

@@ -1,10 +1,11 @@
-//! The committed observer schemas and capability catalog under
-//! `schemas/control`, against the standard registry that serves them.
+//! The observer schemas and capability catalog the standard registry serves.
+//! They are produced on demand, not committed; the few files under
+//! `schemas/control` the MCP adapter embeds must equal what is generated.
 
 use crate::observer::OBSERVER_PROFILE_ID;
 use serde_json::{Value, json};
 
-/// The committed capability catalog, derived from the standard registry.
+/// The capability catalog, derived from the standard registry.
 fn capability_catalog() -> Value {
     let contract = super::contract();
     let default_scopes = contract.default_grant();
@@ -27,8 +28,8 @@ fn capability_catalog() -> Value {
     })
 }
 
-/// How a stale observer snapshot is rewritten: asked for by name, never read
-/// from the environment.
+/// How the observer schemas and catalog are written to `schemas/control` on
+/// demand: asked for by name, never read from the environment.
 const REGENERATE_OBSERVER_SCHEMAS: &str =
     "cargo test -p quantick-control-handlers -- --ignored regenerate_observer_schemas";
 
@@ -44,9 +45,9 @@ fn observer_schemas_are_versioned_valid_and_ui_framework_free() {
     observer_schemas(false);
 }
 
-/// The capability catalog as committed, and every file it references: the
-/// registered documents, then one per call schema none of them carries.
-fn folded_catalog() -> (serde_json::Value, Vec<(String, serde_json::Value)>) {
+/// The capability catalog as written on demand, and every file it references:
+/// the registered documents, then one per call schema none of them carries.
+pub(super) fn folded_catalog() -> (serde_json::Value, Vec<(String, serde_json::Value)>) {
     let mut catalog = capability_catalog();
     let mut documents: Vec<_> = crate::schema_documents::documents()
         .into_iter()
@@ -65,27 +66,27 @@ fn folded_catalog() -> (serde_json::Value, Vec<(String, serde_json::Value)>) {
 
 fn observer_schemas(update: bool) {
     let (_, documents) = folded_catalog();
+    let public: std::collections::BTreeSet<String> =
+        quantick_control::schema_catalog::public_schema_documents()
+            .iter()
+            .map(|document| document.file_name.to_owned())
+            .collect();
     let mut registered = std::collections::BTreeSet::new();
     for name in documents
         .iter()
         .map(|(file_name, _)| file_name.as_str())
-        .chain(
-            quantick_control::schema_catalog::public_schema_documents()
-                .iter()
-                .map(|document| document.file_name),
-        )
+        .chain(public.iter().map(String::as_str))
     {
         assert!(
             registered.insert(name.to_owned()),
             "duplicate schema {name}"
         );
     }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("schemas/control");
+    let root = schema_dir();
     if update {
         std::fs::create_dir_all(&root).unwrap();
     }
+    let mut generated = std::collections::BTreeMap::new();
     for (file_name, schema) in documents {
         quantick_control::schema::validate_schema(&schema)
             .unwrap_or_else(|error| panic!("{file_name} is invalid: {error}"));
@@ -94,45 +95,61 @@ fn observer_schemas(update: bool) {
             !json.to_ascii_lowercase().contains("egui"),
             "{file_name} leaks a UI implementation type"
         );
-        let path = root.join(&file_name);
         if update {
-            std::fs::write(&path, &json).unwrap();
+            std::fs::write(root.join(&file_name), &json).unwrap();
         }
-        let committed = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-                panic!(
-                    "read {} ({error}); regenerate observer schemas with `{REGENERATE_OBSERVER_SCHEMAS}`",
-                    path.display()
-                )
-            });
+        generated.insert(file_name, schema);
+    }
+    // The documents the MCP adapter embeds are the only per-call ones
+    // committed; each must be what the registry generates now.
+    let adapter = std::fs::read_to_string(root.join("../../crates/mcp/src/tools.rs")).unwrap();
+    for file_name in adapter
+        .split("schemas/control/")
+        .skip(1)
+        .filter_map(|tail| tail.split('"').next())
+        .filter(|file_name| file_name.ends_with(".schema.json") && !public.contains(*file_name))
+    {
+        let schema = generated.get(file_name).unwrap_or_else(|| {
+            panic!("the MCP adapter embeds {file_name}, which the registry no longer generates")
+        });
+        let committed = std::fs::read_to_string(root.join(file_name)).unwrap();
         assert_eq!(
-            serde_json::from_str::<serde_json::Value>(&json).unwrap(),
-            serde_json::from_str::<serde_json::Value>(&committed).unwrap(),
-            "regenerate and review {file_name}"
+            schema,
+            &serde_json::from_str::<serde_json::Value>(&committed).unwrap(),
+            "schemas/control/{file_name} is stale; regenerate with `{REGENERATE_OBSERVER_SCHEMAS}`"
         );
     }
-    // Both registries share this directory. Compare names so additions need
-    // no counter edit, while missing documents and unregistered files fail.
-    // A per-call file is named after its call's id and version, so a renamed
-    // or retired call leaves one behind: regenerating removes it.
-    let committed = || -> std::collections::BTreeSet<String> {
-        std::fs::read_dir(&root)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .filter(|name| name.ends_with(".schema.json"))
-            .collect()
-    };
-    if update {
-        for stale in committed().difference(&registered) {
-            std::fs::remove_file(root.join(stale)).unwrap();
-        }
-    }
-    let committed = committed();
-    let missing: Vec<_> = registered.difference(&committed).collect();
-    let unregistered: Vec<_> = committed.difference(&registered).collect();
+}
+
+/// The control plane is how an operator without a mouse tells "this chart is
+/// still arriving" from "this is all there is": `opening_slices_remaining` in
+/// the feed-status snapshot. The served schema carries it, and carries it as
+/// optional, because it is absent whenever nothing is filling.
+#[test]
+fn the_fill_progress_is_on_the_wire_and_is_optional() {
+    let (_, documents) = folded_catalog();
+    let (_, schema) = documents
+        .iter()
+        .find(|(file_name, _)| file_name == "observer-feed-status-v1.schema.json")
+        .expect("the feed-status scope is served");
+    let schema = schema.to_string();
     assert!(
-        missing.is_empty() && unregistered.is_empty(),
-        "schema registry differs from disk: missing {missing:?}, unregistered {unregistered:?}; regenerate observer schemas with `{REGENERATE_OBSERVER_SCHEMAS}`"
+        schema.contains("\"opening_slices_remaining\""),
+        "the feed-status schema does not carry the opening fill's progress"
     );
+    // In no `required` array of any definition: a snapshot taken while
+    // nothing is filling, the steady state, would fail its own schema.
+    let required_anywhere = schema
+        .match_indices("\"required\"")
+        .filter_map(|(at, _)| schema[at..].split(']').next())
+        .any(|block| block.contains("opening_slices_remaining"));
+    assert!(!required_anywhere, "the field is marked required somewhere");
+}
+
+fn schema_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("schemas/control")
 }
 
 #[test]
@@ -191,51 +208,38 @@ fn observer_catalog(update: bool) {
         }
     }
 
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("schemas/control");
-    let path = root.join("observer-capability-catalog-v1.json");
-    // Every schema is committed as its own file and referenced, not copied.
-    let (catalog, _) = folded_catalog();
-    assert_schemas_are_referenced(&catalog, &root, "generated");
-    let json = format!("{}\n", serde_json::to_string_pretty(&catalog).unwrap());
+    // Every schema is its own file, referenced rather than copied.
+    let (catalog, documents) = folded_catalog();
+    let files: std::collections::BTreeSet<&str> = documents
+        .iter()
+        .map(|(file_name, _)| file_name.as_str())
+        .collect();
+    assert_schemas_are_referenced(&catalog, &files);
     if update {
+        let json = format!("{}\n", serde_json::to_string_pretty(&catalog).unwrap());
+        let root = schema_dir();
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(&path, &json).unwrap();
+        std::fs::write(root.join("observer-capability-catalog-v1.json"), json).unwrap();
     }
-    let committed = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-        panic!(
-            "read {} ({error}); regenerate observer schemas with `{REGENERATE_OBSERVER_SCHEMAS}`",
-            path.display()
-        )
-    });
-    let committed = serde_json::from_str::<serde_json::Value>(&committed).unwrap();
-    assert_schemas_are_referenced(&committed, &root, "committed");
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&json).unwrap(),
-        committed,
-        "regenerate and review {}",
-        path.display()
-    );
 }
 
 /// No capability in `catalog` inlines its input or result schema: each is a
-/// reference to a file committed beside the catalog.
-fn assert_schemas_are_referenced(catalog: &serde_json::Value, root: &std::path::Path, which: &str) {
+/// reference to a file generated beside the catalog.
+fn assert_schemas_are_referenced(
+    catalog: &serde_json::Value,
+    files: &std::collections::BTreeSet<&str>,
+) {
     for capability in catalog["capabilities"].as_array().unwrap() {
         for (field, _) in crate::schema_documents::REFERENCED_SCHEMA_FIELDS {
             let Some(schema) = capability.get(field) else {
                 continue;
             };
-            let file_name = schema["$ref"].as_str().unwrap_or_else(|| {
-                panic!(
-                    "the {which} catalog inlines {}'s {field}; regenerate observer schemas with `{REGENERATE_OBSERVER_SCHEMAS}`",
-                    capability["id"]
-                )
-            });
+            let file_name = schema["$ref"]
+                .as_str()
+                .unwrap_or_else(|| panic!("the catalog inlines {}'s {field}", capability["id"]));
             assert!(
-                root.join(file_name).is_file(),
-                "the {which} catalog references {file_name} for {}'s {field}, which is not committed; regenerate observer schemas with `{REGENERATE_OBSERVER_SCHEMAS}`",
+                files.contains(file_name),
+                "the catalog references {file_name} for {}'s {field}, which is not generated",
                 capability["id"]
             );
         }

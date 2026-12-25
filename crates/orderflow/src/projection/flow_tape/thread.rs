@@ -1,7 +1,7 @@
 //! Lazy pane worker with a bounded source mailbox and one replaceable view
 //! request, started on its host's threads ([`WorkerThreads`]).
 use super::{FlowChunk, FlowRequest, FlowRunner, FlowTapeFrame, FlowWorkerCache};
-use crate::book_worker::recovered;
+use crate::mailbox::recovered;
 use quantick_backpressure::worker::{WorkerLife, WorkerThreads};
 use std::marker::PhantomData;
 use std::sync::{
@@ -57,6 +57,10 @@ impl<T: WorkerThreads> FlowRunner for FlowThread<T> {
         }
         stopped
     }
+    #[expect(
+        clippy::unreachable,
+        reason = "submit only ever sends `Message::Chunk`"
+    )]
     fn submit(&self, chunk: FlowChunk) -> Result<(), Box<FlowChunk>> {
         let Some(channels) = &self.channels else {
             return Err(Box::new(chunk));

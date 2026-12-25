@@ -2,12 +2,9 @@
 use super::{Contribution, Package};
 use crate::{chart::PriceScale, paper_trading::PaperTrading, scene_painter};
 use eframe::egui;
-use quantick_session::trade_scene::{TradeAxes, TradeFrame, trade_scene};
+use quantick_session::trade_scene::{ShownTrade, TradeAxes, TradeFrame, trade_scene};
 pub(super) const PACKAGE: Package = Package {
-    layers: &[
-        quantick_layers::ChartLayer::PaperTrading,
-        quantick_layers::ChartLayer::TradePaint,
-    ],
+    layers: &[quantick_layers::ChartLayer::PaperTrading],
     contributions: &[Contribution::Trades(trades), Contribution::Paper(paper)],
 };
 pub(in crate::pane) struct PaperPass<'a> {
@@ -17,19 +14,20 @@ pub(in crate::pane) struct PaperPass<'a> {
     pub tag_right: f32,
     pub gutter: egui::Rect,
     pub scale: PriceScale,
+    pub aim_scale: PriceScale,
     pub reserved_chip_y: Option<f32>,
     pub pointer: Option<egui::Pos2>,
     pub takes_input: bool,
     pub hud_here: bool,
     pub hud_anchor: &'a mut Option<(egui::Rect, PriceScale)>,
+    pub chip_rows: &'a mut Vec<f32>,
 }
 pub(in crate::pane) struct TradesPass<'a> {
     pub painter: &'a egui::Painter,
     pub frame: &'a TradeFrame<'a>,
-    pub trades: &'a [quantick_trading::ClosedTrade],
+    pub trades: &'a [ShownTrade<'a>],
     pub selected: Option<usize>,
-    pub slot: &'a dyn Fn(i64) -> Option<usize>,
-    pub x: &'a dyn Fn(usize) -> f32,
+    pub axes: &'a TradeAxes<'a>,
 }
 fn paper(p: &mut PaperPass<'_>) {
     let pointer = if p.takes_input {
@@ -38,12 +36,12 @@ fn paper(p: &mut PaperPass<'_>) {
     } else {
         None
     };
-    p.paper.draw_layer(
+    *p.chip_rows = p.paper.draw_layer(
         p.painter,
         p.rect,
         p.tag_right,
         p.gutter.left(),
-        &p.scale,
+        [&p.scale, &p.aim_scale],
         p.reserved_chip_y,
         pointer,
         p.takes_input,
@@ -62,12 +60,8 @@ fn paper(p: &mut PaperPass<'_>) {
     }
 }
 fn trades(p: &mut TradesPass<'_>) {
-    let axes = TradeAxes {
-        slot_at_time: p.slot,
-        x_at_slot: p.x,
-    };
     let palette = crate::theme::get(p.painter.ctx());
     let measure = scene_painter::FontMeasure(p.painter.ctx(), &palette);
-    let layer = trade_scene(p.frame, p.trades, p.selected, &axes, &measure);
+    let layer = trade_scene(p.frame, p.trades, p.selected, p.axes, &measure);
     scene_painter::paint_layers(p.painter, &[layer]);
 }

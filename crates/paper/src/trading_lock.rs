@@ -5,7 +5,9 @@
 //! rules, each switched on by the trader and all off as shipped: a largest
 //! position ([`SizeRule`]), a daily loss limit counted net, gross or as the
 //! fall from the day's best ([`LossRule`]), a pause after consecutive losing
-//! closes ([`PauseRule`]) and a stop every entry carries ([`StopRule`]).
+//! closes ([`PauseRule`]), a stop every entry carries ([`StopRule`]) and no
+//! entries from a local time on while the day is down or its last position
+//! lost ([`CutoffRule`]).
 //! While the daily loss limit is on, what is left of it — the open
 //! positions' result included — sizes every entry and bounds its stop, and
 //! [`FlattenRule`] flattens the route once the day passes the limit by its
@@ -33,8 +35,8 @@
 //!   and cancels never wait. A protective-leg edit on such an order asks
 //!   only when it loosens the stop, and only the stop rules; a position's
 //!   never asks (the account's doors, `account/lock.rs`).
-//! - Told the time and the session date ([`TradingLock::tell`]); reads no
-//!   clock. Only [`store`] touches a file.
+//! - Told the time, the session date and the local time of day
+//!   ([`TradingLock::tell`]); reads no clock. Only [`store`] touches a file.
 //! - The open result is told, never read: each account holds a [`LockSeat`]
 //!   and tells its open points on its route ([`LockSeat::tell_open`]); a
 //!   route's open result is the sum of its seats, and a seat leaves with its
@@ -52,13 +54,13 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use quantick_engine::civil::CivilDate;
-use quantick_trading::ClosedTrade;
+use quantick_engine::civil::{CivilDate, TzOffset, civil_utc};
+use quantick_trading::{AccountFacts, ClosedTrade};
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::route::{Actor, Route};
+use crate::route::{AccountKey, Actor, Route};
 
 mod budget;
 mod day;
@@ -72,7 +74,7 @@ pub mod store;
 #[cfg(test)]
 mod tests;
 
-pub use day::{Flattened, RouteDay};
+pub use day::{Flattened, RouteAsset, RouteDay};
 pub use edit::Preset;
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use report::{EditTakesEffect, LockReport, RouteLockView};
@@ -167,17 +169,163 @@ pub struct StopRule {
     pub max_points_per_contract: Decimal,
 }
 
+/// From `at`, no entries for the day once a condition on holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct CutoffRule {
+    pub enabled: bool,
+    #[schemars(with = "String")]
+    pub at: ClockTime,
+    pub when_day_negative: bool,
+    pub when_last_trade_lost: bool,
+}
+
+/// A time of day in the display timezone, written `HH:MM`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ClockTime(u16);
+
+impl ClockTime {
+    /// `hour:minute`, both within a day.
+    #[must_use]
+    pub const fn hm(hour: u16, minute: u16) -> Self {
+        Self(hour % 24 * 60 + minute % 60)
+    }
+
+    /// The time of day `timestamp_ms` falls on in `tz`.
+    #[must_use]
+    pub fn from_ms(timestamp_ms: i64, tz: TzOffset) -> Self {
+        let (_, _, _, hour, minute, _) = civil_utc(timestamp_ms.saturating_add(tz.offset_ms()));
+        // Both are below 60, so the casts cannot truncate.
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        Self::hm(hour as u16, minute as u16)
+    }
+
+    /// Minutes since midnight.
+    #[must_use]
+    pub const fn minutes(self) -> u16 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for ClockTime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:02}:{:02}", self.0 / 60, self.0 % 60)
+    }
+}
+
+impl std::str::FromStr for ClockTime {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (hour, minute) = text.trim().split_once(':').unwrap_or_default();
+        match (hour.parse::<u16>(), minute.parse::<u16>()) {
+            (Ok(hour), Ok(minute)) if hour < 24 && minute < 60 => Ok(Self::hm(hour, minute)),
+            _ => Err(format!("'{text}' is not a time of day like 12:00")),
+        }
+    }
+}
+
+impl TryFrom<String> for ClockTime {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
+impl From<ClockTime> for String {
+    fn from(time: ClockTime) -> Self {
+        time.to_string()
+    }
+}
+
 /// The trader's rules. Every rule ships off; the values are where a rule
 /// starts when the trader switches it on.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
+#[schemars(transform = rule_defaults_once)]
 pub struct LockRules {
+    /// `false`: every rule off (an asset's section frees that asset).
+    #[serde(skip_serializing_if = "is_true")]
+    pub enabled: bool,
     pub mode: LockMode,
     pub max_size: SizeRule,
     pub daily_loss: LossRule,
     pub pause: PauseRule,
     pub stop: StopRule,
     pub auto_flatten: FlattenRule,
+    pub cutoff: CutoffRule,
+    /// Rule sets by asset, each replacing these whole for it.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub assets: BTreeMap<String, LockRules>,
+}
+
+impl Default for LockRules {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            mode: LockMode::default(),
+            max_size: SizeRule::default(),
+            daily_loss: LossRule::default(),
+            pause: PauseRule::default(),
+            stop: StopRule::default(),
+            auto_flatten: FlattenRule::default(),
+            cutoff: CutoffRule::default(),
+            assets: BTreeMap::new(),
+        }
+    }
+}
+
+/// The rules of an asset whose section switches them off.
+static OFF: std::sync::LazyLock<LockRules> = std::sync::LazyLock::new(|| LockRules {
+    enabled: false,
+    ..LockRules::default()
+});
+
+impl LockRules {
+    /// The rules judging `asset`: its own section (`[assets.WIN]`, which
+    /// holds no sections), else these; every rule off while the one that
+    /// applies is switched off.
+    #[must_use]
+    pub fn for_asset(&self, asset: &str) -> &Self {
+        let rules = self.assets.get(asset).unwrap_or(self);
+        if rules.enabled { rules } else { &OFF }
+    }
+
+    /// Whether `asset`'s orders are refused or only warned: its section's
+    /// mode, else these rules'. Read even while that section's rules are
+    /// off, since it also decides the risk per trade.
+    #[must_use]
+    pub fn mode_for(&self, asset: &str) -> LockMode {
+        self.assets.get(asset).unwrap_or(self).mode
+    }
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's signature")]
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+/// Each rule's fields carry their own defaults, so the whole rule's default
+/// repeated on its property only inflates every call that carries the rules.
+fn rule_defaults_once(schema: &mut schemars::Schema) {
+    let properties = schema
+        .get_mut("properties")
+        .and_then(|value| value.as_object_mut());
+    for property in properties
+        .into_iter()
+        .flat_map(|properties| properties.values_mut())
+    {
+        if property
+            .get("default")
+            .is_some_and(|value| value.is_object())
+        {
+            property
+                .as_object_mut()
+                .map(|property| property.remove("default"));
+        }
+    }
 }
 
 impl Default for SizeRule {
@@ -220,6 +368,17 @@ impl Default for PauseRule {
     }
 }
 
+impl Default for CutoffRule {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            at: ClockTime::hm(12, 0),
+            when_day_negative: true,
+            when_last_trade_lost: true,
+        }
+    }
+}
+
 impl Default for StopRule {
     fn default() -> Self {
         Self {
@@ -241,6 +400,14 @@ pub enum LockRule {
     StopBudget,
     /// The day passed its limit by the overshoot and was flattened.
     AutoFlatten,
+    /// Left out of the published v1 schema, whose `LockRule` union may not
+    /// grow: its wire reads null where it stands ([`RouteLockView::rule`]).
+    #[schemars(skip)]
+    Cutoff,
+    /// The trader locked the route and asset for the day
+    /// ([`TradingLock::lock_now`]); kept out of the v1 union like the cutoff.
+    #[schemars(skip)]
+    Manual,
 }
 
 impl LockRule {
@@ -254,6 +421,8 @@ impl LockRule {
             Self::Stop => "stop",
             Self::StopBudget => "stop_budget",
             Self::AutoFlatten => "auto_flatten",
+            Self::Cutoff => "cutoff",
+            Self::Manual => "manual",
         }
     }
 
@@ -267,6 +436,8 @@ impl LockRule {
             Self::Stop => "stop distance",
             Self::StopBudget => "stop within the day's budget",
             Self::AutoFlatten => "auto-flatten",
+            Self::Cutoff => "no entries after cutoff",
+            Self::Manual => "locked by the trader",
         }
     }
 }
@@ -316,9 +487,14 @@ pub struct LockDay {
     pub session_date: String,
     /// The rules frozen at the day's first activity.
     pub rules: LockRules,
-    /// By route id (`sim`, `demo`, `real`).
+    /// By route and asset ([`RouteAsset::key`]: `real:WIN`); a bare route
+    /// id is a ledger from before assets ([`LockDay::ledger`]).
     #[serde(default)]
     pub routes: BTreeMap<String, RouteDay>,
+    /// The kill switch tripped this session date: no entry on any route or
+    /// asset until the next one, whatever clears it ([`TradingLock::trip_day`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub killed: bool,
 }
 
 impl LockDay {
@@ -333,12 +509,54 @@ impl LockDay {
     }
 }
 
+/// The lock's own close on a broker route ([`TradingLock::followed_close`]),
+/// and what `account/auto_flatten.rs` saw of it so far.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FollowedClose {
+    pub symbol: String,
+    /// It was sent, and is neither done nor known to have failed.
+    pub on_its_way: bool,
+    /// The trader was told that the position is open.
+    pub said: bool,
+    /// The trader was told that no result came in time.
+    pub overdue: bool,
+    /// The last refusal or lost answer heard.
+    pub why: Option<String>,
+    /// The state count when nothing was in flight any more; the position
+    /// counts from the next state on.
+    pub quiet_at: Option<u64>,
+    /// The time told last, and how long the result was waited for.
+    pub told_ms: Option<i64>,
+    pub waited_ms: i64,
+    /// What the trader was told of the cancels that never reached the broker.
+    pub uncancelled: Vec<String>,
+}
+
+/// Whose a broker route's due flatten is, until it is sent.
+#[derive(Debug, Clone, Default)]
+pub struct DueAccount {
+    /// The account the lock fired on: no other gets the close. `None` if none
+    /// was known, and then none gets it.
+    pub of: Option<AccountFacts>,
+    /// Where something was open or working when it fired.
+    pub symbol: Option<String>,
+    /// The accounts on which the trader was told that nothing is sent.
+    pub said_on: BTreeSet<Option<AccountKey>>,
+    /// The trader was told that it is not sent: its sending is said too.
+    pub told: bool,
+    /// How long, in told time, that account has read as holding nothing there
+    /// without a break, and the time told last.
+    pub flat: Option<(i64, i64)>,
+}
+
 /// The rules wanted, the day in force and the time told. See the module docs.
 #[derive(Debug, Default)]
 pub struct TradingLock {
     wanted: LockRules,
     day: Option<LockDay>,
     now_ms: i64,
+    /// The local time of day told with `now_ms`.
+    time: ClockTime,
     /// The day moved since the host last saved it.
     changed: bool,
     /// The rules wanted changed since the host last saved them.
@@ -351,17 +569,26 @@ pub struct TradingLock {
     dated: bool,
     /// Each seat holding a position: its route id and open points
     /// ([`LockSeat`]). A seat absent here is flat, or never told.
-    open: BTreeMap<u64, (&'static str, Decimal)>,
+    open: BTreeMap<u64, (String, Decimal)>,
     seats: u64,
     /// The seats alive, and those of them that told once.
     live: BTreeSet<u64>,
-    told: BTreeSet<u64>,
+    told: BTreeMap<u64, String>,
     /// Routes whose auto-flatten fired in this run, in refuse mode, with
     /// when: what the accounts on them still have to flatten. Never saved,
     /// so a restart sends nothing again.
-    due: BTreeMap<&'static str, i64>,
-    /// Broker routes whose due flatten was sent ([`Self::claim_flatten`]).
-    sent: BTreeSet<&'static str>,
+    due: BTreeMap<String, i64>,
+    /// Broker routes whose due flatten was sent ([`Self::claim_flatten`]), and
+    /// whose it is.
+    sent: BTreeMap<String, Option<DueAccount>>,
+    /// Per broker route, the lock's close until the broker shows it done. The
+    /// route's, as the venue may be at another tab when the answer comes.
+    followed: BTreeMap<&'static str, FollowedClose>,
+    /// Per key in `due` of a broker route, whose the unsent flatten is.
+    due_accounts: BTreeMap<String, DueAccount>,
+    /// The broker's state count when its link was last down: at that count,
+    /// what it shows is from before.
+    unread_at: Option<u64>,
     /// Whether the rules file read (`rules_file.rs`).
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
@@ -378,6 +605,7 @@ impl TradingLock {
             wanted,
             day,
             now_ms: 0,
+            time: ClockTime::default(),
             changed: false,
             rules_changed: false,
             wait: false,
@@ -385,9 +613,12 @@ impl TradingLock {
             open: BTreeMap::new(),
             seats: 0,
             due: BTreeMap::new(),
-            sent: BTreeSet::new(),
+            sent: BTreeMap::new(),
+            followed: BTreeMap::new(),
+            due_accounts: BTreeMap::new(),
+            unread_at: None,
             live: BTreeSet::new(),
-            told: BTreeSet::new(),
+            told: BTreeMap::new(),
             rules_file: LockRulesState::Read,
             last_good: None,
         }
@@ -403,7 +634,7 @@ impl TradingLock {
     /// that does not wait as an agent's loosening is today's.
     fn quiet_now(&self) -> bool {
         self.day.as_ref().is_none_or(LockDay::quiet)
-            && self.live.is_subset(&self.told)
+            && self.live.iter().all(|seat| self.told.contains_key(seat))
             && self.open.is_empty()
     }
 
@@ -420,59 +651,101 @@ impl TradingLock {
         }
     }
 
-    /// The host's time and session date. A later date starts a fresh day
-    /// under the rules wanted now; the same or an earlier one keeps the day.
-    /// A quiet day the store had takes the rules wanted here, once seats
-    /// exist and all told they are flat: before that, a position nobody
-    /// told of yet may be held.
-    pub fn tell(&mut self, now_ms: i64, date: CivilDate) {
+    /// The host's time, session date and local time of day. A later date
+    /// starts a fresh day under the rules wanted now; the same or an earlier
+    /// one keeps the day, and from the cutoff trips it on each route it
+    /// holds. A quiet day the store had takes the rules wanted here, once
+    /// seats exist and all told they are flat: before that, a position
+    /// nobody told of yet may be held.
+    pub fn tell(&mut self, now_ms: i64, date: CivilDate, time: ClockTime) {
         self.now_ms = now_ms;
+        self.time = time;
         self.dated = true;
         let iso = date.iso();
         if self.day.as_ref().is_some_and(|day| day.session_date >= iso) {
             if !self.live.is_empty() {
                 self.adopt_while_quiet();
             }
+            self.trip_cutoff();
             return;
         }
         self.day = Some(LockDay {
             session_date: iso,
             rules: self.wanted.clone(),
             routes: BTreeMap::new(),
+            killed: false,
         });
         self.due.clear();
         self.sent.clear();
+        self.followed.clear();
+        self.due_accounts.clear();
         self.wait = false;
         self.changed = true;
     }
 
-    /// Count one close journaled on `route`, at the time last told.
-    pub fn record_close(&mut self, route: Route, trade: &ClosedTrade) {
+    /// Count one close journaled on `at` (a partial exit is one), at the time last told.
+    pub fn record_close<'a>(&mut self, at: impl Into<RouteAsset<'a>>, trade: &ClosedTrade) {
         let now_ms = self.now_ms;
+        self.count_on(at.into(), |day, rules| day.record(rules, trade, now_ms));
+    }
+
+    /// Count on `at`'s ledger under its rules, if a day runs, and keep the cutoff.
+    fn count_on(&mut self, at: RouteAsset<'_>, count: impl FnOnce(&mut RouteDay, &LockRules)) {
         let Some(day) = &mut self.day else {
             return;
         };
-        let route_day = day.routes.entry(route.id().to_owned()).or_default();
-        route_day.record(&day.rules, trade, now_ms);
+        let rules = day.rules.for_asset(at.asset).clone();
+        count(day.ledger_mut(at), &rules);
         self.changed = true;
+        self.trip_cutoff();
     }
 
-    /// Judge an order that would open or grow exposure on `route`; `None`
+    /// Keep the cutoff on every route whose day it holds now.
+    fn trip_cutoff(&mut self) {
+        let Some(day) = &mut self.day else {
+            return;
+        };
+        for (key, route_day) in &mut day.routes {
+            let rules = day.rules.for_asset(RouteAsset::asset_of(key));
+            self.changed |= route_day.trip_cutoff(rules, self.time);
+        }
+    }
+
+    /// The mode `asset` trades under now: today's rules, else the rules
+    /// wanted before any day began ([`LockRules::mode_for`]).
+    #[must_use]
+    pub fn mode(&self, asset: &str) -> LockMode {
+        let rules = self.day.as_ref().map_or(&self.wanted, |day| &day.rules);
+        rules.mode_for(asset)
+    }
+
+    /// Judge an order that would open or grow exposure on `at`; `None`
     /// judges the day's rules alone — what stands against any entry.
     #[must_use]
-    pub fn judge(&self, route: Route, entry: Option<&Entry>) -> Verdict {
+    pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Verdict {
+        let at = at.into();
         let Some(day) = &self.day else {
             return Verdict::Pass;
         };
-        let rules = &day.rules;
+        let rules = day.rules.for_asset(at.asset);
         let empty = RouteDay::default();
-        let ledger = day.routes.get(route.id()).unwrap_or(&empty);
-        let open = self.open_points(route);
-        let standing = ledger
-            .day_breach(rules, self.now_ms)
-            .or_else(|| budget::standing(rules, ledger, open));
+        let ledger = day.ledger(at).unwrap_or(&empty);
+        let open = self.open_points(at);
+        if day.killed {
+            let sentence = "kill switch tripped today - no entries until the next session".into();
+            return Verdict::Refuse(LockRefusal {
+                rule: LockRule::Manual,
+                sentence,
+            });
+        }
+        let standing =
+            (day.breach(at, rules, self.now_ms)).or_else(|| budget::standing(rules, ledger, open));
         if let Some(refusal) = standing {
-            return said(rules.mode, refusal);
+            // The trader's own lock refuses in warn mode too.
+            return match refusal.rule {
+                LockRule::Manual => Verdict::Refuse(refusal),
+                _ => said(rules.mode, refusal),
+            };
         }
         entry.map_or(Verdict::Pass, |entry| {
             budget::judge_entry(rules, ledger, open, entry)
@@ -483,20 +756,23 @@ impl TradingLock {
     /// is edited to, by the stop rules alone: a bracket edit that loosens it.
     /// Nothing the day holds against new entries asks.
     #[must_use]
-    pub fn judge_stop(&self, route: Route, entry: &Entry) -> Verdict {
+    pub fn judge_stop<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: &Entry) -> Verdict {
+        let at = at.into();
         let Some(day) = &self.day else {
             return Verdict::Pass;
         };
         let empty = RouteDay::default();
-        let ledger = day.routes.get(route.id()).unwrap_or(&empty);
-        budget::judge_stop(&day.rules, ledger, self.open_points(route), entry)
+        let ledger = day.ledger(at).unwrap_or(&empty);
+        let rules = day.rules.for_asset(at.asset);
+        budget::judge_stop(rules, ledger, self.open_points(at), entry)
     }
 
-    /// The open points every seat on `route` last told, summed.
+    /// The open points every seat on `at` last told, summed.
     #[must_use]
-    pub fn open_points(&self, route: Route) -> Decimal {
+    pub fn open_points<'a>(&self, at: impl Into<RouteAsset<'a>>) -> Decimal {
+        let key = at.into().key();
         (self.open.values())
-            .filter(|(id, _)| *id == route.id())
+            .filter(|(id, _)| *id == key)
             .map(|(_, points)| *points)
             .sum()
     }
@@ -505,16 +781,18 @@ impl TradingLock {
     /// limit by the overshoot: the first time it does, the fired state is
     /// kept with the day, the day locks, and in refuse mode the route is due
     /// to flatten ([`Self::flatten_due`]). The sentence to say, then only.
-    pub fn check_flatten(&mut self, route: Route) -> Option<String> {
-        let open = self.open_points(route);
+    pub fn check_flatten<'a>(&mut self, at: impl Into<RouteAsset<'a>>) -> Option<String> {
+        let at = at.into();
+        let open = self.open_points(at);
         let now_ms = self.now_ms;
         let day = self.day.as_mut()?;
+        let rules = day.rules.for_asset(at.asset).clone();
         // A route's day is kept only once something happened on it.
-        let mut ledger = day.routes.get(route.id()).cloned().unwrap_or_default();
-        let fired = budget::fire(&day.rules, &mut ledger, open, now_ms)?;
-        day.routes.insert(route.id().to_owned(), ledger);
-        if day.rules.mode == LockMode::Refuse {
-            self.due.insert(route.id(), now_ms);
+        let mut ledger = day.ledger(at).cloned().unwrap_or_default();
+        let fired = budget::fire(&rules, &mut ledger, open, now_ms)?;
+        *day.ledger_mut(at) = ledger;
+        if rules.mode == LockMode::Refuse {
+            self.due.insert(at.key(), now_ms);
         }
         self.changed = true;
         Some(fired)
@@ -523,16 +801,86 @@ impl TradingLock {
     /// When `route`'s auto-flatten fired in this run, while it is due: the
     /// mark an account keeps so it flattens once for it.
     #[must_use]
-    pub fn flatten_due(&self, route: Route) -> Option<i64> {
-        self.due.get(route.id()).copied()
+    pub fn flatten_due<'a>(&self, at: impl Into<RouteAsset<'a>>) -> Option<i64> {
+        self.due.get(&at.into().key()).copied()
     }
 
     /// Claim `route`'s due flatten for the broker venue that holds the
     /// route: `true` once per firing. The venue moves between accounts as
     /// the trader switches tabs, so the claim is the route's, not an
     /// account's; each simulator is its own account's and keeps its own.
-    pub fn claim_flatten(&mut self, route: Route) -> bool {
-        self.due.contains_key(route.id()) && self.sent.insert(route.id())
+    pub fn claim_flatten<'a>(&mut self, at: impl Into<RouteAsset<'a>>) -> bool {
+        let key = at.into().key();
+        if !self.due.contains_key(&key) || self.sent.contains_key(&key) {
+            return false;
+        }
+        let due = self.due_accounts.remove(&key);
+        self.sent.insert(key, due);
+        true
+    }
+
+    /// Nothing of `at`'s claimed flatten was sent: it is due again, on the
+    /// account it fired on alone. `false` if that is not known.
+    pub fn unclaim_flatten(&mut self, at: RouteAsset<'_>) -> bool {
+        let key = at.key();
+        let due = self.sent.get(&key).cloned().flatten();
+        due.is_some_and(|due| {
+            self.sent.remove(&key);
+            self.due_accounts.insert(key, due);
+            true
+        })
+    }
+
+    /// The close of `route` the lock follows, if there is one.
+    #[must_use]
+    pub fn followed_close(&self, route: Route) -> Option<FollowedClose> {
+        self.followed.get(route.id()).cloned()
+    }
+
+    /// Follow `close` on `route` from here on, or no close any more.
+    pub fn follow_close(&mut self, route: Route, close: Option<FollowedClose>) {
+        match close {
+            Some(close) => self.followed.insert(route.id(), close),
+            None => self.followed.remove(route.id()),
+        };
+    }
+
+    /// The trader's "lock now": no entries on `at` for the rest of the
+    /// session date, kept with the day like the daily limit's lock, so a
+    /// restart keeps it and no edit lifts it; closes and reductions still
+    /// go. Locking twice changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// No asset is named (an empty one, or one with `:`), or no session
+    /// date is told yet: there is no day to lock.
+    pub fn lock_now(&mut self, at: RouteAsset<'_>) -> Result<(), PaperError> {
+        if at.asset.trim().is_empty() || at.asset.contains(':') {
+            return Err(PaperError::invalid(format!(
+                "asset '{}' names no market to lock",
+                at.asset
+            )));
+        }
+        let dated = self.dated;
+        let day = (self.day.as_mut())
+            .filter(|_| dated)
+            .ok_or_else(|| PaperError::refused("no session date is told yet - nothing to lock"))?;
+        let ledger = day.ledger_mut(at);
+        self.changed |= !std::mem::replace(&mut ledger.manual, true);
+        Ok(())
+    }
+
+    /// The kill switch tripped: every entry on every route and asset is
+    /// refused for the rest of the session date, kept with the day.
+    ///
+    /// # Errors
+    ///
+    /// No session date is told yet: there is no day to lock.
+    pub fn trip_day(&mut self) -> Result<(), PaperError> {
+        let day = (self.day.as_mut()).filter(|_| self.dated);
+        let day = day.ok_or_else(|| PaperError::refused("no session date is told yet"))?;
+        self.changed |= !std::mem::replace(&mut day.killed, true);
+        Ok(())
     }
 
     /// The day as a caller reads it.
@@ -545,7 +893,8 @@ impl TradingLock {
                 self.day.as_ref(),
                 self.quiet_now(),
                 self.now_ms,
-                &|route| self.open_points(route),
+                &self.told,
+                &|at| self.open_points(at),
             )
         }
     }
@@ -565,13 +914,25 @@ impl TradingLock {
     /// Where `basis` would lock `route`'s day and bring it back to zero, on
     /// a `tick` grid ([`mark`]); `None` while the daily-loss rule is off.
     #[must_use]
-    pub fn marks(&self, route: Route, basis: &MarkBasis, tick: Decimal) -> Option<LockMarks> {
+    pub fn marks<'a>(
+        &self,
+        at: impl Into<RouteAsset<'a>>,
+        basis: &MarkBasis,
+        tick: Decimal,
+    ) -> Option<LockMarks> {
+        let at = at.into();
         let rules = self.day.as_ref().map_or(&self.wanted, |day| &day.rules);
         let empty = RouteDay::default();
         let ledger = (self.day.as_ref())
-            .and_then(|day| day.routes.get(route.id()))
+            .and_then(|day| day.ledger(at))
             .unwrap_or(&empty);
-        mark::of(route.id(), rules, ledger, basis, tick)
+        mark::of(
+            at.route.id(),
+            rules.for_asset(at.asset),
+            ledger,
+            basis,
+            tick,
+        )
     }
 
     /// The day to save, once after each change.
@@ -693,25 +1054,30 @@ impl LockHandle {
     }
 
     /// [`TradingLock::tell`].
-    pub fn tell(&self, now_ms: i64, date: CivilDate) {
-        self.0.borrow_mut().tell(now_ms, date);
+    pub fn tell(&self, now_ms: i64, date: CivilDate, time: ClockTime) {
+        self.0.borrow_mut().tell(now_ms, date, time);
     }
 
     /// [`TradingLock::record_close`].
-    pub fn record_close(&self, route: Route, trade: &ClosedTrade) {
-        self.0.borrow_mut().record_close(route, trade);
+    pub fn record_close<'a>(&self, at: impl Into<RouteAsset<'a>>, trade: &ClosedTrade) {
+        self.0.borrow_mut().record_close(at, trade);
+    }
+
+    /// Count points no round trip carries (an unattributed broker close): never the losing run.
+    pub fn record_unattributed<'a>(&self, at: impl Into<RouteAsset<'a>>, points: Decimal) {
+        (self.0.borrow_mut()).count_on(at.into(), |day, rules| day.count_points(rules, points));
     }
 
     /// [`TradingLock::judge`].
     #[must_use]
-    pub fn judge(&self, route: Route, entry: Option<&Entry>) -> Verdict {
-        self.0.borrow().judge(route, entry)
+    pub fn judge<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: Option<&Entry>) -> Verdict {
+        self.0.borrow().judge(at, entry)
     }
 
     /// [`TradingLock::judge_stop`].
     #[must_use]
-    pub fn judge_stop(&self, route: Route, entry: &Entry) -> Verdict {
-        self.0.borrow().judge_stop(route, entry)
+    pub fn judge_stop<'a>(&self, at: impl Into<RouteAsset<'a>>, entry: &Entry) -> Verdict {
+        self.0.borrow().judge_stop(at, entry)
     }
 
     /// [`TradingLock::report`].
@@ -728,8 +1094,31 @@ impl LockHandle {
 
     /// [`TradingLock::marks`].
     #[must_use]
-    pub fn marks(&self, route: Route, basis: &MarkBasis, tick: Decimal) -> Option<LockMarks> {
-        self.0.borrow().marks(route, basis, tick)
+    pub fn marks<'a>(
+        &self,
+        at: impl Into<RouteAsset<'a>>,
+        basis: &MarkBasis,
+        tick: Decimal,
+    ) -> Option<LockMarks> {
+        self.0.borrow().marks(at, basis, tick)
+    }
+
+    /// [`TradingLock::lock_now`].
+    ///
+    /// # Errors
+    ///
+    /// No session date is told yet.
+    pub fn lock_now(&self, at: RouteAsset<'_>) -> Result<(), PaperError> {
+        self.0.borrow_mut().lock_now(at)
+    }
+
+    /// [`TradingLock::trip_day`].
+    ///
+    /// # Errors
+    ///
+    /// No session date is told yet.
+    pub fn trip_day(&self) -> Result<(), PaperError> {
+        self.0.borrow_mut().trip_day()
     }
 
     /// [`TradingLock::take_changed`].
@@ -745,6 +1134,12 @@ impl LockHandle {
     /// A number the rules cannot hold.
     pub fn set_rules(&self, rules: LockRules) -> Result<(), PaperError> {
         self.0.borrow_mut().set_rules(rules)
+    }
+
+    /// [`TradingLock::mode`].
+    #[must_use]
+    pub fn mode(&self, asset: &str) -> LockMode {
+        self.0.borrow().mode(asset)
     }
 
     /// [`TradingLock::set_rules_by`].
@@ -792,19 +1187,56 @@ impl LockHandle {
     }
 
     /// [`TradingLock::check_flatten`].
-    pub fn check_flatten(&self, route: Route) -> Option<String> {
-        self.0.borrow_mut().check_flatten(route)
+    pub fn check_flatten<'a>(&self, at: impl Into<RouteAsset<'a>>) -> Option<String> {
+        self.0.borrow_mut().check_flatten(at)
     }
 
     /// [`TradingLock::flatten_due`].
     #[must_use]
-    pub fn flatten_due(&self, route: Route) -> Option<i64> {
-        self.0.borrow().flatten_due(route)
+    pub fn flatten_due<'a>(&self, at: impl Into<RouteAsset<'a>>) -> Option<i64> {
+        self.0.borrow().flatten_due(at)
     }
 
     /// [`TradingLock::claim_flatten`].
-    pub fn claim_flatten(&self, route: Route) -> bool {
-        self.0.borrow_mut().claim_flatten(route)
+    pub fn claim_flatten<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
+        self.0.borrow_mut().claim_flatten(at)
+    }
+
+    /// [`TradingLock::unclaim_flatten`].
+    pub fn unclaim_flatten(&self, at: RouteAsset<'_>) -> bool {
+        self.0.borrow_mut().unclaim_flatten(at)
+    }
+
+    /// Whose `at`'s due flatten is; `None` once it was sent.
+    #[must_use]
+    pub fn due_account(&self, at: RouteAsset<'_>) -> Option<DueAccount> {
+        self.0.borrow().due_accounts.get(&at.key()).cloned()
+    }
+
+    /// Keep whose `at`'s due flatten is.
+    pub fn keep_due_account(&self, at: RouteAsset<'_>, due: DueAccount) {
+        self.0.borrow_mut().due_accounts.insert(at.key(), due);
+    }
+
+    /// Whether the broker, `reads` states in, sent none since its link was
+    /// last `down`.
+    pub fn unread(&self, reads: u64, down: bool) -> bool {
+        let mut lock = self.0.borrow_mut();
+        if down {
+            lock.unread_at = Some(reads);
+        }
+        lock.unread_at == Some(reads)
+    }
+
+    /// [`TradingLock::followed_close`].
+    #[must_use]
+    pub fn followed_close(&self, route: Route) -> Option<FollowedClose> {
+        self.0.borrow().followed_close(route)
+    }
+
+    /// [`TradingLock::follow_close`].
+    pub fn follow_close(&self, route: Route, close: Option<FollowedClose>) {
+        self.0.borrow_mut().follow_close(route, close);
     }
 
     /// Whether `other` is this same lock.
@@ -823,6 +1255,7 @@ impl LockHandle {
         LockSeat {
             handle: self.clone(),
             id,
+            asset: String::new(),
         }
     }
 }
@@ -833,23 +1266,37 @@ impl LockHandle {
 pub struct LockSeat {
     handle: LockHandle,
     id: u64,
+    /// The asset the account trades ([`RouteAsset`]); empty until told.
+    asset: String,
 }
 
 impl LockSeat {
+    /// The asset the account at this seat trades.
+    #[must_use]
+    pub fn asset(&self) -> &str {
+        &self.asset
+    }
+
+    /// The account trades `asset` now.
+    pub fn set_asset(&mut self, asset: &str) {
+        asset.clone_into(&mut self.asset);
+    }
+
     /// The lock this seat is at.
     #[must_use]
     pub fn handle(&self) -> &LockHandle {
         &self.handle
     }
 
-    /// This account's open points now on `route`; `None` while it holds
+    /// This account's open points now on `at`; `None` while it holds
     /// nothing it can price.
     /// `points` is `None` only while the account knows it is flat.
-    pub fn tell_open(&self, route: Route, points: Option<Decimal>) {
+    pub fn tell_open<'a>(&self, at: impl Into<RouteAsset<'a>>, points: Option<Decimal>) {
+        let key = at.into().key();
         let mut lock = self.handle.0.borrow_mut();
-        lock.told.insert(self.id);
+        lock.told.insert(self.id, key.clone());
         match points {
-            Some(points) => lock.open.insert(self.id, (route.id(), points)),
+            Some(points) => lock.open.insert(self.id, (key, points)),
             None => lock.open.remove(&self.id),
         };
     }

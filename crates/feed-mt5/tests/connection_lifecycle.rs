@@ -2,6 +2,7 @@
 //!
 //! Written against `serve_connection` before it was split into phases, so a
 //! failure here means the split changed an event, an order or an end reason.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::Side;
 use quantick_feed_mt5::{
@@ -375,6 +376,25 @@ async fn depth_capture_loss_reconnect_and_terminal_deal_flush_are_ordered() {
     b.connect().await;
     b.send(&book(1)).await;
     snapshot(&mut b, 204).await;
+    b.server.abort();
+}
+
+/// A new generation on a running capture opens on a snapshot; the bridge stays
+/// connected and the next print follows with nothing between.
+#[tokio::test]
+async fn a_book_restart_leaves_the_session_and_its_prints_alone() {
+    let mut b = Bridge::new().await;
+    b.capture.enable(100);
+    b.connect().await;
+    b.send(&book(1)).await;
+    snapshot(&mut b, 101).await;
+    b.capture.enable(200);
+    b.send(&book(2)).await;
+    snapshot(&mut b, 202).await;
+    // The first tick only sets the side the next one is read by.
+    b.send(&(tick(1, 11_000, 100) + &tick(2, 11_001, 101)))
+        .await;
+    assert!(matches!(event(&mut b.rx).await, Mt5Event::Live(t) if t.agg_id == 2));
     b.server.abort();
 }
 

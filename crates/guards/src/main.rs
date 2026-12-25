@@ -1,19 +1,36 @@
-//! The guards as a command, for the two moments a `cargo test` run is the wrong shape of answer.
+//! The guards as a command, for the two moments a `cargo test` run is the
+//! wrong shape of answer.
 //!
-//! `--file <path>` is the edit-time question: one file, one baseline read, milliseconds; the hook in `.claude/hooks/` calls it after every write.
+//! `--file <path>` is the edit-time question: one file, one baseline read,
+//! milliseconds. The hook in `.claude/hooks/` calls it after every write so a
+//! ceiling is crossed and reported in the same breath, instead of surfacing
+//! four minutes later at the end of a full suite run.
 //!
-//! `--tighten` lowers every ratchet entry that has shrunk, since the correct number is already computed.
-//!
-//! Growth is deliberately not automated: raising a ceiling is the decision a reviewer must be able to argue with.
+//! `--tighten` is the other one. Nothing asks for it: a count that fell is
+//! never a finding. It lowers a recorded count to what the tree measures, for
+//! whoever wants the ceiling to follow, and never raises one.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a dev-only crate: a failed check or fixture panics like `assert!`"
+)]
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use quantick_guards::{
-    GUARDS, delta, error::GuardError, fold, ratchet, remedies, report, workspace_root,
+    GUARDS, error::GuardError, fold, ratchet, ratchets, remedies, report, workspace_root,
 };
 
-/// Turn whatever the caller typed into the workspace-relative, forward-slash spelling every guard is keyed on.
+/// Turn whatever the caller typed into the workspace-relative spelling with
+/// forward slashes that every guard is keyed on.
+///
+/// Without this, `--file ./crates/ui-egui/src/app.rs` and an absolute path — both
+/// of which a shell tab-completes — fell out of scope in every guard and
+/// exited 0 with no output. That is the silent all-clear this crate's own doc
+/// comments spend paragraphs forbidding: a developer asks about a real file
+/// and is told nothing, which reads exactly like clean.
 ///
 /// A path that cannot be made relative is an error rather than a silence.
 fn relative_to(root: &Path, argument: &str) -> Result<String, GuardError> {
@@ -39,14 +56,15 @@ fn relative_to(root: &Path, argument: &str) -> Result<String, GuardError> {
 }
 
 // The modes are alternatives, not composable flags, and the usage says so.
+// Written as an optional-flag grammar it read as though `--file x --tighten`
+// would do both, while only the first argument was ever honoured — a mistyped
+// invocation exiting 0 having done half of what was asked.
 const USAGE: &str = "\
-usage: quantick-guards [--base-root <path>] [--file <path>]
+usage: quantick-guards [--file <path>]
        quantick-guards (--tighten [--fold] | --report)
 
   (no arguments)   run every guard over the repository
   --file <path>    run every guard over one workspace-relative path
-  --base-root     compare aggregate growth with a checked-out merge base;
-                  QUANTICK_GUARDS_BASE_ROOT supplies the same default
   --tighten        lower any baseline entry whose file has shrunk, in every
                    ratchet, and the !budget totals to match -- only downward
   --fold           after tightening, consolidate all signed fragments
@@ -61,28 +79,18 @@ that could not be taken: its row reads `failed`, the reason goes to stderr,
 and the exit code is 1.";
 
 fn main() -> ExitCode {
-    // A set-but-empty variable is not a root: it would resolve every later `join` against the working directory.
+    // A set-but-empty variable is not a root. `var_os` hands back
+    // `Some("")` for it, which resolves every later `join` against the
+    // process working directory instead — the baseline read then fails while
+    // the other guards report clean.
     let root = std::env::var_os("QUANTICK_GUARDS_ROOT")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(workspace_root);
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let mut base = std::env::var_os("QUANTICK_GUARDS_BASE_ROOT").map(PathBuf::from);
-    if args.first().is_some_and(|arg| arg == "--base-root") {
-        if args.get(1).is_none_or(String::is_empty) {
-            eprintln!("--base-root needs a path\n\n{USAGE}");
-            return ExitCode::FAILURE;
-        }
-        base = Some(PathBuf::from(&args[1]));
-        args.drain(..2);
-        if !args.is_empty() && args[0] != "--file" {
-            eprintln!("--base-root only composes with --file\n\n{USAGE}");
-            return ExitCode::FAILURE;
-        }
-    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
 
     match args.first().map(String::as_str) {
-        None => run_guards(&root, None, base.as_deref()),
+        None => run_guards(&root, None),
         Some("--tighten") if args.len() == 1 => tighten(&root),
         Some("--tighten") if args.len() == 2 && args[1] == "--fold" => {
             if tighten(&root) != ExitCode::SUCCESS {
@@ -96,8 +104,12 @@ fn main() -> ExitCode {
                 }
             }
         }
-        // Printed rather than returned as findings: these numbers are not ratcheted. A measurement that could not be *taken* must fail,
-        // so a script trusting exit 0 never reads `failed` rows as a clean run.
+        // Printed rather than returned as findings. These numbers describe
+        // the tree; none of them is ratcheted, and a measurement that can
+        // fail a build is one people negotiate with instead of reading. A
+        // measurement that could not be *taken* is different: the report is
+        // then not describing the tree, and a script trusting exit 0 would
+        // read `failed` rows as a clean run (#365).
         Some("--report") if args.len() == 1 => {
             let rendered = report::render(&root);
             print!("{}", rendered.table);
@@ -110,7 +122,7 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
         Some("--file") if args.len() == 2 => match relative_to(&root, &args[1]) {
-            Ok(relative) => run_guards(&root, Some(relative), base.as_deref()),
+            Ok(relative) => run_guards(&root, Some(relative)),
             Err(problem) => {
                 eprintln!("{problem}\n\n{USAGE}");
                 ExitCode::FAILURE
@@ -120,9 +132,13 @@ fn main() -> ExitCode {
             eprintln!("--file needs a path\n\n{USAGE}");
             ExitCode::FAILURE
         }
-        // Everything left over is refused rather than ignored.
+        // Everything left over is refused rather than ignored. Silently
+        // dropping a trailing argument is how a caller ends up trusting a
+        // clean exit for a run that never did what they asked.
         Some(mode @ ("--file" | "--tighten" | "--report")) => {
-            // `--file` consumes the path beside it; the other two consume nothing.
+            // `--file` consumes the path beside it; the other two consume
+            // nothing. Naming only what is actually unconsumed keeps the
+            // message from accusing the caller of the argument they got right.
             let consumed = if mode == "--file" { 2 } else { 1 };
             eprintln!(
                 "unexpected extra arguments: {}\n\n{USAGE}",
@@ -137,16 +153,14 @@ fn main() -> ExitCode {
     }
 }
 
-/// Run every guard, over the whole repository or over one file, and print what each found.
-fn run_guards(root: &std::path::Path, only: Option<String>, base: Option<&Path>) -> ExitCode {
+/// Run every guard, over the whole repository or over one file, and print
+/// what each found.
+fn run_guards(root: &std::path::Path, only: Option<String>) -> ExitCode {
     let mut clean = true;
     for guard in GUARDS {
-        let violations = match (base, &only) {
-            (Some(base), _) if delta::applies(guard) => delta::check(root, base, guard),
-            (_, only) => match only {
-                Some(path) => (guard.check_file)(root, path),
-                None => (guard.check)(root),
-            },
+        let violations = match &only {
+            Some(path) => (guard.check_file)(root, path),
+            None => (guard.check)(root),
         };
         if violations.is_empty() {
             continue;
@@ -167,12 +181,19 @@ fn run_guards(root: &std::path::Path, only: Option<String>, base: Option<&Path>)
     }
 }
 
-/// Lower every baseline entry whose file has shrunk past the slack, and the `!budget` total with it; both directions are down only.
+/// Lower every baseline entry whose file has shrunk past the slack, and the
+/// `!budget` total with it. Both directions are down only.
 ///
-/// Every ratchet in the registry runs, and the registry is the only list, so a ratchet cannot be forgotten here.
+/// Every ratchet in the registry runs, and the registry is the only list —
+/// a ratchet named here as well would be one somebody could add to `GUARDS`
+/// and forget, after which it tightens nothing and says so nowhere. A
+/// command that tightened code and quietly left the context or cycle
+/// ceilings stale would report the good news it happened to know about, and
+/// the author would find the other half as a failing test later, which is
+/// exactly the shape of surprise this flag exists to remove.
 fn tighten(root: &std::path::Path) -> ExitCode {
     let mut failed = false;
-    for ratchet in GUARDS.iter().flat_map(|guard| guard.ratchets) {
+    for ratchet in ratchets() {
         failed |= tighten_one(
             root,
             ratchet.name,
@@ -210,7 +231,12 @@ fn tighten_one(
             false
         }
         Ok(applied) => {
-            // The resolved absolute path: the root is compiled in from whichever worktree built this binary, so a relative path could read as the caller's own tree.
+            // The resolved absolute path, not the relative spelling. The root
+            // is compiled in from whichever worktree built this binary, and
+            // this repo runs many at once — a relative path in the success
+            // line reads as the caller's own tree while the edit landed in
+            // someone else's, whose `git status` then carries a change nobody
+            // made on purpose.
             println!(
                 "tightened {} number(s) with a cut file in {}:",
                 applied.len(),

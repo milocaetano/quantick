@@ -1,6 +1,6 @@
 use super::*;
 use crate::{DisplayGrouping, LiveEdge};
-use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
+use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSide, BookSnapshot};
 
 fn level(price: i64, quantity: i64) -> BookLevel {
     BookLevel::new(price.into(), quantity.into()).unwrap()
@@ -58,10 +58,8 @@ fn lane_at(
         &[bar()],
         None,
         Some(LiveEdge {
-            now_ms,
-            window_ms: 1_000,
             reference_ms: 50,
-            on_newest_bar: true,
+            ..LiveEdge::new(now_ms, 1_000)
         }),
     )
     .with_full_lane_coverage();
@@ -71,28 +69,32 @@ fn lane_at(
         &timeline,
         PriceWindow::new(94.into(), 102.into()).unwrap(),
         grouping,
-        130.into(),
     )
 }
 
 #[test]
-fn strongest_wall_cap_omits_confirmed_near_spread_depth_without_a_feed_gap() {
-    let history = fixture();
+fn a_lane_past_its_cap_keeps_confirmed_near_spread_depth() {
+    let mut history = fixture();
+    // A band a row for each of the lane's chunks.
+    let mut config = history.config().clone();
+    config.max_visible_cells = 12;
+    history.update_config(config).unwrap();
     assert!(history.is_synchronized());
     assert_eq!(history.latest_book_ms(), Some(1_900));
     assert_eq!(history.coverage_gaps().count(), 0);
     let (cells, dropped) = projection(&history);
     assert!(dropped > 0);
-    assert!(
-        cells
-            .iter()
-            .all(|cell| cell.price_bucket == Decimal::from(95))
-    );
-    assert!(
-        history
-            .runs_intersecting(1_500, 1_900)
-            .any(|run| run.price_bucket == Decimal::from(99) && run.quantity == Decimal::ONE)
-    );
+    let of = |price: i64| {
+        let row = cells.iter().filter(move |cell| {
+            cell.price_bucket == Decimal::from(price) && !cell.current_book && !cell.carried
+        });
+        row.map(|cell| cell.quantity).collect::<Vec<_>>()
+    };
+    for near in [99, 101] {
+        assert_eq!(of(near), [Decimal::ONE], "{near}: the thin row stays");
+    }
+    // The step from 120 to 130 is under a tenth, so the history keeps one run.
+    assert_eq!(of(95), [Decimal::from(120)], "the wall at its strongest");
 }
 
 fn bar() -> quantick_engine::Bar {
@@ -215,12 +217,12 @@ fn current_book_ignores_rle_churn_tolerance_and_survives_exact_confirmation() {
                 .any(|cell| cell.price_bucket == Decimal::from(101))
         );
     }
-    assert!(
-        projection_at(&history, 2_451)
-            .0
-            .iter()
-            .all(|cell| !cell.current_book)
-    );
+    for quiet_ms in [2_451, 3_601_950] {
+        assert!(
+            (projection_at(&history, quiet_ms).0.iter()).any(|cell| cell.current_book),
+            "{quiet_ms}: a book nobody changed is still the current book"
+        );
+    }
     history.mark_gap(2_000, "sequence_gap").unwrap();
     assert!(
         projection_at(&history, 2_050)
@@ -274,10 +276,8 @@ fn first_seen_rows_exclude_unknown_initial_time_for_real_snapshot_coverage_and_g
                 &[candle],
                 None,
                 Some(LiveEdge {
-                    now_ms: 1_000,
-                    window_ms: 1_000,
                     reference_ms: 50,
-                    on_newest_bar: true,
+                    ..LiveEdge::new(1_000, 1_000)
                 }),
             )
             .with_full_lane_coverage();
@@ -292,7 +292,6 @@ fn first_seen_rows_exclude_unknown_initial_time_for_real_snapshot_coverage_and_g
                 &timeline,
                 PriceWindow::new(94.into(), 102.into()).unwrap(),
                 grouping,
-                20.into(),
             );
             assert!(cells.len() <= 8);
             let first = cells
@@ -361,10 +360,11 @@ fn a_live_book_holds_one_alpha_between_publications() {
 }
 
 /// A lane that neither averages its depth nor asks for the forward preview
-/// reads no current book: the strip between the last candle and the tape
+/// draws no current row: the strip between the last candle and the tape
 /// stays empty, as the approved WIN tape has it, and the lane keeps its runs.
+/// The frame still names the book it was drawn from, for its age.
 #[test]
-fn a_lane_without_the_forward_preview_reads_no_current_book() {
+fn a_lane_without_the_forward_preview_draws_no_current_row() {
     let mut history = fixture();
     let mut config = history.config().clone();
     config.max_visible_cells = 32;
@@ -374,7 +374,7 @@ fn a_lane_without_the_forward_preview_reads_no_current_book() {
         .unwrap();
     for now_ms in [1_950, 2_000, 2_449] {
         let (cells, _, source) = lane_at(&history, now_ms);
-        assert_eq!(source, None, "{now_ms}: a current book source");
+        assert_eq!(source.map(|book| book.event_ms), Some(1_950), "{now_ms}");
         assert!(
             cells.iter().all(|cell| !cell.current_book),
             "{now_ms}: a current row"
@@ -415,10 +415,8 @@ fn the_current_row_sums_its_whole_top_bucket() {
         &[bar()],
         None,
         Some(LiveEdge {
-            now_ms: 2_000,
-            window_ms: 1_000,
             reference_ms: 50,
-            on_newest_bar: true,
+            ..LiveEdge::new(2_000, 1_000)
         }),
     )
     .with_full_lane_coverage();
@@ -430,7 +428,6 @@ fn the_current_row_sums_its_whole_top_bucket() {
         &timeline,
         PriceWindow::new(94.into(), 101.into()).unwrap(),
         grouping,
-        10.into(),
     );
     let top = current_rows(&cells)
         .into_iter()
@@ -546,10 +543,8 @@ fn a_static_book_averages_identically_as_the_clock_advances() {
             }],
             None,
             Some(LiveEdge {
-                now_ms,
-                window_ms: 60_000,
                 reference_ms: 50,
-                on_newest_bar: true,
+                ..LiveEdge::new(now_ms, 60_000)
             }),
         )
         .with_full_lane_coverage();
@@ -559,7 +554,6 @@ fn a_static_book_averages_identically_as_the_clock_advances() {
             &timeline,
             PriceWindow::new(94.into(), 103.into()).unwrap(),
             grouping,
-            40.into(),
         );
         let mut averaged: Vec<_> = cells
             .iter()
@@ -611,18 +605,15 @@ fn an_unchanged_book_is_read_once() {
         &[bar()],
         None,
         Some(LiveEdge {
-            now_ms: 1_100,
-            window_ms: 1_000,
             reference_ms: 50,
-            on_newest_bar: true,
+            ..LiveEdge::new(1_100, 1_000)
         }),
     )
     .with_full_lane_coverage();
     let grouping = EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, 8.into());
     let wide = PriceWindow::new(94.into(), 102.into()).unwrap();
     let lane = |history: &LiquidityHistory, fold: &mut LaneFold, prices| {
-        let (cells, _, _) =
-            project_lane_heat_folded(history, &timeline, prices, grouping, 130.into(), fold);
+        let (cells, _, _) = project_lane_heat_scaled(history, &timeline, prices, grouping, fold);
         cells
             .into_iter()
             .filter(|cell| cell.current_book)
@@ -652,4 +643,160 @@ fn an_unchanged_book_is_read_once() {
             .iter()
             .any(|(bucket, _)| *bucket == Decimal::from(95))
     );
+}
+
+/// The averaged lane slides with the clock: a level that only rested keeps
+/// the colour of the scale in force when it began, however far its window's
+/// start has moved past a change of the scale, and a lane folded once and
+/// kept colours as one folded afresh from the window's start. Rows are the
+/// lane, averaged or exact, and the grouping: native, and two levels a row,
+/// where a wall that left dates the row by the level still standing.
+#[test]
+fn a_sliding_lane_never_recolours_a_level_that_only_rested() {
+    use crate::history::fixtures::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
+    // Forty seconds on, twenty bid levels hold sixteen times their size and
+    // leave twenty seconds later; the first is odd, so two rows of two
+    // levels hold a wall and a level that stays. The book ticks every second.
+    let walls = |times: u32| -> Vec<BookLevel> {
+        (21..41)
+            .map(|index| {
+                level(
+                    WIN_TOUCH - 5 * index as i64,
+                    i64::from(WIN_BIDS[index] * times),
+                )
+            })
+            .collect()
+    };
+    let book = |averaging: bool| {
+        let mut config = crate::HeatmapConfig {
+            enabled: true,
+            price_grouping: 5.into(),
+            ..crate::HeatmapConfig::default()
+        };
+        config.live_lane.depth_time_averaging = averaging;
+        let mut history = LiquidityHistory::new(config);
+        history
+            .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
+            .unwrap();
+        for (id, at_ms) in (2_u64..).zip((40_000..=100_000).step_by(1_000)) {
+            let bids = match at_ms {
+                40_000 => walls(16),
+                60_000 => walls(0),
+                _ => vec![],
+            };
+            history
+                .apply_delta(at_ms, &BookDelta::new(id, id, bids, vec![]))
+                .unwrap();
+        }
+        history
+    };
+    let history = book(true);
+    let before = history.heat_scale_at(0).unwrap();
+    assert_ne!(
+        history.heat_scale_at(100_000),
+        Some(before),
+        "the walls move the scale"
+    );
+    let walled =
+        |price: Decimal| (21..41).any(|index| price == Decimal::from(WIN_TOUCH - 5 * index));
+    for (rows, averaging, multiple) in [
+        ("averaged native", true, 1),
+        ("averaged two levels", true, 2),
+        ("exact native", false, 1),
+        ("exact two levels", false, 2),
+    ] {
+        let history = book(averaging);
+        let grouping =
+            EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), 5.into(), 800.into());
+        let mut kept = LaneFold::default();
+        for now_ms in (50_000..=100_000).step_by(2_500) {
+            let timeline = BarTimeline::from_bars(
+                0,
+                &[quantick_engine::Bar {
+                    open_time: 0,
+                    close_time: 100_000,
+                    ..bar()
+                }],
+                None,
+                Some(LiveEdge {
+                    reference_ms: 50,
+                    ..LiveEdge::new(now_ms, 30_000)
+                }),
+            )
+            .with_full_lane_coverage();
+            let lane = |fold: &mut LaneFold| {
+                project_lane_heat_scaled(
+                    &history,
+                    &timeline,
+                    PriceWindow::new(99_600.into(), 100_400.into()).unwrap(),
+                    grouping,
+                    fold,
+                )
+                .0
+            };
+            let cells = lane(&mut kept);
+            assert_eq!(
+                cells,
+                lane(&mut LaneFold::default()),
+                "{rows} {now_ms}: refolded"
+            );
+            assert!(
+                !cells.is_empty(),
+                "{rows} {now_ms}: the lane shows the book"
+            );
+            if multiple > 1 {
+                continue;
+            }
+            for cell in cells.iter().filter(|cell| {
+                !cell.current_book && !(cell.side == BookSide::Bid && walled(cell.price_bucket))
+            }) {
+                let peak = rust_decimal::prelude::ToPrimitive::to_f64(&cell.quantity).unwrap();
+                assert_eq!(
+                    cell.intensity,
+                    before.intensity(peak),
+                    "{now_ms}: {cell:?} recoloured by the sliding window"
+                );
+            }
+        }
+    }
+}
+
+/// Past the cap, a kept lane places over another price window what a fresh
+/// lane does.
+#[test]
+fn a_capped_lane_places_its_runs_again_when_their_rows_or_colour_move() {
+    let history = fixture();
+    let timeline = BarTimeline::from_bars(
+        0,
+        &[bar()],
+        None,
+        Some(LiveEdge {
+            reference_ms: 50,
+            ..LiveEdge::new(2_000, 1_000)
+        }),
+    )
+    .with_full_lane_coverage();
+    let grouping = EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, 8.into());
+    let lane = |fold: &mut LaneFold, low: i64| {
+        let prices = PriceWindow::new(low.into(), 102.into()).unwrap();
+        project_lane_heat_scaled(&history, &timeline, prices, grouping, fold)
+    };
+    let first = 94;
+    for (case, next) in [("the same pass", first), ("another price window", 98)] {
+        let mut kept = LaneFold::default();
+        let before = lane(&mut kept, first);
+        let (cells, dropped, _) = lane(&mut kept, next);
+        assert!(dropped > 0, "{case}: the lane is past its cap");
+        let (fresh, fresh_dropped, _) = lane(&mut LaneFold::default(), next);
+        assert_eq!(
+            (&cells, dropped),
+            (&fresh, fresh_dropped),
+            "{case}: the kept fold places what a fresh one does"
+        );
+        assert_eq!(
+            cells == before.0,
+            next == first,
+            "{case}: whether the bands moved"
+        );
+    }
 }

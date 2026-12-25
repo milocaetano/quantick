@@ -53,7 +53,8 @@
 //! and the first that would benefit from the journal-driven change counters
 //! that replace it.
 
-use quantick_control_host::wire::{AvailabilitySnapshot, PaneSideDto};
+use quantick_control::annotation::PaneSideDto;
+use quantick_control::wire::{AvailabilitySnapshot, available, unavailable};
 
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 
@@ -327,7 +328,7 @@ pub fn pane_header_controls(
             id: tab_owner_id.clone(),
         },
         selected: false,
-        availability: quantick_control_host::wire::available(),
+        availability: quantick_control::wire::available(),
         bounds: None,
         bounds_availability: no_bounds.clone(),
         capability_id: Some(capability_id.to_owned()),
@@ -349,4 +350,56 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
         "observer-scene-read-input-v1.schema.json",
         schema::<SceneReadInput>(),
     )]
+}
+
+/// One control's row in the scene: its label, role, whether it is selected,
+/// why it cannot be operated, the call that operates it, and what its tooltip
+/// says where it says more than its label.
+pub type SceneRow = (
+    &'static str,
+    SceneRoleDto,
+    bool,
+    Option<&'static str>,
+    &'static str,
+    Option<&'static str>,
+);
+
+/// What a toolbar control drawn elsewhere says of itself in the scene.
+pub struct SceneParts<'a> {
+    /// Its id under the toolbar owner's.
+    pub id: String,
+    pub label: &'a str,
+    pub description: Option<String>,
+    pub selected: bool,
+    /// Why a press would do nothing now, as a stable code; `None` while it
+    /// would.
+    pub unavailable: Option<&'static str>,
+    /// The call that does what a press does.
+    pub capability: Option<&'static str>,
+}
+
+impl SceneParts<'_> {
+    /// The control as the scene lists it under the toolbar owner `owner`, at
+    /// `bounds` when its rectangle is reportable: unavailable with its reason
+    /// while a press would do nothing.
+    pub fn control(self, owner: &str, bounds: Option<SceneBoundsSnapshot>) -> SceneControlSnapshot {
+        SceneControlSnapshot {
+            control_id: format!("{owner}.{}", self.id),
+            label: self.label.to_owned(),
+            description: self.description,
+            role: SceneRoleDto::Action,
+            owner: SceneOwnerSnapshot {
+                kind: SceneOwnerKindDto::Toolbar,
+                id: owner.to_owned(),
+            },
+            selected: self.selected,
+            availability: self.unavailable.map_or_else(available, unavailable),
+            bounds_availability: match bounds {
+                Some(_) => available(),
+                None => unavailable("the_control_rectangle_is_not_reportable"),
+            },
+            bounds,
+            capability_id: self.capability.map(str::to_owned),
+        }
+    }
 }

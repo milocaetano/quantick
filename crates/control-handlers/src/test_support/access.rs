@@ -1,7 +1,7 @@
 use super::FAKE_NOW_UNIX_MS;
 use crate::JournalAccess;
-use crate::notify::NotifyAccess;
-use quantick_control::wire::{ActorContext, ActorKind, WireU64};
+use quantick_control::envelope::{ActorContext, ActorKind};
+use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
 use std::time::Duration;
 
@@ -45,17 +45,11 @@ impl JournalAccess for FakeAccess {
             .as_ref()
             .map(|(kind, client)| (*kind, client.as_str()))
     }
-}
-
-impl NotifyAccess for FakeAccess {
     fn allow_notification(&mut self, _actor: &ActorContext) -> Result<(), Duration> {
         if self.budget == 0 {
             return Err(self.retry_after);
         }
         self.budget -= 1;
         Ok(())
-    }
-    fn record_event(&mut self, event: NewEvent) {
-        self.events.push(event);
     }
 }

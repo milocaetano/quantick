@@ -1,17 +1,14 @@
 //! A candle folded as a range must equal the same candle folded as rows.
 //! Oracle: `BarFootprint::approximated` writes the spread row by row and [`VolumeProfile::merge`]
 //! folds it, against [`ProfileFold`]. Fixtures are deterministic, written out here, not random.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::str::FromStr as _;
+use quantick_engine::test_support::dec;
 
 use quantick_engine::{
     Bar, BarFootprint, DEFAULT_LEVEL_CAP, FootprintBuilder, ProfileFold, Side, Trade, VolumeProfile,
 };
 use rust_decimal::Decimal;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
 
 /// A venue candle: no tape behind it, only the summary a kline reports.
 fn candle(i: i64, low: &str, high: &str, close: &str, buy: &str, sell: &str, trades: u64) -> Bar {

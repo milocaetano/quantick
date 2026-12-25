@@ -3,8 +3,7 @@
 //!
 //! `CLAUDE.md`'s *Operable without a hand* says no capability ships reachable
 //! by mouse alone. The control plane answers half of that: its capabilities,
-//! generated into `docs/control-plane/capability-inventory.md` and guarded
-//! against drift. The other half had no answer at all. Nothing enumerated the
+//! listed by the registry and its capability inventory. The other half had no answer at all. Nothing enumerated the
 //! behaviours a *trader* can reach, so nothing could say which of them an
 //! operator cannot. One gesture — deleting a layout tab — carried a written
 //! exclusion beside its capability, in `crate::control::layout` where
@@ -14,11 +13,10 @@
 //!
 //! This module is that enumeration.
 //! `quantick_control_handlers::ui_behaviour_matrix::UI_BEHAVIOURS` holds one row
-//! per behaviour: what the trader does, where it is reachable, and either the
+//! per behaviour: what the trader does, and either the
 //! capability identifiers that perform it or a classified exclusion with its
-//! reason. `docs/control-plane/ui-behaviour-matrix.md` is that table rendered,
-//! by `quantick-app --dump-ui-behaviour-matrix`, the way the capability
-//! inventory is rendered from the registry beside it.
+//! reason. `quantick-app --dump-ui-behaviour-matrix` renders that table on
+//! demand, the way the capability inventory is rendered from the registry.
 //!
 //! # Why a table and not a scan
 //!
@@ -83,12 +81,9 @@ pub struct UiBehaviour {
     /// What the trader does, in one line, in their words rather than the
     /// code's.
     pub title: &'static str,
-    /// Where it is reachable in the interface — every door, because a
-    /// behaviour with three doors and no capability is still one gap, and a
-    /// reader needs to know where to look.
-    pub reach: &'static str,
-    /// The registry entries this row claims. Every entry the interface
-    /// registers must be claimed exactly once; see `drift`.
+    /// The registry entries this row claims; empty for a gesture no registry
+    /// stands behind. Every entry the interface registers must be claimed
+    /// exactly once; see `drift`.
     pub keys: &'static [(Source, &'static str)],
     /// The capabilities that perform it, or the recorded exclusion.
     pub mapping: Mapping,
@@ -135,23 +130,12 @@ pub enum Source {
     MenuEntry,
     /// A `harness::ScriptedMenu` token.
     ScriptedMenu,
-    /// No registry stands behind it — a gesture drawn straight onto a pane, or
-    /// a field inside a panel. Its key is the reason why, not an entry to look
-    /// up, and it is exempt from the walk in both directions.
-    ///
-    /// A row *declares* this rather than being inferred from carrying no keys.
-    /// Inferring it made a forgotten key indistinguishable from a deliberate
-    /// gesture, and the generated document then told its reader that a row
-    /// nothing registers is one nothing *can* register — on no better evidence
-    /// than an empty list. A row with neither is now
-    /// [`Drift::Unclassified`](Drift).
-    Authored,
 }
 
 impl Source {
     /// Every source, so the matrix can list the sources it walks without a
     /// second list going stale beside this one.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 13] = [
         Self::ToolbarAction,
         Self::StripAction,
         Self::TabAction,
@@ -165,7 +149,6 @@ impl Source {
         Self::Hotkey,
         Self::MenuEntry,
         Self::ScriptedMenu,
-        Self::Authored,
     ];
 
     /// The name the matrix and every drift message use.
@@ -184,14 +167,7 @@ impl Source {
             Self::Hotkey => "hotkey",
             Self::MenuEntry => "menu_entry",
             Self::ScriptedMenu => "scripted_menu",
-            Self::Authored => "authored",
         }
-    }
-
-    /// Whether `sources::registered` enumerates this source. `Authored` is
-    /// the only one it does not: its key is a reason, not an entry.
-    pub fn is_walked(self) -> bool {
-        !matches!(self, Self::Authored)
     }
 }
 
@@ -307,18 +283,6 @@ pub enum Drift {
         /// The identifier used twice.
         id: &'static str,
     },
-    /// A row says nothing about where it comes from: no registry entry, and no
-    /// `Source::Authored` declaration saying there is none to name.
-    ///
-    /// Silent before this existed. The matrix counted such a row among the
-    /// gestures no registry stands behind — which is also exactly what a
-    /// *forgotten* key looks like from the outside, so the document described
-    /// a row to its reader as a gesture on no better evidence than an empty
-    /// list.
-    Unclassified {
-        /// The row.
-        behaviour: &'static str,
-    },
     /// An entry `NOT_A_BEHAVIOUR` excuses that the interface no longer
     /// registers. Its own variant rather than an `Orphan` with a placeholder
     /// row id, because the message has to send the reader to the excuse list
@@ -396,11 +360,6 @@ impl Drift {
                 "`{}` entry `{key}` is claimed by behaviour `{behaviour}` and also listed in `NOT_A_BEHAVIOUR`. Drop whichever of the two is wrong",
                 source.as_str()
             ),
-            Self::Unclassified { behaviour } => format!(
-                "behaviour `{behaviour}` claims no registry entry and does not declare \
-                 `Source::Authored` either, so nothing says where it is reachable from. Give it \
-                 the entry it claims, or an `authored` key saying why there is none"
-            ),
         }
     }
 }
@@ -426,17 +385,7 @@ pub fn drift(
         if !seen_ids.insert(behaviour.id) {
             findings.push(Drift::DuplicateBehaviour { id: behaviour.id });
         }
-        if behaviour.keys.is_empty() {
-            findings.push(Drift::Unclassified {
-                behaviour: behaviour.id,
-            });
-        }
         for (source, key) in behaviour.keys {
-            // An `authored` key is a reason, not an entry: nothing registers
-            // it, so no walk claims it and no walk orphans it.
-            if *source == Source::Authored {
-                continue;
-            }
             if let Some(previous) = claims.insert((*source, key), behaviour.id) {
                 findings.push(Drift::DuplicateClaim {
                     source: *source,
@@ -504,57 +453,6 @@ pub fn drift(
     }
 
     findings
-}
-
-/// Why the capability inventory could not be read.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum InventoryError {
-    /// The crate does not sit where the workspace root is found from.
-    #[error("crates/operability sits two levels below the workspace root")]
-    Layout,
-    /// The inventory file cannot be read.
-    #[error("cannot read {path}: {reason}")]
-    Unreadable {
-        /// The inventory path.
-        path: String,
-        /// The operating system's reason.
-        reason: String,
-    },
-    /// The file holds no capability row; the path.
-    #[error("{0} carries no capability rows; the parse is broken, not the inventory")]
-    Empty(String),
-}
-
-/// The capability identifiers the application registers.
-///
-/// Read out of `docs/control-plane/capability-inventory.md`, which is not a
-/// second opinion: that file is generated from the live registry by
-/// `control::inventory`, and a test there compares the committed copy against
-/// the generator byte for byte on every run. So a stale inventory fails its
-/// own guard before it can mislead this one, and the alternative — widening
-/// `control`'s private modules so this one can build a second
-/// `ObserverContract` — would buy nothing and cost the encapsulation the
-/// control plane keeps on purpose.
-pub fn registered_capability_ids() -> Result<BTreeSet<String>, InventoryError> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(std::path::Path::parent)
-        .ok_or(InventoryError::Layout)?
-        .join("docs/control-plane/capability-inventory.md");
-    let inventory = std::fs::read_to_string(&path).map_err(|error| InventoryError::Unreadable {
-        path: path.display().to_string(),
-        reason: error.to_string(),
-    })?;
-    let ids: BTreeSet<String> = inventory
-        .lines()
-        .filter_map(|line| line.strip_prefix("| `"))
-        .filter_map(|line| line.split_once('`'))
-        .map(|(id, _)| id.to_owned())
-        .collect();
-    if ids.is_empty() {
-        return Err(InventoryError::Empty(path.display().to_string()));
-    }
-    Ok(ids)
 }
 
 #[cfg(test)]

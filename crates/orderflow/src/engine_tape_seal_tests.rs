@@ -98,6 +98,8 @@ struct Run {
     widest_tape: usize,
     /// Frames that carried their pending prints beside the published tape.
     overlaid: usize,
+    /// What the application's worker did with its native tape, pass by pass.
+    rebuilds: crate::rebuild_cause::RebuildRecord,
 }
 
 /// Play `prints` through the worker, the pending tape and two painters: the
@@ -117,6 +119,13 @@ fn play_zooming(
     let mut config = first.clone();
     let mut worker = BookEngine::new("WINV26");
     worker.apply_visual_config(config.clone());
+    // The application's worker: it leaves the sealed tape's marks unbuilt.
+    // `worker` keeps them, for the complete path to draw from.
+    let mut leaving = BookEngine::new("WINV26");
+    leaving.view.leaves_tape_marks = true;
+    leaving.apply_visual_config(config.clone());
+    let mut left: Option<Arc<VisibleOrderflow>> = None;
+    let mut unbuilt = 0;
     let mut pending = PendingTape::default();
     let mut bars = TickBarBuilder::new(200);
     let mut closed: Vec<Bar> = Vec::new();
@@ -125,10 +134,13 @@ fn play_zooming(
     let mut sealed = TapeDotMemory::default();
     let mut complete = TapeDotMemory::default();
     let started = std::time::Instant::now();
+    let mut cadences = crate::book_worker::SettledCadence::default();
+    let mut leaving_cadence = crate::book_worker::SettledCadence::default();
     let mut run = Run {
         reconciled: Vec::new(),
         widest_tape: 0,
         overlaid: 0,
+        rebuilds: crate::rebuild_cause::RebuildRecord::default(),
     };
     let newest = prints.iter().map(|trade| trade.timestamp_ms).max().unwrap();
     let mut next = 0;
@@ -138,6 +150,7 @@ fn play_zooming(
         for (_, next_config) in changes.iter().filter(|(at, _)| *at == frame_index) {
             config = next_config.clone();
             worker.apply_visual_config(config.clone());
+            leaving.apply_visual_config(config.clone());
             sealed.clear();
             complete.clear();
         }
@@ -152,6 +165,7 @@ fn play_zooming(
         let request = ProjectionRequest {
             timeline_revision: next as u64,
             first_bar_index: closed.len().saturating_sub(40),
+            zoom_slots: 0,
             closed: closed[closed.len().saturating_sub(40)..].to_vec(),
             partial: bars.partial().cloned(),
             lane: true,
@@ -173,23 +187,42 @@ fn play_zooming(
             let through = queued.last().map(|(ordinal, _)| *ordinal).unwrap();
             for (_, trade) in queued.drain(..) {
                 worker.record_trade(&trade);
+                leaving.record_trade(&trade);
             }
             let at = started + std::time::Duration::from_millis(frame_index as u64 * 16);
-            published = worker.project_at(&request, at);
+            published = cadences.project(&mut worker, &request, at, || at);
+            left = leaving_cadence.project(&mut leaving, &request, at, || at);
+            assert_eq!(
+                left.as_ref().map(|frame| (*frame.projection).clone()),
+                published
+                    .as_ref()
+                    .map(|frame| without_tape_marks(&frame.projection)),
+                "publication at frame {frame_index}"
+            );
+            assert_eq!(
+                leaving.stats.aggressions, worker.stats.aggressions,
+                "the health report counts the marks left unbuilt"
+            );
+            unbuilt += left.as_ref().map_or(0, |frame| {
+                usize::from(frame.projection.unbuilt_live_marks.is_some())
+            });
             pending.acknowledge(through);
         }
-        let frame = if pending.is_empty() {
-            published.clone()
-        } else {
-            VisibleOrderflow::with_pending_overlay(
-                &pending,
-                &config,
-                &request,
-                published.as_deref(),
-            )
-            .map(Arc::new)
+        let complete_frame = |published: &Option<Arc<VisibleOrderflow>>| {
+            if pending.is_empty() {
+                published.clone()
+            } else {
+                VisibleOrderflow::with_pending_overlay(
+                    &pending,
+                    &config,
+                    &request,
+                    published.as_deref(),
+                )
+                .map(Arc::new)
+            }
         };
-        if let Some(frame) = frame {
+        let reference = complete_frame(&published);
+        if let (Some(frame), Some(reference)) = (complete_frame(&left), reference) {
             if let Some(facts) = published
                 .as_ref()
                 .and_then(|frame| frame.projection.tape_facts.as_deref())
@@ -197,7 +230,13 @@ fn play_zooming(
                 run.widest_tape = run.widest_tape.max(facts.clusters.len());
             }
             run.overlaid += usize::from(frame.tape_overlay.is_some());
-            let (actual, expected) = paint(&frame, &config, now_ms, &mut sealed, &mut complete);
+            let (actual, expected) = paint(
+                (&frame, &reference),
+                &config,
+                now_ms,
+                &mut sealed,
+                &mut complete,
+            );
             assert_eq!(
                 actual.marks, expected.marks,
                 "frame {frame_index} at {now_ms}"
@@ -215,7 +254,26 @@ fn play_zooming(
         now_ms += FRAME_MS;
         frame_index += 1;
     }
+    assert!(unbuilt > 0, "the application's worker left a tape unbuilt");
+    run.rebuilds = leaving.rebuilds.clone();
     run
+}
+
+/// The worker's refolds of its native tape, by cause code.
+fn refolds(rebuilds: &crate::rebuild_cause::RebuildRecord) -> Vec<(String, u64)> {
+    (rebuilds.tape_refolded.iter())
+        .map(|(cause, count)| (cause.to_string(), *count))
+        .collect()
+}
+
+/// Only the first pass, with nothing sealed before it, folds the whole tape.
+fn only_the_first_pass_refolds(run: &Run) {
+    assert_eq!(refolds(&run.rebuilds), [("unsealed".to_owned(), 1)]);
+    assert!(
+        run.rebuilds.tape_continued > 100,
+        "{} passes continued",
+        run.rebuilds.tape_continued
+    );
 }
 
 /// What the painter hands the tape projection for one frame.
@@ -265,10 +323,37 @@ fn drawn(style: &OrderflowRenderStyle, projection: &HeatmapProjection) -> Vec<Ag
         .collect()
 }
 
-/// Paint `frame` twice: through the sealed path, and through the complete
-/// marks with no seal to trust, as every frame used to be painted.
+/// The published frame a worker that leaves its sealed tape's marks unbuilt
+/// publishes in `projection`'s place: the tape's marks reduced to what its
+/// readers ask of them.
+fn without_tape_marks(projection: &HeatmapProjection) -> HeatmapProjection {
+    let (tape, candles): (Vec<_>, Vec<_>) = projection
+        .aggressions
+        .iter()
+        .cloned()
+        .partition(|mark| mark.live);
+    let sealed = projection
+        .tape_facts
+        .as_ref()
+        .is_some_and(|facts| facts.seal.is_some());
+    if !sealed {
+        return projection.clone();
+    }
+    HeatmapProjection {
+        aggressions: candles,
+        unbuilt_live_marks: Some(crate::projection::UnbuiltMarks {
+            count: tape.len(),
+            price_range: crate::projection::tape_price_range(&tape),
+        }),
+        ..projection.clone()
+    }
+}
+
+/// Paint `frame` through the sealed path the application runs, and its
+/// `reference` (the same frame with its tape's marks built) through the
+/// complete marks with no seal to trust, as every frame used to be painted.
 fn paint(
-    frame: &VisibleOrderflow,
+    (frame, reference): (&VisibleOrderflow, &VisibleOrderflow),
     config: &HeatmapConfig,
     now_ms: i64,
     sealed: &mut TapeDotMemory,
@@ -292,7 +377,7 @@ fn paint(
         frame.tape_overlay.as_deref(),
     )
     .expect("the sealed painter draws the tape");
-    (actual, paint_complete(frame, config, now_ms, complete))
+    (actual, paint_complete(reference, config, now_ms, complete))
 }
 
 /// Paint `frame` through the complete marks alone: the reference.
@@ -349,6 +434,8 @@ fn a_wide_tape_window_reconciles_no_more_cells_per_frame_than_a_narrow_one() {
         steady(&narrow),
         wide.overlaid
     );
+    only_the_first_pass_refolds(&wide);
+    only_the_first_pass_refolds(&narrow);
     let bound = (PRINTS_PER_SECOND as usize) * 2;
     assert!(
         steady(&wide) <= bound,
@@ -387,6 +474,11 @@ fn zooming_the_tape_out_and_back_draws_what_the_complete_path_draws() {
         "the widest window holds {}",
         run.widest_tape
     );
+    assert_eq!(
+        refolds(&run.rebuilds),
+        [("unsealed".to_owned(), 1), ("lane_start".to_owned(), 4)],
+        "each of the four zooms out reaches before the sealed tape; a zoom in continues it"
+    );
 }
 
 #[test]
@@ -413,6 +505,10 @@ fn a_late_print_rereads_the_sealed_tape_and_draws_what_the_complete_path_draws()
             .any(|cells| *cells > PRINTS_PER_SECOND as usize * 10),
         "the late print sends the painter back over the sealed cells once"
     );
+    assert_eq!(
+        refolds(&run.rebuilds),
+        [("unsealed".to_owned(), 1), ("late_print".to_owned(), 1)]
+    );
 }
 
 #[test]
@@ -422,6 +518,7 @@ fn evictions_inside_the_window_draw_what_the_complete_path_draws() {
     let prints = tape(60, None);
     let run = play(&prints, &config(90_000, 900));
     assert!(run.overlaid > 50);
+    only_the_first_pass_refolds(&run);
 }
 
 /// The worker folds only the prints after its last seal, and its live pass is
@@ -430,8 +527,8 @@ fn evictions_inside_the_window_draw_what_the_complete_path_draws() {
 #[test]
 fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
     use crate::projection::{
-        SealInputs, TapeReuse, VolumeDots, project_live, project_live_after, project_settled,
-        reusable_through, seal_tape,
+        NativeInputs, SealInputs, TapeKey, VolumeDots, project_live, project_live_after,
+        project_settled, reusable_through, seal_tape,
     };
     let mut config = config(40_000, 100_000);
     config.bubbles.min_quantity = 3.0;
@@ -462,36 +559,29 @@ fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
             next += 1;
         }
         let edge = LiveEdge {
-            now_ms,
-            window_ms: config.lane_window_ms(6_000),
             reference_ms: 6_000,
-            on_newest_bar: true,
+            ..LiveEdge::new(now_ms, config.lane_window_ms(6_000))
         };
         let timeline = BarTimeline::from_bars(0, &closed, bars.partial(), Some(edge))
             .with_full_lane_coverage();
         let dots = VolumeDots::resolve(&zoom, &closed, bars.partial());
         let settled = project_settled(&history, &timeline, prices, Some(&dots));
-        let reuse = previous.as_ref().map(|previous| TapeReuse {
-            previous,
-            revision: 0,
-        });
+        let reuse = previous.as_ref();
         let complete = project_live(&history, &timeline, prices, &settled, Some(&dots));
         let live = project_live_after(&history, &timeline, prices, &settled, Some(&dots), reuse);
         assert_eq!(live, complete, "the live pass at {now_ms}");
-        let coverage = Vec::new();
         continued += usize::from(reuse.is_some_and(|reuse| {
-            let live_from_ms = settled.live_from_ms.unwrap_or(i64::MAX);
-            let lane_from_ms = timeline.lane_start_ms();
-            reusable_through(
-                reuse,
-                &history,
-                lane_from_ms,
-                &settled,
-                Some(&dots),
-                &coverage,
-                live_from_ms,
-            )
-            .is_some()
+            let inputs = NativeInputs {
+                history: &history,
+                timeline: &timeline,
+                prices,
+                settled: &settled,
+                dots: &dots,
+                coverage: &[],
+                live_from_ms: settled.live_from_ms.unwrap_or(i64::MAX),
+                lane_from_ms: timeline.lane_start_ms().unwrap_or(i64::MIN),
+            };
+            reusable_through(reuse, &inputs).is_ok()
         }));
         builds += 1;
         let mut facts = live
@@ -503,9 +593,7 @@ fn the_worker_continues_its_sealed_tape_and_builds_the_complete_live_pass() {
             &mut facts,
             previous.as_ref(),
             SealInputs {
-                revision: 0,
-                window_ms: 100,
-                native_width: crate::projection::native_grouping(history.config()).bucket_width,
+                key: TapeKey::of(&history, 100),
                 seal_from_ms: history.latest_ms(),
                 lane_from_ms: timeline.lane_start_ms(),
                 recorded: history.counters().aggressions_recorded,
@@ -545,6 +633,7 @@ fn grid_request(bars: &TickBarBuilder, closed: &[Bar], now_ms: i64) -> Projectio
     ProjectionRequest {
         timeline_revision: closed.len() as u64,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed: closed.to_vec(),
         partial: bars.partial().cloned(),
         lane: true,
@@ -574,7 +663,6 @@ fn tape_across_a_grid_change(sealed_first: bool) -> (Option<TapeFacts>, TapeFact
     let prints = quarter_prints();
     let mut bars = TickBarBuilder::new(50);
     let mut closed: Vec<Bar> = Vec::new();
-    let started = std::time::Instant::now();
     let mut first = None;
     for (index, trade) in prints.iter().enumerate() {
         worker.record_trade(trade);
@@ -583,7 +671,10 @@ fn tape_across_a_grid_change(sealed_first: bool) -> (Option<TapeFacts>, TapeFact
         }
         if index == 200 && sealed_first {
             let frame = worker
-                .project_at(&grid_request(&bars, &closed, trade.timestamp_ms), started)
+                .project(
+                    &grid_request(&bars, &closed, trade.timestamp_ms),
+                    SettledAge::Due,
+                )
                 .expect("the first publication");
             first = frame.projection.tape_facts.as_deref().cloned();
         }
@@ -593,10 +684,7 @@ fn tape_across_a_grid_change(sealed_first: bool) -> (Option<TapeFacts>, TapeFact
     }
     let now_ms = prints.last().expect("prints").timestamp_ms;
     let last = worker
-        .project_at(
-            &grid_request(&bars, &closed, now_ms),
-            started + std::time::Duration::from_secs(10),
-        )
+        .project(&grid_request(&bars, &closed, now_ms), SettledAge::Due)
         .expect("the last publication");
     let facts = last.projection.tape_facts.as_deref().cloned();
     (first, facts.expect("the last publication has a tape"))
@@ -653,23 +741,19 @@ fn a_grid_change_after_a_sealed_publication_folds_the_whole_tape_again() {
 /// publications share holds none of them.
 #[test]
 fn a_seal_on_another_native_grid_starts_a_new_lineage() {
-    use crate::projection::{SealInputs, seal_tape};
+    use crate::projection::{SealInputs, TapeKey, seal_tape};
     let inputs = |native_width: Decimal| SealInputs {
-        revision: 0,
-        window_ms: 100,
-        native_width,
+        key: TapeKey {
+            history: 0,
+            fold: Arc::new(HeatmapConfig::default().tape_fold()),
+            window_ms: 100,
+            native_width,
+        },
         seal_from_ms: Some(5_000),
         lane_from_ms: Some(0),
         recorded: 0,
     };
-    let empty = TapeFacts {
-        clusters: Vec::new(),
-        evicted_through_ms: None,
-        floored_quantity: Decimal::ZERO,
-        opening_bursts: Vec::new(),
-        floor: Decimal::ZERO,
-        seal: None,
-    };
+    let empty = TapeFacts::default();
     let cent = Decimal::new(1, 2);
     let mut previous = empty.clone();
     seal_tape(&mut previous, None, inputs(cent));
@@ -683,7 +767,7 @@ fn a_seal_on_another_native_grid_starts_a_new_lineage() {
         "a new grid is a new lineage"
     );
     assert_eq!(
-        regridded.seal.as_ref().map(|seal| seal.native_width),
+        regridded.seal.as_ref().map(|seal| seal.key.native_width),
         Some(Decimal::ONE)
     );
 }

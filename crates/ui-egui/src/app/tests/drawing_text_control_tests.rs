@@ -18,7 +18,7 @@ fn text_repeat_requires_authority_and_key_and_replays_once() {
     run_frame(&mut app, &ctx);
     let pane = &mut app.active_tab_mut().flow_pane;
     pane.drawings.place(
-        crate::drawings::DrawingTool::by_id("text").unwrap(),
+        quantick_drawings::DrawingTool::by_id("text").unwrap(),
         ChartPoint::at(1.0, 100.0),
     );
     let input = json!({ "source": target(&app), "anchor": newest_anchor(&app) });

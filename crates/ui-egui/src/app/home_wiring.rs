@@ -5,26 +5,14 @@
 //! could mistake for the screen.
 
 use eframe::egui;
-use quantick_workspace::arrangement::strip::{MarketShown, StripSurface, TabKeys};
+use quantick_shell_runtime::arrangement_adapter::market_shown;
+use quantick_workspace::arrangement::strip::{StripSurface, TabKeys};
 
-use super::ArrangementHost;
 use super::menu_bar::{
     CLOSE_TAB_SHORTCUT, HOME_ALT_SHORTCUT, HOME_SHORTCUT, NEW_TAB_SHORTCUT, NEXT_TAB_SHORTCUT,
     PREVIOUS_TAB_SHORTCUT,
 };
-
-pub(super) fn market_shown(tabs: &ArrangementHost) -> MarketShown<'_> {
-    let tab = &tabs[tabs.active_index()];
-    MarketShown {
-        tab_id: tabs.active_id(),
-        label: tab.core.chip_label(),
-        replaying: tab.link.replay.is_some(),
-    }
-}
-
-pub(super) fn show_home(tabs: &ArrangementHost, surface: &mut StripSurface) {
-    surface.show_home(market_shown(tabs));
-}
+use super::{ArrangementHost, GatewayPort as _};
 
 /// Leave Home if a route outside the strip changed the active market.
 pub(super) fn observe_market(tabs: &ArrangementHost, surface: &mut StripSurface) {

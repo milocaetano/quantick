@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use quantick_engine::Trade;
+use quantick_engine::civil::days_from_civil;
 
 use crate::context::{self, ContextSeries};
-use crate::format::{self, CivilTime, FileHeader, FormatError, ParseOptions, Quote, UtcOffset};
+use crate::format::{self, FileHeader, FormatError, ParseOptions, Quote, UtcOffset};
 
 /// The calendar day a session file covers, taken from its file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,17 +45,11 @@ impl SessionDate {
     /// two days are taken, so the broker's clock cancels out.
     #[must_use]
     pub fn epoch_day(self) -> i64 {
-        CivilTime {
-            year: i64::from(self.year),
-            month: self.month,
-            day: self.day,
-            hour: 0,
-            minute: 0,
-            second: 0,
-            milli: 0,
-        }
-        .epoch_millis(UtcOffset::UTC)
-        .div_euclid(86_400_000)
+        days_from_civil(
+            i64::from(self.year),
+            i64::from(self.month),
+            i64::from(self.day),
+        )
     }
 }
 

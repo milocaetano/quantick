@@ -14,9 +14,9 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use quantick_control::{
+    envelope::ResponseEnvelope,
     error::{ControlError, codes},
-    id::{ErrorCode, IdempotencyKey, InstanceId, static_id},
-    wire::ResponseEnvelope,
+    id::{IdempotencyKey, InstanceId},
 };
 use quantick_control_local::{
     client::{ConnectOptions, LiveInstances, LocalClient, discover, discover_in},
@@ -228,8 +228,8 @@ impl ControlLink for LocalLink {
     ) -> Result<ResponseEnvelope, ControlError> {
         let id = self.connection(instance)?;
         let Some(client) = self.clients.get_mut(&id) else {
-            return Err(ControlError::new(
-                static_id(ErrorCode::new(codes::INSTANCE_GONE)),
+            return Err(ControlError::known(
+                codes::INSTANCE_GONE,
                 "the selected instance connection is no longer held",
                 true,
             ));
@@ -277,8 +277,8 @@ impl ControlLink for LocalLink {
 /// A discovery failure is reported as the instance being unreachable: the
 /// effect for the caller is the same, and the message says why.
 fn discovery_failed(error: DiscoveryError) -> ControlError {
-    let mut control = ControlError::new(
-        static_id(ErrorCode::new(codes::INSTANCE_GONE)),
+    let mut control = ControlError::known(
+        codes::INSTANCE_GONE,
         format!("instance discovery failed: {error}"),
         true,
     );

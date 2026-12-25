@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use std::collections::BTreeSet;
 
@@ -26,16 +28,7 @@ fn walk(
 }
 
 #[test]
-fn the_cell_menu_ends_on_new_and_manage_and_holds_no_delete() {
-    assert_eq!(
-        CELL_MENU_ROWS,
-        [
-            RowId::WorkspaceSaveAsNew,
-            RowId::WorkspaceRename,
-            RowId::WorkspaceNew,
-            RowId::ManageWorkspaces,
-        ]
-    );
+fn the_window_menu_puts_manage_right_after_new() {
     let manage = row_of(RowId::ManageWorkspaces);
     assert_eq!(
         (manage.label, manage.behaviour),
@@ -59,13 +52,6 @@ fn the_cell_menu_ends_on_new_and_manage_and_holds_no_delete() {
         (new.label, new.behaviour),
         ("New workspace\u{2026}", "workspace.new")
     );
-    let (_, workspace) = submenu(SubmenuId::Workspace);
-    for id in CELL_MENU_ROWS {
-        assert!(
-            workspace.contains(&Item::Row(*id)),
-            "the window menu's Workspace lists {id:?} too"
-        );
-    }
 }
 
 #[test]
@@ -251,22 +237,53 @@ fn a_panel_row_reads_selected_while_the_open_panel_shows_its_section() {
     let l2 = PanelSection::L2;
     assert!(!panel_row_selected(&panel, &folds, "BTCUSDT", l2), "closed");
     panel.open_on(Some(l2));
+    panel.take_request("BTCUSDT", &mut folds);
     assert!(panel_row_selected(&panel, &folds, "BTCUSDT", l2));
-    folds.set("BTCUSDT", l2, false);
-    assert!(!panel_row_selected(&panel, &folds, "BTCUSDT", l2), "folded");
-    assert!(panel_row_selected(
-        &panel,
-        &folds,
-        "BTCUSDT",
-        PanelSection::Bubbles
-    ));
+    let bubbles = PanelSection::Bubbles;
+    assert!(!panel_row_selected(&panel, &folds, "BTCUSDT", bubbles));
     assert!(
-        panel_row_selected(&panel, &folds, "ETHUSDT", l2),
+        !panel_row_selected(&panel, &folds, "ETHUSDT", l2),
         "per asset"
     );
+    folds.set("BTCUSDT", l2, false);
+    assert!(!panel_row_selected(&panel, &folds, "BTCUSDT", l2), "folded");
 }
 
 #[test]
 fn exit_is_not_a_row() {
     assert!(ROWS.iter().all(|row| !row.label.contains("Exit")));
+}
+
+/// The question says what the save does, removals first; where it has nothing
+/// to say it names what changed.
+#[test]
+fn the_close_question_says_what_saving_does() {
+    let on = |name: &str, panes: usize| (name.to_owned(), (0..panes).collect::<Vec<_>>());
+    let others = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
+    let head = "This tab changed its layout since Scalp was last saved";
+    for (saving, tail) in [
+        (SaveEffects::default(), " (cvd)."),
+        (
+            SaveEffects {
+                removed: vec![on("CVD", 5)],
+                ..SaveEffects::default()
+            },
+            ". Saving removes CVD from 5 panes.",
+        ),
+        (
+            SaveEffects {
+                closed_panes: 1,
+                opened_panes: 2,
+                removed: vec![on("CVD", 5), on("EMA", 1), on("RSI", 5)],
+                added: vec![on("Force bar", 1)],
+                changed: vec![on("MACD", 2)],
+                other: others(&["timeframe"]),
+            },
+            ". Saving closes 1 pane; removes CVD and RSI from 5 panes, EMA from 1 pane; \
+             opens 2 panes; adds Force bar to 1 pane; changes MACD on 2 panes, timeframe.",
+        ),
+    ] {
+        let body = close_prompt_body("Scalp", &["cvd".to_owned()], &saving, &[]);
+        assert_eq!(body, format!("{head}{tail}"));
+    }
 }

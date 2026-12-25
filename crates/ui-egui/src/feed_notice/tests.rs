@@ -1,7 +1,8 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
-use quantick_feed::FeedNotice;
+use quantick_sources::feed_event::FeedNotice;
 use quantick_sources::notice_report::RollNote;
 use quantick_sources::recovery::Stall;
 
@@ -111,31 +112,29 @@ fn every_popup_offers_both_ways_out() {
         FeedNotice::reconnecting("Hyperliquid disconnected — reconnecting"),
         FeedNotice::attention("MetaTrader does not list WINQ26", "Add it to Market Watch."),
     ];
-    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-            let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(900.0, 600.0));
-            for notice in &notices {
-                for stall in [None, Some(&stall)] {
-                    let Some(report) = report(notice, stall) else {
-                        continue;
-                    };
-                    let geometry = geometry_in(ui.painter(), area, &report);
-                    let (primary, primary_recovery) = geometry.primary;
-                    let (secondary, secondary_recovery) = geometry.secondary;
-                    assert_ne!(
-                        primary_recovery, secondary_recovery,
-                        "two buttons that do the same thing are one button"
-                    );
-                    assert_eq!(primary_recovery, report.primary);
-                    assert!(
-                        geometry.popup.contains_rect(primary)
-                            && geometry.popup.contains_rect(secondary),
-                        "a button outside its own popup cannot be pressed"
-                    );
-                    assert!(!primary.intersects(secondary), "the buttons overlap");
-                }
+    let _ = ctx.panel_pass(egui::RawInput::default(), |ui| {
+        let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(900.0, 600.0));
+        for notice in &notices {
+            for stall in [None, Some(&stall)] {
+                let Some(report) = report(notice, stall) else {
+                    continue;
+                };
+                let geometry = geometry_in(ui.painter(), area, &report);
+                let (primary, primary_recovery) = geometry.primary;
+                let (secondary, secondary_recovery) = geometry.secondary;
+                assert_ne!(
+                    primary_recovery, secondary_recovery,
+                    "two buttons that do the same thing are one button"
+                );
+                assert_eq!(primary_recovery, report.primary);
+                assert!(
+                    geometry.popup.contains_rect(primary)
+                        && geometry.popup.contains_rect(secondary),
+                    "a button outside its own popup cannot be pressed"
+                );
+                assert!(!primary.intersects(secondary), "the buttons overlap");
             }
-        });
+        }
     });
 }
 
@@ -157,17 +156,14 @@ fn both_surfaces_lay_out_against_a_real_context() {
     ];
     for notice in &notices {
         for _ in 0..2 {
-            let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                    let area =
-                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(900.0, 600.0));
-                    let report = report(notice, None).expect("something to say");
-                    assert_eq!(
-                        popup_at(ui, area, &report),
-                        NoticeAction::None,
-                        "an un-clicked frame asks for nothing"
-                    );
-                });
+            let _ = ctx.panel_pass(egui::RawInput::default(), |ui| {
+                let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(900.0, 600.0));
+                let report = report(notice, None).expect("something to say");
+                assert_eq!(
+                    popup_at(ui, area, &report),
+                    NoticeAction::None,
+                    "an un-clicked frame asks for nothing"
+                );
             });
         }
     }
@@ -192,19 +188,17 @@ fn both_buttons_report_a_real_click() {
         // Frame 1: draw, and capture where the buttons were put.
         let mut target = egui::Rect::NOTHING;
         let mut expected = NoticeAction::None;
-        let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                let action = popup_at(ui, area, &report);
-                assert_eq!(action, NoticeAction::None, "nothing was pressed yet");
-                let geometry = geometry_in(ui.painter(), area, &report);
-                let (rect, recovery) = if secondary {
-                    geometry.secondary
-                } else {
-                    geometry.primary
-                };
-                target = rect;
-                expected = recovery.into();
-            });
+        let _ = ctx.panel_pass(egui::RawInput::default(), |ui| {
+            let action = popup_at(ui, area, &report);
+            assert_eq!(action, NoticeAction::None, "nothing was pressed yet");
+            let geometry = geometry_in(ui.painter(), area, &report);
+            let (rect, recovery) = if secondary {
+                geometry.secondary
+            } else {
+                geometry.primary
+            };
+            target = rect;
+            expected = recovery.into();
         });
         assert!(
             area.contains(target.center()),
@@ -216,26 +210,14 @@ fn both_buttons_report_a_real_click() {
         let input = egui::RawInput {
             events: vec![
                 egui::Event::PointerMoved(click_at),
-                egui::Event::PointerButton {
-                    pos: click_at,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    modifiers: egui::Modifiers::default(),
-                },
-                egui::Event::PointerButton {
-                    pos: click_at,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    modifiers: egui::Modifiers::default(),
-                },
+                pointer_button(click_at, true),
+                pointer_button(click_at, false),
             ],
             ..Default::default()
         };
         let mut action = NoticeAction::None;
-        let _ = ctx.test_pass(input, |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                action = popup_at(ui, area, &report);
-            });
+        let _ = ctx.panel_pass(input, |ui| {
+            action = popup_at(ui, area, &report);
         });
         assert_eq!(
             action,
@@ -338,24 +320,22 @@ fn the_popup_stays_inside_the_chart_it_explains() {
         // And one narrower than the popup wants to be.
         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(240.0, 300.0)),
     ];
-    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-            for chart in charts {
-                for stall in [None, Some(&stall)] {
-                    let report = report(&notice, stall).expect("something to say");
-                    let popup = geometry_in(ui.painter(), chart, &report).popup;
-                    assert!(
-                        chart.contains_rect(popup),
-                        "popup {popup:?} left its chart {chart:?}"
-                    );
-                    let chip = chip_rect(ui.painter(), chart);
-                    assert!(
-                        chart.contains_rect(chip),
-                        "chip {chip:?} left its chart {chart:?}"
-                    );
-                }
+    let _ = ctx.panel_pass(egui::RawInput::default(), |ui| {
+        for chart in charts {
+            for stall in [None, Some(&stall)] {
+                let report = report(&notice, stall).expect("something to say");
+                let popup = geometry_in(ui.painter(), chart, &report).popup;
+                assert!(
+                    chart.contains_rect(popup),
+                    "popup {popup:?} left its chart {chart:?}"
+                );
+                let chip = chip_rect(ui.painter(), chart);
+                assert!(
+                    chart.contains_rect(chip),
+                    "chip {chip:?} left its chart {chart:?}"
+                );
             }
-        });
+        }
     });
 }
 
@@ -365,18 +345,16 @@ fn a_narrow_chart_does_not_overflow_the_popup() {
     let ctx = egui::Context::default();
     let notice = FeedNotice::attention("headline", "step");
     let report = report(&notice, None).expect("a named reason speaks");
-    let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-            let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(200.0, 150.0));
-            assert_eq!(popup_at(ui, area, &report), NoticeAction::None);
-            // The popup is clamped to the chart, and its buttons with it.
-            let geometry = geometry_in(ui.painter(), area, &report);
-            assert!(
-                geometry.secondary.0.right() <= area.right(),
-                "button {:?} is outside the chart",
-                geometry.secondary.0
-            );
-        });
+    let _ = ctx.panel_pass(egui::RawInput::default(), |ui| {
+        let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(200.0, 150.0));
+        assert_eq!(popup_at(ui, area, &report), NoticeAction::None);
+        // The popup is clamped to the chart, and its buttons with it.
+        let geometry = geometry_in(ui.painter(), area, &report);
+        assert!(
+            geometry.secondary.0.right() <= area.right(),
+            "button {:?} is outside the chart",
+            geometry.secondary.0
+        );
     });
 }
 

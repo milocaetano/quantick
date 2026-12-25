@@ -5,10 +5,10 @@
 
 use eframe::egui;
 use quantick_engine::Side;
-use quantick_trading::EntryKind;
+use quantick_paper::EntryKind;
 
 use super::super::{PaperTrading, kind_word, side_word_upper};
-use crate::paper_chrome::{fmt_decimal, points_color, trade_action_ink};
+use crate::paper_chrome::{display_decimal, points_color, trade_action_ink};
 use crate::theme;
 use rust_decimal::Decimal;
 
@@ -69,7 +69,7 @@ fn entry_button(
                 .desk
                 .ticket
                 .quantity_preview()
-                .map_or_else(String::new, fmt_decimal),
+                .map_or_else(String::new, display_decimal),
         ),
     };
     let button = if armed_here {

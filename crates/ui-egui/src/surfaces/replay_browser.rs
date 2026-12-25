@@ -9,12 +9,10 @@ use crate::{
 };
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_feed::ReplayControl;
-use quantick_feed::replay_desk::SessionLoader;
-use quantick_feed::{ReplayOptions, ReplayRequest};
-use quantick_session::feed_state::ReplayView;
+use quantick_feed::{ReplayOptions, ReplayRequest, replay_desk::SessionLoader};
 use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
-use quantick_replay::{clock::SPEEDS, format, library};
+use quantick_replay::{clock::ReplayControl, clock::SPEEDS, format, library};
+use quantick_session::feed_state::ReplayView;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::{
     UpdateSession,
@@ -32,7 +30,7 @@ impl Default for ReplayIo {
         Self {
             loader: SessionLoader::default(),
             picker: DialogSlot::default(),
-            get_data: GetDataPanel::new(crate::paper_home::shelf_dir().as_deref()),
+            get_data: GetDataPanel::new(quantick_shell_runtime::paper_home::shelf_dir().as_deref()),
         }
     }
 }
@@ -197,7 +195,7 @@ pub(crate) trait ReplayBrowserExt {
     fn open_browser(&mut self);
     fn day_before(&self) -> bool;
     fn is_loading(&self) -> bool;
-    fn download_provider(&self) -> crate::config::ProviderKind;
+    fn download_provider(&self) -> quantick_stores::config::ProviderKind;
     fn take_folder_change(&mut self) -> Option<Option<String>>;
     fn take_day_before_change(&mut self) -> Option<bool>;
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>);
@@ -207,7 +205,11 @@ pub(crate) trait ReplayBrowserExt {
 impl ReplayBrowserExt for ReplayBrowser {
     fn initialize(&mut self, stored: Option<&str>, day_before: Option<bool>) {
         self.dispatch(Intent::Initialize {
-            folder: crate::replay_home::resolve(stored),
+            // `QUANTICK_REPLAY_DIR`, read by the launch root.
+            folder: quantick_shell_runtime::replay_home::resolve(
+                quantick_shell_runtime::operator_home::operator_paths().replay_dir.as_deref(),
+                stored,
+            ),
             stored: stored.map(str::to_owned),
             day_before,
         });
@@ -252,7 +254,7 @@ impl ReplayBrowserExt for ReplayBrowser {
     fn is_loading(&self) -> bool {
         self.model_state.loading.is_some()
     }
-    fn download_provider(&self) -> crate::config::ProviderKind {
+    fn download_provider(&self) -> quantick_stores::config::ProviderKind {
         self.view.io.get_data.provider()
     }
     fn take_folder_change(&mut self) -> Option<Option<String>> {
@@ -803,7 +805,8 @@ impl View {
             let (layer, id) = (ui.layer_id(), ui.scope_id().with("scrub_time"));
             let time = link.clock_text(self.scrub);
             let anchor = egui::PopupAnchor::Pointer;
-            egui::Tooltip::always_open(ctx.clone(), layer, id, anchor).show(|ui| ui.monospace(time));
+            egui::Tooltip::always_open(ctx.clone(), layer, id, anchor)
+                .show(|ui| ui.monospace(time));
         }
         action
     }

@@ -3,13 +3,16 @@
 //! change to the live frame beside it.
 use super::*;
 use crate::projection::{
-    AggressionPrimitive, DotSizing, PastTape, PastTapeMemory, TapeDotGeometry, TapeDotView,
-    past_block_ms,
+    AggressionPrimitive, DotSizing, PastTape, TapeDotFrame, TapeDotGeometry, TapeDotMemory,
+    TapeDotView, TapeSource, past_block_ms,
 };
 use quantick_engine::{Side, Trade};
 
 #[path = "engine_past_stable_tests.rs"]
 mod stable_tests;
+
+#[path = "engine_sealed_bubble_tests.rs"]
+mod sealed_bubble_tests;
 
 const WINDOW_MS: i64 = 30_000;
 const DOT_MS: i64 = 100;
@@ -38,6 +41,11 @@ fn tape() -> Vec<Trade> {
 }
 
 fn engine(trades: &[Trade]) -> BookEngine {
+    engine_with(trades, true)
+}
+
+/// The native tape over `trades`: with volume dots, or tape only without.
+fn engine_with(trades: &[Trade], volume_dots: bool) -> BookEngine {
     let mut engine = BookEngine::new("WINV26");
     engine.apply_visual_config(HeatmapConfig {
         show_aggressions: true,
@@ -45,12 +53,13 @@ fn engine(trades: &[Trade]) -> BookEngine {
             enabled: true,
             show_depth: false,
             show_aggressions: true,
-            native_tape: true,
+            native_tape: volume_dots,
+            tape_only: !volume_dots,
             window: crate::LaneWindow::Fixed { ms: WINDOW_MS },
             ..Default::default()
         },
         volume_dots: crate::config::VolumeDotStyle {
-            enabled: true,
+            enabled: volume_dots,
             ..Default::default()
         },
         ..Default::default()
@@ -72,6 +81,7 @@ fn request(trades: &[Trade]) -> ProjectionRequest {
     ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed: Vec::new(),
         partial: Some(bar),
         lane: true,
@@ -95,7 +105,7 @@ fn past_tape(trades: &[Trade], end_ms: i64) -> Arc<PastTape> {
     let mut engine = engine(trades);
     engine.set_tape_end(Some(end_ms));
     engine
-        .project_at(&request(trades), Instant::now())
+        .project(&request(trades), SettledAge::Due)
         .expect("the tape projects");
     engine
         .published()
@@ -129,22 +139,31 @@ fn view(end_ms: i64, tape: &PastTape) -> TapeDotView {
     }
 }
 
-fn frame(memory: &mut PastTapeMemory, tape: &PastTape, end_ms: i64) -> Vec<AggressionPrimitive> {
+/// What a pane that keeps `memory` draws of `tape` held at `view`.
+fn held_frame(
+    memory: &mut TapeDotMemory,
+    tape: &PastTape,
+    view: TapeDotView,
+    sizing: DotSizing,
+    bubbles: &crate::BubbleStyle,
+    lane: &crate::LiveLaneStyle,
+) -> TapeDotFrame {
     let style = crate::config::theme::OrderflowRenderStyle::from_config(
         &HeatmapConfig::default(),
         [0, 0, 0, 255],
     );
-    memory
-        .project(
-            &tape.projection.aggressions,
-            tape,
-            view(end_ms, tape),
-            sizing(),
-            &style.bubbles,
-            &style.live_lane,
-            &[],
-        )
-        .marks
+    let source = TapeSource {
+        facts: tape.projection.tape_facts.as_ref().expect("native cells"),
+        overlay: None,
+        style: &style,
+    };
+    memory.project_held(Some(source), view, sizing, bubbles, lane, &[])
+}
+
+fn frame(memory: &mut TapeDotMemory, tape: &PastTape, end_ms: i64) -> Vec<AggressionPrimitive> {
+    let config = HeatmapConfig::default();
+    let (bubbles, lane) = (&config.bubbles, &config.live_lane);
+    held_frame(memory, tape, view(end_ms, tape), sizing(), bubbles, lane).marks
 }
 
 /// The facts a mark stands for, without its screen position or size.
@@ -161,13 +180,12 @@ fn membership(mark: &AggressionPrimitive) -> (i64, i64, Decimal, Decimal, usize)
 #[test]
 fn asking_for_a_past_tape_never_changes_the_live_frame() {
     let trades = tape();
-    let now = Instant::now();
     let mut live = engine(&trades);
     let mut panned = engine(&trades);
     panned.set_tape_end(Some(latest(&trades) - 90_000));
     let input = request(&trades);
-    let expected = live.project_at(&input, now).unwrap();
-    let actual = panned.project_at(&input, now).unwrap();
+    let expected = live.project(&input, SettledAge::Due).unwrap();
+    let actual = panned.project(&input, SettledAge::Due).unwrap();
     assert_eq!(*actual.projection, *expected.projection);
     assert_eq!(actual.live_edge, expected.live_edge);
     assert_eq!(actual.volume_dots, expected.volume_dots);
@@ -178,7 +196,7 @@ fn asking_for_a_past_tape_never_changes_the_live_frame() {
     let past = panned.published().past_tape.expect("the past tape");
     assert_eq!(past.end_ms, latest(&trades) - 90_000);
     panned.set_tape_end(None);
-    panned.project_at(&input, now).unwrap();
+    panned.project(&input, SettledAge::Due).unwrap();
     assert!(
         panned.published().past_tape.is_none(),
         "back at live the past tape is gone"
@@ -202,7 +220,7 @@ fn a_past_tape_holds_exactly_the_prints_of_its_blocks() {
         .filter(|trade| (past.from_ms..past.until_ms).contains(&trade.timestamp_ms))
         .map(|trade| trade.quantity)
         .sum();
-    let marks = &past.projection.aggressions;
+    let marks = &past.marks();
     assert!(marks.iter().all(|mark| mark.live));
     assert_eq!(
         marks.iter().map(|mark| mark.quantity).sum::<Decimal>(),
@@ -228,8 +246,8 @@ fn the_same_data_and_window_give_the_same_past_marks() {
     let end = latest(&trades) - 100_000;
     let (first, second) = (past_tape(&trades, end), past_tape(&trades, end));
     assert_eq!(first.projection, second.projection);
-    let a = frame(&mut PastTapeMemory::default(), &first, end);
-    let b = frame(&mut PastTapeMemory::default(), &second, end);
+    let a = frame(&mut TapeDotMemory::default(), &first, end);
+    let b = frame(&mut TapeDotMemory::default(), &second, end);
     assert!(!a.is_empty());
     assert_eq!(a, b);
 }
@@ -249,10 +267,10 @@ fn panning_the_past_moves_marks_without_regrouping_them() {
     for pan in [1_300, 20_000] {
         let end = start - pan;
         let (here, there) = (past_tape(&trades, start), past_tape(&trades, end));
-        let mut panned = PastTapeMemory::default();
+        let mut panned = TapeDotMemory::default();
         let before = frame(&mut panned, &here, start);
         let after = frame(&mut panned, &there, end);
-        let fresh = frame(&mut PastTapeMemory::default(), &there, end);
+        let fresh = frame(&mut TapeDotMemory::default(), &there, end);
         assert_eq!(after, fresh, "frozen past: order of visits is irrelevant");
         let shift = pan as f64 / WINDOW_MS as f64;
         let mut shared = 0;
@@ -339,7 +357,7 @@ fn a_drag_inside_settled_blocks_rereads_no_history() {
     let input = request(&trades);
     let mut past_at = |end_ms: i64| {
         engine.set_tape_end(Some(end_ms));
-        engine.project_at(&input, Instant::now()).unwrap();
+        engine.project(&input, SettledAge::Due).unwrap();
         engine.published().past_tape.unwrap()
     };
     let (a, b, c) = (
@@ -362,15 +380,15 @@ fn a_drag_inside_settled_blocks_rereads_no_history() {
 /// A frozen block draws only while its prints are retained. Eviction moves
 /// the retained tape's start forward, and a block frozen before it would
 /// keep drawing evicted prints left of "no tape retained before"; what is
-/// left is exactly what a memory that never froze them draws.
+/// left is the same groups without them.
 #[test]
 fn a_frozen_block_leaves_the_past_once_its_prints_are_evicted() {
     let trades = tape();
     let end = latest(&trades) - 100_000;
     let past = past_tape(&trades, end);
-    let mut memory = PastTapeMemory::default();
+    let mut memory = TapeDotMemory::default();
     let before = frame(&mut memory, &past, end);
-    assert!(memory.cached_block_count() > 0, "the fixture froze blocks");
+    assert!(memory.sealed_chunk_count() > 0, "the fixture sealed chunks");
     let retained_from = (end - WINDOW_MS / 2).div_euclid(DOT_MS) * DOT_MS;
     assert!(
         before
@@ -378,21 +396,232 @@ fn a_frozen_block_leaves_the_past_once_its_prints_are_evicted() {
             .any(|mark| mark.first_timestamp_ms < retained_from)
     );
     let mut projection = (*past.projection).clone();
-    projection
-        .aggressions
-        .retain(|mark| mark.first_timestamp_ms >= retained_from);
+    projection.tape_facts = Some(Arc::new(past.facts_from(retained_from)));
     let evicted = PastTape {
         retained_from_ms: Some(retained_from),
         projection: Arc::new(projection),
         ..(*past).clone()
     };
-    let after = frame(&mut memory, &evicted, end);
+    let at = TapeDotView {
+        evicted_through_ms: Some(retained_from - 1),
+        ..view(end, &evicted)
+    };
+    let config = HeatmapConfig::default();
+    let (bubbles, lane) = (&config.bubbles, &config.live_lane);
+    let after = held_frame(&mut memory, &evicted, at, sizing(), bubbles, lane).marks;
     assert!(
         after
             .iter()
             .all(|mark| mark.first_timestamp_ms >= retained_from),
         "no evicted print is drawn"
     );
-    assert!(!after.is_empty());
-    assert_eq!(after, frame(&mut PastTapeMemory::default(), &evicted, end));
+    let first = trades
+        .iter()
+        .find(|trade| trade.timestamp_ms >= retained_from)
+        .expect("a print is retained");
+    let mut left: Vec<Vec<u64>> = (before.iter())
+        .map(|mark| {
+            let ids = mark.agg_ids.iter().copied();
+            ids.filter(|id| *id >= first.agg_id).collect()
+        })
+        .filter(|ids: &Vec<u64>| !ids.is_empty())
+        .collect();
+    let mut kept: Vec<_> = after.iter().map(|mark| mark.agg_ids.clone()).collect();
+    left.sort();
+    kept.sort();
+    assert!(!kept.is_empty());
+    assert_eq!(kept, left, "eviction regroups nothing it leaves");
+}
+
+/// A print delivered long after it executed is read by a fold whose walk
+/// reaches it and not by one whose walk stops before it: a pan that moves
+/// the walk's reach folds that print's window again rather than copy it.
+#[test]
+fn a_pan_that_moves_the_walk_folds_a_late_print_it_now_reaches() {
+    let mut trades = tape();
+    // Executed at 250_050, delivered after the newest print.
+    trades.push(print(9_999, 250_050, 101, 3, Side::Buy));
+    let mut engine = engine(&trades);
+    let ask = request(&trades);
+    for end_ms in [265_000, 275_000] {
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&ask, SettledAge::Due).expect("a frame");
+    }
+    let published = engine.published();
+    assert_eq!(
+        published.rebuilds.held_tape_continued, 1,
+        "the pan continues the hold's fold"
+    );
+    let continued = published.past_tape.expect("held");
+    assert_eq!(
+        *continued,
+        *past_tape(&trades, 275_000),
+        "a continued held tape is the tape a fresh fold draws"
+    );
+}
+
+/// Tape only without volume dots: the held tape draws the marks the live
+/// tape drew for the same prints when its edge stood at the held end, in the
+/// same places on the same rows.
+#[test]
+fn a_held_tape_without_volume_dots_draws_the_live_tapes_marks() {
+    let trades = tape();
+    let end = latest(&trades) - 120_000;
+    let mut held = engine_with(&trades, false);
+    held.set_tape_end(Some(end));
+    held.project(&request(&trades), SettledAge::Due).unwrap();
+    let past = held.published().past_tape.expect("the past tape");
+    let shown = &past.projection.aggressions;
+
+    let before: Vec<_> = trades
+        .iter()
+        .filter(|trade| trade.timestamp_ms <= end)
+        .cloned()
+        .collect();
+    let mut live = engine_with(&before, false);
+    let mut at_end = request(&trades);
+    at_end.lane_now_ms = Some(end);
+    let frame = live.project(&at_end, SettledAge::Due).unwrap();
+    let drawn: Vec<_> = frame
+        .projection
+        .aggressions
+        .iter()
+        .filter(|mark| mark.live)
+        .collect();
+
+    assert!(drawn.len() > 10, "the live tape drew {}", drawn.len());
+    assert_eq!(shown.len(), drawn.len());
+    for (held, live) in shown.iter().zip(drawn) {
+        assert_eq!(membership(held), membership(live));
+        assert!((held.x - live.x).abs() < 1e-9, "{} vs {}", held.x, live.x);
+        assert!((held.y - live.y).abs() < 1e-9, "{} vs {}", held.y, live.y);
+    }
+    assert_eq!(past.projection.price_window, frame.projection.price_window);
+    assert!(past.price_range().is_some(), "its prints fit the axis");
+}
+
+/// Without volume dots a held tape's marks sit on the lane ending at the
+/// held end: an end moved inside the same block places them again, as a
+/// hold made there first does.
+#[test]
+fn a_held_tape_without_volume_dots_moves_its_marks_with_the_held_end() {
+    let trades = tape();
+    let end = latest(&trades) - 120_000;
+    let held_at = |engine: &mut BookEngine, end_ms: i64| {
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&request(&trades), SettledAge::Due).unwrap();
+        engine.published().past_tape.expect("the past tape")
+    };
+    let mut moved = engine_with(&trades, false);
+    let before = held_at(&mut moved, end);
+    let after = held_at(&mut moved, end - 1_000);
+    assert_eq!(before.from_ms, after.from_ms, "the same block");
+    let fresh = held_at(&mut engine_with(&trades, false), end - 1_000);
+    assert_eq!(after.projection, fresh.projection);
+    assert_ne!(after.projection, before.projection);
+
+    // Until the worker answers, the marks at hand stand where it will put them.
+    let slots = request(&trades).closed.len() + 2;
+    let start = 1.0 - 1.0 / slots as f64;
+    let carried =
+        crate::projection::held_marks_at(&before.projection, end - 1_000, WINDOW_MS, start);
+    let mut met = 0;
+    for mark in &carried.aggressions {
+        assert!((start..=1.0).contains(&mark.x), "off the tape: {}", mark.x);
+        let same = |other: &&AggressionPrimitive| membership(other) == membership(mark);
+        if let Some(folded) = after.projection.aggressions.iter().find(same) {
+            met += 1;
+            assert!(
+                (folded.x - mark.x).abs() < 1e-5,
+                "{} vs {}",
+                folded.x,
+                mark.x
+            );
+            assert_eq!(folded.y, mark.y);
+        }
+    }
+    assert!(met > 10, "{met} marks met");
+}
+
+/// The engine alone keeps a held tape on screen: a setting its marks do not
+/// answer to or a rewritten history leaves the tape drawn published until the
+/// next fold replaces it, even past a request that draws none. Live drops it.
+#[test]
+fn a_held_tape_stays_published_until_another_replaces_it() {
+    let trades = tape();
+    let end_ms = latest(&trades) - 90_000;
+    let mut laneless = request(&trades);
+    laneless.lane = false;
+    type Change = fn(&mut BookEngine);
+    let rows: [(&str, Change); 2] = [
+        ("a setting", |engine| {
+            let mut config = engine.config.clone();
+            config.live_lane.fold_market_closed ^= true;
+            engine.apply_visual_config(config);
+        }),
+        ("a rewritten history", |engine| {
+            let next = engine.history.epoch();
+            let history = std::mem::replace(
+                &mut engine.history,
+                LiquidityHistory::new(HeatmapConfig::default()),
+            );
+            engine.history = history.succeeding(next);
+        }),
+    ];
+    for (row, change) in rows {
+        let mut engine = engine(&trades);
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&request(&trades), SettledAge::Due);
+        let drawn = engine.published().past_tape.expect("held");
+        change(&mut engine);
+        let shows_it = |engine: &BookEngine| {
+            let past = engine.published().past_tape;
+            past.is_some_and(|past| Arc::ptr_eq(&past, &drawn))
+        };
+        assert!(shows_it(&engine), "{row}: published before the next fold");
+        engine.project(&laneless, SettledAge::Due);
+        assert!(
+            shows_it(&engine),
+            "{row}: published past a request without it"
+        );
+        engine.project(&request(&trades), SettledAge::Due);
+        let next = engine.published().past_tape.expect("folded again");
+        assert!(!Arc::ptr_eq(&next, &drawn), "{row}: never reused as whole");
+        engine.set_tape_end(None);
+        assert!(
+            engine.published().past_tape.is_none(),
+            "{row}: live drops it"
+        );
+    }
+}
+
+/// A setting the marks answer to, and a new symbol, drop the tape folded
+/// before them at once: no pass, however short, publishes its marks again.
+#[test]
+fn a_regroup_or_a_new_symbol_drops_the_held_tape() {
+    let trades = tape();
+    let end_ms = latest(&trades) - 90_000;
+    let held = || {
+        let mut engine = engine(&trades);
+        engine.set_tape_end(Some(end_ms));
+        engine.project(&request(&trades), SettledAge::Due);
+        engine
+    };
+    let mut regrouped = held();
+    let mut config = regrouped.config.clone();
+    config.bubbles.min_quantity = 4.0;
+    regrouped.apply_visual_config(config.clone());
+    assert!(regrouped.published().past_tape.is_none(), "a regroup");
+    let mut fresh = engine(&trades);
+    fresh.apply_visual_config(config);
+    fresh.set_tape_end(Some(end_ms));
+    for engine in [&mut regrouped, &mut fresh] {
+        engine.project(&request(&trades), SettledAge::Due);
+    }
+    assert!(fresh.published().past_tape.is_some());
+    assert_eq!(regrouped.published().past_tape, fresh.published().past_tape);
+
+    let mut moved = held();
+    moved.reset_for_symbol("WDOF26");
+    assert!(moved.published().past_tape.is_none(), "a new symbol");
 }

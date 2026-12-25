@@ -1,5 +1,5 @@
 use super::*;
-use crate::surfaces::drawing_chrome::InspectorTab;
+use crate::surfaces::drawing_chrome::{DrawingChromeExt as _, InspectorTab};
 use eframe::egui;
 
 #[test]
@@ -16,7 +16,7 @@ fn six_values_are_captured_once_and_applied_at_the_owner_phase() {
         )
     });
     let mut owner = super::super::new_owner();
-    let mut chrome = super::super::borrow(&mut owner);
+    let mut chrome = owner.edit();
     chrome.queue_launch(input);
     assert!(
         !chrome.manager.open && !chrome.shared.open && !chrome.state().scenario.note_requested()
@@ -71,7 +71,7 @@ fn rejected_tab_warning_waits_for_apply_and_is_emitted_once() {
             (name == "QUANTICK_DRAWING_INSPECTOR_TAB").then(|| " unknown ".into())
         });
         let mut owner = super::super::new_owner();
-        let mut chrome = super::super::borrow(&mut owner);
+        let mut chrome = owner.edit();
         chrome.queue_launch(input);
         assert!(
             bytes.lock().unwrap().is_empty(),
@@ -95,6 +95,6 @@ fn note_timestamp_binding_preserves_the_selected_slot() {
             },
             Some(123)
         ),
-        crate::drawings::ChartPoint::at_time(55.5, 1.0, Some(123))
+        quantick_drawings::ChartPoint::at_time(55.5, 1.0, Some(123))
     );
 }

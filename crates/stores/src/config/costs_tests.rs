@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::test_support::dec;
 
 fn feed(tables: &str) -> FeedConfig {
     toml::from_str(&format!(
@@ -6,10 +7,6 @@ fn feed(tables: &str) -> FeedConfig {
              symbols = [\"WINZ26\", \"WDOZ26\"]\n{tables}"
     ))
     .expect("test feed parses")
-}
-
-fn dec(text: &str) -> Decimal {
-    text.parse().expect("test decimal")
 }
 
 #[test]

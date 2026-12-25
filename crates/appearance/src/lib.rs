@@ -3,6 +3,8 @@
 //! A caller resolves TOML at its configuration boundary, then retains the
 //! resulting immutable palette. No file access or ambient theme state lives here.
 
+mod invariant;
+
 mod builtin;
 pub mod color;
 pub use builtin::Builtin;
@@ -19,7 +21,6 @@ pub mod orderflow;
 pub mod palette;
 pub mod panel_chrome;
 pub mod paper;
-pub mod rail;
 pub mod scene;
 mod state;
 pub mod tab_strip;

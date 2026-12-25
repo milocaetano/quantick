@@ -30,7 +30,7 @@ fn the_day_index_counts_by_the_closing_day_in_the_display_timezone() {
         // 00:30 local on the next day — a different cell.
         trade(day.end_ms(sao_paulo()) + 1_800_000, 7),
     ];
-    let index = DayIndex::build(trades.iter(), sao_paulo());
+    let index = DayIndex::build(trades.iter().enumerate(), sao_paulo());
     assert_eq!(index.len(), 2);
     let stat = index.stat(day).expect("the 17th holds trades");
     assert_eq!(stat.trades, 2);
@@ -50,13 +50,13 @@ fn the_same_trades_land_on_different_days_under_a_different_timezone() {
     let boundary = CivilDate::from_ymd(2026, 8, 18).start_ms(utc()) + 60 * 60_000;
     let trades = [trade(boundary, 5)];
     assert_eq!(
-        DayIndex::build(trades.iter(), utc())
+        DayIndex::build(trades.iter().enumerate(), utc())
             .first()
             .map(CivilDate::iso),
         Some("2026-08-18".to_owned())
     );
     assert_eq!(
-        DayIndex::build(trades.iter(), sao_paulo())
+        DayIndex::build(trades.iter().enumerate(), sao_paulo())
             .first()
             .map(CivilDate::iso),
         Some("2026-08-17".to_owned()),

@@ -9,9 +9,10 @@
 
 use eframe::egui;
 
-use crate::deal_recording::{DealRecordingAction, RecState, RecordingView, fmt_count, fmt_hms};
 use crate::theme;
 use quantick_engine::bar_registry::BarDefinition;
+use quantick_replay::recorder::{DealRecordingAction, RecState, RecordingView, fmt_count, fmt_hms};
+use quantick_ui_model::chrome_toolbar::ToolbarAction;
 
 /// The popover's width, in points.
 const POPOVER_WIDTH_PX: f32 = 360.0;
@@ -53,7 +54,7 @@ pub fn draw_button(
     view: &RecordingView,
     pane_kind: impl Into<&'static BarDefinition>,
     request_open: bool,
-) -> Option<DealRecordingAction> {
+) -> Option<ToolbarAction> {
     let palette = theme::get(ui.ctx());
     let pane_kind = pane_kind.into();
     if !view.supported() {
@@ -79,16 +80,10 @@ pub fn draw_button(
     if button.clicked() {
         egui::Popup::toggle_id(ui.ctx(), id);
     }
-    crate::popup::below_widget(
-        ui,
-        id,
-        &button,
-        egui::PopupCloseBehavior::CloseOnClickOutside,
-        |ui| {
-            ui.set_min_width(POPOVER_WIDTH_PX);
-            draw_popover(ui, view, pane_kind, &mut action);
-        },
-    );
+    crate::popup::below_widget(ui, id, &button, |ui| {
+        ui.set_min_width(POPOVER_WIDTH_PX);
+        draw_popover(ui, view, pane_kind, &mut action);
+    });
     action
 }
 
@@ -97,7 +92,7 @@ fn draw_popover(
     ui: &mut egui::Ui,
     view: &RecordingView,
     pane_kind: impl Into<&'static BarDefinition>,
-    action: &mut Option<DealRecordingAction>,
+    action: &mut Option<ToolbarAction>,
 ) {
     let palette = theme::get(ui.ctx());
     let pane_kind = pane_kind.into();
@@ -203,7 +198,7 @@ fn draw_popover(
                     ))
                     .clicked()
                 {
-                    *action = Some(DealRecordingAction::Stop);
+                    *action = Some(ToolbarAction::DealRecording(DealRecordingAction::Stop));
                     ui.close();
                 }
             }
@@ -219,7 +214,7 @@ fn draw_popover(
                     )
                     .clicked()
                 {
-                    *action = Some(DealRecordingAction::Start);
+                    *action = Some(ToolbarAction::DealRecording(DealRecordingAction::Start));
                     ui.close();
                 }
             }
@@ -236,11 +231,13 @@ fn draw_popover(
             && view.deal_count_available()
             && ui.button("Show as trades").clicked()
         {
-            *action = Some(DealRecordingAction::ShowAsTrades);
+            *action = Some(ToolbarAction::ShowAsTrades);
             ui.close();
         }
         if ui.button("Open the folder").clicked() {
-            *action = Some(DealRecordingAction::OpenFolder);
+            *action = Some(ToolbarAction::DealRecording(
+                DealRecordingAction::OpenFolder,
+            ));
         }
     });
     if !view.days.is_empty() {
@@ -259,11 +256,7 @@ fn draw_popover(
 /// Also drawn inside the toolbar's history menu, so the trader who is
 /// paging the tape back finds the readings that go with it in the same
 /// place.
-pub fn draw_days(
-    ui: &mut egui::Ui,
-    view: &RecordingView,
-    action: &mut Option<DealRecordingAction>,
-) {
+pub fn draw_days(ui: &mut egui::Ui, view: &RecordingView, action: &mut Option<ToolbarAction>) {
     let palette = theme::get(ui.ctx());
     for (index, day) in view.days.iter().enumerate() {
         let loaded = view.loaded_days.contains(&day.day);
@@ -295,7 +288,9 @@ pub fn draw_days(
                 .on_hover_text("load this day's readings, so its prints cut as trades bars")
                 .clicked()
             {
-                *action = Some(DealRecordingAction::LoadDay(index));
+                *action = Some(ToolbarAction::DealRecording(DealRecordingAction::LoadDay(
+                    index,
+                )));
             }
         });
     }

@@ -16,12 +16,20 @@ pub mod cell_hit;
 pub mod context;
 pub mod execution;
 pub mod heatmap;
+mod kept_bars;
 pub mod lane;
 pub mod legend;
 pub mod liquidity_events;
 pub mod pane;
 pub mod preview;
+pub mod strip_glide;
+pub mod style_sample;
+pub mod uncovered;
 
+#[cfg(test)]
+mod bar_open_tests;
+#[cfg(test)]
+mod bbo_lines_tests;
 #[cfg(test)]
 mod bubble_support;
 #[cfg(test)]
@@ -37,11 +45,15 @@ mod execution_tests;
 #[cfg(test)]
 mod heatmap_tests;
 #[cfg(test)]
+mod kept_rule_tests;
+#[cfg(test)]
 mod lane_tests;
 #[cfg(test)]
 mod legend_tests;
 #[cfg(test)]
 mod pane_tests;
+#[cfg(test)]
+mod uncovered_tests;
 
 /// `prims` under `clip`, in the pane's own palette.
 fn layer(clip: FlowRect, prims: Vec<ScenePrim>) -> SceneLayer {

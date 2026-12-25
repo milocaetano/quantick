@@ -1,4 +1,10 @@
 use super::*;
+use quantick_workspace::arrangement_document::{
+    LAYOUT_UNRECORDED, SavedChrome, SavedDockTab, SavedFocus, SavedRailDock,
+};
+use quantick_workspace::workspace_document::{
+    MAX_WORKSPACE_NAME, NamedArrangement, clean_workspace_name,
+};
 use std::path::PathBuf;
 
 fn temp_path(name: &str) -> PathBuf {
@@ -33,45 +39,9 @@ fn sample() -> Workspace {
 }
 
 #[test]
-fn complete_workspace_document_keeps_literal_wire_shape() {
-    let mut workspace = Workspace::new(false, Some([1200.0, 800.0]), 2, Vec::new(), None)
-        .with_replay_folder(Some("D:/tape".to_owned()))
-        .with_replay_day_before(Some(false))
-        .with_favorites(vec!["parallel-channel".to_owned()])
-        .with_recent(vec!["D:/desk.qws.toml".to_owned()]);
-    workspace.saved.push(NamedArrangement {
-        name: "Desk".to_owned(),
-        window: Some([900.0, 600.0]),
-        active_tab: 1,
-        tabs: Vec::new(),
-        parked: Vec::new(),
-        chrome: None,
-    });
-    let literal = concat!(
-        "version = 3\n",
-        "save_on_exit = false\n",
-        "auto_save = false\n",
-        "window = [\n    1200.0,\n    800.0,\n]\n",
-        "active_tab = 2\n",
-        "tabs = []\n",
-        "replay_folder = \"D:/tape\"\n",
-        "replay_day_before = false\n",
-        "favorite_tools = [\"parallel-channel\"]\n",
-        "recent_workspaces = [\"D:/desk.qws.toml\"]\n",
-        "\n[[saved]]\n",
-        "name = \"Desk\"\n",
-        "window = [\n    900.0,\n    600.0,\n]\n",
-        "active_tab = 1\n",
-        "tabs = []\n",
-    );
-    assert_eq!(toml::to_string_pretty(&workspace).unwrap(), literal);
-    assert_eq!(toml::from_str::<Workspace>(literal).unwrap(), workspace);
-}
-
-#[test]
 fn a_saved_workspace_comes_back_exactly() {
     let path = temp_path("round-trip");
-    assert!(save(&path, &sample()));
+    assert!(save(&path, &sample()).is_ok());
     assert_eq!(load(&path), sample());
     let _ = std::fs::remove_file(&path);
 }
@@ -120,7 +90,7 @@ fn a_context_pane_with_no_layout_yet_still_saves_the_workspace() {
     let mut workspace = sample();
     workspace.tabs[0].context_layouts = vec![LAYOUT_UNRECORDED, 7, LAYOUT_UNRECORDED];
     assert!(
-        save(&path, &workspace),
+        save(&path, &workspace).is_ok(),
         "a hole in the per-pane layouts must not stop the whole workspace reaching disk"
     );
     let back = load(&path);
@@ -142,7 +112,7 @@ fn a_context_pane_with_no_layout_yet_still_saves_the_workspace() {
 #[test]
 fn the_replay_folder_survives_a_round_trip() {
     let path = temp_path("replay-folder");
-    assert!(save(&path, &sample()));
+    assert!(save(&path, &sample()).is_ok());
     let loaded = load(&path);
     assert_eq!(loaded.replay_folder.as_deref(), Some("D:/tape"));
     // The other standing choice about how a recording opens. A serde field
@@ -159,7 +129,7 @@ fn a_file_from_before_the_field_has_no_pick() {
     let path = temp_path("older-file");
     let mut older = sample();
     older.replay_folder = None;
-    assert!(save(&path, &older));
+    assert!(save(&path, &older).is_ok());
     let body = std::fs::read_to_string(&path).expect("written");
     assert!(
         !body.contains("replay_folder"),
@@ -174,7 +144,7 @@ fn a_file_from_before_the_field_has_no_pick() {
 #[test]
 fn the_starred_tools_survive_a_round_trip() {
     let path = temp_path("favorites");
-    assert!(save(&path, &sample()));
+    assert!(save(&path, &sample()).is_ok());
     assert_eq!(
         load(&path).favorite_tools,
         vec!["parallel-channel".to_owned()]
@@ -186,7 +156,7 @@ fn the_starred_tools_survive_a_round_trip() {
 #[test]
 fn the_recent_workspace_list_survives_a_restart() {
     let path = temp_path("recent");
-    assert!(save(&path, &sample()));
+    assert!(save(&path, &sample()).is_ok());
     assert_eq!(
         load(&path).recent_workspaces,
         vec!["D:/desk/scalp.qws.toml".to_owned()]
@@ -217,7 +187,7 @@ fn the_history_reach_survives_a_save_and_a_reload() {
     let chrome = workspace.chrome.as_mut().expect("the sample has chrome");
     chrome.history_reach = Some("previous-session".to_owned());
     chrome.venue_lead_in = true;
-    save(&path, &workspace);
+    save(&path, &workspace).unwrap();
     let text = std::fs::read_to_string(&path).expect("the file was written");
     assert!(
         text.contains("previous-session"),
@@ -228,7 +198,7 @@ fn the_history_reach_survives_a_save_and_a_reload() {
     assert!(reloaded.venue_lead_in);
 
     // The default is silence.
-    save(&path, &sample());
+    save(&path, &sample()).unwrap();
     let text = std::fs::read_to_string(&path).expect("the file was written");
     assert!(
         !text.contains("history_reach"),
@@ -277,21 +247,16 @@ fn clamp(fraction: f32) -> f32 {
 }
 
 fn catalogue() -> AppConfig {
-    AppConfig {
-        default_feed: "binance".to_owned(),
-        default_symbol: "BTCUSDT".to_owned(),
-        feeds: vec![crate::config::FeedConfig::new(
+    AppConfig::with_feeds(
+        "binance",
+        "BTCUSDT",
+        vec![crate::config::FeedConfig::new(
             "binance",
             "Binance",
             crate::config::ProviderKind::Binance,
             &["BTCUSDT", "ETHUSDT"],
         )],
-        broker: Default::default(),
-        metatrader: crate::config::MetaTraderSettings::default(),
-        paper: crate::config::PaperSettings::default(),
-        deals: crate::config::DealsSettings::default(),
-        history: crate::config::HistorySettings::default(),
-    }
+    )
 }
 
 #[test]
@@ -389,7 +354,7 @@ fn autosave_switched_off_stays_off_across_a_restart() {
     let path = temp_path("autosave-off");
     let mut workspace = sample();
     workspace.save_on_exit = false;
-    assert!(save(&path, &workspace));
+    assert!(save(&path, &workspace).is_ok());
     assert!(
         !load(&path).save_on_exit,
         "the setting lives in the file it governs and must survive it"
@@ -461,9 +426,9 @@ fn a_tab_for_an_absent_feed_waits_in_the_file_and_returns_with_its_feed() {
         "kept verbatim, unclamped"
     );
     assert_eq!(first.active_tab, 1, "the index still names a surviving tab");
-    assert!(save(&path, &first));
+    assert!(save(&path, &first).is_ok());
     let written = std::fs::read(&path).expect("written");
-    assert!(save(&path, &restore(load(&path), &catalogue(), clamp)));
+    assert!(save(&path, &restore(load(&path), &catalogue(), clamp)).is_ok());
     assert_eq!(
         std::fs::read(&path).expect("rewritten"),
         written,
@@ -608,7 +573,7 @@ fn forgetting_a_workspace_that_was_never_saved_succeeds() {
 #[test]
 fn forgetting_removes_the_file() {
     let path = temp_path("forget");
-    assert!(save(&path, &sample()));
+    assert!(save(&path, &sample()).is_ok());
     assert!(forget(&path));
     assert!(load(&path).is_empty());
 }
@@ -628,7 +593,7 @@ fn an_unusable_workspace_is_set_aside_before_the_next_save() {
     versioned_store::fixture::assert_kept_through_a_save(
         &path,
         |path| assert_eq!(load(path), Workspace::default()),
-        |path| assert!(save(path, &Workspace::default())),
+        |path| assert!(save(path, &Workspace::default()).is_ok()),
     );
     let notice = set_aside_notice(&path).expect("a notice");
     assert!(notice.starts_with("Workspace not restored:"), "{notice}");
@@ -642,11 +607,59 @@ fn a_workspace_that_could_not_be_set_aside_is_never_saved_or_forgotten() {
         Err(std::io::Error::other("denied"))
     });
     assert_eq!(opened, versioned_store::Opened::Refused);
-    assert!(!save(&path, &Workspace::default()), "the save is refused");
+    assert!(
+        save(&path, &Workspace::default()).is_err(),
+        "the save is refused"
+    );
     assert!(!forget(&path), "deleting is a write too");
     assert_eq!(
         std::fs::read(&path).unwrap(),
         versioned_store::fixture::CORRUPT,
         "untouched"
     );
+}
+
+/// The workspaces file reads "cvd.pine" as "cvd.js"; every recipe a tab holds
+/// is compared with it, so each place one can sit reads the same way.
+#[test]
+fn every_held_recipe_reads_a_retired_script_under_its_name_of_today() {
+    use quantick_workspace::indicator_document::{SavedIndicator, SavedKind};
+    use quantick_workspace::workspace_recipe::WorkspaceRecipe;
+    let holding = |name: &str| {
+        let kind = SavedKind::Script {
+            name: name.to_owned(),
+        };
+        let cvd = SavedIndicator {
+            kind,
+            hidden: false,
+            mouse_vertical_line: false,
+            inputs: Vec::new(),
+            plot_styles: Vec::new(),
+        };
+        let recipe = WorkspaceRecipe::new_tab_arrangement(DeclaredLayout::Flow, &[cvd]);
+        let tab = SavedTab {
+            workspace_copy: Some(recipe.clone()),
+            workspace_settled: Some(recipe.clone()),
+            workspace_parked: [("Scalp".to_owned(), recipe)].into(),
+            ..SavedTab::new("sim", "SIMX", DeclaredLayout::Flow, "tick:50")
+        };
+        let mut desk = sample();
+        desk.tabs = vec![tab.clone()];
+        desk.parked = vec![tab.clone()];
+        desk.saved = vec![NamedArrangement {
+            name: "Morning".to_owned(),
+            window: None,
+            active_tab: 0,
+            tabs: vec![tab.clone()],
+            parked: vec![tab],
+            chrome: None,
+        }];
+        desk
+    };
+    let path = temp_path("retired-script");
+    assert!(save(&path, &holding("cvd.pine")).is_ok());
+    let (read, today) = (load(&path), holding("cvd.js"));
+    assert_eq!(read.tabs, today.tabs);
+    assert_eq!(read.parked, today.parked);
+    assert_eq!(read.saved, today.saved);
 }

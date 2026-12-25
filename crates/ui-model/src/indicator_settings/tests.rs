@@ -6,6 +6,10 @@ mod cases {
     use quantick_chart_interaction::pane::PaneSide;
     use quantick_workspace::lifetime::WorkspaceId;
 
+    /// A case: its name, the new version's inputs, what the chart then runs, and
+    /// the edited values the window holds.
+    type Row<'a> = (&'a str, &'a [&'a str], &'a [i64], &'a [i64]);
+
     fn target() -> TabSlot {
         TabSlot {
             workspace: WorkspaceId(42),
@@ -24,6 +28,7 @@ mod cases {
                 Intent::Open {
                     target: target(),
                     title: "Length".to_owned(),
+                    declared: vec![],
                     values: vec![InputValue::Int(10)],
                 }
             ),
@@ -69,6 +74,148 @@ mod cases {
         }
     }
 
+    fn declared(names: &[&str]) -> Vec<InputSpec> {
+        let spec = |name: &&str| InputSpec::Int {
+            name: (*name).to_owned(),
+            title: (*name).to_owned(),
+            default: 1,
+            min: None,
+            max: None,
+            step: None,
+            options: vec![],
+        };
+        names.iter().map(spec).collect()
+    }
+
+    /// The script behind an open window is replaced while `Length` 7 is only
+    /// previewed over the applied 5: Apply sends the edit and Discard the
+    /// applied value, each under its input's name in the new declaration, and
+    /// an input new there keeps what the chart runs it with.
+    #[test]
+    fn a_new_declaration_rebinds_the_open_window_by_name() {
+        let rows: [Row<'_>; 3] = [
+            ("added", &["Length", "Shift", "Scale"], &[5, 1200, 2], &[7, 1200, 2]),
+            ("removed", &["Scale"], &[2], &[2]),
+            ("reordered", &["Scale", "Length"], &[2, 5], &[2, 7]),
+        ];
+        let ints = |values: &[i64]| -> Vec<_> { values.iter().copied().map(InputValue::Int).collect() };
+        for (row, names, runs, edited) in rows {
+            let replaced = || {
+                let mut state = State::default();
+                let open = Intent::Open {
+                    target: target(),
+                    title: "Line".to_owned(),
+                    declared: declared(&["Length", "Scale"]),
+                    values: ints(&[5, 2]),
+                };
+                Model::update(&mut state, open);
+                paint(&mut state, false, SettingsOutcome::Open);
+                edit(&mut state, 7);
+                Model::update(&mut state, Intent::Preview);
+                let redeclared = Intent::Running {
+                    declared: declared(names),
+                    values: ints(runs),
+                    by_name: true,
+                };
+                let effects = Model::update(&mut state, redeclared);
+                (state, effects)
+            };
+            let sends = |values: &[i64], commit| Effects {
+                local_operation: None,
+                changes: vec![Change::Inputs {
+                    target: target(),
+                    values: ints(values),
+                    commit,
+                }],
+            };
+            let (mut state, effects) = replaced();
+            assert_eq!(effects, sends(edited, false), "{row}: previewed again");
+            let applied = Model::update(&mut state, Intent::Apply);
+            assert_eq!(applied, sends(edited, true), "{row}: Apply");
+            let (mut state, _) = replaced();
+            let discarded = Model::update(&mut state, Intent::Close);
+            assert_eq!(discarded, sends(runs, false), "{row}: Discard");
+        }
+    }
+
+    /// A window on inputs `names` at `values`, its paint settled.
+    fn window(names: &[&str], values: &[i64]) -> State {
+        let mut state = State::default();
+        let open = Intent::Open {
+            target: target(),
+            title: "Line".to_owned(),
+            declared: declared(names),
+            values: values.iter().copied().map(InputValue::Int).collect(),
+        };
+        Model::update(&mut state, open);
+        paint(&mut state, false, SettingsOutcome::Open);
+        state
+    }
+
+    fn runs(state: &mut State, names: &[&str], values: &[i64], by_name: bool) -> Effects {
+        let running = Intent::Running {
+            declared: declared(names),
+            values: values.iter().copied().map(InputValue::Int).collect(),
+            by_name,
+        };
+        Model::update(state, running)
+    }
+
+    /// A reload with the same inputs puts the chart back on the applied
+    /// values, so the draft the window marks as previewed is sent again: once,
+    /// and not for the preview's own answer.
+    #[test]
+    fn a_reload_under_the_same_inputs_previews_the_draft_again() {
+        let mut state = window(&["Length"], &[5]);
+        edit(&mut state, 7);
+        assert_eq!(Model::update(&mut state, Intent::Preview), inputs(7, false));
+        assert_eq!(runs(&mut state, &["Length"], &[7], true), Effects::default());
+        assert_eq!(runs(&mut state, &["Length"], &[5], true), inputs(7, false));
+        assert!(state.previewed());
+        assert_eq!(runs(&mut state, &["Length"], &[7], true), Effects::default());
+
+        let mut state = window(&["Length"], &[5]);
+        edit(&mut state, 7);
+        Model::update(&mut state, Intent::Apply);
+        assert_eq!(runs(&mut state, &["Length"], &[5], true), Effects::default());
+    }
+
+    /// A chart that binds by position keeps each value at its place, two
+    /// inputs of one title included; the draft and the applied values do as
+    /// the chart does, with one value per input whatever the new count.
+    #[test]
+    fn a_chart_that_binds_by_position_keeps_the_window_by_position() {
+        let ints = |values: &[i64]| -> Vec<_> { values.iter().copied().map(InputValue::Int).collect() };
+        let old = ["Length", "Length"];
+        let rows: [Row<'_>; 3] = [
+            ("added", &["Length", "Length", "Shift"], &[5, 3, 1], &[7, 3, 1]),
+            ("renamed", &["Scale", "Length"], &[5, 3], &[7, 3]),
+            ("removed", &["Length"], &[5], &[7]),
+        ];
+        for (row, names, applied, drafted) in rows {
+            let mut state = window(&old, &[5, 3]);
+            edit(&mut state, 7);
+            Model::update(&mut state, Intent::Preview);
+            runs(&mut state, names, applied, false);
+            let dialog = state.dialog().unwrap();
+            assert_eq!(dialog.draft, ints(drafted), "{row}");
+            assert_eq!(dialog.committed, ints(applied), "{row}");
+        }
+    }
+
+    /// With nothing edited the window shows what the chart runs, a default
+    /// the new version changed included.
+    #[test]
+    fn an_unedited_window_shows_what_the_new_version_runs() {
+        for by_name in [true, false] {
+            let mut state = window(&["Length"], &[5]);
+            runs(&mut state, &["Length", "Shift"], &[8, 1], by_name);
+            let dialog = state.dialog().unwrap();
+            assert_eq!(dialog.draft, [8, 1].map(InputValue::Int));
+            assert_eq!(dialog.committed, dialog.draft);
+        }
+    }
+
     #[test]
     fn indicator_settings_keeps_one_address_and_preview_lifecycle() {
         let mut state = opened();
@@ -82,10 +229,15 @@ mod cases {
             inputs(20, false)
         );
         assert!(state.previewed());
+        let at = target();
+        assert_eq!(state.previewed_slot(at.tab, at.side), Some(at.slot));
+        assert_eq!(state.previewed_slot(at.tab, PaneSide::from_index(0)), None);
+        assert_eq!(state.previewed_slot(at.tab + 1, at.side), None);
         assert_eq!(state.target(), Some(target()));
         assert_eq!(state.dialog().unwrap().committed, vec![InputValue::Int(10)]);
         assert_eq!(Model::update(&mut state, Intent::Apply), inputs(20, true));
         assert!(!state.previewed());
+        assert_eq!(state.previewed_slot(at.tab, at.side), None);
         assert_eq!(state.dialog().unwrap().committed, vec![InputValue::Int(20)]);
         edit(&mut state, 30);
         assert_eq!(
@@ -457,7 +609,7 @@ mod cases {
             (Change::Style(target()), "style", true, false),
         ];
         for (change, row, persists, sends) in rows {
-            let (edit, command) = change.route();
+            let (edit, command) = change.route(&[]);
             assert_eq!(edit.is_some(), persists, "{row}: persists");
             match edit {
                 Some(IndicatorEdit::Inputs(at, saved)) => {
@@ -470,7 +622,7 @@ mod cases {
             assert_eq!(command.is_some(), sends, "{row}: reaches the worker");
             if let Some(command) = command {
                 assert!(
-                    matches!(command, IndicatorCommand::SetInputs { slot, values: sent }
+                    matches!(command, IndicatorCommand::SetInputs { slot, values: sent, .. }
                         if slot == target().slot && sent == values),
                     "{row}: the slot's worker hears the values"
                 );
@@ -576,4 +728,10 @@ mod numeric_controls {
             Some("0.5 to 4")
         );
     }
+}
+
+#[test]
+fn a_pending_preview_renames_the_closing_button() {
+    assert_eq!(crate::indicator_settings::close_words(true).0, "Discard");
+    assert_eq!(crate::indicator_settings::close_words(false).0, "Close");
 }

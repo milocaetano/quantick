@@ -12,20 +12,20 @@ Design so `CLAUDE.md`'s docking rule (a new file plus one registration line) hol
 | Adding a… | Port | Registration |
 | --- | --- | --- |
 | Market data source | `FeedEvent` channel + `FeedCapabilities` | new `feed-*` crate; entry in `crates/ui-egui/config/feeds.toml` |
-| Bar/aggregation type | `BarBuilder` + `BarDefinition` (`crates/engine/src/bar_registry.rs`) | a file under `bar_registry/definitions/` plus one `register!` line there |
-| Indicator | `Indicator` trait (commit/preview + rollback) | a `.pine` script (data only), else a native file under `crates/indicators/src/native/` plus one `pub use` and one `NATIVES` entry (stable id like `native.sma`, the menu label printed verbatim, a `fn() -> Box<dyn Indicator>`) — nothing in `app` |
+| Bar/aggregation type | `BarBuilder` + `BarDefinition` (`crates/engine/src/bar_registry.rs`) | a file under `bar_registry/definitions/` plus one `register!` line in its `mod.rs` |
+| Indicator | `Indicator` trait (commit/preview + rollback) | a `.js` script (data only; `script.api`, `script.check`, `script.save`), else a native file under `crates/indicators/src/native/` plus one `pub use` and one `NATIVES` entry (stable id like `native.sma`, the menu label printed verbatim, a `fn() -> Box<dyn Indicator>`) — nothing in `ui-egui` |
 | Chart layer / overlay | `LayerDescriptor` (`persistence` keeps the switch) + render `Package` | descriptor in `crates/layers/src/builtins.rs`; module in `ui-egui/src/pane/render_registry/` plus one `PACKAGES` entry |
-| Panel / dock tab | dock tab set | new `app` module, one tab registration |
-| Any UI surface (popup, toast, panel, chrome slot) — the default | `ui-model` `Model` + app `View` | model file in `crates/ui-model/src/`, view file in `crates/ui-egui/src/surfaces/`, one `surface_catalog!` line |
-| Control call | `crate::call::Call` (exemplar `strategy_desk.rs`); convert a family before adding to it | one `impl Call` plus its `dock_call` line ([references/control-call.md](references/control-call.md)) |
+| Panel / dock tab | dock tab set | new `ui-egui` module, one tab registration |
+| Any UI surface (popup, toast, panel, chrome slot) — the default | `ui-model` `Model` + `ui-egui` `View` | model file in `crates/ui-model/src/`, view file in `crates/ui-egui/src/surfaces/`, one `surface_catalog!` line |
+| Control call | `crate::call::Call` (exemplar `strategy_desk.rs`); only trade still needs converting first | one `impl Call` plus its `dock_call` line ([references/control-call.md](references/control-call.md)) |
 | Look / preset | config (`bubbles.toml`, drawing presets) | data only |
 | Sim/backtest behaviour | `sim` fill model + metrics | `sim`, consumed by chart and runner alike |
 
-Prefer a `.pine` script whenever the dialect can express the kernel.
+Scripts are JavaScript only ([ADR 0005](../../../docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)). Write one with `script.api`, check it with `script.check`, keep it with `script.save` and arm an alarm or strategy with `script.enable`.
 An id no build ships becomes an error slot naming it, never a substitute.
 
 **The shape to copy** — a surface: a model in `crates/ui-model/src/` owns `State`, `Intent`, `Effects` and a pure `update` (no egui, no clock); a dumb `View` in `crates/ui-egui/src/surfaces/` paints state and emits intents; one entry in `crates/ui-model/src/catalog.rs` declares both, the slot and the effect conversion ([references/headless-ui.md](references/headless-ui.md)); a port: `TradingVenue` in `crates/trading/src/venue.rs`; a decision: the pure plan in `crates/feed/src/ohlcv_plan.rs` (inputs handed in, no clock or socket).
-State owners implement ports; a split-borrow adapter (`LayoutAdapter`) only when state spans app types.
+State owners implement ports; a split-borrow adapter (`LayoutAdapter`) only when state spans `ui-egui` types.
 
 **No port fits?**
 Carve it first (trait, registry or capability flag) as its own slice, then dock; never inline now and abstract later.
@@ -34,7 +34,6 @@ Name the second concrete implementation; if you cannot, keep the feature local a
 
 ## 2. Obey the frame
 
-`CLAUDE.md`'s dependency direction and *one engine* hold; a reverse edge means the wrong crate.
 Gate on capabilities (`FeedCapabilities`), never identities — a consumer `match` arm on a source/type enum means the port is broken.
 
 ## 3. Additive by default
@@ -42,8 +41,7 @@ Gate on capabilities (`FeedCapabilities`), never identities — a consumer `matc
 - New options default to today's behaviour; existing files get registration lines, not rewrites.
 - Config *presence* never activates anything — the user or an explicit hook does.
 - Tunables: named config or unit-suffixed constants (`_MS`, `_PX`, `_TICKS`).
-- Blast radius before the PR: files added vs edited **and lines added vs lines poured into existing files**.
-  Mostly edits → a port was missed or needs carving; say which in the PR.
+- Mostly edits to existing files → a port was missed or needs carving; say which in the PR.
 
 ## 4. Performance is part of the port
 
@@ -59,10 +57,4 @@ Feed arithmetic saturates, never panics.
 ## 5. Born testable, born drivable
 
 - A fake second implementation exercises the registration path.
-- Engine-adjacent work: test-first, golden-tested.
-- A visible surface registers its `QUANTICK_*` hook per `ui-harness` in the same commit and passes its QA pass and `trader-ux-review` before the PR.
-- Whatever a trader can *do* meets *Operable without a hand*: a named call, a readable result, a registry entry.
-
-## 6. Done
-
-Port named · registration the only edit to existing behaviour · defaults preserve today · capabilities not identities · rate class declared and budget proven · fake second implementation tested · golden test if determinism is touchable · hook if visible · drivable without a mouse · `CONTRIBUTING.md` checks green · code-review clean.
+- A visible surface gets its hook (`ui-harness`) and passes its QA before the PR.

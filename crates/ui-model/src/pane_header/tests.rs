@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use crate::Model as _;
 use quantick_chart::pane_header::{LayerToggle, SideRefusal};
@@ -92,7 +94,6 @@ fn header_intents_preserve_behavior() {
     }
     for request in [
         HeaderIntent::ToggleSettings,
-        HeaderIntent::SetLights(true),
         HeaderIntent::SetLaneWindow(Default::default()),
     ] {
         assert_eq!(
@@ -154,31 +155,37 @@ fn refresh_reuses_identity_projection_and_updates_action_availability() {
 fn sample_drag_is_scoped_and_reuses_the_press_origin() {
     let mut first = State::default();
     let mut second = State::default();
-    let gesture = |scale, started, up_px, reset: bool, ended| Intent::SampleGesture {
+    let gesture = |scale, started, up_px, ended: bool| Intent::SampleGesture {
         sample: BubbleSample::Candle,
         scale,
         started,
-        dragged: !reset,
+        dragged: !ended,
         up_px,
-        reset,
         ended,
     };
-    Model::update(&mut first, gesture(1.0, true, 0.0, false, false));
+    Model::update(&mut first, gesture(1.0, true, 0.0, false));
     assert_eq!(
-        Model::update(&mut first, gesture(1.0, false, 40.0, false, false)).request,
+        Model::update(&mut first, gesture(1.0, false, 40.0, false)).request,
         Some(HeaderIntent::SetSample(BubbleSample::Candle, 2.0))
     );
     assert_eq!(
-        Model::update(&mut first, gesture(2.0, false, 80.0, false, false)).request,
+        Model::update(&mut first, gesture(2.0, false, 80.0, false)).request,
         Some(HeaderIntent::SetSample(BubbleSample::Candle, 3.0))
     );
     assert_eq!(
-        Model::update(&mut second, gesture(2.0, true, 40.0, false, false)).request,
+        Model::update(&mut second, gesture(2.0, true, 40.0, false)).request,
         Some(HeaderIntent::SetSample(BubbleSample::Candle, 3.0))
     );
+    // A drag whose start this model never saw sizes nothing, however long it runs.
+    let mut unseen = State::default();
+    for _ in 0..2 {
+        let effects = Model::update(&mut unseen, gesture(1.0, false, 40.0, false));
+        assert_eq!(effects.request, None);
+    }
+    // Letting go writes nothing more and forgets the press.
     assert_eq!(
-        Model::update(&mut first, gesture(3.0, false, 0.0, true, true)).request,
-        Some(HeaderIntent::SetSample(BubbleSample::Candle, 1.0))
+        Model::update(&mut first, gesture(3.0, false, 80.0, true)).request,
+        None
     );
     assert_eq!(first.drag, None);
 }
@@ -209,13 +216,13 @@ fn the_side_switches_set_the_view_and_the_last_lit_stays() {
 }
 
 #[test]
-fn a_dragged_sample_sizes_its_bubbles_and_a_double_click_returns_to_one() {
+fn a_dragged_bubbles_glyph_sizes_its_bubbles_and_catches_on_one() {
     let mut state = State::default();
-    for (scale, up_px, reset, expected) in [
-        (1.0, 40.0, false, 2.0),
-        (2.0, 4000.0, false, 3.0),
-        (3.0, -4000.0, false, 0.25),
-        (0.25, 0.0, true, 1.0),
+    for (scale, up_px, expected) in [
+        (1.0, 40.0, 2.0),
+        (2.0, 4000.0, 3.0),
+        (3.0, -4000.0, 0.25),
+        (0.25, 31.0, 1.0),
     ] {
         let effects = Model::update(
             &mut state,
@@ -223,9 +230,8 @@ fn a_dragged_sample_sizes_its_bubbles_and_a_double_click_returns_to_one() {
                 sample: BubbleSample::Tape,
                 scale,
                 started: true,
-                dragged: !reset,
+                dragged: true,
                 up_px,
-                reset,
                 ended: true,
             },
         );
@@ -373,16 +379,6 @@ fn the_scene_rows_of_glyphs_samples_window_and_panel() {
         let call = "layers.visibility.set";
         assert_eq!(row, ("Tape L2", SceneRoleDto::Toggle, on, None, call, None));
     }
-    let row = scene_row(
-        HeaderControl::Sample(BubbleSample::Tape),
-        None,
-        |_| unreachable!(),
-        unreached,
-    );
-    assert_eq!(
-        (row.1, row.4),
-        (SceneRoleDto::Action, "orderflow.bubbles.size.set")
-    );
     let row = scene_row(
         HeaderControl::TapeWindow,
         None,

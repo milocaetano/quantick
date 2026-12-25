@@ -1,12 +1,13 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use quantick_control::{
     codec::{BoundedCodec, CodecError, FrameRole},
-    fake::COUNTER_READ,
-    id::{CapabilityId, ConnectionId, InstanceId, PrincipalId, RequestId},
-    schema::{generated_schema, validate_instance},
-    wire::{
+    envelope::{
         ActorContext, ActorKind, AuthorizedRequest, RESERVED_ACTOR_FIELDS, RequestEnvelope,
         ResponseEnvelope, ResponseOutcome,
     },
+    fake::COUNTER_READ,
+    id::{CapabilityId, ConnectionId, InstanceId, PrincipalId, RequestId},
+    schema::{generated_schema, validate_instance},
 };
 use serde_json::json;
 

@@ -48,6 +48,7 @@ command = ["quantick-plugin-example"]
 single_connection = true
 bridged = false
 default_symbols = ["BTCUSDT"]
+asset_families = []
 ```
 
 ### Field Rules
@@ -68,6 +69,26 @@ default_symbols = ["BTCUSDT"]
   application.
 - `default_symbols`: Default symbols offered when adding a feed for this plugin
   (each entry non-empty, no leading or trailing whitespace).
+- `asset_families`: Optional families of dated contracts that are one market,
+  as `"PREFIX*"` (defaults to `[]`, each symbol its own market). Symbols of one
+  family share drawings and one daily loss limit; an execution plugin may trade
+  another contract for a chart's symbol only when both are one market. A
+  `[[feeds]]` entry for the plugin that declares its own families wins; one
+  with none, or an empty list, takes these. Entries follow the rule of
+  `default_symbols`. A Quantick that predates the key ignores it.
+  When a plugin first declares a family, drawings saved under a symbol such as
+  `WINFUT` or `WINZ26` stay in the settings file unchanged, but charts of that
+  market now show the family's drawings (`WIN*`), so the old ones are no longer
+  visible. Alarms set on those old drawings cannot ring, because no chart shows
+  the drawing they watch; alarms set on a fixed price keep working. The
+  market's last-price progress and drawing autosave settings, and the trading
+  lock's day, also start afresh under the family. A lock section written for
+  the old symbol does not apply to the family until it is renamed, for example
+  to `[assets."WIN*"]`. A day locked on the old symbol does not lock the
+  family.
+
+  A family must hold one market only: `W*` would join `WIN` and `WDO`, their
+  drawings and their loss limit.
 
 ## Message Framing
 
@@ -91,14 +112,15 @@ Every message carries a `"type"` discriminator in `snake_case`.
 
 | `type` | Fields | Description |
 | --- | --- | --- |
-| `hello` | `protocol: u32`, `plugin_id: String`, `version: String`, `secret: String`, `data_mode?: PluginDataMode`, `capabilities?: PluginCapabilitiesWire` | First frame sent after connecting. `protocol` must equal `1`. |
+| `hello` | `protocol: u32`, `plugin_id: String`, `version: String`, `secret: String`, `data_mode?: PluginDataMode`, `capabilities?: PluginCapabilitiesWire`, `execution?` | First frame sent after connecting. `protocol` must equal `1`. `execution` is described under [Execution extension](#execution-extension). |
 | `pong` | `seq: u64` | Reply to `ping`. |
 | `notice` | `level: PluginNoticeLevel`, `symbol?: String`, `headline?: String`, `next_step?: String`, `unlisted?: String` | Transport lifecycle or operator-facing status notice (`connected`, `working`, `reconnecting`, `attention`, `clear`). |
 | `symbol_capabilities` | `symbol: String`, `data_mode?: PluginDataMode`, `capabilities: PluginCapabilitiesWire` | Narrowed capabilities for a specific `symbol` once known. |
-| `tape_backfill` | `symbol: String`, `trades: PluginTradeWire[]`, `complete?: bool` | Initial backfill batch of historical trades for `symbol`. |
+| `tape_backfill` | `symbol: String`, `trades: PluginTradeWire[]`, `complete?: bool` | Initial backfill of historical trades for `symbol`, in timestamp order. A long one arrives as several frames, each under the host's 4 MiB line limit and never splitting a millisecond; `complete: true` marks the last. |
+| `tape_gap` | `symbol: String`, `from_ms: i64`, `to_ms: i64` | Market time inside the backfill no recording covers, sent after the `tape_backfill` it qualifies. The host marks it on the chart as a gap of unknown loss. |
 | `trade` | `symbol: String`, `trade: PluginTradeWire` | Single live trade print. |
 | `trades_batch` | `symbol: String`, `trades: PluginTradeWire[]` | Ordered batch of live trade prints. |
-| `book_snapshot` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Complete L2 order-book image. |
+| `book_snapshot` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Complete L2 order-book image. `timestamp_ms` is on the clock of the symbol's trade prints, never a different one: a print and the book it traded against must share an axis. A venue whose book carries no time stamps it from its newest print carried forward (the Cedro plugin's `book_clock`). |
 | `book_delta` | `symbol: String`, `timestamp_ms: i64`, `sequence?: u64`, `bids: PluginBookLevelWire[]`, `asks: PluginBookLevelWire[]` | Incremental L2 book update (`quantity == 0` removes a level). |
 | `ohlcv_history` | `request_id: u64`, `symbol: String`, `interval_ms: i64`, `candles: PluginCandleWire[]`, `is_last?: bool` | Response slice to `fetch_ohlcv`. |
 | `history_prepended` | `request_id: u64`, `symbol: String`, `trades: PluginTradeWire[]`, `exhausted?: bool` | Response to `load_older`. |
@@ -114,3 +136,233 @@ Every message carries a `"type"` discriminator in `snake_case`.
 - `PluginCapabilitiesWire`: boolean flags `book_capture`, `history_paging`,
   `traded_volume`, `deal_counter`, `ohlcv_history`, `ohlcv_aggressor_split`,
   `native_candle_intervals`, `order_routing`.
+
+`PluginTradeWire` carries `timestamp_ms`, `price`, `quantity`, `side?`,
+`trade_id?` and `deal_count?: u64`, the exchange deals folded into the print.
+Prints with a `deal_count` feed the host's own deal counter: one reading per
+tape second (a batch delivers only its newest), counted from the first such print, so `trades` bars cut on deals
+however the plugin folds them. A plugin sends either `deal_count` or
+`deal_counter` messages for a symbol, never both.
+
+## Execution extension
+
+The protocol version stays `1`. In this section, the core is the Quantick host.
+`hello` gains an optional `execution` object:
+
+| Field | Type |
+| --- | --- |
+| `version` | `1` |
+| `venue` | `String` |
+| `stops` | `"market"` or `"limit"` |
+| `linked_exits` | `bool` |
+| `flatten_cancels` | `"own"` or `"all"` |
+
+- `hello.execution` alone turns execution on, and the core also requires
+  `"execution"` in the manifest's `capabilities`. Without either, the plugin never
+  receives or sends an execution message. `order_routing` keeps its market-data
+  meaning and grants nothing here.
+- An `execution` the core cannot read refuses the whole `hello`. The core also
+  refuses a session whose `execution.version` it does not support. `null` is the
+  same as no `execution`.
+- `stops` says what a triggered stop becomes at the venue: a market or a limit order.
+- `flatten_cancels: "all"` says a flatten also cancels orders the core did not send.
+- In the messages this section adds, a `Decimal` is a JSON string, never a number:
+  a number may pass through a float. It has no sign but `-`, no separator, no
+  leading zero, and a digit on each side of a point. 28 significant digits with 28
+  decimal places always fit; a longer one may be refused, and is never rounded. A
+  plugin rounds an average price to fit. The older `quote_reference`
+  accepts both; an execution plugin sends strings, and an execution session holds
+  its `last` to this rule. A market-data session still accepts a number and rounds
+  a longer string.
+- Every price and quantity the core sends is above zero, and so is the `last` of an
+  execution session. A `symbol` or `id` is not blank and has no white space around it.
+- A reader drops a line it refuses, logs it and goes on. It answers when the line
+  names an `id` or a `request`. A core asks for a snapshot, so that a lost fill is
+  seen; if it refuses that one too, it tells the trader.
+
+An execution session is started by the core's connector with the usual arguments
+and secret. A session is one connection. `request` numbers increase across sessions
+and are never used again: a core starts above both the time in milliseconds and the
+last number it stored, if it stores one. The plugin sends `exec_link` after
+its `hello`, and again when the link changes.
+
+### Core → Plugin
+
+| `type` | Fields | Description |
+| --- | --- | --- |
+| `exec_watch` | `symbol: String` | Execution symbol to report on. |
+| `order_place` | `id: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role: OrderRole`, `quantity: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Create one order. `role` is `"entry"` or `"close"` only. `kind` decides the prices, and no other is sent: `"market"` none; `"limit"` `price`; `"stop"` `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`. |
+| `protect_place` | `stop_id?: String`, `target_id?: String`, `symbol: String`, `side: OrderSide`, `quantity: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal`, `target_price?: Decimal` | The protective set of `symbol`; at most one exists at a time. `stop_id` comes with `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`; `target_id` comes with `target_price`. With both ids the two orders are linked: one fills, the other is cancelled by the venue. A plugin with `linked_exits: false` refuses the two-id form. |
+| `order_amend` | `request: u64`, `id: String`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Change the prices of a working order, never its quantity. An omitted price stays as it is, and at least one is present: a plugin answers an amend without a price with `ok: false`. `stop_limit` is refused at a plugin that declared `stops: "market"`. A new size is a cancel, its confirmation, then a new order. |
+| `order_cancel` | `request: u64`, `id: String` | Cancel an order. |
+| `flatten` | `request: u64`, `symbol: String` | Close the account's whole net position on `symbol`, by rules 11 and 12. |
+| `exec_snapshot_request` | `request: u64`, `symbol: String` | Ask for an `exec_snapshot`. |
+
+### Plugin → Core
+
+| `type` | Fields | Description |
+| --- | --- | --- |
+| `exec_account` | `login: u64`, `server: String`, `company: String`, `trade_mode: TradeMode`, `margin_mode: MarginMode`, `balance?: Decimal`, `currency: String` | The broker account. |
+| `exec_link` | `up: bool`, `sentence?: String` | The plugin's link to the broker. |
+| `exec_status` | `entries: "allowed" \| "blocked"`, `sentence?: String` | Whether the plugin takes new entries. |
+| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id`. The closing orders of a flatten are reported `own: false`, `role: "close"`, with the `id` of rule 12; no other foreign order has that role. |
+| `position_report` | `symbol: String`, `net: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`. It includes every fill reported before it. A plugin that cannot assure that, or has no link to the broker, says `inferred: true`. |
+| `request_result` | `request: u64`, `ok: bool`, `text?: String` | Result of the `order_amend` or `order_cancel` that carried `request`. |
+| `flatten_result` | `request: u64`, `sent: bool`, `orders: order_report[]`, `text?: String` | Answer to `flatten`, by rule 12. |
+| `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. `orders` lists every order on the symbol not known to be final, own or foreign and of any day, `"unknown"` included, and every final order of the trading day the plugin received from the core or sent for a flatten. After a plugin restart, an order it never sent to the broker may be missing. |
+| `quote_reference` | as above | The existing message, carrying the watched symbol's last price. |
+
+### Execution Enumerations
+
+- `OrderSide`: `"buy"`, `"sell"`.
+- `OrderKind`: `"market"`, `"limit"`, `"stop"`.
+- `OrderRole`: `"entry"`, `"close"`, `"stop"`, `"target"`.
+- `OrderStatus`: `"queued"`, `"working"`, `"partially_filled"`, `"filled"`,
+  `"cancelled"`, `"rejected"`, `"expired"`, `"unknown"`.
+- `TradeMode`: `"demo"`, `"contest"`, `"real"`, `"unknown"`.
+- `MarginMode`: `"netting"`, `"exchange"`, `"hedging"`, `"unknown"`.
+
+### Rules a Plugin Must Keep
+
+1. An `id` is sent to the broker at most once. For a repeated `id` the plugin sends
+   nothing to the broker and reports that order's current state again, or
+   `status: "unknown"` if it does not know it. This check comes before every other
+   rule, 8 and 9 included: a repeat is reported `"rejected"` only when that is
+   already the order's known final state, because the first send may be live at the
+   broker. A `protect_place` that repeats either id is a repeat as a whole, and
+   nothing of it is sent. If its other id is new, that one is reported
+   `"rejected"` with a `text` when the plugin knows it never sent it, and
+   `"unknown"` when it cannot know, as when the repeated id was sent before a
+   plugin restart.
+2. The broker-side id is derived from `id` and back without stored state, so
+   reports name `id` after a plugin restart.
+3. `order_cancel` and `flatten` are never queued behind `order_place`.
+4. While `entries` is `blocked`, `order_cancel`, `flatten`, `order_amend`,
+   `protect_place` and a `role: "close"` order are still carried out.
+5. On `shutdown` or end of file from the core: send nothing more to the broker,
+   cancel nothing, exit.
+6. Orders it did not receive from the core are reported with `own: false` and
+   never touched. A `flatten` alone may cancel them: the closing orders of earlier
+   flattens, and every order at a plugin that declared `flatten_cancels: "all"`.
+7. Unknown is said, never guessed: `status: "unknown"`, `inferred: true`.
+8. A refused `order_place` or `protect_place` is answered with an `order_report`
+   of `status: "rejected"` and a `text`, one for each `id` it carried. They carry
+   no `request`, so no `request_result` follows.
+9. A `protect_place` with new ids is refused while an order of the symbol's earlier
+   set is known to be live. `"unknown"` does not refuse it: the core decides that.
+10. An `order_cancel` of an order the plugin has queued and not sent drops it and is
+    answered `ok: true`. A dropped order is reported `"cancelled"`, `filled: "0"`. A
+    `role: "close"` order and a `flatten` are never queued: what does not reach the
+    broker within 6 s of its arrival is refused and never sent.
+
+### Flatten: What a Plugin Does
+
+11. Each new `flatten` request is carried out once, whatever else is running. The
+    same `request` again sends nothing and repeats the answer, if there is one. The
+    plugin drops its queued orders of the symbol and cancels those rule 6 lets it.
+    Once the cancels are answered, or after 2 s, it closes what is then open, never
+    more than the position the broker shows, or the one it infers if it can only
+    infer, corrected by the fills it has seen that this does not include. One venue
+    call for all of this is fine. A flatten that arrives before an earlier one of the
+    symbol has sent its closing orders replaces it: the earlier one sends none and
+    answers `sent: false`. The 2 s still count from the arrival of the first flatten
+    replaced this way.
+12. The closing orders of a flatten have the ids `flatten-<request>`,
+    `flatten-<request>-2` and so on, by rule 2; no `id` of the core starts that way.
+    Within 6 s of the flatten's arrival an unanswered one, or an unanswered venue
+    call, is reported `"unknown"` under its id, and `flatten_result` is sent.
+    `sent: false` says that part of the position may have got no close; with nothing
+    to close it is `true` only when the broker itself shows that. `orders` lists
+    every order of the symbol still working or `"unknown"`, foreign ones included.
+    Only a position report says that the position is flat.
+
+### What the Core Does
+
+- It sends each `id` once and never again, and treats an unanswered `id` or flatten
+  as `"unknown"`. That blocks entries on its login and symbol until a report or
+  snapshot shows it with another status, or the trader acknowledges it. Absence
+  never settles it, at any venue.
+- It never trusts `exec_status` to block an exit.
+- It never sends a stop and a target as two sets, nor a new set before each order of
+  the earlier one is final or acknowledged.
+
+### Exits: What the Core Does
+
+- Close orders, flattens and the exit half of a reverse are exits, sent one at a
+  time per login and symbol. The next waits until each earlier one was answered, its
+  orders are final and a position not `inferred` was read after that. From 6 s after
+  the latest earlier one was sent it goes anyway, with the notice "an earlier close
+  may still execute", never a question.
+- One exit waits at a time. A flatten takes the place of one that is not a flatten;
+  any other press changes nothing, and the trader reads "an exit is already on its
+  way". The kill switch never waits, and drops the exit that does. A reverse that
+  had to wait always loses its entry half, and the trader is told.
+- Every exit and every protective set is sized when it is sent, never larger than the
+  position corrected by the reported fills it does not include. If that position is
+  `inferred`, the trader reads that it may already be closed. An exit that would not
+  reduce the open position is not sent, except a flatten, which still cancels.
+- Whenever an order of a protective set, sent or held back, could fill more than the
+  open position or is on the wrong side for it, whatever changed the position, the
+  core cancels the set and, once that is final, sends one for what is open; at a
+  flat position it sends none. For a set of two orders, which the venue may still be
+  correcting, it acts when this still holds 2 s after the last report of that set.
+  At an `inferred` 0 the stop is kept, and the notice stays while it is live.
+- It sends no protective set while an exit waits, or while a sent one is unanswered
+  or has an order that is not final, unless the trader acknowledged it. An
+  acknowledgement given while a flatten runs, for 6 s at most, frees no set, shortens
+  no wait and removes no notice.
+- An open position without a working stop is shown as unprotected; one whose working
+  stops cover less than its size, or whose triggered stop rests unfilled, as not
+  fully protected. If a cancel or a new set is refused or unanswered, or cannot be
+  sent, the core says so and does not retry by itself.
+- It shows a `sent: false`, names the orders a `flatten_result` left, and says that an
+  `"unknown"` one may still execute. With `flatten_cancels: "all"` it says, before
+  orders are enabled and on every flatten, that orders placed by hand go too.
+- When the session ends, a waiting exit is dropped, and the trader is told. Before it
+  sends `shutdown`, the core waits for the answer to a flatten, 6 s at most.
+
+### Accepted Risks
+
+- An exit not known to have ended after 6 s, or one the kill switch did not wait for,
+  may execute beside the next one and reverse the position.
+- A protective order may fill beside a close until its cancel is confirmed, which may
+  never happen.
+- A core that ends within the 2 s of a flatten's cancels, or before it sends the set
+  that replaces one, may leave the position without its stop.
+- A core that restarts may forget an unknown order the broker does not list. If it
+  executes later, it shows as a position nobody pressed for, or reverses one that is
+  open by then.
+
+### Examples
+
+One session in order, one line per message; repetitive reports are left out and
+`request` numbers are short.
+
+```json
+{"type":"hello","protocol":1,"plugin_id":"example-broker","version":"0.1.0","secret":"per-run-secret","execution":{"version":1,"venue":"Example Broker","stops":"limit","linked_exits":true,"flatten_cancels":"own"}}
+{"type":"exec_link","up":true}
+{"type":"exec_account","login":100200,"server":"example-server","company":"Example Broker","trade_mode":"demo","margin_mode":"netting","balance":"10000.00","currency":"BRL"}
+{"type":"exec_status","entries":"allowed"}
+{"type":"exec_watch","symbol":"WINZ26"}
+{"type":"quote_reference","symbol":"WINZ26","timestamp_ms":1798000000000,"last":"168050"}
+{"type":"order_place","id":"k7f2-1","symbol":"WINZ26","side":"buy","kind":"limit","role":"entry","quantity":"2","price":"168000"}
+{"type":"order_report","id":"k7f2-1","own":true,"venue_ref":"998876","symbol":"WINZ26","side":"buy","kind":"limit","role":"entry","status":"partially_filled","quantity":"2","filled":"1","avg_price":"168000","price":"168000"}
+{"type":"order_cancel","request":1,"id":"k7f2-1"}
+{"type":"order_report","id":"k7f2-1","own":true,"venue_ref":"998876","symbol":"WINZ26","side":"buy","kind":"limit","role":"entry","status":"filled","quantity":"2","filled":"2","avg_price":"168000","price":"168000"}
+{"type":"request_result","request":1,"ok":false,"text":"Order already filled."}
+{"type":"position_report","symbol":"WINZ26","net":"2","avg_price":"168000","inferred":false}
+{"type":"protect_place","stop_id":"k7f2-2","target_id":"k7f2-3","symbol":"WINZ26","side":"sell","quantity":"2","stop_price":"167800","stop_limit":"167750","target_price":"168400"}
+{"type":"order_amend","request":2,"id":"k7f2-2","stop_price":"167900","stop_limit":"167850"}
+{"type":"request_result","request":2,"ok":true}
+{"type":"exec_snapshot_request","request":3,"symbol":"WINZ26"}
+{"type":"exec_snapshot","request":3,"symbol":"WINZ26","orders":[{"id":"k7f2-2","own":true,"venue_ref":"998877","symbol":"WINZ26","side":"sell","kind":"stop","role":"stop","status":"working","quantity":"2","filled":"0","price":"167850","stop_price":"167900","triggered":false},{"id":"k7f2-3","own":true,"venue_ref":"998878","symbol":"WINZ26","side":"sell","kind":"limit","role":"target","status":"working","quantity":"2","filled":"0","price":"168400"}],"position":{"symbol":"WINZ26","net":"2","avg_price":"168000","inferred":false},"complete":true}
+{"type":"flatten","request":4,"symbol":"WINZ26"}
+{"type":"order_report","id":"k7f2-2","own":true,"venue_ref":"998877","symbol":"WINZ26","side":"sell","kind":"stop","role":"stop","status":"cancelled","quantity":"2","filled":"0","price":"167850","stop_price":"167900","triggered":false}
+{"type":"flatten_result","request":4,"sent":true,"orders":[{"id":"flatten-4","own":false,"venue_ref":"998879","symbol":"WINZ26","side":"sell","kind":"market","role":"close","status":"working","quantity":"2","filled":"0"}]}
+{"type":"order_report","id":"flatten-4","own":false,"venue_ref":"998879","symbol":"WINZ26","side":"sell","kind":"market","role":"close","status":"filled","quantity":"2","filled":"2","avg_price":"168100"}
+{"type":"position_report","symbol":"WINZ26","net":"0","inferred":false}
+{"type":"exec_status","entries":"blocked","sentence":"Order entry is not available."}
+{"type":"order_place","id":"k7f2-4","symbol":"WINZ26","side":"buy","kind":"stop","role":"entry","quantity":"2","stop_price":"168500","stop_limit":"168550"}
+{"type":"order_report","id":"k7f2-4","own":true,"symbol":"WINZ26","side":"buy","kind":"stop","role":"entry","status":"rejected","quantity":"2","filled":"0","price":"168550","stop_price":"168500","text":"Order entry is not available."}
+{"type":"shutdown"}
+```

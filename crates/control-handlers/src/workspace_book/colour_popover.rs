@@ -5,22 +5,21 @@
 //! the palette, the question's words and the warnings are
 //! `quantick_stores::workspaces::palette`'s.
 
-use crate::wire::workspace_colour::{
+use quantick_control::envelope::ActorContext;
+use quantick_control::error::ControlError;
+use quantick_control_wire::workspace_colour::{
     ColourWarningDto, POPOVER_CLOSED_CODE, WorkspaceColourPaletteInput,
     WorkspaceColourPaletteResult, WorkspaceColourPopoverInput, WorkspaceColourPopoverResult,
 };
-use quantick_control::error::ControlError;
-use quantick_control::wire::ActorContext;
 use quantick_session::colour_popover::{ColourIntent, ColourPopover, named};
 use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_stores::workspaces::palette::{HEX_HINT, Pick, palette, said, warnings};
 use quantick_stores::workspaces::{WorkspaceBook, WorkspaceColour, hex, parse_typed_hex, rgb_hsv};
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::cell_menu::state_of;
 use super::{Journal, WorkspaceOwner, colour_journaled};
 use crate::JournalAccess;
-use crate::call::{answer, parse};
+use crate::call::CallCx;
 
 /// Carry out a press in the popover on the menu of `tab`, on the workspace
 /// the tab is on; answers what to tell the trader.
@@ -32,7 +31,7 @@ pub fn act<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     intent: ColourIntent,
 ) -> Option<String> {
     let book = host.workspace_book_ref()?;
-    let workspace = state_of(book, tab).0.to_owned();
+    let workspace = book.state_of(tab).0.to_owned();
     act_on(host, to, &mut menu.colour, &workspace, intent)
 }
 
@@ -109,7 +108,7 @@ fn read_back(
     tab: u64,
     note: Option<String>,
 ) -> WorkspaceColourPopoverResult {
-    let workspace = state_of(book, tab).0.to_owned();
+    let workspace = book.state_of(tab).0.to_owned();
     let model = palette(book, &workspace);
     let popover = menu.colour.as_ref().filter(|_| menu.chip_menu_on(tab));
     let asked = popover.zip(model.as_ref());
@@ -145,38 +144,40 @@ fn closed() -> ControlError {
 }
 
 /// `workspace.colour.palette`.
-pub(super) fn palette_read<H: WorkspaceOwner + ?Sized, A>(
+pub(super) fn palette_read<H: WorkspaceOwner + ?Sized>(
     app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceColourPaletteInput { name } = parse(value)?;
+    asked: WorkspaceColourPaletteInput,
+) -> Result<WorkspaceColourPaletteResult, ControlError> {
+    let WorkspaceColourPaletteInput { name } = asked;
     let tab = app.tab_id_at(app.active_tab_index());
     let book = app.workspace_book_ref().ok_or_else(super::unavailable)?;
-    let name = name.unwrap_or_else(|| state_of(book, tab).0.to_owned());
+    let name = name.unwrap_or_else(|| book.state_of(tab).0.to_owned());
     let unknown = || ControlError::invalid_request(format!("no workspace is called {name:?}"));
     let model = palette(book, &name).ok_or_else(unknown)?;
-    answer(&WorkspaceColourPaletteResult::from(&model))
+    Ok(WorkspaceColourPaletteResult::from(&model))
 }
 
 /// `workspace.colour.popover`: the act on the tab on screen's popover. The
 /// menu's state is put back whatever the act answers.
 pub(super) fn popover_call<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let asked: WorkspaceColourPopoverInput = parse(value)?;
+    cx: &mut CallCx<'_, A>,
+    asked: WorkspaceColourPopoverInput,
+) -> Result<WorkspaceColourPopoverResult, ControlError> {
     let tab = app.tab_id_at(app.active_tab_index());
     let (held, dark) = app.workspace_menu().ok_or_else(super::unavailable)?;
     let mut menu = std::mem::take(held);
-    let result = drive(app, (access, actor, dark), &mut menu, tab, asked);
+    let result = drive(
+        app,
+        (&mut *cx.access, cx.actor, dark),
+        &mut menu,
+        tab,
+        asked,
+    );
     if let Some((held, _)) = app.workspace_menu() {
         *held = menu;
     }
-    answer(&result?)
+    result
 }
 
 /// One act on `menu`, taken out of the window, and the popover after it.
@@ -216,7 +217,7 @@ fn drive<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     };
     let note = intent.and_then(|intent| act(app, &mut to, menu, tab, intent));
     let book = app.workspace_book_ref().ok_or_else(super::unavailable)?;
-    if let (Some(model), Some(popover)) = (palette(book, state_of(book, tab).0), &mut menu.colour) {
+    if let (Some(model), Some(popover)) = (palette(book, book.state_of(tab).0), &mut menu.colour) {
         popover.settle(&model, dark);
     }
     Ok(read_back(book, menu, tab, note))

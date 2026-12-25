@@ -1,91 +1,67 @@
-//! The flow pane's lights: the bulb beside the gear, its named call, its scene
-//! entry and its place in the saved tab.
+//! The flow pane's lights: the named call the settings page's colour rows
+//! send, the lamp right of the band's gear, and its place in the saved tab.
 use super::*;
 use quantick_appearance::ChartSurface;
-use quantick_control_handlers::orderflow_settings::LIGHTS_CAPABILITY_ID;
-use quantick_stores::ui_state::LIGHTS_DESCRIPTION;
-
-const BULB: HeaderControl = HeaderControl::Settings(PanelControl::Lights);
+use quantick_control_wire::orderflow_settings::LIGHTS_CAPABILITY_ID;
 
 fn in_theme(source: &str) -> (AppHarness, impl Sized) {
-    let (mut app, ends) = flow_fixture(&egui::Context::default());
-    app.runtime
-        .appearance
+    let (mut h, ends) = flow_harness();
+    (h.state_mut().runtime.appearance)
         .apply_candidate(source, false)
         .unwrap();
-    (app_harness(app, TEST_WINDOW), ends)
+    h.step();
+    (h, ends)
 }
 
 fn lit(app: &QuantickApp) -> bool {
     app.active_tab().flow_pane.surface() == ChartSurface::LitFlow
 }
 
-fn scene_entry(
-    app: &QuantickApp,
-) -> Option<quantick_control_handlers::wire::scene::SceneControlSnapshot> {
-    let id = format!(
-        "pane.{}.header.{}",
-        app.active_tab().flow_pane.id,
-        BULB.id_in_header()
-    );
-    crate::control::scene_snapshot(app)
-        .controls
-        .into_iter()
-        .find(|entry| entry.control_id == id)
-}
-
-/// Light paints a bulb left of the gear; a click lights the pane, which then
-/// paints with the lit surface's palette, and a second click puts it out. The
-/// scene lists it with its description and its call.
+/// Light's band ends on the lamp, right of the gear. Each press on it flips
+/// the pane's ground with no pointer move at all, slowly or as a double click.
 #[test]
-fn the_bulb_stands_left_of_the_gear_and_a_click_lights_the_pane() {
+fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
     let (mut h, _ends) = in_theme(quantick_appearance::LIGHT);
-    let app = h.state();
-    let [tape, bulb, gear] = [TAPE, BULB, GEAR].map(|control| flow_control(app, control));
-    assert!(
-        tape.right() < bulb.left() && bulb.right() < gear.left(),
-        "{bulb:?} {gear:?}"
-    );
-    let entry = scene_entry(app).expect("the scene lists the bulb");
-    assert!(!entry.selected);
-    assert_eq!(entry.description.as_deref(), Some(LIGHTS_DESCRIPTION));
-    assert_eq!(entry.capability_id.as_deref(), Some(LIGHTS_CAPABILITY_ID));
-    assert!(!lit(app));
-
-    click_at(&mut h, bulb.center());
-    h.step();
-    let app = h.state();
-    assert!(lit(app));
-    assert_eq!(scene_entry(app).map(|entry| entry.selected), Some(true));
-    let palette = app.active_tab().flow_pane.palette(&h.ctx);
+    let band = &h.state().active_tab().flow_pane.frame.header_controls;
+    let settings =
+        |(control, _): &(HeaderControl, egui::Rect)| matches!(control, HeaderControl::Settings(_));
+    let keys: Vec<_> = band.iter().filter(|seen| settings(seen)).collect();
+    assert_eq!(keys[1].0, HeaderControl::Settings(PanelControl::Lights));
+    assert!(keys[0].1.right() < keys[1].1.left(), "{keys:?}");
+    let lamp = keys[1].1.center();
+    assert!(!lit(h.state()));
+    let press = [true, false].map(|down| vec![pointer_button(lamp, down)]);
+    for (frames, on) in [(1, true), (60, false), (1, true), (1, false), (1, true)] {
+        step_with(&mut h, press.clone());
+        h.run_steps(frames);
+        assert_eq!(lit(h.state()), on, "{frames}");
+    }
+    let palette = h.state().active_tab().flow_pane.palette(&h.ctx);
     assert!(palette.resolved.orderflow.surface_bound);
     assert_eq!(
         palette.color(quantick_appearance::Token::ChartCanvas),
         egui::Color32::WHITE
     );
-
-    let bulb = flow_control(h.state(), BULB).center();
-    click_at(&mut h, bulb);
-    h.step();
-    assert!(!lit(h.state()));
 }
 
-/// Dark offers no bulb, and its call refuses and keeps nothing.
+/// Dark has no lit surface: its band has no lamp, and the call refuses
+/// and keeps nothing.
 #[test]
-fn dark_has_no_bulb_and_refuses_the_call() {
+fn dark_has_no_lamp_and_refuses_the_call() {
     let (mut h, _ends) = in_theme(quantick_appearance::DARK);
+    let band = &h.state().active_tab().flow_pane.frame.header_controls;
+    let lamp = HeaderControl::Settings(PanelControl::Lights);
+    assert!(band.iter().all(|(control, _)| *control != lamp));
     let app = h.state_mut();
-    assert_eq!(control_rect(app, PaneSide::Flow, BULB), None);
-    assert!(scene_entry(app).is_none());
     let refused = settings_call(app, LIGHTS_CAPABILITY_ID, json!({ "on": true }));
     assert!(refused.is_err());
     assert!(!app.active_tab().tape().settings_panel.lights_on());
 }
 
-/// The call sets, reads back, repeats without effect and refuses bad input;
-/// the settings scope reports the same value.
+/// The call sets and reads back, and the settings scope reports the same
+/// value. Its retry and its refusals are tested with the call.
 #[test]
-fn the_lights_call_reads_back_retries_safely_and_refuses_bad_input() {
+fn the_lights_call_reads_back_and_the_settings_scope_agrees() {
     let (mut h, _ends) = in_theme(quantick_appearance::LIGHT);
     let app = h.state_mut();
     let first = settings_call(app, LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
@@ -93,18 +69,6 @@ fn the_lights_call_reads_back_retries_safely_and_refuses_bad_input() {
         (first["lights_on"].clone(), first["changed"].clone()),
         (json!(true), json!(true))
     );
-    let again = settings_call(app, LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
-    assert_eq!(
-        (again["lights_on"].clone(), again["changed"].clone()),
-        (json!(true), json!(false))
-    );
-    for bad in [
-        json!({}),
-        json!({ "on": 1 }),
-        json!({ "on": true, "pane_id": "1" }),
-    ] {
-        assert!(settings_call(app, LIGHTS_CAPABILITY_ID, bad).is_err());
-    }
     assert!(lit(app));
     let scope = observer_scope("orderflow.settings");
     let capture = crate::control::standard_registry()
@@ -128,20 +92,13 @@ fn the_lights_survive_a_save_and_a_restart() {
     let (tabs, chrome) = app.workspace_state().capture_arrangement();
     assert!(tabs[0].orderflow_panel.lights_on());
     let written = toml::to_string(&tabs[0]).unwrap();
-    let read: ui_state::SavedTab = toml::from_str(&written).unwrap();
+    let read: SavedTab = toml::from_str(&written).unwrap();
 
     let (mut fresh, _fresh_ends) = in_theme(quantick_appearance::LIGHT);
     assert!(!lit(fresh.state()));
     fresh
         .state_mut()
-        .arrangement_adapter()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![read],
-            Some(chrome),
-        ));
+        .restore_workspace(Workspace::new(true, None, 0, vec![read], Some(chrome)));
     assert!(lit(fresh.state()));
 }
 

@@ -1,104 +1,95 @@
 //! A scripted launch's values read as the named calls they stand for: each
-//! returns the registered capability and its input, or nothing for a value it
-//! cannot read, so a typo in a validation script changes nothing.
+//! returns the call to run, or nothing for a value it cannot read, so a typo in
+//! a validation script changes nothing.
 
 use quantick_control::wire::{CanonicalDecimal, WireU64};
+use quantick_control_host::authority::CAPABILITY_VERSION;
 use quantick_layers::ChartLayer;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::{layers, price_axis, workspace};
-
-/// A registered capability and the input a launch runs it with.
-pub type LaunchCall = (&'static str, Value);
+use crate::command::Invoke;
+use crate::{layers, price_axis, session_reports, workspace};
 
 /// A reader for a value that sets one pane.
-pub type PaneCall = fn(&str, u64, u64) -> Option<LaunchCall>;
+pub type PaneCall = fn(&str, u64, u64) -> Option<Invoke>;
 
 /// `low:high`: hold that price range on the pane.
 #[must_use]
-pub fn price_range(value: &str, tab_id: u64, pane_id: u64) -> Option<LaunchCall> {
+pub fn price_range(value: &str, tab_id: u64, pane_id: u64) -> Option<Invoke> {
     let (low, high) = value.split_once(':')?;
     let mode = price_axis::PriceAxisMode::Manual {
         low: CanonicalDecimal::new(low.trim()).ok()?,
         high: CanonicalDecimal::new(high.trim()).ok()?,
     };
     mode.range().ok()??;
-    let (tab_id, pane_id) = (WireU64::new(tab_id), WireU64::new(pane_id));
     let input = price_axis::PriceAxisInput {
-        tab_id,
-        pane_id,
+        tab_id: WireU64::new(tab_id),
+        pane_id: WireU64::new(pane_id),
         mode,
     };
-    Some((
-        price_axis::PRICE_AXIS_CAPABILITY_ID,
-        serde_json::to_value(input).ok()?,
-    ))
+    Some(Invoke::new(price_axis::PRICE_AXIS_COMMAND, &input))
 }
 
 /// `on` or `off`: the Tape switch on the pane's header.
 #[must_use]
-pub fn tape(value: &str, tab_id: u64, pane_id: u64) -> Option<LaunchCall> {
+pub fn tape(value: &str, tab_id: u64, pane_id: u64) -> Option<Invoke> {
     let visible = match value.trim() {
         "on" => true,
         "off" => false,
         _ => return None,
     };
-    layer(ChartLayer::TapeChart, visible, tab_id, pane_id)
-}
-
-/// One layer switch on one pane, as its menu row moves it.
-#[must_use]
-pub fn layer(layer: ChartLayer, visible: bool, tab_id: u64, pane_id: u64) -> Option<LaunchCall> {
-    let input = layers::SetVisibilityInput {
-        tab_id: WireU64::new(tab_id),
-        pane_id: WireU64::new(pane_id),
-        layer_id: layer.id().to_owned(),
-        visible,
-    };
-    Some((
-        layers::SET_VISIBILITY_CAPABILITY_ID,
-        serde_json::to_value(input).ok()?,
-    ))
+    let at = (tab_id, pane_id);
+    Some(layers::layer_call(at, ChartLayer::TapeChart, visible))
 }
 
 /// A layout by name: switch to it, or create it when the book has none.
 #[must_use]
-pub fn layout_tab(name: &str, known: bool) -> LaunchCall {
-    let id = if known {
-        workspace::TAB_SWITCH_CAPABILITY_ID
-    } else {
-        workspace::TAB_CREATE_CAPABILITY_ID
-    };
-    (id, json!({ "name": name }))
+pub fn layout_tab(name: &str, known: bool) -> Invoke {
+    if known {
+        let input = workspace::SwitchLayoutTabInput {
+            layout: workspace::LayoutTabTarget {
+                layout_id: None,
+                name: Some(name.to_owned()),
+            },
+            ..Default::default()
+        };
+        return Invoke::new(workspace::TAB_SWITCH_COMMAND, &input);
+    }
+    Invoke {
+        id: workspace::TAB_CREATE_CAPABILITY_ID,
+        version: CAPABILITY_VERSION,
+        input: json!({ "name": name }),
+    }
 }
 
 /// A `1` switch for a call that takes no input of its own; anything else is
 /// no call.
 #[must_use]
-pub fn when_one(value: Option<&str>, capability: &'static str) -> Option<LaunchCall> {
-    crate::launch_values::one(value).then(|| (capability, json!({})))
+pub fn when_one(value: Option<&str>, id: &'static str) -> Option<Invoke> {
+    crate::launch_values::one(value).then(|| Invoke {
+        id,
+        version: CAPABILITY_VERSION,
+        input: json!({}),
+    })
 }
 
 /// `session:<key>` or `day:<YYYY-MM-DD>:<key>`; admission validates the named session.
-pub fn session_report(value: &str) -> Option<LaunchCall> {
+pub fn session_report(value: &str) -> Option<Invoke> {
     let (kind, rest) = value.split_once(':')?;
     let input = match kind {
-        "session" if !rest.is_empty() => crate::session_reports::ReportInput::Session {
+        "session" if !rest.is_empty() => session_reports::ReportInput::Session {
             session: rest.to_owned(),
         },
         "day" => {
             let (day, session) = rest.split_once(':')?;
-            crate::session_reports::ReportInput::Day {
+            session_reports::ReportInput::Day {
                 day: day.to_owned(),
                 session: session.to_owned(),
             }
         }
         _ => return None,
     };
-    Some((
-        crate::session_reports::REPORT_OPEN_CAPABILITY_ID,
-        serde_json::to_value(input).ok()?,
-    ))
+    Some(Invoke::new(session_reports::REPORT_OPEN_COMMAND, &input))
 }
 
 #[cfg(test)]

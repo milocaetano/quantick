@@ -32,9 +32,11 @@ fn tree(total: usize, ceiling: usize) -> ScratchDir {
     // A sibling whose name starts with `ui-egui` is not the UI crate.
     fs::write(root.join("crates/ui-egui-core/src/lib.rs"), lines(500))
         .expect("sibling is writable");
-    fs::write(
-        root.join(BASELINE_FILE),
-        format!("!budget {ceiling}\n{ENTRY} {ceiling}\n"),
+    crate::guard_manifest::write_section(
+        root.path(),
+        BASELINE_FILE,
+        POLICY.section,
+        &format!("!budget {ceiling}\n{ENTRY} {ceiling}\n"),
     )
     .expect("baseline is writable");
     root
@@ -60,23 +62,32 @@ fn growth_past_the_ceiling_fails() {
 }
 
 #[test]
-fn a_shrink_past_the_slack_asks_for_the_ceiling_to_follow_it() {
-    let root = tree(1000 - SLACK - 1, 1000);
-    let findings = check(root.path());
-    assert!(
-        findings
-            .iter()
-            .any(|f| f.line.contains("tighten the entry")),
-        "{findings:?}"
-    );
-    tighten(root.path()).expect("tighten runs");
+fn a_crate_far_under_the_cap_asks_for_nothing() {
+    let root = tree(10, 5000);
     assert!(check(root.path()).is_empty(), "{:?}", check(root.path()));
+}
+
+#[test]
+fn a_raise_file_does_not_lift_the_cap() {
+    let root = tree(301, 300);
+    let raises = root.join(POLICY.raises_dir());
+    fs::create_dir_all(&raises).expect("raises dir is creatable");
+    fs::write(raises.join("app-lines--feat-x.txt"), "crates/ui-egui +50\n")
+        .expect("raise file is writable");
+    assert!(!check(root.path()).is_empty());
+    assert!(!REMEDY.contains("raises/"), "{REMEDY}");
 }
 
 #[test]
 fn a_missing_entry_is_a_finding_not_a_free_pass() {
     let root = tree(10, 10);
-    fs::write(root.join(BASELINE_FILE), "!budget 10\n").expect("baseline is writable");
+    crate::guard_manifest::write_section(
+        root.path(),
+        BASELINE_FILE,
+        POLICY.section,
+        "!budget 10\n",
+    )
+    .expect("baseline is writable");
     assert!(!check(root.path()).is_empty());
 }
 

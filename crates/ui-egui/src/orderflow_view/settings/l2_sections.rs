@@ -4,16 +4,34 @@
 //! `show`; the tab composes them in order and commits whatever changed once.
 
 use eframe::egui;
+use quantick_chart::flow_words::health_words::{BOOK_NOW_HOVER, BookHealthWords};
 use quantick_orderflow::config::theme::PaletteChoice;
 use quantick_orderflow::engine::BookPublished;
-use quantick_orderflow::health_words::{BOOK_NOW_HOVER, BookHealthWords};
 use quantick_orderflow::{DisplayGrouping, HeatmapConfig, IntensityMode};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};
 
 use crate::panel_chrome;
 
-/// Colour theme, display grouping, brightness and quiet-liquidity gamma.
+/// A named picker of one of `choices`, showing `shown` while closed.
+fn choice<T: PartialEq, L: Into<egui::WidgetText>>(
+    ui: &mut egui::Ui,
+    name: &str,
+    shown: impl Into<egui::WidgetText>,
+    value: &mut T,
+    choices: impl IntoIterator<Item = (T, L)>,
+) {
+    ui.label(name);
+    egui::ComboBox::from_id_salt(("l2", name))
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (choice, label) in choices {
+                ui.selectable_value(value, choice, label);
+            }
+        });
+}
+
+/// The palette, display grouping, brightness and quiet-liquidity gamma.
 pub(super) struct LiquidityRangesSection<'a> {
     pub(super) config: &'a mut HeatmapConfig,
 }
@@ -23,44 +41,13 @@ impl LiquidityRangesSection<'_> {
         let config = self.config;
         panel_chrome::caption(ui, "liquidity ranges");
         ui.horizontal(|ui| {
-            ui.label("theme");
-            egui::ComboBox::from_id_salt("heatmap_theme")
-                .selected_text(config.palette.label())
-                .show_ui(ui, |ui| {
-                    for choice in PaletteChoice::SELECTABLE {
-                        ui.selectable_value(&mut config.palette, choice, choice.label());
-                    }
-                });
+            let (shown, themes) = (config.palette.label(), PaletteChoice::SELECTABLE);
+            let themes = themes.into_iter().map(|it| (it, it.label()));
+            choice(ui, "palette", shown, &mut config.palette, themes);
         });
-
         ui.horizontal(|ui| {
-            ui.label("display range");
-            egui::ComboBox::from_id_salt("heatmap_display_grouping")
-                .selected_text(config.display_grouping.label())
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut config.display_grouping,
-                        DisplayGrouping::Adaptive { target_rows: 160 },
-                        "Auto · follows zoom",
-                    );
-                    ui.selectable_value(
-                        &mut config.display_grouping,
-                        DisplayGrouping::Native,
-                        "Native · 1×",
-                    );
-                    for multiple in [2, 5, 10, 25, 50] {
-                        ui.selectable_value(
-                            &mut config.display_grouping,
-                            DisplayGrouping::Multiple(multiple),
-                            format!("Range · {multiple}×"),
-                        );
-                    }
-                    ui.selectable_value(
-                        &mut config.display_grouping,
-                        DisplayGrouping::Multiple(3),
-                        "Custom…",
-                    );
-                });
+            let (value, choices) = (&mut config.display_grouping, DisplayGrouping::choices());
+            choice(ui, "display range", value.label(), value, choices);
         });
         match &mut config.display_grouping {
             DisplayGrouping::Adaptive { target_rows } => {
@@ -73,7 +60,9 @@ impl LiquidityRangesSection<'_> {
                     "automatically widens price ranges as you zoom out; history stays intact",
                 );
             }
-            DisplayGrouping::Multiple(multiple) if ![2_u32, 5, 10, 25, 50].contains(multiple) => {
+            DisplayGrouping::Multiple(multiple)
+                if !DisplayGrouping::MULTIPLES.contains(multiple) =>
+            {
                 ui.add(
                     egui::DragValue::new(multiple)
                         .range(1..=1_000_000)
@@ -158,7 +147,7 @@ impl LiquidityResponseSection<'_> {
                 .text("min unattributed pull"),
         )
         .on_hover_text(
-            "hide unattributed (depth-only) reductions smaller than this fraction of the level; aggression-aligned bites always show",
+            "hide unattributed (depth-only) reductions smaller than this fraction of the level; aggression-aligned bites are never filtered by size",
         );
         ui.add_enabled(
             config.show_unattributed_reductions,
@@ -185,23 +174,26 @@ pub(super) struct ScaleHistorySection<'a> {
 
 impl ScaleHistorySection<'_> {
     pub(super) fn show(self, ui: &mut egui::Ui) {
-        let config = self.config;
+        let (config, draft) = (self.config, self.capture_grouping_draft);
         panel_chrome::caption(ui, "scale & history");
-        let mut retention_minutes = config.retention_ms as f64 / 60_000.0;
-        ui.add(
-            egui::Slider::new(&mut retention_minutes, 1.0..=1_440.0)
-                .logarithmic(true)
-                .text("retention min"),
-        );
-        config.retention_ms = (retention_minutes * 60_000.0) as i64;
-        let mut automatic = matches!(config.intensity_mode, IntensityMode::VisibleP99);
-        ui.checkbox(&mut automatic, "auto intensity (visible P99)");
+        let (held, set) = (ui.scope_id().with("retention"), config.retention_ms as f64);
+        let mut minutes = (ui.data_mut(|data| data.remove_temp(held))).unwrap_or(set / 60_000.0);
+        let slider = egui::Slider::new(&mut minutes, 1.0..=1_440.0).logarithmic(true);
+        let hand = ui.add(slider.text("retention min").update_while_editing(false));
+        let let_go = hand.drag_stopped() || hand.changed(); // A lower one erases recorded book.
+        if hand.dragged() {
+            ui.data_mut(|data| data.insert_temp(held, minutes));
+        } else if let_go && !(hand.drag_stopped() && ui.input(|input| input.pointer.any_down())) {
+            config.retention_ms = (minutes * 60_000.0) as i64;
+        }
+        let mut automatic = matches!(config.intensity_mode, IntensityMode::BookScale);
+        ui.checkbox(&mut automatic, "auto intensity (book scale)");
         if automatic {
-            config.intensity_mode = IntensityMode::VisibleP99;
+            config.intensity_mode = IntensityMode::BookScale;
         } else {
             let mut maximum = match config.intensity_mode {
                 IntensityMode::Fixed(value) => value.to_f64().unwrap_or(1.0),
-                IntensityMode::VisibleP99 => 1.0,
+                IntensityMode::BookScale => 1.0,
             };
             ui.add(
                 egui::DragValue::new(&mut maximum)
@@ -209,13 +201,10 @@ impl ScaleHistorySection<'_> {
                     .speed(1.0)
                     .prefix("full qty "),
             );
-            config.intensity_mode = IntensityMode::Fixed(
-                Decimal::from_f64(maximum.max(0.000_000_01)).unwrap_or(Decimal::ONE),
-            );
+            let maximum = Decimal::from_f64(maximum.max(0.000_000_01)).unwrap_or(Decimal::ONE);
+            config.intensity_mode = IntensityMode::Fixed(maximum);
         }
         ui.checkbox(&mut config.show_legend, "show chart legend");
-
-        let draft = self.capture_grouping_draft;
         ui.collapsing("advanced · capture resolution", |ui| {
             ui.horizontal(|ui| {
                 ui.label("base price bucket");
@@ -225,8 +214,7 @@ impl ScaleHistorySection<'_> {
                         .speed(0.01),
                 );
             });
-            let candidate = Decimal::from_f64(draft.max(0.000_000_01))
-                .unwrap_or(Decimal::new(1, 2));
+            let candidate = Decimal::from_f64(draft.max(0.000_000_01)).unwrap_or(Decimal::new(1, 2));
             if ui
                 .add_enabled(
                     candidate != config.price_grouping,
@@ -262,3 +250,7 @@ impl BookHealthSection<'_> {
         ui.label(words.range);
     }
 }
+
+#[cfg(test)]
+#[path = "l2_sections_tests.rs"]
+mod l2_sections_tests;

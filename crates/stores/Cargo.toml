@@ -16,7 +16,10 @@ test-paths = []
 [dependencies]
 quantick-alerts = { path = "../alerts" }
 quantick-appearance = { path = "../appearance" }
+# The host thread port the store writer runs behind.
+quantick-backpressure = { path = "../backpressure" }
 quantick-chart = { path = "../chart" }
+quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-engine = { path = "../engine" }
 quantick-indicators = { path = "../indicators" }
 # The chart-layer vocabulary and document the visibility file stores.
@@ -24,21 +27,30 @@ quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }
 # The feed-shaped config types and the history reach the catalogue speaks.
 quantick-sources = { path = "../sources" }
+# The strategy preset the bank stores, and its load-time migration.
+quantick-strategy = { path = "../strategy" }
 quantick-trading = { path = "../trading" }
 quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
+# The chart settings window's tab, which the wire names as it is.
+schemars = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# The fixed text measure and prim dump the kept looks' golden draws with.
+quantick-appearance = { path = "../appearance", features = ["test-support"] }
+quantick-engine = { path = "../engine", features = ["test-support"] }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The approved WIN tape's depth golden feeds the engine an MT5-shaped book.
 quantick-orderbook = { path = "../orderbook" }
 # The per-thread store-write refusal the saves-off export test holds (DS7).
 quantick-workspace = { path = "../workspace", features = ["test-support"] }
+# A profile as a config defines one, which the approved WIN tape was measured in.
+quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 # The asset-key move's log line, read back by its test.
 tracing-subscriber = { workspace = true }
 

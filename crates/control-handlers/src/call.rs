@@ -7,18 +7,16 @@
 //! [`dock_call`] builds the descriptor from the spec and the two types' own
 //! schemas, so the published contract cannot drift from what is decoded, and
 //! docks one erasure that parses, runs, journals and encodes. [`parse`] and
-//! [`answer`] are that erasure's two ends, for a hand-written handler too.
+//! [`answer`] are that erasure's two ends, for a snapshot read too.
 //! The impls live in this crate, beside the family's other handlers, so an
 //! owner gains no dependency on the control plane.
 
-use crate::ids::Invariant as _;
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
-    id::ErrorCode,
     registry::{CapabilityDescriptor, RegistryError},
-    wire::ActorContext,
 };
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::{ActionRegistry, ActionResolver, ReplayTrace};
 use quantick_control_host::authority::{Spec, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
 use schemars::JsonSchema;
@@ -59,6 +57,16 @@ impl CallSpec {
         }
     }
 
+    /// This call, left off a replay's trace when the trader's hand makes it
+    /// ([`ReplayTrace::AgentsOnly`]).
+    #[must_use]
+    pub const fn untraced_by_hand(self) -> Self {
+        Self {
+            replay: ReplayTrace::AgentsOnly,
+            ..self
+        }
+    }
+
     /// A call outside every replay, journaling nothing of its own.
     #[must_use]
     pub const fn untraced(spec: Spec) -> Self {
@@ -77,6 +85,17 @@ pub struct CallCx<'a, A> {
     pub access: &'a mut A,
 }
 
+impl<A: JournalAccess> CallCx<'_, A> {
+    /// Whether the trader's own hand runs the call: a rerun asks the recorded
+    /// run whose hand it was, so a replayed hand act stays the trader's and is
+    /// not automation's.
+    #[must_use]
+    pub fn by_hand(&self) -> bool {
+        let kind = (self.access.recorded_actor()).map_or(self.actor.actor_kind, |(kind, _)| kind);
+        kind == quantick_control::envelope::ActorKind::HumanUi
+    }
+}
+
 /// One call over host `H`.
 pub trait Call<H: ?Sized> {
     /// The owner type the call decodes: `Self`, or the input a marker shares.
@@ -84,6 +103,10 @@ pub trait Call<H: ?Sized> {
     type Answer: Serialize + JsonSchema;
 
     const SPEC: CallSpec;
+
+    /// What [`dock_call`] edits into the descriptor before it docks it: a
+    /// version, a schema or a posture the spec cannot say.
+    const PUBLISH: fn(&mut CapabilityDescriptor) = |_| {};
 
     /// Run the call on `host`.
     ///
@@ -95,6 +118,12 @@ pub trait Call<H: ?Sized> {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<Self::Answer, ControlError>;
+
+    /// The refusal for an input that does not decode: the decoder's words,
+    /// unless the family adds what the caller may send instead.
+    fn undecoded(refusal: ControlError) -> ControlError {
+        refusal
+    }
 
     /// The journal payload for a successful call: the encoded answer, unless
     /// the family records more.
@@ -122,39 +151,10 @@ pub fn answer<T: Serialize>(answer: &T) -> Result<Value, ControlError> {
     serde_json::to_value(answer).map_err(invalid)
 }
 
-/// Encode `result`, journal it under `module` and `kind` — wrapped as
-/// `{ key: answer }` when `key` is given, else as the answer itself — and
-/// answer it: one row per hand-written call that succeeded.
-///
-/// # Errors
-///
-/// The answer does not encode; nothing is journaled then.
-pub fn journal_answer<A: JournalAccess, R: Serialize>(
-    access: &mut A,
-    actor: &ActorContext,
-    module: &str,
-    kind: &str,
-    key: Option<&str>,
-    result: &R,
-) -> Result<Value, ControlError> {
-    let value = answer(result)?;
-    let payload = match key {
-        Some(key) => serde_json::json!({ key: value.clone() }),
-        None => value.clone(),
-    };
-    access.record_event(NewEvent::by(module, kind, actor, payload));
-    Ok(value)
-}
-
 /// A Durable write that did not land: retryable
 /// `control.capability_unavailable` carrying `code` as `details.code`.
 pub(crate) fn write_failed(code: &str, message: String) -> ControlError {
-    let unavailable = ErrorCode::new(codes::CAPABILITY_UNAVAILABLE);
-    let mut error = ControlError::new(
-        unavailable.invariant("static error code is valid"),
-        message,
-        true,
-    );
+    let mut error = ControlError::known(codes::CAPABILITY_UNAVAILABLE, message, true);
     error.context.details = Some(serde_json::json!({ "code": code }));
     error
 }
@@ -170,30 +170,49 @@ where
     H: ?Sized,
     A: JournalAccess,
 {
-    dock_call_with::<C, H, A>(registry, |_| {})
+    let mut descriptor = spec_descriptor::<C::Input, C::Answer>(&C::SPEC.spec);
+    (C::PUBLISH)(&mut descriptor);
+    registry.register(descriptor, erased::<C, H, A>, C::SPEC.replay)
 }
 
-/// [`dock_call`], with `edit` applied to the descriptor first: the posture
-/// only the host knows when it docks, such as whether a provider is set up.
+/// A call whose input is settled against the window before it runs: the
+/// caller writes [`Resolved::Asked`], and what [`Resolved::resolve`] makes of
+/// it is the call's own input, which the control trace records and a replay
+/// hands back as it was.
+pub trait Resolved<H: ?Sized>: Call<H> {
+    type Asked: DeserializeOwned + JsonSchema;
+
+    /// Settle `asked` against `host` as it is now.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, in words a caller can correct.
+    fn resolve(asked: Self::Asked, host: &H) -> Result<Self::Input, ControlError>;
+}
+
+/// Dock `C`, publishing [`Resolved::Asked`] as its input and, when the spec
+/// records in a replay's trace, recording the settled input there.
 ///
 /// # Errors
 ///
 /// The capability is already docked.
-pub fn dock_call_with<C, H, A>(
-    registry: &mut ActionRegistry<H, A>,
-    edit: fn(&mut CapabilityDescriptor),
-) -> Result<(), RegistryError>
+pub fn dock_resolved<C, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    C: Call<H>,
+    C: Resolved<H, Input: Serialize>,
     H: ?Sized,
     A: JournalAccess,
 {
-    let mut descriptor = spec_descriptor::<C::Input, C::Answer>(&C::SPEC.spec);
-    edit(&mut descriptor);
-    match C::SPEC.replay {
-        ReplayTrace::Recorded => registry.register(descriptor, erased::<C, H, A>),
-        ReplayTrace::Excluded => registry.register_outside_replay(descriptor, erased::<C, H, A>),
-    }
+    let descriptor = spec_descriptor::<C::Asked, C::Answer>(&C::SPEC.spec);
+    let resolve: ActionResolver<H> =
+        |host, _actor, input| answer(&C::resolve(parse(&input)?, host)?);
+    let schema = quantick_control::schema::generated_schema::<C::Input>();
+    registry.register_resolved(
+        descriptor,
+        erased::<C, H, A>,
+        resolve,
+        schema,
+        C::SPEC.replay,
+    )
 }
 
 /// The handler [`dock_call`] docks for `C`, for a test that drives one call.
@@ -209,7 +228,7 @@ fn erased<C: Call<H>, H: ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let asked: C::Input = parse(input)?;
+    let asked: C::Input = parse(input).map_err(C::undecoded)?;
     let mut cx = CallCx { actor, access };
     let answer = answer(&C::run(asked, host, &mut cx)?)?;
     if let Some(kind) = C::SPEC.event {

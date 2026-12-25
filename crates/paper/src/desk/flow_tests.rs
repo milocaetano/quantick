@@ -2,7 +2,7 @@
 //! asked for carried out through the account, and the order, leg or position
 //! it produced read back.
 //!
-//! Moved here from `app`'s window tests, which drove the same desk through
+//! Moved here from `ui-egui`'s window tests, which drove the same desk through
 //! window-typed input. The geometry is the one `tests` uses: an 800×400
 //! chart over 80..120, so price 100 sits at y 200 and every 10 px is a point.
 
@@ -323,11 +323,9 @@ fn the_held_keys_pick_the_side_and_the_toggle_hides_the_aim() {
     drive(&mut desk, &mut account, &keyed(above, ctrl, false));
     assert_eq!(side_kind(&desk), None, "Ctrl is bound to nothing");
 
-    assert!(drive(
-        &mut desk,
-        &mut account,
-        &frame(Point::new(120.0, 300.0), true, true)
-    ));
+    let below = Point::new(120.0, 300.0);
+    drive(&mut desk, &mut account, &frame(below, true, false));
+    assert!(drive(&mut desk, &mut account, &frame(below, true, true)));
     let orders = account.working_orders();
     assert_eq!(orders.len(), 1);
     assert_eq!(
@@ -511,6 +509,7 @@ fn a_rung_of_a_resting_order_moves_alone_and_the_ladder_stays() {
     account.set_order_strategies(vec![halves()], Some("halves"));
     let mut desk = Desk::default();
     desk.ticket.qty_text = "2".to_owned();
+    drive(&mut desk, &mut account, &frame(at(250.0), true, false));
     assert!(drive(
         &mut desk,
         &mut account,
@@ -670,7 +669,7 @@ fn the_entry_line_births_legs_and_a_legs_line_reprices_it() {
 }
 
 /// egui reports the last stretch of a pull only with its release, so a quick
-/// flick has no held frame at all: the leg still lands where it was let go.
+/// flick has no held frame at all: the leg still takes the whole pull.
 #[test]
 fn a_pull_reported_only_with_its_release_still_moves_the_leg() {
     let dir = ScratchDir::new("flow-flick");
@@ -692,7 +691,7 @@ fn a_pull_reported_only_with_its_release_still_moves_the_leg() {
     assert_eq!(
         account.venue().position().expect("long").take_profit,
         Some(Decimal::from(110)),
-        "the take profit moves to where the flick let go"
+        "the take profit moves by the whole flick"
     );
     assert_eq!(
         desk.gesture.drag,
@@ -873,6 +872,7 @@ fn the_aim_yields_to_a_claimed_canvas_a_hidden_layer_and_a_forced_aim() {
         None,
         "no hand promising a click that will not happen"
     );
+    drive(&mut desk, &mut account, &frame(at(300.0), true, false));
     assert!(drive(
         &mut desk,
         &mut account,
@@ -928,7 +928,11 @@ fn the_aim_stands_down_over_a_paper_line_and_an_armed_ticket() {
             .hover_cursor(&account, on_stop, chart(), &LinearAxis),
         Some(CursorHint::ResizeVertical)
     );
-    assert!(drive(&mut desk, &mut account, &frame(on_stop, true, true)));
+    let press = ChartFrame {
+        primary_released: false,
+        ..frame(on_stop, true, true)
+    };
+    assert!(drive(&mut desk, &mut account, &press));
     assert_eq!(
         desk.gesture.drag,
         PaperDrag::Leg {
@@ -980,7 +984,6 @@ fn win_account(dir: &ScratchDir) -> PaperAccount {
         amount: Decimal::from(100),
         amount_currency: None,
         percent: Decimal::ZERO,
-        lock: true,
     });
     account
 }
@@ -1026,9 +1029,9 @@ fn the_wheel_and_a_saved_ladder_size_one_entry_alike() {
 }
 
 /// A stop wider than the budget blocks the entry and names the number;
-/// taking the lock down lets that entry, and a named one, through.
+/// the trading lock in warn mode lets that entry, and a named one, through.
 #[test]
-fn a_stop_past_the_budget_blocks_until_the_lock_comes_down() {
+fn a_stop_past_the_budget_blocks_until_the_lock_warns() {
     let dir = ScratchDir::new("flow-risk-lock");
     let mut account = win_account(&dir);
     let mut desk = Desk::default();
@@ -1054,13 +1057,14 @@ fn a_stop_past_the_budget_blocks_until_the_lock_comes_down() {
         .risk_refusal_for(&named)
         .expect("the lock names the over-budget order");
     assert!(refusal.contains("8000 BRL"), "{refusal}");
-    assert!(refusal.contains("turn the lock off"), "{refusal}");
+    assert!(
+        refusal.contains("set the trading lock to warn"),
+        "{refusal}"
+    );
 
-    let mut risk = account.risk_settings().clone();
-    risk.lock = false;
-    account.set_risk_settings(risk);
+    account.set_trading_lock(crate::scratch::warn_lock());
     let (state, blocks) = desk.risk_report(&account);
     assert_eq!(state.code(), "clamped_at_minimum", "still over budget");
-    assert!(!blocks, "but no longer refused");
+    assert!(!blocks, "but in warn mode no longer refused");
     assert_eq!(account.risk_refusal_for(&named), None);
 }

@@ -114,7 +114,10 @@ fn drops_windows_and_the_hold_hook_become_canvas_commands() {
     assert!(moved(past, CanvasRect::new(1300.0, 101.5, 400.0, 300.0)));
     assert!(!moved(past, CanvasRect::new(1300.4, 100.0, 400.0, 300.0)));
     // A drag saves once, when the window stands still.
-    let (saved, mut seen) = (CanvasRect::new(0.0, 0.0, 400.0, 300.0), past);
+    let (saved, mut seen) = (
+        CanvasRect::new(0.0, 0.0, 400.0, 300.0),
+        SeenWindow::new(past),
+    );
     let step = CanvasRect::new(1310.0, 100.0, 400.0, 300.0);
     assert_eq!(settled(step, &mut seen, saved), None, "still moving");
     assert_eq!(settled(step, &mut seen, saved), Some(step), "settled");
@@ -123,6 +126,14 @@ fn drops_windows_and_the_hold_hook_become_canvas_commands() {
         None,
         "back where it was saved"
     );
+    // A refused save leaves `saved` behind: asked once, then once per move.
+    for step in [step, past] {
+        let asked = [(); 4].map(|()| settled(step, &mut seen, saved));
+        assert_eq!(asked, [None, Some(step), None, None]);
+    }
+    // Saved, then the saved place changes under the still window: asked again.
+    assert_eq!(settled(past, &mut seen, past), None);
+    assert_eq!(settled(past, &mut seen, saved), Some(past));
 
     let mut state = CanvasState::from_preset(preset("time+flow").unwrap());
     let menu = CanvasCommand::PopOut {

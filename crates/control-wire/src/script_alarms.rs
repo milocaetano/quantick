@@ -1,15 +1,13 @@
-//! `alerts.script.history`: the alarms indicator scripts raised this session
-//! (`alertcondition` on a bar that closed on the tab's source, live feed or
+//! `alerts.script.history`: the alarms armed scripts raised this session
+//! (an `alert` on a bar that closed on the tab's source, live feed or
 //! replay), and `alerts.script.fired`, the journal event each one writes as
 //! it is delivered.
 use quantick_control::wire::WireU64;
-use quantick_control_host::authority::{READ, Spec};
+use quantick_control_host::authority::READ;
 use quantick_stores::alerts::SourceContext;
 use quantick_stores::script_alarms::ScriptAlarmEntry;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-pub const HISTORY_CAPABILITY_ID: &str = "alerts.script.history";
 
 /// Journaled once per script alarm as the window delivers it; its payload is
 /// one [`ScriptAlarm`]. Its actor is the window's `HumanUi` hand, as for an
@@ -17,11 +15,37 @@ pub const HISTORY_CAPABILITY_ID: &str = "alerts.script.history";
 /// trader gesture raised it.
 pub const FIRED_EVENT_KIND: &str = "alerts.script.fired";
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Input {
-    /// Only alarms with a greater sequence; absent for every kept alarm.
-    pub after: Option<WireU64>,
+crate::define_capability! {
+    pub const HISTORY_CAPABILITY_ID: &str = "alerts.script.history";
+    input: struct Input {
+        /// Only alarms with a greater sequence; absent for every kept alarm.
+        pub after: Option<WireU64>,
+    },
+    result: struct History {
+        /// Oldest first; the session keeps the newest 256.
+        pub alarms: Vec<ScriptAlarm>,
+        /// The newest sequence ever raised (0: none yet). Pass it as `after` to
+        /// read only what comes next.
+        pub last_sequence: WireU64,
+        /// The oldest sequence still kept (0: none kept). An `after` below this
+        /// minus one means the alarms between were dropped unread.
+        pub oldest_sequence: WireU64,
+    },
+    spec: HISTORY = {
+        module: crate::alerts::MODULE_ID,
+        title: "Read script alarms",
+        description: "Reads the alarms armed scripts raised this session, oldest first: each alert raised on a bar that closed on the tab's source, once per bar; never on a forming bar, nor for history recomputed on load, backfill, input change or reload. A replay is a source too: its alarms carry source Replay with the recording. Each carries sequence, delivery time, source, symbol, chart (the bars that raised it, e.g. Renko 6), the script (as indicator), its alert text (title and message), and the bar's close time. Every alarm is kept and journaled; the window's sound and toast ring at most once every 3 seconds, naming the newest with (+N) for the others. The newest 256 are kept, not persisted; oldest_sequence shows what was dropped. Pass after = a previous last_sequence for only newer ones; each is also journaled as alerts.script.fired. Changes nothing.",
+        permissions: &[
+            "observe",
+            "observe.market",
+            "observe.indicators",
+            "observe.user_text",
+        ],
+        stale_input_safety: None,
+        posture: READ,
+    },
+    readbacks: [],
+    documents: [("alerts-script-fired-event-v1.schema.json", ScriptAlarm)],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -81,40 +105,4 @@ impl From<&ScriptAlarmEntry> for ScriptAlarm {
             bar_close_ms: raised.alarm.bar_close_ms,
         }
     }
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
-pub struct History {
-    /// Oldest first; the session keeps the newest 256.
-    pub alarms: Vec<ScriptAlarm>,
-    /// The newest sequence ever raised (0: none yet). Pass it as `after` to
-    /// read only what comes next.
-    pub last_sequence: WireU64,
-    /// The oldest sequence still kept (0: none kept). An `after` below this
-    /// minus one means the alarms between were dropped unread.
-    pub oldest_sequence: WireU64,
-}
-
-pub const HISTORY: Spec = Spec {
-    id: HISTORY_CAPABILITY_ID,
-    module: crate::alerts::MODULE_ID,
-    title: "Read script alarms",
-    description: "Reads the alarms indicator scripts raised this session, oldest first: each Pine alertcondition that held on a bar that closed on the tab's source, once per bar; never on a forming bar, nor for history recomputed on load, backfill, input change or reload. A replay is a source too: its alarms carry source Replay with the recording. Each carries sequence, delivery time, source, symbol, chart (the bars that raised it, e.g. Renko 6), indicator title, alert title and message, and the bar's close time. Every alarm is kept and journaled; the window's sound and toast ring at most once every 3 seconds, naming the newest with (+N) for the others. The newest 256 are kept, not persisted; oldest_sequence shows what was dropped. Pass after = a previous last_sequence for only newer ones; each is also journaled as alerts.script.fired. Changes nothing.",
-    permissions: &[
-        "observe",
-        "observe.market",
-        "observe.indicators",
-        "observe.user_text",
-    ],
-    stale_input_safety: None,
-    posture: READ,
-    pagination: None,
-};
-
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    use quantick_control::schema::generated_schema as s;
-    vec![(
-        "alerts-script-fired-event-v1.schema.json",
-        s::<ScriptAlarm>(),
-    )]
 }

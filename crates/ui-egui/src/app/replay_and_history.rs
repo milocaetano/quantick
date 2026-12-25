@@ -11,23 +11,25 @@
 #[cfg(any(feature = "scenario-harness", test))]
 use eframe::egui;
 
-use crate::config::AppConfig;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::harness::Harness;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::loading::LoadingTask;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::pane::ChartPane;
-use crate::replay_view::ReplayAction;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::scene_painter::EguiRect;
+#[cfg(any(feature = "scenario-harness", test))]
 use crate::shell::Tab;
+#[cfg(any(feature = "scenario-harness", test))]
+use quantick_stores::config::AppConfig;
 
-use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 #[cfg(any(feature = "scenario-harness", test))]
-use quantick_feed::ReplayControl;
+use quantick_replay::clock::ReplayControl;
 #[cfg(any(feature = "scenario-harness", test))]
-use quantick_feed::history_reach::ReachOutcome;
+use quantick_replay::clock::ReplayTransport as _;
+#[cfg(any(feature = "scenario-harness", test))]
+use quantick_sources::history_reach::ReachOutcome;
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_ui_model::harness::{
     ContextMenuPane, HISTORY_NOTE_HOOK_FRAMES, LOAD_OLDER_CANDLES_HOOK_FRAMES,
@@ -39,56 +41,23 @@ use super::arrangement_host::ArrangementHost;
 
 pub(super) use quantick_alerts::delivery::AlertState;
 
-/// Carry out what the replay interface asked for, on the tab it addresses.
-/// Whether the action reached its destination. Only a transport control
-/// can fail to — its queue may be full — and the one caller that gets a
-/// single shot at it (the scripted seek) reads this before spending it.
-pub(super) fn apply_replay_action(tab: &mut Tab, config: &AppConfig, action: ReplayAction) -> bool {
-    match action {
-        ReplayAction::Open(request) => {
-            tab.open_replay(config, *request);
-            true
-        }
-        ReplayAction::Close => {
-            tab.close_replay(config);
-            true
-        }
-        ReplayAction::Control(control) => tab.port.send_control(control),
-    }
-}
-
-/// `replay.transport.set` reaches each tab's transport and the browser's folder.
-impl ReplayTransportPort for super::workspace_calls::WorkspaceCalls<'_> {
-    fn replay_transport(&mut self, index: usize) -> Option<&mut dyn ReplayTransport> {
-        Some(&mut self.runtime.tabs.get_mut(index)?.port)
-    }
-    fn replay_folder(&self) -> std::path::PathBuf {
-        let folder = &self.surfaces.replay_browser.model_state.folder;
-        folder.trim().into()
-    }
-}
-
 /// Where a scripted right-click should land to reach `pane`'s menu on
-/// `flow`, the active tab's flow pane.
-///
-/// Uses geometry published by the draw; `None` until that geometry exists.
+/// `flow`, the active tab's flow pane: `quantick_ui_model`'s rule over the
+/// geometry its draw published.
 #[cfg(any(feature = "scenario-harness", test))]
 pub(crate) fn context_menu_point(pane: ContextMenuPane, flow: &ChartPane) -> Option<egui::Pos2> {
-    match pane {
-        ContextMenuPane::Axis => Some(flow.frame.price_gutter?.egui().center()),
-        ContextMenuPane::Time => Some(flow.frame.time_strip?.egui().center()),
-        ContextMenuPane::Indicator => flow.first_indicator_pane_center(),
-        ContextMenuPane::Chart | ContextMenuPane::Tape => {
-            let rect = flow.frame.chart_rect?.egui();
-            let [x, y] = quantick_ui_model::harness::context_menu_canvas_position(
-                pane,
-                rect.min.into(),
-                rect.size().into(),
-                flow.frame.lane_divider_x,
-            )?;
-            Some(egui::pos2(x, y))
-        }
-    }
+    let frame = &flow.frame;
+    let [x, y] = quantick_ui_model::harness::context_menu_point(
+        pane,
+        quantick_ui_model::harness::MenuTargets {
+            price_gutter: frame.price_gutter,
+            time_strip: frame.time_strip,
+            indicator_center: flow.first_indicator_pane_center().map(Into::into),
+            chart: frame.chart_rect,
+            lane_divider_x: frame.lane_divider_x,
+        },
+    )?;
+    Some(egui::pos2(x, y))
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
@@ -126,7 +95,7 @@ impl Harness {
         raw_input: &mut egui::RawInput,
     ) {
         let (_, tab) = active_with_id(tabs);
-        tab.paper.account_mut().report.push_scroll_probe(raw_input);
+        tab.paper.push_report_scroll_probe(raw_input);
         let flow = &tab.flow_pane;
         if let Some(position) = self.scripted_pointer_pos(flow) {
             raw_input.events.push(egui::Event::PointerMoved(position));
@@ -376,7 +345,7 @@ impl Harness {
     ///
     /// Consumed once, whether or not the trades ever arrived — an env var
     /// is a request for this run, not a standing rule.
-    pub(crate) fn apply_replay_restart(&mut self, tabs: &mut ArrangementHost, config: &AppConfig) {
+    pub(crate) fn apply_replay_restart(&mut self, tabs: &mut ArrangementHost) {
         let Some(after) = self.replay_restart_after() else {
             return;
         };
@@ -388,7 +357,7 @@ impl Harness {
         // on a dropped command would leave the capture photographing an
         // un-seeked timeline while the harness believed otherwise; the next
         // frame simply tries again.
-        if apply_replay_action(tab, config, ReplayAction::Control(ReplayControl::Restart)) {
+        if tab.port.send_control(ReplayControl::Restart) {
             self.replay_restart_taken();
         }
     }

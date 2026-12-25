@@ -5,39 +5,68 @@
 #   sh tools/merge_main.sh             fetch and merge origin/main
 #   sh tools/merge_main.sh --continue  after the hand-written conflicts are
 #                                      resolved and staged: regenerate, commit
+#   sh tools/merge_main.sh --fixes-red-check "<check, and what main fixes>"
 #
-# Generated files are produced from the code: the hook registry, the
-# capability inventory, the UI behaviour and retry matrices, and every
-# document under schemas/control (public contracts, observer schemas and the
-# observer capability catalog). When the branch and main each add a
-# capability, each side generated them from its own code, so even a clean
+# Once the branch is pushed, a merge restarts its whole CI, so a plain run
+# refuses unless main conflicts with the branch here or on GitHub.
+#
+# Generated files are produced from the code: the documents committed under
+# schemas/control (the core contracts and the schemas the MCP adapter embeds;
+# the rest are written there on demand and ignored by git). When the branch and
+# main each change one, each side generated it from its own code, so even a clean
 # text merge differs from what the merged code generates and the drift tests
 # fail. So after every merge they are all regenerated from the merged
 # sources, last, and staged into the merge commit. A conflict in one of them
 # is never resolved by hand: main's side is taken, then overwritten.
-#
-# Baseline raises need nothing here: they live one file per branch under
-# crates/guards/*-baseline.d/ and never conflict.
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
 
-registry=.claude/skills/ui-harness/references/hook-registry.md
-inventory=docs/control-plane/capability-inventory.md
-behaviour=docs/control-plane/ui-behaviour-matrix.md
-retry=docs/control-plane/retry-matrix.md
 schemas=schemas/control
 marker="$(git rev-parse --absolute-git-dir)/merge-main-regenerate"
 
 generated() {
     case "$1" in
-    "$registry" | "$inventory" | "$behaviour" | "$retry" | "$schemas"/*) return 0 ;;
+    "$schemas"/*) return 0 ;;
     *) return 1 ;;
     esac
 }
 
+reason=""
+case "${1:-}" in
+"" | --continue) ;;
+--fixes-red-check)
+    reason="${2:-}"
+    if [ -z "$reason" ]; then
+        echo "--fixes-red-check needs a reason: the red check, and what main fixes." >&2
+        exit 2
+    fi
+    echo "Merging main for a red check: $reason"
+    ;;
+*)
+    echo "usage: sh tools/merge_main.sh [--continue | --fixes-red-check \"<reason>\"]" >&2
+    exit 2
+    ;;
+esac
+
+needless() {
+    [ -z "$reason" ] || return 1
+    # An unfinished run of this script is finished, not refused.
+    [ ! -f "$marker" ] || return 1
+    branch=$(git symbolic-ref -q --short HEAD) || return 1
+    git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null || return 1
+    ! git merge-base --is-ancestor origin/main HEAD || return 1
+    # Exit 0 is a clean merge; a conflict, or a git too old to tell, merges.
+    git merge-tree --write-tree HEAD origin/main >/dev/null 2>&1 || return 1
+    [ "$(gh pr view "$branch" --json mergeable -q .mergeable 2>/dev/null)" != CONFLICTING ]
+}
+
 if [ "${1:-}" != "--continue" ]; then
     git fetch origin
+    if needless; then
+        echo "Refused: this branch is pushed and merges cleanly, so it lands as is. If merging main fixes a red check, pass --fixes-red-check \"<check, and what main fixes>\"." >&2
+        exit 1
+    fi
     git merge --no-commit --no-ff origin/main || true
     # The marker outlives the merge: a merge committed by hand before
     # regeneration leaves it, and the next run regenerates below.
@@ -45,13 +74,6 @@ if [ "${1:-}" != "--continue" ]; then
         : >"$marker"
     fi
 fi
-
-# A stale live bubbles file breaks the launch the generators run.
-# Written beside, then moved: a build failure must not truncate the file.
-dump() {
-    env -u QUANTICK_BUBBLES cargo run -q -p quantick-ui-egui --features harness -- "$1" >"$2.new"
-    mv "$2.new" "$2"
-}
 
 regenerate() {
     # The public-contract writer fails whenever it rewrote a file, by design;
@@ -62,10 +84,6 @@ regenerate() {
         generated_public_contracts_match_committed_files
     env -u QUANTICK_BUBBLES cargo test -q -p quantick-control-handlers --lib -- \
         --ignored regenerate_observer_schemas
-    dump --dump-hook-registry "$registry"
-    dump --dump-capability-inventory "$inventory"
-    dump --dump-ui-behaviour-matrix "$behaviour"
-    dump --dump-retry-matrix "$retry"
     rm -f "$marker"
 }
 
@@ -73,7 +91,7 @@ if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
     if [ -f "$marker" ]; then
         # The merge was committed by hand before regeneration.
         regenerate
-        if [ -n "$(git status --porcelain -- "$registry" "$inventory" "$behaviour" "$retry" "$schemas")" ]; then
+        if [ -n "$(git status --porcelain -- "$schemas")" ]; then
             echo "The merge was committed with stale generated files; they are regenerated now: commit them." >&2
             exit 1
         fi
@@ -117,5 +135,5 @@ if [ -n "$others" ]; then
 fi
 
 regenerate
-git add -A -- "$registry" "$inventory" "$behaviour" "$retry" "$schemas"
+git add -A -- "$schemas"
 git commit --no-edit

@@ -1,132 +1,74 @@
-//! Embedded Pine assets and their stable file identities.
+//! The embedded JavaScript library and its stable file identities.
 
-/// Embedded starter scripts: (menu name, source). Each doubles as a
-/// conformance fixture in the pine crate's corpus.
+use quantick_indicators::script_runtime::script_stem;
+
+/// Embedded starter scripts: (menu name, source), all JavaScript.
 pub const EMBEDDED_SCRIPTS: &[(&str, &str)] = &[
+    ("ema.js", include_str!("../../../ui-egui/scripts/ema.js")),
+    ("sma.js", include_str!("../../../ui-egui/scripts/sma.js")),
+    ("rsi.js", include_str!("../../../ui-egui/scripts/rsi.js")),
+    ("macd.js", include_str!("../../../ui-egui/scripts/macd.js")),
     (
-        "ema.pine",
-        include_str!("../../../ui-egui/scripts/ema.pine"),
+        "bollinger_bands.js",
+        include_str!("../../../ui-egui/scripts/bollinger_bands.js"),
+    ),
+    ("atr.js", include_str!("../../../ui-egui/scripts/atr.js")),
+    (
+        "vwap_cumulative.js",
+        include_str!("../../../ui-egui/scripts/vwap_cumulative.js"),
+    ),
+    ("cvd.js", include_str!("../../../ui-egui/scripts/cvd.js")),
+    (
+        "force_bar.js",
+        include_str!("../../../ui-egui/scripts/force_bar.js"),
     ),
     (
-        "cvd.pine",
-        include_str!("../../../ui-egui/scripts/cvd.pine"),
+        "exhaustion_reversal.js",
+        include_str!("../../../ui-egui/scripts/exhaustion_reversal.js"),
     ),
     (
-        "delta_histogram.pine",
-        include_str!("../../../ui-egui/scripts/delta_histogram.pine"),
+        "absorption.js",
+        include_str!("../../../ui-egui/scripts/absorption.js"),
     ),
     (
-        "vwap_cumulative.pine",
-        include_str!("../../../ui-egui/scripts/vwap_cumulative.pine"),
+        "renko_poc_flip.js",
+        include_str!("../../../ui-egui/scripts/renko_poc_flip.js"),
     ),
-    (
-        "zigzag.pine",
-        include_str!("../../../ui-egui/scripts/zigzag.pine"),
-    ),
-    (
-        "range_box.pine",
-        include_str!("../../../ui-egui/scripts/range_box.pine"),
-    ),
-    (
-        "copilot.pine",
-        include_str!("../../../ui-egui/scripts/copilot.pine"),
-    ),
-    (
-        "force_bar.pine",
-        include_str!("../../../ui-egui/scripts/force_bar.pine"),
-    ),
-    (
-        "exhaustion_reversal.pine",
-        include_str!("../../../ui-egui/scripts/exhaustion_reversal.pine"),
-    ),
-    (
-        "renko_poc_flip.pine",
-        include_str!("../../../ui-egui/scripts/renko_poc_flip.pine"),
-    ),
-    (
-        "sma.pine",
-        include_str!("../../../ui-egui/scripts/sma.pine"),
-    ),
-    (
-        "wma.pine",
-        include_str!("../../../ui-egui/scripts/wma.pine"),
-    ),
-    (
-        "vwma.pine",
-        include_str!("../../../ui-egui/scripts/vwma.pine"),
-    ),
-    (
-        "hma.pine",
-        include_str!("../../../ui-egui/scripts/hma.pine"),
-    ),
-    (
-        "rma.pine",
-        include_str!("../../../ui-egui/scripts/rma.pine"),
-    ),
-    (
-        "rsi.pine",
-        include_str!("../../../ui-egui/scripts/rsi.pine"),
-    ),
-    (
-        "stochastic.pine",
-        include_str!("../../../ui-egui/scripts/stochastic.pine"),
-    ),
-    (
-        "stochastic_rsi.pine",
-        include_str!("../../../ui-egui/scripts/stochastic_rsi.pine"),
-    ),
-    (
-        "macd.pine",
-        include_str!("../../../ui-egui/scripts/macd.pine"),
-    ),
-    (
-        "bollinger_bands.pine",
-        include_str!("../../../ui-egui/scripts/bollinger_bands.pine"),
-    ),
-    (
-        "atr.pine",
-        include_str!("../../../ui-egui/scripts/atr.pine"),
-    ),
-    (
-        "adx.pine",
-        include_str!("../../../ui-egui/scripts/adx.pine"),
-    ),
-    (
-        "cci.pine",
-        include_str!("../../../ui-egui/scripts/cci.pine"),
-    ),
-    (
-        "roc.pine",
-        include_str!("../../../ui-egui/scripts/roc.pine"),
-    ),
-    (
-        "momentum.pine",
-        include_str!("../../../ui-egui/scripts/momentum.pine"),
-    ),
-    (
-        "williams_r.pine",
-        include_str!("../../../ui-egui/scripts/williams_r.pine"),
-    ),
-    (
-        "obv.pine",
-        include_str!("../../../ui-egui/scripts/obv.pine"),
-    ),
-    (
-        "mfi.pine",
-        include_str!("../../../ui-egui/scripts/mfi.pine"),
-    ),
-    (
-        "cmf.pine",
-        include_str!("../../../ui-egui/scripts/cmf.pine"),
-    ),
-    (
-        "donchian_channels.pine",
-        include_str!("../../../ui-egui/scripts/donchian_channels.pine"),
-    ),
-    (
-        "keltner_channels.pine",
-        include_str!("../../../ui-egui/scripts/keltner_channels.pine"),
-    ),
+];
+
+/// The names the library once shipped in Pine: a saved chart naming one
+/// loads its JavaScript twin, or an error slot saying it was removed.
+pub const RETIRED_BUILTINS: &[(&str, Option<&str>)] = &[
+    ("ema.pine", Some("ema.js")),
+    ("sma.pine", Some("sma.js")),
+    ("rsi.pine", Some("rsi.js")),
+    ("macd.pine", Some("macd.js")),
+    ("bollinger_bands.pine", Some("bollinger_bands.js")),
+    ("atr.pine", Some("atr.js")),
+    ("vwap_cumulative.pine", Some("vwap_cumulative.js")),
+    ("cvd.pine", Some("cvd.js")),
+    ("force_bar.pine", Some("force_bar.js")),
+    ("exhaustion_reversal.pine", Some("exhaustion_reversal.js")),
+    ("wma.pine", None),
+    ("vwma.pine", None),
+    ("hma.pine", None),
+    ("rma.pine", None),
+    ("stochastic.pine", None),
+    ("stochastic_rsi.pine", None),
+    ("adx.pine", None),
+    ("cci.pine", None),
+    ("roc.pine", None),
+    ("momentum.pine", None),
+    ("williams_r.pine", None),
+    ("obv.pine", None),
+    ("mfi.pine", None),
+    ("cmf.pine", None),
+    ("donchian_channels.pine", None),
+    ("keltner_channels.pine", None),
+    ("delta_histogram.pine", None),
+    ("zigzag.pine", None),
+    ("range_box.pine", None),
+    ("copilot.pine", None),
 ];
 
 /// Friendly catalog metadata; `id` remains the existing file identity.
@@ -138,139 +80,49 @@ pub struct ScriptMetadata {
     pub description: &'static str,
 }
 
-/// The exact 22 distinct market indicators; no presets or aliases.
+/// The distinct market indicators; no presets or aliases.
 pub const POPULAR_INDICATORS: &[ScriptMetadata] = &[
     ScriptMetadata {
-        id: "sma.pine",
+        id: "sma.js",
         title: "Simple Moving Average",
         category: "Moving averages",
         description: "Arithmetic average of closing prices.",
     },
     ScriptMetadata {
-        id: "ema.pine",
+        id: "ema.js",
         title: "Exponential Moving Average",
         category: "Moving averages",
         description: "Exponential smoothing with an SMA seed.",
     },
     ScriptMetadata {
-        id: "wma.pine",
-        title: "Weighted Moving Average",
-        category: "Moving averages",
-        description: "Linear weights favor the most recent price.",
-    },
-    ScriptMetadata {
-        id: "vwma.pine",
-        title: "Volume-Weighted Moving Average",
-        category: "Moving averages",
-        description: "Average price weighted by traded volume.",
-    },
-    ScriptMetadata {
-        id: "hma.pine",
-        title: "Hull Moving Average",
-        category: "Moving averages",
-        description: "Weighted averages reduce smoothing lag.",
-    },
-    ScriptMetadata {
-        id: "rma.pine",
-        title: "Wilder Moving Average",
-        category: "Moving averages",
-        description: "Wilder smoothing with an SMA seed.",
-    },
-    ScriptMetadata {
-        id: "rsi.pine",
+        id: "rsi.js",
         title: "Relative Strength Index",
         category: "Momentum",
         description: "Relative Wilder-smoothed gains and losses.",
     },
     ScriptMetadata {
-        id: "stochastic.pine",
-        title: "Stochastic Oscillator",
-        category: "Momentum",
-        description: "Smoothed close position in the high-low range.",
-    },
-    ScriptMetadata {
-        id: "stochastic_rsi.pine",
-        title: "Stochastic RSI",
-        category: "Momentum",
-        description: "Smoothed RSI position in its recent range.",
-    },
-    ScriptMetadata {
-        id: "macd.pine",
+        id: "macd.js",
         title: "MACD",
         category: "Momentum",
         description: "Fast and slow EMA difference, signal and histogram.",
     },
     ScriptMetadata {
-        id: "bollinger_bands.pine",
+        id: "bollinger_bands.js",
         title: "Bollinger Bands",
         category: "Volatility",
         description: "SMA with population standard deviation bands.",
     },
     ScriptMetadata {
-        id: "atr.pine",
+        id: "atr.js",
         title: "Average True Range",
         category: "Volatility",
         description: "Wilder-smoothed true range including price gaps.",
     },
     ScriptMetadata {
-        id: "adx.pine",
-        title: "Directional Movement / ADX",
-        category: "Trend",
-        description: "Directional movement and smoothed trend strength.",
-    },
-    ScriptMetadata {
-        id: "cci.pine",
-        title: "Commodity Channel Index",
-        category: "Momentum",
-        description: "Typical price distance measured in mean deviations.",
-    },
-    ScriptMetadata {
-        id: "roc.pine",
-        title: "Rate of Change",
-        category: "Momentum",
-        description: "Percentage price change over the selected lookback.",
-    },
-    ScriptMetadata {
-        id: "momentum.pine",
-        title: "Momentum",
-        category: "Momentum",
-        description: "Absolute price change over the selected lookback.",
-    },
-    ScriptMetadata {
-        id: "williams_r.pine",
-        title: "Williams %R",
-        category: "Momentum",
-        description: "Negative close distance from the window high.",
-    },
-    ScriptMetadata {
-        id: "obv.pine",
-        title: "On-Balance Volume",
-        category: "Volume",
-        description: "Volume accumulated by closing price direction.",
-    },
-    ScriptMetadata {
-        id: "mfi.pine",
-        title: "Money Flow Index",
-        category: "Volume",
-        description: "Relative positive and negative typical-price money flow.",
-    },
-    ScriptMetadata {
-        id: "cmf.pine",
-        title: "Chaikin Money Flow",
-        category: "Volume",
-        description: "Volume-weighted close position within each bar.",
-    },
-    ScriptMetadata {
-        id: "donchian_channels.pine",
-        title: "Donchian Channels",
-        category: "Channels",
-        description: "Rolling high and low with their midpoint.",
-    },
-    ScriptMetadata {
-        id: "keltner_channels.pine",
-        title: "Keltner Channels",
-        category: "Channels",
-        description: "EMA center with configurable ATR bands.",
+        id: "absorption.js",
+        title: "Absorption",
+        category: "Order flow",
+        description: "Heavy aggression at a level that held, checked against the book.",
     },
 ];
 
@@ -290,10 +142,9 @@ pub fn script_title(id: &str) -> String {
                 {
                     return title.to_owned();
                 }
-                if id.to_ascii_lowercase().ends_with(".pine") {
-                    id[..id.len() - 5].replace(['_', '-'], " ")
-                } else {
-                    id.to_owned()
+                match script_stem(id) {
+                    Some(stem) => stem.replace(['_', '-'], " "),
+                    None => id.to_owned(),
                 }
             },
             |entry| entry.title.to_owned(),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::key_press;
 use crate::panel_test_support::TestPass as _;
 
 fn frame(ctx: &egui::Context, size: egui::Vec2, run: impl FnMut(&egui::Context)) {
@@ -74,4 +75,35 @@ fn the_centre_is_measured_in_the_room_the_panels_leave() {
         "{:?}",
         rect(&ctx)
     );
+}
+
+/// A pass with `events` over a square under each of `ids`, the later in front;
+/// whether each took Esc, asked in that order.
+fn squares(ctx: &egui::Context, events: Vec<egui::Event>, ids: &[&str]) -> Vec<bool> {
+    let input = egui::RawInput {
+        events,
+        ..egui::RawInput::default()
+    };
+    let mut said = Vec::new();
+    let _ = ctx.test_pass(input, |ctx| {
+        said = (ids.iter().enumerate())
+            .map(|(at, id)| {
+                let at = egui::pos2(100.0 + 20.0 * at as f32, 100.0);
+                let id = egui::Id::unique(id);
+                let area = egui::Area::new(id).fixed_pos(at);
+                area.show(ctx, |ui| ui.allocate_space(egui::vec2(50.0, 50.0)));
+                take_escape(ctx, id)
+            })
+            .collect();
+    });
+    said
+}
+
+#[test]
+fn escape_closes_only_the_front_window_and_holds_off_earlier_readers() {
+    let ctx = egui::Context::default();
+    squares(&ctx, Vec::new(), &["under", "over"]);
+    assert!(escape_held(&ctx));
+    let events = vec![key_press(egui::Key::Escape)];
+    assert_eq!(squares(&ctx, events, &["under", "over"]), [false, true]);
 }

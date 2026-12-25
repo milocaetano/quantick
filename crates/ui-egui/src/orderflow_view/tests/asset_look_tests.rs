@@ -1,10 +1,9 @@
 //! The sphere picker's wording, painted from a view bound to its asset. The
 //! look's rules are the pane core's tests.
 use super::*;
-use crate::bubble_presets::{BubblePresetFile, PresetSource, embedded};
-use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
+use quantick_stores::bubble_presets::{BubblePresetFile, PresetSource, embedded};
 
 fn from_document(document: BubblePresetFile) -> OrderflowView {
     let mut view = OrderflowView::new("TEST");
@@ -14,14 +13,14 @@ fn from_document(document: BubblePresetFile) -> OrderflowView {
         &mut HeatmapConfig::default(),
     );
     let active = view.look.presets().active.clone();
-    assert!(view.apply_preset(&active, false));
+    assert!(view.apply_preset(&active));
     view
 }
 
 /// A view on `market`, bound to its asset in `store` as a tab binds it.
 fn bound_to(store: &SharedAssetBubbles, market: (&str, &str)) -> OrderflowView {
     let mut view = from_document(embedded());
-    let config: crate::config::AppConfig =
+    let config: quantick_stores::config::AppConfig =
         toml::from_str(include_str!("../../../config/feeds.toml")).expect("shipped feeds");
     let (binding, settings) =
         AssetBinding::bind(store.clone(), &config, market, view.look.presets(), false);
@@ -37,10 +36,8 @@ fn bound_to(store: &SharedAssetBubbles, market: (&str, &str)) -> OrderflowView {
 fn the_sphere_picker_follows_the_tick_sphere_rule() {
     let texts = |view: &mut OrderflowView, tick_chart: bool| -> String {
         let ctx = egui::Context::default();
-        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                view.draw_bubbles_tab(ui, tick_chart);
-            });
+        let output = ctx.panel_pass(egui::RawInput::default(), |ui| {
+            view.draw_bubbles_tab(ui, tick_chart);
         });
         output
             .shapes
@@ -59,7 +56,7 @@ fn the_sphere_picker_follows_the_tick_sphere_rule() {
     assert!(texts(&mut btc, true).contains("quantity in BTC"));
     assert!(
         texts(&mut btc, false).contains("Tick chart spheres"),
-        "a volume chart offers no presets (TickSpherePane::offered) but keeps \
+        "a volume chart offers no presets (TickSpherePane::tuning) but keeps \
          the switch-off for spheres the asset wears, as tick.set(null) does"
     );
     // Gold has no mode: every crypto market has one.

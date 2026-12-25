@@ -214,3 +214,41 @@ fn a_symbol_names_a_folder_it_cannot_escape() {
     assert_eq!(sanitize_symbol("../evil"), ".._evil");
     assert_eq!(sanitize_symbol(""), "_");
 }
+
+#[test]
+fn a_clock_is_written_in_the_display_timezone() {
+    let tz = TzOffset::new(-180);
+    assert_eq!(fmt_clock(0, tz, ClockPrecision::Second), "21:00:00");
+    assert_eq!(fmt_clock(3_723_000, tz, ClockPrecision::Minute), "22:02");
+}
+
+#[test]
+fn a_duration_counts_whole_seconds_and_grows_an_hour_field() {
+    for (ms, text) in [
+        (-5, "00:00"),
+        (52_999, "00:52"),
+        (60_000, "01:00"),
+        (3_599_999, "59:59"),
+        (3_852_000, "1:04:12"),
+    ] {
+        assert_eq!(fmt_duration(ms), text);
+    }
+}
+
+#[test]
+fn an_iso_date_is_read_only_with_a_four_digit_year() {
+    for text in ["2026-12-16", "0999-12-16", "9999-12-31"] {
+        let read = parse_iso_date(text).map(CivilDate::iso);
+        assert_eq!(read.as_deref(), Some(text));
+    }
+    for text in [
+        "20261-12-16",
+        "9223372036854775807-01-01",
+        "999-12-16",
+        "+2026-12-16",
+        "-2026-12-16",
+        "+999-12-16",
+    ] {
+        assert_eq!(parse_iso_date(text), None, "{text}");
+    }
+}

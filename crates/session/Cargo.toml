@@ -18,8 +18,9 @@ quantick-chart-interaction = { path = "../chart-interaction" }
 # anchored to its bars, and the footprint bar its closes are heard with.
 quantick-backpressure = { path = "../backpressure" }
 quantick-drawings = { path = "../drawings" }
-quantick-indicators = { path = "../indicators" }
 quantick-engine = { path = "../engine" }
+# The JavaScript host a script check runs a draft on (`script_draft`).
+quantick-indicators = { path = "../indicators" }
 # The order-flow pane (`pane_flow`): its book worker, the depth events it
 # hands that worker and the layer switches its panel flips.
 quantick-layers = { path = "../layers" }
@@ -34,8 +35,7 @@ quantick-sources = { path = "../sources" }
 # The tab core's (`tab_core`) config reads, alarm labels and deal recorder.
 quantick-replay = { path = "../replay" }
 quantick-stores = { path = "../stores" }
-# The kernel the tab's armed strategies run through, and the Pine scripts
-# its panes arm.
+# The kernel the tab's armed strategies run through.
 quantick-strategy = { path = "../strategy" }
 quantick-workspace = { path = "../workspace" }
 # The order vocabulary a named trade call states (`paper_wire`).
@@ -44,16 +44,19 @@ rust_decimal = { workspace = true }
 # The trade calls' inputs and result are the wire (`paper_wire`).
 schemars = { workspace = true }
 serde = { workspace = true }
+# The empty account a script check runs with (`script_draft`).
+serde_json = { workspace = true }
 # The pane stack's per-pane lists, bounded by the canvas (`pane_stack`).
 smallvec = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [features]
-# The pane core's held and failed history publication and its test panes, for
-# the tests of a crate that drives a pane. A dev-dependency asks for it;
-# nothing shipping does.
-test-support = ["quantick-backpressure/test-support", "quantick-orderflow/test-support"]
+# The pane core's held and failed history publication, its test panes and the
+# test tab shell, for the tests of a crate that drives a pane or a tab. Named
+# only from a `[dev-dependencies]` table; the graph guard refuses it anywhere
+# else, so nothing shipping carries it.
+test-support = ["quantick-backpressure/test-support", "quantick-orderflow/test-support", "quantick-indicators/test-support"]
 # A capture run's staging on the tab's paper (`paper::CaptureHooks`). The
 # shell's scenario harness asks for it; a default build links no hook text.
 scenario-harness = []
@@ -61,11 +64,16 @@ scenario-harness = []
 drawing-harness = []
 
 [dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
+# The fake script engine (`javascript::fake`).
+quantick-indicators = { path = "../indicators", features = ["test-support"] }
 # The pane core tests' worker threads, probes and placement shorthands.
 quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
 quantick-chart = { path = "../chart", features = ["test-support"] }
+# The fixed text measure the bubble paint tests lay out by.
+quantick-appearance = { path = "../appearance", features = ["test-support"] }
 quantick-drawings = { path = "../drawings", features = ["test-support"] }
 serde_json = { workspace = true }
 # The order-flow pane tests' worker flush, and the shipped feeds file an
@@ -74,6 +82,8 @@ quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 toml = { workspace = true }
 # The broker double the entry-pause tests route a real account through.
 quantick-paper = { path = "../paper", features = ["test-support"] }
+# The layer tests point the chart-layers file at a scratch path.
+quantick-stores = { path = "../stores", features = ["test-paths"] }
 
 [lints]
 workspace = true

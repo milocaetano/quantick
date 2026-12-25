@@ -74,18 +74,25 @@ fn each_connector_keeps_its_own_secret_file() {
 
 #[test]
 fn an_empty_command_launches_nothing() {
-    assert!(ExecBridge::launch(&[], 1, "WINZ26", std::path::Path::new("unused.secret")).is_none());
+    let settings = MetaTraderBrokerSettings {
+        exec_bridge_command: Vec::new(),
+        ..MetaTraderBrokerSettings::default()
+    };
+    let secret = std::path::Path::new("unused.secret");
+    assert!(ExecBridge::launch(&settings, "WINZ26", secret).is_none());
 }
 
 #[test]
 fn a_missing_script_launches_nothing() {
-    let command = [
-        "python".to_owned(),
-        "no/such/quantick_bridge_exec.py".to_owned(),
-    ];
-    assert!(
-        ExecBridge::launch(&command, 1, "WINZ26", std::path::Path::new("unused.secret")).is_none()
-    );
+    let settings = MetaTraderBrokerSettings {
+        exec_bridge_command: vec![
+            "python".to_owned(),
+            "no/such/quantick_bridge_exec.py".to_owned(),
+        ],
+        ..MetaTraderBrokerSettings::default()
+    };
+    let secret = std::path::Path::new("unused.secret");
+    assert!(ExecBridge::launch(&settings, "WINZ26", secret).is_none());
 }
 
 /// Every line the bridge prints reaches the log once and verbatim, blank

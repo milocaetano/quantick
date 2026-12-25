@@ -1,14 +1,15 @@
 //! `chart.context.read` through the fake window.
 use super::*;
-use crate::indicator_host::IndicatorRefusal;
+use crate::call::{answer, parse};
 use crate::test_support::{FakePane, FakeTab, FakeWindow};
+use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_drawings::{
     ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing, PaneKey,
 };
 use quantick_stores::indicator_state::{SavedIndicator, SavedInput, SavedKind};
 use quantick_workspace::layout_document::LayoutId;
 use rust_decimal::Decimal;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn place(pane: &mut FakePane, tool_id: &str, prices: &[f64]) {
     place_on(&mut pane.drawings, &DrawingBand::Price, tool_id, prices);
@@ -71,9 +72,13 @@ fn window() -> FakeWindow {
     window
 }
 
+/// What the registered call answers: the input parsed, read and serialized.
+fn request(window: &mut FakeWindow, input: &Value) -> Result<Value, ControlError> {
+    answer(&read(window, &parse(input)?)?)
+}
+
 fn call(window: &mut FakeWindow, pane: &str) -> Result<Value, ControlError> {
-    let input = json!({ "tab_id": "1", "pane_id": pane });
-    request(window, &mut (), &FakeWindow::assistant(), &input)
+    request(window, &json!({ "tab_id": "1", "pane_id": pane }))
 }
 
 #[test]
@@ -125,13 +130,13 @@ fn an_unknown_pane_or_tab_is_refused() {
     let error = call(&mut window, "9").unwrap_err();
     assert!(error.message.contains("unknown pane"), "{}", error.message);
     let input = json!({ "tab_id": "8", "pane_id": "2" });
-    assert!(request(&mut window, &mut (), &FakeWindow::assistant(), &input).is_err());
+    assert!(request(&mut window, &input).is_err());
 }
 
 #[test]
 fn a_malformed_input_is_refused() {
     let input = json!({ "tab_id": "1" });
-    assert!(request(&mut window(), &mut (), &FakeWindow::assistant(), &input).is_err());
+    assert!(request(&mut window(), &input).is_err());
 }
 
 #[test]

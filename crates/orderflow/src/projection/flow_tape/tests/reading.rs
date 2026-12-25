@@ -118,12 +118,10 @@ fn oversized_region_note_separates_total_from_opening() {
 }
 
 /// Review round 2, R2-2: the note on a first daily region says what its
-/// sphere drew. Visible regions draw the earned area, proportional to the
-/// gross volume and past the radius limit (WIN's regional FLOW, unchanged);
-/// a typed reference caps the radius at the limit, and the note says so
-/// instead of claiming a proportional area the sphere does not have.
+/// sphere drew: the earned area, proportional to the gross volume and past the
+/// radius limit, over visible regions with or without a floor.
 #[test]
-fn an_oversized_openings_note_says_whether_its_area_was_capped() {
+fn an_oversized_openings_note_says_its_area_is_proportional() {
     let trades = [
         trade(1000, 95, 40, Side::Buy),
         trade(1100, 105, 1, Side::Sell),
@@ -157,23 +155,17 @@ fn an_oversized_openings_note_says_whether_its_area_was_capped() {
     };
     let first_daily = "1 first daily regions: total 40, recorded opening 40";
 
-    let (radius, typed) = note(FlowReference::Typed(Decimal::ONE));
-    assert_eq!(radius, 32.0, "capped at the radius limit");
-    assert!(
-        typed.contains(&format!(
-            "{first_daily} (faint area capped at the radius limit)"
-        )),
-        "{typed}"
-    );
-    assert!(!typed.contains("proportional"), "{typed}");
-
-    let (radius, regions) = note(FlowReference::VisibleRegions);
-    assert!(radius > 32.0, "the earned area passes the limit: {radius}");
-    assert!(
-        regions.contains(&format!("{first_daily} (faint area proportional)")),
-        "{regions}"
-    );
-    assert!(!regions.contains("capped"), "{regions}");
+    for reference in [
+        FlowReference::VisibleRegions,
+        FlowReference::VisibleRegionsAtLeast(Decimal::ONE),
+    ] {
+        let (radius, text) = note(reference);
+        assert!(radius > 32.0, "the earned area passes the limit: {radius}");
+        assert!(
+            text.contains(&format!("{first_daily} (faint area proportional)")),
+            "{text}"
+        );
+    }
 }
 
 /// Review #8: partial volume and excluded records are always noted, and the

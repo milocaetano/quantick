@@ -3,21 +3,26 @@
 //! The simulator is always there. A broker venue is attached when a broker
 //! route is armed and stays *parked* after the route returns to the simulator
 //! while it still holds a position or orders. Everything that reads "the
-//! venue" reads the one orders go to, through `Deref`.
+//! venue" reads the one orders go to, through `Deref`. There is no `DerefMut`: an
+//! order reaches a venue through [`Venues::submit`] or [`Venues::act`] only, so
+//! none can skip the wait for a venue that is away.
 
-use std::ops::{Deref, DerefMut};
+use std::collections::BTreeSet;
+use std::ops::Deref;
 use std::path::PathBuf;
 
 use quantick_engine::Trade;
 use quantick_sim::history;
+use quantick_trading::reconcile::Mismatch;
 use quantick_trading::{
-    Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, FillCosts, Order, OrderId,
-    OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue, VenueEvent, VenueNotice,
+    Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command, FillCosts,
+    LinkState, Order, OrderId, OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue,
+    VenueEvent, VenueNotice,
 };
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
-use crate::route::Route;
+use crate::route::{AccountKey, READING_BLOCK, Route, UNREAD_BLOCK, UNREAD_ENTRY_BLOCK};
 use quantick_engine::civil::sanitize_symbol;
 
 /// The folder broker round trips are journaled under, beside the paper one:
@@ -27,6 +32,16 @@ pub use crate::report::journals::BROKER_TRADES_FOLDER;
 pub(crate) struct Venues {
     sim: Box<dyn TradingVenue>,
     broker: Option<Guarded>,
+    /// Why this chart stands by for a broker route armed on another: a new
+    /// entry here is refused with it rather than filled by the simulator.
+    standby: Option<&'static str>,
+    /// The broker venue left this asset before the result of a close here was
+    /// read.
+    unread: bool,
+    /// The venue this chart waits for reads another's result; anything but an
+    /// entry pressed here meanwhile is refused aloud and calls it back at once.
+    reading: bool,
+    exit_asked: bool,
 }
 
 /// An attached broker venue and whether orders are routed to it. Parked, it
@@ -37,6 +52,20 @@ pub(crate) struct Guarded {
     routed: bool,
     /// The route is reconnecting: every write is refused in its words.
     held: bool,
+    /// Another chart has a result not read yet: entries wait for it.
+    entries_wait: bool,
+    /// What kind the last account seen was: a position kept on screen while
+    /// none can be read is still that one's.
+    kind: Option<Route>,
+    /// The logins something was open on when each was last read: only a new
+    /// read of the same login finding nothing takes one off.
+    exposed: BTreeSet<AccountKey>,
+    /// The state count at the last look, and whether a request's outcome was
+    /// lost since: a read then proves nothing yet.
+    reads: u64,
+    doubt: bool,
+    /// The trader went back to the simulator with it open: the tab is free.
+    let_go: bool,
     /// What the route must hear about the link and the account, from whichever
     /// call drained it, until [`PaperAccount::poll_broker`] hands it over.
     for_route: Vec<VenueNotice>,
@@ -61,7 +90,45 @@ impl Guarded {
                 self.for_route.push(notice.clone());
             }
         }
+        self.note_open(&events);
         events
+    }
+
+    /// Remember that something is open, or that `events` lost an answer.
+    fn note_open(&mut self, events: &[VenueEvent]) {
+        let lost = |event: &VenueEvent| {
+            matches!(
+                event,
+                VenueEvent::Notice(VenueNotice::OutcomeUnknown { .. })
+            )
+        };
+        self.doubt |= events.iter().any(lost);
+        self.kind = (self.venue.account())
+            .map(|facts| Route::of_mode(facts.trade_mode))
+            .or(self.kind);
+        if let Some(facts) = self.venue.account().filter(|_| !self.venue.is_idle()) {
+            self.exposed.insert(AccountKey::of(facts));
+        }
+    }
+
+    /// A new read of a login with nothing open there takes it off.
+    fn note_read(&mut self) {
+        let read = self.venue.state_reads();
+        let fresh = std::mem::replace(&mut self.reads, read) != read;
+        let doubt = std::mem::take(&mut self.doubt);
+        if fresh
+            && !doubt
+            && self.venue.is_read()
+            && self.venue.is_idle()
+            && let Some(facts) = self.venue.account()
+        {
+            self.exposed.remove(&AccountKey::of(facts));
+        }
+    }
+
+    /// Whether a position or an order is open there, or may be as last read.
+    fn exposed(&self) -> bool {
+        !self.venue.is_idle() || !self.exposed.is_empty()
     }
 
     /// Every write refused while the route reconnects.
@@ -77,6 +144,10 @@ impl Guarded {
 /// Why every write is refused while the route reconnects.
 pub const RECONNECTING_BLOCK: &str = crate::route::Refusal::Reconnecting.sentence();
 
+fn standby_refusal(why: &'static str) -> Vec<VenueEvent> {
+    vec![VenueEvent::Rejected(RejectReason::Blocked(why))]
+}
+
 /// Why an entry is refused while the broker venue is parked with exposure.
 pub const PARKED_ENTRY_BLOCK: &str = "orders are still open at the broker - close them, or arm the account again, before trading here";
 
@@ -85,7 +156,92 @@ impl Venues {
     /// otherwise ([`PaperAccount::set_origin`]).
     pub(crate) fn new(mut sim: Box<dyn TradingVenue>) -> Self {
         sim.set_origin(TradeOrigin::Trader);
-        Self { sim, broker: None }
+        Self {
+            sim,
+            broker: None,
+            standby: None,
+            unread: false,
+            reading: false,
+            exit_asked: false,
+        }
+    }
+
+    /// Why the chart stands by for a broker route armed elsewhere, if it does.
+    fn standing_by(&self) -> Option<&'static str> {
+        self.standby.filter(|_| !self.broker_shown())
+    }
+
+    /// Send a new entry to the venue on the chart, unless the chart stands
+    /// by for a broker route armed elsewhere: then nothing reaches any venue.
+    pub(crate) fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        if let Some(why) = self.standing_by() {
+            return standby_refusal(why);
+        }
+        self.shown_mut().submit(intent)
+    }
+
+    /// Why nothing but an entry goes out now: the venue is away for a moment,
+    /// or it is here with nothing to act on because it was not read yet. What
+    /// it shows as open or working, read or not, is its own to answer for.
+    fn waits(&mut self) -> Option<&'static str> {
+        if self.reading && self.standing_by().is_some() {
+            self.exit_asked = true;
+            return Some(READING_BLOCK);
+        }
+        let broker = self.broker.as_ref().filter(|broker| broker.routed)?;
+        let venue = &broker.venue;
+        let orders =
+            !venue.working_orders().is_empty() || venue.in_flight() > venue.closes_in_flight();
+        let open = venue.position().is_some() || venue.position_unknown();
+        if venue.is_read() || open || orders {
+            return None;
+        }
+        if broker.held {
+            return Some(RECONNECTING_BLOCK);
+        }
+        let there = venue.link_state() == LinkState::Up && venue.account().is_some();
+        let own = venue.entry_block().filter(|_| !there);
+        Some(own.unwrap_or(UNREAD_BLOCK))
+    }
+
+    /// Do anything but an entry on the venue on the chart, once it is there.
+    pub(crate) fn act(
+        &mut self,
+        act: impl FnOnce(&mut dyn TradingVenue) -> Vec<VenueEvent>,
+    ) -> Vec<VenueEvent> {
+        match self.waits() {
+            Some(why) => standby_refusal(why),
+            None => act(self.shown_mut()),
+        }
+    }
+
+    /// Carry out `command`; an entry is held as [`Self::submit`] holds it, the
+    /// rest as [`Self::act`] does.
+    pub(crate) fn dispatch(&mut self, command: Command) -> Vec<VenueEvent> {
+        let entry = matches!(
+            command,
+            Command::PlaceMarket { .. } | Command::PlaceLimit { .. } | Command::PlaceStop { .. }
+        );
+        if let Some(why) = self.standing_by().filter(|_| entry) {
+            return standby_refusal(why);
+        }
+        if entry {
+            return command.dispatch(self.shown_mut());
+        }
+        self.act(|venue| command.dispatch(venue))
+    }
+
+    /// Show the venue a print; see [`TradingVenue::on_trade`].
+    pub(crate) fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
+        self.shown_mut().on_trade(trade)
+    }
+
+    pub(crate) fn seed(&mut self, trade: &Trade) {
+        self.shown_mut().seed(trade);
+    }
+
+    pub(crate) fn reset(&mut self) -> Vec<VenueEvent> {
+        self.shown_mut().reset()
     }
 
     /// The venue orders go to, read-only.
@@ -93,8 +249,24 @@ impl Venues {
         &**self
     }
 
-    pub(crate) fn active_mut(&mut self) -> &mut dyn TradingVenue {
-        &mut **self
+    /// The venue itself, past every wait: for this file and the tests' own hand.
+    pub(super) fn shown_mut(&mut self) -> &mut dyn TradingVenue {
+        if self.broker_shown()
+            && let Some(broker) = self.broker.as_mut()
+        {
+            return broker;
+        }
+        self.sim.as_mut()
+    }
+
+    /// Latch (`on`) or clear the simulator and the broker venue, routed or
+    /// parked; only the shown venue's answer comes back.
+    fn kill(&mut self, on: bool) -> Vec<VenueEvent> {
+        let flip = |venue: &mut dyn TradingVenue| if on { venue.halt() } else { venue.resume() };
+        let shown = self.broker_shown();
+        let sim = flip(self.sim.as_mut());
+        let broker = self.broker.as_mut().map(|broker| flip(broker));
+        broker.filter(|_| shown).unwrap_or(sim)
     }
 
     fn broker_shown(&self) -> bool {
@@ -115,17 +287,6 @@ impl Deref for Venues {
     }
 }
 
-impl DerefMut for Venues {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        if self.broker_shown()
-            && let Some(broker) = self.broker.as_mut()
-        {
-            return broker;
-        }
-        self.sim.as_mut()
-    }
-}
-
 impl TradingVenue for Guarded {
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
         if let Some(refused) = self.refused() {
@@ -135,6 +296,9 @@ impl TradingVenue for Guarded {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(
                 PARKED_ENTRY_BLOCK,
             ))];
+        }
+        if self.entries_wait {
+            return standby_refusal(UNREAD_ENTRY_BLOCK);
         }
         let events = self.venue.submit(intent);
         self.keep(events)
@@ -180,6 +344,21 @@ impl TradingVenue for Guarded {
         self.keep(events)
     }
 
+    /// Never held: a kill switch reaches the venue whatever the route does.
+    fn halt(&mut self) -> Vec<VenueEvent> {
+        let events = self.venue.halt();
+        self.keep(events)
+    }
+
+    fn resume(&mut self) -> Vec<VenueEvent> {
+        let events = self.venue.resume();
+        self.keep(events)
+    }
+
+    fn halted(&self) -> bool {
+        self.venue.halted()
+    }
+
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         let events = self.venue.on_trade(trade);
         self.keep(events)
@@ -206,6 +385,10 @@ impl TradingVenue for Guarded {
         self.venue.book()
     }
 
+    fn position_unknown(&self) -> bool {
+        self.venue.position_unknown()
+    }
+
     fn working_orders(&self) -> &[Order] {
         self.venue.working_orders()
     }
@@ -229,6 +412,8 @@ impl TradingVenue for Guarded {
 pub(crate) struct BrokerJournal {
     path: Option<PathBuf>,
     warned: bool,
+    /// Every file this session has written broker closes to.
+    written: Vec<PathBuf>,
 }
 
 impl PaperAccount {
@@ -241,11 +426,18 @@ impl PaperAccount {
             venue.set_symbol(&self.symbol)
         };
         self.venue.broker = Some(Guarded {
+            reads: venue.state_reads(),
+            kind: (venue.account()).map(|facts| Route::of_mode(facts.trade_mode)),
             venue,
             routed: true,
             held: false,
+            entries_wait: false,
+            exposed: BTreeSet::new(),
+            doubt: false,
+            let_go: false,
             for_route: Vec::new(),
         });
+        self.recount_lock_close();
         self.handle_events(events);
         let _ = self.told_lock();
     }
@@ -257,6 +449,184 @@ impl PaperAccount {
             broker.routed = false;
         }
         let _ = self.told_lock();
+    }
+
+    /// Latch (`on`) or clear the kill switch on every venue this account
+    /// holds. Answers whether a venue refused it (a broker's clear, link down).
+    pub fn halt_all(&mut self, on: bool) -> bool {
+        let events = self.venue.kill(on);
+        let refused = (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+        self.handle_events(events);
+        refused
+    }
+
+    /// Latch the simulator alone: on a broker, a halt is a press.
+    pub(crate) fn halt_sim(&mut self) {
+        let events = self.venue.sim.halt();
+        if !self.venue.broker_shown() {
+            self.handle_events(events);
+        }
+    }
+
+    /// Whether the simulator's kill switch is latched, shown or not.
+    #[must_use]
+    pub fn sim_halted(&self) -> bool {
+        self.venue.sim.halted()
+    }
+
+    /// Whether the kill switch is latched on the venue orders go to.
+    #[must_use]
+    pub fn halted(&self) -> bool {
+        self.venue.halted()
+    }
+
+    /// Refuse every new entry with `standby` while a broker route is armed on
+    /// another chart.
+    pub fn stand_by(&mut self, standby: Option<&'static str>) {
+        self.venue.standby = standby;
+    }
+
+    /// Whether the venue this chart waits for reads another's result.
+    pub(crate) fn wait_for_read(&mut self, reading: bool) {
+        self.venue.reading = reading;
+    }
+
+    /// The refusal of anything but an entry while the venue is away or not
+    /// read, said on the chart; `None` when a press may go on. Asked before
+    /// what is open is read: nothing is to be seen then, and a press on nothing
+    /// is silent.
+    pub fn nothing_goes_out(&mut self) -> Option<Vec<VenueEvent>> {
+        let events = standby_refusal(self.venue.waits()?);
+        self.handle_events(events.clone());
+        Some(events)
+    }
+
+    /// Whether an exit was pressed here while the venue was away, once.
+    pub(crate) fn take_exit_asked(&mut self) -> bool {
+        std::mem::take(&mut self.venue.exit_asked)
+    }
+
+    /// The logins the attached broker may have something open on, for the
+    /// next account that takes it ([`Self::expect_open`]). Let go, none.
+    pub(crate) fn broker_open_on(&self) -> BTreeSet<AccountKey> {
+        let broker = self.venue.broker.as_ref().filter(|broker| !broker.let_go);
+        broker.map_or_else(BTreeSet::new, |broker| broker.exposed.clone())
+    }
+
+    /// The venue just attached came from an account with these open: this one
+    /// is not flat until it is read.
+    pub(crate) fn expect_open(&mut self, open: BTreeSet<AccountKey>) {
+        if let Some(broker) = self.venue.broker.as_mut() {
+            broker.exposed = open;
+        }
+    }
+
+    /// Whether the attached broker has a position or an order open, or may
+    /// have as last read, or a close whose result is not read.
+    #[must_use]
+    pub fn broker_exposed(&self) -> bool {
+        (self.venue.broker.as_ref())
+            .is_some_and(|broker| broker.exposed() || broker.venue.exit_unread_on(&self.symbol))
+    }
+
+    /// Whether the attached broker still has the result of a close here to
+    /// read, and the trader has not let it go.
+    pub(crate) fn exit_unread(&self) -> bool {
+        (self.venue.broker.as_ref())
+            .is_some_and(|broker| !broker.let_go && broker.venue.exit_unread_on(&self.symbol))
+    }
+
+    /// The venue, now on another asset, knows of a result here not read yet
+    /// (or has read it).
+    pub(crate) fn mark_unread(&mut self, unread: bool) {
+        self.venue.unread = unread;
+    }
+
+    /// Whether a result here waits for the venue to come back.
+    pub(crate) fn left_unread(&self) -> bool {
+        self.venue.unread
+    }
+
+    /// Hold entries on the attached venue while another chart's result waits.
+    pub(crate) fn hold_entries(&mut self, wait: bool) {
+        if let Some(broker) = self.venue.broker.as_mut() {
+            broker.entries_wait = wait;
+        }
+    }
+
+    /// Whether the broker venue must stay here rather than serve a chart on
+    /// `symbol`: something is open on this asset and the trader has not let
+    /// it go. The same asset, or one with own exposure to close or a result to
+    /// read, may have it.
+    #[must_use]
+    pub fn keeps_broker_from(&self, symbol: &str) -> bool {
+        let Some(broker) = self.venue.broker.as_ref() else {
+            return false;
+        };
+        if broker.let_go || !self.broker_exposed() || symbol == self.symbol {
+            return false;
+        }
+        !(broker.venue.own_open_on(symbol) || broker.venue.exit_unread_on(symbol))
+    }
+
+    /// Why the tab may not close or leave its asset now, if it may not: the
+    /// broker venue would lose sight of what is open there. An order in doubt
+    /// is known to the venue alone, so it keeps the tab after Simulated too;
+    /// with nothing open there the venue goes back to the desk, doubt and all.
+    #[must_use]
+    pub fn leave_block(&self) -> Option<String> {
+        let symbol = &self.symbol;
+        let Some(broker) = self.venue.broker.as_ref() else {
+            return self.venue.unread.then(|| {
+                format!("{symbol} has a result not read yet: show its chart or press Simulated")
+            });
+        };
+        if broker.let_go || !self.broker_exposed() {
+            let on = broker.venue.doubt_on()?;
+            let way = if broker.routed {
+                " or go back to Simulated"
+            } else {
+                ""
+            };
+            return Some(format!(
+                "{on} has an order that may be live: check the terminal and acknowledge it in the Trading panel of its chart{way}"
+            ));
+        }
+        let (open, wait) = if broker.venue.position().is_some() {
+            ("has an open position", "close it first")
+        } else if broker.venue.position_unknown()
+            || (broker.venue.is_idle() && !broker.exposed.is_empty())
+        {
+            ("may have an open position", "close it first")
+        } else if broker.venue.is_idle() {
+            ("has a result not read yet", "wait for it")
+        } else {
+            ("has an open order", "close it first")
+        };
+        // Disarmed on its own, the route is on Simulated already.
+        let way = if broker.routed {
+            "go back to Simulated"
+        } else {
+            "press Simulated again"
+        };
+        Some(format!("{symbol} {open}: {wait} or {way}"))
+    }
+
+    /// The trader went back to the simulator by hand: the tab is free,
+    /// whatever is open or cannot be read. Answers what to tell them, once.
+    pub fn let_broker_go(&mut self) -> Option<String> {
+        let exposed = self.broker_exposed();
+        let left = std::mem::take(&mut self.venue.unread);
+        let told = match self.venue.broker.as_mut().filter(|_| exposed) {
+            Some(broker) => std::mem::replace(&mut broker.let_go, true),
+            None => !left,
+        };
+        let symbol = &self.symbol;
+        (!told).then(|| {
+            format!(
+                "Simulated: {symbol} may still be open at the broker - check it in the terminal"
+            )
+        })
     }
 
     /// Refuse every write to the attached broker venue while `held` (reconnecting).
@@ -272,6 +642,7 @@ impl PaperAccount {
             return false;
         };
         broker.routed = true;
+        broker.let_go = false;
         let _ = self.told_lock();
         true
     }
@@ -292,6 +663,26 @@ impl PaperAccount {
             .broker
             .as_ref()
             .map(|broker| broker.venue.as_ref())
+    }
+
+    /// Whose book the chart shows: the simulator's is `None`, and a broker's
+    /// without an account it could read is no one's.
+    pub(crate) fn shown_account(&self) -> Option<Option<AccountKey>> {
+        let broker = self.broker().filter(|_| self.broker_shown())?;
+        Some(broker.account().map(AccountKey::of))
+    }
+
+    /// Closes on their way at the venue shown, an exit that waits included.
+    #[must_use]
+    pub fn closes_in_flight(&self) -> usize {
+        match self.broker() {
+            Some(broker) if self.venue.broker_shown() => broker.closes_in_flight(),
+            _ => {
+                let mut entries = Vec::new();
+                self.venue.in_flight_entries(&mut entries);
+                self.venue.in_flight().saturating_sub(entries.len())
+            }
+        }
     }
 
     pub(super) fn venue_broker_mut(&mut self) -> Option<&mut (dyn BrokerVenue + 'static)> {
@@ -362,21 +753,28 @@ impl PaperAccount {
         if !self.broker_shown() {
             return Route::Sim;
         }
-        self.broker()
-            .and_then(BrokerVenue::account)
-            .map_or(Route::Real, |facts| Route::of_mode(facts.trade_mode))
+        (self.broker().and_then(BrokerVenue::account))
+            .map(|facts| Route::of_mode(facts.trade_mode))
+            .or(self.venue.broker.as_ref().and_then(|broker| broker.kind))
+            .unwrap_or(Route::Real)
     }
 
     /// Why an entry is refused now on the broker shown, if one is (parked exposure
     /// or the routed venue's block); the toolbar and the ticket read this one answer.
     #[must_use]
     pub fn entry_block(&self) -> Option<&'static str> {
+        if let Some(why) = self.venue.standing_by() {
+            return Some(why);
+        }
         let broker = self.broker()?;
         if self.venue.broker.as_ref().is_some_and(|broker| broker.held) {
             return Some(RECONNECTING_BLOCK);
         }
         if !self.broker_routed() {
             return self.broker_shown().then_some(PARKED_ENTRY_BLOCK);
+        }
+        if (self.venue.broker.as_ref()).is_some_and(|broker| broker.entries_wait) {
+            return Some(UNREAD_ENTRY_BLOCK);
         }
         broker.entry_block()
     }
@@ -387,29 +785,70 @@ impl PaperAccount {
         self.ready() && self.entry_block().is_none()
     }
 
+    /// Whether what the broker shows is only what was read last: its link is
+    /// up, but its account is not read, or not again since it was away.
+    pub(super) fn last_read(&self) -> bool {
+        let old =
+            |broker: &dyn BrokerVenue| broker.link_state() == LinkState::Up && !broker.is_read();
+        self.broker_shown() && self.broker().is_some_and(old)
+    }
+
     /// The chip every position surface leads with, in the route's word:
-    /// `SIM LONG 2`, `REAL SHORT 1`; `None` while flat.
+    /// `SIM LONG 2`, `REAL SHORT 1`, `REAL SHORT 1 (last read)`, `REAL
+    /// POSITION UNKNOWN`; `None` while flat.
     #[must_use]
     pub fn position_chip(&self) -> Option<String> {
+        if self.venue().position_unknown() {
+            return Some(format!("{} POSITION UNKNOWN", self.route_kind().word()));
+        }
         let position = self.venue().position()?;
         let side = crate::format::position_word(position.side);
         let quantity = crate::format::fmt_decimal(position.quantity);
-        Some(format!("{} {side} {quantity}", self.route_kind().word()))
+        let old = if self.last_read() { " (last read)" } else { "" };
+        Some(format!(
+            "{} {side} {quantity}{old}",
+            self.route_kind().word()
+        ))
+    }
+
+    /// The position's words on the chart: its chip, and the average entry
+    /// when it stands between two ticks of the axis (`SIM LONG 2 @ 167612.5`).
+    #[must_use]
+    pub fn position_tag(&self) -> Option<String> {
+        let chip = self.position_chip()?;
+        let price = self.venue().position()?.avg_price;
+        let average = self.prices().average(price);
+        Some(if average == self.prices().axis(price) {
+            chip
+        } else {
+            format!("{chip} @ {average}")
+        })
     }
 
     /// The tone the chart's broker marks wear: the route's colour while a
-    /// broker venue is shown, lost while its link is down.
+    /// broker venue is shown, lost while its link is down or no account can
+    /// be read.
     #[must_use]
     pub fn route_tone(&self) -> crate::route::RouteTone {
         use crate::route::RouteTone;
         match (
             self.route_kind(),
-            self.broker().map(BrokerVenue::link_state),
+            self.broker().is_none_or(|broker| {
+                broker.link_state() == LinkState::Lost || broker.account().is_none()
+            }),
         ) {
             (Route::Sim, _) => RouteTone::Sim,
-            (_, Some(quantick_trading::LinkState::Lost)) => RouteTone::Lost,
+            (_, true) => RouteTone::Lost,
             (Route::Demo, _) => RouteTone::Demo,
             (Route::Real, _) => RouteTone::Real,
+        }
+    }
+
+    /// Hand the attached broker the time before waiting prints drain: one of
+    /// them may order a flatten, which must not leave already expired.
+    pub fn tell_broker_time(&mut self, now_ms: i64) {
+        if let Some(guarded) = self.venue.broker.as_mut() {
+            guarded.venue.clock(now_ms);
         }
     }
 
@@ -426,6 +865,8 @@ impl PaperAccount {
         let mut events = broker.poll();
         events.extend(broker.tick(now_ms));
         notices.extend(notices_of(&events));
+        guarded.note_open(&events);
+        guarded.note_read();
         if route.is_broker() {
             self.handle_events_from(events, route);
         } else {
@@ -433,6 +874,10 @@ impl PaperAccount {
             // notices to the log; nothing may reach the simulator's bot buffer.
             for event in events {
                 super::broker_log::log_broker_event(&event, "parked", &self.symbol);
+                self.note_broker(&event);
+                if let VenueEvent::Notice(notice) = &event {
+                    self.note_unsent_exit(notice, route);
+                }
                 if let VenueEvent::Closed {
                     trade,
                     broker_account: Some(mode),
@@ -445,6 +890,7 @@ impl PaperAccount {
             }
         }
         self.watch_lock();
+        self.check_lock_close(now_ms);
         notices
     }
 
@@ -452,6 +898,13 @@ impl PaperAccount {
     #[must_use]
     pub fn broker_trades_dir(&self) -> PathBuf {
         crate::report::journals::broker_dir(&self.dir)
+    }
+
+    /// Every file this session has written broker closes to: those trades
+    /// are this session's, though only their journal holds them.
+    #[must_use]
+    pub fn session_broker_journal_paths(&self) -> &[PathBuf] {
+        &self.broker_journal.written
     }
 
     pub fn journal_paths(&self) -> impl Iterator<Item = &PathBuf> {
@@ -478,11 +931,6 @@ impl PaperAccount {
         self.venue.sim.closed_trades()
     }
 
-    /// Ledger tail indices name simulator trades, never the broker's separate tape marks.
-    pub fn ledger_chart_selection(&self, index: Option<usize>) -> Option<usize> {
-        index.filter(|index| !self.broker_shown() && *index < self.simulator_trades().len())
-    }
-
     pub fn execution_source(&self) -> history::SessionSource {
         if self.broker_shown() {
             history::SessionSource::Broker(
@@ -497,6 +945,70 @@ impl PaperAccount {
 
     /// Append one broker round trip to its own journal; returns whether it landed.
     pub(super) fn journal_broker(&mut self, trade: &ClosedTrade, mode: TradeMode) -> bool {
+        let rows = history::write_account(mode).to_owned() + &history::write_trade(trade);
+        self.append_broker(trade.closed_ms, &rows)
+    }
+
+    /// The trader's ack of what `revision` showed, at the told `now_ms`. An
+    /// order in doubt is cleared whatever the market, the link or the disk do;
+    /// the answer is what is then still to be said. A mismatch is acknowledged
+    /// only once journaled ([`Self::ack_mismatches`]).
+    pub fn ack_reconcile(
+        &mut self,
+        revision: u64,
+        now_ms: i64,
+    ) -> Result<Option<String>, &'static str> {
+        let venue = self.broker().ok_or("no broker venue on this chart")?;
+        let (report, stamp_ms) = (venue.reconcile(), venue.mark_timestamp_ms());
+        let rows = journal_rows(DOUBT_ACKED, report.unacked().filter(|m| m.is_doubt()));
+        if rows.is_empty() {
+            return self.ack_mismatches(revision).map(|()| None);
+        }
+        (self.venue_broker_mut()).map_or(Ok(()), |venue| venue.ack_doubts(revision))?;
+        let mut said = Vec::new();
+        if !self.append_broker(stamp_ms.unwrap_or(now_ms), &rows) {
+            said.push("not recorded, the journal could not be written".to_owned());
+        }
+        if report.unacked().any(|m| !m.is_doubt())
+            && let Err(why) = self.ack_mismatches(revision)
+        {
+            said.push(format!("the mismatch still waits: {why}"));
+        }
+        let cleared = |said: String| format!("order in doubt cleared - {said}");
+        Ok((!said.is_empty()).then(|| cleared(said.join("; "))))
+    }
+
+    /// The mismatches alone, journaled first as comment rows.
+    fn ack_mismatches(&mut self, revision: u64) -> Result<(), &'static str> {
+        let venue = self.broker().ok_or("no broker venue on this chart")?;
+        let (report, stamp_ms) = (venue.reconcile(), venue.mark_timestamp_ms());
+        report.ack_block(revision).map_or(Ok(()), Err)?;
+        let rows = journal_rows(ADJUSTED, report.unacked().filter(|m| !m.is_doubt()));
+        let stamp_ms = stamp_ms.ok_or("no broker time yet to name the journal by")?;
+        if !rows.is_empty() && !self.append_broker(stamp_ms, &rows) {
+            return Err("the adjustment could not be journaled - nothing was acknowledged");
+        }
+        (self.venue_broker_mut()).map_or(Ok(()), |venue| venue.ack_reconcile(revision))
+    }
+
+    /// An unattributed broker close: a journal comment row and its points on the day's loss.
+    pub(super) fn note_broker(&mut self, event: &VenueEvent) {
+        let VenueEvent::Notice(notice @ VenueNotice::UnattributedClose { pnl_points, .. }) = event
+        else {
+            return;
+        };
+        let facts = self.broker().and_then(BrokerVenue::account);
+        let route = facts.map_or(Route::Real, |f| Route::of_mode(f.trade_mode));
+        let stamp = self.broker().and_then(TradingVenue::mark_timestamp_ms);
+        if let (Some(points), Some(lock)) = (pnl_points, self.trading_lock()) {
+            let asset = self.lock_at().asset;
+            lock.record_unattributed(crate::trading_lock::RouteAsset { route, asset }, *points);
+        }
+        let _ = stamp.is_some_and(|ms| self.append_broker(ms, &format!("# {notice}\n")));
+    }
+
+    /// Append `rows` to the broker journal, a new file named from `stamp_ms`.
+    pub(super) fn append_broker(&mut self, stamp_ms: i64, rows: &str) -> bool {
         if self.symbol.is_empty() {
             return false;
         }
@@ -507,15 +1019,19 @@ impl PaperAccount {
             .as_ref()
             .is_some_and(|path| path.parent() != Some(folder.as_path()))
         {
-            self.broker_journal = BrokerJournal::default();
+            self.broker_journal.path = None;
+            self.broker_journal.warned = false;
         }
         let path = self.broker_journal.path.get_or_insert_with(|| {
             folder.join(format!(
                 "{}.{}",
-                super::utc_compact(trade.closed_ms),
+                super::utc_compact(stamp_ms),
                 history::FILE_EXTENSION
             ))
         });
+        if self.broker_journal.written.last() != Some(&*path) {
+            self.broker_journal.written.push(path.clone());
+        }
         let mut text = String::new();
         if !path.exists() {
             text.push_str(&history::write_header(
@@ -523,8 +1039,7 @@ impl PaperAccount {
                 history::SessionSource::Broker(TradeMode::Unknown),
             ));
         }
-        text.push_str(history::write_account(mode));
-        text.push_str(&history::write_trade(trade));
+        text.push_str(rows);
         let written = std::fs::create_dir_all(&folder).and_then(|()| {
             use std::io::Write;
             std::fs::OpenOptions::new()
@@ -560,3 +1075,14 @@ fn notices_of(events: &[VenueEvent]) -> Vec<VenueNotice> {
         })
         .collect()
 }
+
+/// One comment row per acknowledged line, each led by `lead`.
+fn journal_rows<'a>(lead: &str, acked: impl Iterator<Item = &'a Mismatch>) -> String {
+    acked
+        .map(|m| lead.to_owned() + &serde_json::to_string(m).unwrap_or_default() + "\n")
+        .collect()
+}
+
+const DOUBT_ACKED: &str = "# order with no clear answer acknowledged, outcome not known here: ";
+const ADJUSTED: &str =
+    "# unattributed broker adjustment acknowledged, P&L unknown without a price, quantity only: ";

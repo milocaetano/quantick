@@ -83,7 +83,7 @@ pub struct LayerDescriptor {
 pub struct ChartLayer(pub &'static LayerDescriptor);
 
 impl ChartLayer {
-    pub const ALL: [Self; 27] = builtins::ALL;
+    pub const ALL: [Self; 26] = builtins::ALL;
     pub const fn id(self) -> &'static str {
         self.0.id
     }
@@ -117,6 +117,10 @@ pub enum RegistrationError {
     InvalidLabel,
 }
 impl Default for LayerRegistry {
+    #[expect(
+        clippy::expect_used,
+        reason = "the built-in catalog is a constant that its own tests validate"
+    )]
     fn default() -> Self {
         static BUILTINS: std::sync::OnceLock<LayerRegistry> = std::sync::OnceLock::new();
         BUILTINS

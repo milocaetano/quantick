@@ -132,7 +132,7 @@ pub(crate) fn plan_command(cmd: Option<FeedCommand>, book: Slot, ohlcv: Slot) ->
 /// Only the closing slice does. A run still walking backwards through the span
 /// is one fetch, however many replies it makes, and letting a second one start
 /// beside it would spend the same rate budget twice.
-pub(crate) fn ohlcv_reply_frees_slot(slice: super::OhlcvSlice) -> bool {
+pub(crate) fn ohlcv_reply_frees_slot(slice: quantick_sources::ohlcv::OhlcvSlice) -> bool {
     slice.is_last()
 }
 
@@ -157,7 +157,11 @@ pub(crate) fn answer_unsupported_interval(
     venue: &'static str,
     symbol: String,
     interval_ms: i64,
-    reply: tokio::sync::mpsc::Sender<(i64, Vec<quantick_engine::Bar>, super::OhlcvSlice)>,
+    reply: tokio::sync::mpsc::Sender<(
+        i64,
+        Vec<quantick_engine::Bar>,
+        quantick_sources::ohlcv::OhlcvSlice,
+    )>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         tracing::warn!(
@@ -170,7 +174,7 @@ pub(crate) fn answer_unsupported_interval(
             action = "answer_empty",
             "the venue serves no candles at this interval"
         );
-        let unsupported = super::OhlcvSlice::Last { complete: false };
+        let unsupported = quantick_sources::ohlcv::OhlcvSlice::Last { complete: false };
         let _ = reply.send((interval_ms, Vec::new(), unsupported)).await;
     })
 }

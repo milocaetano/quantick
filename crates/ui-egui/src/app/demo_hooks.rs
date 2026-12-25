@@ -19,36 +19,20 @@
     test
 ))]
 
-#[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 #[cfg(any(feature = "drawing-harness", test))]
 use crate::toolrail::ToolRailExt as _;
 
 #[cfg(any(feature = "scenario-harness", test))]
-use crate::drawings;
-#[cfg(any(feature = "scenario-harness", test))]
-use crate::pane;
-#[cfg(any(feature = "scenario-harness", test))]
-use quantick_ui_model::harness::strategy_demo::{self, DEMO_REGION, Finish};
+use quantick_shell_runtime::demo_staging::{StrategyStageOutcome, stage_strategy_demo};
 
 #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
 use super::workspace_calls::WorkspaceCalls;
 #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
 use super::workspace_runtime::WorkspaceRuntime;
-#[cfg(any(feature = "drawing-harness", test))]
-use crate::pane::ChartPane;
-#[cfg(any(feature = "drawing-harness", test))]
-use crate::surfaces::drawing_chrome::demo::{
-    self, DraftHost, GalleryHost, ProfileFacts, ProfileHost, ProfilePreparation, SeriesFacts,
-};
 #[cfg(any(feature = "control-harness", test))]
 use eframe::egui;
 #[cfg(any(feature = "drawing-harness", test))]
-use quantick_ui_model::drawing_chrome::scenario::{
-    Effect as ScenarioEffect, Intent as ScenarioIntent,
-};
-#[cfg(any(feature = "drawing-harness", test))]
-use quantick_workspace::canvas_layout::CanvasLayout;
+use quantick_shell_runtime::drawing_demo;
 
 /// The `QUANTICK_CONTROL_EVIDENCE` hook: capture one evidence bundle
 /// through the very read a connected client calls.
@@ -82,9 +66,7 @@ where
     // borrowed leaves the hook pending rather than dropping it silently.
     let lent = super::control_host::lend_gateway(desk, |access, desk| {
         let control = desk.workspace_calls().bound().control;
-        let capture = control
-            .prepare_evidence(access)
-            .expect("the hook was pending one line above");
+        let capture = control.prepare_evidence(access)?;
         if capture.screenshot_not_granted {
             tracing::warn!(
                 target: "quantick::control",
@@ -92,7 +74,9 @@ where
                 "QUANTICK_CONTROL_EVIDENCE asked for an image without observe.screenshot; capturing without one");
         }
         if capture.wants_screenshot {
-            access.service_screenshot(desk.as_window(), ctx);
+            super::screenshot::harvest_screenshot(access, desk.as_window(), ctx);
+            let reads = super::window_health::WindowReads { ctx, surface: None };
+            access.service_screenshot(desk.as_window(), &reads);
         }
         let control = desk.workspace_calls().bound().control;
         let (scopes, wants_screenshot) = match control
@@ -127,9 +111,9 @@ where
     let Some(Some(outcome)) = lent else {
         return;
     };
-    match outcome
-        .map(|manifest| quantick_control_host::launch::EvidenceSummary::from_manifest(&manifest))
-    {
+    match outcome.map(|manifest| {
+        quantick_shell_runtime::control_hosting::launch::EvidenceSummary::from_manifest(&manifest)
+    }) {
         Ok(summary) => tracing::info!(
             target: "quantick::control",
             event_code = "CONTROL_EVIDENCE_CAPTURED",
@@ -158,7 +142,7 @@ where
 /// local agent: traced on a replay, never through remote-grant admission.
 #[cfg(any(feature = "control-harness", test))]
 pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) {
-    let remote = crate::control::ActionOrigin::Remote;
+    let remote = quantick_control_wire::local_invoke::ActionOrigin::Remote;
     let owners = desk.workspace_calls().bound();
     if owners.control.scenarios.has_annotation() {
         let pane = owners.runtime.active_tab().drawing_pane();
@@ -167,8 +151,8 @@ pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) 
             .slot_open_time(slot)
             .zip(pane.closed_bar(slot).map(|bar| bar.close));
         let anchor = anchor.filter(|_| pane.layout.drawing_scope_ready());
-        if let Some(input) = owners.control.scenarios.annotation_at(anchor) {
-            desk.run_hook_action("annotate.label.create", input, remote);
+        if let Some(call) = owners.control.scenarios.annotation_at(anchor) {
+            _ = desk.run_hook_action(call, remote);
         }
     }
     match desk
@@ -178,8 +162,8 @@ pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) 
         .scenarios
         .notification()
     {
-        Some(super::control_host::NotificationStep::Ready { capability, input }) => {
-            desk.run_hook_action(capability, input, remote);
+        Some(super::control_host::NotificationStep::Ready(call)) => {
+            _ = desk.run_hook_action(call, remote);
         }
         Some(super::control_host::NotificationStep::Refused { channel }) => tracing::warn!(
             target: "quantick::control",
@@ -232,7 +216,7 @@ pub(super) fn apply_scenario_hooks(owners: WorkspaceCalls<'_>) {
     owners
         .chrome
         .harness
-        .apply_replay_restart(&mut owners.runtime.tabs, owners.config);
+        .apply_replay_restart(&mut owners.runtime.tabs);
 }
 
 /// The `QUANTICK_VENUE_HISTORY_DEMO` hook: a venue candle prefix in front
@@ -264,14 +248,14 @@ pub(super) fn apply_venue_history_demo(
 pub(super) fn deliver_synthetic_prefix(
     runtime: &mut WorkspaceRuntime,
     candles: i64,
-    slice: quantick_feed::OhlcvSlice,
+    slice: quantick_sources::ohlcv::OhlcvSlice,
 ) -> bool {
     let tab_id = runtime.tabs.active_id();
     let tab = runtime.active_tab_mut();
     let Some(first) = tab.flow_pane.series.state.bars().first() else {
         return false;
     };
-    let interval = quantick_feed::OHLCV_BASE_INTERVAL_MS;
+    let interval = quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
     let bars =
         quantick_ui_model::harness::demo::synthetic_prefix(first.open_time, first.open, candles);
     tab.deliver_ohlcv_slice(tab_id, interval, bars, slice);
@@ -296,268 +280,77 @@ pub(super) fn apply_strategy_demo(
     let Some(mode) = harness.strategy_demo() else {
         return;
     };
-    let pane = &mut runtime.active_tab_mut().flow_pane;
-    let closed = pane.closed_slots();
-    let newest = closed.checked_sub(1).and_then(|slot| pane.closed_bar(slot));
-    let close = newest.and_then(|bar| rust_decimal::prelude::ToPrimitive::to_f64(&bar.close));
-    let Some(plan) = strategy_demo::plan(mode, closed, close) else {
-        return;
-    };
-    let Some(rectangle) = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == quantick_drawings::RECTANGLE_TOOL_ID)
-    else {
-        // No rectangle in the registry: staging can never succeed, so
-        // the flag is consumed rather than retried forever.
-        harness.strategy_demo_staged();
-        return;
-    };
-    for point in plan.points(|slot| pane.slot_open_time(slot)) {
-        pane.drawings
-            .place_with(rectangle, &drawings::DrawingBand::Price, point, |tool| {
-                drawings::NewDrawing::explicit(Default::default(), tool.default_payload())
-            });
-    }
-    let index = pane.drawings.items().len().saturating_sub(1);
-    pane.drawings.rename_at(index, DEMO_REGION);
-    let drawing_id = pane.drawings.items()[index].id;
-    // Staged: the rectangle exists, so the hook is consumed.
-    harness.strategy_demo_staged();
-    if let Some(name) = plan.armed_as {
-        let index = runtime.tabs.active_index();
-        let _ = runtime.tabs.runtime_mut(index).arm_strategy_instance(
-            alerts,
-            pane::PaneSide::Flow,
-            drawing_id,
-            &plan.form,
-            name.to_owned(),
-        );
-    }
-    let (pane, strategies) = runtime
-        .active_tab_mut()
-        .pane_with_strategies(pane::PaneSide::Flow);
-    let drawing = pane.drawings.index_of(drawing_id);
-    match plan.finish {
-        Finish::Armed => {}
-        Finish::PreviewBadge => {
-            if let Some(instance) = strategies.anchors.for_drawing_mut(drawing_id) {
-                instance.mark = quantick_strategy::anchors::AlarmMark::Preview;
-            }
-        }
-        Finish::EndAt { behind_bar } => {
-            if let Some(index) = drawing {
-                for point in &mut pane.drawings.items_mut()[index].points {
-                    point.bar = point.bar.min(behind_bar);
+    let chrome = &mut surfaces.drawing_chrome.model_state;
+    match stage_strategy_demo(runtime, chrome, mode, alerts) {
+        StrategyStageOutcome::Pending => {}
+        StrategyStageOutcome::Unavailable => harness.strategy_demo_staged(),
+        StrategyStageOutcome::Staged { popup } => {
+            harness.strategy_demo_staged();
+            if let Some(open) = popup {
+                let surface = &mut surfaces.strategy_popup;
+                if open.sound_picker {
+                    surface.update(quantick_ui_model::strategy_popup::Intent::StageSoundPicker);
                 }
+                surface.update(quantick_ui_model::strategy_popup::Intent::Open {
+                    tab: open.tab,
+                    side: open.side,
+                    drawing: open.drawing,
+                    form: open.form,
+                });
             }
-        }
-        Finish::OffSeries => {
-            if let Some(index) = drawing {
-                pane.drawings.items_mut()[index].off_series = true;
-            }
-        }
-        Finish::Popup { sound_picker } => {
-            let popup = &mut surfaces.strategy_popup;
-            if sound_picker {
-                popup.update(quantick_ui_model::strategy_popup::Intent::StageSoundPicker);
-            }
-            popup.update(quantick_ui_model::strategy_popup::Intent::Open {
-                tab: runtime.tabs.active_id(),
-                side: pane::PaneSide::Flow,
-                drawing: drawing_id,
-                form: Box::new(plan.form),
-            });
         }
     }
-    if !matches!(plan.finish, Finish::Armed | Finish::Popup { .. }) {
-        // Placing a drawing selects it, and a selected drawing raises the
-        // context bar across its own top edge, which is where the badge
-        // this scene exists to photograph sits.
-        let pane = runtime.active_tab_mut().pane_mut(pane::PaneSide::Flow);
-        pane.drawings.select(None);
-    }
-    // This demo places its rectangle, which selects it, which closes a
-    // panel the launch may have asked for: keep a
-    // `QUANTICK_DRAWING_INSPECTOR=1` request alive across it, as every
-    // placing demo does.
-    surfaces.drawing_chrome.carry_across_selection();
 }
 
-#[cfg(any(feature = "drawing-harness", test))]
-fn facts(pane: &ChartPane) -> SeriesFacts {
-    SeriesFacts {
-        slots: pane.slots(),
-        last_close: close(pane, pane.slots().saturating_sub(1)),
-        auto_range: pane.frame.auto_range,
-    }
-}
-#[cfg(any(feature = "drawing-harness", test))]
-fn close(pane: &ChartPane, slot: usize) -> Option<f64> {
-    pane.closed_bar(slot)
-        .and_then(|bar| rust_decimal::prelude::ToPrimitive::to_f64(&bar.close))
-}
 #[cfg(any(feature = "drawing-harness", test))]
 pub(super) fn apply_drawing_demo(
     runtime: &mut WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
 ) {
-    let chrome = &mut surfaces.drawing_chrome;
-    if !chrome.demos().gallery_requested() {
-        return;
-    }
-    let slots = runtime.active_tab().flow_pane.slots();
-    let tools = crate::drawings::DRAWING_TOOLS;
-    if !chrome.demos().gallery_ready(slots, tools.len()) {
-        return;
-    }
-
-    let pane = &runtime.active_tab().flow_pane;
-    let series = facts(pane);
-    let samples = chrome
-        .demos()
-        .gallery_sample_slot(slots)
-        .map_or_else(Vec::new, |slot| {
-            crate::bands::samples_at(&pane.indicators, slot)
-        });
-    let Some(ScenarioEffect::Gallery(mut plan)) = chrome.scenario(ScenarioIntent::GalleryReady {
-        series,
-        tools: tools.to_vec(),
-        samples,
-    }) else {
-        return;
-    };
-    if plan.shared == Some(true) {
-        runtime
-            .active_tab_mut()
-            .set_layout(CanvasLayout::TimeAndFlow);
-    }
-    let pane = &mut runtime.active_tab_mut().flow_pane;
-    plan.project_times(|slot| pane.slot_open_time(slot));
-    let center = plan.apply_main(&mut pane.drawings, |intent| chrome.scenario(intent));
-    if let (Some(center), Some(chart)) = (center, pane.frame.chart_area) {
-        pane.model
-            .viewport
-            .center_on_bar(center, chart.width(), slots);
-    }
-    plan.apply_bands(&mut pane.drawings);
-    chrome.carry_across_selection();
-    // Recut follows taking the ready gallery, even if placement made no object.
-    if chrome.demos().recut_requested() {
-        let tab = runtime.active_tab_mut();
-        let pane = &mut tab.flow_pane;
-        let first = pane.slot_open_time(0);
-        let base = close(pane, 0);
-        demo::apply_recut_marker(&mut pane.drawings, first, base);
-        let spec = *pane.spec.retained(crate::state::BarKind::Tick);
-        let value = demo::demo_recut_count(spec.parameter());
-        pane.spec
-            .retain(spec.with_parameter("count", value).expect("positive count"));
-        tab.apply_spec_changes();
-        tab.apply_spec_changes();
-    }
+    let frame = &runtime.active_tab().flow_pane.frame;
+    let (auto_range, chart_area) = (frame.auto_range, frame.chart_area);
+    drawing_demo::stage_drawing_demo(
+        runtime,
+        &mut surfaces.drawing_chrome.model_state,
+        auto_range,
+        chart_area,
+    );
 }
 #[cfg(any(feature = "drawing-harness", test))]
 pub(super) fn apply_drawing_draft(
     runtime: &mut WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
 ) {
-    if surfaces.drawing_chrome.demos().draft_requested().is_none() {
-        return;
+    let frame = &runtime.active_tab().flow_pane.frame;
+    let (auto_range, chart_area) = (frame.auto_range, frame.chart_area);
+    if let Some(hand) = drawing_demo::stage_drawing_draft(
+        runtime,
+        &mut surfaces.drawing_chrome.model_state,
+        surfaces.toolrail.tool().drawing_tool(),
+        auto_range,
+        chart_area,
+    ) {
+        runtime.active_tab_mut().flow_pane.gestures.parked_hand = Some(hand);
     }
-    let pane = &runtime.active_tab().flow_pane;
-    let (chart, facts) = (pane.frame.chart_area, facts(pane));
-    let Some(ScenarioEffect::Draft(mut plan)) =
-        surfaces
-            .drawing_chrome
-            .scenario(ScenarioIntent::DraftReady {
-                tool: surfaces.toolrail.tool().drawing_tool(),
-                chart_available: chart.is_some(),
-                series: facts,
-            })
-    else {
-        return;
-    };
-    let pane = &mut runtime.active_tab_mut().flow_pane;
-    plan.project_times(|slot| pane.slot_open_time(slot));
-    plan.apply(&mut pane.drawings);
-    pane.gestures.parked_hand = Some(plan.hand(crate::scene_painter::EguiRect::egui(
-        chart.expect("model requires chart"),
-    )));
 }
 #[cfg(any(feature = "drawing-harness", test))]
 pub(super) fn apply_frvp_demo(
     runtime: &mut WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
 ) {
-    let chrome = &mut surfaces.drawing_chrome;
-    let Some(request) = chrome.demos().profile_requested() else {
-        return;
-    };
-    let index = usize::from(request.stress);
-    // Optional access proves the target exists; pane_mut's fallback cannot.
-    let slots = runtime.active_tab().pane_at(index).map(|pane| pane.slots());
-    let tool = crate::drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID);
-    match chrome.scenario(ScenarioIntent::PrepareProfile {
-        slots,
-        tool_available: tool.is_some(),
-    }) {
-        Some(ScenarioEffect::ProfilePreparation(ProfilePreparation::Ready)) => {}
-        Some(ScenarioEffect::ProfilePreparation(ProfilePreparation::Prefix { candles })) => {
-            let complete = quantick_feed::OhlcvSlice::Last { complete: true };
-            if !deliver_synthetic_prefix(runtime, candles, complete) {
-                return;
-            }
-        }
-        _ => return,
-    }
-    // The same actual pane survives delivery. Fresh slots include its prefix.
-    let Some(pane) = runtime.active_tab_mut().pane_at_mut(index) else {
-        return;
-    };
-    let facts = ProfileFacts {
-        slots: pane.slots(),
-        prefix: pane.series.history_prefix.len(),
-    };
-    let Some(ScenarioEffect::Profile(geometry)) =
-        chrome.scenario(ScenarioIntent::ProfileReady(facts))
-    else {
-        return;
-    };
-    let price = close(pane, geometry.close_slot);
-    let mut plan = geometry.plan(
-        tool.expect("profile tool checked before history delivery"),
-        price,
+    drawing_demo::stage_frvp_demo(
+        runtime,
+        &mut surfaces.drawing_chrome.model_state,
+        |runtime, candles| {
+            let complete = quantick_sources::ohlcv::OhlcvSlice::Last { complete: true };
+            deliver_synthetic_prefix(runtime, candles, complete)
+        },
     );
-    plan.project_times(|slot| pane.slot_open_time(slot));
-    plan.apply(&mut pane.drawings);
-    if plan.carries_inspector() {
-        chrome.carry_across_selection();
-    }
 }
 #[cfg(any(feature = "drawing-harness", test))]
 pub(super) fn apply_avwap_demo(
     runtime: &mut WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
 ) {
-    let chrome = &mut surfaces.drawing_chrome;
-    if !chrome.demos().avwap_requested() {
-        return;
-    }
-    let slots = runtime.active_tab().flow_pane.slots();
-    let effect = chrome.scenario(ScenarioIntent::AvwapReady { slots });
-    let Some((geometry, tool)) = demo::resolve_avwap(effect, || {
-        crate::drawings::DRAWING_TOOLS
-            .into_iter()
-            .find(|tool| tool.id() == quantick_drawings::avwap::TOOL_ID)
-    }) else {
-        return;
-    };
-    let pane = &mut runtime.active_tab_mut().flow_pane;
-    let price = close(pane, geometry.slot);
-    let mut plan = geometry.plan(tool, price);
-    plan.project_times(|slot| pane.slot_open_time(slot));
-    plan.apply(&mut pane.drawings);
-    chrome.carry_across_selection();
+    drawing_demo::stage_avwap_demo(runtime, &mut surfaces.drawing_chrome.model_state);
 }

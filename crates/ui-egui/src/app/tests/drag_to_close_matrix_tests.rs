@@ -4,27 +4,30 @@
 //! (a press on the divider, a move in steps, a release), never a call.
 //!
 //! Each case checks what the trader sees and what an agent reads: the folded
-//! side leaves one 8 px rail and nothing else (no pane band, no line beside
-//! it, no gutter), its neighbour comes up to the rail and keeps the far edge,
-//! a click on the rail or beside it changes nothing (#510), and the rail
-//! dragged back opens every pane where it stood. The scene and the canvas
-//! readback name the rail where it is painted. Cases come from the preset
+//! side leaves its handle and no width (no pane band, no line at the canvas
+//! edge), its neighbour takes all of the pair's room, a click on the handle of
+//! one chart opens it where it was and on one of several lists them, and the
+//! handle dragged back opens every pane under the hand. The scene and the canvas
+//! readback name the fold where it is painted. Cases come from the preset
 //! table and each preset's tree, so a registered layout is covered by being
 //! registered. Every failure is gathered into one table before the test
 //! fails, so a run says everything that is wrong at once.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use crate::panel_test_support::TestPass as _;
 
 use super::*;
 
-use crate::canvas_layout::{CANVAS_DIVIDER_PX, COLLAPSED_PANE_WIDTH_PX, LAYOUT_PRESETS};
-use crate::floating_panes::screen_rect;
+use crate::canvas_layout::{CANVAS_DIVIDER_PX, LAYOUT_PRESETS};
+use crate::floating_panes::{model_rect, screen_rect};
+use quantick_appearance::Token;
 use quantick_workspace::arrangement::{
     TabId,
     windows::{TransferTarget, WindowId},
 };
 use quantick_workspace::canvas::{
-    LayoutPreset, PaneSlot, PaneTree, RailInk, SeamAddress, SplitAxis, slot_seat, tree_rails,
-    tree_seams,
+    CanvasRect, LayoutPreset, PaneSlot, PaneTree, Rail, RailStand, SeamAddress, SplitAxis,
+    slot_seat, tree_rails, tree_seams,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -45,7 +48,7 @@ const SLACK: f32 = 0.5;
 const GRAB_AT: f32 = 0.3;
 /// How far a middle rail is dragged open the way it did not fold: past the
 /// fold threshold, short of the neighbour's floor.
-const OTHER_WAY_PX: f32 = 120.0;
+const OTHER_WAY_PX: f32 = 130.0;
 /// How far a drag that comes back goes first: under every floor and fold.
 const OUT_AND_BACK_PX: f32 = 40.0;
 /// Float rounding in a share, far under a point on any screen.
@@ -104,13 +107,13 @@ impl Rig {
     /// a frame to settle: the fills that frame painted.
     fn drag(&self, app: &mut QuantickApp, from: egui::Pos2, to: egui::Pos2) -> Fills {
         self.frame(app, vec![egui::Event::PointerMoved(from)]);
-        let press = vec![egui::Event::PointerMoved(from), pointer_button(from, true)];
+        let press = press_at(from, true);
         self.frame(app, press);
         for step in 1..=STEPS {
             let at = from.lerp(to, step as f32 / STEPS as f32);
             self.frame(app, vec![egui::Event::PointerMoved(at)]);
         }
-        let release = vec![egui::Event::PointerMoved(to), pointer_button(to, false)];
+        let release = press_at(to, false);
         self.frame(app, release);
         self.frame(app, Vec::new())
     }
@@ -120,10 +123,7 @@ impl Rig {
     fn drag_through(&self, app: &mut QuantickApp, points: &[egui::Pos2]) {
         let from = points[0];
         self.frame(app, vec![egui::Event::PointerMoved(from)]);
-        self.frame(
-            app,
-            vec![egui::Event::PointerMoved(from), pointer_button(from, true)],
-        );
+        self.frame(app, press_at(from, true));
         for leg in points.windows(2) {
             for step in 1..=STEPS {
                 let at = leg[0].lerp(leg[1], step as f32 / STEPS as f32);
@@ -131,24 +131,15 @@ impl Rig {
             }
         }
         let to = points[points.len() - 1];
-        self.frame(
-            app,
-            vec![egui::Event::PointerMoved(to), pointer_button(to, false)],
-        );
+        self.frame(app, press_at(to, false));
         self.frame(app, Vec::new());
     }
 
     /// A press and a release at `at` without a move between.
     fn click(&self, app: &mut QuantickApp, at: egui::Pos2) {
         self.frame(app, vec![egui::Event::PointerMoved(at)]);
-        self.frame(
-            app,
-            vec![egui::Event::PointerMoved(at), pointer_button(at, true)],
-        );
-        self.frame(
-            app,
-            vec![egui::Event::PointerMoved(at), pointer_button(at, false)],
-        );
+        self.frame(app, press_at(at, true));
+        self.frame(app, press_at(at, false));
         self.frame(app, Vec::new());
     }
 
@@ -481,48 +472,40 @@ fn divider(tab: &crate::shell::Tab, seam: &SeamAddress) -> Option<egui::Rect> {
     ours.next().map(|held| screen_rect(held.rect))
 }
 
-/// The rail the window paints for the fold of `slot` (`side`) at `seam`.
-fn painted_rail(
+/// Where the handle of the fold of `slot` at `seam` stands, and its line as the
+/// painter drawing it lays it.
+fn rail_of(
+    (tab, ctx): (&crate::shell::Tab, &egui::Context),
+    seam: &SeamAddress,
+    folded: (PaneSlot, PaneSide),
+) -> Option<(RailStand, Rail)> {
+    let (rail, canvas) = laid_rail(tab, seam, folded)?;
+    let stand = crate::shell::canvas::rail_stand(tab, ctx, &rail, screen_rect(canvas));
+    Some((stand, rail))
+}
+
+fn laid_rail(
     tab: &crate::shell::Tab,
     seam: &SeamAddress,
     (slot, side): (PaneSlot, PaneSide),
-) -> Option<egui::Rect> {
-    if tab.canvas.column_painted() {
-        if seam.path.is_empty() {
-            return tab.ui.collapsed_rail;
-        }
-        let PaneSide::Time(seat) = side else {
-            return None;
-        };
-        let (_, bands) =
-            crate::shell::canvas::context_stack_geometry(&tab.canvas, &tab.time_panes)?;
-        return bands.panes.get(seat).copied();
+) -> Option<(Rail, CanvasRect)> {
+    let (canvas, whole) = (&tab.canvas, tab.canvas.last_canvas);
+    if !canvas.column_painted() {
+        let rails = tree_rails(&canvas.state, whole, CANVAS_DIVIDER_PX);
+        let mut rails = rails.into_iter().map(|fold| fold.rail);
+        return Some((rails.find(|rail| rail.slots.contains(&slot))?, whole));
     }
-    model_rail(tab, slot)
+    if seam.path.is_empty() {
+        return Some((canvas.state.side_rail(side == PaneSide::Flow, whole), whole));
+    }
+    let (column, _) = crate::shell::canvas::context_stack_geometry(canvas, &tab.time_panes)?;
+    let rails = canvas.stack_rails(model_rect(column)).into_iter();
+    let mut rails = rails.map(|(rail, _)| rail);
+    let rail = rails.find(|rail| rail.slots.contains(&slot))?;
+    Some((rail, model_rect(column)))
 }
 
-/// The rail the canvas model lays for the node whose first pane is `slot`.
-fn model_rail(tab: &crate::shell::Tab, slot: PaneSlot) -> Option<egui::Rect> {
-    let whole = tab.canvas.last_canvas;
-    let rails = tree_rails(&tab.canvas.state, whole, CANVAS_DIVIDER_PX).into_iter();
-    let mut ours = rails.filter(|rail| rail.slot == slot);
-    ours.next().map(|rail| screen_rect(rail.rect))
-}
-
-/// The boundary between the pair of `seam` along its axis in the canvas
-/// model: where the first side ends.
-fn model_boundary(tab: &crate::shell::Tab, slots: &[PaneSlot], axis: SplitAxis) -> f32 {
-    let whole = tab.canvas.last_canvas;
-    let rects = tab.canvas.state.rects(whole).into_iter();
-    let ours: Vec<egui::Rect> = (rects.filter(|(slot, _)| slots.contains(slot)))
-        .map(|(_, rect)| screen_rect(rect))
-        .collect();
-    along(union(&ours).unwrap_or(egui::Rect::NOTHING), axis).1
-}
-
-fn scene_rect(
-    bounds: &quantick_control_handlers::wire::scene::SceneBoundsSnapshot,
-) -> Option<egui::Rect> {
+fn scene_rect(bounds: &quantick_control_wire::scene::SceneBoundsSnapshot) -> Option<egui::Rect> {
     let value = |decimal: &quantick_control::wire::CanonicalDecimal| decimal.as_str().parse().ok();
     let (x, y) = (value(&bounds.x_pt)?, value(&bounds.y_pt)?);
     let (w, h) = (value(&bounds.width_pt)?, value(&bounds.height_pt)?);
@@ -544,8 +527,6 @@ struct Before {
     pair_band: egui::Rect,
     /// Where the hand grabs the divider across it.
     off: f32,
-    /// The boundary between the pair in the canvas model.
-    boundary: f32,
     bands: Vec<(usize, egui::Rect)>,
 }
 
@@ -569,7 +550,6 @@ fn read_before(case: &Case, tab: &crate::shell::Tab) -> Result<Before, String> {
     let (cross_lo, cross_hi) = across(grab, case.axis);
     let on = along(grab, case.axis);
     Ok(Before {
-        boundary: model_boundary(tab, &pair[0], case.axis),
         pair,
         fold: (fold, fold_sides),
         open: (open, open_sides),
@@ -580,16 +560,16 @@ fn read_before(case: &Case, tab: &crate::shell::Tab) -> Result<Before, String> {
     })
 }
 
-/// The fold just made: the folded side shows as exactly its rail, the
-/// neighbour comes up to it, and the model, the scene and the canvas read
-/// say so where it is painted. Answers the painted rail, `None` when there
-/// is none to go on with.
+/// The fold just made: the folded side is its handle, the neighbour
+/// takes its room, and the model, the scene and the canvas read
+/// say so where it is painted. Answers the fold and its area, `None`
+/// when there is none to go on with.
 fn check_fold(
     (case, rig, app): (&Case, &Rig, &QuantickApp),
     before: &Before,
     painted: &Fills,
     found: &mut Vec<String>,
-) -> Option<egui::Rect> {
+) -> Option<(RailStand, Rail)> {
     let (axis, tab) = (case.axis, rig.tab(app));
     let ((fold, fold_sides), (open, open_sides)) = (&before.fold, &before.open);
     let unfolded = |(slot, side): (&PaneSlot, &PaneSide)| !folded(tab, *slot, *side);
@@ -612,28 +592,11 @@ fn check_fold(
         found.push(format!("the open side folded too: {opened:?}"));
     }
     let column = tab.canvas.column_painted();
-    let Some(rail) = painted_rail(tab, &case.seam, (fold[0], fold_sides[0])) else {
-        found.push(format!(
-            "folded, but no rail is painted (column painter: {column})"
-        ));
+    let Some((stand, laid)) = rail_of((tab, &rig.ctx), &case.seam, (fold[0], fold_sides[0])) else {
+        found.push(format!("folded, but no handle (column painter: {column})"));
         return None;
     };
-    // Exactly the rail: 8 px, from the pair's edge to the neighbour.
-    let ((lo, hi), (rail_lo, rail_hi)) = (along(before.pair_band, axis), along(rail, axis));
-    if ((rail_hi - rail_lo) - COLLAPSED_PANE_WIDTH_PX).abs() > SLACK {
-        found.push(format!(
-            "the rail is {} px, not 8: {rail:?}",
-            rail_hi - rail_lo
-        ));
-    }
-    let outer = if case.first {
-        rail_lo - lo
-    } else {
-        hi - rail_hi
-    };
-    if outer.abs() > SLACK {
-        found.push(format!("the rail stands {outer} px off the pair's edge"));
-    }
+    let (lo, hi) = along(before.pair_band, axis);
     let leftover = bands(tab, fold_sides);
     if !leftover.is_empty() {
         found.push(format!("a folded pane still draws its band: {leftover:?}"));
@@ -641,104 +604,66 @@ fn check_fold(
     match union(&bands(tab, open_sides)).map(|band| along(band, axis)) {
         None => found.push("the neighbour draws no band".to_owned()),
         Some((near, far)) => {
-            let (gap, short) = if case.first {
-                (near - rail_hi, hi - far)
-            } else {
-                (rail_lo - far, near - lo)
-            };
-            if gap.abs() > SLACK {
+            let (at_near, at_far) = (near - lo, hi - far);
+            if at_near.abs() > SLACK || at_far.abs() > SLACK {
                 found.push(format!(
-                    "a {gap} px gutter between the rail and the neighbour"
-                ));
-            }
-            if short.abs() > SLACK {
-                found.push(format!(
-                    "the neighbour stops {short} px short of the far edge"
+                    "the neighbour stops {at_near} and {at_far} px short of the pair's edges"
                 ));
             }
         }
     }
-    let (rail_cross, pair_cross) = (across(rail, axis), across(before.pair_band, axis));
-    let off_cross = (rail_cross.0 - pair_cross.0)
-        .abs()
-        .max((rail_cross.1 - pair_cross.1).abs());
-    if off_cross > SLACK {
-        found.push(format!(
-            "the rail spans {rail_cross:?} across, the pair {pair_cross:?}"
-        ));
-    }
-    check_paint(case, (rig, rail), painted, found);
-    check_reads((app, tab), (fold, fold_sides), rail, found);
-    Some(rail)
+    // The hand that folded it still rests on it, so it is lit when in reach.
+    let handles = [false, true].map(|lit| screen_rect(stand.rail.handle(stand.area, lit).rect));
+    check_paint((rig, (&stand, &laid), handles), painted, found);
+    check_reads((app, tab), (fold, fold_sides), handles, found);
+    Some((stand, laid))
 }
 
-/// The rail's band is painted in a rail ink, and no divider line lies on
-/// the rail or in the gutter a divider would take beside it.
+/// The handle is painted, and its line: the divider, or the canvas's edge.
 fn check_paint(
-    case: &Case,
-    (rig, rail): (&Rig, egui::Rect),
+    (rig, (stand, laid), handles): (&Rig, (&RailStand, &Rail), [egui::Rect; 2]),
     painted: &Fills,
     found: &mut Vec<String>,
 ) {
     let palette = crate::theme::get(&rig.ctx);
-    let band = RailInk::Band.index();
-    let inks =
-        [false, true].map(|hot| *palette.get(quantick_appearance::rail::rail_inks(hot)[band]));
-    if !(painted.iter()).any(|(at, fill)| same(*at, rail) && inks.contains(fill)) {
-        found.push(format!("no rail band painted at {rail:?}"));
+    let rests = [Token::FoldHandle, Token::FoldCount, Token::FlowKeyUnlitInk];
+    let inks = [&rests[..], &[Token::FoldHandleHover]];
+    let shown = |lit: usize| {
+        let mut fills = painted.iter();
+        fills.any(|(at, fill)| {
+            inks[lit].iter().any(|ink| *fill == *palette.get(*ink)) && same(*at, handles[lit])
+        })
+    };
+    if !shown(0) && !shown(1) {
+        found.push(format!("no handle painted at {handles:?}"));
     }
-    let (lo, hi) = along(rail, case.axis);
-    let (from, to) = if case.first {
-        (lo, hi + CANVAS_DIVIDER_PX)
-    } else {
-        (lo - CANVAS_DIVIDER_PX, hi)
-    };
-    let strip = match case.axis {
-        SplitAxis::Row => egui::Rect::from_x_y_ranges(from..=to, rail.y_range()),
-        SplitAxis::Column => egui::Rect::from_x_y_ranges(rail.x_range(), from..=to),
-    };
-    // A line along the rail: a divider across it, ending at its edge, is the
-    // neighbour's own and stays.
-    let on_strip = |at: &egui::Rect| {
-        let shared = at.intersect(strip);
-        let (on, off) = (along(shared, case.axis), across(shared, case.axis));
-        on.1 - on.0 > SLACK && off.1 - off.0 > on.1 - on.0
-    };
-    let lines: Vec<_> = (painted.iter())
-        .filter(|(at, fill)| *fill == palette.border() && on_strip(at))
-        .map(|(at, _)| *at)
-        .collect();
-    if !lines.is_empty() {
-        found.push(format!("a divider line on or beside the rail: {lines:?}"));
+    let wanted = laid.divides().then_some(laid.line).or(stand.line);
+    let line = screen_rect(wanted.unwrap_or(laid.line));
+    let lined = (painted.iter()).any(|(at, fill)| *fill == palette.border() && same(*at, line));
+    if lined != wanted.is_some() {
+        found.push(format!("a divider line at {line:?}: {lined}"));
     }
 }
 
-/// Two surfaces: the model's rail, the scene's and the canvas read agree
-/// with the rail painted for the folded `slots`.
+/// Two surfaces: the scene bounds the handle painted for the folded `slots`,
+/// and the canvas read names them.
 fn check_reads(
     (app, tab): (&QuantickApp, &crate::shell::Tab),
     (slots, sides): (&[PaneSlot], &[PaneSide]),
-    rail: egui::Rect,
+    handles: [egui::Rect; 2],
     found: &mut Vec<String>,
 ) {
-    let railed = tab.canvas.state.railed().contains(&slots[0]);
-    match (railed, model_rail(tab, slots[0])) {
-        (true, Some(model)) if !same(model, rail) => {
-            found.push(format!(
-                "the model lays the rail at {model:?}, painted at {rail:?}"
-            ));
-        }
-        (true, None) => found.push("the model rails it but lays no rail".to_owned()),
-        _ => {}
-    }
     let scene = crate::control::scene_snapshot(app);
     let rails: Vec<_> = (scene.controls.iter())
         .filter(|control| control.control_id.ends_with(".rail"))
         .filter_map(|control| control.bounds.as_ref().and_then(scene_rect))
         .collect();
-    if !rails.iter().any(|at| same(*at, rail)) {
+    if !rails
+        .iter()
+        .any(|at| handles.iter().any(|ours| same(*at, *ours)))
+    {
         found.push(format!(
-            "the scene lists no rail at {rail:?} (its rails: {rails:?})"
+            "the scene lists no handle at {handles:?}: {rails:?}"
         ));
     }
     for side in sides {
@@ -765,88 +690,34 @@ fn check_reads(
     }
 }
 
-/// How far the hand drags the rail at `rail_mid` to put the boundary back
-/// where it stood: the column painter's divider counts from its centre and
-/// a rail from its inner edge (the flow's) or its middle (the context's),
-/// the stack's boundary from the divider beside the rail, and a seam from
-/// the boundary the model holds: each moves by the pointer's travel.
-fn travel_back(case: &Case, tab: &crate::shell::Tab, before: &Before, rail: egui::Rect) -> f32 {
-    let (lo, hi) = along(rail, case.axis);
-    let rail_mid = (lo + hi) / 2.0;
-    match (tab.canvas.column_painted(), case.seam.path.is_empty()) {
-        (true, true) => {
-            let start = along(
-                crate::floating_panes::screen_rect(tab.canvas.last_canvas),
-                case.axis,
-            )
-            .0;
-            let at = if case.first {
-                start + rail_mid - lo
-            } else {
-                lo
-            };
-            before.divider - at
-        }
-        (true, false) => {
-            let now = tab.ui.context_dividers.get(case.seam.index).copied();
-            now.map_or(0.0, |at| {
-                before.divider - (along(at, case.axis).0 + along(at, case.axis).1) / 2.0
-            })
-        }
-        (false, _) => before.boundary - model_boundary(tab, &before.pair[0], case.axis),
-    }
-}
-
-/// The rail of the fold just made again, dragged open the way its chevron
-/// points when that is not back the way it came, and both ways when it
-/// stands between two open charts: each drag must open it. A chevron on a
-/// rail at the edge of its split points back the way it came, which the
-/// drag back already proved; one that points elsewhere is a finding.
+/// The fold just made again, between two open charts: its handle dragged either
+/// way opens it.
 fn check_other_way(
     (case, rig, app): (&Case, &Rig, &mut QuantickApp),
-    (before, back): (&Before, f32),
+    before: &Before,
     found: &mut Vec<String>,
 ) {
-    let tab = rig.tab(app);
-    if tab.canvas.column_painted() {
-        return;
-    }
-    let whole = tab.canvas.last_canvas;
-    let slot = before.fold.0[0];
-    let rails = tree_rails(&tab.canvas.state, whole, CANVAS_DIVIDER_PX);
-    let Some(rail) = rails.into_iter().find(|rail| rail.slot == slot) else {
-        found.push("folded again, no rail".to_owned());
-        return;
-    };
-    let seams = tree_seams(&tab.canvas.state, whole, CANVAS_DIVIDER_PX).into_iter();
-    let beside = seams.filter(|seam| seam.resizable && seam.rail.is_some_and(|at| at.slot == slot));
-    let middle = beside.count() == 2;
-    let chevron = if rail.meets_after { 1.0 } else { -1.0 };
-    if !middle && chevron * back < 0.0 {
-        found.push("the chevron points away from the way the rail opens".to_owned());
-        return;
-    }
-    let ways: &[f32] = if middle { &[-1.0, 1.0] } else { &[] };
-    for way in ways {
+    for way in [-1.0, 1.0] {
         let tab = rig.tab(app);
-        let Some(rect) = model_rail(tab, slot) else {
-            found.push("folded again, no rail".to_owned());
+        let folded_at = (before.fold.0[0], before.fold.1[0]);
+        let Some((stand, laid)) = rail_of((tab, &rig.ctx), &case.seam, folded_at) else {
+            found.push("folded again, no handle".to_owned());
             return;
         };
-        let (lo, hi) = along(rect, case.axis);
-        let (cross_lo, cross_hi) = across(rect, case.axis);
-        let at = |on: f32| point(case.axis, on, cross_lo + (cross_hi - cross_lo) * GRAB_AT);
-        let mid = (lo + hi) / 2.0;
+        if tab.canvas.column_painted() || !laid.divides() {
+            return;
+        }
+        let mid = screen_rect(stand.rail.handle(stand.area, false).rect).center();
+        let by = |way: f32| mid + point(case.axis, way, 0.0).to_vec2();
         // A hand's 1 px jitter the other way first must not pick the seam.
-        let jitter = at(mid - way * JITTER_PX);
-        rig.drag_through(app, &[at(mid), jitter, at(mid + way * OTHER_WAY_PX)]);
+        rig.drag_through(app, &[mid, by(-way * JITTER_PX), by(way * OTHER_WAY_PX)]);
         let tab = rig.tab(app);
         let pair = before.pair.concat();
         let shut =
             (pair.iter().zip(sides(tab, &pair))).any(|(slot, side)| folded(tab, *slot, side));
         if shut {
             found.push(format!(
-                "dragged {way:+} from the middle rail, still folded"
+                "dragged {way:+} from the middle handle, still folded"
             ));
             return;
         }
@@ -864,6 +735,19 @@ fn check_other_way(
         let press = point(case.axis, again.divider, again.off);
         rig.drag(app, press, point(case.axis, edge, again.off));
     }
+}
+
+/// Every chart of the case open where `before` had it, or what is not.
+fn check_open(case: &Case, tab: &crate::shell::Tab, before: &Before) -> Option<String> {
+    let after = all_bands(tab);
+    let near = |a: egui::Rect, b: egui::Rect| {
+        (a.min - b.min).length() <= 1.0 && (a.max - b.max).length() <= 1.0
+    };
+    let moved: Vec<_> = (before.bands.iter().zip(&after))
+        .filter(|((a, at), (b, bt))| a != b || !near(*at, *bt))
+        .collect();
+    (before.bands.len() != after.len() || !moved.is_empty())
+        .then(|| format!("{}: {} charts, {moved:?}", case.preset.id, after.len()))
 }
 
 /// One case run start to end; what went wrong, in the order it was found.
@@ -898,56 +782,34 @@ fn run_case(case: &Case) -> Vec<String> {
     let (lo, hi) = along(before.pair_band, axis);
     let edge = if case.first { lo + 1.0 } else { hi - 1.0 };
     let painted = rig.drag(app, press, point(axis, edge, before.off));
-    let Some(rail) = check_fold((case, &rig, app), &before, &painted, &mut found) else {
+    let Some((stand, _)) = check_fold((case, &rig, app), &before, &painted, &mut found) else {
         return found;
     };
-    // A click on the rail, and on the divider's place beside it, moves nothing.
-    let (rail_lo, rail_hi) = along(rail, axis);
-    let rail_mid = (rail_lo + rail_hi) / 2.0;
-    let beside = if case.first {
-        rail_hi + CANVAS_DIVIDER_PX / 2.0
-    } else {
-        rail_lo - CANVAS_DIVIDER_PX / 2.0
-    };
-    let (cross_lo, cross_hi) = across(rail, axis);
-    let off = cross_lo + (cross_hi - cross_lo) * GRAB_AT;
+    // A click opens the one chart behind the handle, or lists several.
+    let middle = screen_rect(stand.rail.handle(stand.area, false).rect).center();
     let still = held(rig.tab(app));
-    for (what, at) in [("rail", rail_mid), ("divider beside it", beside)] {
-        rig.click(app, point(axis, at, off));
-        if let Some(how) = moved_by(&still, &held(rig.tab(app))) {
-            found.push(format!("a click on the {what} changed the canvas: {how}"));
+    rig.click(app, middle);
+    if stand.rail.slots.len() == 1 {
+        if let Some(how) = check_open(case, rig.tab(app), &before) {
+            found.push(format!("a click opened it elsewhere: {how}"));
         }
+        rig.drag(app, press, point(axis, edge, before.off));
+    } else {
+        if let Some(how) = moved_by(&still, &held(rig.tab(app))) {
+            found.push(format!("a click for the list changed the canvas: {how}"));
+        }
+        rig.frame(app, vec![key_press(egui::Key::Escape)]);
     }
-    // The rail dragged back to where the divider stood opens it there.
-    let travel = travel_back(case, rig.tab(app), &before, rail);
-    rig.drag(
-        app,
-        point(axis, rail_mid, off),
-        point(axis, rail_mid + travel, off),
-    );
-    let tab = rig.tab(app);
-    let pair = before.pair.concat();
-    let shut: Vec<_> = (pair.iter().zip(sides(tab, &pair)))
-        .filter(|(slot, side)| folded(tab, **slot, *side))
-        .map(|(slot, _)| *slot)
-        .collect();
-    if !shut.is_empty() {
-        found.push(format!("dragged back, still folded: {shut:?}"));
+    // Dragged back to where the divider stood it opens there.
+    let off = across(egui::Rect::from_pos(middle), axis).0;
+    rig.drag(app, middle, point(axis, before.divider, off));
+    if let Some(how) = check_open(case, rig.tab(app), &before) {
+        found.push(format!("dragged back, open elsewhere: {how}"));
         return found;
     }
-    let after = all_bands(tab);
-    let near = |a: egui::Rect, b: egui::Rect| {
-        (a.min - b.min).length() <= 1.0 && (a.max - b.max).length() <= 1.0
-    };
-    let moved: Vec<_> = (before.bands.iter().zip(&after))
-        .filter(|((a, at), (b, bt))| a != b || !near(*at, *bt))
-        .collect();
-    if before.bands.len() != after.len() || !moved.is_empty() {
-        found.push(format!("reopened elsewhere: {moved:?}"));
-    }
-    // Folded again, the rail opens the way its chevron points too.
+    // Folded again, a handle between two charts opens either way.
     rig.drag(app, press, point(axis, edge, before.off));
-    check_other_way((case, &rig, app), (&before, travel), &mut found);
+    check_other_way((case, &rig, app), &before, &mut found);
     if let (Some(child), Some(root)) = (&rig.child, root_before)
         && held(tab_by_id(app, child.root_tab)) != root
     {
@@ -1054,7 +916,11 @@ fn a_stacked_fold_outlives_the_column_dragged_edge_to_edge() {
     let left = egui::pos2(canvas.left() + 1.0, y);
     rig.drag(app, egui::pos2(column.center().x, y), left);
     assert_eq!(rig.tab(app).canvas.folds(), (true, false), "the column");
-    let rail = rig.tab(app).ui.collapsed_rail.expect("the column's rail");
+    let area = rig.tab(app).canvas.last_canvas;
+    let rail = rig.tab(app).canvas.state.side_rail(false, area);
+    let stand = crate::shell::canvas::rail_stand(rig.tab(app), &rig.ctx, &rail, canvas);
+    let rail = screen_rect(stand.rail.handle(stand.area, false).rect);
+    let y = rail.center().y;
     let right = egui::pos2(canvas.right() - 1.0, y);
     rig.drag(app, egui::pos2(rail.center().x, y), right);
     let tab = rig.tab(app);

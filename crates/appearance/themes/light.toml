@@ -43,8 +43,7 @@ flow_key_lit_dot = "#3AF0B2"
 flow_key_unlit_dot = "#6B7482"
 flow_key_unlit_ink = "#9AA3B0"
 flow_gear_ink = "#C9CFD8"
-# The bulb beside the gear while the flow pane's lights are on: a cool white,
-# never the gold family; at rest it wears the gear's ink.
+# No longer painted; here so a theme derived from this file is complete.
 flow_bulb_lit = "#EAF4FF"
 trade_selection_halo = "#24588740"
 candle_preview_background = "#FFFCF7"
@@ -214,20 +213,17 @@ panel_live_row = "#E9ECEF"
 panel_stripe_loss = "#B3261E"
 # The buy ink reads 4.0:1 on the footer grey; gains there go one step deeper.
 panel_gain_ink = "#145A24"
-# A folded pane's rail: a grey band a step under the chrome, a 1 px edge on
-# each long side not on the window's chrome and the marks (chevron and
-# dashes); then the three while the pointer is on the rail's hit area.
-rail_band = "#D0D0D0"
-rail_edge = "#7C7C7C"
-rail_grip = "#3A4049"
-rail_band_hover = "#B0B5BC"
-rail_edge_hover = "#5F6670"
-rail_grip_hover = "#000000"
+# The handle that stands for folded panes, on the line they left: at rest,
+# under the pointer, and the outline and count.
+fold_handle = "#6B737E"
+fold_handle_hover = "#2F7FD6"
+fold_handle_edge = "#FFFFFF"
+fold_count = "#6B737E"
+fold_count_ink = "#FFFFFF"
 
-# TradingView's axis widths and label sizes, in logical pixels; the gutter
-# excludes the plot's 16 px right margin, and the strip counts its top rule.
+# TradingView's strip height and label sizes, in logical pixels; the strip
+# counts its top rule. The price gutter fits its symbol's own prices.
 [chart_axes]
-price_gutter = 76.0
 time_strip = 30.0
 price_label_size = 11.5
 time_label_size = 11.5
@@ -283,7 +279,7 @@ drawing_sell = "#EF5350"
 drawing_vwap = "#8AB4F8"
 drawing_profile = "#7A8EC2"
 flow_surface = "#1e2433"
-flow_divider = "#3a4357"
+flow_divider = "#9AA6B4"
 flow_ink = "#e8ecf2"
 flow_key_down = "#141924"
 flow_key_down_shade = { premultiplied = [0, 0, 0, 179] }
@@ -404,9 +400,8 @@ buy = ["#0A2D2B", "#0D3B38", "#11554E", "#0D6A5F", "#009880", "#29D9AE"]
 sell = ["#510E16", "#6A111A", "#951520", "#BD1217", "#FE3800", "#FDAF89"]
 ink = ["#96A0AF", "#96A0AF", "#D2DAE2", "#D2DAE2", "#0E121A", "#0E121A"]
 
-# The flow pane with its lights on, picked by the bulb beside the gear: a white
-# plot with liquidity in grey and only the wall in plum (docs/thema/white/
-# orderflow, round 4, "Ameixa"). Whatever it leaves out is this theme's paper,
+# The flow pane with its lights on, picked by the On white colours in its settings: a white
+# plot with liquidity darker as size grows. Whatever it leaves out is this theme's paper,
 # never the island's [bookmap] overrides: drawings, VWAP and plot inks included.
 [lit_flow]
 # Each trail candle sits on a white plate this wide, so the heat never touches
@@ -415,7 +410,7 @@ candle_casing_px = 1.5
 
 [lit_flow.colors]
 flow_surface = "#FFFFFF"
-flow_divider = "#9AA1AC"
+flow_divider = "#7C8591"
 tape_path = "#2828348C"
 buy = "#3DAE6F"
 sell = "#20242B"
@@ -423,8 +418,8 @@ candle_bull_outline = "#0E3B22"
 candle_bear_outline = "#000000"
 casing = "#FFFFFFE6"
 
-# Empty is the paper; the grey climbs with size and only the top tenth, the
-# wall, turns plum. The 0.95 stop is the straight mix of its neighbours.
+# The ramp of every heat look with none of its own for white: grey climbs
+# with size and only the top tenth, the wall, turns plum. The 0.95 stop is the straight mix of its neighbours.
 # heat_gamma lifts each cell's intensity before the ramp reads it, and every
 # cell from heat_fade_below up paints its grey opaque, so weak and mid book
 # levels land on visible grey instead of washing out to the white ground.

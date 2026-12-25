@@ -1,26 +1,10 @@
-//! Where the plot's pixels are, and what the time axis calls them.
-//!
-//! The geometry two very large modules have to agree on, kept in neither of
-//! them. [`crate::app`] composes the window, [`crate::pane`] draws inside it
-//! and [`crate::bands`] measures the result; all three need the same rects and
-//! the same axis labels, so the rects and the labels live here, below all
-//! three. That is the whole reason this module exists: with `plot_split` and
-//! [`PlotAreas`] declared in `app`, `pane` and `bands` had to import the
-//! composition root that imports them, and the four modules could only ever
-//! move together.
-//!
-//! Nothing here reads application state. Given a rect it returns rects; given
-//! an instant it returns a string. It depends on [`crate::indicators`] for the
-//! pane band it carves and on [`crate::chart`] and [`crate::timezone`] for the
-//! label format, and on nothing above itself.
+//! Where the plot's pixels are: a rect in, rects out, no application state. Below
+//! the modules that have to agree on them, so none imports the composition root.
 
 use eframe::egui;
+use quantick_ui_model::pane_menu_scene::CORNER_PX;
 
-/// Room right of the price gutter, for labels wider than it. The canvas meets
-/// its header, its rail and the pane bottom: a border there only eats room.
-const PLOT_RIGHT_PAD_PX: f32 = 16.0;
-
-/// Split the padded plot area into the candle chart, the indicator panes, the
+/// Split the plot area into the candle chart, the indicator panes, the
 /// optional live strip, the right price gutter and the bottom time strip, so
 /// the input handler and the renderer agree on the boundaries.
 /// `live_strip_width` of zero means the strip is off and the chart runs
@@ -35,22 +19,24 @@ const PLOT_RIGHT_PAD_PX: f32 = 16.0;
 pub fn plot_split(
     area: egui::Rect,
     live_strip_width: f32,
-    pane_sizing: &[crate::indicators::PaneSizing],
+    pane_sizing: &[quantick_chart::indicator_views::PaneSizing],
 ) -> PlotAreas {
     plot_split_with_metrics(area, live_strip_width, pane_sizing, Default::default())
 }
 
 pub fn plot_split_with_metrics(
-    area: egui::Rect,
+    plot: egui::Rect,
     live_strip_width: f32,
-    pane_sizing: &[crate::indicators::PaneSizing],
+    pane_sizing: &[quantick_chart::indicator_views::PaneSizing],
     metrics: quantick_appearance::AxisMetrics,
 ) -> PlotAreas {
-    let plot = area.with_max_x(area.right() - PLOT_RIGHT_PAD_PX);
     let strip_width = live_strip_width.max(0.0);
+    // The gutter fits the widest label (`AxisMetrics`) and ends at the pane's edge.
     let gutter_x = (plot.right() - metrics.gutter).max(plot.left() + 20.0);
     let split_x = (gutter_x - strip_width).max(plot.left() + 20.0);
     let split_y = (plot.bottom() - metrics.strip).max(plot.top() + 20.0);
+    // The time axis leaves the pane's corner free, however narrow the gutter.
+    let time_x = split_x.min(plot.right() - CORNER_PX).max(plot.left());
     let body = egui::Rect::from_min_max(plot.min, egui::pos2(split_x, split_y));
     let (chart, indicator_panes) =
         crate::indicators::split_panes_with_header(body, pane_sizing, metrics.indicator_header);
@@ -78,7 +64,7 @@ pub fn plot_split_with_metrics(
         price_gutter: band(plot.top(), chart.bottom()),
         time_strip: egui::Rect::from_min_max(
             egui::pos2(plot.left(), split_y),
-            egui::pos2(split_x, plot.bottom()),
+            egui::pos2(time_x, plot.bottom()),
         ),
     }
 }

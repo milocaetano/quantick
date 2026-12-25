@@ -1,46 +1,61 @@
-//! Validated note editing and style-only repetition through the drawing store.
+//! Validated note editing and style-only repetition through the drawing
+//! store: `Call`s of the [`Annotate`] family.
 use crate::JournalAccess;
-use crate::annotate::{AnnotateHost, AnnotateOwner, AnnotatedPane, annotation_author};
-use crate::call::{journal_answer, parse};
-use crate::ids::Invariant as _;
+use crate::annotate::{Annotate, AnnotateOwner, AnnotatedPane, annotation_author};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::Lend;
+use quantick_control_wire::held::Invariant as _;
 pub mod wire;
-use quantick_control::{
-    annotation::{ANNOTATE_MODULE_ID, parse_price},
-    error::ControlError,
-    registry::RegistryError,
-};
+use quantick_control::{annotation::parse_price, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_drawings::{
     ChartPoint, DrawingAuthor, DrawingEffect, DrawingId, DrawingIntent, DrawingTool, FontFamily,
     Placement, TextPayload, text::TextAppearance, update,
 };
 pub use wire::*;
 
+/// Dock `annotate.text.set` and `annotate.text.repeat`.
+///
+/// # Errors
+/// A capability already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: AnnotateHost + ?Sized,
+    H: Lend<Annotate> + ?Sized,
     A: JournalAccess,
 {
-    registry.register(
-        spec_descriptor::<SetInput, TextResult>(&TEXT_SET),
-        |host, access, actor, value| {
-            let input: SetInput = parse(value)?;
-            let mut owner = host.annotate();
-            let result = set(pane(&mut *owner, &input.target)?, &input)?;
-            journal_answer(access, actor, ANNOTATE_MODULE_ID, CHANGED, None, &result)
-        },
-    )?;
-    registry.register(
-        spec_descriptor::<RepeatInput, TextResult>(&TEXT_REPEAT),
-        |host, access, actor, value| {
-            let input: RepeatInput = parse(value)?;
-            let author = annotation_author(access, actor);
-            let mut owner = host.annotate();
-            let result = repeat(pane(&mut *owner, &input.source)?, &input, author)?;
-            journal_answer(access, actor, ANNOTATE_MODULE_ID, REPEATED, None, &result)
-        },
-    )
+    dock_call::<SetInput, _, _>(registry)?;
+    dock_call::<RepeatInput, _, _>(registry)
+}
+
+impl<H: Lend<Annotate> + ?Sized> Call<H> for SetInput {
+    type Input = Self;
+    type Answer = TextResult;
+    const SPEC: CallSpec = CallSpec::journaled(TEXT_SET, CHANGED);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TextResult, ControlError> {
+        let mut owner = host.lend();
+        set(pane(&mut *owner, &input.target)?, &input)
+    }
+}
+
+impl<H: Lend<Annotate> + ?Sized> Call<H> for RepeatInput {
+    type Input = Self;
+    type Answer = TextResult;
+    const SPEC: CallSpec = CallSpec::journaled(TEXT_REPEAT, REPEATED);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<TextResult, ControlError> {
+        let author = annotation_author(cx.access, cx.actor);
+        let mut owner = host.lend();
+        repeat(pane(&mut *owner, &input.source)?, &input, author)
+    }
 }
 
 fn pane<'a, H: AnnotateOwner + ?Sized>(
@@ -239,21 +254,3 @@ fn result(
         changed,
     })
 }
-
-use quantick_operability::{Mapping, Source, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "drawing.text.properties",
-        title: "Edit a note's words, font, size, color, background, border and wrapping",
-        reach: "inline editor, text properties tab and size slider",
-        keys: &[(Source::Authored, "the text properties widgets")],
-        mapping: Mapping::Capabilities(&["annotate.text.set"]),
-    },
-    UiBehaviour {
-        id: "drawing.text.repeat",
-        title: "Place another independent note in the selected style",
-        reach: "the text properties bar T button",
-        keys: &[(Source::Authored, "the text properties bar repeat button")],
-        mapping: Mapping::Capabilities(&["annotate.text.repeat"]),
-    },
-];

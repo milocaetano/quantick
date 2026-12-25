@@ -9,27 +9,30 @@ use quantick_chart::flow_band::{flow_sides, gutter_strip_px, side_headers, side_
 use quantick_chart::pane_header::{
     BubbleSample, Capsule, CapsuleSide, FlowHeaderState, HeaderIntent, LayerGlyph, LayerToggle,
 };
+use quantick_chart::pane_split::side_at;
 use quantick_chart::side_label::SideLabel;
-use quantick_control_handlers::bubble_scale::{BubbleScalePane, sample_target as target};
+use quantick_control_handlers::bubble_scale::BubbleScalePort as _;
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_layers::{ChartLayer, LayerActions, LayerFacts};
-use quantick_session::pane_stack::TabPane;
+use quantick_orderflow::LaneSide;
+use quantick_session::pane_layers::PaneLayerRead;
+use quantick_session::pane_stack::{DrawnChart, TabPane};
 use std::collections::BTreeMap;
 
 use crate::bands;
 use crate::chart::PriceScale;
-use crate::config::FeedCapabilities;
 use crate::drawings::{self, Drawings};
-use crate::indicators::PaneSizing;
 use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
 use crate::plot_area::{PlotAreas, plot_split_with_metrics};
-use crate::scene_painter::{EguiRect, pixel_rect};
+use crate::scene_painter::{EguiRect, flow_rect, pixel_rect};
 use crate::state::{BarConfiguration, BarSpec};
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
-use crate::worker_progress::OsThreads;
 use quantick_chart::geometry::PixelRect;
+use quantick_chart::indicator_views::PaneSizing;
+use quantick_feed::worker_threads::OsThreads;
+use quantick_stores::config::FeedCapabilities;
 
 use super::context_menu::ContextPress;
 use super::menus::{PaneMenuHosts, PaneMenuIntent};
@@ -52,12 +55,10 @@ pub struct ChartPane {
     /// everything a pane holds that no draw reads to measure.
     pub core: PaneCore,
     pub(super) layer_renderers: &'static render_registry::RenderRegistry,
-    /// What the last draw measured, for the passes that are not the draw — see
-    /// [`PaneFrame`].
+    /// What the last draw measured, for the passes that are not the draw — see [`PaneFrame`].
     pub frame: PaneFrame,
     // The price-axis levels this frame's drawings declare: per-frame, reused as a container, and
-    // gathered before the axis labels itself because the axis stands aside where one of these
-    // lands.
+    // gathered before the axis labels itself, which stands aside where one of these lands.
     pub(super) price_axis_levels: Vec<PriceAxisLevel>,
     /// The price band's label, shared into every carve instead of cloned.
     pub(super) price_band_label: std::sync::Arc<str>,
@@ -68,8 +69,7 @@ pub struct ChartPane {
     /// draw while the paper layer is painted on the pane that owns order entry. The HUD draws in
     /// `tab.rs`, where the paper host is mutably reachable outside the chrome's shared borrow.
     pub(super) paper_hud_anchor: Option<(PixelRect, PriceScale)>,
-    /// What the right-click that opened the layer menu resolved — see
-    /// [`PaneContextMenu`].
+    /// What the right-click that opened the layer menu resolved — see [`PaneContextMenu`].
     pub context_menu: PaneContextMenu,
 }
 
@@ -119,8 +119,42 @@ impl TabPane for ChartPane {
     fn drawn_area(&self) -> Option<PixelRect> {
         self.frame.area
     }
+    fn drawn_chart(&self) -> Option<DrawnChart> {
+        Some(DrawnChart {
+            area: self.frame.chart_area?,
+            candles_right: self.frame.candles_right,
+        })
+    }
+    fn auto_range(&self) -> Option<(f64, f64)> {
+        self.frame.auto_range
+    }
     fn forget_lane_divider(&mut self) {
         self.frame.lane_divider_x = None;
+    }
+    fn sync_price_axis_mode(&mut self) {
+        if self.core.refit_on_axis_mode() {
+            self.frame.auto_range = None;
+        }
+    }
+    /// A time axis back where it opened: the candles' spacing, or the tape's
+    /// window onto its setting. The strip's double-click and the named call
+    /// both land here; `false`, and nothing moves, on a pane without that axis.
+    fn reset_time_axis(&mut self, tape: bool) -> bool {
+        if !self.has_time_axis(tape) {
+            return false;
+        }
+        match self.orderflow.as_mut().filter(|_| tape) {
+            Some(orderflow) => orderflow.reset_live_lane_window(),
+            None => self.model.viewport.reset_zoom(),
+        }
+        true
+    }
+    /// The last carve's collapse; warming refuses only the hand, as a call
+    /// brings its own values.
+    fn carved_band_refusal(&self, band: &quantick_drawings::DrawingBand) -> Option<&'static str> {
+        let carved = self.frame.bands.iter().find(|carved| carved.key == *band);
+        (carved.and_then(|carved| carved.refusal) == Some(bands::COLLAPSED_BAND_REFUSAL))
+            .then_some(bands::COLLAPSED_BAND_REFUSAL)
     }
     fn apply_layer_states(&mut self, states: &BTreeMap<ChartLayer, bool>) {
         quantick_layers::apply_states(&mut self.layer_write(), states);
@@ -132,16 +166,6 @@ impl TabPane for ChartPane {
 }
 
 impl ChartPane {
-    /// The candle view on screen: the stored one, or on a tape-only pane the
-    /// live edge, a copy, so the stored one waits for the candles untouched.
-    pub(crate) fn shown_viewport(&self) -> crate::viewport::Viewport {
-        let mut view = self.model.viewport;
-        if self.tape_modes().0 {
-            view.snap_to_live();
-        }
-        view
-    }
-
     /// The jump-to-live chip this pane offers on the candles' published time strip. On a
     /// tape-only pane the stored view waits unseen, so there is no way back to offer.
     pub(super) fn shown_live_chip(&self) -> Option<egui::Rect> {
@@ -151,53 +175,9 @@ impl ChartPane {
         super::lane_rail::live_chip(self, self.frame.time_strip?.egui())
     }
 
-    /// What the bubble size rule reads about this pane, the facts its size
-    /// sliders and `orderflow.bubbles.size.set` both judge; `None` without
-    /// an order-flow view.
-    pub(crate) fn bubble_scale_facts(&self) -> Option<BubbleScalePane> {
-        let config = self.orderflow.as_ref()?.cached_config();
-        let tick_chart = self.series.state.tick_membership().is_some();
-        Some(BubbleScalePane::of(config, tick_chart))
-    }
-
-    /// Every mode-entry path starts at its own fit, including source presets:
-    /// a new axis source (tape or candles) or entering or leaving tape only.
-    pub(crate) fn sync_price_axis_mode(&mut self) {
-        let modes = self.tape_modes();
-        use quantick_chart_interaction::pane::{Intent, update};
-        let effects = update(
-            &mut self.model,
-            Intent::PriceAxisMode {
-                tape_only: modes.0,
-                native_tape: modes.1,
-            },
-        );
-        if !effects.is_empty() {
-            self.price_view.reset();
-            self.frame.auto_range = None;
-        }
-    }
-
-    /// The layer switches — see [`layers::PaneLayerWrite`].
-    pub(crate) fn layer_write(&mut self) -> layers::PaneLayerWrite<'_> {
-        self.menu_write().layer
-    }
     pub(crate) fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
-        PaneMenuWrite {
-            layer: layers::PaneLayerWrite {
-                pane: self.core.id,
-                layers: &mut self.core.layers,
-                orderflow: self.core.orderflow.as_mut(),
-                state: &self.core.series.state,
-                presentation: &mut self.core.presentation,
-                drawings: &mut self.core.drawings,
-            },
-            model: &mut self.core.model,
-            gestures: &mut self.core.gestures,
-            price_view: &mut self.core.price_view,
-            series: self.core.series.read(&self.core.spec),
-            drawings_key: self.core.layout.drawings_key.as_ref(),
-        }
+        let side = self.axis_side();
+        PaneMenuWrite::of(&mut self.core, side)
     }
     // The hot layer calls, each one line onto the view that owns its rule.
     pub(crate) fn layer_facts(&self, capabilities: Option<FeedCapabilities>) -> LayerFacts {
@@ -206,20 +186,37 @@ impl ChartPane {
     pub fn layer_switched_on(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
         self.layer_read().switched_on(layer, style)
     }
-    pub fn set_layer_visible(&mut self, layer: ChartLayer, on: bool, out: &mut LayerActions) {
-        quantick_layers::set_visible(&mut self.layer_write(), layer, on, out);
-    }
-    /// The last frame's geometry, lent out for a hit test — see
-    /// [`PaneHitTest`].
+    /// The last frame's geometry, lent out for a hit test — see [`PaneHitTest`].
     pub(crate) fn hit_test(&self) -> PaneHitTest<'_> {
         PaneHitTest {
             frame: &self.frame,
-            price_view: &self.price_view,
+            price_view: self.price_view_of(LaneSide::Trail),
+            pointed_view: self.price_view_of(self.pointed_side()),
             drawings: &self.drawings,
             orderflow: self.orderflow.as_ref(),
             hover_pos: self.hover_pos,
             projection: self.drawing_projection(),
         }
+    }
+
+    /// The side of the pane `at` stands on, by the divider the last draw
+    /// published; `None` off the chart.
+    pub(super) fn side_at(&self, at: egui::Pos2) -> Option<LaneSide> {
+        let chart = flow_rect(self.frame.chart_area?.egui());
+        let (tape_only, _) = self.tape_modes();
+        side_at(chart, tape_only, self.frame.lane_divider_x, at.into())
+    }
+
+    /// The side under the hovering pointer, or without one the pane's own.
+    pub(super) fn pointed_side(&self) -> LaneSide {
+        let under = (self.hover_pos).and_then(|at| self.side_at(drawings::pos(at)));
+        under.unwrap_or_else(|| self.axis_side())
+    }
+
+    /// The price scale of `side` over `chart`, on the last draw's fit.
+    fn input_scale(&self, side: LaneSide, chart: egui::Rect) -> Option<PriceScale> {
+        let auto = self.frame.auto_range?;
+        Some((self.price_view_of(side)).scale(auto, chart.top(), chart.bottom()))
     }
 
     /// The marks this pane lends its companions: its store and the object
@@ -255,7 +252,7 @@ impl ChartPane {
     fn new(id: u64, spec: impl Into<BarConfiguration>, orderflow: Option<OrderflowView>) -> Self {
         let lit = orderflow.as_ref().map(|of| of.settings_panel.lights_on());
         let drawings = Drawings::on_canvas(quantick_appearance::ChartSurface::pane(lit).into());
-        let worker = crate::indicator_worker::spawn();
+        let worker = quantick_shell_runtime::indicator_worker::spawn();
         let layers = quantick_layers::LayerState::new(render_registry::standard().layers());
         Self {
             core: PaneCore::new(id, spec.into(), orderflow, worker, drawings, layers),
@@ -278,15 +275,15 @@ impl ChartPane {
             .iter()
             .map(|drawing| drawing.tool)
             .chain(self.drawings.draft().map(|draft| draft.tool))
-            .any(|tool| tool.id() == crate::frvp::TOOL_ID)
+            .any(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
     }
 
     /// The footprint setup this chart draws with: its own once configured
     /// here, else the window's last one. See [`PaneFootprint::config`].
     pub fn footprint_config<'a>(
         &'a self,
-        window: &'a crate::footprint_config::FootprintConfig,
-    ) -> &'a crate::footprint_config::FootprintConfig {
+        window: &'a quantick_stores::footprint_config::FootprintConfig,
+    ) -> &'a quantick_stores::footprint_config::FootprintConfig {
         self.presentation.footprint.config.resolve(window)
     }
 
@@ -295,7 +292,7 @@ impl ChartPane {
     /// does when a knob moves on it.
     pub fn set_footprint_override(
         &mut self,
-        config: Option<crate::footprint_config::FootprintConfig>,
+        config: Option<quantick_stores::footprint_config::FootprintConfig>,
     ) {
         self.presentation.footprint.config.set_own(config);
     }
@@ -330,24 +327,17 @@ impl ChartPane {
     /// This pane's regions inside `area`, carved once so the input handler and
     /// the renderer can never disagree about a boundary; `lay_out` puts the strip on the trail.
     pub(super) fn plot_areas(&self, area: egui::Rect, capabilities: FeedCapabilities) -> PlotAreas {
-        let mut sizing = [PaneSizing::Auto; crate::indicators::MAX_PANES];
+        let mut sizing = [PaneSizing::Auto; quantick_chart::indicator_views::MAX_PANES];
+        let panes = self.indicators.pane_sizing(&mut sizing);
+        let axis = self.price_view_of(self.axis_side());
         let mut areas = plot_split_with_metrics(
             area,
             gutter_strip_px(self.plot_lane_view(), self.live_strip_width(capabilities)),
-            self.indicators.pane_sizing(&mut sizing),
-            self.frame.axis_metrics,
+            panes,
+            axis.axis_metrics(self.frame.axis_metrics, !panes.is_empty()),
         );
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
         areas
-    }
-
-    /// Why a call takes no anchor on `band`: the last carve's collapse, else the shared rule.
-    /// Warming refuses only the hand; a call brings its own values.
-    pub(crate) fn band_refusal(&self, band: &drawings::DrawingBand) -> Option<&'static str> {
-        let carved = self.frame.bands.iter().find(|carved| carved.key == *band);
-        (carved.and_then(|carved| carved.refusal) == Some(bands::COLLAPSED_BAND_REFUSAL))
-            .then_some(bands::COLLAPSED_BAND_REFUSAL)
-            .or_else(|| quantick_drawings::gesture::band_refusal(&self.indicators, &[], band))
     }
 
     #[cfg(any(feature = "scenario-harness", test))]
@@ -359,7 +349,7 @@ impl ChartPane {
     }
 
     /// Handle mouse navigation, TradingView-style:
-    /// - drag the candles → pan time (x, moves the whole chart) and price (y);
+    /// - drag the candles → pan time (x; from live, a sideways drag) and price (y);
     /// - scroll over them → zoom time;
     /// - drag the bottom time strip left/right → zoom time (spread candles);
     /// - drag the right price gutter up/down → zoom the price scale;
@@ -377,6 +367,7 @@ impl ChartPane {
         chrome: &mut PaneChrome<'_>,
     ) {
         self.sync_price_axis_mode();
+        self.take_the_hand(ui, area);
         let tool = chrome.toolrail.tool();
         (self.layer_write()).unhide_for_tool(tool, chrome.style, chrome.layers);
         // The magnet applies to every anchor gesture, placement and re-drag
@@ -384,19 +375,20 @@ impl ChartPane {
         // the second edit undo the precision of the first. An object's own
         // magnet joins it on that object's drags (`pointer_gestures`).
         let magnet = chrome.toolrail.magnet();
-        // Remembered for inspector placement and manager centring: the pane
-        // where drawings live, already free of both axes and the live lane.
+        // For inspector placement and manager centring: no axes, no live lane.
         self.frame.axis_metrics = crate::theme::get(ui.ctx()).resolved.axis_metrics();
         self.frame.plot_area = Some(pixel_rect(area));
+        self.core.open_gutter();
+        let side = self.axis_side();
         let areas = self.plot_areas(area, chrome.capabilities);
+        (self.core.price_view_mut(side)).set_gutter_width(areas.price_gutter.width());
         self.frame.chart_area = Some(pixel_rect(areas.chart));
-        let candles_right = self.frame.candles_right.unwrap_or(areas.chart.right());
-        self.core.model.candles_px = candles_right - areas.chart.left();
-        // One carve, consumed by placement, hit-testing, dragging and — after
-        // the panes have drawn — painting.
+        let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
+        self.core.model.candles_px = history_right - areas.chart.left();
+        // One carve for placement, hit-testing, dragging and the paint after them.
         let bands = crate::bands::BandGeometry {
             auto_range: self.frame.auto_range,
-            price_view: &self.price_view,
+            price_view: self.price_view_of(LaneSide::Trail),
             candles_right: self.frame.candles_right,
             indicators: &self.core.indicators,
             price_label: &self.price_band_label,
@@ -411,9 +403,8 @@ impl ChartPane {
             self.interaction_id("chart_nav"),
             egui::Sense::click_and_drag(),
         );
-        // While a tool is armed the placement surface owns the hover: it spans
-        // every band, and the candles' own response would report `None` for a
-        // pointer one pane below them.
+        // An armed tool's placement surface owns the hover: it spans every band, and the candles'
+        // own response would report `None` for a pointer one pane below them.
         if !tool_armed {
             self.hover_pos = chart.hover_pos().map(drawings::px);
         } else if chrome.toolrail.tool().shows_pointer_price() {
@@ -422,10 +413,6 @@ impl ChartPane {
                 .filter(|_| ui.rect_contains_pointer(areas.chart))
                 .map(drawings::px);
         }
-        // The paper lines and the right-click price live on the candles, and
-        // only there: an order is a price, not a value on someone's oscillator.
-        let price_band = &bands[0];
-        let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
         self.quick_range_view(chrome.tab, chrome.side).handle(
             ui,
             (&bands, &areas),
@@ -435,24 +422,23 @@ impl ChartPane {
             chrome,
         );
         self.handle_context_menu(&chart, &areas, &bands, chrome);
-        let (primary_pressed, primary_down, primary_released, pointer_position, modifiers) = ui
-            .input(|input| {
-                (
-                    input.pointer.primary_pressed(),
-                    input.pointer.primary_down(),
-                    input.pointer.primary_released(),
-                    input.pointer.latest_pos(),
-                    input.modifiers,
-                )
-            });
-        // Floating chrome (inspector, manager, toast, flyouts) is opaque to the pointer: while it
-        // sits under the cursor the chart neither sets a cursor nor selects nor starts a drag.
-        // Gated at press time only, so a drag begun on the canvas keeps running across a panel.
-        let over_chrome =
-            pointer_position.is_some_and(|position| gesture_input::over_chrome(ui, position));
+        let hand = gesture_input::hand(ui, None);
+        // A press acts where the button went down, not where its frame left the hand, and
+        // chrome under either place keeps it.
+        let places = [hand.at, hand.pressed_at.or(hand.at)].map(|at| at.map(egui::Pos2::from));
+        let [pointer_position, acts_at] = places;
+        let on = |hit: &dyn Fn(egui::Pos2) -> bool| places.into_iter().flatten().any(hit);
+        let modifiers = ui.input(|input| input.modifiers);
+        let button = |read: fn(&egui::PointerState) -> bool| ui.input(|input| read(&input.pointer));
+        let primary_pressed = button(egui::PointerState::primary_pressed);
+        let primary_down = button(egui::PointerState::primary_down);
+        let primary_released = button(egui::PointerState::primary_released);
+        // Floating chrome is opaque to the pointer: over it the chart sets no cursor, selects
+        // nothing and starts no drag. A drag begun on the canvas keeps running across it.
+        let over_chrome = on(&|at| gesture_input::over_chrome(ui, at));
         let pointer = SharedPointer {
             position: pointer_position.map(drawings::px),
-            area: price_band.rect,
+            area: drawings::px_rect(bands::drawing_area(areas.chart, self.frame.candles_right)),
             over_chrome,
             pressed: primary_pressed,
             down: primary_down,
@@ -462,13 +448,21 @@ impl ChartPane {
             magnet,
         };
         let paper_layer_visible = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
+        let under = acts_at.and_then(|position| self.side_at(position));
+        let side = (self.core).order_side(under, primary_pressed, primary_down || primary_released);
+        (chrome.paper.desk).follow_pan(chrome.side.index(), self.core.take_pan(primary_pressed));
         let paper_gesture = primary_button::PaperArbitration {
+            scale: self.input_scale(side, areas.chart),
+            tape: side == LaneSide::Tape,
             projection: &self.drawing_projection(),
             drawings: &self.core.drawings,
             layer_visible: paper_layer_visible,
             lane_handle: super::lane_rail::lane_handle(self, areas.chart),
+            picked_trade: self.frame.picked_trade,
         }
         .handle(ui, chrome, &areas, &bands, &pointer, tool_armed);
+        let aims = chrome.paper_takes_input && chart.hovered() && chrome.paper.order_in_hand();
+        self.core.keep_hand(paper_gesture || aims);
         // Any strategy instance bound to a drawing holds it, armed or not:
         // its extent is that strategy's window.
         let anchors = chrome.strategies.anchors(self.core.id);
@@ -480,9 +474,11 @@ impl ChartPane {
             gesture::PointerFrame {
                 bands: &bands,
                 cached_bands: &self.frame.bands,
-                pointer: &pointer,
-                on_pane_chrome: pointer_position
-                    .is_some_and(|position| primary_button::pane_chrome_hit(&areas, position)),
+                pointer: &SharedPointer {
+                    position: acts_at.map(drawings::px),
+                    ..pointer
+                },
+                on_pane_chrome: on(&|at| primary_button::pane_chrome_hit(&areas, at)),
                 alt: modifiers.alt,
                 shift: modifiers.shift,
                 double_clicked: chart.double_clicked(),
@@ -496,17 +492,14 @@ impl ChartPane {
         if let Some(cursor) = outcome.cursor {
             ui.ctx().set_cursor_icon(gesture_input::cursor_icon(cursor));
         }
-        if outcome.begin_text_edit {
-            *chrome.begin_text_edit = true;
-        }
+        *chrome.begin_text_edit |= outcome.begin_text_edit;
         chrome.shared = outcome.shared;
-        let drawing_drag_consumes_gesture = outcome.consumed;
         // Whether the primary button is still the chart's this frame. An armed tool, a drawing
         // being dragged and a grabbed paper line each take it, and only it: the wheel, both axis
         // gutters, the time strip, the lane and pane dividers, the collapse chevrons and the
         // middle-button pan added below keep answering. A primary drag with a tool armed is that
         // tool's second anchor, so it cannot also pan, which is why the middle button does.
-        let primary_free = !tool_armed && !drawing_drag_consumes_gesture && !paper_gesture;
+        let primary_free = !tool_armed && !outcome.consumed && !paper_gesture;
         self.handle_canvas_gestures(
             ui,
             super::canvas_gestures::CanvasInput {
@@ -518,7 +511,7 @@ impl ChartPane {
             },
         );
 
-        axes_and_panes::handle_axis_gestures(self, ui, &areas, chrome);
+        axes_and_panes::handle_axis_gestures(self, ui, &areas, chrome, paper_gesture);
 
         axes_and_panes::handle_indicator_pane_gestures(self, ui, &areas, chrome, primary_free);
     }
@@ -540,7 +533,7 @@ impl ChartPane {
             .parked_hand
             .map(|hand| (hand.constrain, hand.position));
         #[cfg(not(any(feature = "drawing-harness", test)))]
-        let hand: Option<(drawings::Constrain, quantick_drawings::Px)> = None;
+        let hand: Option<(quantick_drawings::Constrain, quantick_drawings::Px)> = None;
         let options = gesture::PlacementOptions {
             tool: chrome
                 .toolrail
@@ -549,9 +542,9 @@ impl ChartPane {
                 .filter(|_| self.layout.drawing_scope_ready()),
             magnet: chrome.toolrail.magnet(),
             constrain: if ui.input(|input| input.modifiers.shift) {
-                drawings::Constrain::Level
+                quantick_drawings::Constrain::Level
             } else {
-                hand.map_or(drawings::Constrain::Free, |hand| hand.0)
+                hand.map_or(quantick_drawings::Constrain::Free, |hand| hand.0)
             },
             parked_position: hand.map(|hand| hand.1),
         };
@@ -579,9 +572,7 @@ impl ChartPane {
         if placement.completion.arm_pointer {
             chrome.toolrail.arm(Tool::Pointer);
         }
-        if placement.completion.begin_text_edit {
-            *chrome.begin_text_edit = true;
-        }
+        *chrome.begin_text_edit |= placement.completion.begin_text_edit;
         placement.tool_armed
     }
 
@@ -594,7 +585,7 @@ impl ChartPane {
 }
 
 #[cfg(test)]
-use crate::indicator_worker::SlotId;
+use quantick_chart::indicator_session::SlotId;
 
 #[cfg(test)]
 impl ChartPane {
@@ -632,8 +623,9 @@ impl ChartPane {
         &'a mut quantick_chart_interaction::pane::Model,
         PaneMenuRead<'a, OrderflowView>,
     ) {
+        let trades = self.price_view_of(self.axis_side()).trades();
         let pane = MenuPane {
-            layers: layers::PaneLayerRead {
+            layers: PaneLayerRead {
                 layers: &self.core.layers,
                 orderflow: self.core.orderflow.as_ref(),
                 state: &self.core.series.state,
@@ -646,6 +638,7 @@ impl ChartPane {
             on_tape: self.core.model.menu.on_tape,
             lane_reference_ms: self.frame.lane_reference_ms,
             drawings_key: self.core.layout.drawings_key.as_ref(),
+            trades,
         };
         let view = menu_read(pane, market, strategies, capabilities, style);
         (&mut self.context_menu, &mut self.core.model, view)
@@ -687,21 +680,24 @@ impl ChartPane {
         // The armed pencil's right-click opens its own bar here; an open menu closes.
         let menu = chrome.toolrail.tool().pencil_bar().is_none();
         if !menu && chart.secondary_clicked() {
-            (chrome.drawing_chrome).ask_from_menu(self.core.id, Default::default());
+            (chrome.drawing_chrome)
+                .edit()
+                .ask_from_menu(self.core.id, Default::default());
         }
         // The price under a right-click, remembered before the menu eats
         // the pointer: the trade section places orders at it.
         if menu
             && chart.secondary_clicked()
             && let Some(position) = chart.interact_pointer_pos()
+            && let Some(side) = self.side_at(position)
+            && let Some(scale) = self.input_scale(side, areas.chart)
             && let Some(press) = ContextPress::resolve(
                 position,
-                areas,
+                (side, scale),
                 bands,
                 &self.drawing_projection(),
                 &self.core.drawings,
-                &self.frame,
-                self.slots(),
+                self.frame.candles_right.unwrap_or(areas.chart.right()),
             )
         {
             let select =
@@ -757,6 +753,9 @@ impl ChartPane {
         choice: PaneMenuIntent,
         chrome: &mut PaneChrome<'_>,
     ) {
+        if let PaneMenuIntent::SetLayerVisible { layer, visible } = choice {
+            return self.core.menu_layers.push((layer, visible));
+        }
         let window = MenuWindow {
             layer_actions: chrome.layers,
             market: chrome.market,
@@ -764,17 +763,18 @@ impl ChartPane {
             paper: &mut **chrome.paper,
             presets: chrome.presets,
             repeat: chrome.toolrail.repeat(),
-            now: std::time::Instant::now(),
+            now: quantick_shell_runtime::metrics::instant_now(),
         };
         let outcome = apply_menu(self.menu_write(), window, choice);
         if outcome.arm_pointer {
             chrome.toolrail.arm(Tool::Pointer);
         }
-        if outcome.begin_text_edit {
-            *chrome.begin_text_edit = true;
-        }
+        *chrome.begin_text_edit |= outcome.begin_text_edit;
         if let Some(ask) = outcome.objects {
-            chrome.drawing_chrome.ask_from_menu(self.core.id, ask);
+            chrome
+                .drawing_chrome
+                .edit()
+                .ask_from_menu(self.core.id, ask);
         }
     }
 }
@@ -974,12 +974,12 @@ impl ChartPane {
     /// size rule `orderflow.bubbles.size.set` judges by too.
     pub(crate) fn flow_header_state(&self) -> Option<FlowHeaderState> {
         let owner = self.orderflow.as_ref()?;
-        let facts = self.bubble_scale_facts()?;
+        let facts = self.bubble_scale_pane().ok()?;
         let scale = |sample: BubbleSample| {
-            let target = target(sample);
+            let target = sample.target();
             facts
-                .may_scale(target)
-                .then(|| owner.bubble_display_scale(target.into()))
+                .may_scale(target.into())
+                .then(|| owner.bubble_display_scale(target))
         };
         Some(FlowHeaderState::of(
             &owner.cached_config().live_lane,

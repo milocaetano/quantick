@@ -1,10 +1,7 @@
 //! The quick-range bar turns the ruler into a shape: the leg's anchors carry
 //! over exactly, and the channel waits for the trader's width click.
 
-use super::bare_canvas::app_with_history as bare_app_with_history;
-use super::drawings_tests::{
-    click_quick_range_action, drag_quick_range, quick_range_ends, secondary_button,
-};
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use crate::surfaces::drawing_chrome::QuickRangeAction as Action;
 
@@ -51,8 +48,8 @@ fn same_price(a: f64, b: f64) -> bool {
 }
 
 fn same_points(
-    placed: &[crate::drawings::ChartPoint],
-    leg: &[crate::drawings::ChartPoint],
+    placed: &[quantick_drawings::ChartPoint],
+    leg: &[quantick_drawings::ChartPoint],
 ) -> bool {
     placed.len() == leg.len()
         && placed

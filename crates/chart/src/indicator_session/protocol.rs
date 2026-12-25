@@ -1,7 +1,8 @@
 use crate::indicator_session::IndicatorSource;
 use quantick_engine::Trade;
 use quantick_indicators::{
-    EvalError, FootprintBar, IndicatorDescriptor, InputValue, ObjectSnapshot, PreviewFrame, Rgba8,
+    EvalError, FootprintBar, IndicatorDescriptor, InputSpec, InputValue, ObjectSnapshot,
+    PreviewFrame, Rgba8,
 };
 
 /// One rung of the lane ladder as the UI receives it: the instant on the
@@ -29,9 +30,8 @@ pub struct SlotId(pub u64);
 pub enum IndicatorCommand {
     /// Initial history landed: replay it (equivalent to a rebuild).
     Backfilled(Vec<FootprintBar>),
-    /// One live bar closed, with the caller's opaque tag for where it
-    /// closed; every alarm the bar raises echoes it.
-    BarClosed(FootprintBar, u64),
+    /// One live bar closed.
+    BarClosed(FootprintBar),
     /// Latest forming bar and ordered new trades; only the preview is latest-wins.
     PartialUpdated {
         partial: Option<FootprintBar>,
@@ -55,10 +55,15 @@ pub enum IndicatorCommand {
     SetInputs {
         slot: SlotId,
         values: Vec<InputValue>,
+        /// The inputs `values` were edited under. A JavaScript slot may run
+        /// another version, and takes each value by its input's name; empty,
+        /// or any other source, binds by position.
+        declared: Vec<InputSpec>,
     },
-    /// Replace a slot's source wholesale (hot reload). On a compile error
-    /// the last good version keeps running and the UI is told the slot is
-    /// stale — an edit with errors must never take a working chart away.
+    /// Replace a slot's source wholesale (hot reload). On a compile error,
+    /// or a JavaScript version that throws over this pane's bars, the last
+    /// good version keeps running and the UI is told the slot is stale — an
+    /// edit with errors must never take a working chart away.
     Reload {
         slot: SlotId,
         source: IndicatorSource,
@@ -145,20 +150,16 @@ pub enum IndicatorEvent {
         slot: SlotId,
         objects: ObjectSnapshot,
     },
-    /// A hot reload failed to compile; the previous version keeps running
+    /// A hot reload failed to compile or run; the previous version keeps running
     /// ("stale — edit has errors").
     ReloadFailed { slot: SlotId, message: String },
-    /// A script's `alertcondition` held on a bar that closed live
-    /// ([`IndicatorCommand::BarClosed`]). Never sent for a forming bar, and
-    /// never for history replayed by a backfill, rebuild, add or reload.
-    AlertFired {
+    /// The order-flow data kinds the slot reads, sent after a [`Rebuilt`]
+    /// when they changed, so the pane builds only the data some script names.
+    ///
+    /// [`Rebuilt`]: IndicatorEvent::Rebuilt
+    Reads {
         slot: SlotId,
-        /// The tag the [`IndicatorCommand::BarClosed`] carried.
-        tag: u64,
-        /// Close time of the bar that raised it, exchange milliseconds.
-        bar_close_ms: i64,
-        title: String,
-        message: String,
+        kinds: Vec<&'static str>,
     },
 }
 
@@ -215,13 +216,19 @@ pub fn fold_parked(
             }
         }
         (
-            IndicatorCommand::SetInputs { slot, values },
+            IndicatorCommand::SetInputs {
+                slot,
+                values,
+                declared,
+            },
             IndicatorCommand::SetInputs {
                 slot: next_slot,
                 values: next_values,
+                declared: next_declared,
             },
         ) if *slot == next_slot => {
             *values = next_values;
+            *declared = next_declared;
             None
         }
         (

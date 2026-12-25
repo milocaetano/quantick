@@ -1,11 +1,11 @@
-//! One bubble as a scene: its halo, rim, sphere shading, consumption crown or
-//! front, impact ring and fold ring.
+//! One bubble as a scene: its halo, rim, sphere shading, consumption crown
+//! and fold ring.
 //!
-//! [`bubble`] is the one door both the live chart and the settings preview
-//! draw through, which is what keeps the preview honest. Every crown
+//! [`bubble`] is the one door both the live chart and a style picture
+//! draw through, which is what keeps the picture honest. Every crown
 //! calculation is shared with the headless order-flow configuration.
 
-use quantick_appearance::color::{PremultipliedRgba, RgbaExt as _};
+use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Ink, Mesh, ScenePrim, Stroke};
 use quantick_engine::Side;
 pub use quantick_orderflow::bubble_radius;
@@ -14,17 +14,13 @@ use quantick_orderflow::config::crown::{
     crown_geometry,
 };
 pub use quantick_orderflow::config::dressing::{
-    FLAT_RIM_PX, HOLLOW_FILL_ALPHA, RIM_ALPHA, SPHERE_LIGHT_OFFSET, front_half_length, halo_alpha,
-    hollow_ring_width, impact_ring_alpha, sphere_segments, trail_half_height,
+    FLAT_RIM_PX, RIM_ALPHA, SPHERE_LIGHT_OFFSET, halo_alpha, sphere_segments,
 };
 use quantick_orderflow::config::painting::{
     FOLD_RING_ALPHA, FOLD_RING_GAP, FOLD_RING_WIDTH, PIE_START_ANGLE,
 };
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, finite_unit, mix_rgb};
-use quantick_orderflow::{
-    BubbleRenderMode, BubbleStyle, ConsumptionMark, INV_PHI, bubble_halo_padding,
-    bubble_impact_ring_padding,
-};
+use quantick_orderflow::{BubbleRenderMode, BubbleStyle, INV_PHI, bubble_halo_padding};
 
 /// The bubble colours ([`quantick_orderflow::config::BubbleColors`]) in the
 /// scene's.
@@ -64,8 +60,7 @@ fn stroke(width: f32, color: PremultipliedRgba) -> Stroke {
 /// Additive rather than subtractive — the arc is the side colour pushed toward
 /// white — because the canvas is nearly black and the layer underneath is the
 /// only one carrying liquidity. A dark mark here is invisible over the canvas
-/// and a hole punched in the book everywhere else, which is what the vertical
-/// front it replaces had become.
+/// and a hole punched in the book everywhere else.
 fn crown(
     prims: &mut Vec<ScenePrim>,
     center @ [cx, cy]: [f32; 2],
@@ -118,23 +113,6 @@ fn crown(
         stroke(geometry.width + CROWN_BACKING_PX, backing),
     ));
     prims.push(ScenePrim::Line(points, stroke(geometry.width, color)));
-}
-
-/// The consumption trail leaking to the right of a bubble, stopped at
-/// `right_edge` so it never paints past the chart.
-#[must_use]
-pub fn trail_rect(
-    [x, y]: [f32; 2],
-    half_length: f32,
-    trail_length: f32,
-    right_edge: f32,
-) -> [f32; 4] {
-    [
-        x,
-        y - half_length,
-        (x + trail_length).min(right_edge),
-        y + half_length,
-    ]
 }
 
 /// The side colour pushed toward white for a sphere's lit core.
@@ -266,7 +244,7 @@ pub struct BubbleMark {
     /// Normalized print size, which opens up the halo.
     pub size: f32,
     /// Fraction of the print matched against resting liquidity, when it ate
-    /// any. `None` draws no consumption marks.
+    /// any. `None` draws no crown.
     pub matched: Option<f32>,
     /// `[0,1]` share of the quantity buyers took. Anything strictly between
     /// the ends is a bubble carrying both sides, drawn as a pie.
@@ -279,12 +257,10 @@ pub struct BubbleMark {
 /// How much of the dressing a bubble earns at its size.
 #[derive(Debug, Clone, Copy)]
 struct Look {
-    /// Big enough for the halo, rim and impact ring.
+    /// Big enough for the halo and rim.
     dressed: bool,
     /// Two-sided and readable: drawn as a pie.
     mixed: bool,
-    /// A small buy, drawn as an open ring.
-    hollow: bool,
     /// Shaded as a sphere.
     sphere: bool,
     /// Big enough to say "this one is big".
@@ -296,7 +272,7 @@ impl Look {
     fn of(mark: &BubbleMark, bubbles: &BubbleStyle, flat_rim: bool) -> Self {
         let radius = mark.radius;
         // Small prints are the common case on a busy tape: one cheap dot each.
-        // The full dressing (halo, rim, impact ring — and sphere shading, which
+        // The full dressing (halo, rim — and sphere shading, which
         // is unreadable at dot size anyway) is reserved for bubbles big enough to
         // read it, which also keeps the per-frame tessellation budget flat no
         // matter how fast the tape runs.
@@ -311,27 +287,16 @@ impl Look {
         let buy_share = finite_unit(mark.buy_share);
         let mixed =
             dressed && radius >= bubbles.readable_min_radius && buy_share > 0.0 && buy_share < 1.0;
-        // Shape carries the side exactly where colour stops doing it: below the
-        // readability floor a green speck and a red speck are the same speck, and
-        // an open ring is not. Gated on that floor rather than on `dressed`,
-        // because a sphere-heavy look sets the dressing radius low on purpose and
-        // would otherwise leave every bubble solid. A pie is above that same floor
-        // by construction, so the two never contend for one bubble.
-        let hollow = bubbles.hollow_small_buys
-            && matches!(mark.side, Side::Buy)
-            && radius < bubbles.readable_min_radius;
         // A palette that rims its bubbles (the lit flow pane's) draws them flat.
-        let sphere =
-            !hollow && dressed && bubbles.render_mode == BubbleRenderMode::Sphere && !flat_rim;
+        let sphere = dressed && bubbles.render_mode == BubbleRenderMode::Sphere && !flat_rim;
         // The halo says "this one is big", so it is gated on size rather than
         // merely scaled with it: the top rung of the φ ladder, `max / φ`. Under a
         // gate it is a handful of prints a minute; under none it was a fog beneath
         // every speck on the tape, which is the same ink spent to say nothing.
-        let haloed = !hollow && dressed && radius >= bubbles.max_radius * INV_PHI;
+        let haloed = dressed && radius >= bubbles.max_radius * INV_PHI;
         Self {
             dressed,
             mixed,
-            hollow,
             sphere,
             haloed,
             buy_share,
@@ -340,13 +305,10 @@ impl Look {
 }
 
 /// Draw one bubble: halo, fill, rim and — when the print ate resting
-/// liquidity — the consumption mark and the impact ring.
+/// liquidity — the consumption crown.
 ///
-/// The live chart and the settings preview both draw through here, so the
-/// preview cannot drift into showing something the chart does not draw. The
-/// trail is the one mark left out: on the chart every trail is batched into a
-/// single mesh behind all the bubbles, which is a draw-order decision rather
-/// than a per-bubble one.
+/// The live chart and a style picture both draw through here, so the
+/// picture cannot drift into showing something the chart does not draw.
 pub fn bubble(
     prims: &mut Vec<ScenePrim>,
     mark: BubbleMark,
@@ -375,7 +337,7 @@ pub fn bubble(
     }
     // The dark hair between the mark and the heat behind it. Skipped on the
     // cheap-dot path, which stays a single circle per print.
-    if look.dressed || look.hollow {
+    if look.dressed {
         let hair = edge.separator;
         prims.push(ScenePrim::Ring(
             center,
@@ -393,7 +355,7 @@ pub fn bubble(
         None => (color, 0.0),
     };
     let width = bubbles.outline_width.max(least);
-    if !look.hollow && look.dressed && width > 0.0 {
+    if look.dressed && width > 0.0 {
         let line = stroke(width, rim.gamma_multiply(RIM_ALPHA));
         prims.push(ScenePrim::Ring(center, radius, line));
     }
@@ -413,18 +375,20 @@ pub fn bubble(
     }
     // This print ate resting liquidity at this exact price.
     if let Some(matched_fraction) = matched {
-        consumption(
+        // The crown lives outside the rim, so it costs the disc nothing and
+        // the smallest prints can still afford their pip.
+        crown(
             prims,
-            &mark,
+            center,
+            radius,
+            side,
             matched_fraction,
-            look.dressed,
-            bubbles,
-            colors,
+            (colors.crown_for_side(side), colors.crown_backing),
         );
     }
 }
 
-/// The bubble's fill: an open ring, one shaded mesh, or one cheap disc.
+/// The bubble's fill: one shaded mesh, or one cheap disc.
 fn body(
     prims: &mut Vec<ScenePrim>,
     mark: &BubbleMark,
@@ -434,19 +398,7 @@ fn body(
 ) {
     let (center, radius) = (mark.center, mark.radius);
     let color = colors.for_side(mark.side);
-    if look.hollow {
-        let ring = hollow_ring_width(radius);
-        let fill = color.gamma_multiply(bubbles.opacity * HOLLOW_FILL_ALPHA);
-        prims.push(ScenePrim::Circle(center, radius, ink(fill)));
-        // Stroked on the inside of the radius, so a hollow bubble occupies
-        // exactly the area its quantity earned.
-        let line = stroke(ring, color.gamma_multiply(bubbles.opacity));
-        prims.push(ScenePrim::Ring(
-            center,
-            (radius - ring / 2.0).max(0.5),
-            line,
-        ));
-    } else if look.mixed || look.sphere {
+    if look.mixed || look.sphere {
         // Shading is what tells the two modes apart: a sphere reads its core,
         // body and rim colours, a flat bubble uses one colour three times.
         let shaded = |color: PremultipliedRgba| {
@@ -482,51 +434,6 @@ fn body(
     } else {
         let fill = color.gamma_multiply(bubbles.opacity);
         prims.push(ScenePrim::Circle(center, radius, ink(fill)));
-    }
-}
-
-/// A print's consumption mark, crown or front, then its impact ring.
-fn consumption(
-    prims: &mut Vec<ScenePrim>,
-    mark: &BubbleMark,
-    matched_fraction: f32,
-    dressed: bool,
-    bubbles: &BubbleStyle,
-    colors: &BubbleColors,
-) {
-    let (center @ [cx, cy], radius, side) = (mark.center, mark.radius, mark.side);
-    match bubbles.consumption_mark {
-        // The crown lives outside the rim, so it costs the disc nothing and
-        // the smallest prints can still afford their pip.
-        ConsumptionMark::Crown => crown(
-            prims,
-            center,
-            radius,
-            side,
-            matched_fraction,
-            (colors.crown_for_side(side), colors.crown_backing),
-        ),
-        // The old vertical front, for a preset that asked for it by name. It
-        // outgrows its own bubble by construction, so it stays behind the
-        // dressing gate, where the bubble is at least big enough to carry it.
-        ConsumptionMark::Front if dressed => {
-            let half_length = front_half_length(radius, bubbles);
-            prims.push(ScenePrim::Segment(
-                [[cx, cy - half_length], [cx, cy + half_length]],
-                stroke(bubbles.front_width, colors.front),
-            ));
-        }
-        ConsumptionMark::Front | ConsumptionMark::None => {}
-    }
-    if dressed && bubbles.show_impact_ring {
-        let faded = colors
-            .front
-            .gamma_multiply(impact_ring_alpha(matched_fraction));
-        prims.push(ScenePrim::Ring(
-            center,
-            radius + bubble_impact_ring_padding(radius),
-            stroke(bubbles.impact_ring_width, faded),
-        ));
     }
 }
 

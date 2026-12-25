@@ -6,7 +6,7 @@
 //! Honesty: an `na` bar breaks the line; the marker sits on the bar that seeds the sums; a
 //! pane that cannot name its bar width (`px_per_bar <= 0`) draws only the anchor.
 
-use crate::{MarkScene, MarkShape, pos2, Px, PxRect, RgbaExt, Stroke};
+use crate::{MarkScene, MarkShape, pos2, Px, PxRect, Stroke};
 use quantick_chart::style::PremultipliedRgba;
 use crate::anchored::{AnchoredAverage as AvwapCache, AverageOutput, AvwapBand};
 #[cfg(test)]

@@ -5,7 +5,7 @@ mod levels;
 #[path = "fixed_range_profile/tests/precise_hit.rs"]
 mod precise_hit;
 use crate::chart::PriceScale;
-use crate::{ChartPoint, ValueUnit};
+use crate::ChartPoint;
 
 /// One venue candle's worth of profile — enough to carry a `vol` figure
 /// into the status line.
@@ -277,20 +277,7 @@ fn the_developing_edge_stops_at_the_newest_slots_trailing_edge() {
     let anchors = [ChartPoint::at(10.0, 104.0), ChartPoint::at(20.0, 96.0)];
     // 10 bars over 200px → 20px per slot, bar 10 at x=100.
     let points = [pos2(100.0, 120.0), pos2(300.0, 280.0)];
-    let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: &payload,
-        anchors: &anchors,
-        scale: &scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
-        selected: false,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
-    };
+    let ctxt = DrawContext::base(&payload, &anchors, &scale);
     let (left, right) = range_edges(&payload, &points, &ctxt);
     assert_eq!(left, 100.0, "the drawn left edge is untouched");
     // Slot 30's centre is at x = 100 + (30-10)*20 = 500; its trailing
@@ -347,18 +334,8 @@ fn handles_ride_the_visible_object_and_resize_in_time_only() {
     let anchors = [ChartPoint::at(10.0, 104.0), ChartPoint::at(30.0, 96.0)];
     let points = [pos2(100.0, 120.0), pos2(300.0, 280.0)];
     let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: &payload,
-        anchors: &anchors,
-        scale: &scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
         selected: true,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
+        ..DrawContext::base(&payload, &anchors, &scale)
     };
 
     let handles = TOOL
@@ -434,7 +411,10 @@ fn a_preset_with_labels_on_keeps_them_on() {
     let exported = labelled.export_preset().expect("frvp exports its preset");
     let mut restored = FrvpPayload::default();
     assert!(restored.import_preset(&exported));
-    assert!(restored.show_labels, "a saved opt-in survives the new default");
+    assert!(
+        restored.show_labels,
+        "a saved opt-in survives the new default"
+    );
 }
 
 #[test]
@@ -446,8 +426,14 @@ fn a_preset_saved_before_labels_were_opt_in_opens_without_them() {
     table.retain(|key, _| key != "labels");
     table.insert("show_labels".into(), toml::Value::Boolean(true));
     let mut restored = FrvpPayload::default();
-    assert!(restored.import_preset(&legacy), "the rest of the preset still loads");
-    assert!(!restored.show_labels, "an inherited default is not an opt-in");
+    assert!(
+        restored.import_preset(&legacy),
+        "the rest of the preset still loads"
+    );
+    assert!(
+        !restored.show_labels,
+        "an inherited default is not an opt-in"
+    );
 }
 
 #[test]

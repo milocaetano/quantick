@@ -10,9 +10,11 @@ use std::rc::Rc;
 use quantick_engine::Trade;
 use quantick_sim::Simulator;
 pub use quantick_trading::TradeMode;
+use quantick_trading::broker::HaltedAccount;
+use quantick_trading::reconcile::{Mismatch, ORDER_IN_DOUBT};
 use quantick_trading::{
     AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
-    Order, OrderId, OrderIntent, TradingVenue, VenueEvent,
+    Order, OrderId, OrderIntent, POSITION_UNKNOWN, RejectReason, TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -22,20 +24,61 @@ pub struct Script {
     pub link: Option<LinkState>,
     pub said: Vec<VenueEvent>,
     pub tickets: BTreeMap<OrderId, u64>,
+    /// The time told before a drain, and the one known at each print.
+    pub clock: Option<i64>,
+    pub prints_at: Vec<Option<i64>>,
     /// Every time the desk handed the venue, and what it says then.
     pub ticked: Vec<i64>,
     pub on_tick: Vec<VenueEvent>,
     /// The terminal logged into another account of the same kind.
     pub login: Option<u64>,
+    pub server: Option<&'static str>,
     pub trade_mode: Option<TradeMode>,
     /// A fill print delivered by the broker poll instead of the chart tape.
     pub poll_print: Option<Trade>,
+    /// Every entry the account sent.
+    pub submits: u32,
     /// Every flatten the account sent.
     pub flattens: u32,
+    /// A flatten is counted and goes no further: the broker will refuse it.
+    pub loses_flattens: bool,
+    /// Polls bring no state while set; otherwise each brings one.
+    pub silent: bool,
+    pub state_reads: u64,
+    /// The terminal is logged out, or gone: its states name no account and
+    /// list nothing, over a link that is up.
+    pub logged_out: bool,
+    /// Logged out, it shows the position it read last, as the MT5 venue does.
+    pub remembers: bool,
+    /// What the kill switch says while it is not this account's alone.
+    pub halt_note: Option<String>,
+    /// The accounts it is for, and those handed over with a halt not pressed.
+    pub halted_on: Vec<HaltedAccount>,
+    pub halt_kept: Option<Vec<HaltedAccount>>,
+    /// Every halt pressed, and whether a resume is refused.
+    pub halts: u32,
+    pub refuses_resume: bool,
+    /// An exit waits for an order on its way.
+    pub exit_waits: bool,
+    /// The account named has nothing open: another login than the fills'.
+    pub flat: bool,
+    /// The position is listed, but its line does not read.
+    pub position_unknown: bool,
+    /// The account named was not read yet.
+    pub unread: bool,
+    /// The other symbols the account has something open on.
+    pub open_on: Vec<String>,
+    /// The symbols with a close whose result is not read, and those of them
+    /// that filled since.
+    pub unread_on: Vec<String>,
+    pub filled_on: Vec<String>,
+    pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
 struct FakeBroker {
     sim: Simulator,
+    nothing: Book,
+    symbol: String,
     facts: AccountFacts,
     script: Rc<RefCell<Script>>,
 }
@@ -54,6 +97,10 @@ impl FakeBroker {
 
 impl TradingVenue for FakeBroker {
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        if let Some(why) = self.entry_block() {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked(why))];
+        }
+        self.script.borrow_mut().submits += 1;
         self.sim.submit(intent)
     }
     fn amend_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {
@@ -66,16 +113,41 @@ impl TradingVenue for FakeBroker {
         self.sim.cancel(id)
     }
     fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
+        if self.position_unknown() {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked(
+                POSITION_UNKNOWN,
+            ))];
+        }
         self.sim.close(amount)
     }
     fn flatten(&mut self) -> Vec<VenueEvent> {
-        self.script.borrow_mut().flattens += 1;
+        let mut script = self.script.borrow_mut();
+        script.flattens += 1;
+        if script.loses_flattens {
+            return Vec::new();
+        }
+        drop(script);
         self.sim.flatten()
+    }
+    fn halt(&mut self) -> Vec<VenueEvent> {
+        self.script.borrow_mut().halts += 1;
+        self.sim.halt()
+    }
+    fn resume(&mut self) -> Vec<VenueEvent> {
+        if self.script.borrow().refuses_resume {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked("link down"))];
+        }
+        self.sim.resume()
+    }
+    fn halted(&self) -> bool {
+        self.sim.halted()
     }
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
         // As the MetaTrader venue does: a print drains what the broker said.
         let mut events = self.fill_print(trade);
-        events.append(&mut self.script.borrow_mut().said);
+        let script = &mut *self.script.borrow_mut();
+        script.prints_at.push(script.clock);
+        events.append(&mut script.said);
         events
     }
     fn seed(&mut self, trade: &Trade) {
@@ -91,7 +163,15 @@ impl TradingVenue for FakeBroker {
         self.sim.mark_timestamp_ms()
     }
     fn book(&self) -> &Book {
+        let script = self.script.borrow();
+        let out = script.logged_out && !script.remembers;
+        if out || script.flat || script.position_unknown {
+            return &self.nothing;
+        }
         self.sim.book()
+    }
+    fn position_unknown(&self) -> bool {
+        self.script.borrow().position_unknown
     }
     fn working_orders(&self) -> &[Order] {
         self.sim.working_orders()
@@ -109,15 +189,25 @@ impl TradingVenue for FakeBroker {
 
 impl BrokerVenue for FakeBroker {
     fn poll(&mut self) -> Vec<VenueEvent> {
+        {
+            let mut script = self.script.borrow_mut();
+            script.state_reads += u64::from(!script.silent);
+        }
         let print = self.script.borrow_mut().poll_print.take();
         let mut events = print.map_or_else(Vec::new, |print| self.fill_print(&print));
         events.append(&mut self.script.borrow_mut().said);
         events
     }
+    fn clock(&mut self, now_ms: i64) {
+        self.script.borrow_mut().clock = Some(now_ms);
+    }
     fn tick(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         let mut script = self.script.borrow_mut();
         if let Some(login) = script.login {
             self.facts.login = login;
+        }
+        if let Some(server) = script.server {
+            server.clone_into(&mut self.facts.server);
         }
         if let Some(mode) = script.trade_mode {
             self.facts.trade_mode = mode;
@@ -125,18 +215,27 @@ impl BrokerVenue for FakeBroker {
         script.ticked.push(now_ms);
         std::mem::take(&mut script.on_tick)
     }
-    fn set_symbol(&mut self, _symbol: &str) -> Vec<VenueEvent> {
+    fn set_symbol(&mut self, symbol: &str) -> Vec<VenueEvent> {
+        symbol.clone_into(&mut self.symbol);
         Vec::new()
     }
     fn account(&self) -> Option<&AccountFacts> {
         // A terminal that has not said hello has not said which account.
-        (self.script.borrow().link != Some(LinkState::NeverConnected)).then_some(&self.facts)
+        let script = self.script.borrow();
+        let known = !script.logged_out && script.link != Some(LinkState::NeverConnected);
+        known.then_some(&self.facts)
     }
     fn link_state(&self) -> LinkState {
         self.script.borrow().link.unwrap_or(LinkState::Up)
     }
     fn entry_block(&self) -> Option<&'static str> {
-        None
+        if self.position_unknown() {
+            return Some(POSITION_UNKNOWN);
+        }
+        let report = self.reconcile();
+        let here = |m: &Mismatch| m.is_doubt() && m.symbol == self.symbol;
+        let doubted = report.unacked().any(here);
+        doubted.then_some(ORDER_IN_DOUBT)
     }
     fn foreign_counts(&self) -> (usize, usize) {
         (1, 0)
@@ -144,11 +243,66 @@ impl BrokerVenue for FakeBroker {
     fn order_ref(&self, id: OrderId) -> Option<u64> {
         self.script.borrow().tickets.get(&id).copied()
     }
+    fn kill_bridge(&self) -> quantick_trading::broker::KillBridge {
+        quantick_trading::broker::KillBridge {
+            halted: self.halted(),
+            note: self.script.borrow().halt_note.clone(),
+            accounts: self.script.borrow().halted_on.clone(),
+            ..Default::default()
+        }
+    }
+    fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
+        self.script.borrow_mut().halt_kept = Some(accounts.to_vec());
+        self.sim.halt()
+    }
+    fn closes_in_flight(&self) -> usize {
+        let mut entries = Vec::new();
+        self.sim.in_flight_entries(&mut entries);
+        self.sim.in_flight() - entries.len()
+    }
+    fn exit_waits(&self) -> bool {
+        self.script.borrow().exit_waits
+    }
+    fn state_reads(&self) -> u64 {
+        self.script.borrow().state_reads
+    }
+    fn is_read(&self) -> bool {
+        self.account().is_some() && !self.script.borrow().unread
+    }
+    fn own_open_on(&self, symbol: &str) -> bool {
+        self.script.borrow().open_on.iter().any(|own| own == symbol)
+    }
+    fn exit_unread_on(&self, symbol: &str) -> bool {
+        (self.script.borrow().unread_on.iter()).any(|left| left == symbol)
+    }
+    fn unread_fill_on(&self, symbol: &str) -> bool {
+        (self.script.borrow().filled_on.iter()).any(|left| left == symbol)
+    }
     fn position_ref(&self) -> Option<u64> {
         Some(88_412_094)
     }
     fn is_acknowledged(&self, id: OrderId) -> bool {
         self.script.borrow().tickets.contains_key(&id)
+    }
+    fn reconcile(&self) -> quantick_trading::reconcile::ReconcileReport {
+        self.script.borrow().reconcile.clone()
+    }
+    fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
+        let report = self.reconcile();
+        let fresh = report.unacked().filter(|m| !m.is_doubt()).cloned();
+        self.script.borrow_mut().reconcile.acked.extend(fresh);
+        Ok(())
+    }
+    fn doubt_on(&self) -> Option<String> {
+        let report = self.reconcile();
+        let doubt = report.unacked().find(|m| m.is_doubt());
+        doubt.map(|doubt| doubt.symbol.clone())
+    }
+    fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
+        let report = &mut self.script.borrow_mut().reconcile;
+        report.doubt_ack_block(revision).map_or(Ok(()), Err)?;
+        report.mismatches.retain(|m| !m.is_doubt());
+        Ok(())
     }
 }
 
@@ -158,6 +312,8 @@ pub fn broker(mode: TradeMode) -> (Box<dyn BrokerVenue>, Rc<RefCell<Script>>) {
     let script = Rc::new(RefCell::new(Script::default()));
     let venue = FakeBroker {
         sim: Simulator::new(),
+        nothing: Book::default(),
+        symbol: String::new(),
         facts: AccountFacts {
             login: 51_234_567,
             server: "XPMT5-PRD".to_owned(),

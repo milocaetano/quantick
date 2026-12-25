@@ -1,78 +1,33 @@
-//! The account route in the window: the tabs as the route session reaches
-//! them, the Trading panel's `Account` block, and the hooks that stage it.
+//! The account route in the window: the Trading panel's `Account` block,
+//! and the hooks that stage it.
 //!
-//! Every decision is `quantick_paper::route`'s [`BrokerSession`]; the venue
-//! is built by `quantick_feed`'s connector. This paints the session's
-//! [`Sheet`] and hands each press back as a [`RoutePress`].
+//! Every decision is `quantick_paper::route`'s `BrokerSession`, over the
+//! tabs `quantick_shell_runtime::workspace_runtime::RouteTabs` lends. This
+//! paints the session's [`Sheet`] and hands each press back as a
+//! [`RoutePress`].
 
 use eframe::egui;
 use egui_phosphor::regular::{CARET_DOWN, LOCK_SIMPLE};
-use quantick_paper::route::{
-    AccountsPort, BrokerSession, RouteHost, RoutePress, RouteTone, RowState, Sheet, SourceFacts,
-};
+use quantick_paper::route::{RoutePress, RouteTone, RowState, Sheet};
 
-use crate::app::arrangement_host::ArrangementHost;
-use crate::config::AppConfig;
-
-/// The session the window holds: the configured MetaTrader connector.
-pub(crate) fn session(config: &AppConfig) -> BrokerSession {
-    let mt5 = &config.broker.metatrader;
-    let connector = quantick_feed::mt5_bridge::exec::Mt5Connector::new(mt5.clone());
-    BrokerSession::new(Box::new(connector), mt5.allow_agent_orders)
-}
-
-/// The window's tabs and config, as the route reaches them.
-pub(crate) struct RouteTabs<'a>(pub(crate) &'a mut ArrangementHost, pub(crate) &'a AppConfig);
-
-impl AccountsPort for RouteTabs<'_> {
-    fn active_tab(&self) -> u64 {
-        self.0.active_id()
-    }
-    fn account(&self, key: u64) -> Option<&quantick_paper::PaperAccount> {
-        self.0.by_id(key).map(|tab| &*tab.paper.account)
-    }
-    fn account_mut(&mut self, key: u64) -> Option<&mut quantick_paper::PaperAccount> {
-        self.0.by_id_mut(key).map(|tab| &mut *tab.paper.account)
-    }
-}
-
-impl RouteHost for RouteTabs<'_> {
-    fn source(&self) -> SourceFacts {
-        let tab = &self.0[self.0.active_index()];
-        SourceFacts {
-            broker_enabled: self.1.broker.metatrader.enabled,
-            source_routes: tab.capabilities(self.1).order_routing,
-            replay: tab.link.replay.is_some(),
-        }
-    }
-    fn now_ms(&self) -> i64 {
-        crate::metrics::wall_clock_ms()
-    }
-    fn ticket_quantity(&self) -> Option<rust_decimal::Decimal> {
-        let tab = &self.0[self.0.active_index()];
-        tab.paper.desk.ticket.quantity_preview()
-    }
-    fn toast(&mut self, text: String) {
-        let active = self.0.active_index();
-        self.0.runtime_mut(active).paper.show_toast(text);
-    }
-    /// The scene the launch asked for (`QUANTICK_ACCOUNT_*`), over a fake
-    /// bridge whose position opens at the chart's first print.
-    #[cfg(any(feature = "scenario-harness", test))]
-    fn staged(&self) -> Option<quantick_paper::route::Staged> {
-        let hooks = [
-            "QUANTICK_ACCOUNT_ROUTE",
-            "QUANTICK_ACCOUNT_LIST",
-            "QUANTICK_ACCOUNT_HOLD",
-        ];
-        let [route, list, hold] = hooks.map(crate::hooks::captured::var);
-        let mark = self.0[self.0.active_index()].paper.mark_price();
-        let magic = self.1.broker.metatrader.magic;
-        let values = [route.as_deref(), list.as_deref(), hold.as_deref()];
-        quantick_paper::route::Scene::stage(values, mark, |demo, entry| {
-            quantick_feed::hooks::staged_broker(demo, magic, entry)
-        })
-    }
+/// The scene the launch asked for (`QUANTICK_ACCOUNT_*`), over a fake
+/// bridge whose position opens at the chart's first print, `mark`.
+#[cfg(any(feature = "scenario-harness", test))]
+pub(crate) fn staged(
+    mark: Option<rust_decimal::Decimal>,
+    config: &quantick_stores::config::AppConfig,
+) -> Option<quantick_paper::route::Staged> {
+    let hooks = [
+        "QUANTICK_ACCOUNT_ROUTE",
+        "QUANTICK_ACCOUNT_LIST",
+        "QUANTICK_ACCOUNT_HOLD",
+    ];
+    let [route, list, hold] = hooks.map(quantick_feed::hooks::captured::var);
+    let magic = config.broker.metatrader.magic;
+    let values = [route.as_deref(), list.as_deref(), hold.as_deref()];
+    quantick_paper::route::Scene::stage(values, mark, |demo, entry| {
+        quantick_feed::hooks::staged_broker(demo, magic, entry)
+    })
 }
 
 /// The colour a tone wears, or the panel's own ink.
@@ -98,6 +53,16 @@ pub(crate) fn draw_route_block(ui: &mut egui::Ui, sheet: &Sheet) -> Option<Route
             press = Some(RoutePress::ToggleList);
         }
     });
+    if let Some((line, ack)) = &sheet.reconcile {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(line).color(palette.text_muted()));
+            if let Some(revision) = ack
+                && ui.small_button("Acknowledge").clicked()
+            {
+                press = Some(RoutePress::AckReconcile(*revision));
+            }
+        });
+    }
     if !sheet.open {
         return press;
     }
@@ -173,7 +138,7 @@ fn draw_row(
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks![
+quantick_feed::hooks::declare_hooks![
     "QUANTICK_ACCOUNT_HOLD",
     "QUANTICK_ACCOUNT_LIST",
     "QUANTICK_ACCOUNT_ROUTE"

@@ -6,7 +6,7 @@
 
 use quantick_engine::Side;
 use quantick_trading::{
-    Bracket, BracketTarget, Command, EntryKind, OrderId, OrderIntent, VenueEvent,
+    Bracket, BracketTarget, Command, EntryKind, OrderId, OrderIntent, RejectReason, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -16,6 +16,8 @@ use crate::trading_lock::LockRefusal;
 
 impl PaperAccount {
     /// Rest an entry at `price`, protected by `ticket`; answers whether anything rests.
+    /// One already through the market is refused here, on every route: a broker's
+    /// adapter sends it as it is, and the broker decides.
     pub fn place_resting(
         &mut self,
         side: Side,
@@ -34,6 +36,10 @@ impl PaperAccount {
                 return false;
             }
         };
+        if let Some(reason) = RejectReason::of_resting(side, kind, price, self.mark_price()) {
+            self.handle_events(vec![VenueEvent::Rejected(reason)]);
+            return false;
+        }
         let quantity = admit.quantity;
         let command = match kind {
             EntryKind::Limit => Command::PlaceLimit {
@@ -84,17 +90,24 @@ impl PaperAccount {
     }
 
     /// [`Self::reverse_position`] for a caller that branches on a refusal:
-    /// what the venue did (nothing while flat), or the risk lock's or the
-    /// trading lock's typed answer with no acknowledgement posted.
+    /// what the venue did (nothing while flat), or the typed refusal with no
+    /// acknowledgement posted. Refused while anything is on its way: a second
+    /// one sized on the same position would open twice.
     pub fn try_reverse_position(
         &mut self,
         bracket: Bracket,
     ) -> Result<Vec<VenueEvent>, super::EntryRefusal> {
+        if let Some(refused) = self.nothing_goes_out() {
+            return Ok(refused);
+        }
         let (Some(position), Some((side, _))) =
             (self.venue.position().cloned(), self.reverse_aim())
         else {
             return Ok(Vec::new());
         };
+        if self.venue.in_flight() > 0 {
+            return Err(super::EntryRefusal::ReverseWaits);
+        }
         let whole = position.quantity.saturating_add(position.quantity);
         let mark = self.venue.mark_price().unwrap_or_default();
         let admit =
@@ -169,7 +182,8 @@ impl PaperAccount {
         bracket: Bracket,
     ) -> Result<Vec<VenueEvent>, LockRefusal> {
         let admit = self.lock_rebracket(id, &bracket)?;
-        let events = self.venue.amend_bracket(BracketTarget::Order(id), bracket);
+        let events =
+            (self.venue).act(|venue| venue.amend_bracket(BracketTarget::Order(id), bracket));
         self.handle_events(events.clone());
         self.say_lock_note(&admit);
         Ok(events)
@@ -208,7 +222,7 @@ impl PaperAccount {
         };
         match judged {
             Ok(admit) => {
-                let events = self.venue.amend_bracket(owner, bracket);
+                let events = (self.venue).act(|venue| venue.amend_bracket(owner, bracket));
                 self.handle_events(events);
                 self.say_lock_note(&admit);
             }
@@ -218,7 +232,7 @@ impl PaperAccount {
 
     /// Remove one working order without trading.
     pub fn cancel_order(&mut self, id: OrderId) -> Vec<VenueEvent> {
-        let events = self.venue.cancel(id);
+        let events = self.venue.act(|venue| venue.cancel(id));
         self.handle_events(events.clone());
         events
     }
@@ -234,7 +248,7 @@ impl PaperAccount {
                 return Vec::new();
             }
         };
-        let events = self.venue.amend_price(id, price);
+        let events = self.venue.act(|venue| venue.amend_price(id, price));
         self.handle_events(events.clone());
         self.say_lock_note(&admit);
         events
@@ -243,7 +257,7 @@ impl PaperAccount {
     /// Hand one [`Command`] to the attached venue, for callers that already speak
     /// it (strategy kernel, demo, tests); gestures build [`OrderIntent`]s instead.
     pub fn dispatch(&mut self, command: Command) -> Vec<VenueEvent> {
-        command.dispatch(self.venue.active_mut())
+        self.venue.dispatch(command)
     }
 
     /// A bracket owner as every gesture sees it: side, reference (the position's
@@ -329,20 +343,14 @@ impl PaperAccount {
 
     /// Cancel every working order (resting and queued), trading nothing.
     pub fn cancel_all_orders(&mut self) -> Vec<VenueEvent> {
-        let mut ids: Vec<OrderId> = self
-            .venue
-            .working_orders()
-            .iter()
-            .map(|order| order.id)
-            .collect();
-        self.venue.in_flight_entries(&mut ids);
-        let mut all = Vec::new();
-        for id in ids {
-            let events = self.venue.cancel(id);
-            self.handle_events(events.clone());
-            all.extend(events);
-        }
-        all
+        let events = self.venue.act(|venue| {
+            let working = venue.working_orders().iter();
+            let mut ids: Vec<OrderId> = working.map(|order| order.id).collect();
+            venue.in_flight_entries(&mut ids);
+            ids.into_iter().flat_map(|id| venue.cancel(id)).collect()
+        });
+        self.handle_events(events.clone());
+        events
     }
 
     /// The strategies the trader keeps, in their own order.

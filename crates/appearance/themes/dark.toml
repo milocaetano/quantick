@@ -14,7 +14,7 @@ drawing_sell = "#EF5350"
 drawing_vwap = "#4DD0E1"
 drawing_profile = "#8AB4F8"
 flow_surface = "#1e2433"
-flow_divider = "#3a4357"
+flow_divider = "#9AA6B4"
 flow_ink = "#e8ecf2"
 flow_key_down = "#141924"
 flow_key_down_shade = { premultiplied = [0, 0, 0, 179] }
@@ -34,8 +34,7 @@ flow_key_lit_dot = "#3AF0B2"
 flow_key_unlit_dot = "#6B7482"
 flow_key_unlit_ink = "#9AA3B0"
 flow_gear_ink = "#C9CFD8"
-# Dark offers no bulb (it authors no [lit_flow]); the token is here so a theme
-# derived from this file is complete.
+# No longer painted; here so a theme derived from this file is complete.
 flow_bulb_lit = "#EAF4FF"
 trade_selection_halo = { premultiplied = [40, 40, 40, 40] }
 candle_preview_background = "#0C0F16"
@@ -202,16 +201,13 @@ panel_filter_bar = "#10141D"
 panel_live_row = "#262E40"
 panel_stripe_loss = "#EF5350"
 panel_gain_ink = "#88CEC7"
-# A folded pane's rail, lit so it reads as a pane put away rather than a
-# border: a band, a 1 px edge on each long side not on the window's chrome
-# and the marks (chevron and dashes); then the three while the pointer is on
-# the rail's hit area.
-rail_band = "#38425C"
-rail_edge = "#4A5573"
-rail_grip = "#C8D0DC"
-rail_band_hover = "#4A5A80"
-rail_edge_hover = "#63739C"
-rail_grip_hover = "#FFFFFF"
+# The handle that stands for folded panes, on the line they left: at rest,
+# under the pointer, and the outline and count, dark enough to read on both.
+fold_handle = "#9AA5B8"
+fold_handle_hover = "#5AA9FF"
+fold_handle_edge = "#10141D"
+fold_count = "#566074"
+fold_count_ink = "#E1E6F0"
 
 # Logical pixels. Both families retain the bundled glyph fallback chain.
 [typography.heading]

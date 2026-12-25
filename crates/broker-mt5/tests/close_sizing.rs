@@ -1,13 +1,14 @@
 //! A close is sized against what is already on its way out: two clicks on
 //! Close never send more than the open quantity in total, because on a
 //! netting account the excess would open a position the other way.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 
 use quantick_broker_mt5::machine::CLOSE_PENDING;
 use quantick_engine::Side;
 use quantick_trading::{
-    CloseAmount, FillRole, OrderIntent, RejectReason, TradingVenue, VenueEvent,
+    CloseAmount, FillRole, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::Value;
 use support::{MAGIC, Snapshot, connected, dec, order, position, reply};
@@ -77,7 +78,10 @@ fn a_flatten_during_a_close_cancels_the_orders_and_closes_nothing_more() {
     venue.poll();
     bridge.take_sent();
     assert!(venue.close(CloseAmount::All).is_empty());
-    assert!(venue.flatten().is_empty());
+    assert_eq!(
+        venue.flatten(),
+        [VenueEvent::Notice(VenueNotice::ExitWaits)]
+    );
     let sent = bridge.take_sent();
     assert_eq!(closes(&sent).len(), 1, "never a second close: {sent:?}");
     assert!(
@@ -252,4 +256,36 @@ fn a_partly_filled_close_that_ends_frees_its_remainder() {
     );
     assert!(venue.close(CloseAmount::All).is_empty());
     assert_eq!(closes(&bridge.take_sent())[0]["volume"], "2");
+}
+
+/// What tells a close that failed from one still going: it stays in flight
+/// from the request to its fill or refusal, and a state read is counted only
+/// for the watched symbol.
+#[test]
+fn a_close_is_in_flight_until_it_is_refused_or_filled_and_state_reads_count() {
+    use quantick_trading::BrokerVenue;
+    let (mut venue, bridge) = holding(2);
+    let reads = venue.state_reads();
+    venue.close(CloseAmount::All);
+    assert_eq!(venue.closes_in_flight(), 1, "unanswered");
+    let id = closes(&bridge.take_sent())[0]["id"].clone();
+    bridge.push(&reply(id.as_str().unwrap(), 10018, "Market closed", 0));
+    venue.poll();
+    assert_eq!(venue.closes_in_flight(), 0, "refused");
+
+    venue.close(CloseAmount::All);
+    let id = closes(&bridge.take_sent())[0]["id"].clone();
+    bridge.push(&reply(id.as_str().unwrap(), 10009, "Request executed", 900));
+    venue.poll();
+    assert_eq!(venue.closes_in_flight(), 1, "accepted, not filled");
+    assert_eq!(venue.state_reads(), reads, "a reply is no state");
+    bridge.push(&Snapshot::new().closed(900, "filled").line());
+    venue.poll();
+    assert_eq!(venue.closes_in_flight(), 0, "filled");
+    assert_eq!(venue.state_reads(), reads + 1);
+    let mut other = Snapshot::new().line();
+    other["symbol"] = "WDOZ26".into();
+    bridge.push(&other);
+    venue.poll();
+    assert_eq!(venue.state_reads(), reads + 1, "another symbol's state");
 }

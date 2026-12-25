@@ -230,8 +230,8 @@ fn a_live_canvas_double_click_zooms_in() {
 }
 /// The tape keeps the candles' rule on its own side: off live its double
 /// click returns it and arms a third click that zooms the tape; already
-/// live, each double click zooms the tape and arms nothing. The candles
-/// never move.
+/// live, each double click zooms the tape and arms nothing. Each centres
+/// the last price; the candles' time view never moves.
 #[test]
 fn the_tape_double_click_returns_it_then_zooms_it() {
     const DOUBLE: WindowClick = WindowClick::Canvas {
@@ -255,6 +255,7 @@ fn the_tape_double_click_returns_it_then_zooms_it() {
     assert_eq!(gate.observe(1, WindowClick::Canvas { repeat: None }), None);
     assert_eq!(gate.observe(2, DOUBLE), Some(CanvasRepeat::Double));
     assert_eq!(update(&mut model, tape(false)), [Effect::TapeLive]);
+    assert!(model.take_live_centre(), "off live: the price centres");
     let triple = model.double_click.observe(3, TRIPLE);
     assert_eq!(triple, Some(CanvasRepeat::Triple), "armed");
     assert_eq!(
@@ -263,16 +264,17 @@ fn the_tape_double_click_returns_it_then_zooms_it() {
     );
     assert!(!model.viewport.follows_live(), "the candles never moved");
     assert_eq!(model.viewport.px_per_bar(), 20.0);
-    assert!(!model.take_live_centre());
+    assert!(model.take_live_centre(), "and the triple centres again");
 
     let mut live = Model::default();
     let gate = &mut live.double_click;
     assert_eq!(gate.observe(1, WindowClick::Canvas { repeat: None }), None);
     assert_eq!(gate.observe(2, DOUBLE), Some(CanvasRepeat::Double));
     assert_eq!(update(&mut live, tape(true)), [Effect::ZoomTape(zoom)]);
+    assert!(live.take_live_centre(), "live: the price centres");
     assert_eq!(live.double_click.observe(3, TRIPLE), None, "no triple");
     assert_eq!(update(&mut live, tape(true)), [Effect::ZoomTape(zoom)]);
-    assert!(!live.take_live_centre());
+    assert!(live.take_live_centre(), "each pair centres again");
 }
 /// The named call's two centred returns are the gestures' own.
 #[test]
@@ -485,4 +487,67 @@ fn clear_requires_a_live_question_and_nonempty_store() {
         )
         .is_empty()
     );
+}
+/// A drag over the lane pans the tape, not the candles; its price wobble
+/// stops the live follow only once the press set off up or down.
+#[test]
+fn a_lane_drag_pans_the_tape_and_only_a_price_drag_stops_the_follow() {
+    let pan = |tape| Intent::Pan {
+        delta: [5.0, 2.0],
+        total: 100,
+        tape,
+        tape_price: true,
+        span_px: Some(300.0),
+        height: 600.0,
+        auto: Some((100.0, 110.0)),
+    };
+    let price_pan = |price| Effect::PanPrice {
+        tape: true,
+        delta_px: 2.0,
+        height: 600.0,
+        auto: (100.0, 110.0),
+        price,
+    };
+    let mut model = Model::default();
+    let right = model.viewport.right_edge_bar(100);
+    model.tape_drag.moves_time(Some(1.0), [8.0, 1.0]);
+    let tape = Effect::PanTape {
+        delta_px: 5.0,
+        span_px: 300.0,
+    };
+    assert_eq!(
+        update(&mut model, pan(true)),
+        [tape.clone(), price_pan(false)]
+    );
+    assert_eq!(
+        model.viewport.right_edge_bar(100),
+        right,
+        "candles untouched"
+    );
+    model.tape_drag.moves_time(Some(2.0), [1.0, 8.0]);
+    assert_eq!(update(&mut model, pan(true)), [tape, price_pan(true)]);
+    // A lane with no time of its own pans the candles', and still its prices.
+    assert_eq!(update(&mut model, pan(false)), [price_pan(true)]);
+}
+/// A price drag's wobble never takes a live side off live; candles already
+/// held in the past pan both ways.
+#[test]
+fn only_a_drag_that_set_off_sideways_moves_a_live_side_in_time() {
+    let (still, down, across) = ([1.0, 2.0], [3.0, 90.0], [90.0, 3.0]);
+    for (name, past, tape, travel, moves) in [
+        ("live candles, unjudged", false, false, still, false),
+        ("live candles, down", false, false, down, false),
+        ("live candles, across", false, false, across, true),
+        ("past candles, down", true, false, down, true),
+        ("tape, down", false, true, down, false),
+        ("tape beside past candles, down", true, true, down, false),
+        ("tape, across", false, true, across, true),
+    ] {
+        let mut model = Model::default();
+        if past {
+            model.viewport.pan_pixels(300.0, 400);
+        }
+        let moved = model.drag_moves_time(Some(1.0), travel, tape);
+        assert_eq!(moved, moves, "{name}");
+    }
 }

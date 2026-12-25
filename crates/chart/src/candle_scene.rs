@@ -2,7 +2,7 @@
 //! depth-clearing plate, the lit-flow casing plate and the candle-aggression
 //! summary dots.
 
-use quantick_appearance::color::{PremultipliedRgba, RgbaExt as _, rgba_unmultiplied};
+use quantick_appearance::color::{PremultipliedRgba, rgba_unmultiplied};
 use quantick_appearance::scene::{Ink, Mesh, ScenePrim, Stroke};
 use quantick_appearance::{ResolvedTheme, Token};
 use quantick_orderflow::config::painting::PIE_START_ANGLE;

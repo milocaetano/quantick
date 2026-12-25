@@ -9,19 +9,24 @@ use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
 
 pub use crate::constants::{
-    AUTO_PAD_FRAC, AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, PRICE_GUTTER_PX, TIME_LABEL_FONT_PX,
+    AUTO_PAD_FRAC, AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, TIME_LABEL_FONT_PX,
 };
 use crate::constants::{
     AXIS_LABEL_MIN_GAP_PX, AXIS_LABEL_SPACING_PX, AXIS_MAX_DECIMALS, AXIS_MAX_TICKS,
     AXIS_MIN_TICKS, AXIS_STEP_EPSILON, COMPACT_VALUE_DECIMALS, FALLBACK_BODY_HEIGHT,
     FALLBACK_HALF_WIDTH, MAX_TAPE_PADDING_SHARE, SAFE_PIXEL_LIMIT, TAPE_AXIS_REFIT_SPAN_RATIO,
-    TIME_LABEL_MIN_GAP_PX, TIME_LABEL_SPACING_PX, TIME_MIN_LABELS,
+    TIME_LABEL_MIN_GAP_PX, TIME_LABEL_SPACING_PX,
 };
 
 /// A `Decimal` price as an `f64` for pixel math (display only).
 #[must_use]
 pub fn to_f64(price: rust_decimal::Decimal) -> f64 {
     price.to_f64().unwrap_or(0.0)
+}
+
+/// The renderer's `lerp` across `[from, to]`.
+pub(crate) fn lerp(from: f32, to: f32, t: f32) -> f32 {
+    (1.0 - t) * from + t * to
 }
 
 /// Vertical price → y-pixel mapping, auto-scaled to a price range.
@@ -35,6 +40,8 @@ pub struct PriceScale {
     top: f32,
     bottom: f32,
     inverted: bool,
+    decimals: u32,
+    tag_room: f32,
 }
 
 impl PriceScale {
@@ -86,6 +93,8 @@ impl PriceScale {
             top,
             bottom,
             inverted: false,
+            decimals: 0,
+            tag_room: f32::INFINITY,
         })
     }
 
@@ -105,6 +114,8 @@ impl PriceScale {
             top,
             bottom,
             inverted: false,
+            decimals: 0,
+            tag_room: f32::INFINITY,
         }
     }
 
@@ -119,6 +130,33 @@ impl PriceScale {
     #[must_use]
     pub fn is_inverted(&self) -> bool {
         self.inverted
+    }
+
+    /// The same scale, writing its prices in `decimals`; whole numbers until told.
+    #[must_use]
+    pub fn with_decimals(mut self, decimals: u32) -> Self {
+        self.decimals = decimals;
+        self
+    }
+
+    /// The decimals a price is written in on this scale's axis.
+    #[must_use]
+    pub fn decimals(&self) -> u32 {
+        self.decimals
+    }
+
+    /// The same scale, beside a gutter whose tags have `room` for their text;
+    /// any width fits until told.
+    #[must_use]
+    pub(crate) fn with_tag_room(mut self, room: f32) -> Self {
+        self.tag_room = room;
+        self
+    }
+
+    /// The width a tag's text has inside this scale's gutter.
+    #[must_use]
+    pub(crate) fn tag_room(&self) -> f32 {
+        self.tag_room
     }
 
     /// Pixels per unit of price, positive either way up. Never derive it from two
@@ -177,6 +215,12 @@ impl PriceScale {
     #[must_use]
     pub fn range(&self) -> (f64, f64) {
         (self.lo, self.hi)
+    }
+
+    /// The pixel rows it maps prices over, top then bottom.
+    #[must_use]
+    pub fn rows(&self) -> (f32, f32) {
+        (self.top, self.bottom)
     }
 }
 
@@ -470,11 +514,10 @@ impl TimeLabelFormat {
         }
     }
 
-    #[must_use]
-    pub fn write(self, hours: i64, minutes: i64, seconds: i64) -> String {
+    fn precision(self) -> quantick_engine::civil::ClockPrecision {
         match self {
-            Self::Full => format!("{hours:02}:{minutes:02}:{seconds:02}"),
-            Self::Short => format!("{hours:02}:{minutes:02}"),
+            Self::Full => quantick_engine::civil::ClockPrecision::Second,
+            Self::Short => quantick_engine::civil::ClockPrecision::Minute,
         }
     }
 }
@@ -487,9 +530,7 @@ pub fn time_label(
     tz: quantick_engine::civil::TzOffset,
     format: TimeLabelFormat,
 ) -> String {
-    let local = ms.saturating_add(tz.offset_ms());
-    let secs = local.div_euclid(1000).rem_euclid(86_400);
-    format.write(secs / 3600, (secs % 3600) / 60, secs % 60)
+    quantick_engine::civil::fmt_clock(ms, tz, format.precision())
 }
 
 /// Bar slots to advance between two time labels so that neighbours can never
@@ -536,25 +577,6 @@ pub fn chip_centre(at: f32, width_px: f32, left: f32, right: f32) -> f32 {
         return left + half;
     }
     at.clamp(left + half, right - half)
-}
-
-/// The widest [`TimeLabelFormat`] that still writes `TIME_MIN_LABELS` labels
-/// across a strip this wide, given each format's measured width.
-/// `measured` answers a format's [`sample`](TimeLabelFormat::sample) width;
-/// falls back to the shortest form when even that does not fit.
-#[must_use]
-pub fn time_label_format(
-    strip_width_px: f32,
-    measured: impl Fn(TimeLabelFormat) -> f32,
-) -> TimeLabelFormat {
-    TimeLabelFormat::ALL
-        .into_iter()
-        .find(|format| {
-            let width = measured(*format);
-            let per_label = width + TIME_LABEL_MIN_GAP_PX;
-            per_label > 0.0 && strip_width_px >= per_label * TIME_MIN_LABELS as f32
-        })
-        .unwrap_or(TimeLabelFormat::Short)
 }
 
 /// One value for a compact readout (the indicator legend's last-value cell):

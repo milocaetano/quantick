@@ -56,7 +56,7 @@ pub(crate) fn effects((value, now): (i64, u64)) -> SurfaceResponse {
     let mut model_effects = vec![super::HostEffect::First((value, now))];
     if value == 8 && now == 17 {
         model_effects.push(super::HostEffect::Toast(
-            quantick_ui_model::toast::Effects { undo_drawing: true },
+            quantick_ui_model::toast::Effects { undo_drawing: vec![(0, Default::default())] },
         ));
     }
     SurfaceResponse {
@@ -120,7 +120,7 @@ fn staged_input_paints_current_state_and_folds_each_effect_once_in_both_hosts() 
             vec![
                 super::HostEffect::First((3, 10)),
                 super::HostEffect::First((8, 17)),
-                super::HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: true })
+                super::HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: vec![(0, Default::default())] })
             ]
         );
         assert!(response.undo_drawing());

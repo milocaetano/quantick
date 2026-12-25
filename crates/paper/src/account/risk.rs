@@ -6,53 +6,52 @@
 //! reaches a venue or draws; placement is [`super::orders`].
 
 use quantick_engine::Side;
-use quantick_trading::{Bracket, InstrumentMoney, OcoId, OrderIntent, OrderRole, Position};
+use quantick_engine::display::display_decimal;
+use quantick_trading::{
+    Bracket, Currency, InstrumentMoney, Money, OcoId, OrderIntent, OrderRole, Position,
+};
 use rust_decimal::Decimal;
 
 use super::{AccountEnv, PaperAccount};
-use crate::format::fmt_decimal;
+use crate::format::Prices;
 use crate::pnl::{PnlBook, PnlSettings};
 use crate::risk_sizing::{self, Capital, InstrumentBook, RiskSettings};
 use crate::route::Route;
+use crate::trading_lock::LockMode;
 
-/// The risk lock refused an order: what it would have risked and the risk per
-/// trade it went over, in the instrument's currency. Typed so a non-human caller
-/// can branch without reading English; [`Self::sentence`] is the one wording.
+/// The risk per trade refused an order, the trading lock being in refuse
+/// mode. Typed so a non-human caller can branch without reading English;
+/// [`Self::sentence`] is the one wording.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RiskRefusal {
-    /// What the order would lose at its stop.
-    pub risk: quantick_trading::Money,
-    /// The risk per trade it went over.
-    pub budget: quantick_trading::Money,
+pub enum RiskRefusal {
+    /// What the order would lose at its stop went over the risk per trade,
+    /// both in the instrument's currency.
+    OverBudget { risk: Money, budget: Money },
+    /// The risk per trade is an amount in another currency than the
+    /// instrument's. Nothing here converts, so an order whose stop the lock
+    /// measures is refused; one with no stop goes out, as in one currency.
+    InAnotherCurrency { budget: Money, instrument: Currency },
 }
 
 impl RiskRefusal {
     /// The refusal as the trader reads it.
     #[must_use]
     pub fn sentence(&self) -> String {
-        format!(
-            "this order risks {} {} - over your {} {} risk per trade. Raise the risk, or turn the lock off.",
-            crate::format::fmt_decimal(self.risk.amount),
-            self.risk.currency.code(),
-            crate::format::fmt_decimal(self.budget.amount),
-            self.budget.currency.code(),
-        )
+        match self {
+            Self::OverBudget { risk, budget } => format!(
+                "this order risks {} {} - over your {} {} risk per trade. Raise the risk, or set the trading lock to warn.",
+                display_decimal(risk.amount),
+                risk.currency.code(),
+                display_decimal(budget.amount),
+                budget.currency.code(),
+            ),
+            Self::InAnotherCurrency { budget, instrument } => format!(
+                "{} - nothing here converts between currencies. Set a risk in {}, or set the trading lock to warn.",
+                risk_sizing::currency_mismatch(budget, instrument),
+                instrument.code()
+            ),
+        }
     }
-}
-
-/// The risk surface's three editable halves and the symbol they are read
-/// for, borrowed together: three `&mut self` accessors could never be held at once.
-pub struct RiskEditor<'a> {
-    /// The instrument the book entry being edited belongs to.
-    pub symbol: &'a str,
-    /// What one trade may lose, and whether the lock stands.
-    pub settings: &'a mut RiskSettings,
-    /// The declared practice capital, one amount per currency.
-    pub capital: &'a mut Capital,
-    /// What one point of each instrument is worth, by bare symbol.
-    pub book: &'a mut InstrumentBook,
-    /// The catalog's money for the symbol, shown until the trader declares their own.
-    pub seeded: Option<InstrumentMoney>,
 }
 
 impl PaperAccount {
@@ -115,7 +114,7 @@ impl PaperAccount {
     pub fn risk_report(&self, env: &AccountEnv) -> (risk_sizing::RiskState, bool) {
         let reference = self.mark_price().unwrap_or_default();
         let state = self.risk_state(Side::Buy, reference, env);
-        let blocks = state.blocks_entry(self.risk.lock);
+        let blocks = state.blocks_entry(self.lock_mode());
         (state, blocks)
     }
 
@@ -140,7 +139,7 @@ impl PaperAccount {
         env: &AccountEnv,
     ) -> Option<(Decimal, Bracket)> {
         let (state, resting) = self.risk_sized(side, reference, ticket, env);
-        if state.blocks_entry(self.risk.lock) {
+        if state.blocks_entry(self.lock_mode()) {
             let word = self.route_kind().word();
             self.set_toast(format!("{word}: {}", state.sentence()));
             return None;
@@ -164,9 +163,10 @@ impl PaperAccount {
     }
 
     /// Why the lock refuses this intent, when it does. Measures the intent's
-    /// *own* protection and quantity, not the ticket's.
+    /// *own* protection and quantity, not the ticket's; an intent with a
+    /// stop it can measure is refused against a budget in another currency.
     pub fn risk_refusal(&self, intent: &OrderIntent) -> Option<RiskRefusal> {
-        if !self.risk.lock || self.risk.basis == risk_sizing::RiskBasis::Off {
+        if self.lock_mode() == LockMode::Warn || self.risk.basis == risk_sizing::RiskBasis::Off {
             return None;
         }
         let reference = intent
@@ -182,8 +182,14 @@ impl PaperAccount {
             money,
         )
         .ok()?;
-        let budget = risk_sizing::budget_for(&self.risk, &self.capital, &money.currency).ok()?;
-        (risk.amount > budget.amount).then_some(RiskRefusal { risk, budget })
+        let budget = match risk_sizing::budget_for(&self.risk, &self.capital, &money.currency) {
+            Ok(budget) => budget,
+            Err(risk_sizing::BudgetRefusal::AmountInAnotherCurrency { budget, instrument }) => {
+                return Some(RiskRefusal::InAnotherCurrency { budget, instrument });
+            }
+            Err(_) => return None,
+        };
+        (risk.amount > budget.amount).then_some(RiskRefusal::OverBudget { risk, budget })
     }
 
     /// The refusal as the sentence the trader reads, for a refused `trade.order.place`.
@@ -225,12 +231,6 @@ impl PaperAccount {
         self.instrument_money = book;
     }
 
-    /// The catalog's money for this symbol, whether or not a declared one outranks it.
-    #[must_use]
-    pub fn seeded_money(&self) -> Option<&InstrumentMoney> {
-        self.pnl_book().spec(&self.symbol).map(|spec| &spec.money)
-    }
-
     /// Follow the tab's feed. Only a trader's catalog entry that names
     /// its `feeds` asks it; every shipped entry prices any tab alike.
     pub fn set_feed(&mut self, feed: &str) {
@@ -267,19 +267,12 @@ impl PaperAccount {
         }
     }
 
-    /// The risk settings, capital and instrument book, borrowed together; see [`RiskEditor`].
-    pub fn risk_editor(&mut self) -> RiskEditor<'_> {
-        RiskEditor {
-            symbol: &self.symbol,
-            settings: &mut self.risk,
-            capital: &mut self.capital,
-            book: &mut self.instrument_money,
-            seeded: self
-                .pnl
-                .catalog
-                .lookup(&self.feed, &self.symbol)
-                .map(|spec| spec.money.clone()),
-        }
+    /// The catalog's money for the symbol on this feed, shown until the
+    /// trader declares their own.
+    #[must_use]
+    pub fn seeded_money(&self) -> Option<InstrumentMoney> {
+        let spec = self.pnl.catalog.lookup(&self.feed, &self.symbol);
+        spec.map(|spec| spec.money.clone())
     }
 
     /// What actually guards the open position, whatever shape it is in: under a
@@ -354,43 +347,33 @@ impl PaperAccount {
         }
     }
 
-    /// Round a pointer price to the mark's precision, so a dragged line lands on
-    /// a price the instrument can print. A broker route with a known tick snaps to
-    /// that grid instead: B3 refuses an off-grid stop or target (10016).
+    /// Round a pointer price to whole [`Self::tick`]s, so a dragged line lands on
+    /// a price the instrument can print: B3 refuses an off-grid stop or target
+    /// (10016).
     pub fn snap(&self, price: f64) -> Decimal {
-        if let Some(tick) = self.price_tick
-            && self.route_kind() != Route::Sim
-            && let Some(steps) =
-                Decimal::from_f64_retain(price).and_then(|price| price.checked_div(tick))
-        {
-            return steps
-                .round()
-                .saturating_mul(tick)
-                .round_dp(tick.scale())
-                .normalize();
+        let tick = self.tick();
+        Decimal::from_f64_retain(price)
+            .and_then(|price| price.checked_div(tick))
+            .map_or(Decimal::ZERO, |steps| {
+                steps
+                    .round()
+                    .saturating_mul(tick)
+                    .round_dp(tick.scale())
+                    .normalize()
+            })
+    }
+
+    /// One tick of the instrument, the grid [`Self::snap`] lands on: the
+    /// broker's tick on a broker route that knows one, else the precision
+    /// learned from the tape. Brackets, the ruler and the lock count in it.
+    #[must_use]
+    pub fn tick(&self) -> Decimal {
+        if let Some(tick) = self.broker_tick() {
+            return tick;
         }
         // The instrument's own precision learned from the tape, not the raw
         // scale of the last print (`79172.37000000` would put eight decimals
-        // on every level). The ruler and ladders step in the same tick.
-        let places = if self.venue.mark_price().is_some() {
-            self.tick_scale
-        } else {
-            SNAP_FALLBACK_DECIMALS
-        };
-        Decimal::from_f64_retain(price)
-            .unwrap_or_default()
-            .round_dp(places)
-            .normalize()
-    }
-
-    /// One tick of the instrument, read from the mark as [`Self::snap`] reads it,
-    /// so the ruler steps in the units a drag lands on.
-    #[must_use]
-    pub fn tick_size(&self) -> Decimal {
-        self.tick()
-    }
-
-    pub fn tick(&self) -> Decimal {
+        // on every level).
         let places = if self.venue.mark_price().is_some() {
             self.tick_scale
         } else {
@@ -399,10 +382,27 @@ impl PaperAccount {
         Decimal::new(1, places)
     }
 
+    /// The broker's tick, when a broker route knows one; the simulator
+    /// always prints at the tape's precision.
+    fn broker_tick(&self) -> Option<Decimal> {
+        self.price_tick.filter(|_| self.route_kind() != Route::Sim)
+    }
+
     /// Tell the account its instrument's price tick (`None` when the host
     /// knows none); a tick that is not positive is no tick.
     pub fn set_price_tick(&mut self, tick: Option<Decimal>) {
         self.price_tick = tick.filter(|tick| *tick > Decimal::ZERO);
+    }
+
+    /// How an order's price is written on this market.
+    #[must_use]
+    pub const fn prices(&self) -> Prices {
+        self.prices
+    }
+
+    /// Take the `decimals` the chart's price axis is written in.
+    pub const fn set_price_decimals(&mut self, decimals: u32) {
+        self.prices = Prices { decimals };
     }
 
     /// The size one stepper press moves, for the hover that promises it.
@@ -410,7 +410,7 @@ impl PaperAccount {
         let unit = self
             .symbol_money()
             .map_or(Decimal::ONE, |money| money.size_step);
-        fmt_decimal(notches.saturating_mul(unit))
+        display_decimal(notches.saturating_mul(unit))
     }
 }
 /// The step a notch walks when the trader has named none, as a fraction of

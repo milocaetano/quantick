@@ -3,7 +3,6 @@
 //! widget lays the tabs out and hands each its boxes; this decides every
 //! mark, ink and size. Theme roles stay [`Ink::Token`]: the window blits a
 //! market tab in the strip's palette and Home in its own.
-use quantick_appearance::color::RgbaExt as _;
 use quantick_appearance::scene::{Align, Ink, Mesh, ScenePrim, Stroke, TextRun};
 use quantick_appearance::tab_strip::{
     ICON_NEUTRAL, MarkShape, TAB_CORNER_PT, TabLayer, change_token, corner_mark, feed_shape,

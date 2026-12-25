@@ -278,7 +278,7 @@ pub fn lamp(
         width: 1.0,
         ink: tone.unwrap_or_else(|| Token::Border.into()),
     };
-    let mut prims = vec![ScenePrim::OutlinedRect(rect, 4.0, fill, edge)];
+    let mut prims = vec![ScenePrim::Plate(rect, [4.0; 4], fill, Some(edge))];
     let mid = centre(rect)[1];
     let [
         (glyph, glyph_size),

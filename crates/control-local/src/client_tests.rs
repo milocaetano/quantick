@@ -97,7 +97,7 @@ fn the_client_sends_the_descriptor_token_and_keeps_the_accepted_handshake() {
 #[test]
 fn a_rejected_handshake_surfaces_the_gateway_error_code() {
     let (port, _seen) = fake_gateway(HandshakeReply::Rejected {
-        error: known_error(codes::AUTH_FAILED, "no", false),
+        error: ControlError::known(codes::AUTH_FAILED, "no", false),
     });
     let error = LocalClient::connect(descriptor_for(port), &options()).unwrap_err();
     assert_eq!(error.code.as_str(), codes::AUTH_FAILED);

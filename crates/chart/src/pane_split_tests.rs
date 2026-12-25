@@ -1,11 +1,12 @@
 //! The pane split's decisions: one table over the lane's views and the live
-//! strip's width, and the candles' fit width in either view.
+//! strip's width, the side a point stands on, and the candles' fit width in
+//! either view.
 
-use super::{fit_width, resolve};
+use super::{fit_width, resolve, side_at};
 use crate::flow_band::TRAIL_CANDLES_MIN_PX;
 use crate::flow_geometry::FlowRect;
 use crate::price_axis_fit::tape_only_candles_px;
-use quantick_orderflow::{LANE_FOLD_RAIL_PX, LaneView, LiveLaneStyle};
+use quantick_orderflow::{LaneSide, LaneView, LiveLaneStyle};
 
 const CHART: FlowRect = FlowRect {
     left: 20.0,
@@ -30,7 +31,6 @@ fn lane(edit: impl FnOnce(&mut LiveLaneStyle)) -> Option<LiveLaneStyle> {
 fn the_split_follows_the_lane_view_and_the_strip() {
     let beside = LiveLaneStyle::default().resolved_width_px(CHART.width());
     let divider = CHART.right - beside;
-    let rail = CHART.right - LANE_FOLD_RAIL_PX;
     let floor = CHART.left + TRAIL_CANDLES_MIN_PX;
     let rows = [
         ("no lane", None, STRIP_PX, None, None, None),
@@ -61,13 +61,13 @@ fn the_split_follows_the_lane_view_and_the_strip() {
             Some(floor),
         ),
         (
-            "tape off: no divider, only the rail kept clear",
+            "tape off: no divider, the candles take the whole chart",
             lane(|lane| {
                 lane.set_enabled(false);
             }),
             STRIP_PX,
             None,
-            Some(rail),
+            None,
             None,
         ),
         (
@@ -86,9 +86,9 @@ fn the_split_follows_the_lane_view_and_the_strip() {
             "a drag-close carves the committed view",
             lane(|lane| lane.drag_close = Some(LaneView::CandlesOnly)),
             STRIP_PX,
-            Some(rail),
-            Some(rail - STRIP_PX),
-            Some(rail - STRIP_PX),
+            Some(CHART.right),
+            Some(CHART.right - STRIP_PX),
+            Some(CHART.right - STRIP_PX),
         ),
     ];
     for (row, lane, strip_px, divider, candles_right, strip_left) in rows {
@@ -104,6 +104,45 @@ fn the_split_follows_the_lane_view_and_the_strip() {
         assert_eq!(split.live_strip, strip, "{row}: strip");
         let history = CHART.with_right(candles_right.unwrap_or(CHART.right));
         assert_eq!(split.history, history, "{row}: history");
+    }
+}
+
+#[test]
+fn a_point_stands_on_one_side_of_the_divider() {
+    const DIVIDER: Option<f32> = Some(700.0);
+    let (trail, tape) = (Some(LaneSide::Trail), Some(LaneSide::Tape));
+    for (row, tape_only, divider, at, side) in [
+        (
+            "the trail's last pixel",
+            false,
+            DIVIDER,
+            [699.9, 300.0],
+            trail,
+        ),
+        ("on the divider", false, DIVIDER, [700.0, 300.0], tape),
+        ("past the divider", false, DIVIDER, [880.0, 300.0], tape),
+        ("no tape", false, None, [880.0, 300.0], trail),
+        ("tape only", true, None, [30.0, 300.0], tape),
+        (
+            "the chart's first corner",
+            false,
+            DIVIDER,
+            [20.0, 30.0],
+            trail,
+        ),
+        (
+            "the chart's last corner",
+            false,
+            DIVIDER,
+            [1020.0, 630.0],
+            tape,
+        ),
+        ("left of the chart", false, DIVIDER, [19.0, 300.0], None),
+        ("right of the chart", false, DIVIDER, [1021.0, 300.0], None),
+        ("above the chart", true, None, [300.0, 29.0], None),
+        ("below the chart", true, None, [300.0, 631.0], None),
+    ] {
+        assert_eq!(side_at(CHART, tape_only, divider, at), side, "{row}");
     }
 }
 

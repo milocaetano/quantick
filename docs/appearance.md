@@ -88,7 +88,7 @@ groups are:
 | `flow_key_lit_dot`, `flow_key_up_ink` | A shown side's key: its glowing dot and white word; the gear's ink while hovered or open |
 | `flow_key_unlit_dot`, `flow_key_unlit_ink` | A hidden side's key: its grey dot and muted word |
 | `flow_gear_ink`, `flow_key_down`, `flow_key_down_shade` | The bare gear's ink, and the well with its top shade it sinks into while the settings are open |
-| `flow_bulb_lit` | The bulb beside the gear while the flow pane's lights are on; at rest it wears `flow_gear_ink` |
+| `flow_bulb_lit` | No longer painted; kept so a theme that authors it still reads |
 | `paper_tag_gain`, `paper_tag_loss` | Light's paper plates: the edge of a white plate under a buy or sell level under the hand, the aim or a pending leg, and the fill of its price-axis chip (white digits); Dark mirrors `buy` and `sell` and lays no paper plate |
 | `readout_edge` | The edge of Light's measurement readout plate; Dark's is transparent |
 | `panel_ground`, `panel_block`, `panel_block_edge` | The settings panels' ground, their section blocks (and trade cards) and the blocks' border |
@@ -97,7 +97,8 @@ groups are:
 | `panel_caption`, `panel_caption_rule` | A subgroup's uppercase caption and the rule under it |
 | `panel_filter_bar`, `panel_live_row`, `panel_stripe_loss` | The ledger's filter bar, its Live row and a losing trade card's stripe (a win's is `buy_ink`) |
 | `panel_gain_ink` | A gain on the panels' grey plates (the footer, a lit session row), where `buy_ink` falls short |
-| `rail_band`, `rail_edge`, `rail_grip` and their `_hover` | A folded pane's rail: the band over its 8 px, the 1 px edge along each long side the window's chrome does not already line, and the grip (a chevron toward the open side, a dash per pane behind it); the hover three while the pointer is on the rail's hit area |
+| `fold_handle`, `fold_handle_hover`, `fold_handle_edge` | The handle of a folded chart on the line it left: at rest, under the pointer, and the 1 px outline (also the colour of the count on a lit one) |
+| `fold_count`, `fold_count_ink` | The same handle at rest when it stands for several charts: its fill and the count on it |
 | `flow_key_down_rim`, `flow_key_down_ink`, `flow_key_up_top`, `flow_key_up_bottom`, `flow_key_up_lip`, `flow_key_up_edge`, `flow_key_up_shadow` | Accepted legacy v1 keys; the band's keys no longer paint a body |
 | `bare_hover`, `float_shadow` | Control hover and floating surface shadows |
 | `capsule_fill`, `capsule_border`, `capsule_shadow` | Accepted legacy v1 keys; docked layer capsules no longer paint a separate case |
@@ -212,20 +213,19 @@ at a dark ground. Both are absent from Dark and from Light's paper and island.
 ## Lit flow surface
 
 The optional `[lit_flow]` table is the order-flow pane with its lights on, picked
-by the bulb beside the band's gear (`orderflow.settings.lights.set`). Its
+by the On white colours in the order-flow settings (`orderflow.settings.lights.set`). Its
 `[lit_flow.colors]` and `[lit_flow.orderflow]` derive from the root theme, not
 from `[bookmap]`, so drawings, VWAP and plot inks are the root's paper colors.
 Its order-flow palette outranks a palette the pane picked for the island. A theme
-without the table offers no bulb; the bundled Light authors it, Dark does not.
+without the table offers no white ground; the bundled Light authors it, Dark does not.
 Light's `[lit_flow.orderflow]` sets `heat_gamma = 0.7` and `heat_fade_below = 0.1`,
 the mock's mapping, so weak and mid book levels read as grey on the white plot
 instead of washing out. `candle_casing_px` lays each candle on a plate that wide in `casing`; rimmed
 bubbles wear a white halo about three pixels wide in `separator`. Heat cells, preview and legend sample the same resolved
 ramp; the live strip and bubble controls read the same selected palette.
 
-Fresh order-flow settings, the shipped `default` preset, and the four shipped
-feed-declared startup looks (BTC Spot, BTC perpetual, live lane pie and mini index
-regions) explicitly inherit application appearance. A preset's `palette = { source = "inherited" }`
+Fresh order-flow settings, and the two shipped
+feed-declared startup looks (Crypto default and mini index regions) explicitly inherit application appearance. A preset's `palette = { source = "inherited" }`
 is source metadata, not a rule inferred from its name or RGB values. Files
 without this marker retain historical Bookmap. Other historical palette choices
 remain explicit. A manual preset selection captures its inherited palette at
@@ -284,8 +284,7 @@ colors and typography by revision. Repeated frames reuse that cache. Typography
 changes update text roles without replacing font definitions, so Phosphor icons
 and the bundled fallback chains remain installed.
 
-The [appearance inventory](design/appearance-inventory.md) records production boundaries
-and classified exclusions. Independent screenshots, glyph checks and matched
+Independent screenshots, glyph checks and matched
 performance evidence are delivery checks; source and unit tests do not substitute
 for visual acceptance.
 

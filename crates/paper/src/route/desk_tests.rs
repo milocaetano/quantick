@@ -15,6 +15,33 @@ fn arming_routes_the_active_chart_to_the_broker() {
     assert_eq!(sheet.notice.text, "XP 51234567 · REAL");
     assert_eq!(sheet.notice.tone, RouteTone::Real);
 }
+/// The toolbar and the Trading panel both say it for as long as it lasts.
+#[test]
+fn a_waiting_exit_is_on_screen_until_it_is_done() {
+    let (desk, tabs, script) = armed(TradeMode::Real);
+    script.borrow_mut().exit_waits = true;
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    let line = "exit waits for an order still on its way";
+    assert_eq!(format!("{} {}", sheet.notice.lead, sheet.notice.text), line);
+    assert_eq!(sheet.status.as_deref(), Some(line));
+    assert_eq!(sheet.reconcile, Some((line.to_owned(), None)));
+    script.borrow_mut().exit_waits = false;
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    assert_eq!((sheet.notice.lead, sheet.status), (NOTICE_LEAD, None));
+}
+#[test]
+fn a_position_that_does_not_read_is_on_screen_until_it_does() {
+    let (desk, tabs, script) = armed(TradeMode::Real);
+    script.borrow_mut().position_unknown = true;
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    let line = quantick_trading::POSITION_UNKNOWN;
+    assert_eq!(sheet.reconcile, Some((line.to_owned(), None)));
+    let you = "you: unknown · other robots: 1 position";
+    assert_eq!(sheet.rows[1].subs[2], you);
+    script.borrow_mut().position_unknown = false;
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    assert_eq!(sheet.reconcile, None);
+}
 #[test]
 fn the_trading_tab_goes_by_the_route_word_the_panel_paints() {
     use quantick_workspace::dock::DockTab;
@@ -289,8 +316,8 @@ fn leaving_with_a_position_asks_then_keeps_its_plates() {
     assert!(!account.broker_routed());
 }
 #[test]
-fn switching_to_a_chart_that_cannot_route_disarms() {
-    let (mut desk, mut tabs, _script) = armed(TradeMode::Demo);
+fn a_chart_that_cannot_route_keeps_the_route_armed_and_sends_nothing() {
+    let (mut desk, mut tabs, _script) = armed(TradeMode::Real);
     tabs.active = 2;
     let binance = SourceFacts {
         broker_enabled: true,
@@ -298,12 +325,57 @@ fn switching_to_a_chart_that_cannot_route_disarms() {
         replay: false,
     };
     desk.frame(&mut tabs, binance, 3);
-    assert_eq!(desk.route().route(), Route::Sim);
     assert_eq!(
-        desk.route().last_disarm(),
-        Some((Disarm::SourceCannotRoute, 3))
+        desk.route().route(),
+        Route::Real,
+        "switching charts never disarms"
     );
+    assert_eq!(desk.route().last_disarm(), None);
+    assert_eq!(desk.take_toast(), None);
+    assert!(tabs.accounts[&1].broker_routed(), "the venue waits at home");
     assert!(tabs.accounts[&2].broker().is_none());
+    let sheet = desk.sheet(&tabs, binance, None, 3);
+    assert_eq!(
+        sheet.notice.text,
+        "XP 51234567 · REAL · armed on another chart - orders refused here"
+    );
+    let away = tabs.active();
+    assert_eq!(away.entry_block(), Some(STANDBY_ENTRY_BLOCK));
+    away.seed(&print(0, 100));
+    let sent = away.place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
+    assert_eq!(
+        sent,
+        [VenueEvent::Rejected(RejectReason::Blocked(
+            STANDBY_ENTRY_BLOCK
+        ))],
+        "the simulator never fills an entry meant for the broker"
+    );
+    assert!(away.venue().position().is_none());
+    let rested = away.dispatch(quantick_trading::Command::PlaceLimit {
+        side: Side::Buy,
+        quantity: Decimal::ONE,
+        price: Decimal::from(99),
+        bracket: Bracket::default(),
+        cancel_at: None,
+        flat_only: false,
+    });
+    assert_eq!(
+        rested,
+        [VenueEvent::Rejected(RejectReason::Blocked(
+            STANDBY_ENTRY_BLOCK
+        ))],
+        "a resting entry stands by too"
+    );
+    assert!(away.venue().working_orders().is_empty());
+
+    tabs.active = 1;
+    desk.frame(&mut tabs, LIVE, 4);
+    assert!(tabs.accounts[&1].broker_routed());
+    assert_eq!(
+        tabs.accounts[&2].entry_block(),
+        None,
+        "the stand-by is lifted"
+    );
 }
 #[test]
 fn broker_closes_go_to_their_own_journal() {
@@ -312,11 +384,6 @@ fn broker_closes_go_to_their_own_journal() {
     go_long(account);
     account.close_position();
     account.on_trade(&print(2, 103));
-    assert_eq!(
-        account.ledger_chart_selection(Some(0)),
-        None,
-        "a simulator ledger index cannot select a broker tape mark"
-    );
     let real = account.broker_trades_dir().join("WINZ26");
     assert!(
         std::fs::read_dir(&real).is_ok_and(|mut files| files.next().is_some()),
@@ -648,7 +715,6 @@ fn a_broker_account_words_every_refusal_and_cancel_in_its_own_route() {
     book.insert("WINZ26".to_owned(), money);
     account.set_instrument_money(book);
     let mut risk = account.risk_settings().clone();
-    risk.lock = true;
     risk.basis = crate::risk_sizing::RiskBasis::Amount;
     risk.amount = Decimal::ONE;
     account.set_risk_settings(risk);
@@ -733,12 +799,14 @@ fn a_disarm_toast_names_the_route_that_was_disarmed() {
         source_routes: false,
         replay: true,
     };
+    // The armed chart itself turns to a recording: it no longer routes.
     desk.frame(&mut tabs, replay, 5_000);
     assert_eq!(desk.route().route(), Route::Sim);
     assert_eq!(
         desk.take_toast().as_deref(),
         Some("DEMO: this source does not route orders - disarmed, orders now go to Simulated")
     );
+    assert_eq!(tabs.active().entry_block(), None, "nothing stands by");
 }
 
 /// Reverse opens the other side, so a parked broker venue holds it as it
@@ -843,4 +911,53 @@ fn a_broker_route_snaps_the_hand_to_the_instrument_tick() {
         Decimal::from(172_141),
         "the simulator is unchanged"
     );
+}
+
+/// A broker route with a known tick counts every tick in that tick: a
+/// 10-tick bracket on WIN (tick 5) rests 50 points away, not 10, and the
+/// ruler walks in fives. The simulator keeps the tape's one point.
+#[test]
+fn a_broker_route_counts_ticks_in_the_instrument_tick() {
+    use crate::order_strategies::{OrderStrategy, StrategyRow};
+    let ten_ticks = OrderStrategy {
+        name: "ten".to_owned(),
+        rows: vec![StrategyRow {
+            share_percent: Decimal::ONE_HUNDRED,
+            gain_ticks: Some(10),
+            loss_ticks: Some(10),
+        }],
+    };
+    let (_desk, mut tabs, _script) = armed(TradeMode::Real);
+    for (tab, route, tick, stop, target) in [
+        (1, Route::Real, 5, 172_090, 172_190),
+        (2, Route::Sim, 1, 172_130, 172_150),
+    ] {
+        let account = tabs.accounts.get_mut(&tab).expect("both tabs");
+        assert_eq!(account.route_kind(), route);
+        account.seed(&print(0, 172_140));
+        account.set_price_tick(Some(Decimal::from(5)));
+        account.set_order_strategies(vec![ten_ticks.clone()], Some("ten"));
+        assert_eq!(account.tick(), Decimal::from(tick), "{route:?}: one tick");
+        let bracket = account.aim_bracket(
+            Side::Buy,
+            Decimal::from(172_140),
+            Decimal::ONE,
+            Bracket::none(),
+            &crate::account::AccountEnv::default(),
+        );
+        let leg = bracket.parts().next().copied().expect("one leg");
+        assert_eq!(leg.stop_loss, Some(Decimal::from(stop)), "{route:?}: stop");
+        assert_eq!(
+            leg.take_profit,
+            Some(Decimal::from(target)),
+            "{route:?}: target"
+        );
+        // Half a basis point of 20000 is one point: below a tick, so one tick.
+        account.seed(&print(1, 20_000));
+        assert_eq!(
+            account.derived_ruler_step(),
+            Decimal::from(tick),
+            "{route:?}: ruler step"
+        );
+    }
 }

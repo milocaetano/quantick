@@ -6,6 +6,10 @@ use serde_json::{Value, json};
 
 use crate::{
     canonical::{Sha256Digest, canonical_sha256},
+    envelope::{
+        ActorContext, ActorKind, AuthorizedRequest, RequestEnvelope, ResponseEnvelope,
+        ResponseOutcome,
+    },
     error::{ControlError, codes},
     id::{
         CapabilityId, ConfirmationClassId, ConnectionId, CostClassId, EffectId, IdValidationError,
@@ -23,10 +27,7 @@ use crate::{
         PreconditionDescriptor, ProfileDescriptor, RegistryError, RevisionPolicy,
     },
     schema::validate_instance,
-    wire::{
-        ActorContext, ActorKind, AuthorizedRequest, ModuleRevision, RequestEnvelope,
-        ResponseEnvelope, ResponseOutcome, WireU64,
-    },
+    wire::{ModuleRevision, WireU64},
 };
 
 pub use crate::handshake::CURRENT_PROTOCOL_VERSION as PROTOCOL_VERSION;

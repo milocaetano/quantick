@@ -8,11 +8,11 @@ job turns `prose` into skipped Rust jobs; see .claude/hooks/README.md.
 
 A diff is prose when every changed path is Markdown or under `docs/`, none of
 them is under a code root (PROSE_NEVER), and `affected_crates.select` reaches
-no crate but the ones the gate tests itself (GATE_CRATES). That is the same
-reading the draft `fast` job uses: a doc a test opens with `include_str!` or by
-path is named in that crate's files, so the crate is reached and the diff
-builds. A path assembled from pieces no file spells out is invisible to it,
-which is why the gate also runs the generated-file drift tests on every event.
+no crate but the ones the gate tests itself (GATE_CRATES). A doc a test opens
+with `include_str!` or by path is named in that crate's files, so the crate is
+reached and the diff builds. A path assembled from pieces no file spells out
+is invisible to it, which is why the gate runs the generated-file drift tests
+on every head that skips the Rust jobs.
 An empty diff builds: there is nothing to call prose.
 """
 

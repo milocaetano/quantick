@@ -70,6 +70,13 @@ pub trait RunnerInstance {
 
     /// Judge the bar that just closed for the alarm, after the kernel has.
     fn alarm_on_closed_bar(&mut self, now_ms: u64) -> Option<Cue>;
+
+    /// Hear venue events, answering the commands they call for. Every event
+    /// an instance hears comes through here; an instance that also tells its
+    /// trigger about its own fills overrides it.
+    fn on_venue_events(&mut self, events: &[VenueEvent]) -> Vec<Command> {
+        self.armed_mut().on_sim_events(events)
+    }
 }
 
 impl<K: Copy> RunnerInstance for AnchoredInstance<K> {
@@ -148,9 +155,9 @@ where
         return;
     }
     for instance in instances {
-        let responses = instance.armed_mut().on_sim_events(events);
+        let responses = instance.on_venue_events(events);
         apply_and_echo(port, responses, |echoed| {
-            let _ = instance.armed_mut().on_sim_events(echoed);
+            let _ = instance.on_venue_events(echoed);
         });
     }
 }
@@ -194,7 +201,7 @@ where
         // to hold is reported here, and this bar's repeat budget resets.
         cues.extend(instance.alarm_on_closed_bar(now_ms));
         apply_and_echo(port, commands, |echoed| {
-            let _ = instance.armed_mut().on_sim_events(echoed);
+            let _ = instance.on_venue_events(echoed);
         });
     }
     cues

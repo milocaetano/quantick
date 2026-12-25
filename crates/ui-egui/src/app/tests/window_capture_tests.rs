@@ -1,7 +1,7 @@
 //! Real gateway admission and per-viewport paint/image correlation.
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use quantick_control::wire::ResponseOutcome;
+use quantick_control::envelope::ResponseOutcome;
 use quantick_control_handlers::market_windows::NativeWindowHost;
 use quantick_workspace::arrangement::{
     TabId,
@@ -27,7 +27,7 @@ fn input(window: WindowId, events: Vec<egui::Event>) -> egui::RawInput {
 }
 fn service(app: &mut QuantickApp, ctx: &egui::Context) {
     let mut access = app.control.control_access.take().unwrap();
-    access.begin_frame(app, ctx);
+    access.begin_frame(app, &|| ctx.request_repaint());
     app.control.control_access = Some(access);
 }
 fn admit(app: &mut QuantickApp, ctx: &egui::Context, captures: usize) {
@@ -62,7 +62,7 @@ fn paint(
 fn screenshot(ctx: &egui::Context, window: WindowId, color: egui::Color32) -> Vec<egui::Event> {
     let viewport = super::super::native_windows::viewport(window);
     let image = Arc::new(egui::ColorImage::filled([32, 24], color));
-    crate::control::deliver_screenshot(ctx, viewport, image);
+    crate::app::screenshot::deliver_screenshot(ctx, viewport, image);
     Vec::new()
 }
 

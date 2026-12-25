@@ -1,138 +1,47 @@
 //! `strategy.describe.*`: the chart-aware strategy conversation as named calls,
 //! docked available or not as the host says. Provider credentials are never part of this contract.
 use quantick_control::{
-    error::{ControlError, codes},
-    id::{AvailabilityReasonId, ErrorCode},
+    error::ControlError,
+    id::AvailabilityReasonId,
     registry::{
         AvailabilityStatus, CapabilityDescriptor, EffectPersistence, IdempotencyPolicy,
         RegistryError,
     },
-    schema::schema_document,
-    wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::{actions::ReplayTrace, authority as auth};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::marker::PhantomData;
 
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
-use crate::lend::WorkspaceLender;
-use crate::wire::readback::{Readback, journal};
-use crate::wire::script::{SCRIPT, STRATEGY_NAME_MAX_BYTES};
-
-pub const OPEN_CAPABILITY_ID: &str = "strategy.describe.open";
-pub const READ_CAPABILITY_ID: &str = "strategy.describe.read";
-pub const SUBMIT_CAPABILITY_ID: &str = "strategy.describe.submit";
-pub const CANCEL_CAPABILITY_ID: &str = "strategy.describe.cancel";
-pub const SAVE_CAPABILITY_ID: &str = "strategy.describe.save";
-pub const EVENT: &str = "strategy.describe.changed";
-const UNAVAILABLE_REASON: &str = "strategy.describe_unavailable";
-const UNAVAILABLE_NEXT_STEP: &str = "Read strategy.describe.read for conversation status.";
-pub const MAX_TEXT_BYTES: usize = 4096;
-
-pub fn unavailable_error() -> ControlError {
-    let code = crate::ids::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE));
-    let mut error = ControlError::new(code, "Strategy description is unavailable", false);
-    error.context.details = Some(json!({"reason_code": UNAVAILABLE_REASON}));
-    error.context.next_steps.push(UNAVAILABLE_NEXT_STEP.into());
-    error
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Empty {}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Revision {
-    pub revision: WireU64,
-}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Submit {
-    pub revision: WireU64,
-    #[schemars(length(min = 1, max = 4096))]
-    pub text: String,
-}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct Save {
-    pub revision: WireU64,
-    #[schemars(length(min = 1, max = 128))]
-    pub id: String,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct Marker {
-    pub slot: usize,
-    pub close_time: i64,
-    pub side: quantick_trading::ActionSide,
-}
-#[derive(Serialize, JsonSchema)]
-pub struct Turn {
-    pub author: String,
-    pub text: String,
-}
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Phase {
-    #[default]
-    Unavailable,
-    Closed,
-    Ready,
-    Waiting,
-    Question,
-    Preview,
-    Saved,
-    Cancelled,
-    Failed,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct Status {
-    pub revision: WireU64,
-    pub phase: Phase,
-    pub message: String,
-    #[schemars(length(max = 16))]
-    pub transcript: Vec<Turn>,
-    pub summary: Option<String>,
-    pub source: Option<String>,
-    #[schemars(length(max = 128))]
-    pub markers: Vec<Marker>,
-    pub saved_id: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Command {
-    Open,
-    Read,
-    Submit { revision: u64, text: String },
-    Cancel { revision: u64 },
-    Save { revision: u64, id: String },
-}
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::{Family, Lend};
+use quantick_control_wire::script::{SCRIPT, STRATEGY_NAME_MAX_BYTES};
+use quantick_control_wire::strategy_describe::{
+    CANCEL_CAPABILITY_ID, Command, EVENT, Empty, MAX_TEXT_BYTES, OPEN_CAPABILITY_ID,
+    READ_CAPABILITY_ID, Revision, SAVE_CAPABILITY_ID, SUBMIT_CAPABILITY_ID, Save, Status, Submit,
+    UNAVAILABLE_NEXT_STEP, UNAVAILABLE_REASON,
+};
 
 /// The owner of the strategy conversation, built from the window's lent calls.
 pub trait DescribeOwner {
     fn describe(&mut self, command: Command) -> Result<Status, ControlError>;
 }
 
-/// The window's conversation, lent for one call; a refusal is its own.
-pub trait StrategyDescribeHost {
-    fn describe(&mut self, command: Command) -> Result<Status, ControlError>;
+/// The conversation's family: every call borrows the window's [`DescribeOwner`].
+pub struct StrategyDescribe;
+
+impl Family for StrategyDescribe {
+    type Lent<'a> = Box<dyn DescribeOwner + 'a>;
 }
 
-/// Every window that lends its calls lends the conversation: the lent calls
-/// are the owner, so the window carries no impl of its own.
-impl<H: WorkspaceLender + ?Sized> StrategyDescribeHost for H
-where
-    for<'a> H::Calls<'a>: DescribeOwner,
-{
-    fn describe(&mut self, command: Command) -> Result<Status, ControlError> {
-        self.calls().describe(command)
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: DescribeOwner + 'a> From<T> for Box<dyn DescribeOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
 }
 
@@ -142,15 +51,48 @@ pub fn register<H, A>(
     available: bool,
 ) -> Result<(), RegistryError>
 where
-    H: StrategyDescribeHost + ?Sized,
+    H: Lend<StrategyDescribe> + ?Sized,
     A: JournalAccess,
 {
-    let edit: fn(&mut CapabilityDescriptor) = if available { |_| {} } else { unavailable };
     dock_call::<Describe<Read>, _, _>(registry)?;
-    dock_call_with::<Describe<Empty>, _, _>(registry, edit)?;
-    dock_call_with::<Describe<Submit>, _, _>(registry, edit)?;
-    dock_call_with::<Describe<Revision>, _, _>(registry, edit)?;
-    dock_call_with::<Describe<Save>, _, _>(registry, edit)
+    mutation::<Empty, H, A>(registry, available)?;
+    mutation::<Submit, H, A>(registry, available)?;
+    mutation::<Revision, H, A>(registry, available)?;
+    mutation::<Save, H, A>(registry, available)
+}
+
+/// Dock one mutation, published as unavailable without a provider.
+fn mutation<C, H, A>(
+    registry: &mut ActionRegistry<H, A>,
+    available: bool,
+) -> Result<(), RegistryError>
+where
+    C: DescribeCommand,
+    H: Lend<StrategyDescribe> + ?Sized,
+    A: JournalAccess,
+{
+    if available {
+        dock_call::<Describe<C>, _, _>(registry)
+    } else {
+        dock_call::<Unprovided<C>, _, _>(registry)
+    }
+}
+
+/// [`Describe<C>`] as a window without a provider publishes it.
+struct Unprovided<C>(PhantomData<C>);
+
+impl<H: Lend<StrategyDescribe> + ?Sized, C: DescribeCommand> Call<H> for Unprovided<C> {
+    type Input = C::Input;
+    type Answer = Status;
+    const SPEC: CallSpec = C::SPEC;
+    const PUBLISH: fn(&mut CapabilityDescriptor) = unavailable;
+    fn run<A: JournalAccess>(
+        input: C::Input,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<Status, ControlError> {
+        <Describe<C> as Call<H>>::run(input, host, cx)
+    }
 }
 
 trait DescribeCommand {
@@ -161,7 +103,7 @@ trait DescribeCommand {
 
 struct Describe<C>(PhantomData<C>);
 
-impl<H: StrategyDescribeHost + ?Sized, C: DescribeCommand> Call<H> for Describe<C> {
+impl<H: Lend<StrategyDescribe> + ?Sized, C: DescribeCommand> Call<H> for Describe<C> {
     type Input = C::Input;
     type Answer = Status;
     const SPEC: CallSpec = C::SPEC;
@@ -170,7 +112,7 @@ impl<H: StrategyDescribeHost + ?Sized, C: DescribeCommand> Call<H> for Describe<
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<Status, ControlError> {
-        host.describe(checked(C::command(input))?)
+        host.lend().describe(checked(C::command(input))?)
     }
     fn entry(_asked: Value, answer: &Value) -> Value {
         json!({"operation": C::SPEC.spec.id, "revision": answer["revision"]})
@@ -178,7 +120,7 @@ impl<H: StrategyDescribeHost + ?Sized, C: DescribeCommand> Call<H> for Describe<
 }
 
 /// The size refusals the schemas state but decoding does not enforce.
-fn checked(command: Command) -> Result<Command, ControlError> {
+pub fn checked(command: Command) -> Result<Command, ControlError> {
     let refused = |text: &str, max| text.trim().is_empty() || text.len() > max;
     match &command {
         Command::Submit { text, .. } if refused(text, MAX_TEXT_BYTES) => Err(
@@ -232,9 +174,9 @@ const STEP: auth::Posture = auth::Posture {
 
 fn unavailable(desc: &mut CapabilityDescriptor) {
     desc.availability.status = AvailabilityStatus::Unavailable;
-    desc.availability.reason_code = Some(crate::ids::static_id(AvailabilityReasonId::new(
-        UNAVAILABLE_REASON,
-    )));
+    desc.availability.reason_code = Some(quantick_control::id::static_id(
+        AvailabilityReasonId::new(UNAVAILABLE_REASON),
+    ));
     desc.availability.next_step = Some(UNAVAILABLE_NEXT_STEP.into());
 }
 
@@ -321,35 +263,10 @@ impl DescribeCommand for Save {
     }
 }
 
-const fn readback(capability: &'static str) -> Readback {
-    journal(
-        capability,
-        IdempotencyPolicy::Required,
-        EVENT,
-        "payload.operation, payload.revision",
-        "the event after the pre-call cursor names the operation and resulting revision",
-        &["registered_contracts_are_inert"],
-    )
-}
-pub const READBACKS: &[Readback] = &[
-    readback(OPEN_CAPABILITY_ID),
-    readback(SUBMIT_CAPABILITY_ID),
-    readback(CANCEL_CAPABILITY_ID),
-    readback(SAVE_CAPABILITY_ID),
-];
-
-pub fn documents() -> Vec<(&'static str, Value)> {
-    vec![
-        schema_document::<Empty>("strategy-describe-empty-input-v1.schema.json"),
-        schema_document::<Status>("strategy-describe-result-v1.schema.json"),
-    ]
-}
-
 /// The UI behaviours these calls perform, joined into the matrix by the manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "strategy.describe",
     title: "Describe a strategy",
-    reach: "Panels > Describe a strategy...",
     keys: &[(Source::MenuEntry, "Describe a strategy...")],
     mapping: Mapping::Capabilities(&[
         "strategy.describe.open",
@@ -359,3 +276,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
         "strategy.describe.save",
     ]),
 }];
+
+#[cfg(test)]
+#[path = "strategy_describe_tests.rs"]
+mod tests;

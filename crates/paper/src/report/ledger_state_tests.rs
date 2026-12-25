@@ -10,6 +10,7 @@ use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
 use super::*;
+use crate::report::SourceFilter;
 use crate::report::sessions::SessionInfo;
 use crate::report::{HistoryRow, LoadedHistory};
 
@@ -118,14 +119,14 @@ fn a_view_change_sets_what_it_names_and_says_whether_anything_moved() {
     let mut view = LedgerView::default();
     let day = CivilDate::from_ms(DAY_START, UTC);
     let change = LedgerViewChange {
-        source: Some(SourceFilter::Replay),
+        source: Some(SourceFilter::Replay.into()),
         range: Some(Some(DateRange::new(day, day))),
         search: Some("#msc".to_owned()),
         fold: vec![(key("a.csv"), true)],
         ..LedgerViewChange::default()
     };
     assert!(view.apply(&change));
-    assert_eq!(view.filter.source, SourceFilter::Replay);
+    assert_eq!(view.filter.source, SourceFilter::Replay.into());
     assert_eq!(view.filter.search, "#msc");
     assert!(view.folded.contains(&key("a.csv")));
     assert!(!view.apply(&change), "the same change again moves nothing");
@@ -157,7 +158,7 @@ fn the_cut_follows_a_filter_set_from_outside_the_filter_row() {
         ..LedgerViewChange::default()
     });
     state.ensure_cut(Some(&loaded), LiveCloses::default(), UTC);
-    assert_eq!(state.cut.as_ref().unwrap().kept, vec![0]);
+    assert_eq!(state.cut.as_ref().unwrap().kept, vec![vec![0]]);
     let label = &state.cut.as_ref().unwrap().labels[&key("a.csv")];
     assert_eq!(
         label.folded,
@@ -234,13 +235,13 @@ fn live_trades_are_filtered_by_their_files_tags_and_counted_when_hidden() {
     let (kept, hidden) = state.live_trades(&trades, &at, &sources, Some(&loaded), UTC);
     assert_eq!(hidden, 2, "the untagged trade and the one no file holds");
     assert_eq!(kept.len(), 1);
-    assert_eq!(kept[0].index, 0);
-    assert_eq!(kept[0].tags, ["msc".to_owned()]);
+    assert_eq!(kept[0][0].index, 0);
+    assert_eq!(kept[0][0].tags, ["msc".to_owned()]);
 
     state.view.filter = LedgerFilter::default();
     let (kept, hidden) = state.live_trades(&trades, &at, &sources, Some(&loaded), UTC);
     assert_eq!(hidden, 0);
-    let order: Vec<usize> = kept.iter().map(|live| live.index).collect();
+    let order: Vec<usize> = kept.iter().flatten().map(|live| live.index).collect();
     assert_eq!(order, vec![2, 1, 0], "newest first");
 }
 
@@ -351,4 +352,21 @@ fn borrowed_cut_projection_leaves_installation_to_the_owner() {
         "the old cut remains until installation"
     );
     assert_eq!(projected.kept.len(), 1);
+}
+
+/// An opened trade stays open when a new one lands and the folder is read
+/// again: it is named by its position, not by a row number.
+#[test]
+fn an_opened_trade_survives_a_new_trade_and_a_reload() {
+    let before = history(&["a.csv"]);
+    let opened = PositionRef::of(before.rows[0].session.as_ref(), &before.rows[0].trade);
+    let mut state = LedgerState::default();
+    state.view.apply(&LedgerViewChange {
+        expand: vec![(opened.clone(), true)],
+        ..LedgerViewChange::default()
+    });
+    state.reloaded(&history(&["a.csv", "b.csv"]));
+    assert_eq!(state.view.expanded, BTreeSet::from([opened]));
+    state.reloaded(&history(&["b.csv"]));
+    assert!(state.view.expanded.is_empty(), "its session is gone");
 }

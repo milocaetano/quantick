@@ -7,6 +7,7 @@
 //! decisions; this module only keeps their handles together. The window owns
 //! the value and the OS dialogs beside it.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -17,8 +18,9 @@ use quantick_workspace::workspace_commit::WorkspaceCommitSession;
 use crate::bubble_asset_store::{AssetBubblesStore, SharedAssetBubbles};
 use crate::market_settings::MarketSettingsStore;
 use crate::paths::ResolvedStorePaths;
-use crate::ui_state::{SavedTab, Workspace};
 use crate::workspaces::{WorkspaceBook, WorkspaceBookStore};
+use quantick_workspace::arrangement_document::SavedTab;
+use quantick_workspace::workspace_document::Workspace;
 
 /// Four named parts stay separate inside because they answer different
 /// questions and have different lifetimes — a path is fixed for the run, the
@@ -190,10 +192,20 @@ impl WorkspaceFiles {
         self.book.sync_mut().arrive(tab, workspace, copy);
     }
 
-    /// After a restore, drop the private layouts no restored tab names.
+    /// After a restore, drop the private layouts no tab names: not a restored
+    /// one, nor one a bookmark or the wait for its market still holds. A desk
+    /// that names no layout at all could not be read, so nothing is dropped.
     pub fn prune_after_restore(&mut self, restored: &[SavedTab], now: Instant) {
-        let named = restored.iter().flat_map(SavedTab::layout_ids);
-        self.layouts.prune_private(named, now);
+        let session = &self.session;
+        let bookmarked =
+            (session.bookmarks().iter()).flat_map(|entry| entry.tabs.iter().chain(&entry.parked));
+        let awaited: BTreeSet<_> = (session.parked().iter().chain(bookmarked))
+            .flat_map(SavedTab::layout_ids)
+            .collect();
+        let mut named = restored.iter().flat_map(SavedTab::layout_ids).peekable();
+        if named.peek().is_some() || !awaited.is_empty() {
+            self.layouts.prune_private(named, awaited, now);
+        }
     }
 
     /// Where trades save this run.

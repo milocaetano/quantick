@@ -6,7 +6,7 @@
 //! desktop shell blits them through `scene_painter` without direct painter
 //! calls.
 
-use quantick_appearance::color::{RgbaExt, TRANSPARENT};
+use quantick_appearance::color::TRANSPARENT;
 use quantick_appearance::layout_picker::ColourInks;
 use quantick_appearance::scene::{Ink, Mesh, ScenePrim, Stroke};
 use quantick_appearance::workspace_menu::mixed;

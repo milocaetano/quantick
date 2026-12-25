@@ -10,22 +10,22 @@
 
 use std::sync::Arc;
 
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::id::SnapshotScopeId;
 use quantick_control::limits::CONTROL_IDEMPOTENCY_RECORD_MAX_BYTES;
 use quantick_control::registry::ModuleDescriptor;
-use quantick_control::wire::ActorContext;
+use quantick_control::system::BuildIdentity;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{self, DURABLE, Posture, Spec, module, spec_descriptor};
 use quantick_control_host::clock::HostClock;
 use quantick_control_host::evidence::EvidenceStore;
 use quantick_control_host::projection::{CaptureContext, ProjectionRegistry};
-use quantick_control_host::system::BuildIdentity;
 use serde_json::json;
 
 use super::*;
 use crate::observer::ObserverContract;
-use crate::wire::readback::{Expect, journal, snapshot};
+use quantick_control_wire::readback::{Expect, journal, snapshot};
 
 /// Optional, under the cockpit, read back by snapshot and replayed from state.
 const RENAME: &str = "fixture.tab.rename";
@@ -148,7 +148,11 @@ fn contract() -> ObserverContract<(), ()> {
         settings,
     ] {
         actions
-            .register(descriptor, acts)
+            .register(
+                descriptor,
+                acts,
+                quantick_control_host::actions::ReplayTrace::Recorded,
+            )
             .expect("the action docks");
     }
     ObserverContract::new(

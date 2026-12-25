@@ -332,15 +332,6 @@ impl PaneSeries {
         views: &mut IndicatorViews,
         settle: impl FnOnce(&mut IndicatorViews) -> bool,
     ) -> Option<SeriesEffect> {
-        self.row_drift_effect(pane, views, settle)
-    }
-
-    pub(crate) fn row_drift_effect<V: IndicatorRows>(
-        &self,
-        pane: u64,
-        views: &mut V,
-        settle: impl FnOnce(&mut V) -> bool,
-    ) -> Option<SeriesEffect> {
         let bars = self.closed_slots();
         views.row_drift(bars)?;
         if !settle(views) {
@@ -384,22 +375,6 @@ impl PaneSeries {
             changed: change != PrefixChange::Unchanged,
             effects: change.install_effects().map(SeriesEffect::Prefix).collect(),
         }
-    }
-}
-
-/// The indicator rows a series is checked against: the window's
-/// [`IndicatorViews`], which own the drift and its once-only answer.
-pub(crate) trait IndicatorRows {
-    fn row_drift(&mut self, bars: usize) -> Option<usize>;
-    fn answer_row_drift(&mut self, bars: usize) -> Option<usize>;
-}
-
-impl IndicatorRows for IndicatorViews {
-    fn row_drift(&mut self, bars: usize) -> Option<usize> {
-        IndicatorViews::row_drift(self, bars)
-    }
-    fn answer_row_drift(&mut self, bars: usize) -> Option<usize> {
-        IndicatorViews::answer_row_drift(self, bars)
     }
 }
 

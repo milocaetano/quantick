@@ -1,7 +1,27 @@
 //! Confirmation lifecycle and cached prompts; workspace owns removal policy.
+use quantick_session::prompt::Prompt;
 use quantick_workspace::canvas::{
     self, CanvasCommand, CanvasState, PaneMenuItem, RemoveAnswer, RemovePrompt, remove_prompt,
 };
+
+/// The dialog as the window's one question, its buttons in
+/// [`RemoveAnswer::ALL`]'s order. Enter and Esc both keep the chart.
+#[must_use]
+pub fn question(prompt: &RemovePrompt) -> Prompt {
+    let keep = RemoveAnswer::ALL
+        .iter()
+        .position(|answer| *answer == RemoveAnswer::Cancel)
+        .unwrap_or_default();
+    Prompt {
+        id: "remove_chart_confirm".to_owned(),
+        title: prompt.title.clone(),
+        body: prompt.lines[0].clone(),
+        note: Some(prompt.lines[1..].join("\n")),
+        buttons: RemoveAnswer::ALL.map(|answer| answer.label().to_owned()).to_vec(),
+        enter: Some(keep),
+        escape: keep,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
@@ -15,12 +35,15 @@ pub struct Snapshot {
 pub struct State {
     pending: Option<u32>,
     menu_open: Option<u32>,
+    folds_open: Option<u32>,
     picked: Option<(u32, PaneMenuItem)>,
     snapshot: Option<Snapshot>,
     prompt: Option<RemovePrompt>,
 }
 impl State {
     pub fn menu_open(&self) -> Option<u32> { self.menu_open }
+    /// The first chart of the folded ones whose list is open.
+    pub fn folds_open(&self) -> Option<u32> { self.folds_open }
     pub fn has_pick(&self) -> bool { self.picked.is_some() }
 
     pub fn pending(&self) -> Option<u32> {
@@ -64,6 +87,7 @@ impl State {
 #[derive(Debug)]
 pub enum Intent {
     ToggleMenu(u32),
+    ToggleFolds(u32),
     SetMenuOpen(Option<u32>),
     DismissMenu,
     Pick(u32, PaneMenuItem),
@@ -71,6 +95,8 @@ pub enum Intent {
         escape: bool,
         snapshot: Box<Snapshot>,
     },
+    /// The dialog's button at `question`'s index, clicked or its key.
+    Chose(usize),
     Answer {
         clicked: Option<RemoveAnswer>,
         escaped: bool,
@@ -93,10 +119,16 @@ impl crate::Model for Model {
         match intent {
             Intent::ToggleMenu(slot) => {
                 state.menu_open = (state.menu_open != Some(slot)).then_some(slot);
+                state.folds_open = None;
+                Effects::None
+            }
+            Intent::ToggleFolds(slot) => {
+                state.folds_open = (state.folds_open != Some(slot)).then_some(slot);
+                state.menu_open = None;
                 Effects::None
             }
             Intent::SetMenuOpen(slot) => { state.menu_open = slot; Effects::None }
-            Intent::DismissMenu => { state.menu_open = None; Effects::None }
+            Intent::DismissMenu => { (state.menu_open, state.folds_open) = (None, None); Effects::None }
             Intent::Pick(slot, item) => {
                 state.menu_open = None;
                 state.picked = Some((slot, item));
@@ -131,6 +163,10 @@ impl crate::Model for Model {
                     state.snapshot = Some(*snapshot);
                 }
                 Effects::Act(act)
+            }
+            Intent::Chose(at) => {
+                let clicked = RemoveAnswer::ALL.get(at).copied();
+                Self::update(state, Intent::Answer { clicked, escaped: false })
             }
             Intent::Answer { clicked, escaped } => {
                 let Some(answer) = clicked.or(escaped.then_some(RemoveAnswer::Cancel)) else {

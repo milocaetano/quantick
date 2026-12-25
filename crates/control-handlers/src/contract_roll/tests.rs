@@ -1,8 +1,10 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
-use crate::TabDirectory;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
+use crate::test_support::run_call;
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
@@ -14,6 +16,8 @@ struct Contract {
     symbol: String,
     replay: bool,
     paper_open: bool,
+    /// Why the tab may not leave its asset.
+    held: Option<String>,
     switches: usize,
     /// What the venue does not list: the feed reports one of these as
     /// unlisted as soon as the tab is on it, and connects on anything else.
@@ -42,6 +46,7 @@ impl Window {
                 symbol: symbol.into(),
                 replay: false,
                 paper_open: false,
+                held: None,
                 switches: 0,
                 delisted: Vec::new(),
                 auto: AutoRoll::default(),
@@ -59,17 +64,7 @@ impl Window {
         }
     }
 }
-impl TabDirectory for Window {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == 7).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        7
-    }
-}
+crate::test_support::fake_tab_directory!(Window, |_host| [7]);
 impl MarketTab for Contract {
     fn market(&self) -> FeedSelection {
         FeedSelection {
@@ -102,6 +97,9 @@ impl MarketTab for Contract {
     fn paper_open(&self) -> bool {
         self.paper_open
     }
+    fn leave_block(&self) -> Option<String> {
+        self.held.clone()
+    }
     fn unlisted(&self) -> Option<String> {
         (!self.replay && self.delisted.contains(&self.symbol)).then(|| self.symbol.clone())
     }
@@ -116,6 +114,13 @@ impl MarketTab for Contract {
     }
     fn history(&mut self, _config: &AppConfig, _act: HistoryAct) -> HistoryOutcome {
         unreachable!("a roll never presses History")
+    }
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
+        unreachable!("a roll never asks for candles")
     }
     fn session(&self) -> SessionSnapshot {
         unreachable!("a roll never presses History")
@@ -161,7 +166,7 @@ impl MarketTabHost for Window {
 }
 
 fn call(window: &mut Window, from: &str) -> Result<Value, ControlError> {
-    roll(
+    run_call::<ContractRollInput, _>(
         window,
         &mut FakeAccess::with_budget(0),
         &FakeWindow::assistant(),
@@ -256,6 +261,9 @@ fn the_toolbar_asks_the_same_rule_the_capability_answers_with() {
     let mut open = Window::on("AAAZ26");
     open.tab.paper_open = true;
     assert_eq!(target(&open, 0), Some(Err(RollRefusal::PaperNotFlat)));
+    let mut held = Window::on("AAAZ26");
+    held.tab.held = Some("AAAZ26 may have an open position".to_owned());
+    assert_eq!(target(&held, 0), Some(Err(RollRefusal::PaperNotFlat)));
 }
 
 /// A tab on `symbol`, which the venue no longer lists, with `more` unlisted too.
@@ -569,7 +577,7 @@ fn a_pressed_roll_runs_on_the_next_settle_once_and_is_journaled() {
 
 fn call_journaled(window: &mut Window, from: &str) -> (Result<Value, ControlError>, FakeAccess) {
     let mut access = FakeAccess::with_budget(0);
-    let result = roll(
+    let result = run_call::<ContractRollInput, _>(
         window,
         &mut access,
         &FakeWindow::assistant(),

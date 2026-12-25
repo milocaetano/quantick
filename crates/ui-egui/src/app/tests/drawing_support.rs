@@ -1,5 +1,10 @@
 use super::*;
 
+/// The window's drawing chrome, borrowed to change it.
+pub(super) fn edit_chrome(app: &mut QuantickApp) -> crate::surfaces::drawing_chrome::Chrome<'_> {
+    app.surfaces.drawing_chrome.edit()
+}
+
 /// What the gear on the context bar does, in one line.
 ///
 /// Selecting a drawing raises the bar, not the panel, so a test that is
@@ -7,20 +12,23 @@ use super::*;
 /// trader does. `the_gear_on_the_context_bar_opens_the_inspector` is the
 /// test that proves this shortcut matches the real button.
 pub(super) fn open_inspector(h: &mut AppHarness) {
-    (h.state_mut().surfaces.drawing_chrome).set_inspector_open(true);
+    edit_chrome(h.state_mut()).set_inspector_open(true);
     // Two frames: the first opens the window, the second lets it settle
     // its size and automatic placement before anything reads its rect.
     h.run_steps(2);
 }
 
-pub(super) fn drawing_tool(id: &str) -> drawings::DrawingTool {
-    drawings::DRAWING_TOOLS
+pub(super) fn drawing_tool(id: &str) -> quantick_drawings::DrawingTool {
+    quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == id)
         .expect("drawing tool is registered")
 }
 
-pub(super) fn arm_drawing_from_toolbox(h: &mut AppHarness, id: &str) -> drawings::DrawingTool {
+pub(super) fn arm_drawing_from_toolbox(
+    h: &mut AppHarness,
+    id: &str,
+) -> quantick_drawings::DrawingTool {
     let drawing = drawing_tool(id);
     let tool = Tool::Drawing(drawing);
     let rail = |h: &AppHarness, tool| h.state().surfaces.toolrail.button_rect(tool);
@@ -33,7 +41,7 @@ pub(super) fn arm_drawing_from_toolbox(h: &mut AppHarness, id: &str) -> drawings
         let family = drawing
             .family()
             .expect("only family members lack a direct slot");
-        let slot = drawings::DRAWING_TOOLS
+        let slot = quantick_drawings::DRAWING_TOOLS
             .into_iter()
             .filter(|candidate| {
                 candidate
@@ -59,7 +67,7 @@ pub(super) fn arm_drawing_from_toolbox(h: &mut AppHarness, id: &str) -> drawings
 /// Count the line segments painted in the drawing colour — how many
 /// strokes of *this* object are on screen, across every pane.
 pub(super) fn drawing_strokes(output: &egui::FullOutput) -> usize {
-    let color = crate::drawings::to_color32(crate::drawings::DEFAULT_DRAWING_COLOR);
+    let color = crate::drawings::to_color32(quantick_drawings::DEFAULT_DRAWING_COLOR);
     output
         .shapes
         .iter()
@@ -71,28 +79,6 @@ pub(super) fn drawing_strokes(output: &egui::FullOutput) -> usize {
             _ => false,
         })
         .count()
-}
-
-/// Twice the area of the triangle the three anchors make, in chart space.
-/// Zero exactly when they are collinear — which for a channel means a
-/// corridor of no width, and for a triangle no triangle.
-pub(super) fn anchor_cross(points: &[drawings::ChartPoint]) -> f64 {
-    let [a, b, c] = points else {
-        panic!("a three-anchor object, got {}", points.len());
-    };
-    (f64::from(b.bar) - f64::from(a.bar)) * (c.price - a.price)
-        - (f64::from(c.bar) - f64::from(a.bar)) * (b.price - a.price)
-}
-
-/// The price the trend line holds at `bar` — the height the width anchor
-/// is measured above or below.
-pub(super) fn trend_price_at(points: &[drawings::ChartPoint], bar: f32) -> f64 {
-    let (a, b) = (&points[0], &points[1]);
-    let span = f64::from(b.bar - a.bar);
-    if span.abs() < 1e-9 {
-        return a.price;
-    }
-    a.price + (b.price - a.price) * f64::from(bar - a.bar) / span
 }
 
 /// A tab split in two, with one shared horizontal line drawn on the flow
@@ -155,11 +141,11 @@ pub(super) fn split_with_a_shared_line(
         .expect("a closed bar has a time");
     app.active_tab_mut().flow_pane.drawings.place_with(
         drawing_tool("horizontal-line"),
-        &drawings::DrawingBand::Price,
-        drawings::ChartPoint::at_time(slot as f32 + 0.5, price, Some(time)),
+        &quantick_drawings::DrawingBand::Price,
+        quantick_drawings::ChartPoint::at_time(slot as f32 + 0.5, price, Some(time)),
         |tool| {
-            drawings::NewDrawing::explicit(
-                drawings::DrawingStyle::default(),
+            quantick_drawings::NewDrawing::explicit(
+                quantick_drawings::DrawingStyle::default(),
                 tool.default_payload(),
             )
         },
@@ -202,10 +188,10 @@ pub(super) fn canvas_point_clear_of_inspector(h: &mut AppHarness, y: f32) -> egu
 /// A chrome section that says nothing except where the popup was parked —
 /// every other field at what a fresh cockpit has, so a test that restores
 /// one is testing the position and not the dock.
-pub(super) fn chrome_with_popup_at(position: Option<[f32; 2]>) -> ui_state::SavedChrome {
-    ui_state::SavedChrome {
+pub(super) fn chrome_with_popup_at(position: Option<[f32; 2]>) -> SavedChrome {
+    SavedChrome {
         inspector_position: position,
-        ..ui_state::SavedChrome::new(0, true, true, ui_state::SavedRailDock::Left, false)
+        ..SavedChrome::new(0, true, true, SavedRailDock::Left, false)
     }
 }
 
@@ -246,13 +232,13 @@ pub(super) fn place_drawing(h: &mut AppHarness, id: &str, anchors: &[egui::Pos2]
 }
 
 /// A tool the tests can star without caring which one it is.
-pub(super) fn starrable_tool() -> crate::drawings::DrawingTool {
-    crate::drawings::DrawingTool::by_id("measure").expect("a registered drawing tool")
+pub(super) fn starrable_tool() -> quantick_drawings::DrawingTool {
+    quantick_drawings::DrawingTool::by_id("measure").expect("a registered drawing tool")
 }
 
 /// A level for the layout tests: one anchor, in market time, on the pane.
 pub(super) fn place_level(app: &mut QuantickApp, side: PaneSide, price: f64) {
-    let tool = crate::drawings::DrawingTool::by_id("horizontal-line").expect("the tool");
+    let tool = quantick_drawings::DrawingTool::by_id("horizontal-line").expect("the tool");
     let time = app
         .active_tab()
         .pane(side)
@@ -260,7 +246,7 @@ pub(super) fn place_level(app: &mut QuantickApp, side: PaneSide, price: f64) {
         .expect("bars to anchor on");
     let placed = app.active_tab_mut().pane_mut(side).drawings.place(
         tool,
-        crate::drawings::ChartPoint::at_time(0.5, price, Some(time)),
+        quantick_drawings::ChartPoint::at_time(0.5, price, Some(time)),
     );
     assert!(placed, "a horizontal line places on one anchor");
 }
@@ -290,9 +276,9 @@ pub(super) fn drawings_on(app: &QuantickApp, side: PaneSide) -> Vec<f64> {
 /// switched off — the state the trader reported the jagged profile from,
 /// and the one where nothing but the profile itself wants the ladders.
 pub(super) fn place_range_profile_with_the_layer_off(app: &mut QuantickApp) {
-    let frvp = crate::drawings::DRAWING_TOOLS
+    let frvp = quantick_drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .expect("frvp is registered");
     let pane = app.active_tab_mut().pane_mut(PaneSide::Flow);
     pane.set_layer_visible(
@@ -303,11 +289,11 @@ pub(super) fn place_range_profile_with_the_layer_off(app: &mut QuantickApp) {
     assert!(
         !pane
             .drawings
-            .place(frvp, crate::drawings::ChartPoint::at(1.0, 100.0))
+            .place(frvp, quantick_drawings::ChartPoint::at(1.0, 100.0))
     );
     assert!(
         pane.drawings
-            .place(frvp, crate::drawings::ChartPoint::at(20.0, 105.0))
+            .place(frvp, quantick_drawings::ChartPoint::at(20.0, 105.0))
     );
 }
 
@@ -319,7 +305,7 @@ pub(super) fn folded_profile_group(app: &QuantickApp) -> Decimal {
     app.active_tab().pane(PaneSide::Flow).drawings.items()[0]
         .payload
         .as_any()
-        .downcast_ref::<crate::drawings::FrvpPayload>()
+        .downcast_ref::<quantick_drawings::FrvpPayload>()
         .expect("frvp payload")
         .cache
         .as_ref()
@@ -353,23 +339,4 @@ pub(super) fn anchor_at_slot(app: &QuantickApp, slot: usize) -> serde_json::Valu
         "time_unix_ms": time,
         "price": format!("{price}"),
     })
-}
-
-/// Say that these objects were placed by an assistant, as the gateway's
-/// own actor does when an agent calls the same action. Named by id, so a
-/// test can never accidentally relabel the trader's own drawing.
-pub(super) fn stamp_agent_author(app: &mut QuantickApp, ids: &[u64]) {
-    let pane = app.active_tab_mut().drawing_pane_mut();
-    let count = pane.drawings.items().len();
-    for index in 0..count {
-        if ids.contains(&pane.drawings.items()[index].id.0) {
-            pane.drawings.set_author_at(
-                index,
-                Some(quantick_drawings::DrawingAuthor {
-                    actor_kind: "agent".to_owned(),
-                    client_name: "quantick integration test".to_owned(),
-                }),
-            );
-        }
-    }
 }

@@ -122,7 +122,6 @@ impl DrainOwners for Owners {
             integrity: &mut self.integrity,
             quote: &mut self.quote,
             latest_trade_ms: &mut self.latest_trade_ms,
-            replay: None,
             stack: PaneStackMut {
                 flow: &mut self.flow,
                 context: &mut self.context,
@@ -145,7 +144,7 @@ impl DrainOwners for Owners {
     }
     fn live_trade(&mut self, trade: &Trade, received_at_ms: i64) {
         self.flow
-            .ingest_live_trade_observed(trade, 0, &mut |_, _, _| {});
+            .ingest_live_trade_observed(trade, &mut |_, _, _, _| {});
         self.calls
             .push(Call::Live(trade.timestamp_ms, received_at_ms));
     }
@@ -590,4 +589,157 @@ fn continuity_and_refill_reports_reach_integrity_and_seams_but_not_the_tape() {
     assert_eq!(owners.integrity.missing_messages, 3);
     assert_eq!(owners.integrity.last_refill, Some(refill));
     assert_eq!(owners.flow.series.state.trades().len(), held, "no print");
+}
+
+/// The decimals a market is written in count every price the drain hears,
+/// history and candles included, and never go down; a configured tick or the
+/// venue's own decimals still come first.
+#[test]
+fn a_markets_decimals_count_backfilled_prints_and_candles() {
+    use quantick_engine::test_support::dec;
+    use quantick_sources::config::ProviderKind;
+    use quantick_stores::config::{FeedConfig, WidgetSetup};
+
+    use crate::tab_quote::market_decimals;
+
+    /// The name, the events, whether a floor is armed, the configured tick
+    /// and the decimals expected.
+    type Row = (
+        &'static str,
+        Vec<FeedEvent>,
+        bool,
+        Option<&'static str>,
+        u32,
+    );
+
+    let tape = |prices: &[&str]| -> Vec<Trade> {
+        let at = (1..).map(|second| FLOOR + second * 1_000);
+        let print = |(ms, price): (i64, &&str)| Trade {
+            price: dec(price),
+            ..trade(ms)
+        };
+        at.zip(prices).map(print).collect()
+    };
+    let candles = |[low, high]: [&str; 2]| FeedEvent::OhlcvHistory {
+        interval_ms: OHLCV_BASE_INTERVAL_MS,
+        bars: vec![quantick_engine::Bar {
+            low: dec(low),
+            high: dec(high),
+            ..candle(0)
+        }],
+        slice: OhlcvSlice::Last { complete: true },
+    };
+    let falling = || tape(&["5400.5", "5400.0"]);
+    let backfill = || FeedEvent::Backfilled(falling());
+    let opening = FeedEvent::OpeningPrepended {
+        trades: falling(),
+        remaining: None,
+    };
+    let later = [
+        backfill(),
+        candles(["5399", "5401"]),
+        FeedEvent::Refilled(tape(&["5400"])),
+    ];
+    let venue_says = || FeedEvent::PriceDecimals(2);
+    // Whether a resumed session is still behind the chart's floor.
+    let armed = true;
+    let rows: [Row; 10] = [
+        ("candles", vec![candles(["34.8", "36.1"])], false, None, 1),
+        ("small", vec![candles(["0.00001234", "1"])], false, None, 8),
+        ("backfill", vec![backfill()], false, None, 1),
+        (
+            "page",
+            vec![FeedEvent::HistoryPrepended(falling())],
+            false,
+            None,
+            1,
+        ),
+        ("opening", vec![opening], false, None, 1),
+        (
+            "refill",
+            vec![FeedEvent::Refilled(falling())],
+            false,
+            None,
+            1,
+        ),
+        (
+            "resumed",
+            vec![FeedEvent::LiveBatch(falling())],
+            armed,
+            None,
+            1,
+        ),
+        ("rounder later", later.into(), false, None, 1),
+        ("venue", vec![venue_says(), backfill()], false, None, 2),
+        ("tick", vec![venue_says(), backfill()], false, Some("5"), 0),
+    ];
+    for (row, events, armed, tick, decimals) in rows {
+        let mut feed = FeedConfig::new("feed", "Feed", ProviderKind::Hyperliquid, &["TEST"]);
+        let setup = WidgetSetup {
+            tick: tick.map(str::to_owned),
+            ..WidgetSetup::default()
+        };
+        feed.symbol_widgets.insert("TEST".to_owned(), setup);
+        let mut owners = Owners::holding(&[]);
+        if armed {
+            owners.seams.arm(Some(FLOOR));
+        }
+        owners.receive(events);
+        let written = market_decimals(Some(&feed), "TEST", &owners.quote);
+        assert_eq!(written, decimals, "{row}");
+    }
+}
+
+/// The gaps the seams remember reach the pane's chart, a marked one before
+/// the print after it, so the bars it cuts say a gap touches them.
+#[test]
+fn the_panes_chart_holds_the_gaps_the_seams_mark() {
+    use quantick_sources::feed_event::FeedContinuity;
+    let mut owners = Owners::holding(&charted());
+    let gap = FeedGap {
+        from_ms: FLOOR,
+        to_ms: FLOOR + 2_000,
+    };
+    let loss = FeedContinuity {
+        gap: Some(gap),
+        missing_messages: Some(1),
+        non_monotonic: false,
+    };
+    owners.receive([FeedEvent::Continuity(loss)]);
+    let held = |owners: &Owners| owners.flow.series.state.print_ranges().gaps().to_vec();
+    assert_eq!(held(&owners), [(FLOOR, FLOOR + 2_000)]);
+
+    let mut owners = Owners::holding(&charted());
+    owners.seams.arm(Some(FLOOR));
+    let fresh = FLOOR + MIN_MARKED_GAP_MS;
+    owners.receive([FeedEvent::Backfilled(prints(&[fresh]))]);
+    assert_eq!(held(&owners), [(FLOOR, fresh)]);
+    let last = owners.flow.series.state.bars().len().checked_sub(1);
+    let partial = owners.flow.series_read().partial_footprint_bar();
+    let touched = (last.map(|index| owners.flow.series_read().footprint_bar(index)))
+        .into_iter()
+        .chain(partial)
+        .any(|bar| bar.flow.gap == Some(true));
+    assert!(touched, "the bar the fresh print lands in reads the gap");
+}
+
+/// A plugin replays a backfill before its gaps: the bars already cut read
+/// the gap once it lands, on the minute chart that cut them.
+#[test]
+fn a_gap_that_lands_after_its_backfill_still_reaches_its_bars() {
+    use quantick_sources::feed_event::FeedContinuity;
+    let mut owners = Owners::holding(&[]);
+    let history = prints(&[1_000, 61_000, 121_000, 300_000, 361_000]);
+    let loss = FeedContinuity {
+        gap: Some(FeedGap {
+            from_ms: 121_000,
+            to_ms: 300_000,
+        }),
+        missing_messages: None,
+        non_monotonic: false,
+    };
+    owners.receive([FeedEvent::Backfilled(history), FeedEvent::Continuity(loss)]);
+    let bars = owners.context[0].series_read().closed_footprint_bars();
+    let gaps: Vec<_> = (bars.iter()).map(|bar| bar.flow.gap).collect();
+    assert_eq!(gaps, [Some(false), Some(false), Some(true), Some(false)]);
 }

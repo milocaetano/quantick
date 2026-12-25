@@ -96,7 +96,7 @@ pub fn draw(
     ctx.memory_mut(|memory| memory.set_focus_lock_filter(id.with("keys"), keep));
     let (frame, pointer) = (area.response.rect, ctx.input(|input| input.pointer.clone()));
     let away = |at: Pos2| !anchor.contains(at) && !frame.contains(at);
-    let outside = pointer.any_pressed() && pointer.interact_pos().is_some_and(away);
+    let outside = crate::popup::dismissed(ctx, area.response.layer_id, |at| !away(at));
     let pressed = ctx.input_mut(|input| {
         let shifted = |e: &_| matches!(e, egui::Event::Key { modifiers: m, .. } if m.shift);
         let shift = input.modifiers.shift || input.events.iter().any(shifted); // Shift+Z: redo.

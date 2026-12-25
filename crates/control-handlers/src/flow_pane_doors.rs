@@ -17,14 +17,14 @@ use crate::bubble_pane::{AssetSave, BubbleLook};
 use crate::bubble_preset::snapshot;
 use crate::orderflow::{BubblesStateSnapshot, FlowExecutionSnapshot, OrderflowEngine};
 use crate::owner_fault::OwnerFault;
-use crate::wire::bubble_preset::{ListInput, ListResult, page};
-use crate::wire::tape_view::TapeViewSnapshot;
+use quantick_control_wire::bubble_preset::{ListInput, ListResult, page};
+use quantick_control_wire::tape_view::TapeViewSnapshot;
 
 /// Snapshot only published tape state; capturing never wakes the worker.
 fn bubbles<T: WorkerThreads>(pane: &OrderflowPane<T>) -> BubblesStateSnapshot {
     snapshot(
         pane.cached_config(),
-        pane.cached_health().floored_quantity,
+        pane.published().health.floored_quantity,
         pane.dot_scale(),
         &pane.recorded_opening_bursts(),
         pane.look(),
@@ -32,13 +32,8 @@ fn bubbles<T: WorkerThreads>(pane: &OrderflowPane<T>) -> BubblesStateSnapshot {
 }
 
 impl<T: WorkerThreads> BubbleLook<Theme> for OrderflowPane<T> {
-    fn wear_preset(
-        &mut self,
-        name: &str,
-        spheres: bool,
-        theme: &Theme,
-    ) -> Result<bool, OwnerFault> {
-        (self.apply_named_preset_with(name, spheres, theme))
+    fn wear_preset(&mut self, name: &str, theme: &Theme) -> Result<bool, OwnerFault> {
+        (self.apply_named_preset_with(name, theme))
             .map_err(|error| OwnerFault::new(error.to_string()))
     }
     fn restore_factory_look(&mut self) -> bool {
@@ -93,7 +88,7 @@ impl<T: WorkerThreads> OrderflowEngine for OrderflowPane<T> {
         )
     }
     fn health(&self) -> &OrderflowHealth {
-        self.cached_health()
+        &self.published().health
     }
     fn live_end_ms(&self) -> Option<i64> {
         self.cached_live_end_ms()

@@ -13,23 +13,24 @@
 //! trader is looking at, through [`MarkTab`]; the resolved target, the note
 //! and the journal line are decided here.
 
-pub use crate::wire::attention::*;
+pub use quantick_control_wire::attention::*;
 
-use crate::call::parse;
-use crate::wire::interaction::CursorSnapshot;
+use crate::call::{Call, CallCx, CallSpec, Resolved, dock_resolved};
 use quantick_control::{
+    envelope::ActorKind,
     error::ControlError,
     limits::CONTROL_REASON_MAX_BYTES,
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
-    schema::generated_schema,
-    wire::{ActorContext, ActorKind, WireU64},
+    wire::WireU64,
 };
-use quantick_control_host::authority::{DURABLE, Posture, Spec, spec_descriptor};
+use quantick_control_host::authority::{DURABLE, Posture, Spec};
 use quantick_control_host::journal::{EventActor, NewEvent};
+use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::interaction::CursorSnapshot;
 use quantick_stores::config::AppConfig;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::{JournalAccess, OpenTabs};
 use quantick_control_host::actions::ActionRegistry;
@@ -151,99 +152,100 @@ pub const MARK: Spec = Spec {
     },
     pagination: None,
 };
-/// A mark's resolver: what is under the pointer *now* becomes part of the
-/// input, so the trace line and a replay of it name the same bar.
-fn resolve_mark<P: OpenTabs<Tab: MarkTab> + ?Sized>(
-    app: &P,
-    _actor: &ActorContext,
-    input: Value,
-) -> Result<Value, ControlError> {
-    let input: MarkInput = parse(&input)?;
-    let (target, target_source) = match input.target {
-        Some(target) => (target, MarkTargetSource::Supplied),
-        None => (active_cursor(app)?, MarkTargetSource::Pointer),
-    };
-    serde_json::to_value(MarkCanonicalInput {
-        note: input.note,
-        target,
-        target_source,
-    })
-    .map_err(|error| ControlError::invalid_request(format!("mark input: {error}")))
+/// `attention.mark.create`, over [`MarkCanonicalInput`]: what is under the
+/// pointer *now* becomes part of the input, so the trace line and a replay
+/// of it name the same bar. One path for the hotkey, the hook, the tests, a
+/// replayed trace entry and any authorized agent.
+pub struct CreateMark;
+
+/// The mark the trader's own hand takes: `note`, on what is under the pointer.
+#[must_use]
+pub fn by_hand(note: Option<String>) -> Invoke {
+    let input = MarkInput { note, target: None };
+    Invoke::new(CommandId::new(MARK_CAPABILITY_ID), &input)
 }
 
-/// The mark handler: append the event for the resolved target. One path for
-/// the hotkey, the hook, the tests, a replayed trace entry and any authorized
-/// agent.
-pub fn create_mark<P: ?Sized, A: JournalAccess>(
-    _app: &mut P,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: MarkCanonicalInput = parse(input)?;
-    if input
-        .note
-        .as_ref()
-        .is_some_and(|note| note.len() > CONTROL_REASON_MAX_BYTES)
-    {
-        return Err(ControlError::invalid_request(format!(
-            "a mark note is at most {CONTROL_REASON_MAX_BYTES} bytes"
-        )));
+impl<P: OpenTabs<Tab: MarkTab> + ?Sized> Resolved<P> for CreateMark {
+    type Asked = MarkInput;
+
+    fn resolve(input: MarkInput, app: &P) -> Result<MarkCanonicalInput, ControlError> {
+        let (target, target_source) = match input.target {
+            Some(target) => (target, MarkTargetSource::Supplied),
+            None => (active_cursor(app)?, MarkTargetSource::Pointer),
+        };
+        Ok(MarkCanonicalInput {
+            note: input.note,
+            target,
+            target_source,
+        })
     }
-    let target = input.target;
-    // A rerun says how *this* mark arrived: from the trace, not from a
-    // pointer that was somewhere else. What the original run resolved stays
-    // in the trace line.
-    let target_source = if actor.actor_kind == ActorKind::Automation {
-        MarkTargetSource::Replayed
-    } else {
-        input.target_source
+}
+
+impl<P: ?Sized> Call<P> for CreateMark {
+    type Input = MarkCanonicalInput;
+    type Answer = MarkResult;
+    /// The mark journals its own event: the answer quotes its sequence.
+    const SPEC: CallSpec = CallSpec::traced(MARK);
+
+    fn run<A: JournalAccess>(
+        input: MarkCanonicalInput,
+        _app: &mut P,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<MarkResult, ControlError> {
+        if input
+            .note
+            .as_ref()
+            .is_some_and(|note| note.len() > CONTROL_REASON_MAX_BYTES)
+        {
+            return Err(ControlError::invalid_request(format!(
+                "a mark note is at most {CONTROL_REASON_MAX_BYTES} bytes"
+            )));
+        }
+        let target = input.target;
+        // A rerun says how *this* mark arrived: from the trace, not from a
+        // pointer that was somewhere else. What the original run resolved stays
+        // in the trace line.
+        let target_source = if cx.actor.actor_kind == ActorKind::Automation {
+            MarkTargetSource::Replayed
+        } else {
+            input.target_source
+        }
+        .as_str();
+        let event_actor = EventActor::from(cx.actor);
+        let payload = json!({
+            "target": target,
+            "target_source": target_source,
+            "note": input.note,
+            "actor": event_actor,
+        });
+        let event = NewEvent::by(ATTENTION_MODULE_ID, MARK_EVENT_KIND, cx.actor, payload);
+        Ok(MarkResult {
+            sequence: cx.access.record_event(event),
+            target,
+            target_source: target_source.to_owned(),
+            note: input.note,
+            actor: event_actor,
+        })
     }
-    .as_str();
-    let event_actor = EventActor::from(actor);
-    let payload = json!({
-        "target": target,
-        "target_source": target_source,
-        "note": input.note,
-        "actor": event_actor,
-    });
-    let sequence = access.record_event(NewEvent::by(
-        ATTENTION_MODULE_ID,
-        MARK_EVENT_KIND,
-        actor,
-        payload,
-    ));
-    let result = MarkResult {
-        sequence,
-        target,
-        target_source: target_source.to_owned(),
-        note: input.note,
-        actor: event_actor,
-    };
-    serde_json::to_value(result)
-        .map_err(|error| ControlError::invalid_request(format!("mark result: {error}")))
 }
 
 /// Dock the mark: resolved against the pointer at call time, recorded in
 /// the control trace with its target settled.
+///
+/// # Errors
+/// A capability already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: OpenTabs<Tab: MarkTab> + ?Sized,
     A: JournalAccess,
 {
-    registry.register_resolved(
-        spec_descriptor::<MarkInput, MarkResult>(&MARK),
-        create_mark::<H, A>,
-        resolve_mark::<H>,
-        generated_schema::<MarkCanonicalInput>(),
-    )
+    dock_resolved::<CreateMark, H, A>(registry)
 }
 
 use quantick_operability::{Mapping, Source, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "attention.mark.create",
     title: "Take a mark of what is under the pointer",
-    reach: "Ctrl+M",
     keys: &[(Source::Hotkey, "MARK_SHORTCUT")],
     mapping: Mapping::Capabilities(&["attention.mark.create"]),
 }];

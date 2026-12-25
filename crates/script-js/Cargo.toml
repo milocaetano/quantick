@@ -1,0 +1,18 @@
+[package]
+name = "quantick-script-js"
+description = "The JavaScript engine behind the ScriptRuntime port: QuickJS-NG, sandboxed, fuelled and memory-capped"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The port this crate implements.
+quantick-indicators = { path = "../indicators" }
+# What finds the sources that would make a promise.
+quantick-script-lint = { path = "../script-lint" }
+rquickjs = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

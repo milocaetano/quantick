@@ -4,6 +4,7 @@
 //! here, once, and graded headless; the painter only reads it.
 
 use crate::Token;
+use crate::color::{self, PremultipliedRgba};
 use crate::contrast::ACTIVE_TINT_ALPHA;
 
 /// Light's Save tint: 0.16 of the accent, as designer B's `--tint`.
@@ -95,11 +96,9 @@ impl RowTint {
 /// over the ground the theme paints.
 #[must_use]
 pub fn mix(ground: [u8; 3], colour: [u8; 3], share: f32) -> [u8; 3] {
-    let at = |at: usize| {
-        let (from, to) = (f32::from(ground[at]), f32::from(colour[at]));
-        (from + (to - from) * share).round().clamp(0.0, 255.0) as u8
-    };
-    [at(0), at(1), at(2)]
+    let opaque = |[r, g, b]: [u8; 3]| PremultipliedRgba::from_rgb(r, g, b);
+    let [r, g, b, _] = color::mix(opaque(ground), opaque(colour), share).to_array();
+    [r, g, b]
 }
 
 /// A workspace row's fill: `toward`'s colour and share over `ground` as

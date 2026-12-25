@@ -1,22 +1,23 @@
 //! Appearance decisions and errors over a headless store port.
-use crate::call::{answer, parse};
-use crate::lend::lent_host;
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::{Family, Lend};
 use crate::tabs::OpenTabs;
-use crate::wire::appearance::{
-    APPEARANCE, AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID,
-};
 use quantick_control::{
     error::ControlError,
     id::{ModuleId, SnapshotScopeId},
     registry::{ModuleDescriptor, RegistryError},
-    wire::{ActorContext, WireU64},
+    wire::WireU64,
 };
-use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
+use quantick_control_host::projection::ProjectionRegistryError;
 use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegistry};
+use quantick_control_wire::appearance::{
+    APPEARANCE, AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID,
+};
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_operability::{Mapping, Source, UiBehaviour};
-use quantick_stores::appearance::{AppearanceError, AppearanceStore};
-use serde_json::{Value, json};
+use quantick_stores::appearance::{AppearanceError, AppearanceStore, Builtin};
+use serde_json::json;
 
 /// The appearance owner, lent for one call.
 pub trait AppearancePort {
@@ -31,21 +32,37 @@ pub trait AppearanceRead {
     fn appearance_store(&self) -> &AppearanceStore;
 }
 
-lent_host! {
-    /// The door to the window's [`AppearancePort`].
-    pub trait AppearanceHost {
-        fn appearance(&mut self) -> Box<dyn AppearancePort + '_>;
-    }
-    impl From;
+/// The appearance family: every call borrows the window's [`AppearancePort`].
+pub struct Appearance;
+
+impl Family for Appearance {
+    type Lent<'a> = Box<dyn AppearancePort + 'a>;
 }
 
-pub fn register_actions<H: AppearanceHost + ?Sized, A>(
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: AppearancePort + 'a> From<T> for Box<dyn AppearancePort + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
+}
+
+/// The call that applies `choice` and keeps it, as the trader's hand.
+#[must_use]
+pub fn by_hand(choice: Builtin) -> Invoke {
+    let input = ApplyInput {
+        source: None,
+        builtin: Some(choice.key().to_owned()),
+        persist: true,
+    };
+    Invoke::new(CommandId::new(APPEARANCE.id), &input)
+}
+
+/// # Errors
+/// A capability is already docked.
+pub fn register_actions<H: Lend<Appearance> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(
-        spec_descriptor::<ApplyInput, ApplyResult>(&APPEARANCE),
-        apply,
-    )
+    dock_call::<ApplyInput, H, A>(registry)
 }
 pub fn register<H: OpenTabs<Workspace: AppearanceRead> + ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
@@ -61,17 +78,11 @@ pub fn register<H: OpenTabs<Workspace: AppearanceRead> + ?Sized + 'static>(
     )?;
     registry.register_scope(crate::ids::registry_id(SnapshotScopeId::new(SCOPE_ID))?, module, 1,
         "Appearance state", "Bounded active TOML, paint revision, source and last-known persistence status; no filesystem paths.",
-        &["observe", "observe.workspace"], project::<H>)
+        &["observe", "observe.workspace"], |host, _| snapshot(host))
 }
 fn revision<H: OpenTabs<Workspace: AppearanceRead> + ?Sized>(host: &H) -> (u64, bool) {
     let store = host.workspace_reads().appearance_store();
     (store.inspection_revision(), store.writes_enabled())
-}
-fn project<H: OpenTabs<Workspace: AppearanceRead> + ?Sized>(
-    host: &H,
-    _: CaptureContext,
-) -> AppearanceSnapshot {
-    snapshot(host)
 }
 pub fn snapshot<H: OpenTabs<Workspace: AppearanceRead> + ?Sized>(host: &H) -> AppearanceSnapshot {
     state(host.workspace_reads().appearance_store())
@@ -90,32 +101,36 @@ fn state(store: &AppearanceStore) -> AppearanceSnapshot {
         load_failed: store.load_failed(),
     }
 }
-fn apply<H: AppearanceHost + ?Sized, A>(
-    host: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let input: ApplyInput = parse(value)?;
-    let mut owner = host.appearance();
-    let before = owner.appearance_store().revision();
-    apply_input(&mut *owner, input)?;
-    owner.publish_appearance();
-    answer(&ApplyResult {
-        changed: owner.appearance_store().revision() != before,
-        state: state(owner.appearance_store()),
-    })
+impl<H: Lend<Appearance> + ?Sized> Call<H> for ApplyInput {
+    type Input = Self;
+    type Answer = ApplyResult;
+    const SPEC: CallSpec = CallSpec::untraced(APPEARANCE);
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<ApplyResult, ControlError> {
+        let mut owner = host.lend();
+        let before = owner.appearance_store().revision();
+        apply_input(&mut *owner, input, cx.by_hand())?;
+        owner.publish_appearance();
+        Ok(ApplyResult {
+            changed: owner.appearance_store().revision() != before,
+            state: state(owner.appearance_store()),
+        })
+    }
 }
-pub fn apply_input<P: AppearancePort + ?Sized>(
+fn apply_input<P: AppearancePort + ?Sized>(
     host: &mut P,
     input: ApplyInput,
+    by_hand: bool,
 ) -> Result<(), ControlError> {
     match (input.source, input.builtin) {
         (Some(source), None) => host
             .appearance_store_mut()
             .apply_candidate(&source, input.persist),
         (None, Some(key)) => {
-            let builtin = quantick_stores::appearance::Builtin::parse(&key)
+            let builtin = Builtin::parse(&key)
                 .ok_or_else(|| ControlError::invalid_request("builtin must be dark or light"))?;
             host.appearance_store_mut()
                 .apply_builtin(builtin, input.persist)
@@ -126,10 +141,13 @@ pub fn apply_input<P: AppearancePort + ?Sized>(
             ));
         }
     }
-    .map_err(refusal)?;
+    .map_err(|error| refusal(error, by_hand))?;
     Ok(())
 }
-fn refusal(error: AppearanceError) -> ControlError {
+/// The trader's own hand reads the store's own words; a connection reads which
+/// kind of write failed.
+fn refusal(error: AppearanceError, by_hand: bool) -> ControlError {
+    let words = by_hand.then(|| error.to_string());
     let (code, field, message) = match error {
         AppearanceError::Invalid(error) => ("invalid_theme", error.field, error.message),
         AppearanceError::Io(error) => (
@@ -141,7 +159,7 @@ fn refusal(error: AppearanceError) -> ControlError {
             ),
         ),
     };
-    let mut error = ControlError::invalid_request(message);
+    let mut error = ControlError::invalid_request(words.unwrap_or(message));
     error.context.details = Some(json!({"code": code, "field": field}));
     error
 }
@@ -149,7 +167,6 @@ fn refusal(error: AppearanceError) -> ControlError {
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "appearance.configuration",
     title: "Apply a complete appearance configuration",
-    reach: "⋮ › Settings › Display › Theme › Dark/Light; versioned TOML or builtin choice through the local control plane",
     keys: &[(Source::MenuEntry, "Theme")],
     mapping: Mapping::Capabilities(&["appearance.apply"]),
 }];

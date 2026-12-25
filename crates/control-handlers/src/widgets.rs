@@ -8,36 +8,35 @@
 //! last print, the book's time or the body's size. The tape is copied once
 //! per change and shared by every pane that reads it.
 
-use crate::call::{answer, parse};
-use crate::lend::lent_host;
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::{Family, Lend};
 use crate::owner_fault::OwnerFault;
-use quantick_control_host::authority::{WIDGET_MODULE_ID, spec_descriptor};
+use quantick_control_host::authority::Spec;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use crate::wire::widget::{
-    MAX_READ_TEXTS, WIDGET_CHANGED_EVENT_KIND, WIDGET_CLOSE, WIDGET_OPEN, WIDGET_READ, WidgetChip,
-    WidgetInput, WidgetRead, WidgetState,
-};
+use quantick_chart::flow_words::widgets::big_trades::{BigTradesParams, big_trades};
+use quantick_chart::flow_words::widgets::depth::{DepthInput, build_depth};
 use quantick_chart::widgets::big_trades::{BigTradesLayout, NotionalUnit, big_trades_view};
 use quantick_chart::widgets::depth::{
     DEPTH_RESTING_BAR_SHARE, DEPTH_VOLUME_BAR_SHARE, depth_rows_per_side, depth_view,
 };
 use quantick_chart::widgets::scene::WidgetScene;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
-use quantick_control_host::journal::NewEvent;
+use quantick_control::{error::ControlError, registry::RegistryError};
+use quantick_control_wire::widget::{
+    MAX_READ_TEXTS, WIDGET_CHANGED_EVENT_KIND, WIDGET_CLOSE, WIDGET_OPEN, WIDGET_READ, WidgetChip,
+    WidgetInput, WidgetRead, WidgetState,
+};
 use quantick_engine::civil::TzOffset;
 use quantick_engine::trade_tape::TradeTape;
 use quantick_orderflow::engine::BookLadder;
 use quantick_orderflow::history::Aggression;
-use quantick_orderflow::widgets::big_trades::{BigTradesParams, big_trades};
-use quantick_orderflow::widgets::depth::{DepthInput, build_depth};
 use quantick_stores::config::{FeedCapabilities, NotionalKind, WidgetSetup};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
-use crate::notify::NotifyAccess;
-use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 
 /// The most recent prints a pane reads from the tape.
 pub const WIDGET_TAPE_PRINTS: usize = 20_000;
@@ -320,14 +319,11 @@ pub fn read(state: WidgetState, market: String, scene: &WidgetScene) -> WidgetRe
     }
 }
 
-lent_host! {
-    /// What the window lends the three capabilities.
-    pub trait WidgetHost {
-        /// The owner, borrowed for one call; `None` for a host without panes.
-        fn widgets(&mut self) -> Option<Box<dyn WidgetOwner + '_>> {
-            None
-        }
-    }
+/// The widget family: every call borrows the window's panes, when it has any.
+pub struct Widgets;
+
+impl Family for Widgets {
+    type Lent<'a> = Option<Box<dyn WidgetOwner + 'a>>;
 }
 
 /// The widget panes' owner: the panes beside the tab they paint for.
@@ -361,14 +357,12 @@ impl From<OwnerFault> for WidgetError {
 ///
 /// # Errors
 /// Why not, or a window that lends no panes.
-pub fn widget<H: WidgetHost + ?Sized>(
+pub fn widget<H: Lend<Widgets> + ?Sized>(
     app: &mut H,
     id: &str,
     open: Option<bool>,
 ) -> Result<WidgetRead, WidgetError> {
-    app.widgets()
-        .ok_or(WidgetError::Unavailable)?
-        .widget(id, open)
+    app.lend().ok_or(WidgetError::Unavailable)?.widget(id, open)
 }
 
 /// `spec` in `registry` by id, or the ids there are.
@@ -386,73 +380,91 @@ pub fn find<'a>(registry: &'a [WidgetSpec], id: &str) -> Result<&'a WidgetSpec, 
 }
 
 /// Dock the three capabilities; open and close stay out of a replay's trace.
-pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
-where
-    H: WidgetHost + ?Sized,
-    A: NotifyAccess,
-{
-    registry.register_outside_replay(
-        spec_descriptor::<WidgetInput, WidgetState>(&WIDGET_OPEN),
-        open,
-    )?;
-    registry.register_outside_replay(
-        spec_descriptor::<WidgetInput, WidgetState>(&WIDGET_CLOSE),
-        close,
-    )?;
-    registry.register(
-        spec_descriptor::<WidgetInput, WidgetRead>(&WIDGET_READ),
-        read_action,
-    )
+///
+/// # Errors
+/// A capability is already docked.
+pub fn register<H: Lend<Widgets> + ?Sized, A: JournalAccess>(
+    registry: &mut ActionRegistry<H, A>,
+) -> Result<(), RegistryError> {
+    dock_call::<Open, H, A>(registry)?;
+    dock_call::<Close, H, A>(registry)?;
+    dock_call::<Read, H, A>(registry)
 }
 
-fn open<H: WidgetHost + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    toggle(app, access, actor, input, true)
+/// The spec a pane toggle publishes: journaled as [`WIDGET_CHANGED_EVENT_KIND`]
+/// and never replayed.
+const fn toggle_spec(spec: Spec) -> CallSpec {
+    CallSpec {
+        spec,
+        event: Some(WIDGET_CHANGED_EVENT_KIND),
+        replay: ReplayTrace::Excluded,
+    }
 }
 
-fn close<H: WidgetHost + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    toggle(app, access, actor, input, false)
+/// The journal row of a toggle: the pane and whether it stands open.
+fn toggled(_: Value, answer: &Value) -> Value {
+    json!({"id": answer["id"], "open": answer["open"]})
 }
 
-fn toggle<H: WidgetHost + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
+/// `widget.open`: show one pane.
+pub struct Open;
+impl<H: Lend<Widgets> + ?Sized> Call<H> for Open {
+    type Input = WidgetInput;
+    type Answer = WidgetState;
+    const SPEC: CallSpec = toggle_spec(WIDGET_OPEN);
+    fn run<A: JournalAccess>(
+        input: WidgetInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<WidgetState, ControlError> {
+        toggle(host, &input, true)
+    }
+    fn entry(asked: Value, answer: &Value) -> Value {
+        toggled(asked, answer)
+    }
+}
+
+/// `widget.close`: hide one pane.
+pub struct Close;
+impl<H: Lend<Widgets> + ?Sized> Call<H> for Close {
+    type Input = WidgetInput;
+    type Answer = WidgetState;
+    const SPEC: CallSpec = toggle_spec(WIDGET_CLOSE);
+    fn run<A: JournalAccess>(
+        input: WidgetInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<WidgetState, ControlError> {
+        toggle(host, &input, false)
+    }
+    fn entry(asked: Value, answer: &Value) -> Value {
+        toggled(asked, answer)
+    }
+}
+
+fn toggle<H: Lend<Widgets> + ?Sized>(
+    host: &mut H,
+    input: &WidgetInput,
     open: bool,
-) -> Result<Value, ControlError> {
-    let input: WidgetInput = parse(input)?;
-    let state = widget(app, &input.id, Some(open))
+) -> Result<WidgetState, ControlError> {
+    Ok(widget(host, &input.id, Some(open))
         .map_err(crate::invalid)?
-        .state;
-    let payload = json!({"id": state.id, "open": state.open});
-    access.record_event(NewEvent::by(
-        WIDGET_MODULE_ID,
-        WIDGET_CHANGED_EVENT_KIND,
-        actor,
-        payload,
-    ));
-    answer(&state)
+        .state)
 }
 
-fn read_action<H: WidgetHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: WidgetInput = parse(input)?;
-    let read = widget(app, &input.id, None).map_err(crate::invalid)?;
-    answer(&read)
+/// `widget.read`: what one pane paints, as text.
+pub struct Read;
+impl<H: Lend<Widgets> + ?Sized> Call<H> for Read {
+    type Input = WidgetInput;
+    type Answer = WidgetRead;
+    const SPEC: CallSpec = CallSpec::traced(WIDGET_READ);
+    fn run<A: JournalAccess>(
+        input: WidgetInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<WidgetRead, ControlError> {
+        widget(host, &input.id, None).map_err(crate::invalid)
+    }
 }
 
 #[cfg(test)]

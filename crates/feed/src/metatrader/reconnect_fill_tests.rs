@@ -17,9 +17,10 @@ use tokio::net::TcpStream;
 use quantick_engine::{Bar, Side, TickBarBuilder, TimeBarBuilder, Trade, golden};
 
 use super::gap_fill::RefillLimits;
-use super::{spawn, spawn_holding};
-use crate::config::{MetaTraderSettings, Mt5SideSource};
-use crate::{FeedEvent, FeedHandle, FeedNotice};
+use super::{Input, Mt5Event, next_input, spawn, spawn_holding};
+use crate::FeedHandle;
+use quantick_sources::config::{MetaTraderSettings, Mt5SideSource};
+use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 
 const FIXTURE: &str = include_str!("../../fixtures/mt5_reconnect_gap.csv");
 
@@ -206,8 +207,8 @@ fn settings_on(port: u16) -> MetaTraderSettings {
 #[derive(Default)]
 struct Chart {
     tape: Vec<Trade>,
-    gaps: Vec<crate::FeedGap>,
-    reports: Vec<crate::config::TapeBackfill>,
+    gaps: Vec<quantick_sources::feed_event::FeedGap>,
+    reports: Vec<quantick_sources::config::TapeBackfill>,
     /// Prints that arrived on the history path rather than as live.
     refilled: usize,
 }
@@ -367,7 +368,7 @@ async fn a_session_lost_mid_refill_marks_the_part_it_did_not_reach() {
     let to_ms = prints[400].time_ms + OFFSET_MS;
     assert_eq!(
         chart.gaps,
-        [crate::FeedGap {
+        [quantick_sources::feed_event::FeedGap {
             from_ms: prints[199].time_ms + OFFSET_MS,
             to_ms
         }],
@@ -383,9 +384,9 @@ async fn a_session_lost_mid_refill_marks_the_part_it_did_not_reach() {
     let last = reports.last().expect("the refill reported");
     assert_eq!(
         last.state,
-        crate::config::BackfillState::Partial {
+        quantick_sources::config::BackfillState::Partial {
             unfilled_to_ms: to_ms,
-            stop: crate::config::BackfillStop::SessionLost
+            stop: quantick_sources::config::BackfillStop::SessionLost
         }
     );
     assert_eq!(last.received, 160);
@@ -407,7 +408,7 @@ async fn a_respawned_feed_told_where_the_chart_ends_refills_the_same_hole() {
         ..Chart::default()
     };
     let held: quantick_engine::trade_tape::TradeTape = chart.tape.iter().cloned().collect();
-    let seam = crate::ResumeSeam::of_tape(&held).expect("a held tape has a seam");
+    let seam = quantick_sources::seams::ResumeSeam::of_tape(&held).expect("a held tape has a seam");
     assert_eq!(seam.held_at_last, 2, "two of the three prints at 198..=200");
     feed.commands
         .send(crate::FeedCommand::ResumeAfter(seam))
@@ -464,7 +465,7 @@ async fn a_refill_the_bridge_stops_answering_lets_the_live_tape_go_and_marks_the
     let to_ms = prints[400].time_ms + OFFSET_MS;
     assert_eq!(
         chart.gaps,
-        [crate::FeedGap {
+        [quantick_sources::feed_event::FeedGap {
             from_ms: prints[199].time_ms + OFFSET_MS,
             to_ms
         }],
@@ -479,9 +480,9 @@ async fn a_refill_the_bridge_stops_answering_lets_the_live_tape_go_and_marks_the
     );
     assert_eq!(
         chart.reports.last().map(|report| report.state),
-        Some(crate::config::BackfillState::Partial {
+        Some(quantick_sources::config::BackfillState::Partial {
             unfilled_to_ms: to_ms,
-            stop: crate::config::BackfillStop::HeldTooLong
+            stop: quantick_sources::config::BackfillStop::HeldTooLong
         })
     );
     // The session lives on, and its tape is no longer held.
@@ -553,7 +554,7 @@ async fn a_refill_never_clears_a_notice_it_did_not_raise() {
     assert_eq!(chart.tape.len(), 561);
     assert_eq!(
         chart.reports.last().map(|report| report.state),
-        Some(crate::config::BackfillState::Filled)
+        Some(quantick_sources::config::BackfillState::Filled)
     );
     while let Ok(notice) = feed.notices.try_recv() {
         assert_ne!(notice, FeedNotice::Clear, "the attention must stay up");
@@ -596,7 +597,7 @@ async fn a_refill_still_receiving_pages_outlives_its_stall_limit() {
     );
     assert_eq!(
         chart.reports.last().map(|report| report.state),
-        Some(crate::config::BackfillState::Filled)
+        Some(quantick_sources::config::BackfillState::Filled)
     );
 }
 
@@ -646,21 +647,21 @@ async fn a_refill_is_cut_at_its_hard_limit_while_pages_still_arrive() {
         }
     }
 
-    let Some(crate::config::BackfillState::Partial {
+    let Some(quantick_sources::config::BackfillState::Partial {
         unfilled_to_ms,
         stop,
     }) = chart.reports.last().map(|report| report.state)
     else {
         panic!("the refill was not cut: {:?}", chart.reports.last());
     };
-    assert_eq!(stop, crate::config::BackfillStop::HeldTooLong);
+    assert_eq!(stop, quantick_sources::config::BackfillStop::HeldTooLong);
     assert!(
         unfilled_to_ms > expected[240].timestamp_ms,
         "cut while pages were still arriving, not after they stopped"
     );
     assert_eq!(
         chart.gaps,
-        [crate::FeedGap {
+        [quantick_sources::feed_event::FeedGap {
             from_ms: expected[199].timestamp_ms,
             to_ms: unfilled_to_ms
         }]
@@ -724,7 +725,7 @@ async fn a_respawned_feed_drops_the_live_replay_of_what_the_chart_holds() {
         ..Chart::default()
     };
     let held: quantick_engine::trade_tape::TradeTape = chart.tape.iter().cloned().collect();
-    let seam = crate::ResumeSeam::of_tape(&held).expect("a held tape has a seam");
+    let seam = quantick_sources::seams::ResumeSeam::of_tape(&held).expect("a held tape has a seam");
     feed.commands
         .send(crate::FeedCommand::ResumeAfter(seam))
         .await
@@ -740,4 +741,26 @@ async fn a_respawned_feed_drops_the_live_replay_of_what_the_chart_holds() {
         "every print once, in order ({} prints)",
         chart.tape.len()
     );
+}
+
+/// With both waiting, the command is read first, every time: the seam the
+/// tests above send has to be known before the session's prints are.
+#[tokio::test]
+async fn a_waiting_command_is_read_before_a_waiting_bridge_event() {
+    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel(1);
+    let (mt5_tx, mut mt5_rx) = tokio::sync::mpsc::channel(1);
+    for round in 0..64 {
+        mt5_tx
+            .send(Mt5Event::Settlement(None))
+            .await
+            .expect("room for the event");
+        cmd_tx
+            .send(crate::FeedCommand::LoadOlder { count: 1 })
+            .await
+            .expect("room for the command");
+        let first = next_input(&mut cmd_rx, &mut mt5_rx, None).await;
+        assert!(matches!(first, Input::Command(Some(_))), "round {round}");
+        let second = next_input(&mut cmd_rx, &mut mt5_rx, None).await;
+        assert!(matches!(second, Input::Event(Some(_))), "round {round}");
+    }
 }

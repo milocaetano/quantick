@@ -13,40 +13,45 @@
 //! clock that times each half.
 
 pub mod book_worker;
+mod cache_epoch;
+pub use capture::{CaptureConfig, CaptureSettings};
+pub use quantick_orderflow_core::{
+    bar_book, capture, flow_read, grouping, heat_profile, history, interaction, lane_window, scale,
+    tape_clock, timeline,
+};
 pub mod config;
 mod config_door;
 mod constants;
+pub mod duty_cycle;
 pub mod engine;
-pub mod grouping;
-pub mod health_words;
-pub mod history;
-pub mod interaction;
+pub mod frame_stages;
+pub use heat_profile::{BandRanks, BandRanksError, HeatProfile};
+pub mod heat_ramp;
+pub mod kept_screen;
+mod mailbox;
+pub use heat_ramp::HeatRamp;
 pub mod pane_tape;
 pub mod projection;
-pub mod scale;
-pub mod tape_clock;
+pub mod rebuild_cause;
 pub mod tape_view;
-pub mod timeline;
-pub mod widgets;
 
 // This facade is intentionally wider than the first UI integration. Keeping
 // the public DTOs here gives later renderers one stable import surface.
 #[allow(unused_imports)]
 pub use config::{
     BubbleDisplayScale, BubbleRenderMode, BubbleScaleTarget, BubbleSizeReference, BubbleStyle,
-    ConsumptionMark, DEFAULT_BUBBLE_DISPLAY_SCALE, DEFAULT_VOLUME_DOT_FULL_QUANTITY,
-    DOT_TAPE_WINDOW_MS, DisplayGrouping, FoldRail, GOLDEN_ANGLE, HeatmapConfig, HeatmapTheme,
+    DEFAULT_BUBBLE_DISPLAY_SCALE, DEFAULT_VOLUME_DOT_FULL_QUANTITY, DOT_TAPE_WINDOW_MS,
+    DisplayGrouping, FoldRail, GOLDEN_ANGLE, HeatColours, HeatModel, HeatmapConfig, HeatmapTheme,
     INV_PHI, INV_PHI_2, INV_PHI_3, IntensityMode, LANE_FOLD_AT_PX, LANE_FOLD_HIT_PX,
-    LANE_FOLD_RAIL_PX, LANE_WINDOW_PRESETS_MS, LaneDividerDrag, LaneFold, LaneSide, LaneView,
-    LaneWindow, LiveLaneStyle, MAX_BUBBLE_DISPLAY_SCALE, MAX_BUBBLE_MAX_RADIUS,
-    MAX_BUBBLE_MIN_RADIUS, MAX_LIVE_LANE_RADIUS_SCALE, MAX_LIVE_LANE_SHARE,
-    MAX_LIVE_LANE_WINDOW_MS, MAX_LIVE_LANE_ZOOM, MIN_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_MAX_RADIUS,
-    MIN_LIVE_LANE_RADIUS_SCALE, MIN_LIVE_LANE_SHARE, MIN_LIVE_LANE_WINDOW_MS, MIN_LIVE_LANE_ZOOM,
-    MarketHold, OldTapeFold, TickBubbleStyle, TickLook, TickReferenceMode, TickTuning,
-    ViewportBubbleScale, VolumeDotStyle, admitted_bubble_display_scale, bubble_halo_padding,
-    bubble_impact_ring_padding, bubble_radius, format_window_ms, lane_lag_label, lane_time_ticks,
-    lane_window_label, lane_window_options, lane_window_pick, same_lane_window,
-    sane_bubble_display_scale, sane_volume_dot_full_quantity, side_offset_y,
+    LANE_WINDOW_PRESETS_MS, LaneDividerDrag, LaneFold, LaneSide, LaneView, LaneWindow,
+    LiveLaneStyle, MAX_BUBBLE_DISPLAY_SCALE, MAX_BUBBLE_MAX_RADIUS, MAX_BUBBLE_MIN_RADIUS,
+    MAX_LIVE_LANE_RADIUS_SCALE, MAX_LIVE_LANE_SHARE, MAX_LIVE_LANE_WINDOW_MS, MAX_LIVE_LANE_ZOOM,
+    MIN_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_MAX_RADIUS, MIN_LIVE_LANE_RADIUS_SCALE,
+    MIN_LIVE_LANE_SHARE, MIN_LIVE_LANE_WINDOW_MS, MIN_LIVE_LANE_ZOOM, MarketHold, OldTapeFold,
+    TickBubbleStyle, TickLook, TickReferenceMode, TickTuning, ViewportBubbleScale, VolumeDotStyle,
+    admitted_bubble_display_scale, bubble_halo_padding, bubble_radius, format_window_ms,
+    lane_lag_label, lane_time_ticks, lane_window_label, lane_window_options, lane_window_pick,
+    same_lane_window, sane_bubble_display_scale, sane_volume_dot_full_quantity, side_offset_y,
 };
 pub use config_door::ConfigDoor;
 #[allow(unused_imports)]
@@ -56,9 +61,11 @@ pub use grouping::{
 };
 #[allow(unused_imports)]
 pub use history::{
-    Aggression, AggressorSide, CoverageGap, CoverageSegment, GroupingReset, HistoryCounters,
-    HistoryError, HistoryStatus, LiquidityHistory, LiquidityRun, RestingSide, TapeAge,
+    Aggression, AggressorSide, BookEviction, CoverageGap, CoverageSegment, GroupingReset,
+    HistoryCounters, HistoryError, HistoryStatus, LiquidityRun, RestingSide, TapeAge,
 };
+/// The history the view keeps: the core history read from the view's config.
+pub type LiquidityHistory = history::LiquidityHistory<HeatmapConfig>;
 #[allow(unused_imports)]
 pub use interaction::{
     AggressionCluster, LiquidityEvent, cluster_aggressions, correlate_liquidity, generation_at,
@@ -81,13 +88,20 @@ pub use timeline::{BarTimeline, LiveEdge, TimelinePosition, reserved_span_ms};
 // feed link that books trade prints, so the two lags cannot diverge.
 pub use quantick_engine::feed_lag_ms;
 
+// The budget tests count heap work per thread.
+#[cfg(test)]
+#[global_allocator]
+static TEST_ALLOCATOR: quantick_engine::work_meter::Counting =
+    quantick_engine::work_meter::Counting;
+
+#[cfg(test)]
+mod heat_profile_view_tests;
+
+#[cfg(test)]
+mod history_view_tests;
+
 #[cfg(test)]
 mod pane_tape_tests;
 
 #[cfg(test)]
-mod tape_clock_tests;
-
-#[cfg(test)]
 mod tape_view_tests;
-
-pub mod status_appearance;

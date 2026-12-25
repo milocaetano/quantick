@@ -9,9 +9,7 @@
 mod adapter;
 pub(crate) use adapter::DrawingChromeExt;
 pub(crate) mod context_bar;
-// `demo` and `launch` are drawing-harness scenarios, gated inside their own
-// files (`#![cfg]`) so each file says what it is.
-pub(crate) mod demo;
+// `launch` is a drawing-harness scenario, gated inside its own file (`#![cfg]`).
 pub(crate) mod inline_editor;
 pub(crate) mod inspector;
 pub(crate) mod launch;
@@ -24,17 +22,47 @@ pub(crate) use quick_range::{QUICK_RANGE_HOOKS, QuickRangeLaunch};
 #[cfg(test)]
 pub(crate) use quick_range::Action as QuickRangeAction;
 pub(crate) use quick_range::{
-    ACTION_COUNT as QUICK_RANGE_ACTION_COUNT, ActionUi as QuickRangeActionUi,
-    Control as QuickRangeControl, Owner as QuickRangeOwner, QuickRange,
+    ACTION_COUNT as QUICK_RANGE_ACTION_COUNT, Control as QuickRangeControl,
+    Owner as QuickRangeOwner, QuickRange,
 };
 
 use eframe::egui;
 use quantick_ui_model::drawing_chrome::Intent;
 
-use crate::app::drawing_controller::ChromeFacts;
-use crate::drawings::{Drawing, Drawings, PresetContext, PresetHost};
-use crate::pane::PaneSide;
+use crate::drawings::{Drawing, Drawings};
 use crate::toolrail::{Tool, ToolboxDock};
+use quantick_chart_interaction::pane::PaneSide;
+use quantick_drawings::{PresetContext, PresetHost};
+
+/// Pane facts the drawing chrome reads while painting.
+#[derive(Default)]
+pub(crate) struct ChromeFacts {
+    /// The **stable id** of the tab on screen. An inline edit outlives a tab
+    /// switch and must not write into whatever now sits at its index.
+    pub tab: u64,
+    pub side: PaneSide,
+    pub pane_id: u64,
+    /// The drawing pane's chart rectangle, `None` before it has been laid out.
+    pub chart_area: Option<eframe::egui::Rect>,
+    /// The *focused* pane's rectangle, which is not always the one above: a
+    /// shared mark can be selected from the chart it is mirrored on. The
+    /// object manager opens beside the toolbox button that opened it, and that
+    /// button is on the focused pane.
+    pub focused_chart_area: Option<eframe::egui::Rect>,
+    /// Where the live lane begins. Every popup keeps clear of it: that strip
+    /// is where the price the trader is reading is being formed.
+    pub candles_right: Option<f32>,
+    /// Measured footprint of the stacked flow and indicator legends.
+    pub legends: Option<eframe::egui::Rect>,
+    /// The visible price range, which is what makes a coordinate drag move at
+    /// the same speed on a two-dollar symbol and a hundred-thousand one.
+    pub auto_range: Option<(f64, f64)>,
+    /// What the pane's Pointer gesture picked for the press in flight:
+    /// `Some(None)` is empty canvas, `None` a press the chart never saw.
+    pub press_pick: Option<Option<usize>>,
+    /// Text spacing on the selected object's band, from the pane's bands.
+    pub text_spacing: quantick_drawings::TextSpacing,
+}
 
 /// Initial position of the selected-drawing inspector, before
 /// [`inspector::placement`] has a size and a bbox to place it from.
@@ -208,12 +236,6 @@ impl std::ops::Deref for Chrome<'_> {
 }
 pub(crate) type DrawingChromeSurface = Owner;
 pub(crate) type Owner = super::Adapter<quantick_ui_model::drawing_chrome::Model, View>;
-pub(crate) fn borrow(owner: &mut Owner) -> Chrome<'_> {
-    Chrome {
-        session: Session::Host(&mut owner.model_state),
-        view: &mut owner.view,
-    }
-}
 impl Chrome<'_> {
     fn state(&self) -> &quantick_ui_model::drawing_chrome::State {
         self.session.state()
@@ -274,18 +296,8 @@ impl Chrome<'_> {
     }
     // ---- What the host reads --------------------------------------------
 
-    /// Whether anything here is on screen or about to be, so the host knows
-    /// whether the env slices only an open surface reads are worth building.
-    ///
-    /// The manager alone, because it is the only piece whose slice costs an
-    /// allocation and whose visibility does not follow the selection: the
-    /// rest read borrowed fields the host has in hand either way.
-    pub fn manager_open(&self) -> bool {
-        self.manager.open
-    }
-
-    /// The same answer with the tab and pane that make it unambiguous: an
-    /// index alone names a different object on every pane.
+    /// Where the inline editor is open, with the tab and pane that make it
+    /// unambiguous: an index alone names a different object on every pane.
     pub fn content_editing_target(&self) -> Option<(u64, PaneSide, usize)> {
         self.inline.target()
     }
@@ -313,16 +325,6 @@ impl Chrome<'_> {
     }
 
     /// Carry an open inspector across a selection the host is about to make.
-    ///
-    /// One method rather than the line copied into each hook, because the
-    /// omission is silent: the demo that forgets it produces a screenshot
-    /// that looks merely uninteresting, and that is how three of these hooks
-    /// came to disagree about it.
-    #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-    pub fn carry_across_selection(&mut self) {
-        self.emit(Intent::CarrySelection);
-    }
-
     /// The window's facts: a placed note wants the caret; Alerts owns the pointer.
     pub fn frame_facts(&mut self, text_edit: bool, surface_over: bool) {
         self.emit(Intent::FrameFacts {
@@ -377,7 +379,7 @@ impl Chrome<'_> {
     /// Both ordinary close and layout-swap shells use this same drawing operation.
     pub(crate) fn commit_inline_text(
         &mut self,
-        tabs: &mut crate::app::arrangement_host::ArrangementHost,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
     ) {
         if let Some(edit) = self.end_inline_text_edit()
             && let Some(tab) = tabs.by_id_mut(edit.tab)
@@ -390,7 +392,7 @@ impl Chrome<'_> {
     }
     pub(crate) fn sync_content_editing(
         &self,
-        tabs: &mut crate::app::arrangement_host::ArrangementHost,
+        tabs: &mut quantick_workspace::arrangement::Arrangement<crate::shell::Tab>,
     ) {
         let editing = self.content_editing_target();
         for (tab_id, tab) in tabs.iter_with_ids_mut() {
@@ -420,7 +422,11 @@ impl Chrome<'_> {
     /// because a `SidePanel` has to be declared *before* the central canvas —
     /// the canvas pays its width, and a panel declared after it would overlay
     /// the chart instead of docking beside it.
-    pub fn draw_pinned_panel(&mut self, ui: &mut egui::Ui, env: &DrawingEnv<'_>) -> DrawingChromeAsk {
+    pub fn draw_pinned_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        env: &DrawingEnv<'_>,
+    ) -> DrawingChromeAsk {
         let ask = inspector::draw_pinned(self, ui, env);
         self.emit(Intent::Ask(ask))
     }
@@ -599,7 +605,7 @@ fn gesture_settled(ctx: &egui::Context) -> bool {
 /// stops matching its field stops compiling.
 #[cfg(any(feature = "quick-range-harness", feature = "drawing-harness", test))]
 pub(crate) fn apply_launch_hooks(owner: &mut Owner) {
-    let mut chrome = borrow(owner);
+    let mut chrome = owner.edit();
     #[cfg(any(feature = "quick-range-harness", test))]
     chrome.quick_range().apply_launch();
     #[cfg(any(feature = "drawing-harness", test))]

@@ -10,7 +10,6 @@
 //! seeding the paper mark and never filling, the refill budget per frame and
 //! one arrival time per drain. Told the time, never reading it.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
@@ -43,8 +42,6 @@ pub struct DrainParts<'a, P, D> {
     pub quote: &'a mut VenueQuote,
     /// Market time of the newest print the chart holds.
     pub latest_trade_ms: &'a mut Option<i64>,
-    /// The file a replay plays, while one does; names the alarms' source.
-    pub replay: Option<&'a Path>,
     pub stack: PaneStackMut<'a, P>,
 }
 
@@ -137,6 +134,8 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
     // Venue candles landing before the first print meet it at the seam.
     let printless = oldest_print_ms(owners).is_none();
     while let Some(event) = owners.next_event() {
+        // A gap marked by the last event reaches the bars this one closes.
+        share_gaps(owners);
         match event {
             FeedEvent::Backfilled(trades) => {
                 owners.hydration_reset(DrainReset::Hydration);
@@ -149,7 +148,9 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
                     live |= ingest_resumed(owners, &trades);
                     continue;
                 }
-                owners.parts().core.history_trades += trades.len();
+                let DrainParts { core, quote, .. } = owners.parts();
+                core.history_trades += trades.len();
+                observe_prints(quote, &trades);
                 // History only seeds the simulator's mark — filling
                 // against the past would be look-ahead.
                 if let Some(last) = trades.last() {
@@ -257,14 +258,23 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
                 interval_ms,
                 bars,
                 slice,
-            } => owners.act(Act::CandleReply {
-                tab_id,
-                interval_ms,
-                bars,
-                slice,
-            }),
+            } => {
+                let quote = owners.parts().quote;
+                for bar in &bars {
+                    for price in [bar.open, bar.high, bar.low, bar.close] {
+                        quote.observe_price(price);
+                    }
+                }
+                owners.act(Act::CandleReply {
+                    tab_id,
+                    interval_ms,
+                    bars,
+                    slice,
+                });
+            }
         }
     }
+    share_gaps(owners);
     if printless
         && oldest_print_ms(owners).is_some()
         && owners.parts().core.session.holds_venue_candles()
@@ -323,9 +333,18 @@ fn defer_history<O: DrainOwners>(owners: &mut O, count: usize) -> bool {
     })
 }
 
+/// Count the decimals of prints that arrived as history; a live print's are
+/// counted where the feed state books it.
+fn observe_prints(quote: &mut VenueQuote, trades: &[Trade]) {
+    for trade in trades {
+        quote.observe_price(trade.price);
+    }
+}
+
 /// Hand older `trades` to every pane; refold the venue prefix at once unless
 /// a pane holds them for a rebuild.
 fn prepend_history<O: DrainOwners>(owners: &mut O, trades: Vec<Trade>, defer: bool) {
+    observe_prints(owners.parts().quote, &trades);
     let trades = Arc::new(trades);
     let mut pending = false;
     // Each pane cuts the older trades into its own bars, so each shifts its
@@ -358,7 +377,31 @@ fn prepend_history<O: DrainOwners>(owners: &mut O, trades: Vec<Trade>, defer: bo
 fn ingest_resumed<O: DrainOwners>(owners: &mut O, trades: &[Trade]) -> bool {
     let DrainParts { core, seams, .. } = owners.parts();
     let fresh = seams.resume(trades, &core.feed_id, &core.symbol);
+    share_gaps(owners);
     ingest_unheard(owners, fresh, true)
+}
+
+/// Hand every pane's chart the gaps the seams remember, so the bars it cuts
+/// for scripts say whether a gap touches them. A gap can arrive after the
+/// bars it touches, as a backfill's does, so a change replays the
+/// indicators; gaps change only at a reconnect or a loss.
+fn share_gaps<O: DrainOwners>(owners: &mut O) {
+    let DrainParts { seams, stack, .. } = owners.parts();
+    let gaps = || (seams.gaps().iter()).map(|gap| (gap.from_ms, gap.to_ms));
+    let whole_from = seams.whole_from_ms();
+    for pane in stack.panes_mut() {
+        let core = pane.core_mut();
+        let held = core.series.state.print_ranges();
+        if held.gaps().iter().copied().eq(gaps()) && held.whole_from_ms() == whole_from {
+            continue;
+        }
+        let noted: Vec<_> = gaps().collect();
+        core.series
+            .state
+            .print_ranges_mut()
+            .note_gaps(&noted, whole_from);
+        core.apply_series_effects([crate::series::SeriesEffect::ReplayIndicators]);
+    }
 }
 
 /// Prints made while nobody listened, a resumed window or a refilled hole:
@@ -372,27 +415,19 @@ fn ingest_unheard<O: DrainOwners>(owners: &mut O, trades: &[Trade], to_strategie
     let DrainParts {
         core,
         latest_trade_ms,
-        replay,
+        quote,
         stack,
         ..
     } = owners.parts();
+    observe_prints(quote, trades);
     core.history_trades += trades.len();
     *latest_trade_ms = Some(last.timestamp_ms);
-    let TabCore {
-        market,
-        alarm_labels,
-        active,
-        symbol,
-        ..
-    } = core;
-    let mut alarms = alarm_labels.on(TabCore::<O::Drawing>::alert_source(active, replay), symbol);
-    let strategies = &mut market.strategies;
+    let strategies = &mut core.market.strategies;
     for pane in stack.panes_mut() {
         let pane = pane.core_mut();
-        let tag = alarms.tag(*pane.series.state.spec());
         for trade in trades {
-            pane.ingest_live_trade_observed(trade, tag, &mut |pane, closed, slot| {
-                strategies.queue_closed(pane.id, &closed.bar, closed.poc, slot, to_strategies);
+            pane.ingest_live_trade_observed(trade, &mut |pane, bar, poc, slot| {
+                strategies.queue_closed(pane.id, bar, poc, slot, to_strategies);
             });
         }
     }

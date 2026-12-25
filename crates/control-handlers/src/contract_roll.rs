@@ -3,25 +3,24 @@
 //! A roll is a source switch that keeps the tab's marks: the same mutation as
 //! the selectors, after the drawings were copied to the contract they are
 //! about to be looked up under. The next contract is only ever the config's.
-use crate::call::parse;
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::feed_source::SourceSwitchRefusal;
-use crate::wire::contract_roll::{
-    CONTRACT_ROLL_EVENT_KIND, ContractRollInput, ContractRollResult, FROM_SYMBOL_PRECONDITION,
-    LIVE_SOURCE_PRECONDITION, NO_GESTURE_PRECONDITION, PAPER_FLAT_PRECONDITION,
-    ROLL_CONFIGURED_PRECONDITION, TARGET_OFFERED_PRECONDITION,
-};
-use crate::wire::recovery::RECOVERY_MODULE_ID;
 use crate::{
     market_tab::{
         MarketTab as _, MarketTabHost, feed_offers, market, next_contract, switch_market,
     },
-    notify::NotifyAccess,
     tabs::{tab_closed, tab_index},
 };
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{envelope::ActorContext, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::contract_roll::{
+    CONTRACT_ROLL, CONTRACT_ROLL_EVENT_KIND, ContractRollInput, ContractRollResult,
+    FROM_SYMBOL_PRECONDITION, LIVE_SOURCE_PRECONDITION, NO_GESTURE_PRECONDITION,
+    PAPER_FLAT_PRECONDITION, ROLL_CONFIGURED_PRECONDITION, TARGET_OFFERED_PRECONDITION,
+};
+use quantick_control_wire::recovery::RECOVERY_MODULE_ID;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
@@ -31,8 +30,8 @@ pub(crate) use error::UNAVAILABLE;
 mod unlisted;
 pub use unlisted::{
     AUTOMATIC_TRIGGER, AutoRoll, CAPABILITY_TRIGGER, PRESSED_TRIGGER, RollOffer, Settled,
-    notice_roll, refused_switch_toast, roll_from_notice, settle_auto_rolls, switch_failed_toast,
-    unlisted_roll, unlisted_toast, waiting_toast,
+    notice_roll, refused_switch_toast, roll_from_notice, settle_auto_rolls, unlisted_roll,
+    unlisted_toast, waiting_toast,
 };
 
 /// Why a tab cannot roll right now.
@@ -141,7 +140,8 @@ fn resolve<H: MarketTabHost + ?Sized>(
     if !feed_offers(host.config(), feed_id, Some(&next)) {
         return Err(RollRefusal::TargetNotOffered);
     }
-    if host.open_tab(index).is_some_and(|tab| tab.paper_open()) {
+    let tab = host.open_tab(index);
+    if tab.is_some_and(|tab| tab.paper_open() || tab.leave_block().is_some()) {
         return Err(RollRefusal::PaperNotFlat);
     }
     if host.drawing_gesture_on(feed_id, symbol, &next) {
@@ -197,24 +197,33 @@ pub fn offer<H: MarketTabHost + ?Sized>(host: &H) -> Option<(String, Option<&'st
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: MarketTabHost + ?Sized,
-    A: NotifyAccess,
+    A: JournalAccess,
 {
-    registry.register(
-        spec_descriptor::<
-            crate::wire::contract_roll::ContractRollInput,
-            crate::wire::contract_roll::ContractRollResult,
-        >(&crate::wire::contract_roll::CONTRACT_ROLL),
-        roll,
-    )
+    dock_call::<ContractRollInput, H, A>(registry)
 }
 
-fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
+/// `feed.contract.roll`: roll one tab to its next configured contract. It
+/// journals in `run`, as a retry that changed nothing journals nothing.
+impl<H: MarketTabHost + ?Sized> Call<H> for ContractRollInput {
+    type Input = Self;
+    type Answer = ContractRollResult;
+    const SPEC: CallSpec = CallSpec::traced(CONTRACT_ROLL);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<ContractRollResult, ControlError> {
+        roll(input, host, cx.access, cx.actor)
+    }
+}
+
+fn roll<H: MarketTabHost + ?Sized, A: JournalAccess>(
+    input: ContractRollInput,
     host: &mut H,
     access: &mut A,
     actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: ContractRollInput = parse(input)?;
+) -> Result<ContractRollResult, ControlError> {
     let index = tab_index(host, Some(input.tab_id))?;
     let current = market(host, index).ok_or_else(tab_closed)?;
     if current.replay {
@@ -238,7 +247,7 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
         }
         let carried =
             host.carry_market_drawings(&current.feed_id, &input.from_symbol, &current.symbol);
-        return crate::call::answer(&ContractRollResult {
+        return Ok(ContractRollResult {
             tab_id: input.tab_id,
             feed_id: current.feed_id,
             symbol: current.symbol,
@@ -259,25 +268,26 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
     {
         let payload = unlisted::roll_off(host, index, &current.symbol, &next, CAPABILITY_TRIGGER)
             .map_err(crate::invalid)?;
-        let result = payload["contract_roll"].clone();
+        let result = serde_json::from_value(payload["contract_roll"].clone())
+            .map_err(|error| crate::invalid(error.to_string()))?;
         journal(access, actor, payload);
         return Ok(result);
     }
     let carried = apply(host, index, &next).map_err(crate::invalid)?;
     let selected = market(host, index).ok_or_else(tab_closed)?;
-    let result = crate::call::answer(&ContractRollResult {
+    let result = ContractRollResult {
         tab_id: input.tab_id,
         feed_id: selected.feed_id,
         symbol: selected.symbol,
         from_symbol: input.from_symbol,
         changed: true,
         drawings_carried: carried as u64,
-    })?;
-    journal(access, actor, json!({ "contract_roll": result.clone() }));
+    };
+    journal(access, actor, json!({ "contract_roll": result }));
     Ok(result)
 }
 
-fn journal<A: NotifyAccess>(access: &mut A, actor: &ActorContext, payload: Value) {
+fn journal<A: JournalAccess>(access: &mut A, actor: &ActorContext, payload: Value) {
     access.record_event(NewEvent::by(
         RECOVERY_MODULE_ID,
         CONTRACT_ROLL_EVENT_KIND,
@@ -290,16 +300,7 @@ fn journal<A: NotifyAccess>(access: &mut A, actor: &ActorContext, payload: Value
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "tab.market.roll",
     title: "Roll the active tab to its next configured contract",
-    reach: "the toolbar's market button, then the roll row of the palette in switch mode; \
-                the feed notice popup's Roll button on a contract the venue no longer lists, \
-                and the same Roll beside the status word and on the empty chart",
-    keys: &[
-        (
-            Source::Authored,
-            "the roll row is drawn from the headless market list, not an action enum",
-        ),
-        (Source::NoticeAction, "Roll"),
-    ],
+    keys: &[(Source::NoticeAction, "Roll")],
     mapping: Mapping::Capabilities(&["feed.contract.roll"]),
 }];
 

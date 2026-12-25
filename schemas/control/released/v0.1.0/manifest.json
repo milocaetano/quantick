@@ -1,0 +1,2898 @@
+{
+  "source_tag": "v0.1.0",
+  "source_commit": "cf686b020e9b6d8c8897ef1e72dc7d866fde3b5c",
+  "source_repository": "https://github.com/milocaetano/quantick",
+  "documents": [
+    {
+      "file_name": "alerts-clear-history-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-clear-history-input-v1.schema.json",
+      "sha256": "sha256:35fb909c1c89bbf6b557ecdf67caf1c0d7b6fe9211151f907bb30ce931e6244e"
+    },
+    {
+      "file_name": "alerts-clear-history-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-clear-history-result-v1.schema.json",
+      "sha256": "sha256:049bcee951feaf0deb4236abdca3d0d36f0ea23d207f16d3bf674a0eb14a338c"
+    },
+    {
+      "file_name": "alerts-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-create-input-v1.schema.json",
+      "sha256": "sha256:33f5b544ab674ffe94b3c5886a9e0fb5db38c6eb43706a35633b739bb72eeca5"
+    },
+    {
+      "file_name": "alerts-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-create-result-v1.schema.json",
+      "sha256": "sha256:049bcee951feaf0deb4236abdca3d0d36f0ea23d207f16d3bf674a0eb14a338c"
+    },
+    {
+      "file_name": "alerts-delete-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-delete-input-v1.schema.json",
+      "sha256": "sha256:041292ebe3783c8d9396eb362a09c83c5e930999b2c6c045f4e9200bbc1a177b"
+    },
+    {
+      "file_name": "alerts-delete-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-delete-result-v1.schema.json",
+      "sha256": "sha256:049bcee951feaf0deb4236abdca3d0d36f0ea23d207f16d3bf674a0eb14a338c"
+    },
+    {
+      "file_name": "alerts-edit-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-edit-input-v1.schema.json",
+      "sha256": "sha256:610e016b77a0969197781960bee11c005cb2822153b258fb980d642565c926a9"
+    },
+    {
+      "file_name": "alerts-edit-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-edit-result-v1.schema.json",
+      "sha256": "sha256:049bcee951feaf0deb4236abdca3d0d36f0ea23d207f16d3bf674a0eb14a338c"
+    },
+    {
+      "file_name": "alerts-history-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-history-input-v1.schema.json",
+      "sha256": "sha256:f9b36e002d07457e9b7cabffe0b5c9755e71ba89b5d530d2eeed76d7502492d0"
+    },
+    {
+      "file_name": "alerts-history-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-history-result-v1.schema.json",
+      "sha256": "sha256:d49a1ed8719bda1df5fb04ff33225a96dcd07f747b802b0e92a488eb3bcafd0b"
+    },
+    {
+      "file_name": "alerts-list-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-list-input-v1.schema.json",
+      "sha256": "sha256:f9b36e002d07457e9b7cabffe0b5c9755e71ba89b5d530d2eeed76d7502492d0"
+    },
+    {
+      "file_name": "alerts-list-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-list-result-v1.schema.json",
+      "sha256": "sha256:3bf224af2e5995d42fd4550fdd1f8a271e80f1e1072865590483ec27460c1436"
+    },
+    {
+      "file_name": "alerts-open-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-open-input-v1.schema.json",
+      "sha256": "sha256:35fb909c1c89bbf6b557ecdf67caf1c0d7b6fe9211151f907bb30ce931e6244e"
+    },
+    {
+      "file_name": "alerts-open-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-open-result-v1.schema.json",
+      "sha256": "sha256:8c3d42bc1717eb991c940c3535f2a09a999603bf6343d1c3dd5a9881f0cbc68a"
+    },
+    {
+      "file_name": "alerts-pause-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-pause-input-v1.schema.json",
+      "sha256": "sha256:041292ebe3783c8d9396eb362a09c83c5e930999b2c6c045f4e9200bbc1a177b"
+    },
+    {
+      "file_name": "alerts-pause-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-pause-result-v1.schema.json",
+      "sha256": "sha256:049bcee951feaf0deb4236abdca3d0d36f0ea23d207f16d3bf674a0eb14a338c"
+    },
+    {
+      "file_name": "alerts-read-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-read-input-v1.schema.json",
+      "sha256": "sha256:ec812863e80f6b72d384910f0096ce28339341b08b18c86c1f86e81edeb2123d"
+    },
+    {
+      "file_name": "alerts-read-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-read-result-v1.schema.json",
+      "sha256": "sha256:5d0f83c89a24f202c200ab87404c40b1a0a456fdb7fbc2e6ace18de8d04cdc6f"
+    },
+    {
+      "file_name": "alerts-rearm-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-rearm-input-v1.schema.json",
+      "sha256": "sha256:041292ebe3783c8d9396eb362a09c83c5e930999b2c6c045f4e9200bbc1a177b"
+    },
+    {
+      "file_name": "alerts-rearm-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-rearm-result-v1.schema.json",
+      "sha256": "sha256:049bcee951feaf0deb4236abdca3d0d36f0ea23d207f16d3bf674a0eb14a338c"
+    },
+    {
+      "file_name": "alerts-resume-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-resume-input-v1.schema.json",
+      "sha256": "sha256:041292ebe3783c8d9396eb362a09c83c5e930999b2c6c045f4e9200bbc1a177b"
+    },
+    {
+      "file_name": "alerts-resume-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-resume-result-v1.schema.json",
+      "sha256": "sha256:049bcee951feaf0deb4236abdca3d0d36f0ea23d207f16d3bf674a0eb14a338c"
+    },
+    {
+      "file_name": "alerts-script-fired-event-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-script-fired-event-v1.schema.json",
+      "sha256": "sha256:6b2463d9c7c1db81cf1a8ec90b1913e6b93ed72a24520e4f01eb54a541d5aac7"
+    },
+    {
+      "file_name": "alerts-script-history-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-script-history-input-v1.schema.json",
+      "sha256": "sha256:c8a744e64d53eb296e6313156b920c990d2d606e34122491c5c92114c084b220"
+    },
+    {
+      "file_name": "alerts-script-history-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-script-history-result-v1.schema.json",
+      "sha256": "sha256:4857dd2ea4c6435a1cc1a9a5aca29799496cc95e59903a5ec02f2daeebd667d7"
+    },
+    {
+      "file_name": "alerts-target-resolve-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-target-resolve-result-v1.schema.json",
+      "sha256": "sha256:a5cee8972b1e0914dc9e925e13e827161d7fb3fd75f7d1ca29c73063625dbbef"
+    },
+    {
+      "file_name": "alerts-validate-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-validate-input-v1.schema.json",
+      "sha256": "sha256:33f5b544ab674ffe94b3c5886a9e0fb5db38c6eb43706a35633b739bb72eeca5"
+    },
+    {
+      "file_name": "alerts-validate-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/alerts-validate-result-v1.schema.json",
+      "sha256": "sha256:0727dc860c395a35afd95669370a4893eb68907251d30b7ce37f21492b481509"
+    },
+    {
+      "file_name": "annotate-date-range-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-date-range-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-date-range-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-date-range-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-drawing-magnet-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-drawing-magnet-input-v1.schema.json",
+      "sha256": "sha256:08e5ed5e5647ca3dd4023b1f084016db65af78ec524cfbde6a93bf8d09efab55"
+    },
+    {
+      "file_name": "annotate-drawing-magnet-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-drawing-magnet-result-v1.schema.json",
+      "sha256": "sha256:ba51ec3abc249d0601ed152485793039bac8480070d65be02685e8b793cbd553"
+    },
+    {
+      "file_name": "annotate-drawing-scope-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-drawing-scope-input-v1.schema.json",
+      "sha256": "sha256:cf25216f79c3ed035e30d8988266c204960c5830a4eedd33a30fcd39f6155305"
+    },
+    {
+      "file_name": "annotate-drawing-scope-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-drawing-scope-result-v1.schema.json",
+      "sha256": "sha256:c77ac155b8df2282c4d2e7ca87d2df64ba60dd7288667efd7e239db8466ef647"
+    },
+    {
+      "file_name": "annotate-drawing-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-drawing-set-input-v1.schema.json",
+      "sha256": "sha256:9955167621c5acf4f3fd6498d7a7891f649c9648e312b0b66811010550572340"
+    },
+    {
+      "file_name": "annotate-drawing-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-drawing-set-result-v1.schema.json",
+      "sha256": "sha256:c1d3a3d82aa49a4786dfd3e672d307fb7de3b07d7928562f196b5ff7a6640cb1"
+    },
+    {
+      "file_name": "annotate-drawings-set-all-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-drawings-set-all-input-v1.schema.json",
+      "sha256": "sha256:c17abb05a75fa77503ed67a61f9c7d02e54aeaf042486d7454a9faa36e52918a"
+    },
+    {
+      "file_name": "annotate-drawings-set-all-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-drawings-set-all-result-v1.schema.json",
+      "sha256": "sha256:642476e5f65fe6042e0543d0281ccbcba7628441727e3c730a8ed3490f932b7b"
+    },
+    {
+      "file_name": "annotate-ellipse-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-ellipse-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-ellipse-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-ellipse-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-extended-line-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-extended-line-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-extended-line-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-extended-line-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-fib-projection-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-fib-projection-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-fib-projection-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-fib-projection-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-fib-retracement-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-fib-retracement-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-fib-retracement-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-fib-retracement-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-fixed-range-profile-create-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/annotate-fixed-range-profile-create-input-v2.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-fixed-range-profile-create-result-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/annotate-fixed-range-profile-create-result-v2.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-horizontal-levels-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-horizontal-levels-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-horizontal-levels-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-horizontal-levels-create-result-v1.schema.json",
+      "sha256": "sha256:d59e15f43d217e15425b05fac5193edaa487bb6a7a0c945be857fe516109041a"
+    },
+    {
+      "file_name": "annotate-long-position-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-long-position-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-long-position-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-long-position-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-magnet-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-magnet-input-v1.schema.json",
+      "sha256": "sha256:e38e3e0471b3f7c81af144d5277a21b47c60bfaedacd7644900483dbed9dfeb0"
+    },
+    {
+      "file_name": "annotate-magnet-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-magnet-result-v1.schema.json",
+      "sha256": "sha256:2d4e9ecfa8feb94df1d41cf566d939bcfefdfa99505432462c97ced88d437d4b"
+    },
+    {
+      "file_name": "annotate-measure-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-measure-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-measure-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-measure-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-object-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-object-input-v1.schema.json",
+      "sha256": "sha256:559e565e4a34427c54b646a615f2734a0a1cc7b581ed60893d9f8a72e2c0cfe8"
+    },
+    {
+      "file_name": "annotate-object-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-object-result-v1.schema.json",
+      "sha256": "sha256:f779cef7907423df5e6360a27ebfebae0a8ebb45ed69827bd7d56ff4d2861b8d"
+    },
+    {
+      "file_name": "annotate-parallel-channel-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-parallel-channel-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-parallel-channel-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-parallel-channel-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-position-default-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-position-default-input-v1.schema.json",
+      "sha256": "sha256:be0420fbe7e55edcb1b252183e4172c9910ac104fd2c6673965d52da13012ae5"
+    },
+    {
+      "file_name": "annotate-position-default-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-position-default-result-v1.schema.json",
+      "sha256": "sha256:67f396db0ad4355168c256adea968bd002aa7d4364f080776094a6ebfdccb4b4"
+    },
+    {
+      "file_name": "annotate-position-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-position-set-input-v1.schema.json",
+      "sha256": "sha256:95d04b82ea8ffd150087931ddc4740a29adb977e2c563ac8ae4b68be2d6fa2c9"
+    },
+    {
+      "file_name": "annotate-position-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-position-set-result-v1.schema.json",
+      "sha256": "sha256:038d1798b0aa67bccc89202ccddb080b34468f790a1741f286d9a924e3dc6212"
+    },
+    {
+      "file_name": "annotate-price-range-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-price-range-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-price-range-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-price-range-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-ray-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-ray-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-ray-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-ray-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-rectangle-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-rectangle-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-rectangle-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-rectangle-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-remove-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-remove-input-v1.schema.json",
+      "sha256": "sha256:d9b0e11af1c5f03fcb19b7422de927c7758c50cf0605fd9e8aafc16473c48077"
+    },
+    {
+      "file_name": "annotate-remove-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-remove-result-v1.schema.json",
+      "sha256": "sha256:80cd4388b5a2e32aa2215c36100a400a0f45997041e268cc1180ab8374fde9b2"
+    },
+    {
+      "file_name": "annotate-short-position-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-short-position-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-short-position-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-short-position-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-text-repeat-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-text-repeat-input-v1.schema.json",
+      "sha256": "sha256:cfa0b5fef7655e2522895e7cb99e6d85befcda05b4dd0f053b194663062674f0"
+    },
+    {
+      "file_name": "annotate-text-repeat-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-text-repeat-result-v1.schema.json",
+      "sha256": "sha256:bed524106580739f8a9d85140cd6b203e032f39432eb21e9b762468cf69afe00"
+    },
+    {
+      "file_name": "annotate-text-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-text-set-input-v1.schema.json",
+      "sha256": "sha256:d764042c73bd1ad9861422fda7e785618048f1ff5469612d4b87e929871923b5"
+    },
+    {
+      "file_name": "annotate-text-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-text-set-result-v1.schema.json",
+      "sha256": "sha256:bed524106580739f8a9d85140cd6b203e032f39432eb21e9b762468cf69afe00"
+    },
+    {
+      "file_name": "annotate-trend-line-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-trend-line-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-trend-line-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-trend-line-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "annotate-triangle-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-triangle-create-input-v1.schema.json",
+      "sha256": "sha256:b8bf6d7d003bbcd27e0a589ecade4015de6fbeb2aa7378e8de3ff36583e388ad"
+    },
+    {
+      "file_name": "annotate-triangle-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/annotate-triangle-create-result-v1.schema.json",
+      "sha256": "sha256:9968b81c7dc9a0a88685a6d463b76331c0f8772eba5a0fdf2201d035ee6037ef"
+    },
+    {
+      "file_name": "appearance-apply-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/appearance-apply-input-v1.schema.json",
+      "sha256": "sha256:d1e31e3e80d861e97c80a143578f336f96d9f17d9a67e2a18f11ebe5b03008db"
+    },
+    {
+      "file_name": "appearance-apply-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/appearance-apply-result-v1.schema.json",
+      "sha256": "sha256:fbefeaa408b89d260fa19ca02412d33c679d8e7f5dd0768f32458c6ca7db08f9"
+    },
+    {
+      "file_name": "attention-mark-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/attention-mark-input-v1.schema.json",
+      "sha256": "sha256:4c43d4b53b516e80f0d7fe469680c8efe291bdd7ce88d787dbd334adde5df045"
+    },
+    {
+      "file_name": "attention-mark-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/attention-mark-result-v1.schema.json",
+      "sha256": "sha256:841d68723565bc24e3f4bff0d67b1aadce5e68f6c10327a2212e645c3f2780ce"
+    },
+    {
+      "file_name": "canvas-add-widget-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-add-widget-input-v1.schema.json",
+      "sha256": "sha256:870c4d93a4a02f1c0288cb1bfbb265e96f8016564597a1a65f06340596886061"
+    },
+    {
+      "file_name": "canvas-dock-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-dock-input-v1.schema.json",
+      "sha256": "sha256:1c07cf95ebaab1ab4dd5ba38a89b0718ff9e5dcaeb377bbfd03246fc9ce3acd5"
+    },
+    {
+      "file_name": "canvas-float-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-float-input-v1.schema.json",
+      "sha256": "sha256:8cb93a482c493984211b99a4d51aee733567990768f85c891a967c5b0ebe8a26"
+    },
+    {
+      "file_name": "canvas-layout-picker-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-layout-picker-input-v1.schema.json",
+      "sha256": "sha256:670805fb6ccd0fe21c245f7f0c3770349df4be6b77d09b5016191957f4ce96f1"
+    },
+    {
+      "file_name": "canvas-layout-picker-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-layout-picker-result-v1.schema.json",
+      "sha256": "sha256:86d54d1ef047b06553c8dfb9d43b5eb639092551d7a5fd64a489f8abf1d62723"
+    },
+    {
+      "file_name": "canvas-pane-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-pane-input-v1.schema.json",
+      "sha256": "sha256:934fa08e3bcf99c52f604beab6ef911b31540df4edc2030bfea486290be6927d"
+    },
+    {
+      "file_name": "canvas-park-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-park-input-v1.schema.json",
+      "sha256": "sha256:4fbf0ee575628ad88cab54d383f8cfd0c2f17bc5bc78dbf6c0b45422f5c5bc1c"
+    },
+    {
+      "file_name": "canvas-pick-layout-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-pick-layout-input-v1.schema.json",
+      "sha256": "sha256:c7b5c0348d9a694b7f863c99f2371e9abf15e5a9e591469cc288165f9d24ee24"
+    },
+    {
+      "file_name": "canvas-pop-out-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-pop-out-input-v1.schema.json",
+      "sha256": "sha256:8c33a5ead841fa20e58ace453aea4341a9735d602c5f1b70d1a72e9d21eb2495"
+    },
+    {
+      "file_name": "canvas-remove-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-remove-input-v1.schema.json",
+      "sha256": "sha256:4c909d3181ef0e632da3dd8cba5aba616ad12a8f5b521cf3be11c6c21b2b2efb"
+    },
+    {
+      "file_name": "canvas-resize-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-resize-input-v1.schema.json",
+      "sha256": "sha256:5f115ba9c124ce6b825ad53944de97415775fc6182f596985c57a0e63494b51d"
+    },
+    {
+      "file_name": "canvas-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-result-v1.schema.json",
+      "sha256": "sha256:05112a911ad3116a65cd23f3ffb9583c9611c87a29ba9c3c17040c29f2853409"
+    },
+    {
+      "file_name": "canvas-seam-drag-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-seam-drag-input-v1.schema.json",
+      "sha256": "sha256:906aaced2326da8673954c091f5dc09d82af21dd8db9ee6dcb8fc005000a0553"
+    },
+    {
+      "file_name": "canvas-window-menu-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-window-menu-input-v1.schema.json",
+      "sha256": "sha256:4ca12d371d9fd247c22b3a714e21999e2f6cbe64cc9e1fb08f336ee32395907e"
+    },
+    {
+      "file_name": "canvas-window-menu-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/canvas-window-menu-result-v1.schema.json",
+      "sha256": "sha256:144b0b6a0ea45c0c57de3f8aa28b7d83d218e3b9311127166b6a1de8f2d22af8"
+    },
+    {
+      "file_name": "capability-descriptor-v1.schema.json",
+      "owner": "core",
+      "version": 1,
+      "source_path": "schemas/control/capability-descriptor-v1.schema.json",
+      "sha256": "sha256:d10cce6d9d4e15d79e04bc7cfbbb64d5fbfe38a0a39ba4bdbbfcd169eb6bb149"
+    },
+    {
+      "file_name": "catalog-add-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/catalog-add-input-v1.schema.json",
+      "sha256": "sha256:4efaee2db662e0729128e9e39a4569d7d47045e401957a7bd0b1ad1a0c5c7d09"
+    },
+    {
+      "file_name": "catalog-add-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/catalog-add-result-v1.schema.json",
+      "sha256": "sha256:10d17087ed288020396ee94455a4db8a2a6ef7eb7417fb344e73c4bb41c74b6f"
+    },
+    {
+      "file_name": "catalog-remove-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/catalog-remove-input-v1.schema.json",
+      "sha256": "sha256:358063d9df37d200192ce79f30e73c94e586b24161581cccae99fb2a2ec3eed5"
+    },
+    {
+      "file_name": "catalog-remove-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/catalog-remove-result-v1.schema.json",
+      "sha256": "sha256:250f31cfc3c8fc1ca63647d77f0d7fb51fc56f21edb35d698876ec4ac3f83d60"
+    },
+    {
+      "file_name": "chart-context-read-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-context-read-input-v1.schema.json",
+      "sha256": "sha256:badb112eb5ecaefaff13851c99f4c6c33bb100d5ce3fca251e3a938ac9089aa2"
+    },
+    {
+      "file_name": "chart-context-read-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-context-read-result-v1.schema.json",
+      "sha256": "sha256:456c15a9c09345643ea7308ce2d1d6ad222084bdbf99e0b381ee7fa6a5b30bd7"
+    },
+    {
+      "file_name": "chart-drawings-autosave-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-drawings-autosave-input-v1.schema.json",
+      "sha256": "sha256:139bd685a0086c17597d2f45618e82f14ef1bdc767c54822c1f9ac04a341b76f"
+    },
+    {
+      "file_name": "chart-drawings-autosave-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-drawings-autosave-result-v1.schema.json",
+      "sha256": "sha256:28108432898d171be97fe2395e7e9d35b6729ae650d917de8d15c4f03f6ebd93"
+    },
+    {
+      "file_name": "chart-pane-menu-invoke-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-pane-menu-invoke-input-v1.schema.json",
+      "sha256": "sha256:e3040c48ac821b7cea62dcba98177a5f28ce117dee5a7f0d3aeac2eab4d35f3b"
+    },
+    {
+      "file_name": "chart-pane-menu-invoke-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-pane-menu-invoke-result-v1.schema.json",
+      "sha256": "sha256:e3040c48ac821b7cea62dcba98177a5f28ce117dee5a7f0d3aeac2eab4d35f3b"
+    },
+    {
+      "file_name": "chart-price-axis-flip-on-drag-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-price-axis-flip-on-drag-input-v1.schema.json",
+      "sha256": "sha256:3e8eaedfbc3805de6b5575ce6a87b346673d57d2b33c957fea40f0959fa2b885"
+    },
+    {
+      "file_name": "chart-price-axis-flip-on-drag-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-price-axis-flip-on-drag-result-v1.schema.json",
+      "sha256": "sha256:0db11f033d69b44873d0a316595b7039a17226256aaba6832adb2e2b6abebef3"
+    },
+    {
+      "file_name": "chart-price-axis-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-price-axis-input-v1.schema.json",
+      "sha256": "sha256:f3faec9e0b6b7a32088dfe47e55f9573fcdce213304e461e9811f9778a5a4237"
+    },
+    {
+      "file_name": "chart-price-axis-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-price-axis-result-v1.schema.json",
+      "sha256": "sha256:a8f012402d3d3c00c6ccf688d0f0753f02c0080d966244bb07bd27d53fc986c7"
+    },
+    {
+      "file_name": "chart-price-tag-progress-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-price-tag-progress-input-v1.schema.json",
+      "sha256": "sha256:db876a1b4d8721f93bf36c768c0124e68276f5af91bdd3a8d941a1491643feb8"
+    },
+    {
+      "file_name": "chart-price-tag-progress-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-price-tag-progress-result-v1.schema.json",
+      "sha256": "sha256:ec9796be381511d9249e5ebdf11627a4b29f5b1385088879319846d0c7a48e96"
+    },
+    {
+      "file_name": "chart-settings-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-settings-input-v1.schema.json",
+      "sha256": "sha256:f15895bb0c3a524c2b3010d41c19f8db6cf0068256e0dc899cd5250f018ea96c"
+    },
+    {
+      "file_name": "chart-settings-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-settings-result-v1.schema.json",
+      "sha256": "sha256:18189421f2a1dc514592f385ef84f1b4432b77da9c46b53009b6726b8bd79aae"
+    },
+    {
+      "file_name": "chart-tape-view-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-tape-view-input-v1.schema.json",
+      "sha256": "sha256:a427dde1b01118b9fe2958c6f8828227dfa5be12133325cef6d8d629fd2d5fdd"
+    },
+    {
+      "file_name": "chart-tape-view-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-tape-view-result-v1.schema.json",
+      "sha256": "sha256:10fd4153fdf9bf2d1b49065bfd046993db9edaf8b6d2f18f50ef89ba79db6005"
+    },
+    {
+      "file_name": "chart-time-axis-reset-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-time-axis-reset-input-v1.schema.json",
+      "sha256": "sha256:e58bb02c2b47c9fe32f1f8b30099bec5600e556dc61362399489aeeeab74c24e"
+    },
+    {
+      "file_name": "chart-time-axis-reset-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/chart-time-axis-reset-result-v1.schema.json",
+      "sha256": "sha256:78a24b2ae2cad1823979952fb475b2fc877477024531805348b4e29ca9f2ff3d"
+    },
+    {
+      "file_name": "control-error-v1.schema.json",
+      "owner": "core",
+      "version": 1,
+      "source_path": "schemas/control/control-error-v1.schema.json",
+      "sha256": "sha256:4b21c978b0e5a9638575ee01b254cc14796574e42304289169bca1f6b29d3cd3"
+    },
+    {
+      "file_name": "desk-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/desk-input-v1.schema.json",
+      "sha256": "sha256:8741b1fe6380523520c1ebf42c01c4f9f42afc5874f2dc80ed9ce16a00ddda19"
+    },
+    {
+      "file_name": "desk-pick-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/desk-pick-result-v1.schema.json",
+      "sha256": "sha256:858955ed9086cb3ec5ba47a5b838d326d18f2a0c9baaba77a24e878580cbc725"
+    },
+    {
+      "file_name": "desk-reopen-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/desk-reopen-input-v1.schema.json",
+      "sha256": "sha256:7a3f1907990ccfc2e4e0c5738de63b559e8318167a9096063db196778e52e1b0"
+    },
+    {
+      "file_name": "desk-reopen-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/desk-reopen-result-v1.schema.json",
+      "sha256": "sha256:8f3b88c7f50a02b1ca1f77f4914f2cad856f3ebd20276f56eaf73ac72a36798b"
+    },
+    {
+      "file_name": "desk-write-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/desk-write-result-v1.schema.json",
+      "sha256": "sha256:4011aa2ae2d6604b7a943620a36ac18b91443a420820970c4e531e892b9eae79"
+    },
+    {
+      "file_name": "event-cursor-v1.schema.json",
+      "owner": "core",
+      "version": 1,
+      "source_path": "schemas/control/event-cursor-v1.schema.json",
+      "sha256": "sha256:722b78a20971c554ed32244fb497a6611b6b9e050ddf9c45cb4ab1ac3ad7084b"
+    },
+    {
+      "file_name": "evidence-bundle-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/evidence-bundle-v1.schema.json",
+      "sha256": "sha256:bce63ba62ee76253304712ac60f8ea9faeaa7beee4f1b12ca97659f16d03bd3d"
+    },
+    {
+      "file_name": "evidence-capture-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/evidence-capture-input-v1.schema.json",
+      "sha256": "sha256:229ed3eed03fe81dd3db866f01202d3a8d404c02fe9bb7e06cab68012357a9b4"
+    },
+    {
+      "file_name": "evidence-chunk-page-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/evidence-chunk-page-v1.schema.json",
+      "sha256": "sha256:828a70c168304bf3f9e60592adb699a9aa0311a7449a3ee06298b6363d48efd5"
+    },
+    {
+      "file_name": "evidence-manifest-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/evidence-manifest-v1.schema.json",
+      "sha256": "sha256:fd73c9368b8f4c1a2e83b7efb62a2a4ada25ce961c330a077729886d00c01847"
+    },
+    {
+      "file_name": "evidence-read-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/evidence-read-input-v1.schema.json",
+      "sha256": "sha256:389e003b5c36d36b0ad4b84039e6993d126ff48f4a080f7be7a9a79e177b5755"
+    },
+    {
+      "file_name": "feed-contract-roll-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-contract-roll-input-v1.schema.json",
+      "sha256": "sha256:404fd4c7107dc5f539c50b576894521cb0e4077c9319884f97f3f779b5452192"
+    },
+    {
+      "file_name": "feed-contract-roll-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-contract-roll-result-v1.schema.json",
+      "sha256": "sha256:2172b893a5ab677c8b02ddd0849e3036f1c0633103d8895608ae5ce10a4a0903"
+    },
+    {
+      "file_name": "feed-deal-recording-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-deal-recording-set-input-v1.schema.json",
+      "sha256": "sha256:f3fe80b1b36fb1869b2c4e42c5f132d6f8d50c1e2b1287d1dcbcf31564b244d6"
+    },
+    {
+      "file_name": "feed-deal-recording-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-deal-recording-set-result-v1.schema.json",
+      "sha256": "sha256:6a60922ae40886b26ae841effb9763d67aa64a1c661f23a97d7212cb41326948"
+    },
+    {
+      "file_name": "feed-history-cancel-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-history-cancel-input-v1.schema.json",
+      "sha256": "sha256:6bdfb06e665d760bb2ad333987943007b55f74479045ce1987dad59ea85b7e8d"
+    },
+    {
+      "file_name": "feed-history-cancel-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-history-cancel-result-v1.schema.json",
+      "sha256": "sha256:98dea6926f857d60b7714963f1b03c68cc77991d7cb1667e21dc17240bb52a50"
+    },
+    {
+      "file_name": "feed-history-load-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-history-load-input-v1.schema.json",
+      "sha256": "sha256:48978757da897b95b6df3624a3cdc000a7807923c95715bd84a1ba8a5fc27b24"
+    },
+    {
+      "file_name": "feed-history-load-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-history-load-result-v1.schema.json",
+      "sha256": "sha256:6b3eda43b55bb2635f9f4d7916c7473543703583d987450469386907cabde9e4"
+    },
+    {
+      "file_name": "feed-reconnect-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-reconnect-input-v1.schema.json",
+      "sha256": "sha256:a99c7eefa2f7892d669446cfce52ec533a034e5fd98052a937864bf70ff23cbf"
+    },
+    {
+      "file_name": "feed-reconnect-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-reconnect-result-v1.schema.json",
+      "sha256": "sha256:0209712b6084247452cbb998119badac81b6bfc778a34a0526055cdfc340061e"
+    },
+    {
+      "file_name": "feed-reload-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-reload-input-v1.schema.json",
+      "sha256": "sha256:a99c7eefa2f7892d669446cfce52ec533a034e5fd98052a937864bf70ff23cbf"
+    },
+    {
+      "file_name": "feed-reload-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-reload-result-v1.schema.json",
+      "sha256": "sha256:0209712b6084247452cbb998119badac81b6bfc778a34a0526055cdfc340061e"
+    },
+    {
+      "file_name": "feed-source-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-source-input-v1.schema.json",
+      "sha256": "sha256:2f45b465e22a0379859eafd221feb1872f7032c6f212fc0ad679c69b9ab50a82"
+    },
+    {
+      "file_name": "feed-source-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/feed-source-result-v1.schema.json",
+      "sha256": "sha256:4cde56155e68b67e25b281e6d1eb1ef9145fd2e7fcba5981e8b19b3da4ff4928"
+    },
+    {
+      "file_name": "handshake-reply-v1.schema.json",
+      "owner": "core",
+      "version": 1,
+      "source_path": "schemas/control/handshake-reply-v1.schema.json",
+      "sha256": "sha256:3bf0aaed9d6e578579d380df4b90fb3cac3f2fbc1a5f25533284996dd1358681"
+    },
+    {
+      "file_name": "handshake-request-v1.schema.json",
+      "owner": "core",
+      "version": 1,
+      "source_path": "schemas/control/handshake-request-v1.schema.json",
+      "sha256": "sha256:34badf27ede3e9932c6169f083ab6769c319ee7e5852b9782232b2edb6c78175"
+    },
+    {
+      "file_name": "handshake-response-v1.schema.json",
+      "owner": "core",
+      "version": 1,
+      "source_path": "schemas/control/handshake-response-v1.schema.json",
+      "sha256": "sha256:00a452c57dff9a970c2a61a4610439595b61cdbb35a0c624339fc4aafbb8cbef"
+    },
+    {
+      "file_name": "home-leave-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/home-leave-input-v1.schema.json",
+      "sha256": "sha256:f4372993ff4f7afcdf3ff866c5c644903cea5c4dda74b8c5e0f19fc3723e6ba9"
+    },
+    {
+      "file_name": "home-leave-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/home-leave-result-v1.schema.json",
+      "sha256": "sha256:9f1cc279b823e9b117b0612d1a27711e0fa2a7fa617cb7b5322e2fbbf9cab6d3"
+    },
+    {
+      "file_name": "home-show-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/home-show-input-v1.schema.json",
+      "sha256": "sha256:f2ba00ac5d3370fc69b557eb53fb30f9584bb74c494f9ea7851d6f07cb44a8e8"
+    },
+    {
+      "file_name": "home-show-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/home-show-result-v1.schema.json",
+      "sha256": "sha256:88577c1dc2c641d67d850cbe51fb8546c67644454f1c52b55746fe8683d61850"
+    },
+    {
+      "file_name": "indicator-library-editor-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-library-editor-input-v1.schema.json",
+      "sha256": "sha256:ef4cafd68102acf7080cd62c00d73245eeae73b03375c7d9ddada6a1bcef3eae"
+    },
+    {
+      "file_name": "indicator-library-editor-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-library-editor-result-v1.schema.json",
+      "sha256": "sha256:70344368eba0b7898d54a4a289b86666e7d266ad03c27c7d4efe3785423c000c"
+    },
+    {
+      "file_name": "indicator-mouse-vertical-line-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-mouse-vertical-line-input-v1.schema.json",
+      "sha256": "sha256:7c08a6eb29c750304e941caa0bfe38cccccfff56dce22acb579ce4aaa1d6bec4"
+    },
+    {
+      "file_name": "indicator-mouse-vertical-line-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-mouse-vertical-line-result-v1.schema.json",
+      "sha256": "sha256:bd8f11e93385392806e81655572b099a5a07440942f157e9d6718fa1cb244cce"
+    },
+    {
+      "file_name": "indicator-native-edit-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-native-edit-input-v1.schema.json",
+      "sha256": "sha256:7968e7edb4d6ef80d586bfb0748dbed238e1952093bb486cf6d67b1ea6960409"
+    },
+    {
+      "file_name": "indicator-native-edit-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-native-edit-result-v1.schema.json",
+      "sha256": "sha256:3f6698526e82730a38e1eb7207c8f4d72e7c4391b7862bdaf50c93893800e167"
+    },
+    {
+      "file_name": "indicator-native-list-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-native-list-input-v1.schema.json",
+      "sha256": "sha256:7f0114d966b5e08827b20bfa96b158c82fb7967e1a5ccd50180ca3dce4cb606e"
+    },
+    {
+      "file_name": "indicator-native-list-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-native-list-result-v1.schema.json",
+      "sha256": "sha256:fe93b3179fb8cbd7fcda9ddb1ecdc9358009ee7c27ec5c51b6396289f7354304"
+    },
+    {
+      "file_name": "indicator-picker-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-picker-input-v1.schema.json",
+      "sha256": "sha256:e133322d6c312cad065ef591e5bd1e241f742d740b0921248a383ef5fa6f7670"
+    },
+    {
+      "file_name": "indicator-picker-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-picker-result-v1.schema.json",
+      "sha256": "sha256:ecae14177da74553d48caf52bcca8f08dc3a20e567ff5bd58a4ed0dff9b13e7a"
+    },
+    {
+      "file_name": "indicator-script-attach-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-script-attach-input-v1.schema.json",
+      "sha256": "sha256:662e344deeb47fac2799d40c071ef9f2192df88e731a974c1470e7666efbb5d6"
+    },
+    {
+      "file_name": "indicator-script-attach-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-script-attach-result-v1.schema.json",
+      "sha256": "sha256:677235fea8611408d5b780b0d419b75ffc2a31e38819776d4aea85fc55ca985c"
+    },
+    {
+      "file_name": "indicator-script-detach-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-script-detach-input-v1.schema.json",
+      "sha256": "sha256:fd62ec3b9aae23bb5e402842649ae996e213c76a278e02609e31d254a625ea7d"
+    },
+    {
+      "file_name": "indicator-script-detach-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-script-detach-result-v1.schema.json",
+      "sha256": "sha256:2903539a579dc573b6d81d43cab8254146a40dcba08bdf321dd4b54316b0c441"
+    },
+    {
+      "file_name": "indicator-script-diagnostic-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-script-diagnostic-v1.schema.json",
+      "sha256": "sha256:9e3ff0c978ff7493f2b2cae19bad0a721c401d8da4755af7a69187f19d3045b9"
+    },
+    {
+      "file_name": "indicator-slot-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-slot-set-input-v1.schema.json",
+      "sha256": "sha256:07dbd0e182030699f6e60227487ff2f280144bcfbfa94153fa21b22af605bad4"
+    },
+    {
+      "file_name": "indicator-slot-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/indicator-slot-set-result-v1.schema.json",
+      "sha256": "sha256:3f6698526e82730a38e1eb7207c8f4d72e7c4391b7862bdaf50c93893800e167"
+    },
+    {
+      "file_name": "instance-descriptor-v1.schema.json",
+      "owner": "core",
+      "version": 1,
+      "source_path": "schemas/control/instance-descriptor-v1.schema.json",
+      "sha256": "sha256:81bab36af7181bd58150c72d818c4db2f0c808cff3dce0a2f3fb006c86c623c4"
+    },
+    {
+      "file_name": "layers-visibility-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layers-visibility-set-input-v1.schema.json",
+      "sha256": "sha256:c00e1015468160ce17cd5106bfb16f017043b734cafcf8d97c5b702c5ac27f22"
+    },
+    {
+      "file_name": "layers-visibility-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layers-visibility-set-result-v1.schema.json",
+      "sha256": "sha256:cb9aa733c02ab7a47fce0687c74f78e7b01ef16be71eaafd08e8955810040896"
+    },
+    {
+      "file_name": "layout-flow-collapse-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-flow-collapse-input-v1.schema.json",
+      "sha256": "sha256:0151a17c5eb9326eb2686678ebc16f8745529710f53dd533a278753527928941"
+    },
+    {
+      "file_name": "layout-flow-collapse-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-flow-collapse-input-v2.schema.json",
+      "sha256": "sha256:0151a17c5eb9326eb2686678ebc16f8745529710f53dd533a278753527928941"
+    },
+    {
+      "file_name": "layout-flow-collapse-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-flow-collapse-result-v1.schema.json",
+      "sha256": "sha256:281ba581f2bf5deb23f0310f69201d30161c6f4ba768d6e7ccf4ac20d46fb71c"
+    },
+    {
+      "file_name": "layout-flow-expand-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-flow-expand-input-v1.schema.json",
+      "sha256": "sha256:0151a17c5eb9326eb2686678ebc16f8745529710f53dd533a278753527928941"
+    },
+    {
+      "file_name": "layout-flow-expand-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-flow-expand-input-v2.schema.json",
+      "sha256": "sha256:0151a17c5eb9326eb2686678ebc16f8745529710f53dd533a278753527928941"
+    },
+    {
+      "file_name": "layout-flow-expand-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-flow-expand-result-v1.schema.json",
+      "sha256": "sha256:281ba581f2bf5deb23f0310f69201d30161c6f4ba768d6e7ccf4ac20d46fb71c"
+    },
+    {
+      "file_name": "layout-focus-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-focus-set-input-v1.schema.json",
+      "sha256": "sha256:8361453c60f51e280b3a2b04c3e004bd14bb30c3f3151adb59ef87db261dfb66"
+    },
+    {
+      "file_name": "layout-focus-set-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-focus-set-input-v2.schema.json",
+      "sha256": "sha256:8361453c60f51e280b3a2b04c3e004bd14bb30c3f3151adb59ef87db261dfb66"
+    },
+    {
+      "file_name": "layout-focus-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-focus-set-result-v1.schema.json",
+      "sha256": "sha256:281ba581f2bf5deb23f0310f69201d30161c6f4ba768d6e7ccf4ac20d46fb71c"
+    },
+    {
+      "file_name": "layout-market-tab-drag-cancel-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-market-tab-drag-cancel-input-v1.schema.json",
+      "sha256": "sha256:bbbeb258fa4f1adef11685cd3d84c5a75dedf126cbbb21804d636af9023aac08"
+    },
+    {
+      "file_name": "layout-pane-collapse-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-collapse-input-v1.schema.json",
+      "sha256": "sha256:0151a17c5eb9326eb2686678ebc16f8745529710f53dd533a278753527928941"
+    },
+    {
+      "file_name": "layout-pane-collapse-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-pane-collapse-input-v2.schema.json",
+      "sha256": "sha256:0151a17c5eb9326eb2686678ebc16f8745529710f53dd533a278753527928941"
+    },
+    {
+      "file_name": "layout-pane-collapse-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-collapse-result-v1.schema.json",
+      "sha256": "sha256:281ba581f2bf5deb23f0310f69201d30161c6f4ba768d6e7ccf4ac20d46fb71c"
+    },
+    {
+      "file_name": "layout-pane-expand-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-expand-input-v1.schema.json",
+      "sha256": "sha256:0151a17c5eb9326eb2686678ebc16f8745529710f53dd533a278753527928941"
+    },
+    {
+      "file_name": "layout-pane-expand-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-pane-expand-input-v2.schema.json",
+      "sha256": "sha256:0151a17c5eb9326eb2686678ebc16f8745529710f53dd533a278753527928941"
+    },
+    {
+      "file_name": "layout-pane-expand-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-expand-result-v1.schema.json",
+      "sha256": "sha256:281ba581f2bf5deb23f0310f69201d30161c6f4ba768d6e7ccf4ac20d46fb71c"
+    },
+    {
+      "file_name": "layout-pane-move-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-move-input-v1.schema.json",
+      "sha256": "sha256:c7f31d13ccbe9593ec0e51d5703c4a0ee706e635900c5558cb33fb566cfa592f"
+    },
+    {
+      "file_name": "layout-pane-move-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-pane-move-input-v2.schema.json",
+      "sha256": "sha256:c7f31d13ccbe9593ec0e51d5703c4a0ee706e635900c5558cb33fb566cfa592f"
+    },
+    {
+      "file_name": "layout-pane-move-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-move-result-v1.schema.json",
+      "sha256": "sha256:281ba581f2bf5deb23f0310f69201d30161c6f4ba768d6e7ccf4ac20d46fb71c"
+    },
+    {
+      "file_name": "layout-pane-resize-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-resize-input-v1.schema.json",
+      "sha256": "sha256:980cda76ec07ee5deec4abf785337267c79cec317581f870a03506c763b7b5fa"
+    },
+    {
+      "file_name": "layout-pane-resize-pair-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-resize-pair-input-v1.schema.json",
+      "sha256": "sha256:ad13e27a730e9a3c96134eb36786e158c2f28c44394856e1abffc906ba597635"
+    },
+    {
+      "file_name": "layout-pane-resize-pair-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-resize-pair-result-v1.schema.json",
+      "sha256": "sha256:fe27b332c1def41ab338a09c4a6c4e11f65affb1483ef3a2e79f4a4503e044de"
+    },
+    {
+      "file_name": "layout-pane-resize-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-resize-result-v1.schema.json",
+      "sha256": "sha256:281ba581f2bf5deb23f0310f69201d30161c6f4ba768d6e7ccf4ac20d46fb71c"
+    },
+    {
+      "file_name": "layout-pane-set-bar-spec-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-set-bar-spec-input-v1.schema.json",
+      "sha256": "sha256:012da94827765ec9272a70940420431f394ad7477312e6950a8371a4dc237bd8"
+    },
+    {
+      "file_name": "layout-pane-set-bar-spec-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-pane-set-bar-spec-input-v2.schema.json",
+      "sha256": "sha256:012da94827765ec9272a70940420431f394ad7477312e6950a8371a4dc237bd8"
+    },
+    {
+      "file_name": "layout-pane-set-bar-spec-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-set-bar-spec-result-v1.schema.json",
+      "sha256": "sha256:281ba581f2bf5deb23f0310f69201d30161c6f4ba768d6e7ccf4ac20d46fb71c"
+    },
+    {
+      "file_name": "layout-pane-set-interval-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-set-interval-input-v1.schema.json",
+      "sha256": "sha256:9c5e71007ba05917df137c2787be6a3b385e4ac1e329fea020972ecd11cca84f"
+    },
+    {
+      "file_name": "layout-pane-set-interval-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-pane-set-interval-input-v2.schema.json",
+      "sha256": "sha256:9c5e71007ba05917df137c2787be6a3b385e4ac1e329fea020972ecd11cca84f"
+    },
+    {
+      "file_name": "layout-pane-set-interval-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-pane-set-interval-result-v1.schema.json",
+      "sha256": "sha256:281ba581f2bf5deb23f0310f69201d30161c6f4ba768d6e7ccf4ac20d46fb71c"
+    },
+    {
+      "file_name": "layout-preset-apply-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-preset-apply-input-v1.schema.json",
+      "sha256": "sha256:43a70683bbcddf99ffb20e9128110604ba27f82a7b6758180347dca6d35d6e0e"
+    },
+    {
+      "file_name": "layout-preset-apply-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-preset-apply-input-v2.schema.json",
+      "sha256": "sha256:43a70683bbcddf99ffb20e9128110604ba27f82a7b6758180347dca6d35d6e0e"
+    },
+    {
+      "file_name": "layout-preset-apply-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-preset-apply-result-v1.schema.json",
+      "sha256": "sha256:281ba581f2bf5deb23f0310f69201d30161c6f4ba768d6e7ccf4ac20d46fb71c"
+    },
+    {
+      "file_name": "layout-resize-input-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-resize-input-v2.schema.json",
+      "sha256": "sha256:04122192779d1e90d9858c1b6a7d58c8e40698d12404ca0f5b30e6a5ea3ff744"
+    },
+    {
+      "file_name": "layout-result-v2.schema.json",
+      "owner": "app",
+      "version": 2,
+      "source_path": "schemas/control/layout-result-v2.schema.json",
+      "sha256": "sha256:1f5e6111da9e5ebbb0d2deda5c5915a17ab207042da96b084627cb54208159e9"
+    },
+    {
+      "file_name": "layout-tab-create-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-tab-create-input-v1.schema.json",
+      "sha256": "sha256:712686896638a2183ddf4646773f0c04e37587478944d0ab89833c52258eacc6"
+    },
+    {
+      "file_name": "layout-tab-create-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-tab-create-result-v1.schema.json",
+      "sha256": "sha256:56fb13c05d34b1dba3a20ca6cfbfd5598a4c0538cb724a4775ebc8d0a1aebb19"
+    },
+    {
+      "file_name": "layout-tab-rename-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-tab-rename-input-v1.schema.json",
+      "sha256": "sha256:7f769dd5252ebc317c6e1af25f447cb7ae4778f3ff185abed17ee17917cbdd89"
+    },
+    {
+      "file_name": "layout-tab-rename-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-tab-rename-result-v1.schema.json",
+      "sha256": "sha256:56fb13c05d34b1dba3a20ca6cfbfd5598a4c0538cb724a4775ebc8d0a1aebb19"
+    },
+    {
+      "file_name": "layout-tab-switch-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-tab-switch-input-v1.schema.json",
+      "sha256": "sha256:7a5ffa82f3b15e1a9f7929abb148db6f304298013c08ed5b6b1e42d0807f23ed"
+    },
+    {
+      "file_name": "layout-tab-switch-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/layout-tab-switch-result-v1.schema.json",
+      "sha256": "sha256:56fb13c05d34b1dba3a20ca6cfbfd5598a4c0538cb724a4775ebc8d0a1aebb19"
+    },
+    {
+      "file_name": "market-list-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-list-input-v1.schema.json",
+      "sha256": "sha256:dfd25384aa59c49d3e965076d88040d7cc0932f3ef67355ea31c2a31cea48c65"
+    },
+    {
+      "file_name": "market-list-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-list-result-v1.schema.json",
+      "sha256": "sha256:b01e23023420944bf041a88e49b38b2e847cac17d8254e3108cce2c3fd7cce5b"
+    },
+    {
+      "file_name": "market-open-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-open-input-v1.schema.json",
+      "sha256": "sha256:cb8d9751993806aae5da6181d8cdc190904b31fae1646543ebfcf0d07e3c74b9"
+    },
+    {
+      "file_name": "market-open-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-open-result-v1.schema.json",
+      "sha256": "sha256:0719b42bf9f146bb1e980c87e712db69576dce7901121d1a3c7c801fb49187f5"
+    },
+    {
+      "file_name": "market-palette-open-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-palette-open-input-v1.schema.json",
+      "sha256": "sha256:f8dd5bb44f0b26010bac260a1ef19c1d0cb98fed0dd1cc35b935a4a5dbba2266"
+    },
+    {
+      "file_name": "market-palette-open-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-palette-open-result-v1.schema.json",
+      "sha256": "sha256:05fda423d64e64eff331e21914bc82642e21deda6597d4019d434946e96b8724"
+    },
+    {
+      "file_name": "market-tab-attach-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-tab-attach-input-v1.schema.json",
+      "sha256": "sha256:d28891c9f4496974ef4cb04ee69241aff57307d6cd1006cb546d06bdfb9d6381"
+    },
+    {
+      "file_name": "market-tab-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-tab-input-v1.schema.json",
+      "sha256": "sha256:40ce0e9bfffa6fb4b53630691abca6182dd5e6d8cb0e9226ee56a1a479eb31a6"
+    },
+    {
+      "file_name": "market-tab-operation-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-tab-operation-result-v1.schema.json",
+      "sha256": "sha256:bf94ad2ce5704503b8365ab0d3ca35a2dfe9c605424f7b17fc7cd1ae003e9789"
+    },
+    {
+      "file_name": "market-tab-reorder-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-tab-reorder-input-v1.schema.json",
+      "sha256": "sha256:7ee0c97305327987ced86c0c532ba392fad896b8cfaaa50d54971b667f898c54"
+    },
+    {
+      "file_name": "market-tab-select-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/market-tab-select-input-v1.schema.json",
+      "sha256": "sha256:e2d0e43dff8570ad65488fa603b3f810fe3ae34bfb534ee588c177be2d2d1a86"
+    },
+    {
+      "file_name": "native-window-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/native-window-input-v1.schema.json",
+      "sha256": "sha256:f8a4faa2be9f9b7cebcbd4e4a3aea0b474571b73ee30be0e9e9288acab88f1be"
+    },
+    {
+      "file_name": "native-window-placement-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/native-window-placement-input-v1.schema.json",
+      "sha256": "sha256:6ed051b7e4c8067707bd4aab5d5fdf4dc6832e212bd97eba37356c9ecb2327a3"
+    },
+    {
+      "file_name": "native-window-placement-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/native-window-placement-result-v1.schema.json",
+      "sha256": "sha256:d984accdfdb1388e01af8f7a6df0acd9eb909dfd54e1f2b4e263627eb72d6a73"
+    },
+    {
+      "file_name": "native-window-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/native-window-result-v1.schema.json",
+      "sha256": "sha256:a9eb0c47178e687202e989e39505af6614ad3f14c50ff5493b76dfcc59512970"
+    },
+    {
+      "file_name": "native-window-target-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/native-window-target-v1.schema.json",
+      "sha256": "sha256:0db5254af2150ef01d8b1ab7e3a4b07cd82f32d0022d796f0ff63927b9f7741d"
+    },
+    {
+      "file_name": "notify-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/notify-input-v1.schema.json",
+      "sha256": "sha256:3f98c13ac24edf570e2edc3244a89840f0765bda04b500412d641ceeb4fadcb8"
+    },
+    {
+      "file_name": "notify-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/notify-result-v1.schema.json",
+      "sha256": "sha256:de3e4ca3a11b0b56cb1e50f9a08c9a400b9244a599828c1fceda67b5e37fd571"
+    },
+    {
+      "file_name": "observer-alert-spec-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-alert-spec-v1.schema.json",
+      "sha256": "sha256:f36a7a653d06bf58d313495d1081bf220ed79c56a063ffb17fd53827fa1bbf70"
+    },
+    {
+      "file_name": "observer-alert-target-resolve-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-alert-target-resolve-input-v1.schema.json",
+      "sha256": "sha256:1b6945c9f35c451d8d9704cefd2cddeea1bbf28c1c74d70ba9e4bfdba499d567"
+    },
+    {
+      "file_name": "observer-analysis-drawings-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-analysis-drawings-v1.schema.json",
+      "sha256": "sha256:ec79fb06b180cd04451111bf89559fb981dca9bbe33ade9ce3223a4e6e5de5ff"
+    },
+    {
+      "file_name": "observer-analysis-indicators-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-analysis-indicators-v1.schema.json",
+      "sha256": "sha256:be3b3774496475f1875a96633c439f3162a3f100449b21321ad707d1892da7dd"
+    },
+    {
+      "file_name": "observer-appearance-state-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-appearance-state-v1.schema.json",
+      "sha256": "sha256:8bd91929846ec3ab669e3f321956359e24694920094964b5de1876ef7b38d938"
+    },
+    {
+      "file_name": "observer-chart-summary-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-chart-summary-v1.schema.json",
+      "sha256": "sha256:e0e3433ac099757dac60b19d4374617e93dd1ae641bae64a7922c626831d7a45"
+    },
+    {
+      "file_name": "observer-chart-window-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-chart-window-input-v1.schema.json",
+      "sha256": "sha256:f862665c9c0e535ba3913cb09ae3a1427695a02a5a8ccb17e44a1092cf9a0701"
+    },
+    {
+      "file_name": "observer-chart-window-page-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-chart-window-page-v1.schema.json",
+      "sha256": "sha256:7df5f42d604b4489bcd45242d6e89ef833e028b638b2a65674a167e5af9ec64b"
+    },
+    {
+      "file_name": "observer-chart-window-query-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-chart-window-query-v1.schema.json",
+      "sha256": "sha256:eaa7874afeb4e5d2453ac1ec5967c2169bd4d20f19e4de98bee7a1997541bd1f"
+    },
+    {
+      "file_name": "observer-cursor-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-cursor-v1.schema.json",
+      "sha256": "sha256:16cb3727abf4bf5f2795a26742e99fab8110071f3a77cf76f7596e7a9c489eae"
+    },
+    {
+      "file_name": "observer-describe-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-describe-result-v1.schema.json",
+      "sha256": "sha256:77d8982c1b4157ab9c2595064c236d6c612213ddab28a821974611a26aed6458"
+    },
+    {
+      "file_name": "observer-empty-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-empty-input-v1.schema.json",
+      "sha256": "sha256:eb7cf6ec661b0c9d87b79bce551057eba52ad64551710da5cea5753c9f45ca9b"
+    },
+    {
+      "file_name": "observer-event-page-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-event-page-v1.schema.json",
+      "sha256": "sha256:87cc9c843d12b06945aa4ab30b2e4546442d98c6aec6014f3b374218727b9284"
+    },
+    {
+      "file_name": "observer-events-read-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-events-read-input-v1.schema.json",
+      "sha256": "sha256:7974b76d4c53351668ccf87921db5203d20ef2d81a04f0caa6d1bc0d9958dd8c"
+    },
+    {
+      "file_name": "observer-events-wait-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-events-wait-input-v1.schema.json",
+      "sha256": "sha256:57bc049c1713f7e722c6be99839085398b12f542f97072246cf6564ee745311d"
+    },
+    {
+      "file_name": "observer-feed-status-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-feed-status-v1.schema.json",
+      "sha256": "sha256:88a1b04dfc50b894b77224a8ce6155f19e83a334130ecdcd4ffa9ed64d35a88f"
+    },
+    {
+      "file_name": "observer-health-summary-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-health-summary-v1.schema.json",
+      "sha256": "sha256:7f389d2b019cd807833cddf020b9acd1a78fd1afaf69ae13903285680ca68bed"
+    },
+    {
+      "file_name": "observer-layers-visibility-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-layers-visibility-v1.schema.json",
+      "sha256": "sha256:da70fce8d8ea782223c884df212f40480b88838dc67890c6d141970bd75f1371"
+    },
+    {
+      "file_name": "observer-orderflow-bubbles-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-orderflow-bubbles-v1.schema.json",
+      "sha256": "sha256:e390b2c6b9a4528cd1caf336a1cac35d97be81c6570bb262dc6a695c5a7a896a"
+    },
+    {
+      "file_name": "observer-orderflow-footprint-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-orderflow-footprint-v1.schema.json",
+      "sha256": "sha256:98314bb7b433a5d5c734d6032b12a03e3ebb7775763c085c543ff652085111b5"
+    },
+    {
+      "file_name": "observer-orderflow-heatmap-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-orderflow-heatmap-v1.schema.json",
+      "sha256": "sha256:88c91f402da3d5d6f84b7e868eae1e4d5d6bf36da904df6e647c898fad10408f"
+    },
+    {
+      "file_name": "observer-orderflow-l2-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-orderflow-l2-v1.schema.json",
+      "sha256": "sha256:ade44f081da9b9ddea8cadec36c9ea6d1a9ce1fd8a37c73e3f84c36f065b93b7"
+    },
+    {
+      "file_name": "observer-orderflow-settings-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-orderflow-settings-v1.schema.json",
+      "sha256": "sha256:b7fa0fb78c1fb573c20563ae61cb580e1b8831c6eabcf527faa3b482558272c9"
+    },
+    {
+      "file_name": "observer-orderflow-tape-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-orderflow-tape-v1.schema.json",
+      "sha256": "sha256:7bf854e21470bb5acdb1217efad6e5adc637c83f679957a6e053c6ae7560ca01"
+    },
+    {
+      "file_name": "observer-scene-controls-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-scene-controls-v1.schema.json",
+      "sha256": "sha256:4e05d8019f0deb9675dd974c87e3f371be11408e7cdd9ca1810d5918bde91c8d"
+    },
+    {
+      "file_name": "observer-scene-read-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-scene-read-input-v1.schema.json",
+      "sha256": "sha256:4719c13500be3f8ec45aa60dbaf9124303d367f8f0ba73cf92f1f1068160d541"
+    },
+    {
+      "file_name": "observer-selection-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-selection-v1.schema.json",
+      "sha256": "sha256:acbb6bfbdc33c25e274e6cd2a67034fe25da14ec6db8978f7e8d5fa79779aa66"
+    },
+    {
+      "file_name": "observer-session-paper-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-session-paper-v1.schema.json",
+      "sha256": "sha256:72129d65b6c8126aa8b761dd0d5950c2222a632d5a10a039c7624c5c7b6dcf5e"
+    },
+    {
+      "file_name": "observer-session-replay-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-session-replay-v1.schema.json",
+      "sha256": "sha256:34fffdfbaaf5295371f9c8d238134b3fbf551b1cdec48af3580b8480eefeb11d"
+    },
+    {
+      "file_name": "observer-snapshot-capture-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-snapshot-capture-v1.schema.json",
+      "sha256": "sha256:3ad3a807d012ec9666a06ce8e3138e6d64a25ce02ab2a61e3a6134caaf969f2c"
+    },
+    {
+      "file_name": "observer-snapshot-read-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-snapshot-read-input-v1.schema.json",
+      "sha256": "sha256:58766ad37c422023d0f94fa2b5e91f2fbc8b615bea602e10a3fd63433cb84cf7"
+    },
+    {
+      "file_name": "observer-snapshot-scope-descriptor-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-snapshot-scope-descriptor-v1.schema.json",
+      "sha256": "sha256:64f3e1f2825c172c4ef65f65c02465d880ed5938cd7686cd7167a50be1c8b323"
+    },
+    {
+      "file_name": "observer-system-info-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-system-info-v1.schema.json",
+      "sha256": "sha256:e103a425475826a313c1bb2cb008572443e258dafe9ca1cd19ab22d55e9645ce"
+    },
+    {
+      "file_name": "observer-workspace-summary-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/observer-workspace-summary-v1.schema.json",
+      "sha256": "sha256:ff59083ec62f2145e32b4115934938c4a68fb7382a0bc366b1a6a1e4df88a293"
+    },
+    {
+      "file_name": "orderflow-bubble-preset-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-bubble-preset-input-v1.schema.json",
+      "sha256": "sha256:82de29b92c96c6d78dab34ee8004a073881f2e10f1448a029fdabed5f4784cd1"
+    },
+    {
+      "file_name": "orderflow-bubble-preset-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-bubble-preset-result-v1.schema.json",
+      "sha256": "sha256:9aea4a29d2af06c7a94307bafc34ffefd4bb7f6304c50ccaac2dfbce9e79c9f0"
+    },
+    {
+      "file_name": "orderflow-bubble-presets-list-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-bubble-presets-list-input-v1.schema.json",
+      "sha256": "sha256:699c54495ad5ccef26427d9a7fee27e391a6cc633ddedd37b978007dce0e75ef"
+    },
+    {
+      "file_name": "orderflow-bubble-presets-list-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-bubble-presets-list-result-v1.schema.json",
+      "sha256": "sha256:724682822e31b9a37c184764dcc4c142b8ad052e024a0280c8b6160fca5539ac"
+    },
+    {
+      "file_name": "orderflow-bubble-scale-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-bubble-scale-input-v1.schema.json",
+      "sha256": "sha256:bc47ee47c44807d16d05377c1997fdb4b95e9fe47a55703d6e28def4d7a71530"
+    },
+    {
+      "file_name": "orderflow-bubble-scale-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-bubble-scale-result-v1.schema.json",
+      "sha256": "sha256:44f11548668b872b6f094a8fd76a0de7ed9141143b260c7b79d0cbe1a85aa737"
+    },
+    {
+      "file_name": "orderflow-bubbles-reset-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-bubbles-reset-input-v1.schema.json",
+      "sha256": "sha256:6621d892b10f45833340187f74cb016022b6608b28128b3cacb629ef9c8b9574"
+    },
+    {
+      "file_name": "orderflow-bubbles-save-changes-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-bubbles-save-changes-input-v1.schema.json",
+      "sha256": "sha256:c286d67fea9c4dbdc86ec1edd2de65f500a75ca43dcca6ff85330ac601f5c909"
+    },
+    {
+      "file_name": "orderflow-bubbles-save-changes-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-bubbles-save-changes-result-v1.schema.json",
+      "sha256": "sha256:482aee341be8954d62f01fd4073719dec007741fc2c73792746a8f984adcbd74"
+    },
+    {
+      "file_name": "orderflow-opening-scale-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-opening-scale-input-v1.schema.json",
+      "sha256": "sha256:83fa6b804728196ffd9752598912f4846b98cc206ef6d7d0aa9c3a31679b3143"
+    },
+    {
+      "file_name": "orderflow-opening-scale-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-opening-scale-result-v1.schema.json",
+      "sha256": "sha256:102c52212309af824ee1c300684265e33b6386bda5276183341f0217f68024d9"
+    },
+    {
+      "file_name": "orderflow-settings-close-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-settings-close-input-v1.schema.json",
+      "sha256": "sha256:ee1a1d0bbe4d38ab65c69aa4e86c7745f55333280b530919d2ecd662e6cf6437"
+    },
+    {
+      "file_name": "orderflow-settings-close-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-settings-close-result-v1.schema.json",
+      "sha256": "sha256:6e7b5cb16612254453c9847c555e0bc54eb69114c6e3b2f3f25c936579c5751c"
+    },
+    {
+      "file_name": "orderflow-settings-lights-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-settings-lights-set-input-v1.schema.json",
+      "sha256": "sha256:98f7cdd54354ffb3e6c409b648b8713552e91e78b0a5108cb0debcf053627e64"
+    },
+    {
+      "file_name": "orderflow-settings-lights-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-settings-lights-set-result-v1.schema.json",
+      "sha256": "sha256:6e7b5cb16612254453c9847c555e0bc54eb69114c6e3b2f3f25c936579c5751c"
+    },
+    {
+      "file_name": "orderflow-settings-open-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-settings-open-input-v1.schema.json",
+      "sha256": "sha256:7764995d174a00b4d4404b235fdf267ab653d4c3405e228cd0be063242f9b005"
+    },
+    {
+      "file_name": "orderflow-settings-open-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-settings-open-result-v1.schema.json",
+      "sha256": "sha256:6e7b5cb16612254453c9847c555e0bc54eb69114c6e3b2f3f25c936579c5751c"
+    },
+    {
+      "file_name": "orderflow-settings-section-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-settings-section-set-input-v1.schema.json",
+      "sha256": "sha256:44deab70fbfdb78e3b80c8baeba3de166944b15f8bcc156d4366baa9acdeceed"
+    },
+    {
+      "file_name": "orderflow-settings-section-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-settings-section-set-result-v1.schema.json",
+      "sha256": "sha256:6e7b5cb16612254453c9847c555e0bc54eb69114c6e3b2f3f25c936579c5751c"
+    },
+    {
+      "file_name": "orderflow-tape-fold-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-tape-fold-set-input-v1.schema.json",
+      "sha256": "sha256:4b8358f176f69e34878829fc0819aae5a66bd283d253ae1af8308629e17aeab8"
+    },
+    {
+      "file_name": "orderflow-tape-fold-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-tape-fold-set-result-v1.schema.json",
+      "sha256": "sha256:17ff2fae99cb8299c963da96454e1e76e75aafdce4981b337bb7e94daf203d52"
+    },
+    {
+      "file_name": "orderflow-tape-market-fold-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-tape-market-fold-set-input-v1.schema.json",
+      "sha256": "sha256:4f9f386231461dfe7716e3c05c7cc3e64bed50087dabe177531266d5bf3dcd9f"
+    },
+    {
+      "file_name": "orderflow-tape-market-fold-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-tape-market-fold-set-result-v1.schema.json",
+      "sha256": "sha256:ac523bf77a008bd8409d75e5978effb0054d55fb04cdd6aaae78ca155c129700"
+    },
+    {
+      "file_name": "orderflow-tape-view-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-tape-view-set-input-v1.schema.json",
+      "sha256": "sha256:5e818aef1357b27e3a3fea1678526e62d0716fa72b967bcab1bba96556a7d344"
+    },
+    {
+      "file_name": "orderflow-tape-view-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-tape-view-set-result-v1.schema.json",
+      "sha256": "sha256:49c0ecb3b76ec4687941e4699fd088930b6868d0ce14fa0f835dbc7cfe9bcc8f"
+    },
+    {
+      "file_name": "orderflow-tick-bubbles-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-tick-bubbles-input-v1.schema.json",
+      "sha256": "sha256:5efe3529d43ce1fd7fccbdf331391d3420cc8c9e3adddcab554d1230ada9b2b8"
+    },
+    {
+      "file_name": "orderflow-tick-bubbles-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/orderflow-tick-bubbles-result-v1.schema.json",
+      "sha256": "sha256:25613c37e96de7ac3b9f2cbd8efb65fb39b3f49e69cd5d8ceca0dd2c1112333b"
+    },
+    {
+      "file_name": "page-cursor-v1.schema.json",
+      "owner": "core",
+      "version": 1,
+      "source_path": "schemas/control/page-cursor-v1.schema.json",
+      "sha256": "sha256:b1f8f7356369db0271677aea009a6a26c4a8a5a32d306cfafcc731b43b124a3c"
+    },
+    {
+      "file_name": "replay-library-list-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/replay-library-list-input-v1.schema.json",
+      "sha256": "sha256:10fe4e320496f17d24c0dfc8a7206b4609c9375e5422a574a3f56bfac9388d12"
+    },
+    {
+      "file_name": "replay-library-list-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/replay-library-list-result-v1.schema.json",
+      "sha256": "sha256:68458fd261199296b1d9f37c2e29eb6e4766761d104d538fa03af50de51fff96"
+    },
+    {
+      "file_name": "replay-transport-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/replay-transport-set-input-v1.schema.json",
+      "sha256": "sha256:b6d37e2ba9dadfa2e770065f56fe0c14730e645135456586976a00deace2081d"
+    },
+    {
+      "file_name": "replay-transport-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/replay-transport-set-result-v1.schema.json",
+      "sha256": "sha256:7ff86b8f3485353b93b1fe3e17857c2110ae1b2bf98d58bd2f3c7a49ee39f92b"
+    },
+    {
+      "file_name": "request-envelope-v1.schema.json",
+      "owner": "core",
+      "version": 1,
+      "source_path": "schemas/control/request-envelope-v1.schema.json",
+      "sha256": "sha256:b81e8ae65b92730cae09fb4e270ea7b2170378cf90e580a3cbe5e80e6ee61a39"
+    },
+    {
+      "file_name": "response-envelope-v1.schema.json",
+      "owner": "core",
+      "version": 1,
+      "source_path": "schemas/control/response-envelope-v1.schema.json",
+      "sha256": "sha256:bbe72902ca4f4de2fc159d0637e6b9d0c375a95859f434587c6ed62baee07758"
+    },
+    {
+      "file_name": "session-journal-delete-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/session-journal-delete-input-v1.schema.json",
+      "sha256": "sha256:ddae012b1f54e27a934d119bef851914f55db6c9143468e8a104427af69ee068"
+    },
+    {
+      "file_name": "session-journal-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/session-journal-input-v1.schema.json",
+      "sha256": "sha256:ab6d4200c3054c668721d032b6dfc75a963b24f97c4566e30cf2623c0bfbba75"
+    },
+    {
+      "file_name": "session-journal-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/session-journal-result-v1.schema.json",
+      "sha256": "sha256:71026029006c633fb8296bb64feee9634a3e1f4603501f49bb3ea3ee7454a9fe"
+    },
+    {
+      "file_name": "session-lock-mark-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/session-lock-mark-set-input-v1.schema.json",
+      "sha256": "sha256:9060586024797ebd41248a3aa3bd9347dc4826d40af92d9aa51e0c45fdb3397f"
+    },
+    {
+      "file_name": "session-lock-mark-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/session-lock-mark-set-result-v1.schema.json",
+      "sha256": "sha256:92673663ae8e3188dd252d3e953cca8670ee13eb1bf556346dbfc515c44efbeb"
+    },
+    {
+      "file_name": "session-pnl-display-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/session-pnl-display-set-input-v1.schema.json",
+      "sha256": "sha256:3f858583d93a266ff6a32de64cbebac268db9ff71c7f26efb09fac08b11a8ea0"
+    },
+    {
+      "file_name": "session-pnl-display-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/session-pnl-display-set-result-v1.schema.json",
+      "sha256": "sha256:5c0257a876ffd1c9c1b8c7ab50bbb387f7302ea80855a893093a894f9567276d"
+    },
+    {
+      "file_name": "session-report-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/session-report-input-v1.schema.json",
+      "sha256": "sha256:8858a8b7381968ffcc4750f76d2be8674cfe4ea3b1e0040f279fa32f59186363"
+    },
+    {
+      "file_name": "session-report-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/session-report-result-v1.schema.json",
+      "sha256": "sha256:0373e56f4eeab515ba8f8348a07bd6c5695a72f5c253d1381988790eb05392fd"
+    },
+    {
+      "file_name": "settings-open-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/settings-open-input-v1.schema.json",
+      "sha256": "sha256:214b66112485881d0192dc097c2a1b2ade53ae7397868aa0c4120a2f3d6b2356"
+    },
+    {
+      "file_name": "settings-open-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/settings-open-result-v1.schema.json",
+      "sha256": "sha256:e2d5f8f5d870f009813f391a05bfb97da7f978faf4c2622776b4fc8dc6362cb7"
+    },
+    {
+      "file_name": "settings-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/settings-set-input-v1.schema.json",
+      "sha256": "sha256:555a02c2596ef8de058462c8c43cea964eb89e7f7d97454a0c58dc1921987daa"
+    },
+    {
+      "file_name": "settings-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/settings-set-result-v1.schema.json",
+      "sha256": "sha256:1d68276b22b27f9873ce1cb6a07ffafad4fb3edbca1d598520f6a8d577b7033e"
+    },
+    {
+      "file_name": "strategy-describe-cancel-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-describe-cancel-input-v1.schema.json",
+      "sha256": "sha256:2dd4dd1f27cc8209071e205f449db9a19bb5cc08eb4c7eeaccc5e4204606c20e"
+    },
+    {
+      "file_name": "strategy-describe-empty-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-describe-empty-input-v1.schema.json",
+      "sha256": "sha256:743fbd0d4efc4a93bc45766b8234d76f294535c4f97503f61cb9da726e55fc7d"
+    },
+    {
+      "file_name": "strategy-describe-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-describe-result-v1.schema.json",
+      "sha256": "sha256:522a4ee84954e180c432a436cc1c0b57c10ecc0f280e5cc02c6de14d5acc968b"
+    },
+    {
+      "file_name": "strategy-describe-save-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-describe-save-input-v1.schema.json",
+      "sha256": "sha256:54fa866db16c88e254db211ef83d436ae6dbe7775bc0f21ce3ed7b2443436430"
+    },
+    {
+      "file_name": "strategy-describe-submit-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-describe-submit-input-v1.schema.json",
+      "sha256": "sha256:b6265664e3a2c3971262ffc006d41f215173a621f0f5ce5f6de845a542526e02"
+    },
+    {
+      "file_name": "strategy-desk-asset-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-desk-asset-input-v1.schema.json",
+      "sha256": "sha256:3f041ab9d4064e17e22e7abff66b66bad842e6eb29b457b6b4a615b846f4f0fb"
+    },
+    {
+      "file_name": "strategy-desk-command-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-desk-command-result-v1.schema.json",
+      "sha256": "sha256:5f66669cdfa71158e97f607874815bc6eb21da6835b1877eb53d6dbc5d08cba8"
+    },
+    {
+      "file_name": "strategy-desk-detail-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-desk-detail-result-v1.schema.json",
+      "sha256": "sha256:6302ab11e1af02fc2d65e70b7291857d1e6d36b7dcdcaa7976b5f73f32cd4dab"
+    },
+    {
+      "file_name": "strategy-desk-instance-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-desk-instance-input-v1.schema.json",
+      "sha256": "sha256:627b5e0d2bfeb7a757cb18ea0060f2097b8df3143c9ebfb51a0e83a2163ea58d"
+    },
+    {
+      "file_name": "strategy-desk-list-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-desk-list-input-v1.schema.json",
+      "sha256": "sha256:7b3f54e431d20177c9dcbef790fc043b31e8826a26555a212e972f58be822869"
+    },
+    {
+      "file_name": "strategy-desk-list-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-desk-list-result-v1.schema.json",
+      "sha256": "sha256:a2210fba9ab1c8fd6b9038d3523f337f28944739e0062109e22627c29933e426"
+    },
+    {
+      "file_name": "strategy-desk-save-as-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-desk-save-as-input-v1.schema.json",
+      "sha256": "sha256:df7efbdece7e517617443e70020a2f09878e6ec5f7aa4ee72688d0673ecbc6da"
+    },
+    {
+      "file_name": "strategy-script-action-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-script-action-set-input-v1.schema.json",
+      "sha256": "sha256:23c6b41dbc40602621b37b88ec9f46c0d47bff39b8002db92b884ab3b5031ad7"
+    },
+    {
+      "file_name": "strategy-script-arm-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-script-arm-input-v1.schema.json",
+      "sha256": "sha256:e225db9963aded109828e8ff8f5abc453557958156e17ec99f8839e515177c3a"
+    },
+    {
+      "file_name": "strategy-script-arm-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-script-arm-result-v1.schema.json",
+      "sha256": "sha256:af148dbc71bde674fdbbf92376c7a32dde1ae57e8fa3763c81937f9efb698959"
+    },
+    {
+      "file_name": "strategy-script-disarm-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-script-disarm-input-v1.schema.json",
+      "sha256": "sha256:df042cb90db4e20ce570eb8e756262e56f9806eb2ce4f745d3420361eb5d0df1"
+    },
+    {
+      "file_name": "strategy-script-disarm-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-script-disarm-result-v1.schema.json",
+      "sha256": "sha256:2ae4e81e643dcdc1b20839ac5911c478406fb903ea6dd28b61d28ac53265ac48"
+    },
+    {
+      "file_name": "strategy-script-list-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-script-list-input-v1.schema.json",
+      "sha256": "sha256:63d64d73dbcb3eb234fe00da6f250e891a1972c1d365a437fa9c396d1a4c8046"
+    },
+    {
+      "file_name": "strategy-script-list-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/strategy-script-list-result-v1.schema.json",
+      "sha256": "sha256:5a889268f651f97637b564393f7f5c264af31e4de3920e089e0b67c2f75b5035"
+    },
+    {
+      "file_name": "tab-close-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/tab-close-input-v1.schema.json",
+      "sha256": "sha256:7ef8ab9a86162fc73dd14fdfffe9afac4a321331898d7510b3a5eb9c018a353f"
+    },
+    {
+      "file_name": "tab-close-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/tab-close-result-v1.schema.json",
+      "sha256": "sha256:9233855f9270194d09632bf619a3342c5f21443771d816b3aa7a84eb2537f50a"
+    },
+    {
+      "file_name": "tab-market-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/tab-market-set-input-v1.schema.json",
+      "sha256": "sha256:b9dc34b62d092fedfea726b599df7faa1365617b239f1817dbfe950450a26fde"
+    },
+    {
+      "file_name": "tab-market-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/tab-market-set-result-v1.schema.json",
+      "sha256": "sha256:5078a09a58c172d7becbe8c6f1c76e112bf690ab15e8862d8985893f3186bfe1"
+    },
+    {
+      "file_name": "tab-workspace-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/tab-workspace-set-input-v1.schema.json",
+      "sha256": "sha256:0dc0f7d12d5d08825481336ac0161210d3114bb5ed8f6ee8da50b79d41402374"
+    },
+    {
+      "file_name": "tab-workspace-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/tab-workspace-set-result-v1.schema.json",
+      "sha256": "sha256:6b3c93524e5aa912ac85c30626aa7a5c162bacdf8d8ff027fe5df682e604cb0e"
+    },
+    {
+      "file_name": "trade-account-disarm-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-account-disarm-input-v1.schema.json",
+      "sha256": "sha256:7b42a35fb4fdbb3a10aaf30a017b6576eb296640156ef388bcfb0795cfc5aff3"
+    },
+    {
+      "file_name": "trade-account-disarm-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-account-disarm-result-v1.schema.json",
+      "sha256": "sha256:6d7be0e03ac9e6b32193048faa733a196288d9db5a782b9440dcf6023dfca4da"
+    },
+    {
+      "file_name": "trade-account-read-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-account-read-input-v1.schema.json",
+      "sha256": "sha256:d338f29a7765aa48525b718373147bf094e21e67adf20fd2c231173547e0a851"
+    },
+    {
+      "file_name": "trade-account-read-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-account-read-result-v1.schema.json",
+      "sha256": "sha256:6d7be0e03ac9e6b32193048faa733a196288d9db5a782b9440dcf6023dfca4da"
+    },
+    {
+      "file_name": "trade-account-select-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-account-select-input-v1.schema.json",
+      "sha256": "sha256:57ce7d53f1a1c845568a08b37a1fb971feb5d7cf62bfb04d9a02fefb2c82f06d"
+    },
+    {
+      "file_name": "trade-account-select-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-account-select-result-v1.schema.json",
+      "sha256": "sha256:6d7be0e03ac9e6b32193048faa733a196288d9db5a782b9440dcf6023dfca4da"
+    },
+    {
+      "file_name": "trade-instrument-set-money-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-instrument-set-money-input-v1.schema.json",
+      "sha256": "sha256:47ba048cc9eed8d6cbe29ca969486e582b7194962a288f39a1300323e74c8a62"
+    },
+    {
+      "file_name": "trade-instrument-set-money-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-instrument-set-money-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-lock-mark-read-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-lock-mark-read-input-v1.schema.json",
+      "sha256": "sha256:10f8e8f34593c42fbec662298f11392eddab3637513677fa4f6aaa8defecaf2a"
+    },
+    {
+      "file_name": "trade-lock-mark-read-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-lock-mark-read-result-v1.schema.json",
+      "sha256": "sha256:92673663ae8e3188dd252d3e953cca8670ee13eb1bf556346dbfc515c44efbeb"
+    },
+    {
+      "file_name": "trade-lock-read-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-lock-read-input-v1.schema.json",
+      "sha256": "sha256:10f8e8f34593c42fbec662298f11392eddab3637513677fa4f6aaa8defecaf2a"
+    },
+    {
+      "file_name": "trade-lock-read-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-lock-read-result-v1.schema.json",
+      "sha256": "sha256:cf92a9c214de624eafa8acfeade165aff0e408e3fc78cb093131074ea3fd4661"
+    },
+    {
+      "file_name": "trade-lock-restore-last-good-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-lock-restore-last-good-input-v1.schema.json",
+      "sha256": "sha256:a78c3c8ca8fb03a17b6082f0b8e870425d1b7c095dd9bb9acf981f4448b5827d"
+    },
+    {
+      "file_name": "trade-lock-restore-last-good-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-lock-restore-last-good-result-v1.schema.json",
+      "sha256": "sha256:cf92a9c214de624eafa8acfeade165aff0e408e3fc78cb093131074ea3fd4661"
+    },
+    {
+      "file_name": "trade-lock-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-lock-set-input-v1.schema.json",
+      "sha256": "sha256:bdc8378323979f44215fcb2e8091ae5ff24a40724b8f2cca91a5d59d0bab7848"
+    },
+    {
+      "file_name": "trade-lock-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-lock-set-result-v1.schema.json",
+      "sha256": "sha256:cf92a9c214de624eafa8acfeade165aff0e408e3fc78cb093131074ea3fd4661"
+    },
+    {
+      "file_name": "trade-order-bracket-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-order-bracket-input-v1.schema.json",
+      "sha256": "sha256:09285e3af39001a4cbbd5e7049e5ba43235773da05156882206e25dcff148ffa"
+    },
+    {
+      "file_name": "trade-order-bracket-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-order-bracket-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-order-cancel-all-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-order-cancel-all-input-v1.schema.json",
+      "sha256": "sha256:ee1ca1c6bcb6998ef77d89ceb405cfaf835c1b3897d59f75c1b15843e2f288af"
+    },
+    {
+      "file_name": "trade-order-cancel-all-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-order-cancel-all-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-order-cancel-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-order-cancel-input-v1.schema.json",
+      "sha256": "sha256:5d6f35e5311be52a1198bf4f808cc3b356883481a622a28fdf9e8b198ba85112"
+    },
+    {
+      "file_name": "trade-order-cancel-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-order-cancel-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-order-place-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-order-place-input-v1.schema.json",
+      "sha256": "sha256:4cb263849473bdf4c8b49c3d93c1d2c1dac9e2f2e3c44d1d18d9933369eda4dc"
+    },
+    {
+      "file_name": "trade-order-place-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-order-place-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-position-close-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-position-close-input-v1.schema.json",
+      "sha256": "sha256:d1c7698f72dbddf046812918d9b7b7c7fc78889a6098733376480004ce475991"
+    },
+    {
+      "file_name": "trade-position-close-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-position-close-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-position-flatten-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-position-flatten-input-v1.schema.json",
+      "sha256": "sha256:5037699ff984b97b878a54736f2d563b00b77e356663961fe3c4dfc3c9e42ff5"
+    },
+    {
+      "file_name": "trade-position-flatten-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-position-flatten-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-position-protect-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-position-protect-input-v1.schema.json",
+      "sha256": "sha256:2fe50756650845dcd2fd23d4eb897d02e4b5e4984c221804e18f736e22bd5b48"
+    },
+    {
+      "file_name": "trade-position-protect-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-position-protect-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-position-reverse-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-position-reverse-input-v1.schema.json",
+      "sha256": "sha256:5037699ff984b97b878a54736f2d563b00b77e356663961fe3c4dfc3c9e42ff5"
+    },
+    {
+      "file_name": "trade-position-reverse-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-position-reverse-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-risk-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-risk-set-input-v1.schema.json",
+      "sha256": "sha256:b34c19f986a2e6d92c6d664b68a3ba34374be6ad77cbce0b87587caffcc3d86c"
+    },
+    {
+      "file_name": "trade-risk-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-risk-set-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-ruler-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-ruler-set-input-v1.schema.json",
+      "sha256": "sha256:c11d89d3fc138283ffaf2fe90ec25ee092285d2d52316021df6a7bdfac4506d2"
+    },
+    {
+      "file_name": "trade-ruler-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-ruler-set-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "trade-strategy-select-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-strategy-select-input-v1.schema.json",
+      "sha256": "sha256:e6553f44d9b8639fc3aac6d0fc52762e874f87abf5ed6b7cc830e4c926363609"
+    },
+    {
+      "file_name": "trade-strategy-select-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/trade-strategy-select-result-v1.schema.json",
+      "sha256": "sha256:7a1a4ab1ed59a7e2535bb8bfac4c9001b023c3f2caf7796dd69ca00265716598"
+    },
+    {
+      "file_name": "widget-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/widget-input-v1.schema.json",
+      "sha256": "sha256:d6143fc8393222bfc592551c668f0bb8e5e80ec242cbbbd49665ea2b19f84bc0"
+    },
+    {
+      "file_name": "widget-read-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/widget-read-v1.schema.json",
+      "sha256": "sha256:581da89f83bf641e854c810daa5b67fad61824a5d30ce96212aeb6da993d20a4"
+    },
+    {
+      "file_name": "widget-state-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/widget-state-v1.schema.json",
+      "sha256": "sha256:0bcda4bfe2c3b416050d1001230ef0dee148fdc25725e9bdf0a9ecfa22990b81"
+    },
+    {
+      "file_name": "window-dock-tab-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/window-dock-tab-input-v1.schema.json",
+      "sha256": "sha256:fcc8105fc2f4ed867870bfe3a5124d88c310511e015fafff1cf7e92ae9109c6c"
+    },
+    {
+      "file_name": "window-indicator-settings-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/window-indicator-settings-input-v1.schema.json",
+      "sha256": "sha256:379c2673e8089296176083e8240833c92b6be38faaf81bbfcc7718edeb111220"
+    },
+    {
+      "file_name": "window-open-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/window-open-input-v1.schema.json",
+      "sha256": "sha256:f413382dd627fa9f810d4704ee67455c9e85d30cc2283311e937983d468fe24b"
+    },
+    {
+      "file_name": "window-surface-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/window-surface-input-v1.schema.json",
+      "sha256": "sha256:4843d0e4c7f2cb7829b6bb825714abbfcbf35c664ccfaee7ffbb3ca4de21beb0"
+    },
+    {
+      "file_name": "window-surface-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/window-surface-result-v1.schema.json",
+      "sha256": "sha256:c6205f53b56d96605878a1e8e1971d4772cf2d61360e8aa5ddb5f06bf5058ce5"
+    },
+    {
+      "file_name": "window-toolbox-dock-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/window-toolbox-dock-input-v1.schema.json",
+      "sha256": "sha256:53bbd038716e721b9b72b03714ee2faebb9f3de69a631826915769910c9a1493"
+    },
+    {
+      "file_name": "workspace-autosave-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-autosave-input-v1.schema.json",
+      "sha256": "sha256:77787474cccbdc64229b3665e65aa09ac82f0806ccf55ab24da0369d8d540c40"
+    },
+    {
+      "file_name": "workspace-autosave-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-autosave-result-v1.schema.json",
+      "sha256": "sha256:e3ffba90b5a7db200d2359261d5ce0c2b8a4c0d98f42013efbfd07168bfd9d1c"
+    },
+    {
+      "file_name": "workspace-colour-palette-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-colour-palette-input-v1.schema.json",
+      "sha256": "sha256:82ec18dc9f58132bdc36efcab0359a9493cc4e1015d9a026876cb04ac60a88ac"
+    },
+    {
+      "file_name": "workspace-colour-palette-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-colour-palette-result-v1.schema.json",
+      "sha256": "sha256:262811d9fad5d3d4e4510d7662415e0de9f771968c77ed3e5dad3184b9ca6572"
+    },
+    {
+      "file_name": "workspace-colour-popover-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-colour-popover-input-v1.schema.json",
+      "sha256": "sha256:4dc5e90506d22c5f8d248047e27bb39d328af6b4b13f596d7ac7f12efd193391"
+    },
+    {
+      "file_name": "workspace-colour-popover-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-colour-popover-result-v1.schema.json",
+      "sha256": "sha256:9c3dde799edd4a3aacf9992515fa272aaf13248543d875c371acd0171e84307f"
+    },
+    {
+      "file_name": "workspace-colour-set-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-colour-set-input-v1.schema.json",
+      "sha256": "sha256:e6c9b88c8417583ca80e0a038ff14d7ff97b95a861fb204e7ccb8542f90c6321"
+    },
+    {
+      "file_name": "workspace-colour-set-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-colour-set-result-v1.schema.json",
+      "sha256": "sha256:47400e2408dc6b357de3a902b351094bc4a2729ee3bc060b5230517934702b6e"
+    },
+    {
+      "file_name": "workspace-delete-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-delete-input-v1.schema.json",
+      "sha256": "sha256:cec4121307a22ef1eb91fd3f35fe0fdd2e97cf33794948f210be18316462cefd"
+    },
+    {
+      "file_name": "workspace-delete-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-delete-result-v1.schema.json",
+      "sha256": "sha256:a3e2639b5c8de728c9dcb4bcd822153042b904bcff8592163a50a66748be4004"
+    },
+    {
+      "file_name": "workspace-delete-undo-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-delete-undo-input-v1.schema.json",
+      "sha256": "sha256:bbb6814aa8ed899227e34658c34c49996ef49a7e570335ff47e7e3ee2d193c95"
+    },
+    {
+      "file_name": "workspace-delete-undo-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-delete-undo-result-v1.schema.json",
+      "sha256": "sha256:2a9b9328986eebca3e266273a2a0ca65024ced2c46ad00e50362f1f47ebb0e57"
+    },
+    {
+      "file_name": "workspace-dialog-open-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-dialog-open-input-v1.schema.json",
+      "sha256": "sha256:bbf09e55909627601df57a9e93df67fd5ea4031be391fc2348d76eec4e8dda5a"
+    },
+    {
+      "file_name": "workspace-dialog-open-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-dialog-open-result-v1.schema.json",
+      "sha256": "sha256:7b59ec7fa4e8ac7f78eaeb697f2de38eb14ab0711b744c5f2bdf9d6469af6760"
+    },
+    {
+      "file_name": "workspace-list-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-list-input-v1.schema.json",
+      "sha256": "sha256:fbd16be622be18120063e04e86202e7292c69dd738aca03a34d6d0ef6f54d4f7"
+    },
+    {
+      "file_name": "workspace-list-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-list-result-v1.schema.json",
+      "sha256": "sha256:72e4f622523cd5eebf1b5e501f50da3012de69439207d717a9049726c72b07b8"
+    },
+    {
+      "file_name": "workspace-new-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-new-input-v1.schema.json",
+      "sha256": "sha256:bac97208e8763ef93e45b03fee6a4780b02f0bd0cb3ebcc2239d90325e2e09ca"
+    },
+    {
+      "file_name": "workspace-new-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-new-result-v1.schema.json",
+      "sha256": "sha256:60d8fe2b1b669b30079f7c5da3f12d111aef3a1380ca25f359ebbb2858420271"
+    },
+    {
+      "file_name": "workspace-rename-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-rename-input-v1.schema.json",
+      "sha256": "sha256:6fadcdc38555d7dc6fe77744d423851e15d1fefc3d50f11d4fb4e3ce801dc414"
+    },
+    {
+      "file_name": "workspace-rename-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-rename-result-v1.schema.json",
+      "sha256": "sha256:15f77addef5a5e08cfe267813482084f62e56e93c2d1a6bd8fb0cc8afabc2d75"
+    },
+    {
+      "file_name": "workspace-revert-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-revert-result-v1.schema.json",
+      "sha256": "sha256:212f8b62ae9911bfba83ab55fb1494c1a197b6e2afa81e093ab36edf578da808"
+    },
+    {
+      "file_name": "workspace-save-as-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-save-as-input-v1.schema.json",
+      "sha256": "sha256:dfbbc960806d9999efe9666e6299fe39b72a6dee4993ade64044d318f943029d"
+    },
+    {
+      "file_name": "workspace-save-result-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-save-result-v1.schema.json",
+      "sha256": "sha256:aeca39d861fd82cb9326347c905eb78deec029ce6abe84e098d39bd25c68705b"
+    },
+    {
+      "file_name": "workspace-tab-input-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-tab-input-v1.schema.json",
+      "sha256": "sha256:bd69ec35470fd6006ea8c4845fd5333efc6ebb60620501bf047215d659008b57"
+    },
+    {
+      "file_name": "workspace-windows-v1.schema.json",
+      "owner": "app",
+      "version": 1,
+      "source_path": "schemas/control/workspace-windows-v1.schema.json",
+      "sha256": "sha256:1064ae61a0f35a7c10145e8e4760308bd68de81b08d7daff7a206098e7bde7e9"
+    }
+  ]
+}

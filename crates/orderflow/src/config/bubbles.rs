@@ -1,4 +1,4 @@
-//! The aggression-bubble family: [`BubbleStyle`], the three enums it is made
+//! The aggression-bubble family: [`BubbleStyle`], the enums it is made
 //! of, the φ ladder its default radii are rungs of, and the short-float
 //! serializer that keeps the presets file reviewable.
 //!
@@ -11,6 +11,7 @@ use rust_decimal::prelude::FromPrimitive as _;
 use serde::{Deserialize, Serialize};
 
 use super::finite_clamp;
+pub use crate::capture::BubbleSizeReference;
 use crate::history::AggressorSide;
 
 /// The golden ratio, φ: the aggression layer's proportions are steps on this
@@ -47,9 +48,6 @@ pub const DEFAULT_DETAIL_MIN_RADIUS: f32 = 3.541;
 /// Default radius, in pixels, below which a bubble is unreadable on its own.
 /// The `max / φ²` rung, and the floor the crown and the pie split gate on.
 pub const DEFAULT_READABLE_MIN_RADIUS: f32 = 5.7295;
-/// Default half-length of the vertical front, as a multiple of the radius
-/// (`1/φ`). Only [`ConsumptionMark::Front`] reads it.
-pub const DEFAULT_FRONT_LENGTH_SCALE: f32 = 0.618;
 /// Smallest radius that gets a label, as a fraction of
 /// [`DEFAULT_BUBBLE_MAX_RADIUS`]: not a φ rung, only the largest prints have
 /// room for (costly) text.
@@ -65,50 +63,6 @@ pub const DEFAULT_SPHERE_SHADING: f32 = 0.34;
 /// Default highlight strength of a sphere-rendered bubble; harder washes the
 /// sell core out to pink.
 pub const DEFAULT_SPHERE_HIGHLIGHT: f32 = 0.18;
-
-/// How the quantity that maps to a full-size bubble is chosen.
-///
-/// The automatic modes measure the whole recorded tape, never the visible
-/// window, so zoom never rescales a print. `VisibleP99` keeps one outlier from
-/// shrinking every print to a dot; `VisibleMax` keeps strict ordering; `Fixed`
-/// means the same size across sessions. The `Visible*` names are wire format.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BubbleSizeReference {
-    /// 99th percentile of the recorded clustered prints.
-    #[default]
-    VisibleP99,
-    /// The largest recorded clustered print.
-    VisibleMax,
-    /// An explicit quantity, [`BubbleStyle::size_reference_quantity`].
-    Fixed,
-}
-
-/// How a print that ate resting liquidity says so.
-///
-/// No mark works by subtraction (a dark stroke vanishes on the canvas) or
-/// crosses the disc, whose area is the quantity reading.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ConsumptionMark {
-    /// An open arc outside the rim on the eaten side of the book: above for
-    /// buys, below for sells. Arc length carries the matched share, from
-    /// [`INV_PHI_2`] of the [`GOLDEN_ANGLE`] to the whole golden angle.
-    #[default]
-    Crown,
-    /// A vertical line through the bubble, kept for presets that ask for it.
-    Front,
-    /// No consumption mark; the heat map still shows whether the level refilled.
-    None,
-}
-
-impl ConsumptionMark {
-    /// Whether this mark draws the vertical front.
-    #[must_use]
-    pub fn is_front(self) -> bool {
-        matches!(self, Self::Front)
-    }
-}
 
 /// How a bubble's fill is painted. `Sphere` shades each bubble so overlapping
 /// prints keep a boundary. Purely visual: geometry, clustering and liquidity
@@ -136,7 +90,7 @@ where
 }
 
 /// Everything the "aggression bubbles" panel owns: bubble geometry, colour,
-/// labels and the consumption marks.
+/// labels and the consumption crown's colour.
 ///
 /// Every field is display-only. [`min_quantity`](Self::min_quantity) and the
 /// size reference decide which bubbles are drawn and how large — never what is
@@ -160,20 +114,15 @@ pub struct BubbleStyle {
     /// Soft halo drawn behind the fill, as a fraction of full alpha.
     #[serde(serialize_with = "serialize_short_f32")]
     pub halo_strength: f32,
-    /// Bubbles below this radius are drawn as a plain dot (no halo, rim or
-    /// impact ring). Raising it trades detail for frame time on a fast tape.
+    /// Bubbles below this radius are drawn as a plain dot (no halo or
+    /// rim). Raising it trades detail for frame time on a fast tape.
     #[serde(serialize_with = "serialize_short_f32")]
     pub detail_min_radius: f32,
     /// Radius, in pixels, below which a bubble cannot be read on its own: the
-    /// floor the dust merge and [`hollow_small_buys`](Self::hollow_small_buys)
-    /// gate on. Not [`detail_min_radius`](Self::detail_min_radius), which
+    /// floor the dust merge and the buy/sell pie gate on. Not [`detail_min_radius`](Self::detail_min_radius), which
     /// sphere presets set at or below `min_radius`.
     #[serde(serialize_with = "serialize_short_f32")]
     pub readable_min_radius: f32,
-    /// Whether buy prints below [`readable_min_radius`](Self::readable_min_radius)
-    /// are drawn as an open ring instead of a solid dot. Off by default: at
-    /// speck size the ring carries less green than the dot.
-    pub hollow_small_buys: bool,
     /// Whether the fill is a flat disc or a shaded sphere.
     pub render_mode: BubbleRenderMode,
     /// How much a sphere-rendered bubble darkens toward its rim. Zero shades
@@ -208,28 +157,6 @@ pub struct BubbleStyle {
     /// stack both sides on one row. Zero restores exact placement.
     #[serde(serialize_with = "serialize_short_f32")]
     pub side_offset: f32,
-    /// How a bubble that ate resting liquidity says so. A preset without this
-    /// key opens wearing the crown.
-    pub consumption_mark: ConsumptionMark,
-    /// Width of the vertical front, in pixels. Unused by
-    /// [`ConsumptionMark::Crown`], whose width is a proportion of the radius.
-    #[serde(serialize_with = "serialize_short_f32")]
-    pub front_width: f32,
-    /// Half-length of the front as a multiple of the bubble radius.
-    #[serde(serialize_with = "serialize_short_f32")]
-    pub front_length_scale: f32,
-    /// Whether a consuming bubble draws a ring around its rim.
-    pub show_impact_ring: bool,
-    /// Width of that ring, in pixels.
-    #[serde(serialize_with = "serialize_short_f32")]
-    pub impact_ring_width: f32,
-    /// Length of the consumption trail leaking to the right, in pixels. Zero
-    /// draws no trail.
-    #[serde(serialize_with = "serialize_short_f32")]
-    pub trail_length: f32,
-    /// Alpha of the trail at the bubble's edge; it fades to nothing.
-    #[serde(serialize_with = "serialize_short_f32")]
-    pub trail_opacity: f32,
     /// Whether large bubbles print their quantity.
     pub show_quantity_labels: bool,
     /// Whether large bubbles print how many trades they cluster.
@@ -243,12 +170,10 @@ pub struct BubbleStyle {
     /// Sell-side colour override; absent follows the theme.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sell_color: Option<[u8; 3]>,
-    /// Consumption-front colour override; absent follows the theme.
+    /// Crown colour override, one for both sides; absent, each side's crown is
+    /// its own colour pushed toward white.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub front_color: Option<[u8; 3]>,
-    /// Trail colour override; absent follows the front colour.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub trail_color: Option<[u8; 3]>,
     /// Label colour override; absent follows the theme.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label_color: Option<[u8; 3]>,
@@ -266,7 +191,6 @@ impl Default for BubbleStyle {
             halo_strength: 0.1,
             detail_min_radius: DEFAULT_DETAIL_MIN_RADIUS,
             readable_min_radius: DEFAULT_READABLE_MIN_RADIUS,
-            hollow_small_buys: false,
             // Shading is what keeps piled bubbles countable where their rims
             // coincide, which a dense tape does constantly.
             render_mode: BubbleRenderMode::Sphere,
@@ -279,23 +203,12 @@ impl Default for BubbleStyle {
             min_quantity: 0.0,
             // Wide enough that two prints on one price row visibly straddle it.
             side_offset: 3.0,
-            consumption_mark: ConsumptionMark::Crown,
-            front_width: 1.6,
-            front_length_scale: DEFAULT_FRONT_LENGTH_SCALE,
-            // The crown already says it; a closed ring blurs the disc's edge.
-            show_impact_ring: false,
-            impact_ring_width: 1.4,
-            // Off: the trail painted over the heat map that shows whether the
-            // level refilled.
-            trail_length: 0.0,
-            trail_opacity: 0.45,
             show_quantity_labels: true,
             show_trade_count: true,
             label_min_radius: DEFAULT_LABEL_MIN_RADIUS,
             buy_color: None,
             sell_color: None,
             front_color: None,
-            trail_color: None,
             label_color: None,
         }
     }
@@ -325,18 +238,6 @@ const HALO_MAX_PADDING_PX: f32 = 5.0;
 #[must_use]
 pub fn bubble_halo_padding(radius: f32) -> f32 {
     (radius * HALO_PADDING_SCALE).clamp(HALO_MIN_PADDING_PX, HALO_MAX_PADDING_PX)
-}
-
-/// Gap between a bubble's rim and its impact ring, as a fraction of the
-/// radius, and the pixel range it is held to.
-const IMPACT_RING_PADDING_SCALE: f32 = 0.16;
-const IMPACT_RING_MIN_PADDING_PX: f32 = 1.6;
-const IMPACT_RING_MAX_PADDING_PX: f32 = 3.5;
-
-#[must_use]
-pub fn bubble_impact_ring_padding(radius: f32) -> f32 {
-    (radius * IMPACT_RING_PADDING_SCALE)
-        .clamp(IMPACT_RING_MIN_PADDING_PX, IMPACT_RING_MAX_PADDING_PX)
 }
 
 /// Vertical nudge, in pixels, that keeps the two sides off the same row: buys
@@ -398,16 +299,6 @@ impl BubbleStyle {
             self.min_quantity = 0.0;
         }
         self.side_offset = finite_clamp(self.side_offset, 0.0, 40.0, 3.0);
-        self.front_width = finite_clamp(self.front_width, 0.5, 12.0, 1.6);
-        self.front_length_scale = finite_clamp(
-            self.front_length_scale,
-            0.2,
-            8.0,
-            DEFAULT_FRONT_LENGTH_SCALE,
-        );
-        self.impact_ring_width = finite_clamp(self.impact_ring_width, 0.5, 8.0, 1.4);
-        self.trail_length = finite_clamp(self.trail_length, 0.0, 120.0, 0.0);
-        self.trail_opacity = finite_clamp(self.trail_opacity, 0.0, 1.0, 0.45);
         self.label_min_radius =
             finite_clamp(self.label_min_radius, 4.0, 64.0, DEFAULT_LABEL_MIN_RADIUS);
     }
@@ -429,12 +320,14 @@ impl BubbleStyle {
         Decimal::from_f32(size_sq.clamp(0.0, 1.0)).map(|share| reference * share)
     }
 
-    /// Exact quantity below which a print is not drawn, if any.
+    /// The display floor: the exact quantity below which a print is not drawn.
     #[must_use]
-    pub fn min_quantity_decimal(&self) -> Option<Decimal> {
-        (self.min_quantity > 0.0)
-            .then(|| Decimal::from_f64_retain(self.min_quantity))
-            .flatten()
+    pub fn display_floor(&self) -> DisplayFloor {
+        DisplayFloor(
+            (self.min_quantity > 0.0)
+                .then(|| Decimal::from_f64_retain(self.min_quantity))
+                .flatten(),
+        )
     }
 
     /// Explicit full-size quantity, when the reference is fixed.
@@ -448,3 +341,26 @@ impl BubbleStyle {
 #[cfg(test)]
 #[path = "bubbles_tests.rs"]
 mod bubbles_tests;
+
+/// The display floor ([`BubbleStyle::display_floor`]), the one owner of the
+/// rule every fold applies: a print below it is not drawn, and its quantity
+/// is counted as floored, never dropped silently.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DisplayFloor(Option<Decimal>);
+
+impl DisplayFloor {
+    /// Whether a print of `quantity` is drawn.
+    #[must_use]
+    pub fn shows(self, quantity: Decimal) -> bool {
+        self.0.is_none_or(|floor| quantity >= floor)
+    }
+
+    /// The part of `quantities` the floor keeps off the canvas.
+    #[must_use]
+    pub fn floored(self, quantities: impl IntoIterator<Item = Decimal>) -> Decimal {
+        quantities
+            .into_iter()
+            .filter(|&quantity| !self.shows(quantity))
+            .sum()
+    }
+}

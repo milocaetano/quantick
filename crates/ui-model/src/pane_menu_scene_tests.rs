@@ -94,3 +94,92 @@ fn minimized_strip_rotates_name_when_tall_and_lays_it_flat_when_wide() {
         ],
     );
 }
+
+/// The row that opens every folded chart stands under a 1 px rule.
+#[test]
+fn the_row_that_opens_all_is_ruled_off() {
+    let at = [10.0, 20.0, 130.0, 50.0];
+    let rule = ScenePrim::Rect([10.0, 20.0, 130.0, 21.0], 0.0, Token::Border.into());
+    assert!(fold_row(at, true, "Open all", true).contains(&rule));
+    assert!(!fold_row(at, true, "Time", false).contains(&rule));
+}
+
+/// The list of folded charts hangs into the canvas from whichever edge its
+/// handle stands on.
+#[test]
+fn the_list_hangs_into_the_canvas_from_every_edge() {
+    let canvas = [44.0, 80.0, 1464.0, 872.0];
+    for (handle, at, align) in [
+        ([45.0, 450.0, 59.0, 486.0], [67.0, 468.0], Align::Left),
+        (
+            [1449.0, 819.0, 1463.0, 839.0],
+            [1441.0, 829.0],
+            Align::Right,
+        ),
+        ([700.0, 81.0, 736.0, 95.0], [718.0, 103.0], Align::TopCentre),
+        (
+            [700.0, 837.0, 736.0, 851.0],
+            [718.0, 829.0],
+            Align::BottomCentre,
+        ),
+    ] {
+        assert_eq!(fold_list_at(handle, canvas, 160.0), (at, align));
+    }
+}
+
+/// The corner button is offered only under the pointer, presses the row that
+/// changes the chart's size, and stands in the corner beside the time row and
+/// under the plot, beside an open price axis or a closed one: never on a time
+/// label, an order's tag or its cancel mark. A price tag that hangs from the
+/// plot's last row into that corner takes the button away.
+#[test]
+fn the_corner_button_gives_way_to_every_tag() {
+    let preset = quantick_workspace::canvas::preset("time+flow").expect("a shipped preset");
+    let mut state = CanvasState::from_preset(preset);
+    let slot = state.panes()[0].0;
+    let pane = [10.0, 20.0, 810.0, 620.0];
+    let plot_foot = 598.0;
+    let row = |right: f32| PixelRect {
+        left: 10.0,
+        top: plot_foot,
+        right,
+        bottom: 620.0,
+    };
+    let crosses =
+        |a: [f32; 4], b: [f32; 4]| a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    // The axis, its time row's end and where its price tags stand.
+    for (axis, time_right, tags) in [
+        ("open", 746.0, [752.0, 798.0]),
+        ("narrow", 775.0, [778.0, 810.0]),
+        ("closed", 788.0, [756.0, 805.0]),
+    ] {
+        let time = row(time_right);
+        let offer = |over| corner_button(pane, time, over, slot, &state);
+        assert_eq!(offer(false), None, "{axis}: the pointer is elsewhere");
+        let button = offer(true).expect(axis);
+        assert_eq!(button.cell, [time_right, plot_foot, 810.0, 620.0], "{axis}");
+        assert_eq!(button.item, PaneMenuItem::Maximize, "{axis}");
+        let labels = [time.left, time.top, time.right, time.bottom];
+        assert!(!crosses(button.cell, labels), "{axis}: the time labels");
+        // Tags of one and of two lines, down the plot to a price on its last row.
+        for height in [16.0, 29.0] {
+            for y in 0..=30 {
+                let top = plot_foot - y as f32 - 8.0;
+                let tag = [tags[0], top, tags[1], top + height];
+                let covered = crosses(button.cell, tag);
+                assert_eq!(button.gives_way(tag), covered, "{axis}: {tag:?}");
+            }
+        }
+        // An order's tag and its cancel mark stay inside the plot, so the button
+        // stands, and a press on them is never the button's.
+        let order = [600.0, plot_foot - 20.0, 810.0, plot_foot];
+        assert!(!crosses(button.cell, order) && !button.gives_way(order));
+        let background = [time_right, 20.0, 810.0, 620.0];
+        assert!(!button.gives_way(background), "{axis}: the axis's ground");
+    }
+    let full = corner_button(pane, row(805.0), true, slot, &state);
+    assert_eq!(full, None, "no corner left free, no button");
+    (state.maximize(slot)).expect("a docked chart fills the canvas");
+    let restore = corner_button(pane, row(746.0), true, slot, &state);
+    assert_eq!(restore.expect("maximized").item, PaneMenuItem::Restore);
+}

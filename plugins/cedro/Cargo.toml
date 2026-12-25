@@ -4,7 +4,7 @@
 name = "quantick-plugin-cedro"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "AGPL-3.0-only"
 publish = false
 description = "Standalone Quantick market data provider plugin for Cedro Socket Crystal PRO (B3)"
 

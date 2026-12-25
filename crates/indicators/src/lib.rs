@@ -3,7 +3,8 @@
 //! The indicator runtime: the commit/preview contract ([`Indicator`]), plot
 //! and input models, the incremental `ta` kernels and the multi-indicator
 //! host. A pure domain crate: no UI, no network, no async, no threads, no
-//! wall clock.
+//! wall clock. JavaScript indicators ([`javascript`]) run on the engine the
+//! shell lends through [`script_runtime`]; this crate links none.
 //!
 //! An [`Indicator`] consumes [`IndicatorBar`]s (engine
 //! [`Bar`](quantick_engine::Bar)s converted once at the crate boundary) and
@@ -24,7 +25,10 @@
 
 pub mod fmath;
 pub mod golden;
+pub mod javascript;
 pub mod native;
+pub mod script_flow;
+pub mod script_runtime;
 pub mod ta;
 
 mod bar;
@@ -34,20 +38,20 @@ mod indicator;
 mod input;
 mod objects;
 mod output;
+mod script_drawings;
 
 pub use bar::IndicatorBar;
 pub use footprint_bar::{FootprintBar, HostBar};
 pub use host::{IndicatorHost, InstanceId, PreviewsAt};
 pub use indicator::{Ctx, EvalError, FiredAlert, Indicator, IndicatorDescriptor, ScriptAlarm};
-pub use input::{BoundInputs, InputSpec, InputValue, SourceId, bind_by_position};
+pub use input::{
+    BoundInputs, InputSpec, InputValue, SourceId, bind_by_name, bind_by_position, carry_by_name,
+};
 pub use objects::{
-    BoxObj, LabelObj, LabelStyle, LineObj, MAX_OBJECTS_PER_KIND, OFF_CHART_BAR, ObjectId,
-    ObjectSnapshot, ObjectStore,
+    Anchor, Area, AtLimit, DrawStatus, Drawing, MAX_DRAW_CALLS_PER_BAR, MAX_DRAWINGS_PER_KIND,
+    MAX_KEY_CHARS, MAX_TEXT_CHARS, ObjectSnapshot, ObjectStore, Shape, TextAnchor, TextSize,
 };
 pub use output::{
-    CandlePlotSpec, CandleSample, FillSpec, MarkerLocation, MarkerShape, MarkerSpec, PlotBuffer,
-    PlotId, PlotSpec, PlotStyle, PreviewFrame, Rgba8, resolve_bar_paint,
+    FillSpec, MarkerLocation, MarkerShape, MarkerSpec, PlotBuffer, PlotId, PlotSpec, PlotStyle,
+    PreviewFrame, Rgba8, resolve_bar_paint,
 };
-
-#[cfg(test)]
-mod library_fixtures;

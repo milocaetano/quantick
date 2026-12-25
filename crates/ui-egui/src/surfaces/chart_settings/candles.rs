@@ -24,6 +24,7 @@ pub(crate) fn draw(
             }
         });
     });
+    let asking = egui::Id::unique("candle_look_delete");
     ui.horizontal_wrapped(|ui| {
         for preset in crate::style::CandlePreset::ALL {
             if ui
@@ -53,10 +54,13 @@ pub(crate) fn draw(
             }
             crate::menus::context_menu(&label, |ui| {
                 if ui.button("Delete").clicked() {
-                    session.update(Intent::DeleteCandle(name.clone()));
+                    crate::widgets::ask_delete(ui, asking.with(&name), &name);
                     ui.close();
                 }
             });
+            if crate::widgets::asked_delete(ui, asking.with(&name), &name) {
+                session.update(Intent::DeleteCandle(name));
+            }
         }
     });
     let state = session.state();
@@ -98,7 +102,7 @@ pub(crate) fn draw(
     }
     ui.separator();
     let mut edited = session.state().style;
-    let body = crate::candle_view::draw_style_contents(ui, &mut edited, env.style_surface);
+    let body = crate::candle_style_window::draw_style_contents(ui, &mut edited, env.style_surface);
     if body.changed {
         session.update(Intent::EditStyle(edited, body.applied_preset, now));
     }

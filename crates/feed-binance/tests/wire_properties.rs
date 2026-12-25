@@ -3,6 +3,7 @@
 //! documented invariants, and every message Binance could send decodes back
 //! to the values it was written from. Inputs are random text, generated
 //! near-valid messages, and edits of the recorded fixture messages.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use proptest::prelude::*;
 use proptest::sample::Index;

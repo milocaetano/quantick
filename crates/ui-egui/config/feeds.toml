@@ -31,8 +31,10 @@ key_env = "OPENAI_API_KEY"
 #   symbols       — the assets offered for this feed (first is its fallback).
 #   bubble_preset — optional: a bubble preset (by name, from bubbles.toml)
 #                   each symbol of this feed opens on. Leave it out and a
-#                   symbol opens on bubbles.toml's `active` look. An unknown
-#                   name is reported and ignored.
+#                   symbol opens on the look symbol_bubble_presets gives every
+#                   symbol it names, when they agree, no key is a family and
+#                   each has an asset mode; else on bubbles.toml's `active`
+#                   look. An unknown name is reported and ignored.
 #   symbol_bubble_presets — optional: per asset, overriding bubble_preset. A
 #                   key is a symbol, or a prefix ending in `*` for a family of
 #                   dated contracts; the key is the asset whose settings the
@@ -64,11 +66,12 @@ key_env = "OPENAI_API_KEY"
 #                                     "<feed id>:<symbol>", so one venue's
 #                                     market never shares a look with another.
 #                   With a mode on, the asset may wear the tick-chart spheres
-#                   presets carry (on tick charts), a whole preset brings its
-#                   spheres along, and a recording of the symbol replayed in
-#                   another tab keeps this feed's mode, key and look. Without
-#                   one, a preset's spheres stay behind, and spheres an asset
-#                   already wears can still be switched off.
+#                   presets carry (on tick charts), and a recording of the
+#                   symbol replayed in another tab keeps this feed's mode, key
+#                   and look. Picking a whole preset never changes the
+#                   spheres: they come from the look the asset opens on, or
+#                   from the Trail's Bubble style row. Without a mode, spheres an
+#                   asset already wears can still be switched off.
 #   default_layout — optional: the canvas layout a tab on this feed opens
 #                   showing — "flow" (the default), "time" (a full-window
 #                   timeframe chart) or "time+flow" (the split). Startup-only:
@@ -122,6 +125,32 @@ key_env = "OPENAI_API_KEY"
 #                   one or two characters on a disc of that #RRGGBB colour
 #                   (grey on a closed tab). An asset without one wears its
 #                   first letter on a neutral disc.
+#   symbol_heat_profiles — optional: per asset, keyed like
+#                   symbol_bubble_presets, the heat profile its book reads
+#                   in until the trader picks colours in the L2 settings:
+#                   "calm" (Bluish, every asset without a key: most of a deep
+#                   book dark, its largest levels lit, on a navy-to-cream ramp
+#                   over any palette), "classic" (Classic, eight steps from
+#                   navy to white), "black_and_white" (greys made for the white
+#                   ground), or a profile this file defines as a top-level table:
+#                     [heat_profiles.<name>]
+#                     band_cuts      — fifteen rising shares between 0 and 1:
+#                                      the share of the book's levels at or
+#                                      under each band's largest size, bands
+#                                      1 to 15 of the ramp's 16. Required.
+#                     once_per_level — count a level once per price and size,
+#                                      so a blinking wall cannot move high
+#                                      cuts (default false).
+#                     rank_rows      — rank a row grouping several levels
+#                                      among rows of as many levels, so a
+#                                      dense book stays as calm at a wide
+#                                      zoom as at native rows (default
+#                                      false: a row reads as its largest
+#                                      level alone).
+#                     ramp           — nine #RRGGBB colours, ground to top;
+#                                      absent, the palette's own ramp.
+#                   A built-in name cannot be redefined. An unknown name is
+#                   refused at load.
 #   record_deals  — optional, MetaTrader feeds only: `true` starts writing the
 #                   venue's session deal counter to disk the moment a symbol on
 #                   this feed connects, so `trades` bars cover the whole day and
@@ -149,8 +178,8 @@ name = "Binance"
 short_name = "BIN"
 provider = "binance"
 symbols = ["BTCUSDT", "ETHUSDT"]
-# Every crypto market opens on one look, and resets to it. Declared per
-# symbol, so a symbol this feed does not list keeps the operator's look.
+# Every crypto market opens on one look, and resets to it. A symbol added to
+# this feed opens on it too: every symbol declared here agrees on the look.
 symbol_bubble_presets = { "BTCUSDT" = "Crypto default", "ETHUSDT" = "Crypto default" }
 # Spot BTC keeps "BTCUSDT", the key its saved look has always used.
 symbol_asset_modes = { "BTCUSDT" = { quantity_unit = "BTC", look_key = "BTCUSDT" }, "ETHUSDT" = { quantity_unit = "ETH" } }
@@ -221,7 +250,7 @@ name = "MetaTrader 5 — Tickmill"
 short_name = "MT5"
 provider = "metatrader"
 symbols = ["XAUUSD", "US500", "US30"]
-bubble_preset = "live lane pie"
+bubble_preset = "mini index regions"
 
 # B3 (Brazilian exchange) continuous contracts: WIN$N (mini índice), WDO$N
 # (mini dólar). Real exchange instruments — a real tape and a real DOM.
@@ -243,15 +272,11 @@ symbols = ["WIN$N", "WDO$N", "WINV26", "WINZ26", "WING27"]
 # one row per roll. The tab keeps its workspace and drawings. Add the next row
 # when the exchange lists the next contract; no calendar lives in code.
 contract_rolls = { "WINV26" = "WINZ26", "WINZ26" = "WING27" }
-# The B3 mini index reads best as per-bar pie summaries: bars close in seconds
-# and the candle summary keeps the last bars carrying marks instead of leaving
-# the lane window bare.
-bubble_preset = "live lane pie"
-# The mini index opens the flow pane as a tape with volume dots. `WIN*` is
-# the mini index as one asset: the continuous alias, the recorded September
-# contract and every later roll (WINZ26, ...) share that look and the edits
-# made to it. The mini dollar keeps the feed-wide look above. Every other
-# symbol is its own asset and opens on its own look.
+# Every B3 market opens the flow pane as a tape with volume dots.
+bubble_preset = "mini index regions"
+# `WIN*` is the mini index as one asset: the continuous alias, the recorded
+# September contract and every later roll (WINZ26, ...) share one set of bubble
+# settings and the edits made to it. Every other symbol is its own asset.
 symbol_bubble_presets = { "WIN*" = "mini index regions" }
 asset_families = ["WDO*"]
 asset_aliases = { "WIN*" = ["mini índice", "ibovespa"], "WDO*" = ["mini dólar"] }
@@ -355,9 +380,15 @@ US30 = 9103
 #                        Default false. Agents can never arm a broker route.
 #   exec_bridge_command — the execution bridge quantick launches the first
 #                        time the Account list opens, like the tick bridge's
-#                        bridge_command; --port, --symbol and
-#                        --secret-file are appended.
-#                        [] launches nothing (run the bridge by hand).
+#                        bridge_command; --port, --symbol, --magic,
+#                        --deviation, --halt-file and --secret-file are
+#                        appended. [] launches nothing (run the bridge by hand).
+#   halt_file          — the bridge's kill-switch file. While it exists the
+#                        bridge refuses entries and flattens quantick's own
+#                        orders and positions on every symbol. Unset (the
+#                        default): kill-switch.halt beside trading-lock.toml.
+#                        A relative path is taken from quantick's working
+#                        directory, which the bridge it launches inherits.
 #
 # A REAL account arms only by holding its row in the Trading panel for about
 # a second; a DEMO account and the way back to the simulator are one click.

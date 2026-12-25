@@ -1,4 +1,4 @@
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
@@ -88,7 +88,7 @@ fn the_corner_answers_a_hover_without_being_opened() {
 #[test]
 fn the_window_drags_down_to_nothing_and_comes_back() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
 
     for size in [
         A_DEGENERATE_WINDOW,
@@ -130,20 +130,8 @@ fn a_click_that_wanders_a_few_pixels_is_still_a_click() {
     // Five pixels: inside the tremor of a real click, and it used to be
     // enough to finish the object.
     let release = egui::pos2(605.0, 400.0);
-    step_events(
-        &mut h,
-        vec![
-            egui::Event::PointerMoved(press),
-            pointer_button(press, true),
-        ],
-    );
-    step_events(
-        &mut h,
-        vec![
-            egui::Event::PointerMoved(release),
-            pointer_button(release, false),
-        ],
-    );
+    step_events(&mut h, press_at(press, true));
+    step_events(&mut h, press_at(release, false));
 
     assert!(
         h.state().active_tab().flow_pane.drawings.items().is_empty(),
@@ -155,7 +143,7 @@ fn a_click_that_wanders_a_few_pixels_is_still_a_click() {
         "it anchored one end and is waiting for the other"
     );
     assert_eq!(
-        (h.state().surfaces.toolrail.tool().drawing_tool()).map(drawings::DrawingTool::id),
+        (h.state().surfaces.toolrail.tool().drawing_tool()).map(quantick_drawings::DrawingTool::id),
         Some("fixed-range-profile"),
         "and the tool is still armed, so the range can still follow the hand"
     );
@@ -202,10 +190,7 @@ fn dragging_the_popup_follows_the_pointer_without_shaking() {
 
     // Press, then walk the pointer one step at a time, reading where the
     // window actually landed on every frame of the gesture.
-    step_events(
-        &mut h,
-        vec![egui::Event::PointerMoved(grip), pointer_button(grip, true)],
-    );
+    step_events(&mut h, press_at(grip, true));
     const STEP: f32 = 8.0;
     const STEPS: usize = 6;
     let mut drawn = Vec::with_capacity(STEPS);
@@ -264,11 +249,13 @@ fn a_parked_popup_comes_back_after_a_restart() {
     // A second launch reading the same file, through the gate startup puts
     // in front of it — a workspace is filtered against the live config
     // before the app adopts it.
-    let (mut next, _commands) = app_with_history(200);
+    let (mut next, _commands) = bare_app_with_history(200);
     let config = next.config.clone();
-    next.arrangement_adapter().restore_workspace(
-        ui_state::load(h.state().runtime.workspace.files.ui_state_path()).restore(&config),
-    );
+    next.restore_workspace(ui_state::restore(
+        ui_state::load(h.state().runtime.workspace.files.ui_state_path()),
+        &config,
+        crate::pane::clamp_pane_fraction,
+    ));
 
     assert_eq!(
         next.surfaces.drawing_chrome.inspector_pos(),
@@ -284,14 +271,14 @@ fn a_parked_popup_comes_back_after_a_restart() {
 
 #[test]
 fn button_manager_and_keyboard_send_the_same_delete_command() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
         .toolrail
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    app.surfaces.drawing_chrome.set_manager_open(true);
+    app.surfaces.drawing_chrome.edit().set_manager_open(true);
     // Let the manager window settle its size before reading button rects.
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
@@ -328,7 +315,7 @@ fn button_manager_and_keyboard_send_the_same_delete_command() {
 
 #[test]
 fn delete_and_backspace_never_leak_out_of_focused_inputs() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -361,7 +348,7 @@ fn delete_and_backspace_never_leak_out_of_focused_inputs() {
 
 #[test]
 fn keyboard_delete_offers_an_undo_toast_and_ctrl_z_restores() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -407,7 +394,7 @@ fn keyboard_delete_offers_an_undo_toast_and_ctrl_z_restores() {
 
 #[test]
 fn alt_l_and_alt_h_protect_the_selection_from_the_keyboard() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -448,7 +435,7 @@ fn the_paste_chord_pastes_a_drawing_when_the_platform_sends_no_paste_event() {
     // What the trader hit: with an image (or nothing) on the Windows
     // clipboard, `egui-winit` sends neither `Event::Paste` nor the pressed
     // `Key::V` — only the release survives, here after Ctrl was let go.
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -491,7 +478,7 @@ fn the_paste_chord_pastes_a_drawing_when_the_platform_sends_no_paste_event() {
 
 #[test]
 fn native_clipboard_events_paste_the_copied_drawing_not_the_current_selection() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -593,7 +580,7 @@ fn drawing_clipboard_targets_the_focused_pane_and_repeated_pastes_do_not_overlap
 
 #[test]
 fn ctrl_v_before_copy_is_a_no_op() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
 
@@ -605,7 +592,7 @@ fn ctrl_v_before_copy_is_a_no_op() {
 
 #[test]
 fn native_clipboard_events_remain_available_to_a_focused_text_field() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let drawing_ctx = egui::Context::default();
     run_frame(&mut app, &drawing_ctx);
     app.surfaces
@@ -708,7 +695,7 @@ fn native_clipboard_events_remain_available_to_a_focused_text_field() {
 
 #[test]
 fn arrow_nudges_move_the_selection_and_shift_multiplies_by_ten() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -754,7 +741,7 @@ fn arrow_nudges_move_the_selection_and_shift_multiplies_by_ten() {
 
 #[test]
 fn drawing_controller_characterization_delete_precedes_stale_manager_rows() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -783,7 +770,7 @@ fn drawing_controller_characterization_delete_precedes_stale_manager_rows() {
 
 #[test]
 fn drawing_controller_characterization_cancel_follows_locked_delete_request() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -810,7 +797,7 @@ fn drawing_controller_characterization_cancel_follows_locked_delete_request() {
 
 #[test]
 fn drawing_controller_preserves_undo_before_deferred_preference_notice() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -839,7 +826,7 @@ fn drawing_controller_preserves_undo_before_deferred_preference_notice() {
 
 #[test]
 fn drawing_controller_combined_destructive_notices_keep_last_undo() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     for y in [260.0, 320.0, 380.0] {

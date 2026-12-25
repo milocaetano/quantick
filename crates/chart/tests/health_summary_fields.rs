@@ -3,13 +3,14 @@
 //! `CANDLE_STYLE_CHANGED`.
 //!
 //! Readers parse these lines by name (`tools/live_envelope/frame_timing.py`,
-//! `tools/stress/replay_stress.py`, app's layer_control and worker_progress
+//! `tools/stress/replay_stress.py`, `ui-egui`'s layer_control and worker_progress
 //! tests), so the lists below are the contract, copied from the declarations
-//! before the line left `app`.
+//! before the line left `ui-egui`.
 //!
 //! A log-capture test, alone in its binary on purpose: tracing caches
 //! callsite interest process-wide, so a second test reaching these callsites
 //! on another thread can blank this capture. Do not add one here.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
 

@@ -2,16 +2,17 @@
 //! a decoder panic, a declared length past the limit is refused before any
 //! payload is read, an accepted frame stays within the codec's depth and
 //! string bounds, and every valid envelope survives encode then decode.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::Cursor;
 
 use proptest::prelude::*;
 use quantick_control::{
     codec::{BoundedCodec, CodecError, FrameRole},
+    envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
     fake::COUNTER_READ,
     id::{CapabilityId, InstanceId, RequestId},
     limits::{CONTROL_HANDSHAKE_MAX_BYTES, CONTROL_MAX_REQUEST_BYTES, CONTROL_MAX_RESPONSE_BYTES},
-    wire::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
 };
 use serde_json::{Map, Value};
 

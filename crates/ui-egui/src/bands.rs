@@ -21,9 +21,10 @@ use std::sync::Arc;
 use eframe::egui;
 
 use crate::chart::PriceScale;
-use crate::drawings::{DrawingBand, px_rect};
-use crate::indicators::IndicatorViews;
+use crate::drawings::px_rect;
 use crate::plot_area::PlotAreas;
+use quantick_chart::indicator_views::IndicatorViews;
+use quantick_drawings::DrawingBand;
 pub use quantick_drawings::gesture::{
     Band, BandLabel, Bands, band_at, band_of, drawing_in_band, label_for, pane_key,
 };
@@ -36,34 +37,20 @@ pub use quantick_drawings::gesture::COLLAPSED_BAND_REFUSAL;
 /// pretending; the candles say the same thing in their empty-chart notice.
 pub const WARMING_BAND_REFUSAL: &str = "no values yet - still warming up";
 
-/// What the price band needs from the pane that owns it.
-pub struct PriceBand {
-    /// The drawable rows of the candles: their rect minus the live lane.
-    pub rect: egui::Rect,
-    /// The range the candles were drawn with, after the trader's own zoom.
-    pub range: Option<(f64, f64)>,
-    /// Top and bottom of the candles' plot, which the scale maps onto.
-    pub top: f32,
-    pub bottom: f32,
-    /// Whether the candles are drawn upside down. The band's scale has to
-    /// carry it, or a drawing would anchor at the mirror of the price the
-    /// click named.
-    pub inverted: bool,
-}
-
-/// Carve one chart pane into its bands.
+/// Carve one chart pane into its bands. `price` is the candles' drawable
+/// rows, their rect minus the live lane, and the scale they were drawn with.
 ///
 /// The indicator scale is built from `view.scale.resolve(last_auto)` — the
 /// range the renderer actually drew — and never from `last_auto` alone, which
 /// is only the auto-fit before the trader's own zoom.
 ///
-/// Per-frame cost: one pass over at most [`crate::indicators::MAX_PANES`]
+/// Per-frame cost: one pass over at most [`quantick_chart::indicator_views::MAX_PANES`]
 /// panes; a handful of `f32`, one `Arc` refcount bump per band, and no heap
 /// allocation at all when `out` is reused. Nothing here is on the per-trade
 /// or per-depth path.
 pub fn carve(
     out: &mut Bands,
-    price: &PriceBand,
+    (price, scale): (egui::Rect, Option<PriceScale>),
     indicators: &IndicatorViews,
     areas: &PlotAreas,
     price_label: &Arc<str>,
@@ -71,14 +58,12 @@ pub fn carve(
     out.clear();
     out.push(Band {
         key: DrawingBand::Price,
-        rect: px_rect(price.rect),
-        scale: price.range.map(|(lo, hi)| {
-            PriceScale::from_range(lo, hi, price.top, price.bottom).with_inverted(price.inverted)
-        }),
+        rect: px_rect(price),
+        scale,
         label: Arc::clone(price_label),
-        refusal: (price.range.is_none()).then_some(WARMING_BAND_REFUSAL),
+        refusal: (scale.is_none()).then_some(WARMING_BAND_REFUSAL),
     });
-    let collapsed: [bool; crate::indicators::MAX_PANES] = std::array::from_fn(|i| {
+    let collapsed: [bool; quantick_chart::indicator_views::MAX_PANES] = std::array::from_fn(|i| {
         areas
             .indicator_panes
             .get(i)
@@ -87,8 +72,8 @@ pub fn carve(
     for (view, slot) in indicators.visible_panes().zip(&areas.indicator_panes) {
         let key = DrawingBand::Indicator(pane_key(view));
         let rect = egui::Rect::from_min_max(
-            egui::pos2(price.rect.left(), slot.rect.top()),
-            egui::pos2(price.rect.right(), slot.rect.bottom()),
+            egui::pos2(price.left(), slot.rect.top()),
+            egui::pos2(price.right(), slot.rect.bottom()),
         );
         let range = view.last_auto.map(|auto| view.scale.resolve(auto));
         // A band that cannot honestly place an anchor says so before the
@@ -119,19 +104,10 @@ pub(crate) struct BandGeometry<'a> {
 }
 impl BandGeometry<'_> {
     pub fn carve(&self, areas: &PlotAreas, out: &mut Bands) {
-        carve(
-            out,
-            &PriceBand {
-                rect: drawing_area(areas.chart, self.candles_right),
-                range: self.auto_range.map(|auto| self.price_view.resolve(auto)),
-                top: areas.chart.top(),
-                bottom: areas.chart.bottom(),
-                inverted: self.price_view.is_inverted(),
-            },
-            self.indicators,
-            areas,
-            self.price_label,
-        );
+        let (chart, view) = (areas.chart, self.price_view);
+        let scale = (self.auto_range).map(|auto| view.scale(auto, chart.top(), chart.bottom()));
+        let price = (drawing_area(chart, self.candles_right), scale);
+        carve(out, price, self.indicators, areas, self.price_label);
     }
     pub fn bands(&self, areas: &PlotAreas) -> Bands {
         let mut out = Bands::new();
@@ -144,19 +120,6 @@ pub(crate) fn drawing_area(chart: egui::Rect, candles_right: Option<f32>) -> egu
         .unwrap_or(chart.right())
         .clamp(chart.left(), chart.right());
     egui::Rect::from_min_max(chart.min, egui::pos2(right, chart.bottom()))
-}
-#[cfg(any(feature = "drawing-harness", test))]
-pub(crate) fn samples_at(indicators: &IndicatorViews, slot: usize) -> Vec<(DrawingBand, f64)> {
-    indicators
-        .visible_panes()
-        .filter_map(|view| {
-            let value = view
-                .columns
-                .iter()
-                .find_map(|column| column.get(slot).copied().filter(|v| v.is_finite()))?;
-            Some((DrawingBand::Indicator(pane_key(view)), value))
-        })
-        .collect()
 }
 pub(crate) fn selected_value_per_px(
     drawings: &crate::drawings::Drawings,

@@ -6,63 +6,73 @@
 //! descriptors and schemas do not depend on the host. So the committed
 //! catalog, schemas, inventory and retry matrix are checked here, headless,
 //! against the same registration the running application serves.
+//!
+//! Calls come from the rows in `control-wire/src/manifest.rs`, through `register_family_actions!`;
+//! only `strategy_describe` is added by hand. The list in [`standard_projections`] holds the read
+//! scopes alone, so a family with a read and a call is in both and neither repeats the other.
 
 use std::sync::Arc;
 
-use quantick_control::registry::{CapabilityDescriptor, RegistryError};
+use quantick_control::{
+    registry::{CapabilityDescriptor, RegistryError},
+    system::BuiltBy,
+};
 use quantick_control_host::{
     actions::ActionRegistry,
     clock::HostClock,
     evidence::EvidenceStore,
     projection::{ProjectionRegistry, ProjectionRegistryError},
-    system::BuiltBy,
+};
+use quantick_control_wire::{
+    interaction::{CursorSnapshot, SelectionSnapshot},
+    scene::SceneSnapshot,
 };
 
 use crate::{
     JournalAccess, OpenTabs, TabDirectory,
     addressed_pane::AddressedPanePort,
-    alerts::AlertsHost,
+    alerts::Alerts,
     analysis::AnalysisTab,
-    annotate::AnnotateHost,
-    appearance::{AppearanceHost, AppearanceRead},
+    annotate::Annotate,
+    appearance::{Appearance, AppearanceRead},
     attention::MarkTab,
     axis_pane::AxisPane,
     bubble_pane::{BubblePane, BubbleTheme},
     bubble_preset::PaneTheme,
     bubble_scale::BubbleScalePort,
-    canvas::CanvasHost,
+    canvas::Canvas,
     chart::{ChartPort, ChartTab},
-    chart_context::{ArmedTab, ChartContextHost},
-    chart_settings::ChartStyleHost,
-    desk::DeskHost,
-    drawing_magnet::RailMagnetHost,
-    drawing_position::DrawingDefaultsHost,
-    feed_source::FeedLens,
+    chart_context::ArmedTab,
+    chart_settings::ChartLook,
+    desk::Desk,
+    drawing_magnet::RailMagnet,
+    drawing_position::DrawingDefaults,
+    feed_source::FeedSnapshot,
     flow_door::FlowConfigPane,
     health::{HealthScopePort, HealthTab},
-    home_tab::HomeTabHost,
-    indicator_host::IndicatorControlHost,
-    interaction::InteractionLens,
-    layout::LayoutHost,
-    market_switch::SwitchHost,
+    home_tab::Home,
+    indicator_host::Indicators,
+    layout::Layouts,
+    lend::Lend,
+    market_palette::MarketPalette,
     market_tab::MarketTabHost,
     market_windows::NativeWindowHost,
-    notify::{AttentionHost, NotifyAccess},
+    notify::Notify,
     observer::ObserverContract,
     opening_scale::OpeningScalePort,
     orderflow::OrderflowPort,
-    orderflow_settings::OrderflowSettingsHost,
+    orderflow_settings::OrderflowSettings,
     pane_marks::PaneMarks,
-    replay::ReplayHost,
-    scene::SceneLens,
+    replay::Replay,
     script_strategy::ScriptStrategyHost,
     session::SessionTab,
-    strategy_describe::StrategyDescribeHost,
+    strategy_describe::StrategyDescribe,
     strategy_desk::StrategyDeskHost,
-    trade::PaperHost,
-    widgets::WidgetHost,
-    window_act::WindowHost,
+    trade::Paper,
+    widgets::Widgets,
+    window_act::Surfaces,
     workspace::{WorkspaceScopePort, WorkspaceScopeTab},
+    workspace_book::Workspaces,
 };
 
 /// The trait and its blanket from one bound list, so the two cannot drift.
@@ -95,48 +105,51 @@ standard_host! {
                   + FlowConfigPane
                   + OpeningScalePort
                   + PaneMarks,
-    > + AlertsHost
-    + AnnotateHost
-    + AppearanceHost
-    + AttentionHost
-    + CanvasHost
-    + ChartContextHost
-    + ChartStyleHost
-    + DeskHost
-    + DrawingDefaultsHost
+    > + Lend<Alerts>
+    + Lend<Annotate>
+    + Lend<Appearance>
+    + Lend<Notify>
+    + Lend<Canvas>
+    + Lend<ChartLook>
+    + Lend<Desk>
+    + Lend<DrawingDefaults>
     + HealthScopePort
-    + HomeTabHost
-    + IndicatorControlHost
-    + LayoutHost
+    + Lend<Home>
+    + Lend<Indicators>
+    + Lend<Layouts>
+    + Lend<Paper>
+    + Lend<MarketPalette>
     + MarketTabHost
     + NativeWindowHost
-    + OrderflowSettingsHost
-    + PaperHost
-    + RailMagnetHost
-    + ReplayHost
+    + Lend<OrderflowSettings>
+    + Lend<RailMagnet>
+    + Lend<Replay>
     + ScriptStrategyHost
-    + StrategyDescribeHost
+    + Lend<StrategyDescribe>
     + StrategyDeskHost
-    + SwitchHost
+    + Lend<Workspaces>
     + TabDirectory
-    + WidgetHost
-    + WindowHost
+    + Lend<Widgets>
+    + Lend<Surfaces>
     + WorkspaceScopePort
     + 'static
 }
 
-/// Everything a standard action asks of the gateway's access between calls.
-pub trait StandardAccess: JournalAccess + NotifyAccess {}
-
-impl<T: JournalAccess + NotifyAccess + ?Sized> StandardAccess for T {}
-
 /// What only the window can read for the scopes it paints: the scene, the
 /// feed tabs and the pointer, and the build it was compiled as.
-pub trait WindowLens<H: ?Sized>: SceneLens<H> + FeedLens<H> + InteractionLens<H> + BuiltBy {}
-
-impl<H: ?Sized, L> WindowLens<H> for L where
-    L: SceneLens<H> + FeedLens<H> + InteractionLens<H> + BuiltBy
-{
+///
+/// A type rather than methods on the host, so the window docks the scopes
+/// without growing an impl of its own.
+pub trait WindowLens<H: ?Sized>: BuiltBy + 'static {
+    /// What is on screen.
+    fn scene(host: &H) -> SceneSnapshot;
+    /// The tabs' feeds, stalls stated only when `now_ms` says when the
+    /// capture is.
+    fn feed(host: &H, now_ms: Option<i64>) -> FeedSnapshot;
+    /// What is under the pointer on the active tab.
+    fn cursor(host: &H) -> CursorSnapshot;
+    /// The selected drawing and paper-trade row.
+    fn selection(host: &H) -> SelectionSnapshot;
 }
 
 /// Every snapshot module an instance docks. Adding one is one line here.
@@ -152,14 +165,14 @@ where
     crate::appearance::register(&mut registry)?;
     crate::workspace::register(&mut registry)?;
     crate::market_windows::register_scope(&mut registry)?;
-    crate::feed_source::register_scope::<_, L>(&mut registry)?;
+    crate::feed_source::register_scope(&mut registry, L::feed)?;
     crate::chart::register(&mut registry)?;
     crate::health::register(&mut registry)?;
     crate::analysis::register(&mut registry)?;
-    crate::interaction::register::<_, L>(&mut registry)?;
+    crate::interaction::register(&mut registry, L::cursor, L::selection)?;
     crate::orderflow::register(&mut registry)?;
     crate::session::register(&mut registry)?;
-    crate::scene::register::<_, L>(&mut registry)?;
+    crate::scene::register(&mut registry, L::scene)?;
     crate::layers::register_scope(&mut registry)?;
     Ok(registry)
 }
@@ -171,19 +184,19 @@ pub fn standard_actions<H, A>(
 ) -> Result<ActionRegistry<H, A>, RegistryError>
 where
     H: StandardHost + ?Sized,
-    A: StandardAccess,
+    A: JournalAccess,
 {
     let mut registry = ActionRegistry::new();
-    crate::control_families!(crate::register_family_actions, &mut registry);
+    quantick_control_wire::control_families!(crate::register_family_actions, &mut registry);
     crate::strategy_describe::register(&mut registry, strategy_describe)?;
     Ok(registry)
 }
 
-/// Render `docs/control-plane/capability-inventory.md` from `contract`.
+/// Render the capability inventory document from `contract`.
 ///
 /// Deterministic by construction: the registry stores capabilities in a
 /// `BTreeMap` keyed by `(id, version)`, so the row order is the identifier
-/// order and the committed copy can be compared byte for byte.
+/// order and two runs cannot disagree.
 pub fn capability_inventory_markdown<H: ?Sized + 'static, A>(
     contract: &ObserverContract<H, A>,
 ) -> String {
@@ -191,7 +204,7 @@ pub fn capability_inventory_markdown<H: ?Sized + 'static, A>(
     quantick_control_host::inventory::render(&capabilities)
 }
 
-/// Render `docs/control-plane/retry-matrix.md` from `contract`, or say why
+/// Render the retry matrix document from `contract`, or say why
 /// the rows and the registry disagree.
 pub fn retry_matrix_markdown<H: ?Sized + 'static, A>(
     contract: &ObserverContract<H, A>,
@@ -223,7 +236,7 @@ pub fn standard_contract<H, A, L>(
 ) -> Result<ObserverContract<H, A>, ContractError>
 where
     H: StandardHost + ?Sized,
-    A: StandardAccess,
+    A: JournalAccess,
     L: WindowLens<H>,
 {
     let projections = standard_projections::<H, L>(clock)

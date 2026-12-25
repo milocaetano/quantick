@@ -9,29 +9,28 @@ use super::*;
 use crate::app::control_host::ControlWindow;
 use quantick_session::strategy_desk::DeskState;
 
-/// Each instance's state, in the order the tab lists them.
+/// Each instance's state, in the order the tab lists them, once every
+/// warm-up, run on its own thread, is in.
 fn states(app: &mut QuantickApp) -> Vec<DeskState> {
-    let groups = quantick_control_handlers::strategy_desk::groups(app as &mut ControlWindow);
-    let rows = groups.into_iter().flat_map(|group| group.rows);
-    rows.map(|row| row.state).collect()
+    let started = std::time::Instant::now();
+    loop {
+        let groups = quantick_control_handlers::strategy_desk::groups(app as &mut ControlWindow);
+        let rows = groups.into_iter().flat_map(|group| group.rows);
+        let states: Vec<_> = rows.map(|row| row.state).collect();
+        if !states.contains(&DeskState::WarmingUp) {
+            return states;
+        }
+        assert!(started.elapsed().as_secs() < 30, "the warm-ups finish");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 }
 
 /// Every place `wanted` was painted, in paint order.
 fn painted_at(output: &egui::FullOutput, wanted: &str) -> Vec<egui::Pos2> {
-    fn walk(shape: &egui::Shape, wanted: &str, out: &mut Vec<egui::Pos2>) {
-        match shape {
-            egui::Shape::Text(text) if text.galley.text() == wanted => {
-                out.push(text.visual_bounding_rect().center());
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, wanted, out)),
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, wanted, &mut out);
-    }
-    out
+    (painted_texts_at(output).into_iter())
+        .filter(|(text, _)| text == wanted)
+        .map(|(_, center)| center)
+        .collect()
 }
 
 #[test]
@@ -39,11 +38,11 @@ fn rail_pause_sends_the_desk_command() {
     let (mut app, _commands) = app_with_history(4);
     for _ in 0..2 {
         let input = json!({
-            "script": "renko_poc_flip.pine",
+            "script": "renko_poc_flip.js",
             "side": "buy",
             "placement": { "kind": "anywhere" },
         });
-        let origin = crate::control::ActionOrigin::Human;
+        let origin = quantick_control_wire::local_invoke::ActionOrigin::Human;
         app.control_action("strategy.script.arm", 1, origin, input)
             .expect("the bundled flip arms from the default library");
     }
@@ -69,9 +68,9 @@ fn rail_pause_sends_the_desk_command() {
 #[test]
 fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
     use quantick_ui_model::strategy_popup::{Field, Intent};
-    struct RefusingSpeaker(Arc<Mutex<Vec<crate::audio::Cue>>>);
-    impl crate::audio::AlertSink for RefusingSpeaker {
-        fn play(&mut self, cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
+    struct RefusingSpeaker(Arc<Mutex<Vec<quantick_strategy::sound::Cue>>>);
+    impl quantick_alerts::delivery::AlertSink for RefusingSpeaker {
+        fn play(&mut self, cues: &[quantick_strategy::sound::Cue]) -> Result<(), &'static str> {
             self.0.lock().unwrap().extend_from_slice(cues);
             Err("fixture speaker refused")
         }
@@ -81,23 +80,25 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
     let app = h.state_mut();
     let calls = Arc::new(Mutex::new(Vec::new()));
     app.audio.alerts = Box::new(RefusingSpeaker(calls.clone()));
-    let rectangle = drawings::DRAWING_TOOLS
+    let rectangle = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
         .unwrap();
     let pane = &mut app.active_tab_mut().flow_pane;
     pane.drawings
-        .place(rectangle, drawings::ChartPoint::at(0.0, 100.0));
+        .place(rectangle, quantick_drawings::ChartPoint::at(0.0, 100.0));
     pane.drawings
-        .place(rectangle, drawings::ChartPoint::at(60.0, 110.0));
+        .place(rectangle, quantick_drawings::ChartPoint::at(60.0, 110.0));
     let drawing = pane.drawings.items()[0].id;
     pane.drawings.select(None);
     let mut form =
         quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.quantity = "invalid quantity".into();
     form.alarm = true;
-    let expected_cue =
-        crate::audio::Cue::new(crate::audio::AlertSound::default(), form.alarm_play_secs);
+    let expected_cue = quantick_strategy::sound::Cue::new(
+        quantick_strategy::sound::AlertSound::default(),
+        form.alarm_play_secs,
+    );
     app.surfaces.strategy_popup.update(Intent::Open {
         tab: app.runtime.tabs.active_id(),
         side: pane::PaneSide::Flow,

@@ -4,14 +4,18 @@ use super::*;
 fn the_live_strip_carves_between_chart_and_gutter_only_when_shown() {
     let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 600.0));
 
-    let off = plot_split(area, 0.0, &[crate::indicators::PaneSizing::Auto; 0]);
+    let off = plot_split(
+        area,
+        0.0,
+        &[quantick_chart::indicator_views::PaneSizing::Auto; 0],
+    );
     assert!(off.live_strip.is_none());
     assert_eq!(off.chart.right(), off.price_gutter.left());
 
     let on = plot_split(
         area,
         crate::live_strip::LIVE_STRIP_WIDTH_PX,
-        &[crate::indicators::PaneSizing::Auto; 0],
+        &[quantick_chart::indicator_views::PaneSizing::Auto; 0],
     );
     let strip = on.live_strip.expect("strip rect");
     assert_eq!(on.chart.right(), strip.left());
@@ -36,10 +40,18 @@ fn the_live_strip_carves_between_chart_and_gutter_only_when_shown() {
 fn the_pane_band_comes_out_of_every_callers_chart_rect() {
     let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 600.0));
 
-    let none = plot_split(area, 0.0, &[crate::indicators::PaneSizing::Auto; 0]);
+    let none = plot_split(
+        area,
+        0.0,
+        &[quantick_chart::indicator_views::PaneSizing::Auto; 0],
+    );
     assert!(none.indicator_panes.is_empty());
 
-    let one = plot_split(area, 0.0, &[crate::indicators::PaneSizing::Auto; 1]);
+    let one = plot_split(
+        area,
+        0.0,
+        &[quantick_chart::indicator_views::PaneSizing::Auto; 1],
+    );
     let pane = *one
         .indicator_panes
         .first()
@@ -55,7 +67,11 @@ fn the_pane_band_comes_out_of_every_callers_chart_rect() {
     assert_eq!(one.price_gutter.x_range(), none.price_gutter.x_range());
     assert_eq!(one.time_strip, none.time_strip);
 
-    let three = plot_split(area, 0.0, &[crate::indicators::PaneSizing::Auto; 3]);
+    let three = plot_split(
+        area,
+        0.0,
+        &[quantick_chart::indicator_views::PaneSizing::Auto; 3],
+    );
     assert_eq!(three.indicator_panes.len(), 3);
     assert!(three.chart.height() < one.chart.height());
 }
@@ -68,7 +84,11 @@ fn the_pane_band_comes_out_of_every_callers_chart_rect() {
 fn every_pane_owns_the_gutter_band_beside_it() {
     let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 600.0));
 
-    let none = plot_split(area, 0.0, &[crate::indicators::PaneSizing::Auto; 0]);
+    let none = plot_split(
+        area,
+        0.0,
+        &[quantick_chart::indicator_views::PaneSizing::Auto; 0],
+    );
     assert!(none.pane_gutters.is_empty());
     assert_eq!(
         none.price_gutter.bottom(),
@@ -76,7 +96,11 @@ fn every_pane_owns_the_gutter_band_beside_it() {
         "with no pane the gutter is the candles', top to bottom"
     );
 
-    let two = plot_split(area, 0.0, &[crate::indicators::PaneSizing::Auto; 2]);
+    let two = plot_split(
+        area,
+        0.0,
+        &[quantick_chart::indicator_views::PaneSizing::Auto; 2],
+    );
     assert_eq!(two.pane_gutters.len(), two.indicator_panes.len());
     assert_eq!(
         two.price_gutter.bottom(),
@@ -100,7 +124,7 @@ fn every_pane_owns_the_gutter_band_beside_it() {
     let with_strip = plot_split(
         area,
         crate::live_strip::LIVE_STRIP_WIDTH_PX,
-        &[crate::indicators::PaneSizing::Auto; 2],
+        &[quantick_chart::indicator_views::PaneSizing::Auto; 2],
     );
     assert_eq!(with_strip.pane_gutters, two.pane_gutters);
 }

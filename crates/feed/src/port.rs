@@ -18,9 +18,12 @@ use quantick_sources::link_port::{LinkPort, Pull};
 use quantick_sources::link_request::{Delivery, LinkRequest};
 use tokio::sync::{mpsc, watch};
 
-use crate::config::FeedCapabilities;
 use crate::replay::ReplayStatus;
-use crate::{DepthEvent, FeedCommand, FeedEvent, FeedHandle, FeedLatency, FeedNotice};
+use crate::{FeedCommand, FeedHandle};
+use quantick_orderbook::DepthEvent;
+use quantick_sources::config::FeedCapabilities;
+use quantick_sources::feed_event::{FeedEvent, FeedNotice};
+use quantick_sources::timing::FeedLatency;
 
 /// The channels and published readings of one running feed.
 pub struct FeedPort {
@@ -74,12 +77,6 @@ impl FeedPort {
         self.replay.as_ref().map(|status| status.reading())
     }
 
-    /// How many depth events wait on the book channel.
-    #[must_use]
-    pub fn book_queue_len(&self) -> usize {
-        self.book_events.len()
-    }
-
     /// The recording stops being this port's source; its worker stops once
     /// the port is replaced.
     pub fn detach_recording(&mut self) {
@@ -96,6 +93,10 @@ impl LinkPort for FeedPort {
 
     fn next_depth(&mut self) -> Pull<DepthEvent> {
         pull(self.book_events.try_recv())
+    }
+
+    fn book_queue_len(&self) -> usize {
+        self.book_events.len()
     }
 
     fn next_notice(&mut self) -> Option<FeedNotice> {
@@ -124,7 +125,7 @@ impl ReplayTransport for FeedPort {
     fn is_replaying(&self) -> bool {
         self.replay.is_some()
     }
-    fn send_control(&mut self, control: crate::ReplayControl) -> bool {
+    fn send_control(&mut self, control: quantick_replay::clock::ReplayControl) -> bool {
         // A dropped click is not worth a retry queue: the worker drains
         // commands every 8 ms, so a full channel means the click was already
         // superseded. A control call hears it as a retryable refusal.
@@ -144,7 +145,7 @@ pub mod test_support {
 
     use super::FeedPort;
     use crate::FeedCommand;
-    use crate::config::FeedCapabilities;
+    use quantick_sources::config::FeedCapabilities;
 
     /// The command channel `port` sends on, for a test that tells two ports
     /// apart or watches what was sent.

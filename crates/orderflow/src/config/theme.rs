@@ -1,7 +1,8 @@
 //! Portable order-flow render choices and theme colour arithmetic.
 
 pub use super::palette::PaletteChoice;
-use super::{BubbleStyle, HeatmapConfig, HeatmapTheme, LiveLaneStyle};
+use super::{BubbleStyle, HeatmapConfig, HeatmapTheme, LiveLaneStyle, finite_clamp};
+pub use crate::constants::{HEAT_LEVELS, PRESENCE_INTENSITY};
 use quantick_orderbook::BookSide;
 
 // Bookmap-style thermal ramp with green and orange phases, so adjacent
@@ -90,6 +91,9 @@ pub struct OrderflowRenderStyle {
     /// Follows the chart canvas so the deterministic preview sits on the same
     /// ground as the live chart.
     pub canvas_background: [u8; 4],
+    /// The heat profile whose ramp paints over the palette's
+    /// ([`HeatRamp::ramp_rgb`](crate::HeatRamp::ramp_rgb)).
+    pub heat_profile: crate::heat_profile::HeatProfile,
 }
 
 /// The chart header's own row at the canvas's top-left corner: the floor
@@ -125,6 +129,7 @@ impl Default for OrderflowRenderStyle {
             legend_max_width: 690.0,
             legend_top_inset: LEGEND_HEADER_CLEARANCE_PX,
             canvas_background: [19, 23, 34, 255],
+            heat_profile: Default::default(),
         }
     }
 }
@@ -171,8 +176,17 @@ impl OrderflowRenderStyle {
             show_unattributed: config.show_unattributed_reductions,
             show_gaps: config.show_gaps,
             canvas_background,
+            heat_profile: config.heat_profile,
             ..Self::default()
         }
+    }
+
+    /// This style in the colours `projection`'s bands were ranked for: a frame
+    /// built before a switch keeps its own until the worker replaces it.
+    #[must_use]
+    pub fn painting(mut self, projection: &crate::projection::HeatmapProjection) -> Self {
+        self.heat_profile = projection.heat_profile.unwrap_or(self.heat_profile);
+        self
     }
 
     #[must_use]
@@ -202,7 +216,6 @@ impl OrderflowRenderStyle {
 pub struct ThemeBubbleRgb {
     pub buy: [u8; 3],
     pub sell: [u8; 3],
-    pub front: [u8; 3],
     pub text: [u8; 3],
 }
 
@@ -213,7 +226,6 @@ pub fn theme_bubble_rgb(theme: HeatmapTheme) -> ThemeBubbleRgb {
     ThemeBubbleRgb {
         buy: rgb(palette.buy),
         sell: rgb(palette.sell),
-        front: rgb(palette.consumption),
         text: rgb(palette.bubble_text),
     }
 }
@@ -320,15 +332,27 @@ impl<C> Palette<C> {
 }
 
 pub fn resting_rgb(theme: HeatmapTheme, side: BookSide, intensity: f32) -> [u8; 3] {
-    let base = thermal_rgb(theme, intensity);
-    let tint = match (theme, side) {
+    side_tinted(
+        thermal_rgb(theme, intensity),
+        resting_tint(theme, side),
+        intensity,
+    )
+}
+
+/// The side's tint a historical palette lays over its ramp.
+pub(super) fn resting_tint(theme: HeatmapTheme, side: BookSide) -> [u8; 3] {
+    match (theme, side) {
         (HeatmapTheme::ColorBlind, BookSide::Bid) => [68, 153, 230],
         (HeatmapTheme::ColorBlind, BookSide::Ask) => [235, 150, 45],
         (_, BookSide::Bid) => [0, 174, 231],
         (_, BookSide::Ask) => [255, 90, 108],
-    };
-    // Side is a secondary cue. Brightness remains the primary magnitude cue,
-    // so strong bid and ask walls share the same warm-white endpoint.
+    }
+}
+
+/// `base` with its side's `tint` laid over it, fading out as `intensity`
+/// rises. Side is a secondary cue. Brightness remains the primary magnitude
+/// cue, so strong bid and ask walls share the same warm-white endpoint.
+pub(super) fn side_tinted(base: [u8; 3], tint: [u8; 3], intensity: f32) -> [u8; 3] {
     mix_rgb(base, tint, (1.0 - finite_unit(intensity)) * 0.045)
 }
 
@@ -377,17 +401,9 @@ pub fn finite_unit(value: f32) -> f32 {
     }
 }
 
-fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
-    if value.is_finite() {
-        value.clamp(low, high)
-    } else {
-        fallback.clamp(low, high)
-    }
-}
-
 /// Colour and opacity of one resting-liquidity block — the heatmap's exact
-/// pipeline, shared so the live strip reads on the same ramp. `None` means the
-/// block is too faint to draw at all.
+/// pipeline, shared so the live strip reads on the same ramp. `None` only for
+/// no resting size or no opacity: presence never depends on the scale.
 pub fn heat_fill_parts(
     style: &OrderflowRenderStyle,
     side: BookSide,
@@ -399,25 +415,24 @@ pub fn heat_fill_parts(
     if raw_intensity <= 0.0 || base_alpha <= 0.0 {
         return None;
     }
-    // Quantize so per-update jitter maps to the same colour; noise rounding to
-    // zero drops out. The palette may read the ramp further up and paint cells
-    // opaque past a fade point (the lit pane on white).
-    let intensity = quantize_heat(style.heat_position(raw_intensity));
-    if intensity <= 0.0 {
-        return None;
-    }
+    // Quantize so per-update jitter maps to the same colour. Resting size is
+    // never quantized away: it paints at least the presence band, at least
+    // at the presence share of the look's opacity (carried dimming kept).
+    // The palette may read the ramp further up and paint cells opaque past a
+    // fade point (the lit pane on white).
+    let intensity = quantize_heat(style.heat_position(raw_intensity)).max(PRESENCE_INTENSITY);
     let coverage = style.heat_coverage(raw_intensity).unwrap_or(intensity);
-    let alpha = finite_unit(base_alpha * (coverage / raw_intensity) * style.heat_opacity);
+    let opacity = (base_alpha / raw_intensity) * style.heat_opacity;
+    let alpha = finite_unit((coverage * opacity).max(PRESENCE_ALPHA * opacity));
     if alpha <= 0.0 {
         return None;
     }
     Some((style.resting_rgb(side, intensity), alpha))
 }
 
-/// Number of discrete magnitude bands the heatmap collapses intensity into:
-/// enough to separate quiet / medium / heavy, few enough that jitter does not
-/// fragment a band.
-const HEAT_LEVELS: f32 = 8.0;
+/// The share of the look's opacity a band with resting size never falls
+/// below, so it stays visibly apart from an empty level on every canvas.
+pub const PRESENCE_ALPHA: f32 = 0.5;
 
 /// Snap an intensity onto one of the `HEAT_LEVELS` bands, clamped to `[0, 1]`.
 pub fn quantize_heat(intensity: f32) -> f32 {

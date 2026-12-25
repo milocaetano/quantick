@@ -1,8 +1,11 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
-use crate::chart_settings::{ChartStyleHost, ChartStyleOwner};
+use crate::chart_settings::{ChartLook, ChartStyleOwner};
+use crate::lend::Lend;
 use crate::test_support::{FakeAccess, FakeWindow};
-use crate::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_stores::{
     candle_presets::PresetError,
     market_settings::{DrawingKey, MarketSettings, MarketSettingsStore},
@@ -22,8 +25,8 @@ impl Default for Host {
         }
     }
 }
-impl ChartStyleHost for Host {
-    fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_> {
+impl Lend<ChartLook> for Host {
+    fn lend(&mut self) -> Box<dyn ChartStyleOwner + '_> {
         Box::new(self)
     }
 }
@@ -70,7 +73,7 @@ fn drawing_autosave_call_inspects_sets_and_retries() {
     let action = registry
         .lookup(wire::DRAWING_AUTOSAVE_CAPABILITY_ID, 1)
         .unwrap();
-    assert!(action.traced(true).is_err());
+    assert!(action.traced(true, false).is_err());
     let mut host = Host::default();
     let mut access = FakeAccess::with_budget(0);
     let actor = FakeWindow::assistant();
@@ -109,7 +112,7 @@ fn malformed_or_missing_pane_is_refused_before_mutation() {
         json!({"tab_id": "1", "on": false}),
     ] {
         assert!(
-            set(&mut host, &mut access, &actor, &input).is_err(),
+            crate::call::handler::<Input, _, _>()(&mut host, &mut access, &actor, &input).is_err(),
             "{input}"
         );
     }

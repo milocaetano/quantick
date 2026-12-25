@@ -1,18 +1,49 @@
 //! The trader's files are written through one durable helper, or signed for.
 //!
-//! `crates/workspace/src/durable_file.rs` owns the only safe way to replace a user-state file: the session write gate, a temp sibling synced to the disk, then a rename. `crates/stores/src/atomic_write.rs` puts the store's own refusal in front of it. A raw `std::fs::write` or an unsynced temp-then-rename can leave half a file or an empty one, and both skip the gate that keeps a saves-off session from touching the trader's files.
+//! `crates/workspace/src/durable_file.rs` owns the only safe way to replace a
+//! user-state file: the session write gate, a temp sibling synced to the disk,
+//! then a rename over the file. `crates/stores/src/atomic_write.rs` puts the
+//! store's own refusal in front of it. A raw `std::fs::write` truncates before
+//! it writes, so a crash mid-write leaves half a file; a hand-rolled
+//! temp-then-rename that skips the sync can leave an empty one after a power
+//! loss; and both skip the gate that keeps a saves-off session from touching
+//! the trader's files. None of that fails a test: the suite never crashes
+//! mid-write.
 //!
-//! So production source in [`SCANNED_CRATES`] may not name a raw write call ([`RAW_WRITES`]) unless [`ALLOWLIST_FILE`] signs for that call in that file with a reason. The exceptions are writes that are not a document replaced in place: an append-only journal, a marker that signals by existing, an exclusive `create_new` staging file, an export the trader asked for, and the helper itself. The scan is [`crate::headless`]'s: production source only, comments stripped, whole identifier sequences, and a stale or unsigned allowlist entry is itself a finding.
+//! So production source in the crates that write the trader's state —
+//! [`SCANNED_CRATES`] — may not name a raw write call ([`RAW_WRITES`]) unless
+//! [`ALLOWLIST_FILE`] signs for that call in that file with a reason. The
+//! deliberate exceptions are writes that are not a document replaced in place:
+//! an append-only journal, a marker that signals by existing, an exclusive
+//! `create_new` staging file, an export the trader asked for, and the helper
+//! itself.
+//!
+//! The scan is [`crate::headless`]'s: production source only, comments
+//! stripped, needles matched as whole identifier sequences, and a stale or
+//! unsigned allowlist entry is itself a finding.
 
 use std::fs;
 use std::path::Path;
 
-use crate::{Finding, headless};
+use crate::{Finding, headless, lex};
 
-/// The crates whose production source writes the trader's state.
-pub const SCANNED_CRATES: &[&str] = &["stores", "paper", "workspace", "ui-egui"];
+/// The crates whose production source writes the trader's state: the store
+/// owners, `strategy`, whose presets the trader keeps, and every
+/// crate of the shell layer ([`crate::graph::SHELL_LAYER`]),
+/// so a raw write that moves out of `ui-egui` into the shell's runtime does
+/// not leave the scan. A test holds the two lists together.
+pub const SCANNED_CRATES: &[&str] = &[
+    "stores",
+    "paper",
+    "strategy",
+    "workspace",
+    "drawings",
+    "ui-egui",
+    "shell-runtime",
+];
 
-/// One raw write call: how a finding names it, its identifier sequence, and what it gets wrong.
+/// One raw write call: how a finding names it, the identifier sequence that
+/// finds it, and what it gets wrong.
 pub struct RawWrite {
     /// The spelling a finding uses and an allowlist line names.
     pub name: &'static str,
@@ -22,7 +53,11 @@ pub struct RawWrite {
     pub because: &'static str,
 }
 
-/// Every call the scan looks for; `OpenOptions` and `File::options` are matched whole because the builder spans lines.
+/// Every call the scan looks for.
+///
+/// `OpenOptions` and `File::options` are matched whole rather than only with
+/// a `.write(true)` after them: the builder spans lines and statements, and
+/// every use in these crates opens a file to write it.
 pub const RAW_WRITES: &[RawWrite] = &[
     RawWrite {
         name: "fs::write",
@@ -67,7 +102,8 @@ pub const RAW_WRITES: &[RawWrite] = &[
 ];
 
 /// Where the signed exceptions live.
-pub const ALLOWLIST_FILE: &str = "crates/guards/durable-write-allowlist.txt";
+pub const ALLOWLIST_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
+pub const ALLOWLIST_SECTION: &str = "durable-write";
 
 /// What the guard asks for when production source writes a file by hand.
 pub const REMEDY: &str = "Replace the trader's files through the one durable helper: in \
@@ -77,10 +113,10 @@ pub const REMEDY: &str = "Replace the trader's files through the one durable hel
      `durable_file::write_synced` for a staged file a later rename installs. A write that is \
      not a document replaced in place (an append-only journal, a marker that signals by \
      existing, an export the trader asked for) signs in \
-     `crates/guards/durable-write-allowlist.txt` with the file, the call and the reason.";
+     the [durable-write] section of `crates/guards/manifest.txt` with the file, the call and the reason.";
 
 /// What the guard asks for when an allowlist line is malformed or stale.
-pub const REMEDY_STALE: &str = "Every line in `crates/guards/durable-write-allowlist.txt` is \
+pub const REMEDY_STALE: &str = "Every line in the [durable-write] section of `crates/guards/manifest.txt` is \
      blank, a `#` comment, or `<path> <call> <reason>`, with `<call>` spelled as this guard \
      names it. An entry the source no longer needs permits nothing: delete the line.";
 
@@ -91,16 +127,18 @@ struct Allowed {
     line: usize,
 }
 
-/// Read the allowlist; a malformed line is a finding, a missing file is an empty list.
+/// Read the allowlist; a malformed line is a finding and no exception. A
+/// missing file is an empty list, so deleting it never passes the check.
 fn allowlist(root: &Path) -> (Vec<Allowed>, Vec<Finding>) {
     let mut allowed: Vec<Allowed> = Vec::new();
     let mut findings = Vec::new();
-    let Ok(text) = fs::read_to_string(root.join(ALLOWLIST_FILE)) else {
+    let Ok(lines) = crate::guard_manifest::read_section(root, ALLOWLIST_FILE, ALLOWLIST_SECTION)
+    else {
         return (allowed, findings);
     };
-    for (index, raw) in text.lines().enumerate() {
-        let line = index + 1;
-        let content = raw.trim();
+    for section_line in &lines {
+        let line = section_line.line + 1;
+        let content = section_line.raw.trim();
         if content.is_empty() || content.starts_with('#') {
             continue;
         }
@@ -138,12 +176,13 @@ fn allowlist(root: &Path) -> (Vec<Allowed>, Vec<Finding>) {
 /// Whether a workspace-relative path is production source this guard reads.
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
-        && !headless::is_test_path(relative)
+        && !lex::is_test_file(relative)
         && SCANNED_CRATES
             .iter()
             .any(|name| relative.starts_with(&format!("crates/{name}/src/")))
 }
 
+/// Every raw write in one file's production source: line number and call.
 fn hits(source: &str) -> Vec<(usize, &'static RawWrite)> {
     let mut found = Vec::new();
     for (number, line) in headless::numbered_production_lines(source) {
@@ -168,15 +207,16 @@ fn finding(path: &str, line: usize, raw: &RawWrite) -> Finding {
     )
 }
 
-/// Every unsigned raw write in the scanned crates, plus malformed or stale allowlist entries.
+/// Every unsigned raw write in the scanned crates, plus every malformed or
+/// stale allowlist entry.
 pub fn check(root: &Path) -> Vec<Finding> {
     let (allowed, mut findings) = allowlist(root);
     let mut used = vec![false; allowed.len()];
-    let (paths, unlisted) = headless::rust_sources(root, SCANNED_CRATES, &in_scope);
-    for problem in unlisted {
-        findings.push(Finding::new(problem, REMEDY));
+    let listing = headless::rust_sources(root, SCANNED_CRATES, &in_scope);
+    for missed in &listing.missed {
+        findings.push(Finding::new(missed.to_string(), REMEDY));
     }
-    for path in &paths {
+    for path in &listing.files {
         let Ok(source) = fs::read_to_string(root.join(path)) else {
             findings.push(Finding::new(format!("{path}: could not be read"), REMEDY));
             continue;
@@ -206,7 +246,9 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The same scan for one file, for the edit-time hook; allowlist problems are the whole-repo run's to report.
+/// The same scan for one file, for the edit-time hook. Allowlist problems are
+/// the whole-repo run's to report, as in [`headless::check_file`]: editing one
+/// file says nothing about another file's exception.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     if !in_scope(relative) {
         return Vec::new();

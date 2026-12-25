@@ -54,16 +54,6 @@ pub const CANDLE_WICK: PremultipliedRgba =
 pub const BUY_INK: PremultipliedRgba = PremultipliedRgba::from_rgb(136, 206, 199);
 pub const SELL_INK: PremultipliedRgba = PremultipliedRgba::from_rgb(246, 160, 159);
 pub const CASING_EXTRA_PX: f32 = 2.0;
-pub const DRAWING_SWATCHES: [PremultipliedRgba; 8] = [
-    ACCENT,
-    TEXT_PRIMARY,
-    TEXT_MUTED,
-    BUY,
-    SELL,
-    POC,
-    DRAW_VIOLET,
-    DRAW_CYAN,
-];
 /// Pure red, green and blue, their pairwise mixes and white: the additive
 /// wheel, offered beside the theme swatches. Theme-independent on purpose —
 /// a trader who picks pure red means pure red on either canvas.

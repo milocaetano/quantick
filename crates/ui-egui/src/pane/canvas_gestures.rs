@@ -5,11 +5,14 @@
 //! tape its window, its time and the shared price axis, never the other side.
 //! Tape only is the tape across the whole canvas.
 use eframe::egui;
-use quantick_chart_interaction::pane::{CanvasRepeat, WindowClick};
+use quantick_chart::pane_split::side_at;
+use quantick_chart_interaction::pane::{CanvasRepeat, Intent, WindowClick};
+use quantick_orderflow::LaneSide;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
-use quantick_orderflow::tape_view::TapeEnd;
+use quantick_session::pane_core::PaneHand;
 
 use super::ChartPane;
+use crate::scene_painter::flow_rect;
 
 /// What the canvas gestures read from this frame's input pass.
 pub(super) struct CanvasInput<'r> {
@@ -23,6 +26,54 @@ pub(super) struct CanvasInput<'r> {
 }
 
 impl ChartPane {
+    /// Tell the pane what the trader's hand does on it. A floating chart or widget,
+    /// its layout strip and its corner button are places of their own, no dialog.
+    pub(super) fn take_the_hand(&mut self, ui: &egui::Ui, area: egui::Rect) {
+        let ctx = ui.ctx();
+        let mark = |layer: egui::Id| layer.with("chart");
+        let here = ui.layer_id().id;
+        ctx.data_mut(|data| data.insert_temp(mark(here), true));
+        let chrome = [("layout_foot", self.id), ("pane_corner", self.id)].map(egui::Id::unique);
+        let elsewhere = |id: egui::Id| {
+            let chart = ctx.data(|data| data.get_temp::<bool>(mark(id)).is_some());
+            id != here && (chart || chrome.contains(&id) || crate::widget_surfaces::is_window(id))
+        };
+        let on_pane = |at: Option<egui::Pos2>| {
+            let at = at.filter(|at| area.contains(*at))?;
+            let layer = ctx.layer_id_at(at)?.id;
+            (!elsewhere(layer)).then_some(layer)
+        };
+        let (press, now, wheel) = ui.input(|i| {
+            // Any release clears the press origin, even with another button down.
+            let press = i.pointer.press_origin().or(i.pointer.latest_pos());
+            let wheel = crate::widgets::raw_scroll_delta(i) != egui::Vec2::ZERO;
+            let press = press.filter(|_| i.pointer.any_down());
+            (press, i.time, wheel || i.zoom_delta() != 1.0)
+        });
+        // Cards the pane itself lays over its canvas; any other layer is a dialog.
+        let legend = egui::Id::unique(("indicator_legend", self.id));
+        let own = |id| id == here || id == legend || id == egui::Id::unique("paper_position_hud");
+        let dialog = on_pane(ctx.pointer_latest_pos()).is_some_and(|layer| !own(layer));
+        let focus = ctx.memory(egui::Memory::focused);
+        let field = focus.filter(|id| egui::TextEdit::load_state(ctx, *id).is_some());
+        let typing = (field.and_then(|id| ctx.read_response(id)))
+            .is_some_and(|field| area.intersects(field.rect) && !elsewhere(field.layer_id.id));
+        let menu = egui::Popup::is_any_open(ctx)
+            && ctx.memory(|memory| {
+                let layers = memory.areas().visible_layer_ids();
+                let mut menus = layers.iter().filter(|l| l.order == egui::Order::Foreground);
+                menus.any(|l| memory.area_rect(l.id).is_some_and(|r| r.intersects(area)))
+            });
+        let hand = PaneHand {
+            held: on_pane(press).is_some(),
+            busy: (wheel && ui.rect_contains_pointer(area)) || dialog || typing || menu,
+            now,
+        };
+        if self.core.take_hand(hand) {
+            ctx.request_repaint();
+        }
+    }
+
     /// Pan, zoom and the double click; a double click on a candle asks the
     /// window for the chart settings through the pane model.
     pub(super) fn handle_canvas_gestures(&mut self, ui: &egui::Ui, input: CanvasInput<'_>) {
@@ -38,8 +89,12 @@ impl ChartPane {
         let divider = self.frame.lane_divider_x.filter(|_| !tape_only);
         let handle = super::lane_rail::lane_handle(self, area);
         let on_divider = |at: egui::Pos2| handle.is_some_and(|rect| rect.x_range().contains(at.x));
-        let over_tape = |position: egui::Pos2| {
-            native_tape && (tape_only || divider.is_some_and(|x| position.x > x))
+        // The wheel and the double click act on any lane; a drag only on the
+        // native tape, the one with a time of its own to pan.
+        // A press that egui gave the canvas from a pixel off it is on the side it is nearest.
+        let over_lane = |at: egui::Pos2| {
+            let at = area.clamp(at).into();
+            side_at(flow_rect(area), tape_only, divider, at) == Some(LaneSide::Tape)
         };
         let (press, pressed_at, travel, middle_down, delta, scroll, any_click) = ui.input(|i| {
             let p = &i.pointer;
@@ -54,18 +109,12 @@ impl ChartPane {
                 p.any_click(),
             )
         });
-        // Over the tape the sideways part of a drag is its time, and only a
-        // drag that set off sideways may move it.
-        let moves_time = self
-            .model
-            .tape_drag
-            .moves_time(pressed_at, [travel.x, travel.y]);
-        let side = |delta: egui::Vec2, tape: bool| {
-            if !tape || moves_time {
-                delta
-            } else {
-                egui::vec2(0.0, delta.y)
-            }
+        let moves_time =
+            [false, true].map(|tape| (self.model).drag_moves_time(pressed_at, travel.into(), tape));
+        let pan = |pane: &mut Self, mut delta: egui::Vec2, lane: bool| {
+            let tape = native_tape && lane;
+            delta.x *= f32::from(moves_time[usize::from(tape)]);
+            pane.pan_canvas(delta, total, [tape, lane]);
         };
         // Primary only: the secondary drag is the quick range's
         // (`pane/quick_range.rs`), and the middle button pans below.
@@ -74,8 +123,7 @@ impl ChartPane {
             && chart.dragged_by(egui::PointerButton::Primary)
             && !chart.interact_pointer_pos().is_some_and(on_divider)
         {
-            let tape = press.is_some_and(over_tape);
-            self.pan_canvas(side(chart.drag_delta(), tape), total, tape);
+            pan(self, chart.drag_delta(), press.is_some_and(over_lane));
         }
         // The middle button pans always, mid-placement included: a trader who
         // drops one end of a trend line must be able to go find the other.
@@ -87,16 +135,12 @@ impl ChartPane {
             && middle_down
             && let Some(position) = hover
         {
-            let tape = over_tape(press.unwrap_or(position));
-            self.pan_canvas(side(delta, tape), total, tape);
+            pan(self, delta, over_lane(press.unwrap_or(position)));
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         // Not with a tool armed: two placement clicks are two anchors. Only a pair of canvas clicks
-        // counts (`DoubleClickGate`): over the tape it returns the tape to live; on an overlay's
-        // line it opens that line; on a candle the Candles settings, the view kept; on open canvas,
-        // the divider or a drawing live at the candles' zoom with the last price centred, and the
-        // third click there zooms in too; already live, the double click zooms in itself
-        // (`Model::live_centre`). The tape follows the same rule on its own side.
+        // counts (`DoubleClickGate`); what each means, on the candles' side or the tape's, is
+        // `Intent::ReturnToLive`'s.
         let on_canvas = chart.clicked() && primary_free;
         let repeat = CanvasRepeat::of(chart.double_clicked(), chart.triple_clicked());
         let click = WindowClick::of(any_click, on_canvas, repeat);
@@ -109,40 +153,31 @@ impl ChartPane {
             let overlay = at
                 .and_then(|position| self.hit_test().overlay_plot_at(position))
                 .map(|slot| slot.0);
-            let tape = at.is_some_and(over_tape);
+            let tape = at.is_some_and(over_lane);
             // The lane divider is a handle, as it is for the drag above:
             // grabbing it twice is neither a candle nor open canvas.
             let canvas = at
                 .filter(|at| !tape && overlay.is_none() && !on_divider(*at))
                 .and_then(|at| self.hit_test().canvas_hit(at));
-            navigate(
-                self,
-                quantick_chart_interaction::pane::Intent::ReturnToLive {
-                    tape,
-                    tape_live: self
-                        .orderflow
-                        .as_ref()
-                        .is_some_and(|t| t.tape_end().is_live()),
-                    overlay,
-                    canvas,
-                    repeat: Some(repeat),
-                },
-            );
+            self.core.navigate(Intent::ReturnToLive {
+                tape,
+                tape_live: self
+                    .orderflow
+                    .as_ref()
+                    .is_some_and(|t| t.tape_end().is_live()),
+                overlay,
+                canvas,
+                repeat: Some(repeat),
+            });
         }
         if chart.hovered() && !scroll_taken && scroll.abs() > 0.0 {
             // Scroll up (positive) zooms in.
             let factor = quantick_chart_interaction::pane_axis::wheel_zoom(scroll);
-            // Any lane past the divider takes the wheel: the ordinary lane the
-            // native tape leaves when switched off zooms its window too.
-            let over_lane = |at: egui::Pos2| divider.is_some_and(|x| at.x > x);
-            let tape = tape_only || chart.hover_pos().is_some_and(over_lane);
-            navigate(
-                self,
-                quantick_chart_interaction::pane::Intent::Zoom {
-                    factor,
-                    tape: tape && self.orderflow.is_some(),
-                },
-            );
+            let tape = chart.hover_pos().is_some_and(over_lane);
+            self.core.navigate(Intent::Zoom {
+                factor,
+                tape: tape && self.orderflow.is_some(),
+            });
         }
     }
 
@@ -153,31 +188,9 @@ impl ChartPane {
         !tape || (self.orderflow.is_some() && self.frame.lane_time_strip.is_some())
     }
 
-    /// A time axis back where it opened: the candles' spacing, or the tape's
-    /// window onto its setting. The strip's double-click and the named call
-    /// both land here; `false`, and nothing moves, on a pane without that axis.
-    pub(crate) fn reset_time_axis(&mut self, tape: bool) -> bool {
-        if !self.has_time_axis(tape) {
-            return false;
-        }
-        match self.orderflow.as_mut().filter(|_| tape) {
-            Some(orderflow) => orderflow.reset_live_lane_window(),
-            None => self.model.viewport.reset_zoom(),
-        }
-        true
-    }
-
-    /// Back to live with the last price centred — `zoom_in`, the candles twice
-    /// as wide — as the canvas's double and triple click do; `false`, and
-    /// nothing moves, in tape only, where those clicks land on the tape.
-    pub(crate) fn live_centre(&mut self, zoom_in: bool) -> bool {
-        !self.tape_modes().0 && self.model.live_centre(zoom_in)
-    }
-
-    /// Up and down pans the shared price axis wherever the drag is; sideways
-    /// it pans the candles, or over the tape the tape's own time: rightward
-    /// reveals older prints.
-    fn pan_canvas(&mut self, delta: egui::Vec2, total: usize, tape: bool) {
+    /// Up and down pans the pressed side's price axis; sideways, the candles or the
+    /// tape's own time: rightward reveals older prints.
+    fn pan_canvas(&mut self, delta: egui::Vec2, total: usize, [tape, tape_price]: [bool; 2]) {
         let height = self.frame.chart_height;
         let span_px = self
             .frame
@@ -192,70 +205,14 @@ impl ChartPane {
                 )
                 .span_px
             });
-        navigate(
-            self,
-            quantick_chart_interaction::pane::Intent::Pan {
-                delta: [delta.x, delta.y],
-                total,
-                tape,
-                span_px,
-                height,
-                auto: self.frame.auto_range,
-            },
-        );
-    }
-}
-
-/// Execute the navigation effects on the established feature owners.
-pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction::pane::Intent) {
-    use crate::indicator_worker::SlotId;
-    use quantick_chart_interaction::pane::{Effect, update};
-    use quantick_chart_interaction::pane_axis::ScaleTarget;
-    for effect in update(&mut pane.model, intent) {
-        match effect {
-            Effect::PanPrice {
-                delta_px,
-                height,
-                auto,
-            } => pane.price_view.pan_pixels(delta_px, height, auto),
-            Effect::PanTape { delta_px, span_px } => {
-                if let Some(tape) = pane.orderflow.as_mut() {
-                    tape.pan_tape(delta_px, span_px);
-                }
-            }
-            Effect::ZoomTape(factor) => {
-                if let Some(tape) = pane.orderflow.as_mut() {
-                    tape.zoom_live_lane(factor);
-                }
-            }
-            Effect::TapeLive => {
-                if let Some(tape) = pane.orderflow.as_mut() {
-                    tape.set_tape_end(TapeEnd::Live);
-                }
-            }
-            Effect::Scale {
-                target: ScaleTarget::Price,
-                action,
-            } => pane.price_view.apply_scale(action),
-            Effect::Scale {
-                target: ScaleTarget::Indicator(slot),
-                action,
-            } => {
-                if let Some(view) = pane.indicators.view_mut(SlotId(slot)) {
-                    view.scale.apply_scale(action);
-                }
-            }
-            Effect::ResizeTape { delta, width } => {
-                if let Some(tape) = pane.orderflow.as_mut() {
-                    tape.resize_live_lane(delta, width);
-                }
-            }
-            Effect::IndicatorSizing { slot, sizing } => {
-                if let Some(view) = pane.indicators.view_mut(SlotId(slot)) {
-                    view.sizing = sizing.into();
-                }
-            }
-            Effect::Menu(_) => unreachable!("navigation adapter receives only gesture intents"),
-        }
+        self.core.navigate(Intent::Pan {
+            delta: [delta.x, delta.y],
+            total,
+            tape,
+            tape_price,
+            span_px,
+            height,
+            auto: self.frame.auto_range,
+        });
     }
 }

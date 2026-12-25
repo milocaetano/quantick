@@ -157,9 +157,39 @@ impl Compatibility {
     }
 }
 
-pub fn compare_schemas(previous: &Value, next: &Value) -> Compatibility {
+/// Which way a schema's documents travel, which decides whether gaining a
+/// variant is additive: a server that accepts one more input variant still
+/// accepts every old request, but a client reading an output may meet a
+/// variant it cannot decode, and the contract promises tolerance only for
+/// unknown fields (`docs/control-plane/control-contract.md` section 3).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SchemaDirection {
+    /// Client to server: a request, query or capability input.
+    Input,
+    /// Server to client, or both ways: results, events, cursors, errors.
+    Output,
+}
+
+impl SchemaDirection {
+    /// The direction a published file's name declares. A name that does not
+    /// say it is an input is compared as an output, the stricter reading.
+    #[must_use]
+    pub fn of_file_name(file_name: &str) -> Self {
+        let input = ["-input-v", "-request-v", "-query-v"]
+            .iter()
+            .any(|marker| file_name.contains(marker))
+            || file_name.starts_with("request-envelope-v");
+        if input { Self::Input } else { Self::Output }
+    }
+}
+
+pub fn compare_schemas(
+    direction: SchemaDirection,
+    previous: &Value,
+    next: &Value,
+) -> Compatibility {
     let mut reasons = Vec::new();
-    compare_at(previous, next, "$", &mut reasons);
+    compare_at(direction, previous, next, "$", &mut reasons);
     if reasons.is_empty() {
         Compatibility::Additive
     } else {
@@ -170,6 +200,7 @@ pub fn compare_schemas(previous: &Value, next: &Value) -> Compatibility {
 }
 
 pub fn require_compatible_version(
+    direction: SchemaDirection,
     previous_version: u32,
     previous_schema: &Value,
     next_version: u32,
@@ -180,7 +211,7 @@ pub fn require_compatible_version(
     }
     validate_schema(previous_schema)?;
     validate_schema(next_schema)?;
-    let compatibility = compare_schemas(previous_schema, next_schema);
+    let compatibility = compare_schemas(direction, previous_schema, next_schema);
     if next_version == previous_version
         && let Compatibility::Breaking(reasons) = &compatibility
     {
@@ -191,7 +222,13 @@ pub fn require_compatible_version(
     Ok(compatibility)
 }
 
-fn compare_at(previous: &Value, next: &Value, path: &str, reasons: &mut Vec<String>) {
+fn compare_at(
+    direction: SchemaDirection,
+    previous: &Value,
+    next: &Value,
+    path: &str,
+    reasons: &mut Vec<String>,
+) {
     let (Some(previous), Some(next)) = (previous.as_object(), next.as_object()) else {
         if previous != next {
             reasons.push(format!("{path}: boolean or non-object schema changed"));
@@ -200,7 +237,13 @@ fn compare_at(previous: &Value, next: &Value, path: &str, reasons: &mut Vec<Stri
     };
 
     compare_type(previous.get("type"), next.get("type"), path, reasons);
-    compare_enum(previous.get("enum"), next.get("enum"), path, reasons);
+    compare_enum(
+        direction,
+        previous.get("enum"),
+        next.get("enum"),
+        path,
+        reasons,
+    );
     compare_restriction_keyword(previous, next, "const", path, reasons);
     compare_restriction_keyword(previous, next, "pattern", path, reasons);
     compare_restriction_keyword(previous, next, "format", path, reasons);
@@ -221,9 +264,9 @@ fn compare_at(previous: &Value, next: &Value, path: &str, reasons: &mut Vec<Stri
     compare_upper_bound(previous, next, "maxProperties", path, reasons);
     compare_upper_bound(previous, next, "maxContains", path, reasons);
 
+    compare_variants(direction, previous, next, "oneOf", path, reasons);
+    compare_variants(direction, previous, next, "anyOf", path, reasons);
     for keyword in [
-        "oneOf",
-        "anyOf",
         "allOf",
         "not",
         "$ref",
@@ -260,19 +303,23 @@ fn compare_at(previous: &Value, next: &Value, path: &str, reasons: &mut Vec<Stri
         for (name, previous_property) in previous_properties {
             let property_path = format!("{path}/properties/{name}");
             match next_properties.and_then(|properties| properties.get(name)) {
-                Some(next_property) => {
-                    compare_at(previous_property, next_property, &property_path, reasons)
-                }
+                Some(next_property) => compare_at(
+                    direction,
+                    previous_property,
+                    next_property,
+                    &property_path,
+                    reasons,
+                ),
                 None => reasons.push(format!("{property_path}: property was removed")),
             }
         }
     }
 
-    compare_subschema_keyword(previous, next, "items", path, reasons);
-    compare_subschema_keyword(previous, next, "contains", path, reasons);
-    compare_named_subschemas(previous, next, "$defs", path, reasons);
-    compare_named_subschemas(previous, next, "definitions", path, reasons);
-    compare_additional_properties(previous, next, path, reasons);
+    compare_subschema_keyword(direction, previous, next, "items", path, reasons);
+    compare_subschema_keyword(direction, previous, next, "contains", path, reasons);
+    compare_named_subschemas(direction, previous, next, "$defs", path, reasons);
+    compare_named_subschemas(direction, previous, next, "definitions", path, reasons);
+    compare_additional_properties(direction, previous, next, path, reasons);
 }
 
 fn compare_type(
@@ -307,6 +354,7 @@ fn type_set(value: &Value) -> BTreeSet<String> {
 }
 
 fn compare_enum(
+    direction: SchemaDirection,
     previous: Option<&Value>,
     next: Option<&Value>,
     path: &str,
@@ -319,12 +367,107 @@ fn compare_enum(
         (None, Some(_)) => reasons.push(format!("{path}: an enum restriction was added")),
         (Some(previous), Some(next))
             if previous.iter().any(|value| !next.contains(value))
-                || next.iter().any(|value| !previous.contains(value)) =>
+                || (direction == SchemaDirection::Output
+                    && next.iter().any(|value| !previous.contains(value))) =>
         {
             reasons.push(format!("{path}: enum values changed"));
         }
         _ => {}
     }
+}
+
+/// An input union may gain branches: every old branch must survive unchanged,
+/// and, for `oneOf`, each new branch must be provably disjoint from every old
+/// one, or an old request could start matching two branches and be refused.
+/// Any other change, and any change to an output union, is breaking.
+fn compare_variants(
+    direction: SchemaDirection,
+    previous: &serde_json::Map<String, Value>,
+    next: &serde_json::Map<String, Value>,
+    keyword: &str,
+    path: &str,
+    reasons: &mut Vec<String>,
+) {
+    let (Some(old), Some(new)) = (
+        previous.get(keyword).and_then(Value::as_array),
+        next.get(keyword).and_then(Value::as_array),
+    ) else {
+        return compare_restriction_keyword(previous, next, keyword, path, reasons);
+    };
+    if direction == SchemaDirection::Output || old.iter().any(|branch| !new.contains(branch)) {
+        return compare_restriction_keyword(previous, next, keyword, path, reasons);
+    }
+    let gained = new.iter().filter(|branch| !old.contains(branch));
+    if keyword == "oneOf" {
+        for branch in gained {
+            if !old.iter().all(|old| branches_are_disjoint(old, branch)) {
+                reasons.push(format!("{path}: `oneOf` gained a branch that may overlap"));
+            }
+        }
+    }
+}
+
+/// Conservative: true only when no instance can match both branches, shown by
+/// different pinned values, disjoint JSON types, or a required property the
+/// other branch's closed object forbids. Serde's tagged enums take these shapes.
+fn branches_are_disjoint(a: &Value, b: &Value) -> bool {
+    let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else {
+        return false;
+    };
+    let pinned = |branch: &serde_json::Map<String, Value>| -> Option<Vec<Value>> {
+        branch
+            .get("const")
+            .map(|value| vec![value.clone()])
+            .or_else(|| branch.get("enum").and_then(Value::as_array).cloned())
+    };
+    if let (Some(a), Some(b)) = (pinned(a), pinned(b)) {
+        return a.iter().all(|value| !b.contains(value));
+    }
+    if let (Some(a), Some(b)) = (a.get("type"), b.get("type")) {
+        let (a, b) = (type_set(a), type_set(b));
+        let number = |set: &BTreeSet<String>| set.contains("number") || set.contains("integer");
+        if a.is_disjoint(&b) && !(number(&a) && number(&b)) {
+            return true;
+        }
+    }
+    // `required` and `additionalProperties` hold only for objects; a branch
+    // without `"type": "object"` also matches every string and number.
+    let object_only = |branch: &serde_json::Map<String, Value>| {
+        branch.get("type").map(type_set) == Some(BTreeSet::from(["object".to_owned()]))
+    };
+    if !object_only(a) && !object_only(b) {
+        return false;
+    }
+    let forbids_required = |closed: &serde_json::Map<String, Value>,
+                            other: &serde_json::Map<String, Value>| {
+        closed.get("additionalProperties") == Some(&Value::Bool(false))
+            && !closed.contains_key("patternProperties")
+            && string_set(other.get("required")).iter().any(|name| {
+                !closed
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .is_some_and(|properties| properties.contains_key(name))
+            })
+    };
+    if forbids_required(a, b) || forbids_required(b, a) {
+        return true;
+    }
+    let (a_properties, b_properties) = (
+        a.get("properties").and_then(Value::as_object),
+        b.get("properties").and_then(Value::as_object),
+    );
+    let shared_required = string_set(a.get("required"));
+    shared_required
+        .intersection(&string_set(b.get("required")))
+        .any(|name| {
+            match (
+                a_properties.and_then(|properties| properties.get(name)),
+                b_properties.and_then(|properties| properties.get(name)),
+            ) {
+                (Some(a), Some(b)) => branches_are_disjoint(a, b),
+                _ => false,
+            }
+        })
 }
 
 fn compare_restriction_keyword(
@@ -426,6 +569,7 @@ fn integer_value(value: &Value) -> Option<i128> {
 }
 
 fn compare_subschema_keyword(
+    direction: SchemaDirection,
     previous: &serde_json::Map<String, Value>,
     next: &serde_json::Map<String, Value>,
     keyword: &str,
@@ -435,13 +579,20 @@ fn compare_subschema_keyword(
     match (previous.get(keyword), next.get(keyword)) {
         (None, Some(_)) => reasons.push(format!("{path}: `{keyword}` added a restriction")),
         (Some(previous), Some(next)) => {
-            compare_at(previous, next, &format!("{path}/{keyword}"), reasons);
+            compare_at(
+                direction,
+                previous,
+                next,
+                &format!("{path}/{keyword}"),
+                reasons,
+            );
         }
         _ => {}
     }
 }
 
 fn compare_additional_properties(
+    direction: SchemaDirection,
     previous: &serde_json::Map<String, Value>,
     next: &serde_json::Map<String, Value>,
     path: &str,
@@ -455,6 +606,7 @@ fn compare_additional_properties(
                 "{path}: `additionalProperties` became more restrictive"
             )),
         (Some(previous @ Value::Object(_)), Some(next @ Value::Object(_))) => compare_at(
+            direction,
             previous,
             next,
             &format!("{path}/additionalProperties"),
@@ -468,6 +620,7 @@ fn compare_additional_properties(
 }
 
 fn compare_named_subschemas(
+    direction: SchemaDirection,
     previous: &serde_json::Map<String, Value>,
     next: &serde_json::Map<String, Value>,
     keyword: &str,
@@ -481,7 +634,13 @@ fn compare_named_subschemas(
     for (name, previous_schema) in previous {
         let nested_path = format!("{path}/{keyword}/{name}");
         match next.and_then(|schemas| schemas.get(name)) {
-            Some(next_schema) => compare_at(previous_schema, next_schema, &nested_path, reasons),
+            Some(next_schema) => compare_at(
+                direction,
+                previous_schema,
+                next_schema,
+                &nested_path,
+                reasons,
+            ),
             None => reasons.push(format!("{nested_path}: referenced schema was removed")),
         }
     }

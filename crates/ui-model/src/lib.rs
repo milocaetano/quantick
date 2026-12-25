@@ -1,24 +1,33 @@
 //! Intent-driven UI state. Domain decisions remain in their owning crates.
 //! Time, snapshots and completion results arrive as intents; no clock is read.
+
+pub mod canvas_capabilities;
 pub mod canvas_chrome_scene;
 pub mod canvas_guides;
 mod catalog;
+pub mod cell_menu;
+pub mod code_edit;
 pub mod colour_palette;
+pub mod command;
+pub mod confirm;
 pub mod discipline;
+pub mod dismiss;
 pub mod error;
+pub mod flow_page;
 pub mod frame_settlement;
 #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
 pub mod harness;
 pub mod indicator_layout;
 pub mod indicator_manager;
+pub mod input_orders;
 pub mod late_effects;
 #[cfg(any(feature = "scenario-harness", test))]
 pub mod launch_scenario;
 pub mod layout_ops;
 pub mod layout_picker;
+pub mod layout_strip;
 pub mod live_desk;
 pub mod manage_workspaces;
-pub mod menu_close;
 pub mod pane;
 pub mod pane_menu;
 pub mod pane_menu_apply;
@@ -30,10 +39,13 @@ pub mod plugins;
 #[path = "scratch_tests.rs"]
 mod scratch;
 pub mod script_editor_host;
+pub mod script_problems;
 pub mod script_reload;
+pub mod source_colours;
 pub mod store_home;
 pub mod strategy_describe_contract;
 pub mod strategy_desk;
+pub mod tab_layout;
 pub mod tab_lifetime;
 pub mod tab_record;
 #[cfg(any(test, feature = "test-support"))]
@@ -44,22 +56,6 @@ pub mod window_geometry;
 mod windows_tests;
 pub mod workspace_menu;
 pub mod workspace_menu_scene;
-
-/// A surface's act that is a registered capability. The host runs it as the
-/// trader's hand, through the door an agent's call takes, and hands the
-/// answer to [`Self::reply`]; the next such act needs no host arm.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HandCall {
-    pub capability: &'static str,
-    pub version: u32,
-    pub input: serde_json::Value,
-    pub reply: CallReply,
-}
-/// The surface a [`HandCall`]'s answer settles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CallReply {
-    AlertEditor,
-}
 
 /// A deterministic transition over cached presentation state.
 pub trait Model {
@@ -259,6 +255,8 @@ macro_rules! models {
         $effects:path, $slot:ident $(| $additional_slot:ident)*, $dispatch:ident; )* }) => {
         $($(#[$model_attr])* #[path = $model_file] pub mod $model;)*
         /// Typed host effects can grow when a new catalog row docks.
+        /// One variant per row of `catalog.rs` (`field: Tag => ...`); grep `Tag =>`.
+        /// Hand-written extras: PaperPanel, Hand.
         #[non_exhaustive]
         #[derive(Debug, PartialEq)]
         pub enum HostEffect {
@@ -266,11 +264,17 @@ macro_rules! models {
             /// What the dock's borrowed paper pass asked for while painting;
             /// dock intents themselves ask the host nothing.
             PaperPanel(dock::PaperPanelEffects),
+            /// A call the trader's hand made, run as the window's own.
+            Hand(quantick_control_wire::command::Invoke),
         }
 
 
     };
 }
+#[cfg(any(test, feature = "test-support"))]
+#[macro_use]
+#[path = "chrome/probe_models.rs"]
+mod probe_models;
 surface_catalog!(models);
 
 #[cfg(test)]

@@ -1,8 +1,8 @@
 //! Golden paint lists for the canvas's own chrome: surface fills, dividers,
-//! the focus frame, and folded-pane rails.
+//! the focus frame, and the handle of a folded chart.
 use quantick_appearance::Token;
 use quantick_appearance::scene::testkit::assert_golden;
-use quantick_workspace::canvas::{CanvasRect, RailLook};
+use quantick_workspace::canvas::{CanvasRect, RailHandle};
 
 use super::*;
 
@@ -28,38 +28,71 @@ fn focus_frame_insets_by_half_the_stroke() {
     );
 }
 
+/// The handle inside its outline, in the token of its light and of what it
+/// lies on; a count at rest on a quieter fill in its own ink, lit in the
+/// outline's.
 #[test]
-fn rail_maps_workspace_marks_to_rest_and_hover_tokens() {
-    let area = CanvasRect::new(0.0, 0.0, 800.0, 600.0);
-    let box_rect = CanvasRect::new(0.0, 0.0, 8.0, 600.0);
-    let look = RailLook::on(box_rect, area, (false, true), 1);
-
-    let rest = rail(box_rect, look, false);
-    let hot = rail(box_rect, look, true);
-    assert_eq!(rest.len(), hot.len());
-    assert!(!rest.is_empty());
-
-    let rest_tokens: Vec<Token> = rest
-        .iter()
-        .map(|prim| match prim {
-            ScenePrim::Rect(_, r, Ink::Token(token, alpha)) => {
-                assert_eq!(*r, 0.0);
-                assert_eq!(*alpha, 1.0);
-                *token
-            }
-            other => panic!("unexpected rail prim: {other:?}"),
-        })
-        .collect();
-    assert!(rest_tokens.contains(&Token::RailBand));
-    assert!(rest_tokens.contains(&Token::RailGrip));
-
-    let hot_tokens: Vec<Token> = hot
-        .iter()
-        .map(|prim| match prim {
-            ScenePrim::Rect(_, _, Ink::Token(token, _)) => *token,
-            other => panic!("unexpected rail prim: {other:?}"),
-        })
-        .collect();
-    assert!(hot_tokens.contains(&Token::RailBandHover));
-    assert!(hot_tokens.contains(&Token::RailGripHover));
+fn the_fold_handle_paints_its_outline_fill_and_count() {
+    let handle = |width: f32, corners, outline, count, lit| RailHandle {
+        rect: CanvasRect::new(100.0, 200.0, width, 36.0),
+        corners,
+        outline,
+        count,
+        lit,
+    };
+    let between = handle(4.0, [2.0; 4], [1.0, 2.0, 1.0, 2.0], None, false);
+    let on_edge = handle(
+        14.0,
+        [0.0, 4.0, 0.0, 4.0],
+        [0.0, 1.0, 1.0, 1.0],
+        Some(3),
+        true,
+    );
+    let (edge, rest, lit) = (
+        Token::FoldHandleEdge.into(),
+        Token::FoldHandle.into(),
+        Token::FoldHandleHover.into(),
+    );
+    assert_eq!(
+        fold_handle(between, false),
+        [
+            ScenePrim::Plate([99.0, 198.0, 105.0, 238.0], [3.0; 4], edge, None),
+            ScenePrim::Plate([100.0, 200.0, 104.0, 236.0], [2.0; 4], rest, None),
+        ]
+    );
+    let prims = fold_handle(on_edge, false);
+    let shapes = [
+        ScenePrim::Plate(
+            [100.0, 199.0, 115.0, 237.0],
+            [0.0, 5.0, 0.0, 5.0],
+            edge,
+            None,
+        ),
+        ScenePrim::Plate(
+            [100.0, 200.0, 114.0, 236.0],
+            [0.0, 4.0, 0.0, 4.0],
+            lit,
+            None,
+        ),
+    ];
+    assert_eq!(prims[..2], shapes);
+    assert!(matches!(&prims[2], ScenePrim::FixedText(run)
+        if run.text == "3" && run.at == [107.0, 218.0] && run.align == Align::InkCentre
+            && run.ink == Token::FoldHandleEdge.into()));
+    let fills = |handle, on_flow| {
+        let prims = fold_handle(handle, on_flow);
+        (prims[1].clone(), prims.last().cloned())
+    };
+    let one =
+        |fill: Token| ScenePrim::Plate([100.0, 200.0, 104.0, 236.0], [2.0; 4], fill.into(), None);
+    assert_eq!(fills(between, true).0, one(Token::FlowKeyUnlitInk));
+    let resting = RailHandle {
+        lit: false,
+        ..on_edge
+    };
+    let (fill, count) = fills(resting, true);
+    assert!(matches!(fill, ScenePrim::Plate(_, _, ink, None) if ink == Token::FoldCount.into()));
+    assert!(
+        matches!(count, Some(ScenePrim::FixedText(run)) if run.ink == Token::FoldCountInk.into())
+    );
 }

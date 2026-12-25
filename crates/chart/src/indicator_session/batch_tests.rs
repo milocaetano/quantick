@@ -42,10 +42,11 @@ fn set_inputs_coalesces_latest_wins_per_slot() {
     let set = |slot, value| IndicatorCommand::SetInputs {
         slot,
         values: vec![quantick_indicators::InputValue::Int(value)],
+        declared: vec![],
     };
     let batch = [
         set(a, 10),
-        IndicatorCommand::BarClosed(bars_and_partial(3, 2).0[0].clone().into(), 0),
+        IndicatorCommand::BarClosed(bars_and_partial(3, 2).0[0].clone().into()),
         set(b, 20),
         set(a, 11),
         set(a, 12),
@@ -60,12 +61,13 @@ fn set(slot: u64, value: i64) -> IndicatorCommand {
     IndicatorCommand::SetInputs {
         slot: SlotId(slot),
         values: vec![InputValue::Int(value)],
+        declared: vec![],
     }
 }
 
 fn values(command: &IndicatorCommand) -> Option<(u64, i64)> {
     match command {
-        IndicatorCommand::SetInputs { slot, values } => match values.first() {
+        IndicatorCommand::SetInputs { slot, values, .. } => match values.first() {
             Some(InputValue::Int(v)) => Some((slot.0, *v)),
             _ => None,
         },

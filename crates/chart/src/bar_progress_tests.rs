@@ -1,21 +1,8 @@
 use super::*;
 use crate::state::{BarSpec, ChartState};
+use quantick_engine::test_support::dec;
+use quantick_engine::test_support::trade;
 use quantick_engine::{ImbalanceUnit, Side, Trade};
-use std::str::FromStr as _;
-
-fn dec(text: &str) -> Decimal {
-    Decimal::from_str(text).unwrap()
-}
-
-fn trade(agg_id: u64, timestamp_ms: i64, price: &str, quantity: &str, side: Side) -> Trade {
-    Trade {
-        agg_id,
-        timestamp_ms,
-        price: dec(price),
-        quantity: dec(quantity),
-        side,
-    }
-}
 
 fn chart_after(spec: BarSpec, trades: &[Trade]) -> ChartState {
     let mut chart = ChartState::new(spec);
@@ -49,7 +36,7 @@ fn large_targets_print_in_the_targets_unit() {
     assert_eq!(count_text(dec("700000000"), dec("1500000000")), "0.7B/1.5B");
 }
 
-/// A five-figure target compacts, so the line fits the 64 px price gutter:
+/// A five-figure target compacts, so the line fits the price gutter:
 /// whole figures would print `4999.99/10000` and `12345/20000`.
 #[test]
 fn a_five_figure_target_prints_compact() {
@@ -61,12 +48,12 @@ fn a_five_figure_target_prints_compact() {
 
 #[test]
 fn a_time_bar_counts_down_like_tradingview() {
-    assert_eq!(countdown_text(52_000), "00:52");
-    assert_eq!(countdown_text(52_999), "00:52");
-    assert_eq!(countdown_text(60_000), "01:00");
-    assert_eq!(countdown_text(3_599_999), "59:59");
-    assert_eq!(countdown_text(3_852_000), "1:04:12");
-    assert_eq!(countdown_text(-5), "00:00");
+    assert_eq!(fmt_duration(52_000), "00:52");
+    assert_eq!(fmt_duration(52_999), "00:52");
+    assert_eq!(fmt_duration(60_000), "01:00");
+    assert_eq!(fmt_duration(3_599_999), "59:59");
+    assert_eq!(fmt_duration(3_852_000), "1:04:12");
+    assert_eq!(fmt_duration(-5), "00:00");
 }
 
 /// A countdown asks for the frame its text changes on: `00:52` turns
@@ -81,7 +68,7 @@ fn a_countdown_repaints_on_its_next_whole_second_and_a_count_never() {
     assert_eq!(left(52_100).repaint_after_ms(), Some(101));
     assert_eq!(left(52_000).repaint_after_ms(), Some(1));
     assert_eq!(left(52_900).repaint_after_ms(), Some(REPAINT_AT_MOST_MS));
-    assert_eq!(countdown_text(52_000 - 1), "00:51");
+    assert_eq!(fmt_duration(52_000 - 1), "00:51");
     assert_eq!(left(0).repaint_after_ms(), None, "nothing left to count");
     let count = BarProgressReading::Count {
         done: dec("5"),

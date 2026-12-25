@@ -4,14 +4,35 @@ use quantick_engine::Side;
 use rust_decimal::Decimal;
 
 use quantick_trading::{
-    Bracket, CancelReason, Command, EntryKind, OcoId, Order, OrderId, OrderRole, RejectReason,
-    VenueEvent,
+    Bracket, CancelReason, Command, EntryKind, ExitReason, OcoId, Order, OrderId, OrderRole,
+    RejectReason, VenueEvent,
 };
 
 use super::{QueuedAction, Simulator};
 
 impl Simulator {
+    /// Latch the kill switch: cancel what works and close the position on
+    /// the next print, booked as the kill switch's unless a close was
+    /// already queued by hand.
+    pub(crate) fn latch_kill(&mut self) -> Vec<VenueEvent> {
+        self.halted = true;
+        let by_hand = (self.queue.iter())
+            .any(|action| matches!(action, QueuedAction::Close(ExitReason::Manual)));
+        let events = self.apply(Command::Flatten);
+        if let (false, Some(QueuedAction::Close(reason))) = (by_hand, self.queue.last_mut()) {
+            *reason = ExitReason::KillSwitch;
+        }
+        events
+    }
+
     pub(super) fn dispatch(&mut self, command: Command) -> Result<Vec<VenueEvent>, RejectReason> {
+        let entry = matches!(
+            command,
+            Command::PlaceMarket { .. } | Command::PlaceLimit { .. } | Command::PlaceStop { .. }
+        );
+        if entry && self.halted {
+            return Err(RejectReason::KillHalted);
+        }
         match command {
             Command::PlaceMarket {
                 side,
@@ -152,11 +173,11 @@ impl Simulator {
                 let Some(position) = self.book.position_mut() else {
                     return Err(RejectReason::NoPosition);
                 };
-                validate_bracket(
-                    position.side,
-                    mark.price,
-                    Bracket::whole(stop_loss, take_profit),
-                )?;
+                let bracket = Bracket::whole(stop_loss, take_profit);
+                if self.halted && bracket.loosens_stop(position.side, position.stop_loss) {
+                    return Err(RejectReason::KillHalted);
+                }
+                validate_bracket(position.side, mark.price, bracket)?;
                 position.stop_loss = stop_loss;
                 position.take_profit = take_profit;
                 // Replacing the protection replaces all of it. A ladder left
@@ -176,7 +197,7 @@ impl Simulator {
                 if self.book.position().is_none() {
                     return Err(RejectReason::NoPosition);
                 }
-                self.queue.push(QueuedAction::Close);
+                self.queue.push(QueuedAction::Close(ExitReason::Manual));
                 Ok(Vec::new())
             }
             Command::ClosePartial { quantity } => {
@@ -204,7 +225,7 @@ impl Simulator {
                     });
                 }
                 if self.book.position().is_some() {
-                    self.queue.push(QueuedAction::Close);
+                    self.queue.push(QueuedAction::Close(ExitReason::Manual));
                 }
                 Ok(events)
             }

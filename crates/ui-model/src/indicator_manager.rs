@@ -20,14 +20,18 @@ use quantick_chart::indicator_views::IndicatorView;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::indicator_views::legend::LegendAction;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_control_wire::command::Invoke;
+use quantick_indicators::script_runtime::is_javascript;
 use quantick_stores::indicator_presets::PresetStore;
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary, script_title};
+use quantick_workspace::indicator_document::SavedKind;
 use quantick_workspace::lifetime::WorkspaceId;
 
 use crate::indicator_layout::IndicatorEdit;
 use crate::indicator_settings::Intent;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::indicator_settings::SettingsTab;
+use crate::input_orders::InputOrders;
 
 #[cfg(test)]
 #[path = "indicator_manager_tests.rs"]
@@ -43,16 +47,21 @@ pub trait ScriptLibraryHost: IndicatorHost {
 /// The window's indicator state: identities, scripts, presets and the poll clock.
 pub struct IndicatorManager {
     pub registry: IndicatorRegistry,
-    /// Loadable `.pine` scripts (embedded + indicators dir), scanned at
+    /// Loadable `.js` scripts (embedded + indicators dir), scanned at
     /// startup. A file-backed script then follows its file: `poll_script_files`
     /// checks mtimes on a debounce and reloads on a save.
     pub script_library: ScriptLibrary,
     /// Last hot-reload poll instant (the poll runs about once a second;
     /// file metadata every frame would be waste).
     pub last_script_poll: Instant,
+    /// What order each script's saved input values are in.
+    pub input_orders: InputOrders,
     /// Named input setups per indicator kind, offered by the settings
     /// dialog's preset picker.
     pub indicator_presets: PresetStore,
+    /// The calls the legend's eye and close made, which the window runs as
+    /// the trader's hand at its next indicator stage.
+    pub hand_calls: Vec<Invoke>,
 }
 
 /// What a library pick attached, and the file watch the host registers once
@@ -80,7 +89,9 @@ impl IndicatorManager {
             registry: IndicatorRegistry::new(workspace),
             script_library,
             last_script_poll: now,
+            input_orders: Default::default(),
             indicator_presets: PresetStore::load(presets_path),
+            hand_calls: Vec::new(),
         }
     }
 
@@ -103,6 +114,7 @@ impl IndicatorManager {
         index: usize,
     ) -> Option<(SlotId, LibraryAttachment)> {
         let name = self.script_library.entries().get(index)?.name.clone();
+        (self.input_orders).forget_unless_running(&self.registry, &name);
         match self.script_library.load_at(index)? {
             LoadedScript::Read { text, .. } => {
                 let attached = self.registry.attach_script(pane, target, name, text, false);
@@ -210,6 +222,13 @@ impl IndicatorManager {
                     Intent::SelectTab(settings_tab),
                 ])
             })
+    }
+
+    /// Whether a reload binds `target`'s inputs by name: a JavaScript script the
+    /// app saved. A file edited outside, like any other kind, binds by position.
+    pub fn reloads_by_name(&self, target: TabSlot) -> bool {
+        matches!(self.registry.kind(target), Some(SavedKind::Script { name })
+            if is_javascript(name) && self.input_orders.get(name).is_some())
     }
 
     /// A deferred launch opens the flow pane's first view with editable

@@ -1,8 +1,8 @@
 //! Persistent storage of custom drawing presets.
 //!
 //! One versioned TOML file holds, per tool id, the named payload exports and
-//! the explicit "default for new objects" choice. A file from an unknown
-//! version leaves the store empty, and is not rewritten until the next save.
+//! the explicit "default for new objects" choice. A file this build cannot
+//! read leaves the store empty and is never written over.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -10,13 +10,14 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use quantick_appearance::{ChartSurface, Ground};
+use quantick_workspace::workspace_colour::parse_hex;
 
 use crate::{DrawingStyle, PresetHost};
 
 /// The file's name inside the durable cockpit home.
 pub const PRESETS_FILE: &str = "quantick-drawing-presets.toml";
 /// Version this build writes and the only one it reads.
-const STORE_FORMAT_VERSION: u32 = 1;
+pub const STORE_FORMAT_VERSION: u32 = 1;
 
 /// The common style, as it goes to disk, field by field so a human can read
 /// and edit the file.
@@ -49,12 +50,8 @@ impl StoredStyle {
         let color = if let Some(rgba) = self.color_premultiplied {
             quantick_appearance::PremultipliedRgba::from_premultiplied(rgba)
         } else {
-            let hex = self.color.as_ref()?.strip_prefix('#')?;
-            if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                return None;
-            }
-            let channel = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
-            quantick_appearance::PremultipliedRgba::from_rgb(channel(0)?, channel(2)?, channel(4)?)
+            let [red, green, blue] = parse_hex(self.color.as_ref()?)?;
+            quantick_appearance::PremultipliedRgba::from_rgb(red, green, blue)
         };
         Some(DrawingStyle {
             color,
@@ -129,12 +126,18 @@ struct StoreFile {
 /// Parse a drawing-presets file, reporting why it is not one: the gate a
 /// bundle section goes through.
 pub fn validate(text: &str) -> Result<(), PresetFileError> {
-    let file: StoreFile =
-        toml::from_str(text).map_err(|error| PresetFileError::Unparsable(error.to_string()))?;
-    if file.version == STORE_FORMAT_VERSION {
-        Ok(())
-    } else {
-        Err(PresetFileError::Version(file.version))
+    parse(text).map(|_| ())
+}
+
+/// The version is read first: another one may hold a shape this build does
+/// not know, and is still a version refusal rather than an unreadable file.
+fn parse(text: &str) -> Result<StoreFile, PresetFileError> {
+    let unparsable = |error: toml::de::Error| PresetFileError::Unparsable(error.to_string());
+    let raw: toml::Table = toml::from_str(text).map_err(unparsable)?;
+    let version = raw.get("version").and_then(toml::Value::as_integer);
+    match version.and_then(|version| u32::try_from(version).ok()) {
+        Some(version) if version != STORE_FORMAT_VERSION => Err(PresetFileError::Version(version)),
+        _ => toml::from_str(text).map_err(unparsable),
     }
 }
 
@@ -158,6 +161,8 @@ pub struct PresetStore {
     tools: BTreeMap<String, ToolPresets>,
     /// See [`StoreFile::grounds`].
     grounds: bool,
+    /// The file there is one this build cannot read, so no save may reach it.
+    keep_file: bool,
 }
 
 impl PresetStore {
@@ -188,37 +193,32 @@ impl PresetStore {
         self.persist();
     }
 
-    /// Load the store, empty when the file is missing, unreadable or from an
-    /// unknown version (reported, never silently half-read).
+    /// Load the store, empty when the file is missing or cannot be used; the
+    /// latter is reported and the file is then never written.
     #[must_use]
     pub fn load_from(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let (tools, grounds) = match std::fs::read_to_string(&path) {
-            Ok(text) => match toml::from_str::<StoreFile>(&text) {
-                Ok(file) if file.version == STORE_FORMAT_VERSION => (file.tools, file.grounds),
-                Ok(file) => {
-                    tracing::warn!(
-                        path = %path.display(),
-                        version = file.version,
-                        "drawing preset file is from an unknown version; starting empty"
-                    );
-                    (BTreeMap::new(), true)
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        path = %path.display(),
-                        %error,
-                        "drawing preset file is unreadable; starting empty"
-                    );
-                    (BTreeMap::new(), true)
-                }
-            },
-            Err(_) => (BTreeMap::new(), true),
+        let read = match std::fs::read_to_string(&path) {
+            Ok(text) => parse(&text).map(Some).map_err(|error| error.to_string()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.to_string()),
         };
+        let keep_file = read.is_err();
+        let file = read.unwrap_or_else(|error| {
+            tracing::warn!(
+                path = %path.display(),
+                %error,
+                "drawing preset file cannot be used; starting empty and leaving it as it is"
+            );
+            None
+        });
+        let (tools, grounds) =
+            file.map_or((BTreeMap::new(), true), |file| (file.tools, file.grounds));
         Self {
             path,
             tools,
             grounds,
+            keep_file,
             theme: None,
         }
     }
@@ -230,7 +230,7 @@ impl PresetStore {
     }
 
     fn persist(&self) {
-        if quantick_workspace::write_refusal::guard_write(&self.path).is_err() {
+        if self.keep_file || quantick_workspace::write_refusal::guard_write(&self.path).is_err() {
             return;
         }
         let file = StoreFile {
@@ -240,7 +240,7 @@ impl PresetStore {
         };
         match toml::to_string_pretty(&file) {
             Ok(text) => {
-                if let Err(error) = std::fs::write(&self.path, text) {
+                if let Err(error) = quantick_workspace::durable_file::replace(&self.path, text) {
                     tracing::warn!(
                         path = %self.path.display(),
                         %error,

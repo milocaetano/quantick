@@ -1,13 +1,13 @@
 [package]
 name = "quantick-platform"
-description = "The OS exception: safe calls over the native windows, dialogs and sound device app needs and egui does not supply"
+description = "The OS exception: safe calls over the native windows, dialogs, sound device and thread CPU time app needs and egui does not supply"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [features]
-# `sound::decodes`, for `app`'s test over the clips it ships.
+# `sound::decodes`, for `shell-runtime`'s test over the clips it ships.
 test-support = []
 
 [dependencies]
@@ -21,6 +21,10 @@ dirs = { workspace = true }
 rfd = { workspace = true }
 tracing = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The thread CPU clock `thread_cpu_time` reads.
+libc = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 # Playback of the alarm clips (`sound`). The narrowest cut: the output-device
 # half and the AAC-in-MP4 decoder the clips need, nothing else. Windows only:
@@ -29,12 +33,14 @@ tracing = { workspace = true }
 rodio = { workspace = true }
 # The Win32 window, subclass, version and `MessageBeep` calls. Other targets
 # link nothing: every function here is a no-op, `None` or a refusal there.
-# The four areas beyond the workspace union are this crate's alone; Gdi names
-# the monitors a popped-out chart is saved on.
+# The five areas beyond the workspace union are this crate's alone; Gdi names
+# the monitors a popped-out chart is saved on, WindowsProgramming a thread's
+# cycle count.
 windows-sys = { workspace = true, features = [
     "Wdk_System_SystemServices",
     "Win32_Graphics_Gdi",
     "Win32_System_SystemInformation",
+    "Win32_System_WindowsProgramming",
     "Win32_UI_Shell",
 ] }
 

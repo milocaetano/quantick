@@ -6,8 +6,8 @@
 //! price formula differ between the two kinds.
 
 use crate::{
-    Align2, FontSpec, MarkScene, MarkShape, Px, PxRect, RgbaExt, SELECTED_ANCHOR_RADIUS_PX, Stroke,
-    pos2, rgba_unmultiplied,
+    Align2, FontSpec, MarkScene, MarkShape, Px, PxRect, SELECTED_ANCHOR_RADIUS_PX, Stroke, pos2,
+    rgba_unmultiplied,
 };
 use quantick_chart::style::PremultipliedRgba;
 use std::any::Any;

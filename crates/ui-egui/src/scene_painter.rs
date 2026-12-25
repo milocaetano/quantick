@@ -43,7 +43,10 @@ pub(crate) fn shapes(
                 let font = palette.font_at(run.font, run.size);
                 let ink = color(palette, run.ink);
                 let laid = painter.layout_no_wrap(run.text.clone(), font, ink);
-                let corner = anchor(run.align).anchor_size(at(run.at), laid.size()).min;
+                let corner = match run.align {
+                    Align::InkCentre => at(run.at) - laid.mesh_bounds.center().to_vec2(),
+                    align => anchor(align).anchor_size(at(run.at), laid.size()).min,
+                };
                 let Some(shape) = galley(corner, laid, ink) else {
                     continue;
                 };
@@ -218,15 +221,6 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         ScenePrim::Rect(bounds, radius, ink) => {
             RectShape::filled(rect(*bounds), *radius, color(palette, *ink)).into()
         }
-        ScenePrim::EndsRect(bounds, [top, bottom], ink) => {
-            let rounding = CornerRadiusF32 {
-                nw: *top,
-                ne: *top,
-                sw: *bottom,
-                se: *bottom,
-            };
-            RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
-        }
         ScenePrim::RectStroke(bounds, radius, line) => {
             RectShape::stroke(rect(*bounds), *radius, stroke(line), StrokeKind::Middle).into()
         }
@@ -237,14 +231,13 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
                 sw: *sw,
                 se: *se,
             };
-            let edge = edge.as_ref().map_or(egui::Stroke::NONE, stroke);
-            RectShape::new(
-                rect(*bounds),
-                rounding,
-                color(palette, *ink),
-                edge,
-                StrokeKind::Middle,
-            )
+            let (bounds, fill) = (rect(*bounds), color(palette, *ink));
+            match edge {
+                Some(line) => {
+                    RectShape::new(bounds, rounding, fill, stroke(line), StrokeKind::Middle)
+                }
+                None => RectShape::filled(bounds, rounding, fill),
+            }
             .into()
         }
         ScenePrim::Polygon(at, ink) => {
@@ -262,23 +255,6 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         }
         ScenePrim::Ring(centre, radius, line) => {
             Shape::circle_stroke(at(*centre), *radius, stroke(line))
-        }
-        ScenePrim::OutlinedRect(bounds, radius, ink, line) => RectShape::new(
-            rect(*bounds),
-            *radius,
-            color(palette, *ink),
-            stroke(line),
-            StrokeKind::Middle,
-        )
-        .into(),
-        ScenePrim::CornerRect(bounds, [nw, ne, sw, se], ink) => {
-            let rounding = CornerRadiusF32 {
-                nw: *nw,
-                ne: *ne,
-                sw: *sw,
-                se: *se,
-            };
-            RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
         }
         ScenePrim::BlurredRect(bounds, radius, ink, blur) => {
             RectShape::filled(rect(*bounds), *radius, color(palette, *ink))
@@ -387,10 +363,10 @@ pub(crate) fn paint_layers(painter: &Painter, layers: &[SceneLayer]) {
     }
 }
 
-fn anchor(align: Align) -> Align2 {
+pub(crate) fn anchor(align: Align) -> Align2 {
     match align {
         Align::Left => Align2::LEFT_CENTER,
-        Align::Centre => Align2::CENTER_CENTER,
+        Align::Centre | Align::InkCentre => Align2::CENTER_CENTER,
         Align::Right => Align2::RIGHT_CENTER,
         Align::TopLeft => Align2::LEFT_TOP,
         Align::TopRight => Align2::RIGHT_TOP,

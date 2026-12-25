@@ -14,13 +14,15 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::OnceLock;
 
 use quantick_orderflow::{HeatmapConfig, LaneWindow};
 
 use crate::bubble_assets::{self, AssetBubbles, AssetBubblesFile, AssetSource};
-use crate::bubble_presets::{BubblePreset, BubblePresetFile};
+use crate::bubble_presets::{BubblePreset, BubblePresetFile, shipped};
 use crate::config::{AppConfig, BubbleAsset};
+use crate::removed_looks::{self, RETIRED_LOOK, is_removed_look, is_venue_look, venue_look};
+
+mod replacement;
 
 #[cfg(test)]
 #[path = "asset_mode_tests.rs"]
@@ -48,6 +50,8 @@ pub struct AssetBubblesStore {
     file: AssetBubblesFile,
     /// While set the file is never written over; every asset reports unsaved.
     unreadable: Option<String>,
+    /// What the file on disk still holds that a write would drop.
+    removed: bubble_assets::Removed,
     unwritten: BTreeSet<String>,
     pending: bool,
     /// Flushes left before retrying a failed write, and the doubling wait.
@@ -95,6 +99,9 @@ impl AssetBubblesStore {
                 from = legacy.as_str(), look = look.is_some(), save_changes_off = saving_off,
                 action = "copy_settings_to_the_mode_key",
                 "a config asset mode moved the asset's bubble settings to a new key; copied once per move");
+            if let Some(saved) = self.removed.looks.get(&legacy).cloned() {
+                self.removed.looks.insert(key.clone(), saved);
+            }
             if let Some(settings) = look {
                 self.file.assets.insert(key.clone(), settings);
             }
@@ -104,7 +111,25 @@ impl AssetBubblesStore {
             self.unwritten.insert(key);
             self.pending = true;
         }
+        self.replace_removed_looks(config);
     }
+
+    /// Move each asset whose saved look, or a drawing it asks for, was removed
+    /// to its venue's kept look, keeping what is the trader's. Once: neither
+    /// the name nor the ask outlives the move.
+    fn replace_removed_looks(&mut self, config: &AppConfig) {
+        for (key, settings) in &mut self.file.assets {
+            let saved = self.removed.looks.remove(key).unwrap_or_default();
+            let look = replacement::replacement(config, key, &settings.look, &saved);
+            let Some(look) = look else {
+                continue;
+            };
+            settings.look = look;
+            self.unwritten.insert(key.clone());
+            self.pending = true;
+        }
+    }
+
     /// Read the store at `path`; a missing file is an empty store.
     #[must_use]
     pub fn load(path: PathBuf) -> Self {
@@ -134,7 +159,7 @@ impl AssetBubblesStore {
         let Some(path) = &self.path else {
             return;
         };
-        let (file, unreadable) = bubble_assets::load(path);
+        let (file, unreadable, removed) = bubble_assets::load_with_removed(path);
         if let Some(error) = &unreadable {
             tracing::error!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "BUBBLE_ASSETS_UNREADABLE", error = %error,
@@ -142,6 +167,7 @@ impl AssetBubblesStore {
         }
         self.file = file;
         self.unreadable = unreadable;
+        self.removed = removed;
         self.unwritten.clear();
         self.pending = false;
         (self.retry_in, self.backoff) = (0, 0);
@@ -228,10 +254,18 @@ impl AssetBubblesStore {
                 "not written over an unreadable store — {error}"
             ))),
             (None, None) => Err(StoreError::invalid("kept in memory only")),
-            (None, Some(path)) => bubble_assets::save_to(path, &self.file),
+            (None, Some(path)) => {
+                let kept = if self.removed.drops {
+                    removed_looks::back_up(path, bubble_assets::holds_removed)
+                } else {
+                    Ok(())
+                };
+                kept.and_then(|()| bubble_assets::save_to(path, &self.file))
+            }
         };
         match &result {
             Ok(()) => {
+                self.removed.drops = false;
                 self.unwritten.clear();
                 self.pending = false;
                 self.backoff = 0;
@@ -291,9 +325,13 @@ impl AssetBubblesStore {
 pub struct AssetBinding {
     store: SharedAssetBubbles,
     asset: BubbleAsset,
+    /// The shipped look of the asset's venue.
+    venue: &'static str,
     candle_default: bool,
     /// Every preset name some asset opens on, from the feed config.
     opening_presets: BTreeSet<String>,
+    /// The preset names this asset's own feed declares.
+    feed_presets: BTreeSet<String>,
     declared_source: AssetSource,
     declared: AssetBubbles,
     filed: AssetBubbles,
@@ -428,7 +466,8 @@ pub fn export_caveat<'a>(
 impl AssetBinding {
     /// Bind to the asset `symbol` belongs to in a tab on `feed_id`
     /// ([`AppConfig::bubble_asset`]). Settings: stored, else declared preset,
-    /// else the presets file's active look, else code defaults. An unknown
+    /// else the presets file's active look, else the shipped one (the venue's
+    /// where the active one was removed). An unknown
     /// declared name is logged and falls through: a typo must not restyle.
     #[must_use]
     pub fn bind(
@@ -442,28 +481,34 @@ impl AssetBinding {
         if let Some(name) = asset
             .preset
             .as_deref()
-            .filter(|name| presets.get(name).is_none())
+            .filter(|&name| name != RETIRED_LOOK && presets.get(name).is_none())
         {
             tracing::warn!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "FEED_BUBBLE_PRESET_UNKNOWN", symbol, preset = name,
                 action = "use_default_look",
                 "feed declares a bubble preset that is not in the presets file; ignoring");
         }
-        let (declared_source, declared) = declared(&asset, presets, candle_default);
-        let (settings, seen, presets_seen) = {
+        let venue = (config.provider_saved_under(&asset.key))
+            .or_else(|| config.feed(feed_id).map(|feed| feed.provider));
+        let venue = venue_look(venue);
+        let (settings, seen, presets_seen, (declared_source, declared)) = {
             let shared = store.borrow();
-            let settings = shared.get(&asset.key).unwrap_or(&declared).clone();
+            let declared = baseline((&asset, venue), &shared, presets, candle_default);
+            let settings = shared.get(&asset.key).unwrap_or(&declared.1).clone();
             (
                 settings,
                 shared.revision(&asset.key),
                 shared.presets_revision,
+                declared,
             )
         };
         let binding = Self {
             store,
             asset,
+            venue,
             candle_default,
             opening_presets: config.opening_bubble_presets(),
+            feed_presets: config.feed_bubble_presets(feed_id),
             declared_source,
             declared,
             filed: settings.clone(),
@@ -486,20 +531,38 @@ impl AssetBinding {
         &self.asset.key
     }
 
+    /// Whether the look `name` is this asset's venue's to pick: the asset
+    /// opens on it, its own feed declares it, or no feed does. A feed
+    /// declaring none offers every look.
+    #[must_use]
+    pub fn offers(&self, name: &str) -> bool {
+        self.asset.preset.as_deref() == Some(name)
+            || self.feed_presets.is_empty()
+            || self.feed_presets.contains(name)
+            || !self.opening_presets.contains(name)
+    }
+
+    /// Whether this asset's own feed declares the look `name`.
+    #[must_use]
+    pub fn declares(&self, name: &str) -> bool {
+        self.feed_presets.contains(name)
+    }
+
     /// The look the panel's reset restores. A declared preset that ships is
     /// taken from [`crate::bubble_presets::embedded`], never from `presets`,
     /// where that name may have been saved over; otherwise `presets` decides.
     #[must_use]
     pub fn factory_look(&self, presets: &BubblePresetFile) -> BubblePreset {
-        static SHIPPED: OnceLock<BubblePresetFile> = OnceLock::new();
-        let shipped = SHIPPED.get_or_init(crate::bubble_presets::embedded);
+        let shipped = shipped();
         let name = self.asset.preset.as_deref();
         let source = if name.is_some_and(|name| shipped.get(name).is_some()) {
             shipped
         } else {
             presets
         };
-        declared(&self.asset, source, self.candle_default).1.look
+        declared((&self.asset, self.venue), source, self.candle_default)
+            .1
+            .look
     }
 
     #[must_use]
@@ -543,6 +606,33 @@ impl AssetBinding {
             (Some(store), Some(screen)) => Some(format!("{store}; {screen}")),
             (store, screen) => store.or(screen),
         }
+    }
+
+    /// What the asset's "Save changes" switch does, on and off.
+    #[must_use]
+    pub fn save_switch_words(&self) -> String {
+        format!(
+            "On: a change here is saved for {key} alone and shown in every tab on {key}. \
+             Off: a change stays on this tab for this session only — not saved, not shown \
+             in other tabs; another market and back, or a restart, brings back what is \
+             saved. Back on, what this tab shows is saved for {key} — unless another tab \
+             or an import changed what is saved meanwhile: then this tab shows that.",
+            key = self.key()
+        )
+    }
+
+    /// Whose settings these are and where they came from, with why they are
+    /// not saved when they are not.
+    #[must_use]
+    pub fn kept_words(&self) -> String {
+        let saved = self
+            .unsaved()
+            .map_or_else(String::new, |why| format!(" — not saved: {why}"));
+        format!(
+            "settings kept for asset {} only ({}){saved}",
+            self.key(),
+            self.source().as_str()
+        )
     }
 
     /// Whether this view shows changes held with saving off (no file, no export).
@@ -711,7 +801,12 @@ impl AssetBinding {
         let untuned = !self.edited
             && self.held.is_none()
             && self.store.borrow().get(&self.asset.key).is_none();
-        (self.declared_source, self.declared) = declared(&self.asset, presets, self.candle_default);
+        (self.declared_source, self.declared) = baseline(
+            (&self.asset, self.venue),
+            &self.store.borrow(),
+            presets,
+            self.candle_default,
+        );
         untuned.then(|| {
             let moved = lane_moved(&self.filed, &self.declared);
             self.filed = self.declared.clone();
@@ -719,11 +814,12 @@ impl AssetBinding {
         })
     }
 
-    /// Why saving as `name` is refused: some asset opens on it (`active` or
-    /// feed-declared), and overwriting it would restyle every one of them.
+    /// Why saving as `name` is refused: some asset opens on it (`active`, its
+    /// venue's look where that one was removed, or feed-declared), and overwriting it would restyle every one of them.
     #[must_use]
     pub fn refuses_preset_name(&self, name: &str, presets: &BubblePresetFile) -> Option<String> {
-        (name == presets.active || self.opening_presets.contains(name)).then(|| {
+        let by_venue = is_removed_look(&presets.active) && is_venue_look(name);
+        (by_venue || name == presets.active || self.opening_presets.contains(name)).then(|| {
             format!(
                 "'{name}' is a look other assets open on; save under another name — \
                  {}'s own settings are kept for it already",
@@ -738,21 +834,39 @@ fn lane_moved(from: &AssetBubbles, to: &AssetBubbles) -> bool {
     was.window != is.window || was.width_share != is.width_share
 }
 
-/// The look `asset` opens on, and where it comes from.
-fn declared(
-    asset: &BubbleAsset,
+/// What `asset` opens on with no entry of its own: a stored family entry
+/// naming its key (`WIN*` for `WINZ26`, the longest first), else its declared
+/// look. A contract the config resolves to itself still wears the family the
+/// trader tuned, and an edit there starts from it.
+fn baseline(
+    (asset, venue): (&BubbleAsset, &str),
+    store: &AssetBubblesStore,
     presets: &BubblePresetFile,
     candle_default: bool,
 ) -> (AssetSource, AssetBubbles) {
-    let (source, preset) = match asset.preset.as_deref().and_then(|name| presets.get(name)) {
+    let family = crate::config::declared(&store.file.assets, &asset.key)
+        .filter(|(key, _)| **key != asset.key)
+        .map(|(_, family)| family.clone());
+    let Some(mut settings) = family else {
+        return declared((asset, venue), presets, candle_default);
+    };
+    if asset.mode.is_none() {
+        settings.look.tick_bubbles = None;
+    }
+    (AssetSource::Stored, settings)
+}
+
+/// The look `asset`, on a venue whose shipped look is `venue`, opens on, and
+/// where it comes from.
+fn declared(
+    (asset, venue): (&BubbleAsset, &str),
+    presets: &BubblePresetFile,
+    candle_default: bool,
+) -> (AssetSource, AssetBubbles) {
+    let named = asset.preset.as_deref().and_then(|name| presets.get(name));
+    let (source, preset) = match named {
         Some(preset) => (AssetSource::Declared, preset.clone()),
-        None => (
-            AssetSource::Default,
-            presets
-                .get(&presets.active)
-                .cloned()
-                .unwrap_or_else(|| BubblePreset::capture(String::new(), &HeatmapConfig::default())),
-        ),
+        None => (AssetSource::Default, presets.opening_on(venue)),
     };
     let mut settings = AssetBubbles::declared(&preset, candle_default);
     if asset.mode.is_none() {

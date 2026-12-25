@@ -20,24 +20,26 @@ use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_header::HeaderIntent;
 use quantick_chart::pane_series::PaneSeriesRead;
-use quantick_chart::pane_switch::{self, FLIP_ON_DRAG, PANE_SWITCHES};
 use quantick_chart::price_view::PriceView;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{Effect, Intent, MenuIntent, Model, ObjectAction, update};
 use quantick_chart_interaction::pane_menu::TapeFact;
-use quantick_control_handlers::bubble_scale::sample_target;
+use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_drawings::gesture::{PaneGestures, PlacementDefaults};
 use quantick_drawings::{
     DRAWING_TOOLS, DeleteOutcome, Drawing, DrawingBand, DrawingId, DrawingTool, Drawings,
     ObjectEdit, PresetHost,
 };
 use quantick_layers::{LayerActions, set_visible};
+use quantick_orderflow::LaneSide;
 use quantick_paper::PaperAccount;
+use quantick_session::pane_core::PaneCore;
 use quantick_session::pane_flow::OrderflowPane;
 use quantick_session::paper::TabPaper;
 use quantick_session::strategies::{PaneStrategies, TabStrategies};
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::market_settings::{DrawingKey, MarketSettingsStore};
+use quantick_stores::pane_setting::{self, FLIP_ON_DRAG, PaneWrite, SETTABLE_SETTINGS};
 
 use crate::drawing_chrome::DrawingChromeAsk;
 use crate::pane_menu::{PaneMenuRead, drawing_fact};
@@ -79,6 +81,30 @@ pub struct PaneMenuWrite<'a, F> {
     pub series: PaneSeriesRead<'a>,
     /// Where the pane's drawings are filed; `None` before the pane has a market.
     pub drawings_key: Option<&'a DrawingKey>,
+}
+
+impl<'a, F> PaneMenuWrite<'a, F> {
+    /// The writable fields of a headless pane, borrowed one by one, with the
+    /// price view of `side` ([`PaneCore::price_view_of`]).
+    pub fn of<T: WorkerThreads>(core: &'a mut PaneCore<T, F>, side: LaneSide) -> Self {
+        PaneMenuWrite {
+            layer: PaneLayerWrite {
+                pane: core.id,
+                layers: &mut core.layers,
+                orderflow: core.orderflow.as_mut(),
+                state: &core.series.state,
+                presentation: &mut core.presentation,
+                drawings: &mut core.drawings,
+            },
+            model: &mut core.model,
+            gestures: &mut core.gestures,
+            price_view: match side {
+                LaneSide::Trail | LaneSide::Tape => &mut core.price_view,
+            },
+            series: core.series.read(&core.spec),
+            drawings_key: core.layout.drawings_key.as_ref(),
+        }
+    }
 }
 
 /// The window's hosts a choice writes. `now` is passed in so this crate reads
@@ -149,6 +175,15 @@ pub fn apply_menu<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
     outcome
 }
 
+/// Set the pane setting `id` to `value`; `false` when none takes it.
+fn set_setting<F>(pane: &mut PaneMenuWrite<'_, F>, id: &str, value: toml::Value) -> bool {
+    let mut settings = PaneWrite {
+        view: pane.price_view,
+        footprint: None,
+    };
+    pane_setting::set(&mut settings, id, &value, SETTABLE_SETTINGS).is_some()
+}
+
 /// The one place a menu's choice writes. Each arm calls the same pane
 /// operation the click called before menus answered with intents. That is not
 /// a claim that each is a control-plane capability: several (the anchored
@@ -169,10 +204,12 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
             set_visible(&mut pane.layer, layer, visible, window.layer_actions);
         }
         MenuIntent::SetPriceInverted(inverted) => pane.price_view.set_inverted(inverted),
-        MenuIntent::SetPaneSwitch { id, on } => {
-            outcome.missed = pane_switch::set(pane.price_view, &id, on, PANE_SWITCHES).is_none();
+        MenuIntent::SetPaneSwitch { id, on } => outcome.missed = !set_setting(pane, &id, on.into()),
+        MenuIntent::SetPaneChoice { id, value } => {
+            outcome.missed = !set_setting(pane, &id, value.into());
         }
-        MenuIntent::SetFlipOnDrag(on) => drop((FLIP_ON_DRAG.write)(pane.price_view, on)),
+        MenuIntent::SetFlipOnDrag(on) => drop(set_setting(pane, FLIP_ON_DRAG.id, on.into())),
+        MenuIntent::SetTradeScope(scope) => _ = pane.price_view.trades_mut().set_scope(scope),
         MenuIntent::SetBarProgress(on) => window.layer_actions.bar_progress = Some(on),
         MenuIntent::LockMark(pick) => window.paper.pick_lock_mark(pick),
         MenuIntent::SetDrawingAutosave(on) => {
@@ -312,7 +349,7 @@ pub fn apply_header<F: PaneMenuFlow>(
         HeaderIntent::SetView(view) => _ = flow.pane_mut().set_lane_view(view),
         // A refused gain changes nothing, so it never marks the asset dirty.
         HeaderIntent::SetSample(sample, scale) => {
-            let target = sample_target(sample).into();
+            let target = sample.target();
             flow.edit_config(&mut |config| _ = config.bubbles.display_scale.try_set(target, scale));
         }
         // Answered above.
@@ -332,6 +369,7 @@ pub struct MenuPane<'a, F> {
     /// The tape's reference time the last frame drew at.
     pub lane_reference_ms: Option<i64>,
     pub drawings_key: Option<&'a DrawingKey>,
+    pub trades: TradeDisplay,
 }
 
 /// The canvas menu's read: the tape's section only when it opened on the
@@ -367,6 +405,7 @@ pub fn menu_read<'a, F: PaneMenuFlow>(
         flow_opening,
         flow_settings: flow.is_some(),
         tape,
+        trades: pane.trades,
     }
 }
 

@@ -19,7 +19,7 @@ impl super::View<Model> for View {
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, _: &SurfaceEnv<'_>) -> Option<Intent> {
         Some(Intent::Force(
-            crate::hooks::captured::var("QUANTICK_INDICATOR_PREVIEW")
+            quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PREVIEW")
                 .is_some_and(|value| value == "1"),
         ))
     }
@@ -83,7 +83,7 @@ pub(crate) fn effects(_: ()) -> SurfaceResponse {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_INDICATOR_PREVIEW"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_INDICATOR_PREVIEW"];
 
 #[cfg(test)]
 #[path = "indicator_preview_tests.rs"]

@@ -23,11 +23,11 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 
-#[cfg(test)]
-use crate::config::FeedCapabilities;
 use quantick_chart::toolbar_collapse::{
     CollapsePlan, SEPARATOR_AIR_PX, SEPARATOR_WIDTH_PX, W_PICKER, collapse_plan,
 };
+#[cfg(test)]
+use quantick_stores::config::FeedCapabilities;
 pub(crate) use quantick_ui_model::chrome_toolbar::available_bar_inputs;
 pub(crate) mod bar_parameters;
 pub mod capsule;
@@ -38,14 +38,14 @@ use crate::scene_painter::{self, boxed};
 use crate::theme;
 use crate::widgets::{IconButton, RAIL_ICON, TOOLBAR_ICON};
 use quantick_appearance::chrome_widgets;
-use quantick_feed::history_reach::HistoryReach;
-#[cfg(test)]
-use quantick_feed::history_run::RunStatus;
 use quantick_paper::desk::{
     TRADE_CLOSE_WIDTH_PX, TRADE_ENTRY_WIDTH_PX, TRADE_GAP_PX, TRADE_REVERSE_LABEL,
     TRADE_REVERSE_WIDTH_PX, W_TRADE,
 };
 use quantick_session::{HistoryPagingOff, fmt_history_span};
+use quantick_sources::history_reach::HistoryReach;
+#[cfg(test)]
+use quantick_sources::history_run::RunStatus;
 
 /// Height of the toolbar, in pixels (§5 zone 2).
 pub const TOOLBAR_HEIGHT: f32 = 44.0;
@@ -250,15 +250,13 @@ fn draw_source(
     if draw_market(ui, (model.market.0, &model.market.1), plan.feed_full_name).clicked() {
         actions.push(ToolbarAction::SwitchMarket);
     }
-    if let Some(view) = &model.deal_recording
-        && let Some(action) = crate::deal_recording_ui::draw_button(
+    if let Some(view) = &model.deal_recording {
+        actions.extend(crate::deal_recording_ui::draw_button(
             ui,
             view,
             model.focused_bars.definition(),
             model.deal_recording_menu,
-        )
-    {
-        actions.push(ToolbarAction::DealRecording(action));
+        ));
     }
 }
 
@@ -381,17 +379,16 @@ fn draw_history_menu(
             ui.close();
         }
     }
-    // Candles are the other record, and the other reach: offered only where
-    // the feed serves candles but cannot page its trades (a recording's
-    // run-up, Hyperliquid), worded as candles so it is never mistaken for
-    // the targets above. A chart opens on one week of them
-    // (`feed::TIME_HISTORY_SPAN_MS`); this reaches back a week at a time.
+    // Candles are the other record, and the other reach: offered only where the feed serves
+    // candles but cannot page its trades (a recording's run-up, Hyperliquid), worded as candles
+    // so it is never mistaken for the targets above. A chart opens on one week of them
+    // (`TIME_HISTORY_SPAN_MS`, below); this reaches back a week at a time.
     if model.capabilities.ohlcv_history && !model.capabilities.history_paging {
         ui.separator();
         // The reach is named from the constant that owns it, never spelled out
         // beside it: the span was ninety days one release ago, and a sentence
         // carrying its own copy of that number starts lying the day it moves.
-        let reach = fmt_history_span(quantick_feed::TIME_HISTORY_SPAN_MS);
+        let reach = fmt_history_span(quantick_sources::ohlcv::TIME_HISTORY_SPAN_MS);
         let older = ui
             .add_enabled(
                 model.older_candles.is_available(),
@@ -425,9 +422,7 @@ fn draw_history_menu(
         ui.label("recorded deals");
         let mut action = None;
         crate::deal_recording_ui::draw_days(ui, view, &mut action);
-        if let Some(action) = action {
-            actions.push(ToolbarAction::DealRecording(action));
-        }
+        actions.extend(action);
     }
 }
 

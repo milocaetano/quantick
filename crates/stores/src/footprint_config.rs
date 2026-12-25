@@ -8,7 +8,8 @@
 //! ([`crate::versioned_store`]), so the next save does not replace it.
 
 use crate::StoreError;
-use std::path::Path;
+use crate::error::report_unsaved;
+use std::path::{Path, PathBuf};
 
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};
@@ -127,6 +128,14 @@ fn parse_settings(text: &str) -> Result<SettingsFile, versioned_store::Unusable>
     versioned_store::parse_versioned(text, &SETTINGS_FORMAT)
 }
 
+/// The launch-time preset file: the operator's explicit one (a capture
+/// pointing at another preset; the window reads it), else [`FOOTPRINT_FILE`]
+/// in the launch directory.
+#[must_use]
+pub fn preset_path(explicit: Option<std::ffi::OsString>) -> PathBuf {
+    explicit.map_or_else(|| PathBuf::from(FOOTPRINT_FILE), PathBuf::from)
+}
+
 /// Resolve the config for this run: the preset file, then the user's in-app edits
 /// on top. See the [module docs](self).
 #[must_use]
@@ -140,25 +149,20 @@ pub fn load(settings: &Path, preset: &Path) -> FootprintConfig {
 }
 
 /// Persist the in-app edits (temp sibling + rename).
-pub fn save(settings: &Path, config: &FootprintConfig) {
+pub fn save(settings: &Path, config: &FootprintConfig) -> Result<(), StoreError> {
     let file = SettingsFile {
         version: SETTINGS_VERSION,
         config: to_file(config),
     };
-    let Ok(text) = toml::to_string_pretty(&file) else {
-        return;
-    };
-    if let Err(error) = crate::atomic_write::atomic_write(settings, text) {
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "FOOTPRINT_SETTINGS_WRITE_FAILED",
-            path = %settings.display(),
-            %error,
-            action = "settings_not_saved",
-            "could not save the footprint settings"
-        );
-    }
+    let written = toml::to_string_pretty(&file)
+        .map_err(StoreError::parse)
+        .and_then(|text| crate::atomic_write::atomic_write(settings, text).map_err(StoreError::Io));
+    report_unsaved(
+        written,
+        settings,
+        "FOOTPRINT_SETTINGS_WRITE_FAILED",
+        "settings_not_saved",
+    )
 }
 
 /// The preset half of [`load`]: file > defaults, tolerant.

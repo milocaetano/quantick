@@ -199,6 +199,19 @@ impl Default for Workspace {
 }
 
 impl Workspace {
+    /// Store each script under the name `current` gives its saved one, in every
+    /// recipe a tab holds: open, parked or in a named arrangement.
+    pub fn rename_scripts(&mut self, current: impl Fn(&str) -> &str) {
+        let named =
+            (self.saved.iter_mut()).flat_map(|one| one.tabs.iter_mut().chain(&mut one.parked));
+        for tab in (self.tabs.iter_mut()).chain(&mut self.parked).chain(named) {
+            let held = [&mut tab.workspace_copy, &mut tab.workspace_settled];
+            for recipe in (held.into_iter().flatten()).chain(tab.workspace_parked.values_mut()) {
+                recipe.rename_scripts(&current);
+            }
+        }
+    }
+
     /// The encoded version, retained even when this reader cannot use it.
     #[must_use]
     pub const fn format_version(&self) -> u32 {

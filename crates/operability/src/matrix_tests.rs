@@ -4,8 +4,7 @@ use super::super::{Drift, ExclusionClass, Registered, drift};
 use super::*;
 
 /// A hygiene check the drift function performs and nothing else would:
-/// two rows may not claim the same registry entry, and a row may not claim
-/// an `authored` key.
+/// two rows may not claim the same registry entry.
 #[test]
 fn the_guard_catches_a_contested_claim() {
     let capabilities: BTreeSet<String> = BTreeSet::new();
@@ -13,7 +12,6 @@ fn the_guard_catches_a_contested_claim() {
         super::super::UiBehaviour {
             id: "fixture.one",
             title: "One",
-            reach: "nowhere",
             keys: &[(Source::Hotkey, "FIXTURE_SHORTCUT")],
             mapping: Mapping::Excluded {
                 class: ExclusionClass::PendingCapability,
@@ -23,7 +21,6 @@ fn the_guard_catches_a_contested_claim() {
         super::super::UiBehaviour {
             id: "fixture.two",
             title: "Two",
-            reach: "nowhere",
             keys: &[(Source::Hotkey, "FIXTURE_SHORTCUT")],
             mapping: Mapping::Excluded {
                 class: ExclusionClass::PendingCapability,

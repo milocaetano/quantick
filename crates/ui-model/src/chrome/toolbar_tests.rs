@@ -39,30 +39,85 @@ fn each_capsule_button_names_its_workspace_command_and_no_other_action_does() {
 }
 
 #[test]
-fn each_trade_and_window_button_names_its_command_and_no_other_action_does() {
+fn each_trade_and_window_button_names_its_command_or_call_and_no_other_action_does() {
     use ToolbarAction as A;
-    let market = |side| Some(TradeCommand::Market { side });
+    use serde_json::json;
+    let call = |id: &'static str, input| Some((id, input));
+    let market = |side| {
+        call(
+            "trade.order.place",
+            json!({ "side": side, "kind": "market" }),
+        )
+    };
     let rows = [
-        (A::PaperBuy, market(Side::Buy), None),
-        (A::PaperSell, market(Side::Sell), None),
-        (A::PaperClose, Some(TradeCommand::Close), None),
-        (A::PaperReverse, Some(TradeCommand::Reverse), None),
-        (A::ToggleDock, None, Some(WindowAct::ToggleDock)),
+        (A::PaperBuy, market("buy")),
+        (A::PaperSell, market("sell")),
+        (A::PaperClose, call("trade.position.close", json!({}))),
+        (A::PaperReverse, call("trade.position.reverse", json!({}))),
+        (A::LockNow, call("trade.lock.lock_now", json!({}))),
+        (A::ToggleDock, call("dock.toggle", json!({}))),
         (
             A::OpenIndicatorSettings(7),
-            None,
-            Some(WindowAct::OpenIndicatorSettings(7)),
+            call("indicator.settings.open", json!({ "slot": "7" })),
         ),
-        (A::OpenDiscipline, None, Some(WindowAct::Open("discipline"))),
+        (
+            A::OpenDiscipline,
+            call("window.open", json!({ "id": "discipline" })),
+        ),
         // Opens the Trading tab and presses the route list: its own arm.
-        (A::OpenAccountList, None, None),
-        (A::SaveWorkspace, None, None),
-        (A::AddNative("native.ema"), None, None),
+        (A::OpenAccountList, None),
+        (A::SaveWorkspace, None),
+        (A::AddNative("native.ema"), None),
+        (
+            A::LoadOlderCandles,
+            call("feed.candles.load_older", json!({})),
+        ),
     ];
-    for (action, trade, act) in rows {
-        assert_eq!(action.trade_command(), trade, "{action:?} trade");
-        assert_eq!(action.window_act(), act, "{action:?} window act");
+    for (action, call) in rows {
+        let named = action.invoke().map(|call| (call.id, call.input));
+        assert_eq!(named, call, "{action:?} call");
     }
+}
+
+#[test]
+fn a_refused_lock_or_older_candles_press_is_toasted_and_a_trade_is_the_desks() {
+    use ToolbarAction as A;
+    for (action, toasts) in [
+        (A::LockNow, true),
+        (A::LoadOlderCandles, true),
+        (A::PaperBuy, false),
+        (A::ToggleDock, false),
+    ] {
+        assert_eq!(action.toasts_refusal(), toasts, "{action:?}");
+    }
+}
+
+#[test]
+fn the_history_button_invokes_its_calls() {
+    use quantick_control_wire::history::{CANCEL_COMMAND, LOAD_COMMAND};
+    use serde_json::json;
+    let reach = HistoryReach::Hours(2);
+    let press = ToolbarAction::LoadHistory(reach);
+    let press = press.invoke().expect("a press is a call");
+    assert_eq!(
+        (press.id, press.input),
+        (LOAD_COMMAND.id, json!({ "reach": "hours:2" }))
+    );
+    let cancel = ToolbarAction::CancelHistory
+        .invoke()
+        .expect("a cancel is a call");
+    assert_eq!((cancel.id, cancel.input), (CANCEL_COMMAND.id, json!({})));
+}
+
+/// The market button invokes the palette's call in switch mode, as an agent
+/// would.
+#[test]
+fn the_market_button_invokes_the_switch_palette() {
+    use quantick_control_wire::market_palette::show_palette;
+    assert_eq!(
+        ToolbarAction::SwitchMarket.invoke(),
+        Some(show_palette(true))
+    );
 }
 
 #[test]

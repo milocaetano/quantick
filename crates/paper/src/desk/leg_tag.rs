@@ -1,19 +1,21 @@
 //! The words on a bracket leg's in-plot tag, in a resting order's grammar:
 //! a pill at rest, the whole statement under the pointer.
 //!
-//! The pill says what the leg is and what it is worth (`SL -77.29`), never its
-//! price (the gutter chip's job). The ✕ waits for the pointer: a stop cleared
+//! The pill says what the leg is and what it is worth (`SL -77.29`), not its
+//! price (the gutter chip's job) unless that stands between two ticks, which the
+//! chip rounds (`SL @ 167607.5 -5`). The ✕ waits for the pointer: a stop cleared
 //! by one stray press beside the axis is protection lost. A leg on an unfilled
 //! order names its order (`#1 SL -5`), since two resting orders' legs are
 //! otherwise identical and proximity lies, and paints as an outlined ghost,
 //! since `SL -5` in a solid pill reads exactly like a live position's stop.
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{BracketTarget, signed_points};
 use rust_decimal::Decimal;
 
 use crate::account::Leg;
-use crate::format::fmt_points;
+use crate::format::Prices;
 use crate::pnl::SymbolPnl;
 
 /// One protective leg, as its tag and line read it.
@@ -44,7 +46,8 @@ pub struct LegPaint {
 
 /// The words on a leg's tag. At rest: the order's id while unfilled, the leg,
 /// and its worth in the ticket's leading figure (`#1 SL -5 pts × 1`,
-/// `TP +2.00 BRL`). Open: `on fill` after it, and the R:R while `dragging`.
+/// `TP +2.00 BRL`). Open or `dragging`: `on fill` after it, and the R:R while it
+/// drags.
 #[must_use]
 pub fn leg_tag_text(
     paint: &LegPaint,
@@ -52,6 +55,7 @@ pub fn leg_tag_text(
     open: bool,
     dragging: bool,
     pnl: SymbolPnl<'_>,
+    prices: Prices,
 ) -> String {
     let owner = match (paint.owner_ref, paint.owner) {
         (Some(ticket), _) => format!("#{ticket} "),
@@ -60,8 +64,14 @@ pub fn leg_tag_text(
     };
     let at = signed_points(paint.side, paint.reference, shown, paint.quantity);
     let figure = pnl.reader.compact(pnl.symbol, at, paint.quantity);
-    let mut text = format!("{owner}{} {figure}", paint.leg.word());
-    if !open {
+    let full = prices.order(shown);
+    let price = if full == prices.axis(shown) {
+        String::new()
+    } else {
+        format!(" @ {full}")
+    };
+    let mut text = format!("{owner}{}{price} {figure}", paint.leg.word());
+    if !open && !dragging {
         return text;
     }
     if paint.pending {
@@ -121,5 +131,5 @@ fn rr_ratio(paint: &LegPaint, dragged: Decimal) -> Option<String> {
     };
     let risk = entry.saturating_sub(stop).abs();
     let reward = target.saturating_sub(entry).abs();
-    (risk > Decimal::ZERO).then(|| fmt_points(reward / risk))
+    (risk > Decimal::ZERO).then(|| display_decimal(reward / risk))
 }

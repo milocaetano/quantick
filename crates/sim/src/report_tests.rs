@@ -1,6 +1,10 @@
 use super::*;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 fn trade(side: Side, pnl: i64) -> ClosedTrade {
+    // Each call is a position of its own: its own opening time.
+    static OPENED: AtomicI64 = AtomicI64::new(0);
+    let opened = OPENED.fetch_add(1, Ordering::Relaxed);
     ClosedTrade {
         pnl_points: Decimal::from(pnl),
         ..ClosedTrade::new(
@@ -8,8 +12,8 @@ fn trade(side: Side, pnl: i64) -> ClosedTrade {
             Decimal::ONE,
             Decimal::ONE_HUNDRED,
             Decimal::ONE_HUNDRED + Decimal::from(pnl),
-            0,
-            1,
+            opened,
+            opened + 1,
         )
     }
 }
@@ -119,8 +123,8 @@ fn the_extended_fixture_matches_the_hand_computation() {
         full(
             Side::Buy,
             10,
-            0,
-            minute,
+            1,
+            1 + minute,
             Some(2),
             Some(12),
             ExitReason::TakeProfit,
@@ -128,8 +132,8 @@ fn the_extended_fixture_matches_the_hand_computation() {
         full(
             Side::Buy,
             2,
-            0,
-            minute / 2,
+            2,
+            2 + minute / 2,
             Some(1),
             Some(4),
             ExitReason::Manual,
@@ -137,8 +141,8 @@ fn the_extended_fixture_matches_the_hand_computation() {
         full(
             Side::Sell,
             -5,
-            0,
-            2 * minute,
+            3,
+            3 + 2 * minute,
             Some(6),
             Some(1),
             ExitReason::StopLoss,
@@ -146,8 +150,8 @@ fn the_extended_fixture_matches_the_hand_computation() {
         full(
             Side::Sell,
             -12,
-            0,
-            4 * minute,
+            4,
+            4 + 4 * minute,
             Some(14),
             None,
             ExitReason::StopLoss,
@@ -155,8 +159,8 @@ fn the_extended_fixture_matches_the_hand_computation() {
         full(
             Side::Buy,
             0,
-            0,
-            minute / 6,
+            5,
+            5 + minute / 6,
             Some(3),
             Some(3),
             ExitReason::Manual,
@@ -164,8 +168,8 @@ fn the_extended_fixture_matches_the_hand_computation() {
         full(
             Side::Buy,
             6,
-            0,
-            minute / 3,
+            6,
+            6 + minute / 3,
             None,
             Some(8),
             ExitReason::Reversal,
@@ -235,22 +239,22 @@ fn the_extended_fixture_matches_the_hand_computation() {
         vec![
             ReasonReport {
                 reason: ExitReason::StopLoss,
-                trades: 2,
+                exits: 2,
                 net_points: Decimal::from(-17),
             },
             ReasonReport {
                 reason: ExitReason::TakeProfit,
-                trades: 1,
+                exits: 1,
                 net_points: Decimal::from(10),
             },
             ReasonReport {
                 reason: ExitReason::Manual,
-                trades: 2,
+                exits: 2,
                 net_points: Decimal::from(2),
             },
             ReasonReport {
                 reason: ExitReason::Reversal,
-                trades: 1,
+                exits: 1,
                 net_points: Decimal::from(6),
             },
         ]
@@ -333,4 +337,72 @@ fn a_single_trade_has_no_stddev_but_has_durations() {
     assert_eq!(report.stddev_points, None, "one sample has no spread");
     assert_eq!(report.avg_duration_ms, Some(30_000));
     assert_eq!(report.median_duration_ms, Some(30_000));
+}
+
+/// A free exit of a short opened at `opened_ms`, `quantity` out at `price`.
+fn short_exit(quantity: i64, price: i64, opened_ms: i64, closed_ms: i64) -> ClosedTrade {
+    ClosedTrade::new(
+        Side::Sell,
+        Decimal::from(quantity),
+        Decimal::from(170_000),
+        Decimal::from(price),
+        opened_ms,
+        closed_ms,
+    )
+}
+
+#[test]
+fn partial_exits_count_once_while_the_curve_still_walks_each() {
+    // Down 100 on the first contract out, up 300 on the other two: one win.
+    let trades = [
+        short_exit(1, 170_100, 0, 10_000),
+        short_exit(2, 169_850, 0, 40_000),
+    ];
+    let report = PerformanceReport::from_trades(&trades);
+    assert_eq!((report.trades, report.wins, report.losses), (1, 1, 0));
+    assert_eq!(report.short_trades, 1);
+    assert_eq!(report.net_points, Decimal::from(200));
+    assert_eq!(report.gross_loss, Decimal::ZERO);
+    assert_eq!(report.expectancy_points, Some(Decimal::from(200)));
+    assert_eq!(report.avg_duration_ms, Some(40_000));
+    assert_eq!(report.max_consecutive_wins, 1);
+    assert_eq!(report.stddev_points, None);
+    assert_eq!(report.max_drawdown_points, Decimal::from(100));
+    assert_eq!(report.max_runup_points, Decimal::from(300));
+    assert_eq!(report.by_exit_reason[0].exits, 2);
+}
+
+#[test]
+fn grouping_changes_no_total_and_no_drawdown() {
+    let joined = [short_exit(2, 169_850, 0, 10), short_exit(1, 170_200, 0, 20)];
+    let apart = [short_exit(2, 169_850, 0, 10), short_exit(1, 170_200, 1, 20)];
+    let joined = PerformanceReport::from_trades(&joined);
+    let apart = PerformanceReport::from_trades(&apart);
+    assert_eq!((joined.trades, apart.trades), (1, 2));
+    assert_eq!(joined.net_points, apart.net_points);
+    assert_eq!(joined.max_drawdown_points, apart.max_drawdown_points);
+}
+
+/// The drawdown's tie rules: equity back at its high does not move the
+/// peak, and an equally deep later fall does not replace the first.
+#[test]
+fn drawdown_ties_keep_the_first_peak_and_the_first_trough() {
+    type Case = (&'static [i64], i64, Option<(u64, u64)>);
+    let cases: [Case; 5] = [
+        (&[10, -5, 5, -5], 5, Some((1, 2))),
+        (&[10, -5, 5, -6], 6, Some((1, 4))),
+        (&[-3, -4], 7, Some((0, 2))),
+        (&[5, 0, 5], 0, None),
+        (&[], 0, None),
+    ];
+    for (points, depth, span) in cases {
+        let trades: Vec<ClosedTrade> = points.iter().map(|&p| trade(Side::Buy, p)).collect();
+        let report = PerformanceReport::from_trades(&trades);
+        assert_eq!(
+            report.max_drawdown_points,
+            Decimal::from(depth),
+            "{points:?}"
+        );
+        assert_eq!(report.max_drawdown_span, span, "{points:?}");
+    }
 }

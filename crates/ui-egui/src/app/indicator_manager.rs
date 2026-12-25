@@ -11,9 +11,6 @@ use crate::pane::ChartPane;
 use crate::pane::PaneSide;
 use quantick_ui_model::indicator_settings::State as SettingsState;
 
-pub(super) use quantick_ui_model::indicator_layout::IndicatorEdit;
-pub(super) use quantick_ui_model::indicator_manager::IndicatorManager as IndicatorState;
-
 /// Draw one pane; the caller applies actions only after all panes draw.
 pub(super) fn draw_legend(
     settings: &SettingsState,
@@ -32,10 +29,7 @@ pub(super) fn draw_legend(
     };
     rect.min.y +=
         indicator_legend::hud_offset_px(pane.paper_hud_anchor().is_some() && position_open);
-    let preview = settings
-        .dialog()
-        .filter(|dialog| dialog.previewed && dialog.target.tab == tab && dialog.target.side == side)
-        .map(|dialog| dialog.target.slot);
+    let preview = settings.previewed_slot(tab, side);
     let (actions, footprint) = indicator_legend::draw(
         ctx,
         pane.id,

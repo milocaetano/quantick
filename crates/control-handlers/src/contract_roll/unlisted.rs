@@ -15,11 +15,11 @@ use super::{RollRefusal, apply, resolve};
 use crate::JournalAccess;
 use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::{MarketTab as _, MarketTabHost, market};
-use crate::wire::contract_roll::{CONTRACT_ROLL_EVENT_KIND, ContractRollResult};
-use crate::wire::recovery::RECOVERY_MODULE_ID;
 use crate::workspace_book::Journal;
 use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::contract_roll::{CONTRACT_ROLL_EVENT_KIND, ContractRollResult};
+use quantick_control_wire::recovery::RECOVERY_MODULE_ID;
 use serde_json::{Value, json};
 
 /// The journal's `trigger` for a roll the notice's Roll button asked for.
@@ -73,14 +73,8 @@ pub fn waiting_toast(from: &str, reason: &str) -> String {
     format!("{from} is no longer listed; the roll waits: {reason}")
 }
 
-/// What the trader reads when the switch a roll ran did not land.
-#[must_use]
-pub fn switch_failed_toast(to: &str) -> String {
-    MarketError::SwitchFailed { to: to.to_owned() }.to_string()
-}
-
 /// What the trader reads when the tab's source owner refused the switch to
-/// `to`: [`switch_failed_toast`] and the owner's reason.
+/// `to`, with the owner's reason.
 #[must_use]
 pub fn refused_switch_toast(to: &str, refusal: SourceSwitchRefusal) -> String {
     MarketError::SwitchRefused {

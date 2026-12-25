@@ -1,5 +1,6 @@
 use super::*;
 use crate::Side;
+use crate::test_support::dec;
 use std::str::FromStr as _;
 
 /// Test measure: accumulate traded quantity, enough to exercise the boundary rule.
@@ -18,10 +19,6 @@ fn trade(qty: &str) -> Trade {
         quantity: Decimal::from_str(qty).unwrap(),
         side: Side::Buy,
     }
-}
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
 }
 
 #[test]

@@ -32,8 +32,10 @@ jobs:
         with:
           command: check advisories
 
-  # The per-pull-request gate only type-checks `fuzz/`; this actually runs each
-  # target for a bounded time, where a slow run blocks nobody.
+  # A pull request only type-checks `fuzz/` (ci.yml, job `gate`); this runs each
+  # target for a bounded time, where a slow run blocks nobody. The matrix lists
+  # every `[[bin]]` in fuzz/Cargo.toml, which tools/ci/test_workflow_policy.py
+  # checks.
   fuzz:
     permissions:
       contents: read
@@ -43,10 +45,10 @@ jobs:
       fail-fast: false
       matrix:
         target:
-          - pine_parse
           - feed_binance_decode
           - feed_hyperliquid_decode
           - feed_mt5_decode
+          - control_request_decode
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install nightly Rust

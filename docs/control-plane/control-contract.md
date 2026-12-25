@@ -80,6 +80,20 @@ Capability and protocol versions are independent. Adding a capability does not
 bump the protocol. A breaking change to one capability bumps only that
 capability unless the envelope itself changed.
 
+A retired field is the field counterpart of a deprecated alias. When a
+published field stops carrying data, its schema property carries the JSON
+Schema keyword `"deprecated": true` and the extension `"x-retired": true`,
+emitted from `#[deprecated]` and `#[schemars(extend("x-retired" = true))]` on
+the Rust field. Its description names what replaced it. A reader may assume
+that a retired field is always `null` in that capability version, never "not
+yet", and that it will be removed. Adding the marker to a field is additive.
+
+A retired field stays in the schema, marked, for at least one minor release
+whose retained baseline under `schemas/control/released/` carries the marker.
+Only after that release may it be removed. The compatibility checker does not
+read the marker: removing a retired field is breaking exactly as removing an
+unmarked one is, so the removal follows the breaking-change rule of section 4.
+
 ## 3. Envelopes and wire values
 
 Every external request envelope carries:
@@ -151,12 +165,20 @@ changing these rules is a protocol break.
 ## 4. Schema compatibility
 
 Every public input, result, event, error detail, and resource manifest has a
-JSON Schema committed under `schemas/control/` when its implementation lands.
-Tests generate the schema and compare it with the committed file.
+JSON Schema, served with its capability by `control.describe`. The core wire
+contracts and the schemas the MCP adapter embeds are committed under
+`schemas/control/`, and tests compare them with the generated schema; the rest
+are written there on demand.
 
 The compatibility rule is:
 
 - Adding an optional field, capability, scope, or event kind is additive.
+- An input schema's `enum` or union (`oneOf`, `anyOf`) that only gains values
+  or branches is additive; a gained `oneOf` branch must be disjoint from every
+  old one. An output schema's stays breaking: readers tolerate unknown fields,
+  not unknown variants. The direction comes from the published file name
+  (`-input-`, `-request-`, `-query-`, `request-envelope`); any other is an
+  output.
 - Removing or renaming a field, making an optional field required, changing a
   unit, narrowing a valid range, or changing the meaning of a value is
   breaking.
@@ -277,8 +299,8 @@ answered a full request window after the caller's own deadline expired —
 records a non-retryable refusal naming the uncertainty rather than releasing
 its key. The retry receives that refusal instead of either a second execution
 or an indefinite hold, and reconciles by reading state back. Which read
-reconciles each mutable capability is listed, generated from the registry, in
-the [retry matrix](retry-matrix.md).
+reconciles each mutable capability is listed, rendered from the registry, in
+the retry matrix ([on demand](README.md#on-demand-outputs)).
 
 ### 5.3 Pagination cursors
 
@@ -687,10 +709,6 @@ a hard limit requires a reviewed contract change and threat-model check.
 | `CONTROL_EVENT_JOURNAL_CAPACITY` | 8,192 | default | Bound semantic event memory |
 | `CONTROL_EVENT_MAX_BYTES` | 64 KiB | hard | Force large event data into a resource |
 | `CONTROL_EVENT_JOURNAL_MAX_BYTES` | 32 MiB | hard | Bound the journal even when events vary in size |
-| `CONTROL_AUDIT_MAX_ENTRIES` | 4,096 | default | Bound the separate in-memory control audit view |
-| `CONTROL_AUDIT_RECORD_MAX_BYTES` | 16 KiB | hard | Keep one structured audit record compact |
-| `CONTROL_AUDIT_MAX_BYTES` | 16 MiB | hard | Bound the audit view independently of entry count |
-| `CONTROL_AUDIT_RETENTION_MS` | 86,400,000 | default | Retain control audit records for at most 24 hours |
 | `CONTROL_EVIDENCE_MAX_BUNDLES` | 8 | default | Bound retained captures |
 | `CONTROL_EVIDENCE_MAX_TOTAL_BYTES` | 64 MiB | hard | Bound total in-memory evidence |
 | `CONTROL_EVIDENCE_RETENTION_MS` | 900,000 | default | Retain evidence for 15 minutes |
@@ -727,8 +745,6 @@ bytes. A semantic event larger than `CONTROL_EVENT_MAX_BYTES` contains a
 bounded summary and resource ID instead of inline data. The gateway applies
 backpressure before queued and buffered responses exceed their global byte
 budget; a slow client cannot reserve one maximum response per allowed request.
-The separate audit view evicts by the earliest of entry count, encoded bytes,
-or retention time.
 
 `wait_for_change` parks outside the UI request queue and does not count as an
 in-flight UI request while it waits. When its cursor advances, only the bounded
@@ -889,7 +905,6 @@ fixed by PR 0:
 
 ## References
 
-- [Capability inventory](capability-inventory.md)
 - [ADR 0001](adr-0001-local-transport-and-instance-discovery.md)
 - [Observer threat model](observer-threat-model.md)
 - [OpenAI MCP documentation](https://developers.openai.com/codex/mcp)

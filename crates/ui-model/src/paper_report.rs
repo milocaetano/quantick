@@ -2,28 +2,34 @@
 //! IO returns moved terminal receipts; projections borrow the real account facts.
 use std::collections::BTreeSet;
 
+use quantick_control_wire::held::Invariant as _;
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_paper::pnl::{PnlKey, PnlPick, PnlPrimary, PnlReader};
 use quantick_paper::rates::{Currency, RateStore, StoredRates, USD};
 use quantick_paper::report::calendar::{
     CalendarState, DayIndex, DayPick, DaySelection, DaySet, MonthPicker,
 };
+use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::ledger_rows::LedgerScope;
 use quantick_paper::report::ledger_state::{
-    LedgerCut, LedgerEdit, LedgerState, LedgerViewChange, LiveCloses, SessionPress,
+    LedgerCut, LedgerEdit, LedgerState, LedgerViewChange, LiveCloses, PositionRef, SessionPress,
 };
+use quantick_paper::report::positions::{admitted, journal_of, of_rows};
 use quantick_paper::report::readout::LedgerTotals;
 use quantick_paper::report::scope::{PreparedReport, ReportReceipt, ReportRequest};
 use quantick_paper::report::session_edit::JournalEdit;
-use quantick_paper::report::sessions::{SessionKey, TradeRef};
+use quantick_paper::report::sessions::{JournaledTrade, SessionKey, TradeRef};
 use quantick_paper::report::snapshot::ReportSnapshot;
 use quantick_paper::report::{
     LoadedHistory, ReportPeriod, ReportView, SourceFilter, SourceSelection, parse_period,
 };
+use quantick_trading::Positions;
 
 /// History generation, sources, timezone and whether the grid reads the scope's journal rows.
 type ReportDaysKey = (u64, SourceSelection, TzOffset, bool);
 pub mod io;
+mod press;
+pub use press::{Picks, RowPick};
 
 struct ReportFilter {
     days: DayPick,
@@ -75,6 +81,8 @@ pub struct State {
     merge: Option<Currency>,
     report_generation: u64,
     report_view: Option<ReportView>,
+    /// A read of the report was asked for and has not landed.
+    report_reading: bool,
     report_layout_revision: u64,
     calendar: MonthPicker,
     report_days: DayIndex,
@@ -86,6 +94,10 @@ pub struct State {
     ledger_tz: TzOffset,
     ledger_pages: usize,
     history_cache: Option<LoadedHistory>,
+    /// The journal moved since the ledger was last read.
+    ledger_due: bool,
+    /// A read of the ledger was asked for and has not landed.
+    ledger_reading: bool,
     saved_totals: LedgerTotals,
     selected_trade: Option<usize>,
     sessions: LedgerState,
@@ -115,6 +127,7 @@ impl Default for State {
             merge: None,
             report_generation: 0,
             report_view: None,
+            report_reading: false,
             report_layout_revision: 0,
             calendar: MonthPicker::default(),
             report_days: DayIndex::default(),
@@ -126,6 +139,8 @@ impl Default for State {
             ledger_tz: TzOffset::new(0),
             ledger_pages: 1,
             history_cache: None,
+            ledger_due: true,
+            ledger_reading: false,
             saved_totals: LedgerTotals::default(),
             selected_trade: None,
             sessions: LedgerState::default(),
@@ -140,11 +155,23 @@ impl Default for State {
 /// The existing ledger host actions, also used by the native ticket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerAction {
+    /// The jump-to-chart link: centre the flow chart on the trade opened and
+    /// closed at these times, and say so when its bars do not reach it.
     Navigate(i64, i64),
+    /// A row picked: centre on its trade quietly. A trade the bars do not
+    /// reach is said only in the chart's corner.
+    Centre(i64, i64),
     OpenTicket,
     Edit(JournalEdit),
 }
-#[derive(Debug, PartialEq, Eq)]
+impl LedgerAction {
+    /// The quiet centring a picked row of `trade` asks for.
+    #[must_use]
+    pub const fn centre(trade: &quantick_trading::ClosedTrade) -> Self {
+        Self::Centre(trade.opened_ms, trade.closed_ms)
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Load {
     Scoped(ReportRequest, TzOffset),
     /// The chosen symbols' history and the rates store; empty reads all.
@@ -197,7 +224,7 @@ impl LoadedLedger {
             history
                 .rows
                 .iter()
-                .map(|row| (pnl.of(&row.symbol), &row.trade)),
+                .map(|row| (pnl.of(&row.symbol), row.session.as_ref(), &row.trade)),
         );
         Self {
             history,
@@ -293,6 +320,8 @@ pub struct RowInput {
     pub reveal_more: bool,
     /// Fold (`true`) or unfold one day.
     pub fold: Option<(CivilDate, bool)>,
+    /// Open (`true`) or close one trade's exit lines.
+    pub expand: Option<(PositionRef, bool)>,
     /// A session row, its menu or an inline row asked for something.
     pub session: Option<SessionPress>,
     pub keyed: Option<SessionPress>,
@@ -371,6 +400,7 @@ impl State {
         self.filter.scope = Some(prepared.receipt);
         self.report = Some(prepared.history);
         self.report_symbols = prepared.symbols;
+        self.report_reading = false;
         self.report_generation = self.report_generation.wrapping_add(1);
         self.report_view = None;
     }
@@ -462,7 +492,7 @@ impl State {
     /// last currency picked, else the chart symbol's, else USD.
     pub fn merge_controls(&self, pnl: PnlReader<'_>, chart_symbol: &str) -> MergeControls {
         let rules = pnl.settings.catalog.currencies();
-        let usd = Currency::new(USD).expect("USD is a currency code");
+        let usd = Currency::new(USD).invariant("USD is a currency code");
         let Some(view) = &self.report_view else {
             return MergeControls {
                 switch: None,
@@ -496,14 +526,43 @@ impl State {
     pub fn report_custom_text(&self) -> &str {
         &self.filter.custom_text
     }
-    pub fn report_symbols(&self) -> &[String] {
-        &self.report_symbols
-    }
     pub fn report(&self) -> &Option<LoadedHistory> {
         &self.report
     }
     pub fn report_view(&self) -> &Option<ReportView> {
         &self.report_view
+    }
+    /// What the report window says over an empty list.
+    pub fn empty_headline(&self) -> &'static str {
+        if self.report_reading && self.report.is_none() {
+            return "Reading the saved trades...";
+        }
+        "No saved trades for this filter."
+    }
+    /// What the ledger says over an empty list.
+    pub fn ledger_headline(&self, chart: &str) -> String {
+        if self.history_cache.is_none() && self.ledger_reading {
+            return "Reading the saved trades...".to_owned();
+        }
+        self.ledger_scope.empty_headline(chart)
+    }
+    /// The heading over the ledger's trades: saved ones may still be missing.
+    pub fn ledger_caption(&self) -> &'static str {
+        if self.ledger_reading {
+            "TRADE - updating"
+        } else {
+            "TRADE"
+        }
+    }
+    /// What the shown report covers, and whether a newer one is on its way.
+    pub fn scope_line(&self) -> Option<String> {
+        let line = self.report_view.as_ref()?.scope_line();
+        let reading = if self.report_reading {
+            " - updating"
+        } else {
+            ""
+        };
+        Some(format!("{line}{reading}"))
     }
     /// Why an empty report lists nothing, and the way back: the picked
     /// dates are the trader's own and are named; trades held back by the
@@ -568,6 +627,10 @@ impl State {
     pub fn ledger_pages(&self) -> usize {
         self.ledger_pages
     }
+    /// Whether the report window waits for a read of the journal.
+    pub fn report_reading(&self) -> bool {
+        self.report_reading
+    }
     pub fn history_cache(&self) -> &Option<LoadedHistory> {
         &self.history_cache
     }
@@ -576,6 +639,61 @@ impl State {
     }
     pub fn selected_trade(&self) -> Option<usize> {
         self.selected_trade
+    }
+    /// The selected live trade's journal entry — `Some(None)` for one no
+    /// file holds — or `None` when no live trade is selected.
+    #[must_use]
+    pub fn live_pick<'t>(
+        &self,
+        journaled: &'t [Option<JournaledTrade>],
+    ) -> Option<Option<&'t JournaledTrade>> {
+        let index = self.selected_trade?;
+        Some(journaled.get(index).and_then(Option::as_ref))
+    }
+    /// Moves on every journal write, edit, import or folder change this
+    /// report hears of, for what reads the journals beside it.
+    pub fn journal_generation(&self) -> u64 {
+        self.sessions.journal_generation
+    }
+    /// The selected ledger row, journaled or of this session, as the chart
+    /// highlights it.
+    pub fn chart_pick(&self) -> Option<ChartPick<'_>> {
+        let saved = self.sessions.selected_saved.as_ref();
+        (self.selected_trade.map(ChartPick::Session))
+            .or_else(|| saved.map(|(session, trade)| ChartPick::Journaled(session, *trade)))
+    }
+    /// What a named pick does, as the ledger's own gestures do it: `None`
+    /// clears the pick; a row picks it and centres the chart on its trade
+    /// quietly, unless it is another market's — that never moves this
+    /// chart. A journaled row is found among the loaded ledger rows.
+    ///
+    /// # Errors
+    ///
+    /// [`PickRefusal::UnknownTrade`] when the ledger holds no such row.
+    pub fn pick(
+        &self,
+        pick: Option<ChartPick<'_>>,
+        live: LiveCloses<'_>,
+        chart: &str,
+    ) -> Result<Intent, PickRefusal> {
+        let mut input = RowInput::default();
+        let (symbol, trade) = match pick {
+            None => return Ok(Intent::Ledger(LedgerIntent::ClearSelection)),
+            Some(ChartPick::Session(index)) => {
+                input.select = Some(Some(index));
+                (chart, live.trades.get(index))
+            }
+            Some(ChartPick::Journaled(session, at)) => {
+                input.select_saved = Some(Some((session.clone(), at)));
+                let rows = self.history_cache.iter().flat_map(|cache| &cache.rows);
+                let mut rows = rows.filter(|row| row.trade_ref == at);
+                let row = rows.find(|row| row.session.as_ref() == Some(session));
+                row.map_or((chart, None), |row| (&row.symbol, Some(&row.trade)))
+            }
+        };
+        let trade = trade.ok_or(PickRefusal::UnknownTrade)?;
+        input.navigate = (symbol == chart).then_some(LedgerAction::centre(trade));
+        Ok(Intent::Ledger(LedgerIntent::Rows(Box::new(input))))
     }
     pub fn sessions(&self) -> &LedgerState {
         &self.sessions
@@ -599,6 +717,10 @@ impl State {
 
     /// No history or account clone on a warm frame; PnlReader compares borrowed data.
     pub fn project_report(&self, tz: TzOffset, pnl: PnlReader<'_>) -> Option<ReportProjection> {
+        // The report shown stays whole until the one being read replaces it.
+        if self.report_reading && self.report_view.is_some() {
+            return None;
+        }
         let days = self.picked_days();
         if self.report_view.as_ref().is_some_and(|view| {
             view.period == self.filter.period
@@ -644,12 +766,13 @@ impl State {
         let index = (self.report_days_key != Some(key)).then(|| {
             (
                 DayIndex::build(
-                    history
-                        .rows
-                        .iter()
-                        .filter(|row| self.filter.source.admits(row.source))
-                        .filter(|row| admits(grid_by_journal, row))
-                        .map(|row| &row.trade),
+                    admitted(
+                        &history.rows,
+                        |row| self.filter.source.admits(row.source),
+                        |row| admits(grid_by_journal, row),
+                    )
+                    .into_iter()
+                    .map(|row| (journal_of(row), &row.trade)),
                     tz,
                 ),
                 Some(key),
@@ -668,7 +791,7 @@ impl State {
                     self.filter.source,
                     days,
                     tz,
-                    |row| admits(in_force, row),
+                    |row, _| admits(in_force, row),
                 )
                 .with_pnl(pnl)
                 .merged(self.merge.clone(), pnl, &rates),
@@ -699,7 +822,7 @@ impl State {
                         history
                             .rows
                             .iter()
-                            .map(|row| (pnl.of(&row.symbol), &row.trade)),
+                            .map(|row| (pnl.of(&row.symbol), row.session.as_ref(), &row.trade)),
                     )
                 })
         });
@@ -712,11 +835,21 @@ impl State {
     }
 
     fn foldable_ledger_days(&self, live: LiveCloses<'_>) -> BTreeSet<i64> {
-        self.history_cache
+        let day = |position: &quantick_trading::ClosedPosition| {
+            CivilDate::from_ms(position.total.closed_ms, self.ledger_tz).day_number()
+        };
+        let saved = self
+            .history_cache
             .iter()
-            .flat_map(|cache| cache.rows.iter().map(|row| &row.trade))
-            .chain(live.trades.iter())
-            .map(|trade| CivilDate::from_ms(trade.closed_ms, self.ledger_tz).day_number())
+            .flat_map(|cache| of_rows(&cache.rows).all().to_vec());
+        let journaled = |index: usize| live.at.get(index).and_then(Option::as_ref);
+        let own = Positions::group(
+            (live.trades.iter().enumerate())
+                .map(|(index, trade)| (journaled(index).map(|at| &at.session), trade)),
+        );
+        saved
+            .map(|position| day(&position))
+            .chain(own.all().iter().map(day))
             .collect()
     }
     pub fn all_days_collapsed(&self, live: LiveCloses<'_>) -> bool {
@@ -740,13 +873,16 @@ impl State {
         }
         self.report_load()
     }
-    fn report_load(&self) -> Effects {
+    fn report_load(&mut self) -> Effects {
+        self.report_reading = true;
         Effects {
             load: Some(Load::Report(self.report_symbols_chosen().clone())),
             ..Default::default()
         }
     }
-    fn ledger_load(&self) -> Effects {
+    fn ledger_load(&mut self) -> Effects {
+        self.ledger_due = false;
+        self.ledger_reading = true;
         Effects {
             load: Some(Load::Ledger(self.ledger_scope.clone())),
             ..Default::default()
@@ -794,17 +930,21 @@ impl crate::Model for Model {
                 state.calendar.open = false;
             }
             Intent::ReloadReport => return state.report_load(),
-            Intent::JournalChanged => {
-                state.history_cache = None;
+            Intent::JournalChanged | Intent::JournalEdited => {
+                state.ledger_due = true;
+                state.sessions.journal_generation += 1;
                 if state.report_open {
                     return state.report_load();
                 }
             }
             Intent::DirectoryChanged | Intent::HistoryImported => {
                 let directory = matches!(intent, Intent::DirectoryChanged);
-                state.history_cache = None;
+                state.ledger_due = true;
+                state.sessions.journal_generation += 1;
                 state.ledger_pages = 1;
                 if directory {
+                    state.history_cache = None;
+                    state.report_reading = false;
                     state.report = None;
                     state.report_view = None;
                 }
@@ -814,17 +954,13 @@ impl crate::Model for Model {
             }
             Intent::SymbolChanged => {
                 state.history_cache = None;
+                state.ledger_due = true;
                 state.selected_trade = None;
-            }
-            Intent::JournalEdited => {
-                state.history_cache = None;
-                if state.report_open {
-                    return state.report_load();
-                }
             }
             Intent::LoadedReport(loaded) => {
                 state.report = Some(loaded.history);
                 state.report_symbols = loaded.symbols;
+                state.report_reading = false;
                 state.report_rates = loaded.rates;
                 state.report_generation = state.report_generation.wrapping_add(1);
                 state.report_view = None;
@@ -833,6 +969,7 @@ impl crate::Model for Model {
                 state.sessions.reloaded(&loaded.history);
                 state.ledger_days = None;
                 state.history_cache = Some(loaded.history);
+                state.ledger_reading = false;
                 state.ledger_symbols = loaded.symbols;
                 state.saved_totals = loaded.totals;
                 state.ledger_pnl = Some(loaded.pnl);
@@ -973,7 +1110,7 @@ impl crate::Model for Model {
 fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effects {
     let mut effects = Effects::default();
     match intent {
-        LedgerIntent::EnsureLoaded if state.history_cache.is_none() => return state.ledger_load(),
+        LedgerIntent::EnsureLoaded if state.ledger_due => return state.ledger_load(),
         LedgerIntent::EnsureLoaded => {}
         LedgerIntent::Reload => return state.ledger_load(),
         LedgerIntent::Rescope => {
@@ -983,10 +1120,14 @@ fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effe
         LedgerIntent::Scope(scope) => {
             state.ledger_scope = scope;
             state.history_cache = None;
+            state.ledger_due = true;
         }
         LedgerIntent::Timezone(tz) => state.ledger_tz = tz,
         LedgerIntent::Pages(pages) => state.ledger_pages = pages.max(1),
-        LedgerIntent::ClearSelection => state.selected_trade = None,
+        LedgerIntent::ClearSelection => {
+            state.selected_trade = None;
+            state.sessions.selected_saved = None;
+        }
         LedgerIntent::FoldDay(day, collapsed) => {
             if collapsed {
                 state.collapsed_days.insert(day.day_number());
@@ -1012,14 +1153,13 @@ fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effe
         }
         LedgerIntent::PrepareCalendar(tz) => {
             if state.ledger_days.is_none() {
-                state.ledger_days = Some(
-                    state
-                        .history_cache
-                        .as_ref()
-                        .map_or_else(DayIndex::default, |history| {
-                            DayIndex::build(history.rows.iter().map(|row| &row.trade), tz)
-                        }),
-                );
+                state.ledger_days = Some(state.history_cache.as_ref().map_or_else(
+                    DayIndex::default,
+                    |history| {
+                        let rows = history.rows.iter();
+                        DayIndex::build(rows.map(|row| (journal_of(row), &row.trade)), tz)
+                    },
+                ));
             }
         }
         LedgerIntent::Session(SessionPress::Report(request)) => {
@@ -1102,6 +1242,9 @@ fn apply_rows(state: &mut State, input: RowInput) -> Option<LedgerAction> {
     let action = if row_action.is_some() {
         row_action
     } else {
+        if let Some((position, expanded)) = input.expand {
+            state.sessions.view.set_expanded(position, expanded);
+        }
         if input.reveal_more {
             state.ledger_pages = state.ledger_pages.saturating_add(1);
         }

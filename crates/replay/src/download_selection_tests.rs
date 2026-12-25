@@ -305,7 +305,7 @@ fn the_estimate_counts_every_selected_day() {
     let estimate = days.estimate(5);
     assert!(estimate.contains("2 of 3 days"), "{estimate}");
     assert!(estimate.contains("1 already here"), "{estimate}");
-    assert!(estimate.contains("93 MB"), "two tapes' worth: {estimate}");
+    assert!(estimate.contains("93.5 MB"), "two tapes' worth: {estimate}");
     assert!(estimate.contains("5 session(s)"), "{estimate}");
 
     let all = [
@@ -522,38 +522,12 @@ fn the_day_before_is_the_broker_s_previous_day_and_only_for_one_pick() {
 }
 
 #[test]
-fn the_calendar_lines_up_with_a_known_week() {
-    // 2026-08-12 was a Wednesday — the day WINQ26 expired.
-    assert_eq!(weekday_monday_first(2026, 8, 12), 2);
-    assert_eq!(weekday_monday_first(2026, 8, 10), 0, "Monday is column 0");
-    assert_eq!(weekday_monday_first(2026, 8, 16), 6, "Sunday is column 6");
-    // 1970-01-01 was a Thursday.
-    assert_eq!(weekday_monday_first(1970, 1, 1), 3);
-}
-
-#[test]
-fn months_have_the_right_number_of_days() {
-    assert_eq!(days_in_month(2026, 2), 28);
-    assert_eq!(days_in_month(2024, 2), 29, "2024 is a leap year");
-    assert_eq!(days_in_month(2000, 2), 29, "so is 2000");
-    assert_eq!(days_in_month(1900, 2), 28, "but 1900 is not");
-    assert_eq!(days_in_month(2026, 8), 31);
-}
-
-#[test]
-fn month_navigation_crosses_the_year() {
-    assert_eq!(previous_month(2026, 1), (2025, 12));
-    assert_eq!(next_month(2026, 12), (2027, 1));
-    assert_eq!(next_month(2026, 8), (2026, 9));
-}
-
-#[test]
 fn counts_and_sizes_read_at_a_glance() {
     // The comma the Get data tab has always grouped prints with.
     assert_eq!(prints(389_622), "389,622");
     assert_eq!(prints(1_000_000), "1,000,000");
     assert_eq!(prints(7), "7");
-    assert_eq!(size_label(49_000_000), "46 MB");
+    assert_eq!(size_label(49_000_000), "46.7 MB");
 }
 
 #[test]

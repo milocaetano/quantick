@@ -1,6 +1,5 @@
 //! The column painter's frame with a side folded, and a stack with a chart
-//! folded: the open pane comes up to the rail, no gutter where the divider
-//! stood; open, the divider stands.
+//! folded: a fold costs no width; open, the divider stands.
 
 use super::*;
 
@@ -18,21 +17,15 @@ fn frame(folds: (bool, bool)) -> ColumnFrame {
 }
 
 #[test]
-fn a_folded_side_leaves_no_gutter_between_its_rail_and_the_open_pane() {
+fn a_folded_side_leaves_the_whole_width_to_the_other() {
+    let whole = (START, START + WIDTH);
     let context = frame((true, false));
-    let rail = context.context_rail.expect("the charts' rail");
-    assert_eq!(rail.0, START);
-    assert_eq!(context.flow.0, rail.1, "the flow pane meets the rail");
-    assert_eq!(context.flow.1, START + WIDTH);
+    assert!(context.context_folded && context.time.is_none());
+    assert_eq!(context.flow, whole);
 
     let flow = frame((false, true));
-    let rail = flow.flow_rail.expect("the flow's rail");
-    assert_eq!(rail.1, START + WIDTH);
-    assert_eq!(
-        flow.time.expect("the charts").1,
-        rail.0,
-        "the charts meet the rail"
-    );
+    assert!(flow.flow_folded && !flow.show_flow);
+    assert_eq!(flow.time, Some(whole));
 
     let open = frame((false, false));
     let (time, divider) = (open.time.unwrap(), open.divider.unwrap());
@@ -43,23 +36,53 @@ fn a_folded_side_leaves_no_gutter_between_its_rail_and_the_open_pane() {
     );
 }
 
-/// A stack with a chart folded: the open charts beside it take the divider
-/// between them and it, either side; dividers between open charts stand.
+/// A fraction left below the pane floor (an older, wider window) is raised
+/// to the floor once the column is open; folded, it is kept as the width the
+/// rail reopens to.
 #[test]
-fn a_folded_chart_in_a_stack_leaves_no_gutter_beside_it() {
-    let rail = PaneWidth::Collapsed { restore: 0.3 };
-    let heights = [PaneWidth::Auto, rail, PaneWidth::Auto, PaneWidth::Auto];
-    let plain = split(0.0, 900.0, &heights);
-    let met = plain.meeting_rails(&heights);
-    let (panes, dividers) = (met.panes(), met.dividers());
-    assert_eq!(panes[0].1, dividers[0].1, "the chart above meets it");
-    assert_eq!(panes[2].0, dividers[1].0, "the chart below meets it");
-    assert_eq!(panes[1], plain.panes()[1], "the rail stays put");
-    assert_eq!(panes[2].1, plain.panes()[2].1);
-    assert_eq!(panes[3], plain.panes()[3], "open charts keep their divider");
-    assert_eq!(
-        dividers,
-        plain.dividers(),
-        "every divider still takes a hand"
+fn an_open_split_raises_a_stale_fraction_to_the_floor() {
+    const STALE: f32 = 0.072;
+    let mut fraction = STALE;
+    let lay = |fraction: &mut f32, folds| {
+        column_frame(
+            CanvasLayout::TimeAndFlow,
+            1,
+            (START, WIDTH),
+            fraction,
+            folds,
+        )
+    };
+    assert!(lay(&mut fraction, (true, false)).context_folded);
+    assert_eq!(fraction, STALE, "a folded column keeps its width");
+    let open = lay(&mut fraction, (false, false));
+    assert!(
+        fraction * WIDTH >= MIN_PANE_WIDTH_PX - 1e-3,
+        "{} px is below the {MIN_PANE_WIDTH_PX} px floor",
+        fraction * WIDTH
     );
+    let time = open.time.expect("the context column is open");
+    assert!(time.1 - time.0 > STALE * WIDTH, "the column is drawn wider");
+}
+
+/// However many neighbours fold, the open charts either side keep the one
+/// divider between them, a fold at the column's edge costs nothing, and every
+/// seam of a run is that one place.
+#[test]
+fn folded_neighbours_cost_one_divider_and_none_at_the_edge() {
+    let (open, fold) = (PaneWidth::Auto, PaneWidth::Collapsed { restore: 0.2 });
+    let half = CANVAS_DIVIDER_PX / 2.0;
+    for folds in 1..=3 {
+        let mut heights = vec![fold; folds + 2];
+        (heights[0], heights[folds + 1]) = (open, open);
+        let laid = split(0.0, 900.0, &heights);
+        let (panes, dividers) = (laid.panes(), laid.dividers());
+        assert_eq!(panes[0], (0.0, 450.0 - half), "{folds} between");
+        assert_eq!(panes[folds + 1], (450.0 + half, 900.0), "{folds} between");
+        assert!(dividers.iter().all(|at| *at == dividers[0]), "one place");
+        for edge in [&heights[1..], &heights[..=folds]] {
+            let laid = split(0.0, 900.0, edge);
+            let at = edge.iter().position(|width| *width == open).unwrap();
+            assert_eq!(laid.panes()[at], (0.0, 900.0), "{folds} at the edge");
+        }
+    }
 }

@@ -1,6 +1,6 @@
 //! Registered addressed indicator editor; the borrowed host retains IO and style authority.
 use super::{Adapter, BorrowedSurfaceEnv, HostEffect, SurfaceResponse, ViewContext};
-use quantick_ui_model::indicator_settings::{Effects, Intent, Model, PresetEditor};
+use quantick_ui_model::indicator_settings::{Effects, Model, PresetEditor};
 use quantick_ui_model::{Slot, UpdateSession};
 
 pub(crate) type IndicatorSettingsSurface = Adapter<Model, View>;
@@ -24,25 +24,15 @@ impl super::View<Model> for View {
         let Some(BorrowedSurfaceEnv::Indicators(env)) = env else {
             return SurfaceResponse::default();
         };
-        let valid = env.target == session.state().target() && env.view.is_some();
-        let label = env
-            .view
-            .as_deref()
-            .map(|view| view.label().to_owned())
-            .unwrap_or_default();
-        let has_style = env
-            .view
-            .as_deref()
-            .is_some_and(|view| !view.descriptor.plots.is_empty());
-        session.update(Intent::ObserveTarget {
-            valid,
-            label,
-            has_style,
-        });
+        let view = env.view.as_deref();
+        let observed = (session.state()).observe(env.target, view, env.reloads_by_name);
+        for intent in observed.into_iter().flatten() {
+            session.update(intent);
+        }
         if session.state().dialog().is_none() {
             return SurfaceResponse::default();
         }
-        // `valid` above said a view exists; without one there is nothing to draw.
+        // An open dialog has a view; without one there is nothing to draw.
         let Some(view) = env.view.as_deref_mut() else {
             return SurfaceResponse::default();
         };
@@ -76,10 +66,6 @@ impl super::View<Model> for View {
 }
 
 pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
-    SurfaceResponse {
-        model_effects: (effects != Effects::default())
-            .then_some(HostEffect::IndicatorSettings(effects))
-            .into_iter()
-            .collect(),
-    }
+    let asked = effects != Effects::default();
+    SurfaceResponse::effect_if(asked, HostEffect::IndicatorSettings(effects))
 }

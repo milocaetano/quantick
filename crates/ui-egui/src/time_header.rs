@@ -12,11 +12,6 @@ use eframe::egui;
 /// Height of every pane's header strip, in pixels.
 pub const HEIGHT_PX: f32 = 34.0;
 
-/// The interval a time pane opens on when the split is first shown: M1, the
-/// timeframe a flow trader glances at for context. The engine's default for a
-/// time spec, so a fresh `bars -> time` and a fresh time pane open alike.
-pub const DEFAULT_INTERVAL_MS: i64 = quantick_engine::DEFAULT_TIME_INTERVAL_MS;
-
 /// Draw the header into `strip`; returns whether the indicators glyph was
 /// clicked this frame.
 ///

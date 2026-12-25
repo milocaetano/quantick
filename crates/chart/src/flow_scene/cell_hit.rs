@@ -3,12 +3,10 @@
 //! reports a cell the painter put elsewhere. Lookup is O(visible cells), only for a cursor
 //! snapshot.
 
-use std::sync::Arc;
-
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
-use quantick_orderflow::projection::{CellHitContext, current_book_preview, forward_book_preview};
-use quantick_orderflow::{FlowCellHit, HeatmapCell, HeatmapConfig, HeatmapProjection};
+use quantick_orderflow::projection::{CellHitContext, HeldHeat, current_book_preview};
+use quantick_orderflow::{FlowCellHit, HeatmapCell, HeatmapConfig};
 
 use super::context::RenderContext;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -18,6 +16,9 @@ use crate::flow_geometry::{FlowRect, ProjectedLayout};
 pub struct CellProbe<'a> {
     pub layout: ProjectedLayout<'a>,
     pub position: (f32, f32),
+    /// The `(low, high)` price axis the frame's book was painted on
+    /// ([`ProjectedLayout::on_frame`]); `None` reads it where it was projected.
+    pub axis: Option<(f64, f64)>,
 }
 
 /// The topmost displayed heat cell of `frame` under the probe. Left of the lane divider the
@@ -28,9 +29,13 @@ pub fn flow_cell_at(
     probe: CellProbe<'_>,
     config: &HeatmapConfig,
     frame: &VisibleOrderflow,
-    held: impl FnOnce() -> Option<(Arc<HeatmapProjection>, Option<i64>)>,
+    held: impl FnOnce() -> Option<(HeldHeat, Option<i64>)>,
 ) -> Option<FlowCellHit> {
-    let CellProbe { layout, position } = probe;
+    let CellProbe {
+        layout,
+        position,
+        axis,
+    } = probe;
     let in_lane = layout
         .lane_left_x()
         .is_some_and(|divider| position.0 >= divider);
@@ -47,22 +52,24 @@ pub fn flow_cell_at(
     // Over a held tape the cursor reads the book painted there.
     let held = if in_lane { held() } else { None };
     let (projection, layout) = match &held {
-        Some((heat, _)) => (heat, layout.with_lane_only()),
-        None => (&frame.projection, layout),
+        Some((heat, _)) => (&heat.projection, layout.on_held(heat, axis)),
+        None => (&frame.projection, layout.on_frame(frame, axis)),
     };
     let layout = RenderContext::new(projection, layout, &style).layout;
     let preview = |cell: &HeatmapCell| {
-        current_book_preview(
-            cell,
-            forward_book_preview(&config.live_lane, frame.current_book_live),
-        ) && contains(layout.current_book_preview_rect(cell.y0, cell.y1), position)
+        current_book_preview(cell, config.live_lane.forward_book_preview)
+            && contains(layout.current_book_preview_rect(cell.y0, cell.y1), position)
     };
-    let cell = projection.cells.iter().rev().find(|cell| {
+    let cell = projection.heat_cells().rev().find(|cell| {
         contains(
-            layout.heat_cell_rect(cell, style.min_cell_height, frame.current_book_live),
+            layout.heat_cell_rect(cell, style.min_cell_height, true),
             position,
         ) || preview(cell)
     })?;
+    // A held band is placed on its read's clock: it reads its slots where
+    // the painter's transform puts it ([`MarketTransform::cell`]).
+    let moved = held.as_ref().and_then(|_| layout.transform.cell(&cell));
+    let cell = moved.as_deref().unwrap_or(&cell);
 
     FlowCellHit::from_cell(
         cell,

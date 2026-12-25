@@ -7,7 +7,7 @@
 //! trader types into, rewritten from the model while they do not hold the
 //! keyboard. Every policy name is re-exported so callers keep one address.
 
-use quantick_trading::InstrumentMoney;
+use quantick_paper::InstrumentMoney;
 use rust_decimal::Decimal;
 
 pub(crate) use quantick_paper::risk_sizing::*;
@@ -61,7 +61,6 @@ pub(crate) fn draw_risk_block(ui: &mut eframe::egui::Ui, mut block: RiskBlock<'_
         RiskBasis::PercentOfCapital => changed |= block.percent_limit(ui, &currency_code),
     }
     if block.settings.basis != RiskBasis::Off {
-        changed |= block.lock_toggle(ui);
         changed |= InstrumentMoneySection {
             symbol: block.symbol,
             book: block.book,
@@ -117,13 +116,12 @@ impl RiskBlock<'_> {
             if edit_decimal(ui, self.amount_text, &mut self.settings.amount, 64.0) {
                 changed = true;
             }
+            // The amount's own currency: 100 BRL never reads as 100 USD.
+            let stamped = self.settings.amount_currency.as_ref();
+            let code = stamped.map_or(currency_code, |stamped| stamped.code());
             ui.label(
-                egui::RichText::new(if currency_code.is_empty() {
-                    "per trade"
-                } else {
-                    currency_code
-                })
-                .color(palette.text_support()),
+                egui::RichText::new(if code.is_empty() { "per trade" } else { code })
+                    .color(palette.text_support()),
             );
         });
         changed
@@ -173,25 +171,6 @@ impl RiskBlock<'_> {
             .color(palette.text_support()),
         );
         changed
-    }
-
-    /// Whether an entry over the limit is refused or only sized.
-    fn lock_toggle(&mut self, ui: &mut eframe::egui::Ui) -> bool {
-        use eframe::egui;
-
-        let mut lock = self.settings.lock;
-        if ui
-            .checkbox(&mut lock, egui::RichText::new("Refuse an entry over it"))
-            .on_hover_text(
-                "on: an entry whose stop risks more than this does not go out. Turn it off to \
-                 take one anyway.",
-            )
-            .changed()
-        {
-            self.settings.lock = lock;
-            return true;
-        }
-        false
     }
 }
 

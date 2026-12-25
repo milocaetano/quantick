@@ -45,6 +45,7 @@
 //! from trade order, not ids, so the chart is unaffected; anything keying on
 //! `agg_id` across sessions must not, and this is the place that documents it.
 
+use crate::invariant::Invariant;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -63,13 +64,15 @@ use quantick_feed_mt5::{
     SideMode, TapeKind, run_bridge_server,
 };
 
-use crate::FeedLatency;
-use crate::config::{
+use quantick_sources::config::{
     BackfillStop, FeedCapabilities, MetaTraderSettings, Mt5Endpoint, Mt5SideSource, ProviderKind,
 };
+use quantick_sources::timing::FeedLatency;
 
 use super::mt5_bridge::{NoticeLatch, Supervision, supervise};
-use super::{DepthEvent, FeedCommand, FeedEvent, FeedHandle, FeedNotice};
+use super::{FeedCommand, FeedHandle};
+use quantick_orderbook::DepthEvent;
+use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 
 mod commands;
 mod gap_fill;
@@ -96,7 +99,7 @@ use latency::neutral_latency;
 use report::{bind_failure_notice, log_status, session_capabilities};
 
 #[cfg(any(test, feature = "harness"))]
-crate::hooks::declare_hooks!["QUANTICK_FAKE_LATENCY_SPLIT"];
+quantick_operability::declare_hooks!["QUANTICK_FAKE_LATENCY_SPLIT"];
 
 /// Depth events are independent from the established trade channel. Sized like
 /// the Binance backend's: a B3 book republishes far faster than the UI drains,
@@ -161,7 +164,7 @@ fn spawn_holding(
                 .worker_threads(2)
                 .enable_all()
                 .build()
-                .expect("build feed runtime");
+                .invariant("build feed runtime");
             runtime.block_on(feed_task(
                 symbol,
                 settings,
@@ -175,7 +178,7 @@ fn spawn_holding(
                 cmd_rx,
             ));
         })
-        .expect("spawn mt5 feed thread");
+        .invariant("spawn mt5 feed thread");
     FeedHandle {
         events: rx,
         book_events: book_rx,
@@ -293,8 +296,8 @@ async fn feed_task(
     let mut server = tokio::spawn(run_bridge_server(server_cfg.clone(), mt5_tx));
 
     loop {
-        tokio::select! {
-            maybe_event = mt5_rx.recv() => {
+        match next_input(&mut cmd_rx, &mut mt5_rx, feed.refill_deadline).await {
+            Input::Event(maybe_event) => {
                 let flow = match maybe_event {
                     Some(event) => feed.on_event(event).await,
                     // The server ended: a bind failure (retry it — ports free
@@ -318,15 +321,13 @@ async fn feed_task(
                     EventFlow::UiGone => break,
                 }
             }
-            maybe_cmd = cmd_rx.recv() => {
+            Input::Command(maybe_cmd) => {
                 if feed.on_command(maybe_cmd).await.is_break() {
                     break;
                 }
             }
             // The live tape is held behind a refill for a bounded time only.
-            () = tokio::time::sleep_until(
-                feed.refill_deadline.map_or_else(tokio::time::Instant::now, |deadline| deadline.at)
-            ), if feed.refill_deadline.is_some() => {
+            Input::RefillDeadline => {
                 if let EventFlow::UiGone = feed.on_refill_deadline().await {
                     break;
                 }
@@ -339,6 +340,37 @@ async fn feed_task(
     // feed that wanted it.
     if let Some(autostart) = autostart {
         autostart.abort();
+    }
+}
+
+/// What the feed loop acts on next.
+enum Input {
+    /// `None`: the UI dropped the command sender.
+    Command(Option<FeedCommand>),
+    /// `None`: the listener task ended.
+    Event(Option<Mt5Event>),
+    RefillDeadline,
+}
+
+/// Wait for the loop's next input. A waiting command goes first: a respawned
+/// feed is told the chart's seam right after it starts, and prints read before
+/// that seam are charted twice.
+async fn next_input(
+    cmd_rx: &mut mpsc::Receiver<FeedCommand>,
+    mt5_rx: &mut mpsc::Receiver<Mt5Event>,
+    deadline: Option<RefillDeadline>,
+) -> Input {
+    let bridge = async {
+        let due = deadline.map_or_else(tokio::time::Instant::now, |deadline| deadline.at);
+        tokio::select! {
+            event = mt5_rx.recv() => Input::Event(event),
+            () = tokio::time::sleep_until(due), if deadline.is_some() => Input::RefillDeadline,
+        }
+    };
+    tokio::select! {
+        biased;
+        command = cmd_rx.recv() => Input::Command(command),
+        input = bridge => input,
     }
 }
 
@@ -814,7 +846,7 @@ impl Mt5Feed {
         // re-cut: the fold places each candle in the UTC day holding most of
         // it, exact for a session inside one UTC day and the nearest day
         // otherwise.
-        if interval_ms == super::OHLCV_DAILY_INTERVAL_MS
+        if interval_ms == quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS
             && let Some(first) = bars.first()
             && first.open_time.rem_euclid(interval_ms) != 0
         {

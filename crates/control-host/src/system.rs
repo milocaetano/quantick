@@ -10,6 +10,7 @@ use quantick_control::{
     id::{ModuleId, SnapshotScopeId},
     limits::CONTROL_UI_BUDGET_US,
     registry::ModuleDescriptor,
+    system::{BuildIdentity, BuiltBy},
     wire::WireU64,
 };
 use schemars::JsonSchema;
@@ -21,22 +22,6 @@ use serde::{Deserialize, Serialize};
 pub const SCOPE_ID: &str = "system.info";
 pub const MODULE_ID: &str = "system";
 pub const SCHEMA_VERSION: u32 = 1;
-
-/// What only the application's build knows about itself.
-#[derive(Clone, Copy, Debug)]
-pub struct BuildIdentity {
-    /// The application crate's version, `env!("CARGO_PKG_VERSION")` there.
-    pub application_version: &'static str,
-    /// The commit the build environment stamped, if it stamped one.
-    pub git_commit: Option<&'static str>,
-}
-
-/// The build a system scope reports: a marker the application implements,
-/// so the scope needs nothing of the host it is docked on.
-pub trait BuiltBy {
-    /// The build, read where `env!` expands: the application crate.
-    const BUILD: BuildIdentity;
-}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SystemSnapshot {
@@ -84,7 +69,7 @@ pub fn snapshot(build: BuildIdentity) -> SystemSnapshot {
 ///
 /// # Errors
 /// A module or scope already docked.
-pub fn register<H: ?Sized + 'static, B: BuiltBy>(
+pub fn register<H: ?Sized + 'static, B: BuiltBy + 'static>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), ProjectionRegistryError> {
     let module_id = static_id(ModuleId::new(MODULE_ID));

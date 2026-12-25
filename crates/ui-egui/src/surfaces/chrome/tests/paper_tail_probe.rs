@@ -1,4 +1,5 @@
 //! A second Paper surface using only the existing model/view/catalog contract.
+use crate::paper_report::ReportTestControls as _;
 use crate::surfaces::{
     BorrowedSurfaceEnv, PaperPanelEffects, SurfaceEnv, SurfaceResponse, ViewContext,
 };
@@ -43,7 +44,7 @@ pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
     });
     response.merge(crate::surfaces::toast::effects(
         quantick_ui_model::toast::Effects {
-            undo_drawing: effects.mixed,
+            undo_drawing: if effects.mixed { vec![(0, Default::default())] } else { vec![] },
         },
     ));
     response

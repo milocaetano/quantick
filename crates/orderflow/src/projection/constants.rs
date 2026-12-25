@@ -83,18 +83,29 @@ pub(crate) const MAX_DECORATED_INSET_SHARE: f32 = 0.45;
 /// largest radius as a share of the pane's height.
 pub(crate) const MAX_VERTICAL_RADIUS_SHARE: f32 = 0.4;
 
-// Past tape memory (`tape_past_memory.rs`).
+// Sealed bubble chunks (`tape/seal/bubble_chunks.rs`, `tape_memory/sealed.rs`).
 
-/// Most frozen blocks held at once; the farthest from the window go first.
-pub const MAX_PAST_BLOCKS: usize = 64;
+/// Market time one sealed chunk of the tape's cells and groups covers,
+/// rounded up to whole native windows.
+pub(crate) const BUBBLE_CHUNK_MS: i64 = 30_000;
 
-/// How far the drawn price span may drift from the span the blocks were
-/// merged at, as a factor either way, before they are merged again. Inside
-/// it an axis change never regroups the past; outside it the old merges
-/// would overlap or scatter on the new axis.
-pub const PAST_PRICE_SPAN_BAND: f64 = 2.0;
+/// Sealed chunks a held tape folds in one worker pass at most: a count of
+/// market time, never a clock, so the same history folds the same chunks on
+/// every machine. Until whole, the chunks so far are published, nearest the
+/// tape's edge first (`engine/past_tape.rs`).
+pub(crate) const HELD_FOLD_PIECES_PER_PASS: usize = 2;
 
-// Tape work pricing (`tape_work.rs`).
+/// How far past a chunk's end, in the order prints were recorded, its fold
+/// looks for prints delivered late. One that arrives later still is found
+/// when it arrives, if its chunk is held then, and missed by a later first
+/// fold.
+pub(crate) const LATE_PRINT_REACH_MS: i64 = 300_000;
+
+/// Native cells a pane keeps in the sealed groups of one zoom level, besides
+/// those its window shows: about 10 MB. The farthest from the window go first.
+pub(crate) const MAX_SEALED_CELLS: usize = 20_000;
+
+// Tape work pricing (`tape/aggregate/tape_memory/work.rs`).
 
 /// The work, in [`super::TapeWork::units`], a frame reconciles itself: past
 /// it the reconciliation runs beside the frame. A unit is about a microsecond

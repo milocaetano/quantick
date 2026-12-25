@@ -10,17 +10,16 @@
 use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
-use quantick_operability::{Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, write_failed};
-use crate::trade::{PaperHost, no_chart_open};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
-use crate::wire::session::MODULE_ID;
+use crate::lend::Lend;
+use crate::trade::{Paper, no_chart_open};
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use quantick_control_wire::session::MODULE_ID;
 
 pub const EXPORT_CAPABILITY_ID: &str = "session.journal.export";
 
@@ -57,7 +56,7 @@ impl ExportRefusal {
         match self {
             Self::NoChart => no_chart_open(),
             Self::Nothing => {
-                let mut error = known_error(
+                let mut error = ControlError::known(
                     codes::CAPABILITY_UNAVAILABLE,
                     "nothing to export yet - close a trade first",
                     false,
@@ -73,7 +72,7 @@ impl ExportRefusal {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for JournalExportInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for JournalExportInput {
     type Input = Self;
     type Answer = JournalExportResult;
 
@@ -98,10 +97,7 @@ impl<H: PaperHost + ?Sized> Call<H> for JournalExportInput {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<JournalExportResult, ControlError> {
-        let (path, count) = host
-            .paper()
-            .export_journal()
-            .map_err(ExportRefusal::error)?;
+        let (path, count) = host.lend().export_journal().map_err(ExportRefusal::error)?;
         Ok(JournalExportResult {
             path: path.display().to_string(),
             count: count as u64,
@@ -116,7 +112,7 @@ impl<H: PaperHost + ?Sized> Call<H> for JournalExportInput {
 /// The capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: PaperHost + ?Sized,
+    H: Lend<Paper> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<JournalExportInput, _, _>(registry)
@@ -132,15 +128,6 @@ pub const READBACKS: &[Readback] = &[journal(
     &[EVERY_OPTIONAL_TEST],
 )
 .replays(1, Expect::Stays, "{}")];
-
-/// The UI behaviour this call performs, joined into the matrix by the manifest row.
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "trade.journal.export",
-    title: "Export the trade journal to a CSV file",
-    reach: "the Trades ledger's Export button",
-    keys: &[(Source::Authored, "the Trades ledger Export button")],
-    mapping: Mapping::Capabilities(&[EXPORT_CAPABILITY_ID]),
-}];
 
 #[cfg(test)]
 #[path = "session_journal_export_tests.rs"]

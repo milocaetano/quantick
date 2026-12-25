@@ -9,8 +9,8 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_engine::Side;
+use quantick_paper::EntryKind;
 use quantick_session::paper::{SharedChange, TradeCommand};
-use quantick_trading::EntryKind;
 use rust_decimal::Decimal;
 
 use quantick_paper::desk::ticket::context_entries;
@@ -22,7 +22,7 @@ use super::{
 use crate::paper_chrome::{caption, financial_text, pill_toggle, pnl_mode_switch, points_color};
 use crate::paper_report::LedgerAction;
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 
 mod entry_pair;
 mod position_card;
@@ -46,7 +46,7 @@ impl PaperTrading {
                 .font(palette.body_font(11.0))
                 .color(palette.text_muted()),
         );
-        let Some(mark) = self.paper.account.venue().mark_price() else {
+        let Some(mark) = self.paper.account().venue().mark_price() else {
             ui.label(
                 egui::RichText::new("no print yet - there is no market to trade against")
                     .color(palette.text_muted()),
@@ -54,8 +54,8 @@ impl PaperTrading {
             return;
         };
         let quantity = self.paper.desk.ticket.quantity_preview();
-        let price = self.paper.account.snap(raw_price);
-        for entry in context_entries(quantity, price, mark) {
+        let price = self.paper.account().snap(raw_price);
+        for entry in context_entries(quantity, price, mark, self.paper.account().prices()) {
             let response = ui
                 .add_enabled(entry.refusal.is_none(), egui::Button::new(entry.label))
                 .on_disabled_hover_text(entry.refusal.unwrap_or_default());
@@ -76,7 +76,7 @@ impl PaperTrading {
         let palette = theme::get(ui.ctx());
         self.paper.desk.gesture.hovered_order = None;
         // Said only while orders go to the simulator; a broker route says its own.
-        if !self.paper.account.route_kind().is_broker() {
+        if !self.paper.account().route_kind().is_broker() {
             ui.label(
                 egui::RichText::new("Simulated fills from the tape - no broker.")
                     .color(palette.text_muted()),
@@ -112,17 +112,18 @@ impl PaperTrading {
     /// The position block, drawn by [`PositionCard`] from a snapshot; its
     /// press is applied here, before the order form reads the account.
     fn draw_position_card(&mut self, ui: &mut egui::Ui) {
-        let venue = self.paper.account.venue();
+        let venue = self.paper.account().venue();
         let position = venue.position().cloned();
         let (stop_offset, profit_offset) = self.paper.desk.ticket.offsets();
         let card = PositionCard {
-            chip: self.paper.account.position_chip().unwrap_or_default(),
+            chip: self.paper.account().position_chip().unwrap_or_default(),
             position: position.as_ref(),
+            prices: self.paper.account().prices(),
             mark: venue.mark_price(),
-            realized: self.paper.account.realized_pnl_tint(),
-            realized_text: self.paper.account.realized_pnl_text(),
-            open_text: self.paper.account.open_pnl_text(),
-            brackets: self.paper.account.bracket_pnl(),
+            realized: self.paper.account().realized_pnl_tint(),
+            realized_text: self.paper.account().realized_pnl_text(),
+            open_text: self.paper.account().open_pnl_text(),
+            brackets: self.paper.account().bracket_pnl(),
             has_working_orders: !venue.working_orders().is_empty(),
             stop_offset,
             profit_offset,
@@ -144,10 +145,11 @@ impl PaperTrading {
         // distance - the ruler walks both legs the same number of points,
         // and a typed offset is a distance rather than a price - so the risk
         // is the side-independent half of the answer.
-        let risk_reference = self.paper.account.venue().mark_price().unwrap_or_default();
+        let account = self.paper.account();
+        let risk_reference = account.venue().mark_price().unwrap_or_default();
         let risk_state = self.risk_state(Side::Buy, risk_reference);
         let derived_quantity = risk_state.derived_quantity();
-        let risk_blocks = risk_state.blocks_entry(self.paper.account.risk_settings().lock);
+        let risk_blocks = risk_state.blocks_entry(account.lock_mode());
         self.paper.desk.ticket.follow_derived(derived_quantity);
         self.draw_quantity_row(ui, derived_quantity.is_none());
         // The discreet line: what the number means, or why there is none.
@@ -162,23 +164,21 @@ impl PaperTrading {
             ui.label(egui::RichText::new(sentence).color(colour));
         }
         self.draw_order_fields(ui);
-        let strategies_changed = strategies::draw_strategy_row(
-            ui,
-            &mut self.paper.account,
-            &mut self.paper.desk.strategy_editor,
-        );
+        let (desk, account) = self.paper.desk_and_account();
+        let strategies_changed =
+            strategies::draw_strategy_row(ui, account, &mut desk.strategy_editor);
         // The whole risk surface, in its own module: this file already
         // carries the order form, and a second feature inside it is how the
         // trunk grew the first time.
-        let editor = self.paper.account.risk_editor();
+        let mut draft = self.paper.account().risk_draft();
         let risk_changed = crate::risk_sizing::draw_risk_block(
             ui,
             crate::risk_sizing::RiskBlock {
-                symbol: editor.symbol,
-                settings: editor.settings,
-                capital: editor.capital,
-                book: editor.book,
-                seeded: editor.seeded,
+                symbol: &draft.symbol,
+                settings: &mut draft.settings,
+                capital: &mut draft.capital,
+                book: &mut draft.book,
+                seeded: draft.seeded.take(),
                 amount_text: &mut self.paper.desk.ticket.risk_amount_text,
                 percent_text: &mut self.paper.desk.ticket.risk_percent_text,
                 capital_text: &mut self.paper.desk.ticket.capital_text,
@@ -187,12 +187,13 @@ impl PaperTrading {
                 currency_text: &mut self.paper.desk.ticket.currency_text,
             },
         );
+        self.paper.account_mut().apply_risk_draft(draft);
         ui.add_space(4.0);
 
         // The lock, enforced on the surface as well as at the click: a
         // ceiling the trader can still press through is one they will press
         // through by accident on a fast tape.
-        let ready = self.paper.account.entry_ready() && !risk_blocks;
+        let ready = self.paper.account().entry_ready() && !risk_blocks;
         match entry_pair(ui, self, ready) {
             None => {}
             Some(EntryPress::Disarm) => self.paper.desk.armed = None,
@@ -205,12 +206,13 @@ impl PaperTrading {
             }
         }
         ui.label(egui::RichText::new(self.paper.desk.entry_hint()).color(palette.text_support()));
+        let (desk, account) = self.paper.desk_and_account();
         OrderEntryChanges {
             cmd_trading: cmd::draw_cmd_trading_settings(
                 ui,
-                &mut self.paper.desk.cmd_trading,
-                &mut self.paper.desk.ruler,
-                &self.paper.account,
+                &mut desk.cmd_trading,
+                &mut desk.ruler,
+                account,
             ),
             strategies: strategies_changed,
             risk: risk_changed,
@@ -229,7 +231,7 @@ impl PaperTrading {
             } else {
                 Decimal::ONE
             };
-            let hint = self.paper.account.quantity_step_hint(step);
+            let hint = self.paper.account().quantity_step_hint(step);
             ui.add_enabled_ui(typed, |ui| {
                 if ui
                     .small_button("−")
@@ -315,18 +317,11 @@ impl PaperTrading {
     fn draw_pending_orders(&mut self, ui: &mut egui::Ui) {
         let palette = theme::get(ui.ctx());
         let mut in_flight = Vec::new();
-        self.paper.account.venue().in_flight_entries(&mut in_flight);
+        let venue = self.paper.account().venue();
+        venue.in_flight_entries(&mut in_flight);
         let queued_entries = in_flight.len();
-        // Saturating, because the two reads cross a trait boundary and are
-        // documented independently: a venue whose `in_flight_entries` says
-        // more than its `in_flight` counts must not panic the render loop.
-        let queued_closes = self
-            .paper
-            .account
-            .venue()
-            .in_flight()
-            .saturating_sub(queued_entries);
-        let orders: Vec<_> = self.paper.account.working_orders().to_vec();
+        let queued_closes = self.paper.account().closes_in_flight();
+        let orders: Vec<_> = self.paper.account().working_orders().to_vec();
         ui.label(caption(
             &palette,
             &format!("WORKING ORDERS · {}", orders.len()),
@@ -350,6 +345,7 @@ impl PaperTrading {
             );
             return;
         }
+        let prices = self.paper.account().prices();
         for order in orders {
             let response = ui.horizontal_wrapped(|ui| {
                 // A short accent dash, echoing the dashed chart line.
@@ -370,7 +366,7 @@ impl PaperTrading {
                         .color(palette.side_color(order.side)),
                 );
                 ui.label(
-                    egui::RichText::new(order_row_text(&order))
+                    egui::RichText::new(order_row_text(&order, prices))
                         .monospace()
                         .color(palette.text_primary()),
                 );
@@ -394,19 +390,19 @@ impl PaperTrading {
     /// The P&L mode switch: which figure leads every readout; the other
     /// always follows it. True when the trader picked another one.
     fn draw_pnl_mode_switch(&mut self, ui: &mut egui::Ui) -> bool {
-        let account = &self.paper.account;
+        let account = self.paper.account();
         pnl_mode_switch(ui, account.pnl_primary(), account.pnl_modes())
-            .inspect(|primary| self.paper.account.set_pnl_primary(*primary))
+            .inspect(|primary| self.paper.account_mut().set_pnl_primary(*primary))
             .is_some()
     }
 
     fn draw_session_summary(&mut self, ui: &mut egui::Ui) -> Option<TradingTabAction> {
         let palette = theme::get(ui.ctx());
         let mut action = None;
-        let realized = self.paper.account.realized_pnl_tint();
+        let realized = self.paper.account().realized_pnl_tint();
         ui.label(financial_text(
             &palette,
-            &self.paper.account.realized_pnl_text(),
+            &self.paper.account().realized_pnl_text(),
             palette.mono_font(12.0),
             points_color(&palette, realized),
         ));
@@ -414,7 +410,7 @@ impl PaperTrading {
             ui.label(
                 egui::RichText::new(format!(
                     "realized · {} trades",
-                    self.paper.account.venue().closed_trades().len()
+                    self.paper.account().session_position_count()
                 ))
                 .color(palette.text_muted()),
             );
@@ -424,7 +420,7 @@ impl PaperTrading {
                     .on_hover_text("performance metrics computed from the saved history")
                     .clicked()
                 {
-                    let (report, env) = self.paper.account.report_parts();
+                    let (report, env) = self.paper.account_mut().report_parts();
                     report.open(&env);
                 }
             });
@@ -445,7 +441,7 @@ impl PaperTrading {
                     egui::Button::new(
                         egui::RichText::new(format!(
                             "trades saved to: {}",
-                            self.paper.account.trades_dir().display()
+                            self.paper.account().trades_dir().display()
                         ))
                         .color(palette.text_muted()),
                     )
@@ -460,13 +456,13 @@ impl PaperTrading {
                      QUANTICK_TRADES_DIR overrides it for one run. Anything writing the \
                      quantick-trades format here (a future bot included) shows up in the \
                      ledger, the report and the export.",
-                    std::path::absolute(self.paper.account.trades_dir())
-                        .unwrap_or_else(|_| self.paper.account.trades_dir().to_path_buf())
+                    std::path::absolute(self.paper.account().trades_dir())
+                        .unwrap_or_else(|_| self.paper.account().trades_dir().to_path_buf())
                         .display()
                 ))
                 .clicked()
             {
-                quantick_platform::folders::reveal(self.paper.account.trades_dir());
+                quantick_platform::folders::reveal(self.paper.account().trades_dir());
             }
         });
         action
@@ -488,11 +484,8 @@ impl PaperTrading {
     /// window that lives inside a dock tab disappears the moment the trader
     /// looks at another panel. A change is queued as a shared setting.
     pub(crate) fn draw_strategy_editor(&mut self, ctx: &egui::Context) {
-        if strategies::draw_strategy_editor(
-            ctx,
-            &mut self.paper.account,
-            &mut self.paper.desk.strategy_editor,
-        ) {
+        let (desk, account) = self.paper.desk_and_account();
+        if strategies::draw_strategy_editor(ctx, account, &mut desk.strategy_editor) {
             self.paper.share_later(SharedChange::OrderStrategies);
         }
     }
@@ -504,18 +497,29 @@ impl PaperTrading {
         tz: TzOffset,
         live: &[std::path::PathBuf],
     ) -> Option<LedgerAction> {
-        let (report, env) = self.paper.account.report_parts();
-        report.draw_trades_tab(ui, tz, &env, live)
+        let (report, env) = self.paper.account_mut().report_parts();
+        let asked = self
+            .report_window
+            .draw_trades_tab(report, ui, tz, &env, live);
+        self.take_pnl_pick(asked.pnl_pick);
+        asked.ledger
+    }
+
+    fn take_pnl_pick(&mut self, pick: Option<quantick_paper::pnl::PnlPick>) {
+        if let Some(pick) = pick {
+            self.paper.account_mut().pick_pnl(pick);
+            self.paper.desk.note_pnl_pick();
+        }
     }
 
     /// The performance report window, computed from what is on disk.
     pub fn draw_report_window(&mut self, ctx: &egui::Context, tz: TzOffset) {
-        let (report, env) = self.paper.account.report_parts();
-        let asked = report.draw_window(ctx, tz, &env);
+        let (report, env) = self.paper.account_mut().report_parts();
+        let asked = self.report_window.draw_window(report, ctx, tz, &env);
         // The report can decide a folder picker should open; opening one is
         // this host's job, because the import copies into *its* journal.
         if asked.start_import {
-            self.paper.account.start_import();
+            self.paper.account_mut().start_import();
         }
         // And it can refuse a typed period. That message goes to the one
         // outbox every paper acknowledgement uses - dropping it here would
@@ -524,32 +528,7 @@ impl PaperTrading {
         if let Some(message) = asked.toast {
             self.show_toast(message);
         }
-        if let Some(pick) = asked.pnl_pick {
-            self.paper.account.pick_pnl(pick);
-            self.paper.desk.note_pnl_pick();
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // End of frame
-    // ------------------------------------------------------------------
-
-    /// Settle this panel's per-frame handshakes. Runs once a frame, before
-    /// the report window paints, for **every** tab, not only the one shown.
-    ///
-    /// Here the dock-hover link is cleared (the chart has already read it),
-    /// an open report re-reads a close the journal took since, and the export
-    /// and import pickers are polled for a background job that finished. Both
-    /// jobs belong to the tab that started them, and a trader who starts an
-    /// export and then looks at another chart must not have to come back for
-    /// it to land — which is what running this only for the active tab used
-    /// to mean.
-    ///
-    /// It no longer draws anything. The message it produces goes to the
-    /// window's one toast, through [`Self::take_toast`].
-    pub fn settle(&mut self) {
-        self.paper.desk.gesture.hovered_order = None;
-        self.paper.account.settle();
+        self.take_pnl_pick(asked.pnl_pick);
     }
 }
 
@@ -564,7 +543,7 @@ impl PaperTrading {
         &mut crate::paper_report::ReportState,
         crate::paper_report::ReportEnv<'_>,
     ) {
-        self.paper.account.report_parts()
+        self.paper.account_mut().report_parts()
     }
 }
 

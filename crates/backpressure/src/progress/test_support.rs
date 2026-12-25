@@ -7,10 +7,16 @@
 //! drives its indicator and book workers through the same [`Gate`] so the
 //! schedule is the schedule, not a copy of it. Never part of a shipping
 //! build: the feature is a dev-dependency's to ask for.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a dev-only crate: a failed check or fixture panics like `assert!`"
+)]
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -29,6 +35,7 @@ struct PhaseHold {
     reached: Sender<()>,
     release: Receiver<bool>,
 }
+/// Dropping it lets the worker go on.
 pub struct Hold {
     reached: Receiver<()>,
     release: Sender<bool>,
@@ -89,12 +96,15 @@ impl ProgressClock for Gate {
             ..
         }) = step
         {
-            tx.send(()).unwrap();
-            assert!(
-                !rx.recv_timeout(Duration::from_secs(10))
-                    .expect("fixture releases worker"),
-                "prescribed worker unwind"
-            );
+            if tx.send(()).is_err() {
+                return;
+            }
+            match rx.recv_timeout(Duration::from_secs(10)) {
+                Ok(unwind) => assert!(!unwind, "prescribed worker unwind"),
+                // The test ended with the worker still held.
+                Err(RecvTimeoutError::Disconnected) => {}
+                Err(RecvTimeoutError::Timeout) => panic!("fixture releases worker"),
+            }
         }
     }
 }

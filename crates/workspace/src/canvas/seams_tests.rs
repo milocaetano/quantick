@@ -4,6 +4,8 @@
 use super::*;
 
 const AREA: CanvasRect = CanvasRect::new(0.0, 0.0, 1600.0, 900.0);
+/// The width the literal seam geometry below is written for; a fold that a
+/// drag performs is measured against the live [`CANVAS_DIVIDER_PX`].
 const DIVIDER: f32 = 4.0;
 const EPS: f32 = 1e-3;
 
@@ -100,8 +102,7 @@ fn a_seam_beside_a_strip_never_moves_but_one_beside_a_rail_reopens_it() {
     drag(&mut state, &root(0), -AREA.w);
     let seams = tree_seams(&state, AREA, DIVIDER);
     assert!(seams[0].resizable, "beside the rail, it reopens it");
-    let rail = seams[0].rail.expect("the rail beside the seam");
-    assert_eq!((rail.slot, rail.meets_after), (0, true));
+    assert_eq!(seams[0].rail, Some(0), "the fold beside the seam");
     assert_eq!(
         state.move_seam(&root(0), 200.0, AREA),
         Err(CanvasRefusal::NoSeam),
@@ -116,7 +117,7 @@ fn a_seam_beside_a_strip_never_moves_but_one_beside_a_rail_reopens_it() {
     assert!(state.railed().is_empty() && state.minimized().is_empty());
     let reopened = rect_of(&state, 0).w;
     assert!(
-        (reopened - (rail.rect.w + DIVIDER / 2.0 + 300.0)).abs() < 1.0,
+        (reopened - 300.0).abs() < 1.0,
         "it opens under the pointer, as the column painter's rail does: {reopened}"
     );
 }
@@ -331,21 +332,17 @@ fn every_seam_folds_and_comes_back(state: &CanvasState, case: &str) {
                 let step = (&seam.address, by / 16.0, false);
                 live.step_seam_drag(&mut held, step, AREA).unwrap();
             }
-            let rails = tree_rails(&live, AREA, DIVIDER);
+            let rails = tree_rails(&live, AREA, CANVAS_DIVIDER_PX);
             assert_eq!(rails.len(), 1, "{name} by {by}: one rail");
-            let rail = rails[0];
-            assert_eq!(rail.axis, seam.axis, "{name}");
+            let rail = &rails[0].rail;
+            assert_eq!(rail.flat, seam.axis == SplitAxis::Column, "{name}");
             assert_eq!(
-                rail.slot,
+                rail.slots[0],
                 first_slot(state, &seam.address, folded),
                 "{name}: the far side"
             );
-            assert!(
-                (along(rail.rect, seam.axis) - COLLAPSED_PANE_WIDTH_PX).abs() < EPS,
-                "{name} by {by}: one rail wide, {:?}",
-                rail.rect
-            );
             let after = extents(&live, &seam.address);
+            assert!(after[folded] < EPS, "{name} by {by}: no width, {after:?}");
             let pair = before[index] + before[index + 1];
             assert!(
                 (after[kept] + after[folded] - pair).abs() < EPS,
@@ -399,35 +396,59 @@ fn a_folded_grid_is_one_rail_wide() {
     let mut state = canvas("grid4+flow");
     drag(&mut state, &root(0), -AREA.w);
     assert_eq!(state.railed().len(), 4, "every chart of the grid folded");
-    let rails = tree_rails(&state, AREA, DIVIDER);
+    let rails = tree_rails(&state, AREA, CANVAS_DIVIDER_PX);
     assert_eq!(rails.len(), 1);
-    assert!(
-        (rails[0].rect.w - COLLAPSED_PANE_WIDTH_PX).abs() < EPS,
-        "{:?}",
-        rails[0]
-    );
-    assert_eq!(rails[0].rect.h, AREA.h);
-    let seams = tree_seams(&state, AREA, DIVIDER);
+    assert_eq!(rails[0].rail.slots, [0, 1, 2, 3]);
+    assert_eq!(rails[0].rail.line.h, AREA.h);
+    let seams = tree_seams(&state, AREA, CANVAS_DIVIDER_PX);
     assert_eq!(seams.len(), 1, "no seam inside the rail");
-    assert_eq!(seams[0].rail, Some(rails[0]));
+    assert_eq!(seams[0].rail, Some(0));
     let flow = rect_of(&state, 4);
-    assert!((flow.x + flow.w - AREA.w).abs() < EPS && flow.w > AREA.w - 16.0);
-    let bands = tree_bands(&state, &mut Seats::default(), AREA, DIVIDER);
+    assert_eq!((flow.x, flow.w), (0.0, AREA.w), "nothing at the edge");
+    let bands = tree_bands(&state, &mut Seats::default(), AREA, CANVAS_DIVIDER_PX);
     assert!(bands.iter().filter(|band| band.railed).count() == 4);
 }
 
-/// Beside a rail the seam takes the column painter's rail target: the
-/// rail's hit width from its outer edge, through the seam into the chart.
+/// A seam gives up its margin over the closed price axis that ends at it, and
+/// keeps the line and the far margin; a strip elsewhere costs it nothing.
 #[test]
-fn a_seam_beside_a_rail_is_grabbed_over_the_rail_hit_width() {
+fn a_seam_is_grabbed_clear_of_the_closed_price_axis_that_ends_at_it() {
+    let seams = tree_seams(&canvas("charts-2"), AREA, DIVIDER);
+    let line = seams[0].rect;
+    let strip = |right: f32, y: f32| CanvasRect::new(right - 5.0, y, 5.0, 300.0);
+    let whole = CanvasRect::new(792.0, 0.0, 16.0, 900.0);
+    for (name, strip, grab) in [
+        (
+            "at the line",
+            strip(line.x, 50.0),
+            CanvasRect::new(798.0, 0.0, 10.0, 900.0),
+        ),
+        (
+            "a point short of it",
+            strip(line.x - 1.0, 50.0),
+            CanvasRect::new(797.0, 0.0, 11.0, 900.0),
+        ),
+        ("at the canvas's edge", strip(AREA.w, 50.0), whole),
+        ("past the seam's end", strip(line.x, AREA.h), whole),
+    ] {
+        assert_eq!(seams[0].grab(6.0, &[strip]), grab, "{name}");
+    }
+}
+
+/// A fold at the canvas's edge is grabbed over its whole press width from that
+/// edge into the open chart.
+#[test]
+fn a_fold_at_the_edge_is_grabbed_over_its_press_width() {
     let mut state = canvas("charts-2");
     let open = tree_seams(&state, AREA, DIVIDER)[0].clone();
-    assert_eq!(open.grab(6.0), CanvasRect::new(792.0, 0.0, 16.0, 900.0));
+    assert_eq!(
+        open.grab(6.0, &[]),
+        CanvasRect::new(792.0, 0.0, 16.0, 900.0)
+    );
     drag(&mut state, &root(0), AREA.w);
-    let seam = tree_seams(&state, AREA, DIVIDER)[0].clone();
-    let rail = seam.rail.expect("the right chart folded");
-    assert!(!rail.meets_after);
-    let grab = seam.grab(6.0);
+    let rail = tree_rails(&state, AREA, DIVIDER)[0].rail.clone();
+    assert_eq!(rail.reach, [true, false]);
+    let grab = rail.press(AREA);
     assert_eq!(grab.right(), AREA.w);
     assert!((grab.w - COLLAPSED_HIT_PX).abs() < EPS, "{grab:?}");
 }
@@ -476,7 +497,7 @@ fn the_collapse_calls_fold_either_side_of_the_flow_pane() {
     assert_eq!(state.flow_side_folds(), (true, false));
     assert_eq!(state.railed().len(), 2);
     let flow = rect_of(&state, 2);
-    assert!(flow.w > AREA.w - 2.0 * (COLLAPSED_PANE_WIDTH_PX + DIVIDER) - EPS);
+    assert_eq!(flow.w, AREA.w);
     assert!(state.fold_flow_side(false, false));
     assert_eq!(state.flow_side_folds(), (false, false));
     assert_eq!(state, canvas("time+time+flow"), "back as laid out");
@@ -936,7 +957,7 @@ fn a_restore_gives_the_pair_its_shares_back_and_leaves_the_others() {
                 drag(&mut live, &seam.address, by);
                 let rails = tree_rails(&live, AREA, DIVIDER);
                 assert_eq!(rails.len(), 1, "{name}: one rail");
-                assert_eq!(live.restore(rails[0].slot), Ok(true), "{name}");
+                assert_eq!(live.restore(rails[0].rail.slots[0]), Ok(true), "{name}");
                 assert!(live.railed().is_empty(), "{name}: open");
                 let (was, now) = (shares_of(&state), shares_of(&live));
                 assert!(

@@ -8,6 +8,8 @@
 //! translates input into intents and paints scenes; it never decides what a
 //! mark is.
 
+mod invariant;
+
 use quantick_chart::geometry as chart;
 
 pub mod alert_geometry;
@@ -56,7 +58,7 @@ mod update;
 #[path = "scratch_tests.rs"]
 mod scratch;
 
-pub use color::{RgbaExt, TRANSPARENT, WHITE, opaque, rgba_premultiplied, rgba_unmultiplied};
+pub use color::{TRANSPARENT, WHITE, opaque, rgba_premultiplied, rgba_unmultiplied};
 pub use context::{AxisLevels, DrawContext, Handles, ValueUnit};
 #[cfg(any(test, feature = "test-support"))]
 pub use defaults::NullPresetHost;
@@ -84,7 +86,8 @@ pub use pane_sync::{
 pub use payload::{DrawingPayload, NoPayload};
 pub use placement::reanchor_points;
 pub use rect::{Align, Align2, PxRange, PxRect};
-pub use saved::{SavedDrawingExt, pane_marks, store_marks};
+pub(crate) use saved::SavedDrawingExt;
+pub use saved::{pane_marks, store_marks};
 pub use scene::{MarkScene, MarkShape, Stroke, dashed_segment_within};
 pub use store::{Drawings, PlacementBatch, UNDO_HISTORY_LIMIT, UndoEntry};
 pub use style::{
@@ -98,42 +101,6 @@ pub use text::{FontFamily, FontSpec, TextMetrics, UNMEASURED, Unmeasured};
 pub use tool::{DrawingTool, MarkTool, PointerHint};
 pub use tools::*;
 pub use update::{DrawingEffect, DrawingIntent, Placement, PlacementFailure, update};
-
-/// The facts the mark model needs about the tool a mark was drawn with.
-///
-/// A mark holds its tool by a small `Copy` handle; the model asks the handle,
-/// never a central table.
-pub trait ToolCatalog: Copy + PartialEq + std::fmt::Debug {
-    /// The stable id presets and saved layouts store the tool under.
-    fn id(self) -> &'static str;
-    /// The name a list shows for an unnamed mark of this tool.
-    fn name(self) -> &'static str;
-    /// Anchors a placement takes; `0` for a free-hand tool the release ends.
-    fn required_points(self) -> usize;
-    fn default_payload(self) -> Box<dyn DrawingPayload>;
-    fn default_style(self) -> DrawingStyle;
-    /// Tool-owned semantic default, applied only at creation.
-    fn themed_style(self, _theme: Option<&quantick_appearance::ResolvedTheme>) -> DrawingStyle {
-        self.default_style()
-    }
-    /// Whether editing a mark's look also sets the look the next mark of
-    /// this tool opens with. See [`PresetContext::remember_last_style`].
-    fn remembers_last_style(self) -> bool {
-        false
-    }
-    /// The band a mark whose first anchor landed in `band` belongs to.
-    fn band_for(self, band: &DrawingBand) -> DrawingBand;
-    /// The payload a mark's anchors moving from `before` to `after` leave
-    /// behind; `None` keeps it.
-    fn reanchored_payload(
-        self,
-        _payload: &dyn DrawingPayload,
-        _before: &[ChartPoint],
-        _after: &[ChartPoint],
-    ) -> Option<Box<dyn DrawingPayload>> {
-        None
-    }
-}
 
 /// A point (or an offset) in screen pixels, `x` rightwards and `y` downwards.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

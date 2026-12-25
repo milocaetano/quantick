@@ -53,8 +53,10 @@ pub struct PaperState {
     /// The percentage of the declared capital one trade may lose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_per_trade_percent: Option<String>,
-    /// Whether an entry over the risk per trade is refused; `None` has never been
-    /// toggled, and the resolved default is on.
+    /// Retired: whether an entry over the risk per trade was refused. Still
+    /// read so an older file loads, and turned into the trading lock's mode
+    /// once ([`crate::trading_lock::store::HostedLock::adopt_retired_risk_lock`]);
+    /// never written again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_per_trade_lock: Option<bool>,
     /// Which figure P&L readouts lead with (`money`, `points_per_contract`

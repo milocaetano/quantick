@@ -29,3 +29,43 @@ fn long_venue_text_is_cut_at_a_character_and_says_so() {
     assert!(!short.is_truncated());
     assert_eq!(short.to_string(), "No money");
 }
+
+#[test]
+fn an_unclear_or_unsent_request_is_never_worded_as_refused() {
+    for request in [
+        VenueRequest::Submit,
+        VenueRequest::Cancel,
+        VenueRequest::Modify,
+        VenueRequest::Stops,
+        VenueRequest::Close,
+    ] {
+        let unclear = RejectReason::Unclear {
+            code: Some(10012),
+            message: VenueText::new("Request refused"),
+            request,
+        };
+        let id = None;
+        let unknown = VenueNotice::OutcomeUnknown { request, id }.to_string();
+        assert_eq!(unclear.to_string(), unknown);
+        assert!(unknown.starts_with("no answer: ") && unknown.contains("check the terminal"));
+        let not_sent = VenueNotice::NotSent { request }.to_string();
+        assert!(not_sent.starts_with("nothing was sent: "));
+        assert!(!unknown.contains("refused") && !not_sent.contains("may"));
+        for (logged_in, end) in [
+            (Some("7 at B"), "account 1 at A, and 7 at B is logged in"),
+            (None, "the terminal did not say which account is logged in"),
+        ] {
+            let other = VenueNotice::OtherAccount {
+                request,
+                made_for: Some("1 at A".into()),
+                logged_in: logged_in.map(str::to_owned),
+                exit: true,
+            }
+            .to_string();
+            assert!(
+                other.starts_with(&not_sent) && other.ends_with(end),
+                "{other}"
+            );
+        }
+    }
+}

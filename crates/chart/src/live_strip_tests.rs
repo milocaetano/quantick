@@ -34,7 +34,6 @@ fn colors() -> ThemeBubbleRgb {
     ThemeBubbleRgb {
         buy: BUY,
         sell: SELL,
-        front: [0, 0, 0],
         text: [255, 255, 255],
     }
 }

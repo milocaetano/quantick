@@ -2,8 +2,9 @@
 use crate::error::ModelError;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
+use quantick_stores::strategy_bank::StrategyBank;
 use quantick_strategy::{
-    presets::{PresetField, StoredPreset, StrategyBank},
+    presets::{PresetField, StoredPreset},
     sound::{AlertSound, Cue},
 };
 
@@ -117,8 +118,12 @@ impl BankEffect {
     /// Run the requested write through the authoritative bank; its rows after.
     pub fn apply(self, bank: &mut StrategyBank) -> Intent {
         match self {
-            Self::Save { name, form } => bank.save(&name, *form),
-            Self::Remove(name) => bank.remove(&name),
+            Self::Save { name, form } => {
+                let _ = bank.save(&name, *form);
+            }
+            Self::Remove(name) => {
+                let _ = bank.remove(&name);
+            }
         }
         Intent::BankSnapshot(bank.rows())
     }
@@ -223,7 +228,7 @@ impl crate::Model for Model {
                     Intent::TestSound { current } => {
                         effects.test_alert = Some(Cue::new(current, popup.form.alarm_play_secs))
                     }
-                    _ => unreachable!("lifecycle intents handled above"),
+                    _ => quantick_control_wire::held::broken("lifecycle intents handled above"),
                 }
             }
         }

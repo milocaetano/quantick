@@ -1,28 +1,62 @@
 //! Grep guard for source-file encoding.
 //!
-//! Rust sources are UTF-8 without a BOM. A tool that rewrites a file in the system codepage (a PowerShell `Set-Content` without `-Encoding utf8`) turns `—`, `·`, `×` into mojibake that is still valid UTF-8, so nothing else in the repo can see it.
+//! Rust sources here are UTF-8 without a BOM, and their comments and UI
+//! strings are full of `—`, `·`, `×` and `§`. A tool that rewrites a file in
+//! the system codepage — a PowerShell `Set-Content`/`Out-File` without
+//! `-Encoding utf8` is all it takes — turns every one of those into mojibake
+//! (`â€"`, `Â·`, `Ã—`, `Â§`) and may prepend a BOM.
 //!
-//! The second check catches a scripted edit that joins two lines without the newline, welding one doc comment onto another so `rustdoc` renders them as one.
+//! Nothing else in the repo can see that: mojibake is valid UTF-8, so fmt,
+//! clippy, build and the whole suite stay green while the chart shows
+//! `"Native Â· 1Ã—"` and the diff fills with hundreds of lines of noise. It
+//! happened once on `crates/ui-egui`, which is why this guard exists.
+//!
+//! The second guard here is the same shape of damage from the other common
+//! tool: a scripted edit that joins two lines without the newline between
+//! them, welding one doc comment onto the end of another. The result is still
+//! a legal comment, so nothing downstream objects — rustfmt never reflows
+//! comments and clippy never reads them — while `rustdoc` renders the two
+//! sentences as one and the second item silently loses its documentation.
+//! It also happened on `crates/ui-egui`, in a branch that made a dozen scripted
+//! edits to one 9,000-line file.
 //!
 //! # Scope
 //!
-//! Every crate: the round-trip is a property of the editing tool, not of the crate.
+//! Every crate, not just the one where the damage first landed. The guard was
+//! born inside `crates/ui-egui/tests/` and could only see that crate from there;
+//! the codepage round-trip it exists to catch is a property of the editing
+//! tool, not of the crate being edited, so the same accident in `chart` or
+//! `control` was always just as possible and just as invisible. Moving the
+//! guard to a crate of its own is what made the wider scan cost nothing.
 
 use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::walk::{self, Links, Missed};
 
-/// Byte sequences a codepage round-trip leaves behind: `Â`, `Ã`, `â` and `Ð` only appear in this repo as the first byte of a mangled multi-byte character.
+/// Byte sequences a codepage round-trip leaves behind. Each is the UTF-8
+/// encoding of a character that cannot occur in this repo's sources on its
+/// own: `Â`, `Ã`, `â` and `Ð` only ever appear here as the first byte of a
+/// mangled multi-byte character.
 const MOJIBAKE: &[&str] = &["Â", "Ã", "â€", "âœ", "â†", "Ð"];
 
-/// Extensions worth scanning: `.pine` scripts hold dense non-ASCII prose, and `.txt` covers `crates/guards/size-baseline.txt`, which `--tighten` rewrites by machine.
-const SCANNED: &[&str] = &["rs", "pine", "txt"];
+/// Extensions worth scanning. `.txt` earns its place for the guard baselines
+/// under `crates/guards/`, which `--tighten` writes by machine. A rewrite is precisely how a
+/// codepage round-trip enters a file, and the em dashes in its rationale are
+/// precisely what such a round-trip mangles.
+const SCANNED: &[&str] = &["rs", "txt"];
 
-/// The UTF-8 byte-order mark; nothing in this repo carries one.
+/// The UTF-8 byte-order mark. Legal UTF-8, but nothing in this repo carries
+/// one, and a tool that adds one has usually changed the encoding too.
 const BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
 
-/// Files whose non-ASCII content is the mechanism, not prose: this one (mangled sequences) and the language guard's fixtures.
+/// The two files whose non-ASCII content is the mechanism rather than prose,
+/// and which the wider scan reaches for the first time. This one lists the
+/// mangled byte sequences it hunts for; the language guard's fixtures spell
+/// their keywords in the accented uppercase that a `grep -i` recipe loses,
+/// which is the difference its test pins. Both would be false positives, and a
+/// guard that cries wolf is a guard somebody disables.
 const ALLOWED: &[&str] = &[
     "crates/guards/src/encoding.rs",
     "crates/guards/src/encoding_tests.rs",
@@ -30,42 +64,11 @@ const ALLOWED: &[&str] = &[
     "crates/guards/src/language_tests.rs",
 ];
 
-fn scan(dir: &Path, root: &Path, violations: &mut Vec<String>) {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        // Reported, not skipped: a quiet return would give a green verdict over sources nobody opened.
-        Err(e) => {
-            let relative = dir
-                .strip_prefix(root)
-                .unwrap_or(dir)
-                .to_string_lossy()
-                .replace('\\', "/");
-            violations.push(format!("{relative}/: directory could not be listed: {e}"));
-            return;
-        }
-    };
-    for entry in entries {
-        let path = entry.expect("dir entry is readable").path();
-        if path.is_dir() {
-            if path.file_name().is_some_and(|n| n == "target") {
-                continue;
-            }
-            scan(&path, root, violations);
-            continue;
-        }
-        let relative = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if !in_scope(&relative) {
-            continue;
-        }
-        inspect(&path, &relative, violations);
-    }
-}
-
-/// Whether a workspace-relative path is one this guard reads; the single owner of that question, shared with [`check_file`] so the suite and the hook agree.
+/// Whether a workspace-relative path is one this guard reads. The single
+/// owner of that question, called by the walker and by [`check_file`], so the
+/// suite and the edit-time hook can never disagree about what is in scope —
+/// the hook used to report findings under `target/` that the whole-repo scan
+/// skipped, which is an advisory an author cannot make go away.
 fn in_scope(relative: &str) -> bool {
     relative.starts_with("crates/")
         && !relative.split('/').any(|part| part == "target")
@@ -74,19 +77,25 @@ fn in_scope(relative: &str) -> bool {
             .is_some_and(|(_, ext)| SCANNED.contains(&ext))
 }
 
-/// The per-file half of the scan, shared with [`check_file`].
-fn inspect(path: &Path, relative: &str, violations: &mut Vec<String>) {
-    let Ok(bytes) = fs::read(path) else {
-        return;
+/// The per-file half of the scan, shared with [`check_file`] so the
+/// whole-repo run and the edit-time hook read the same file the same way.
+fn inspect(root: &Path, relative: &str) -> Vec<Finding> {
+    let bytes = match fs::read(root.join(relative)) {
+        Ok(bytes) => bytes,
+        Err(e) => return vec![Missed::unread(relative, &e).finding()],
     };
+    let mut violations = Vec::new();
     if bytes.starts_with(BOM) {
         violations.push(format!("{relative}: starts with a UTF-8 BOM"));
     }
     let Ok(text) = String::from_utf8(bytes) else {
         violations.push(format!("{relative}: is not valid UTF-8"));
-        return;
+        return as_findings(violations);
     };
-    // Hoisted out of the loop; the exemption covers mojibake only, never the BOM or the welded-join check.
+    // Hoisted out of the loop: the answer cannot change within a file, and
+    // asking per line was ~a million redundant slice scans across the repo.
+    // It also puts the exemption where its scope is legible — mojibake only,
+    // never the BOM or the welded-join check below.
     let exempt_from_mojibake = ALLOWED.contains(&relative);
     for (line_no, line) in text.lines().enumerate() {
         if welded_doc_comments(line) {
@@ -96,7 +105,11 @@ fn inspect(path: &Path, relative: &str, violations: &mut Vec<String>) {
                 line_no + 1,
             ));
         }
-        // The exemption is scoped to this loop: those two files are still checked for a BOM and a welded join.
+        // The exemption is scoped to this loop and no further. It exists
+        // because two files hold mangled byte sequences *as data*; it is not
+        // a reason to stop checking them for a BOM or a welded join, and the
+        // file most likely to be edited by the scripted tooling this guard
+        // polices is this one.
         if exempt_from_mojibake {
             continue;
         }
@@ -109,11 +122,26 @@ fn inspect(path: &Path, relative: &str, violations: &mut Vec<String>) {
             }
         }
     }
+    as_findings(violations)
+}
+
+/// One class of violation, one remedy: every accident is fixed the same way,
+/// so the mapping is a wrap rather than a decision.
+fn as_findings(violations: Vec<String>) -> Vec<Finding> {
+    violations
+        .into_iter()
+        .map(|v| Finding::new(v, REMEDY))
+        .collect()
 }
 
 /// Whether `line` carries a second `///` after the first one's text.
 ///
-/// Only a second `///` that follows visible text on a doc line counts; `//// ` is a legal comment.
+/// Only *doc* comments, and only a second `///` that follows visible text on
+/// the same line: `//// ` is a legal (if unusual) comment and a bare `///`
+/// inside a doc comment's own prose — a path, a quoted line of Rust — has
+/// non-space before it either way, so the check reads "one comment ends and
+/// another begins", which is a thing no editor writes and only a bad join
+/// produces.
 pub fn welded_doc_comments(line: &str) -> bool {
     let trimmed = line.trim_start();
     let Some(rest) = trimmed.strip_prefix("/// ") else {
@@ -130,28 +158,27 @@ pub const REMEDY: &str = "Source files were rewritten in the wrong encoding. Wri
 
 /// Every encoding accident found under `crates`.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let mut violations = Vec::new();
-    scan(&root.join("crates"), root, &mut violations);
-    // Every finding has one remedy, so the mapping is a wrap.
-    violations
-        .into_iter()
-        .map(|v| Finding::new(v, REMEDY))
-        .collect()
+    let listing = walk::files(
+        root,
+        "crates",
+        Links::Follow,
+        &walk::outside_target,
+        &in_scope,
+    );
+    let mut findings: Vec<Finding> = listing.missed.iter().map(Missed::finding).collect();
+    for relative in &listing.files {
+        findings.extend(inspect(root, relative));
+    }
+    findings
 }
 
 /// The same check for one file. A path outside `crates/`, or with an
 /// extension the guard does not read, reports nothing.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) {
+    if !in_scope(relative) || walk::absent(root, relative) {
         return Vec::new();
     }
-    let mut violations = Vec::new();
-    inspect(&root.join(relative), relative, &mut violations);
-    // Every finding has one remedy, so the mapping is a wrap.
-    violations
-        .into_iter()
-        .map(|v| Finding::new(v, REMEDY))
-        .collect()
+    inspect(root, relative)
 }
 
 #[cfg(test)]

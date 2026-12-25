@@ -80,7 +80,7 @@ impl PaperAccount {
                 (Side::Sell, mark.saturating_add(step)),
             ] {
                 let intent = self.capture_intent(side, price, (mark, tick), orders.bracket);
-                let events = self.venue_mut().submit(intent);
+                let events = self.venue.submit(intent);
                 self.handle_events(events);
             }
         }

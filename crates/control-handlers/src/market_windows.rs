@@ -2,9 +2,6 @@
 //! carried out through one host port. Runtime ownership stays in workspace.
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::wire::native_window::{WindowInput, WindowState};
-use crate::wire::readback::{Readback, snapshot};
-use crate::wire::workspace::{MarketWindowSnapshot, NativeObservation, PhysicalPlacement};
 use quantick_control::{
     error::ControlError,
     registry::{IdempotencyPolicy, RegistryError},
@@ -15,6 +12,11 @@ use quantick_control_host::authority::{
     LAYOUT_MODULE_ID, LAYOUT_PERMISSIONS, Posture, Spec, TRANSIENT,
 };
 use quantick_control_host::projection::ProjectionRegistry;
+use quantick_control_wire::native_window::{WindowInput, WindowState};
+use quantick_control_wire::readback::{Readback, snapshot};
+use quantick_control_wire::workspace::{
+    MarketWindowSnapshot, NativeObservation, PhysicalPlacement,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::arrangement::{
     Arrangement, TabId, TabRuntime,
@@ -48,10 +50,10 @@ pub trait NativeWindowHost {
     ) -> Result<quantick_control::wire::WireU64, ControlError> {
         self.pin_capture_window(Some(window))
     }
-    fn capture_scene(&self) -> Option<&crate::wire::scene::SceneSnapshot> {
+    fn capture_scene(&self) -> Option<&quantick_control_wire::scene::SceneSnapshot> {
         None
     }
-    fn set_capture_scene(&mut self, _: Option<crate::wire::scene::SceneSnapshot>) {}
+    fn set_capture_scene(&mut self, _: Option<quantick_control_wire::scene::SceneSnapshot>) {}
 
     fn request_targeted_native_window(
         &mut self,
@@ -90,17 +92,11 @@ pub fn register_scope<H: NativeWindowHost + ?Sized + 'static>(
 ) -> Result<(), quantick_control_host::projection::ProjectionRegistryError> {
     registry.register_scope(
         crate::ids::registry_id(quantick_control::id::SnapshotScopeId::new(WINDOWS_SCOPE_ID))?,
-        crate::ids::registry_id(quantick_control::id::ModuleId::new(crate::wire::workspace::MODULE_ID))?,
+        crate::ids::registry_id(quantick_control::id::ModuleId::new(quantick_control_wire::workspace::MODULE_ID))?,
         1, "Market windows",
         "Bounded windows, stable IDs, ordered tabs, independent selections, staged gesture state and observed native geometry. Join tab IDs with workspace.summary, chart.summary, health.summary and session.replay for runtime and processing continuity. Observations are independent of accepted requests.",
-        &["observe", "observe.workspace"], project,
+        &["observe", "observe.workspace"], |host, _| host.market_windows(),
     )
-}
-fn project<H: NativeWindowHost + ?Sized>(
-    host: &H,
-    _: quantick_control_host::projection::CaptureContext,
-) -> WindowsSnapshot {
-    host.market_windows()
 }
 
 pub const WINDOWS_SCOPE_ID: &str = "workspace.windows";
@@ -704,19 +700,8 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
-        id: "window.move",
-        title: "Move or resize the native window",
-        reach: "free title-strip drag space and native window edges; scene tab_strip.drag names the drag surface",
-        keys: &[(
-            Source::Authored,
-            "native title-strip drag and window-edge resize gestures",
-        )],
-        mapping: Mapping::Capabilities(&["layout.window.placement.set"]),
-    },
-    UiBehaviour {
         id: "tab.market.activate",
         title: "Switch to another market tab",
-        reach: "market title strip and its overflow menu; Ctrl+Tab and Ctrl+Shift+Tab",
         keys: &[
             (Source::TabAction, "Activate"),
             (Source::Hotkey, "NEXT_TAB_SHORTCUT"),
@@ -727,11 +712,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.market.transfer",
         title: "Reorder, detach or attach a market tab",
-        reach: "drag a market chip within its strip, outside it, or onto another exposed window strip",
-        keys: &[(
-            Source::Authored,
-            "native market-tab drag and insertion marker",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[
             "layout.market_tab.reorder",
             "layout.market_tab.detach",
@@ -741,27 +722,15 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.market.drag.cancel",
         title: "Cancel a staged market-tab drag",
-        reach: "Escape while dragging a market chip",
-        keys: &[(
-            Source::Authored,
-            "native market-tab staged gesture and Escape",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[
             "layout.market_tab.drag.begin",
             "layout.market_tab.drag.cancel",
         ]),
     },
     UiBehaviour {
-        id: "window.close_preserving_tabs",
-        title: "Close one native window and retain every market in a sibling",
-        reach: "native window close while sibling windows exist",
-        keys: &[(Source::Authored, "native close-to-survivor lifecycle")],
-        mapping: Mapping::Capabilities(&["layout.window.close"]),
-    },
-    UiBehaviour {
         id: "tab.market.close",
         title: "Close the active market tab",
-        reach: "tab strip chip, Ctrl+W",
         keys: &[
             (Source::TabAction, "Close"),
             (Source::Hotkey, "CLOSE_TAB_SHORTCUT"),

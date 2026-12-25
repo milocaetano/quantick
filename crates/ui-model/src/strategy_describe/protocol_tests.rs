@@ -25,3 +25,17 @@ fn terminal_provider_responses_are_readable_and_hide_remote_text() {
         ModelError::protocol("Malformed provider response")
     );
 }
+
+#[test]
+fn the_prompt_carries_the_contract_and_alarm_template_script_api_answers() {
+    let request = Request {
+        revision: 1,
+        context: crate::strategy_describe::tests::context(),
+        transcript: vec![],
+        repair: None,
+    };
+    let body: Value = serde_json::from_str(&body("model", &request).unwrap()).unwrap();
+    let system = body["messages"][0]["content"].as_str().unwrap();
+    let (_, alarm) = TEMPLATES.iter().find(|(role, _)| *role == "alarm").unwrap();
+    assert!(system.contains(CONTRACT) && system.contains(alarm));
+}

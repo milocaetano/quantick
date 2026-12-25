@@ -270,7 +270,7 @@ pub struct SavedChrome {
     #[serde(default = "yes")]
     pub progressive_history: bool,
     /// What the History button's main click loads on a tab that has not
-    /// pressed, as `quantick_feed::history_reach::HistoryReach::token` writes
+    /// pressed, as `quantick_sources::history_reach::HistoryReach::token` writes
     /// it (`hours:N`, `sessions:N`; the old `page`, `previous-session` and
     /// `span` still read). Absent, or a token this release does not know,
     /// restores the default: yesterday.
@@ -351,6 +351,9 @@ impl SavedChrome {
     }
 }
 
+/// The [`SavedTab::context_layouts`] entry for a pane whose layout the file does
+/// not state. Zero names no layout (ids start at `1`), so the pane opens on the
+/// book's active one, as for an absent entry.
 pub const LAYOUT_UNRECORDED: u64 = 0;
 const fn yes() -> bool {
     true

@@ -8,7 +8,12 @@
 
 use std::path::PathBuf;
 
-use quantick_chart::geometry::PriceScale;
+use quantick_appearance::scene::{ScenePrim, TextMeasure};
+use quantick_appearance::{DARK, FontRole, LIGHT, ResolvedTheme};
+use quantick_chart::axis_scene::{self, GridLook, PriceAxis};
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::geometry::{PixelRect, PriceScale};
+use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{LockMarkPick, MenuIntent};
 use quantick_chart_interaction::pane_menu::{Event, Kind};
 use quantick_drawings::{FontSpec, MarkScene, MarkShape, Px, PxRect, TextMetrics};
@@ -56,7 +61,11 @@ fn tab(lots: u32) -> TabPaper {
     }))
     .expect("a day the store could have written");
     let lock = LockHandle::new(TradingLock::new(day.rules.clone(), Some(day)));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
     let mut account = PaperAccount::with_trades_dir(PathBuf::new());
     account.set_trading_lock(lock);
     let mut paper = TabPaper::new(account);
@@ -75,15 +84,18 @@ fn window(lo: f64, hi: f64) -> PriceScale {
     PriceScale::from_range(lo, hi, CHART.min.y, CHART.max.y)
 }
 
-fn scene(paper: &TabPaper, scale: &PriceScale, pointer: Option<Px>) -> MarkScene {
-    let frame = MarkFrame {
+fn frame(scale: &PriceScale, pointer: Option<Px>) -> MarkFrame<'_> {
+    MarkFrame {
         chart: CHART,
         gutter: GUTTER,
         scale,
         pointer,
         dark: false,
-    };
-    paper.lock_mark_scene(&frame, &Fixed)
+    }
+}
+
+fn scene(paper: &TabPaper, scale: &PriceScale, pointer: Option<Px>) -> MarkScene {
+    paper.lock_mark_scene(&frame(scale, pointer), &Fixed)
 }
 
 fn texts(scene: &MarkScene) -> Vec<&str> {
@@ -155,6 +167,169 @@ fn a_held_position_ticks_the_axis_edge_and_hovering_it_opens_the_plate() {
         arrow.iter().all(|point| point.x < GUTTER.max.x - 16.0),
         "beside the tick"
     );
+}
+
+/// Beside a closed axis the price plate ends at the strip, outlined, and the
+/// words stand left of it.
+#[test]
+fn beside_a_closed_axis_the_plate_ends_at_the_strip_outlined() {
+    let paper = tab(2);
+    let mut view = quantick_chart::price_view::PriceView::new();
+    assert!(view.set_axis_open(false));
+    let near = view.scale((171_900.0, 172_800.0), CHART.min.y, CHART.max.y);
+    let y = near.y(171_970.0);
+    let drawn = scene(&paper, &near, Some(Px::new(GUTTER.min.x - 8.0, y)));
+    let plates: Vec<_> = (drawn.shapes.iter())
+        .filter_map(|shape| match shape {
+            MarkShape::Rect {
+                rect, fill, stroke, ..
+            } if rect.bottom - rect.top > 4.0 => Some((*rect, *fill, stroke.width)),
+            _ => None,
+        })
+        .collect();
+    let [(words, red, _), (price, ground, edge)] = plates.as_slice() else {
+        panic!("the words and the price: {plates:?}")
+    };
+    assert_eq!((price.right, *edge), (GUTTER.min.x, 1.0));
+    assert_ne!(
+        red, ground,
+        "the price is not filled with the mark's colour"
+    );
+    assert!(words.right < price.left, "{words:?} {price:?}");
+    let [(_, tick, _, _)] = ticks(&drawn)[..] else {
+        panic!("one tick")
+    };
+    assert!(tick < GUTTER.min.x, "the tick is inside the plot");
+}
+
+/// A gutter cut for six digits has no room beside its labels for a mark, which
+/// keeps its look: the round number it would strike is left out, no other.
+#[test]
+fn a_round_number_gives_way_to_a_mark_in_a_fitted_gutter() {
+    let near = |y: f32, rows: &[f32]| rows.iter().any(|row| (row - y).abs() < 20.0);
+    for (source, ring) in [(DARK, false), (DARK, true), (LIGHT, false), (LIGHT, true)] {
+        let theme = ResolvedTheme::parse(source).expect("a bundled theme");
+        let mut paper = tab(2);
+        if ring {
+            paper.pick_lock_mark(LockMarkPick::BreakEven(true));
+        }
+        let right = CHART.max.x + theme.axis_metrics().price_gutter("171970".len());
+        let gutter = PxRect::from_min_max(Px::new(CHART.max.x, 0.0), Px::new(right, CHART.max.y));
+        let mut struck = 0;
+        // The lock on screen from far to near, then under the pane's floor.
+        for (lo, hi) in [
+            (171_700.0, 172_700.0),
+            (171_000.0, 173_000.0),
+            (169_000.0, 175_000.0),
+            (172_000.0, 172_800.0),
+        ] {
+            let scale = window(lo, hi);
+            let frame = MarkFrame {
+                gutter,
+                dark: theme.dark,
+                ..frame(&scale, None)
+            };
+            let marks = boxes(&paper.lock_mark_scene(&frame, &Fixed));
+            let rows: Vec<f32> = paper.lock_mark_rows(scale).collect();
+            assert_eq!(rows.len(), 1 + usize::from(ring), "one row a mark");
+            let all = labels(&theme, &scale, &[]);
+            let drawn = labels(&theme, &scale, &rows);
+            let at = format!("dark {} ring {ring} {lo}..{hi}", theme.dark);
+            let hit = |label: &PixelRect| marks.iter().any(|mark| overlap(mark, label));
+            struck += all.iter().filter(|label| hit(label)).count();
+            assert!(!drawn.iter().any(hit), "{at}: {drawn:?} under {marks:?}");
+            for label in &all {
+                let y = f32::midpoint(label.top, label.bottom);
+                assert!(drawn.contains(label) || near(y, &rows), "{at}: lost {y}");
+            }
+            assert!(!drawn.is_empty(), "{at}");
+        }
+        assert!(struck > 0, "a label and a mark never met");
+    }
+}
+
+/// The boxes of the price labels the axis writes, standing aside for `rows`.
+fn labels(theme: &ResolvedTheme, scale: &PriceScale, rows: &[f32]) -> Vec<PixelRect> {
+    let axis = PriceAxis {
+        chart: FlowRect {
+            left: CHART.min.x,
+            top: CHART.min.y,
+            right: CHART.max.x,
+            bottom: CHART.max.y,
+        },
+        axis_x: CHART.max.x,
+        scale,
+    };
+    let look = GridLook {
+        style: &ChartStyle::default(),
+        flow: false,
+        time_grid_xs: &[],
+        pixels_per_point: 1.0,
+    };
+    let claims = rows.iter().copied();
+    let prims = axis_scene::grid(&axis, &look, theme, claims, &Mono);
+    (prims.into_iter())
+        .filter_map(|prim| match prim {
+            ScenePrim::Text(run) => {
+                let [width, height] = Mono.measure(&run.text, run.font, run.size);
+                Some(PixelRect {
+                    left: run.at[0],
+                    right: run.at[0] + width,
+                    top: run.at[1] - height / 2.0,
+                    bottom: run.at[1] + height / 2.0,
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The axis font's advance, 0.6 em, on a line a little taller than its size.
+struct Mono;
+
+impl TextMeasure for Mono {
+    fn measure(&self, text: &str, _font: FontRole, size: f32) -> [f32; 2] {
+        [text.chars().count() as f32 * 0.6 * size, 1.2 * size]
+    }
+}
+
+/// The boxes of the ticks, rings and arrows of `scene`.
+fn boxes(scene: &MarkScene) -> Vec<PixelRect> {
+    (scene.shapes.iter())
+        .map(|shape| match shape {
+            MarkShape::Rect { rect, .. } => *rect,
+            MarkShape::Circle {
+                center,
+                radius_px,
+                stroke,
+                ..
+            } => {
+                let reach = radius_px + stroke.width / 2.0;
+                PixelRect {
+                    left: center.x - reach,
+                    right: center.x + reach,
+                    top: center.y - reach,
+                    bottom: center.y + reach,
+                }
+            }
+            MarkShape::Path { points, .. } => {
+                let fold = |of: fn(&Px) -> f32, pick: fn(f32, f32) -> f32| {
+                    points.iter().map(of).reduce(pick).expect("a point")
+                };
+                PixelRect {
+                    left: fold(|at| at.x, f32::min),
+                    right: fold(|at| at.x, f32::max),
+                    top: fold(|at| at.y, f32::min),
+                    bottom: fold(|at| at.y, f32::max),
+                }
+            }
+            other => panic!("not a resting mark: {other:?}"),
+        })
+        .collect()
+}
+
+fn overlap(a: &PixelRect, b: &PixelRect) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
 #[test]

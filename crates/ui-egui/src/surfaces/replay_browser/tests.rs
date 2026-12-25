@@ -1,13 +1,15 @@
 #[cfg(test)]
 mod lifecycle {
+    use super::super::*;
+    use crate::event_test_support::pointer_button;
     use crate::panel_test_support::ShowInRoot as _;
     use crate::panel_test_support::TestPass as _;
-    use super::super::*;
     use crate::surfaces::View as _;
+    use quantick_feed::FeedCommand;
     use quantick_feed::replay_download::{
         DownloadError, DownloadEvent, DownloadJob, DownloadRequest, SessionSource,
     };
-    use quantick_feed::{FeedCommand, ReplayControl};
+    use quantick_replay::clock::ReplayControl;
     use quantick_replay::{ParseOptions, Session};
     use quantick_ui_model::launch_scenario::Replay as _;
     use quantick_ui_model::{Slot, replay_browser::BrowserTab};
@@ -100,12 +102,7 @@ mod lifecycle {
     fn pointer(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
         vec![
             egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            },
+            pointer_button(pos, pressed),
         ]
     }
     fn text_position(output: &egui::FullOutput, needle: &str) -> Option<egui::Pos2> {
@@ -236,8 +233,8 @@ mod lifecycle {
         fn label(&self) -> String {
             "Replay adapter fixture".into()
         }
-        fn provider(&self) -> crate::config::ProviderKind {
-            crate::config::ProviderKind::MetaTrader
+        fn provider(&self) -> quantick_stores::config::ProviderKind {
+            quantick_stores::config::ProviderKind::MetaTrader
         }
         fn commands(
             &self,

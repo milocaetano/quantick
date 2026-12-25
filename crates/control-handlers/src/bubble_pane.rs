@@ -4,8 +4,8 @@
 //! the workspace lends the theme a whole look is dressed in.
 use crate::orderflow::BubblesStateSnapshot;
 use crate::owner_fault::OwnerFault;
-use crate::wire::bubble_preset::{ListInput, ListResult};
 use quantick_control::error::ControlError;
+use quantick_control_wire::bubble_preset::{ListInput, ListResult};
 use quantick_orderflow::{HeatmapConfig, TickTuning};
 use quantick_stores::bubble_asset_store::SaveSwitch;
 
@@ -31,9 +31,9 @@ pub trait BubblePane {
 /// Its names differ from the view's own methods, so an implementation that
 /// forwards to one cannot fall back on itself.
 pub trait BubbleLook<T> {
-    /// Wear the whole preset `name`; its tick spheres only when `spheres`,
-    /// the pane's [`TickSpherePane::may_choose`].
-    fn wear_preset(&mut self, name: &str, spheres: bool, theme: &T) -> Result<bool, OwnerFault>;
+    /// Wear the whole preset `name`. Both sizes stay, and the Trail
+    /// keeps its own style ([`Self::wear_tick`]), shown or hidden as it was.
+    fn wear_preset(&mut self, name: &str, theme: &T) -> Result<bool, OwnerFault>;
     /// Restore the factory look, as the panel's reset button does: the look
     /// a fresh open shows, its tick spheres included.
     fn restore_factory_look(&mut self) -> bool;
@@ -79,19 +79,7 @@ impl TickSpherePane {
         self.tick_chart && self.asset_mode
     }
 
-    /// What the settings picker offers, by the same rule: the asset's
-    /// `presets` where spheres may be chosen; only the switch-off where they
-    /// may not but the pane is `wearing` some; no picker otherwise.
-    #[must_use]
-    pub fn offered(self, presets: Vec<String>, wearing: bool) -> Option<Vec<String>> {
-        if self.may_choose() {
-            Some(presets)
-        } else {
-            wearing.then(Vec::new)
-        }
-    }
-
-    /// Whether the spheres a pane wears may be tuned (peak spheres, opacity),
+    /// Whether the spheres a pane wears may be tuned (their opacity),
     /// from the settings panel or `orderflow.bubbles.tick.set`. The call tunes
     /// a named preset, so the panel may tune exactly when the pane wears one
     /// the call would admit: [`Self::admit`] of `worn`, and a pane wearing
@@ -103,6 +91,14 @@ impl TickSpherePane {
     pub fn tune(self, worn: Option<&str>) -> Result<(), SphereRefusal> {
         let worn = worn.ok_or(SphereRefusal::NoNamedPreset)?;
         self.admit(Some(worn))
+    }
+
+    /// The panel's tuning rows for a pane `wearing` spheres or not, `worn`
+    /// naming their preset: none when the pane has no spheres to show a row
+    /// for, else [`Self::tune`].
+    #[must_use]
+    pub fn tuning(self, worn: Option<&str>, wearing: bool) -> Option<Result<(), SphereRefusal>> {
+        (self.may_choose() || wearing).then(|| self.tune(worn))
     }
 
     /// Whether `preset` may be worn. Dropping spheres always may, whatever
@@ -142,14 +138,14 @@ impl SphereRefusal {
             Self::AssetModeOff => {
                 "Tick sphere presets require an asset whose config asset mode is on"
             }
-            Self::NoNamedPreset => "peak_spheres and opacity tune a named preset",
+            Self::NoNamedPreset => "opacity tunes a named preset",
         }
     }
 }
 
 impl From<SphereRefusal> for ControlError {
     fn from(refusal: SphereRefusal) -> Self {
-        use crate::wire::{bubble_scale, tick_bubbles};
+        use quantick_control_wire::{bubble_scale, tick_bubbles};
         match refusal {
             SphereRefusal::NotTickChart => crate::bubble_scale::refused_precondition(
                 bubble_scale::TICK_CHART_PRECONDITION,
@@ -165,28 +161,6 @@ impl From<SphereRefusal> for ControlError {
         }
     }
 }
-
-use quantick_operability::{Mapping, Source, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "orderflow.bubbles.tick.set",
-    title: "Select tick-chart spheres for a config-mode asset independently of the tape",
-    reach: "Bubbles settings, Tick chart spheres preset picker, Peak spheres checkbox and sphere opacity slider",
-    keys: &[
-        (
-            Source::Authored,
-            "chart-only preset picker under the whole-look presets",
-        ),
-        (
-            Source::Authored,
-            "Peak spheres checkbox under the picker (peak_spheres)",
-        ),
-        (
-            Source::Authored,
-            "sphere opacity slider under the picker (opacity)",
-        ),
-    ],
-    mapping: Mapping::Capabilities(&["orderflow.bubbles.tick.set"]),
-}];
 
 #[cfg(test)]
 #[path = "bubble_pane_tests.rs"]

@@ -110,9 +110,8 @@ pub fn assess(input: &StallInput<'_>, now_ms: i64) -> Option<Stall> {
             let waited = now_ms.saturating_sub(input.connection_since_ms);
             (waited >= RECONNECT_BUDGET_MS).then(|| never_came_back(provider, name, waited))
         }
-        // Connected and quiet. Reconnecting a socket that is already open
-        // fixes nothing; what the trader does by hand today is close the
-        // application and start it again, which is this branch's control.
+        // Connected and quiet. Reload spawns the feed the same way and also
+        // erases the recorded L2, so Reconnect goes first.
         FeedConnectionState::Connected => {
             // A tape that has *never* printed is silent in the way that
             // matters, and the reading this arm used to require is precisely
@@ -168,7 +167,7 @@ fn gone_quiet(provider: ProviderKind, name: &str, silent_ms: i64) -> Stall {
             "If the market is open, {}",
             lower_first(provider.recovery_hint())
         ),
-        primary: Recovery::Reload,
+        primary: Recovery::Reconnect,
         // Silence alone is not a verdict: the exchange closes every night and
         // this branch fires two minutes later. The controls appear; the alarm
         // does not.

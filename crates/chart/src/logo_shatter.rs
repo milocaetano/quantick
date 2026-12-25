@@ -442,7 +442,6 @@ pub fn mesh(
     origin: [f32; 2],
     palette: &[quantick_appearance::PremultipliedRgba; 256],
 ) -> quantick_appearance::scene::Mesh {
-    use quantick_appearance::color::RgbaExt as _;
     let mut mesh = quantick_appearance::scene::Mesh::default();
     for pose in poses {
         let colour = palette[usize::from(pose.grey)].gamma_multiply(pose.alpha);

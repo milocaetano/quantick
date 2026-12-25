@@ -1,9 +1,9 @@
 use super::*;
 use quantick_engine::Bar;
+use quantick_indicators::javascript::fake::{BREAKS, FAKE_RUNTIME, POC_FLIP};
 use quantick_strategy::script::ScriptPlacement;
 use rust_decimal::Decimal;
 
-const SOURCE: &str = include_str!("../../../ui-egui/scripts/renko_poc_flip.pine");
 fn sample(slot: usize, open: i64, close: i64, poc: Option<i64>) -> HistoricalClose {
     let open = Decimal::from(open);
     let close = Decimal::from(close);
@@ -45,10 +45,12 @@ fn draft_history_keeps_absolute_slots_time_missing_poc_and_boundaries() {
         .map(|(i, (o, c, p))| sample(40 + i, o, c, p))
         .collect();
     let input = |history| DraftInput {
-        id: "oracle.pine",
-        source: SOURCE,
+        id: "oracle.js",
+        source: POC_FLIP.source,
         placement: ScriptPlacement::<u64>::Anywhere,
         history,
+        runtime: Some(&FAKE_RUNTIME),
+        repeat: quantick_strategy::RepeatPolicy::OncePerBar,
     };
     let previewed = preview(input(&history)).unwrap();
     assert_eq!(
@@ -78,26 +80,28 @@ fn draft_history_keeps_absolute_slots_time_missing_poc_and_boundaries() {
     );
 }
 #[test]
-fn draft_rejects_compiler_admission_and_warmup_faults() {
-    let history = [sample(4, 10, 11, None), sample(5, 11, 10, None)];
-    let input = |source| DraftInput {
-        id: "failure.pine",
+fn draft_rejects_a_load_fault_a_pine_file_and_a_warmup_fault() {
+    let history = [
+        sample(4, 10, 11, None),
+        sample(5, 11, 10, None),
+        sample(6, 10, 11, None),
+    ];
+    let input = |id, source| DraftInput {
+        id,
         source,
         placement: ScriptPlacement::<u64>::Anywhere,
         history: &history,
+        runtime: Some(&FAKE_RUNTIME),
+        repeat: quantick_strategy::RepeatPolicy::OncePerBar,
     };
-    let errors = preview(input("indicator(\"bad\")\nx = missing_symbol")).unwrap_err();
-    assert!(errors[0].line.is_some() && errors[0].code.starts_with("PINE_"));
+    let errors = preview(input("bad.js", "const = ;")).unwrap_err();
+    assert!(errors[0].line.is_some() && errors[0].code == "JS_SYNTAX");
+    let pine = preview(input("flip.pine", POC_FLIP.source)).unwrap_err();
+    assert_eq!(pine[0].code, "JS_ONLY");
+    let errors = prepare(input("breaks.js", BREAKS.source)).err().unwrap();
+    assert_eq!(errors[0].code, "JS_THROWN");
     assert_eq!(
-        preview(input(
-            "indicator(\"bad\")\nalertcondition(true,title=\"Either side\")"
-        ))
-        .unwrap_err()[0]
-            .code,
-        "ALARM_TITLE"
+        errors,
+        preview(input("breaks.js", BREAKS.source)).unwrap_err()
     );
-    let fault = "indicator(\"loop\")\nalertcondition(true,title=\"Buy signal\")\nx = 0.0\nif bar_index == 1\n    while x >= 0\n        x := x + 1\nplot(x)";
-    let errors = prepare(input(fault)).err().unwrap();
-    assert_eq!(errors[0].code, "PINE_LOOP_BUDGET");
-    assert_eq!(errors, preview(input(fault)).unwrap_err());
 }

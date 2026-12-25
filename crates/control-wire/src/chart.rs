@@ -1,16 +1,15 @@
 //! Chart summary and append-only paginated bar-window projections.
 
-use crate::held::Invariant as _;
-use quantick_control_host::wire::{
-    BarSpecDto, DecimalRange, PaneSideDto, canonical_decimal, wire_usize,
-};
+use quantick_control_host::wire::{BarSpecDto, DecimalRange};
+use quantick_stores::pane_setting::PaneSettingValues;
 
 use quantick_control::{
+    annotation::PaneSideDto,
     cursor::{PageContext, PageCursor, PaginationConsistency},
     error::ControlError,
     id::{InstanceId, ModuleId, SnapshotScopeId},
     limits::CONTROL_CHART_WINDOW_MAX_PAGE_ITEMS,
-    wire::{CanonicalDecimal, WireU64},
+    wire::{CanonicalDecimal, WireU64, canonical_decimal, wire_usize},
 };
 
 use schemars::JsonSchema;
@@ -95,6 +94,15 @@ pub struct ChartPaneSnapshot {
     /// pane's market (`chart.price_tag.progress.set`). Optional on the wire.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_tag_progress: Option<bool>,
+    /// What each of the pane's registered settings is on, by the setting's
+    /// stable id (`price_axis`, `footprint_style`). An id, once published,
+    /// keeps its name, its kind of value and its meaning. New ids, and new
+    /// words of a choice, may appear: ignore one you do not know. A word is
+    /// the one a saved workspace holds, so `footprint_style` reads `bidask`
+    /// where `orderflow.footprint` reports `bid_ask`. Optional on the wire,
+    /// as `uncounted_prints` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<PaneSettingValues>,
     pub viewport: ViewportSnapshot,
     pub coverage: ChartCoverage,
 }
@@ -112,6 +120,28 @@ pub struct BarProgressSnapshot {
     /// The unit both figures count in: `ms` for a time rule, else the rule's
     /// own (`ticks`, a volume or notional unit, an imbalance measure).
     pub unit: String,
+}
+
+/// How far back a pane marks closed trades: the scope `set_trade_scope` sets.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TradeScopeSnapshot {
+    /// This session's trades and every journaled one of the pane's market.
+    All,
+    /// Only the trades this session closed.
+    Session,
+    /// No trade marks at all.
+    None,
+}
+
+/// One pane's "Show trades" choice. The sources filter only while `scope`
+/// shows some trades; a trade picked in the trades list paints whatever this says.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TradeDisplaySnapshot {
+    pub scope: TradeScopeSnapshot,
+    pub live: bool,
+    pub replay: bool,
+    pub broker: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -133,6 +163,23 @@ pub struct ViewportSnapshot {
     /// Optional on the wire, as `price_tag_progress` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_axis_flip_on_drag: Option<bool>,
+    /// Whether the price axis is open, or closed to a ruler strip with its
+    /// tags inside the chart (`chart.price_axis.open.set`). Optional on the
+    /// wire, as `price_axis_flip_on_drag` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_axis_open: Option<bool>,
+    /// Which closed trades the pane marks: the "Show trades" choice
+    /// `chart.pane_menu.invoke` sets (`set_trade_scope` and the switches
+    /// `trades_live`, `trades_replay`, `trades_broker`). Optional on the wire,
+    /// as `price_axis_flip_on_drag` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trades: Option<TradeDisplaySnapshot>,
+    /// Whether market movement keeps the last price inside `price_range`:
+    /// `false` while the view is held in the past, or once the pane drew a
+    /// manual framing that left the price off screen. Optional on the wire, as
+    /// `price_axis_flip_on_drag` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_follows_live: Option<bool>,
     pub price_range: Option<DecimalRange>,
     #[schemars(extend("x-unit" = "pixels"))]
     pub chart_width_px: Option<CanonicalDecimal>,
@@ -407,7 +454,7 @@ impl<'a> ChartWindowSelection<'a> {
         visible_slots: Option<(usize, usize)>,
     ) -> Result<Self, ControlError> {
         query.validate_page_size()?;
-        let scope_id = crate::held::static_id(SnapshotScopeId::new(WINDOW_SCOPE_ID));
+        let scope_id = quantick_control::id::static_id(SnapshotScopeId::new(WINDOW_SCOPE_ID));
         let (position, high_water) = if let Some(cursor) = cursor {
             let high_water = cursor.high_water_position.ok_or_else(|| {
                 ControlError::invalid_request("append-only chart cursor has no high-water position")
@@ -435,11 +482,8 @@ impl<'a> ChartWindowSelection<'a> {
                     let Some((start, end)) = visible_slots else {
                         // A valid request with no painted geometry is
                         // retryable, rather than a malformed slot range.
-                        let mut error = ControlError::new(
-                            quantick_control::id::ErrorCode::new(
-                                quantick_control::error::codes::CAPABILITY_UNAVAILABLE,
-                            )
-                            .invariant("static error code is valid"),
+                        let mut error = ControlError::known(
+                            quantick_control::error::codes::CAPABILITY_UNAVAILABLE,
                             "visible chart range is unavailable before the pane has painted",
                             true,
                         );

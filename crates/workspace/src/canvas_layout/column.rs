@@ -1,5 +1,5 @@
 //! What the column painter lays out across the canvas: the context column,
-//! its divider and the flow pane, or a rail where one side is folded.
+//! its divider and the flow pane, or the one standing side where the other is folded.
 
 use super::{
     CanvasLayout, MIN_PANE_WIDTH_PX, PaneKind, PaneWidth, Span, clamp_pane_fraction, split,
@@ -18,8 +18,9 @@ pub struct ColumnFrame {
     pub time: Option<Span>,
     pub divider: Option<Span>,
     pub flow: Span,
-    pub context_rail: Option<Span>,
-    pub flow_rail: Option<Span>,
+    /// The side folded away, its handle on that edge of the canvas.
+    pub context_folded: bool,
+    pub flow_folded: bool,
 }
 
 /// Lay `layout` across `width` from `start`, with `built` context charts
@@ -64,23 +65,21 @@ pub fn column_frame(
         } else {
             PaneWidth::Auto
         };
-        let row = split(start, width, &[time, flow]).meeting_rails(&[time, flow]);
+        let row = split(start, width, &[time, flow]);
         (Some(row.panes[0]), Some(row.dividers[0]), row.panes[1])
     } else {
         (show_time.then_some(whole), None, whole)
     };
-    // A folded column paints a rail, not charts: eight pixels is a handle,
-    // and laying a chart out there would draw a price axis and nothing else.
-    let context_rail = time.filter(|_| split_both && context_folded);
-    let flow_rail = (split_both && flow_folded).then_some(flow);
+    // A folded column stands no charts, only the handle on its edge.
+    let (context_folded, flow_folded) = (split_both && context_folded, split_both && flow_folded);
     ColumnFrame {
         context_shown,
-        show_flow: show_flow && flow_rail.is_none(),
+        show_flow: show_flow && !flow_folded,
         split: split_both,
-        time: time.filter(|_| context_rail.is_none()),
+        time: time.filter(|_| !context_folded),
         divider,
         flow,
-        context_rail,
-        flow_rail,
+        context_folded,
+        flow_folded,
     }
 }

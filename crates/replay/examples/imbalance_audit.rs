@@ -19,6 +19,7 @@
 //!
 //! `--hourly` breaks the statistics down by session hour: a rule that averages
 //! out over a day can still be unusable inside the window on screen.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::{BarBuilder, ImbalanceBarBuilder, ImbalanceUnit, Side, Trade};
 use quantick_replay::ParseOptions;

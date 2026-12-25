@@ -9,25 +9,24 @@ use super::LedgerScope;
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_paper::report::ledger_rows::{LedgerPage, RowNest, ledger_rows, nesting, saved_items};
-use quantick_paper::report::ledger_state::LedgerEdit;
+use quantick_paper::report::ledger_state::{LedgerEdit, PositionRef};
 use quantick_paper::report::readout::LedgerScopeTotals;
-use quantick_paper::report::sessions::{JournaledTrade, SessionKey, TradeRef, live_keys};
-use quantick_ui_model::paper_report::{Intent, LedgerIntent, RowInput};
+use quantick_paper::report::sessions::{SessionKey, TradeRef, live_keys};
+use quantick_ui_model::paper_report::{Intent, LedgerIntent, Picks, RowInput, RowPick};
 
 use super::rows::{
-    GroupView, Item, LedgerRow, TradeMeta, draw_day_header, draw_group_header, draw_ledger_row,
-    draw_more_row, draw_open_row, framed,
+    Exit, GroupView, Item, LedgerRow, TradeMeta, draw_day_header, draw_exit_row, draw_group_header,
+    draw_ledger_row, draw_more_row, draw_open_row, framed,
 };
 use super::sessions::{draw_hidden_live, draw_inline, draw_session_head, report_buttons};
 use super::{
-    LEDGER_ROW_HEIGHT_PX, LEDGER_SCOPE_COMBO_PX, LedgerAction, LedgerTotals, Paint, ReportEnv,
-    TOTALS_STRIP_PX,
+    LEDGER_ROW_HEIGHT_PX, LEDGER_SCOPE_COMBO_PX, LedgerTotals, Paint, ReportEnv, TOTALS_STRIP_PX,
 };
 use crate::paper_chrome::{caption, financial_text_on, points_color_on};
 use crate::theme;
-use crate::timezone::TzOffset;
 use quantick_appearance::panel_chrome::FOOTER;
 use quantick_appearance::paper::{CARD_GAP_PX, ledger_frame};
+use quantick_engine::civil::TzOffset;
 use quantick_paper::report::scope::ReportRequest;
 
 impl Paint<'_, '_> {
@@ -48,15 +47,19 @@ impl Paint<'_, '_> {
 
         crate::panel_chrome::filter_bar(ui, |ui| {
             self.draw_scope_row(ui, env);
-            self.draw_filter_row(ui, tz);
+            self.draw_source_row(ui);
+            let summary = self.sessions().view.filter.summary();
+            egui::CollapsingHeader::new(egui::RichText::new(summary).small())
+                .id_salt("paper_ledger_filters")
+                .show(ui, |ui| self.draw_filter_row(ui, tz));
         });
         if let Some(receipt) = self.project_ledger(env.live_closes(), tz, env.pnl) {
             self.update(Intent::InstallLedger(receipt));
         }
         ui.horizontal(|ui| {
-            ui.label(caption(&palette, "TRADE"));
+            ui.label(caption(&palette, self.ledger_caption()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(caption(&palette, "P&L"));
+                self.draw_unit_menu(ui, env);
             });
         });
         ui.separator();
@@ -96,11 +99,7 @@ impl Paint<'_, '_> {
             cache,
             tz,
         );
-        let pnl = env.pnl.of(env.symbol);
-        let live: Vec<Item<'_>> = live
-            .into_iter()
-            .map(|live| Item::live(live, env.symbol, pnl))
-            .collect();
+        let live = Item::live_all(live, env.symbol, env.pnl.of(env.symbol));
         // Only the revealed pages are turned into rows; the rest stay
         // loaded and counted, which is what the control below them says.
         let page = LedgerPage::of(cut.kept.len(), self.ledger_pages());
@@ -111,6 +110,7 @@ impl Paint<'_, '_> {
         let view = GroupView {
             collapsed_days: self.collapsed_days(),
             collapsed_sessions: &self.sessions().view.folded,
+            expanded: &self.sessions().view.expanded,
             focused: self.sessions().focused.as_ref(),
             editing: self.sessions().edit.as_ref().map(LedgerEdit::session),
             labels: &cut.labels,
@@ -126,22 +126,19 @@ impl Paint<'_, '_> {
             &view,
         );
 
-        let scope = if self.sessions().view.filter.is_default() {
-            let own = env.session_trades;
-            LedgerScopeTotals::Whole {
-                symbol: env.symbol,
-                own,
-            }
-        } else {
-            let live = live.iter().map(|item| (item.meta.pnl, item.trade));
-            LedgerScopeTotals::Cut {
-                kept: &cut.kept,
-                live: live.collect(),
-            }
-        };
+        let scope = LedgerScopeTotals::over(
+            !self.sessions().view.filter.is_default(),
+            env.symbol,
+            env.session_trades,
+            env.session_trade_at,
+            &cut.kept,
+            &live,
+        );
         let rows_in = cache.map(|cache| cache.rows.as_slice());
         let totals = (self.saved_totals().clone()).in_scope(env.pnl, rows_in, scope);
         let shown = live.len() + cut.kept.len();
+        // Positions, as the rows count them.
+        let all = live.len() + hidden_live + cut.saved;
         let rows_listed = live.len() + saved.len();
         let list_height = (ui.available_height() - palette.layout(TOTALS_STRIP_PX) * 3.0)
             .max(palette.layout(LEDGER_ROW_HEIGHT_PX));
@@ -152,7 +149,9 @@ impl Paint<'_, '_> {
                     .small(),
             );
         }
-        let target = self.sessions().tag_target(self.live_pick(env), cache);
+        let target = self
+            .sessions()
+            .tag_target(self.live_pick(env.session_trade_at), cache);
         let delete_key = self.sessions().key_press(false, &live_keys, cache);
         // Small native input buffers; authoritative edit and focus request remain in the model.
         let mut edit = self.sessions().edit.clone();
@@ -162,6 +161,7 @@ impl Paint<'_, '_> {
             rows: &rows,
             selected: self.selected_trade(),
             selected_saved: self.sessions().selected_saved.as_ref(),
+            expanded: &self.sessions().view.expanded,
             chart: env.symbol,
             tz,
             deletes: delete_key.is_some(),
@@ -187,11 +187,38 @@ impl Paint<'_, '_> {
 
         ui.separator();
         self.draw_tag_strip(ui, target, focus_tags);
-        self.draw_filter_status(ui, shown, env.session_trades.len() + saved_len);
+        self.draw_filter_status(ui, shown, all);
         crate::panel_chrome::panel_footer(ui, |ui| {
             draw_totals_strip(ui, env.pnl.worded(&totals.net), &totals, page, rows_listed);
         });
         self.draw_ledger_disclosure(ui);
+    }
+
+    /// The result column's heading, which is also the unit its figures read
+    /// in: a small menu (`session.pnl_display.set`).
+    fn draw_unit_menu(&mut self, ui: &mut egui::Ui, env: &ReportEnv<'_>) {
+        let (current, label, modes) = env
+            .pnl
+            .heading(env.symbol, self.ledger_scope().named(env.symbol));
+        let heading = egui::RichText::new(format!("{label} {}", icons::CARET_DOWN)).small();
+        let mut picked = None;
+        ui.menu_button(heading, |ui| {
+            for (primary, label) in &modes {
+                if ui
+                    .selectable_label(*primary == current, label)
+                    .on_hover_text(primary.explain())
+                    .clicked()
+                {
+                    picked = (*primary != current).then_some(*primary);
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .on_hover_text(current.explain());
+        if let Some(primary) = picked {
+            self.update(Intent::PnlPrimary(primary));
+        }
     }
 
     /// The row list's layout identity: anything that moves a row changes it.
@@ -216,13 +243,6 @@ impl Paint<'_, '_> {
                     .map(|edit| (std::mem::discriminant(edit), edit.session()))
             ),
         ))
-    }
-
-    /// The selected live trade's journal entry — `Some(None)` for one no
-    /// file holds — or `None` when no live trade is selected.
-    fn live_pick<'e>(&self, env: &ReportEnv<'e>) -> Option<Option<&'e JournaledTrade>> {
-        let index = self.selected_trade()?;
-        Some(env.session_trade_at.get(index).and_then(Option::as_ref))
     }
 
     /// Scope row: which instrument's saved history the ledger lists, the
@@ -299,12 +319,7 @@ impl Paint<'_, '_> {
     fn draw_empty_state(&mut self, ui: &mut egui::Ui, env: &ReportEnv<'_>) {
         let palette = theme::get(ui.ctx());
         ui.add_space(12.0);
-        let headline = match self.ledger_scope().folder(env.symbol) {
-            Some(symbol) if !symbol.is_empty() => {
-                format!("No trades for {symbol}.")
-            }
-            _ => "No trades in this view yet.".to_owned(),
-        };
+        let headline = self.ledger_headline(env.symbol);
         ui.label(egui::RichText::new(headline).color(palette.text_primary()));
         ui.label(
             egui::RichText::new(
@@ -339,6 +354,8 @@ struct RowList<'a, 'r> {
     rows: &'a [LedgerRow<'r>],
     selected: Option<usize>,
     selected_saved: Option<&'a (SessionKey, TradeRef)>,
+    /// Trades opened to their exits.
+    expanded: &'a std::collections::BTreeSet<PositionRef>,
     /// The chart's instrument: this session's rows are on it, and a row
     /// names its own only where it is another.
     chart: &'a str,
@@ -498,45 +515,52 @@ impl RowList<'_, '_> {
                 }
             }
             LedgerRow::HiddenLive(hidden) => draw_hidden_live(ui, *hidden),
-            LedgerRow::Session(trade_index, trade, meta) => {
-                let is_selected = self.selected == Some(*trade_index);
-                let response = draw_ledger_row(
-                    ui,
-                    trade,
-                    *meta,
-                    (self.chart, self.chart),
-                    is_selected,
-                    true,
-                    self.tz,
-                );
-                if response.navigate {
-                    presses.input.navigate =
-                        Some(LedgerAction::Navigate(trade.opened_ms, trade.closed_ms));
-                } else if response.clicked {
-                    presses.input.select = Some((!is_selected).then_some(*trade_index));
-                }
-                if let Some(row) = response.response {
-                    self.trade_menu(&row, *meta, presses, || TradePick::Live(*trade_index));
-                }
-            }
-            LedgerRow::Earlier(symbol, trade, meta) => {
-                let pick = meta.session.map(|key| (key.clone(), meta.trade_ref));
-                let is_selected = pick.is_some() && pick.as_ref() == self.selected_saved;
-                let on_chart = (*symbol, self.chart);
-                let response =
-                    draw_ledger_row(ui, trade, *meta, on_chart, is_selected, false, self.tz);
-                if response.clicked {
-                    presses.input.select_saved =
-                        Some(if is_selected { None } else { pick.clone() });
-                }
-                if let Some(row) = response.response {
-                    self.trade_menu(&row, *meta, presses, || TradePick::Saved(pick.clone()));
-                }
-            }
+            LedgerRow::Trade(item) => self.trade_row(ui, item, presses),
+            LedgerRow::Exit(item, exit) => self.exit_row(ui, item, exit, presses),
             LedgerRow::More(remaining) => {
                 presses.input.reveal_more |= draw_more_row(ui, *remaining);
             }
         }
+    }
+
+    fn picks(&self) -> Picks<'_> {
+        Picks {
+            selected: self.selected,
+            saved: self.selected_saved,
+            chart: self.chart,
+        }
+    }
+
+    fn trade_row(&mut self, ui: &mut egui::Ui, item: &Item<'_>, presses: &mut RowPresses) {
+        let is_selected = item.exits.iter().any(|exit| self.picks().holds(exit));
+        let expanded = item.exits.len() > 1 && self.expanded.contains(&item.position());
+        let response = draw_ledger_row(ui, item, self.chart, is_selected, expanded, self.tz);
+        let pick = item.pick();
+        if response.navigate {
+            presses.input.center_on(item);
+        } else if response.clicked {
+            presses.input.press_trade(item, expanded, self.picks());
+        }
+        if let Some(row) = response.response {
+            self.trade_menu(&row, pick.meta, &item.tags, presses, || RowPick::of(pick));
+        }
+    }
+
+    fn exit_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        item: &Item<'_>,
+        exit: &Exit<'_>,
+        presses: &mut RowPresses,
+    ) {
+        let is_selected = self.picks().holds(exit);
+        let row = draw_exit_row(ui, exit, is_selected, self.tz);
+        if row.clicked() {
+            presses.input.press_exit(item, exit, self.picks());
+        }
+        self.trade_menu(&row, exit.meta, exit.meta.tags, presses, || {
+            RowPick::of(exit)
+        });
     }
 
     /// A trade's context menu: its tag reports, and tag it. Rename and delete belong to the
@@ -545,31 +569,26 @@ impl RowList<'_, '_> {
         &self,
         row: &egui::Response,
         meta: TradeMeta<'_>,
+        tags: &[String],
         presses: &mut RowPresses,
-        pick: impl Fn() -> TradePick,
+        pick: impl Fn() -> RowPick,
     ) {
         let Some(session) = meta.session else {
             return;
         };
         crate::menus::context_menu(row, |ui| {
-            let tags = ReportRequest::tags(session, meta.tags);
+            let tags = ReportRequest::tags(session, tags);
             report_buttons(ui, tags, &mut presses.input.session);
             if ui.button("Tag…").clicked() {
                 match pick() {
-                    TradePick::Live(index) => presses.input.select = Some(Some(index)),
-                    TradePick::Saved(saved) => presses.input.select_saved = Some(saved),
+                    RowPick::Live(index) => presses.input.select = Some(Some(index)),
+                    RowPick::Saved(saved) => presses.input.select_saved = Some(saved),
                 }
                 presses.tag = true;
                 ui.close();
             }
         });
     }
-}
-
-/// Which trade a menu's Tag… selects.
-enum TradePick {
-    Live(usize),
-    Saved(Option<(SessionKey, TradeRef)>),
 }
 
 /// The strip under the list: trades and win rate over everything in scope

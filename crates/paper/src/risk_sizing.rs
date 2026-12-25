@@ -3,15 +3,19 @@
 //! The trader says what one trade may lose and the stop says where the loss ends;
 //! this turns the pair into a quantity, and says plainly when it cannot.
 //! [`quantick_trading::size_for_risk`] owns the arithmetic; whether an entry may
-//! be placed is the trader's lock, decided here. One wording: [`RiskState::sentence`].
+//! be placed is decided here, by the trading lock's mode ([`LockMode`]): the one
+//! switch that refuses or only warns. One wording: [`RiskState::sentence`].
 
 use std::collections::BTreeMap;
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{
     Bracket, Currency, InstrumentMoney, Money, MoneySource, SizeOutcome, SizeRefusal, size_for_risk,
 };
 use rust_decimal::Decimal;
+
+use crate::trading_lock::LockMode;
 
 /// How the risk per trade is expressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -61,8 +65,6 @@ pub struct RiskSettings {
     pub amount_currency: Option<Currency>,
     /// The percentage, when the basis is [`RiskBasis::PercentOfCapital`].
     pub percent: Decimal,
-    /// Refuse an entry whose risk exceeds the budget.
-    pub lock: bool,
 }
 
 impl Default for RiskSettings {
@@ -72,9 +74,19 @@ impl Default for RiskSettings {
             amount: Decimal::ZERO,
             amount_currency: None,
             percent: Decimal::ZERO,
-            lock: true,
         }
     }
+}
+
+/// The risk surface as the ticket draws it: copies of the account's, so the
+/// account changes only through its own edits (`apply_risk_draft`).
+pub struct RiskDraft {
+    pub symbol: String,
+    pub settings: RiskSettings,
+    pub capital: Capital,
+    pub book: InstrumentBook,
+    /// The catalog's money for the symbol, shown until the trader declares their own.
+    pub seeded: Option<InstrumentMoney>,
 }
 
 /// What the trader set, and for which instrument.
@@ -108,11 +120,9 @@ pub enum BudgetRefusal {
     /// Never converted: there is no exchange rate in this workspace.
     NoCapital(Currency),
     /// The fixed amount was entered in one currency and this instrument
-    /// trades in another; nothing here converts, so it is refused, never re-stamped.
-    AmountInAnotherCurrency {
-        amount: Currency,
-        instrument: Currency,
-    },
+    /// trades in another; nothing here converts, so it is refused, never
+    /// re-stamped, and with the lock on the entry is refused too.
+    AmountInAnotherCurrency { budget: Money, instrument: Currency },
 }
 
 /// The practice capital, one amount per currency.
@@ -228,7 +238,6 @@ pub fn settings_from_sidecar(
     amount: Option<&str>,
     amount_currency: Option<&str>,
     percent: Option<&str>,
-    lock: Option<bool>,
 ) -> RiskSettings {
     let decimal = |text: Option<&str>| {
         text.and_then(|text| Decimal::from_str_exact(text.trim()).ok())
@@ -239,9 +248,6 @@ pub fn settings_from_sidecar(
         amount: decimal(amount),
         amount_currency: amount_currency.and_then(Currency::new),
         percent: decimal(percent),
-        // The lock stands until the trader takes it down. A risk per trade
-        // that could be exceeded by default would not be one.
-        lock: lock.unwrap_or(true),
     }
 }
 
@@ -314,7 +320,7 @@ pub fn budget_for(
                 && entered != currency
             {
                 return Err(BudgetRefusal::AmountInAnotherCurrency {
-                    amount: entered.clone(),
+                    budget: Money::new(settings.amount, entered.clone()),
                     instrument: currency.clone(),
                 });
             }
@@ -404,9 +410,17 @@ impl RiskState {
         }
     }
 
-    /// Whether an entry in this state is refused, given the trader's lock.
-    pub fn blocks_entry(&self, lock: bool) -> bool {
-        lock && matches!(self, Self::OverBudget { .. })
+    /// Whether an entry in this state is refused under `mode`: over the
+    /// budget, or measured against a budget in another currency, which
+    /// nothing here converts and the lock must not let by unjudged. Warn
+    /// refuses nothing; the sentence still names the overage.
+    pub fn blocks_entry(&self, mode: LockMode) -> bool {
+        mode == LockMode::Refuse
+            && matches!(
+                self,
+                Self::OverBudget { .. }
+                    | Self::NoBudget(BudgetRefusal::AmountInAnotherCurrency { .. })
+            )
     }
 
     /// The line the trader reads, and the line an operator reads. One
@@ -433,13 +447,13 @@ impl RiskState {
                 ),
                 SizeOutcome::CappedAtMax => format!(
                     "{} is this instrument's largest size - {} at risk, inside your {}",
-                    number(*quantity),
+                    display_decimal(*quantity),
                     money(risk),
                     money(budget)
                 ),
                 SizeOutcome::RoundedDown | SizeOutcome::FlooredAboveBudget => format!(
                     "{} is the largest size inside your {} risk per trade - {} at risk",
-                    number(*quantity),
+                    display_decimal(*quantity),
                     money(budget),
                     money(risk)
                 ),
@@ -452,14 +466,16 @@ impl RiskState {
                 fits_within_points,
             } => {
                 let tighten = match fits_within_points {
-                    Some(points) => format!("Tighten the stop to {} pts, or ", number(*points)),
+                    Some(points) => {
+                        format!("Tighten the stop to {} pts, or ", display_decimal(*points))
+                    }
                     None => "Tighten the stop, or ".to_owned(),
                 };
                 if *at_minimum {
                     format!(
                         "the smallest size is {} and this stop risks {} - over your {} risk \
                          per trade. {tighten}raise the risk.",
-                        number(*quantity),
+                        display_decimal(*quantity),
                         money(risk),
                         money(budget)
                     )
@@ -468,7 +484,7 @@ impl RiskState {
                         "{} at this stop risks {} - over your {} risk per trade, because the \
                          ladder's rungs round past it. Reduce the size, tighten the stop, or \
                          raise the risk.",
-                        number(*quantity),
+                        display_decimal(*quantity),
                         money(risk),
                         money(budget)
                     )
@@ -485,11 +501,9 @@ impl BudgetRefusal {
             Self::NotSet => "set a risk per trade to size the entry from your stop".to_owned(),
             Self::AmountNotPositive => "set a risk per trade above zero".to_owned(),
             Self::PercentNotPositive => "set a risk percentage above zero".to_owned(),
-            Self::AmountInAnotherCurrency { amount, instrument } => format!(
-                "your risk per trade is {} and this instrument trades in {} - nothing here \
-                 converts between currencies. Set a risk in {} to size on it.",
-                amount.code(),
-                instrument.code(),
+            Self::AmountInAnotherCurrency { budget, instrument } => format!(
+                "{} - nothing here converts between currencies. Set a risk in {} to size on it.",
+                currency_mismatch(budget, instrument),
                 instrument.code()
             ),
             Self::NoCapital(currency) => format!(
@@ -649,14 +663,22 @@ fn exact(value: Decimal) -> String {
     crate::format::fmt_exact(value)
 }
 
-/// A decimal as a trader reads it in a sentence: at most two places.
-fn number(value: Decimal) -> String {
-    crate::format::fmt_decimal(value)
+/// The clause every currency-mismatch sentence opens with, naming both.
+pub(crate) fn currency_mismatch(budget: &Money, instrument: &Currency) -> String {
+    format!(
+        "risk budget is {}; this instrument trades in {}",
+        money(budget),
+        instrument.code()
+    )
 }
 
 /// An amount with its currency, in the order a trader reads it.
 fn money(value: &Money) -> String {
-    format!("{} {}", number(value.amount), value.currency.code())
+    format!(
+        "{} {}",
+        display_decimal(value.amount),
+        value.currency.code()
+    )
 }
 
 /// What a launch hook asked for: a risk per trade, and optionally the money
@@ -678,21 +700,14 @@ pub struct RiskHook {
 /// - `100:0.20:1:BRL` — the same, with this symbol's point value, size step
 ///   and currency, so a derived size is on screen with no clicks.
 /// - `2%@10000:0.20:1:BRL` — a percentage of a declared capital instead.
-/// - a trailing `:unlocked` takes the lock down, which is the only way a
-///   capture reaches "over budget and still placeable".
+///
+/// "Over budget and still placeable" is the trading lock's warn mode, set in
+/// its rules file, never here.
 ///
 /// The money triple is all-or-nothing and its currency is required: there is no
 /// default currency to fall back on.
 pub fn parse_hook(spec: &str) -> Option<RiskHook> {
-    let mut fields: Vec<&str> = spec.split(':').map(str::trim).collect();
-    let mut lock = true;
-    if fields
-        .last()
-        .is_some_and(|last| last.eq_ignore_ascii_case("unlocked"))
-    {
-        lock = false;
-        fields.pop();
-    }
+    let fields: Vec<&str> = spec.split(':').map(str::trim).collect();
     let (risk, money_fields) = fields.split_first()?;
     let mut capital = Capital::new();
     let settings = if let Some((percent, rest)) = risk.split_once('%') {
@@ -707,7 +722,6 @@ pub fn parse_hook(spec: &str) -> Option<RiskHook> {
             amount: Decimal::ZERO,
             amount_currency: None,
             percent,
-            lock,
         }
     } else {
         let amount = Decimal::from_str_exact(risk).ok()?;
@@ -719,7 +733,6 @@ pub fn parse_hook(spec: &str) -> Option<RiskHook> {
             amount,
             amount_currency: None,
             percent: Decimal::ZERO,
-            lock,
         }
     };
     let money = match money_fields {
@@ -771,8 +784,7 @@ pub struct HookRejected {
 impl HookRejected {
     /// What the hook accepts, for the line that reports the refusal.
     pub const GRAMMAR: &'static str = "QUANTICK_PAPER_RISK wants `<amount>` or \
-         `<percent>%@<capital>`, optionally `:<point value>:<size step>:<currency>` \
-         and `:unlocked`";
+         `<percent>%@<capital>`, optionally `:<point value>:<size step>:<currency>`";
 }
 
 #[cfg(test)]

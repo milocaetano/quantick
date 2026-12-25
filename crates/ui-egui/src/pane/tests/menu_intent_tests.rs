@@ -2,13 +2,15 @@
 //! app-only hosts an applied intent reaches. What each intent writes is the
 //! owner's (`quantick_ui_model::pane_menu_apply`) to test.
 
+use crate::event_test_support::pointer_button;
+use crate::event_test_support::press_at;
 use std::cell::RefCell;
 
 use quantick_orderflow::LaneWindow;
 
 use super::*;
-use crate::drawings::DrawingId;
 use crate::pane::menus::{PaneMenuHosts, PaneMenuIntent};
+use quantick_drawings::DrawingId;
 
 thread_local! {
     /// The tab strategies the pane under test arms into; every
@@ -78,12 +80,7 @@ fn click_entry(pane: &mut ChartPane, ctx: &egui::Context, label: &str) -> Vec<Pa
         .1
         .egui()
         .center();
-    let button = |pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
+    let button = |pressed| pointer_button(pos, pressed);
     menu_frame(
         pane,
         ctx,
@@ -91,8 +88,8 @@ fn click_entry(pane: &mut ChartPane, ctx: &egui::Context, label: &str) -> Vec<Pa
     )
 }
 
-fn tool(id: &str) -> drawings::DrawingTool {
-    drawings::DRAWING_TOOLS
+fn tool(id: &str) -> quantick_drawings::DrawingTool {
+    quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == id)
         .unwrap_or_else(|| panic!("the {id} tool is registered"))
@@ -140,7 +137,7 @@ fn arm_strategy(pane: &mut ChartPane, drawing: DrawingId) {
             )),
         ),
         alarm: None,
-        cue: crate::audio::Cue::default(),
+        cue: quantick_strategy::sound::Cue::default(),
         mark: crate::strategy_anchors::AlarmMark::Quiet,
     };
     with_strategies(|strategies| strategies.pane_mut(pane.id).anchors.arm(instance));
@@ -252,6 +249,7 @@ fn a_drawing_deleted_under_the_open_menu_drops_its_section_and_name() {
     assert_eq!(
         left,
         [
+            "Show trades",
             "configure footprint",
             "configure L2",
             "configure bubbles",
@@ -298,12 +296,7 @@ fn an_unchanged_rename_blur_records_nothing() {
     // name asks for no rename, so no undo step is recorded.
     let _ = click_entry(&mut pane, &ctx, "Rename");
     let away = egui::pos2(390.0, 690.0);
-    let button = |pressed| egui::Event::PointerButton {
-        pos: away,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
+    let button = |pressed| pointer_button(away, pressed);
     let blur = menu_frame(
         &mut pane,
         &ctx,
@@ -411,17 +404,6 @@ fn shared_model_selection_tracks_copy_reorder_remove_and_undo_by_identity() {
     assert_eq!(pane.model.selection.get(), None);
 }
 
-fn pointer_events(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-    vec![
-        egui::Event::PointerMoved(pos),
-        egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::default(),
-        },
-    ]
-}
 fn traced(pane: &ChartPane, label: &str) -> egui::Pos2 {
     pane.context_menu
         .menu_rects
@@ -475,8 +457,8 @@ fn native_tape_menu_real_widgets_emit_layer_preset_and_custom_duration_intents()
         .1
         .egui()
         .center();
-    let _ = menu_frame(&mut pane, &ctx, pointer_events(pos, true));
-    let intents = menu_frame(&mut pane, &ctx, pointer_events(pos, false));
+    let _ = menu_frame(&mut pane, &ctx, press_at(pos, true));
+    let intents = menu_frame(&mut pane, &ctx, press_at(pos, false));
     assert!(intents.iter().any(
         |i| matches!(i, PaneMenuIntent::SetLayerVisible { layer: l, visible: false } if *l == layer)
     ));
@@ -484,8 +466,8 @@ fn native_tape_menu_real_widgets_emit_layer_preset_and_custom_duration_intents()
     let _ = click_entry(&mut pane, &ctx, "Tape window menu");
     let _ = menu_frame(&mut pane, &ctx, vec![]);
     let preset = traced(&pane, "Tape window"); // first option follows the bars
-    let _ = menu_frame(&mut pane, &ctx, pointer_events(preset, true));
-    let intents = menu_frame(&mut pane, &ctx, pointer_events(preset, false));
+    let _ = menu_frame(&mut pane, &ctx, press_at(preset, true));
+    let intents = menu_frame(&mut pane, &ctx, press_at(preset, false));
     assert_eq!(
         intents,
         vec![PaneMenuIntent::SetLaneWindow(LaneWindow::default())]
@@ -507,8 +489,8 @@ fn native_tape_menu_real_widgets_emit_layer_preset_and_custom_duration_intents()
         .1
         .egui()
         .center();
-    let _ = menu_frame(&mut pane, &ctx, pointer_events(preset, true));
-    let intents = menu_frame(&mut pane, &ctx, pointer_events(preset, false));
+    let _ = menu_frame(&mut pane, &ctx, press_at(preset, true));
+    let intents = menu_frame(&mut pane, &ctx, press_at(preset, false));
     assert_eq!(
         intents,
         vec![PaneMenuIntent::SetLaneWindow(LaneWindow::Fixed {
@@ -519,7 +501,7 @@ fn native_tape_menu_real_widgets_emit_layer_preset_and_custom_duration_intents()
     let _ = click_entry(&mut pane, &ctx, "Tape window menu");
     let _ = menu_frame(&mut pane, &ctx, vec![]);
     let custom = traced(&pane, "Custom duration");
-    let _ = menu_frame(&mut pane, &ctx, pointer_events(custom, true));
+    let _ = menu_frame(&mut pane, &ctx, press_at(custom, true));
     let intents = menu_frame(
         &mut pane,
         &ctx,
@@ -532,7 +514,7 @@ fn native_tape_menu_real_widgets_emit_layer_preset_and_custom_duration_intents()
     let _ = menu_frame(
         &mut pane,
         &ctx,
-        pointer_events(custom + egui::vec2(7.0, 0.0), false),
+        press_at(custom + egui::vec2(7.0, 0.0), false),
     );
     assert!(
         matches!(pane.orderflow.as_ref().unwrap().live_lane_window(), LaneWindow::Fixed { ms } if ms > 15_000)

@@ -23,6 +23,7 @@
 //! reads a clock.
 use crate::arrangement_document::{LAYOUT_UNRECORDED, SavedTab};
 use crate::indicator_document::SavedIndicator;
+use crate::invariant::Invariant;
 use crate::layout_document::{LayoutBook, LayoutId};
 use crate::market_settings::DrawingKey;
 use crate::workspace_colour::{self, ColourOutcome, ColourTaken, Colours, WorkspaceColour};
@@ -53,8 +54,9 @@ pub const DEFAULT_WORKSPACE: &str = "Default";
 pub const MAX_WORKSPACE_NAME: usize = 32;
 /// Bumped on breaking format changes; unknown versions are refused whole.
 /// Version 3 writes each recipe's panes as one `panes` list, which a build
-/// reading 2 would drop.
-pub const FORMAT_VERSION: u32 = 3;
+/// reading 2 would drop; version 4 keeps each pane's settings under
+/// `settings`, which a build reading 3 would drop.
+pub const FORMAT_VERSION: u32 = 4;
 
 /// Why a workspace call was refused. `code` is stable and `Display` is the
 /// sentence shown under the field.
@@ -491,7 +493,7 @@ where
 pub fn parse_book(text: &str) -> Result<WorkspaceBook, BookParseError> {
     let mut book: WorkspaceBook =
         toml::from_str(text).map_err(|error| BookParseError::Malformed(error.to_string()))?;
-    if !matches!(book.version, 1 | 2 | FORMAT_VERSION) {
+    if !matches!(book.version, 1..=3 | FORMAT_VERSION) {
         return Err(BookParseError::Version(book.version));
     }
     book.version = FORMAT_VERSION;
@@ -734,6 +736,16 @@ impl WorkspaceBook {
         })
     }
 
+    /// The workspace `tab` is on, `Default` for a tab the book never saw,
+    /// and whether it holds edits.
+    #[must_use]
+    pub fn state_of(&self, tab: u64) -> (&str, bool) {
+        self.tab_state(tab)
+            .map_or((DEFAULT_WORKSPACE, false), |state| {
+                (state.workspace, state.modified)
+            })
+    }
+
     /// The frame's reading of a tab: the drawing sets its panes hold, and how
     /// many of their drawings wait for Save.
     pub fn note_drawings(&mut self, tab: u64, keys: Vec<DrawingKey>, held: usize) {
@@ -918,7 +930,7 @@ impl WorkspaceBook {
         let Some(copy) = self.saved_copy(tab) else {
             return false;
         };
-        let state = self.tabs.get_mut(&tab).expect("saved_copy found it");
+        let state = self.tabs.get_mut(&tab).invariant("saved_copy found it");
         let changed = state.copy != copy;
         state.copy = copy;
         changed
@@ -1000,31 +1012,21 @@ impl WorkspaceBook {
         })
     }
 
-    /// [`WorkspaceRecipe::drop_default_switches`] on every saved recipe.
-    pub fn drop_default_switches(&mut self, is_default: impl Fn(&str, usize, bool) -> bool) {
+    /// [`WorkspaceRecipe::drop_default_settings`] on every saved recipe.
+    pub fn drop_default_settings(
+        &mut self,
+        is_default: impl Fn(&str, usize, &toml::Value) -> bool,
+    ) {
         for recipe in self.recipes.values_mut() {
-            recipe.drop_default_switches(&is_default);
+            recipe.drop_default_settings(&is_default);
         }
     }
 
-    /// What the tab's copy changed since its workspace was saved, in the
-    /// close prompt's words, its drawings aside: what a switch drops.
-    #[must_use]
-    pub fn layout_changes(&self, tab: u64) -> Vec<String> {
-        let Some(state) = self.tabs.get(&tab) else {
-            return Vec::new();
-        };
-        (self
-            .baseline(state)
-            .filter(|_| self.is_modified(tab, state)))
-        .map(|base| {
-            let mut shown = bar_rules::read(state, base, &state.copy);
-            if self.held_capture(tab) {
-                shown.take_inherited_bars(&state.copy);
-            }
-            shown.changes_from(base)
-        })
-        .unwrap_or_default()
+    /// [`WorkspaceRecipe::rename_scripts`] on every saved recipe.
+    pub fn rename_scripts(&mut self, current: impl Fn(&str) -> &str) {
+        for recipe in self.recipes.values_mut() {
+            recipe.rename_scripts(&current);
+        }
     }
 
     /// The arrangement the tab holds now.
@@ -1132,7 +1134,7 @@ impl WorkspaceBook {
         std::iter::once(base.clone())
             .chain((2_u32..).map(|n| format!("{base} {n}")))
             .find(|candidate| self.taken(candidate).is_none())
-            .expect("the naturals are not exhausted")
+            .invariant("the naturals are not exhausted")
     }
 
     /// What the tab shows now, as the window reads it after an edit. Answers
@@ -1391,7 +1393,7 @@ impl WorkspaceBook {
     fn default_recipe(&self) -> &WorkspaceRecipe {
         self.recipes
             .get(DEFAULT_WORKSPACE)
-            .expect("parse and the constructor keep Default in the book")
+            .invariant("parse and the constructor keep Default in the book")
     }
 }
 
@@ -1424,14 +1426,13 @@ fn indicators_of(layouts: &LayoutBook, id: Option<u64>) -> Vec<SavedIndicator> {
 /// The recipe a saved tab amounts to: the canvas it carries, and copies of the
 /// indicators its panes' layout ids point at. The caller adds what the window
 /// keeps elsewhere: each pane's layer switches, in [`WorkspaceRecipe::panes`]
-/// order, and the footprint style; each pane's switches it puts on the
-/// result ([`WorkspaceRecipe::set_switch`]).
+/// order; each pane's settings it puts on the result
+/// ([`WorkspaceRecipe::set_setting`]).
 #[must_use]
 pub fn capture_recipe(
     tab: &SavedTab,
     layouts: &LayoutBook,
     layers: &[BTreeMap<String, bool>],
-    footprint_style: Option<String>,
 ) -> WorkspaceRecipe {
     let context_bars = if tab.context_bars.is_empty() {
         tab.time_bars.iter().cloned().collect()
@@ -1466,7 +1467,6 @@ pub fn capture_recipe(
                 ..PaneRecipe::default()
             })
             .collect(),
-        footprint_style,
         reset_presentation: false,
         candle_styles: (!tab.candle_styles.is_empty()).then(|| tab.candle_styles.clone()),
         legacy_context_bars: Vec::new(),

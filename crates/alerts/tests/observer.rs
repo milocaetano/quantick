@@ -1,41 +1,7 @@
 use quantick_alerts::*;
-use std::{
-    alloc::{GlobalAlloc, Layout, System},
-    cell::Cell,
-};
-thread_local! {
-    static TRACK: Cell<bool> = const { Cell::new(false) };
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-}
-struct Counter;
-fn note() {
-    TRACK.with(|track| {
-        if track.get() {
-            ALLOCATIONS.with(|n| n.set(n.get() + 1));
-        }
-    });
-}
-// Test-only GlobalAlloc wrapper to count allocations during budget tests.
-#[allow(unsafe_code)]
-// SAFETY: every operation delegates the exact pointer/layout contract to System.
-unsafe impl GlobalAlloc for Counter {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        note();
-        // SAFETY: the caller supplied a valid allocation layout.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: the caller supplies the pointer and original layout.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-        note();
-        // SAFETY: the caller supplies a live allocation and valid new size.
-        unsafe { System.realloc(ptr, layout, size) }
-    }
-}
+use quantick_engine::work_meter;
 #[global_allocator]
-static ALLOCATOR: Counter = Counter;
+static ALLOCATOR: work_meter::Counting = work_meter::Counting;
 
 use quantick_alerts::observer::{Drawing, Observation, Observer, Pane, Source, SourceKey};
 
@@ -413,8 +379,7 @@ fn cached_no_fire_observations_allocate_nothing_and_do_not_visit_drawings() {
     );
     assert_eq!(book.views().unwrap()[0].status, AlertStatus::Monitoring);
     let mut visits = 0;
-    ALLOCATIONS.with(|n| n.set(0));
-    TRACK.with(|t| t.set(true));
+    let before = work_meter::tally();
     for slot in 1..1000 {
         observer.begin();
         source(&mut observer, 0);
@@ -433,8 +398,8 @@ fn cached_no_fire_observations_allocate_nothing_and_do_not_visit_drawings() {
         );
         observer.end(&mut book, 1, 1);
     }
-    TRACK.with(|t| t.set(false));
-    assert_eq!(ALLOCATIONS.with(Cell::get), 0);
+    let heap = work_meter::tally().since(before);
+    assert_eq!(heap.allocs + heap.reallocs, 0);
     assert_eq!(visits, 0);
     assert!(out.is_empty());
 }
@@ -800,15 +765,14 @@ fn drawing_attachment_count_tracks_exact_identity_without_allocating() {
     let mut other = target.clone();
     other.incarnation = "replacement".into();
     assert_eq!(book.drawing_alert_count(&other), 0);
-    ALLOCATIONS.with(|count| count.set(0));
-    TRACK.with(|track| track.set(true));
+    let before = work_meter::tally();
     let count = book.drawing_alert_count(&target);
-    TRACK.with(|track| track.set(false));
+    let heap = work_meter::tally().since(before);
     assert_eq!(
         count, 1,
         "one definition with two matching predicates counts once"
     );
-    assert_eq!(ALLOCATIONS.with(Cell::get), 0);
+    assert_eq!(heap.allocs + heap.reallocs, 0);
     book.command(
         AlertCommand::Delete {
             id: created.id.unwrap(),

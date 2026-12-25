@@ -2,7 +2,7 @@
 // the additive swatches, the inline custom picker and the fill slider must
 // change the object without the popover closing under the pointer.
 
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use crate::drawings::StyleColor32;
 
@@ -13,7 +13,7 @@ use crate::drawings::StyleColor32;
 /// above the rectangle to below it: a slot read before it lands is where
 /// the bar no longer is, and the click dismisses the bar instead.
 fn rectangle_with_open_palette() -> AppHarness {
-    let (app, _commands) = app_with_history(200);
+    let (app, _commands) = bare_app_with_history(200);
     let mut h = pinned_harness(app, TEST_WINDOW);
     settled_frame(&mut h);
     h.state_mut()
@@ -40,7 +40,7 @@ fn rectangle_with_open_palette() -> AppHarness {
     h
 }
 
-fn rectangle_style(app: &QuantickApp) -> drawings::DrawingStyle {
+fn rectangle_style(app: &QuantickApp) -> quantick_drawings::DrawingStyle {
     app.active_tab().flow_pane.drawings.items()[0].style
 }
 

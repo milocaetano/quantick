@@ -99,7 +99,7 @@ fn parse_window_size(raw: &str) -> Option<[f32; 2]> {
         .then_some([width, height])
 }
 
-crate::hooks::declare_hooks!["QUANTICK_WINDOW_SIZE", "QUANTICK_WINDOW_MAXIMIZED"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_WINDOW_SIZE", "QUANTICK_WINDOW_MAXIMIZED"];
 
 #[cfg(test)]
 mod window_hook_tests;

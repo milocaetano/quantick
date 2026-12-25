@@ -186,12 +186,7 @@ fn timed_context<'a>(
     style: &'a OrderflowRenderStyle,
     memory: &'a RefCell<TapeDotMemory>,
 ) -> RenderContext<'a> {
-    let edge = LiveEdge {
-        now_ms: 5_000,
-        window_ms: 30_000,
-        reference_ms: 30_000,
-        on_newest_bar: true,
-    };
+    let edge = LiveEdge::new(5_000, 30_000);
     RenderContext::new(projection, layout, style)
         .with_tape_time(edge, 100)
         .with_tape_price_range((90.0, 170.0))
@@ -323,12 +318,7 @@ fn a_tape_path_clips_an_offscreen_excursion_without_reconnecting_visible_dots() 
                 let layout = ProjectedLayout::new(chart, &viewport, 0, 0, 1, chart.width())
                     .with_inverted(inverted);
                 let memory = RefCell::new(TapeDotMemory::default());
-                let edge = LiveEdge {
-                    now_ms: 3_000,
-                    window_ms: 3_000,
-                    reference_ms: 3_000,
-                    on_newest_bar: true,
-                };
+                let edge = LiveEdge::new(3_000, 3_000);
                 let context = RenderContext::new(&projection, layout, &style)
                     .with_tape_price_range((100.0, 120.0))
                     .with_tape_time(edge, 100);
@@ -376,4 +366,28 @@ fn a_tape_path_clips_an_offscreen_excursion_without_reconnecting_visible_dots() 
             }
         }
     }
+}
+
+/// Without a native tape the bubbles are the frame's own marks: placed on
+/// prices `100..200` and painted on an axis of `125..225`, one at `150`
+/// lands where the book's `150` row is painted now, not where it was built.
+#[test]
+fn a_stale_frames_own_bubble_moves_with_its_book_onto_the_axis() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(800.0, 400.0), &viewport, 2, 0, 2, 0.0);
+    let style = OrderflowRenderStyle {
+        bubbles: cheap_dots(4.0, 4.0),
+        ..OrderflowRenderStyle::default()
+    };
+    let mut projection = single_print(0.25, false);
+    projection.price_window =
+        quantick_orderflow::projection::PriceWindow::new(Decimal::from(100), Decimal::from(200));
+    let painted = |axis: (f64, f64)| {
+        let context = RenderContext::new(&projection, layout, &style).with_tape_price_range(axis);
+        circles(&shapes(&context))[0].0[1]
+    };
+    // `150` goes from half to three quarters down the 400 px axis; the
+    // side's offset is the same on both.
+    let moved = painted((125.0, 225.0)) - painted((100.0, 200.0));
+    assert!((moved - 100.0).abs() < 1e-3, "moved with the axis: {moved}");
 }

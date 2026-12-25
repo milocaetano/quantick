@@ -488,3 +488,41 @@ asset = "BTC"
     );
     assert!(!settings.set_bar_progress(&key("binance", "BTCUSDT"), false));
 }
+
+/// A chart opened under a layout owns its marks by that scope. It neither
+/// claims a legacy slot (written before scopes existed) nor disturbs one when
+/// it writes: every unowned slot is still in the file, as it was.
+#[test]
+fn a_scoped_edit_leaves_the_unowned_legacy_slots_as_they_were() {
+    let mut settings = absorbed();
+    let held = |settings: &MarketSettings| -> Vec<_> {
+        let keys: Vec<_> = settings.keys().filter(|key| key.scope.is_none()).collect();
+        keys.into_iter()
+            .map(|key| (settings.drawings(&key).to_vec(), key))
+            .collect()
+    };
+    let legacy = held(&settings);
+    assert!(
+        legacy
+            .iter()
+            .any(|(_, key)| key.role == PaneRole::ContextSlot(2)),
+        "the fixture leaves a slot nobody has opened"
+    );
+    let scope = DrawingScope {
+        workspace: 1,
+        layout: crate::layout_document::LayoutId(1),
+    };
+    let scoped = key("metatrader-b3", context("time:1m")).in_scope(scope);
+    assert!(
+        !settings.claim_for(&scoped, 2),
+        "a scoped chart claims none"
+    );
+    settings.replace(&scoped, vec![level(Some(1), 300.0)], known);
+    assert_eq!(settings.drawings(&scoped).len(), 1);
+    assert_eq!(held(&settings), legacy, "the legacy slots are untouched");
+    assert!(
+        to_text(&settings)
+            .unwrap()
+            .contains("role = \"context-slot:2\"")
+    );
+}

@@ -1,7 +1,6 @@
 //! The asks a frame settles after every surface has drawn.
 use crate::HostEffect;
 use crate::alerts::Request as AlertRequest;
-use crate::bar_switch::BarSwitchRequest;
 use crate::chart_settings::{FootprintChange, Persistence};
 use crate::chrome_toolbar::ToolbarAction;
 use crate::indicator_picker::{ActiveAction, Effect as PickerEffect};
@@ -9,6 +8,7 @@ use crate::script_editor::Effect as EditorEffect;
 use crate::strategy_popup::ArmRequest;
 use quantick_alerts::sound::Cue;
 use quantick_chart::style::{CandlePreset, ChartStyle};
+use quantick_control_wire::script_editor::EditorOperation;
 use quantick_stores::indicator_picker::Choice;
 use quantick_stores::script_library::ScriptEditorAction;
 use quantick_workspace::market_list::PaletteIntent;
@@ -16,14 +16,12 @@ use quantick_workspace::market_list::PaletteIntent;
 /// Every ask the frame's surfaces made, however many surfaces asked.
 ///
 /// A value two surfaces cannot both be right about goes to the first asker in
-/// draw order. Undo is a flag: each Undo pops a drawing, so several asks in
+/// draw order. Undo goes to the first asker's panes: each Undo pops a drawing, so several asks in
 /// one frame still undo once. Action lists, calls and persistence keep draw order.
 #[derive(Debug, Default, PartialEq)]
 pub struct LateEffects {
-    pub strategy_describe: Option<crate::strategy_describe::Effects>,
     pub market: Option<PaletteIntent>,
-    pub undo_drawing: bool,
-    pub bar_switch: Option<BarSwitchRequest>,
+    pub undo_drawing: crate::toast::Panes,
     pub alerts: Option<Box<AlertRequest>>,
     pub indicator_actions: Vec<ToolbarAction>,
     pub script_editor_actions: Vec<ScriptEditorAction>,
@@ -36,8 +34,10 @@ pub struct LateEffects {
     pub arm_strategy: Option<ArmRequest>,
     /// A sound was auditioned, by the alert editor or the arming dialog.
     pub test_alert: Option<Cue>,
-    /// Capability calls the trader's hand made, in the order made.
-    pub calls: Vec<crate::HandCall>,
+    /// Alert definition changes the trader's hand made, in the order made.
+    pub alert_invokes: Vec<quantick_control_wire::command::Invoke>,
+    /// Calls the trader's hand made, in the order made.
+    pub hand: Vec<quantick_control_wire::command::Invoke>,
 }
 
 /// Ask the host to record an appearance change.
@@ -63,14 +63,17 @@ impl LateEffects {
 
     fn take(&mut self, effect: HostEffect) {
         match effect {
-            HostEffect::StrategyDescribe(asked) => self.strategy_describe = Some(asked),
+            HostEffect::Hand(call) => self.hand.push(call),
             HostEffect::MarketPalette(asked) => self.market = self.market.take().or(asked),
-            HostEffect::Toast(toast) => self.undo_drawing |= toast.undo_drawing,
-            HostEffect::BarSwitch(asked) => self.bar_switch = self.bar_switch.take().or(asked),
+            HostEffect::Toast(toast) => {
+                if self.undo_drawing.is_empty() {
+                    self.undo_drawing = toast.undo_drawing;
+                }
+            }
             HostEffect::Alerts(alerts) => {
                 self.alerts = self.alerts.take().or(alerts.request);
                 self.test_alert = self.test_alert.take().or(alerts.preview);
-                self.calls.extend(alerts.call);
+                self.alert_invokes.extend(alerts.invoke);
             }
             HostEffect::StrategyPopup(popup) => {
                 self.arm_strategy = self.arm_strategy.take().or(popup.arm);
@@ -90,14 +93,12 @@ impl LateEffects {
             }
             HostEffect::ScriptEditor(edited) => {
                 for effect in edited {
-                    if let EditorEffect::Requests {
-                        actions,
-                        add_to_chart,
-                    } = effect
-                    {
-                        self.script_editor_actions.extend(actions);
-                        self.indicator_actions
-                            .extend(add_to_chart.map(ToolbarAction::AddScriptIndicator));
+                    match effect {
+                        EditorEffect::Requests { actions } => {
+                            self.script_editor_actions.extend(actions);
+                        }
+                        EditorEffect::Hand(calls) => self.hand.extend(calls),
+                        _ => {}
                     }
                 }
             }
@@ -114,7 +115,9 @@ impl LateEffects {
                 (self.indicator_actions).push(ToolbarAction::AddScriptIndicator(index));
             }
             PickerEffect::ViewSource(id) => {
-                (self.script_editor_actions).push(ScriptEditorAction::Open { id });
+                let open = EditorOperation::Open { id };
+                self.hand
+                    .push(quantick_control_wire::script_editor::by_hand(open));
             }
             PickerEffect::Active(slot, action) => self.indicator_actions.push(match action {
                 ActiveAction::ToggleHidden => ToolbarAction::ToggleIndicatorHidden(slot),

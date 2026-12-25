@@ -332,7 +332,7 @@ fn grant_revocation_expiration_and_transport_failure_abort_without_partial_image
     ] {
         for transport in [false, true] {
             let mut link = Fixture::new(CONTROL_EVIDENCE_CHUNK_BYTES * 5).link();
-            let error = ControlError::new(ErrorCode::new(code).unwrap(), "fixture refusal", false);
+            let error = ControlError::known(code, "fixture refusal", false);
             link.replies[2] = if transport {
                 Err(error)
             } else {
@@ -420,4 +420,25 @@ fn capture_forwards_optional_window_and_checks_the_image_source() {
         assert!(tools::call(&mut link, CAPTURE_CHART, input).is_err());
         assert!(link.calls.is_empty());
     }
+}
+
+#[test]
+fn the_adapters_own_refusals_keep_their_wire_shape() {
+    let shape = |error| serde_json::to_value::<ControlError>(error).unwrap();
+    assert_eq!(
+        shape(invalid("evidence response has invalid fields")),
+        json!({
+            "code": "control.invalid_request",
+            "message": "evidence response has invalid fields",
+            "retryable": false
+        })
+    );
+    assert_eq!(
+        shape(too_large()),
+        json!({
+            "code": "control.payload_too_large",
+            "message": "evidence exceeds the reviewed capture byte budget",
+            "retryable": false
+        })
+    );
 }

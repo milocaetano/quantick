@@ -3,15 +3,18 @@
 //! layout switch builds and a bar spec change re-cuts — and the panes as the
 //! session reads them and installs a prefix into.
 
-use quantick_drawings::DrawingId;
+use quantick_drawings::{DrawingEffect, DrawingId, DrawingIntent, DrawingTool, Drawings};
 use quantick_engine::DealSample;
-use std::borrow::BorrowMut;
+use quantick_workspace::arrangement::Arrangement;
+use std::borrow::{Borrow as _, BorrowMut};
 
 use super::{CanvasCollapseRestore, LegendFold, Tab};
 use crate::pane_core::PaneCore;
+use crate::pane_layers::FlowLayers;
 use crate::pane_stack::{PaneStack, PaneStackMut, TabPane};
 use crate::tab_core::TabCore;
 use crate::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
+use crate::tab_quote::market_decimals;
 use crate::tab_shell::TabShell;
 use quantick_chart::loading::LoadingTask;
 use quantick_chart::style::ChartStyle;
@@ -19,6 +22,9 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::bar_selection::SelectionError;
+use quantick_layers::ChartLayer;
+use quantick_orderflow::LaneSide;
+use quantick_paper::PaperAccount;
 use quantick_replay::recorder::{DealChip, DealRecordingAction, RecordingView};
 use quantick_stores::config::AppConfig;
 use quantick_workspace::canvas_layout::CanvasLayout;
@@ -71,6 +77,16 @@ impl<S: TabShell> Tab<S> {
     /// See [`Self::stack`].
     pub fn stack_mut(&mut self) -> PaneStackMut<'_, S::Pane> {
         self.stack_beside_core().1
+    }
+
+    /// Hand every context chart the grid the flow pane's tape captures at now,
+    /// collapsed panes and hidden footprint layers included: one market, one
+    /// price grid ([`PaneStackMut::follow_footprint_group`]).
+    pub fn follow_market_footprint_group(&mut self) {
+        if let Some(tape) = self.flow_pane.orderflow.as_mut() {
+            let base = tape.capture_grouping_now();
+            self.stack_mut().follow_footprint_group(base);
+        }
     }
 
     /// The pane stack and the tab's core, borrowed apart.
@@ -296,13 +312,6 @@ impl<S: TabShell> Tab<S> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl<S: TabShell> Tab<S> {
-    /// Put the tab back in the state it opens in: never drawn, so no canvas
-    /// width is known — how a background tab looks after a workspace restore.
-    pub fn forget_canvas_width_for_test(&mut self) {
-        self.canvas.last_canvas.w = 0.0;
-        self.canvas.last_canvas.h = 0.0;
-    }
-
     /// The instances riding the pane on `side`, once it has held one.
     pub fn anchors_on(
         &self,
@@ -341,17 +350,13 @@ impl<S: TabShell> Tab<S> {
         }
     }
 
-    /// What a REC action left the tab: the focused pane recut on the `trades`
-    /// rule its selector took, or its refusal, for the window to show.
-    pub fn carry_out_deal(&mut self, outcome: DealOutcome) -> Result<(), SelectionError> {
+    /// What a REC action left the tab.
+    pub fn carry_out_deal(&mut self, outcome: DealOutcome) {
         match outcome {
             DealOutcome::Recut(recut) => self.recut_deals(recut),
-            DealOutcome::ShowAsTrades { index, spec } => self.recut_on_spec(index, spec),
-            DealOutcome::Refused(refusal) => return Err(refusal),
             DealOutcome::Reveal(dir) => S::reveal(&dir),
             DealOutcome::Nothing => {}
         }
-        Ok(())
     }
 
     /// See [`TabDeals::observe`].
@@ -374,12 +379,11 @@ impl<S: TabShell> Tab<S> {
         self.recut_deals(recut);
     }
 
-    /// See [`TabDeals::execute`]; the refusal is the window's to show.
-    pub fn apply_deal_recording(&mut self, act: DealRecordingAction) -> Result<(), SelectionError> {
-        let (focused, now) = (self.focused_side().index(), self.core.now.wall_ms);
-        let capabilities = self.link.feed_capabilities;
-        let outcome = self.deals().execute(act, now, focused, capabilities);
-        self.carry_out_deal(outcome)
+    /// See [`TabDeals::execute`].
+    pub fn apply_deal_recording(&mut self, act: DealRecordingAction) {
+        let now = self.core.now.wall_ms;
+        let outcome = self.deals().execute(act, now);
+        self.carry_out_deal(outcome);
     }
 
     /// The recorder as the chrome sees it now ([`DealRecorder::live_view`]),
@@ -435,13 +439,58 @@ impl<S: TabShell> Tab<S> {
         stack.pane_with_strategies(side, &mut core.market.strategies)
     }
 
-    /// Undo the last drawing edit on the drawing side. Same orphan risk as
-    /// the keyboard undo: the drawing an armed instance rides may just have
-    /// been taken away, so its strategies are swept with it.
-    pub fn undo_drawing(&mut self) {
-        let side = self.drawing_side();
-        self.pane_mut(side).drawings.undo();
-        self.sweep_strategy_orphans(side);
+    /// Undo the last drawing edit on `side`, the pane the edit being undone
+    /// acted on. Same orphan risk as the keyboard undo: the drawing an armed
+    /// instance rides may just have been taken away, so its strategies are
+    /// swept with it. A pane that has since gone is left alone: a stale
+    /// context slot would otherwise resolve to the flow pane.
+    pub fn undo_drawing(&mut self, side: PaneSide) {
+        if self.sides().any(|s| s == side) {
+            drop(self.apply_drawing_intent(side, DrawingIntent::Undo));
+        }
+    }
+
+    /// Fold `intent` into `side`'s marks; whatever rode a mark that went is
+    /// let go here, the other effects are the caller's.
+    pub fn apply_drawing_intent(
+        &mut self,
+        side: PaneSide,
+        intent: DrawingIntent,
+    ) -> Vec<DrawingEffect> {
+        let effects = quantick_drawings::update(&mut self.pane_mut(side).drawings, intent);
+        if DrawingEffect::any_strand_riders(&effects) {
+            self.sweep_strategy_orphans(side);
+        }
+        effects
+    }
+
+    /// Fold a keyboard `intent` into the active tab's drawing pane. Undo and
+    /// Redo empty that pane's history first, then step the pane, on any tab,
+    /// holding the newest step ([`Drawings::last_undo_seq`]); the active tab
+    /// never changes.
+    pub fn apply_drawing_intent_on(
+        tabs: &mut Arrangement<Self>,
+        intent: DrawingIntent,
+    ) -> Vec<DrawingEffect> {
+        let current = (tabs.active_id(), tabs[tabs.active_index()].drawing_side());
+        let top: fn(&Drawings<DrawingTool>) -> Option<u64> = match intent {
+            DrawingIntent::Undo => Drawings::last_undo_seq,
+            DrawingIntent::Redo => Drawings::last_redo_seq,
+            _ => |_| None,
+        };
+        let held = |tab: &Self, side| top(&tab.pane(side).drawings);
+        let newest = tabs
+            .iter_with_ids()
+            .flat_map(|(id, tab)| {
+                tab.sides()
+                    .filter_map(move |s| Some((held(tab, s)?, (id, s))))
+            })
+            .max_by_key(|(seq, _)| *seq);
+        let mine = held(&tabs[tabs.active_index()], current.1).is_some();
+        let (id, side) = newest.filter(|_| !mine).map_or(current, |(_, at)| at);
+        tabs.by_id_mut(id)
+            .map(|tab| tab.apply_drawing_intent(side, intent))
+            .unwrap_or_default()
     }
 
     /// See [`PaneStack::sweep_strategy_orphans`].
@@ -549,15 +598,12 @@ impl<S: TabShell> Tab<S> {
         let Some(focus) = self.canvas.switch_layout(layout, built, self.focus) else {
             return;
         };
-        if self.canvas.pending_context_panes > 0 {
-            // Seeding replays every retained trade, which on a deep history
-            // holds the render thread long enough to notice. Armed here and
-            // done on the next frame, exactly as a bar-spec change is: the
-            // frame carrying the menu click paints the loading overlay first,
-            // so the wait reads as the chart working rather than the app
-            // hanging.
-            self.loading.begin(LoadingTask::BarRebuild);
-        }
+        // Seeding replays every retained trade, which on a deep history holds
+        // the render thread long enough to notice. Armed here and done on the
+        // next frame, exactly as a bar-spec change is: the frame carrying the
+        // menu click paints the loading overlay first, so the wait reads as
+        // the chart working rather than the app hanging.
+        self.sync_bar_rebuild();
         self.focus = focus;
         tracing::info!(
             target: "quantick::app",
@@ -574,8 +620,51 @@ impl<S: TabShell> Tab<S> {
         );
     }
 
-    /// Build the context panes the last layout change asked for, if any are
-    /// due.
+    /// The longest price the orders and their legs write in a price gutter, in
+    /// characters. Counted on screen or off, so a scroll to one never moves the
+    /// plot; the position's average is not, so averaging in never does.
+    fn longest_order_price(&self) -> usize {
+        let account: &PaperAccount = self.paper.account().borrow();
+        let prices = account.prices();
+        let mut levels: Vec<_> =
+            (account.working_orders().iter().map(|order| order.price)).collect();
+        let owners = account.bracket_owners();
+        for (.., bracket, _) in owners.filter_map(|owner| account.bracket_owner(owner)) {
+            for part in bracket.parts() {
+                levels.extend([part.stop_loss, part.take_profit]);
+            }
+        }
+        let texts = levels.into_iter().flatten().map(|price| prices.axis(price));
+        texts.map(|text| text.len()).max().unwrap_or_default()
+    }
+
+    /// Tell every pane's price axes the symbol they show, the decimals the
+    /// tab's quote is written in and the room its paper prices need, both
+    /// sides of a split pane: one tab shows one symbol.
+    fn sync_price_axes(&mut self, config: &AppConfig)
+    where
+        S::Flow: FlowLayers,
+    {
+        let feed = config.feed(&self.core.feed_id);
+        let decimals = market_decimals(feed, &self.core.symbol, &self.link.quote);
+        let symbol = self.core.symbol.clone();
+        let account: &mut PaperAccount = self.paper.account_mut().borrow_mut();
+        account.set_price_decimals(decimals);
+        let paper = self.longest_order_price();
+        for pane in self.panes_mut() {
+            let shown = pane.layers.requested(ChartLayer::PaperTrading);
+            for side in [LaneSide::Trail, LaneSide::Tape] {
+                let view = pane.price_view_mut(side);
+                view.set_market(&symbol);
+                view.set_decimals(decimals);
+                view.hold_tags(if shown { paper } else { 0 });
+            }
+        }
+    }
+
+    /// Settle what the tab's panes show before a frame paints them: build the
+    /// context panes the last layout change asked for, if any are due, then
+    /// give every price axis its symbol's decimals.
     ///
     /// Runs at the top of the frame after the click, so the overlay armed by
     /// [`Self::set_layout`] has already been painted once. `ids` is the
@@ -588,7 +677,9 @@ impl<S: TabShell> Tab<S> {
         config: &AppConfig,
         style: &ChartStyle,
         ids: &mut PaneIdAllocator,
-    ) {
+    ) where
+        S::Flow: FlowLayers,
+    {
         // A chart a removal freed and a new slot sat on is built again, so it
         // never shows the removed chart's look; else the next free slot.
         let built = self.time_panes.len();
@@ -599,6 +690,8 @@ impl<S: TabShell> Tab<S> {
             None => self.canvas.take_pending_pane(slot, ids),
         };
         let Some(mut pane) = pane else {
+            self.sync_bar_rebuild();
+            self.sync_price_axes(config);
             return;
         };
         pane.seed_from(
@@ -639,14 +732,13 @@ impl<S: TabShell> Tab<S> {
         // all: seeding replays every retained trade, and building three at
         // once would hold the render thread for three times as long. The
         // overlay stays up until the last one lands.
-        if self.canvas.pending_context_panes == 0 {
-            self.loading.end(LoadingTask::BarRebuild);
-        }
+        self.sync_bar_rebuild();
         // Its copy counts against a running campaign's memory ceiling, and
         // there is something for a prefix to go in front of now.
         if reseed.is_none() {
             self.run_session(Some(config), crate::Act::PaneAdded { tab_id });
         }
+        self.sync_price_axes(config);
     }
 
     /// The layout each pane opens on, from a saved workspace: the flow pane's
@@ -768,7 +860,7 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Let every pane's selectors settle, then mirror the result onto the
-    /// rebuild indicator: it is up while *any* pane has a rebuild pending.
+    /// rebuild indicator (`sync_bar_rebuild`).
     pub fn apply_spec_changes(&mut self) {
         // Every pane, by address. Settling "the flow pane and the time pane"
         // left the second stacked chart's selector armed for ever: its header
@@ -776,9 +868,18 @@ impl<S: TabShell> Tab<S> {
         for pane in 0..self.pane_count() {
             self.apply_spec_change_at(pane);
         }
-        let rebuilding = self
-            .panes()
-            .any(|(pane, _side)| pane.spec.pending().is_some());
+        self.sync_bar_rebuild();
+    }
+
+    /// The rebuild indicator is state, not a begin/end count: up while a
+    /// context pane is still due or any pane's spec change is pending. A
+    /// count leaked on a background tab, which never runs
+    /// [`Self::apply_spec_changes`] to correct it.
+    fn sync_bar_rebuild(&mut self) {
+        let rebuilding = self.canvas.pending_context_panes > 0
+            || self
+                .panes()
+                .any(|(pane, _side)| pane.spec.pending().is_some());
         self.loading.set_active(LoadingTask::BarRebuild, rebuilding);
     }
 
@@ -800,8 +901,7 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Apply one complete rule through the shared selector-and-recut path
-    /// ([`PaneStackMut::select_bar_spec`]), which the REC popover's
-    /// `TabDeals` also selects through. The toolbar and control plane land here.
+    /// ([`PaneStackMut::select_bar_spec`]). The toolbar and control plane land here.
     pub fn set_pane_bar_spec(
         &mut self,
         index: usize,

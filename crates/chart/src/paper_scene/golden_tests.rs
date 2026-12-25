@@ -54,6 +54,7 @@ fn scene(
         chart: CHART,
         tag_right: 400.0,
         axis_x: 400.0,
+        inside: false,
         reserved_chip_y: None,
         pointer,
     };
@@ -312,7 +313,7 @@ fn the_aim_echo_is_a_long_dash_and_a_hollow_chip() {
         &prims,
         &[
             "dashed 0,120 400,120 w1.5 #cb4744d9 12/4",
-            "outlined 403,113.5 420,126.5 r2 #131722ff w1 #ef5350ff",
+            "plate 403,113.5 420,126.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1 #ef5350ff",
             "text \"88\" 406,120 Left Monospace@11 #ef5350ff",
             "polygon 394,120 400,115.5 400,124.5 #ef5350ff",
         ],
@@ -327,6 +328,7 @@ fn the_armed_hint_sits_bottom_left_and_a_dodged_chip_keeps_its_notch() {
         chart: CHART,
         tag_right: 400.0,
         axis_x: 400.0,
+        inside: false,
         reserved_chip_y: Some(100.0),
         pointer: None,
     };
@@ -334,6 +336,7 @@ fn the_armed_hint_sits_bottom_left_and_a_dodged_chip_keeps_its_notch() {
     let mut scene = PaperScene::new(&theme, &FixedMeasure, DESK, frame);
     scene.armed_hint("click a price");
     scene.level_chip(100.0, theme.color(Token::Accent), "90", LevelState::Moving);
+    assert_eq!(scene.chip_rows(), [116.0], "the row it was dodged to");
     assert_golden(
         &scene.finish(),
         &[
@@ -343,4 +346,66 @@ fn the_armed_hint_sits_bottom_left_and_a_dodged_chip_keeps_its_notch() {
             "polygon 394,100 400,95.5 400,104.5 #8ab4f8ff",
         ],
     );
+}
+
+/// Beside a closed price axis an order's chip stands inside the plot, ending at
+/// the strip, outlined: the last price stays the one filled tag.
+#[test]
+fn a_chip_beside_a_closed_axis_ends_at_the_strip() {
+    let frame = PaperFrame {
+        chart: CHART,
+        tag_right: 340.0,
+        axis_x: 400.0,
+        inside: true,
+        reserved_chip_y: None,
+        pointer: None,
+    };
+    let theme = dark();
+    let mut scene = PaperScene::new(&theme, &FixedMeasure, DESK, frame);
+    scene.gutter_chip(100.0, theme.color(Token::Accent), "90");
+    assert_golden(
+        &scene.finish(),
+        &[
+            "plate 383,93.5 400,106.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1 #8ab4f8ff",
+            "text \"90\" 386,100 Left Monospace@11 #8ab4f8ff",
+        ],
+    );
+}
+
+/// A closed axis's own numbers stand aside where an order's chip stands.
+#[test]
+fn a_chip_beside_a_closed_axis_hides_the_number_it_would_cut() {
+    use crate::axis_scene::{PriceAxis, strip_numbers};
+    let scale = crate::geometry::PriceScale::from_range(80.0, 120.0, 0.0, 300.0);
+    let scale = scale.with_tag_room(-60.0);
+    let theme = dark();
+    let frame = PaperFrame {
+        chart: CHART,
+        tag_right: 340.0,
+        axis_x: 400.0,
+        inside: true,
+        reserved_chip_y: None,
+        pointer: None,
+    };
+    let mut scene = PaperScene::new(&theme, &FixedMeasure, DESK, frame);
+    scene.gutter_chip(scale.y(100.0) + 4.0, theme.color(Token::Accent), "99.5");
+    let axis = PriceAxis {
+        chart: CHART,
+        axis_x: 400.0,
+        scale: &scale,
+    };
+    let rows = |claims: &[f32]| {
+        let ground = theme.color(Token::Canvas);
+        let claims = claims.iter().copied();
+        let prims = strip_numbers(&axis, ground, &theme, claims, &FixedMeasure);
+        let texts = prims.into_iter().filter_map(|prim| match prim {
+            ScenePrim::Text(run) => Some(run.at[1]),
+            _ => None,
+        });
+        texts.collect::<Vec<_>>()
+    };
+    let (mut all, kept) = (rows(&[]), rows(scene.chip_rows()));
+    assert!(all.contains(&scale.y(100.0)), "{all:?}");
+    all.retain(|&y| y != scale.y(100.0));
+    assert_eq!(kept, all, "that number and no other");
 }

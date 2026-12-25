@@ -11,6 +11,7 @@
 //!
 //! The budget is declared first, with the calibration it was set from, and
 //! never read back from a measurement.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

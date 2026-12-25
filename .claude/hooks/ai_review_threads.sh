@@ -18,14 +18,8 @@
 #   list <pr>                 every open ai-review thread: id, anchor, first
 #                             line of the finding. What phase two works from,
 #                             one thread at a time.
-#   count <pr>                how many are open. What the merge gate reads.
 #   resolve <id>              close one thread, by the fix or by an acceptance
 #                             the trader recorded on it.
-#
-# `count` is the only subcommand with a machine contract, because a gate reads
-# it: a number on stdout and exit 0, or nothing on stdout, a reason on stderr
-# and exit 2. Exit 2 means "could not be determined", which is not the same
-# answer as zero and must never be mistaken for it.
 #
 # POSIX sh. `gh` is the one dependency, and its built-in `--jq` does the JSON:
 # the surrounding hooks parse JSON with `sed` because they must run before
@@ -37,22 +31,15 @@ set -u
 # leads the comment body, before the severity, and it is an HTML comment so it
 # renders as nothing at all.
 #
-# The gate counts *marked* threads, not every unresolved one. Without that, a
-# reviewer's question or a trader's note would block a merge, and the first
-# thing anybody would do about it is stop leaving comments — which costs more
-# than the gate is worth.
+# Only *marked* threads are listed, so a reviewer's question or a trader's
+# note is never mistaken for a finding.
 MARKER="<!-- ai-review -->"
 
 usage() {
     cat >&2 <<'USAGE'
 usage: ai_review_threads.sh post <pr> <path> <line>   # finding body on stdin
        ai_review_threads.sh list <pr>
-       ai_review_threads.sh count <pr>
        ai_review_threads.sh resolve <thread-id>
-
-`count` prints a number and exits 0, or prints a reason on stderr and exits 2
-when the count cannot be taken. Every other subcommand exits non-zero on
-failure in the ordinary way.
 USAGE
     exit 64
 }
@@ -68,13 +55,10 @@ repository() {
 # per line: `<thread id><TAB><path>:<line><TAB><first line of the finding>`.
 #
 # One page of 100, and the page bounds *every* thread on the PR rather than the
-# open marked ones — the filter runs after the fetch. So the count refuses
+# open marked ones — the filter runs after the fetch. So the list refuses
 # rather than truncates: `totalCount` above the page means the answer cannot be
-# trusted, and a PR with a hundred resolved threads and one open finding would
-# otherwise report a clean zero and merge. A branch with more than a hundred
-# threads has a problem no pagination fixes, and the two-round review budget
-# should have caught it long before; what matters here is that the failure is
-# loud instead of silent.
+# trusted: a PR with a hundred resolved threads and one open finding would
+# otherwise list as clean.
 open_threads() {
     pr=$1
     repo=$(repository) || return 1
@@ -160,28 +144,6 @@ case "${1:-}" in
     list)
         [ $# -eq 2 ] || usage
         open_threads "$2"
-        ;;
-    count)
-        [ $# -eq 2 ] || usage
-        # Two failures are told apart deliberately. `gh` absent, unauthenticated
-        # or unreachable is "could not be determined" — exit 2, and the gate
-        # that reads this says so out loud instead of waving the merge through
-        # in silence. A PR with no findings is a real zero.
-        command -v gh >/dev/null 2>&1 || {
-            echo "gh is not on PATH, so open ai-review threads cannot be counted" >&2
-            exit 2
-        }
-        threads=$(open_threads "$2") || {
-            echo "the GitHub API did not answer, so open ai-review threads cannot be counted" >&2
-            exit 2
-        }
-        # `printf` rather than `echo "$threads" | wc -l`: the latter counts one
-        # line for the empty string and reports a clean PR as having a finding.
-        if [ -z "$threads" ]; then
-            echo 0
-        else
-            printf '%s\n' "$threads" | wc -l | tr -d ' '
-        fi
         ;;
     resolve)
         [ $# -eq 2 ] || usage

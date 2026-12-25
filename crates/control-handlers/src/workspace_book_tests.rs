@@ -15,9 +15,13 @@ struct FakeHost {
     writes: usize,
     write_fails: bool,
     shown: Vec<u64>,
+    /// Those of `shown` on the trader's own word.
+    told: Vec<u64>,
     followed: Vec<u64>,
     desk_writes: Vec<bool>,
     closed: Vec<u64>,
+    /// The broker holds something on this tab's asset.
+    held: Option<u64>,
     market: Option<MarketSettingsStore>,
     layout_writes: usize,
     layout_fails: bool,
@@ -25,21 +29,16 @@ struct FakeHost {
     book_writes_left: Option<usize>,
     /// The book as the workspaces file last took it.
     persisted: Option<WorkspaceBook>,
+    /// The script the script panel holds edits of.
+    unsaved_script: Option<String>,
 }
 
-impl TabDirectory for FakeHost {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        self.tabs.iter().position(|tab| *tab == tab_id)
-    }
-    fn tab_id_at(&self, index: usize) -> u64 {
-        self.tabs[index]
-    }
-}
+crate::test_support::fake_tab_directory!(FakeHost, |host| host.tabs);
 
 impl WorkspaceOwner for FakeHost {
+    fn unsaved_script(&self) -> Option<String> {
+        self.unsaved_script.clone()
+    }
     fn workspace_book(&mut self) -> Option<&mut WorkspaceBook> {
         Some(&mut self.book)
     }
@@ -57,8 +56,9 @@ impl WorkspaceOwner for FakeHost {
         self.persisted = Some(self.book.clone());
         Ok(())
     }
-    fn show_tab_recipe(&mut self, tab: u64, _recipe: &WorkspaceRecipe) {
+    fn show_tab_recipe(&mut self, tab: u64, _recipe: &WorkspaceRecipe, told: bool) {
         self.shown.push(tab);
+        self.told.extend(told.then_some(tab));
     }
     fn follow_workspace_owner(&mut self, tab: u64) {
         self.followed.push(tab);
@@ -72,6 +72,9 @@ impl WorkspaceOwner for FakeHost {
         }
         self.desk_writes.push(on);
         Ok(())
+    }
+    fn tab_leave_block(&self, tab: u64) -> Option<String> {
+        (self.held == Some(tab)).then(|| format!("SYM{tab} is held"))
     }
     fn close_market_tab(&mut self, tab: u64, close: bool) -> bool {
         if self.tabs.len() < 2 || !close {
@@ -115,14 +118,17 @@ fn autosaving() -> (FakeHost, FakeAccess, ActorContext) {
         writes: 0,
         write_fails: false,
         shown: Vec::new(),
+        told: Vec::new(),
         followed: Vec::new(),
         desk_writes: Vec::new(),
         closed: Vec::new(),
+        held: None,
         market: None,
         layout_writes: 0,
         layout_fails: false,
         book_writes_left: None,
         persisted: None,
+        unsaved_script: None,
     };
     (host, FakeAccess::with_budget(0), FakeWindow::assistant())
 }
@@ -132,9 +138,10 @@ fn edit(host: &mut FakeHost, tab: u64) {
 }
 
 fn edit_to(host: &mut FakeHost, tab: u64, style: &str) {
-    let edited = WorkspaceRecipe {
-        footprint_style: Some(style.to_owned()),
-        ..WorkspaceRecipe::default()
+    let edited = {
+        let mut recipe = WorkspaceRecipe::default();
+        recipe.set_setting(0, "footprint_style", None, style.into());
+        recipe
     };
     host.book.observe(tab, &edited).unwrap();
 }
@@ -577,6 +584,7 @@ fn revert_drops_the_edit_unsaved_and_its_undo_brings_it_back_once() {
     );
     assert_eq!(host.book.tab_copy(1).cloned(), saved);
     assert_eq!(host.writes, written, "a revert writes nothing");
+    assert_eq!(host.told, [1], "it wins over what other tabs show");
     let kinds = |access: &FakeAccess| {
         (access.events.iter().skip(journaled))
             .map(|event| event.kind.as_str().to_owned())
@@ -1251,8 +1259,8 @@ fn the_close_prompt_asks_what_tab_close_refuses_with() {
     let prompt = close_prompt(&menu.close).expect("the close asks");
     assert_eq!(prompt.title, "Close SYM1");
     let body = String::from(
-        "This tab changed its layout since Shared was last saved (footprint style). \
-         Saving also changes SYM2.",
+        "This tab changed its layout since Shared was last saved. \
+         Saving changes footprint style. Saving also changes SYM2.",
     );
     assert_eq!(prompt.body, body);
     assert!(refused.message.starts_with(&body), "{}", refused.message);
@@ -1261,7 +1269,7 @@ fn the_close_prompt_asks_what_tab_close_refuses_with() {
         prompt.buttons,
         ["Cancel", "Close without saving", save.as_str()]
     );
-    assert_eq!((prompt.enter, prompt.escape), (2, 0));
+    assert_eq!((prompt.enter, prompt.escape), (Some(2), 0));
     assert_eq!(host.tabs, [1, 2], "nothing closes before the answer");
 
     let answer = WorkspaceCommand::AnswerClose(CloseAnswer::Save);
@@ -1309,6 +1317,74 @@ fn an_exit_asks_per_pending_tab_and_keeps_every_tab() {
     assert!(menu.close.take_exit());
     assert_eq!(host.writes, 1, "only the saved tab wrote");
     assert!(host.closed.is_empty(), "an exit closes no tab");
+}
+
+/// The script panel's edits are asked about after the tabs, workspace autosave
+/// on or off; a refused save shows its reason and keeps the tabs unsettled.
+#[test]
+fn an_exit_asks_about_the_script_panel_s_edits() {
+    for autosaves in [false, true] {
+        let (mut host, mut access, actor) = if autosaves { autosaving() } else { parts() };
+        host.unsaved_script = Some("line.js".into());
+        let mut menu = WorkspaceMenuState::default();
+        let tab = WorkspaceCommand::Close(CloseScope::Tabs, vec![2]);
+        row(&mut host, &mut access, &actor, &mut menu, tab);
+        assert!(close_prompt(&menu.close).is_none(), "a tab leaves it open");
+        let exit = WorkspaceCommand::Close(CloseScope::App, vec![1, 2]);
+        row(&mut host, &mut access, &actor, &mut menu, exit);
+        let prompt = close_prompt(&menu.close).unwrap();
+        assert_eq!(
+            (prompt.title.as_str(), prompt.note),
+            ("Close quantick", None)
+        );
+        // True of an indicator, checked first, and of a strategy, which is not.
+        let body = "line.js has edits that are not saved. \
+                    If saving them fails, quantick stays open and says why.";
+        assert_eq!(prompt.body, body);
+        assert!(menu.asking(), "the window's keys stand down for it");
+        let answers = ["Cancel", "Close without saving", "Save and close"];
+        assert_eq!(prompt.buttons, answers);
+        assert_eq!((prompt.enter, prompt.escape), (Some(2), 0));
+
+        let save = || WorkspaceCommand::AnswerClose(CloseAnswer::Save);
+        row(&mut host, &mut access, &actor, &mut menu, save());
+        assert!(menu.close.owes_script_save() && close_prompt(&menu.close).is_none());
+        let refused = WorkspaceCommand::ScriptSaved(Some("line 2 throws".into()));
+        row(&mut host, &mut access, &actor, &mut menu, refused);
+        assert!(!menu.close.take_exit(), "the app stays open");
+        let note = close_prompt(&menu.close).unwrap().note;
+        assert_eq!(note.as_deref(), Some("Not saved: line 2 throws"));
+
+        row(&mut host, &mut access, &actor, &mut menu, save());
+        let saved = WorkspaceCommand::ScriptSaved(None);
+        row(&mut host, &mut access, &actor, &mut menu, saved);
+        assert!(menu.close.take_exit());
+    }
+}
+
+/// Script edits made while a tab's question is up are asked about in turn, and
+/// ones saved by then are not.
+#[test]
+fn an_exit_looks_at_the_script_once_the_tabs_are_answered() {
+    for (at_first, by_then) in [(None, Some("line.js")), (Some("line.js"), None)] {
+        let (mut host, mut access, actor) = parts();
+        edit(&mut host, 1);
+        host.unsaved_script = at_first.map(str::to_owned);
+        let mut menu = WorkspaceMenuState::default();
+        let exit = WorkspaceCommand::Close(CloseScope::App, vec![1, 2]);
+        row(&mut host, &mut access, &actor, &mut menu, exit);
+        assert_eq!(close_prompt(&menu.close).unwrap().title, "Close SYM1");
+        host.unsaved_script = by_then.map(str::to_owned);
+        let discard = || WorkspaceCommand::AnswerClose(CloseAnswer::CloseWithoutSaving);
+        row(&mut host, &mut access, &actor, &mut menu, discard());
+        let asked = menu.close.script_question().map(|asked| &*asked.name);
+        assert_eq!(asked, by_then);
+        assert_eq!(menu.close.take_exit(), by_then.is_none());
+        if by_then.is_some() {
+            row(&mut host, &mut access, &actor, &mut menu, discard());
+            assert!(menu.close.take_exit(), "asked once");
+        }
+    }
 }
 
 /// Autosave on: an exit asks nothing and writes the pending edit first.
@@ -1450,6 +1526,7 @@ fn an_exit_without_saving_leaves_the_desk_no_edits_to_restore() {
     assert_eq!(next.tab_copy(1), host.book.recipe("Shared"));
     assert_eq!(host.book.tab_copy(1), host.book.recipe("Shared"));
     assert_eq!(host.shown, [1], "the screen shows what is kept");
+    assert_eq!(host.told, [1], "whatever tab 2 still shows");
     assert_eq!(host.writes, 1, "tab 2's save");
 }
 
@@ -1468,6 +1545,24 @@ fn closing_the_last_tab_refuses_before_it_writes() {
         assert_eq!((host.writes, access.events.len()), (0, 0), "{save:?}");
         assert!(host.book.differs(1));
     }
+}
+
+/// A tab the broker holds something on refuses before anything is written,
+/// by the call and by the window's close, which asks nothing first.
+#[test]
+fn closing_a_tab_the_broker_holds_refuses_before_it_writes() {
+    let (mut host, mut access, actor) = autosaving();
+    host.held = Some(1);
+    edit(&mut host, 1);
+    let value = json!({ "tab_id": "1", "save": true });
+    let error = on_book::<TabCloseInput, _, _>(&mut host, &mut access, &actor, &value).unwrap_err();
+    assert_eq!(detail(&error), BROKER_HOLDS_CODE);
+    let mut menu = WorkspaceMenuState::default();
+    let close = WorkspaceCommand::Close(CloseScope::Tabs, vec![1]);
+    let said = row(&mut host, &mut access, &actor, &mut menu, close);
+    assert_eq!(said.as_deref(), Some("SYM1 is held"));
+    assert_eq!((host.writes, access.events.len()), (0, 0));
+    assert_eq!(host.tabs, [1, 2]);
 }
 
 /// Autosave on, a write-through that fails: the tab reads modified, the
@@ -1609,7 +1704,13 @@ fn autosave_on_writes_one_tab_per_workspace_and_marks_the_other() {
         1,
         "one write per workspace"
     );
-    let style = |book: &WorkspaceBook| book.recipe("Scalp").unwrap().footprint_style.clone();
+    let style = |book: &WorkspaceBook| {
+        book.recipe("Scalp")
+            .unwrap()
+            .setting(0, "footprint_style")
+            .and_then(|style| style.as_str())
+            .map(str::to_owned)
+    };
     assert_eq!(
         style(&host.book).as_deref(),
         Some("heatmap"),
@@ -1624,7 +1725,12 @@ fn autosave_on_writes_one_tab_per_workspace_and_marks_the_other() {
 }
 
 fn scalp_style(host: &FakeHost) -> Option<String> {
-    host.book.recipe("Scalp").unwrap().footprint_style.clone()
+    host.book
+        .recipe("Scalp")
+        .unwrap()
+        .setting(0, "footprint_style")
+        .and_then(|style| style.as_str())
+        .map(str::to_owned)
 }
 
 /// Tabs 1 and 2 on Scalp, tab 1 on heatmap and tab 2 on volume, then autosave
@@ -1801,12 +1907,16 @@ fn colour_set_names_every_owner_when_two_hold_the_colour() {
 #[path = "workspace_book/switch_tests.rs"]
 mod switch_tests;
 
-/// A window whose door lends no workspaces.
+/// A window that lends no workspaces.
 struct Bare;
 
-impl WorkspaceBookHost for Bare {}
+impl crate::lend::Lend<Workspaces> for Bare {
+    fn lend(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
+        None
+    }
+}
 
-/// Every registered call reaches the book through the window's door, so a
+/// Every registered call reaches the book through the window's lend, so a
 /// window that lends none answers unavailable to each of them.
 #[test]
 fn a_window_without_workspaces_answers_every_call_unavailable() {
@@ -1815,9 +1925,16 @@ fn a_window_without_workspaces_answers_every_call_unavailable() {
     let (mut access, actor) = (FakeAccess::with_budget(0), FakeWindow::assistant());
     let ids: Vec<String> = registry.descriptors().map(|d| d.id.to_string()).collect();
     assert!(ids.len() > 10, "{ids:?}");
-    // The dock decodes a call's input before it reaches the door.
+    // The dock decodes a call's input before it reaches the lend.
     let asked = |id: &str| match id {
-        "tab.workspace.set" | "workspace.save_as" | "workspace.delete" => json!({"name": "A"}),
+        "tab.workspace.set"
+        | "workspace.save_as"
+        | "workspace.delete"
+        | "workspace.delete.undo" => {
+            json!({"name": "A"})
+        }
+        "workspace.dialog.open" => json!({"mode": "manage"}),
+        "workspace.colour.popover" => json!({"act": "open"}),
         "workspace.rename" => json!({"name": "A", "to": "B"}),
         "workspace.colour.set" => json!({"name": "A", "colour": "sky"}),
         "workspace.autosave.set" => json!({"on": true}),

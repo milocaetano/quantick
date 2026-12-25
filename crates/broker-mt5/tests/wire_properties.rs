@@ -2,6 +2,7 @@
 //! the bridge sends makes the decoder or the venue panic, none makes the
 //! venue write an order of its own accord, and every request this side
 //! writes is one line that decodes back to the values it was built from.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 
@@ -174,7 +175,7 @@ proptest! {
             sl,
             tp: None,
         };
-        let line = request.encode(&id, Stamp { magic, deviation_points, expires_ms });
+        let line = request.encode(&id, Stamp { magic, deviation_points, expires_ms, account: None, exit: false });
         prop_assert!(!line.contains('\n'));
         let value: Value = serde_json::from_str(&line).unwrap();
         let text = |key: &str| value[key].as_str();

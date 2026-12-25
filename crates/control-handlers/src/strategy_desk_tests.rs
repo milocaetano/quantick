@@ -1,12 +1,11 @@
 use super::*;
 use crate::script_strategy::ScriptPane;
-use crate::tabs::TabDirectory;
 use crate::test_support::{FakeAccess, FakeTab, FakeWindow};
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::CAPABILITY_VERSION;
 use quantick_engine::BarSpec;
-use quantick_session::script_strategies::{ScriptArm, ScriptPlacement, SignalAction};
+use quantick_session::script_strategies::{ArmSpec, ScriptArm, SignalAction};
 use quantick_session::strategies::TabStrategies;
 use serde_json::{Value, json};
 
@@ -22,11 +21,7 @@ const TAB: u64 = 31;
 const FLOW: u64 = 5;
 const CONTEXT: u64 = 6;
 
-const STEADY: &str = "//@version=5\n\
-    indicator(\"Steady rise\")\n\
-    len = input.int(14, title=\"Length\")\n\
-    alertcondition(close > open, title=\"Long up\")\n\
-    plot(ta.sma(close, len))\n";
+const STEADY: &str = quantick_indicators::javascript::fake::STEADY.source;
 
 struct Pane {
     id: u64,
@@ -52,21 +47,12 @@ struct Window {
     panes: Vec<Pane>,
 }
 
-impl TabDirectory for Window {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == TAB).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        TAB
-    }
-}
+crate::test_support::fake_tab_directory!(Window, |_host| [TAB]);
 
 impl ScriptStrategyHost for Window {
     fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {
         (index == 0).then(|| ScriptTab {
+            runtime: Some(&quantick_indicators::javascript::fake::FAKE_RUNTIME),
             library: Some(self.library.as_str()),
             strategies: &mut self.strategies,
             panes: (self.panes.iter())
@@ -96,13 +82,12 @@ impl StrategyDeskHost for Window {
 fn arm_steady(window: &mut Window, pane_id: u64) {
     let request = ScriptArm {
         pane_id,
-        script: "steady.pine",
+        script: "steady.js",
         source: STEADY,
-        side: Side::Buy,
-        place: ScriptPlacement::Anywhere,
-        action: SignalAction::Alarm,
+        runtime: Some(&quantick_indicators::javascript::fake::FAKE_RUNTIME),
+        spec: ArmSpec::alarm(Side::Buy),
     };
-    let armed = window.strategies.arm_script(request, |_| Vec::new());
+    let armed = window.strategies.arm_script(request, Vec::new);
     armed.expect("the fixture arms");
 }
 
@@ -200,10 +185,10 @@ fn every_desk_action_has_a_call() {
 
     let copy = run(DUPLICATE_CAPABILITY_ID, one.clone()).expect(DUPLICATE_CAPABILITY_ID);
     assert_eq!(copy["created"], script("3"));
-    let save = json!({"tab_id": "31", "instance": script("1"), "name": "steady_copy.pine"});
+    let save = json!({"tab_id": "31", "instance": script("1"), "name": "steady_copy.js"});
     let saved = run(SAVE_AS_CAPABILITY_ID, save.clone()).expect(SAVE_AS_CAPABILITY_ID);
-    assert_eq!(saved["saved_as"], "steady_copy.pine");
-    let written = std::fs::read_to_string(scratch.path().join("steady_copy.pine"));
+    assert_eq!(saved["saved_as"], "steady_copy.js");
+    let written = std::fs::read_to_string(scratch.path().join("steady_copy.js"));
     assert_eq!(written.ok().as_deref(), Some(STEADY));
     let refused = run(SAVE_AS_CAPABILITY_ID, save);
     assert!(refused.is_err(), "the name is taken");
@@ -243,8 +228,7 @@ fn every_desk_action_has_a_call() {
     // The calls left, each with a field only its own handler answers.
     let _ = window.strategies.pane_mut(CONTEXT).scripts[0]
         .halt(quantick_session::strategies::DRAWING_REMOVED);
-    let arm =
-        json!({"script": "steady_copy.pine", "side": "buy", "placement": {"kind": "anywhere"}});
+    let arm = json!({"script": "steady_copy.js", "side": "buy", "placement": {"kind": "anywhere"}});
     for (id, input, answers) in [
         (
             ARM_CAPABILITY_ID,
@@ -415,4 +399,31 @@ fn script_order_controls_map_to_named_calls() {
         };
         assert_eq!(calls, ["strategy.script.action.set"], "{}", control.id);
     }
+}
+
+#[test]
+fn a_hand_save_toasts_its_file_and_a_refusal_its_reason() {
+    let result = |saved_as: Option<&str>| saved_as.map(str::to_owned);
+    assert_eq!(
+        hand_toast(Ok(result(Some("flip copy.js")))),
+        Some("saved to the library as flip copy.js".to_owned())
+    );
+    assert_eq!(hand_toast(Ok(result(None))), None);
+    let refused = ControlError::invalid_request("the strategy has ended");
+    assert_eq!(
+        hand_toast(Err(refused)),
+        Some("the strategy has ended".to_owned())
+    );
+}
+
+#[test]
+fn a_hand_resume_is_the_resume_call_and_a_hand_action_change_has_none() {
+    use quantick_session::strategy_desk::InstanceRef;
+    let resume = by_hand((7, StrategyDeskCommand::Resume(InstanceRef::Script(3))));
+    assert_eq!(resume.expect("a call carries it").id, RESUME_CAPABILITY_ID);
+    let change = StrategyDeskCommand::SetAction {
+        id: InstanceRef::Script(3),
+        action: SignalAction::Alarm,
+    };
+    assert!(by_hand((7, change)).is_err());
 }

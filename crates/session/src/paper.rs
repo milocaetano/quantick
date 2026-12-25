@@ -21,9 +21,12 @@
 use std::borrow::{Borrow, BorrowMut};
 use std::collections::BTreeMap;
 
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::geometry::PriceScale;
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
 use quantick_paper::account::{AccountEnv, TimelineReset};
+use quantick_paper::desk::geometry::{self, Bounds, Point};
 use quantick_paper::desk::{CmdTradingSettings, Desk, TradeBar};
 use quantick_paper::format::PositionSummary;
 use quantick_paper::risk_sizing::RiskState;
@@ -56,6 +59,26 @@ pub use wire::{
     REVERSE_EVENT_KIND, ReverseInput, TradeResult, WorkingOrderView,
 };
 
+/// The band the order tags, their ✕ and the bracket handles anchor in: the
+/// desk's own ([`geometry::tag_band`]), kept clear of the price tags that stand
+/// inside `plot` while the axis of `scale` is closed. Paint and press both ask
+/// this with the same `candles` and `plot`.
+#[must_use]
+pub fn order_tag_band(candles: FlowRect, plot: FlowRect, scale: Option<&PriceScale>) -> FlowRect {
+    let plot = plot.with_right(scale.map_or(plot.right, |scale| scale.clear_right(plot)));
+    let desk = |rect: FlowRect| {
+        let min = Point::new(rect.left, rect.top);
+        Bounds::from_min_max(min, Point::new(rect.right, rect.bottom))
+    };
+    let band = geometry::tag_band(desk(candles.intersect(plot)), desk(plot));
+    FlowRect {
+        left: band.left(),
+        top: band.top(),
+        right: band.right(),
+        bottom: band.bottom(),
+    }
+}
+
 /// What a rebuilt timeline says when it flattened a position.
 pub(crate) const RESET_POSITION_TOAST: &str =
     "SIM position flattened - the timeline was rebuilt under it.";
@@ -85,7 +108,7 @@ pub struct TabPaper<A = PaperAccount> {
     /// typed, how far the ruler stands, what is aimed, armed and grabbed.
     pub desk: Desk,
     /// The money path, as its host holds it.
-    pub account: A,
+    pub(crate) account: A,
     /// Why new entries pause, while the chart is out of sync with its feed;
     /// told by the host every observation (`Self::set_trade_gate`).
     gate: Option<quantick_sources::sync::Desync>,
@@ -117,6 +140,24 @@ pub struct CaptureHooks<'a> {
     pub strategy_editor: bool,
     /// `QUANTICK_PAPER_RULER_TICKS`: where the ruler stands, clamped.
     pub ruler_ticks: Option<&'a str>,
+}
+
+impl<A> TabPaper<A> {
+    /// The account, as its host holds it.
+    pub fn account(&self) -> &A {
+        &self.account
+    }
+
+    /// The account, as its host holds it, mutably.
+    pub fn account_mut(&mut self) -> &mut A {
+        &mut self.account
+    }
+
+    /// The desk and the account at once, for a surface that edits one
+    /// beside the other.
+    pub fn desk_and_account(&mut self) -> (&mut Desk, &mut A) {
+        (&mut self.desk, &mut self.account)
+    }
 }
 
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
@@ -161,16 +202,6 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.desk.ruler.set_ticks(notches.unwrap_or(0));
     }
 
-    /// The account, as its host holds it.
-    pub fn account(&self) -> &A {
-        &self.account
-    }
-
-    /// The account, as its host holds it, mutably.
-    pub fn account_mut(&mut self) -> &mut A {
-        &mut self.account
-    }
-
     fn core(&self) -> &PaperAccount {
         self.account.borrow()
     }
@@ -203,6 +234,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// that owns the clock and the position.
     pub fn show_toast(&mut self, message: String) {
         self.core_mut().set_toast(message);
+    }
+
+    /// The trading lock's close that did not go through, once.
+    pub fn take_lock_close(&mut self) -> Option<quantick_paper::account::LockCloseNotice> {
+        self.core_mut().take_lock_close()
     }
 
     /// Take the acknowledgement waiting to be shown, once.
@@ -285,6 +321,13 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.desk.gesture.cmd_preview.is_some()
     }
 
+    /// Whether the trader's hand aims an order with a held key, or has a
+    /// click armed to place one.
+    #[must_use]
+    pub fn order_in_hand(&self) -> bool {
+        self.desk.gesture.real_aim() || self.desk.armed.is_some()
+    }
+
     /// Feed one live print through the simulator and act on what it did.
     pub fn on_trade(&mut self, trade: &Trade) {
         self.tape_arrived();
@@ -295,6 +338,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         {
             self.capture_orders = None;
         }
+    }
+
+    /// The time, before a drain ([`PaperAccount::tell_broker_time`]).
+    pub fn tell_broker_time(&mut self, now_ms: i64) {
+        self.core_mut().tell_broker_time(now_ms);
     }
 
     /// Seed the mark from a print without trading on it.
@@ -344,6 +392,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let Some(arriving) = self.core_mut().set_symbol(symbol) else {
             return false;
         };
+        self.desk.gesture.entry_press = None;
         self.desk.ruler.follow_symbol(symbol, arriving);
         true
     }
@@ -401,6 +450,13 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// Drop the frame's aim, so a stale line never keeps painting.
     pub fn clear_cmd_preview(&mut self) {
         self.desk.gesture.cmd_preview = None;
+    }
+
+    /// Something else took the hand: the aim goes, and a press on an entry
+    /// with it, so its release sends nothing.
+    pub fn stand_down(&mut self) {
+        self.clear_cmd_preview();
+        self.desk.gesture.entry_press = None;
     }
 
     /// What the risk per trade says about the entry the aim is holding.

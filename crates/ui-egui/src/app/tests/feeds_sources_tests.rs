@@ -1,9 +1,7 @@
 use crate::panel_test_support::TestPass as _;
-mod pane_model_tests;
-mod refill_ingest_tests;
 
 use super::*;
-use quantick_feed::history_reach;
+use quantick_sources::history_reach;
 use quantick_sources::recovery::Recovery;
 
 #[test]
@@ -19,16 +17,18 @@ fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades(
         .unwrap()
         .into_serialized()
         .unwrap();
-    let gap = quantick_feed::FeedGap {
+    let gap = quantick_sources::feed_event::FeedGap {
         from_ms: 100,
         to_ms: 100,
     };
     events
-        .blocking_send(FeedEvent::Continuity(quantick_feed::FeedContinuity {
-            gap: Some(gap),
-            missing_messages: Some(3),
-            non_monotonic: false,
-        }))
+        .blocking_send(FeedEvent::Continuity(
+            quantick_sources::feed_event::FeedContinuity {
+                gap: Some(gap),
+                missing_messages: Some(3),
+                non_monotonic: false,
+            },
+        ))
         .unwrap();
     events.blocking_send(FeedEvent::Live(trade(14))).unwrap();
     let tab_id = app.runtime.tabs.active_id();
@@ -52,7 +52,7 @@ fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades(
     app.active_tab_mut().reset_market_state(true);
     assert_eq!(
         app.active_tab().link.feed_integrity,
-        quantick_feed::FeedIntegrity::default()
+        quantick_sources::feed_event::FeedIntegrity::default()
     );
 }
 
@@ -81,7 +81,7 @@ fn live_prints_reach_the_drain_time_window_and_health_diagnostics() {
 
 #[test]
 fn a_reconnect_refill_reads_back_on_feed_status_with_its_remaining_gap() {
-    use quantick_feed::config::{BackfillState, BackfillStop, TapeBackfill};
+    use quantick_sources::config::{BackfillState, BackfillStop, TapeBackfill};
     let (mut app, _notices, (events, _book)) = test_app_with_notices();
     let mut registry = crate::control::standard_registry().unwrap();
     let scopes = [observer_scope("feed.status")];
@@ -115,16 +115,18 @@ fn a_reconnect_refill_reads_back_on_feed_status_with_its_remaining_gap() {
 
     // The session died mid-refill: the unreached part is a gap, and the
     // report names it and why.
-    let gap = quantick_feed::FeedGap {
+    let gap = quantick_sources::feed_event::FeedGap {
         from_ms: 100,
         to_ms: 500,
     };
     events
-        .blocking_send(FeedEvent::Continuity(quantick_feed::FeedContinuity {
-            gap: Some(gap),
-            missing_messages: None,
-            non_monotonic: false,
-        }))
+        .blocking_send(FeedEvent::Continuity(
+            quantick_sources::feed_event::FeedContinuity {
+                gap: Some(gap),
+                missing_messages: None,
+                non_monotonic: false,
+            },
+        ))
         .unwrap();
     events
         .blocking_send(FeedEvent::Refilled(vec![trade(500), trade(600)]))
@@ -157,19 +159,9 @@ fn respawn_onto_fresh_feed(
     app: &mut QuantickApp,
     recovery: Recovery,
 ) -> (mpsc::Sender<FeedEvent>, mpsc::Receiver<FeedCommand>) {
-    let (events, event_rx) = mpsc::channel(64);
-    let (_book, books) = mpsc::channel(64);
-    let (commands, command_rx) = mpsc::channel(16);
-    let mut handle = Some(FeedHandle {
-        events: event_rx,
-        book_events: books,
-        notices: feed::silent_notices(),
-        capabilities: feed::fixed_capabilities(ProviderKind::MetaTrader.capabilities()),
-        latency: feed::unsplit_latency(),
-        commands,
-        replay: None,
-    });
-    let mut spawn = |_, _: &str, _: &quantick_feed::config::MetaTraderSettings, _| {
+    let (feed, ends) = stub_feed_with(ProviderKind::MetaTrader.capabilities());
+    let mut handle = Some(feed);
+    let mut spawn = |_, _: &str, _: &quantick_sources::config::MetaTraderSettings, _| {
         handle.take().expect("spawned once")
     };
     let (tab, config) = app.active_with_config();
@@ -177,51 +169,7 @@ fn respawn_onto_fresh_feed(
         Recovery::Reconnect => tab.reconnect_feed_with_spawn(config, &mut spawn),
         Recovery::Reload => tab.reload_feed_with_spawn(config, &mut spawn),
     });
-    (events, command_rx)
-}
-
-/// Finding: a Reconnect pressed while the old feed was refilling left
-/// `feed.status` reading `filling` for good — the feed that would have
-/// finished the report was gone with its channel.
-#[test]
-fn a_reconnect_mid_refill_drops_the_report_nobody_will_finish() {
-    use quantick_feed::config::{BackfillState, TapeBackfill};
-    let (mut app, _notices, (events, _book)) = test_app_with_notices();
-    let tab_id = app.runtime.tabs.active_id();
-    let filling = TapeBackfill {
-        from_ms: 1_100,
-        to_ms: 90_000,
-        state: BackfillState::Filling,
-        received: 10,
-    };
-    events
-        .blocking_send(FeedEvent::LiveBatch(vec![trade(1)]))
-        .unwrap();
-    events
-        .blocking_send(FeedEvent::RefillStatus(filling))
-        .unwrap();
-    app.active_tab_mut().drain_feed(tab_id);
-    assert_eq!(
-        app.active_tab().link.feed_integrity.last_refill,
-        Some(filling)
-    );
-
-    let _still_attached = respawn_onto_fresh_feed(&mut app, Recovery::Reconnect);
-    assert_eq!(
-        app.active_tab().link.feed_integrity.last_refill,
-        None,
-        "the new feed refills from the chart's seam and reports for itself"
-    );
-}
-
-/// Wiring only: the feed state owns which notice wins (`quantick_session::feed_state`).
-#[test]
-fn the_tab_drains_its_feed_notices_onto_the_link() {
-    let (mut app, notices, _feed_ends) = test_app_with_notices();
-    let down = FeedNotice::attention("MetaTrader 5 is not running", "Log in.");
-    notices.blocking_send(down.clone()).unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(app.active_tab().link.notice, down);
+    (ends.events, ends.commands)
 }
 
 #[test]
@@ -329,35 +277,6 @@ fn the_load_older_hook_waits_for_bars_then_presses_once_per_frame() {
     );
 }
 
-#[test]
-fn a_source_reset_restarts_the_history_wait() {
-    // The admitted older request is abandoned; the reset starts one refill.
-    let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
-    let tab_id = app.runtime.tabs.active_id();
-    evt_tx
-        .try_send(FeedEvent::Backfilled((1..=10).map(trade).collect()))
-        .unwrap();
-    app.active_tab_mut().drain_feed(tab_id);
-    with_config(&mut app, |tab, config| {
-        tab.request_older_history(config);
-    });
-    assert_eq!(app.active_tab().loading.count(LoadingTask::History), 1);
-    app.active_tab_mut()
-        .flow_pane
-        .drawings
-        .place(drawing_tool("horizontal-line"), ChartPoint::at(1.0, 100.0));
-
-    evt_tx.try_send(FeedEvent::Reset).unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    assert_eq!(app.active_tab().loading.count(LoadingTask::History), 1);
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items().len(),
-        1,
-        "a rewind rebuilds the bars, not the trader's marks"
-    );
-}
-
 /// The popup is chrome over a chart that may be full of bars, so it takes
 /// the pointer rather than letting it through to the candles underneath.
 ///
@@ -449,118 +368,6 @@ fn a_recovered_feed_puts_the_popup_away() {
     assert!(app.chrome_reads().feed_drawn().chip.is_none());
 }
 
-/// A floor and a seam both belong to the timeline that made them. Carried
-/// into another market they filter its prints against the old clock and
-/// paint a gap on a chart that never reconnected.
-#[test]
-fn a_market_switch_leaves_no_floor_and_no_seam_behind() {
-    let (mut app, _notices, (events, _book)) = test_app_with_notices();
-    events
-        .blocking_send(FeedEvent::LiveBatch(vec![trade(1)]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    let floor = app.active_tab().link.latest_trade_ms;
-    app.active_tab_mut().link.seams.arm(floor);
-    app.active_tab_mut().link.seams.retain(
-        quantick_feed::FeedGap {
-            from_ms: 1,
-            to_ms: 1_000_000,
-        },
-        "",
-        "",
-    );
-
-    app.active_tab_mut().reset_market_state(true);
-    assert_eq!(app.active_tab().link.seams.floor(), None);
-    assert!(app.active_tab().link.seams.gaps().is_empty());
-}
-
-/// Finer, not coarser: the series grows and the same market time moves to
-/// a much higher index. Following that is what keeps the user's place.
-#[test]
-fn a_finer_spec_follows_the_same_market_time_forward() {
-    let (mut app, _cmd_rx) = app_with_history(400);
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(40));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    let slots = app.active_tab().flow_pane.slots();
-    app.active_tab_mut()
-        .flow_pane
-        .model
-        .viewport
-        .pan_pixels(5.0 * 8.0, slots); // back to bar 4 of 10
-    let was_showing = app
-        .active_tab()
-        .flow_pane
-        .right_edge_time()
-        .expect("a bar under the edge");
-
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(1));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(app.active_tab().flow_pane.series.state.bars().len(), 400);
-    let edge = app
-        .active_tab()
-        .flow_pane
-        .model
-        .viewport
-        .right_edge_bar(app.active_tab().flow_pane.slots());
-    assert_eq!(
-        edge, 160.0,
-        "bar 4 of tick(40) opens on trade 161 — bar 160 of tick(1)"
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.right_edge_time(),
-        Some(was_showing)
-    );
-}
-
-#[test]
-fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
-    let mut config = test_config();
-    config.feeds[0].bubble_preset = Some("live lane pie".to_string());
-    config.feeds[0].symbols.push("OTHERUSDT".to_string());
-    let mut app = app_on(config, "binance", "TESTUSDT");
-    assert_eq!(
-        app.active_tab().tape().active_preset_for_test(),
-        "live lane pie"
-    );
-
-    // The user picks a different look by hand on this symbol...
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .apply_preset("dense tape", false)
-    );
-    // ...then hops to another symbol of the same feed, which is another
-    // asset: it opens on the look the feed declares for it.
-    app.active_tab_mut().core.symbol = "OTHERUSDT".to_string();
-    with_config(&mut app, |tab, config| {
-        tab.apply_asset_bubbles_after_switch(config)
-    });
-    assert_eq!(
-        app.active_tab().tape().active_preset_for_test(),
-        "live lane pie"
-    );
-
-    // Coming back brings the hand-picked look back with it.
-    app.active_tab_mut().core.symbol = "TESTUSDT".to_string();
-    with_config(&mut app, |tab, config| {
-        tab.apply_asset_bubbles_after_switch(config)
-    });
-    assert_eq!(
-        app.active_tab().tape().active_preset_for_test(),
-        "dense tape"
-    );
-}
-
 #[test]
 fn replay_keeps_the_recorded_symbol_out_of_the_live_feed_snap() {
     // A recorded instrument no configured live feed offers must survive
@@ -607,75 +414,34 @@ fn replay_keeps_the_recorded_symbol_out_of_the_live_feed_snap() {
 #[test]
 fn a_window_that_opens_on_the_timeframe_alone_focuses_it() {
     let ctx = egui::Context::default();
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(16);
+    let (feed, _ends) = stub_feed();
     let mut config = test_config();
-    config.feeds[0].default_layout = Some(crate::config::DeclaredLayout::Time);
-    let mut app = QuantickApp::new(
-        config,
-        "binance",
-        "TESTUSDT",
-        BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-    let _ends = (evt_tx, book_tx);
+    config.feeds[0].default_layout = Some(quantick_stores::config::DeclaredLayout::Time);
+    let mut app = QuantickApp::new(config, "binance", "TESTUSDT", BarSpec::Tick(50), feed);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
 
     assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));
 }
 
-/// The venue's record starts somewhere, and the only way to find that out
-/// is to ask. A provider that answers a *load older* by re-sending what is
-/// already held is not answering empty — so the test is whether the oldest
-/// bucket moved, and a run that did not move it stops offering the button.
+/// The trader's own click needs no agent access: it is off, and the row still asks.
 #[test]
-fn a_load_older_that_brings_nothing_older_stops_offering() {
+fn older_candles_by_hand_load_with_agent_access_off() {
     let ctx = egui::Context::default();
     let (mut app, events, mut commands) = history_app(&ctx);
     drain_ohlcv_before_requests(&mut commands);
-    let held = venue_history_range(-120, -20);
     events
         .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-            bars: held.clone(),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+            bars: venue_history_range(-120, -20),
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();
 
+    assert_agent_access_off(&app);
     app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
     assert_eq!(drain_ohlcv_before_requests(&mut commands).len(), 1);
-    // The same candles again — an honest answer from a provider serving
-    // from a block it already holds, and not an empty one.
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-            bars: held,
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-
-    assert!(
-        !app.active_tab()
-            .can_load_older_candles(app.active_tab().capabilities(&app.config)),
-        "nothing older came back, so there is nothing older to offer"
-    );
-    app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
-    assert!(
-        drain_ohlcv_before_requests(&mut commands).is_empty(),
-        "and pressing it again asks the venue nothing"
-    );
 }
 
 /// The progressive answer paints the slice that landed while the chart
@@ -686,23 +452,26 @@ fn progressive_slices_paint_as_they_arrive_and_the_wait_ends_on_the_last() {
     let (mut app, events, mut commands) = history_app(&ctx);
     assert_eq!(
         drain_ohlcv_slice_requests(&mut commands),
-        vec![Some(quantick_feed::OHLCV_SLICE_SPAN_MS)],
+        vec![Some(quantick_sources::ohlcv::OHLCV_SLICE_SPAN_MS)],
         "the default asks for slices"
     );
 
     // The slice-by-slice policy is `quantick-session`'s.
     let slices = [
-        (venue_history_range(-20, 0), quantick_feed::OhlcvSlice::More),
+        (
+            venue_history_range(-20, 0),
+            quantick_sources::ohlcv::OhlcvSlice::More,
+        ),
         (
             venue_history_range(-40, -20),
-            quantick_feed::OhlcvSlice::Last { complete: true },
+            quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         ),
     ];
     for (bars, slice) in slices {
-        let more = slice == quantick_feed::OhlcvSlice::More;
+        let more = slice == quantick_sources::ohlcv::OhlcvSlice::More;
         events
             .try_send(FeedEvent::OhlcvHistory {
-                interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
+                interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
                 bars,
                 slice,
             })
@@ -727,9 +496,9 @@ fn an_unfoldable_interval_drops_the_prefix_and_still_draws() {
     let (mut app, events, _commands) = history_app(&ctx);
     events
         .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();
@@ -914,7 +683,7 @@ fn a_run_stops_the_moment_the_venue_says_its_record_ends() {
     assert!(boundary(&app).is_null(), "paging is still on");
     caps_tx.send_modify(|caps| {
         caps.history_paging = false;
-        caps.history_boundary = Some(crate::config::HistoryBoundary::VenueRetention);
+        caps.history_boundary = Some(quantick_stores::config::HistoryBoundary::VenueRetention);
     });
     // The next tick tells the tab what its feed says now.
     app.active_tab_mut().tell_feed();
@@ -941,124 +710,6 @@ fn a_run_stops_the_moment_the_venue_says_its_record_ends() {
         .history_note()
         .expect("never silent");
     assert!(note.contains("the venue has nothing older"), "{note}");
-}
-
-/// (i) The venue prefix is counted apart from the bars built from prints,
-/// in the order the chart puts them in.
-#[test]
-fn the_venue_prefix_is_counted_apart_from_the_built_bars() {
-    let ctx = egui::Context::default();
-    let (mut app, events, _commands) = history_app(&ctx);
-    let venue_bars =
-        |app: &QuantickApp, side| app.active_tab().pane(side).series.history_prefix.len();
-    assert_eq!(
-        venue_bars(&app, PaneSide::Time(0)),
-        0,
-        "nothing to disclose before the reply"
-    );
-
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-            bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-
-    assert_eq!(venue_bars(&app, PaneSide::Time(0)), 120);
-    let time = app.active_tab().pane(PaneSide::Time(0));
-    assert!(
-        time.series
-            .state
-            .backfill_boundary()
-            .is_some_and(|built| built > 0),
-        "and the trade-derived counts are still their own"
-    );
-    // The flow pane beside it has no prefix and says nothing about one.
-    assert_eq!(venue_bars(&app, PaneSide::Flow), 0);
-}
-
-/// (j) A venue bucket covering the same window as the first engine bar
-/// would sit after it in time and before it in slot order. It is dropped,
-/// which is what keeps the composed series searchable.
-#[test]
-fn the_seam_drops_a_venue_bucket_that_overlaps_the_first_engine_bar() {
-    let ctx = egui::Context::default();
-    let (mut app, events, _commands) = history_app(&ctx);
-    let first_engine_open = app
-        .active_tab()
-        .pane(PaneSide::Time(0))
-        .series
-        .state
-        .bars()
-        .first()
-        .map(|bar| bar.open_time)
-        .or_else(|| {
-            app.active_tab()
-                .pane(PaneSide::Time(0))
-                .series
-                .state
-                .partial()
-                .map(|bar| bar.open_time)
-        })
-        .expect("the pane holds the fixture trades");
-
-    // Two candles before the engine's first bar and one covering it.
-    let mut bars = venue_history(2);
-    bars.push(venue_candle(
-        first_engine_open / quantick_feed::OHLCV_BASE_INTERVAL_MS,
-        0,
-    ));
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
-            bars,
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-
-    let pane = app.active_tab().pane(PaneSide::Time(0));
-    assert_eq!(
-        pane.seam_slot(),
-        2,
-        "the overlapping bucket is dropped, which keeps the slot search sound"
-    );
-    // Dropping it is right for ordering and lossy for volume: the engine
-    // bar inheriting that slot opened on its first print, part-way into
-    // the interval the venue candle covered whole. The pane owns up to it
-    // so a profile folding the slot can say so — the alternative is a
-    // total that silently omits everything traded before the app
-    // connected (36% of a minute, 94% of an hour, measured live).
-    let interval = quantick_feed::OHLCV_BASE_INTERVAL_MS;
-    let first_open = pane
-        .series
-        .state
-        .bars()
-        .first()
-        .or_else(|| pane.series.state.partial())
-        .map(|bar| bar.open_time)
-        .expect("the pane holds the fixture trades");
-    assert_ne!(
-        quantick_feed::candles::bucket_start(first_open, interval),
-        first_open,
-        "the fixture's first engine bar opens inside its bucket"
-    );
-    assert_eq!(
-        pane.partial_bucket_slot(),
-        Some(2),
-        "the tape's first bar is named as partly covered"
-    );
-    // The composed series is non-decreasing in open_time, which is what
-    // the slot search depends on.
-    let opens: Vec<i64> = (0..pane.closed_slots())
-        .filter_map(|slot| pane.slot_open_time(slot))
-        .collect();
-    assert!(
-        opens.windows(2).all(|pair| pair[0] <= pair[1]),
-        "open_time never decreases across the seam"
-    );
 }
 
 /// (a) Typing a contract the catalog does not have opens it and records
@@ -1132,7 +783,7 @@ fn a_market_enters_recent_only_once_its_tab_has_closed() {
     );
     let spec = quantick_engine::bar_registry::BUILTIN_BARS.parse("tick:77");
     let market = ("binance".to_owned(), "ETHUSDT".to_owned());
-    (app.arrangement_adapter()).open_tab(market.0, market.1, Some(spec.unwrap()));
+    app.open_tab(market.0, market.1, Some(spec.unwrap()));
     app.apply_tab_action(TabAction::Close(1));
     let closed: Vec<(String, String)> = (app
         .surfaces
@@ -1144,7 +795,7 @@ fn a_market_enters_recent_only_once_its_tab_has_closed() {
     .map(|closed| (closed.symbol.clone(), closed.bar.clone()))
     .collect();
     assert_eq!(closed, [("ETHUSDT".to_owned(), "tick:77".to_owned())]);
-    let snapshot = app.workspace_calls().listed_markets();
+    let snapshot = app.workspace_calls().owners().listed_markets();
     let world = snapshot.world();
     assert_eq!(
         quantick_workspace::market_list::market_bar(&world, "binance", "ETHUSDT").as_deref(),
@@ -1163,7 +814,7 @@ fn a_market_without_a_bar_opens_on_the_active_tab_bar_the_footer_showed() {
     let active = quantick_engine::bar_registry::BUILTIN_BARS.parse("volume:13");
     app.active_tab_mut().flow_pane.set_spec(active.unwrap());
     type_into_palette(&mut app, &ctx, "ETHUSDT");
-    let snapshot = app.workspace_calls().listed_markets();
+    let snapshot = app.workspace_calls().owners().listed_markets();
     let listing = quantick_workspace::market_list::list_markets(&snapshot.world(), "ETHUSDT");
     let palette = (app.surfaces.market_palette.model_state.open.as_mut()).expect("open");
     assert_eq!(
@@ -1191,7 +842,7 @@ fn tab_shortcuts_leave_the_tabs_behind_an_open_palette_alone() {
     let ctx = egui::Context::default();
     let (mut app, _cmd_rx) = app_with_history(50);
     let market = ("binance".to_owned(), "ETHUSDT".to_owned());
-    (app.arrangement_adapter()).open_tab(market.0, market.1, None);
+    app.open_tab(market.0, market.1, None);
     let active = app.runtime.tabs.active_index();
     let shortcuts = [
         (egui::Key::W, egui::Modifiers::COMMAND),
@@ -1223,10 +874,10 @@ fn tab_shortcuts_leave_the_tabs_behind_an_open_palette_alone() {
 #[test]
 fn a_hook_opened_palette_draws_on_its_first_frame() {
     let ctx = egui::Context::default();
-    crate::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_MARKET_PALETTE", "1")]));
+    quantick_feed::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_MARKET_PALETTE", "1")]));
     let (mut app, _cmd_rx) = app_with_history(50);
     run_frame(&mut app, &ctx);
-    crate::hooks::captured::set_on_this_thread(None);
+    quantick_feed::hooks::captured::set_on_this_thread(None);
     assert!(app.surfaces.market_palette.model_state.is_open());
     let field = egui::Id::unique("market_palette").with("query");
     assert_eq!(ctx.memory(|memory| memory.focused()), Some(field));
@@ -1305,29 +956,6 @@ fn press_in_palette(app: &mut QuantickApp, ctx: &egui::Context, key: egui::Key) 
     run_frame(app, ctx);
 }
 
-/// Two tabs on one market are allowed — two views of one book is a
-/// legitimate thing to want — and each still gets its own everything.
-#[test]
-fn the_same_market_can_be_open_twice() {
-    let ctx = egui::Context::default();
-    let (mut app, _cmd_rx) = app_with_history(50);
-    let _ends = open_second_tab(&mut app, &ctx, "TESTUSDT");
-
-    assert_eq!(app.runtime.tabs.len(), 2);
-    assert_eq!(
-        app.runtime.tabs[0].core.symbol,
-        app.runtime.tabs[1].core.symbol
-    );
-    assert_ne!(app.runtime.tabs.id_at(0), app.runtime.tabs.id_at(1));
-    assert_ne!(
-        app.runtime.tabs[0].flow_pane.id,
-        app.runtime.tabs[1].flow_pane.id
-    );
-    // Separate engines: what one holds says nothing about the other.
-    assert!(!app.runtime.tabs[0].flow_pane.series.state.bars().is_empty());
-    assert!(app.runtime.tabs[1].flow_pane.series.state.bars().is_empty());
-}
-
 /// The venue's day reference and the tab's print reach the scene's words for
 /// that tab; a new feed session withdraws the reference.
 #[test]
@@ -1335,7 +963,7 @@ fn a_day_reference_reaches_the_tabs_scene_until_the_feed_is_replaced() {
     let ctx = egui::Context::default();
     let (mut app, _notices, (events, _book)) = test_app_with_notices();
     let tab_id = app.runtime.tabs.active_id();
-    let open = quantick_feed::DayReference::daily_open(0, Decimal::from(100));
+    let open = quantick_sources::day_reference::DayReference::daily_open(0, Decimal::from(100));
     events
         .blocking_send(FeedEvent::DayReference(Some(open)))
         .unwrap();
@@ -1343,24 +971,14 @@ fn a_day_reference_reaches_the_tabs_scene_until_the_feed_is_replaced() {
     app.active_tab_mut().drain_feed(tab_id);
     run_frame(&mut app, &ctx);
     let told = |app: &QuantickApp| {
-        let id = quantick_control_handlers::wire::scene::tab_control_id(tab_id);
+        let id = quantick_control_wire::scene::tab_control_id(tab_id);
         let scene = crate::control::scene_snapshot(app);
         let tab = scene.controls.into_iter().find(|c| c.control_id == id);
         tab.and_then(|tab| tab.description).expect("the drawn tab")
     };
     assert!(told(&app).contains("day +1.40%"), "{}", told(&app));
-    let (_evt_tx, evt_rx) = mpsc::channel(8);
-    let (_book_tx, book_rx) = mpsc::channel(8);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(8);
-    app.active_tab_mut().attach_for_test(FeedHandle {
-        events: evt_rx,
-        book_events: book_rx,
-        notices: feed::silent_notices(),
-        capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-        latency: feed::unsplit_latency(),
-        commands: cmd_tx,
-        replay: None,
-    });
+    let (feed, _ends) = stub_feed();
+    app.active_tab_mut().attach_for_test(feed);
     run_frame(&mut app, &ctx);
     assert!(
         told(&app).contains("day no venue reference"),
@@ -1409,7 +1027,10 @@ fn a_respawn_and_its_next_frame_send_feed_commands_in_order() {
     assert_eq!(
         [at_reconnect, at_reload, at_press, sent(&mut commands)],
         [
-            vec!["resume_after 2400".to_owned()],
+            vec![
+                "resume_after 2400".to_owned(),
+                "book_capture true".to_owned()
+            ],
             vec!["book_capture true".to_owned()],
             vec![],
             vec!["load_older 2000".to_owned()],

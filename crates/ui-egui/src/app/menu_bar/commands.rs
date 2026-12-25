@@ -3,164 +3,85 @@
 //! The menus and the keyboard are two doors onto one set of commands: each
 //! view records a [`MenuCommand`] instead of reaching into the window, and
 //! [`super::apply_menu_command_on`] carries them out in the order they were
-//! recorded. A [`MenuCall`] goes through the port its named call's handler
-//! takes, so a click and an agent reach the same owner method.
+//! recorded. Most are named calls run as the trader's hand, so a click and an
+//! agent reach the same handler.
 
 use eframe::egui;
-use quantick_control_handlers::window_act::{WindowAct, WindowHost};
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
-use quantick_control_handlers::{
-    alerts::AlertsHost, desk::DeskAct, layout::LayoutOwner,
-    orderflow_settings::OrderflowSettingsHost, trade::PaperHost,
-};
-use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
+use quantick_control_handlers::{trade, trade_kill, trade_position};
+use quantick_control_wire::command::Invoke;
+use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::workspace::apply_preset;
+use quantick_session::window_act::WindowAct;
+use quantick_session::workspace_menu::WorkspaceCommand;
+use quantick_shell_runtime::layout_adapter::open_strip_call;
 
-use crate::app::{ChromePort, GatewayPort, TabsPort};
-use crate::canvas_layout::LayoutPreset;
-use crate::layouts::LayoutError;
-use crate::{layout_strip::StripAction, ui_state::PanelSection};
+use crate::layout_strip::StripAction;
+use crate::surfaces::Surfaces;
+use crate::widgets::{hold_keys, release_keys};
 use quantick_layers::ChartLayer;
 
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,
-    PAPER_BUY_SHORTCUT, PAPER_CANCEL_SHORTCUT, PAPER_FLATTEN_SHORTCUT, PAPER_REVERSE_SHORTCUT,
-    PAPER_SELL_SHORTCUT, REPLAY_SHORTCUT, SAVE_TO_WORKSPACE_SHORTCUT, SAVE_WORKSPACE_SHORTCUT,
-    SETTINGS_SHORTCUT, WINDOW_MENU_SHORTCUT, layout_preset_shortcut, layout_tab_shortcut,
+    PAPER_BUY_SHORTCUT, PAPER_CANCEL_SHORTCUT, PAPER_FLATTEN_SHORTCUT, PAPER_KILL_SHORTCUT,
+    PAPER_REVERSE_SHORTCUT, PAPER_SELL_SHORTCUT, REPLAY_SHORTCUT, SAVE_TO_WORKSPACE_SHORTCUT,
+    SAVE_WORKSPACE_SHORTCUT, SETTINGS_SHORTCUT, WINDOW_MENU_SHORTCUT, layout_preset_shortcut,
+    layout_tab_shortcut,
 };
 
-/// One thing a menu entry or shortcut asked for. A new command is a named call
-/// and a [`MenuCall`]; the variants here are the window's own state.
+/// Opens the layout strip over the focused chart, beside `Alt+1..9`.
+const LAYOUT_STRIP_SHORTCUT: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::Num0);
+
+/// One thing a menu entry or shortcut asked for. A new one is a named call sent
+/// as [`MenuCommand::Invoke`]; the others read the window first, or act on it.
 #[derive(Debug)]
 pub(in crate::app) enum MenuCommand {
-    /// What a named call also does, through the door its handler takes.
-    Call(MenuCall),
-    /// A workspace menu row: `apply_row_command`, as the `workspace.*` calls.
+    /// A trade on the chart on screen, as the trader's hand: the desk toasts
+    /// its own refusals, so the answer is dropped.
+    Trade(Invoke),
+    Window(WindowAct),
+    /// The named call itself, run as the trader's hand.
+    Invoke(quantick_control_wire::command::Invoke),
+    /// A workspace row, carried out by the trader's hand.
     Workspace(WorkspaceCommand),
-    /// `settings.open`'s desk act, on the window that asked.
-    OpenSettings(SettingsSection),
+    /// `layers.visibility.set`: flip it on the focused pane, unless blocked.
+    ToggleLayer(ChartLayer),
+    /// `layout.pane.collapse` or `.expand`, by how the canvas stands.
+    ToggleContextCharts,
+    /// `layout.tab.switch` to the layout at this strip position.
+    SwitchLayoutIndex(usize),
+    /// `layout.tab.switch`, `.create`, `.rename`; a delete has no call.
+    Strip(StripAction),
+    /// `attention.mark.create`.
+    TakeMark,
+    Desk(DeskAct),
     /// `F10`: open or close the `⋮` window menu.
     ToggleWindowMenu,
 }
 
-/// A menu command sent through the port the named calls' handlers take.
-#[derive(Debug)]
-pub(in crate::app) enum MenuCall {
-    /// `alerts.open`.
-    OpenAlerts,
-    /// `layers.visibility.set`: flip it on the focused pane, unless blocked.
-    ToggleLayer(ChartLayer),
-    /// `layout.preset.apply` on the active tab.
-    ApplyLayoutPreset(&'static LayoutPreset),
-    /// `layout.tab.switch` to the layout at this strip position.
-    SwitchLayoutIndex(usize),
-    /// `layout.tab.switch`, `.create`; rename box and delete have no call yet.
-    Strip(StripAction),
-    /// `layout.pane.move`: the active tab's context chart at `from` to `to`.
-    MoveContextChart { from: usize, to: usize },
-    /// `attention.mark.create`.
-    TakeMark,
-    /// `desk.*`.
-    Desk(DeskAct),
-    /// `trade.*`: the active desk's `TradeDesk::execute`.
-    Trade(TradeCommand),
-    /// `orderflow.settings.open` on the active tab, while its flow pane shows.
-    OpenOrderFlowPanel(PanelSection),
-    /// A window surface's act, owned by `window_act`.
-    Window(WindowAct),
-}
-
 impl MenuCommand {
     pub(in crate::app) const fn window(act: WindowAct) -> Self {
-        Self::Call(MenuCall::Window(act))
+        Self::Window(act)
+    }
+
+    pub(in crate::app) const fn settings(section: SettingsSection) -> Self {
+        Self::Desk(DeskAct::OpenSettings(section))
     }
 
     /// Whether this changes or trades the chart on screen, so means nothing
     /// while Home hides it. Tabs, replay browsing and the window's own chrome
-    /// are not the chart's.
-    pub(in crate::app) const fn needs_chart(&self) -> bool {
+    /// are not the chart's, nor the kill switch, which reaches every chart.
+    pub(in crate::app) fn needs_chart(&self) -> bool {
+        use WindowAct::{CloseReplay, ToggleLegend};
         matches!(
             self,
-            Self::Call(
-                MenuCall::ToggleLayer(_)
-                    | MenuCall::ApplyLayoutPreset(_)
-                    | MenuCall::SwitchLayoutIndex(_)
-                    | MenuCall::Strip(_)
-                    | MenuCall::MoveContextChart { .. }
-                    | MenuCall::OpenOrderFlowPanel(_)
-                    | MenuCall::Trade(_)
-                    | MenuCall::Window(
-                        WindowAct::CloseReplay
-                            | WindowAct::ToggleContextCharts
-                            | WindowAct::ToggleLegend
-                    )
-            )
-        )
-    }
-}
-
-impl MenuCall {
-    /// Carry the command out through the port its named call's handler
-    /// takes. A refusal the trader should read comes back as the error.
-    pub(in crate::app) fn run<W>(self, window: &mut W) -> Result<(), LayoutError>
-    where
-        W: TabsPort
-            + ChromePort
-            + GatewayPort
-            + AlertsHost
-            + PaperHost
-            + quantick_control_handlers::desk::DeskHost
-            + OrderflowSettingsHost
-            + WindowHost
-            + ?Sized,
-    {
-        match self {
-            Self::OpenAlerts => _ = window.alerts().alert_open(),
-            Self::ToggleLayer(layer) => {
-                let (reads, style) = (window.tab_reads(), window.chrome_reads().style());
-                let index = reads.active_tab_index();
-                let tab = &reads.tabs()[index];
-                let (pane, side) = (tab.focused_pane(), tab.focused_side());
-                let blocked = pane.layer_blocked(layer, tab.capabilities(reads.config()));
-                let visible = !pane.layer_visible(layer, style);
-                if blocked.is_none() {
-                    window.layers().set_visible(index, side, layer, visible);
-                }
-            }
-            Self::ApplyLayoutPreset(preset) => {
-                let index = window.tab_reads().active_tab_index();
-                let mut owner: Box<dyn LayoutOwner + '_> = window.workspace_calls().into();
-                _ = owner.layout_tab(index).map(|tab| tab.pick_preset(preset));
-            }
-            Self::SwitchLayoutIndex(index) => {
-                let switched = window.workspace_calls().layout().switch_layout_index(index);
-                return switched.map(|_| ());
-            }
-            Self::Strip(action) => window.workspace_calls().layout().apply_strip_action(action),
-            Self::MoveContextChart { from, to } => {
-                let tab = window.tab_reads().tabs().active_id();
-                window
-                    .workspace_calls()
-                    .layout()
-                    .move_context_pane(tab, from, to);
-            }
-            Self::TakeMark => window.take_mark(None),
-            Self::Desk(act) => _ = window.desk().map(|mut desk| desk.act(act)),
-            Self::Trade(command) => {
-                _ = window
-                    .paper()
-                    .active_desk_mut()
-                    .map(|desk| desk.execute(command));
-            }
-            Self::Window(act) => _ = window.surfaces().act(act),
-            Self::OpenOrderFlowPanel(section) => {
-                let tab = window.tab_reads().tabs().active_id();
-                _ = window
-                    .panel_owner()
-                    .panel_seat(tab)
-                    .and_then(|mut seat| seat.open(Some(section)));
-            }
-        }
-        Ok(())
+            Self::ToggleLayer(_)
+                | Self::SwitchLayoutIndex(_)
+                | Self::Strip(_)
+                | Self::ToggleContextCharts
+                | Self::Window(CloseReplay | ToggleLegend)
+                | Self::Trade(_)
+        ) || matches!(self, Self::Invoke(call) if call.id == quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID || quantick_control_wire::workspace::REARRANGES.contains(&call.id))
     }
 }
 
@@ -175,50 +96,49 @@ impl MenuCall {
 ///
 /// `chart_on_screen` is false while Home covers the canvas: what would change a
 /// chart or trade from it stands down, because a trader cannot see what those
-/// keys did. Nothing else in the window depends on them.
+/// keys did. Nothing else in the window depends on them. Under a close or switch
+/// `prompt` only the trading keys are read, unless a surface has the keys.
 pub(super) fn read_shortcuts(
     ctx: &egui::Context,
+    prompt: Option<&mut Surfaces>,
     context_column: bool,
     chart_on_screen: bool,
     commands: &mut Vec<MenuCommand>,
 ) {
+    // First, so a surface that leaves the kill switch key in the frame, as
+    // the script source does, never reads as one that took no key.
+    let kill = ctx.input_mut(|input| input.consume_shortcut(&PAPER_KILL_SHORTCUT));
+    let trip = || MenuCommand::Invoke(trade_kill::trip());
+    let prompted = prompt.is_some();
+    if prompt.is_some_and(|surfaces| surface_has_keys(surfaces, ctx)) {
+        commands.extend(kill.then(trip));
+        return;
+    }
     let pressed =
         |shortcut: &egui::KeyboardShortcut| ctx.input_mut(|input| input.consume_shortcut(shortcut));
-    if pressed(&WINDOW_MENU_SHORTCUT) {
-        commands.push(MenuCommand::ToggleWindowMenu);
-    }
-    if pressed(&SETTINGS_SHORTCUT) {
-        commands.push(MenuCommand::OpenSettings(SettingsSection::Display));
-    }
-    if pressed(&REPLAY_SHORTCUT) {
-        let replay = quantick_control_handlers::wire::windows::REPLAY_BROWSER;
-        commands.push(MenuCommand::window(WindowAct::Open(replay)));
-    }
-    if pressed(&DOCK_SHORTCUT) {
-        commands.push(MenuCommand::window(WindowAct::ToggleDock));
-    }
+    let mut read = |shortcut, command| commands.extend(pressed(shortcut).then_some(command));
+    read(&WINDOW_MENU_SHORTCUT, MenuCommand::ToggleWindowMenu);
+    let display = MenuCommand::settings(SettingsSection::Display);
+    read(&SETTINGS_SHORTCUT, display);
+    let replay = WindowAct::Open(quantick_control_wire::windows::REPLAY_BROWSER);
+    read(&REPLAY_SHORTCUT, MenuCommand::window(replay));
+    read(&DOCK_SHORTCUT, MenuCommand::window(WindowAct::ToggleDock));
     if chart_on_screen && !ctx.egui_wants_keyboard_input() {
         for layer in [ChartLayer::Bubbles, ChartLayer::Footprint] {
-            if let Some(shortcut) = crate::chart_layers::shortcuts::binding(layer)
-                && pressed(&shortcut)
-            {
-                commands.push(MenuCommand::Call(MenuCall::ToggleLayer(layer)));
-            }
+            let binding = crate::chart_layers::shortcuts::binding(layer);
+            let toggle = binding.is_some_and(|shortcut| pressed(&shortcut));
+            commands.extend(toggle.then_some(MenuCommand::ToggleLayer(layer)));
         }
     }
-    if chart_on_screen && context_column && pressed(&COLLAPSE_CONTEXT_SHORTCUT) {
-        commands.push(MenuCommand::window(WindowAct::ToggleContextCharts));
-    }
-    // Layout by number, straight off the registry. The same
-    // `tab::layout::pick` the picker and the menu call — three doors,
-    // one room.
+    let collapse = chart_on_screen && context_column && pressed(&COLLAPSE_CONTEXT_SHORTCUT);
+    commands.extend(collapse.then_some(MenuCommand::ToggleContextCharts));
+    // Layout by number: the same `tab::layout::pick` the picker and the menu call.
     for (index, preset) in crate::canvas_layout::LAYOUT_PRESETS.iter().enumerate() {
         let Some(shortcut) = layout_preset_shortcut(index) else {
             break;
         };
-        if chart_on_screen && pressed(&shortcut) {
-            commands.push(MenuCommand::Call(MenuCall::ApplyLayoutPreset(preset)));
-        }
+        let picked = chart_on_screen && pressed(&shortcut);
+        commands.extend(picked.then(|| MenuCommand::Invoke(apply_preset(preset.id))));
     }
     // Layout tabs by number: `Alt+1..9`, beside `Ctrl+Shift+1..9` for the
     // presets — one row of keys, two things a trader switches by number.
@@ -229,38 +149,51 @@ pub(super) fn read_shortcuts(
         let Some(shortcut) = layout_tab_shortcut(index) else {
             break;
         };
-        if chart_on_screen && !typing && pressed(&shortcut) {
-            commands.push(MenuCommand::Call(MenuCall::SwitchLayoutIndex(index)));
-        }
+        let picked = chart_on_screen && !typing && pressed(&shortcut);
+        commands.extend(picked.then_some(MenuCommand::SwitchLayoutIndex(index)));
     }
-    if chart_on_screen && pressed(&LEGEND_SHORTCUT) {
-        commands.push(MenuCommand::window(WindowAct::ToggleLegend));
-    }
-    if pressed(&crate::control::MARK_SHORTCUT) {
-        commands.push(MenuCommand::Call(MenuCall::TakeMark));
-    }
-    if pressed(&SAVE_WORKSPACE_SHORTCUT) {
-        commands.push(MenuCommand::Call(MenuCall::Desk(DeskAct::Save("shortcut"))));
-    }
+    let strip = chart_on_screen && !typing && pressed(&LAYOUT_STRIP_SHORTCUT);
+    commands.extend(strip.then(|| MenuCommand::Invoke(open_strip_call())));
+    let legend = chart_on_screen && pressed(&LEGEND_SHORTCUT);
+    commands.extend(legend.then(|| MenuCommand::window(WindowAct::ToggleLegend)));
+    let mark = pressed(&crate::surfaces::access_panel::MARK_SHORTCUT);
+    commands.extend(mark.then_some(MenuCommand::TakeMark));
+    let save = pressed(&SAVE_WORKSPACE_SHORTCUT);
+    commands.extend(save.then_some(MenuCommand::Desk(DeskAct::Save("shortcut"))));
     // After the desk's Ctrl+Shift+S: a logical match ignores an extra Shift.
-    if chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT) {
-        commands.push(MenuCommand::Workspace(WorkspaceCommand::SaveTo));
+    let save_to = chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT);
+    commands.extend(save_to.then_some(MenuCommand::Workspace(WorkspaceCommand::SaveTo)));
+    if prompted {
+        commands.clear();
     }
+    commands.extend(kill.then(trip));
     // Trading hotkeys, swallowed only while no text field owns the
     // keyboard. Market entries use the ticket's quantity and offsets,
     // exactly like the toolbar buttons they twin.
     if chart_on_screen && !ctx.egui_wants_keyboard_input() {
-        let market = |side| TradeCommand::Market { side };
-        for (shortcut, command) in [
+        let market = trade::market_by_ticket;
+        for (shortcut, call) in [
             (PAPER_BUY_SHORTCUT, market(quantick_engine::Side::Buy)),
             (PAPER_SELL_SHORTCUT, market(quantick_engine::Side::Sell)),
-            (PAPER_REVERSE_SHORTCUT, TradeCommand::Reverse),
-            (PAPER_FLATTEN_SHORTCUT, TradeCommand::Flatten),
-            (PAPER_CANCEL_SHORTCUT, TradeCommand::CancelAll),
+            (PAPER_REVERSE_SHORTCUT, trade::reverse()),
+            (PAPER_FLATTEN_SHORTCUT, trade::flatten()),
+            (PAPER_CANCEL_SHORTCUT, trade_position::cancel_all()),
         ] {
             if pressed(&shortcut) {
-                commands.push(MenuCommand::Call(MenuCall::Trade(command)));
+                commands.push(MenuCommand::Trade(call));
             }
         }
     }
+}
+
+/// Whether a surface takes this pass's keys when no prompt is up; they stay in `ctx`.
+fn surface_has_keys(surfaces: &mut Surfaces, ctx: &egui::Context) -> bool {
+    let keys = hold_keys(ctx);
+    release_keys(ctx, keys.clone());
+    surfaces.capture_keyboard(ctx);
+    let taken = hold_keys(ctx).0.is_empty();
+    // Nothing is left to take now, so each surface lets its hold go.
+    surfaces.capture_keyboard(ctx);
+    release_keys(ctx, keys);
+    taken
 }

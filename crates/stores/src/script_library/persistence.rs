@@ -1,6 +1,7 @@
 //! Validated, exclusive copy creation and atomic source replacement.
-use super::{ScriptDocument, ScriptEntry, ScriptLibrary, ScriptLibraryPort, ScriptOrigin};
+use super::{ScriptDocument, ScriptLibrary, ScriptLibraryPort, ScriptOrigin, is_pine};
 use crate::StoreError;
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, SCRIPT_EXTENSION};
 use std::{
     io::{Read, Write},
     path::Path,
@@ -22,19 +23,22 @@ pub(super) fn read_source(path: &Path) -> Result<String, StoreError> {
         .map_err(|e| StoreError::Parse(format!("script source is not UTF-8: {e}")))
 }
 
-fn validate_id(id: &str) -> Result<(), StoreError> {
-    let stem = id
-        .strip_suffix(".pine")
-        .ok_or_else(|| StoreError::invalid("script name must end in .pine"))?;
-    if stem.is_empty()
-        || id.len() > 128
-        || !stem
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    {
-        return Err(StoreError::invalid(
-            "use letters, digits, underscores or hyphens followed by .pine",
-        ));
+/// A library name: letters, digits, underscores or hyphens, then the
+/// lowercase [`SCRIPT_EXTENSION`].
+pub(super) fn validate_id(id: &str) -> Result<(), StoreError> {
+    if is_pine(id) {
+        return Err(StoreError::invalid(NOT_JAVASCRIPT));
+    }
+    let stem = (id.strip_suffix(SCRIPT_EXTENSION)).and_then(|stem| stem.strip_suffix('.'));
+    let valid = |stem: &str| {
+        !stem.is_empty()
+            && id.len() <= 128
+            && (stem.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    if !stem.is_some_and(valid) {
+        return Err(StoreError::invalid(format!(
+            "use letters, digits, underscores or hyphens followed by .{SCRIPT_EXTENSION}"
+        )));
     }
     Ok(())
 }
@@ -80,7 +84,6 @@ impl ScriptLibrary {
         new_id: &str,
         source: &str,
     ) -> Result<ScriptDocument, StoreError> {
-        validate_id(new_id)?;
         if self
             .entries
             .iter()
@@ -90,14 +93,35 @@ impl ScriptLibrary {
                 "a script with that name already exists",
             ));
         }
-        std::fs::create_dir_all(&self.directory).map_err(StoreError::Io)?;
-        let path = self.directory.join(new_id);
-        write_source(&path, source, true)?;
-        self.entries.push(ScriptEntry {
-            name: new_id.into(),
-            origin: ScriptOrigin::File(path),
-        });
-        ScriptLibraryPort::read(self, new_id)
+        self.create_source(new_id, source)
+    }
+
+    /// Write `source` as library file `id`: a new file, or with `replace`
+    /// over one of the folder's own, never over a built-in.
+    ///
+    /// # Errors
+    ///
+    /// A bad name, a name taken without `replace`, a built-in, or a failed
+    /// write.
+    pub fn write(
+        &mut self,
+        id: &str,
+        source: &str,
+        replace: bool,
+    ) -> Result<ScriptDocument, StoreError> {
+        // Only a new file's name is checked: replacing keeps the folder's own.
+        if !(replace && self.index_of(id).is_some()) {
+            validate_id(id)?;
+            return self.create_document(id, source);
+        }
+        let document = ScriptDocument {
+            id: id.to_owned(),
+            title: super::script_title(id),
+            source: source.to_owned(),
+            read_only: false,
+        };
+        self.save_document(&document)?;
+        Ok(document)
     }
 
     pub(super) fn save_document(&mut self, document: &ScriptDocument) -> Result<(), StoreError> {
@@ -105,7 +129,13 @@ impl ScriptLibrary {
             .entries
             .iter()
             .find(|e| e.name == document.id)
-            .ok_or_else(|| StoreError::invalid("unknown script"))?;
+            .ok_or_else(|| {
+                StoreError::invalid(if is_pine(&document.id) {
+                    NOT_JAVASCRIPT
+                } else {
+                    "unknown script"
+                })
+            })?;
         let ScriptOrigin::File(path) = &entry.origin else {
             return Err(StoreError::invalid(
                 "built-in scripts are read-only; create an editable copy",
@@ -124,7 +154,7 @@ impl ScriptLibrary {
         }
         // The temporary file is exclusive: never follow an existing link or overwrite a
         // concurrent writer's temporary data. Rename leaves the old source on failure.
-        let temporary = path.with_extension("pine.saving");
+        let temporary = path.with_added_extension("saving");
         write_source(&temporary, &document.source, true)?;
         let result = std::fs::rename(&temporary, path)
             .map_err(|e| StoreError::io("cannot replace script", e));

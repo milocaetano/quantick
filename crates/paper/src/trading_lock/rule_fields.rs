@@ -9,7 +9,7 @@ use std::str::FromStr;
 
 use rust_decimal::Decimal;
 
-use super::{LockRule, LockRules, fmt};
+use super::{ClockTime, LockRule, LockRules, fmt};
 use crate::error::PaperError;
 
 /// The least a number may be.
@@ -25,6 +25,8 @@ enum Floor {
 enum Access {
     Decimal(fn(&LockRules) -> Decimal, fn(&mut LockRules, Decimal)),
     Count(fn(&LockRules) -> u32, fn(&mut LockRules, u32)),
+    /// A time of day, compared as minutes since midnight.
+    Clock(fn(&LockRules) -> ClockTime, fn(&mut LockRules, ClockTime)),
 }
 
 /// One number of the rules. See the module docs.
@@ -64,7 +66,7 @@ macro_rules! row {
 
 /// Every number of the rules. See the module docs.
 #[rustfmt::skip]
-pub const RULE_FIELDS: [RuleField; 8] = [
+pub const RULE_FIELDS: [RuleField; 9] = [
     row!(max_size.contracts, "max size", "contracts", AboveZero, MaxSize, Greater, Decimal, None),
     row!(daily_loss.limit_points, "day loss limit", "pts", AboveZero, DailyLoss, Greater, Decimal, None),
     row!(daily_loss.contract_margin_points, "contract margin", "pts", AboveZero, DailyLoss, Less, Decimal, None),
@@ -75,6 +77,7 @@ pub const RULE_FIELDS: [RuleField; 8] = [
     row!(auto_flatten.overshoot_points, "auto-flatten overshoot", "pts", Zero, DailyLoss, Greater, Decimal, None),
     row!(pause.after_losses, "losses before a pause", "", One, Pause, Greater, Count, None),
     row!(pause.minutes, "pause minutes", "", One, Pause, Less, Count, None),
+    row!(cutoff.at, "cutoff time", "", Zero, Cutoff, Greater, Clock, None),
 ];
 
 impl RuleField {
@@ -82,13 +85,17 @@ impl RuleField {
         match self.access {
             Access::Decimal(get, _) => get(rules),
             Access::Count(get, _) => Decimal::from(get(rules)),
+            Access::Clock(get, _) => Decimal::from(get(rules).minutes()),
         }
     }
 
     /// The number in `rules` as the trader types it.
     #[must_use]
     pub fn text(&self, rules: &LockRules) -> String {
-        self.value(rules).normalize().to_string()
+        match self.access {
+            Access::Clock(get, _) => get(rules).to_string(),
+            _ => self.value(rules).normalize().to_string(),
+        }
     }
 
     /// Read `typed` into `rules`.
@@ -106,6 +113,10 @@ impl RuleField {
                 .parse()
                 .map(|value| set(rules, value))
                 .map_err(|_| "must be a whole number"),
+            Access::Clock(_, set) => typed
+                .parse()
+                .map(|value| set(rules, value))
+                .map_err(|_| "must be a time like 12:00"),
         };
         read.map_err(|kind| PaperError::invalid(format!("the {label} {kind}: '{typed}'")))
     }
@@ -153,6 +164,9 @@ impl LockRules {
             LockRule::Pause => &mut self.pause.enabled,
             LockRule::Stop => &mut self.stop.enabled,
             LockRule::AutoFlatten => &mut self.auto_flatten.enabled,
+            LockRule::Cutoff => &mut self.cutoff.enabled,
+            // The trader's lock has no switch: the rules' own stands in.
+            LockRule::Manual => &mut self.enabled,
         }
     }
 
@@ -185,6 +199,14 @@ impl LockRules {
         }
         for field in above_zero(false) {
             field.check_floor(self)?;
+        }
+        for (asset, rules) in &self.assets {
+            if asset.trim().is_empty() || asset.contains(':') || !rules.assets.is_empty() {
+                return Err(PaperError::invalid(format!(
+                    "assets.{asset}: an asset is named, without ':', and holds no assets of its own"
+                )));
+            }
+            rules.validate()?;
         }
         Ok(())
     }

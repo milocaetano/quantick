@@ -11,11 +11,13 @@ use rust_decimal::Decimal;
 
 use super::*;
 use crate::pnl::{PnlReader, SymbolPnl};
+use crate::report::SourceSelection;
 use crate::report::session_edit::{
     DELETED_DIR, SessionEditError, delete_session, rename_session, tag_trade,
 };
 use crate::report::{SourceFilter, load_history};
 use crate::scratch::ScratchDir;
+use quantick_trading::TradeMode;
 
 const UTC: TzOffset = TzOffset::new(0);
 
@@ -185,7 +187,12 @@ fn a_session_is_named_one_way_everywhere_and_its_newest_close_stretches_it() {
         search: text.to_owned(),
         ..LedgerFilter::default()
     };
-    assert_eq!(kept_rows(&loaded, &file, &search("13:02"), UTC).len(), 1);
+    assert_eq!(
+        kept_positions(&loaded, &file, &search("13:02"), UTC)
+            .0
+            .len(),
+        1
+    );
 
     // A close journaled after the read: the label stretches to it, and a
     // session the read never saw is named from its closes alone.
@@ -232,7 +239,7 @@ fn the_filter_ands_source_dates_tags_and_session_words() {
     let trade = trade_at(DAY_START, 3);
     let day = CivilDate::from_ms(DAY_START, UTC);
     let filter = |source, range, search: &str| LedgerFilter {
-        source,
+        source: SourceSelection::from(source),
         range,
         search: search.to_owned(),
     };
@@ -334,6 +341,41 @@ fn the_filter_ands_source_dates_tags_and_session_words() {
 }
 
 #[test]
+fn the_ledger_filter_admits_the_union_of_its_sources() {
+    let trade = trade_at(DAY_START, 3);
+    let demo = Some(SessionSource::Broker(TradeMode::Demo));
+    let (live, replay) = (Some(SessionSource::Live), Some(SessionSource::Replay));
+    let none = SourceSelection::default();
+    let broker = none.union(SourceFilter::Broker);
+    for (row, selection, kept) in [
+        (
+            "broker + sim live",
+            broker.union(SourceFilter::Real),
+            [true, true, false],
+        ),
+        (
+            "broker + replay",
+            broker.union(SourceFilter::Replay),
+            [true, false, true],
+        ),
+        (
+            "broker + simulator",
+            broker.union(SourceFilter::Simulator),
+            [true, true, true],
+        ),
+        ("nothing", none, [false, false, false]),
+    ] {
+        let filter = LedgerFilter {
+            source: selection,
+            ..LedgerFilter::default()
+        };
+        let matcher = filter.matcher(UTC);
+        let admitted = [demo, live, replay].map(|source| matcher.admits(source, &trade, &[], None));
+        assert_eq!(admitted, kept, "{row}");
+    }
+}
+
+#[test]
 fn a_listing_keeps_sessions_with_a_kept_trade_newest_first() {
     let dir = ScratchDir::new("sessions-listing");
     let old = write_session(
@@ -374,11 +416,13 @@ fn a_listing_keeps_sessions_with_a_kept_trade_newest_first() {
 
     // The ledger's own cut agrees with the listing, row for row.
     let labels = session_labels(Some(&loaded), std::iter::empty(), UTC);
-    let kept = kept_rows(&loaded, &labels, &msc, UTC);
+    let (kept, _) = kept_positions(&loaded, &labels, &msc, UTC);
     assert_eq!(kept.len(), 1);
-    assert_eq!(loaded.rows[kept[0]].tags, vec!["msc"]);
+    assert_eq!(loaded.rows[kept[0][0]].tags, vec!["msc"]);
     assert_eq!(
-        kept_rows(&loaded, &labels, &LedgerFilter::default(), UTC).len(),
+        kept_positions(&loaded, &labels, &LedgerFilter::default(), UTC)
+            .0
+            .len(),
         3
     );
     assert_eq!(tag_counts(&loaded), vec![("msc".to_owned(), 1)]);

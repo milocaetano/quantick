@@ -6,19 +6,12 @@ to honour.
 
 ## Documents
 
-- [Capability inventory](capability-inventory.md) lists every capability the
-  application registers — identifier, version, module and required
-  permissions. **Generated**; see [Precedence](#precedence) before editing it.
-- [UI behaviour matrix](ui-behaviour-matrix.md) runs that inventory the other
-  way: every behaviour a trader can reach from the interface, and either the
-  capability that performs it or the classified reason none does.
-  **Generated**; see [Precedence](#precedence) before editing it.
-- [Retry matrix](retry-matrix.md) runs the inventory's mutable capabilities
-  through retry: the idempotency policy each publishes, what the gateway does
-  with a key, and the read that reconciles a call that did not answer.
-  **Generated**; see [Precedence](#precedence) before editing it.
+- The capability inventory, the UI behaviour matrix and the retry matrix are
+  rendered from the registry [on demand](#on-demand-outputs), never committed.
 - [Control contract](control-contract.md) fixes identifier, schema, revision,
   authority, limit, tool-surface, determinism, and trade-annotation rules.
+- [Published schema compatibility](published-schema-compatibility.md)
+  pins released schemas against same-version breaks.
 - [Text notes](text-notes.md) explains chosen sizes, chart zoom and persistence.
 - [ADR 0001](adr-0001-local-transport-and-instance-discovery.md) selects the
   local transport and running-instance discovery mechanism.
@@ -41,29 +34,29 @@ are the answer, and a document that disagrees is stale by definition, not a
 document the code owes a reconciliation to. Nothing here may be read as a
 statement of what has shipped.
 
-That is not a promise to keep the documents current by hand — the same promise
-this section used to make, and did not keep. [Capability
-inventory](capability-inventory.md) and the [hook
-registry](../../.claude/skills/ui-harness/references/hook-registry.md) are
-**generated from the code**, and `cargo test -p quantick-guards` fails when a
-committed copy and the registry diverge. Do not hand-edit either file; change
-the code and regenerate. `crates/control/examples/export_schemas.rs` and
-`crates/control/tests/schema_snapshots.rs` are the pattern both follow, and the
-reason the read contracts have never drifted.
+That is not a promise to keep documents current by hand — the same promise
+this section used to make, and did not keep. The inventory and both matrices
+are output, not files: a running instance serves each call's schemas through
+`control.describe`, and the tests check the properties instead of a copy.
+`cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::` checks
+the behaviour rows, the app's operability test checks that every behaviour the
+interface registers has a row naming a registered capability, and
+`cargo test -p quantick-control-handlers --lib -- retry_matrix` refuses a
+retry row whose policy, read, scope or field disagrees with the registry. The
+[hook document](../ui-harness/hook-prose.md) is written by hand, and
+`cargo test -p quantick-guards` fails when its names and the `declare_hooks!`
+lists differ.
 
-The [UI behaviour matrix](ui-behaviour-matrix.md) is generated the same way and
-guarded by `cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::`
-rather than by the guards crate, because the join needs the handler modules
-whose `BEHAVIOURS` hold the rows, and only that crate can name them. It
-fails when a behaviour is registered with no row, when a row claims something
-the interface no longer has, and when a row names a capability the inventory
-does not carry.
+### On-demand outputs
 
-The [retry matrix](retry-matrix.md) is generated from the same registry by
-`quantick-app --dump-retry-matrix`. `cargo test -p quantick-control-handlers --lib -- retry_matrix`
-refuses a row whose policy, read, scope or field disagrees with the registry,
-and `cargo test -p quantick-guards` fails in a second when the inventory lists
-a mutable capability the matrix has no row for.
+Dump the inventory and matrices with `cargo run -p quantick-ui-egui --
+--dump-capability-inventory` (or `--dump-retry-matrix`,
+`--dump-ui-behaviour-matrix`), and write every observer schema and the
+capability catalog to `schemas/control/` with `cargo test -p
+quantick-control-handlers --lib -- --ignored regenerate_observer_schemas`;
+both are ignored by git. Only the core wire contracts and the schemas the MCP
+adapter embeds stay committed, and `released/` holds the frozen baselines the
+compatibility gate compares against.
 
 **Wire rules — the contract is authoritative.** Identifier grammar, schema
 shape, revision and cursor semantics, the authority boundary, limits,

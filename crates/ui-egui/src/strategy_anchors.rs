@@ -1,7 +1,7 @@
 //! Armed strategy instances anchored to drawings: the kernel's anchor
 //! collection, keyed by the window's own drawing id.
 
-use crate::drawings::DrawingId;
+use quantick_drawings::DrawingId;
 
 #[cfg(test)]
 pub use quantick_strategy::anchors::AlarmMark;

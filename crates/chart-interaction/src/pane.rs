@@ -4,7 +4,7 @@ use crate::drawing_model::{ChartPoint, DrawingId};
 use crate::pane_ask::PaneAsk;
 use crate::viewport::Viewport;
 use quantick_layers::ChartLayer;
-use quantick_orderflow::LaneWindow;
+use quantick_orderflow_core::lane_window::LaneWindow;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -55,6 +55,14 @@ pub enum MenuIntent {
     SetPaneSwitch {
         id: String,
         on: bool,
+    },
+    /// Set the pane choice `id` (a registered per-pane setting of named
+    /// values) to `value`; an id or value no choice takes changes nothing.
+    /// Off the wire until a generic pane-setting call carries it.
+    #[serde(skip)]
+    SetPaneChoice {
+        id: String,
+        value: String,
     },
     /// The `flip_on_drag` switch under the choice it was published as; the
     /// wire keeps accepting it, the menu offers [`Self::SetPaneSwitch`].
@@ -123,12 +131,15 @@ pub enum MenuIntent {
     ObjectsAsk(ObjectAction),
     /// The price axis's day-lock section: how the trading lock's marks draw.
     LockMark(LockMarkPick),
+    /// How far back the pane paints closed trades; the sources are pane
+    /// switches (`trades_live`, `trades_replay`, `trades_broker`).
+    SetTradeScope(crate::trade_display::TradeScope),
 }
 
 /// [`MenuIntent::SetLaneWindow`] on the wire, through the parser the tape's
 /// typed window uses, so a typo is refused rather than guessed.
 mod lane_window_wire {
-    use quantick_orderflow::LaneWindow;
+    use quantick_orderflow_core::lane_window::LaneWindow;
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
 
     pub fn serialize<S: Serializer>(window: &LaneWindow, out: S) -> Result<S::Ok, S::Error> {
@@ -192,6 +203,19 @@ pub struct Model {
 }
 
 impl Model {
+    /// Whether a canvas drag's sideways part moves time. Over the `tape`, and
+    /// on candles that follow live, only once the press set off sideways: the
+    /// wobble of a price drag must not take either off live. Candles already
+    /// off the live edge pan both ways at once.
+    pub fn drag_moves_time(
+        &mut self,
+        pressed_at: Option<f64>,
+        travel: [f32; 2],
+        tape: bool,
+    ) -> bool {
+        self.tape_drag.moves_time(pressed_at, travel) || !(tape || self.viewport.follows_live())
+    }
+
     /// Ask the window for `ask`. Asking again before the window takes them
     /// is the same ask: a toggle asked twice in a frame toggles once.
     pub fn ask(&mut self, ask: PaneAsk) {
@@ -412,7 +436,11 @@ pub enum Intent {
     Pan {
         delta: [f32; 2],
         total: usize,
+        /// The sideways part moves the tape's own time.
         tape: bool,
+        /// The up and down part moves the tape's price axis. Apart from
+        /// `tape`: a lane with no time of its own still has its prices.
+        tape_price: bool,
         span_px: Option<f32>,
         height: f32,
         auto: Option<(f64, f64)>,
@@ -423,7 +451,7 @@ pub enum Intent {
     },
     ReturnToLive {
         tape: bool,
-        /// The tape already shows live: its double click zooms in instead.
+        /// The tape already shows live: its double click also zooms in.
         tape_live: bool,
         overlay: Option<u64>,
         /// What a double click in the candles' price band landed on; `None`
@@ -474,9 +502,14 @@ pub enum Effect {
         sizing: super::pane_axis::Sizing,
     },
     PanPrice {
+        /// The tape's price axis, else the candles'.
+        tape: bool,
         delta_px: f64,
         height: f64,
         auto: (f64, f64),
+        /// The drag set off up or down ([`crate::tape_drag::TapeDrag::moves_price`]):
+        /// a price framing, not a time pan's wobble.
+        price: bool,
     },
     PanTape {
         delta_px: f32,
@@ -547,10 +580,10 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
             let modes = (tape_only, native_tape);
             if model.price_axis_mode != modes {
                 model.price_axis_mode = modes;
-                effects.push(Effect::Scale {
-                    target: super::pane_axis::ScaleTarget::Price,
+                effects.extend([false, true].map(|tape| Effect::Scale {
+                    target: super::pane_axis::ScaleTarget::Price { tape },
                     action: super::pane_axis::ScaleAction::Reset,
-                });
+                }));
             }
         }
         Intent::Axis(gesture) => effects.extend(super::pane_axis::axis(model, gesture)),
@@ -559,6 +592,7 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
             delta,
             total,
             tape,
+            tape_price,
             span_px,
             height,
             auto,
@@ -575,9 +609,11 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
             }
             if let Some(auto) = auto {
                 effects.push(Effect::PanPrice {
+                    tape: tape_price,
                     delta_px: f64::from(delta[1]),
                     height: f64::from(height),
                     auto,
+                    price: model.tape_drag.moves_price(),
                 });
             }
         }
@@ -604,12 +640,16 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
                 if model.double_click.tape {
                     // Its double already returned the tape to live.
                     effects.push(Effect::ZoomTape(zoom));
+                    model.live_centre = true;
                 } else {
                     model.live_centre(true);
                 }
             } else if tape {
                 // Off live the tape's double click returns it and arms the
-                // third click; already live, it is the zoom itself.
+                // third click; already live, it is the zoom itself. Each
+                // centres the last price, as the candles' do; the tape's
+                // live chip only returns it, as theirs does.
+                model.live_centre |= repeat.is_some();
                 if tape_live {
                     effects.push(Effect::ZoomTape(zoom));
                 } else {

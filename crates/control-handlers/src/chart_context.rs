@@ -4,25 +4,24 @@
 //! owner's saved slots, the addressed pane's marks — and the strategies
 //! through [`ArmedTab`], the tab's own reading of them.
 
-use crate::call::{answer, parse};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 pub mod wire;
-use crate::native_indicator_wire::Target;
 use quantick_control::annotation::ANNOTATION_PRICE_DECIMALS;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
-use quantick_control::wire::{ActorContext, WireU64};
-use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::wire::{canonical_decimal, canonical_f64, wire_usize};
+use quantick_control::wire::WireU64;
+use quantick_control::wire::{canonical_decimal, canonical_f64, wire_usize};
+use quantick_control_wire::native_indicator::Target;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::Side;
 use quantick_session::strategy_reading::ArmedReading;
-use serde_json::Value;
 use wire::{Document, Drawing, Input, MAX_DRAWINGS, MAX_STRATEGIES, Strategy};
 
 use crate::addressed_pane::AddressedPanePort;
 use crate::annotate::annotation_band;
 use crate::chart::{ChartTab, MissingPane, visit_chart_pane};
-use crate::indicator_host::IndicatorControlHost;
+use crate::indicator_host::Indicators;
+use crate::lend::Lend;
 use crate::pane_marks::PaneMarks;
 use crate::tabs::{OpenTabs, tab_index};
 use quantick_control_host::actions::ActionRegistry;
@@ -34,42 +33,48 @@ pub trait ArmedTab {
     fn armed_on(&self, pane_id: u64) -> Vec<ArmedReading<DrawingId>>;
 }
 
-pub trait ChartContextHost:
-    IndicatorControlHost + OpenTabs<Tab: ArmedTab + ChartTab> + AddressedPanePort<Pane: PaneMarks>
-{
-}
-
-impl<T> ChartContextHost for T where
-    T: IndicatorControlHost
-        + OpenTabs<Tab: ArmedTab + ChartTab>
-        + AddressedPanePort<Pane: PaneMarks>
-        + ?Sized
-{
-}
-
 /// # Errors
 /// The capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: ChartContextHost + ?Sized,
+    H: Lend<Indicators>
+        + OpenTabs<Tab: ArmedTab + ChartTab>
+        + AddressedPanePort<Pane: PaneMarks>
+        + ?Sized,
+    A: crate::JournalAccess,
 {
-    registry.register(spec_descriptor::<Input, Document>(&wire::CONTEXT), request)
+    dock_call::<Read, H, A>(registry)
 }
 
-fn request<H: ChartContextHost + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: wire::Input = parse(input)?;
-    let document = read(host, &input)?;
-    answer(&document)
+/// `chart.context.read`: the pane's context, as one document.
+pub struct Read;
+impl<H> Call<H> for Read
+where
+    H: Lend<Indicators>
+        + OpenTabs<Tab: ArmedTab + ChartTab>
+        + AddressedPanePort<Pane: PaneMarks>
+        + ?Sized,
+{
+    type Input = Input;
+    type Answer = Document;
+    const SPEC: CallSpec = CallSpec::traced(wire::CONTEXT);
+    fn run<A: crate::JournalAccess>(
+        input: Input,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<Document, ControlError> {
+        read(host, &input)
+    }
 }
 
 /// # Errors
 /// An unknown tab or pane, or an indicator owner that refuses the read.
-pub fn read<H: ChartContextHost + ?Sized>(
+pub fn read<
+    H: Lend<Indicators>
+        + OpenTabs<Tab: ArmedTab + ChartTab>
+        + AddressedPanePort<Pane: PaneMarks>
+        + ?Sized,
+>(
     host: &mut H,
     input: &wire::Input,
 ) -> Result<Document, ControlError> {
@@ -91,7 +96,7 @@ pub fn read<H: ChartContextHost + ?Sized>(
         tab_id: input.tab_id,
         pane_id: input.pane_id,
     };
-    let saved = host.indicators().saved(&target)?;
+    let saved = host.lend().saved(&target)?;
     let indicators_total = wire_usize(saved.len());
     let tab = tab_index(host, Some(input.tab_id))?;
     let armed = (host.open_tab(tab)).map_or_else(Vec::new, |tab| tab.armed_on(pane_id));

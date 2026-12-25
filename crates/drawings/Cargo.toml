@@ -27,6 +27,7 @@ toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
 # The scene testkit: the fixed text measure and the prim dump.
 quantick-appearance = { path = "../appearance", features = ["test-support"] }
 # Scratch directories the tests own and remove.

@@ -5,10 +5,10 @@ use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_alerts::SourceContext;
 use quantick_stores::alerts::AlertRuntime;
 use quantick_stores::script_alarms::{FiredAlert, Raised, ScriptAlarm};
-use serde_json::json;
+use serde_json::{Value, json};
 
 struct Host(AlertRuntime);
-impl AlertDefinitionsPort for Host {
+impl AlertDefinitionsPort for &mut Host {
     fn alert_runtime(&mut self) -> &mut AlertRuntime {
         &mut self.0
     }
@@ -48,7 +48,13 @@ fn raised(title: &str) -> Raised {
 }
 
 fn read(host: &mut Host, input: Value) -> Result<Value, ControlError> {
-    request(host, &mut (), &FakeWindow::assistant(), &input)
+    let run = crate::call::handler::<Input, Host, FakeAccess>();
+    run(
+        host,
+        &mut FakeAccess::default(),
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 #[test]

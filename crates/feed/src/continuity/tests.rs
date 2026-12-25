@@ -1,6 +1,6 @@
 use super::*;
-use crate::FeedEvent;
 use quantick_engine::Side;
+use quantick_sources::feed_event::{FeedEvent, FeedIntegrity};
 use rust_decimal::Decimal;
 use tokio::sync::mpsc;
 
@@ -52,7 +52,7 @@ async fn binance_automatic_reconnect_reports_loss_on_the_host_channel() {
     let (notice_tx, _notice_rx) = mpsc::channel(32);
     let (cmd_tx, cmd_rx) = mpsc::channel(8);
     let (caps_tx, _caps) =
-        tokio::sync::watch::channel(crate::config::ProviderKind::Binance.capabilities());
+        tokio::sync::watch::channel(quantick_sources::config::ProviderKind::Binance.capabilities());
     let host = tokio::spawn(crate::binance::feed_task(
         "BTCUSDT".into(),
         tx,
@@ -251,7 +251,6 @@ async fn benchmark_contiguous_binance_delivery() {
     for round in 0..20 {
         for candidate in [round % 2 == 0, round % 2 != 0] {
             let (tx, mut rx) = mpsc::channel(8);
-            let mut socket_tracker = quantick_feed_binance::ContinuityTracker::new();
             let mut host_tracker = BinanceContinuity::default();
             let mut admission = quantick_sources::trade_admission::RecentTradeIds::default();
             let start = Instant::now();
@@ -259,7 +258,6 @@ async fn benchmark_contiguous_binance_delivery() {
                 let mut print =
                     quantick_feed_binance::stream::decode_text(black_box(FRAME)).unwrap();
                 print.agg_id = id;
-                black_box(socket_tracker.observe(&print));
                 if let Some(event) = host_tracker.observe(&print) {
                     tx.send(FeedEvent::Continuity(event)).await.unwrap();
                 }
@@ -288,4 +286,53 @@ async fn benchmark_contiguous_binance_delivery() {
         "baseline_ns={:?}\ncandidate_ns={:?}",
         timings[0], timings[1]
     );
+}
+
+/// A log excerpt alone has to say what happened to the sequence.
+#[test]
+fn every_binance_anomaly_is_logged_with_its_fields() {
+    use std::sync::{Arc, Mutex};
+    struct Sink(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Sink {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let sink = lines.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || Sink(sink.clone()))
+        .with_ansi(false)
+        .finish();
+    let print = |agg_id, timestamp_ms| Trade {
+        agg_id,
+        timestamp_ms,
+        price: rust_decimal::Decimal::ONE,
+        quantity: rust_decimal::Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    tracing::subscriber::with_default(subscriber, || {
+        let mut tracker = BinanceContinuity::default();
+        for (id, at) in [(1, 100), (5, 120), (5, 120), (3, 90)] {
+            tracker.observe(&print(id, at));
+        }
+    });
+    let log = String::from_utf8(lines.lock().unwrap().clone()).unwrap();
+    for wanted in [
+        "quantick::feed",
+        "aggTrade gap",
+        "expected_agg_id=2",
+        "got_agg_id=5",
+        "missing=3",
+        "aggTrade duplicate",
+        "aggTrade out of order",
+        "last_ms=120",
+        "got_ms=90",
+    ] {
+        assert!(log.contains(wanted), "{wanted} missing: {log}");
+    }
 }

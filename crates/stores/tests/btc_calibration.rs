@@ -1,8 +1,9 @@
 //! Public Binance aggregate executions, quiet/busy completed minute windows.
 //! Capture requests and exchange-volume cross-checks live beside each fixture.
 //! Different market windows calibrate each source; they do not compare liquidity.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::str::FromStr as _;
+use quantick_engine::test_support::dec;
 
 use quantick_engine::{Bar, Side, Trade};
 use quantick_orderflow::projection::{
@@ -16,10 +17,6 @@ use quantick_stores::bubble_presets;
 use rust_decimal::Decimal;
 #[path = "btc_tick_calibration/mod.rs"]
 mod tick;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
 
 fn recordings() -> [(&'static str, &'static str, &'static str); 4] {
     [
@@ -72,10 +69,9 @@ fn config(native: bool, reference: f64) -> HeatmapConfig {
         show_aggressions: true,
         ..HeatmapConfig::default()
     };
-    bubble_presets::embedded()
-        .get("default")
-        .unwrap()
-        .apply_to(&mut config);
+    config.bubble_cluster_ms = 200;
+    config.bubbles.max_radius = 16.0;
+    config.bubbles.side_offset = 3.5;
     config.live_lane.enabled = true;
     config.live_lane.show_aggressions = true;
     if native {
@@ -111,18 +107,8 @@ fn projected(
         }
     }
     let now = prints[0].timestamp_ms / 60_000 * 60_000 + 60_000;
-    let timeline = BarTimeline::from_bars(
-        0,
-        &[],
-        Some(&partial),
-        Some(LiveEdge {
-            now_ms: now,
-            window_ms: 60_000,
-            reference_ms: 60_000,
-            on_newest_bar: true,
-        }),
-    )
-    .with_full_lane_coverage();
+    let timeline = BarTimeline::from_bars(0, &[], Some(&partial), Some(LiveEdge::new(now, 60_000)))
+        .with_full_lane_coverage();
     let prices = PriceWindow::new(partial.low - Decimal::ONE, partial.high + Decimal::ONE).unwrap();
     let dots = history.config().volume_dots.enabled.then_some(VolumeDots {
         native_tape: true,

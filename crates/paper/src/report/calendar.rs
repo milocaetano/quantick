@@ -1,6 +1,6 @@
 //! Calendar statistics, selection and date labels shared by report surfaces.
 use quantick_engine::civil::{CivilDate, DateRange, TzOffset, parse_iso_date};
-use quantick_trading::ClosedTrade;
+use quantick_trading::{ClosedTrade, Positions, Tally};
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet};
 /// `January`…`December`, for the calendar's own header.
@@ -32,6 +32,16 @@ pub struct DayStat {
     pub trades: usize,
     pub wins: usize,
     pub net: Decimal,
+}
+
+impl From<Tally> for DayStat {
+    fn from(tally: Tally) -> Self {
+        Self {
+            trades: tally.count as usize,
+            wins: tally.wins as usize,
+            net: tally.net,
+        }
+    }
 }
 
 /// What a day cell says under its number, and how a picked day is filled.
@@ -66,19 +76,18 @@ pub struct DayIndex {
 }
 
 impl DayIndex {
-    /// Index every trade by the civil day it *closed* on, as the ledger, equity curve and
-    /// period filter do; `tz` is the caller's cache key (`report_days_key`), not kept.
-    pub fn build<'a>(trades: impl Iterator<Item = &'a ClosedTrade>, tz: TzOffset) -> Self {
-        let mut days: BTreeMap<i64, DayStat> = BTreeMap::new();
-        for trade in trades {
-            let day = CivilDate::from_ms(trade.closed_ms, tz).day_number();
-            let stat = days.entry(day).or_default();
-            stat.trades += 1;
-            if trade.net_points() > Decimal::ZERO {
-                stat.wins += 1;
-            }
-            stat.net = stat.net.saturating_add(trade.net_points());
-        }
+    /// Index every position by the civil day of its last exit, as the ledger and
+    /// period filter do; each exit comes in closing order with its journal.
+    /// `tz` is the caller's cache key (`report_days_key`), not kept.
+    pub fn build<'a, J: Ord>(
+        exits: impl Iterator<Item = (J, &'a ClosedTrade)>,
+        tz: TzOffset,
+    ) -> Self {
+        let days = Positions::group(exits)
+            .by_day(tz)
+            .into_iter()
+            .map(|(day, tally)| (day, DayStat::from(tally)))
+            .collect();
         Self { days }
     }
 
@@ -101,18 +110,6 @@ impl DayIndex {
             .keys()
             .next_back()
             .map(|day| CivilDate::from_day_number(*day))
-    }
-
-    pub fn span_label(&self) -> String {
-        match (self.first(), self.last()) {
-            (Some(first), Some(last)) => format!(
-                "{} day(s) with trades · {} to {}",
-                self.len(),
-                first.iso(),
-                last.iso()
-            ),
-            _ => "no days on record in this scope".to_owned(),
-        }
     }
 
     pub fn len(&self) -> usize {
@@ -168,7 +165,7 @@ impl DaySelection {
 
 /// The ledger calendar's widget state between frames: which month is on
 /// screen, what is picked, and whether the panel is expanded at all.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CalendarState {
     pub open: bool,
     /// First day of the month on screen; `None` until the first draw picks

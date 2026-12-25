@@ -116,8 +116,19 @@ fn visibility_round_trips_through_disk() {
         (ChartLayer::PointerPrice, true),
         (ChartLayer::PointerTime, false),
     ]);
-    save(&path, &states);
+    save(&path, &states).unwrap();
     let mut expected = shipped_default(&registry());
     expected.extend(states.iter().filter(|(layer, _)| layer.persisted()));
     assert_eq!(load(&path, &registry()), expected);
+}
+
+/// A file this build cannot read is kept, never overwritten by the next save.
+#[test]
+fn a_broken_file_is_kept_and_the_shipped_default_opens() {
+    let dir = ScratchDir::new("chart-layers-kept");
+    crate::versioned_store::fixture::assert_kept_through_a_save(
+        &dir.join("chart-layers.toml"),
+        |path| assert_eq!(load(path, &registry()), shipped_default(&registry())),
+        |path| save(path, &shipped_default(&registry())).unwrap(),
+    );
 }

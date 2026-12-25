@@ -74,6 +74,7 @@ fn request(first_bar_index: usize) -> ProjectionRequest {
     ProjectionRequest {
         timeline_revision: 1,
         first_bar_index,
+        zoom_slots: 0,
         closed: vec![Bar {
             open_time: 999,
             close_time: 1002,
@@ -126,8 +127,8 @@ fn replay(worker: &BookWorker) -> Receiver<()> {
         received_at_ms: 1003,
     });
     worker.send(BookCommand::Trade(print()));
-    worker.send(BookCommand::Project(request(9)));
-    worker.send(BookCommand::Project(request(0)));
+    worker.send(BookCommand::Project(Box::new(request(9).into())));
+    worker.send(BookCommand::Project(Box::new(request(0).into())));
     let (tx, rx) = channel();
     worker.send(BookCommand::Flush(tx));
     rx
@@ -246,7 +247,8 @@ fn book_unwind_failed_send_and_existing_constructor_recovery_are_attributable() 
     let first = clock.hold(Phase::Applying);
     let terminal = clock.hold(Phase::Unwound);
     let progress = WorkerProgress::with_clock(clock);
-    let worker = BookWorker::spawn_with_progress("BTCUSDT", progress);
+    let mut worker = BookWorker::spawn_with_progress("BTCUSDT", progress);
+    worker.expect_fall();
     worker.send(setup());
     first.reached();
     let ack = replay(&worker);

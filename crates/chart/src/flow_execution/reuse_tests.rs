@@ -11,7 +11,7 @@ use std::sync::Arc;
 const HISTORY: FlowBounds = [[0.0, 0.0], [600.0, 400.0]];
 const TICK: quantick_orderflow::TickBubbleStyle = quantick_orderflow::TickBubbleStyle {
     max_radius: 24.0,
-    ..quantick_orderflow::TickBubbleStyle::fixed(40.0)
+    ..quantick_orderflow::TickBubbleStyle::at_least(40.0)
 };
 
 /// Prints a second apart at their own prices, so each is a region of its own.
@@ -88,12 +88,18 @@ fn first_print(frame: &FlowTapeFrame, plan: &FlowPresentation, region: usize) ->
 #[test]
 fn a_print_joining_one_region_keeps_every_other_regions_key() {
     let mut trades = prints(11);
-    let before = frame(&trades, FlowReference::Typed(TICK.reference()));
+    let before = frame(
+        &trades,
+        FlowReference::VisibleRegionsAtLeast(TICK.reference()),
+    );
     let mut joining = trades[10].clone();
     joining.agg_id = 99;
     joining.timestamp_ms += 50;
     trades.push(joining);
-    let after = frame(&trades, FlowReference::Typed(TICK.reference()));
+    let after = frame(
+        &trades,
+        FlowReference::VisibleRegionsAtLeast(TICK.reference()),
+    );
     let (old_plan, old_keys) = planned(&before, 0.0, true);
     let (new_plan, new_keys) = planned(&after, 0.0, true);
     assert_eq!(new_plan.regions.len(), 11, "the print joined its region");
@@ -115,7 +121,7 @@ fn a_print_joining_one_region_keeps_every_other_regions_key() {
 #[test]
 fn a_new_region_is_built_and_the_rest_reused() {
     let trades = prints(12);
-    let reference = FlowReference::Typed(TICK.reference());
+    let reference = FlowReference::VisibleRegionsAtLeast(TICK.reference());
     let (_, old_keys) = planned(&frame(&trades[..11], reference), 0.0, true);
     let (new_plan, new_keys) = planned(&frame(&trades, reference), 0.0, true);
     let reused = reusable_regions(&old_keys, &new_keys);
@@ -127,7 +133,10 @@ fn a_new_region_is_built_and_the_rest_reused() {
 #[test]
 fn a_moved_camera_keeps_no_region() {
     let trades = prints(12);
-    let frame = frame(&trades, FlowReference::Typed(TICK.reference()));
+    let frame = frame(
+        &trades,
+        FlowReference::VisibleRegionsAtLeast(TICK.reference()),
+    );
     let (_, keys) = planned(&frame, 0.0, true);
     let (_, panned) = planned(&frame, 8.0, true);
     assert!(reusable_regions(&keys, &panned).iter().all(Option::is_none));
@@ -165,7 +174,10 @@ fn regional_peaks_key_their_emphasis_and_tick_spheres_do_not() {
 fn every_match_is_an_equal_key() {
     let trades = prints(40);
     let (_, keys) = planned(
-        &frame(&trades, FlowReference::Typed(TICK.reference())),
+        &frame(
+            &trades,
+            FlowReference::VisibleRegionsAtLeast(TICK.reference()),
+        ),
         0.0,
         true,
     );
@@ -182,7 +194,10 @@ fn every_match_is_an_equal_key() {
 /// Runs cover the paint order in order, each inside one pass.
 #[test]
 fn runs_cut_the_paint_order_within_each_pass() {
-    let frame = frame(&prints(400), FlowReference::Typed(TICK.reference()));
+    let frame = frame(
+        &prints(400),
+        FlowReference::VisibleRegionsAtLeast(TICK.reference()),
+    );
     let (plan, keys) = planned(&frame, 0.0, true);
     let runs = paint_runs(&keys);
     assert!(runs.len() > 4, "{} runs", runs.len());
@@ -200,7 +215,7 @@ fn runs_cut_the_paint_order_within_each_pass() {
 #[test]
 fn a_new_print_keeps_every_run_but_its_own() {
     let trades = prints(401);
-    let reference = FlowReference::Typed(TICK.reference());
+    let reference = FlowReference::VisibleRegionsAtLeast(TICK.reference());
     let (_, old_keys) = planned(&frame(&trades[..400], reference), 0.0, true);
     let (_, new_keys) = planned(&frame(&trades, reference), 0.0, true);
     let (old_runs, new_runs) = (paint_runs(&old_keys), paint_runs(&new_keys));
@@ -230,7 +245,7 @@ fn a_new_print_keeps_every_run_but_its_own() {
 #[test]
 fn a_run_cache_keeps_held_payloads_and_returns_the_paint_order() {
     let trades = prints(401);
-    let reference = FlowReference::Typed(TICK.reference());
+    let reference = FlowReference::VisibleRegionsAtLeast(TICK.reference());
     let (_, old_keys) = planned(&frame(&trades[..400], reference), 0.0, true);
     let (_, new_keys) = planned(&frame(&trades, reference), 0.0, true);
     let (_, panned) = planned(&frame(&trades, reference), 8.0, true);

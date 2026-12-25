@@ -5,6 +5,7 @@
 //! would only catch on the *other* platform's CI. This test fails the moment
 //! any source file except `fmath.rs` calls them, which is cheaper and earlier
 //! than a golden mismatch.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fs;
 use std::path::Path;

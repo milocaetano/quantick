@@ -24,6 +24,7 @@
 //! which is what lets a second, fake source drive the whole interface in tests
 //! without MetaTrader, Python, or a network.
 
+use crate::invariant::Invariant;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -33,8 +34,8 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use quantick_replay::download_selection::DayTemplate;
 
-use crate::config::ProviderKind;
 use crate::mt5_bridge;
+use quantick_sources::config::ProviderKind;
 
 /// Where `export_session.py` lives, relative to the repository root.
 const EXPORT_SCRIPT: &str = "tools/mt5/export_session.py";
@@ -524,7 +525,7 @@ pub fn run(
     std::thread::Builder::new()
         .name("quantick-replay-download".into())
         .spawn(move || pump(commands, &label, &tx, &flag))
-        .expect("spawn replay download thread");
+        .invariant("spawn replay download thread");
 
     Ok(DownloadJob {
         events: rx,

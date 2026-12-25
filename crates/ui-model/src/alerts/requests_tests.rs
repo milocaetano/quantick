@@ -39,7 +39,6 @@ fn copy(tab_index: usize, pane_id: u64, index: usize) -> Located {
 
 /// A window that records what it was asked to do.
 struct FakeHost {
-    runtime: quantick_stores::alerts::AlertRuntime,
     panes: Vec<ShownPane>,
     resolved: Result<DurableDrawingRef, TargetResolveError>,
     revealed: usize,
@@ -48,10 +47,8 @@ struct FakeHost {
 }
 
 impl FakeHost {
-    fn new(label: &str) -> Self {
-        let path = crate::scratch::thread_dir("alert-requests").join(format!("{label}.json"));
+    fn new() -> Self {
         Self {
-            runtime: quantick_stores::alerts::AlertRuntime::open(path, 0),
             panes: vec![],
             resolved: Err(TargetResolveError::Missing),
             revealed: 0,
@@ -61,19 +58,13 @@ impl FakeHost {
     }
 }
 
-impl AlertDefinitionsPort for FakeHost {
+impl RequestHost for FakeHost {
     fn alert_resolve_target(
         &mut self,
         _: DrawingSelector,
     ) -> Result<DurableDrawingRef, TargetResolveError> {
         self.resolved.clone()
     }
-    fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime {
-        &mut self.runtime
-    }
-}
-
-impl RequestHost for FakeHost {
     fn reveal_dock(&mut self) {
         self.revealed += 1;
     }
@@ -171,7 +162,7 @@ fn a_copy_outside_its_key_or_twice_in_a_pane_is_ambiguous() {
 fn apply_selects_the_located_copy_or_notes_why_not() {
     let key = key("A");
     let target = identity(&key, 3);
-    let mut host = FakeHost::new("locate");
+    let mut host = FakeHost::new();
     let mut state = State::default();
     let locate_request = || Request {
         locate: Some(target.clone()),
@@ -206,7 +197,7 @@ fn apply_selects_the_located_copy_or_notes_why_not() {
 
 #[test]
 fn apply_opens_the_dock_and_the_manager() {
-    let mut host = FakeHost::new("open");
+    let mut host = FakeHost::new();
     let mut state = State::default();
     apply(
         &mut state,
@@ -223,7 +214,7 @@ fn apply_opens_the_dock_and_the_manager() {
 #[test]
 fn apply_settles_a_resolve_on_the_waiting_condition() {
     let target = identity(&key("A"), 3);
-    let mut host = FakeHost::new("resolve");
+    let mut host = FakeHost::new();
     let mut state = State::default();
     let mut chart = super::super::tests::context();
     chart.drawings.push(super::super::DrawingChoice {
@@ -264,7 +255,7 @@ fn apply_settles_a_resolve_on_the_waiting_condition() {
 
 #[test]
 fn open_drawing_opens_the_editor_or_notes_the_refusal() {
-    let mut host = FakeHost::new("drawing");
+    let mut host = FakeHost::new();
     let mut state = State::default();
     open_drawing(&mut state, &mut host, SELECTOR);
     assert_eq!(host.notes, ["Alert target unavailable: Missing"]);

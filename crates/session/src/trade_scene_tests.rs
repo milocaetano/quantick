@@ -6,7 +6,12 @@ use quantick_engine::{Side, civil::TzOffset};
 use quantick_trading::{ClosedTrade, ExitReason};
 use rust_decimal::Decimal;
 
-use crate::trade_scene::{TradeAxes, TradeFrame, trade_scene};
+use crate::trade_scene::{ShownTrade, TradeAxes, TradeFrame, shown_trades, trade_scene};
+use quantick_chart_interaction::trade_display::{TradeDisplay, TradeScope};
+use quantick_paper::report::chart_trades::ChartPick;
+use quantick_paper::report::sessions::{SessionKey, TradeRef};
+use quantick_paper::report::{HistoryRow, SessionSource};
+use quantick_trading::TradeMode;
 
 fn trade(open_s: i64, close_s: i64, pnl: i64) -> ClosedTrade {
     ClosedTrade {
@@ -54,6 +59,22 @@ fn painted(trades: &[ClosedTrade], pointer: Option<[f32; 2]>) -> Painted {
 /// whole subject of the tests below.
 fn painted_over(
     trades: &[ClosedTrade],
+    pointer: Option<[f32; 2]>,
+    slot_at_time: impl Fn(i64) -> Option<usize>,
+) -> Painted {
+    let shown: Vec<_> = trades
+        .iter()
+        .map(|trade| ShownTrade {
+            trade,
+            journaled: false,
+        })
+        .collect();
+    painted_shown(&shown, pointer, slot_at_time)
+}
+
+/// [`painted_over`] for trades already through [`shown_trades`].
+fn painted_shown(
+    trades: &[ShownTrade<'_>],
     pointer: Option<[f32; 2]>,
     slot_at_time: impl Fn(i64) -> Option<usize>,
 ) -> Painted {
@@ -270,6 +291,191 @@ fn a_trade_with_no_x_paints_nothing() {
         slot_at_time: &slot_at_time,
         x_at_slot: &x_at_slot,
     };
-    let layer = trade_scene(&frame, &[trade(10, 20, 5)], None, &axes, &Fixed);
+    let shown = [ShownTrade {
+        trade: &trade(10, 20, 5),
+        journaled: false,
+    }];
+    let layer = trade_scene(&frame, &shown, None, &axes, &Fixed);
     assert!(layer.prims.is_empty(), "NaN x painted {:?}", layer.prims);
+}
+
+/// A journaled row of `source`, closing at `close_s`, in session file `file`.
+fn journaled(file: &str, source: Option<SessionSource>, close_s: i64) -> HistoryRow {
+    let trade = trade(close_s - 5, close_s, 5);
+    HistoryRow {
+        symbol: "WINV26".into(),
+        source,
+        session: SessionKey::parse(&format!("WINV26/{file}.csv")),
+        trade_ref: TradeRef {
+            opened_ms: trade.opened_ms,
+            closed_ms: trade.closed_ms,
+            nth: 0,
+        },
+        tags: Vec::new(),
+        trade,
+    }
+}
+
+/// Journaled live, replay, broker and pre-source rows, then this session's
+/// live and replay closes, as the closing seconds each paints.
+fn shown_closes(display: TradeDisplay, pick: Option<ChartPick<'_>>) -> (Vec<i64>, Option<usize>) {
+    let rows = [
+        journaled("a", Some(SessionSource::Live), 10),
+        journaled("b", Some(SessionSource::Replay), 20),
+        journaled("c", Some(SessionSource::Broker(TradeMode::Unknown)), 30),
+        journaled("d", None, 40),
+    ];
+    let session = [trade(45, 50, 1), trade(55, 60, -1)];
+    let sources = [SessionSource::Live, SessionSource::Replay];
+    let (shown, selected) = shown_trades(display, (&session, &sources), (&rows, &[]), pick);
+    (
+        shown
+            .iter()
+            .map(|shown| shown.trade.closed_ms / 1000)
+            .collect(),
+        selected,
+    )
+}
+
+#[test]
+fn the_display_picks_trades_by_scope_and_source() {
+    let all = TradeDisplay::default();
+    let scoped = |scope| {
+        let mut display = all;
+        display.set_scope(scope);
+        display
+    };
+    let cases: [(&str, TradeDisplay, &[i64]); 5] = [
+        (
+            "All, live and replay: the pre-source file reads live",
+            all,
+            &[10, 20, 40, 50, 60],
+        ),
+        ("This session only", scoped(TradeScope::Session), &[50, 60]),
+        ("None", scoped(TradeScope::None), &[]),
+        (
+            "replay alone",
+            TradeDisplay { live: false, ..all },
+            &[20, 60],
+        ),
+        (
+            "broker alone",
+            TradeDisplay {
+                live: false,
+                replay: false,
+                broker: true,
+                ..all
+            },
+            &[30],
+        ),
+    ];
+    for (name, display, expected) in cases {
+        assert_eq!(
+            shown_closes(display, None),
+            (expected.to_vec(), None),
+            "{name}"
+        );
+    }
+}
+
+/// A picked row paints however hidden, and nothing of it stays once the pick
+/// is let go.
+#[test]
+fn a_picked_row_paints_while_the_display_hides_it() {
+    let none = TradeDisplay {
+        shown: false,
+        ..TradeDisplay::default()
+    };
+    let key = SessionKey::parse("WINV26/c.csv").unwrap();
+    let at = TradeRef {
+        opened_ms: 25_000,
+        closed_ms: 30_000,
+        nth: 0,
+    };
+    let journaled = ChartPick::Journaled(&key, at);
+    assert_eq!(
+        shown_closes(none, Some(journaled)),
+        (vec![30], Some(0)),
+        "journaled, scope None"
+    );
+    assert_eq!(
+        shown_closes(none, None),
+        (vec![], None),
+        "deselected, it goes"
+    );
+    let session_only = TradeDisplay {
+        journaled: false,
+        live: false,
+        ..TradeDisplay::default()
+    };
+    assert_eq!(
+        shown_closes(session_only, Some(ChartPick::Session(0))),
+        (vec![50, 60], Some(0)),
+        "a session pick names its own close, not a place in what is shown"
+    );
+}
+
+/// A broker trade closed in this session is read back from the file the
+/// session still writes, and paints as this session's: filled, kept under the
+/// scope "This session", and picked by its journal row.
+#[test]
+fn a_session_broker_trade_paints_as_this_sessions() {
+    let broker = Some(SessionSource::Broker(TradeMode::Unknown));
+    let session_broker = [journaled("now", broker, 70)];
+    let display = TradeDisplay {
+        broker: true,
+        ..TradeDisplay::default()
+    };
+    let mut session_only = display;
+    session_only.set_scope(TradeScope::Session);
+    let key = SessionKey::parse("WINV26/now.csv").unwrap();
+    let at = session_broker[0].trade_ref;
+    let pick = Some(ChartPick::Journaled(&key, at));
+    let (shown, selected) = shown_trades(session_only, (&[], &[]), (&[], &session_broker), pick);
+    assert_eq!(shown.len(), 1, "the session scope keeps it");
+    assert!(!shown[0].journaled, "filled, as this session's");
+    assert_eq!(selected, Some(0), "its ledger row picks it");
+}
+
+/// This session's marks are filled; a journaled trade's are hollow, the
+/// canvas inside its outline.
+#[test]
+fn journaled_marks_are_hollow_and_session_marks_filled() {
+    let fills = |journaled| {
+        let trade = trade(10, 20, 5);
+        let out = painted_shown(
+            &[ShownTrade {
+                trade: &trade,
+                journaled,
+            }],
+            None,
+            |ms| usize::try_from(ms / 1000).ok(),
+        );
+        out.prims
+            .into_iter()
+            .filter_map(|prim| match prim {
+                ScenePrim::OutlinedPolygon(_, fill, _) => Some(fill),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let canvas = PremultipliedRgba::from_rgb(0, 0, 0).into();
+    assert!(fills(true).iter().all(|fill| *fill == canvas), "hollow");
+    assert!(fills(false).iter().all(|fill| *fill != canvas), "filled");
+}
+
+/// A click within the tooltip's reach of either picked mark keeps the pick;
+/// farther off, or with no marks standing, it lands off it.
+#[test]
+fn a_click_lands_off_the_pick_beyond_the_tooltip_reach() {
+    let marks = Some([[10.0, 10.0], [50.0, 10.0]]);
+    let cases = [
+        ("on the entry", marks, [12.0, 12.0], false),
+        ("on the exit, at the reach", marks, [58.0, 10.0], false),
+        ("between them", marks, [30.0, 10.0], true),
+        ("no marks", None, [10.0, 10.0], true),
+    ];
+    for (row, marks, pointer, off) in cases {
+        assert_eq!(crate::trade_scene::off_pick(marks, pointer), off, "{row}");
+    }
 }

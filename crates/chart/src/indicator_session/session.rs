@@ -1,6 +1,8 @@
 use crate::indicator_session::{IndicatorEvent, IndicatorSource, SessionEffects, SlotId};
 use quantick_engine::forming_run::FormingRun;
-use quantick_indicators::{EvalError, IndicatorHost, InputValue, InstanceId};
+use quantick_indicators::{
+    EvalError, IndicatorHost, InputSpec, InputValue, InstanceId, carry_by_name,
+};
 use std::collections::BTreeMap;
 /// Live host, source bindings and publication history for one consumer.
 /// Runtime, filesystem, UI and persistence state belong to the caller.
@@ -32,11 +34,13 @@ pub(crate) struct SlotMirror {
     pub(crate) synced: bool,
     /// Whether the UI has been told about the current error state.
     pub(crate) error_reported: bool,
-    /// Set when a reload failed to compile: the instance still running is
-    /// older than the file on disk. Cleared by the next good load.
+    /// Set when a reload failed: the instance still running is older than
+    /// the file on disk. Cleared by the next good load.
     pub(crate) stale: Option<String>,
     /// Store revision last published to the UI (0 = nothing yet).
     pub(crate) objects_revision: u64,
+    /// The order-flow data kinds last told to the UI (none at first).
+    pub(crate) reads: Vec<&'static str>,
 }
 
 impl IndicatorSession {
@@ -48,28 +52,6 @@ impl IndicatorSession {
     /// that replacing or removing slots leaks no instance.
     pub fn live_instances(&self) -> usize {
         self.host.indicator_count()
-    }
-    /// Send the alarms each slot raised on the bar just closed live.
-    pub(crate) fn fire_alerts(
-        &mut self,
-        tag: u64,
-        bar_close_ms: i64,
-        effects: &mut impl SessionEffects,
-    ) {
-        for (&slot, mirror) in &self.slots {
-            let Some(host_id) = mirror.host_id else {
-                continue;
-            };
-            for alert in self.host.take_fired_alerts(host_id) {
-                effects.event(IndicatorEvent::AlertFired {
-                    slot,
-                    tag,
-                    bar_close_ms,
-                    title: alert.title,
-                    message: alert.message,
-                });
-            }
-        }
     }
     pub(crate) fn add(
         &mut self,
@@ -104,6 +86,7 @@ impl IndicatorSession {
                         error_reported: false,
                         stale: None,
                         objects_revision: 0,
+                        reads: Vec::new(),
                     },
                 );
             }
@@ -128,6 +111,7 @@ impl IndicatorSession {
                         error_reported: true,
                         stale: None,
                         objects_revision: 0,
+                        reads: Vec::new(),
                     },
                 );
             }
@@ -136,7 +120,7 @@ impl IndicatorSession {
     pub(crate) fn set_inputs(
         &mut self,
         slot: SlotId,
-        values: Vec<InputValue>,
+        (mut values, declared): (Vec<InputValue>, &[InputSpec]),
         effects: &mut impl SessionEffects,
     ) {
         let host = &mut self.host;
@@ -155,6 +139,12 @@ impl IndicatorSession {
                 mirror.values = values;
                 return;
             };
+            // The edit may come from a chart running another version.
+            let running = host.descriptor(host_id).filter(|_| !declared.is_empty());
+            if let Some(running) = running.filter(|_| mirror.source.is_javascript()) {
+                let current: Vec<_> = mirror.values.iter().cloned().map(Some).collect();
+                values = carry_by_name(declared, &values, &running.inputs, &current);
+            }
             match mirror.source.build_with(Some(&values), effects) {
                 Ok(indicator) => {
                     // Mirror what the instance bound, not what
@@ -203,6 +193,20 @@ impl IndicatorSession {
                 Ok(indicator) => {
                     let values = indicator.input_values();
                     match mirror.host_id {
+                        // The new version replays the history first and takes
+                        // the slot only if it runs: one that throws leaves the
+                        // version on the chart drawing.
+                        Some(host_id)
+                            if source.is_javascript() && host.error(host_id).is_none() =>
+                        {
+                            if let Err(error) = host.replace_if_sound(host_id, indicator) {
+                                let name = source.fallback_title();
+                                let message = format!("{name}: {}", error.message);
+                                mirror.stale = Some(message.clone());
+                                effects.event(IndicatorEvent::ReloadFailed { slot, message });
+                                return;
+                            }
+                        }
                         Some(host_id) => {
                             host.replace(host_id, indicator);
                         }

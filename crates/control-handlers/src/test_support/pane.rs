@@ -1,18 +1,19 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use crate::axis_pane::{AxisPane, NativeTape};
 use crate::bubble_pane::{AssetSave, BubbleLook, BubblePane, TickSpherePane};
-use crate::chart_layer::LayerBlocked;
 use crate::orderflow::BubblesStateSnapshot;
 use crate::owner_fault::OwnerFault;
 use crate::pane_marks::PaneMarks;
-use crate::wire::bubble_preset::{ListInput, ListResult};
-use crate::wire::chart::ViewportSnapshot;
-use crate::wire::layers::LayerSnapshot;
-use crate::wire::tape_view::TapeViewSnapshot;
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_control::wire::{CanonicalDecimal, WireU64};
+use quantick_control_wire::bubble_preset::{ListInput, ListResult};
+use quantick_control_wire::chart::ViewportSnapshot;
+use quantick_control_wire::layers::LayerSnapshot;
+use quantick_control_wire::tape_view::TapeViewSnapshot;
 use quantick_drawings::{DrawingTool, Drawings};
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_engine::{Bar, BarSpec, Trade};
+use quantick_layers::LayerBlock;
 use quantick_orderflow::tape_view::TapeEnd;
 use quantick_orderflow::{HeatmapConfig, LaneWindow, TickTuning};
 use quantick_stores::bubble_asset_store::SaveSwitch;
@@ -41,13 +42,15 @@ pub struct FakePane {
     pub shows_live: bool,
     /// Whether the price axis's drag flips the chart.
     pub flip_on_drag: bool,
+    /// Whether the price axis is open.
+    pub axis_open: bool,
     /// The pane's native tape, when it draws one.
     pub tape: Option<FakeTape>,
     pub drawings: Drawings<DrawingTool>,
     /// The bar rule the pane's marks are cut to.
     pub bars: BarConfiguration,
     /// The registered layers, as the pane's menu reads them.
-    pub layers: Vec<(LayerSnapshot, Option<LayerBlocked>)>,
+    pub layers: Vec<(LayerSnapshot, Option<LayerBlock>)>,
     /// The strategies its tab has armed on its drawings.
     pub armed: Vec<quantick_session::strategy_reading::ArmedReading<quantick_drawings::DrawingId>>,
 }
@@ -63,8 +66,8 @@ pub struct FakeTape {
 /// A fake order-flow view's bubble look: what it last wore and its asset.
 #[derive(Default)]
 pub struct FakeBubbles {
-    /// The whole look last worn, and whether it brought its spheres.
-    pub preset: Option<(String, bool)>,
+    /// The whole look last worn.
+    pub preset: Option<String>,
     pub worn: Option<Option<String>>,
     pub tuning: TickTuning,
     /// The bound asset's key; `None` is a view bound to no asset.
@@ -94,6 +97,7 @@ impl FakePane {
             time_acts: Vec::new(),
             shows_live: true,
             flip_on_drag: true,
+            axis_open: true,
             tape: None,
             drawings: Drawings::default(),
             bars: BUILTIN_BARS
@@ -126,12 +130,21 @@ impl AxisPane for FakePane {
         }
         self.shows_live
     }
-    fn centre_live(&mut self, zoom_in: bool) -> bool {
-        if self.shows_live {
-            self.time_acts
-                .push(if zoom_in { "centre_zoom_in" } else { "centre" });
+    fn centre_live(&mut self, tape: bool, zoom_in: bool) -> bool {
+        let shown = if tape {
+            self.tape.is_some()
+        } else {
+            self.shows_live
+        };
+        if shown {
+            self.time_acts.push(match (tape, zoom_in) {
+                (false, false) => "centre",
+                (false, true) => "centre_zoom_in",
+                (true, false) => "tape_centre",
+                (true, true) => "tape_centre_zoom_in",
+            });
         }
-        self.shows_live
+        shown
     }
     fn framing(&self) -> ViewportSnapshot {
         fake_viewport(self)
@@ -177,8 +190,8 @@ impl BubblePane for FakePane {
 }
 
 impl BubbleLook<()> for FakeBubbles {
-    fn wear_preset(&mut self, name: &str, spheres: bool, _: &()) -> Result<bool, OwnerFault> {
-        self.preset = Some((name.to_owned(), spheres));
+    fn wear_preset(&mut self, name: &str, _: &()) -> Result<bool, OwnerFault> {
+        self.preset = Some(name.to_owned());
         Ok(true)
     }
     fn restore_factory_look(&mut self) -> bool {
@@ -229,6 +242,9 @@ pub(super) fn fake_viewport(pane: &FakePane) -> ViewportSnapshot {
         price_auto_fit: true,
         price_axis_inverted: false,
         price_axis_flip_on_drag: Some(pane.flip_on_drag),
+        price_axis_open: Some(pane.axis_open),
+        price_follows_live: None,
+        trades: None,
         price_range: None,
         chart_width_px: None,
         tape: pane.tape.as_ref().and_then(|tape| tape.frame.clone()),

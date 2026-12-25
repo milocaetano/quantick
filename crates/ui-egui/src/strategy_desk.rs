@@ -5,26 +5,23 @@ mod rail;
 pub(crate) mod window;
 
 use eframe::egui;
-use quantick_control_handlers::notify::AttentionHost;
-use quantick_control_handlers::strategy_desk::StrategyDeskHost;
-use quantick_ui_model::strategy_desk as model;
+use quantick_shell_runtime::hand_calls::{self, StrategyHand};
+use quantick_shell_runtime::strategy_desk as desk;
 
-use crate::app::control_host::ChromePort;
-use crate::dock::DockTab;
 pub(crate) use rail::Rail;
 
 /// Send what the tab asked last frame, draw the window and send what it
 /// asks; the tab's groups while it is open.
-pub(crate) fn settle<H>(host: &mut H, ctx: &egui::Context) -> Option<Rail>
-where
-    H: StrategyDeskHost + AttentionHost + ChromePort + ?Sized,
-{
+pub(crate) fn settle<H: StrategyHand + ?Sized>(
+    dock_tab: Option<crate::dock::DockTab>,
+    host: &mut H,
+    ctx: &egui::Context,
+) -> Option<Rail> {
     if let Some(sent) = rail::take(ctx) {
-        model::send(host, sent);
+        hand_calls::strategy_desk(host, sent);
     }
     if let Some(sent) = window::show(host, ctx) {
-        model::send(host, sent);
+        hand_calls::strategy_desk(host, sent);
     }
-    let open = host.chrome_reads().dock().tab() == Some(DockTab::Strategies);
-    open.then(|| Rail(model::rail(host)))
+    (dock_tab == Some(crate::dock::DockTab::Strategies)).then(|| Rail(desk::rail(host)))
 }

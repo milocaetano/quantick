@@ -2,6 +2,7 @@
 use super::{DrawingAccess, DrawingEffects, apply_effects};
 use crate::app::{GatewayPort, TabsPort};
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
+use quantick_control_wire::command::Invoke;
 use quantick_ui_model::drawing_chrome::route::{self, DrawingHost, Parts};
 use std::time::Instant;
 
@@ -30,21 +31,10 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
             alerts: &mut *owners.audio.alerts,
         }
     }
-    fn control_action(
-        &mut self,
-        capability: &str,
-        version: u32,
-        input: serde_json::Value,
-    ) -> Result<(), quantick_control::error::ControlError> {
-        let origin = crate::control::ActionOrigin::Human;
-        self.0
-            .control_action(capability, version, origin, input)
-            .map(drop)
+    fn invoke(&mut self, call: Invoke) -> Result<(), quantick_control::error::ControlError> {
+        quantick_shell_runtime::hand_calls::Hand::invoke(self.0.as_window(), call).map(drop)
     }
-    fn open_alert_target(
-        &mut self,
-        selector: quantick_control_handlers::wire::alerts::DrawingSelector,
-    ) {
+    fn open_alert_target(&mut self, selector: quantick_control_wire::alerts::DrawingSelector) {
         let wiring = self.0.workspace_calls().bound().into_wiring();
         crate::app::alerts_runtime::open_drawing_target(selector, wiring);
     }
@@ -54,18 +44,19 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
     }
     fn sync_inline(&mut self) {
         let owners = self.0.workspace_calls().bound();
-        DrawingAccess::new(&mut owners.runtime.tabs).sync_inline(&owners.surfaces.drawing_chrome);
+        DrawingAccess::new(&mut owners.runtime.tabs)
+            .sync_inline(&mut owners.surfaces.drawing_chrome);
     }
     #[cfg(any(feature = "drawing-harness", test))]
     fn place_text_note(&mut self) {
         let owners = self.0.workspace_calls().bound();
         let mut drawings = owners.drawings.with(&mut owners.surfaces.drawing_chrome);
         if drawings.place_text_note(&mut DrawingAccess::new(&mut owners.runtime.tabs)) {
-            drawings.chrome.note_text_note_placed();
+            drawings.chrome.edit().note_text_note_placed();
         }
     }
     fn settle(&mut self, effects: DrawingEffects) {
-        crate::control::journal_own_magnet_flip(self.0, effects.own_magnet);
+        super::super::drawing_magnet::journal_own_magnet_flip(self.0, effects.own_magnet);
         let owners = self.0.workspace_calls().bound();
         if effects.inspector_moved {
             let files = &mut owners.runtime.workspace.files;

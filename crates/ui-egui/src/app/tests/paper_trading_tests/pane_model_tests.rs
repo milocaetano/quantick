@@ -15,9 +15,9 @@ fn pulling_older_trades_re_trims_the_venue_prefix() {
     let (mut app, events, _commands) = history_app(&ctx);
     events
         .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_feed::OHLCV_BASE_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
             bars: venue_history(120),
-            slice: quantick_feed::OhlcvSlice::Last { complete: true },
+            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();
@@ -60,9 +60,9 @@ fn pulling_older_trades_re_trims_the_venue_prefix() {
         .open_time;
     assert!(
         pane.series.history_prefix.iter().all(|bar| bar.open_time
-            < quantick_feed::candles::bucket_start(
+            < quantick_sources::candles::bucket_start(
                 first_engine,
-                quantick_feed::OHLCV_BASE_INTERVAL_MS
+                quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS
             )),
         "no venue candle may cover a minute the engine has now re-cut"
     );

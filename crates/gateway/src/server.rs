@@ -24,6 +24,7 @@ use quantick_control::descriptor::{
     INSTANCE_DESCRIPTOR_HOST, INSTANCE_DESCRIPTOR_TRANSPORT, INSTANCE_DESCRIPTOR_VERSION,
     InstanceDescriptor,
 };
+use quantick_control::envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome};
 use quantick_control::error::{ControlError, codes};
 use quantick_control::handshake::{
     BearerToken, CURRENT_PROTOCOL_VERSION, HandshakeGrant, HandshakeReply, HandshakeResponse,
@@ -36,13 +37,10 @@ use quantick_control::limits::{
     CONTROL_RUNTIME_ID_BYTES, CONTROL_TOKEN_BYTES, CONTROL_UI_BUDGET_US,
     CONTROL_UI_MAX_REQUESTS_PER_FRAME,
 };
-use quantick_control::wire::{
-    ModuleRevision, RequestEnvelope, ResponseEnvelope, ResponseOutcome, WireU64,
-};
+use quantick_control::wire::{ModuleRevision, WireU64};
 use quantick_control_handlers::observer::{
     EventsReadInvocation, ParkedWait, PreparedDispatch, PreparedRequest, UiReadExecution,
 };
-use quantick_control_host::admission::known_error;
 use quantick_control_host::dispatch::{DispatchState, failure_response, try_reserve_in_flight};
 use quantick_control_host::events::EventsReadInput;
 use quantick_control_host::idempotency::{self, IdempotencyStore, IdempotencyTicket};
@@ -51,6 +49,7 @@ use quantick_control_host::rate::TokenBucket;
 use quantick_control_local::discovery::publish_descriptor;
 #[cfg(feature = "test-support")]
 use quantick_control_local::discovery::publish_descriptor_in;
+use quantick_control_wire::held::Invariant as _;
 
 // Everything the gateway thread shares with the UI-thread host, named rather
 // than globbed: the options it was started with, the channels and counters it
@@ -173,7 +172,7 @@ fn gateway_run(
             CURRENT_PROTOCOL_VERSION,
             CURRENT_PROTOCOL_VERSION,
         )
-        .expect("current protocol range is valid"),
+        .invariant("current protocol range is valid"),
         transport: INSTANCE_DESCRIPTOR_TRANSPORT.to_owned(),
         host: INSTANCE_DESCRIPTOR_HOST.to_owned(),
         port: address.port(),
@@ -426,7 +425,7 @@ fn waiter_manager(
 
 struct ConnectionAuthority {
     identity: ProcessIdentity,
-    build: quantick_control_host::system::BuildIdentity,
+    build: quantick_control::system::BuildIdentity,
     bearer_token: BearerToken,
     profile_ceiling: ProfileId,
     granted_scopes: BTreeSet<PermissionId>,
@@ -619,7 +618,7 @@ fn reject_connection_capacity(mut stream: TcpStream, options: &GatewayOptions) {
     // changes nothing — the answer is the same.
     let _ = codec.read_handshake_request(&mut stream);
     let reply = HandshakeReply::Rejected {
-        error: known_error(
+        error: ControlError::known(
             codes::BACKPRESSURE,
             "local gateway connection capacity is full",
             true,
@@ -766,7 +765,7 @@ impl Connection {
         retryable: bool,
         in_flight: Option<InFlightId>,
     ) {
-        let error = known_error(code, message, retryable);
+        let error = ControlError::known(code, message, retryable);
         self.answer(failure_response(request, error), in_flight);
     }
 
@@ -795,7 +794,7 @@ fn accept_client(
             send_handshake_rejection(
                 stream,
                 &handshake_codec,
-                known_error(codes::INVALID_REQUEST, "invalid handshake frame", false),
+                ControlError::known(codes::INVALID_REQUEST, "invalid handshake frame", false),
             );
             return Err(codes::INVALID_REQUEST);
         }
@@ -845,7 +844,7 @@ fn accept_client(
         last_request_at_unix_ms: None,
     };
     let saturated = || {
-        known_error(
+        ControlError::known(
             codes::BACKPRESSURE,
             "local gateway is saturated; retry shortly",
             true,
@@ -900,7 +899,7 @@ fn handshake_grant(
             CURRENT_PROTOCOL_VERSION,
             CURRENT_PROTOCOL_VERSION,
         )
-        .expect("current protocol range is valid"),
+        .invariant("current protocol range is valid"),
         instance_id: authority.identity.instance_id.clone(),
         process_nonce: authority.identity.process_nonce.clone(),
         bearer_token: authority.bearer_token.clone(),
@@ -1148,14 +1147,14 @@ fn dispatch_prepared(
             (authority.wake)();
         }
         Err(TrySendError::Full(request)) => {
-            let _ = request.response.try_send(Err(known_error(
+            let _ = request.response.try_send(Err(ControlError::known(
                 codes::BACKPRESSURE,
                 "application request queue is full",
                 true,
             )));
         }
         Err(TrySendError::Disconnected(request)) => {
-            let _ = request.response.try_send(Err(known_error(
+            let _ = request.response.try_send(Err(ControlError::known(
                 codes::INSTANCE_GONE,
                 "application request dispatcher is unavailable",
                 true,
@@ -1330,7 +1329,7 @@ fn validated_success(
     if !valid {
         return failure_response(
             request,
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 "observer handler returned data outside its declared schema",
                 false,
@@ -1369,7 +1368,7 @@ pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N], GatewayError> {
 /// client already handles — never with a guessable identifier.
 pub fn runtime_id_bytes() -> Result<[u8; CONTROL_RUNTIME_ID_BYTES], ControlError> {
     random_bytes::<CONTROL_RUNTIME_ID_BYTES>().map_err(|error| {
-        known_error(
+        ControlError::known(
             codes::CAPABILITY_UNAVAILABLE,
             format!("secure identifier generation failed: {error}"),
             true,

@@ -1,6 +1,7 @@
-//! The strategy bank: named strategy presets, persisted.
+//! Named strategy presets: what the strategy bank stores.
 //!
-//! One versioned TOML file of `name → preset`. A preset is the declarative
+//! The bank, one versioned TOML file of `name → preset`, is
+//! `quantick_stores::strategy_bank`. A preset is the declarative
 //! half of an armed instance — trigger kind, parameters, projections,
 //! re-arm policy — exactly the structure a future natural-language layer
 //! would emit ("venda em BF vendedora no quadrado X" compiles to a preset
@@ -8,13 +9,8 @@
 //! strings and parsed with `Decimal::from_str`, the exact-arithmetic idiom
 //! fixtures already use; a value that does not parse voids the preset
 //! rather than rounding it.
-//!
-//! Reading a file from a future version leaves the store empty rather than
-//! guessing, and the file is never rewritten until the user saves again —
-//! the `drawings::presets` contract, applied to strategies.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::str::FromStr as _;
 
 use quantick_engine::Side;
@@ -31,11 +27,6 @@ use crate::sound::{AlertSound, Cue};
 #[path = "preset_fields.rs"]
 mod fields;
 pub use fields::{Floor, Kind, PRESET_FIELDS, PresetField};
-
-/// The file's name inside the durable cockpit home. See [`crate::store_home`].
-pub const STRATEGIES_FILE: &str = "quantick-strategies.toml";
-/// Version this build writes and the only one it reads.
-const STORE_FORMAT_VERSION: u32 = 1;
 
 /// The trigger kind the shipped ruler answers to. A future BEI trigger is a
 /// new token here and a new arm in [`StoredPreset::to_kernel`] — the state
@@ -427,144 +418,36 @@ fn default_alarm_sound() -> String {
     AlertSound::default().token().to_owned()
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct StoreFile {
-    version: u32,
-    #[serde(default)]
-    presets: BTreeMap<String, StoredPreset>,
-}
-
-/// The in-memory bank, written back after every mutation (bank edits are
-/// rare, event-driven work — never on the frame path).
-#[derive(Debug)]
-pub struct StrategyBank {
-    path: PathBuf,
-    presets: BTreeMap<String, StoredPreset>,
-}
-
-impl StrategyBank {
-    /// Load the bank; empty when the file is missing, unreadable or from an
-    /// unknown version (reported, never silently half-read).
-    #[must_use]
-    pub fn load_from(path: impl Into<PathBuf>) -> Self {
-        let path = path.into();
-        let presets = match std::fs::read_to_string(&path) {
-            Ok(text) => match toml::from_str::<StoreFile>(&text) {
-                Ok(file) if file.version == STORE_FORMAT_VERSION => {
-                    // A preset still carrying the vintage key is about to be
-                    // read through a floor that measures something else.
-                    // Data honesty: the number is kept, and the fact that
-                    // its meaning moved is said out loud, once, beside the
-                    // other load-time anomalies.
-                    let mut presets = file.presets;
-                    // Every row whose vintage key was consumed is named, not
-                    // only the ones whose number moved: a row carrying both
-                    // keys has its older floor dropped too, and a silent drop
-                    // is the failure this whole migration exists to avoid.
-                    let mut carried = 0_usize;
-                    let vintage: Vec<String> = presets
-                        .iter_mut()
-                        .filter(|(_, preset)| preset.min_body.is_some())
-                        .map(|(name, preset)| {
-                            if preset.adopt_vintage_floor() {
-                                carried += 1;
-                            }
-                            name.clone()
-                        })
-                        .collect();
-                    if !vintage.is_empty() {
-                        tracing::warn!(
-                            target: "quantick::app",
-                            schema_version = 1_u8,
-                            event_code = "STRATEGY_FLOOR_REINTERPRETED",
-                            presets = %vintage.join(", "),
-                            carried_forward = carried,
-                            superseded = vintage.len() - carried,
-                            was = "body",
-                            now = "candle range",
-                            "a stored body floor is now read as a candle-range floor, which admits every bar it used to and more"
-                        );
-                    }
-                    presets
-                }
-                Ok(file) => {
-                    tracing::warn!(
-                        target: "quantick::app",
-                        schema_version = 1_u8,
-                        event_code = "STRATEGY_BANK_VERSION_UNKNOWN",
-                        found = file.version,
-                        reads = STORE_FORMAT_VERSION,
-                        "strategy bank from another version left unread"
-                    );
-                    BTreeMap::new()
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        target: "quantick::app",
-                        schema_version = 1_u8,
-                        event_code = "STRATEGY_BANK_UNREADABLE",
-                        error = %error,
-                        "strategy bank did not parse; starting empty"
-                    );
-                    BTreeMap::new()
-                }
-            },
-            Err(_) => BTreeMap::new(),
-        };
-        Self { path, presets }
-    }
-
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.presets.keys().map(String::as_str)
-    }
-
-    #[must_use]
-    pub fn get(&self, name: &str) -> Option<&StoredPreset> {
-        self.presets.get(name)
-    }
-
-    /// Every preset with its name, in name order: what a picker lists.
-    #[must_use]
-    pub fn rows(&self) -> Vec<(String, StoredPreset)> {
-        self.presets.clone().into_iter().collect()
-    }
-
-    /// Save (or overwrite) a named preset and write the file back.
-    pub fn save(&mut self, name: &str, preset: StoredPreset) {
-        self.presets.insert(name.trim().to_owned(), preset);
-        self.write_back();
-    }
-
-    pub fn remove(&mut self, name: &str) {
-        if self.presets.remove(name).is_some() {
-            self.write_back();
-        }
-    }
-
-    fn write_back(&self) {
-        if quantick_workspace::write_refusal::guard_write(&self.path).is_err() {
-            return;
-        }
-        let file = StoreFile {
-            version: STORE_FORMAT_VERSION,
-            presets: self.presets.clone(),
-        };
-        let Ok(text) = toml::to_string_pretty(&file) else {
-            return;
-        };
-        if let Some(parent) = self.path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Err(error) = std::fs::write(&self.path, text) {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "STRATEGY_BANK_WRITE_FAILED",
-                error = %error,
-                path = %self.path.display(),
-                "strategy bank not saved"
-            );
-        }
+/// Fold every loaded preset's vintage body floor into the field read now,
+/// and say so once: a number whose meaning moved is kept and reported, never
+/// dropped silently (data honesty).
+pub fn adopt_vintage_floors(presets: &mut BTreeMap<String, StoredPreset>) {
+    // Every row whose vintage key was consumed is named, not only the ones
+    // whose number moved: a row carrying both keys has its older floor
+    // dropped too.
+    let mut carried = 0_usize;
+    let vintage: Vec<String> = presets
+        .iter_mut()
+        .filter(|(_, preset)| preset.min_body.is_some())
+        .map(|(name, preset)| {
+            if preset.adopt_vintage_floor() {
+                carried += 1;
+            }
+            name.clone()
+        })
+        .collect();
+    if !vintage.is_empty() {
+        tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "STRATEGY_FLOOR_REINTERPRETED",
+            presets = %vintage.join(", "),
+            carried_forward = carried,
+            superseded = vintage.len() - carried,
+            was = "body",
+            now = "candle range",
+            "a stored body floor is now read as a candle-range floor, which admits every bar it used to and more"
+        );
     }
 }
 

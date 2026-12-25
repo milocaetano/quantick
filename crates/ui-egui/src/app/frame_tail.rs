@@ -1,17 +1,18 @@
 //! Execute the fixed end-of-frame plan against its actual feature owners.
 use super::arrangement_host::ArrangementHost;
-use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
+use super::paper_panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use crate::{
-    config::AppConfig,
     feed_notice,
     surfaces::{
         BorrowedSurfaceEnv, PaperPanelEnv, SurfaceResponse, Surfaces, ToastSurface, ViewContext,
     },
-    timezone::TzOffset,
 };
 use eframe::egui;
 use quantick_chart_interaction::frame_tail_plan::FrameTailStage;
-use quantick_control_handlers::{recovery::reloaded, wire::recovery::RecoveryResult};
+use quantick_control_wire::recovery::RecoveryResult;
+use quantick_engine::civil::TzOffset;
+use quantick_shell_runtime::frame_upkeep;
+use quantick_stores::config::AppConfig;
 use std::time::Instant;
 
 pub(super) struct FrameTailOwners<'a> {
@@ -53,8 +54,8 @@ impl FrameTailOwners<'_> {
                         let _ = tab.reconnect_feed_with_spawn(self.config, spawn);
                     }
                     feed_notice::NoticeAction::Reload => {
-                        let respawned = tab.reload_feed_with_spawn(self.config, spawn);
-                        *reload = Some(reloaded(id, tab.core.symbol.clone(), respawned));
+                        let ok = tab.reload_feed_with_spawn(self.config, spawn);
+                        *reload = Some(RecoveryResult::reloaded(id, tab.core.symbol.clone(), ok));
                     }
                     // Run where the drawings it carries are reachable.
                     feed_notice::NoticeAction::Roll(to) => tab.link.auto_roll.press(to),
@@ -137,78 +138,39 @@ pub(super) fn settle_active_paper_panel(
     settle_paper_panels_where(tabs, toast, now, |id| id == active);
 }
 
-/// The tab each window shows.
-fn shown(tabs: &ArrangementHost) -> Vec<u64> {
-    let windows = tabs.windows();
-    let selected = windows.windows().iter().map(|window| window.selected().0);
-    selected.collect()
-}
-
-pub(super) fn settle_background_paper_panels(
-    tabs: &mut ArrangementHost,
-    toast: &mut ToastSurface,
-    now: Instant,
-) {
-    let shown = shown(tabs);
-    settle_paper_panels_where(tabs, toast, now, |id| !shown.contains(&id));
-}
-
-/// Cancels for the disarmed bots of the tabs no window shows.
-pub(super) fn clean_up_background_strategies(tabs: &mut ArrangementHost) {
-    let shown = shown(tabs);
-    for (id, tab) in tabs.iter_with_ids_mut() {
-        if !shown.contains(&id) {
-            tab.apply_strategy_cleanup();
-        }
-    }
-}
-
-fn settle_paper_panels_where(
+pub(super) fn settle_paper_panels_where(
     tabs: &mut super::arrangement_host::ArrangementHost,
     toast: &mut ToastSurface,
     now: Instant,
     include: impl Fn(u64) -> bool,
 ) {
-    let active = tabs.active_index();
-    let settled = tabs
-        .iter_with_ids_mut()
-        .enumerate()
-        .filter(|(_, (id, _))| include(*id))
-        .filter_map(|(index, (_, tab))| {
-            tab.paper.settle();
-            let message = tab.paper.take_toast()?;
-            Some((index, tab.core.symbol.as_str(), message))
-        });
-    let (watched, background) = quantick_ui_model::toast::pick_settlement(active, settled);
-    if let Some(message) = background {
-        crate::surfaces::toast::note(toast, message, now);
-    }
-    if let Some(message) = watched {
+    let (watched, background) = frame_upkeep::settle_paper(tabs, include);
+    for message in [background, watched].into_iter().flatten() {
         crate::surfaces::toast::note(toast, message, now);
     }
 }
 
 /// What the tail leaves the window: the responses no stage took, and the popup's reload if it ran.
-pub(super) type TailOutcome = (Vec<SurfaceResponse>, Option<RecoveryResult>);
+pub(super) type TailOutcome = (Vec<SurfaceResponse>, Option<RecoveryResult>, bool);
 
 /// Run the fixed tail while lending each stage its owners only until it returns.
 pub(super) fn run(
     mut owners: FrameTailOwners<'_>,
     input: &FrameTailInput<'_>,
-    workspace: &mut crate::workspace_store::WorkspaceStore,
+    workspace: &mut quantick_shell_runtime::workspace_store::WorkspaceStore,
     spawn: &mut quantick_session::tab_shell::LiveSpawn<'_, quantick_feed::FeedHandle>,
     stages: impl IntoIterator<Item = FrameTailStage>,
 ) -> TailOutcome {
-    let (mut unsupported, mut reload) = (Vec::new(), None);
+    let (mut unsupported, mut reload, mut close) = (Vec::new(), None, false);
     for stage in stages {
         let settle = settle_active_paper_panel;
         let response = owners.execute_settling(input, spawn, stage, settle, &mut reload);
         // Temporary owners/domain borrows have ended before host execution.
         match begin_paper_panel_effects(owners.tabs, &mut owners.surfaces.replay_browser, response)
         {
-            Ok(paper) => finish_paper_panel_effects(owners.tabs, owners.config, workspace, paper),
+            Ok(paper) => close |= finish_paper_panel_effects(owners.tabs, workspace, paper),
             Err(response) => unsupported.push(*response),
         }
     }
-    (unsupported, reload)
+    (unsupported, reload, close)
 }

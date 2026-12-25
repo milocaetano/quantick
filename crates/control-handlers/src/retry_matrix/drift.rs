@@ -1,16 +1,16 @@
 //! What keeps the written rows honest against the registry they describe.
 //!
-//! [`crate::wire::retry_matrix`] states which half of the matrix is derived and
+//! [`quantick_control_wire::retry_matrix`] states which half of the matrix is derived and
 //! which is written. This module is the comparison between them: the
 //! generator refuses to render while any [`Drift`] stands.
 
-use crate::wire::readback::{Readback, Replay, SampleFacts};
-use crate::wire::retry_matrix::{Holder, holder};
 use quantick_control::id::PermissionId;
 use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
 use quantick_control_host::authority::SNAPSHOT_CAPABILITY_ID;
 use quantick_control_host::contract::CapabilityContract;
 use quantick_control_host::events::READ_CAPABILITY_ID as EVENTS_READ_CAPABILITY_ID;
+use quantick_control_wire::readback::{Readback, Replay, SampleFacts};
+use quantick_control_wire::retry_matrix::{Holder, holder};
 
 use serde_json::Value;
 

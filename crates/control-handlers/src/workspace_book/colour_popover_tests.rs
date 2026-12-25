@@ -2,8 +2,8 @@
 //! workspaces with tab 1 on Flow: what a pick does, the question, Custom and
 //! the palette read, all through the one path `workspace.colour.set` takes.
 
-use crate::wire::workspace_colour::WorkspaceColourPaletteResult;
-use quantick_control::wire::ActorContext;
+use quantick_control::envelope::ActorContext;
+use quantick_control_wire::workspace_colour::WorkspaceColourPaletteResult;
 use quantick_session::colour_popover::ColourIntent;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::palette::palette;
@@ -11,7 +11,6 @@ use quantick_stores::workspaces::{WorkspaceBook, WorkspaceColour, parse_book};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::tabs::TabDirectory;
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::{PersistError, WorkspaceOwner, apply_row_command};
 
@@ -22,17 +21,7 @@ struct Host {
     dark: bool,
 }
 
-impl TabDirectory for Host {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == 1).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        1
-    }
-}
+crate::test_support::fake_tab_directory!(Host, |_host| [1]);
 
 impl WorkspaceOwner for Host {
     fn workspace_book(&mut self) -> Option<&mut WorkspaceBook> {
@@ -247,8 +236,10 @@ fn call(
     value: Value,
 ) -> Value {
     let handler = match id {
-        "palette" => palette_read::<Host, FakeAccess>,
-        _ => popover_call::<Host, FakeAccess>,
+        "palette" => {
+            crate::workspace_book::calls::on_book::<WorkspaceColourPaletteInput, Host, FakeAccess>
+        }
+        _ => crate::workspace_book::calls::on_book::<WorkspaceColourPopoverInput, Host, FakeAccess>,
     };
     handler(host, access, actor, &value).unwrap()
 }
@@ -271,8 +262,11 @@ fn the_palette_read_equals_the_popover_model() {
         json!({"name": "Scalp"}),
     );
     assert_eq!(scalp["workspace"], json!("Scalp"));
-    let unknown =
-        palette_read::<Host, FakeAccess>(&mut host, &mut access, &actor, &json!({"name": "Nope"}));
+    let unknown = crate::workspace_book::calls::on_book::<
+        WorkspaceColourPaletteInput,
+        Host,
+        FakeAccess,
+    >(&mut host, &mut access, &actor, &json!({"name": "Nope"}));
     assert!(unknown.is_err());
 }
 
@@ -282,8 +276,11 @@ fn the_palette_read_equals_the_popover_model() {
 fn the_popover_call_drives_every_face_without_a_hand() {
     let (mut host, mut access, actor) = host();
     host.menu = WorkspaceMenuState::default();
-    let refused =
-        popover_call::<Host, FakeAccess>(&mut host, &mut access, &actor, &json!({"act": "apply"}));
+    let refused = crate::workspace_book::calls::on_book::<
+        WorkspaceColourPopoverInput,
+        Host,
+        FakeAccess,
+    >(&mut host, &mut access, &actor, &json!({"act": "apply"}));
     assert!(refused.is_err(), "closed: only open acts");
     let open = call(
         &mut host,
@@ -440,13 +437,14 @@ fn a_question_whose_colour_freed_is_left_and_applies_nothing() {
     assert_eq!(host.writes, writes);
     assert_eq!(host.menu.colour.as_ref().unwrap().asked, None);
     host.menu.colour.as_mut().unwrap().ask("sky");
-    let read = popover_call::<Host, FakeAccess>(
-        &mut host,
-        &mut access,
-        &actor,
-        &json!({"act": "custom", "hex": "#123456"}),
-    )
-    .unwrap();
+    let read =
+        crate::workspace_book::calls::on_book::<WorkspaceColourPopoverInput, Host, FakeAccess>(
+            &mut host,
+            &mut access,
+            &actor,
+            &json!({"act": "custom", "hex": "#123456"}),
+        )
+        .unwrap();
     assert_eq!(read["question"], json!(null));
     assert_eq!(read["face"], json!("custom"), "the stale question is gone");
 }
@@ -482,8 +480,11 @@ fn a_typed_preset_value_swaps_the_preset() {
 fn a_refused_act_keeps_the_menu() {
     let (mut host, mut access, actor) = host();
     host.menu.colour = None;
-    let refused =
-        popover_call::<Host, FakeAccess>(&mut host, &mut access, &actor, &json!({"act": "apply"}));
+    let refused = crate::workspace_book::calls::on_book::<
+        WorkspaceColourPopoverInput,
+        Host,
+        FakeAccess,
+    >(&mut host, &mut access, &actor, &json!({"act": "apply"}));
     assert!(refused.is_err());
     assert!(host.menu.chip_menu_on(1), "the menu is still open");
 }

@@ -8,12 +8,12 @@ pub(crate) struct WorkspaceState<'a> {
 }
 
 impl WorkspaceState<'_> {
-    pub(crate) fn capture_arrangement(&self) -> (Vec<ui_state::SavedTab>, ui_state::SavedChrome) {
+    pub(crate) fn capture_arrangement(&self) -> (Vec<SavedTab>, SavedChrome) {
         self.live
             .arrangement
             .capture_arrangement(self.files.book().book())
     }
-    pub(crate) fn capture_workspace(&self) -> ui_state::Workspace {
+    pub(crate) fn capture_workspace(&self) -> Workspace {
         self.files
             .session()
             .document(&self.live, self.files.book().book())
@@ -25,8 +25,24 @@ impl WorkspaceState<'_> {
 
 /// The window's test doors: its entry point and its read views.
 impl QuantickApp {
+    /// Put `workspace`'s tabs and chrome on the window, as a launch does.
+    pub(crate) fn restore_workspace(&mut self, workspace: Workspace) {
+        let spawn = arrangement_adapter::spawn_feed;
+        self.arrangement_adapter()
+            .restore_workspace(workspace, spawn);
+    }
+    /// Open `feed_id`/`symbol` in a new tab, as the palette does.
+    pub(crate) fn open_tab(
+        &mut self,
+        feed_id: String,
+        symbol: String,
+        spec: Option<crate::state::BarConfiguration>,
+    ) {
+        let spawn = arrangement_adapter::spawn_feed;
+        (self.arrangement_adapter()).open_market(feed_id, symbol, spec, None, spawn);
+    }
     pub(crate) fn workspace_state(&self) -> WorkspaceState<'_> {
-        let arrangement = arrangement_adapter::ArrangementRead {
+        let arrangement = quantick_ui_model::tab_record::ArrangementRead {
             tabs: &self.runtime.tabs,
             config: &self.config,
             toolrail: &self.surfaces.toolrail.model_state,
@@ -69,29 +85,18 @@ impl QuantickApp {
             symbol,
             spec,
             feed,
-            ui_state::Workspace::default(),
-            AppLaunch::default(),
+            Workspace::default(),
+            with_control(AppLaunch::default()),
         )
     }
+}
 
-    /// Whether the toolbar's heatmap lamp is lit.
-    ///
-    /// The *switch*, not what capture lets through it — the same reading the
-    /// layer file was taught in 848cba0, and for a sibling reason. A lamp lit
-    /// from `depth_visible()` (`enabled && show_depth`) reports the heatmap off
-    /// for as long as book capture is starting, and forever on a source with no
-    /// book: the trader sees an unlit button, presses it, and switches the
-    /// layer they wanted *off*. The button already has an honest way to say a
-    /// source cannot fill it — `.enabled(...)` carrying its
-    /// `disabled_explanation` — so the lamp beside it answers the only other
-    /// question there is. The header takes the pane's reading directly: a
-    /// second production entry point to the same answer is how the two drift.
-    #[must_use]
-    pub(super) fn heatmap_lamp_on(&self) -> bool {
-        self.active_tab()
-            .flow_pane
-            .layer_switched_on(ChartLayer::Heatmap, &self.runtime.style)
-    }
+fn with_control(mut launch: AppLaunch) -> AppLaunch {
+    use quantick_ui_model::strategy_describe::conversation::Provider as _;
+    launch.control_access = launch
+        .control_access
+        .or_else(|| crate::control::launch_access(launch.describe.available()));
+    launch
 }
 
 /// Run a tab operation that needs the config, splitting the borrow the
@@ -106,10 +111,15 @@ pub(super) fn with_config<R>(
 
 /// A minimal one-feed, two-symbol config for the app tests.
 pub(super) fn test_config() -> AppConfig {
-    AppConfig {
-        default_feed: "binance".to_string(),
-        default_symbol: "TESTUSDT".to_string(),
-        feeds: vec![FeedConfig {
+    // No native tape until a test turns one on.
+    quantick_session::pane_flow::test_support::file_prints_look(
+        &crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE),
+        &["TESTUSDT", "ETHUSDT"],
+    );
+    AppConfig::with_feeds(
+        "binance",
+        "TESTUSDT",
+        vec![FeedConfig {
             // The fixtures' fake feeds never say they connected and drain on
             // made-up clocks (`|| 0`): no connect or tape age limit, so only
             // an offline link and the latency pause entries here.
@@ -125,12 +135,7 @@ pub(super) fn test_config() -> AppConfig {
                 &["TESTUSDT", "ETHUSDT"],
             )
         }],
-        broker: Default::default(),
-        metatrader: Default::default(),
-        paper: Default::default(),
-        deals: Default::default(),
-        history: Default::default(),
-    }
+    )
 }
 
 /// A launch-hook lookup over a fixed table instead of the process
@@ -158,23 +163,19 @@ pub(super) fn test_app() -> (
     test_app_with_launch(AppLaunch::default())
 }
 
+use quantick_shell_runtime::hand_calls::HandResult;
+
 /// An agent's call from inside the window, attributed as a remote
 /// assistant's: the hooks' own door, minus their untraced origin.
 pub(super) trait AgentCall {
-    fn run_agent_action(
-        &mut self,
-        capability_id: &str,
-        input: serde_json::Value,
-    ) -> Result<serde_json::Value, quantick_control::error::ControlError>;
+    fn run_agent_action(&mut self, id: &'static str, input: serde_json::Value) -> HandResult;
 }
 
 impl AgentCall for QuantickApp {
-    fn run_agent_action(
-        &mut self,
-        capability_id: &str,
-        input: serde_json::Value,
-    ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-        self.agent_action(capability_id, input, crate::control::ActionOrigin::Remote)
+    fn run_agent_action(&mut self, id: &'static str, input: serde_json::Value) -> HandResult {
+        use quantick_control_wire::command::{CommandId, Invoke};
+        use quantick_control_wire::local_invoke::ActionOrigin::Remote;
+        self.run_hook_action(Invoke::new(CommandId::new(id), &input), Remote)
     }
 }
 
@@ -186,11 +187,11 @@ pub(super) fn test_app_with_launch(
     mpsc::Receiver<FeedCommand>,
     mpsc::Sender<DepthEvent>,
 ) {
-    test_app_with_workspace_and_launch(ui_state::Workspace::default(), launch)
+    test_app_with_workspace_and_launch(Workspace::default(), launch)
 }
 
 pub(super) fn test_app_with_workspace_and_launch(
-    workspace: ui_state::Workspace,
+    workspace: Workspace,
     launch: AppLaunch,
 ) -> (
     QuantickApp,
@@ -202,28 +203,18 @@ pub(super) fn test_app_with_workspace_and_launch(
     // scratch home this bumps to, so two apps built on one thread never
     // restore each other's arrangement — the isolation the per-call
     // counters used to give, kept even under `--test-threads=1`.
-    crate::store_home::next_test_home();
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, cmd_rx) = mpsc::channel(16);
+    quantick_stores::home::next_test_home();
+    let (feed, ends) = stub_feed();
     let app = QuantickApp::new_with_workspace(
         test_config(),
         "binance",
         "TESTUSDT",
         BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
+        feed,
         workspace,
-        launch,
+        with_control(launch),
     );
-    (app, evt_tx, cmd_rx, book_tx)
+    (app, ends.events, ends.commands, ends.book)
 }
 
 pub(super) fn test_app_with_notices() -> (
@@ -354,27 +345,17 @@ pub(super) fn app_with_history_and_launch(
 /// An app whose source quotes prices and nothing else: no book, no traded
 /// volume — what a live CFD bridge publishes.
 pub(super) fn app_without_depth() -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
-    let (evt_tx, evt_rx) = mpsc::channel(64);
+    let (feed, ends) = stub_feed_with(FeedCapabilities::none());
     // A quiet feed that is still alive: a dropped sender is a feed that ended.
-    let _ = std::mem::ManuallyDrop::new(evt_tx);
-    let (_book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, cmd_rx) = mpsc::channel(16);
+    let _ = std::mem::ManuallyDrop::new(ends.events);
     let app = QuantickApp::new(
         test_config(),
         "binance",
         "TESTUSDT",
         BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(FeedCapabilities::none()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
+        feed,
     );
-    (app, cmd_rx)
+    (app, ends.commands)
 }
 
 /// A one-print recording on disk, read back through the replay crate's
@@ -453,6 +434,11 @@ pub(super) fn scratch_ui_state(name: &str) -> std::path::PathBuf {
 /// A feed handle wired to channels nothing sends on, for a tab a test
 /// opens but does not drive.
 pub(super) fn stub_feed() -> (FeedHandle, TabEnds) {
+    stub_feed_with(ProviderKind::Binance.capabilities())
+}
+
+/// [`stub_feed`] for a source that publishes `capabilities`.
+pub(super) fn stub_feed_with(capabilities: FeedCapabilities) -> (FeedHandle, TabEnds) {
     let (evt_tx, evt_rx) = mpsc::channel(64);
     let (book_tx, book_rx) = mpsc::channel(64);
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
@@ -461,7 +447,7 @@ pub(super) fn stub_feed() -> (FeedHandle, TabEnds) {
             events: evt_rx,
             book_events: book_rx,
             notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+            capabilities: feed::fixed_capabilities(capabilities),
             latency: feed::unsplit_latency(),
             commands: cmd_tx,
             replay: None,
@@ -478,9 +464,7 @@ pub(super) fn stub_feed() -> (FeedHandle, TabEnds) {
 /// open exactly as a running feed thread would keep them.
 pub(super) struct TabEnds {
     pub(super) events: mpsc::Sender<FeedEvent>,
-    #[expect(dead_code, reason = "held open so the tab's channel is not closed")]
     pub(super) book: mpsc::Sender<DepthEvent>,
-    #[expect(dead_code, reason = "held open so the tab's channel is not closed")]
     pub(super) commands: mpsc::Receiver<FeedCommand>,
 }
 
@@ -503,28 +487,10 @@ pub(super) fn adopt_second_tab(app: &mut QuantickApp, symbol: &str) -> TabEnds {
         .market_palette
         .update(quantick_ui_model::market_palette::Intent::Close);
 
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, cmd_rx) = mpsc::channel(16);
-    app.arrangement_adapter().adopt_tab(
-        "binance".to_owned(),
-        symbol.to_owned(),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-        None,
-    );
-    TabEnds {
-        events: evt_tx,
-        book: book_tx,
-        commands: cmd_rx,
-    }
+    let (feed, ends) = stub_feed();
+    app.arrangement_adapter()
+        .adopt_tab("binance".to_owned(), symbol.to_owned(), feed, None);
+    ends
 }
 
 /// A scratch sidecar path, so a test never touches the real one. Handed to
@@ -538,7 +504,7 @@ pub(super) fn symbols_scratch(name: &str) -> std::path::PathBuf {
 /// back the dialog's side of the channel.
 pub(super) fn pending_picker(
     app: &mut QuantickApp,
-    pick: crate::workspace_store::WorkspacePick,
+    pick: quantick_shell_runtime::workspace_picker::WorkspacePick,
 ) -> std::sync::mpsc::Sender<Option<std::path::PathBuf>> {
     let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
     app.runtime.workspace.picker_mut().hold(pick, dialog);

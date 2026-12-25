@@ -1,6 +1,6 @@
 //! Actual FLOW frame layering respects generic barcolor and configured candle paint.
 use super::*;
-use crate::indicator_worker::IndicatorEvent;
+use quantick_chart::indicator_session::IndicatorEvent;
 use quantick_indicators::{IndicatorDescriptor, PreviewFrame, Rgba8};
 use quantick_layers::OrderflowSwitch;
 
@@ -301,13 +301,12 @@ fn assert_footprint_layering(
     app.runtime.style.canvas.background = [13, 17, 23];
     app.runtime.style.ownership.background = quantick_appearance::Inheritance::Explicit;
     let pane = &mut app.active_tab_mut().flow_pane;
-    pane.presentation
-        .footprint
-        .config
-        .set_own(Some(crate::footprint_config::FootprintConfig {
-            style: crate::footprint_config::FootprintStyle::Split,
+    pane.presentation.footprint.config.set_own(Some(
+        quantick_stores::footprint_config::FootprintConfig {
+            style: quantick_stores::footprint_config::FootprintStyle::Split,
             ..Default::default()
-        }));
+        },
+    ));
     pane.set_layer_visible(ChartLayer::Footprint, true, &mut Default::default());
     let footprint = flow_frame(h);
     let app = h.state();
@@ -397,7 +396,7 @@ fn assert_footprint_layering(
     }
     let (_, dressed) = quantick_stores::footprint_presentation::candle_dressing(
         true,
-        crate::footprint_config::CandleTreatment::Fade,
+        quantick_stores::footprint_config::CandleTreatment::Fade,
         app.active_tab().flow_pane.model.viewport.candle_width(),
         quantick_chart::footprint_lod::DETAILED_FROM_PX,
         app.runtime.style.candles,

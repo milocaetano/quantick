@@ -214,7 +214,7 @@ fn saved_settings_round_trip_and_overlay_the_preset() {
         cluster_show_total: false,
         cluster_bevel: false,
     };
-    save(&path, &edited);
+    save(&path, &edited).unwrap();
     assert_eq!(load(&path, &no_preset()), edited);
     std::fs::remove_file(&path).ok();
 }
@@ -228,7 +228,7 @@ fn settings_degrade_to_the_preset_and_an_unusable_file_is_kept() {
     crate::versioned_store::fixture::assert_kept_through_a_save(
         &path,
         |path| assert_eq!(load(path, &no_preset()), FootprintConfig::default()),
-        |path| save(path, &FootprintConfig::default()),
+        |path| save(path, &FootprintConfig::default()).unwrap(),
     );
 }
 

@@ -1,8 +1,5 @@
 use super::*;
-use std::str::FromStr as _;
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
+use quantick_engine::test_support::dec;
 /// The zoom ceiling must reach every style's uncapped text floor, or the
 /// entry cap at the deepest zoom would draw digits that do not fit — the
 /// reason MAX_CANDLE_WIDTH rose. A cross-constant guard on purpose: it

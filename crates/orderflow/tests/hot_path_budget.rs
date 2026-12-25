@@ -4,8 +4,8 @@
 //! | --- | --- | --- |
 //! | `orderflow.trade.book` | print | `BookEngine::record_trade` |
 //! | `orderflow.depth.book` | depth update | `BookEngine::handle_depth_event_at`, interleaved with the prints that advance the clock and close bars |
-//! | `orderflow.frame.book` | frame | `BookEngine::project_at` over the newest 120 bars, heatmap and bubbles on; every counted frame a rebuild, one projection interval after the last |
-//! | `orderflow.trade.flow.regions` / `.spheres` / `.peaks` | print | one live FLOW frame of five prints: `FlowSession::project`, its capture and an inline worker's append and publication, divided by the prints; regional FLOW, typed-reference tick spheres and the mini index's peak spheres |
+//! | `orderflow.frame.book` | frame | `BookEngine::project` over the newest 120 bars, heatmap and bubbles on; every counted frame a rebuild that asks for fresh history |
+//! | `orderflow.trade.flow.regions` / `.spheres` | print | one live FLOW frame of five prints: `FlowSession::project`, its capture and an inline worker's append and publication, divided by the prints; regional FLOW and typed-reference tick spheres |
 //!
 //! The prints are the recorded WIN slice under `tests/fixtures`, replayed in
 //! laps; the depth is a twenty-level book a side whose updates move one bid
@@ -21,11 +21,12 @@
 //! after a short and a ten times longer session must cost the same per unit
 //! ([`book_work_is_independent_of_session_length`]; the `#[ignore]`d
 //! [`book_work_at_the_envelope_edge`] holds it at the live envelope's
-//! retained-history edge, CPU time included). `app`'s `session_length_tests`
+//! retained-history edge, CPU time included). `ui-egui`'s `session_length_tests`
 //! keep the whole application frame, whose book worker runs these paths.
 //!
 //! The budgets are declared first, each with the calibration it was set
 //! from, and never read back from a measurement.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -37,7 +38,7 @@ use quantick_engine::work_meter::{self, Counting, Tally};
 use quantick_engine::{Bar, BarBuilder, Side, TickBarBuilder, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent};
 use quantick_orderflow::HeatmapConfig;
-use quantick_orderflow::engine::{BookEngine, ProjectionRequest};
+use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge};
 use quantick_orderflow::projection::PriceWindow;
 use quantick_orderflow::projection::flow_tape::{
     FLOW_RADIUS_LIMIT_PX, FlowChunk, FlowReference, FlowRegionSpan, FlowRequest, FlowRunner,
@@ -93,17 +94,26 @@ const DEPTH_BOOK: Budget = Budget {
     copy_bytes: 64.0,
 };
 /// One heatmap projection of the visible window, rebuilt: the counted frames
-/// are a projection interval apart, so the cache serves none. Calibrated at
-/// `53266e52`: 3,642.7 allocations, 5,728,389 bytes (5.46 MiB) and 2,327,929
-/// copy bytes (2.22 MiB) per rebuild. Bytes are declared at 1.46x, not 2x: a
-/// copy of the liquidity history per projection adds 4.45 MB a rebuild here
-/// (10,179,414 bytes, 1.78x), and the budget must catch it.
+/// are a projection interval apart, so the cache serves none. The frame is
+/// built over the axis padded a screen each side, so a vertical drag finds
+/// its heat already there; this book's depth sits just outside the narrow
+/// axis, so the padding holds ten times the axis' cells (36,000 against
+/// 2,984). Closed bars' heat is read from blocks swept once
+/// (`HeatBlocks`): only the open bar is swept per rebuild. Bubbles matched
+/// with reductions are settled over the whole window and kept until a bar
+/// closes or their inputs change; here a bar closes between any two counted
+/// frames, so each settles the window and keeps a copy. Calibrated on
+/// `fix/settled-idle-rebuild`: 4,813.6 allocations, 12,840,117 bytes
+/// (12.2 MiB) and 1,568,178 copy bytes per rebuild (3,630.5 allocations and
+/// 9,297,228 bytes before the copy was kept). A copy of the liquidity
+/// history per projection adds 4.45 MB a rebuild here (about 17.3 MB), and
+/// the bytes must catch it.
 const FRAME_BOOK: Budget = Budget {
     path: "orderflow.frame.book",
     unit: "frame",
-    allocs: 7_000.0,
-    bytes: 8.0 * MIB,
-    copy_bytes: 4.25 * MIB,
+    allocs: 5_600.0,
+    bytes: 16.0 * MIB,
+    copy_bytes: 4.0 * MIB,
 };
 /// A live regional FLOW frame, per print. Calibrated at `3f9380bd`: 1,161.1
 /// allocations, 813,776 bytes and 991,557 copy bytes per print — about 4 MB
@@ -127,19 +137,6 @@ const TRADE_FLOW_SPHERES: Budget = Budget {
     copy_bytes: 300.0 * KIB,
 };
 
-/// A live peak-sphere FLOW frame, per print: zoom regions of eight candles
-/// divided at the peaks of their volume profile, sized by rank. Calibrated
-/// on `feat/peak-spheres` over `a2cf24a9`: 87.2 allocations, 17,662 bytes
-/// and 112,708 copy bytes per print — under the typed spheres, because a
-/// region divides by its profile without the proximity merge.
-const TRADE_FLOW_PEAKS: Budget = Budget {
-    path: "orderflow.trade.flow.peaks",
-    unit: "print",
-    allocs: 170.0,
-    bytes: 32.0 * KIB,
-    copy_bytes: 220.0 * KIB,
-};
-
 // ---------------------------------------------------------------------------
 // Sizes.
 // ---------------------------------------------------------------------------
@@ -154,12 +151,8 @@ const MEASURED_DEPTH_UPDATES: usize = 6_000;
 /// Projections run before the counted ones, and the projections counted.
 const WARMUP_FRAMES: usize = 10;
 const MEASURED_FRAMES: usize = 30;
-/// The clock between two projections: past orderflow's 220 ms
-/// `PROJECTION_INTERVAL` (crate-private), so the cache never serves a counted
-/// frame and each one is a rebuild.
-const PROJECTION_STEP: Duration = Duration::from_millis(250);
-/// Prints between two projections: the envelope's 300 a second over
-/// [`PROJECTION_STEP`].
+/// Prints between two projections: the envelope's 300 a second over the
+/// 250 ms the worker's cadence lets pass between two settled rebuilds.
 const PRINTS_PER_PROJECTION: usize = 75;
 /// Prints per live frame: the envelope's 300 prints a second at 60 frames.
 const PRINTS_PER_FRAME: usize = 5;
@@ -427,6 +420,7 @@ impl Book {
         ProjectionRequest {
             timeline_revision: self.prints as u64,
             first_bar_index: first,
+            zoom_slots: 0,
             closed: self.closed[first..].to_vec(),
             partial: self.bars.partial().cloned(),
             lane: false,
@@ -470,12 +464,11 @@ fn book_depth_path_holds_to_budget() {
     holds_to_budget(DEPTH_BOOK, work, updates);
 }
 
-/// One rebuild a frame: the test's clock moves [`PROJECTION_STEP`] between
-/// projections, so none is served from the cache.
+/// One rebuild a frame: each projection asks for fresh history, so none is
+/// served from the cache.
 #[test]
 fn book_projection_holds_to_budget() {
     let mut book = Book::after(SESSION_PRINTS);
-    let base = Instant::now();
     let mut work = Tally::default();
     let mut projected = 0;
     let mut builds_before = 0;
@@ -484,12 +477,11 @@ fn book_projection_holds_to_budget() {
             book.print();
         }
         let request = book.request();
-        let now = base + PROJECTION_STEP * frame as u32;
         if frame == WARMUP_FRAMES {
             builds_before = book.engine.health().projection_builds;
         }
         let engine = &mut book.engine;
-        let (visible, spent) = counted(|| engine.project_at(&request, now));
+        let (visible, spent) = counted(|| engine.project(&request, SettledAge::Due));
         if frame >= WARMUP_FRAMES {
             work = add(work, spent);
             projected += usize::from(visible.is_some());
@@ -586,8 +578,6 @@ struct Session {
     trade: Window,
     depth: Window,
     frame: Window,
-    base: Instant,
-    frames: u32,
 }
 
 impl Session {
@@ -598,8 +588,6 @@ impl Session {
             trade: Window::default(),
             depth: Window::default(),
             frame: Window::default(),
-            base: Instant::now(),
-            frames: 0,
         };
         for _ in 0..WARMUP_FRAMES {
             session.project();
@@ -623,17 +611,15 @@ impl Session {
         }
     }
 
-    /// One rebuild a frame, [`PROJECTION_STEP`] apart on the test's clock.
+    /// One rebuild a frame, each asking for fresh history.
     fn project(&mut self) -> (Tally, Duration) {
         for _ in 0..PRINTS_PER_PROJECTION {
             self.book.print();
         }
         let request = self.book.request();
-        let now = self.base + PROJECTION_STEP * self.frames;
-        self.frames += 1;
         let engine = &mut self.book.engine;
         let started = Instant::now();
-        let (visible, spent) = counted(|| engine.project_at(&request, now));
+        let (visible, spent) = counted(|| engine.project(&request, SettledAge::Due));
         let took = started.elapsed();
         assert!(visible.is_some(), "every frame projects");
         (spent, took)
@@ -853,24 +839,14 @@ const REGIONS: FlowLook = FlowLook {
     region: FlowRegionSpan::Time,
 };
 
-/// Tick spheres against a typed reference, as the BTC spheres look sizes
+/// Tick spheres over a floored visible scale, as the BTC spheres look sizes
 /// them: the projection the worker keeps and refinishes per region window.
 fn spheres() -> FlowLook {
-    let style = quantick_orderflow::TickBubbleStyle::fixed(10.0);
+    let style = quantick_orderflow::TickBubbleStyle::at_least(10.0);
     FlowLook {
         reference: FlowReference::from(style),
         radius_limit: style.bubbles().max_radius,
         region: FlowRegionSpan::Time,
-    }
-}
-
-/// The mini index's peak spheres at their 18 px radius: a visible reference with a floor, zoom
-/// regions of the rung an 8 px candle holds, divided at their peaks.
-fn peaks() -> FlowLook {
-    FlowLook {
-        reference: FlowReference::VisibleRegionsAtLeast(Decimal::ONE),
-        radius_limit: 18.0,
-        region: FlowRegionSpan::Peaks(FlowRegionSpan::held(None, f64::from(PX_PER_BAR))),
     }
 }
 
@@ -882,11 +858,6 @@ fn flow_regions_live_frames_hold_to_budget() {
 #[test]
 fn flow_spheres_live_frames_hold_to_budget() {
     flow_live_frames_hold_to_budget(TRADE_FLOW_SPHERES, spheres());
-}
-
-#[test]
-fn flow_peaks_live_frames_hold_to_budget() {
-    flow_live_frames_hold_to_budget(TRADE_FLOW_PEAKS, peaks());
 }
 
 fn flow_live_frames_hold_to_budget(budget: Budget, look: FlowLook) {

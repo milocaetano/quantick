@@ -592,7 +592,7 @@ fn tick_spheres_keep_closed_and_forming_slot_facts_inside_a_long_tape_window() {
     };
     config.volume_dots.tick_bubbles = Some(crate::TickBubbleStyle {
         max_radius: 36.0,
-        ..crate::TickBubbleStyle::fixed(10.0)
+        ..crate::TickBubbleStyle::at_least(10.0)
     });
     config.live_lane.window = crate::LaneWindow::Fixed { ms: 900_000 };
     assert!(FlowSession::<Runner>::active(&config));

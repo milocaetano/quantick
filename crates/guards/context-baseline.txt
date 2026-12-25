@@ -1,7 +1,0 @@
-# Byte ceilings for the instruction files a session loads; the `!budget` caps what every session pays whichever skill runs.
-# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/context.rs.
-!budget 15172
-.claude/skills/implement/ 10769
-.claude/skills/ui-harness/ 83237
-AGENTS.md 3065
-CLAUDE.md 6541

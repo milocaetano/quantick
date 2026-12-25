@@ -19,10 +19,11 @@ pub enum QueuedAction {
     /// A market entry order. Boxed: an entry carries its exit ladder and
     /// dwarfs the other variants, and the queue is walked once per print.
     Entry(Box<Order>),
-    /// A user close. If the position is already gone when the print
-    /// arrives (a bracket fired first), the close dissolves — there is
-    /// nothing left for it to close.
-    Close,
+    /// A close of the whole position, booked with its reason (the user's,
+    /// or the kill switch's). If the position is already gone when the
+    /// print arrives (a bracket fired first), the close dissolves — there
+    /// is nothing left for it to close.
+    Close(ExitReason),
     /// A user partial close, clamped to the open quantity at fill time.
     /// Dissolves like [`QueuedAction::Close`] when the position is gone.
     ClosePartial { quantity: Decimal },
@@ -53,6 +54,8 @@ pub struct Simulator {
     /// Who the entries placed from now on are for. Unrecorded until a host
     /// says: a backtest's strategy is nobody's hand, and its trades say so.
     origin: Option<TradeOrigin>,
+    /// The kill switch is latched: entries and loosened stops are refused.
+    pub(crate) halted: bool,
 }
 
 impl Simulator {
@@ -207,12 +210,12 @@ impl Simulator {
                     let at = self.book.costs().slipped(order.side, price);
                     self.fill_entry_at(&order, at, trade, &mut events);
                 }
-                QueuedAction::Close => {
+                QueuedAction::Close(reason) => {
                     if let Some(side) = self.book.position().map(|open| open.side.opposite()) {
                         self.exit_position(
                             self.book.costs().slipped(side, price),
                             trade,
-                            ExitReason::Manual,
+                            reason,
                             FillRole::Close,
                             &mut events,
                         );

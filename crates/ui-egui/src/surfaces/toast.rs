@@ -38,24 +38,19 @@ pub(crate) fn note(
     now: Instant,
 ) {
     let now = surface.view.time(now);
-    surface.update(Intent::Note {
-        message: message.into(),
-        now,
-    });
+    surface.update(Intent::Note { message: message.into(), now });
 }
 pub(crate) fn note_with_undo(
     surface: &mut ToastSurface,
     message: impl Into<Cow<'static, str>>,
     now: Instant,
+    panes: quantick_ui_model::toast::Panes,
 ) {
     let now = surface.view.time(now);
-    surface.update(Intent::NoteWithUndo {
-        message: message.into(),
-        now,
-    });
+    surface.update(Intent::NoteWithUndo { message: message.into(), now, panes });
 }
 pub(crate) fn effects(effect: quantick_ui_model::toast::Effects) -> SurfaceResponse {
-    SurfaceResponse::effect_if(effect.undo_drawing, super::HostEffect::Toast(effect))
+    SurfaceResponse::effect_if(!effect.undo_drawing.is_empty(), super::HostEffect::Toast(effect))
 }
 impl super::View<Model> for View {
     fn id(&self) -> &'static str {
@@ -64,7 +59,7 @@ impl super::View<Model> for View {
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         let now = self.time(env.now);
-        match crate::hooks::captured::var("QUANTICK_TOAST").as_deref() {
+        match quantick_feed::hooks::captured::var("QUANTICK_TOAST").as_deref() {
             Some("plain") => Some(Intent::Note {
                 message: "Workspace saved.".into(),
                 now,
@@ -72,6 +67,7 @@ impl super::View<Model> for View {
             Some("undo") => Some(Intent::NoteWithUndo {
                 message: "Trend line deleted.".into(),
                 now,
+                panes: vec![(0, Default::default())],
             }),
             _ => None,
         }
@@ -101,8 +97,7 @@ impl super::View<Model> for View {
         }
         let message = state.message()?;
         let offers_undo = state.offers_undo();
-        let ctx = target.context();
-        let palette = theme::get(ctx);
+        let palette = theme::get(target.context());
         let id = self.id();
         let mut undo_clicked = false;
         #[cfg(test)]
@@ -113,7 +108,8 @@ impl super::View<Model> for View {
                 egui::vec2(0.0, -BOTTOM_MARGIN_PX),
             )
             .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
+            .interactable(state.takes_pointer())
+            .show(target.context(), |ui| {
                 crate::panel_chrome::stroke_inside(egui::Frame::NONE
                     .fill(palette.tag_bg())
                     .stroke(egui::Stroke::new(1.0_f32, palette.border()))
@@ -141,7 +137,7 @@ impl super::View<Model> for View {
     }
 }
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_TOAST"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_TOAST"];
 #[cfg(test)]
 #[path = "toast/tests.rs"]
 mod tests;

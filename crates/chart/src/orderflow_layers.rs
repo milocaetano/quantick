@@ -1,7 +1,6 @@
 //! Each order-flow layer switch over its config, in one place: what it reads
 //! ([`switch_on`]), what it writes ([`write_switch`], [`restore_tape`]), why
-//! it is blocked and whether it draws ([`layer_facts`] and the blocks below),
-//! and when a switch costs the drawn frame ([`drops_frame`]). The config's
+//! it is blocked and whether it draws ([`layer_facts`] and the blocks below). The config's
 //! owner commits every write through its [`quantick_orderflow::ConfigDoor`].
 use quantick_layers::{ChartLayer, LayerBlock, LayerFacts, LayerState, OrderflowSwitch};
 use quantick_orderflow::HeatmapConfig;
@@ -60,19 +59,6 @@ pub fn write_switch(config: &mut HeatmapConfig, switch: OrderflowSwitch, on: boo
 /// ([`quantick_orderflow::LiveLaneStyle::restore_enabled`]).
 pub fn restore_tape(config: &mut HeatmapConfig, on: bool) {
     config.live_lane.restore_enabled(on);
-}
-
-/// Whether the change from `before` to `after` drops the drawn depth frame at
-/// once: a depth or tape switch moved and no pane draws depth any more. Keyed
-/// on the switches, not on depth going undrawn, so a market hold folding the
-/// tape or another setting leaves the frame for the worker to replace.
-#[must_use]
-pub fn drops_frame(before: &HeatmapConfig, after: &HeatmapConfig) -> bool {
-    let switches = |config: &HeatmapConfig| {
-        let lane = &config.live_lane;
-        (lane.enabled, config.show_depth, lane.show_depth)
-    };
-    switches(before) != switches(after) && !after.depth_visible_anywhere()
 }
 
 /// The layer policy's facts `config` holds, one reading for the layer

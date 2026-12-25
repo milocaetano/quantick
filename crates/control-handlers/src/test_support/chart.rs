@@ -3,16 +3,17 @@ use super::{FakePane, FakeTab, FakeWindow};
 use crate::addressed_pane::AddressedPanePort;
 use crate::chart::{ChartPaneSource, ChartPort, ChartTab, ChartTabPane};
 use crate::chart_layer::LayerRead;
-use crate::chart_settings::{ChartStyleHost, ChartStyleOwner};
-use crate::wire::chart::{BarProvenanceContext, ViewportSnapshot};
-use crate::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
-use crate::wire::layers::LayerSnapshot;
+use crate::chart_settings::{ChartLook, ChartStyleOwner};
+use crate::lend::Lend;
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::MenuIntent;
+use quantick_control::annotation::PaneSideDto;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
-use quantick_control_host::wire::PaneSideDto;
+use quantick_control_wire::chart::{BarProvenanceContext, ViewportSnapshot};
+use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
+use quantick_control_wire::layers::LayerSnapshot;
 use quantick_stores::candle_presets::PresetError;
 use quantick_stores::config::AppConfig;
 
@@ -88,8 +89,8 @@ impl AddressedPanePort for FakeWindow {
     }
 }
 
-impl ChartStyleHost for FakeWindow {
-    fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_> {
+impl Lend<ChartLook> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn ChartStyleOwner + '_> {
         Box::new(self)
     }
 }
@@ -116,7 +117,7 @@ impl ChartStyleOwner for &mut FakeWindow {
             .push((pane_id, layer_id.to_owned(), visible));
     }
     /// The progress switch is kept for the pane's tab, the market it shows,
-    /// the flip switch on the pane; every choice is recorded.
+    /// the flip and price axis switches on the pane; every choice is recorded.
     fn invoke_pane_menu(
         &mut self,
         tab: u64,
@@ -124,10 +125,12 @@ impl ChartStyleOwner for &mut FakeWindow {
         choice: MenuIntent,
     ) -> Result<(), ControlError> {
         let held = self.pane_mut(WireU64::new(tab), WireU64::new(pane))?;
-        if let MenuIntent::SetPaneSwitch { id, on } = &choice
-            && id == "flip_on_drag"
-        {
-            held.flip_on_drag = *on;
+        if let MenuIntent::SetPaneSwitch { id, on } = &choice {
+            match id.as_str() {
+                "flip_on_drag" => held.flip_on_drag = *on,
+                "price_axis" => held.axis_open = *on,
+                _ => {}
+            }
         }
         if let MenuIntent::SetBarProgress(on) = choice {
             self.progress_off.retain(|off| *off != tab);

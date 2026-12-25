@@ -151,7 +151,7 @@ pub const TRADE_PERMISSION_ID: &str = "trade";
 pub const STRATEGY_PROVIDER_EFFECT_ID: &str = "strategy.provider";
 pub const STRATEGY_PROVIDER_RISK: &str = "external_chart_context";
 pub const STRATEGY_DESCRIBE_PERMISSION_ID: &str = "annotate.strategy_describe";
-/// Strategies armed on a chart: Pine scripts that ring alarm-only.
+/// Strategies armed on a chart: JavaScript scripts that ring alarm-only.
 pub const STRATEGY_MODULE_ID: &str = "strategy";
 
 /// Notifications: a popup, a toast, a sound.
@@ -166,6 +166,8 @@ pub const USER_INTERRUPT_RISK_FLAG: &str = "user_interrupt";
 
 /// Indicator scripts: code an operator puts on the chart.
 pub const SCRIPT_MODULE_ID: &str = "indicator";
+/// JavaScript authoring: the contract, a check, a save and an arm.
+pub const SCRIPT_TOOLS_MODULE_ID: &str = "script";
 pub const SCRIPT_PERMISSION_ID: &str = "annotate.script";
 
 /// The canvas: which charts are on screen, where and how wide.
@@ -452,7 +454,7 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
         PermissionDescriptor {
             id: permission(COCKPIT_RECOVER_PERMISSION_ID),
             label: "Rebuild a stalled chart".to_owned(),
-            description: "Throw a stalled feed's timeline away and rebuild it, which closes any open paper position (journaled, with its reason) and disarms every strategy.".to_owned(),
+            description: "Throw a stalled feed's timeline away and rebuild it, which erases the recorded L2, closes any open paper position (journaled, with its reason) and disarms every strategy.".to_owned(),
             // Marked, and off until ticked: this is the one cockpit act
             // that ends something the trader started. Reconnecting — which
             // keeps the timeline, the position and the strategies — needs
@@ -534,7 +536,7 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
         PermissionDescriptor {
             id: permission(SCRIPT_PERMISSION_ID),
             label: "Attach an indicator script".to_owned(),
-            description: "Compile a Quantick Pine script and attach the indicator it produces to a pane, with a detach that restores the pane exactly.".to_owned(),
+            description: "Load a JavaScript indicator and attach it to a pane, with a detach that restores the pane exactly.".to_owned(),
             sensitive: true,
             default_grant: DefaultGrant::Prompt,
             profile_ceilings: BTreeSet::from([annotator.clone()]),
@@ -674,7 +676,7 @@ pub fn modules() -> Vec<ModuleDescriptor> {
         ModuleDescriptor {
             id: module(STRATEGY_MODULE_ID),
             title: "Strategy".to_owned(),
-            description: "Strategies armed on charts: Pine scripts that ring an alarm or, once the trade tier sets it, place paper orders, and the strategy desk that lists, pauses and resumes them beside the drawn ones."
+            description: "Strategies armed on charts: JavaScript scripts that ring an alarm or, once the trade tier sets it, place paper orders, and the strategy desk that lists, pauses and resumes them beside the drawn ones."
                 .to_owned(),
         },
         ModuleDescriptor {
@@ -774,8 +776,12 @@ pub fn modules() -> Vec<ModuleDescriptor> {
         ModuleDescriptor {
             id: module(SCRIPT_MODULE_ID),
             title: "Indicators".to_owned(),
-            description: "Indicator slots, and the Quantick Pine scripts attached to them."
-                .to_owned(),
+            description: "Indicator slots, and the scripts attached to them.".to_owned(),
+        },
+        ModuleDescriptor {
+            id: module(SCRIPT_TOOLS_MODULE_ID),
+            title: "Scripts".to_owned(),
+            description: "Writing JavaScript indicators, alarms and strategies: the contract and templates, a check over the chart's bars, a save to the library, and arming.".to_owned(),
         },
         ModuleDescriptor {
             id: module(ATTENTION_MODULE_ID),

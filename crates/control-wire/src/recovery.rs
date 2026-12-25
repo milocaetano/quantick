@@ -63,6 +63,20 @@ pub struct RecoveryResult {
     pub timeline_kept: bool,
 }
 
+impl RecoveryResult {
+    /// What a reload of tab `tab_id` showing `symbol` did: a respawn threw the
+    /// timeline away, one with nothing to respawn kept it.
+    #[must_use]
+    pub fn reloaded(tab_id: u64, symbol: String, respawned: bool) -> Self {
+        Self {
+            tab_id: WireU64::new(tab_id),
+            symbol,
+            respawned,
+            timeline_kept: !respawned,
+        }
+    }
+}
+
 /// A recovery that rebuilds the timeline.
 ///
 /// Reconnect keeps the trader's work and sits under the plain cockpit effect
@@ -140,7 +154,7 @@ pub const RELOAD: Spec = Spec {
     id: RELOAD_CAPABILITY_ID,
     module: RECOVERY_MODULE_ID,
     title: "Reload a chart from a new feed session",
-    description: "Throws the timeline away and rebuilds it: refetches history, closes any open paper position (journaled, with its reason) and disarms every strategy. For a terminal that froze while its socket stayed open, where reconnecting fixes nothing. The same call the Reload button in the chart's offline corner makes. A reload that respawned journals `feed.timeline.rebuilt` naming who threw the timeline away, with the call's result under `feed_reload`.",
+    description: "Throws the timeline away and rebuilds it: refetches history, erases the recorded L2, closes any open paper position (journaled, with its reason) and disarms every strategy. For a chart whose timeline must be rebuilt: it reconnects no harder than `feed.reconnect`. The same call the Reload button in the chart's offline corner makes. A reload that respawned journals `feed.timeline.rebuilt` naming who threw the timeline away, with the call's result under `feed_reload`.",
     permissions: REBUILD_PERMISSIONS,
     stale_input_safety: REBUILD_STALE,
     posture: REBUILD,

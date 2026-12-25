@@ -7,7 +7,7 @@ use std::path::PathBuf;
 mod cache;
 pub use cache::{Cache, Observation, PaneFacts, Source};
 mod delivery;
-pub use delivery::{FrameDelivery, Notice};
+pub use delivery::{FrameDelivery, HeldNotice, Notice};
 
 pub const ALERTS_FILE: &str = "alerts.toml";
 pub const BUNDLE_ENABLED: bool = true;
@@ -62,7 +62,7 @@ pub struct AlertRuntime {
     pub store: AlertStore,
     pub events: quantick_alerts::BoundedEvents,
     pub error: Option<AlertError>,
-    /// Alarms indicator scripts raised this session; never persisted.
+    /// Alarms armed scripts rang this session; never persisted.
     pub script_alarms: crate::script_alarms::ScriptAlarmLog,
     checkpoint: Option<AlertDocument>,
 }

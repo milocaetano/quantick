@@ -52,6 +52,7 @@ fn request(closed: Vec<Bar>, partial: Option<Bar>, now_ms: i64) -> ProjectionReq
     ProjectionRequest {
         timeline_revision: 0,
         first_bar_index: 0,
+        zoom_slots: 0,
         closed,
         partial,
         lane: true,
@@ -96,11 +97,10 @@ fn live(frame: &VisibleOrderflow) -> Vec<AggressionPrimitive> {
 }
 
 #[test]
-fn tick_style_changes_preserve_the_native_tape_revision_and_factual_groups() {
+fn tick_style_changes_preserve_the_native_tape_seal_and_factual_groups() {
     let mut worker = engine(true, false);
     let input = request(closed(), Some(forming()), 30_000);
-    let now = std::time::Instant::now();
-    let before = worker.project_at(&input, now).unwrap();
+    let before = worker.project(&input, SettledAge::Due).unwrap();
     let revision = worker.config_revision;
     let tape = live(&before);
     assert!(!tape.is_empty());
@@ -108,18 +108,18 @@ fn tick_style_changes_preserve_the_native_tape_revision_and_factual_groups() {
     changed.volume_dots.tick_bubbles = Some(crate::TickBubbleStyle {
         max_radius: 25.0,
         opacity: 0.8,
-        ..crate::TickBubbleStyle::fixed(30.0)
+        ..crate::TickBubbleStyle::at_least(30.0)
     });
-    let mut visible = changed.clone();
-    visible
+    let mut rescaled = changed.clone();
+    rescaled
         .volume_dots
         .tick_bubbles
         .as_mut()
         .unwrap()
-        .reference_mode = crate::TickReferenceMode::VisibleMax;
-    for style in [changed.clone(), visible, changed, worker.config.clone()] {
+        .reference_quantity = 90.0;
+    for style in [changed.clone(), rescaled, changed, worker.config.clone()] {
         worker.apply_visual_config(style);
-        let after = worker.project_at(&input, now).unwrap();
+        let after = worker.project(&input, SettledAge::Due).unwrap();
         assert_eq!(worker.config_revision, revision);
         let before_seal = before
             .projection
@@ -144,15 +144,16 @@ fn tick_style_changes_preserve_the_native_tape_revision_and_factual_groups() {
 
 #[test]
 fn the_native_tape_beside_the_candles_projects_what_tape_only_projected() {
-    let now = std::time::Instant::now();
     let mut tape_only = engine(false, true);
     let mut beside = engine(true, false);
     for clock in [30_000, 30_016, 42_000] {
         let input = request(closed(), Some(forming()), clock);
         let expected = tape_only
-            .project_at(&input, now)
+            .project(&input, SettledAge::Due)
             .expect("the tape projects");
-        let actual = beside.project_at(&input, now).expect("the tape projects");
+        let actual = beside
+            .project(&input, SettledAge::Due)
+            .expect("the tape projects");
         assert_eq!(
             actual.live_edge, expected.live_edge,
             "the native tape runs on the supplied clock"
@@ -164,7 +165,7 @@ fn the_native_tape_beside_the_candles_projects_what_tape_only_projected() {
     }
     assert!(
         beside
-            .project_at(&request(closed(), Some(forming()), 30_000), now)
+            .project(&request(closed(), Some(forming()), 30_000), SettledAge::Due)
             .unwrap()
             .projection
             .aggressions
@@ -179,14 +180,16 @@ fn the_native_tape_beside_the_candles_projects_what_tape_only_projected() {
 /// coordinates and the prices the axis fits to.
 #[test]
 fn panning_the_candles_leaves_the_native_tape_unchanged() {
-    let now = std::time::Instant::now();
     let mut following = engine(true, false);
     let mut panned = engine(true, false);
     let at_live = following
-        .project_at(&request(closed(), Some(forming()), 30_000), now)
+        .project(&request(closed(), Some(forming()), 30_000), SettledAge::Due)
         .expect("the tape projects");
     let in_history = panned
-        .project_at(&request(closed()[..1].to_vec(), None, 30_000), now)
+        .project(
+            &request(closed()[..1].to_vec(), None, 30_000),
+            SettledAge::Due,
+        )
         .expect("the tape projects while the candles look back");
     let tape = live(&at_live);
     assert!(!tape.is_empty());
@@ -219,16 +222,18 @@ fn panning_the_candles_leaves_the_native_tape_unchanged() {
 /// before it, so the prints it rebuilds every frame never grow with the pan.
 #[test]
 fn the_native_tape_does_not_depend_on_how_far_the_candles_pan() {
-    let now = std::time::Instant::now();
     for clock in [30_000, 42_000] {
         let mut following = engine(true, false);
         let at_live = following
-            .project_at(&request(closed(), Some(forming()), clock), now)
+            .project(&request(closed(), Some(forming()), clock), SettledAge::Due)
             .expect("the tape projects");
         for visible in [1, 2] {
             let mut panned = engine(true, false);
             let in_history = panned
-                .project_at(&request(closed()[..visible].to_vec(), None, clock), now)
+                .project(
+                    &request(closed()[..visible].to_vec(), None, clock),
+                    SettledAge::Due,
+                )
                 .expect("the tape projects while the candles look back");
             assert_eq!(
                 in_history.projection.tape_facts, at_live.projection.tape_facts,
@@ -261,11 +266,10 @@ fn the_native_tape_does_not_depend_on_how_far_the_candles_pan() {
 /// have landed anyway.
 #[test]
 fn a_pending_tape_keeps_the_published_frames_bar_geometry() {
-    let now = std::time::Instant::now();
     let mut worker = engine(true, false);
     let config = worker.config.clone();
     let published = worker
-        .project_at(&request(closed(), Some(forming()), 30_000), now)
+        .project(&request(closed(), Some(forming()), 30_000), SettledAge::Due)
         .expect("the worker publishes");
     let mut pending = crate::projection::PendingTape::default();
     pending.record(&print(6, 30_010, 102, 2, Side::Buy), &config);

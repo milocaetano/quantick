@@ -3,11 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use quantick_sources::plugin_catalog::PluginCatalogSource;
-
-use crate::plugins::{
-    LocalCatalogSource, PLUGIN_MANIFEST_FILE, PLUGINS_STATE_FILE, PluginRegistry,
-};
+use crate::plugins::{PLUGIN_MANIFEST_FILE, PLUGINS_STATE_FILE, PluginRegistry};
 use crate::scratch::ScratchDir;
 
 fn write_plugin_manifest(dir: &Path, id: &str, name: &str, short_name: &str, chip: char) {
@@ -124,50 +120,6 @@ fn install_refuses_invalid_manifest_and_set_enabled_refuses_uninstalled() {
 }
 
 #[test]
-fn local_catalog_source_searches_and_describes_across_roots() {
-    let root = ScratchDir::new("plugins-local-catalog");
-    let bundled = root.join("bundled");
-    let custom = root.join("custom");
-
-    write_plugin_manifest(
-        &bundled.join("cedro-b3"),
-        "cedro-b3",
-        "Cedro Crystal Data",
-        "CED",
-        'C',
-    );
-    write_plugin_manifest(
-        &custom.join("mt5-bridge"),
-        "mt5-bridge",
-        "MetaTrader 5 Plugin",
-        "MT5",
-        '5',
-    );
-    // Duplicate id in second root must not shadow the first root.
-    write_plugin_manifest(
-        &custom.join("cedro-b3"),
-        "cedro-b3",
-        "Shadowed Cedro",
-        "SHD",
-        'S',
-    );
-
-    let catalog = LocalCatalogSource::from_dirs([&bundled, &custom]);
-    assert_eq!(catalog.search("").len(), 2);
-    assert_eq!(catalog.search("cedro").len(), 1);
-    assert_eq!(catalog.search("MT5")[0].id, "mt5-bridge");
-    assert!(catalog.search("unknown").is_empty());
-
-    let cedro = catalog.describe("cedro-b3").expect("cedro entry");
-    assert_eq!(cedro.name, "Cedro Crystal Data");
-    assert_eq!(
-        catalog.source_dir("cedro-b3"),
-        Some(bundled.join("cedro-b3").as_path())
-    );
-    assert_eq!(catalog.describe("nonexistent"), None);
-}
-
-#[test]
 fn register_installed_plugins_exposes_enabled_market_data_plugins_in_catalog() {
     let root = ScratchDir::new("plugins-register-catalog");
     let plugins_root = root.join("plugins");
@@ -204,8 +156,7 @@ default_symbols = ["WINFUT", "WINZ26"]
         .expect("disable second plugin");
 
     let registry = PluginRegistry::discover(&plugins_root);
-    let mut config: crate::config::AppConfig =
-        toml::from_str(crate::config::EMBEDDED_DEFAULT).expect("embedded config parses");
+    let mut config: crate::config::AppConfig = crate::config::embedded();
     config.register_installed_plugins(&registry);
 
     let (venues, markets) = config.market_catalog(&crate::symbols_file::AddedSymbols::default());
@@ -226,10 +177,44 @@ default_symbols = ["WINFUT", "WINZ26"]
         .collect();
     assert_eq!(cedro_symbols, vec!["WINFUT", "WINZ26"]);
 
+    let win = config.bubble_asset("cedro-crystal", "WINZ26");
+    assert_eq!(win.key, "WIN*");
+    assert_eq!(win.preset.as_deref(), Some("mini index regions"));
+    assert_eq!(
+        win.mode.as_ref().and_then(|mode| mode.look_key.as_deref()),
+        Some("WIN*")
+    );
+
+    let configured = config
+        .feeds
+        .iter_mut()
+        .find(|feed| feed.id == "cedro-crystal")
+        .expect("registered plugin feed");
+    configured.bubble_preset = Some("Crypto default".to_string());
+    let win = config.bubble_asset("cedro-crystal", "WINZ26");
+    assert_eq!(win.key, "WINZ26");
+    assert_eq!(win.preset.as_deref(), Some("Crypto default"));
+    assert!(win.mode.is_none());
+
     assert!(
         venues
             .iter()
             .all(|venue| venue.feed_id != "disabled-plugin"),
         "disabled plugin must not appear in market catalog"
+    );
+}
+
+#[test]
+fn a_broken_state_file_is_kept_and_reported() {
+    let root = ScratchDir::new("plugins-state-kept");
+    write_plugin_manifest(&root.join("cedro-b3"), "cedro-b3", "Cedro", "CED", 'C');
+    crate::versioned_store::fixture::assert_kept_through_a_save(
+        &root.join(PLUGINS_STATE_FILE),
+        |_| {
+            let registry = PluginRegistry::discover(&root);
+            assert_eq!(registry.installed().len(), 1, "defaults still load");
+            assert_eq!(registry.diagnostics().len(), 1, "the trader is told");
+        },
+        |_| PluginRegistry::set_enabled(&root, "cedro-b3", false).unwrap(),
     );
 }

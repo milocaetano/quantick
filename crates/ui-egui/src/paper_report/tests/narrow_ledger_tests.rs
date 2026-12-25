@@ -13,10 +13,10 @@ use quantick_trading::{ClosedTrade, ExitReason};
 use rust_decimal::Decimal;
 
 use super::super::ledger::draw_totals_strip;
-use super::super::rows::{TradeMeta, draw_day_header, draw_ledger_row, framed};
+use super::super::rows::{Exit, Item, TradeMeta, draw_day_header, draw_ledger_row, framed};
 use super::super::sessions::{SessionHead, draw_session_head};
 use crate::paper_calendar::CivilDate;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::report::ledger_rows::LedgerPage;
 
 /// The docked trades panel's width in the trader's screenshot.
@@ -39,6 +39,11 @@ fn short_four() -> ClosedTrade {
             CLOSED_MS,
         )
     }
+}
+
+fn item<'a>(symbol: &'a str, trade: &'a ClosedTrade, meta: TradeMeta<'a>) -> Item<'a> {
+    let live = None;
+    Item::new(symbol, vec![Exit { trade, live, meta }]).unwrap()
 }
 
 /// Paints `draw` into a frameless panel `width` wide and returns every
@@ -116,7 +121,7 @@ fn has(texts: &[(String, egui::Rect)], wanted: &str) -> bool {
 }
 
 #[test]
-fn broker_account_badges_stay_visible_without_overlapping_prices_or_pnl() {
+fn a_broker_account_mode_is_on_the_row_hover_not_on_the_row() {
     let trade = short_four();
     for mode in ["demo", "real", "unknown"] {
         let text = format!(
@@ -136,15 +141,14 @@ fn broker_account_badges_stay_visible_without_overlapping_prices_or_pnl() {
             let texts = painted_text(width, |ui| {
                 draw_ledger_row(
                     ui,
-                    &trade,
-                    meta,
-                    ("WINZ26", "WDOZ26"),
+                    &item("WINZ26", &trade, meta),
+                    "WDOZ26",
                     false,
                     false,
                     TzOffset::new(0),
                 );
             });
-            assert!(has(&texts, &mode.to_uppercase()), "{texts:?}");
+            assert!(!has(&texts, &mode.to_uppercase()), "{texts:?}");
             assert!(has(&texts, "211980.5 → 211855"), "{texts:?}");
             assert_apart(&texts, width);
         }
@@ -164,9 +168,8 @@ fn trade_row(width: f32, trade: &ClosedTrade) -> Vec<(String, egui::Rect)> {
     painted_text(width, |ui| {
         draw_ledger_row(
             ui,
-            trade,
-            meta,
-            ("WINZ26", "WDOZ26"),
+            &item("WINZ26", trade, meta),
+            "WDOZ26",
             false,
             false,
             TzOffset::new(0),
@@ -206,9 +209,8 @@ fn a_trade_row_at_the_docked_width_keeps_its_result_and_overlaps_nothing() {
         has(&wide, "211980.5 → 211855"),
         "and its whole route: {wide:?}"
     );
-    for figure in [&lead, &behind] {
-        assert!(whole(&wide, figure), "{figure} is whole: {wide:?}");
-    }
+    assert!(whole(&wide, &lead), "{lead} is whole: {wide:?}");
+    assert!(!whole(&wide, &behind), "{wide:?}");
 }
 
 /// Every galley painted, with how many rows it laid out.
@@ -274,9 +276,8 @@ fn trade_rows_and_session_headers_never_wrap_at_the_docked_widths() {
             framed(ui, &in_box, |ui| {
                 draw_ledger_row(
                     ui,
-                    &trade,
-                    meta,
-                    ("WINZ26", "WINZ26"),
+                    &item("WINZ26", &trade, meta),
+                    "WINZ26",
                     false,
                     false,
                     TzOffset::new(0),
@@ -414,9 +415,8 @@ fn a_trade_row_shows_its_whole_prices_and_instrument_at_the_docked_widths() {
                 framed(ui, &in_box, |ui| {
                     draw_ledger_row(
                         ui,
-                        trade,
-                        meta,
-                        (symbol, "WINZ26"),
+                        &item(symbol, trade, meta),
+                        "WINZ26",
                         false,
                         false,
                         TzOffset::new(0),
@@ -520,9 +520,8 @@ fn enlarged_light_trade_rows_keep_primary_text_apart() {
         let texts = painted_text_with_theme(width, Some(&source), |ui| {
             draw_ledger_row(
                 ui,
-                &trade,
-                meta,
-                ("WINZ26", "WDOZ26"),
+                &item("WINZ26", &trade, meta),
+                "WDOZ26",
                 false,
                 false,
                 TzOffset::new(0),
@@ -577,6 +576,7 @@ fn measured_report_warm_frames_only_format_visible_rows() {
     for count in [100, 1000] {
         let ctx = egui::Context::default();
         let mut state = super::super::ReportState::default();
+        let mut window = super::super::ReportWindow::default();
         state.update(super::super::Intent::LoadedReport(
             super::super::LoadedReport {
                 history: super::super::LoadedHistory {
@@ -613,9 +613,9 @@ fn measured_report_warm_frames_only_format_visible_rows() {
                     egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         draw_trade_list(
                             ui,
-                            state.adapter.model_state.report_view().as_ref().unwrap(),
+                            state.report_view().as_ref().unwrap(),
                             true,
-                            &mut state.adapter.view.report_table_layout,
+                            &mut window.native.report_table_layout,
                         );
                     });
                 },

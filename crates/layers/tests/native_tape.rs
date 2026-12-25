@@ -27,7 +27,6 @@ fn the_native_tape_beside_the_candles_keeps_the_candle_layers() {
     for layer in [
         L::Footprint,
         L::Drawings,
-        L::TradePaint,
         L::Heatmap,
         L::Bubbles,
         L::CandleAggression,

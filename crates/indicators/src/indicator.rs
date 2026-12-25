@@ -70,21 +70,20 @@ pub struct EvalError {
     pub message: String,
 }
 
-/// One alarm a commit run raised (a script's `alertcondition` that held on
-/// the bar that closed). Preview runs never raise one.
+/// One alarm an armed script rang on the bar that closed. Preview runs never
+/// raise one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FiredAlert {
     pub title: String,
     pub message: String,
 }
 
-/// A [`FiredAlert`] as the chart received it: which indicator raised it, on
-/// the bar closing when.
+/// A [`FiredAlert`] with what raised it, on the bar closing when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptAlarm {
     /// The consumer's opaque tag for where the bar closed (its market).
     pub tag: u64,
-    /// The indicator's title, as its legend shows it.
+    /// The name of the script that rang.
     pub indicator: String,
     /// Close time of the bar that raised it, exchange milliseconds.
     pub bar_close_ms: i64,
@@ -96,6 +95,11 @@ pub struct ScriptAlarm {
 /// bit-exact (no wall clock, no randomness, no iteration-order leakage).
 pub trait Indicator {
     fn descriptor(&self) -> &IndicatorDescriptor;
+
+    /// Whether it reads the order-flow data `kind` ([`script_flow`](crate::script_flow)).
+    fn reads(&self, _kind: &str) -> bool {
+        false
+    }
 
     /// The committed plot columns: one row per closed bar evaluated so far.
     fn plots(&self) -> &PlotBuffer;
@@ -109,6 +113,33 @@ pub trait Indicator {
     /// A runtime failure (script type error, arity violation, loop budget);
     /// the host stops evaluating this indicator and surfaces the error.
     fn on_close(&mut self, bar: &IndicatorBar, ctx: &mut Ctx<'_>) -> Result<(), EvalError>;
+
+    /// Commit runs for consecutive closed bars, the first at index `first`;
+    /// `cvd` holds the committed cvd through the last of them. The host
+    /// replays history through this. The default commits each bar with
+    /// [`on_close`](Indicator::on_close); an indicator whose every run
+    /// crosses to another engine commits them in fewer crossings, with the
+    /// same rows.
+    ///
+    /// # Errors
+    ///
+    /// The first failure; the rows of the bars before it stay committed.
+    fn on_close_many(
+        &mut self,
+        bars: &[IndicatorBar],
+        first: usize,
+        cvd: &[f64],
+    ) -> Result<(), EvalError> {
+        for (offset, bar) in bars.iter().enumerate() {
+            let bar_index = first + offset;
+            let mut ctx = Ctx {
+                bar_index,
+                cvd: &cvd[..=bar_index],
+            };
+            self.on_close(bar, &mut ctx)?;
+        }
+        Ok(())
+    }
 
     /// Preview run for the forming bar. Must not observably mutate state:
     /// implementations stage into their own buffers and roll back before
@@ -126,7 +157,7 @@ pub trait Indicator {
     /// Drop all state, ready for a full replay (spec switch, replay seek).
     fn reset(&mut self);
 
-    /// The retained draw objects, for indicators that draw any (default `None`).
+    /// The retained script drawings, for indicators that draw any (default `None`).
     fn objects(&self) -> Option<&crate::objects::ObjectStore> {
         None
     }
@@ -149,12 +180,6 @@ pub trait Indicator {
     fn rebind(&self, values: &[InputValue]) -> Option<Box<dyn Indicator>> {
         let _ = values;
         None
-    }
-
-    /// The alarms the last commit run raised, taken so each is seen once.
-    /// Empty after a failed commit run. The default raises none.
-    fn take_fired_alerts(&mut self) -> Vec<FiredAlert> {
-        Vec::new()
     }
 }
 

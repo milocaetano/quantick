@@ -26,18 +26,27 @@ use quantick_control_host::authority::{
     COCKPIT_JOURNAL_DELETE_PERMISSION_ID, COCKPIT_PERMISSION_ID, JOURNAL_DELETE_EFFECT_ID,
     SESSION_REMOVED_RISK_FLAG,
 };
-use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Posture, Spec};
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Posture, Spec, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::interaction::JournaledTradeSelectionSnapshot;
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 
 pub const JOURNAL_SESSIONS_CAPABILITY_ID: &str = "session.journal.set";
 
 pub const JOURNAL_DELETE_CAPABILITY_ID: &str = "session.journal.delete";
 
+pub const JOURNAL_PICK_CAPABILITY_ID: &str = "session.journal.pick";
+
 /// What every rename, tag, view change and delete journals.
 pub const JOURNAL_SESSIONS_EVENT_KIND: &str = "session.journal.changed";
+
+/// What every pick and clear of a ledger row journals.
+pub const JOURNAL_PICK_EVENT_KIND: &str = "session.journal.picked";
+pub const JOURNAL_EXPAND_CAPABILITY_ID: &str = "session.journal.expand";
+
+pub const JOURNAL_SOURCES_CAPABILITY_ID: &str = "session.journal.sources";
 
 /// Most sessions one listing returns; the count says how many matched.
 pub const MAX_LISTED_SESSIONS: usize = 200;
@@ -137,6 +146,38 @@ pub enum JournalSessionsInput {
     },
 }
 
+/// `session.journal.expand`'s input: one trade to open to its exit lines or
+/// close. A trade is one position: the session, opening time and side any of
+/// its exits carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalExpandInput {
+    pub session: String,
+    #[schemars(extend("x-unit" = "unix_milliseconds"))]
+    pub opened_unix_ms: i64,
+    /// `true` for a long position.
+    pub long: bool,
+    pub expanded: bool,
+}
+
+/// `session.journal.sources`'s input: the execution origins the ledger
+/// lists, as its source pills toggle them. Empty lists none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalSourcesInput {
+    #[schemars(length(max = 5))]
+    pub sources: Vec<JournalSourceFilter>,
+}
+
+/// One trade the ledger shows open to its exits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct JournalOpenedTrade {
+    pub session: String,
+    #[schemars(extend("x-unit" = "unix_milliseconds"))]
+    pub opened_unix_ms: i64,
+    pub long: bool,
+}
+
 /// One session folded or opened.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -151,6 +192,33 @@ pub struct JournalSessionFold {
 pub struct JournalDeleteInput {
     /// `<symbol folder>/<file>.csv`, as a listing names it.
     pub session: String,
+}
+
+/// `session.journal.pick`'s input: the row to pick, named as
+/// `interaction.selection` reports a pick. Neither field clears the pick.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JournalPickInput {
+    /// A journaled row, exactly as `interaction.selection` reports
+    /// `journaled_trade`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journaled_trade: Option<JournaledTradeSelectionSnapshot>,
+    /// A row of this session, as `interaction.selection` reports
+    /// `paper_trade_row.row_index`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_trade_row: Option<WireU64>,
+}
+
+/// The pick after a `session.journal.pick` call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct JournalPickResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journaled_trade: Option<JournaledTradeSelectionSnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_trade_row: Option<WireU64>,
+    /// Whether the flow chart was asked to centre on the trade: false for a
+    /// clear and for another market's row.
+    pub centred: bool,
 }
 
 /// One session, as a listing or an edit reports it.
@@ -197,7 +265,11 @@ pub struct JournalTaggedTrade {
 /// What the active tab's Trades ledger shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct JournalLedgerView {
+    /// The one word for `sources`, where one exists; else `both`.
     pub source: JournalSourceFilter,
+    /// The execution origins shown, of broker, real and replay.
+    #[serde(default)]
+    pub sources: Vec<JournalSourceFilter>,
     /// The first civil day shown; absent shows every day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
@@ -206,6 +278,9 @@ pub struct JournalLedgerView {
     pub search: String,
     /// Sessions folded shut inside their day.
     pub folded_sessions: Vec<String>,
+    /// Trades open to their exit lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expanded_trades: Vec<JournalOpenedTrade>,
 }
 
 /// What the call did, and the sessions it reads.
@@ -239,12 +314,38 @@ pub const JOURNAL_SESSIONS: Spec = Spec {
     id: JOURNAL_SESSIONS_CAPABILITY_ID,
     module: crate::session::MODULE_ID,
     title: "List, name or tag trade journal sessions, or set the Trades ledger's view",
-    description: "The Trades ledger's session acts that remove nothing. A session is one journal file under the trades folder, named `<symbol folder>/<file>.csv` for simulator history or `broker/<symbol folder>/<file>.csv` for the sibling real-trades folder; three replays of one tape are three sessions. `list` returns the sessions holding a trade the ledger's filter keeps (source pills, a civil date span, and a search where `#tag` tokens must all be on the trade and other words must appear in the session's name or default label), newest first and bounded, and changes nothing. `rename` and `tag` append a line to the session's own file (the last line wins, the trade columns never change), the live session included. `view` sets the active tab's ledger filter and folds sessions shut or open, and answers what the ledger then shows; with no field it only reads. Deleting a session is `session.journal.delete`. Open an exact session or origin-specific civil-day report with `session.report.open`. Source filters broker and simulator separate execution origins; real retains its legacy meaning of simulator-on-live-feed, replay selects simulator replays, and both includes all origins. Refusals carry `details.code`: invalid_session, session_not_found, trade_not_found, invalid_tag, session_unreadable, writes_refused, write_failed, no_ledger. Every edit and view change journals `session.journal.changed`, and every open ledger and report re-reads the folder after an edit.",
+    description: "The Trades ledger's session acts that remove nothing. A session is one journal file under the trades folder, named `<symbol folder>/<file>.csv` for simulator history or `broker/<symbol folder>/<file>.csv` for the sibling real-trades folder; three replays of one tape are three sessions. `list` returns the sessions holding a trade the ledger's filter keeps (source pills, a civil date span, and a search where `#tag` tokens must all be on the trade and other words must appear in the session's name or default label), newest first and bounded, and changes nothing. `rename` and `tag` append a line to the session's own file (the last line wins, the trade columns never change), the live session included. `view` sets the active tab's ledger filter and folds sessions shut or open, and answers what the ledger then shows; with no field it only reads. Deleting a session is `session.journal.delete`. Open an exact session or origin-specific civil-day report with `session.report.open`. Source filters broker and simulator separate execution origins; real retains its legacy meaning of simulator-on-live-feed, replay selects simulator replays, and both includes all origins. A union such as broker with real is `session.journal.sources`; the view's `sources` lists it and its `source` reads `both` when no one word names it. Refusals carry `details.code`: invalid_session, session_not_found, trade_not_found, invalid_tag, session_unreadable, writes_refused, write_failed, no_ledger. Every edit and view change journals `session.journal.changed`, and every open ledger and report re-reads the folder after an edit.",
     permissions: COCKPIT_PERMISSIONS,
     stale_input_safety: Some(
         "Every action names its session by file. A repeated rename, tag or view writes the same name, tags or view again and leaves the same state; a stale listing can only name a session that has since moved, which the next edit refuses.",
     ),
     posture: DURABLE,
+    pagination: None,
+};
+
+pub const JOURNAL_EXPAND: Spec = Spec {
+    id: JOURNAL_EXPAND_CAPABILITY_ID,
+    module: crate::session::MODULE_ID,
+    title: "Open a Trades ledger row to its exits, or close it",
+    description: "A click on a grouped Trades ledger row, without the mouse. A trade is one position, every partial exit included; name it by the `session` file, `opened_unix_ms` and side any of its exits carries. The answer is the ledger's view, `expanded_trades` listing the rows now open. It writes no file, order or setting. Refusals carry `details.code`: invalid_session, no_ledger. A change journals `session.journal.changed`.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
+        "The call names its row and the state it wants rather than toggling: repeating it leaves the same rows open.",
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
+
+pub const JOURNAL_SOURCES: Spec = Spec {
+    id: JOURNAL_SOURCES_CAPABILITY_ID,
+    module: crate::session::MODULE_ID,
+    title: "Set which execution origins the Trades ledger lists",
+    description: "The Trades ledger's source pills, without the mouse: the active tab's ledger lists the union of `sources`, such as broker with real (simulator on a live feed). An empty array lists nothing. It writes no file, order or setting. The answer is the ledger's view. Refusals carry `details.code`: invalid_sources, no_ledger. A change journals `session.journal.changed`.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
+        "The call states the whole set rather than toggling: repeating it leaves the same sources on.",
+    ),
+    posture: TRANSIENT,
     pagination: None,
 };
 
@@ -275,6 +376,19 @@ pub const JOURNAL_DELETE: Spec = Spec {
     pagination: None,
 };
 
+pub const JOURNAL_PICK: Spec = Spec {
+    id: JOURNAL_PICK_CAPABILITY_ID,
+    module: crate::session::MODULE_ID,
+    title: "Pick a Trades ledger row, or clear the pick",
+    description: "A click on a Trades ledger row, without the mouse: the row is selected, the chart marks its trade whatever its Show trades choice says, and the flow chart centres on it quietly; another market's row never moves the chart. Name a journaled row by `journaled_trade` (`session`, `opened_unix_ms`, `closed_unix_ms`, `nth`) or a row of this session by `paper_trade_row`, exactly as `interaction.selection` reports them; with neither, the pick is cleared. A journaled row must be one the ledger has loaded for its scope. Refusals carry `details.code`: invalid_session, trade_not_found (control.invalid_request), no_ledger (control.capability_unavailable). Every pick and clear journals `session.journal.picked`; an observer reads the pick in `snapshot.read` scope `interaction.selection`.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
+        "The call names its row rather than toggling it: repeating it leaves the same pick and centres again. It writes no file, order or setting.",
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
+
 /// How a client reconciles an interrupted edit or delete.
 pub const READBACKS: &[Readback] = &[
     journal(
@@ -286,6 +400,22 @@ pub const READBACKS: &[Readback] = &[
         &[EVERY_OPTIONAL_TEST],
     ).replays(1, Expect::Stays, r#"{"action": "list"}"#),
     journal(
+        JOURNAL_EXPAND_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        JOURNAL_SESSIONS_EVENT_KIND,
+        "payload.journal_session",
+        "an event after the pre-call cursor names the ledger view the call asked for",
+        &[EVERY_OPTIONAL_TEST],
+    ).replays(1, Expect::Moves, r#"{"session": "WINJ26/no-such-session.csv", "opened_unix_ms": 1, "long": true, "expanded": true}"#),
+    journal(
+        JOURNAL_SOURCES_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        JOURNAL_SESSIONS_EVENT_KIND,
+        "payload.journal_session",
+        "an event after the pre-call cursor names the ledger view the call asked for",
+        &[EVERY_OPTIONAL_TEST],
+    ).replays(1, Expect::Moves, r#"{"sources": ["broker", "real"]}"#),
+    journal(
         JOURNAL_DELETE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
         JOURNAL_SESSIONS_EVENT_KIND,
@@ -293,6 +423,14 @@ pub const READBACKS: &[Readback] = &[
         "an event after the pre-call cursor names the deleted session and where its file moved",
         &[EVERY_OPTIONAL_TEST],
     ).replays(1, Expect::Stays, r#"{"session": "WINJ26/no-such-session.csv"}"#),
+    journal(
+        JOURNAL_PICK_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        JOURNAL_PICK_EVENT_KIND,
+        "payload.journal_pick",
+        "an event after the pre-call cursor names the row the call picked, or neither row for a clear",
+        &[EVERY_OPTIONAL_TEST],
+    ).replays(1, Expect::Moves, "{}"),
 ];
 
 /// Published schemas of the session journal.

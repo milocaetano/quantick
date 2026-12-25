@@ -1,5 +1,7 @@
 use crate::indicator_session::{InputsRebound, SessionEffects};
-use quantick_indicators::{Indicator, InputValue, native::native};
+use quantick_indicators::javascript::JsIndicator;
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, is_javascript};
+use quantick_indicators::{Indicator, InputSpec, InputValue, native::native};
 
 /// Why an indicator could not be built behind a slot.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -7,8 +9,8 @@ pub enum BuildError {
     /// The catalog id names no native this build ships.
     #[error("`{0}` is not a native indicator this build ships")]
     UnknownNative(String),
-    /// The script does not compile: the full human rendering, every problem
-    /// with its file:line:col and stable code.
+    /// The script does not load: its name, the stable code, the line when the
+    /// engine names one, and why.
     #[error("{0}")]
     Script(String),
 }
@@ -28,8 +30,10 @@ pub enum IndicatorSource {
         /// Saved input values, in binding order.
         values: Vec<InputValue>,
     },
-    /// A Quantick Pine script: display name + source text (the UI owns
-    /// files; the worker only ever sees text).
+    /// A script: display name + source text (the UI owns files; the worker
+    /// only ever sees text). A `.js` name is a JavaScript indicator, run on
+    /// the engine the shell lends ([`SessionEffects::javascript`]); any other
+    /// is refused ([`NOT_JAVASCRIPT`]).
     Script { name: String, text: String },
 }
 
@@ -42,10 +46,50 @@ fn to_cells(values: &[InputValue]) -> Vec<Option<InputValue>> {
     values.iter().cloned().map(Some).collect()
 }
 
+/// A script's saved `values` bound to the inputs it declares now, or `None`
+/// to run its declared defaults.
+fn bound(
+    name: &str,
+    inputs: &[InputSpec],
+    values: Option<&[InputValue]>,
+    effects: &mut impl SessionEffects,
+) -> Option<Vec<InputValue>> {
+    // An empty set is a slot that has never been given one: a brand-new
+    // indicator, or one whose first compile failed before any `SetInputs`
+    // reached it. Nothing to bind and nothing to report — and note this is
+    // now genuinely rare, because `SetInputs` keeps the values even when it
+    // has no instance to apply them to.
+    let values = values.filter(|values| !values.is_empty())?;
+    // Cell by cell, type-checked, through the one binder both persistence
+    // paths use — an edited or upgraded script keeps every setting whose
+    // input is still there, at its type, and only the rest fall back.
+    // Binding the whole vector on an exact count match instead would take a
+    // stale value whenever a script changed an input's TYPE without changing
+    // how many it has; refusing the whole vector on a count mismatch (which
+    // this did) meant one added knob reset every other one — "I reopened the
+    // app and my settings were gone".
+    let bound = quantick_indicators::bind_by_position(inputs, &to_cells(values));
+    // Two reasons to speak, and the count is only one of them: a cell can be
+    // refused at an unchanged count when an input changed type. The other is
+    // louder than it looks — when the list grew or shrank, EVERY value after
+    // the edit may now sit on a different knob, and that binds silently
+    // whenever the types happen to line up. A count change is therefore
+    // worth a line even when nothing was refused.
+    let count_changed = values.len() != inputs.len();
+    if count_changed || bound.kept < values.len() {
+        effects.inputs_rebound(InputsRebound {
+            script: name,
+            saved: values.len(),
+            declared: inputs.len(),
+            kept: bound.kept,
+            count_changed,
+        });
+    }
+    Some(bound.values)
+}
+
 impl IndicatorSource {
-    /// Build the indicator, or explain why the script does not load. The
-    /// error string is the full human rendering — every problem, each with
-    /// file:line:col and its stable code.
+    /// Build the indicator, or explain why the script does not load.
     pub(crate) fn build(
         &self,
         effects: &mut impl SessionEffects,
@@ -82,61 +126,30 @@ impl IndicatorSource {
                 };
                 Ok(entry.build_with(bind))
             }
-            IndicatorSource::Script { name, text } => match quantick_pine::compile(text, name) {
-                Ok(compiled) => Ok(Box::new(match values {
-                    // An empty set is a slot that has never been given one:
-                    // a brand-new indicator, or one whose first compile failed
-                    // before any `SetInputs` reached it. Nothing to bind and
-                    // nothing to report — and note this is now genuinely rare,
-                    // because `SetInputs` keeps the values even when it has no
-                    // instance to apply them to.
-                    Some(values) if !values.is_empty() => {
-                        // Cell by cell, type-checked, through the one binder
-                        // both persistence paths use — an edited or upgraded
-                        // script keeps every setting whose input is still
-                        // there, at its type, and only the rest fall back.
-                        // Binding the whole vector on an exact count match
-                        // instead would take a stale value whenever a script
-                        // changed an input's TYPE without changing how many it
-                        // has; refusing the whole vector on a count mismatch
-                        // (which this did) meant one added knob reset every
-                        // other one — "I reopened the app and my settings were
-                        // gone".
-                        let bound = quantick_indicators::bind_by_position(
-                            &compiled.inputs,
-                            &to_cells(values),
-                        );
-                        // Two reasons to speak, and the count is only one of
-                        // them: a cell can be refused at an unchanged count
-                        // when an input changed type. The other is louder than
-                        // it looks — when the list grew or shrank, EVERY value
-                        // after the edit may now sit on a different knob, and
-                        // that binds silently whenever the types happen to
-                        // line up. A count change is therefore worth a line
-                        // even when nothing was refused.
-                        let count_changed = values.len() != compiled.inputs.len();
-                        if count_changed || bound.kept < values.len() {
-                            effects.inputs_rebound(InputsRebound {
-                                script: name,
-                                saved: values.len(),
-                                declared: compiled.inputs.len(),
-                                kept: bound.kept,
-                                count_changed,
-                            });
-                        }
-                        quantick_pine::ScriptIndicator::with_inputs(
-                            compiled,
-                            text.clone(),
-                            bound.values,
-                        )
-                    }
-                    _ => quantick_pine::ScriptIndicator::new(compiled, text.clone()),
-                })),
-                Err(errors) => Err(BuildError::Script(quantick_pine::render_errors(
-                    &errors, name, text,
-                ))),
-            },
+            IndicatorSource::Script { name, text } if is_javascript(name) => {
+                let runtime = effects.javascript().ok_or_else(|| {
+                    BuildError::Script(format!(
+                        "{name}: JavaScript indicators need the shell's script engine, and this build has none"
+                    ))
+                })?;
+                let indicator = JsIndicator::load(runtime, text)
+                    .map_err(|error| BuildError::Script(format!("{name}: {error}")))?;
+                Ok(Box::new(
+                    match bound(name, &indicator.descriptor().inputs, values, effects) {
+                        Some(values) => indicator.with_inputs(values),
+                        None => indicator,
+                    },
+                ))
+            }
+            IndicatorSource::Script { name, .. } => {
+                Err(BuildError::Script(format!("{name}: {NOT_JAVASCRIPT}")))
+            }
         }
+    }
+
+    /// Whether this is a JavaScript script.
+    pub(crate) fn is_javascript(&self) -> bool {
+        matches!(self, Self::Script { name, .. } if is_javascript(name))
     }
 
     /// The constructor this instance was added through, as a stable string.

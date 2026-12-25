@@ -6,9 +6,8 @@
 //! egui half they need: the colour crossing (`style`), the screen
 //! coordinates in egui's types (`geometry`), the tools' inspector tabs
 //! (`tool_tabs`, `fib`), and the context and action bars. The preset
-//! file is `quantick_drawings::presets`. The leaves are private: the re-exports below are the
-//! subsystem's address, so no call site outside it moves when an item
-//! changes leaf.
+//! file is `quantick_drawings::presets`. Callers name the headless items
+//! from `quantick_drawings` directly.
 
 pub mod action_bar;
 pub mod context_bar;
@@ -24,25 +23,11 @@ mod tool_tabs;
 mod headless_pin_tests;
 
 pub(crate) use geometry::{egui_rect, pos, px, px_rect};
-#[cfg(any(feature = "drawing-harness", test))]
-pub(crate) use quantick_drawings::FrvpPayload;
-#[cfg(test)]
-pub(crate) use quantick_drawings::RECTANGLE_TOOL_ID;
-#[cfg(test)]
-pub(crate) use quantick_drawings::RectanglePayload;
-#[cfg(test)]
-pub(crate) use quantick_drawings::ValueUnit;
-pub use quantick_drawings::{
-    ChartPoint, Constrain, DEFAULT_DRAWING_COLOR, DRAWING_TOOLS, DrawContext, DrawingBand,
-    DrawingId, DrawingPayload, DrawingStyle, DrawingTool, GlyphSize, IconDots, IconLetter,
-    IconStrokes, MAX_DRAWING_FILL_ALPHA, MAX_DRAWING_WIDTH_PX, MIN_DRAWING_WIDTH_PX, MarkScene,
-    NewDrawing, PresetContext, PresetHost, ToolFamily, ToolShortcut,
-};
-pub use style::{StyleColor32, shortcut_key};
-pub(crate) use style::{painted_color, text_backing, to_color32};
+pub use style::shortcut_key;
+pub(crate) use style::{StyleColor32, painted_color, text_backing, to_color32};
 pub use tool_tabs::draw_extra_tab;
 
 /// One drawn mark, holding the registry tool that paints it.
-pub type Drawing = quantick_drawings::Drawing<DrawingTool>;
+pub type Drawing = quantick_drawings::Drawing<quantick_drawings::DrawingTool>;
 /// The marks of one pane and their undo history.
-pub type Drawings = quantick_drawings::Drawings<DrawingTool>;
+pub type Drawings = quantick_drawings::Drawings<quantick_drawings::DrawingTool>;

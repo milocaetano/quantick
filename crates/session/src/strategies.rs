@@ -21,6 +21,7 @@ use crate::error::SessionError;
 use std::collections::BTreeMap;
 
 use quantick_engine::{Bar, BarProgress};
+use quantick_indicators::ScriptAlarm;
 use quantick_strategy::anchors::{AlarmMark, AnchoredInstance, StrategyAnchors};
 use quantick_strategy::presets::{CompiledPreset, StoredPreset};
 use quantick_strategy::runner::{self, StrategyPort};
@@ -51,7 +52,7 @@ pub const DRAWING_REMOVED: &str = "its region drawing was removed";
 pub struct PaneStrategies<D> {
     /// Armed strategy instances riding this pane's drawings.
     pub anchors: StrategyAnchors<D>,
-    /// Pine scripts armed on this pane's bars, in arming order
+    /// Scripts armed on this pane's bars, in arming order
     /// (`crate::script_strategies`).
     pub scripts: Vec<ScriptInstance<D>>,
     /// Closed bars awaiting evaluation, each with the slot it closed at.
@@ -133,8 +134,7 @@ impl<D: Copy + PartialEq> PaneStrategies<D> {
     fn halt_orphan_scripts(&mut self, exists: impl Fn(D) -> bool) -> Vec<Command> {
         let mut owed = Vec::new();
         for script in &mut self.scripts {
-            if script
-                .placement
+            if (script.spec().placement)
                 .drawing()
                 .is_some_and(|drawing| !exists(drawing))
             {
@@ -331,8 +331,11 @@ pub struct Forming {
 /// What one sweep asks of the tab.
 #[derive(Debug, Default)]
 pub struct Evaluation {
-    /// The alarm sounds raised, oldest first.
+    /// The alarm sounds the drawn instances raised, oldest first.
     pub alarms: Vec<Cue>,
+    /// What the armed scripts rang, oldest first, each with its pane's id:
+    /// they sound through the alert history, so they raise no sound here.
+    pub rings: Vec<(u64, ScriptAlarm)>,
     /// How many instances that place orders are still watching — every drawn
     /// one, and each script placing orders; zero lets the account stop
     /// listening for them.
@@ -496,6 +499,10 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
             if pane.is_empty() {
                 continue;
             }
+            // A warm-up that finished off the frame lands before the bars.
+            for script in &mut pane.scripts {
+                script.catch_up();
+            }
             // The batch to each instance, applying what it answers with —
             // the self-protection close after a dropped bracket.
             runner::deliver_print_events(&mut pane.anchors.instances, events, port);
@@ -537,8 +544,8 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                         continue;
                     }
                     script.refresh_ticket(ticket);
-                    let resolved =
-                        (script.placement).resolve(|drawing| region(id, drawing, close.slot));
+                    let resolved = (script.spec().placement)
+                        .resolve(|drawing| region(id, drawing, close.slot));
                     let rang = script.on_closed_bar(
                         &close.bar,
                         close.poc,
@@ -548,8 +555,10 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                     );
                     if rang.is_some() {
                         self.desk.fired(InstanceRef::Script(script.id), now_ms);
+                        answer
+                            .rings
+                            .extend(script.ring(&close.bar).map(|ring| (id, ring)));
                     }
-                    answer.alarms.extend(rang);
                 }
             }
             // The bar still forming, judged for the alarm only. Per print,

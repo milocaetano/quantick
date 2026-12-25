@@ -9,21 +9,25 @@
 //! [`validation`] off the frame and hands its receiver to [`completion`].
 //! What the editor reads off the focused pane is [`FocusedPane`]'s.
 use crate::error::ModelError;
-use crate::indicator_layout::{IndicatorPanes, PaneAt, PaneReads, saved_inputs};
-use crate::script_editor::{Effect, Intent};
+use crate::indicator_layout::{PaneAt, PaneReads, saved_inputs_for, view_at};
+use crate::input_orders::InputOrders;
+use crate::script_editor::{Declared, Effect, Intent};
+use crate::script_problems::Found;
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
-use quantick_chart::indicator_session::IndicatorSource;
 use quantick_chart::indicator_views::IndicatorView;
-use quantick_control_handlers::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
-use quantick_control_handlers::script_editor_wire::{
+use quantick_control_wire::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
+use quantick_control_wire::script_editor::{
     EditorResult, NumericValue, capture, capture_numeric_inputs, update_numeric_input,
 };
-use quantick_indicators::{InputSpec, InputValue};
+use quantick_indicators::InputValue;
+use quantick_indicators::javascript::{JsScript, ScriptKind};
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, ScriptRuntime, is_javascript};
 use quantick_stores::script_editor::ScriptEditor;
 use quantick_stores::script_library::{
     ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort,
 };
 use quantick_workspace::layout_store::LayoutStore;
+use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
@@ -31,8 +35,17 @@ use std::time::Instant;
 #[path = "script_editor_host_tests.rs"]
 mod script_editor_host_tests;
 
-/// One finished validation: revision, document, error and declared inputs.
-pub type CompileResult = (u64, ScriptDocument, Option<String>, Vec<InputSpec>);
+/// One finished validation.
+#[derive(Debug)]
+pub struct CompileResult {
+    pub revision: u64,
+    pub document: ScriptDocument,
+    /// Why the document does not load; `None` when it does.
+    pub error: Option<String>,
+    pub declared: Declared,
+    /// The lint's findings, and the line `error` names.
+    pub found: Found,
+}
 
 /// What the host lends the editor's effects.
 pub trait EditorHost {
@@ -75,12 +88,12 @@ pub fn apply(
                 match effect {
                     Effect::ObserveSaved(document) => host.observe_saved(&document),
                     Effect::ActionResult(result) => return result,
-                    _ => unreachable!("action settlement effect"),
+                    _ => quantick_control_wire::held::broken("action settlement effect"),
                 }
             }
         }
     }
-    unreachable!("synchronous editor action result")
+    quantick_control_wire::held::broken("synchronous editor action result")
 }
 
 /// Run `intent` and carry out its effects until none is left.
@@ -102,6 +115,14 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
                     result,
                 })
             }
+            Effect::Look { id, seen } => {
+                let library = host.library();
+                let modified = library.modified(&id).filter(|at| Some(*at) != seen);
+                modified.and_then(|modified| {
+                    let source = library.read(&id).ok()?.source;
+                    Some(Intent::OnFile { modified, source })
+                })
+            }
             Effect::ObserveSaved(document) => {
                 host.observe_saved(&document);
                 None
@@ -118,7 +139,7 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
                         error: error.to_string(),
                     })
             }
-            _ => unreachable!("validation effect route"),
+            _ => quantick_control_wire::held::broken("validation effect route"),
         };
         if let Some(intent) = next {
             settle(host, intent);
@@ -127,24 +148,55 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
 }
 
 /// Settle the editor's idle tick for the frame at `frame`, timed from the
-/// editor's `epoch`.
+/// editor's `epoch`, and follow a file something else saved.
 pub fn tick(host: &mut impl EditorHost, epoch: Instant, frame: Instant) {
     let elapsed = frame.saturating_duration_since(epoch).as_millis();
-    settle(
-        host,
-        Intent::Tick(u64::try_from(elapsed).unwrap_or(u64::MAX)),
-    );
+    let now = u64::try_from(elapsed).unwrap_or(u64::MAX);
+    settle(host, Intent::Tick(now));
+    settle(host, Intent::Look(Some(now)));
 }
 
-/// The validation the host runs off the frame thread.
+/// The validation the host runs off the frame thread: a `.js` document
+/// loads on `runtime`, the engine the shell lends, as its pane would, and
+/// its text, as the panel shows it, is linted.
 #[must_use]
-pub fn validation(revision: u64, document: ScriptDocument) -> CompileResult {
-    let (inputs, error) =
-        match quantick_control_wire::script::validate_script(&document.source, &document.title) {
-            Ok(inputs) => (inputs, None),
-            Err(error) => (Vec::new(), Some(error.to_string())),
-        };
-    (revision, document, error, inputs)
+pub fn validation(
+    revision: u64,
+    document: ScriptDocument,
+    runtime: &'static dyn ScriptRuntime,
+) -> CompileResult {
+    let validated = if is_javascript(&document.id) {
+        JsScript::load(runtime, &document.source)
+            .map(|loaded| {
+                let declared = loaded.declaration();
+                Declared {
+                    inputs: declared.inputs.clone(),
+                    strategy: declared.kind == ScriptKind::Strategy,
+                }
+            })
+            .map_err(|error| (error.to_string(), error.line))
+    } else {
+        Err((NOT_JAVASCRIPT.to_owned(), None))
+    };
+    let mut found = Found::default();
+    // The lint reads no more than it may; a longer script is the engine's alone.
+    if is_javascript(&document.id) && document.source.len() <= quantick_script_lint::MAX_BYTES {
+        found.lint = quantick_script_lint::check(&document.source.replace("\r\n", "\n"));
+    }
+    let (declared, error) = match validated {
+        Ok(declared) => (declared, None),
+        Err((error, line)) => {
+            found.error_line = line.and_then(|line| u32::try_from(line).ok());
+            (Declared::default(), Some(error))
+        }
+    };
+    CompileResult {
+        revision,
+        document,
+        error,
+        declared,
+        found,
+    }
 }
 
 /// The pending validation's outcome, if it has one; clears `pending` then.
@@ -152,11 +204,18 @@ pub fn validation(revision: u64, document: ScriptDocument) -> CompileResult {
 pub fn completion(pending: &mut Option<(u64, Receiver<CompileResult>)>) -> Option<Intent> {
     let (revision, receiver) = pending.as_ref()?;
     let intent = match receiver.try_recv() {
-        Ok((revision, document, error, inputs)) => Intent::Completed {
+        Ok(CompileResult {
             revision,
             document,
             error,
-            inputs,
+            declared,
+            found,
+        }) => Intent::Completed {
+            revision,
+            document,
+            error,
+            declared,
+            found,
         },
         Err(TryRecvError::Disconnected) => Intent::Failed {
             revision: *revision,
@@ -186,28 +245,14 @@ pub fn observe_saved(
     }
 }
 
-/// Reload every slot running `document` with its validated source.
-pub fn publish(
-    panes: &mut impl IndicatorPanes,
-    registry: &IndicatorRegistry,
-    store: &LayoutStore,
-    document: &ScriptDocument,
-) {
-    for owner in registry.script_slots(&document.id) {
-        let source = IndicatorSource::Script {
-            name: document.id.clone(),
-            text: document.source.clone(),
-        };
-        crate::script_reload::send_reload(panes, registry, store, owner, source);
-    }
-}
-
 /// The focused pane as the editor reads it: which slot runs which script,
 /// and the durable inputs a numeric edit starts from, never a live preview.
 pub struct FocusedPane<'a, P> {
     pub panes: P,
     pub registry: &'a IndicatorRegistry,
     pub store: &'a LayoutStore,
+    /// What order each script's saved values are in.
+    pub orders: &'a InputOrders,
     pub at: PaneAt,
 }
 
@@ -220,9 +265,28 @@ impl<P: PaneReads> FocusedPane<'_, P> {
         owners.find(|owner| owner.workspace == workspace && owner.tab == tab && owner.pane == pane)
     }
 
+    /// How many charts of this workspace still draw an older version of script
+    /// `id` than its file holds, by their own stale marks.
+    pub fn kept_old(&self, id: &str) -> usize {
+        let here = self.panes.workspace();
+        let stale = |owner: &TabSlot| {
+            owner.workspace == here
+                && view_at(&self.panes, *owner).is_some_and(|view| view.stale.is_some())
+        };
+        let kept = self.registry.script_slots(id).filter(stale);
+        let charts: BTreeSet<_> = kept.map(|owner| (owner.tab, owner.pane)).collect();
+        charts.len()
+    }
+
     fn view(&self, target: TabSlot) -> Option<&IndicatorView> {
         let views = self.panes.pane(self.at)?.views.all();
         views.iter().find(|view| view.slot == target.slot)
+    }
+
+    /// The saved values of the slot `owner`, one per input its `view` declares.
+    fn saved(&self, owner: TabSlot, view: &IndicatorView) -> Option<Vec<InputValue>> {
+        let (panes, registry) = (&self.panes, self.registry);
+        saved_inputs_for(panes, registry, self.store, self.orders, (owner, view))
     }
 
     /// The slot and values that set script `id`'s input `name` to `value`.
@@ -256,8 +320,7 @@ impl<P: PaneReads> FocusedPane<'_, P> {
             view,
         }
         .admit()?;
-        let saved = saved_inputs(&self.panes, self.registry, self.store, target)
-            .ok_or(IndicatorRefusal::InputsUnavailable)?;
+        let saved = (self.saved(target, view)).ok_or(IndicatorRefusal::InputsUnavailable)?;
         let values = update_numeric_input(&view.descriptor.inputs, &saved, name, value)?;
         Ok((target, values))
     }
@@ -276,7 +339,7 @@ impl<P: PaneReads> FocusedPane<'_, P> {
             && let Some(owner) = self.attached(&document.id)
             && let Some(view) = self.view(owner)
             && editor.inputs_ready(&view.descriptor.inputs)
-            && let Some(saved) = saved_inputs(&self.panes, self.registry, self.store, owner)
+            && let Some(saved) = self.saved(owner, view)
         {
             result.numeric_inputs = capture_numeric_inputs(&view.descriptor.inputs, &saved);
         }

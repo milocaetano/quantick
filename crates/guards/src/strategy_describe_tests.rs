@@ -3,6 +3,8 @@
 fn provider_network_stays_in_app() {
     let root = crate::workspace_root();
     let source = crate::size::measure(&root);
+    assert!(source.unreadable.is_empty(), "{:?}", source.unreadable);
+    assert!(source.undecodable.is_empty(), "{:?}", source.undecodable);
     for name in crate::headless::HEADLESS_CRATES {
         let prefix = format!("crates/{name}/");
         let manifest = std::fs::read_to_string(root.join(&prefix).join("Cargo.toml")).unwrap();

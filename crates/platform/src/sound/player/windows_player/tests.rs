@@ -6,7 +6,7 @@ use super::*;
 /// assets `app` embeds rather than copied beside this crate.
 const FIXTURE: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../ui-egui/assets/alarms/standard/american-phone.m4a"
+    "/../shell-runtime/assets/alarms/standard/american-phone.m4a"
 ));
 
 fn clip(cap: Option<Duration>) -> Clip {

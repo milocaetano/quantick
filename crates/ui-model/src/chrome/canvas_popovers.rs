@@ -1,5 +1,4 @@
 //! One application-wide owner for the toolbar popovers.
-use quantick_control_handlers::canvas::add_act;
 use quantick_workspace::canvas::{CanvasCommand, LayoutPreset, WidgetSpec, preset};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -117,7 +116,7 @@ fn layout_closed(state: &mut State, intent: Intent) -> Effects {
         Intent::Pick { widget, available } => {
             if state.0.add_open && available {
                 state.0.add_open = false;
-                return Effects(Some(add_act(widget).1));
+                return Effects(Some(CanvasCommand::add_widget(widget)));
             }
         }
         Intent::ToolbarHidden => state.0.layout_open = false,

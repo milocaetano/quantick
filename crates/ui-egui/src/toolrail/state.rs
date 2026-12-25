@@ -1,7 +1,7 @@
 //! Thin host reads and intents over the catalog-owned tool rail.
 use super::{Intent, RailControl, Tool, ToolRail, ToolboxDock};
 #[cfg(test)]
-use crate::drawings::DrawingTool;
+use quantick_drawings::DrawingTool;
 use eframe::egui;
 pub(crate) trait ToolRailExt {
     #[cfg(test)]

@@ -1,13 +1,13 @@
 //! Copy insertion for chart drawings: paste and Duplicate share this
 //! normalization, so there is one kind of copy.
 
-use crate::{Drawing, DrawingId, DrawingScope, Drawings, ToolCatalog};
+use crate::{Drawing, DrawingId, DrawingScope, DrawingTool, Drawings};
 
-impl<T: ToolCatalog> Drawings<T> {
+impl Drawings<DrawingTool> {
     /// Paste a drawing snapshot as one undo entry and return its fresh id. The
     /// snapshot need not come from this store.
     #[must_use]
-    pub fn paste(&mut self, drawing: &Drawing<T>, offset_bars: f32) -> DrawingId {
+    pub fn paste(&mut self, drawing: &Drawing<DrawingTool>, offset_bars: f32) -> DrawingId {
         let before = self.snapshot();
         let mut copy = drawing.clone();
         // A new object: its own identity and the next generated name, never

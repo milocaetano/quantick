@@ -19,6 +19,7 @@
 //! It lives here because this is the level of the graph that owns threads;
 //! the app hands `tracing` a closure over [`LogSink::line`].
 
+use crate::invariant::Invariant;
 use std::io::Write;
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -70,7 +71,7 @@ impl LogSink {
         std::thread::Builder::new()
             .name("quantick-log".into())
             .spawn(move || write_lines(out, &lines, &writer_counts))
-            .expect("the log writer thread starts");
+            .invariant("the log writer thread starts");
         Self { queue, counts }
     }
 

@@ -1,3 +1,4 @@
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::TestPass as _;
 // The `paper_report.rs` unit tests, moved out of the file so a session
 // opening the report no longer reads 1,305 lines of tests it did not ask
@@ -19,7 +20,6 @@ use super::*;
 use crate::paper_calendar::CivilDate;
 use crate::paper_trading::PaperTrading;
 use quantick_paper::pnl::PnlReader;
-use quantick_paper::report::ledger_rows::trade_detail as ledger_detail;
 
 mod context_reports_tests;
 mod curve_tests;
@@ -49,44 +49,6 @@ fn row(symbol: &str, source: Option<history::SessionSource>, trade: ClosedTrade)
         session: None,
         tags: Vec::new(),
     }
-}
-
-/// Everything a trader must be able to read off one ledger row: which
-/// market, when on the clock, how long, and why it ended — plus the
-/// date, which rides the row's right-hand stamp rather than the detail
-/// line so the two can only ever collide where the elision shows.
-#[test]
-fn a_ledger_row_names_its_market_its_clock_its_age_and_its_ending() {
-    let utc = TzOffset::new(0);
-    let mut trade = trade_at(1_773_666_068_000, -25);
-    trade.opened_ms = trade.closed_ms - 246_000;
-    trade.exit_reason = quantick_trading::ExitReason::TakeProfit;
-    // The detail line spends every character it has on the reason:
-    // the instrument rides the head line and the date the right-hand
-    // stamp, precisely so "take profit" is never cut to "take prof…".
-    assert_eq!(
-        ledger_detail(&trade, utc),
-        "13:01:08 · 4m 06s · take profit"
-    );
-    assert_eq!(
-        CivilDate::from_ms(trade.closed_ms, utc).short(),
-        "16 Mar",
-        "the stamp opposite the detail carries the date"
-    );
-    assert_eq!(
-        CivilDate::from_ms(trade.closed_ms, utc).long(),
-        "Mon 16 Mar 2026",
-        "and the day header above it carries the year"
-    );
-    // The display timezone moves the clock and the stamp together.
-    assert_eq!(
-        ledger_detail(&trade, TzOffset::new(-180)),
-        "10:01:08 · 4m 06s · take profit"
-    );
-    assert_eq!(
-        CivilDate::from_ms(trade.closed_ms, TzOffset::new(-180)).short(),
-        "16 Mar"
-    );
 }
 
 /// A refusal the report raises reaches the window's one toast.
@@ -131,6 +93,7 @@ fn a_refusal_the_report_raises_reaches_the_windows_one_toast() {
 fn paper_report_filter_input_recuts_before_dependent_paint() {
     let ctx = egui::Context::default();
     let mut report = ReportState::default();
+    let mut window = ReportWindow::default();
     report.update(Intent::Open("X".to_owned()));
     report.update(Intent::LoadedReport(LoadedReport {
         history: LoadedHistory {
@@ -160,7 +123,7 @@ fn paper_report_filter_input_recuts_before_dependent_paint() {
         open: None,
         pnl: PnlReader::plain(),
     };
-    let frame = |report: &mut ReportState, events| {
+    let mut frame = |report: &mut ReportState, events| {
         ctx.test_pass(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -171,7 +134,7 @@ fn paper_report_filter_input_recuts_before_dependent_paint() {
                 ..Default::default()
             },
             |ctx| {
-                report.draw_window(ctx, TzOffset::new(0), &env);
+                window.draw_window(report, ctx, TzOffset::new(0), &env);
             },
         )
     };
@@ -205,12 +168,7 @@ fn paper_report_filter_input_recuts_before_dependent_paint() {
                 &mut report,
                 vec![
                     egui::Event::PointerMoved(pick),
-                    egui::Event::PointerButton {
-                        pos: pick,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
+                    pointer_button(pick, pressed),
                 ],
             );
         }
@@ -338,6 +296,7 @@ fn paper_report_immediate_journal_and_export_paths_use_nested_model() {
     paper.close_position();
     paper.on_trade(&print(2, 107));
     assert!(paper.position_summary().is_none());
+    paper.land_report();
     assert_eq!(
         paper.report_state().report().as_ref().unwrap().rows.len(),
         2,

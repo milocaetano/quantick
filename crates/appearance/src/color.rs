@@ -27,6 +27,43 @@ impl PremultipliedRgba {
     pub const fn to_array(self) -> [u8; 4] {
         self.0
     }
+
+    pub fn r(self) -> u8 {
+        self.0[0]
+    }
+    pub fn g(self) -> u8 {
+        self.0[1]
+    }
+    pub fn b(self) -> u8 {
+        self.0[2]
+    }
+    pub fn a(self) -> u8 {
+        self.0[3]
+    }
+
+    /// Every channel, alpha included, scaled by `factor` in gamma space.
+    #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a factor in 0..=1 keeps every channel in u8 range, as ecolor assumes"
+    )]
+    pub fn gamma_multiply(self, factor: f32) -> Self {
+        Self((self.0).map(|channel| (f32::from(channel) * factor + 0.5) as u8))
+    }
+}
+
+/// `share` of the way from `from` to `to`, both opaque.
+pub(crate) fn mix(from: PremultipliedRgba, to: PremultipliedRgba, share: f32) -> PremultipliedRgba {
+    let channel = |a: u8, b: u8| -> u8 {
+        let (a, b) = (f32::from(a), f32::from(b));
+        (a + (b - a) * share).round().clamp(0.0, 255.0) as u8
+    };
+    PremultipliedRgba::from_rgb(
+        channel(from.r(), to.r()),
+        channel(from.g(), to.g()),
+        channel(from.b(), to.b()),
+    )
 }
 
 pub const TRANSPARENT: PremultipliedRgba = PremultipliedRgba::from_premultiplied([0, 0, 0, 0]);
@@ -92,42 +129,6 @@ fn gamma_u8_from_linear_f32(l: f32) -> u8 {
         fast_round(269.025 * l.powf(1.0 / 2.4) - 14.025)
     } else {
         255
-    }
-}
-
-/// The channel reads and the fade a renderer's colour offers.
-pub trait RgbaExt: Sized {
-    fn r(self) -> u8;
-    fn g(self) -> u8;
-    fn b(self) -> u8;
-    fn a(self) -> u8;
-    /// Every channel, alpha included, scaled by `factor` in gamma space.
-    #[must_use]
-    fn gamma_multiply(self, factor: f32) -> Self;
-}
-
-impl RgbaExt for PremultipliedRgba {
-    fn r(self) -> u8 {
-        self.to_array()[0]
-    }
-    fn g(self) -> u8 {
-        self.to_array()[1]
-    }
-    fn b(self) -> u8 {
-        self.to_array()[2]
-    }
-    fn a(self) -> u8 {
-        self.to_array()[3]
-    }
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a factor in 0..=1 keeps every channel in u8 range, as ecolor assumes"
-    )]
-    fn gamma_multiply(self, factor: f32) -> Self {
-        let [r, g, b, a] = self.to_array();
-        let scale = |channel: u8| (f32::from(channel) * factor + 0.5) as u8;
-        rgba_premultiplied(scale(r), scale(g), scale(b), scale(a))
     }
 }
 

@@ -2,7 +2,7 @@
 
 use crate::{
     PremultipliedRgba,
-    color::{RgbaExt, opaque, with_opacity},
+    color::{mix, opaque, with_opacity},
 };
 
 pub const INK_WHITE_MIX: f32 = 0.45;
@@ -160,26 +160,16 @@ fn shade_until_seen(
     toward: PremultipliedRgba,
     reaches: impl Fn(PremultipliedRgba) -> bool,
 ) -> PremultipliedRgba {
-    let mix = |amount: f32| {
-        let channel = |from: u8, to: u8| -> u8 {
-            (f32::from(from) + (f32::from(to) - f32::from(from)) * amount).round() as u8
-        };
-        PremultipliedRgba::from_rgb(
-            channel(hue.r(), toward.r()),
-            channel(hue.g(), toward.g()),
-            channel(hue.b(), toward.b()),
-        )
-    };
     let (mut low, mut high) = (0.0_f32, 1.0_f32);
     for _ in 0..SHADE_SEARCH_STEPS {
         let middle = (low + high) / 2.0;
-        if reaches(mix(middle)) {
+        if reaches(mix(hue, toward, middle)) {
             high = middle;
         } else {
             low = middle;
         }
     }
-    let shade = mix(high);
+    let shade = mix(hue, toward, high);
     if reaches(shade) { shade } else { toward }
 }
 

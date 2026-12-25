@@ -55,7 +55,11 @@ fn desk_with(
     account.seed(&print(0));
     before(&mut account);
     let lock = LockHandle::new(TradingLock::new(rules, day));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
     account.set_trading_lock(lock);
     let mut window = DeskWindow::new(account);
     window.scratch = Some(scratch);
@@ -93,6 +97,7 @@ fn answers(rules: LockRules, day: RouteDay, levels: &Levels) -> Vec<String> {
         session_date: "2026-12-03".to_owned(),
         rules: rules.clone(),
         routes: [("sim".to_owned(), day)].into(),
+        killed: false,
     };
     let mut window = desk_with(rules, Some(today), |account| {
         let buy = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
@@ -215,6 +220,40 @@ fn a_day_past_its_loss_limit_refuses_entries_but_never_a_tighter_stop_or_a_targe
         answers(rules, past, &PAST_THE_RULE),
         ["stop", "stop", "goes", "goes", "daily_loss", "daily_loss"],
     );
+}
+
+#[test]
+fn a_tripped_cutoff_refuses_entries_and_the_read_says_why_with_the_rule_null() {
+    let rules = with_stop(|rules| rules.cutoff.enabled = true);
+    let mut tripped = RouteDay::default();
+    tripped.net_points = Decimal::from(-10);
+    tripped.cutoff = Some("from 12:00 the day is at -10 pts - no entries".to_owned());
+    assert_eq!(
+        answers(rules.clone(), tripped.clone(), &PAST_THE_RULE),
+        ["stop", "stop", "goes", "goes", "cutoff", "cutoff"],
+    );
+
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let read = registry
+        .lookup(READ_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let today = LockDay {
+        session_date: "2026-12-03".to_owned(),
+        rules: rules.clone(),
+        routes: [("sim".to_owned(), tripped)].into(),
+        killed: false,
+    };
+    let mut window = desk_with(rules, Some(today), |_| {});
+    let (agent, mut access) = (FakeWindow::assistant(), FakeAccess::with_budget(0));
+    let answer = (read.handler)(&mut window, &mut access, &agent, &json!({})).expect("read");
+    read.output
+        .validate(&answer)
+        .expect("the published v1 result");
+    assert_eq!(answer["rules"]["cutoff"]["at"], "12:00");
+    let sim = &answer["routes"][0];
+    assert_eq!((&sim["locked"], &sim["rule"]), (&json!(true), &Value::Null));
+    assert_eq!(sim["why"], "from 12:00 the day is at -10 pts - no entries");
 }
 
 #[test]
@@ -506,7 +545,11 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
     ));
     std::fs::write(&rules_path, "[max_size]\nenabled = \"yes\"\n").expect("broken by hand");
     let hosted = store::HostedLock::open(rules_path, day_path);
-    hosted.handle.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    hosted.handle.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
     let mut account = PaperAccount::with_trades_dir(home.path().join("paper"));
     account.set_symbol("LOCKX");
     account.seed(&print(0));
@@ -565,4 +608,110 @@ fn an_unreadable_rules_file_reads_as_such_and_an_agent_restores_the_last_rules()
         again.message,
         "the rules file reads - there is nothing to restore"
     );
+}
+
+#[test]
+fn lock_now_is_the_traders_and_locks_the_active_charts_asset_or_the_one_named() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let lock_now = registry
+        .lookup(LOCK_NOW_CAPABILITY_ID, CAPABILITY_VERSION)
+        .expect("docked with the trade calls");
+    let required: Vec<_> = (lock_now.descriptor.required_permissions.iter())
+        .map(|permission| permission.as_str())
+        .collect();
+    assert_eq!(required, ["trade"], "the trader's grant");
+
+    let mut window = desk_under(LockRules::default());
+    window.desk.paper.account_mut().set_lock_asset("WIN");
+    let (trader, mut access) = (FakeWindow::trader(), FakeAccess::with_budget(0));
+    let paper = json!({ "route": "paper" });
+    let refused = (lock_now.handler)(&mut window, &mut access, &trader, &paper).unwrap_err();
+    assert_eq!(
+        refused.code.as_str(),
+        quantick_control::error::codes::INVALID_REQUEST
+    );
+    let real_btc = json!({ "route": "real", "asset": "BTC" });
+    (lock_now.handler)(&mut window, &mut access, &trader, &real_btc).expect("REAL BTC");
+    let answer = (lock_now.handler)(&mut window, &mut access, &trader, &json!({})).expect("here");
+    lock_now.output.validate(&answer).expect("its result");
+    let row = |route: &str, asset: &str| {
+        let rows = answer["routes"].as_array().expect("rows");
+        rows.iter()
+            .find(|row| row["route"] == route && row["asset"] == asset)
+            .cloned()
+            .unwrap_or_else(|| panic!("a {route} {asset} row"))
+    };
+    for (route, asset) in [("sim", "WIN"), ("real", "BTC")] {
+        let row = row(route, asset);
+        assert_eq!((&row["manual"], &row["rule"]), (&json!(true), &Value::Null));
+    }
+    let place = registry
+        .lookup(PLACE_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let one = json!({ "side": "buy", "kind": "market", "quantity": "1" });
+    let refused = (place.handler)(&mut window, &mut access, &trader, &one).unwrap_err();
+    assert_eq!(
+        refused.context.details.expect("named")["trading_lock"],
+        "manual"
+    );
+}
+
+#[test]
+fn a_preset_keeps_each_assets_own_rules() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let set = registry
+        .lookup(SET_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let mut rules = LockRules::default();
+    rules.assets.insert(
+        "BTC".to_owned(),
+        LockRules {
+            enabled: false,
+            ..LockRules::default()
+        },
+    );
+    let mut window = desk_under(rules);
+    let (trader, mut access) = (FakeWindow::trader(), FakeAccess::with_budget(0));
+    let standard = json!({ "preset": "standard" });
+    let answer = (set.handler)(&mut window, &mut access, &trader, &standard).expect("the edit");
+    assert_eq!(answer["rules"]["assets"]["BTC"]["enabled"], false);
+    assert_eq!(answer["rules"]["daily_loss"]["enabled"], true);
+}
+
+/// The toolbar's and the Discipline window's Lock now, the window's Save and
+/// the banner's Restore are each the very call an agent sends: one id,
+/// version and input, so the registry runs and journals them alike.
+#[test]
+fn the_hands_lock_calls_are_the_agents_wire_calls() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let rules = Preset::Standard.rules(quantick_paper::trading_lock::LockMode::Refuse);
+    let rows = [
+        ("lock now", lock_now(), "trade.lock.lock_now", json!({})),
+        (
+            "save",
+            set_rules(rules.clone()),
+            "trade.lock.set",
+            json!({ "rules": rules }),
+        ),
+        (
+            "restore",
+            restore(),
+            "trade.lock.restore_last_good",
+            json!({}),
+        ),
+    ];
+    for (name, call, id, input) in rows {
+        assert_eq!(
+            (call.id, call.version, &call.input),
+            (id, CAPABILITY_VERSION, &input),
+            "{name}"
+        );
+        assert!(
+            registry.lookup(call.id, call.version).is_some(),
+            "{name} is docked"
+        );
+    }
 }

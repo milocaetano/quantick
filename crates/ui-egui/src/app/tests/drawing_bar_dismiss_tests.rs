@@ -3,12 +3,12 @@
 // is `BarDismissal`'s; these tests prove the app feeds it the real press,
 // gesture pick and focus.
 
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 
 /// A selected rectangle with its bar on screen.
 fn selected_rectangle() -> AppHarness {
-    let (app, _commands) = app_with_history(200);
+    let (app, _commands) = bare_app_with_history(200);
     let mut h = app_harness(app, TEST_WINDOW);
     h.state_mut()
         .surfaces

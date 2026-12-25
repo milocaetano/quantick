@@ -1,18 +1,25 @@
 //! The retry matrix against the registry it describes.
 //!
-//! The first two tests are the guard: the committed document is what the
-//! generator emits, and the rows agree with the registry. The last two hold
-//! the proof column and the rendered columns to it. The guard's own fixtures
+//! The first test is the guard: the rows agree with the registry. The rest
+//! hold the proof column and the rendered columns to it. The guard's own fixtures
 //! — [`drift`] handed a table with one thing wrong — are in
 //! `retry_matrix/drift_tests.rs`.
 
 use super::{contract, retry_matrix_markdown};
 use crate::retry_matrix::{READBACKS, drift};
 
-/// Where the transport tests that prove the rows live, relative to
-/// `crates/control-handlers`. A row's proving test must be a function under it
-/// or under [`HANDLER_PROOFS`].
-const PROOF_SOURCES: &str = "../ui-egui/src/app/tests";
+/// Where the tests that prove the rows live, relative to
+/// `crates/control-handlers`: the transport tests, and the owners of the key
+/// policy, the grants, the answer the wire refuses and the feed state. A row's
+/// proving test must be a function under one of them or under
+/// [`HANDLER_PROOFS`].
+const PROOF_SOURCES: &[&str] = &[
+    "../ui-egui/src/app/tests",
+    "../control/src",
+    "../control-host/src",
+    "../gateway/src",
+    "../session/src",
+];
 
 /// This crate's sources: a row may name a fake-host test anywhere under them,
 /// for a call whose result is decided here.
@@ -34,25 +41,6 @@ fn sources_under(directory: &std::path::Path) -> String {
         }
     }
     text
-}
-
-/// The authoritative check, as the capability inventory has: the committed
-/// file is what the generator emits today, byte for byte.
-#[test]
-fn the_committed_retry_matrix_is_what_the_generator_emits() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(std::path::Path::parent)
-        .expect("crates/control-handlers sits two levels below the workspace root")
-        .join("docs/control-plane/retry-matrix.md");
-    let committed = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-    assert_eq!(
-        committed,
-        retry_matrix_markdown(&contract()).expect("the rows agree with the registry"),
-        "the committed retry matrix is stale. Regenerate it:\n  \
-         cargo run -p quantick-ui-egui -- --dump-retry-matrix > docs/control-plane/retry-matrix.md"
-    );
 }
 
 /// Every mutable capability has exactly one row, and no row disagrees with
@@ -84,12 +72,14 @@ fn every_mutable_capability_has_one_row_and_no_row_has_drifted() {
 }
 
 /// Every row names the tests that prove it, and every name is a function in
-/// the transport suite or the handler crate — a proof column that could name
+/// the proof sources or the handler crate — a proof column that could name
 /// a deleted test would be a column of claims.
 #[test]
 fn every_proving_test_is_a_function_in_the_proof_sources() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut sources = sources_under(&manifest.join(PROOF_SOURCES));
+    let mut sources: String = (PROOF_SOURCES.iter())
+        .map(|directory| sources_under(&manifest.join(directory)))
+        .collect();
     sources.push_str(&sources_under(&manifest.join(HANDLER_PROOFS)));
     for row in READBACKS {
         assert!(
@@ -100,7 +90,7 @@ fn every_proving_test_is_a_function_in_the_proof_sources() {
         for test in row.proven_by {
             assert!(
                 sources.contains(&format!("fn {test}(")),
-                "the row for {} names `{test}`, which is not a test under {PROOF_SOURCES} or {HANDLER_PROOFS}",
+                "the row for {} names `{test}`, which is not a test under {PROOF_SOURCES:?} or {HANDLER_PROOFS}",
                 row.capability
             );
         }

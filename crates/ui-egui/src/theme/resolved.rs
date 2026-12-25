@@ -47,9 +47,6 @@ impl Palette {
             }),
         }
     }
-    pub fn label_space(&self, size: f32) -> f32 {
-        self.resolved.typography.reserve(FontRole::ChartLabel, size)
-    }
     pub fn layout(&self, size: f32) -> f32 {
         size * self.resolved.typography.layout_scale()
     }

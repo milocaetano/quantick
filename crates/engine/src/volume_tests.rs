@@ -1,10 +1,6 @@
 use super::*;
 use crate::Side;
-use std::str::FromStr as _;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
+use crate::test_support::dec;
 
 fn trade(price: &str, qty: &str, side: Side) -> Trade {
     Trade {

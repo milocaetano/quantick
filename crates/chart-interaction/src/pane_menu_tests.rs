@@ -1,6 +1,6 @@
 use super::*;
 use crate::pane::{ContextPress, Effect, Intent, update};
-use quantick_orderflow::LANE_WINDOW_PRESETS_MS;
+use quantick_orderflow_core::lane_window::LANE_WINDOW_PRESETS_MS;
 fn facts() -> Facts {
     Facts {
         drawing_autosave: true,
@@ -12,6 +12,7 @@ fn facts() -> Facts {
         places: vec![],
         indicators: vec![],
         objects: vec![],
+        trades: TradeDisplay::default(),
     }
 }
 fn object(id: u64, index: usize) -> ObjectFact {
@@ -99,6 +100,7 @@ fn descriptors_pin_empty_sections_utf8_and_captured_tape_order() {
         entries.iter().map(|e| e.label.as_str()).collect::<Vec<_>>(),
         [
             "chart layers",
+            "Show trades",
             "objects (0)",
             "clear objects\u{2026}",
             "Save drawing",
@@ -115,11 +117,11 @@ fn descriptors_pin_empty_sections_utf8_and_captured_tape_order() {
         Some("what the candles beside the tape draw")
     );
     assert_eq!(
-        entries[1].disabled.as_deref(),
+        entries[2].disabled.as_deref(),
         Some("nothing is drawn on this chart")
     );
-    assert!(matches!(entries[5].kind, Kind::Trade(123.0)));
-    let Kind::Submenu(windows) = &entries[8].kind else {
+    assert!(matches!(entries[6].kind, Kind::Trade(123.0)));
+    let Kind::Submenu(windows) = &entries[9].kind else {
         panic!("window submenu")
     };
     let choices: Vec<_> = windows
@@ -187,6 +189,42 @@ fn descriptors_pin_empty_sections_utf8_and_captured_tape_order() {
             "{on}"
         );
     }
+}
+/// A choice row is a radio submenu: the value in force is selected and asks
+/// nothing; every other value asks the one generic choice intent.
+#[test]
+fn a_pane_choice_is_a_radio_submenu_of_its_values() {
+    let choices = [("upright", "Upright"), ("inverted", "Upside down")];
+    let row = pane_choice_entry("orientation", "Orientation", "why", choices, "inverted");
+    assert_eq!(
+        (row.label.as_str(), row.hint.as_deref()),
+        ("Orientation", Some("why"))
+    );
+    let Kind::Submenu(rows) = row.kind else {
+        panic!("a submenu: {row:?}")
+    };
+    let picks: Vec<_> = rows
+        .iter()
+        .map(|row| match &row.kind {
+            Kind::Select {
+                selected,
+                choice,
+                weak: false,
+            } => (row.label.as_str(), *selected, choice.clone()),
+            other => panic!("a radio row: {other:?}"),
+        })
+        .collect();
+    let upright = MenuIntent::SetPaneChoice {
+        id: "orientation".into(),
+        value: "upright".into(),
+    };
+    assert_eq!(
+        picks,
+        [
+            ("Upright", false, Some(upright)),
+            ("Upside down", true, None)
+        ]
+    );
 }
 /// A region already carrying bots still offers another — instances stack —
 /// and offers Disarm and Re-arm together when one watches and one ended.
@@ -401,10 +439,10 @@ fn axis_mode_resets_once_per_change() {
                 native_tape: true
             }
         ),
-        [Effect::Scale {
-            target: ScaleTarget::Price,
+        [false, true].map(|tape| Effect::Scale {
+            target: ScaleTarget::Price { tape },
             action: ScaleAction::Reset
-        }]
+        })
     );
     assert!(
         update(
@@ -550,6 +588,7 @@ fn every_chart_offers_its_footprint_settings_beside_the_layers_not_inside() {
         labels(&entries),
         [
             "chart layers",
+            "Show trades",
             "configure footprint\u{2026}",
             "",
             "objects (0)",
@@ -559,11 +598,11 @@ fn every_chart_offers_its_footprint_settings_beside_the_layers_not_inside() {
         ]
     );
     assert_eq!(
-        choice(&entries[1]),
+        choice(&entries[2]),
         Some(&MenuIntent::OpenFootprintSettings)
     );
-    assert_eq!(entries[1].disabled, None);
-    assert!(matches!(entries[2].kind, Kind::Separator));
+    assert_eq!(entries[2].disabled, None);
+    assert!(matches!(entries[3].kind, Kind::Separator));
     let Kind::Submenu(layers) = &entries[0].kind else {
         panic!("layers submenu")
     };
@@ -579,8 +618,8 @@ fn a_blocked_footprint_keeps_its_settings_door_disabled_with_the_reason() {
     let mut facts = facts();
     facts.layers = vec![footprint_row(Some(LayerBlock::new("bars", "no bars yet")))];
     let entries = describe(&Model::default(), &facts);
-    assert_eq!(entries[1].label, "configure footprint\u{2026}");
-    assert_eq!(entries[1].disabled.as_deref(), Some("no bars yet"));
+    assert_eq!(entries[2].label, "configure footprint\u{2026}");
+    assert_eq!(entries[2].disabled.as_deref(), Some("no bars yet"));
 }
 
 #[test]
@@ -590,9 +629,10 @@ fn the_flow_pane_groups_footprint_l2_and_bubbles_settings_together() {
     facts.flow_settings = true;
     let entries = describe(&Model::default(), &facts);
     assert_eq!(
-        labels(&entries[..5]),
+        labels(&entries[..6]),
         [
             "chart layers",
+            "Show trades",
             "configure footprint\u{2026}",
             "configure L2\u{2026}",
             "configure bubbles\u{2026}",
@@ -600,19 +640,19 @@ fn the_flow_pane_groups_footprint_l2_and_bubbles_settings_together() {
         ]
     );
     assert_eq!(
-        choice(&entries[2]),
+        choice(&entries[3]),
         Some(&MenuIntent::OpenLayerSettings(ChartLayer::Heatmap))
     );
     assert_eq!(
-        choice(&entries[3]),
+        choice(&entries[4]),
         Some(&MenuIntent::OpenLayerSettings(ChartLayer::Bubbles))
     );
-    assert!(matches!(entries[2].trace, Trace::Button("configure L2")));
+    assert!(matches!(entries[3].trace, Trace::Button("configure L2")));
     assert!(matches!(
-        entries[3].trace,
+        entries[4].trace,
         Trace::Button("configure bubbles")
     ));
-    assert_eq!(entries[5].label, "objects (0)");
+    assert_eq!(entries[6].label, "objects (0)");
 }
 
 #[test]
@@ -628,13 +668,13 @@ fn a_blocked_flow_layer_greys_its_own_door_only() {
         },
     ];
     let entries = describe(&Model::default(), &facts);
-    assert_eq!(entries[2].label, "configure L2\u{2026}");
+    assert_eq!(entries[3].label, "configure L2\u{2026}");
     assert_eq!(
-        entries[2].disabled.as_deref(),
+        entries[3].disabled.as_deref(),
         Some("this feed has no book")
     );
-    assert_eq!(entries[3].label, "configure bubbles\u{2026}");
-    assert_eq!(entries[3].disabled, None);
+    assert_eq!(entries[4].label, "configure bubbles\u{2026}");
+    assert_eq!(entries[4].disabled, None);
 }
 
 #[test]
@@ -756,10 +796,85 @@ fn every_check_and_select_choice_round_trips_the_menu_wire() {
             kinds.push(kind);
         }
     }
-    assert_eq!(kinds.len(), 6, "every kind of row is offered: {choices:?}");
+    assert_eq!(kinds.len(), 7, "every kind of row is offered: {choices:?}");
     for choice in choices {
         let wire = serde_json::to_value(&choice).expect("a menu choice is on the wire");
         let back: MenuIntent = serde_json::from_value(wire.clone()).expect("and comes back");
         assert_eq!(back, choice, "{wire}");
     }
+}
+
+/// "Show trades": the scope picks name only a change, and the sources go grey
+/// while nothing is shown, each row naming the switch a click sets.
+#[test]
+fn show_trades_offers_the_scope_and_the_sources_beside_the_layers() {
+    let rows = |display: TradeDisplay| {
+        let facts = Facts {
+            trades: display,
+            ..facts()
+        };
+        let entries = describe(&Model::default(), &facts);
+        assert_eq!(labels(&entries)[..2], ["chart layers", "Show trades"]);
+        let Kind::Submenu(rows) = entries[1].kind.clone() else {
+            panic!("Show trades is a submenu")
+        };
+        rows
+    };
+    let shown = rows(TradeDisplay::default());
+    assert_eq!(
+        labels(&shown),
+        [
+            "All",
+            "This session",
+            "None",
+            "",
+            "sources",
+            "Live",
+            "Replay",
+            "Broker"
+        ]
+    );
+    let picks: Vec<_> = shown[..3]
+        .iter()
+        .map(|row| match &row.kind {
+            Kind::Select {
+                selected, choice, ..
+            } => (*selected, choice.clone()),
+            _ => panic!("{} is a pick", row.label),
+        })
+        .collect();
+    assert_eq!(
+        picks,
+        [
+            (true, None),
+            (false, Some(MenuIntent::SetTradeScope(TradeScope::Session))),
+            (false, Some(MenuIntent::SetTradeScope(TradeScope::None))),
+        ]
+    );
+    let Kind::Check {
+        checked, choice, ..
+    } = &shown[7].kind
+    else {
+        panic!("Broker is a check")
+    };
+    assert!(!checked, "broker is off by default");
+    assert_eq!(
+        choice,
+        &MenuIntent::SetPaneSwitch {
+            id: "trades_broker".into(),
+            on: true
+        }
+    );
+    assert!(
+        shown[5].disabled.is_none(),
+        "a source filters while trades show"
+    );
+    let hidden = rows(TradeDisplay {
+        shown: false,
+        ..TradeDisplay::default()
+    });
+    assert!(
+        hidden[5..].iter().all(|row| row.disabled.is_some()),
+        "with None in force the sources have nothing to filter"
+    );
 }

@@ -7,19 +7,19 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 
-use crate::deal_recording::RecState;
 use crate::feed_notice::NoticeAction;
-use crate::metrics;
 use crate::scene_painter::{self, FontMeasure};
 use crate::theme;
-use crate::timezone::TzOffset;
 use quantick_appearance::Token;
 use quantick_appearance::chrome_scene;
 use quantick_appearance::scene::Ink;
 use quantick_chart::connection_state::StatusWord;
 use quantick_chart_interaction::frame_stats::perf_readout;
-use quantick_feed::FeedLatency;
+use quantick_engine::civil::TzOffset;
 use quantick_orderflow as orderflow;
+use quantick_replay::recorder::RecState;
+use quantick_shell_runtime::metrics;
+use quantick_sources::timing::FeedLatency;
 
 /// Height of the status line, in pixels (§5 zone 7).
 pub const STATUS_BAR_HEIGHT: f32 = 28.0;
@@ -58,7 +58,7 @@ pub struct StatusModel {
     /// off`, `RECORDED · day` — or none where the feed has no counter.
     pub deal_recording: Option<DealCell>,
     /// What the recorder has to say about the flow pane, beside that cell.
-    pub deal_chip: Option<crate::deal_recording::DealChip>,
+    pub deal_chip: Option<quantick_replay::recorder::DealChip>,
     /// Data-honesty label such as `side: inferred (tick rule)`, when the
     /// aggressor side is not venue truth.
     ///
@@ -101,7 +101,7 @@ impl DealCell {
     /// The cell for the recorder the chrome sees, or none where the view
     /// has no cell to show.
     #[must_use]
-    pub fn of(view: Option<crate::deal_recording::RecordingView>) -> Option<Self> {
+    pub fn of(view: Option<quantick_replay::recorder::RecordingView>) -> Option<Self> {
         let view = view?;
         Some(Self {
             text: view.status_cell()?,

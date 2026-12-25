@@ -5,12 +5,14 @@
 use quantick_control_host::authority::spec_descriptor;
 use std::path::PathBuf;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
+use crate::test_support::run_call;
 use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
 use crate::trade::{PaperOwner, TradeDesk};
 use quantick_engine::civil::TzOffset;
+use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::session_edit::JournalScope;
 use quantick_session::paper::SharedChange;
 
@@ -22,6 +24,16 @@ struct FakeJournal {
     answer: Result<JournalEditOutcome, SessionEditError>,
     /// The active tab's desk and its ledger; `None` when no tab holds one.
     desk: Option<PaperDesk>,
+    /// Every ledger pick asked for, and what each answers.
+    picks: Vec<Option<Picked>>,
+    pick_answer: Result<bool, PickRefusal>,
+}
+
+/// A pick as the port saw it, owned.
+#[derive(Debug, PartialEq)]
+enum Picked {
+    Session(usize),
+    Journaled(SessionKey, TradeRef),
 }
 
 impl FakeJournal {
@@ -35,6 +47,8 @@ impl FakeJournal {
                     "no-such-trades-folder",
                 )),
             )),
+            picks: Vec::new(),
+            pick_answer: Ok(true),
         }
     }
 }
@@ -67,6 +81,13 @@ impl PaperOwner for FakeJournal {
         self.edits.push(edit.clone());
         self.answer.clone()
     }
+    fn pick_ledger_trade(&mut self, pick: Option<ChartPick<'_>>) -> Result<bool, PickRefusal> {
+        self.picks.push(pick.map(|pick| match pick {
+            ChartPick::Session(index) => Picked::Session(index),
+            ChartPick::Journaled(session, at) => Picked::Journaled(session.clone(), at),
+        }));
+        self.pick_answer
+    }
 }
 
 fn session() -> SessionKey {
@@ -82,7 +103,7 @@ fn call(
     events: &mut FakeAccess,
     input: Value,
 ) -> Result<Value, ControlError> {
-    journal_sessions(window, events, &FakeWindow::assistant(), &input)
+    run_call::<JournalSessionsInput, _>(window, events, &FakeWindow::assistant(), &input)
 }
 
 fn delete(
@@ -90,7 +111,7 @@ fn delete(
     events: &mut FakeAccess,
     input: Value,
 ) -> Result<Value, ControlError> {
-    journal_delete(window, events, &FakeWindow::assistant(), &input)
+    run_call::<JournalDeleteInput, _>(window, events, &FakeWindow::assistant(), &input)
 }
 
 #[test]
@@ -349,7 +370,8 @@ fn the_ledger_view_is_set_and_read_by_name() {
     assert_eq!(
         result["view"],
         json!({
-            "source": "replay", "from": "2026-03-16", "to": "2026-03-17", "search": "#msc",
+            "source": "replay", "sources": ["replay"], "from": "2026-03-16",
+            "to": "2026-03-17", "search": "#msc",
             "folded_sessions": [session().to_string()],
         })
     );
@@ -390,7 +412,36 @@ fn the_ledger_view_is_set_and_read_by_name() {
     );
 }
 
-/// Both journal calls act on the trader's own trades journal, which no tape
+/// A trade with several exits is opened and closed by its position, and the
+/// answer reads it back.
+#[test]
+fn an_opened_trade_is_set_and_read_by_name() {
+    let mut window = FakeJournal::answering(Err(SessionEditError::Io("unreached".to_owned())));
+    let mut events = events();
+    let mut ask = |expanded: bool| {
+        let input = json!({
+            "session": session().to_string(), "opened_unix_ms": 1_000,
+            "long": false, "expanded": expanded,
+        });
+        run_call::<JournalExpandInput, _>(
+            &mut window,
+            &mut events,
+            &FakeWindow::assistant(),
+            &input,
+        )
+    };
+    let opened = ask(true).expect("opened");
+    assert_eq!(opened["changed"], true);
+    assert_eq!(
+        opened["view"]["expanded_trades"],
+        json!([{ "session": session().to_string(), "opened_unix_ms": 1_000, "long": false }])
+    );
+    assert_eq!(ask(true).expect("again")["changed"], false);
+    let closed = ask(false).expect("closed");
+    assert!(closed["view"].get("expanded_trades").is_none());
+}
+
+/// Every journal call acts on the trader's own trades journal, which no tape
 /// owns: a replay's control trace never records them, and a trace that holds
 /// one (written by a build from before the rule) never runs it.
 #[test]
@@ -399,16 +450,172 @@ fn journal_edits_are_never_recorded_into_or_replayed_from_a_control_trace() {
         quantick_control_host::actions::ActionRegistry::<FakeJournal, FakeAccess>::new();
     register(&mut registry).unwrap();
     for capability in [
-        crate::wire::journal_sessions::JOURNAL_SESSIONS_CAPABILITY_ID,
-        crate::wire::journal_sessions::JOURNAL_DELETE_CAPABILITY_ID,
+        quantick_control_wire::journal_sessions::JOURNAL_SESSIONS_CAPABILITY_ID,
+        quantick_control_wire::journal_sessions::JOURNAL_DELETE_CAPABILITY_ID,
+        quantick_control_wire::journal_sessions::JOURNAL_PICK_CAPABILITY_ID,
     ] {
         let action = registry.lookup(capability, 1).expect("the call is docked");
-        assert!(!action.traced(false).unwrap(), "{capability}");
-        let error = action.traced(true).unwrap_err();
+        assert!(!action.traced(false, false).unwrap(), "{capability}");
+        let error = action.traced(true, false).unwrap_err();
         assert_eq!(
             error.code.as_str(),
             codes::CAPABILITY_UNAVAILABLE,
             "{capability}"
         );
     }
+}
+
+fn pick(window: &mut FakeJournal, input: Value) -> Result<Value, ControlError> {
+    let mut events = events();
+    let answer =
+        run_call::<JournalPickInput, _>(window, &mut events, &FakeWindow::assistant(), &input);
+    let journaled = events.events.iter().map(|event| event.kind.as_str());
+    let expected = answer.is_ok().then_some(JOURNAL_PICK_EVENT_KIND);
+    assert_eq!(
+        journaled.collect::<Vec<_>>(),
+        Vec::from_iter(expected),
+        "one event per pick"
+    );
+    answer
+}
+
+#[test]
+fn a_pick_names_its_row_as_the_selection_reports_it_and_neither_clears() {
+    let mut window = FakeJournal::answering(Err(SessionEditError::Io("unused".to_owned())));
+    let trade = json!({
+        "session": session().to_string(), "opened_unix_ms": 1, "closed_unix_ms": 2, "nth": 1,
+    });
+    let result = pick(&mut window, json!({ "journaled_trade": trade })).expect("picked");
+    assert_eq!(
+        result["journaled_trade"], trade,
+        "the pick reads back as asked"
+    );
+    assert_eq!(result["centred"], true);
+    window.pick_answer = Ok(false);
+    let result = pick(&mut window, json!({ "paper_trade_row": "3" })).expect("picked");
+    assert_eq!(result["centred"], false, "the port's answer, not a guess");
+    pick(&mut window, json!({})).expect("cleared");
+    let at = TradeRef {
+        opened_ms: 1,
+        closed_ms: 2,
+        nth: 1,
+    };
+    assert_eq!(
+        window.picks,
+        vec![
+            Some(Picked::Journaled(session(), at)),
+            Some(Picked::Session(3)),
+            None
+        ]
+    );
+}
+
+#[test]
+fn a_pick_the_ledger_cannot_take_is_refused_with_a_code_to_branch_on() {
+    let both = json!({
+        "paper_trade_row": "0",
+        "journaled_trade": {
+            "session": session().to_string(), "opened_unix_ms": 1, "closed_unix_ms": 2, "nth": 0,
+        },
+    });
+    let bad_session = json!({
+        "journaled_trade": { "session": "../x.csv", "opened_unix_ms": 1, "closed_unix_ms": 2, "nth": 0 },
+    });
+    let cases = [
+        (
+            "both rows named",
+            both,
+            Ok(true),
+            codes::INVALID_REQUEST,
+            None,
+            0,
+        ),
+        (
+            "a malformed session",
+            bad_session,
+            Ok(true),
+            codes::INVALID_REQUEST,
+            Some("invalid_session"),
+            0,
+        ),
+        (
+            "an unknown field",
+            json!({ "row": 1 }),
+            Ok(true),
+            codes::INVALID_REQUEST,
+            None,
+            0,
+        ),
+        (
+            "a row the ledger lacks",
+            json!({ "paper_trade_row": "9" }),
+            Err(PickRefusal::UnknownTrade),
+            codes::INVALID_REQUEST,
+            Some("trade_not_found"),
+            1,
+        ),
+    ];
+    for (name, input, answer, code, detail, reached) in cases {
+        let mut window = FakeJournal::answering(Err(SessionEditError::Io("unused".to_owned())));
+        window.pick_answer = answer;
+        let error = pick(&mut window, input).expect_err(name);
+        assert_eq!(error.code.as_str(), code, "{name}");
+        if let Some(detail) = detail {
+            let details = error.context.details.as_ref().expect("details");
+            assert_eq!(details["code"], detail, "{name}");
+        }
+        assert_eq!(window.picks.len(), reached, "{name}: reached the port");
+    }
+}
+
+#[test]
+fn a_pick_on_a_host_that_keeps_no_ledger_is_refused_as_unavailable() {
+    let error = run_call::<JournalPickInput, _>(
+        &mut FakeWindow::new(Vec::new()),
+        &mut events(),
+        &FakeWindow::assistant(),
+        &json!({ "paper_trade_row": "0" }),
+    )
+    .expect_err("no ledger to pick in");
+    assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
+    assert_eq!(error.context.details.expect("details")["code"], "no_ledger");
+}
+
+#[test]
+fn the_ledger_sources_are_set_as_a_union_by_name() {
+    let mut window = FakeJournal::answering(Err(SessionEditError::Io("unreached".to_owned())));
+    let mut events = events();
+    let mut set = |sources: Value| {
+        run_call::<JournalSourcesInput, _>(
+            &mut window,
+            &mut events,
+            &FakeWindow::assistant(),
+            &json!({ "sources": sources }),
+        )
+        .map(|result| result["view"].clone())
+    };
+    for (row, sources, word, listed) in [
+        (
+            "broker + sim live",
+            json!(["broker", "real"]),
+            "both",
+            json!(["broker", "real"]),
+        ),
+        (
+            "simulator",
+            json!(["simulator"]),
+            "simulator",
+            json!(["real", "replay"]),
+        ),
+        ("none", json!([]), "both", json!([])),
+    ] {
+        let view = set(sources).expect(row);
+        assert_eq!(view["source"], word, "{row}");
+        assert_eq!(view["sources"], listed, "{row}");
+    }
+    let error = set(json!(vec!["real"; 6])).expect_err("too many");
+    assert_eq!(
+        error.context.details,
+        Some(json!({ "code": "invalid_sources" }))
+    );
 }

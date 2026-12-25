@@ -41,7 +41,7 @@ fn an_open_band_squares_its_foot_and_points_its_triangle_down() {
             &FixedMeasure,
         ),
         &[
-            "CornerRect([10.0, 20.0, 310.0, 44.5], [3.0, 3.0, 0.0, 0.0], Token(PanelBand, 1.0))",
+            "Plate([10.0, 20.0, 310.0, 44.5], [3.0, 3.0, 0.0, 0.0], Token(PanelBand, 1.0), None)",
             "Polygon([[18.0, 27.75], [27.0, 27.75], [22.5, 36.75]], Token(PanelPlateInk, 1.0))",
             "Text(TextRun { at: [31.0, 32.25], text: \"Bubbles\", ink: Token(PanelPlateInk, 1.0), align: Left, font: Body, size: 12.5 })",
             "FittedText(TextRun { at: [302.0, 32.25], text: \"ON · 3\", ink: Token(PanelBandState, 1.0), align: Right, font: Monospace, size: 11.0 }, 219.25)",
@@ -59,7 +59,7 @@ fn a_shut_band_rounds_its_foot_and_points_its_triangle_right() {
             &FixedMeasure,
         ),
         &[
-            "CornerRect([10.0, 20.0, 310.0, 44.5], [3.0, 3.0, 3.0, 3.0], Token(LedgerSessionEdge, 1.0))",
+            "Plate([10.0, 20.0, 310.0, 44.5], [3.0, 3.0, 3.0, 3.0], Token(LedgerSessionEdge, 1.0), None)",
             "Polygon([[18.0, 36.75], [18.0, 27.75], [27.0, 32.25]], Token(PanelPlateInk, 1.0))",
             "Text(TextRun { at: [31.0, 32.25], text: \"Bubbles\", ink: Token(PanelPlateInk, 1.0), align: Left, font: Body, size: 12.5 })",
             "FittedText(TextRun { at: [302.0, 32.25], text: \"ON · 3\", ink: Token(PanelPlateInk, 1.0), align: Right, font: Monospace, size: 11.0 }, 219.25)",

@@ -5,7 +5,6 @@
 //! The colour is resolved from the theme the caller hands in, the pane's own
 //! surface palette, so it travels as bytes.
 
-use quantick_appearance::color::RgbaExt;
 use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
 use quantick_appearance::{ResolvedTheme, Token};
 

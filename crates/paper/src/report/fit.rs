@@ -44,63 +44,6 @@ pub fn elide_to_width(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> 
     elide_tail(text, lo)
 }
 
-/// The first fact of a ` · `-separated readout: the headline figure (money where a
-/// point value is known, else points) without its qualifiers.
-pub fn first_fact(text: &str) -> &str {
-    text.split(FACT_SEPARATOR).next().unwrap_or(text)
-}
-
-/// A day's or a session's right-hand readout, `count · net`, in its two
-/// forms: whole, then with the net cut to its [`first_fact`]. The count and
-/// the headline figure are never dropped.
-pub fn count_and_net(count: usize, net: &str) -> [String; 2] {
-    [
-        format!("{count}{FACT_SEPARATOR}{net}"),
-        format!("{count}{FACT_SEPARATOR}{}", first_fact(net)),
-    ]
-}
-
-/// A line's left and right text, fitted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FittedLine {
-    pub left: String,
-    pub right: String,
-}
-
-/// Fits a line into `width` with at least `gap` between its two parts.
-/// `lefts` and `rights` are each part's forms, longest first. The left part
-/// gives way before the right does: every left form is tried against the
-/// full right before the right falls back to a shorter form. When no pair
-/// fits, the shortest right is elided only if it alone exceeds the width, and the
-/// shortest left is elided into what remains. An empty right needs no gap.
-pub fn fit_line(
-    width: f32,
-    gap: f32,
-    lefts: &[&str],
-    rights: &[&str],
-    measure: impl Fn(&str) -> f32,
-) -> FittedLine {
-    for right in rights {
-        let room = width - gap_before(right, gap) - measure(right);
-        if let Some(left) = lefts.iter().find(|left| measure(left) <= room) {
-            return FittedLine {
-                left: (*left).to_owned(),
-                right: (*right).to_owned(),
-            };
-        }
-    }
-    let right = elide_to_width(rights.last().copied().unwrap_or_default(), width, &measure);
-    let left = lefts.last().copied().unwrap_or_default();
-    FittedLine {
-        left: elide_to_width(
-            left,
-            width - gap_before(&right, gap) - measure(&right),
-            &measure,
-        ),
-        right,
-    }
-}
-
 fn gap_before(right: &str, gap: f32) -> f32 {
     if right.is_empty() { 0.0 } else { gap }
 }
@@ -396,40 +339,6 @@ pub fn fit_session_head(
     }
     let kept: Vec<&str> = cut.iter().map(String::as_str).collect();
     fitted(elide_pieces(&kept, room, &measure), bare)
-}
-
-/// What a trade row's head line keeps at a given width.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeadLine {
-    /// Whether the instrument tag is shown.
-    pub tag: bool,
-    /// The entry-to-exit route, whole or elided.
-    pub route: String,
-}
-
-/// Fits the part of a trade row's head line after side and quantity - the
-/// route, then right-anchored the source marker, instrument tag and P&L -
-/// into `width`, measured from where the route starts. `fixed` is the part
-/// of that width nothing may cut: the P&L, the marker and their gaps; `tag`
-/// is the tag with its gap. The tag goes first, then the route is elided.
-pub fn fit_head(
-    width: f32,
-    fixed: f32,
-    tag: f32,
-    route: &str,
-    measure: impl Fn(&str) -> f32,
-) -> HeadLine {
-    let room = width - fixed;
-    if measure(route) + tag <= room {
-        return HeadLine {
-            tag: true,
-            route: route.to_owned(),
-        };
-    }
-    HeadLine {
-        tag: false,
-        route: elide_to_width(route, room, measure),
-    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! Synchronous restore sequencing. The temporary stale-ID worklist is a
 //! command batch, not a second editable live order.
 use super::*;
+use crate::invariant::Invariant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestoreMode {
@@ -87,12 +88,12 @@ impl ArrangementLifecycle {
         self.restore_epoch = self
             .restore_epoch
             .checked_add(1)
-            .expect("restore epoch exhausted");
+            .invariant("restore epoch exhausted");
         // Replacing a restore invalidates every prior ordinary/restore plan.
         self.generation = self
             .generation
             .checked_add(1)
-            .expect("arrangement generation exhausted");
+            .invariant("arrangement generation exhausted");
         self.restore = Some(RestoreState {
             epoch: self.restore_epoch,
             sequence: 0,

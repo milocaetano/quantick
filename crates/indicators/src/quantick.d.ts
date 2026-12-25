@@ -1,0 +1,392 @@
+// The contract a JavaScript indicator, alarm or strategy is written against:
+// Pine's model, in plain JavaScript.
+//
+// The script is a body the host runs once per closed bar, oldest first, as
+// Pine runs a script. It opens with `indicator()` or `strategy()`, declares
+// its inputs with `input.*` and its plots with `plot()`; the first run, over
+// an empty window, reads those declarations, so call them on every bar,
+// outside any `if`. Any script may call `alert()`: an alarm is a script armed
+// on the alarm form, not a kind of its own.
+//
+//   indicator("SMA", { overlay: true });
+//   const length = input.int("Length", 20, { min: 1, max: 500 });
+//   plot(ta.sma(close, length), "SMA");
+//
+// The sandbox has no clock, no randomness, no timers and no I/O; the body
+// runs in strict mode. There is no `async`, `await` or `import`, and no `eval`
+// or `Function`. Each bar has a fixed work and memory budget. A script
+// that throws, or calls something this file does not allow, stops with
+// `CODE line N: why`; one that spends its budget stops with `JS_OUT_OF_FUEL`
+// or `JS_OUT_OF_TIME`, which name no line. The chart keeps running.
+
+type Side = "buy" | "sell";
+
+/** A price or a quantity, exact: `"125430.5"`. */
+type Decimal = string;
+
+/** Order-flow data a script reads only once it names it in `data`. */
+type DataKind = "footprint" | "prints" | "book";
+
+/** What a new drawing does when its kind already holds 500: see `draw`. */
+type AtLimit = "refuse" | "replace_oldest";
+
+/** The options `indicator` and `strategy` read. */
+type ScriptOptions = { overlay?: boolean; data?: DataKind[]; drawings?: AtLimit };
+
+/**
+ * Opens an indicator: it draws, and its alerts ring. `data` names the
+ * order-flow data the script reads, such as `["footprint"]`; only what it
+ * names is sent to it.
+ */
+declare function indicator(title: string, options?: ScriptOptions): void;
+
+/**
+ * Opens a strategy. Until `strategy.entry` lands, an `alert` with a side is
+ * its entry intent: the host places it as the instance is armed (quantity,
+ * stop and gain), through the trading lock and the simulator-only rule.
+ */
+declare function strategy(title: string, options?: ScriptOptions): void;
+
+/**
+ * A series, newest first: `close[0]` is the current closed bar, `close[1]`
+ * the one before, up to `close[499]`. `NaN` is Pine's `na`, as before the
+ * first bar or on a brick that held no trade. Read-only.
+ */
+type Series = readonly number[];
+
+declare const open: Series;
+declare const high: Series;
+declare const low: Series;
+declare const close: Series;
+/** Buy plus sell volume. */
+declare const volume: Series;
+declare const buyVolume: Series;
+declare const sellVolume: Series;
+declare const trades: Series;
+/** Market time the bar opened, in milliseconds since the Unix epoch. */
+declare const time: Series;
+/** The footprint's point of control; `NaN` without one. */
+declare const poc: Series;
+/** Cumulative volume delta: buy less sell volume, summed from the first bar. */
+declare const cvd: Series;
+
+/**
+ * The current bar's ladder, with `data: ["footprint"]`: the rows that
+ * traded, lowest first, as parallel arrays. `price` is each row's lower edge
+ * and `row` the width of one row. A bar has at most 512 rows; past that,
+ * rows merge in pairs until they fit, and `aggregated` is true, as it is when
+ * the chart's own ladder was widened. Past bars are not kept: keep what the
+ * script needs in `state`. Reading it without naming it in `data` stops the
+ * script.
+ *
+ * `null` when the bar has no ladder of its own; `footprintMissing` says why.
+ * An armed alarm or strategy reads `null`, `"not_given"`, on every bar.
+ */
+declare const footprint: null | {
+  readonly price: readonly number[];
+  readonly buy: readonly number[];
+  readonly sell: readonly number[];
+  readonly trades: readonly number[];
+  readonly row: number;
+  readonly aggregated: boolean;
+};
+
+/**
+ * Why `footprint` is `null`, else `null`:
+ * - `"no_ladder"`: the bar has no ladder, as while footprints are off or for
+ *   a venue's history candles;
+ * - `"approximated"`: its only ladder is spread from its summary, which is
+ *   never given;
+ * - `"not_given"`: the bar has a ladder that did not reach this run, as in
+ *   the steps a preview walks through the forming bar and in an armed alarm or
+ *   strategy.
+ */
+declare const footprintMissing: null | "no_ladder" | "approximated" | "not_given";
+
+/**
+ * The current bar's trades, with `data: ["prints"]`, in time order (a tie in
+ * arrival order), as parallel arrays: `time` in epoch milliseconds, `price`,
+ * `size` and the aggressor's `side`. A bar sends at most 2,048 prints, the
+ * first to arrive; past that, `truncated` is true. `total` always counts every
+ * print in the bar. Past bars are not kept: keep what the script needs in
+ * `state`. Reading it without naming it in `data` stops the script.
+ *
+ * `null` when the bar has no prints to give; `printsMissing` says why.
+ * The chart keeps past prints only while a script reads them, so a script
+ * added later reads `"not_given"` on older bars until the chart rebuilds.
+ */
+declare const prints: null | {
+  readonly time: readonly number[];
+  readonly price: readonly number[];
+  readonly size: readonly number[];
+  readonly side: readonly Side[];
+  readonly total: number;
+  readonly truncated: boolean;
+};
+
+/**
+ * Why `prints` is `null`, else `null`:
+ * - `"candle"`: the bar is a venue's history candle, or merged with one, so
+ *   it holds prints the chart never saw;
+ * - `"not_given"`: the bar's prints did not reach this run, as in the steps a
+ *   preview walks through the forming bar and in an armed alarm or strategy.
+ */
+declare const printsMissing: null | "candle" | "not_given";
+
+/**
+ * With `data: ["prints"]`: `true` when the feed lost data in the time the
+ * bar answers for, after the print that closed the bar before it through
+ * the print that closed this one (a time bar's is the next bar's first), so
+ * its prints and volume are incomplete. A gap the feed reports late re-runs
+ * the bars it touches. `null` where that is not known: a venue candle, a
+ * step a preview walks through the forming bar, or a bar older than the
+ * gaps the chart still remembers (the newest 32) that none of them touches.
+ * Never `false` for an unknown bar.
+ */
+declare const gap: boolean | null;
+
+/**
+ * What book data there is for the bar; `book.final` says separately whether
+ * it can still change:
+ * - `"observed"`: synced, the book changed inside the bar, no gap;
+ * - `"held"`: synced, but no change inside the bar: the values are the book
+ *   as of `observedAt`, before the open, `heldMs` before the close;
+ * - `"gap"`: the book lost data inside the bar (`gaps` says why): no values;
+ * - `"evicted"`: recorded once, but retention or a memory cap removed it;
+ * - `"unrecorded"`: before the book began, as every bar before a restart;
+ * - `"none"`: this feed has no book, as a replay;
+ * - `"pending"`: the forming bar, or a bar whose facts did not reach this run.
+ */
+type BookState = "observed" | "held" | "gap" | "evicted" | "unrecorded" | "none" | "pending";
+
+/**
+ * The book in the bar's price range at one instant, as price buckets (each
+ * `price` is a bucket's lower edge, `bucket` wide): bids best first, asks
+ * best first. Every bucket whose lower edge lies in `[from, to)` is listed or
+ * holds nothing.
+ */
+type BookLevels = {
+  readonly bids: readonly { readonly price: number; readonly size: number }[];
+  readonly asks: readonly { readonly price: number; readonly size: number }[];
+  readonly from: number;
+  readonly to: number;
+  readonly bucket: number;
+};
+
+/**
+ * The book facts of the current bar's time span, with `data: ["book"]`, read
+ * from the book's own history by event time. Never `null`: values the state
+ * cannot give are `null`, never 0. A closed bar waits for its facts to be
+ * final, at most about a second of market time; `final: false` then says a
+ * rebuild may read them differently. At most 32 levels a side and 512 drops,
+ * each cut flagged.
+ *
+ * `drops` are falls in displayed depth, never "cancel" or "fill": `evidence`
+ * is `"with_trades"` or `"depth_only"` only where prints were recorded near
+ * the drop, else `"unknown"`. `gaps` lists the holes touching the bar.
+ * `sizeAt` sums the buckets in `[price, price + width)` and answers `null`
+ * when the book is not known, the range leaves `[from, to)`, or either end
+ * splits a bucket.
+ */
+declare const book: {
+  readonly state: BookState;
+  readonly final: boolean;
+  readonly observedAt: number | null;
+  readonly heldMs: number | null;
+  /** How far a size may be from the live book, as a fraction of the larger; `null` unless observed or held. */
+  readonly precision: number | null;
+  readonly open: BookLevels | null;
+  readonly close: BookLevels | null;
+  readonly gaps: readonly {
+    readonly from: number;
+    readonly to: number | null;
+    readonly reason: "lost_event" | "disconnect" | "snapshot" | "worker_down" | "prints_off";
+  }[];
+  readonly drops: null | readonly {
+    readonly time: number;
+    readonly price: number;
+    readonly side: "bid" | "ask";
+    readonly before: number;
+    readonly after: number;
+    readonly evidence: "depth_only" | "with_trades" | "unknown";
+  }[];
+  readonly levelsTruncated: boolean;
+  readonly dropsTruncated: boolean;
+  /** The bar's prints and depth updates by time; not given yet. */
+  readonly events: null;
+  sizeAt(when: "open" | "close", price: number, width: number, side: "bid" | "ask"): number | null;
+};
+
+/** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
+type Color = string;
+
+/** What `input.source` can name; `delta` is buy less sell volume. */
+type SourceName =
+  | "open" | "high" | "low" | "close" | "hl2" | "hlc3" | "ohlc4" | "hlcc4"
+  | "volume" | "delta" | "buy_volume" | "sell_volume" | "trade_count" | "cvd";
+
+/**
+ * What the script keeps across bars, as Pine's `var`: `{}` on the first bar,
+ * then what the last bar left. It must stay JSON.
+ */
+declare let state: any;
+
+/** The position this script's own orders opened; flat on the chart. */
+declare const position: {
+  readonly side: Side | "flat";
+  readonly quantity: Decimal;
+  readonly entry: Decimal | null;
+};
+
+/** This script's own fills since the bar before, oldest first. */
+declare const fills: readonly {
+  readonly side: Side;
+  readonly price: Decimal;
+  readonly quantity: Decimal;
+  readonly time: number;
+  readonly role: "entry" | "stop_loss" | "take_profit" | "close" | "reset";
+}[];
+
+/**
+ * Each input is a field of the script's edit form, titled `title`, and
+ * returns the value the trader set; the default until they change it.
+ */
+declare const input: {
+  int(title: string, defval: number, options?: { min?: number; max?: number }): number;
+  /** `step` is how far one drag moves the value. */
+  float(title: string, defval: number, options?: { min?: number; max?: number; step?: number }): number;
+  bool(title: string, defval: boolean): boolean;
+  string(title: string, defval: string): string;
+  /** The series the trader picks; `defval` names it. */
+  source(title: string, defval: SourceName): Series;
+  /** Returns the colour as `"#RRGGBBAA"`. */
+  color(title: string, defval: Color): Color;
+};
+
+/**
+ * Draws `value` on this bar as the plot `title`; `NaN` draws nothing. The
+ * options are read on the first run: the colour (else the palette's), the
+ * width in points (1.5 by default) and `"line"` or `"histogram"`.
+ */
+declare function plot(
+  value: number,
+  title: string,
+  options?: { color?: Color; linewidth?: number; style?: "line" | "histogram" },
+): void;
+
+/** Draws a marker above or below each bar where `condition` holds. */
+declare function plotshape(
+  condition: boolean,
+  title: string,
+  options?: {
+    style?: "triangleup" | "triangledown";
+    location?: "abovebar" | "belowbar";
+    color?: Color;
+  },
+): void;
+
+/** Paints this bar's candle; `NaN` leaves the chart's colours. The last call wins. */
+declare function barcolor(color: Color | number): void;
+
+/** `isconfirmed` is false while the forming bar is previewed, true on a closed bar. */
+declare const barstate: { readonly isconfirmed: boolean };
+
+/** Where a drawing shows: the candle side, the right-hand tape, or both. */
+type Area = "trail" | "tape" | "both";
+
+/**
+ * A point of a drawing: a price at an instant in milliseconds, which lands
+ * on the bar open at that instant, or at a bar, `barsAgo` 0 to 499 back.
+ * The bar is fixed when the call is made. A point at a `NaN` price or time,
+ * or before the 500 bars the script sees, is refused.
+ */
+type Point = ({ time: number } | { barsAgo: number }) & { price: number };
+
+/**
+ * Drawings the host keeps by key across bars, at prices and bars, never at
+ * pixels; sizes are in points. Drawing a key again updates it where it
+ * stands; `area` is `"trail"` unless named. On the forming bar a drawing
+ * lasts until the next preview, as plots do. Shapes only, no images.
+ *
+ * `line`, `box`, `text` and `circle` return `false` when refused, and every refusal is
+ * counted in `status` and on the chart: past 64 calls on one bar, a text
+ * longer than 200 UTF-16 units (an emoji counts 2), a point that is refused (see `Point`), or a
+ * new key when its kind already holds 500. With `drawings: "replace_oldest"`
+ * in `indicator()`, that last one removes the kind's oldest drawing instead,
+ * counted apart in `status.replaced`. A key is a string of 1 to 64 characters.
+ *
+ * Drawings on the tape are kept but not shown yet.
+ */
+declare const draw: {
+  line(key: string, spec: {
+    area?: Area; from: Point; to: Point; color?: Color;
+    /** 0.5 to 10, 1 by default. */
+    width?: number; dashed?: boolean;
+  }): boolean;
+  box(key: string, spec: { area?: Area; from: Point; to: Point; border?: Color; fill?: Color }): boolean;
+  text(key: string, spec: {
+    area?: Area; at: Point; text: string; color?: Color;
+    size?: "small" | "normal" | "large";
+    /** Where the text sits against `at`, `"center"` by default. */
+    anchor?: "above" | "below" | "center";
+  }): boolean;
+  circle(key: string, spec: {
+    area?: Area; at: Point;
+    /** 1 to 50, 4 by default. */
+    radius?: number; color?: Color;
+    /** True by default; false draws the outline only. */
+    filled?: boolean;
+  }): boolean;
+  remove(key: string): void;
+  clear(): void;
+  /**
+   * Drawings kept, of every kind; `limit`, the most of one kind; every
+   * refusal since the first bar; and every drawing `"replace_oldest"`
+   * removed to make room since the first bar.
+   */
+  readonly status: {
+    readonly kept: number; readonly limit: number; readonly refused: number; readonly replaced: number;
+  };
+};
+
+/** Rings with `message` on this bar, naming the side it calls. */
+declare function alert(message: string, options: { side: Side }): void;
+
+/**
+ * Pine's helpers. A `length` runs from 1 to 500. A window helper is `NaN`
+ * while any value it reads is `NaN`, and reads only the window, so it is safe
+ * inside an `if`. A length longer than its source stops the script:
+ * `high.slice(1)` holds 499 bars.
+ *
+ * `ema`, `rsi`, `atr` and `macd` are recursive, as in Pine: each carries its
+ * value from the first bar, seeded with the SMA of the first `length`
+ * numbers, and a `NaN` input gives `NaN` and keeps the value. So call each on
+ * every bar, outside any `if`, in the same order: a bar that calls them
+ * otherwise stops the script. Their `source` is a series or a number.
+ *
+ * An armed alarm or strategy first runs every closed bar the chart shows, so
+ * these values and `cvd` read as the chart's copy does. Older history loaded
+ * after the arm reaches only the chart's copy.
+ */
+declare const ta: {
+  sma(source: Series, length: number): number;
+  /** Population standard deviation. */
+  stdev(source: Series, length: number): number;
+  ema(source: Series | number, length: number): number;
+  rsi(source: Series | number, length: number): number;
+  /** Wilder-smoothed true range; the first bar's is its high less its low. */
+  atr(length: number): number;
+  /** `[line, signal, histogram]`. */
+  macd(source: Series | number, fast: number, slow: number, signal: number): [number, number, number];
+  highest(source: Series, length: number): number;
+  lowest(source: Series, length: number): number;
+  /**
+   * `a` crossed above `b` on this bar. Each is a series or a number; to cross
+   * a value the script computes, keep its last value in `state` and pass
+   * `[now, before]`.
+   */
+  crossover(a: Series | number, b: Series | number): boolean;
+  crossunder(a: Series | number, b: Series | number): boolean;
+  /** `source[0] - source[length]`; `length` 1 to 499, 1 by default. */
+  change(source: Series, length?: number): number;
+};

@@ -94,8 +94,8 @@ fn journaled(app: &QuantickApp, kind: &str) -> Vec<String> {
 #[test]
 fn the_tape_hook_switches_the_lane_through_the_layer_call() {
     let app = launched_with(&[("QUANTICK_TAPE", "off")]);
-    assert!(!app.active_tab().tape().lane_enabled());
-    let kind = quantick_control_handlers::wire::layers::EVENT_KIND;
+    assert!(!app.active_tab().tape().cached_config().lane_enabled());
+    let kind = quantick_control_wire::layers::EVENT_KIND;
     assert_eq!(journaled(&app, kind), ["launch hook (agent)"]);
 }
 
@@ -116,25 +116,23 @@ fn a_launch_hooks_call_never_lands_in_a_replays_control_trace() {
     use quantick_feed::replay::test_support::detached_link;
     let dir = crate::scratch::ScratchDir::new("launch-hook-trace");
     let session = recording_at(&dir);
-    let sidecar = crate::control::replay_trace_path_for(&session.path);
+    let sidecar = quantick_control_host::trace::ReplayTraceFile::path_for(&session.path);
     let (mut app, _commands) = app_with_history(12);
     crate::shell::play_detached(app.active_tab_mut(), detached_link(session));
-    let input = serde_json::json!({
-        "tab_id": app.runtime.tabs.active_id().to_string(),
-        "pane_id": app.active_tab().flow_pane.id.to_string(),
-        "mode": { "kind": "manual", "low": "90", "high": "110" },
-    });
-    let capability = quantick_control_handlers::wire::price_axis::PRICE_AXIS_CAPABILITY_ID;
+    let tab = app.runtime.tabs.active_id();
+    let pane = app.active_tab().flow_pane.id;
+    let call = quantick_control_wire::launch_calls::price_range("90:110", tab, pane).unwrap();
+    let capability = quantick_control_wire::price_axis::PRICE_AXIS_CAPABILITY_ID;
     let traced = || std::fs::read_to_string(&sidecar).unwrap_or_default();
 
-    let launch = crate::control::ActionOrigin::LaunchHook;
-    app.run_hook_action(capability, input.clone(), launch);
+    let launch = quantick_control_wire::local_invoke::ActionOrigin::LaunchHook;
+    _ = app.run_hook_action(call.clone(), launch);
     let pane = &app.active_tab().flow_pane;
     assert_eq!(pane.price_view.manual_range(), Some((90.0, 110.0)));
     assert!(!traced().contains(capability), "{}", traced());
 
-    let frame_hook = crate::control::ActionOrigin::Remote;
-    app.run_hook_action(capability, input, frame_hook);
+    let frame_hook = quantick_control_wire::local_invoke::ActionOrigin::Remote;
+    _ = app.run_hook_action(call, frame_hook);
     assert!(
         traced().contains(capability),
         "a frame-time hook's call is traced"
@@ -152,15 +150,15 @@ fn an_app_without_scenario_inputs_applies_no_scenario() {
 struct RefusalOnThisThread;
 
 impl RefusalOnThisThread {
-    fn hold(reason: Option<crate::store_home::WritesRefused>) -> Self {
-        crate::store_home::refuse_writes_on_this_thread(reason);
+    fn hold(reason: Option<quantick_workspace::write_refusal::WritesRefused>) -> Self {
+        quantick_workspace::write_refusal::refuse_writes_on_this_thread(reason);
         Self
     }
 }
 
 impl Drop for RefusalOnThisThread {
     fn drop(&mut self) {
-        crate::store_home::refuse_writes_on_this_thread(None);
+        quantick_workspace::write_refusal::refuse_writes_on_this_thread(None);
     }
 }
 
@@ -171,10 +169,10 @@ impl Drop for RefusalOnThisThread {
 #[test]
 fn a_stray_store_hook_in_a_default_build_turns_saving_off_and_says_so() {
     let environment = ["QUANTICK_CONFIG", "QUANTICK_UI_STATE", "PATH"];
-    let reason = crate::launch::persistence_refusal(
+    let reason = crate::launch::persistence_refusal(crate::hooks::unknown_hooks(
         environment.into_iter(),
         &crate::hooks::configuration_names(),
-    );
+    ));
     let refused = reason.clone().expect("the stray hook refuses writes");
     assert_eq!(refused.hooks, ["QUANTICK_UI_STATE"]);
     let reason_text = refused.to_string();
@@ -184,15 +182,14 @@ fn a_stray_store_hook_in_a_default_build_turns_saving_off_and_says_so() {
 
     let dir = crate::scratch::thread_dir("ds7-refused");
     let workspace = dir.join("ui-state.toml");
-    assert!(!crate::ui_state::save(
-        &workspace,
-        &ui_state::Workspace::default()
-    ));
-    quantick_stores::layouts::save(
+    assert!(quantick_stores::ui_state::save(&workspace, &Workspace::default()).is_err());
+    let layouts = quantick_stores::layouts::save(
         &dir.join("layouts.toml"),
-        &crate::layouts::LayoutBook::default(),
+        &quantick_workspace::layout_document::LayoutBook::default(),
     );
-    quantick_stores::chart_layers::save(&dir.join("chart-layers.toml"), &Default::default());
+    assert!(layouts.is_err());
+    let layers = dir.join("chart-layers.toml");
+    assert!(quantick_stores::chart_layers::save(&layers, &Default::default()).is_err());
     assert_eq!(
         std::fs::read_dir(&dir).map_or(0, |entries| entries.count()),
         0,
@@ -231,33 +228,32 @@ fn health_saves_off(app: &QuantickApp) -> serde_json::Value {
 #[test]
 fn a_saves_off_session_neither_opens_a_workspace_nor_forgets_one() {
     let source = crate::scratch::thread_dir("ds7-import-source");
-    assert!(crate::ui_state::save(
-        &source.join(crate::ui_state::UI_STATE_FILE),
-        &ui_state::Workspace::default()
-    ));
+    let saved = source.join(quantick_stores::ui_state::UI_STATE_FILE);
+    quantick_stores::ui_state::save(&saved, &Default::default()).unwrap();
     let stores = crate::store_home::COCKPIT_STORES;
     let bundle =
-        crate::workspace_bundle::capture("other", stores, &|store| source.join(store.file))
+        quantick_stores::bundle::capture("other", stores, &|store| source.join(store.file))
             .expect("capture");
 
     let live = crate::scratch::thread_dir("ds7-import-live");
-    let live_state = live.join(crate::ui_state::UI_STATE_FILE);
+    let live_state = live.join(quantick_stores::ui_state::UI_STATE_FILE);
     // The live file differs from the bundle, so an import would show.
     let before = format!(
         "# the trader's own
 {}",
-        std::fs::read_to_string(source.join(crate::ui_state::UI_STATE_FILE)).unwrap()
+        std::fs::read_to_string(source.join(quantick_stores::ui_state::UI_STATE_FILE)).unwrap()
     );
     std::fs::write(&live_state, &before).unwrap();
 
-    let _refusal = RefusalOnThisThread::hold(Some(crate::store_home::WritesRefused {
-        hooks: vec!["QUANTICK_UI_STATE".to_owned()],
-    }));
-    let error = crate::workspace_bundle::apply(&bundle, stores, &|store| live.join(store.file))
+    let _refusal =
+        RefusalOnThisThread::hold(Some(quantick_workspace::write_refusal::WritesRefused {
+            hooks: vec!["QUANTICK_UI_STATE".to_owned()],
+        }));
+    let error = quantick_stores::bundle::apply(&bundle, stores, &|store| live.join(store.file))
         .expect_err("the import is refused");
     assert!(error.to_string().contains("saving is off"), "{error}");
     assert!(
-        !crate::ui_state::forget(&live_state),
+        !quantick_stores::ui_state::forget(&live_state),
         "forgetting is refused"
     );
     assert_eq!(std::fs::read_to_string(&live_state).unwrap(), before);
@@ -269,22 +265,26 @@ fn a_saves_off_session_neither_opens_a_workspace_nor_forgets_one() {
 }
 
 /// The same scan over configuration alone refuses nothing, and saving works.
+/// Agent access at launch is configuration: a default build launched with it
+/// still saves.
 #[test]
 fn configuration_alone_keeps_saving_on() {
-    let environment = ["QUANTICK_CONFIG", "QUANTICK_BUBBLES", "QUANTICK_GIT_COMMIT"];
-    let reason = crate::launch::persistence_refusal(
+    let environment = [
+        "QUANTICK_CONFIG",
+        "QUANTICK_BUBBLES",
+        "QUANTICK_GIT_COMMIT",
+        "QUANTICK_CONTROL_ACCESS",
+    ];
+    let reason = crate::launch::persistence_refusal(crate::hooks::unknown_hooks(
         environment.into_iter(),
         &crate::hooks::configuration_names(),
-    );
+    ));
     assert_eq!(reason, None);
     let _refusal = RefusalOnThisThread::hold(reason);
 
     let dir = crate::scratch::thread_dir("ds7-allowed");
     let workspace = dir.join("ui-state.toml");
-    assert!(crate::ui_state::save(
-        &workspace,
-        &ui_state::Workspace::default()
-    ));
+    assert!(quantick_stores::ui_state::save(&workspace, &Workspace::default()).is_ok());
     assert!(workspace.is_file());
     let (app, _evt, _cmd, _book) = test_app();
     assert_eq!(app.status_model().saves_off, None);

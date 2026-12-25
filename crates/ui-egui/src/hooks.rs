@@ -11,17 +11,13 @@
 //! declaration is gated with it. A default binary therefore names, reads and
 //! registers configuration and nothing else.
 //!
-//! `docs/ui-harness/hook-prose.md` owns each hook's behavior and required
-//! feature. A `--features harness` build's `quantick-app --dump-hook-registry`
-//! joins those descriptions with owner paths into
-//! `.claude/skills/ui-harness/references/hook-registry.md`; any other build
-//! refuses, because its declarations are not the whole registry. Authored
-//! prose stays under `docs/`; the generated catalog is the skill's reference.
+//! `docs/ui-harness/hook-prose.md`, written by hand, owns each hook's
+//! behavior and required feature; it is the one document a reader greps.
 //!
 //! The guard checks declarations, source names and documented names for
 //! parity, reading source text, so a gated declaration still counts. Adding
 //! an owner requires a declaration slice, one registration in its family's
-//! table here and authored descriptions, followed by regeneration.
+//! table here and a row in the prose.
 //!
 //! Historical drift included the unimplemented `QUANTICK_DRAWING_MANAGER`
 //! spelling alongside the real `QUANTICK_DRAWINGS_MANAGER`. Declaration
@@ -36,21 +32,15 @@ use std::collections::BTreeSet;
 
 // The declaration half — the `HookSpec` type and the `declare_hooks!` macro
 // that writes a module's slice — is defined in `quantick-operability` and
-// re-exported through `quantick-feed` here, so every module in the workspace
+// reached through `quantick_feed::hooks`, so every module in the workspace
 // declares its hooks the same way and [`owners`] below can join them all.
 //
 // It sits there because the feed adapters and the headless launch scenario
 // (`quantick_ui_model::launch_scenario`) both declare hooks and neither may
 // depend on the other or on this crate. This module is still where the
 // registry is: the owner tables, `NOT_HOOKS` and the startup warning are all
-// below. The registry's markdown rendering sits in
-// `quantick_feed::hooks::registry`.
-pub(crate) use quantick_feed::hooks::{HookSpec, declare_hooks};
-
-/// Scenario hook values the composition root captured; owners ask it by name
-/// rather than reading the process environment.
-#[cfg(any(feature = "scenario-harness", test))]
-pub(crate) use quantick_feed::hooks::captured;
+// below.
+pub(crate) use quantick_feed::hooks::HookSpec;
 
 /// `QUANTICK_*` variables that are deliberately **not** launch hooks.
 ///
@@ -97,15 +87,6 @@ pub(crate) fn owners() -> Vec<(&'static str, &'static [HookSpec])> {
     out
 }
 
-/// Whether every harness family is compiled into this build: the only build
-/// whose declarations are the whole registry.
-pub(crate) const ALL_FAMILIES: bool = cfg!(all(
-    feature = "scenario-harness",
-    feature = "control-harness",
-    feature = "drawing-harness",
-    feature = "quick-range-harness"
-));
-
 /// Operator configuration, read once by the composition root.
 #[rustfmt::skip] const CONFIGURATION: &[(&str, &[HookSpec])] = &[("crates/ui-egui/src/launch.rs", crate::launch::HOOKS)];
 
@@ -147,14 +128,9 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
     ),
     ("crates/ui-egui/src/shell.rs", crate::shell::HOOKS),
     (
-        "crates/ui-egui/src/footprint_config.rs",
-        crate::footprint_config::HOOKS,
-    ),
-    (
         "crates/ui-egui/src/pane/frame_stages.rs",
         crate::pane::frame_stages::HOOKS,
     ),
-    ("crates/ui-egui/src/frvp.rs", crate::frvp::HOOKS),
     (
         "crates/ui-egui/src/strategy_desk/window.rs",
         crate::strategy_desk::window::HOOKS,
@@ -211,7 +187,7 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
 /// The control plane's launch scenarios: `control-harness`.
 #[cfg(any(feature = "control-harness", test))]
 const CONTROL_OWNERS: &[(&str, &[HookSpec])] = &[(
-    "crates/ui-egui/src/app/control_host.rs",
+    "crates/ui-egui/src/app/control_host/seat.rs",
     crate::app::control_host::HOOKS,
 )];
 
@@ -247,7 +223,7 @@ pub(crate) fn capture_scenario(
     lookup: impl FnMut(&str) -> Option<std::ffi::OsString>,
 ) -> ScenarioInputs {
     let inputs = ScenarioInputs::capture(SCENARIO_OWNERS, lookup);
-    captured::install(&inputs);
+    quantick_feed::hooks::captured::install(&inputs);
     inputs
 }
 
@@ -263,6 +239,7 @@ pub(crate) fn configuration_names() -> BTreeSet<&'static str> {
 }
 
 /// Every declared hook, with the file that owns it, in name order.
+#[cfg(test)]
 pub(crate) fn all() -> Vec<(&'static str, &'static HookSpec)> {
     quantick_feed::hooks::catalog(&owners())
 }
@@ -280,49 +257,6 @@ pub(crate) fn unknown_hooks<'a>(
     declared: &BTreeSet<&'static str>,
 ) -> Vec<String> {
     quantick_feed::hooks::undeclared(environment, declared, NOT_HOOKS)
-}
-
-/// The authored half, relative to the workspace root.
-pub(crate) const PROSE_PATH: &str = "docs/ui-harness/hook-prose.md";
-
-/// Why the hook registry cannot be rendered.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum RegistryError {
-    /// The build compiles only part of the registry.
-    #[error(
-        "this build compiles only part of the hook registry; run \
-                 `cargo run -p quantick-ui-egui --features harness -- --dump-hook-registry`"
-    )]
-    PartialBuild,
-    /// The crate is not two levels below the workspace root.
-    #[error("crates/ui-egui sits two levels below the workspace root")]
-    NoWorkspaceRoot,
-    /// The authored half could not be read; carries the system's reason.
-    #[error("{PROSE_PATH}: {0}")]
-    Prose(String),
-}
-
-/// Render `.claude/skills/ui-harness/references/hook-registry.md`.
-///
-/// Declarations supply names and owner paths; only a build with every harness
-/// family compiles them all, so any other build refuses rather than write a
-/// partial registry over the committed one. The authored `Reaches` cells
-/// supply behavior and feature requirements; they are copied unchanged,
-/// without reflow, truncation or summarizing.
-pub(crate) fn hook_registry_markdown() -> Result<String, RegistryError> {
-    if !ALL_FAMILIES && !cfg!(test) {
-        return Err(RegistryError::PartialBuild);
-    }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(std::path::Path::parent)
-        .ok_or(RegistryError::NoWorkspaceRoot)?;
-    let prose = std::fs::read_to_string(root.join(PROSE_PATH))
-        .map_err(|error| RegistryError::Prose(error.to_string()))?;
-    Ok(quantick_feed::hooks::registry::render_registry(
-        &all(),
-        &prose,
-    ))
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@
 //! input states is `quantick_session::paper`'s tests
 //! (`paper_wire_tests.rs`); what the lock decides is `quantick_paper`'s.
 
-use quantick_control::wire::ActorKind;
+use quantick_control::envelope::ActorKind;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{CAPABILITY_VERSION, TRADE_EFFECT_ID, TRADE_PERMISSION_ID};
 use quantick_engine::Side;
@@ -75,13 +75,18 @@ fn locked_day() -> LockHandle {
         session_date: "2026-12-03".to_owned(),
         rules: rules.clone(),
         routes: [("sim".to_owned(), past)].into(),
+        killed: false,
     };
     let lock = LockHandle::new(TradingLock::new(rules, Some(today)));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
     lock
 }
 
-fn docked<H: PaperHost>() -> ActionRegistry<H, FakeAccess> {
+fn docked<H: Lend<Paper>>() -> ActionRegistry<H, FakeAccess> {
     let mut registry = ActionRegistry::new();
     register(&mut registry).unwrap();
     registry

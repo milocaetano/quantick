@@ -1,6 +1,6 @@
 //! The `[strategy_describe]` config section and the decision whether it
 //! configures a provider. The key resolved here is handed only to a
-//! [`Credential`]; the HTTP client that sends it stays in `app`.
+//! [`Credential`]; the HTTP client that sends it stays in `shell-runtime`.
 use super::credential::Credential;
 use serde::Deserialize;
 use std::sync::Arc;

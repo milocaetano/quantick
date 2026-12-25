@@ -74,8 +74,8 @@ fn a_connected_transport_that_went_silent_is_a_stall() {
     let stall = assess(&input, 0).expect("silence past the budget is a stall");
     assert_eq!(
         stall.primary,
-        Recovery::Reload,
-        "reconnecting a socket that is already open fixes nothing"
+        Recovery::Reconnect,
+        "a Reload would erase the recorded L2"
     );
     assert!(
         stall.headline.contains("has sent nothing"),
@@ -199,8 +199,8 @@ fn a_connected_feed_with_nothing_on_it_stalls_once_the_budget_runs_out() {
     );
     assert_eq!(
         stall.primary,
-        Recovery::Reload,
-        "reconnecting a socket that is already open fixes nothing"
+        Recovery::Reconnect,
+        "a Reload would erase the recorded L2"
     );
     // And a tape that *has* printed is still judged on its own age rather
     // than on how long the socket has been up.

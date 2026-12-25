@@ -9,10 +9,28 @@ pub const UNDO_HISTORY_LIMIT: usize = 64;
 
 /// One undo step: the whole collection plus the global-hide layer. Selection,
 /// viewport and inspector state stay out, so undo never moves the camera.
-#[derive(Debug, Clone, PartialEq)]
+/// Equality compares the content only, never `seq`.
+#[derive(Debug, Clone)]
 pub struct UndoEntry<T> {
     pub(crate) items: Vec<Drawing<T>>,
     pub(crate) all_hidden: bool,
+    /// When the step joined its stack, on the process-wide
+    /// [`next_history_seq`] counter: across panes, the larger is the newer.
+    pub(crate) seq: u64,
+}
+
+impl<T: PartialEq> PartialEq for UndoEntry<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.items == other.items && self.all_hidden == other.all_hidden
+    }
+}
+
+/// One counter for every pane's undo and redo stacks, so Ctrl+Z can find the
+/// newest step across windows. Only its order is read: no clock, and every
+/// call answers a larger number than the last.
+pub(crate) fn next_history_seq() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// One call placing several objects: the state before it and the history set

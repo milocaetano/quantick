@@ -12,8 +12,10 @@ use quantick_drawings::{self as drawings, ChartPoint, DrawingScope};
 use rust_decimal::Decimal;
 
 mod alert_observation_tests;
+mod flow_history_tests;
 mod lane_transport_tests;
 mod layer_reads_tests;
+mod price_side_tests;
 mod renko_tests;
 
 /// The fixture tape's first print.
@@ -242,8 +244,8 @@ fn venue_prefix_shifts_the_pane_view_as_before() {
     shared_mark_at(&mut pane, 4, 100.0);
     pane.model.viewport.pan_pixels(20.0, pane.slots());
     pane.add_indicator(quantick_chart::indicator_session::IndicatorSource::Script {
-        name: "Close".to_owned(),
-        text: "indicator(\"Close\")\nplot(close)".to_owned(),
+        name: "close.js".to_owned(),
+        text: quantick_indicators::javascript::fake::closes("Close", 1),
     });
     finish_prefix_indicators(&mut pane);
     let edge = pane.model.viewport.right_edge_bar(pane.slots());
@@ -426,4 +428,17 @@ fn a_note_spacing_reads_the_pane_zoom_and_its_band_scale() {
     for (row, bands, on, spacing) in rows {
         assert_eq!(pane.text_spacing(&bands, on), spacing, "{row}");
     }
+}
+
+/// A chart-window cursor survives a live append and not a rewrite: the
+/// pagination revision stays on an append and moves on a prepend.
+#[test]
+fn a_live_append_keeps_the_pagination_revision_and_a_prepend_moves_it() {
+    let mut pane = ChartPane::flow(1, BarSpec::Tick(1), "TESTUSDT".to_owned());
+    pane.ingest_backfill(&(5..10).map(print_at).collect::<Vec<_>>());
+    let before = pane.pagination_revision();
+    pane.ingest_live_trade(&print_at(10));
+    assert_eq!(pane.pagination_revision(), before, "appended");
+    pane.prepend_history(&(0..5).map(print_at).collect::<Vec<_>>());
+    assert_ne!(pane.pagination_revision(), before, "rewritten");
 }

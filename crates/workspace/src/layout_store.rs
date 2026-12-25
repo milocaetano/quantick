@@ -3,9 +3,12 @@ use crate::{
     layout_commit::{LayoutCommitPolicy, LayoutSave},
     layout_document::{LayoutBook, LayoutId},
     market_settings_store::MarketSettingsStore,
+    pending_write::{PendingWrite, WriteAnswer},
     session::LayoutSession,
 };
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 /// The layout book, and the one rule that decides when it reaches disk.
@@ -21,6 +24,7 @@ pub struct LayoutStore {
     /// Where the layouts persist. Handed in, never resolved here.
     path: PathBuf,
     policy: LayoutCommitPolicy,
+    write: PendingWrite<LayoutBook>,
     /// What stays with a market whichever layout shows it.
     market: MarketSettingsStore,
     /// Bumped with every change the book owes the file: a cheap signal that
@@ -41,6 +45,7 @@ impl LayoutStore {
             session: LayoutSession::new(book),
             path,
             policy: LayoutCommitPolicy::new(blocked),
+            write: PendingWrite::default(),
             market,
             revision: 0,
         }
@@ -115,10 +120,15 @@ impl LayoutStore {
     pub fn revision(&self) -> u64 {
         self.revision
     }
-    /// After a desk is read: drop every pane's own copy that no pane holds and
-    /// no restored tab names, and owe the file the change.
-    pub fn prune_private(&mut self, named: impl IntoIterator<Item = LayoutId>, now: Instant) {
-        if self.session.prune_private(named) {
+    /// After a desk is read: [`LayoutSession::prune_private`], owing the file
+    /// the change.
+    pub fn prune_private(
+        &mut self,
+        named: impl IntoIterator<Item = LayoutId>,
+        awaited: BTreeSet<LayoutId>,
+        now: Instant,
+    ) {
+        if self.session.prune_private(named, awaited) {
             self.mark_changed(now);
         }
     }
@@ -159,6 +169,49 @@ impl LayoutStore {
         if self.persistence_document() == self.saved {
             let _ = self.policy.take_flush();
         }
+    }
+
+    /// `written` is on its way to the disk, handed over at `now`. Until it
+    /// ends the file counts as holding what it held before.
+    pub fn begin_write(&mut self, written: Receiver<WriteAnswer<LayoutBook>>, now: Instant) {
+        self.write.begin(written, now);
+    }
+
+    /// Whether a write of this file is still under way.
+    #[must_use]
+    pub fn is_writing(&self) -> bool {
+        self.write.is_under_way()
+    }
+
+    /// Take in a write that ended: saved, or owed again from `now`.
+    pub fn poll_write(&mut self, now: Instant) {
+        match self.write.poll() {
+            Some(Some(written)) => self.note_saved(written),
+            Some(None) => self.note_write_failed(now),
+            None => {}
+        }
+    }
+
+    /// Wait for the write under way, if any: whoever writes or reads the file
+    /// next does it after this.
+    pub fn finish_write(&mut self) {
+        match self.write.finish() {
+            Some((Some(written), _)) => self.note_saved(written),
+            Some((None, since)) => self.policy.owe_since(since),
+            None => {}
+        }
+    }
+
+    /// Take in the writes of either file that ended.
+    pub fn poll_writes(&mut self, now: Instant) {
+        self.poll_write(now);
+        self.market.poll_write(now);
+    }
+
+    /// Wait for the writes of both files.
+    pub fn finish_writes(&mut self) {
+        self.finish_write();
+        self.market.finish_write();
     }
 
     #[must_use]

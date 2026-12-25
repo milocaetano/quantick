@@ -1,9 +1,9 @@
 use super::*;
-use crate::OhlcvSlice;
+use quantick_sources::ohlcv::OhlcvSlice;
 
 fn fetch(before_ms: Option<i64>) -> FeedCommand {
     FeedCommand::FetchOhlcv {
-        interval_ms: crate::OHLCV_DAILY_INTERVAL_MS,
+        interval_ms: quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS,
         span_ms: 60_000,
         slice_ms: Some(10_000),
         before_ms,
@@ -44,7 +44,7 @@ fn a_free_fetch_slot_starts_the_fetch_and_a_busy_one_refuses() {
     assert_eq!(
         plan_command(Some(fetch(Some(5))), Slot::Free, Slot::Free),
         CommandPlan::StartOhlcv {
-            interval_ms: crate::OHLCV_DAILY_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS,
             span_ms: 60_000,
             slice_ms: Some(10_000),
             before_ms: Some(5),
@@ -53,7 +53,7 @@ fn a_free_fetch_slot_starts_the_fetch_and_a_busy_one_refuses() {
     assert_eq!(
         plan_command(Some(fetch(None)), Slot::Free, Slot::Busy),
         CommandPlan::RefuseOhlcv {
-            interval_ms: crate::OHLCV_DAILY_INTERVAL_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS,
             span_ms: 60_000,
             before_ms: None,
         }
@@ -120,7 +120,9 @@ fn history_paging_passes_through_and_replay_transport_is_ignored() {
     );
     assert_eq!(
         plan_command(
-            Some(FeedCommand::Replay(crate::ReplayControl::Pause)),
+            Some(FeedCommand::Replay(
+                quantick_replay::clock::ReplayControl::Pause
+            )),
             Slot::Free,
             Slot::Free
         ),

@@ -139,6 +139,7 @@ def environment(args, out):
     env = {k: v for k, v in os.environ.items() if not k.startswith("QUANTICK_")}
     env.update({key: str(out / "store" / name) for key, name in STORES.items()})
     env.update(
+        QUANTICK_DATA_DIR=str(out / "store"),
         QUANTICK_UI_STATE=str(out / "store" / "ui-state.toml"),
         QUANTICK_CONFIG=str(out / "config" / "feeds.toml"),
         QUANTICK_INSTRUMENTS=str(out / "config" / "instruments.toml"),

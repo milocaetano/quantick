@@ -192,6 +192,83 @@ fn a_saved_set_longer_than_the_declared_one_binds_what_fits() {
     assert_eq!(bound.kept, 3);
 }
 
+/// A script edit that swaps, adds, removes and retypes inputs: each value
+/// stays with its input's name, never with its place.
+#[test]
+fn a_value_saved_under_a_name_follows_it_through_an_edited_declaration() {
+    let saved_as = specs();
+    let factor = |name: &str| InputSpec::Float {
+        name: name.into(),
+        title: name.into(),
+        default: 1.5,
+        min: None,
+        max: None,
+        step: None,
+        options: Vec::new(),
+    };
+    let edited = vec![
+        InputSpec::Bool {
+            name: "added".into(),
+            title: "Added since".into(),
+            default: false,
+        },
+        factor("new"),
+        // The name of an integer until now.
+        factor(saved_as[0].name()),
+        factor("factor"),
+    ];
+    let saved = [
+        InputValue::Int(50),
+        InputValue::Float(2.5),
+        InputValue::Bool(true),
+    ];
+    let bound = bind_by_name(&saved_as, &saved.map(Some), &edited);
+    assert_eq!(
+        bound.values,
+        [
+            InputValue::Bool(true),
+            InputValue::Float(1.5),
+            InputValue::Float(1.5),
+            InputValue::Float(2.5),
+        ]
+    );
+    assert_eq!(bound.kept, 2, "the retyped and the new input take defaults");
+    assert!(bind_by_name(&saved_as, &[], &[]).values.is_empty());
+}
+
+/// An edit carried to a version with other inputs changes only the inputs both
+/// declare as the same type; the rest keep the values that version runs.
+#[test]
+fn an_edit_carried_by_name_leaves_other_inputs_as_they_run() {
+    let int = |name: &str| InputSpec::Int {
+        name: name.into(),
+        title: name.into(),
+        default: 1,
+        min: None,
+        max: None,
+        step: None,
+        options: Vec::new(),
+    };
+    let flag = InputSpec::Bool {
+        name: "retyped".into(),
+        title: "retyped".into(),
+        default: false,
+    };
+    let from = [int("length"), int("retyped"), int("gone")];
+    let to = [int("added"), flag, int("length"), int("late")];
+    let edit = [7, 8, 9].map(InputValue::Int);
+    let runs = [InputValue::Int(1200), InputValue::Bool(true)].map(Some);
+    assert_eq!(
+        carry_by_name(&from, &edit, &to, &runs),
+        [
+            InputValue::Int(1200),
+            InputValue::Bool(true),
+            InputValue::Int(7),
+            InputValue::Int(1),
+        ]
+    );
+}
+
 #[test]
 fn defaults_seed_matching_values() {
     let spec = InputSpec::Int {

@@ -26,9 +26,9 @@ fn profile_app() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().flow_pane.series.state.bars().len(), 200);
     let mut h = pinned_harness(app, TEST_WINDOW);
-    let tool = crate::drawings::DRAWING_TOOLS
+    let tool = quantick_drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
         .unwrap();
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
     pane.drawings.place(tool, ChartPoint::at(80.0, 110.0));
@@ -36,7 +36,7 @@ fn profile_app() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     let payload = pane.drawings.items_mut()[0]
         .payload
         .as_any_mut()
-        .downcast_mut::<crate::drawings::FrvpPayload>()
+        .downcast_mut::<quantick_drawings::FrvpPayload>()
         .unwrap();
     payload.width_frac = 0.8;
     payload.show_poc = false;
@@ -90,13 +90,13 @@ fn profile_handle(app: &QuantickApp, index: usize) -> egui::Pos2 {
         .iter()
         .map(|point| target(app, point.bar, point.price))
         .collect();
-    let drawing_context = crate::drawings::DrawContext {
+    let drawing_context = quantick_drawings::DrawContext {
         appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
         payload: drawing.payload.as_ref(),
         anchors: &drawing.points,
         scale: &scale,
         px_per_bar: pane.model.viewport.px_per_bar(),
-        unit: crate::drawings::ValueUnit::Price,
+        unit: quantick_drawings::ValueUnit::Price,
         primary_band: true,
         style: drawing.style,
         selected: true,
@@ -145,7 +145,7 @@ fn precise_profile_painted_row_moves_and_visible_handle_resizes() {
     let payload = h.state().active_tab().flow_pane.drawings.items()[0]
         .payload
         .as_any()
-        .downcast_ref::<crate::drawings::FrvpPayload>()
+        .downcast_ref::<quantick_drawings::FrvpPayload>()
         .unwrap();
     let group = crate::chart::to_f64(
         payload
@@ -254,18 +254,15 @@ fn a_secondary_drag_through_a_profile_gap_measures_without_panning_or_moving_it(
     let start = target(h.state(), 100.0, 106.0);
     let end = target(h.state(), 140.0, 104.0);
     let reference = target(h.state(), 120.0, 106.0);
-    let secondary = |position: egui::Pos2, pressed: bool| egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
     step_with(
         &mut h,
         [
-            vec![egui::Event::PointerMoved(start), secondary(start, true)],
+            vec![
+                egui::Event::PointerMoved(start),
+                secondary_button(start, true),
+            ],
             vec![egui::Event::PointerMoved(end)],
-            vec![egui::Event::PointerMoved(end), secondary(end, false)],
+            vec![egui::Event::PointerMoved(end), secondary_button(end, false)],
         ],
     );
 

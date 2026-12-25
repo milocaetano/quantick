@@ -2,11 +2,9 @@
 //! Commands are transient. In particular, scripted indicators are excluded from
 //! the persisted layout and layer changes precede the saved-layer snapshot.
 use crate::remove_chart::Intent as ChartMenu;
-use quantick_control_handlers::wire::{
-    launch_calls::{self, LaunchCall},
-    launch_values as values,
+use quantick_control_wire::{
+    command::Invoke, launch_calls, launch_values as values, layers, orderflow_settings, workspace,
 };
-use quantick_control_handlers::{desk, layout};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
 use quantick_paper::report::{
@@ -36,7 +34,7 @@ pub enum Op {
     Starve(i64),
     Native(&'static str),
     CollapseLegend,
-    Call(LaunchCall),
+    Call(Invoke),
     PaneLayouts(String),
     RenameLayout,
     DeleteLayout,
@@ -332,13 +330,12 @@ impl Scenario<'_> {
     pub fn after_replay(&self, desk: &mut impl Desk) {
         if let Some(name) = self.var("QUANTICK_DOCK_TAB") {
             let id = name.trim();
-            if let Some(section) = PanelSection::ALL.into_iter().find(|at| at.id() == id) {
+            if id == "flow" {
                 let (tab, _) = desk.flow_address();
-                if let Some(call) =
-                    quantick_control_handlers::orderflow_settings::launch_open(tab, section)
-                {
-                    desk.apply(Op::Call(call));
-                }
+                desk.apply(Op::Call(orderflow_settings::toggle_by_hand(tab, false)));
+            } else if let Some(section) = PanelSection::ALL.into_iter().find(|at| at.id() == id) {
+                let (tab, _) = desk.flow_address();
+                desk.apply(Op::Call(orderflow_settings::open_section(tab, section)));
             } else if let Some(tab) = DockTab::ALL.into_iter().find(|at| at.id() == id) {
                 desk.apply(Op::Dock(tab));
             } else {
@@ -451,12 +448,12 @@ impl Scenario<'_> {
         self.when_one(
             desk,
             "QUANTICK_PANE_COLLAPSED",
-            layout::COLLAPSE_CAPABILITY_ID,
+            workspace::COLLAPSE_CAPABILITY_ID,
         );
         self.when_one(
             desk,
             "QUANTICK_FLOW_PANE_COLLAPSED",
-            layout::FLOW_COLLAPSE_CAPABILITY_ID,
+            workspace::FLOW_COLLAPSE_CAPABILITY_ID,
         );
         let upper = self.var("QUANTICK_CONTEXT_UPPER_COLLAPSED");
         let lower = self.var("QUANTICK_CONTEXT_LOWER_COLLAPSED");
@@ -468,7 +465,7 @@ impl Scenario<'_> {
         self.when_one(
             desk,
             "QUANTICK_WORKSPACE_SAVE",
-            desk::DESK_SAVE_CAPABILITY_ID,
+            workspace::DESK_SAVE_CAPABILITY_ID,
         );
         if let Some((slot, row)) = self
             .var("QUANTICK_PANE_MENU")
@@ -498,9 +495,8 @@ impl Scenario<'_> {
 /// One switch on the active tab's flow pane, through the layer call.
 fn flow_layer(desk: &mut impl Desk, layer: ChartLayer, visible: bool) {
     let (tab, pane) = desk.flow_address();
-    if let Some(call) = launch_calls::layer(layer, visible, tab, pane) {
-        desk.apply(Op::Call(call));
-    }
+    let call = layers::layer_call((tab, pane), layer, visible);
+    desk.apply(Op::Call(call));
 }
 
 quantick_operability::declare_hooks![

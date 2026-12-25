@@ -1,19 +1,25 @@
 //! The drawing rail's OHLC magnet, shared by the rail button and automation,
 //! and each drawing's own, shared by its context bar and automation.
 
+use crate::command::CommandId;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec, TRANSIENT};
 use schemars::JsonSchema;
 
 use crate::analysis::DRAWINGS_SCOPE_ID;
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::ControlError;
 use quantick_control::registry::IdempotencyPolicy::Optional;
-use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
 use serde::{Deserialize, Serialize};
 
 pub const DRAWING_MAGNET_CAPABILITY_ID: &str = "annotate.magnet.set";
+
+/// `annotate.magnet.set` by name, with the input it decodes.
+pub const RAIL_MAGNET_COMMAND: CommandId<DrawingMagnetInput> =
+    CommandId::new(DRAWING_MAGNET_CAPABILITY_ID);
 
 pub const DRAWING_MAGNET_EVENT_KIND: &str = "annotate.magnet.changed";
 
@@ -179,3 +185,16 @@ pub const READBACKS: &[Readback] = &[
         &[EVERY_OPTIONAL_TEST],
     ).replays_stateful(),
 ];
+
+/// The drawing rail's magnet switch, implemented by the tool rail's state.
+pub trait RailMagnetPort {
+    /// Turn the rail magnet on or off; answers whether it moved.
+    fn switch_rail_magnet(&mut self, on: bool) -> bool;
+}
+
+/// A rail lent as it is converts to the port the handlers take.
+impl<'a, T: RailMagnetPort + 'a> From<T> for Box<dyn RailMagnetPort + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
+}

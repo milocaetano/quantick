@@ -32,7 +32,7 @@ fn bookmark(name: &str) -> NamedArrangement {
     }
 }
 
-fn on_disk(files: &WorkspaceFiles) -> ui_state::Workspace {
+fn on_disk(files: &WorkspaceFiles) -> quantick_workspace::workspace_document::Workspace {
     ui_state::load(files.ui_state_path())
 }
 
@@ -108,6 +108,20 @@ fn a_reset_keeps_the_bookmarks_and_names_them() {
         files.session().saved(),
         "a file of standing choices is still there"
     );
+}
+
+/// The Open-recent list alone keeps the file through a Reset: it is a
+/// standing choice, not part of the layout being reset.
+#[test]
+fn a_reset_keeps_the_open_recent_list() {
+    let (_dir, mut files) = desk("desk-reset-recent");
+    let recent = vec!["D:/desk/scalp.qws.toml".to_owned()];
+    (files.session_mut()).adopt(false, Vec::new(), Vec::new(), recent.clone());
+    assert!(files.commit(DeskWrite::Save("test"), &on_screen()).written);
+    assert!(files.commit(DeskWrite::Forget, &on_screen()).written);
+    let file = on_disk(&files);
+    assert_eq!(file.recent_workspaces, recent);
+    assert!(file.tabs.is_empty(), "and the layout really was reset");
 }
 
 /// With nothing standing, Reset removes the file; the day before alone is

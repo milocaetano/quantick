@@ -1,6 +1,6 @@
 //! Scalar bubble dressing shared by painters and headless style consumers.
 
-use super::{BubbleStyle, INV_PHI, theme::finite_unit};
+use super::{BubbleStyle, theme::finite_unit};
 
 pub mod flow;
 mod perimeter;
@@ -8,20 +8,9 @@ pub use perimeter::inner_perimeter_quads;
 mod sector;
 pub use sector::SectorGeometry;
 
-/// Interior alpha of a hollow bubble, as a fraction of the configured fill
-/// alpha: enough tint to keep the area readable, light enough that the ring
-/// is what the eye catches.
+/// Interior alpha of an oversized opening region, as a fraction of its fill
+/// alpha: enough tint to keep the area readable.
 pub const HOLLOW_FILL_ALPHA: f32 = 0.22;
-
-/// Ring thickness of a hollow bubble as a fraction of its radius, and the
-/// pixel range it is held to.
-const HOLLOW_RING_SCALE: f32 = 0.42;
-const HOLLOW_MIN_RING_PX: f32 = 1.2;
-const HOLLOW_MAX_RING_PX: f32 = 3.0;
-
-pub fn hollow_ring_width(radius: f32) -> f32 {
-    (radius * HOLLOW_RING_SCALE).clamp(HOLLOW_MIN_RING_PX, HOLLOW_MAX_RING_PX)
-}
 
 /// Width of the dark separator hair drawn just outside a bubble's rim, as a
 /// fraction of the radius, and the pixel range it is held to. It keeps buy
@@ -53,10 +42,6 @@ pub fn lit_halo_width(radius: f32) -> f32 {
 /// look's outline width: flat bubbles on white have no shading to edge them.
 pub const FLAT_RIM_PX: f32 = 1.25;
 
-/// Pixels added beyond `front_length_scale × radius`, so the consumption mark
-/// on even the smallest bubble is long enough to read as a mark.
-pub const FRONT_END_PADDING_PX: f32 = 6.0;
-
 /// How far the halo opens up at full print size, as a fraction of
 /// `halo_strength`.
 const HALO_SIZE_BOOST: f32 = 0.5;
@@ -64,17 +49,6 @@ const HALO_SIZE_BOOST: f32 = 0.5;
 /// Rim alpha relative to the fill; a hair below opaque so the rim reads as the
 /// bubble's edge, not a separate ring.
 pub const RIM_ALPHA: f32 = 0.96;
-
-/// Impact-ring alpha every consuming print gets, before the matched share.
-pub const IMPACT_RING_BASE_ALPHA: f32 = 0.75;
-
-/// Share of the impact ring's alpha that tracks how much of the print actually
-/// matched resting liquidity, so a full sweep rings brighter than a nibble.
-const IMPACT_RING_MATCH_ALPHA: f32 = 0.25;
-
-/// Matched-fraction floor for the consumption marks: a barely matched print
-/// still ate something, so it still leaves a visible mark.
-const MIN_MATCH_STRENGTH: f32 = 0.25;
 
 /// Fraction of the radius the sphere's lit core is offset toward the upper
 /// left. One fixed light direction, so the gradient reads as volume, not data.
@@ -96,33 +70,10 @@ pub fn sphere_segments(radius: f32) -> usize {
         .clamp(SPHERE_MIN_SEGMENTS, SPHERE_MAX_SEGMENTS)
 }
 
-/// Half-length, in pixels, of the vertical consumption front on a bubble of
-/// this radius.
-pub fn front_half_length(radius: f32, bubbles: &BubbleStyle) -> f32 {
-    radius * bubbles.front_length_scale + FRONT_END_PADDING_PX
-}
-
 /// Halo alpha for a print of this normalized size.
 pub fn halo_alpha(size: f32, bubbles: &BubbleStyle) -> f32 {
     (bubbles.halo_strength * (1.0 + HALO_SIZE_BOOST * finite_unit(size))).min(1.0)
 }
-
-/// Impact-ring alpha for a print that matched this fraction of resting
-/// liquidity.
-pub fn impact_ring_alpha(matched_fraction: f32) -> f32 {
-    IMPACT_RING_BASE_ALPHA
-        + finite_unit(matched_fraction).max(MIN_MATCH_STRENGTH) * IMPACT_RING_MATCH_ALPHA
-}
-
-/// Half-height of the trail behind a bubble of this radius: `1/φ` of the
-/// radius, so the trail stays strictly smaller than its bubble, held to a
-/// pixel range.
-pub fn trail_half_height(radius: f32) -> f32 {
-    (radius * INV_PHI).clamp(TRAIL_MIN_HALF_HEIGHT_PX, TRAIL_MAX_HALF_HEIGHT_PX)
-}
-
-const TRAIL_MIN_HALF_HEIGHT_PX: f32 = 1.5;
-const TRAIL_MAX_HALF_HEIGHT_PX: f32 = 9.0;
 
 #[cfg(test)]
 #[path = "dressing_inline_tests.rs"]

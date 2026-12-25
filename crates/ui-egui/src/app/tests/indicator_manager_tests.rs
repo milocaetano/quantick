@@ -1,8 +1,9 @@
 use super::*;
 use crate::app::tests::update_indicator_settings;
 use crate::app::tests::{click_at, pane_point, settle_indicators, split_harness};
-use crate::app::{QuantickApp, TabSlot};
+use crate::app::{GatewayPort as _, QuantickApp};
 use crate::toolbar::ToolbarAction;
+use quantick_chart::indicator_registry::TabSlot;
 use quantick_indicators::InputValue;
 use quantick_ui_model::indicator_settings::Intent;
 
@@ -12,7 +13,7 @@ fn dialog_app() -> QuantickApp {
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
     settle_indicators(app);
     let target = TabSlot {
-        workspace: crate::app::WORKSPACE_ID,
+        workspace: quantick_shell_runtime::workspace_runtime::WORKSPACE_ID,
         pane: app.active_tab().pane(PaneSide::Time(0)).id,
         tab: app.runtime.tabs.active_id(),
         side: PaneSide::Time(0),
@@ -97,5 +98,24 @@ fn preview_and_discard_keep_the_original_target_and_committed_values() {
     assert_eq!(
         app.active_tab().flow_pane.indicators.all()[0].input_values,
         other
+    );
+
+    // Apply is the commit the preview was not: the layout keeps it.
+    app.indicator_wiring().apply_indicator_legend_action(
+        target.tab,
+        target.side,
+        crate::indicator_legend::LegendAction::OpenSettings(target.slot),
+    );
+    update_indicator_settings(
+        &mut app,
+        Intent::EditInput {
+            index: 0,
+            value: InputValue::Int(37),
+        },
+    );
+    update_indicator_settings(&mut app, Intent::Apply);
+    assert_eq!(
+        crate::app::tests::pane_set(&app, target.side)[0].inputs[0],
+        quantick_stores::indicator_state::SavedInput::Int(37)
     );
 }

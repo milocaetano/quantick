@@ -17,6 +17,7 @@
 //! exists to catch, and every environment that builds this workspace can run a
 //! Python script — CI's ubuntu image ships one, and the bridge itself is
 //! unusable without one.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::process::Command;

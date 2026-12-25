@@ -5,6 +5,7 @@ use serde_json::json;
 
 #[test]
 fn the_picker_answers_and_is_journaled() {
+    let set = crate::call::handler::<Set, FakeWindow, FakeAccess>();
     let mut window = FakeWindow::new(Vec::new());
     let mut access = FakeAccess::with_budget(0);
     let input = json!({ "operation": { "action": "open" }, "offset": 4 });
@@ -18,6 +19,7 @@ fn the_picker_answers_and_is_journaled() {
 
 #[test]
 fn a_refused_request_keeps_the_old_sitting_across_a_focus_change() {
+    let set = crate::call::handler::<Set, FakeWindow, FakeAccess>();
     let mut window = FakeWindow::new(Vec::new());
     window.indicators.picker.open((1, 5));
     let mut access = FakeAccess::with_budget(0);

@@ -16,6 +16,7 @@
 //!    reshaping bars.
 //! 3. **Differential**: streaming the file through a real TCP session produces
 //!    byte-identical trades to feeding the pure mapper directly.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::time::Duration;
 

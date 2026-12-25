@@ -1,6 +1,6 @@
 use super::*;
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
-use quantick_control_handlers::wire::alerts::DrawingSelector;
+use quantick_control_wire::alerts::DrawingSelector;
 
 fn legacy(app: &mut QuantickApp) -> DrawingSelector {
     run_frame(app, &egui::Context::default());
@@ -37,12 +37,15 @@ fn alert_target_binding_bridge() {
     assert_eq!(selector.drawing_id, other_selector.drawing_id);
     let other_target = app
         .workspace_calls()
+        .owners()
         .alert_resolve_target(other_selector)
         .unwrap();
     let target = app.layout_adapter().resolve_alert_target(selector).unwrap();
     assert_ne!(target, other_target);
     assert_eq!(
-        app.workspace_calls().alert_resolve_target(selector),
+        app.workspace_calls()
+            .owners()
+            .alert_resolve_target(selector),
         Ok(target.clone())
     );
     let path = app.layout_adapter().store.market().path().to_owned();
@@ -122,7 +125,7 @@ fn alert_target_binding_offers_every_straight_line() {
             .durable_identity
             .clone()
             .unwrap_or_else(|| panic!("{tool}: click promoted the target"));
-        let choices = super::super::alerts_runtime::context(
+        let choices = quantick_shell_runtime::alerts_host::context(
             app.active_tab(),
             pane,
             app.runtime.tabs.active_id(),

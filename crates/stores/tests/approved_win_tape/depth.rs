@@ -42,7 +42,7 @@ use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookLevel, DepthEvent, ImageOutcome, SnapshotDiffer};
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, heat_fill_parts};
 use quantick_orderflow::engine::VisibleOrderflow;
-use quantick_orderflow::projection::TapeHorizontalGeometry;
+use quantick_orderflow::projection::{MarketTransform, TapeHorizontalGeometry};
 use quantick_orderflow::{HeatmapConfig, LiquidityEvidence};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
@@ -148,6 +148,8 @@ pub(super) struct Canvas<'a> {
     pub(super) lane_width: f32,
     pub(super) viewport: &'a Viewport,
     pub(super) total_bars: usize,
+    /// The `(low, high)` price axis painted this frame.
+    pub(super) price_range: (f64, f64),
 }
 
 /// Writes the tape's depth at the frames the replay asks for.
@@ -240,6 +242,7 @@ struct Layout<'a> {
     lane_width_px: f32,
     lane_only: bool,
     tape_geometry: Option<TapeHorizontalGeometry>,
+    transform: MarketTransform,
 }
 
 impl Layout<'_> {
@@ -336,7 +339,8 @@ impl Layout<'_> {
     }
 
     fn y(self, normalized: f64) -> f32 {
-        let unit = finite_unit(normalized) as f32;
+        let unit = finite_unit(normalized);
+        let unit = self.transform.y(unit) as f32;
         self.chart.top + unit * self.chart.height()
     }
 
@@ -423,6 +427,8 @@ fn paint(frame: &VisibleOrderflow, config: &HeatmapConfig, canvas: &Canvas<'_>) 
         lane_width_px,
         lane_only: false,
         tape_geometry: TapeHorizontalGeometry::from_style(&style, lane_width_px, chart.height()),
+        // `ProjectedLayout::on_frame`: the frame's rows on the axis painted now.
+        transform: MarketTransform::IDENTITY.onto_axis(&frame.projection, canvas.price_range),
     };
     let Some(divider) = layout.lane_left_x() else {
         out.push_str("no tape\n");
@@ -439,7 +445,6 @@ fn paint(frame: &VisibleOrderflow, config: &HeatmapConfig, canvas: &Canvas<'_>) 
     );
     assert!(
         !style.live_lane.forward_book_preview
-            && projection.current_book.is_none()
             && projection.cells.iter().all(|cell| !cell.current_book),
         "the approved WIN tape previews no current book"
     );
@@ -503,7 +508,8 @@ fn paint(frame: &VisibleOrderflow, config: &HeatmapConfig, canvas: &Canvas<'_>) 
         }
         let (x, top, bottom) =
             layout.event_band(event.x, event.y0, event.y1, style.min_cell_height);
-        if x < chart.left - 1.0 || x > chart.right + 1.0 {
+        if x < chart.left - 1.0 || x > chart.right + 1.0 || bottom < chart.top || top > chart.bottom
+        {
             continue;
         }
         fronts.push(format!(

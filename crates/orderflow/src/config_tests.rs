@@ -81,10 +81,6 @@ fn defaults_are_off_and_bounded() {
         config.live_lane.scaled_radii(&config.bubbles),
         (config.bubbles.min_radius, config.bubbles.max_radius)
     );
-    assert!(
-        !config.bubbles.hollow_small_buys,
-        "a small print keeps its fill; side is carried by luminance and the nudge"
-    );
     assert_eq!(config.bubbles.opacity, DEFAULT_BUBBLE_OPACITY);
     assert_eq!(config.bubbles.max_radius, DEFAULT_BUBBLE_MAX_RADIUS);
     // Every visual layer defaults to on: gaining per-layer switches must
@@ -105,7 +101,6 @@ fn defaults_are_off_and_bounded() {
         DEFAULT_LIQUIDITY_CORRELATION_MS
     );
     assert!(config.show_legend);
-    assert!(config.show_status_badge);
     assert_eq!(config.palette, theme::PaletteChoice::Inherited);
     assert_eq!(config.max_visible_cells, 12_000);
     assert_eq!(config.max_aggression_primitives, 700);
@@ -183,7 +178,7 @@ fn sanitizes_invalid_values_without_enabling_the_feature() {
     assert_eq!(config.max_aggressions, 1);
     assert_eq!(config.max_visible_cells, 1);
     assert_eq!(config.max_aggression_primitives, 1);
-    assert_eq!(config.intensity_mode, IntensityMode::VisibleP99);
+    assert_eq!(config.intensity_mode, IntensityMode::BookScale);
 }
 
 /// The two panes are switched apart, and neither switch may starve the
@@ -490,14 +485,4 @@ fn each_visual_reset_keeps_the_other_layer_and_the_panes_mode() {
     assert_eq!(l2.bubble_cluster_ms, edited.bubble_cluster_ms);
     assert_eq!(l2.volume_dots, edited.volume_dots);
     assert_eq!(l2.live_lane, edited.live_lane);
-
-    let mut bubbles = edited.clone();
-    bubbles.reset_bubble_visuals();
-    let defaults = HeatmapConfig::default();
-    assert_eq!(bubbles.bubble_cluster_ms, defaults.bubble_cluster_ms);
-    assert_eq!(bubbles.volume_dots, defaults.volume_dots);
-    assert_eq!(bubbles.live_lane.show_marks, defaults.live_lane.show_marks);
-    assert!(bubbles.live_lane.tape_only, "the pane's mode stays");
-    assert_eq!(bubbles.opacity, edited.opacity, "the depth map stays");
-    assert_eq!(bubbles.show_legend, edited.show_legend);
 }

@@ -32,7 +32,7 @@
 use std::fmt::Write as _;
 use std::str::FromStr as _;
 
-use quantick_engine::civil::{civil_from_days, days_from_civil};
+use quantick_engine::civil::{CivilDate, DAY_MS, civil_from_days, days_from_civil};
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
@@ -664,12 +664,14 @@ pub(crate) fn parse_date(text: &str, line_no: usize) -> Result<i64, FormatError>
         return Err(err());
     }
     let year: i64 = text[0..4].parse().map_err(|_| err())?;
-    let month: u32 = text[5..7].parse().map_err(|_| err())?;
-    let day: u32 = text[8..10].parse().map_err(|_| err())?;
-    if !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month) {
+    let month: i64 = text[5..7].parse().map_err(|_| err())?;
+    let day: i64 = text[8..10].parse().map_err(|_| err())?;
+    let date = CivilDate::from_ymd(year, month, day);
+    // An impossible date normalises to another one, so it does not read back.
+    if date.ymd() != (year, month, day) {
         return Err(err());
     }
-    Ok(days_from_civil(year, i64::from(month), i64::from(day)) * 86_400_000)
+    Ok(date.day_number() * DAY_MS)
 }
 
 /// Milliseconds since midnight of a `HH:MM:SS[.mmm]` time.
@@ -755,23 +757,6 @@ fn parse_side(text: &str, line_no: usize) -> Result<Side, FormatError> {
         format!("Side `{text}` is not B or S")
     };
     Err(FormatError::at(line_no, FormatErrorKind::Side, detail))
-}
-
-/// How many days `month` of `year` has, leap years included; 0 for a month
-/// that does not exist.
-#[must_use]
-pub fn days_in_month(year: i64, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap(year) => 29,
-        2 => 28,
-        _ => 0,
-    }
-}
-
-fn is_leap(year: i64) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
 /// A wall-clock reading: what a `Date`/`Time` pair says, with no timezone of its

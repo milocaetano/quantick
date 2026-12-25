@@ -1,15 +1,11 @@
 //! Golden test for dollar bars, including exact-notional and boundary checks.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use quantick_engine::test_support::dec;
 use quantick_engine::{DollarBarBuilder, fixture, golden};
-use rust_decimal::Decimal;
-use std::str::FromStr as _;
 
 const TRADES: &str = include_str!("fixtures/dollar_trades.csv");
 const EXPECTED: &str = include_str!("fixtures/dollar_t500_expected.csv");
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
 
 #[test]
 fn dollar_bars_match_golden() {

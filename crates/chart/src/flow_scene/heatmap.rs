@@ -8,23 +8,39 @@
 use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextRun};
 use quantick_appearance::{FontRole, Token};
-use quantick_orderflow::HeatmapProjection;
+use quantick_orderbook::BookSide;
 use quantick_orderflow::config::painting::GAP_HOVER_PX;
 use quantick_orderflow::config::theme::{
     OrderflowRenderStyle, Palette, heat_fill_parts, quantize_heat,
 };
-use quantick_orderflow::projection::{GapMarks, drawn_gaps};
+use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, book_age_caption};
+use quantick_orderflow::{HeatmapCell, HeatmapProjection};
 
+use super::strip_glide::StripGlide;
 use super::{dashed_vertical, layer, rgba, stroke};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 
 /// The lane depth caption's offset from the lane's left edge and chart top.
-const DEPTH_CAPTION_OFFSET: [f32; 2] = [8.0, 30.0];
+pub(super) const DEPTH_CAPTION_OFFSET: [f32; 2] = [8.0, 30.0];
 /// The small print the depth caption and the gap labels share.
 const SMALL_PRINT_FONT_PX: f32 = 10.0;
 /// Dashes of a gap's boundary: length, then the space between.
-const GAP_DASH_PX: [f32; 2] = [4.0, 5.0];
+pub(super) const GAP_DASH_PX: [f32; 2] = [4.0, 5.0];
+/// The shortest lane row, in logical px, that spares a seam: like-coloured
+/// neighbouring levels then read one by one instead of merging into a block.
+const LEVEL_SEAM_MIN_PX: f32 = 4.0;
+/// The canvas line left under each such row.
+const LEVEL_SEAM_PX: f32 = 1.0;
+
+/// The share of the rows read, inward from an edge, whose bands say where a
+/// book was recorded for the prices past it ([`fill_unread`]).
+const OUTER_ROWS: f32 = 0.25;
+/// The least height, and the widest seam between two bars, that count there.
+const MIN_UNREAD_PX: f32 = 0.5;
+
+/// A band's intensity and its alpha.
+type Heat = (f32, f32);
 
 /// What the depth layers read of a frame: the projection, where it lands and
 /// how it is dressed.
@@ -33,8 +49,13 @@ pub struct FlowFrame<'a> {
     pub projection: &'a HeatmapProjection,
     pub layout: ProjectedLayout<'a>,
     pub style: &'a OrderflowRenderStyle,
-    /// The frame's verdict on its current book.
-    pub current_book_live: bool,
+    /// The market's clock while the pane's tape follows it, never held with
+    /// the tape's window, which the book's age is read against; `None` says
+    /// nothing of its age.
+    pub now_ms: Option<i64>,
+    /// The colours the strip's rows had last frame, which they glide from;
+    /// `None` paints this frame's colours as they are.
+    pub strip: Option<&'a StripGlide>,
 }
 
 /// The depth's palette as the scene paints it.
@@ -47,13 +68,10 @@ pub fn palette_of(style: &OrderflowRenderStyle) -> Palette<PremultipliedRgba> {
 /// a gap answers with its reason.
 #[must_use]
 pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Option<SceneLayer> {
-    let style = frame.style.sanitized();
+    let style = frame.style.sanitized().painting(frame.projection);
     let palette = palette_of(&style);
     let layout = frame.layout;
-    let previews = quantick_orderflow::projection::forward_book_preview(
-        &style.live_lane,
-        frame.current_book_live,
-    );
+    let previews = style.live_lane.forward_book_preview;
     // Each pane answers for its own canvas, and a run that crosses the divider
     // is cut at it rather than dropped.
     let clip = layout.layer_clip(style.depth_layer, style.lane_depth_layer)?;
@@ -62,73 +80,261 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     if !mesh.0.is_empty() {
         prims.push(ScenePrim::Quads(mesh));
     }
-    if style.lane_depth_layer
-        && let Some(caption) = quantick_orderflow::projection::depth_caption(
-            &frame.projection.cells,
-            style.depth_layer
-                && previews
-                && layout.current_book_preview_rect(0.0, 1.0).is_positive(),
-        )
+    let previewed =
+        style.depth_layer && previews && layout.current_book_preview_rect(0.0, 1.0).is_positive();
+    let caption = (style.lane_depth_layer)
+        .then(|| quantick_orderflow::projection::depth_caption(&frame.projection.cells, previewed))
+        .flatten();
+    // A book kept on screen through a long silence says how old it is,
+    // wherever it is drawn: the strip, the tape, the space past the candles.
+    let aged = book_age_caption(frame.projection.current_book, frame.now_ms);
+    let said = match (caption, aged) {
+        (Some(caption), Some(aged)) => Some(format!("{caption}\n{aged}")),
+        (Some(caption), None) => Some(caption.to_owned()),
+        (None, aged) => aged,
+    };
+    if let Some(said) = said
         && let Some(left) = layout.lane_left_x()
     {
         let at = [
             left + DEPTH_CAPTION_OFFSET[0],
             layout.chart_rect.top + DEPTH_CAPTION_OFFSET[1],
         ];
-        text_with_shadow(&mut prims, at, Align::TopLeft, caption, palette.muted_text);
+        text_with_shadow(&mut prims, at, Align::TopLeft, &said, palette.muted_text);
     }
     gaps(&mut prims, frame, &style, pointer);
     Some(layer(clip, prims))
 }
 
+/// The coverage gaps alone, for bars whose bands another layer paints.
+#[must_use]
+pub(super) fn gap_layer(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Option<SceneLayer> {
+    let mut prims = vec![];
+    gaps(&mut prims, frame, &frame.style.sanitized(), pointer);
+    (!prims.is_empty()).then(|| layer(frame.layout.history_rect(), prims))
+}
+
+/// The bands alone of a book fading out: its caption and gaps are the
+/// replacing book's.
+#[must_use]
+pub(super) fn fading_bands(frame: FlowFrame<'_>) -> Option<SceneLayer> {
+    let style = frame.style.sanitized().painting(frame.projection);
+    let clip = (frame.layout).layer_clip(style.depth_layer, style.lane_depth_layer)?;
+    let mesh = heat_mesh(frame, &style);
+    (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
+}
+
+/// The canvas over each stretch a read just added, thinning with `weight`:
+/// its bands come up from as faint as the ones carried there
+/// ([`CARRIED_BOOK_ALPHA`]) and never flash brighter than they settle.
+#[must_use]
+pub(super) fn arriving_veil(frame: FlowFrame<'_>, weight: f32) -> Option<SceneLayer> {
+    let (style, layout) = (frame.style, frame.layout);
+    let clip = layout.layer_clip(style.depth_layer, style.lane_depth_layer)?;
+    let [red, green, blue, _] = style.canvas_background;
+    let veil = rgba([red, green, blue], (1.0 - CARRIED_BOOK_ALPHA) * weight);
+    let mut mesh = Quads::default();
+    for cell in frame.projection.cells.iter() {
+        let rect = layout.heat_cell_rect(cell, 1.0, false);
+        mesh.gradient_rect([rect.left, rect.top, rect.right, rect.bottom], veil, veil);
+    }
+    (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
+}
+
 /// One mesh of every cell's fill, its glow and the current book's preview.
 fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
     let layout = frame.layout;
-    let previews = quantick_orderflow::projection::forward_book_preview(
-        &style.live_lane,
-        frame.current_book_live,
-    );
-    let cells = &frame.projection.cells;
+    let previews = style.live_lane.forward_book_preview;
     let mut mesh = Quads::default();
-    mesh.0.reserve(cells.len().saturating_mul(2));
-    for cell in cells.iter() {
-        let rect = layout.heat_cell_rect(cell, style.min_cell_height, frame.current_book_live);
-        let in_lane = rect.is_positive();
-        if !in_lane && !cell.current_book {
-            continue;
+    mesh.0
+        .reserve(frame.projection.heat_cell_count().saturating_mul(2));
+    // Only a zoom-out asks where the frame's own bands begin.
+    let read_from = layout.transform.opens_before().then(|| {
+        (frame.projection.cells.iter())
+            .filter_map(|cell| cell.lead_span)
+            .fold(0.0, |from: f64, span| from.min(span.0))
+    });
+    // A glide paints the strip's rows itself, after the bands.
+    let glide = frame.strip.filter(|_| previews && style.depth_layer);
+    if let (None, Some(unpainted)) = (glide, frame.strip) {
+        unpainted.rest();
+    }
+    let mut rows = vec![];
+    for cell in frame.projection.heat_cells() {
+        let cell = cell.as_ref();
+        push_heat_cell(
+            &mut mesh,
+            cell,
+            layout,
+            style,
+            (previews && glide.is_none(), true),
+        );
+        if glide.is_some()
+            && quantick_orderflow::projection::current_book_preview(cell, previews)
+            && let Some((rgb, alpha)) =
+                heat_fill_parts(style, cell.side, cell.intensity, cell.alpha)
+        {
+            let row = (matches!(cell.side, BookSide::Ask), cell.y0.to_bits());
+            rows.push((row, ((cell.y0, cell.y1), rgba(rgb, alpha))));
         }
-        let Some((rgb, alpha)) = heat_fill_parts(style, cell.side, cell.intensity, cell.alpha)
-        else {
-            continue;
-        };
-        let fill = rgba(rgb, alpha);
-        let solid = |mesh: &mut Quads, rect: FlowRect, color| {
-            mesh.gradient_rect(corners(rect), color, color);
-        };
-        if in_lane && style.edge_glow > 0.0 {
-            let spread = 0.55 + quantize_heat(style.heat_position(cell.intensity)) * 0.85;
-            let glow_rect = FlowRect {
-                left: rect.left,
-                top: rect.top - spread,
-                right: rect.right,
-                bottom: rect.bottom + spread,
-            }
-            .intersect(union(layout.span_pane(cell.x0, cell.x1), rect));
-            solid(&mut mesh, glow_rect, rgba(rgb, alpha * style.edge_glow));
+        if let Some(read_from) = read_from
+            && let Some(strip) = layout.transform.before_opening(cell, read_from)
+        {
+            // Placed on the clock painted now; its rows still move.
+            let placed = layout.with_transform(layout.transform.price_only());
+            push_heat_cell(&mut mesh, &strip, placed, style, (false, false));
         }
-        // Solid fill (no horizontal gradient), so a short run is a clean block
-        // rather than a bright-headed streak.
-        if in_lane {
-            solid(&mut mesh, rect, fill);
-        }
-        if quantick_orderflow::projection::current_book_preview(cell, previews) {
-            let preview = layout.current_book_preview_rect(cell.y0, cell.y1);
-            if preview.is_positive() && style.depth_layer {
-                solid(&mut mesh, preview, fill);
+    }
+    if let Some(glide) = glide {
+        let read_on = (
+            frame.projection.effective_grouping,
+            frame.projection.price_window,
+        );
+        for ((y0, y1), fill) in glide.step(read_on, rows) {
+            let preview = layout.current_book_preview_rect(y0, y1);
+            if preview.is_positive() {
+                mesh.gradient_rect(corners(preview), fill, fill);
             }
         }
     }
+    let on = read_layout(layout);
+    let booked = frame.projection.heat_cells().flat_map(|cell| {
+        let heat = (cell.intensity, cell.alpha);
+        let strip = read_from
+            .and_then(|from| on.transform.before_opening(&cell, from))
+            .map(|strip| {
+                let placed = on.with_transform(on.transform.price_only());
+                (placed.heat_cell_rect(&strip, 0.0, false), heat)
+            });
+        let ahead = style.depth_layer
+            && quantick_orderflow::projection::current_book_preview(&cell, previews);
+        let ahead = ahead.then(|| (on.current_book_preview_rect(cell.y0, cell.y1), heat));
+        let own = on.heat_cell_rect(&cell, 0.0, true);
+        [Some((own, heat)), strip, ahead].into_iter().flatten()
+    });
+    fill_unread(&mut mesh, layout, style, booked);
     mesh
+}
+
+/// Over the prices on screen past the rows `layout` maps, one flat shade: the
+/// mean of the bands in the outer rows, as faint as any stand-in. The read is
+/// on its way, and what it lands on is never black beside heat. It claims no
+/// level, and stands only over the times whose outer rows show a book was
+/// recorded. `booked` are the frame's bands, each where [`read_layout`] puts
+/// it: there none of the rows is cut away.
+pub(super) fn fill_unread(
+    mesh: &mut Quads,
+    layout: ProjectedLayout<'_>,
+    style: &OrderflowRenderStyle,
+    booked: impl Iterator<Item = (FlowRect, Heat)>,
+) {
+    let chart = layout.chart_rect;
+    let unread = [(0.0, BookSide::Ask), (1.0, BookSide::Bid)].map(|(edge, side)| {
+        let (read, far) = (layout.y_unclamped(edge), layout.y_unclamped(1.0 - edge));
+        let (top, bottom) = if read < far {
+            (chart.top, read.min(chart.bottom))
+        } else {
+            (read.max(chart.top), chart.bottom)
+        };
+        (edge, side, top, bottom)
+    });
+    if (unread.iter()).all(|(_, _, top, bottom)| bottom - top < MIN_UNREAD_PX) {
+        return;
+    }
+    let mut booked: Vec<_> = booked.filter(|(rect, _)| rect.is_positive()).collect();
+    booked.sort_by(|a, b| a.0.left.total_cmp(&b.0.left));
+    let on = read_layout(layout);
+    for (edge, side, top, bottom) in unread {
+        if bottom - top < MIN_UNREAD_PX {
+            continue;
+        }
+        let (read, far) = (on.y_unclamped(edge), on.y_unclamped(1.0 - edge));
+        let reach = read + (far - read) * OUTER_ROWS;
+        let (outer_top, outer_bottom) = (read.min(reach), read.max(reach));
+        let mut runs: Vec<(f32, f32)> = vec![];
+        let (mut bands, mut mean) = (0.0, (0.0, 0.0));
+        for (rect, (intensity, alpha)) in &booked {
+            if rect.top >= outer_bottom || rect.bottom <= outer_top {
+                continue;
+            }
+            bands += 1.0;
+            mean.0 += (intensity - mean.0) / bands;
+            mean.1 += (alpha - mean.1) / bands;
+            match runs.last_mut() {
+                Some(run) if rect.left <= run.1 + MIN_UNREAD_PX => run.1 = run.1.max(rect.right),
+                _ => runs.push((rect.left, rect.right)),
+            }
+        }
+        let shade = heat_fill_parts(style, side, mean.0, mean.1 * CARRIED_BOOK_ALPHA);
+        let Some((rgb, alpha)) = shade else {
+            continue;
+        };
+        let fill = rgba(rgb, alpha);
+        for (left, right) in runs {
+            mesh.gradient_rect([left, top, right, bottom], fill, fill);
+        }
+    }
+}
+
+/// `layout` with its rows on the axis they were read for, their times as painted.
+pub(super) fn read_layout(layout: ProjectedLayout<'_>) -> ProjectedLayout<'_> {
+    layout.with_transform(layout.transform.time_only())
+}
+
+/// One heat band's fill, its glow and the current book's preview onto
+/// `mesh`, where `layout` places it; `(previews, to_edge)` are the frame's
+/// preview switch and whether its current rows run to the tape's edge.
+pub(super) fn push_heat_cell(
+    mesh: &mut Quads,
+    cell: &HeatmapCell,
+    layout: ProjectedLayout<'_>,
+    style: &OrderflowRenderStyle,
+    (previews, to_edge): (bool, bool),
+) {
+    let rect = layout.heat_cell_rect(cell, style.min_cell_height, to_edge);
+    let in_lane = rect.is_positive();
+    if !in_lane && !cell.current_book {
+        return;
+    }
+    let Some((rgb, alpha)) = heat_fill_parts(style, cell.side, cell.intensity, cell.alpha) else {
+        return;
+    };
+    let fill = rgba(rgb, alpha);
+    let solid = |mesh: &mut Quads, rect: FlowRect, color| {
+        mesh.gradient_rect(corners(rect), color, color);
+    };
+    let seamed = in_lane.then(|| level_seam(rect)).flatten();
+    if in_lane && seamed.is_none() && style.edge_glow > 0.0 {
+        let spread = 0.55 + quantize_heat(style.heat_position(cell.intensity)) * 0.85;
+        let glow_rect = FlowRect {
+            left: rect.left,
+            top: rect.top - spread,
+            right: rect.right,
+            bottom: rect.bottom + spread,
+        }
+        .intersect(union(layout.span_pane(cell.x0, cell.x1), rect));
+        solid(mesh, glow_rect, rgba(rgb, alpha * style.edge_glow));
+    }
+    // Solid fill (no horizontal gradient), so a short run is a clean block
+    // rather than a bright-headed streak.
+    if in_lane {
+        solid(mesh, seamed.unwrap_or(rect), fill);
+    }
+    if quantick_orderflow::projection::current_book_preview(cell, previews) {
+        let preview = layout.current_book_preview_rect(cell.y0, cell.y1);
+        if preview.is_positive() && style.depth_layer {
+            solid(mesh, preview, fill);
+        }
+    }
+}
+
+/// A row tall enough to stand as its own price level, less the seam it
+/// leaves to the canvas below it; `None` for a shorter row, painted whole.
+fn level_seam(rect: FlowRect) -> Option<FlowRect> {
+    (rect.height() >= LEVEL_SEAM_MIN_PX).then_some(FlowRect {
+        bottom: rect.bottom - LEVEL_SEAM_PX,
+        ..rect
+    })
 }
 
 /// The coverage gaps: a fill, a dashed boundary each side, and the reason
@@ -141,7 +347,9 @@ fn gaps(
 ) {
     let layout = frame.layout;
     let palette = palette_of(style);
-    for gap in drawn_gaps(frame.projection, frame.current_book_live) {
+    let gaps = frame.projection.gaps.iter().map(std::borrow::Cow::Borrowed);
+    let shifted = gaps.filter_map(|gap| layout.transform.gap(gap));
+    for gap in shifted {
         // Same two questions the reductions answer, and for the same reason: a
         // coverage gap explains a hole in the *book*, so it belongs to the pane
         // that draws one, and `show_gaps` reached only the legend until now.
@@ -205,7 +413,7 @@ pub fn gap_marks(rect: FlowRect, pane: FlowRect, leading: bool) -> GapMarks {
 }
 
 /// `text` as small print at `at`, over a one-pixel shadow.
-fn text_with_shadow(
+pub(super) fn text_with_shadow(
     prims: &mut Vec<ScenePrim>,
     [x, y]: [f32; 2],
     align: Align,

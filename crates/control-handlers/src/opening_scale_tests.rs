@@ -1,4 +1,6 @@
 use super::*;
+use quantick_control_host::authority::spec_descriptor;
+use serde_json::Value;
 use serde_json::json;
 
 #[derive(Default)]
@@ -28,7 +30,10 @@ impl OpeningScalePort for Pane {
 fn call(pane: &mut Pane, target: &str, ignore: bool) -> Result<Value, ControlError> {
     let input = json!({"tab_id": "1", "pane_id": "0", "target": target,
         "ignore_opening_burst_in_scale": ignore});
-    answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
+    crate::call::answer(&apply_pane(
+        pane,
+        serde_json::from_value(input).map_err(crate::invalid)?,
+    )?)
 }
 
 /// The candle target is refused before anything is kept unless tick FLOW
@@ -61,7 +66,8 @@ fn no_target_means_the_tape_and_the_answer_echoes_the_preference() {
     let set = |pane: &mut Pane, ignore: bool| {
         let input = json!({"tab_id": "1", "pane_id": "0",
             "ignore_opening_burst_in_scale": ignore});
-        answer(pane, serde_json::from_value(input).unwrap()).unwrap()
+        crate::call::answer(&apply_pane(pane, serde_json::from_value(input).unwrap()).unwrap())
+            .unwrap()
     };
     let on = set(&mut pane, true);
     assert_eq!(

@@ -7,15 +7,13 @@
 //! what a toolbar looks like.
 
 use eframe::egui;
-use quantick_control_handlers::market_palette;
-use quantick_control_handlers::window_act::WindowOwner as _;
 use quantick_paper::route::RoutePress;
-use quantick_session::paper::TradeCommand;
+use quantick_shell_runtime::deal_recording::show_as_trades;
+use quantick_shell_runtime::hand_calls::{self, Hand as _};
+use quantick_shell_runtime::indicator_ops::toolbar_act;
 
-use crate::app::indicator_manager::IndicatorEdit;
-use crate::indicator_worker::SlotId;
 use crate::toolbar::{self, ToolbarAction};
-use quantick_session::tab::layout;
+use quantick_control_handlers::deal_recording::by_hand as recording_by_hand;
 
 use crate::app::{GatewayPort, QuantickApp};
 
@@ -23,8 +21,8 @@ use crate::app::{GatewayPort, QuantickApp};
 // The history button retries those retained pages through its ordinary action.
 fn toolbar_caps(
     tab: &crate::shell::Tab,
-    config: &crate::config::AppConfig,
-) -> crate::config::FeedCapabilities {
+    config: &quantick_stores::config::AppConfig,
+) -> quantick_stores::config::FeedCapabilities {
     let mut caps = tab.capabilities(config);
     caps.history_paging |= tab.panes().any(|(pane, _)| pane.history_failed());
     caps
@@ -74,7 +72,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
         egui::Popup::open_id(ctx, popup);
     }
     #[cfg(any(feature = "scenario-harness", test))]
-    super::discipline_window::harness(app.workspace_calls().bound(), ctx);
+    super::discipline_window::harness(app, ctx);
     let scope = app.runtime.tabs.windows().presented().0;
     app.surfaces
         .retain_slot_scopes(quantick_ui_model::Slot::Toolbar, |scope| {
@@ -149,82 +147,58 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
 }
 
 impl QuantickApp {
-    /// One trade, sent to the active tab's desk as every surface sends it.
-    pub(in crate::app) fn trade(&mut self, command: TradeCommand) {
-        self.active_tab_mut().paper.send(command);
-    }
-
-    /// One toolbar side effect: a workspace command, a trade or a window act
-    /// runs as the menu and the control call run it.
+    /// One toolbar side effect, run as the menu and the control call run it.
     pub(in crate::app) fn apply_toolbar_action(&mut self, action: ToolbarAction) {
-        if let Some(command) = action.workspace_command() {
-            return self.workspace_calls().apply_workspace_command(command);
-        }
-        if let Some(command) = action.trade_command() {
-            return self.trade(command);
-        }
-        if let Some(act) = action.window_act() {
-            _ = self.workspace_calls().bound().act(act);
+        if let Some(call) = action.invoke() {
+            let answer = self.as_window().invoke(call);
+            // The desk toasts a refused trade itself.
+            if action.toasts_refusal() {
+                _ = hand_calls::toast_refusal(self.as_window(), answer);
+            }
             return;
         }
         match action {
-            ToolbarAction::LoadHistory(reach) => self.tabs_mut().press_active_history(reach),
-            ToolbarAction::CancelHistory => _ = self.active_tab_mut().cancel_history(),
-            ToolbarAction::SwitchMarket => {
-                _ = market_palette::show(self as &mut super::super::ControlWindow, "", true);
-            }
-            ToolbarAction::DealRecording(action) => {
-                self.workspace_calls().bound().apply_deal_recording(action);
-            }
-            ToolbarAction::LoadOlderCandles => self.tabs_mut().load_older_candles(),
-            ToolbarAction::SetLayout(preset) => _ = layout::pick(self.active_tab_mut(), preset),
+            ToolbarAction::DealRecording(_) | ToolbarAction::ShowAsTrades => rec_act(self, action),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);
                 self.runtime.route(&self.config).press(RoutePress::OpenList);
             }
             // Every indicator command lands on the focused pane (§11), which
-            // is the flow pane whenever the canvas is not split.
-            // Adding an indicator by hand is the plainest possible request to
-            // see one, so it opens a folded legend rather than letting the new
-            // row land inside the puck — the trader would get one more dot and
-            // no way to tell the add from a no-op. Not the auto-collapse the
-            // design ruled out: that rule protects against hiding what nobody
-            // asked to hide, and unfolding hides nothing. It lives on this
-            // path, the trader's own, and not in `ChartPane::add_indicator`,
-            // which the workspace restore and the harness hooks also travel —
-            // there it would erase the fold on every launch.
-            ToolbarAction::AddNative(id) => {
-                self.focused_pane_mut().legend_collapsed = false;
-                let target = (
-                    self.runtime.tabs.active_id(),
-                    self.active_tab().focused_side(),
-                );
-                let tabs = &mut self.runtime.tabs;
-                let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(target.1);
-                let registry = &mut self.runtime.indicators.registry;
-                let attached = registry.attach_native(pane, target, id);
-                self.indicator_wiring()
-                    .apply_indicator_edit(IndicatorEdit::Attached(attached));
-            }
-            ToolbarAction::ToggleIndicatorHidden(slot) => {
-                let mut wiring = self.indicator_wiring();
-                let target = wiring.runtime.target_slot(SlotId(slot));
-                wiring.apply_indicator_legend_action(
-                    target.tab,
-                    target.side,
-                    crate::indicator_legend::LegendAction::ToggleHidden(target.slot),
-                );
-            }
-            ToolbarAction::RemoveIndicator(slot) => {
-                let mut wiring = self.indicator_wiring();
-                let target = wiring.runtime.target_slot(SlotId(slot));
-                wiring.apply_indicator_edit(IndicatorEdit::Remove(target));
-            }
-            ToolbarAction::AddScriptIndicator(index) => {
-                self.indicator_wiring().add_library_script_at(index);
-            }
+            // is the flow pane whenever the canvas is not split. A hand add
+            // unfolds a folded legend, so the row does not land inside the
+            // puck. Here, not in the call the agent travels nor in
+            // `ChartPane::add_indicator`, where every restore would unfold it.
+            ToolbarAction::AddNative(_)
+            | ToolbarAction::ToggleIndicatorHidden(_)
+            | ToolbarAction::RemoveIndicator(_)
+            | ToolbarAction::AddScriptIndicator(_) => match toolbar_act(&mut self.runtime, &action)
+            {
+                Some(Ok(call)) => {
+                    let window = self.as_window();
+                    let answer = window.invoke(call);
+                    let landed = hand_calls::toast_refusal(window, answer).is_some();
+                    if landed && matches!(action, ToolbarAction::AddNative(_)) {
+                        self.focused_pane_mut().legend_collapsed = false;
+                    }
+                }
+                Some(Err(edit)) => self.indicator_wiring().apply_indicator_edit(edit),
+                None => {}
+            },
             // Ran above, or a menu toggle the toolbar's draw carries out.
             _ => {}
         }
+    }
+}
+
+/// The REC popover's press: Start, Stop and Show as trades run their call; a
+/// day and the folder stay on the owner.
+fn rec_act(app: &mut QuantickApp, action: ToolbarAction) {
+    let act = match action {
+        ToolbarAction::DealRecording(act) => recording_by_hand(app.runtime.tabs.active_id(), act),
+        _ => Ok(show_as_trades(&app.runtime.tabs)),
+    };
+    match act {
+        Ok(call) => hand_calls::run_all(app.as_window(), [call]),
+        Err(action) => app.runtime.active_tab_mut().apply_deal_recording(action),
     }
 }

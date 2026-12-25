@@ -1,6 +1,7 @@
 //! The complete, validated starting point of a new workspace.
 use super::{WorkspaceBook, WorkspaceRefusal};
 use crate::canvas::{CanvasState, presets::timeframes_with};
+use crate::invariant::Invariant;
 use crate::workspace_colour::WorkspaceColour;
 use crate::workspace_recipe::{DeclaredLayout, PaneRecipe, WorkspaceRecipe};
 
@@ -72,7 +73,7 @@ impl WorkspaceBook {
                 .or_default()
                 .insert(old.workspace, old.copy);
         }
-        let copy = self.recipe(&name).expect("created above").clone();
+        let copy = self.recipe(&name).invariant("created above").clone();
         self.tabs.insert(tab, super::TabWorkspace::on(&name, copy));
         self.unsynced.remove(&tab);
         Ok(super::CreateOutcome {

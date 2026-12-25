@@ -1,10 +1,14 @@
 //! Which tab a call names: the one port every tab-scoped family shares.
 
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::{
+    annotation::PaneSideDto,
+    envelope::{ActorContext, ActorKind},
     error::ControlError,
-    wire::{ActorKind, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::journal::NewEvent;
+use std::time::Duration;
 
 /// The window's tabs as a call addresses them: by stable id, by position,
 /// and the one the trader is looking at.
@@ -98,4 +102,18 @@ pub trait JournalAccess {
     /// rerun reproduces its authorship instead of stamping everything as the
     /// automation replaying it.
     fn recorded_actor(&self) -> Option<(ActorKind, &str)>;
+    /// Whether `actor` may interrupt the trader once more, or how long until
+    /// it may. An access with no budget never refuses.
+    fn allow_notification(&mut self, _actor: &ActorContext) -> Result<(), Duration> {
+        Ok(())
+    }
+}
+
+/// The wire's word for `side`.
+#[must_use]
+pub fn pane_side_dto(side: PaneSide) -> PaneSideDto {
+    match side {
+        PaneSide::Flow => PaneSideDto::Flow,
+        PaneSide::Time(_) => PaneSideDto::Time,
+    }
 }

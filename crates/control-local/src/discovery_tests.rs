@@ -188,3 +188,22 @@ fn system_probe_rejects_a_reused_process_id() {
     stale.process_started_at_unix_ms = 1;
     assert!(!system_process_is_live(&stale));
 }
+
+#[test]
+fn system_probe_accepts_the_running_process() {
+    let mut running = descriptor(42, 1);
+    running.process_started_at_unix_ms = i64::MAX;
+    assert!(system_process_is_live(&running));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_effective_user_owns_what_this_process_creates() {
+    use std::os::unix::fs::MetadataExt as _;
+    let directory = scratch("effective-uid");
+    assert_eq!(
+        fs::metadata(directory.path()).unwrap().uid(),
+        effective_uid()
+    );
+    fs::remove_dir_all(directory.path()).unwrap();
+}

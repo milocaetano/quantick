@@ -2,6 +2,7 @@ use super::*;
 use crate::loading::LoadingTracker;
 
 const FEED: &str = "Binance";
+const LOST: &str = "book lost · if it stays, open this market in a new tab";
 
 struct Run {
     tracker: ConnectionTracker,
@@ -956,7 +957,7 @@ fn offline_with_bars_goes_to_the_status_bar() {
         Some(StatusWord {
             word: "offline",
             pulses: false,
-            age: Some("0:42".to_owned()),
+            age: Some("00:42".to_owned()),
             reconnect: true,
         })
     );
@@ -1053,9 +1054,10 @@ fn the_book_maps_every_capture_status() {
         (
             CaptureStatus::Disconnected { error_class: "x" },
             Book::Lost,
-            "book lost",
+            LOST,
         ),
-        (CaptureStatus::Error, Book::Lost, "book lost"),
+        (CaptureStatus::Error, Book::Lost, LOST),
+        (CaptureStatus::WorkerDown, Book::Lost, LOST),
     ] {
         assert_eq!(Book::of(&status), book);
         assert_eq!(book_dot(book).hover, word);
@@ -1085,7 +1087,7 @@ fn the_chip_comes_up_for_a_stream_that_is_not_well_and_off_alone_does_not_raise_
     run.step(0);
     run.step(BLIP_MS);
     let dots = run.tracker.chip().expect("up");
-    assert_eq!(dots[1].hover, "book lost");
+    assert_eq!(dots[1].hover, LOST);
     assert_eq!(dots[1].look, DotLook::Faint);
 }
 
@@ -1223,7 +1225,7 @@ fn durations_read_as_said() {
     assert_eq!(spoken_ago(42_000), "42 s");
     assert_eq!(spoken_ago(180_000), "3 min");
     assert_eq!(spoken_ago(3 * 3_600_000), "3 h");
-    assert_eq!(clock_age(42_000), "0:42");
-    assert_eq!(clock_age(3_729_000), "1:02:09");
-    assert_eq!(clock_age(-5), "0:00");
+    assert_eq!(quantick_engine::civil::fmt_duration(42_000), "00:42");
+    assert_eq!(quantick_engine::civil::fmt_duration(3_729_000), "1:02:09");
+    assert_eq!(quantick_engine::civil::fmt_duration(-5), "00:00");
 }

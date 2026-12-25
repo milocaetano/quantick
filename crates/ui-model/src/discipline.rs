@@ -7,6 +7,8 @@
 //! [`LockReport`], the same read `trade.lock.read` answers. The app paints
 //! these values and maps a [`Tone`] to its palette; it decides nothing.
 
+use quantick_engine::civil::fmt_duration;
+use quantick_engine::display::display_decimal;
 use quantick_paper::PaperAccount;
 use quantick_paper::route::RouteTone;
 use quantick_paper::trading_lock::{
@@ -36,6 +38,11 @@ pub const FOOTER: &str = "Changes apply now while you are flat and before the da
 /// The routes the lock judges; the window shows them, and no switch turns
 /// one off.
 pub const ROUTES_NOTE: &str = "The lock judges SIM, DEMO and REAL alike.";
+/// The trader's own lock, on the day card and in the Discipline window.
+pub const LOCK_NOW: &str = "Lock now";
+/// What it does, on hover.
+pub const LOCK_NOW_HOVER: &str = "No more entries on this chart's route and asset until the next \
+     session; closes still go. It cannot be undone today.";
 /// The two modes, in the window's words.
 pub const MODES: [(LockMode, &str); 2] = [
     (LockMode::Refuse, "refuse the order"),
@@ -78,7 +85,7 @@ impl Tone {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Signal {
     pub tone: Tone,
-    /// `DAY`, `PAUSE 2:41`, `LOCKED`, or `WARNING` when a warn-mode rule stands.
+    /// `DAY`, `PAUSE 02:41`, `LOCKED`, or `WARNING` when a warn-mode rule stands.
     pub label: String,
     /// How much of the day's loss limit is used, `0..=1`; `None` while that
     /// rule is off or a rule already stands.
@@ -134,33 +141,38 @@ pub struct DayView {
 }
 
 impl DayView {
-    /// The day on the route `account` trades, by the lock it answers to;
-    /// `None` without a lock or while every rule is off.
+    /// The day on the route and asset `account` trades, by the lock it
+    /// answers to; `None` without a lock or while every rule is off.
     #[must_use]
     pub fn of_account(account: &PaperAccount) -> Option<Self> {
         let lock = account.trading_lock()?;
-        Self::of(&lock.report(), account.route_kind().id())
+        let at = account.lock_at();
+        Self::of(&lock.report(), at.route.id(), at.asset)
     }
 
-    /// The day on `route` (`sim`, `demo`, `real`); `None` hides the signal:
-    /// every rule is off today and for the next session.
+    /// The day on `route` (`sim`, `demo`, `real`) and `asset` (empty for the
+    /// route's own row); `None` hides the signal: every rule is off today
+    /// and for the next session, and the trader did not lock it.
     #[must_use]
-    pub fn of(report: &LockReport, route: &str) -> Option<Self> {
+    pub fn of(report: &LockReport, route: &str, asset: &str) -> Option<Self> {
+        let view = (report.routes.iter()).find(|view| {
+            view.route == route && view.asset.as_deref().unwrap_or_default() == asset
+        })?;
         let next_on = report.next_rules.as_ref().is_some_and(LockRules::any_on);
-        if !report.rules.any_on() && !next_on {
+        if !report.rules.any_on() && !next_on && !view.manual {
             return None;
         }
-        let view = report.routes.iter().find(|view| view.route == route)?;
+        let rules = report.rules.for_asset(asset);
         Some(Self {
-            signal: signal(&report.rules, view),
-            card: card(report, view),
+            signal: signal(rules, view),
+            card: card(report, rules, view),
         })
     }
 }
 
 fn signal(rules: &LockRules, view: &RouteLockView) -> Signal {
     let loss = &rules.daily_loss;
-    let limit = loss.enabled.then(|| fmt(loss.limit_points));
+    let limit = loss.enabled.then(|| display_decimal(loss.limit_points));
     let used = number(&view.loss_points);
     let share = limit
         .as_deref()
@@ -169,6 +181,8 @@ fn signal(rules: &LockRules, view: &RouteLockView) -> Signal {
     // that rule.
     let (tone, label) = match (view.rule, view.pause_left_ms) {
         (Some(LockRule::Pause), Some(left)) => (Tone::Pause, format!("PAUSE {}", clock(left))),
+        // The trader's own lock refuses in warn mode too.
+        (Some(LockRule::Manual), _) => (Tone::Locked, "LOCKED".to_owned()),
         (Some(_), _) if rules.mode == LockMode::Warn => (Tone::Locked, "WARNING".to_owned()),
         (Some(_), _) => (Tone::Locked, "LOCKED".to_owned()),
         (None, _) if share.is_some_and(|share| share >= NEAR_SHARE) => {
@@ -196,8 +210,7 @@ fn signal(rules: &LockRules, view: &RouteLockView) -> Signal {
     }
 }
 
-fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
-    let rules = &report.rules;
+fn card(report: &LockReport, rules: &LockRules, view: &RouteLockView) -> DayCard {
     let off = || ("off".to_owned(), "this rule is off today".to_owned());
     let refused = match rules.mode {
         LockMode::Refuse => "refused",
@@ -210,7 +223,7 @@ fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
             format!(
                 "{} of -{} pts",
                 minus(&view.loss_points),
-                fmt(loss.limit_points)
+                display_decimal(loss.limit_points)
             ),
             format!(
                 "{left} pts left before the day locks - counted as {}",
@@ -236,7 +249,7 @@ fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
         (
             format!(
                 "required, at most {} pts per contract",
-                fmt(stop.max_points_per_contract)
+                display_decimal(stop.max_points_per_contract)
             ),
             format!("an entry without one is {refused}"),
         )
@@ -268,7 +281,7 @@ fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
         LockMode::Warn => ("warn only", "a breach lets the order go and says so"),
     };
     DayCard {
-        route: view.route.to_uppercase(),
+        route: label(view),
         rows: vec![
             row(
                 "Result",
@@ -303,6 +316,15 @@ fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
     }
 }
 
+/// `REAL WIN`, or `SIM` for a route's own row.
+fn label(view: &RouteLockView) -> String {
+    let route = view.route.to_uppercase();
+    match &view.asset {
+        Some(asset) => format!("{route} {asset}"),
+        None => route,
+    }
+}
+
 /// `SIM  day -340 - locked`.
 fn route_line(view: &RouteLockView) -> String {
     let state = match (view.rule, view.pause_left_ms) {
@@ -312,7 +334,7 @@ fn route_line(view: &RouteLockView) -> String {
     };
     format!(
         "{}  day {}{state}",
-        view.route.to_uppercase(),
+        label(view),
         signed(&view.result_points)
     )
 }
@@ -327,10 +349,9 @@ pub const fn basis(basis: LossBasis) -> &'static str {
     }
 }
 
-/// `m:ss`, rounded up so the last second still shows `0:01`.
+/// What is left of a lock, rounded up so the last second still shows `00:01`.
 fn clock(left_ms: i64) -> String {
-    let seconds = (left_ms + 999) / 1000;
-    format!("{}:{:02}", seconds / 60, seconds % 60)
+    fmt_duration(left_ms + 999)
 }
 
 /// A loss as the trader reads it: `-340`, and `0` for none.
@@ -353,8 +374,4 @@ fn signed(points: &str) -> String {
 
 fn number(points: &str) -> f64 {
     points.parse().unwrap_or(0.0)
-}
-
-fn fmt(value: rust_decimal::Decimal) -> String {
-    quantick_paper::format::fmt_decimal(value)
 }

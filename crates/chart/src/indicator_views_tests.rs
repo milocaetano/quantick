@@ -97,7 +97,7 @@ const RED: Rgba8 = Rgba8::opaque(255, 0, 0);
 const BLUE: Rgba8 = Rgba8::opaque(0, 0, 255);
 
 /// A paint-only indicator: no plots at all, which is exactly the shape
-/// `force_bar.pine` has and the shape a row count derived from `columns`
+/// `force_bar.js` has and the shape a row count derived from `columns`
 /// would get wrong.
 fn paint_only(views: &mut IndicatorViews, rows: usize) -> SlotId {
     let slot = views.allocate_slot("script.force_bar");
@@ -166,7 +166,6 @@ fn the_forming_bar_outranks_every_committed_bar_in_its_slot() {
     views.apply(IndicatorEvent::Preview {
         slot,
         frame: Some(PreviewFrame {
-            candles: Vec::new(),
             paint: Some(BLUE),
             ..PreviewFrame::new(Vec::new())
         }),
@@ -196,7 +195,6 @@ fn a_hidden_indicator_paints_nothing() {
     views.apply(IndicatorEvent::Preview {
         slot,
         frame: Some(PreviewFrame {
-            candles: Vec::new(),
             paint: Some(RED),
             ..PreviewFrame::new(Vec::new())
         }),
@@ -484,17 +482,17 @@ fn an_ordinal_is_the_lowest_one_no_live_view_of_the_kind_holds() {
     assert_eq!(ordinal(&views, second), 1, "the survivor keeps its key");
     let readded = add(&mut views, "native.cvd");
     assert_eq!(ordinal(&views, readded), 0, "the re-added pane comes home");
-    let other = add(&mut views, "script.zigzag.pine");
+    let other = add(&mut views, "script.zigzag.js");
     assert_eq!(ordinal(&views, other), 0, "each kind counts its own");
 }
 
 #[test]
 fn an_unloaded_script_takes_a_titled_error_slot_of_its_script_kind() {
     let mut views = IndicatorViews::new();
-    let slot = views.show_unloaded_script("zigzag.pine", "zigzag".into(), "gone".into());
+    let slot = views.show_unloaded_script("zigzag.js", "zigzag".into(), "gone".into());
     let view = views.all().iter().find(|view| view.slot == slot);
     let view = view.expect("the failed add still takes its slot");
-    assert_eq!(&*view.kind, "script.zigzag.pine");
+    assert_eq!(&*view.kind, "script.zigzag.js");
     assert_eq!(view.descriptor.title, "zigzag");
     assert_eq!(
         view.error.as_ref().map(|error| error.message.as_str()),
@@ -503,32 +501,17 @@ fn an_unloaded_script_takes_a_titled_error_slot_of_its_script_kind() {
 }
 
 #[test]
-fn a_fired_alert_queues_under_its_indicator_until_drained() {
+fn the_pane_reads_a_kind_only_while_a_slot_that_names_it_stays() {
     let mut views = IndicatorViews::new();
-    let slot = views.allocate_slot("native.test");
-    views.apply(rebuilt(slot, descriptor(true, 1), vec![vec![1.0]]));
-    let fired = |slot| IndicatorEvent::AlertFired {
+    let slot = views.allocate_slot("test.indicator");
+    views.apply(rebuilt(slot, descriptor(true, 1), vec![vec![]]));
+    assert!(!views.reads("prints"), "nothing said yet");
+    views.apply(IndicatorEvent::Reads {
         slot,
-        tag: 3,
-        bar_close_ms: 7,
-        title: "Bull flip".to_owned(),
-        message: "up".to_owned(),
-    };
-    views.apply(fired(slot));
-    views.apply(fired(SlotId(99)));
-    let alarms: Vec<_> = views.drain_alarms().collect();
-    assert_eq!(
-        alarms,
-        vec![quantick_indicators::ScriptAlarm {
-            tag: 3,
-            indicator: "test".to_owned(),
-            bar_close_ms: 7,
-            alert: quantick_indicators::FiredAlert {
-                title: "Bull flip".to_owned(),
-                message: "up".to_owned(),
-            },
-        }],
-        "a slot the chart no longer shows raises nothing"
-    );
-    assert_eq!(views.drain_alarms().count(), 0, "drained once");
+        kinds: vec!["prints"],
+    });
+    assert!(views.reads("prints"));
+    assert!(!views.reads("footprint"));
+    views.remove(slot);
+    assert!(!views.reads("prints"), "a removed slot reads nothing");
 }

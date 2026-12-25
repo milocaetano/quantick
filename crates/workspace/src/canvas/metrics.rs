@@ -1,25 +1,11 @@
-//! The canvas's fixed measures: the divider, the rail a dragged-shut pane
-//! folds to and the threshold that folds it. A leaf: every module of the
+//! The canvas's fixed measures: the divider, the press area of a dragged-shut
+//! pane's handle and the threshold that folds it. A leaf: every module of the
 //! canvas reads these and this reads nothing, so no two modules lean on
 //! each other for a number.
 
-/// Width of the draggable divider between two panes, in pixels.
-pub const CANVAS_DIVIDER_PX: f32 = 4.0;
-
-/// Width of a collapsed pane, in pixels.
-///
-/// **Never zero.** The vertical axis already settled this question — see
-/// `quantick_chart::indicator_views::COLLAPSED_PANE_HEIGHT_PX`, "a pane that vanished would be an
-/// indicator the user added and the chart silently dropped" — and the answer
-/// is the same here: a pane with no width has no handle, and a pane with no
-/// handle cannot be brought back from the canvas it left.
-///
-/// The two axes differ in pixels because they differ in what they must hold. A
-/// collapsed indicator pane keeps a readable row of text, so it needs 20 px of
-/// height; a collapsed chart pane keeps only a grip, so 8 px of width is
-/// enough. What they share — and what may not drift — is the rule that
-/// collapse leaves something to click.
-pub const COLLAPSED_PANE_WIDTH_PX: f32 = 8.0;
+/// Width of the draggable divider between two panes, in pixels: a hairline
+/// that ranks below the data either side; the hand grabs a wider band.
+pub const CANVAS_DIVIDER_PX: f32 = 1.0;
 
 /// How narrow a divider drag has to get before the pane is dismissed rather
 /// than squeezed.
@@ -36,14 +22,12 @@ pub const COLLAPSED_PANE_WIDTH_PX: f32 = 8.0;
 /// deliberate.
 pub const COLLAPSE_AT_PX: f32 = MIN_PANE_WIDTH_PX / 2.0;
 
-/// How wide the collapsed rail's *hit* area is, against the
-/// [`COLLAPSED_PANE_WIDTH_PX`] it paints.
+/// How wide the press area of a folded pane's handle is.
 ///
-/// The rail gives up almost all its width and keeps all of its reachability:
-/// the extra reaches into the neighbouring chart, where it costs nothing but
-/// the pointer's first few pixels. 24 px is the floor a pointer target is held
-/// to, and a rail that photographed well but could not be hit would be a
-/// picture of an affordance rather than one.
+/// A fold takes no width, so the pane it left would be a chart the canvas
+/// silently dropped if nothing could be hit: the area reaches into the
+/// neighbouring charts, where it costs nothing but the pointer's few pixels.
+/// 24 px is the floor a pointer target is held to.
 pub const COLLAPSED_HIT_PX: f32 = 24.0;
 
 /// How far a hand pressed on a rail between two seams travels along the

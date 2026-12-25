@@ -13,7 +13,7 @@ fn trade_actions_keep_readable_labels() {
         let mut strategy = OrderStrategy::starter(0);
         strategy.rows[0].gain_ticks = Some(111);
         strategy.rows[0].loss_ticks = Some(222);
-        paper.account.add_order_strategy(strategy.clone());
+        paper.account_mut().add_order_strategy(strategy.clone());
         for _ in 0..3 {
             let output = ctx.test_pass(
                 egui::RawInput {
@@ -27,7 +27,7 @@ fn trade_actions_keep_readable_labels() {
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE)
                         .show_in_root(ctx, |ui| {
-                            assert!(!draw_strategy_rows(ui, &mut paper.account, Some(0)));
+                            assert!(!draw_strategy_rows(ui, paper.account_mut(), Some(0)));
                         });
                 },
             );
@@ -51,7 +51,7 @@ fn trade_actions_keep_readable_labels() {
             assert!(bounds("222").right() <= width);
         }
         assert_eq!(
-            paper.account.order_strategies()[0],
+            paper.account().order_strategies()[0],
             strategy,
             "painting never changes the ladder"
         );

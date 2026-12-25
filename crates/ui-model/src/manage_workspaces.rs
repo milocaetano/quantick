@@ -5,19 +5,17 @@
 //! one row whose palette, rename field, armed delete or Undo stands in
 //! place, and the footer. The name dialogs: the field, the palette on the
 //! chosen colour (Save as and New only) and Save. The state is
-//! `quantick_session`'s, what a press does `quantick_control_handlers`'; the
+//! `quantick_session`'s, what a press does the handlers'; the
 //! window turns both [`Sheet`]s into pixels and presses with one painter,
 //! scrolls the list in its fixed height and lays the text field and the
 //! palette where the sheet says.
 
+use crate::cell_menu::{CellRow, RowColour, RowKind, described};
 use quantick_appearance::Token;
 use quantick_appearance::workspace_menu::{FilledButton, MenuChrome, chrome};
-use quantick_control_handlers::wire::window_menu as text;
-use quantick_control_handlers::workspace_book as calls;
-use quantick_control_handlers::workspace_book::cell_menu::{
-    CellRow, RowColour, RowKind, described,
-};
-use quantick_control_handlers::workspace_book::manage_wire::{
+use quantick_control_wire::window_menu as text;
+use quantick_control_wire::workspace_calls as calls;
+use quantick_control_wire::workspace_manage::{
     WORKSPACE_DELETE_UNDO_CAPABILITY_ID as UNDO_CALL, WORKSPACE_DIALOG_OPEN_CAPABILITY_ID as OPEN,
 };
 use quantick_session::colour_popover::ColourIntent;
@@ -635,7 +633,7 @@ fn plain(
 }
 
 /// The armed row, at the same height: the question naming the tabs that
-/// go back to Default, Delete (the Enter default) and Keep.
+/// go back to Default, Delete and Keep. Enter keeps.
 fn armed(
     view: &mut Sheet,
     line: &Line<'_>,

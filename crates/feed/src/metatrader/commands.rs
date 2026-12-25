@@ -245,7 +245,11 @@ pub(super) async fn answer_command(
                 Some(block) => (block.interval_ms, block.bars.clone(), block.complete),
                 // Nothing held is not a short answer — it is no answer yet, and
                 // the generation is what will say when that changes.
-                None => (crate::OHLCV_BASE_INTERVAL_MS, Vec::new(), true),
+                None => (
+                    quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+                    Vec::new(),
+                    true,
+                ),
             };
             info!(
                 target: "quantick::app",
@@ -278,7 +282,7 @@ pub(super) async fn answer_command(
             tx.send(FeedEvent::OhlcvHistory {
                 interval_ms,
                 bars,
-                slice: crate::OhlcvSlice::Last { complete },
+                slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete },
             })
             .await
             .is_ok()

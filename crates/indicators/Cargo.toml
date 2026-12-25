@@ -13,6 +13,8 @@ rust_decimal = { workspace = true }
 # pow/exp/ln/log10 (see src/fmath.rs and the grep-guard test).
 libm = { workspace = true }
 thiserror = { workspace = true }
+# The JSON values a script hook takes and returns (`script_runtime`).
+serde_json = { workspace = true }
 
 [features]
 # A native that exists only so the docking port can be driven end to end by a
@@ -24,6 +26,7 @@ fake-native = []
 test-support = []
 
 [dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
 # The integration tests under tests/ call the dev-only golden helpers.
 quantick-indicators = { path = ".", features = ["test-support"] }
 

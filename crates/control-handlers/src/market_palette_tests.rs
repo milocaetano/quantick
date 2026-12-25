@@ -1,12 +1,21 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::*;
 use crate::contract_roll::AutoRoll;
 use crate::feed_source::SourceSwitchRefusal;
+use crate::home_tab::{Home, HomeTab};
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
+use crate::market_windows::{TabOperation, WindowsSnapshot};
+use crate::test_support::call_as_assistant;
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::PersistError;
+use quantick_control::envelope::ActorContext;
 use quantick_control::error::codes;
+use quantick_control_wire::market_palette::LIST_COMMAND;
+use quantick_control_wire::market_palette::default_bar_size;
+use quantick_control_wire::workspace::MarketWindowSnapshot;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;
 use quantick_stores::config::AppConfig;
@@ -14,7 +23,9 @@ use quantick_stores::market_list::{
     OpenMarket, SwitchChoice, Venue, VenueKind, roll_toast, switch_toast,
 };
 use quantick_stores::workspaces::WorkspaceBook;
+use quantick_workspace::arrangement::strip::{MarketShown, StripSurface};
 use quantick_workspace::write_refusal::refuse_test_writes;
+use serde_json::Value;
 
 const UNAVAILABLE_MESSAGE: &str = "markets cannot be opened here";
 
@@ -41,6 +52,12 @@ struct Host {
     default: quantick_sources::history_reach::HistoryReach,
     /// Whether the window lends its workspaces; a host without them refuses.
     lends_workspaces: bool,
+    /// The select call refuses.
+    refuses_select: bool,
+    /// The tab window 3 shows; 8 is one the palette does not list.
+    selected: u64,
+    /// The palette's own window, then window 3, which holds every open tab.
+    homes: [StripSurface; 2],
 }
 
 impl Host {
@@ -103,16 +120,21 @@ impl Host {
                 switches: Vec::new(),
                 paper_open: false,
                 answer: SourceOutcome::Applied,
+                unlisted: None,
+                roll: AutoRoll::default(),
             },
             config,
             flow_bars: Vec::new(),
             default: crate::test_support::FAKE_DEFAULT_REACH,
             lends_workspaces: true,
+            refuses_select: false,
+            selected: 8,
+            homes: Default::default(),
         }
     }
 }
 
-/// The host's book, lent through [`crate::workspace_book::WorkspaceBookHost`] on its
+/// The host's book, lent as the [`crate::workspace_book::Workspaces`] family on its
 /// one market tab.
 struct LentBook<'a>(&'a mut WorkspaceBook);
 
@@ -125,20 +147,10 @@ impl crate::workspace_book::WorkspaceOwner for LentBook<'_> {
     }
 }
 
-impl crate::TabDirectory for LentBook<'_> {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == 5).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        5
-    }
-}
+crate::test_support::fake_tab_directory!(LentBook<'_>, |_host| [5]);
 
-impl MarketPaletteHost for Host {
-    fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
+impl Lend<MarketPalette> for Host {
+    fn lend(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
         self.lends_palette
             .then(|| Box::new(self) as Box<dyn MarketPaletteOwner>)
     }
@@ -182,21 +194,11 @@ impl MarketTabs for &mut Host {
     }
 }
 
-/// Tab 5 is the only market tab.
-impl crate::TabDirectory for Host {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == 5).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        5
-    }
-}
+// Tab 5 is the only market tab.
+crate::test_support::fake_tab_directory!(Host, |_host| [5]);
 
-impl crate::workspace_book::WorkspaceBookHost for Host {
-    fn workspaces(&mut self) -> Option<Box<dyn crate::workspace_book::WorkspaceOwner + '_>> {
+impl crate::lend::Lend<crate::workspace_book::Workspaces> for Host {
+    fn lend(&mut self) -> Option<Box<dyn crate::workspace_book::WorkspaceOwner + '_>> {
         let lent: Box<dyn crate::workspace_book::WorkspaceOwner + '_> =
             Box::new(LentBook(&mut self.book));
         self.lends_workspaces.then_some(lent)
@@ -210,6 +212,9 @@ struct PaletteTab {
     switches: Vec<(String, String)>,
     paper_open: bool,
     answer: SourceOutcome,
+    /// The contract the feed reports unlisted.
+    unlisted: Option<String>,
+    roll: AutoRoll,
 }
 
 impl MarketTab for PaletteTab {
@@ -231,10 +236,10 @@ impl MarketTab for PaletteTab {
         self.paper_open
     }
     fn unlisted(&self) -> Option<String> {
-        None
+        self.unlisted.clone()
     }
     fn roll_memory(&mut self) -> &mut AutoRoll {
-        unreachable!("the palette never reads the roll memory")
+        &mut self.roll
     }
     fn recover(&mut self, _config: &AppConfig, _recovery: Recovery) -> RecoveredFeed {
         unreachable!("the palette never recovers the feed")
@@ -244,6 +249,13 @@ impl MarketTab for PaletteTab {
     }
     fn history(&mut self, _config: &AppConfig, _act: HistoryAct) -> HistoryOutcome {
         unreachable!("the palette never presses History")
+    }
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
+        unreachable!("the palette never asks for candles")
     }
     fn session(&self) -> SessionSnapshot {
         unreachable!("the palette never presses History")
@@ -285,25 +297,116 @@ impl MarketTabHost for Host {
     }
 }
 
+impl Lend<Home> for Host {
+    fn lend(&mut self) -> Option<HomeTab<'_>> {
+        Some(HomeTab::new(&mut self.homes[0], shown(5)))
+    }
+}
+
+fn shown(tab_id: u64) -> MarketShown<'static> {
+    MarketShown {
+        tab_id,
+        label: "BTCUSDT",
+        replaying: false,
+    }
+}
+
+/// Window 3 holds every open tab; a select on it is a focus, off its Home.
+impl NativeWindowHost for Host {
+    fn market_windows(&self) -> WindowsSnapshot {
+        let open = self.snapshot.open.iter();
+        WindowsSnapshot {
+            windows: vec![MarketWindowSnapshot {
+                window_id: WireU64::new(3),
+                ordered_tab_ids: open.map(|tab| WireU64::new(tab.tab_id)).collect(),
+                selected_tab_id: WireU64::new(self.selected),
+                omitted_tabs: WireU64::new(0),
+                observed: None,
+            }],
+            ..WindowsSnapshot::default()
+        }
+    }
+    fn operate_market_tabs(
+        &mut self,
+        operation: TabOperation,
+    ) -> Result<TabOperationResult, ControlError> {
+        let TabOperation::Select(asked) = operation else {
+            unreachable!("the palette only selects")
+        };
+        if self.refuses_select {
+            return Err(ControlError::invalid_request("market_window.missing_tab"));
+        }
+        assert_eq!(asked.window_id.get(), 3, "the window that holds the tab");
+        let mut open = self.snapshot.open.iter();
+        (self.focused).extend(open.position(|tab| tab.tab_id == asked.tab_id.get()));
+        self.selected = asked.tab_id.get();
+        self.homes[1].show_market();
+        Ok(TabOperationResult {
+            changed: true,
+            tab_id: Some(asked.tab_id),
+            source_window_id: None,
+            window_id: Some(asked.window_id),
+            position: None,
+            drag: Default::default(),
+        })
+    }
+}
+
 /// What [`MarketTabs::open_tab`] records for an open that names no bar.
 const INHERITED: &str = "inherited";
 
-type Handler = fn(&mut Host, &mut FakeAccess, &ActorContext, &Value) -> Result<Value, ControlError>;
+/// Call `C` on `host` as an agent, decoded and encoded as the dock does.
+fn call<C: Call<Host>>(host: &mut Host, value: Value) -> Result<Value, ControlError> {
+    call_as_assistant::<C, _>(host, &value)
+}
 
-fn call(handler: Handler, host: &mut Host, value: Value) -> Result<Value, ControlError> {
-    handler(
-        host,
-        &mut FakeAccess::with_budget(0),
-        &FakeWindow::assistant(),
-        &value,
-    )
+/// The window's registry over the calls the palette runs.
+fn registry() -> ActionRegistry<Host, FakeAccess> {
+    let mut actions = ActionRegistry::new();
+    register(&mut actions).unwrap();
+    crate::feed_source::register(&mut actions).unwrap();
+    crate::market_windows::register(&mut actions).unwrap();
+    crate::home_tab::register(&mut actions).unwrap();
+    actions
+}
+
+/// [`super::settle`] as the window runs it, its calls through the registry as
+/// the trader; keeps each call's id and what they journaled.
+fn settle_noting(
+    host: &mut Host,
+    intent: PaletteIntent,
+) -> (
+    Result<Option<String>, MarketError>,
+    Vec<&'static str>,
+    FakeAccess,
+) {
+    let (actions, mut access, mut ran) = (registry(), FakeAccess::with_budget(0), Vec::new());
+    let settled = super::settle(host, intent, &mut |host: &mut Host, call| {
+        ran.push(call.id);
+        let action = actions.lookup(call.id, call.version).unwrap();
+        (action.handler)(host, &mut access, &FakeWindow::trader(), &call.input)
+    });
+    (settled, ran, access)
+}
+
+fn settle(host: &mut Host, intent: PaletteIntent) -> Result<Option<String>, MarketError> {
+    settle_noting(host, intent).0
+}
+
+/// `market.palette.open` on `host` as `actor` asks it.
+fn palette_call(
+    host: &mut Host,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    value: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<MarketPaletteOpenInput, Host, FakeAccess>()(host, access, actor, value)
 }
 
 #[test]
 fn the_same_market_bar_and_workspace_focuses_the_tab_and_opens_nothing() {
     let mut host = Host::new();
-    let answer = call(
-        open_call,
+    let answer = call::<MarketOpenInput>(
         &mut host,
         serde_json::json!({"feed": "binance", "symbol": "BTCUSDT"}),
     )
@@ -319,8 +422,7 @@ fn the_same_market_bar_and_workspace_focuses_the_tab_and_opens_nothing() {
 #[test]
 fn another_bar_or_workspace_opens_a_second_tab_and_puts_it_on_the_workspace() {
     let mut host = Host::new();
-    let answer = call(
-        open_call,
+    let answer = call::<MarketOpenInput>(
         &mut host,
         serde_json::json!({"feed": "binance", "symbol": "BTCUSDT", "bar": "tick:0200",
             "workspace": "Swing", "background": true}),
@@ -357,8 +459,7 @@ fn another_bar_or_workspace_opens_a_second_tab_and_puts_it_on_the_workspace() {
 #[test]
 fn a_refused_workspace_opens_no_tab() {
     let mut host = Host::new();
-    let refused = call(
-        open_call,
+    let refused = call::<MarketOpenInput>(
         &mut host,
         serde_json::json!({"feed": "binance", "symbol": "PEPEUSDT", "workspace": "Gone"}),
     );
@@ -376,7 +477,7 @@ fn a_stranger_market_a_bad_bar_and_an_unknown_workspace_open_nothing() {
         serde_json::json!({"feed": "binance"}),
     ] {
         assert!(
-            call(open_call, &mut host, value.clone()).is_err(),
+            call::<MarketOpenInput>(&mut host, value.clone()).is_err(),
             "{value}"
         );
     }
@@ -391,7 +492,7 @@ fn removal_asks_the_catalog_then_waits_for_no_tab_to_show_the_market() {
     let mut host = Host::new();
     let remove_symbol = |host: &mut Host, symbol: &str| {
         let input = serde_json::json!({"feed": "binance", "symbol": symbol});
-        call(remove_call, host, input)
+        call::<CatalogRemoveInput>(host, input)
     };
     let refused = remove_symbol(&mut host, "BTCUSDT").unwrap_err().message;
     assert!(refused.contains("config file"), "{refused}");
@@ -520,7 +621,7 @@ fn an_add_with_a_bad_bar_or_workspace_adds_nothing() {
 }
 
 /// A replay row's Enter focuses its tab by id and opens nothing; a tab gone
-/// since is refused.
+/// since is refused, and so is a select the window turns down, in its words.
 #[test]
 fn a_focus_brings_the_tab_forward_and_opens_nothing() {
     let mut host = Host::new();
@@ -533,8 +634,42 @@ fn a_focus_brings_the_tab_forward_and_opens_nothing() {
         Ok(Some("Focused BTCUSDT \u{b7} tab 1".to_owned()))
     );
     assert_eq!(host.focused, [0]);
-    assert!(settle(&mut host, focus(77)).is_err());
+    let closed = settle(&mut host, focus(77)).unwrap_err().to_string();
+    assert_eq!(closed, "The tab showing BTCUSDT has closed");
+    (host.refuses_select, host.selected) = (true, 8);
+    let refused = settle(&mut host, focus(5)).unwrap_err().to_string();
+    assert_eq!(refused, "market_window.missing_tab");
+    assert_eq!(host.focused, [0], "neither refusal moved a tab");
     assert!(host.opened.is_empty());
+}
+
+/// With both windows on Home, a focus takes the palette's own window off it.
+/// The other window, which holds the tab, leaves Home only for a tab it was
+/// not showing.
+#[test]
+fn a_focus_takes_the_palettes_window_off_home_and_not_the_one_already_on_the_tab() {
+    let rows: [(u64, &[&str], bool); 2] = [
+        (8, &["home.leave", "layout.market_tab.select"], false),
+        (5, &["home.leave"], true),
+    ];
+    for (selected, calls, holder_on_home) in rows {
+        let mut host = Host::new();
+        host.selected = selected;
+        host.homes[0].show_home(shown(1));
+        host.homes[1].show_home(shown(selected));
+        let symbol = "BTCUSDT".to_owned();
+        let focus = PaletteIntent::Focus { tab_id: 5, symbol };
+        let (settled, ran, _) = settle_noting(&mut host, focus);
+        let toast = "Focused BTCUSDT \u{b7} tab 1".to_owned();
+        assert_eq!(settled, Ok(Some(toast)), "showing {selected}");
+        assert_eq!(ran, calls, "showing {selected}");
+        assert_eq!(host.selected, 5, "showing {selected}");
+        assert_eq!(
+            host.homes.map(|window| window.is_home()),
+            [false, holder_on_home],
+            "showing {selected}"
+        );
+    }
 }
 
 /// A market with no bar of its own opens naming none, so the window's rule
@@ -544,8 +679,7 @@ fn a_market_without_a_bar_opens_on_the_inherited_one() {
     let mut host = Host::new();
     host.snapshot.venues[0].bar = None;
     host.snapshot.inherited_bar = Some("volume:7".to_owned());
-    let answer = call(
-        open_call,
+    let answer = call::<MarketOpenInput>(
         &mut host,
         serde_json::json!({"feed": "binance", "symbol": "PEPEUSDT"}),
     )
@@ -655,9 +789,10 @@ fn a_workspace_pick_that_would_drop_edits_is_refused_before_the_switch() {
     let mut host = Host::new();
     host.book.set_autosave(false);
     host.book.open_tab(5);
-    let edited = quantick_stores::workspaces::WorkspaceRecipe {
-        footprint_style: Some("heatmap".to_owned()),
-        ..Default::default()
+    let edited = {
+        let mut recipe = quantick_stores::workspaces::WorkspaceRecipe::default();
+        recipe.set_setting(0, "footprint_style", None, "heatmap".into());
+        recipe
     };
     host.book.observe(5, &edited).unwrap();
     let picked = SwitchChoice {
@@ -667,7 +802,7 @@ fn a_workspace_pick_that_would_drop_edits_is_refused_before_the_switch() {
     let reason = settle(&mut host, PaletteIntent::Switch(picked))
         .unwrap_err()
         .to_string();
-    let expected = crate::wire::window_menu::switch_keeps_edits("Default", "Swing");
+    let expected = quantick_control_wire::window_menu::switch_keeps_edits("Default", "Swing");
     assert_eq!(reason, expected);
     assert!(host.tab.switches.is_empty(), "the tab stays where it was");
     assert_eq!(host.book.tab_state(5).unwrap().workspace, "Default");
@@ -702,9 +837,10 @@ fn a_workspace_pick_writes_a_pending_autosave_edit_first() {
     host.book.set_autosave(true);
     host.book.open_tab(5);
     host.book.save_as(5, "Shared").unwrap();
-    let edited = quantick_stores::workspaces::WorkspaceRecipe {
-        footprint_style: Some("heatmap".to_owned()),
-        ..Default::default()
+    let edited = {
+        let mut recipe = quantick_stores::workspaces::WorkspaceRecipe::default();
+        recipe.set_setting(0, "footprint_style", None, "heatmap".into());
+        recipe
     };
     host.book.observe(5, &edited).unwrap();
     let picked = SwitchChoice {
@@ -714,7 +850,9 @@ fn a_workspace_pick_writes_a_pending_autosave_edit_first() {
     settle(&mut host, PaletteIntent::Switch(picked)).unwrap();
     let shared = host.book.recipe("Shared").unwrap();
     assert_eq!(
-        shared.footprint_style.as_deref(),
+        shared
+            .setting(0, "footprint_style")
+            .and_then(|style| style.as_str()),
         Some("heatmap"),
         "written"
     );
@@ -882,10 +1020,52 @@ fn the_palette_rolls_through_the_roll_rule() {
     assert!(stale.contains("no longer shows BTCUSDT"), "{stale}");
 }
 
+/// Off a contract the feed reports unlisted, the call leaves the roll the
+/// status bar explains; the palette's roll leaves none, so it is not the call.
+#[test]
+fn the_palettes_roll_off_an_unlisted_contract_leaves_no_note_where_the_call_does() {
+    use quantick_control_wire::contract_roll::{CONTRACT_ROLL_CAPABILITY_ID, ContractRollInput};
+    let unlisted = || {
+        let mut host = Host::new();
+        host.tab.unlisted = Some("BTCUSDT".to_owned());
+        host
+    };
+    let mut by_palette = unlisted();
+    let (tab_id, from_symbol) = (5, "BTCUSDT".to_owned());
+    let roll = PaletteIntent::Roll {
+        tab_id,
+        from_symbol: from_symbol.clone(),
+    };
+    settle(&mut by_palette, roll).unwrap();
+    assert_eq!(by_palette.tab.market.1, "PEPEUSDT");
+    assert_eq!(by_palette.tab.roll.take_rolled(), None);
+
+    let mut by_call = unlisted();
+    let mut actions = ActionRegistry::<Host, FakeAccess>::new();
+    crate::contract_roll::register(&mut actions).unwrap();
+    let asked = ContractRollInput {
+        tab_id: WireU64::new(tab_id),
+        from_symbol,
+    };
+    let call = Invoke::new(CommandId::new(CONTRACT_ROLL_CAPABILITY_ID), &asked);
+    let action = actions.lookup(call.id, call.version).unwrap();
+    let mut access = FakeAccess::with_budget(0);
+    (action.handler)(
+        &mut by_call,
+        &mut access,
+        &FakeWindow::trader(),
+        &call.input,
+    )
+    .unwrap();
+    assert_eq!(by_call.tab.market.1, "PEPEUSDT");
+    let noted = Some(("BTCUSDT".to_owned(), "PEPEUSDT".to_owned()));
+    assert_eq!(by_call.tab.roll.take_rolled(), noted);
+}
+
 #[test]
 fn calls_without_a_palette_refuse_and_move_nothing() {
     let mut host = Host::new();
-    let snapshot = host.listed_markets();
+    let snapshot = listed_markets(&mut host);
     let choice = |symbol| {
         snapshot
             .choice(("binance", symbol), None, None, false)
@@ -893,12 +1073,14 @@ fn calls_without_a_palette_refuse_and_move_nothing() {
     };
     let (pepe, btc) = (choice("PEPEUSDT"), choice("BTCUSDT"));
     host.lends_palette = false;
-    assert!(host.listed_markets().markets.is_empty(), "no list");
+    assert!(listed_markets(&mut host).markets.is_empty(), "no list");
     assert!(open(&mut host, &pepe).is_err(), "open");
     assert!(open(&mut host, &btc).is_err(), "focus by open");
     assert!(remove(&mut host, "binance", "PEPEUSDT").is_err(), "remove");
     assert!(settle(&mut host, PaletteIntent::Add(pepe)).is_err(), "add");
-    assert!(focus(&mut host, 5, "BTCUSDT").is_err(), "focus");
+    let (tab_id, symbol) = (5, "BTCUSDT".to_owned());
+    let focus = PaletteIntent::Focus { tab_id, symbol };
+    assert!(settle(&mut host, focus).is_err(), "focus");
     assert_eq!(
         show(&mut host, "", false).unwrap_err().message,
         UNAVAILABLE_MESSAGE
@@ -909,21 +1091,21 @@ fn calls_without_a_palette_refuse_and_move_nothing() {
         bar: Some("tick:77".to_owned()),
         ..switch_to("PEPEUSDT")
     };
-    assert!(crate::market_switch::switch(&mut host, &switch).is_err());
+    assert!(settle(&mut host, PaletteIntent::Switch(switch)).is_err());
     assert!(host.flow_bars.is_empty());
 }
 
 #[test]
 fn a_window_without_a_palette_lends_nothing_and_refuses_showing() {
     struct Unavailable;
-    impl MarketPaletteHost for Unavailable {
-        fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
+    impl Lend<MarketPalette> for Unavailable {
+        fn lend(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
             None
         }
     }
     let mut host = Unavailable;
-    assert!(host.listed_markets().markets.is_empty());
-    assert!(host.market_palette().is_none());
+    assert!(listed_markets(&mut host).markets.is_empty());
+    assert!(Lend::<MarketPalette>::lend(&mut host).is_none());
 }
 
 /// What the sidecar file holds now.
@@ -937,11 +1119,7 @@ fn sidecar(host: &Host) -> quantick_stores::symbols_file::AddedSymbols {
 fn an_add_lands_in_the_sidecar_and_a_refused_one_writes_nothing() {
     let mut host = Host::new();
     let add_symbol = |host: &mut Host, feed: &str, symbol: &str| {
-        call(
-            add_call,
-            host,
-            serde_json::json!({"feed": feed, "symbol": symbol}),
-        )
+        call::<CatalogAddInput>(host, serde_json::json!({"feed": feed, "symbol": symbol}))
     };
     for (row, feed, symbol, reason) in [
         ("config-declared", "binance", "BTCUSDT", "already offers"),
@@ -1002,7 +1180,7 @@ fn a_catalog_edit_whose_sidecar_write_fails_is_refused_with_its_code() {
 }
 
 fn list(host: &mut Host, value: Value) -> Result<Value, ControlError> {
-    call(list_call, host, value)
+    call::<MarketListInput>(host, value)
 }
 
 /// The rows of `answer`'s groups as `(heading, symbol)`.
@@ -1078,8 +1256,7 @@ fn a_command_query_and_a_window_without_a_palette_are_refused() {
     host.lends_palette = false;
     let refused = list(&mut host, serde_json::json!({})).unwrap_err();
     assert_eq!(refused.message, UNAVAILABLE_MESSAGE);
-    let refused = call(
-        add_call,
+    let refused = call::<CatalogAddInput>(
         &mut host,
         serde_json::json!({"feed": "binance", "symbol": "SOLUSDT"}),
     );
@@ -1108,4 +1285,183 @@ fn a_long_list_is_capped_and_counted() {
         "PEPEUSDT too"
     );
     assert_eq!(answer["truncated"], true);
+}
+
+/// Each palette command id reaches the call it names, and the trader's hand
+/// journals the row an agent's call does, as `HumanUi`: only the palette
+/// coming up journals one.
+#[test]
+fn each_palette_command_invokes_its_call_and_a_hand_journals_the_agents_row() {
+    use quantick_control::envelope::ActorKind;
+    use quantick_control_host::journal::NewEvent;
+    use quantick_control_wire::command::Invoke;
+    use quantick_control_wire::market_palette::show_palette;
+    let mut actions = ActionRegistry::<Host, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let market = |symbol: &str| (String::from("binance"), symbol.to_owned());
+    let open = MarketOpenInput {
+        feed: "binance".to_owned(),
+        symbol: "BTCUSDT".to_owned(),
+        bar: None,
+        workspace: None,
+        background: false,
+    };
+    let (feed, symbol) = market("SOLUSDT");
+    let add = CatalogAddInput { feed, symbol };
+    let (feed, symbol) = market("PEPEUSDT");
+    let remove = CatalogRemoveInput { feed, symbol };
+    let query = String::from("btc");
+    type Row = (Invoke, &'static str, fn(&Host) -> bool);
+    let rows: [Row; 5] = [
+        (Invoke::new(OPEN_COMMAND, &open), "market.open", |host| {
+            host.focused == [0]
+        }),
+        (show_palette(true), "market.palette.open", |host| {
+            host.palette == Some((String::new(), true))
+        }),
+        (
+            Invoke::new(CATALOG_ADD_COMMAND, &add),
+            "catalog.add",
+            |host| host.added.contains("binance", "SOLUSDT"),
+        ),
+        (
+            Invoke::new(CATALOG_REMOVE_COMMAND, &remove),
+            "catalog.remove",
+            |host| !host.added.contains("binance", "PEPEUSDT"),
+        ),
+        (
+            Invoke::new(LIST_COMMAND, &MarketListInput { query }),
+            "market.list",
+            |host| host.opened.is_empty() && host.palette.is_none(),
+        ),
+    ];
+    for (call, names, moved) in rows {
+        assert_eq!(call.id, names);
+        let action = actions.lookup(call.id, call.version).unwrap();
+        assert_eq!(action.descriptor.id.as_str(), names);
+        let [agent, hand] = [FakeWindow::assistant(), FakeWindow::trader()].map(|actor| {
+            let (mut host, mut access) = (Host::new(), FakeAccess::with_budget(0));
+            let answer = (action.handler)(&mut host, &mut access, &actor, &call.input);
+            assert!(moved(&host), "{names}: the call it names ran");
+            (answer.unwrap(), access.events)
+        });
+        let row = |event: &NewEvent| {
+            let kind = event.actor.as_ref().map(|actor| actor.kind);
+            let named = (event.module_id.clone(), event.kind.clone());
+            ((named, event.payload.clone()), kind)
+        };
+        let (agent_rows, hand_rows): (Vec<_>, Vec<_>) = (
+            agent.1.iter().map(row).collect(),
+            hand.1.iter().map(row).collect(),
+        );
+        assert_eq!(agent.0, hand.0, "{names}: one answer");
+        assert_eq!(
+            agent_rows.len(),
+            usize::from(names == "market.palette.open")
+        );
+        assert_eq!(agent_rows.len(), hand_rows.len(), "{names}");
+        for (agent, hand) in agent_rows.iter().zip(&hand_rows) {
+            assert_eq!(agent.0, hand.0, "{names}: the agent's row");
+            assert_eq!(
+                (agent.1, hand.1),
+                (Some(ActorKind::Agent), Some(ActorKind::HumanUi))
+            );
+        }
+    }
+}
+
+/// Each palette act runs the calls that say exactly it, in order; a roll runs
+/// none. Only a switch that landed journals, the row an
+/// agent's `tab.market.set` writes, as `HumanUi`.
+#[test]
+fn each_palette_act_runs_its_calls_and_only_a_switch_journals() {
+    let choice = |symbol: &str| OpenChoice {
+        feed_id: "binance".to_owned(),
+        symbol: symbol.to_owned(),
+        bar: "tick:50".to_owned(),
+        context_bars: Vec::new(),
+        inherit_bar: false,
+        workspace: "Default".to_owned(),
+        background: false,
+    };
+    let add = SwitchChoice {
+        add: true,
+        ..switch_to("SOLUSDT")
+    };
+    let symbol = String::from("PEPEUSDT");
+    let remove = PaletteIntent::Remove {
+        feed_id: "binance".to_owned(),
+        symbol,
+    };
+    let (tab_id, btc) = (5, String::from("BTCUSDT"));
+    let focus = PaletteIntent::Focus {
+        tab_id,
+        symbol: btc.clone(),
+    };
+    let roll = PaletteIntent::Roll {
+        tab_id,
+        from_symbol: btc,
+    };
+    let rows: [(PaletteIntent, &[&str], usize); 8] = [
+        (PaletteIntent::Open(choice("PEPEUSDT")), &["market.open"], 0),
+        (
+            PaletteIntent::Add(choice("SOLUSDT")),
+            &["catalog.add", "market.open"],
+            0,
+        ),
+        (remove, &["catalog.remove"], 0),
+        (
+            PaletteIntent::Switch(switch_to("PEPEUSDT")),
+            &["tab.market.set"],
+            1,
+        ),
+        (
+            PaletteIntent::Switch(switch_to("BTCUSDT")),
+            &["tab.market.set"],
+            0,
+        ),
+        (
+            PaletteIntent::Switch(add),
+            &["catalog.add", "tab.market.set"],
+            1,
+        ),
+        (focus, &["home.leave", "layout.market_tab.select"], 0),
+        (roll, &[], 0),
+    ];
+    for (intent, calls, journaled) in rows {
+        let mut host = Host::new();
+        let (settled, ran, access) = settle_noting(&mut host, intent.clone());
+        assert!(settled.is_ok(), "{intent:?}: {settled:?}");
+        assert_eq!(ran, calls, "{intent:?}");
+        assert_eq!(access.events.len(), journaled, "{intent:?}");
+        for event in access.events {
+            let kind = event.actor.map(|actor| actor.kind);
+            assert_eq!(
+                (event.kind.as_str(), kind),
+                (
+                    crate::feed_source::FEED_SOURCE_EVENT_KIND,
+                    Some(quantick_control::envelope::ActorKind::HumanUi)
+                )
+            );
+        }
+    }
+}
+
+/// A market that names no bar opens on the inherited one, and its toast
+/// names the bar the open answered.
+#[test]
+fn a_pick_without_a_bar_leaves_the_bar_to_the_new_tab() {
+    let mut host = Host::new();
+    host.snapshot.venues[0].bar = None;
+    host.snapshot.inherited_bar = Some("volume:7".to_owned());
+    let picked = listed_markets(&mut host)
+        .choice(("binance", "PEPEUSDT"), None, None, true)
+        .unwrap();
+    assert!(picked.inherit_bar);
+    let toast = open_toast(&picked, None);
+    assert_eq!(
+        settle(&mut host, PaletteIntent::Open(picked)),
+        Ok(Some(toast))
+    );
+    assert_eq!(host.opened[0].2, INHERITED);
 }

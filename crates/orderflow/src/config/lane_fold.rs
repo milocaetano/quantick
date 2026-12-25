@@ -1,8 +1,8 @@
 //! Closing a side of the flow pane with its divider.
 //!
 //! Let go within [`LANE_FOLD_AT_PX`] of the left edge and the view is tape only,
-//! of the right edge candles only ([`LaneView`]); a closed side keeps a rail
-//! [`LANE_FOLD_RAIL_PX`] wide that reopens it. Mid-drag the close is only shown
+//! of the right edge candles only ([`LaneView`]); a closed side takes no width
+//! and keeps a handle on its edge that reopens it. Mid-drag the close is only shown
 //! ([`LiveLaneStyle::drag_close`]) until release. The numbers match the app's
 //! `canvas_layout` collapse constants, which assert they agree.
 
@@ -15,13 +15,11 @@ use super::lane::{
 };
 use super::lane_view::{LaneSide, LaneView};
 
-/// Width of a closed side's rail, in pixels: the canvas pane's rail.
-pub const LANE_FOLD_RAIL_PX: f32 = 8.0;
 /// How close to an edge the divider has to come before that side closes
 /// rather than narrows: the canvas pane's collapse threshold.
 pub const LANE_FOLD_AT_PX: f32 = 120.0;
-/// How wide a rail is to the pointer, reaching into the open side: the
-/// canvas rail's hit area, the floor a pointer target is held to.
+/// How wide a closed side's edge is to the pointer, reaching into the open
+/// side: the canvas fold's press area, the floor a pointer target is held to.
 pub const LANE_FOLD_HIT_PX: f32 = 24.0;
 
 /// A view by the side it closes: an old file's word (read once, never
@@ -92,33 +90,15 @@ impl MarketHold {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OldTapeFold(pub bool);
 
-/// Where a closed side's rail is, in pixels from the chart's left edge.
+/// Where a closed side reopens, in pixels from the chart's left edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FoldRail {
-    /// The side that is closed, whose edge the rail stands on.
+    /// The side that is closed, whose edge the handle stands on.
     pub side: LaneSide,
-    pub paint_from_px: f32,
-    pub paint_to_px: f32,
-    /// The pointer target: the rail, widened into the open side.
+    pub edge_px: f32,
+    /// The pointer target: the edge, widened into the open side.
     pub hit_from_px: f32,
     pub hit_to_px: f32,
-}
-
-impl FoldRail {
-    /// The rail's inner edge, where it meets the open side.
-    #[must_use]
-    pub fn edge_px(&self) -> f32 {
-        if self.side == LaneSide::Tape {
-            self.paint_from_px
-        } else {
-            self.paint_to_px
-        }
-    }
-}
-
-/// The rail on a chart this wide: never more than half of it.
-pub(super) fn rail_px(chart_width: f32) -> f32 {
-    LANE_FOLD_RAIL_PX.min(chart_width / 2.0)
 }
 
 /// The band beside the candles at `share` of a chart this wide. The pixel
@@ -255,43 +235,30 @@ impl LiveLaneStyle {
         if !measurable(chart_width) {
             return None;
         }
-        let rail = rail_px(chart_width);
-        let hit = LANE_FOLD_HIT_PX.max(rail).min(chart_width);
+        let hit = LANE_FOLD_HIT_PX.min(chart_width);
         match self.shown_view() {
             LaneView::Beside => None,
             LaneView::TapeOnly => Some(FoldRail {
                 side: LaneSide::Trail,
-                paint_from_px: 0.0,
-                paint_to_px: rail,
+                edge_px: 0.0,
                 hit_from_px: 0.0,
                 hit_to_px: hit,
             }),
             LaneView::CandlesOnly => Some(FoldRail {
                 side: LaneSide::Tape,
-                paint_from_px: chart_width - rail,
-                paint_to_px: chart_width,
+                edge_px: chart_width,
                 hit_from_px: chart_width - hit,
                 hit_to_px: chart_width,
             }),
         }
     }
 
-    /// The band a frame keeps clear of the candles: the lane's, or a closed tape's
-    /// rail, which no lane reserves and no candle may stand under.
-    #[must_use]
-    pub fn candles_clear_px(&self, chart_width: f32) -> f32 {
-        match self.fold_rail(chart_width) {
-            Some(rail) if rail.side == LaneSide::Tape => rail_px(chart_width),
-            _ => self.resolved_width_px(chart_width),
-        }
-    }
-
     /// The width a hand on the divider starts from: the distance from the
-    /// divider, or the rail's inner edge, to the chart's right.
+    /// divider, or the closed side's edge, to the chart's right.
     fn drag_start_px(&self, chart_width: f32) -> f32 {
         self.fold_rail(chart_width).map_or_else(
             || self.resolved_width_px(chart_width),
-            |rail| chart_width - rail.edge_px(),
+            |rail| chart_width - rail.edge_px,
         )
     }
 

@@ -4,30 +4,27 @@
 //! and journals under `ANNOTATE_MODULE_ID`. The window only lends the
 //! addressed pane ([`AddressedPanePort::addressed_pane`]).
 //!
-//! The whole family is this file: wire shapes, specs, readbacks, the UI rows
-//! the manifest row's `ui: BEHAVIOURS` joins into the matrix, and handlers.
+//! The whole family is this file: wire shapes, specs, readbacks and handlers.
 
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::annotate::annotation_author;
-use crate::call::{journal_answer, parse};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::pane_marks::PaneMarks;
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::IdempotencyPolicy::Optional;
 use quantick_control::registry::RegistryError;
-use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::admission::known_error;
-use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec, spec_descriptor};
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_drawings::{
     DrawingAuthor, DrawingId, DrawingTool, Drawings, EditRefusal, ObjectEdit, PaneEdit,
 };
-use quantick_operability::{Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub const DRAWING_OBJECT_CAPABILITY_ID: &str = "annotate.drawing.set";
 
@@ -222,76 +219,6 @@ pub const READBACKS: &[Readback] = &[
     ),
 ];
 
-/// The doors into both calls, joined into the UI behaviour matrix by this
-/// family's manifest row.
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "drawing.rename",
-        title: "Rename a drawing",
-        reach: "the canvas right-click menu, drawing section",
-        keys: &[(
-            Source::Authored,
-            "the rename box inside the canvas right-click menu",
-        )],
-        mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "drawing.hide",
-        title: "Hide or show one drawing without deleting it",
-        reach: "the object context bar, Alt+H, the canvas right-click menu (drawing section and \
-                objects submenu), the object manager",
-        keys: &[(
-            Source::Authored,
-            "Alt+H is read per frame by `app/drawing_controller/input.rs`; the Hide and Show \
-             buttons on the menu and manager rows are widgets, not hotkey registry entries",
-        )],
-        mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "drawing.lock",
-        title: "Lock or unlock one drawing so a drag cannot move it",
-        reach: "the object context bar's Lock button, Alt+L, the canvas right-click menu \
-                (drawing section and objects submenu), the object manager",
-        keys: &[(
-            Source::Authored,
-            "Alt+L (`KeyAct::ToggleLock`) is read per frame by `app/drawing_controller/input.rs`; \
-             the Lock buttons on the bar, menu and manager rows are widgets, not hotkey registry \
-             entries",
-        )],
-        mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "drawing.bring_to_front",
-        title: "Bring one drawing in front of the others",
-        reach: "the canvas right-click menu's Front entry, the object manager",
-        keys: &[(
-            Source::Authored,
-            "the Front entry and the manager's row button are widgets, not registry entries",
-        )],
-        mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "drawing.show_all",
-        title: "Show every drawing on a chart again after hiding them all",
-        reach: "the object manager's Show all; the tool rail's Show all drawings",
-        keys: &[(
-            Source::Authored,
-            "a manager button and a rail button that lift the same hide-all",
-        )],
-        mapping: Mapping::Capabilities(&[PANE_DRAWINGS_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "drawing.unlock_all",
-        title: "Unlock every drawing a chart owns",
-        reach: "the object manager's Unlock all; the tool rail's Unlock all drawings",
-        keys: &[(
-            Source::Authored,
-            "a manager button and a rail button that clear the same locks",
-        )],
-        mapping: Mapping::Capabilities(&[PANE_DRAWINGS_CAPABILITY_ID]),
-    },
-];
-
 /// Dock both calls.
 ///
 /// # Errors
@@ -301,53 +228,53 @@ where
     H: AddressedPanePort<Pane: PaneMarks> + ?Sized,
     A: JournalAccess,
 {
-    registry.register(
-        spec_descriptor::<DrawingObjectInput, DrawingObjectResult>(&DRAWING_OBJECT),
-        one,
-    )?;
-    registry.register(
-        spec_descriptor::<PaneDrawingsInput, PaneDrawingsResult>(&PANE_DRAWINGS),
-        all,
-    )
+    dock_call::<One, H, A>(registry)?;
+    dock_call::<All, H, A>(registry)
 }
 
-fn one<H: AddressedPanePort<Pane: PaneMarks> + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let input: DrawingObjectInput = parse(value)?;
-    let by = annotation_author(access, actor);
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    let result = set(pane.marks(), &input, by.as_ref())?;
-    journal_answer(
-        access,
-        actor,
-        ANNOTATE_MODULE_ID,
-        DRAWING_OBJECT_EVENT_KIND,
-        Some("drawing_object"),
-        &result,
-    )
+/// `annotate.drawing.set`: edit one drawing of the addressed pane.
+pub struct One;
+
+impl<H: AddressedPanePort<Pane: PaneMarks> + ?Sized> Call<H> for One {
+    type Input = DrawingObjectInput;
+    type Answer = DrawingObjectResult;
+    const SPEC: CallSpec = CallSpec::journaled(DRAWING_OBJECT, DRAWING_OBJECT_EVENT_KIND);
+
+    fn run<A: JournalAccess>(
+        input: DrawingObjectInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<DrawingObjectResult, ControlError> {
+        let by = annotation_author(cx.access, cx.actor);
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        set(pane.marks(), &input, by.as_ref())
+    }
+
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "drawing_object": answer })
+    }
 }
 
-fn all<H: AddressedPanePort<Pane: PaneMarks> + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let input: PaneDrawingsInput = parse(value)?;
-    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-    let result = set_all(pane.marks(), &input);
-    journal_answer(
-        access,
-        actor,
-        ANNOTATE_MODULE_ID,
-        PANE_DRAWINGS_EVENT_KIND,
-        Some("pane_drawings"),
-        &result,
-    )
+/// `annotate.drawings.set_all`: edit every drawing of the addressed pane.
+pub struct All;
+
+impl<H: AddressedPanePort<Pane: PaneMarks> + ?Sized> Call<H> for All {
+    type Input = PaneDrawingsInput;
+    type Answer = PaneDrawingsResult;
+    const SPEC: CallSpec = CallSpec::journaled(PANE_DRAWINGS, PANE_DRAWINGS_EVENT_KIND);
+
+    fn run<A: JournalAccess>(
+        input: PaneDrawingsInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<PaneDrawingsResult, ControlError> {
+        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+        Ok(set_all(pane.marks(), &input))
+    }
+
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "pane_drawings": answer })
+    }
 }
 
 /// Apply `input`'s op to the drawing it names in `drawings`, as one undo
@@ -427,7 +354,7 @@ fn drawn_by_another_hand(by_trader: bool) -> ControlError {
     } else {
         ("placed_by_another_operator", "another operator placed it")
     };
-    let mut error = known_error(
+    let mut error = ControlError::known(
         codes::PERMISSION_DENIED,
         format!("{whose}; an operator renames only a drawing it placed"),
         false,

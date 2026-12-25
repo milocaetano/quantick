@@ -48,6 +48,8 @@ pub enum TabAdoption {
 struct PendingRecipe {
     recipe: WorkspaceRecipe,
     canvas_done: bool,
+    /// The trader asked for these sets by name: a discard, or its undo.
+    told: bool,
 }
 
 /// What the window last read off a tab.
@@ -146,13 +148,26 @@ impl TabRecipeSync {
 
     /// Put `recipe` on its way to `tab`, replacing one still on its way.
     pub fn queue(&mut self, tab: u64, recipe: WorkspaceRecipe) {
+        self.queue_as(tab, recipe, false);
+    }
+
+    /// [`Self::queue`], `told` as
+    /// [`crate::session::LayoutSession::landing_sets`] reads it.
+    pub fn queue_as(&mut self, tab: u64, recipe: WorkspaceRecipe, told: bool) {
         self.pending.insert(
             tab,
             PendingRecipe {
                 recipe,
                 canvas_done: false,
+                told,
             },
         );
+    }
+
+    /// Whether the recipe on its way to `tab` is the trader's own word.
+    #[must_use]
+    pub fn is_told(&self, tab: u64) -> bool {
+        self.pending.get(&tab).is_some_and(|pending| pending.told)
     }
 
     #[must_use]
@@ -240,7 +255,7 @@ impl TabRecipeSync {
     }
 
     /// What the tab shows now, against its held `copy`: the copy to record if
-    /// that is an edit. A layer or a footprint style the copy leaves open stays
+    /// that is an edit. A layer or a pane setting the copy leaves open stays
     /// open while it reads as it did when the recipe settled.
     pub fn observe(
         &mut self,
@@ -271,9 +286,10 @@ impl TabRecipeSync {
             if kept.is_none_or(|pane| pane.bars.is_none()) && unmoved {
                 pane.bars = None;
             }
-        }
-        if copy.footprint_style.is_none() && edit.footprint_style == baseline.footprint_style {
-            edit.footprint_style = None;
+            pane.settings.retain(|id, value| {
+                kept.is_some_and(|pane| pane.settings.contains_key(id))
+                    || base.and_then(|pane| pane.settings.get(id)) != Some(value)
+            });
         }
         (edit != *copy).then_some(edit)
     }

@@ -44,12 +44,13 @@ fn native_theme_menu_opens_custom_label_without_changing_the_store() {
 }
 
 #[test]
-fn native_theme_menu_clicks_save_both_choices_and_preserve_authored_source() {
+fn theme_clicks_with_agent_access_off_save_both_choices_and_preserve_authored_source() {
     for (token, choice) in [
         ("theme-light", Builtin::Light),
         ("theme-dark", Builtin::Dark),
     ] {
         let (mut app, _, _, _) = test_app();
+        assert_agent_access_off(&app);
         let files = crate::scratch::ScratchDir::new(token);
         let path = files.join("appearance.toml");
         let authored = "version = 1\nname = 'Custom'\n";

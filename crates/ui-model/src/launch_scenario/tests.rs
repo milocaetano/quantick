@@ -53,15 +53,15 @@ fn a_layout_tab_switches_to_a_persisted_name_and_creates_a_missing_one() {
     let mut window = Window::default();
     let existing = window.layouts.active().name.clone();
     for (name, id) in [
-        (existing.as_str(), layout::TAB_SWITCH_CAPABILITY_ID),
-        ("Scalp", layout::TAB_CREATE_CAPABILITY_ID),
+        (existing.as_str(), workspace::TAB_SWITCH_CAPABILITY_ID),
+        ("Scalp", workspace::TAB_CREATE_CAPABILITY_ID),
     ] {
         Scenario(&captured(&[("QUANTICK_LAYOUT_TAB", name)])).layout(&mut window);
-        let [Op::Call((actual, input))] = window.ops.as_slice() else {
+        let [Op::Call(call)] = window.ops.as_slice() else {
             panic!("expected a single registered call");
         };
-        assert_eq!(*actual, id);
-        assert_eq!(input["name"], name);
+        assert_eq!(call.id, id);
+        assert_eq!(call.input["name"], name);
         window.ops.clear();
     }
 }
@@ -128,17 +128,17 @@ fn price_range_and_absent_scenarios_target_only_the_requested_pane() {
     Scenario(&captured(&[])).after_replay(&mut window);
     assert!(window.ops.is_empty());
     Scenario(&captured(&[("QUANTICK_PRICE_RANGE", " 90.5 : 110.5 ")])).after_replay(&mut window);
-    let [Op::Call((id, input))] = window.ops.as_slice() else {
+    let [Op::Call(call)] = window.ops.as_slice() else {
         panic!("expected a price-axis call");
     };
     assert_eq!(
-        *id,
-        quantick_control_handlers::wire::price_axis::PRICE_AXIS_CAPABILITY_ID
+        call.id,
+        quantick_control_wire::price_axis::PRICE_AXIS_CAPABILITY_ID
     );
-    assert_eq!(input["tab_id"], "13");
-    assert_eq!(input["pane_id"], "72");
-    assert_eq!(input["mode"]["low"], "90.5");
-    assert_eq!(input["mode"]["high"], "110.5");
+    assert_eq!(call.input["tab_id"], "13");
+    assert_eq!(call.input["pane_id"], "72");
+    assert_eq!(call.input["mode"]["low"], "90.5");
+    assert_eq!(call.input["mode"]["high"], "110.5");
 }
 
 #[test]
@@ -167,18 +167,17 @@ fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
             .ops
             .iter()
             .map(|op| match op {
-                Op::Call((id, input)) => {
-                    let layers =
-                        quantick_control_handlers::wire::layers::SET_VISIBILITY_CAPABILITY_ID;
-                    assert_eq!(*id, layers, "{pairs:?}");
+                Op::Call(call) => {
+                    let layers = quantick_control_wire::layers::SET_VISIBILITY_CAPABILITY_ID;
+                    assert_eq!(call.id, layers, "{pairs:?}");
                     assert_eq!(
-                        (&input["tab_id"], &input["pane_id"]),
+                        (&call.input["tab_id"], &call.input["pane_id"]),
                         (&"13".into(), &"72".into()),
                         "{pairs:?}"
                     );
                     (
-                        input["layer_id"].as_str().unwrap(),
-                        input["visible"].as_bool().unwrap(),
+                        call.input["layer_id"].as_str().unwrap(),
+                        call.input["visible"].as_bool().unwrap(),
                     )
                 }
                 _ => panic!("{pairs:?}: expected only layer calls"),
@@ -189,16 +188,18 @@ fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
 }
 
 #[test]
-fn a_dock_tab_naming_a_panel_section_opens_it_through_the_panel_call() {
-    let mut window = Window::default();
-    Scenario(&captured(&[("QUANTICK_DOCK_TAB", "bubbles")])).after_replay(&mut window);
-    let [Op::Call((id, input))] = window.ops.as_slice() else {
-        panic!("expected a single registered call");
-    };
-    assert_eq!(
-        *id,
-        quantick_control_handlers::orderflow_settings::OPEN_CAPABILITY_ID
-    );
-    assert_eq!(input["tab_id"], "13");
-    assert_eq!(input["section"], "bubbles");
+fn a_dock_tab_naming_the_flow_panel_or_a_section_opens_it_through_the_panel_call() {
+    for (name, section) in [("bubbles", Some("bubbles")), ("flow", None)] {
+        let mut window = Window::default();
+        Scenario(&captured(&[("QUANTICK_DOCK_TAB", name)])).after_replay(&mut window);
+        let [Op::Call(call)] = window.ops.as_slice() else {
+            panic!("expected a single registered call");
+        };
+        assert_eq!(
+            call.id,
+            quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID
+        );
+        assert_eq!(call.input["tab_id"], "13");
+        assert_eq!(call.input["section"].as_str(), section, "{name}");
+    }
 }

@@ -3,6 +3,7 @@
 use super::*;
 
 use crate::canvas_layout::{CANVAS_DIVIDER_PX, LAYOUT_PRESETS};
+use quantick_shell_runtime::workspace_owners::live_recipe;
 use quantick_workspace::canvas::CanvasRect;
 
 /// `rect` less half a divider on every edge inside `area`: the seam the
@@ -229,10 +230,10 @@ fn a_tree_seam_grabbed_off_centre_moves_only_as_far_as_the_pointer() {
         seam.rect.y + seam.rect.h / 2.0,
     );
     let frames = [
-        vec![egui::Event::PointerMoved(grab), pointer_button(grab, true)],
+        press_at(grab, true),
         vec![egui::Event::PointerMoved(grab + egui::vec2(40.0, 0.0))],
         vec![egui::Event::PointerMoved(grab)],
-        vec![egui::Event::PointerMoved(grab), pointer_button(grab, false)],
+        press_at(grab, false),
     ];
     step_with(&mut h, frames);
     let after = shares(h.state());
@@ -250,7 +251,7 @@ fn a_tree_seam_grabbed_off_centre_moves_only_as_far_as_the_pointer() {
 #[test]
 fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
     use quantick_control_handlers::layout::LayoutTab as _;
-    use quantick_workspace::canvas::{COLLAPSED_PANE_WIDTH_PX, PaneKind, tree_rails, tree_seams};
+    use quantick_workspace::canvas::{PaneKind, tree_rails, tree_seams};
     let (app, _evt, _cmd, _book) = test_app();
     let mut h = pinned_harness(app, TEST_WINDOW);
     let preset = (LAYOUT_PRESETS.iter())
@@ -279,11 +280,7 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
     );
     let rails = tree_rails(state, whole, CANVAS_DIVIDER_PX);
     assert_eq!(rails.len(), 1);
-    assert!(
-        (rails[0].rect.w - COLLAPSED_PANE_WIDTH_PX).abs() < 0.01,
-        "the column painter's rail width: {:?}",
-        rails[0].rect
-    );
+    assert_eq!(rails[0].rail.slots, [flow]);
     assert!(
         app.active_tab().reading().flow_collapsed,
         "the layout call reads the fold"
@@ -295,12 +292,12 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
         .expect("the scene names the rail");
     assert_eq!(
         control.capability_id.as_deref(),
-        Some(quantick_control_handlers::canvas::item_capability(
+        Some(quantick_ui_model::canvas_capabilities::item_capability(
             quantick_workspace::canvas::PaneMenuItem::Restore
         ))
     );
-    let rail = rails[0].rect;
-    let from = egui::pos2(rail.x + rail.w / 2.0, grab.y);
+    let handle = rails[0].rail.handle(whole, false).rect;
+    let from = egui::pos2(handle.x + handle.w / 2.0, grab.y);
     slow_drag(&mut h, from, egui::pos2(area.center().x, grab.y));
     let state = &h.state().active_tab().canvas.state;
     assert!(
@@ -311,10 +308,8 @@ fn dragging_a_time_time_flow_seam_to_the_edge_folds_the_flow_to_a_rail() {
         .find(|(slot, _)| *slot == flow)
         .expect("the flow pane")
         .1;
-    // Pressed `grabbed` points past the seam's centre, it keeps them.
-    let grabbed = from.x - (rail.x - CANVAS_DIVIDER_PX / 2.0);
     assert!(
-        (flow_rect.x - (area.center().x - grabbed)).abs() < 1.0,
+        (flow_rect.x - area.center().x).abs() < 0.5,
         "it opened under the pointer: {flow_rect:?}"
     );
 }
@@ -453,9 +448,7 @@ fn one_grid_chart_folded_keeps_the_other_legends() {
     assert!(tab.shows_context_charts());
     assert!(!tab.reading().collapsed, "the context is not collapsed");
     assert_eq!(tab.canvas.folds(), (false, false));
-    let recipe =
-        crate::app::tab_workspaces::live_recipe(&app.runtime, app.runtime.tabs.active_id())
-            .expect("an open tab");
+    let recipe = live_recipe(&app.runtime, app.runtime.tabs.active_id()).expect("an open tab");
     assert!(!recipe.context_collapsed, "a save writes no column fold");
 }
 
@@ -553,9 +546,9 @@ fn slow_drag(h: &mut AppHarness, from: egui::Pos2, to: egui::Pos2) {
 /// on its way to the edge.
 #[test]
 fn a_column_drag_fold_reopens_by_call_where_it_stood() {
-    use quantick_control_handlers::canvas::CanvasHost;
+    use quantick_control_handlers::canvas::act_on_canvas;
     use quantick_control_handlers::layout::LayoutTab as _;
-    use quantick_workspace::canvas::CanvasCommand;
+    use quantick_workspace::canvas::CanvasCommand::Restore;
     let (mut h, flow, whole) = flow_layout("time+flow");
     let app = h.state();
     assert!(
@@ -570,10 +563,7 @@ fn a_column_drag_fold_reopens_by_call_where_it_stood() {
         h.state().active_tab().canvas.state.railed().contains(&flow),
         "folded"
     );
-    let restored = h
-        .state_mut()
-        .as_window()
-        .act_on_canvas(CanvasCommand::Restore { slot: flow });
+    let restored = act_on_canvas(h.state_mut().as_window(), Restore { slot: flow });
     assert!(
         restored.expect("the call takes it").changed,
         "the call opens it"

@@ -5,13 +5,17 @@
 //! venue is built (list opening or broker request, only while broker routes
 //! are offered), what a staged capture shows, and the words painted.
 
+use quantick_trading::broker::HaltedAccount;
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState};
 use rust_decimal::Decimal;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use super::desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
 use super::scene::Scene;
 use super::sheet::Sheet;
 use super::{AccountRoute, Actor, Refusal, Route, RouteRequest};
+use crate::PaperAccount;
 
 /// The host as the session reaches it: its tabs' accounts, and what only a
 /// window reads.
@@ -34,15 +38,6 @@ pub trait RouteHost: AccountsPort {
 /// the configured one.
 pub type Staged = (Option<Scene>, Option<Box<dyn BrokerConnector>>);
 
-/// A connector for a host with no broker: builds nothing.
-struct NoBroker;
-
-impl BrokerConnector for NoBroker {
-    fn connect(&mut self, _symbol: &str) -> Option<Box<dyn BrokerVenue>> {
-        None
-    }
-}
-
 /// The route as a named read answers it: the sheet as of now, the route
 /// in force, and whether broker routes are offered at all.
 #[derive(Debug, Clone)]
@@ -50,12 +45,29 @@ pub struct RouteRead {
     pub sheet: Sheet,
     pub route: Route,
     pub broker_enabled: bool,
+    pub kill: KillReport,
+    pub reconcile: quantick_trading::reconcile::ReconcileReport,
+}
+
+/// The kill switch as `trade.account.read` reports it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KillReport {
+    /// A trip stands: every simulator, a chart's opened later too, is held.
+    pub tripped: bool,
+    /// Every open chart's simulator is latched.
+    pub simulators_halted: bool,
+    /// The broker venue's latch and its bridge's, once a venue is built.
+    pub broker: Option<quantick_trading::broker::KillBridge>,
+    /// Broker routes are offered but no broker venue could be built.
+    pub broker_unreached: bool,
+    /// The trip could not lock the day yet (no lock or session date told).
+    pub day_lock_pending: bool,
 }
 
 /// The route, the one broker venue and what builds it.
+#[derive(Default)]
 pub struct BrokerSession {
     desk: BrokerDesk,
-    connector: Box<dyn BrokerConnector>,
     /// `[broker.metatrader] allow_agent_orders`.
     allow_agent_orders: bool,
     /// What the panel and the toolbar paint, as of the last change; `None`
@@ -65,17 +77,21 @@ pub struct BrokerSession {
     staged: Option<Option<Scene>>,
     /// When a reconnecting route last asked the connector to revive.
     revived_ms: Option<i64>,
+    /// The kill switch is tripped.
+    killed: bool,
+    /// It was pressed with no venue there to take it.
+    pressed: bool,
+    /// The accounts the halt is for, for a venue built again.
+    halted_on: Vec<HaltedAccount>,
+    /// A trip whose day is not locked yet ([`TradingLock::trip_day`]).
+    ///
+    /// [`TradingLock::trip_day`]: crate::trading_lock::TradingLock::trip_day
+    day_pending: bool,
 }
 
 /// How often a reconnecting route asks the connector to revive its link, in
 /// milliseconds: a bridge that will not start is not relaunched every frame.
 pub(super) const REVIVE_EVERY_MS: i64 = 2_000;
-
-impl Default for BrokerSession {
-    fn default() -> Self {
-        Self::new(Box::new(NoBroker), false)
-    }
-}
 
 impl BrokerSession {
     /// A session that builds its venue through `connector` when a route
@@ -83,23 +99,75 @@ impl BrokerSession {
     #[must_use]
     pub fn new(connector: Box<dyn BrokerConnector>, allow_agent_orders: bool) -> Self {
         Self {
-            desk: BrokerDesk::new(),
-            connector,
+            desk: BrokerDesk::through(connector),
             allow_agent_orders,
-            sheet: None,
-            staged: None,
-            revived_ms: None,
+            ..Self::default()
+        }
+    }
+
+    /// The same, tripped from the start: a halt file the bridge left.
+    #[must_use]
+    pub fn tripped(mut self, killed: bool) -> Self {
+        self.killed = killed;
+        self
+    }
+
+    /// Trip (`on`) or clear the kill switch ([`BrokerDesk::kill`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::AgentCannotClearKill`]: only the trader clears it;
+    /// [`Refusal::LinkDown`]: the broker could not be asked to clear.
+    pub fn kill(
+        &mut self,
+        host: &mut dyn RouteHost,
+        on: bool,
+        actor: Actor,
+    ) -> Result<(), Refusal> {
+        if !on && actor == Actor::Agent {
+            return Err(Refusal::AgentCannotClearKill);
+        }
+        if !self.killed {
+            self.halted_on.clear();
+        }
+        self.ensure_venue(host);
+        let refused = self.desk.kill(host, on) && !on;
+        self.pressed = on && self.desk.venue(host).is_none();
+        // A refused clear leaves the halt as it was, a clear on its way too.
+        self.killed = on || (refused && self.killed);
+        self.day_pending |= on;
+        self.hold_kill(host);
+        self.refresh(host);
+        (!refused).then_some(()).ok_or(Refusal::LinkDown)
+    }
+
+    /// While tripped, latch a chart opened since; until the trip's day is
+    /// locked, try again.
+    fn hold_kill(&mut self, host: &mut dyn RouteHost) {
+        if self.day_pending {
+            let mut tabs = host.tabs().into_iter();
+            let lock = tabs.find_map(|key| host.account(key)?.trading_lock().cloned());
+            self.day_pending = !lock.is_some_and(|lock| lock.trip_day().is_ok());
+        }
+        if !self.killed {
+            return;
+        }
+        for key in host.tabs() {
+            if let Some(account) = host.account_mut(key).filter(|a| !a.sim_halted()) {
+                account.halt_sim();
+            }
         }
     }
 
     /// One frame: the staged scene if any, the desk's frame, its toast, and
     /// the sheet painted until the next change.
     pub fn frame(&mut self, host: &mut dyn RouteHost) {
+        self.hold_kill(host);
         if self.staged.is_none()
             && let Some((scene, connector)) = host.staged()
         {
             if let Some(connector) = connector {
-                self.connector = connector;
+                self.desk.connector = connector;
             }
             self.staged = Some(scene);
         }
@@ -139,7 +207,7 @@ impl BrokerSession {
             .broker()
             .is_some_and(|venue| venue.link_state() != LinkState::Up)
         {
-            self.connector.revive(account.symbol());
+            self.desk.connector.revive(account.symbol());
         }
     }
 
@@ -164,9 +232,9 @@ impl BrokerSession {
         host: &mut dyn RouteHost,
         request: RouteRequest,
     ) -> Result<(), Refusal> {
-        // Asking for a broker route needs the terminal's account; going back
-        // to the simulator never starts a bridge.
-        if request.route.is_broker() {
+        // Asking for a broker route needs the venue's account; going back to
+        // the simulator starts nothing, nor does an agent, who never arms.
+        if request.route.is_broker() && request.actor == Actor::Trader {
             self.ensure_venue(host);
         }
         let (actor, leave) = (request.actor, request.leave);
@@ -207,10 +275,21 @@ impl BrokerSession {
         let sheet = self
             .desk
             .sheet(host, source, host.ticket_quantity(), host.now_ms());
+        let reconcile = self.desk.venue(host).map(BrokerVenue::reconcile);
         RouteRead {
             sheet,
             route: self.desk.route().route(),
             broker_enabled: source.broker_enabled,
+            kill: KillReport {
+                tripped: self.killed,
+                simulators_halted: (host.tabs().into_iter())
+                    .filter_map(|key| host.account(key))
+                    .all(PaperAccount::sim_halted),
+                broker: self.desk.venue(host).map(BrokerVenue::kill_bridge),
+                broker_unreached: source.broker_enabled && !self.desk.has_venue(),
+                day_lock_pending: self.day_pending,
+            },
+            reconcile: reconcile.unwrap_or_default(),
         }
     }
 
@@ -221,11 +300,16 @@ impl BrokerSession {
     }
 
     /// The host's facts, with a staged scene's stand-in: the chart's tape
-    /// playing a live MetaTrader one.
+    /// playing a live MetaTrader one. Once armed, only the armed chart stands
+    /// in, so another tab keeps its own source and can be seen standing by.
     fn source(&self, host: &dyn RouteHost) -> SourceFacts {
         let mut source = host.source();
         if let Some(Some(scene)) = self.staged
             && scene.stands_in_live()
+            && self
+                .desk
+                .home_tab()
+                .is_none_or(|home| home == host.active_tab())
         {
             (source.source_routes, source.replay) = (true, false);
         }
@@ -240,7 +324,7 @@ impl BrokerSession {
             self.ensure_venue(host);
         }
         if self.desk.stage(host, source, &scene, now_ms) {
-            self.connector.sever();
+            self.desk.connector.sever();
         }
     }
 
@@ -260,17 +344,26 @@ impl BrokerSession {
                 .venue(host)
                 .is_some_and(|venue| venue.link_state() != LinkState::Up);
             if down {
-                self.connector.revive(account.symbol());
+                self.desk.connector.revive(account.symbol());
             }
             return;
         }
-        if let Some(venue) = self.connector.connect(account.symbol()) {
+        if let Some(mut venue) = self.desk.connector.connect(account.symbol()) {
+            if self.killed {
+                let _ = venue.hold_halt(&self.halted_on);
+            }
+            if std::mem::take(&mut self.pressed) {
+                let _ = venue.halt();
+            }
             self.desk.install(venue);
         }
     }
 
     fn refresh(&mut self, host: &dyn RouteHost) {
         let read = self.read(host);
+        if let Some(broker) = &read.kill.broker {
+            self.halted_on.clone_from(&broker.accounts);
+        }
         self.sheet = read.broker_enabled.then_some(read.sheet);
     }
 }
@@ -316,5 +409,28 @@ impl<'a> RouteCall<'a> {
     #[must_use]
     pub fn write_block(&self, actor: Actor) -> Option<Refusal> {
         self.session.write_block(&*self.host, actor)
+    }
+
+    /// See [`BrokerSession::kill`].
+    ///
+    /// # Errors
+    ///
+    /// An agent's clear.
+    pub fn kill(&mut self, on: bool, actor: Actor) -> Result<(), Refusal> {
+        self.session.kill(&mut *self.host, on, actor)
+    }
+
+    /// The trader's ack of the broker's mismatches `revision` showed.
+    pub fn ack_reconcile(&mut self, actor: Actor, revision: u64) -> Result<(), Refusal> {
+        let now_ms = self.host.now_ms();
+        let acked = (self.session.desk).ack(&mut *self.host, actor, revision, now_ms);
+        self.session.refresh(&*self.host);
+        acked
+    }
+
+    /// The broker against the book, without the sheet.
+    pub fn reconcile(&self) -> quantick_trading::reconcile::ReconcileReport {
+        let venue = self.session.desk.venue(&*self.host);
+        venue.map(BrokerVenue::reconcile).unwrap_or_default()
     }
 }

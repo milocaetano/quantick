@@ -4,6 +4,7 @@ use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
 use super::*;
+use crate::call::handler;
 use crate::test_support::{FakeAccess, FakeTab, FakeWindow};
 
 fn docked() -> ActionRegistry<FakeWindow, FakeAccess> {
@@ -62,7 +63,8 @@ fn a_second_registration_of_the_same_action_is_refused() {
     assert!(matches!(
         registry.register(
             spec_descriptor::<MarkInput, MarkResult>(&MARK),
-            create_mark::<FakeWindow, FakeAccess>
+            handler::<CreateMark, _, FakeAccess>(),
+            quantick_control_host::actions::ReplayTrace::Recorded
         ),
         Err(RegistryError::Duplicate { .. })
     ));
@@ -73,22 +75,37 @@ fn a_second_registration_of_the_same_action_is_refused() {
 #[test]
 fn a_mark_resolves_the_pointer_and_a_replay_names_its_source() {
     let window = FakeWindow::new(vec![FakeTab::new(3, "WIN")]);
-    let resolved =
-        resolve_mark(&window, &FakeWindow::trader(), json!({ "note": "here" })).expect("resolved");
+    let resolved = (docked().lookup(MARK_CAPABILITY_ID, 1).unwrap().resolve)(
+        &window,
+        &FakeWindow::trader(),
+        json!({ "note": "here" }),
+    )
+    .expect("resolved");
     assert_eq!(resolved["target_source"], "pointer");
     assert_eq!(resolved["target"]["active_tab_id"], "3");
 
     let mut window = window;
     let mut access = FakeAccess::with_budget(0);
-    let result =
-        create_mark(&mut window, &mut access, &FakeWindow::trader(), &resolved).expect("marked");
+    let result = handler::<CreateMark, _, FakeAccess>()(
+        &mut window,
+        &mut access,
+        &FakeWindow::trader(),
+        &resolved,
+    )
+    .expect("marked");
     assert_eq!(result["target_source"], "pointer");
     assert_eq!(result["sequence"], "1");
     assert_eq!(access.events.len(), 1);
+    assert_eq!(
+        access.events[0].payload["note"], "here",
+        "the readback field"
+    );
 
     let mut automation = FakeWindow::trader();
     automation.actor_kind = ActorKind::Automation;
-    let replayed = create_mark(&mut window, &mut access, &automation, &resolved).expect("replayed");
+    let replayed =
+        handler::<CreateMark, _, FakeAccess>()(&mut window, &mut access, &automation, &resolved)
+            .expect("replayed");
     assert_eq!(replayed["target_source"], "replayed");
 }
 
@@ -96,13 +113,19 @@ fn a_mark_resolves_the_pointer_and_a_replay_names_its_source() {
 fn a_note_past_the_reason_limit_is_refused_before_it_journals() {
     let mut window = FakeWindow::new(vec![FakeTab::new(3, "WIN")]);
     let mut access = FakeAccess::with_budget(0);
-    let resolved = resolve_mark(
+    let resolved = (docked().lookup(MARK_CAPABILITY_ID, 1).unwrap().resolve)(
         &window,
         &FakeWindow::trader(),
         json!({ "note": "x".repeat(CONTROL_REASON_MAX_BYTES + 1) }),
     )
     .expect("the resolver does not judge the note");
-    create_mark(&mut window, &mut access, &FakeWindow::trader(), &resolved).expect_err("too long");
+    handler::<CreateMark, _, FakeAccess>()(
+        &mut window,
+        &mut access,
+        &FakeWindow::trader(),
+        &resolved,
+    )
+    .expect_err("too long");
     assert!(access.events.is_empty());
 }
 
@@ -112,6 +135,11 @@ fn a_note_past_the_reason_limit_is_refused_before_it_journals() {
 fn a_mark_reads_the_pointer_on_the_active_tab() {
     let mut window = FakeWindow::new(vec![FakeTab::new(3, "WIN"), FakeTab::new(8, "WDO")]);
     window.active = 1;
-    let resolved = resolve_mark(&window, &FakeWindow::trader(), json!({})).expect("resolved");
+    let resolved = (docked().lookup(MARK_CAPABILITY_ID, 1).unwrap().resolve)(
+        &window,
+        &FakeWindow::trader(),
+        json!({}),
+    )
+    .expect("resolved");
     assert_eq!(resolved["target"]["active_tab_id"], "8");
 }

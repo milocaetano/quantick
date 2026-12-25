@@ -1,7 +1,7 @@
 use super::*;
 use quantick_session::script_strategies::ScriptPlacement;
 
-fn context() -> Arc<Context> {
+pub(super) fn context() -> Arc<Context> {
     Arc::new(Context {
         workspace: quantick_workspace::lifetime::WorkspaceId(7),
         tab: 11,
@@ -94,7 +94,7 @@ fn compile_feedback_stops_after_three_repairs() {
     let mut request = submit(&mut state, "Alert me");
     let problem = Diagnostic {
         line: Some(3),
-        code: "PINE_TYPE".into(),
+        code: "JS_THROWN".into(),
         message: "Invalid type".into(),
     };
     for attempt in 0..=MAX_REPAIRS {
@@ -119,7 +119,7 @@ fn compile_feedback_stops_after_three_repairs() {
         request = next;
     }
     assert_eq!(state.status.phase, Phase::Failed);
-    assert!(state.status.message.contains("PINE_TYPE"));
+    assert!(state.status.message.contains("JS_THROWN"));
     assert!(state.status.draft.is_none());
 }
 #[test]
@@ -183,7 +183,7 @@ fn only_current_valid_drafts_are_saveable() {
     assert!(!matches(&live));
     let save = Command::Save {
         revision: second.revision,
-        id: "mine.pine".into(),
+        id: "mine.js".into(),
     };
     assert!(matches!(
         update(&mut state, Intent::Command(save.clone())),
@@ -197,11 +197,11 @@ fn only_current_valid_drafts_are_saveable() {
         &mut state,
         Intent::Saved {
             revision: second.revision,
-            result: Ok("mine.pine".into()),
+            result: Ok("mine.js".into()),
         },
     );
     assert_eq!(update(&mut state, Intent::Command(save)), Effects::None);
-    assert_eq!(state.status.saved_id.as_deref(), Some("mine.pine"));
+    assert_eq!(state.status.saved_id.as_deref(), Some("mine.js"));
     update(&mut state, Intent::Opened(context()));
     let third = submit(&mut state, "cancel");
     update(

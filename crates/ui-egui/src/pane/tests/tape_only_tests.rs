@@ -1,9 +1,8 @@
 //! A pane in tape-only mode fits its price axis to the tape and the candles
 //! the beside view would show, never to the rest of the candles.
 
+use super::native_split_tests::bar;
 use eframe::egui;
-use quantick_engine::Bar;
-use rust_decimal::Decimal;
 
 use crate::orderflow_view::LiveLane;
 use crate::pane::ChartPane;
@@ -11,20 +10,6 @@ use crate::pane::frame_layout::{FrameLayout, Series};
 use crate::price_view::PriceView;
 use crate::state::BarSpec;
 use quantick_session::pane_stack::TabPane;
-
-fn bar(low: i64, high: i64, close: i64) -> Bar {
-    Bar {
-        open_time: 0,
-        close_time: 0,
-        open: Decimal::from(close),
-        high: Decimal::from(high),
-        low: Decimal::from(low),
-        close: Decimal::from(close),
-        buy_volume: Decimal::ONE,
-        sell_volume: Decimal::ONE,
-        trade_count: 1,
-    }
-}
 
 /// The candles span 400..1600; the tape traded 995..1015 and last printed
 /// at 1005. Tape only, beside the tape there would stand only the 990..1010
@@ -34,11 +19,11 @@ fn bar(low: i64, high: i64, close: i64) -> Bar {
 fn a_tape_only_pane_fits_the_tape_and_the_candles_beside_it() {
     let pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
     let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1_000.0, 600.0));
-    let areas = pane.plot_areas(rect, crate::config::FeedCapabilities::none());
+    let areas = pane.plot_areas(rect, quantick_stores::config::FeedCapabilities::none());
     let chart = areas.chart;
     let bars = [bar(400, 1_600, 1_000), bar(990, 1_010, 1_005)];
     let layout = |tape_only: bool| FrameLayout {
-        areas: pane.plot_areas(rect, crate::config::FeedCapabilities::none()),
+        areas: pane.plot_areas(rect, quantick_stores::config::FeedCapabilities::none()),
         chart_rect: chart,
         history_rect: if tape_only {
             egui::Rect::from_min_max(chart.min, egui::pos2(chart.left(), chart.bottom()))
@@ -129,10 +114,10 @@ fn tape_only_reserves_no_forming_candle_volume_profile_strip() {
     use quantick_layers::{ChartLayer, LayerActions};
 
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
-    let capabilities = crate::config::FeedCapabilities {
+    let capabilities = quantick_stores::config::FeedCapabilities {
         transport: true,
         traded_volume: true,
-        ..crate::config::FeedCapabilities::none()
+        ..quantick_stores::config::FeedCapabilities::none()
     };
     let mut effects = LayerActions::default();
     pane.set_layer_visible(ChartLayer::LiveStrip, true, &mut effects);

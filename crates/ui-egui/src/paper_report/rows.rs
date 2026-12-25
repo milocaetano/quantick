@@ -18,17 +18,16 @@ use quantick_paper::report::fit::fit_pieces;
 use quantick_paper::report::row_scene::{
     self, Bold, Head, HeadFit, HeadStyle, HeadWords, TradeRow,
 };
-use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
 use super::{LEDGER_PAGE_TRADES, LEDGER_ROW_HEIGHT_PX, OpenRow};
 use crate::paper_calendar::CivilDate;
 use crate::scene_painter::{self, FontMeasure};
 use crate::theme;
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 
 pub(super) use quantick_paper::report::ledger_rows::{
-    GroupView, Item, LedgerRow, TradeMeta, TradeWords,
+    Exit, GroupView, Item, LedgerRow, TradeMeta, TradeWords,
 };
 
 /// What one painted ledger row reported back.
@@ -190,10 +189,16 @@ pub(super) fn draw_more_row(ui: &mut egui::Ui, remaining: usize) -> bool {
         .clicked()
 }
 
+/// The glyphs a grouped row's exit count wears, closed and open.
+const CARETS: [&str; 2] = [icons::CARET_RIGHT, icons::CARET_DOWN];
+
 /// The pinned open-position row uses the current mark as its provisional exit.
 pub(super) fn draw_open_row(ui: &mut egui::Ui, open: &OpenRow, pnl: SymbolPnl<'_>, chart: &str) {
     let words = TradeWords::open(open, pnl, chart);
-    paint_trade(ui, &words, false, egui::Sense::hover());
+    let response = paint_trade(ui, &words, false, egui::Sense::hover());
+    if !words.hover.is_empty() {
+        response.on_hover_text(words.hover);
+    }
 }
 
 /// A trade's plate, side rule and two lines (`row_scene::TradeRow`). Only
@@ -211,6 +216,7 @@ fn paint_trade(
         words,
         selected,
         icons::PLAY,
+        CARETS,
         available,
         &palette.resolved,
         &measure,
@@ -232,27 +238,27 @@ fn paint_trade(
     response
 }
 
-/// One closed trade in the ledger. Every row selects on click (the tag
-/// strip edits the selected one) and carries its tags on the detail line;
-/// session rows also carry a separate jump-to-chart action. Rows from
-/// earlier sessions never navigate — their tape is not the one on screen,
-/// so the chart has nothing honest to point at. The day's card above
-/// carries the date, and the row names its instrument only where it is not
-/// the chart's (`instrument_on_chart`).
+/// One closed trade in the ledger, one row however many exits it left by.
+/// Every row selects on click (the tag strip edits the selected one; the flow
+/// chart centres on a row of its own market, quietly where its bars do not
+/// reach it), a grouped one also opens to its exits, and it carries its tags
+/// on the detail line; session rows also carry a separate jump-to-chart link.
+/// The day's card above carries the date, and the row names its instrument
+/// only where it is not the `chart`'s.
 pub(super) fn draw_ledger_row(
     ui: &mut egui::Ui,
-    trade: &ClosedTrade,
-    meta: TradeMeta<'_>,
-    instrument_on_chart: (&str, &str),
+    item: &Item<'_>,
+    chart: &str,
     selected: bool,
-    session: bool,
+    expanded: bool,
     tz: TzOffset,
 ) -> LedgerRowResponse {
-    let words = TradeWords::closed(trade, meta, instrument_on_chart, tz);
-    let response = paint_trade(ui, &words, selected, egui::Sense::click());
+    let words = TradeWords::closed(item, chart, tz, expanded);
+    let response =
+        paint_trade(ui, &words, selected, egui::Sense::click()).on_hover_text(words.hover.as_str());
     // Navigation gets its own row; it never covers the date or financial text.
     // An accent text action, not a pill: the row is the thing, this a link.
-    let navigate = session
+    let navigate = item.pick().live.is_some()
         && ui
             .link(egui::RichText::new(format!("{} Center on chart", icons::ARROW_UP_RIGHT)).small())
             .clicked();
@@ -261,4 +267,29 @@ pub(super) fn draw_ledger_row(
         navigate,
         response: Some(response),
     }
+}
+
+/// One exit line of an opened trade.
+pub(super) fn draw_exit_row(
+    ui: &mut egui::Ui,
+    exit: &Exit<'_>,
+    selected: bool,
+    tz: TzOffset,
+) -> egui::Response {
+    let palette = theme::get(ui.ctx());
+    let words = exit.words(tz);
+    let size = egui::vec2(ui.available_width(), palette.layout(LEDGER_ROW_HEIGHT_PX));
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let prims = row_scene::exit_line_scene(
+            bounds(rect),
+            &words,
+            response.hovered(),
+            selected,
+            &palette.resolved,
+            &FontMeasure(ui.ctx(), &palette),
+        );
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+    }
+    response.on_hover_text(words.hover)
 }

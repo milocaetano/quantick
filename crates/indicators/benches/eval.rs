@@ -5,6 +5,7 @@
 //! (natives orders of magnitude under). Dependency-free (no criterion); run
 //! with `cargo bench -p quantick-indicators`. The workload is deterministic,
 //! so numbers are comparable across commits.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -65,20 +66,6 @@ fn bench_kernels(n: usize) {
         black_box(sma.push(black_box(x)));
     }
     report("ta::Sma(50)::push", n, start.elapsed());
-
-    let mut highest = ta::Highest::new(50);
-    let start = Instant::now();
-    for &x in &xs {
-        black_box(highest.push(black_box(x)));
-    }
-    report("ta::Highest(50)::push", n, start.elapsed());
-
-    let mut rsi = ta::Rsi::new(14);
-    let start = Instant::now();
-    for &x in &xs {
-        black_box(rsi.push(black_box(x)));
-    }
-    report("ta::Rsi(14)::push", n, start.elapsed());
 }
 
 fn bench_host(bars: &[Bar]) {
@@ -102,9 +89,7 @@ fn bench_host(bars: &[Bar]) {
     }
     report("host preview (EMA+CVD)", previews, start.elapsed());
 
-    // Native full recompute: the host's own replay cost over the burst, not
-    // the scripted budget (10 scripts x 5000 bars <= 1.5 s), which
-    // `pine/benches/interp.rs` measures.
+    // Native full recompute: the host's own replay cost over the burst.
     let start = Instant::now();
     host.rebuild(bars, None);
     let elapsed = start.elapsed();

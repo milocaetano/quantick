@@ -15,11 +15,12 @@ use eframe::egui;
 
 use crate::bands;
 use crate::chart::PriceScale;
-use crate::drawings::{self, Drawing, DrawingBand, Drawings, egui_rect, pos, px};
-use crate::indicator_worker::SlotId;
+use crate::drawings::{Drawing, Drawings, egui_rect, pos, px};
 use crate::orderflow_view::OrderflowView;
 use crate::price_view::PriceView;
 use crate::scene_painter::EguiRect;
+use quantick_chart::indicator_session::SlotId;
+use quantick_drawings::DrawingBand;
 
 use super::SharedSource;
 use super::frame::PaneFrame;
@@ -30,7 +31,7 @@ use quantick_drawings::gesture::DrawingProjection;
 /// One drawing resolved under the pointer for an on-demand control capture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ControlDrawingHit {
-    pub id: drawings::DrawingId,
+    pub id: quantick_drawings::DrawingId,
     pub tool_id: &'static str,
     pub label: String,
     pub user_label_present: bool,
@@ -61,7 +62,10 @@ pub(crate) struct ControlPointerHit {
 /// module docs.
 pub(crate) struct PaneHitTest<'a> {
     pub(super) frame: &'a PaneFrame,
+    /// The candles' price view: what every mark is projected on.
     pub(super) price_view: &'a PriceView,
+    /// The price view of the side under `hover_pos`.
+    pub(super) pointed_view: &'a PriceView,
     pub(super) drawings: &'a Drawings,
     pub(super) orderflow: Option<&'a OrderflowView>,
     pub(super) hover_pos: Option<quantick_drawings::Px>,
@@ -195,7 +199,7 @@ impl PaneHitTest<'_> {
                 self.projection.viewport,
                 total,
                 history_right,
-                self.price_view.is_inverted(),
+                self.pointed_view.is_inverted(),
                 at,
             )
         });

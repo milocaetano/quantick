@@ -8,7 +8,10 @@ pub const TIME_ZOOM_DRAG_PX: f32 = 120.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ScaleTarget {
-    Price,
+    /// The price axis of the candles, or with `tape` of the tape.
+    Price {
+        tape: bool,
+    },
     Indicator(u64),
 }
 #[derive(Debug, Clone, Copy, PartialEq)]

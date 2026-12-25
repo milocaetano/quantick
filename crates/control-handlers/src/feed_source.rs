@@ -7,6 +7,7 @@
 //! the pair it left: an assistant's switch never reads as the trader's own.
 
 use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
+use crate::market_tab::MarketTab as _;
 use quantick_control::id::{ModuleId, SnapshotScopeId};
 use quantick_control::registry::ModuleDescriptor;
 use quantick_control_host::actions::ActionRegistry;
@@ -26,10 +27,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
-use crate::wire::recovery::{
-    FEED_SCOPE_ID, REBUILD, REBUILD_PERMISSIONS, REBUILD_STALE, RECOVERY_MODULE_ID,
-};
 use crate::{
     JournalAccess,
     market_tab::{
@@ -37,6 +34,11 @@ use crate::{
         switch_market,
     },
     tabs::{tab_closed, tab_index},
+};
+use quantick_control_wire::command::CommandId;
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
+use quantick_control_wire::recovery::{
+    FEED_SCOPE_ID, REBUILD, REBUILD_PERMISSIONS, REBUILD_STALE, RECOVERY_MODULE_ID,
 };
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -49,6 +51,10 @@ pub const FEED_SOURCE_CAPABILITY_ID: &str = "feed.source.set";
 pub const FEED_SOURCE_EVENT_KIND: &str = "feed.source.changed";
 
 pub const TAB_MARKET_SET_CAPABILITY_ID: &str = "tab.market.set";
+/// The switch the palette runs as the trader's hand, named with its input.
+/// `feed.source.set` has none: no control of the window invokes it.
+pub const TAB_MARKET_SET_COMMAND: CommandId<TabMarketSetInput> =
+    CommandId::new(TAB_MARKET_SET_CAPABILITY_ID);
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FeedSnapshot {
@@ -118,7 +124,12 @@ pub struct FeedTabSnapshot {
     /// tab is off screen. Optional so a v1 payload recorded before it keeps
     /// parsing; the application always reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub history_load: Option<crate::wire::history::HistoryLoadSnapshot>,
+    pub history_load: Option<quantick_control_wire::history::HistoryLoadSnapshot>,
+    /// Whether `feed.candles.load_older` can reach further back, or why not,
+    /// in the words that call answers. Optional so a v1 payload recorded
+    /// before it keeps parsing; the application always reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub older_candles: Option<String>,
     pub live_trade_count: WireU64,
     #[schemars(extend("x-unit" = "unix_milliseconds"))]
     pub latest_trade_unix_ms: Option<i64>,
@@ -153,7 +164,7 @@ pub struct FeedTabSnapshot {
     /// The deal recorder, where the feed carries a deal counter; absent on
     /// a feed without one. The same view the REC control draws.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub deal_recording: Option<crate::wire::deal_recording::DealRecordingSnapshot>,
+    pub deal_recording: Option<quantick_control_wire::deal_recording::DealRecordingSnapshot>,
     /// What every surface on screen says about this feed, from the one state
     /// they all read. Optional, so additive to v1; the application always
     /// reports it.
@@ -436,18 +447,15 @@ pub fn no_feed_generation() -> WireU64 {
     WireU64::new(0)
 }
 
-pub const FEED_TEST: &str = "a_dropped_feed_recovery_answer_is_replayed_and_the_recovery_runs_once";
-
 /// The feed generation moves on every respawn.
-pub const FEED_GENERATION_TEST: &str =
-    "the_feed_generation_advances_on_every_respawn_and_reads_back";
+pub const FEED_GENERATION_TEST: &str = "the_feed_generation_advances_by_one_on_every_attach";
 /// How a client reconciles an interrupted call that respawns a feed or arms its recorder.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs
 /// here, beside the capability it reconciles.
 pub const READBACKS: &[Readback] = &[
     snapshot(
-        crate::wire::contract_roll::CONTRACT_ROLL_CAPABILITY_ID,
+        quantick_control_wire::contract_roll::CONTRACT_ROLL_CAPABILITY_ID,
         Optional,
         FEED_SCOPE_ID,
         "tabs[].active_symbol",
@@ -476,7 +484,7 @@ pub const READBACKS: &[Readback] = &[
         FEED_SCOPE_ID,
         "tabs[].feed_generation",
         "the tab's generation is past the pre-call reading: it took over a new feed session (a tab with nothing to respawn answers `respawned: false` and keeps its generation)",
-        &[FEED_TEST, EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
+        &[EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
     ).replays_stateful(),
     snapshot(
         "feed.reload",
@@ -484,7 +492,7 @@ pub const READBACKS: &[Readback] = &[
         FEED_SCOPE_ID,
         "tabs[].feed_generation",
         "the tab's generation is past the pre-call reading: it took over a new feed session (a tab with nothing to respawn answers `respawned: false` and keeps its generation)",
-        &[FEED_TEST, EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
+        &[EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
     ).replays_stateful(),
     snapshot(
         "feed.deal_recording.set",
@@ -651,7 +659,10 @@ impl SourceSwitchRefusal {
     pub(crate) fn of(outcome: SourceOutcome) -> Option<Self> {
         Some(match outcome {
             SourceOutcome::Applied => return None,
-            SourceOutcome::SnappedBack => Self::SnappedBack,
+            // [`set_source`] and a contract roll refuse that one first.
+            SourceOutcome::SnappedBack | SourceOutcome::Refused(SourceRefusal::BrokerHolds) => {
+                Self::SnappedBack
+            }
             SourceOutcome::Refused(SourceRefusal::Unchanged) => Self::Unchanged,
             SourceOutcome::Refused(SourceRefusal::RecordingOwnsSource) => Self::RecordingOwnsSource,
             SourceOutcome::Refused(SourceRefusal::NoTransport) => Self::NoTransport,
@@ -731,17 +742,22 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
 }
 
 /// Put tab `tab_id` on the configured pair, through the window's own switch,
-/// journaling nothing: the calls journal, the trader's hand does not.
+/// journaling nothing: the calls journal.
 ///
 /// # Errors
-/// An unknown tab, a recording, or a pair the config does not list.
-pub fn set_source<H: MarketTabHost + ?Sized>(
+/// An unknown tab, a recording, a pair the config does not list, or another
+/// symbol while the broker holds something on the tab's.
+fn set_source<H: MarketTabHost + ?Sized>(
     host: &mut H,
     tab_id: WireU64,
     feed_id: &str,
     symbol: &str,
 ) -> Result<FeedSourceResult, ControlError> {
     let (index, current) = check_source(host, tab_id, feed_id, Some(symbol))?;
+    let held = (host.open_tab(index)).and_then(|tab| tab.leave_block());
+    if let Some(why) = held.filter(|_| current.symbol != symbol) {
+        return Err(ControlError::invalid_request(why));
+    }
     let asked = current.feed_id != feed_id || current.symbol != symbol;
     let (from_feed_id, from_symbol) = (current.feed_id.clone(), current.symbol.clone());
     let (changed, refusal, selected) = if asked {
@@ -846,7 +862,7 @@ impl<H: MarketTabHost + ?Sized> Call<H> for TabMarketSetInput {
     type Answer = TabMarketSetResult;
 
     const SPEC: CallSpec = CallSpec::traced(Spec {
-        id: TAB_MARKET_SET_CAPABILITY_ID,
+        id: TAB_MARKET_SET_COMMAND.id,
         module: TAB_MODULE_ID,
         title: "Switch a tab to another market",
         description: "Puts the tab on a configured feed and symbol, as the toolbar's market button and the Open a market palette's switch mode do. It is feed.source.set under the tab's market names: the same checks, the same switch and the same `feed.source.changed` journal row naming the caller. The tab keeps its workspace and pane layout; each market keeps its own drawings, so switching back shows the first market's again. Refuses while replay owns the tab and for a pair feed.status.sources does not list. Repeating the market the tab shows is a no-op; a switch the tab's source owner does not apply answers `changed: false` with its `refusal`. Requires cockpit.recover like feed.source.set.",
@@ -875,15 +891,10 @@ where
     dock_call::<TabMarketSetInput, _, _>(registry)
 }
 
-/// What the window reads the `feed.status` scope through: its tabs' feeds,
-/// stalls stated only when `now_ms` says when the capture is.
-pub trait FeedLens<H: ?Sized> {
-    fn feed(host: &H, now_ms: Option<i64>) -> FeedSnapshot;
-}
-
-/// Dock the recovery module and its `feed.status` scope, read through `L`.
-pub fn register_scope<H: ?Sized + 'static, L: FeedLens<H>>(
+/// Dock the recovery module and its `feed.status` scope, read through `feed`.
+pub fn register_scope<H: ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
+    feed: fn(&H, Option<i64>) -> FeedSnapshot,
 ) -> Result<(), ProjectionRegistryError> {
     let module_id = crate::ids::registry_id(ModuleId::new(RECOVERY_MODULE_ID))?;
     registry.register_module(
@@ -892,7 +903,7 @@ pub fn register_scope<H: ?Sized + 'static, L: FeedLens<H>>(
             title: "Feed".to_owned(),
             description: "Feed connection, capabilities, and market-data provenance.".to_owned(),
         },
-        |host: &H| L::feed(host, None),
+        move |host: &H| feed(host, None),
     )?;
     registry.register_scope(
         crate::ids::registry_id(SnapshotScopeId::new(FEED_SCOPE_ID))?,
@@ -901,7 +912,7 @@ pub fn register_scope<H: ?Sized + 'static, L: FeedLens<H>>(
         "Feed status",
         "Reports the selected and active markets, source health, capabilities, and provenance.",
         &["observe", "observe.market"],
-        |host: &H, context: CaptureContext| L::feed(host, Some(context.captured_at_unix_ms)),
+        move |host: &H, context: CaptureContext| feed(host, Some(context.captured_at_unix_ms)),
     )
 }
 
@@ -910,33 +921,25 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.market.source.set",
         title: "Switch the active tab to another configured feed and symbol",
-        reach: "the toolbar's market button, then Enter on a row of the palette in switch mode",
         keys: &[(Source::ToolbarAction, "SwitchMarket")],
         mapping: Mapping::Capabilities(&["tab.market.set", "feed.source.set"]),
     },
     UiBehaviour {
         id: "feed.reconnect",
         title: "Respawn the transport and keep the timeline",
-        reach: "the feed notice popup; the connection overlay's Reconnect; the status bar's \
-                Reconnect while the chart holds bars",
         keys: &[(Source::NoticeAction, "Reconnect")],
         mapping: Mapping::Capabilities(&["feed.reconnect"]),
     },
     UiBehaviour {
         id: "feed.reload",
         title: "Throw the timeline away and rebuild the chart",
-        reach: "the feed notice popup",
         keys: &[(Source::NoticeAction, "Reload")],
         mapping: Mapping::Capabilities(&["feed.reload"]),
     },
     UiBehaviour {
         id: "feed.connection_state",
         title: "Read what the chart says about its feed, book, trades and current job",
-        reach: "the flow header's chip and slot, the connection overlay, the status word",
-        keys: &[(
-            Source::Authored,
-            "a readout painted from one state, with no control of its own",
-        )],
+        keys: &[],
         mapping: Mapping::Excluded {
             class: quantick_operability::ExclusionClass::UiOnlyByDecision,
             reason: "nothing to perform: the state is readable as `connection` on the `feed.status` \

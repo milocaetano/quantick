@@ -1,19 +1,5 @@
 use super::*;
 
-/// The pointer at `at`, then a wheel notch that zooms.
-fn wheel_at(at: egui::Pos2) -> Vec<egui::Event> {
-    vec![
-        egui::Event::PointerMoved(at),
-        egui::Event::MouseWheel {
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Unknown,
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, 80.0),
-            modifiers: egui::Modifiers::NONE,
-        },
-    ]
-}
-
 #[test]
 fn input_and_an_unfinished_drawing_survive_publication_on_every_pane() {
     let (mut app, events, _commands, _book) = test_app();
@@ -48,7 +34,7 @@ fn input_and_an_unfinished_drawing_survive_publication_on_every_pane() {
         let chart = pane.frame.chart_rect.unwrap().egui();
         let at = chart.min + chart.size() * egui::vec2(0.4, 0.4);
         let old_zoom = pane.model.viewport.px_per_bar();
-        step_with(&mut h, [wheel_at(at)]);
+        step_with(&mut h, [wheel_at(at, 80.0)]);
         let pane = h.state().active_tab().pane(side);
         let zoom = pane.model.viewport.px_per_bar();
         assert_ne!(zoom, old_zoom);
@@ -130,7 +116,10 @@ fn a_held_chart_drag_survives_repeated_history_publications() {
         // An hour of tape is met by the page below, so each run ends on it
         // and publishes.
         with_config(h.state_mut(), |tab, config| {
-            tab.load_history(config, quantick_feed::history_reach::HistoryReach::Hours(1))
+            tab.load_history(
+                config,
+                quantick_sources::history_reach::HistoryReach::Hours(1),
+            )
         });
         h.run_steps(2);
         let chart = h
@@ -144,16 +133,7 @@ fn a_held_chart_drag_survives_repeated_history_publications() {
         let start = chart.min + chart.size() * egui::vec2(0.2, 0.2);
         let held = start + egui::vec2(16.0, 0.0);
         let moved = |at| vec![egui::Event::PointerMoved(at)];
-        step_with(
-            &mut h,
-            [
-                vec![
-                    egui::Event::PointerMoved(start),
-                    pointer_button(start, true),
-                ],
-                moved(held),
-            ],
-        );
+        step_with(&mut h, [press_at(start, true), moved(held)]);
         let pane = h.state().active_tab().pane(side);
         assert!(
             !pane.model.viewport.follows_live(),
@@ -221,7 +201,7 @@ fn history_wait_keeps_chart_drag_zoom_price_and_drawing_input_available() {
             )
         };
         let before = zoom(h.state());
-        step_with(&mut h, [wheel_at(start)]);
+        step_with(&mut h, [wheel_at(start, 80.0)]);
         assert_ne!(
             zoom(h.state()),
             before,

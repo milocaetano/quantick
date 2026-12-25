@@ -1,8 +1,8 @@
 //! Alert manager and editor state. Alert rules stay in `quantick-alerts`; every
-//! definition change returns to the host as an `alerts.*` [`HandCall`], every
-//! other ask as a [`Request`], and the clock arrives inside the host's [`Context`].
+//! definition change returns to the host as the [`Invoke`] of its alert call,
+//! which the shell runs as the trader's hand, every other ask as a
+//! [`Request`], and the clock arrives inside the host's [`Context`].
 use crate::error::ModelError;
-use crate::{CallReply, HandCall};
 use quantick_alerts::sound::Cue;
 use quantick_alerts::{
     AlertBook, AlertCommand, AlertError, AlertId, AlertSpec, DurableDrawingRef, Expiration,
@@ -10,7 +10,9 @@ use quantick_alerts::{
     Predicate, TargetKind, TargetRef,
 };
 use quantick_control::error::ControlError;
-use quantick_control_handlers::wire::alerts::DrawingSelector;
+use quantick_control_wire::alerts::DrawingSelector;
+use quantick_control_handlers::alerts::invoke;
+use quantick_control_wire::command::Invoke;
 
 #[path = "alerts/requests.rs"]
 pub mod requests;
@@ -54,7 +56,7 @@ impl Request {
 pub struct Effects {
     pub request: Option<Box<Request>>,
     pub preview: Option<Cue>,
-    pub call: Option<HandCall>,
+    pub invoke: Option<Invoke>,
 }
 impl Effects {
     fn request(request: Request) -> Self {
@@ -63,18 +65,9 @@ impl Effects {
             ..Self::default()
         }
     }
-    /// The command as the `alerts.*` call an agent would make.
-    fn command(command: &AlertCommand) -> Self {
-        let (capability, input) = quantick_control_handlers::alerts::call(command);
-        let reply = CallReply::AlertEditor;
-        let call = HandCall {
-            capability,
-            version: 1,
-            input,
-            reply,
-        };
+    fn command(command: AlertCommand) -> Self {
         Self {
-            call: Some(call),
+            invoke: Some(invoke(command)),
             ..Self::default()
         }
     }
@@ -99,7 +92,6 @@ pub struct Draft {
     pub expiration_error: Option<String>,
     pub waiting: bool,
     pub confirming_delete: bool,
-    pub focus_delete_cancel: bool,
     pub focus_name: bool,
     pub expiration_choice: usize,
     pub custom_expiry: i64,
@@ -323,7 +315,7 @@ impl crate::Model for Model {
             Intent::ShowHistory(history) => state.history = history,
             Intent::Search(search) => state.search = search,
             Intent::NewestFirst(newest) => state.newest_first = newest,
-            Intent::Command(command) => return Effects::command(&command),
+            Intent::Command(command) => return Effects::command(*command),
             Intent::Submit => {
                 if let Some(draft) = &mut state.draft {
                     let command = draft.revision.map_or_else(
@@ -334,7 +326,7 @@ impl crate::Model for Model {
                         },
                     );
                     draft.waiting = true;
-                    return Effects::command(&command);
+                    return Effects::command(command);
                 }
             }
             Intent::ConfirmDelete => {
@@ -342,7 +334,7 @@ impl crate::Model for Model {
                     && let Some(expected_revision) = draft.revision
                 {
                     draft.waiting = true;
-                    return Effects::command(&AlertCommand::Delete {
+                    return Effects::command(AlertCommand::Delete {
                         id: draft.spec.id,
                         expected_revision,
                     });
@@ -459,7 +451,6 @@ fn create(state: &mut State, context: &Context, target: Option<DurableDrawingRef
         expiration_error: None,
         waiting: false,
         confirming_delete: false,
-        focus_delete_cancel: false,
         focus_name: true,
         expiration_choice: 0,
         custom_expiry: context.utc_ms,
@@ -537,7 +528,6 @@ fn existing(spec: AlertSpec, revision: u64, context: Option<Context>, delete: bo
         expiration_error: None,
         waiting: false,
         confirming_delete: delete,
-        focus_delete_cancel: delete,
         focus_name: true,
         expiration_choice,
         custom_expiry,
@@ -561,7 +551,7 @@ impl<V, E> crate::Adapter<Model, V, E> {
     pub fn open_drawing(&mut self, target: Option<DurableDrawingRef>) {
         self.update(Intent::OpenDrawing(target));
     }
-    /// Settle the editor with the answer its hand call got.
+    /// Settle the editor with the answer its command got.
     pub fn settle_call(&mut self, answer: Result<serde_json::Value, ControlError>) {
         let outcome = answer.map(drop).map_err(|error| ModelError::host(error.message));
         self.update(Intent::SettleCommand(outcome));

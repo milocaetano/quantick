@@ -318,6 +318,11 @@ def market_is_trading(symbol: str, observe_s: float = 2.0) -> bool:
 # Wire
 # --------------------------------------------------------------------------
 
+def const(terminal, name: str, fallback: int) -> int:
+    """A terminal constant, or its documented value when the package lacks it."""
+    return int(getattr(terminal, name, fallback))
+
+
 def _volume_text(volume: float) -> str:
     """Whole contracts print as integers; fractional lots keep two decimals."""
     if abs(volume - round(volume)) < 1e-9:

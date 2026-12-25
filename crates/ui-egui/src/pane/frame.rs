@@ -45,13 +45,9 @@ pub struct PaneFrame {
     pub area: Option<PixelRect>,
     /// A flow pane's row of side headers as [`quantick_chart::pane_bands::split_flow_pane`] carved it.
     pub side_row: Option<PixelRect>,
-    /// The pane-local layout strip reserved below [`Self::area`].
-    ///
-    /// The tab owns the split because it knows which panes are visible; the
-    /// app reads the published rectangle afterwards to draw the shared layout
-    /// catalogue once for each of them. Keeping the measured rectangle here
-    /// makes the chart, overlays and strip agree about the same boundary.
-    pub layout_strip: Option<PixelRect>,
+    /// Whether the last draw stood on the canvas: a floating chart has no
+    /// layout strip, nor has one that is not drawn.
+    pub docked: bool,
     /// The controls the pane's header line and capsules painted last, for the
     /// scene.
     pub header_controls: crate::pane_header::PaintedControls,
@@ -100,6 +96,8 @@ pub struct PaneFrame {
     /// axis tests aiming a drag at a pane's own gutter — asks `plot_split` for
     /// it rather than re-deriving the layout and drifting from it.
     pub plot_area: Option<PixelRect>,
+    /// Where the last draw put the picked trade's marks: a click on one keeps the pick.
+    pub(super) picked_trade: Option<[[f32; 2]; 2]>,
 }
 
 impl Default for PaneFrame {
@@ -116,7 +114,7 @@ impl Default for PaneFrame {
             chart_rect: None,
             area: None,
             side_row: None,
-            layout_strip: None,
+            docked: false,
             header_controls: Default::default(),
             capsules: [None; 2],
             price_gutter: None,
@@ -130,6 +128,7 @@ impl Default for PaneFrame {
             chart_area: None,
             bands: Bands::new(),
             plot_area: None,
+            picked_trade: None,
         }
     }
 }
@@ -145,7 +144,7 @@ impl PaneFrame {
         self.chart_rect = None;
         self.area = None;
         self.side_row = None;
-        self.layout_strip = None;
+        self.docked = false;
         self.price_gutter = None;
         self.time_strip = None;
         self.lane_time_strip = None;
@@ -161,16 +160,5 @@ impl PaneFrame {
     /// Immutable geometry from the last completed paint, never a fresh carve.
     pub(crate) fn cached_bands(&self) -> &[crate::bands::Band] {
         &self.bands
-    }
-
-    /// Whether a click at this x belongs to the tape rather than the candles.
-    ///
-    /// Read off the divider the draw already published, never a second copy of
-    /// the lane's geometry — the two could then disagree, and the menu would
-    /// configure a pane the trader did not click. A canvas with no lane has no
-    /// divider, and every click on it is the candles'.
-    #[must_use]
-    pub(crate) fn click_on_tape(&self, x: f32) -> bool {
-        self.lane_divider_x.is_some_and(|divider| x >= divider)
     }
 }

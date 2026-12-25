@@ -4,7 +4,7 @@
 //! strip, divider, rail, menu or header does.
 
 use crate::app::GatewayPort;
-pub(crate) use quantick_control_handlers::layout::*;
+use quantick_control_wire::workspace::LayoutTabSnapshot;
 
 /// The strip as `observe.workspace` reports it: the focused pane's layout lit.
 pub(crate) fn layout_tabs<P: GatewayPort + ?Sized>(app: &P) -> Vec<LayoutTabSnapshot> {

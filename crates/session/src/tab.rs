@@ -30,13 +30,14 @@ use std::borrow::BorrowMut;
 use std::path::PathBuf;
 
 pub mod alerts;
+mod bar_books;
 pub mod context_resize;
 mod feed;
 pub mod layout;
 mod panes;
 mod source_owners;
-#[cfg(test)]
-pub(crate) mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 /// Bound depth work per frame so a burst cannot starve the window's input
 /// and rendering. The live envelope owns the figure, because the book queue
@@ -209,7 +210,20 @@ impl<S: TabShell> Tab<S> {
             self.link.feed_integrity.feed_replaced();
         }
         self.port = port;
+        let live = quantick_paper::report::SessionSource::Live;
+        // The journal still names the source being replaced, and `active` its
+        // market: a recording's prices are never the live market's.
+        let same_market = recording.is_none()
+            && self.paper.account_mut().borrow_mut().session_source() == live
+            && self.core.active.0 == self.core.feed_id
+            && self.core.active.1 == self.core.symbol;
+        let (said, seen) = (self.link.quote.decimals, self.link.quote.tape_decimals);
         self.link.attach(recording, reading, self.core.now.wall_ms);
+        if same_market {
+            // The prints come back before the venue repeats itself.
+            self.link.quote.decimals = said;
+            self.link.quote.tape_decimals = seen;
+        }
         // The journal records where a session's trades came from; the
         // attached handle is the single truth for that.
         self.paper
@@ -286,12 +300,6 @@ impl<S: TabShell> quantick_workspace::arrangement::TabRuntime for Tab<S> {
 
 #[cfg(any(test, feature = "test-support"))]
 impl<S: TabShell> Tab<S> {
-    /// Forget which candle generation was acted on, so the next poll treats
-    /// the feed's as new — what a reconnect storing a fresh block does.
-    pub fn forget_ohlcv_generation_for_test(&mut self) {
-        self.core.session.forget_candle_generations();
-    }
-
     /// Swap in a feed the test drives, through the same path a respawn takes.
     pub fn attach_for_test(&mut self, handle: S::Handle) {
         self.attach_with(handle, false);
@@ -301,3 +309,39 @@ impl<S: TabShell> Tab<S> {
 #[cfg(test)]
 #[path = "tab_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tab_rebuild_tests.rs"]
+mod rebuild_tests;
+
+#[cfg(test)]
+#[path = "tab_feed_reading_tests.rs"]
+mod feed_reading_tests;
+
+#[cfg(test)]
+#[path = "tab_armed_region_tests.rs"]
+mod armed_region_tests;
+
+#[cfg(test)]
+#[path = "tab_asset_look_tests.rs"]
+mod asset_look_tests;
+
+#[cfg(test)]
+#[path = "tab_layer_reads_tests.rs"]
+mod layer_reads_tests;
+
+#[cfg(test)]
+#[path = "tab_undo_side_tests.rs"]
+mod undo_side_tests;
+
+#[cfg(test)]
+#[path = "tab_source_reset_tests.rs"]
+mod source_reset_tests;
+
+#[cfg(test)]
+#[path = "tab_source_drain_tests.rs"]
+mod source_drain_tests;
+
+#[cfg(test)]
+#[path = "tab_tape_scope_tests.rs"]
+mod tape_scope_tests;

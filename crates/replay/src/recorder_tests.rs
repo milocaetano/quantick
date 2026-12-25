@@ -724,3 +724,59 @@ fn a_failed_open_is_not_retried_per_reading() {
         RecState::Off
     );
 }
+
+/// One `resolve_dir` case: its name, the override, the config, the home if
+/// the test lets it be asked, and the folder expected.
+type DirRow = (
+    &'static str,
+    Option<&'static str>,
+    Option<&'static str>,
+    Option<Option<&'static str>>,
+    PathBuf,
+);
+
+/// The override wins, then the config, then the home, then the launch
+/// directory; a blank value is no answer, and the home is asked only when
+/// nothing before it answers (`None` in the home column panics if asked).
+#[test]
+fn resolve_dir_follows_explicit_configured_home_relative() {
+    let home = PathBuf::from("home");
+    let cases: [DirRow; 5] = [
+        (
+            "explicit wins",
+            Some(" over "),
+            Some("conf"),
+            None,
+            PathBuf::from("over"),
+        ),
+        (
+            "blank explicit",
+            Some("  "),
+            Some("conf"),
+            None,
+            PathBuf::from("conf"),
+        ),
+        (
+            "blank configured",
+            None,
+            Some(" "),
+            Some(Some("home")),
+            home.join(DEALS_DIR),
+        ),
+        ("home", None, None, Some(Some("home")), home.join(DEALS_DIR)),
+        (
+            "no home",
+            Some(""),
+            None,
+            Some(None),
+            PathBuf::from(DEALS_DIR),
+        ),
+    ];
+    for (row, explicit, configured, home, expected) in cases {
+        let ask = || match home {
+            Some(answer) => answer.map(PathBuf::from),
+            None => panic!("{row}: the home is asked only as a fallback"),
+        };
+        assert_eq!(resolve_dir(explicit, configured, ask), expected, "{row}");
+    }
+}

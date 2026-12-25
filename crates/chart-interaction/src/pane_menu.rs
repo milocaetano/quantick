@@ -1,8 +1,9 @@
 //! Read-only, concrete menu descriptions. Renderers carry domain commands unchanged.
 use crate::drawing_model::{ChartPoint, DrawingId};
 use crate::pane::{DrawingFact, MenuIntent, Model, ObjectAction};
+use crate::trade_display::{TRADES_BROKER, TRADES_LIVE, TRADES_REPLAY, TradeDisplay, TradeScope};
 use quantick_layers::{ChartLayer, LayerBlock};
-use quantick_orderflow::{
+use quantick_orderflow_core::lane_window::{
     LaneWindow, MAX_LIVE_LANE_WINDOW_MS, MIN_LIVE_LANE_WINDOW_MS, lane_window_label,
     lane_window_options, lane_window_pick, same_lane_window,
 };
@@ -179,6 +180,33 @@ pub fn pane_switch_entry(id: &str, label: &str, hint: &str, on: bool) -> Entry {
     )
     .hint(hint)
 }
+/// A pane choice's radio submenu over `choices`, `(value, label)` in menu
+/// order: the value `picked` is in force, and a click on it changes nothing.
+pub fn pane_choice_entry<'a>(
+    id: &str,
+    label: &str,
+    hint: &str,
+    choices: impl IntoIterator<Item = (&'a str, &'a str)>,
+    picked: &str,
+) -> Entry {
+    let rows = choices.into_iter().map(|(value, label)| {
+        let selected = value == picked;
+        let choice = MenuIntent::SetPaneChoice {
+            id: id.to_owned(),
+            value: value.to_owned(),
+        };
+        let weak = false;
+        Entry::new(
+            label,
+            Kind::Select {
+                selected,
+                choice: (!selected).then_some(choice),
+                weak,
+            },
+        )
+    });
+    Entry::new(label, Kind::Submenu(rows.collect())).hint(hint)
+}
 /// The axis menu's first row: the forming bar's progress on the last-price
 /// tag, a setting of the market the pane shows.
 pub fn bar_progress_entry(on: bool) -> Entry {
@@ -257,6 +285,71 @@ pub struct Facts {
     pub places: Vec<PlaceFact>,
     pub indicators: Vec<IndicatorFact>,
     pub objects: Vec<ObjectFact>,
+    /// The pane's "Show trades" choice.
+    pub trades: TradeDisplay,
+}
+
+/// The "Show trades" submenu: the scope as three picks, then each source as
+/// a check that only filters while some trades are shown.
+fn trade_entries(display: TradeDisplay) -> Entry {
+    let scope = |label: &'static str, pick: TradeScope, hint: &'static str| {
+        Entry::new(
+            label,
+            Kind::Select {
+                selected: display.scope() == pick,
+                choice: (display.scope() != pick).then_some(MenuIntent::SetTradeScope(pick)),
+                weak: false,
+            },
+        )
+        .hint(hint)
+        .trace(Trace::Button(label))
+    };
+    let off = (!display.shown).then(|| "no trades are shown on this chart".to_owned());
+    let source = |label: &'static str, id: &str, on: bool, hint: &str| {
+        pane_switch_entry(id, label, hint, on)
+            .disabled(off.clone())
+            .trace(Trace::Button(label))
+    };
+    let rows = vec![
+        scope(
+            "All",
+            TradeScope::All,
+            "this session's trades and the journaled ones of this market, wherever these bars reach their fills",
+        ),
+        scope(
+            "This session",
+            TradeScope::Session,
+            "only the trades closed since the app opened",
+        ),
+        scope(
+            "None",
+            TradeScope::None,
+            "no trade marks; a trade picked in the trades list still shows",
+        ),
+        separator(),
+        heading("sources"),
+        source(
+            "Live",
+            TRADES_LIVE,
+            display.live,
+            "trades the simulator closed on a live feed",
+        ),
+        source(
+            "Replay",
+            TRADES_REPLAY,
+            display.replay,
+            "trades the simulator closed over a recording",
+        ),
+        source(
+            "Broker",
+            TRADES_BROKER,
+            display.broker,
+            "trades a broker executed",
+        ),
+    ];
+    Entry::new("Show trades", Kind::Submenu(rows))
+        .hint("which closed trades this chart marks; journaled ones are hollow, this session's filled")
+        .trace(Trace::Button("Show trades"))
 }
 
 fn chart_layers(facts: &Facts) -> Vec<Entry> {
@@ -612,6 +705,7 @@ pub fn describe(model: &Model, facts: &Facts) -> Vec<Entry> {
                 "what this chart draws"
             }),
     );
+    out.push(trade_entries(facts.trades));
     let settings = settings_entries(facts);
     if !settings.is_empty() {
         out.extend(settings);

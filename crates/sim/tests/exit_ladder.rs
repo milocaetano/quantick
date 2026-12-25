@@ -9,6 +9,7 @@
 //! carrying its own take profit and stop loss. The two legs of a part are an
 //! OCO pair: whichever fills first cancels its sibling, and the other parts
 //! carry on untouched.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_engine::{Side, Trade};
 use quantick_sim::Simulator;

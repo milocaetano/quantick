@@ -136,7 +136,7 @@ fn market_windows_positioned_children_recover_visibility_after_repeated_backend_
         let now = frame_instant(&ctx);
         let output = ctx.test_pass(
             viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]),
-            |ctx| ctx.root_ui(|ui| super::super::native_windows::draw(app, ui, now)),
+            |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)),
         );
         replay.borrow_mut().output(output.viewport_output);
     };
@@ -236,7 +236,7 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
     let now = frame_instant(&ctx);
     let _ = ctx.test_pass(
         viewport_input(WindowId::ROOT, 1.5, egui::pos2(0.0, 0.0), vec![]),
-        |ctx| ctx.root_ui(|ui| super::super::frame::process(&mut app, ui, now)),
+        |ctx| super::super::frame::process(&mut app, ctx, now),
     );
     assert!(app.runtime.tabs.iter().all(|tab| tab.link.live_trades == 1));
     for source in [&first, &second.events] {
@@ -257,7 +257,7 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
     let now = frame_instant(&ctx);
     let _ = ctx.test_pass(
         viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]),
-        |ctx| ctx.root_ui(|ui| super::super::frame::process(&mut app, ui, now)),
+        |ctx| super::super::frame::process(&mut app, ctx, now),
     );
     assert!(app.runtime.tabs.iter().all(|tab| tab.link.live_trades == 2));
     assert_eq!(
@@ -279,7 +279,7 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
     let now = frame_instant(&ctx);
     let _ = ctx.test_pass(
         viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]),
-        |ctx| ctx.root_ui(|ui| super::super::frame::process(&mut app, ui, now)),
+        |ctx| super::super::frame::process(&mut app, ctx, now),
     );
     assert_eq!(
         app.runtime.tabs[0].link.live_trades, 3,
@@ -333,10 +333,10 @@ fn market_windows_capture_all_native_strips_in_visible_order_with_matching_selec
         ["BTCUSDT", "ETHUSDT", "TESTUSDT"]
     );
     assert_eq!(saved.active_tab, 2);
-    let roundtrip: ui_state::Workspace = toml::from_str(&toml::to_string(&saved).unwrap()).unwrap();
+    let roundtrip: Workspace = toml::from_str(&toml::to_string(&saved).unwrap()).unwrap();
     assert_eq!(roundtrip.tabs.len(), 3);
     assert_eq!(roundtrip.active_tab, 2);
-    let restored = roundtrip.restore(&app.config);
+    let restored = ui_state::restore(roundtrip, &app.config, crate::pane::clamp_pane_fraction);
     assert_eq!(restored.tabs, saved.tabs);
 }
 
@@ -351,7 +351,7 @@ fn market_windows_actual_pointer_reorder_is_atomic_and_escape_wins_release() {
         let now = frame_instant(&ctx);
         ctx.test_pass(
             viewport_input(WindowId::ROOT, 1.0, egui::Pos2::ZERO, events),
-            |ctx| ctx.root_ui(|ui| super::super::native_windows::draw(app, ui, now)),
+            |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)),
         )
     };
     for _ in 0..3 {
@@ -383,12 +383,7 @@ fn market_windows_actual_pointer_reorder_is_atomic_and_escape_wins_release() {
         .unwrap()
         .1;
     let target = egui::pos2(third.right() - 4.0, third.center().y);
-    let button = |pos, pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let button = |pos, pressed| pointer_button(pos, pressed);
     frame(
         &mut app,
         vec![egui::Event::PointerMoved(first), button(first, true)],
@@ -461,7 +456,7 @@ fn market_windows_last_tab_detach_and_native_root_close_preserve_siblings() {
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(&ctx);
     let output = ctx.test_pass(input, |ctx| {
-        ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, WindowId::ROOT, now))
+        super::super::native_windows::tick(&mut app, ctx, now)
     });
     let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
     assert!(commands.contains(&egui::ViewportCommand::CancelClose));
@@ -517,9 +512,7 @@ fn market_windows_final_child_close_exits_its_hidden_root_shell() {
         .events
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(&ctx);
-    let output = ctx.test_pass(input, |ctx| {
-        ctx.root_ui(|ui| super::super::native_windows::draw(&mut app, ui, now))
-    });
+    let output = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
     assert!(
         !output.viewport_output[&egui::ViewportId::ROOT]
             .commands
@@ -582,7 +575,7 @@ fn market_windows_physical_placement_uses_child_scale_after_a_higher_dpi_source(
 fn market_window_control_placement_reports_acceptance_separately_from_native_observation() {
     use quantick_control::wire::WireU64;
     use quantick_control_handlers::market_windows::{NativeWindowHost, PlacementInput};
-    use quantick_control_handlers::wire::{
+    use quantick_control_wire::{
         native_window::{WindowInput, WindowState},
         workspace::PhysicalPlacement,
     };

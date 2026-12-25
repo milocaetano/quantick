@@ -3,8 +3,10 @@
 //! egui's view memory.
 
 use eframe::egui;
-use quantick_control_handlers::strategy_desk::StrategyDeskHost;
-use quantick_ui_model::strategy_desk::{NO_CODE, Page, Sent, StrategyWindow};
+use quantick_session::strategy_desk::DeskSent as Sent;
+use quantick_shell_runtime::hand_calls::StrategyHand;
+use quantick_shell_runtime::strategy_desk as desk;
+use quantick_ui_model::strategy_desk::{NO_CODE, Page, StrategyWindow};
 
 use crate::theme;
 
@@ -18,14 +20,14 @@ pub(super) fn open(ctx: &egui::Context, window: StrategyWindow) {
 }
 
 /// Draw the open window over its instance as listed now; what it sent.
-pub(super) fn show<H>(host: &mut H, ctx: &egui::Context) -> Option<Sent>
-where
-    H: StrategyDeskHost + ?Sized,
-{
+pub(super) fn show<H: StrategyHand + ?Sized>(host: &mut H, ctx: &egui::Context) -> Option<Sent> {
     #[cfg(any(feature = "scenario-harness", test))]
     hooked(host, ctx);
     let mut window: StrategyWindow = ctx.data(|data| data.get_temp(key()))?;
-    window.read(host);
+    desk::refresh_window(host, &mut window);
+    if window.loading() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    }
     let (mut keep, mut sent) = (true, None);
     egui::Window::new(window.title().to_owned())
         .id(key())
@@ -105,11 +107,11 @@ fn history(ui: &mut egui::Ui, (caption, marks): (String, Vec<f32>)) {
 /// `QUANTICK_STRATEGY_WINDOW=<summary|code|history>`: the window open on
 /// that page over the first armed instance, once.
 #[cfg(any(feature = "scenario-harness", test))]
-fn hooked<H: StrategyDeskHost + ?Sized>(host: &mut H, ctx: &egui::Context) {
+fn hooked<H: StrategyHand + ?Sized>(host: &mut H, ctx: &egui::Context) {
     let done = egui::Id::unique("strategy_window_hooked");
-    if let Some(page) = crate::hooks::captured::var("QUANTICK_STRATEGY_WINDOW")
+    if let Some(page) = quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_WINDOW")
         && ctx.data(|data| data.get_temp::<bool>(done)).is_none()
-        && let Some(window) = StrategyWindow::first(host, Page::parse(&page))
+        && let Some(window) = desk::first_window(host, Page::parse(&page))
     {
         ctx.data_mut(|data| data.insert_temp(done, true));
         open(ctx, window);
@@ -117,4 +119,4 @@ fn hooked<H: StrategyDeskHost + ?Sized>(host: &mut H, ctx: &egui::Context) {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_STRATEGY_WINDOW"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_STRATEGY_WINDOW"];

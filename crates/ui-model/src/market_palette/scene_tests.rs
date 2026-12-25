@@ -37,7 +37,7 @@ fn selected_row_emits_highlight_chip_symbol_venue_and_right_cells() {
     ));
     assert!(matches!(
         prims[1],
-        ScenePrim::OutlinedRect([10.0, 8.0, 30.0, 28.0], 5.0, _, _)
+        ScenePrim::Plate([10.0, 8.0, 30.0, 28.0], [5.0, 5.0, 5.0, 5.0], _, Some(_))
     ));
     let texts: Vec<_> = prims
         .iter()
@@ -61,7 +61,7 @@ fn selected_row_emits_highlight_chip_symbol_venue_and_right_cells() {
 fn unselected_replay_row_skips_highlight_and_uses_replay_chip_ink() {
     let row = sample_row(VenueKind::Replay);
     let prims = row_scene([0.0, 0.0, 600.0, 36.0], &row, false, &FixedMeasure);
-    assert!(matches!(prims[0], ScenePrim::OutlinedRect(..)));
+    assert!(matches!(prims[0], ScenePrim::Plate(_, _, _, Some(_))));
     let ScenePrim::Text(chip) = &prims[1] else {
         panic!("expected chip text");
     };

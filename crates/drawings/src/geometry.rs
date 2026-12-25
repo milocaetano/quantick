@@ -60,12 +60,6 @@ impl Px {
         if len <= 0.0 { self } else { self / len }
     }
 
-    /// Rotated a quarter turn: `(y, -x)`.
-    #[must_use]
-    pub const fn rot90(self) -> Self {
-        Self::new(self.y, -self.x)
-    }
-
     #[must_use]
     pub fn dot(self, other: Self) -> f32 {
         self.x * other.x + self.y * other.y

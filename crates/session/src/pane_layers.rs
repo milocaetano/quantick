@@ -13,13 +13,14 @@ use quantick_chart::style::ChartStyle;
 use quantick_chart::tick_membership::TickMembership;
 use quantick_chart_interaction::pane_menu::LayerFact;
 use quantick_drawings::{DrawingTool, Drawings};
-use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerEffect, LayerFacts};
+use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerEffect, LayerFacts, in_recipe};
 use quantick_layers::{LayerSource, LayerState, LayerWrites, OrderflowSwitch, VisibilityWrite};
 use quantick_sources::config::FeedCapabilities;
-use quantick_stores::chart_layers::save;
+use quantick_stores::chart_layers::save_switches;
 use quantick_stores::footprint_presentation::PaneFootprint;
 use quantick_stores::pane_style::PanePresentation;
 use quantick_stores::workspace_files::WorkspaceFiles;
+use quantick_workspace::workspace_book::DEFAULT_WORKSPACE;
 use std::collections::BTreeMap;
 
 use quantick_drawings::arming::Tool;
@@ -63,6 +64,10 @@ impl<F: FlowLayers> PaneLayerRead<'_, F> {
     fn flow_on(&self, switch: OrderflowSwitch) -> bool {
         (self.orderflow).is_some_and(|owner| switch_on(owner.config(), switch))
     }
+    #[expect(
+        clippy::unreachable,
+        reason = "local switches are read by `LayerState`, never routed here"
+    )]
     fn owner_on(&self, source: LayerSource, style: &ChartStyle) -> bool {
         match source {
             LayerSource::Local => unreachable!("local switches are read by LayerState"),
@@ -99,21 +104,32 @@ impl<F: FlowLayers> PaneLayerRead<'_, F> {
             .requested_mask(|layer| self.switched_on(layer, style))
     }
     /// File the requested mask on `tab` when a switch moved since the last
-    /// one filed, logging each flip, and save the states as the trader's.
+    /// one filed, logging each flip, and write the flipped switches alone as
+    /// what every chart opens with where its workspace names nothing. On a
+    /// saved workspace a switch its recipe speaks for stays that workspace's.
     pub fn maintain(&self, files: &mut WorkspaceFiles, tab: u64, style: &ChartStyle) {
         let mask = self.mask(style);
         let Some(flipped) = files.layers_mut().observe(tab, mask) else {
             return;
         };
+        let on_default = files.book().book().state_of(tab).0 == DEFAULT_WORKSPACE;
+        let mut states = self.states(style);
+        states.retain(|layer, _| on_default || !in_recipe(*layer));
+        let mut filed = BTreeMap::new();
         for (slot, layer) in (self.layers.registry().layers().iter().enumerate())
             .filter(|(slot, _)| flipped & (1 << slot) != 0)
         {
+            let own = states.remove(layer);
             tracing::info!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "CHART_LAYER_SWITCHED", layer = layer.id(),
-                on = mask & (1 << slot) != 0, action = "persist_switch",
-                "a chart layer switch moved; recording it as the trader's choice");
+                on = mask & (1 << slot) != 0,
+                action = if own.is_some() { "persist_switch" } else { "keep_with_its_owner" },
+                "a chart layer switch moved");
+            filed.extend(own.map(|on| (*layer, on)));
         }
-        save(files.chart_layers_path(), &self.states(style));
+        if !filed.is_empty() {
+            let _ = save_switches(files.chart_layers_path(), filed, self.layers.registry());
+        }
         // Preserve the existing best-effort save contract; retries are a separate policy change.
         files.layers_mut().record(mask);
     }
@@ -168,6 +184,10 @@ impl<F: FlowLayers> LayerWrites for PaneLayerWrite<'_, F> {
     fn facts(&self) -> LayerFacts {
         self.read().facts(None)
     }
+    #[expect(
+        clippy::unreachable,
+        reason = "local transitions are applied by `LayerState`, never routed here"
+    )]
     fn apply(&mut self, effect: LayerEffect, actions: &mut LayerActions) {
         match effect.source {
             LayerSource::Local => unreachable!("local transitions are applied by LayerState"),

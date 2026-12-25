@@ -58,11 +58,9 @@ crosshair = true
 pointer_price = true
 pointer_time = true
 
-# What the trader put on the chart. Never hidden by default — the two paper
-# layers are switched apart on purpose, because hiding trade history must never
-# hide the position you are in.
+# What the trader put on the chart. Never hidden by default. Closed trades are
+# not a layer: each chart's canvas menu picks them under "Show trades".
 paper_trading = true
-trade_paint = true
 drawings = true
 
 # A full-height rule that opens off, across the candles for a

@@ -1,3 +1,0 @@
-# Inline `#[cfg(test)] mod` bodies per production file.
-# The `!budget` line plus the `*.d/` fragments give the effective numbers; the rule is in crates/guards/src/test_modules.rs.
-!budget 0

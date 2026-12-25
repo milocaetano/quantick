@@ -1,9 +1,10 @@
 //! Exact range operations remain behind the existing admitted control contract.
 
 use super::*;
-use crate::surfaces::drawing_chrome::QuickRangeActionUi as _;
 use quantick_chart_interaction::quick_range::Action;
 use quantick_control::error::codes;
+use quantick_control::id::IdempotencyKey;
+use quantick_control_handlers::annotate::quick_range_command as command;
 use serde_json::{Value, json};
 
 /// Each quick-range action in one row with the single-drawing capability it
@@ -52,10 +53,10 @@ fn every_action_reaches_the_newest_registered_version_of_its_capability() {
     for action in Action::ALL {
         let newest = registered
             .iter()
-            .filter(|(id, _)| id == action.capability_id())
+            .filter(|(id, _)| id == command(action).id)
             .map(|&(_, version)| version)
             .max();
-        assert_eq!(newest, Some(action.capability_version()), "{action:?}");
+        assert_eq!(newest, Some(command(action).version), "{action:?}");
     }
 }
 
@@ -105,7 +106,7 @@ fn exact_range_validation_is_atomic_for_every_action() {
                 app.control_action(
                     capability,
                     version,
-                    crate::control::ActionOrigin::Human,
+                    quantick_control_wire::local_invoke::ActionOrigin::Human,
                     invalid
                 )
                 .is_err(),
@@ -125,7 +126,7 @@ fn exact_range_validation_is_atomic_for_every_action() {
             .control_action(
                 capability,
                 version,
-                crate::control::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 valid,
             )
             .unwrap();
@@ -150,7 +151,7 @@ fn legacy_timestamp_mode_does_not_start_consuming_fallback_positions() {
             .control_action(
                 capability,
                 version,
-                crate::control::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 input,
             )
             .unwrap();
@@ -178,7 +179,7 @@ fn all_actions_resolve_fractional_market_and_first_future_slots_exactly() {
             .control_action(
                 capability,
                 version,
-                crate::control::ActionOrigin::Human,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
                 input,
             )
             .unwrap();
@@ -248,13 +249,13 @@ fn quick_range_wire_round_trip_preserves_near_boundary_coordinates_for_all_actio
                         time_ms: pane.series_read().anchor_time(future),
                     },
                 ],
-                band: crate::drawings::DrawingBand::Price,
+                band: quantick_drawings::DrawingBand::Price,
             };
             assert!(request.anchors[0].time_ms.is_some());
             assert!(request.anchors[1].time_ms.is_none());
             let mut input = quantick_control_handlers::annotate::quick_range_input(
                 &request,
-                crate::control::annotated_side(crate::pane::PaneSide::Flow),
+                crate::pane::PaneSide::Flow,
             )
             .unwrap();
             if action.arms_placement() {
@@ -267,7 +268,7 @@ fn quick_range_wire_round_trip_preserves_near_boundary_coordinates_for_all_actio
                 .control_action(
                     capability,
                     version,
-                    crate::control::ActionOrigin::Human,
+                    quantick_control_wire::local_invoke::ActionOrigin::Human,
                     input,
                 )
                 .unwrap();
@@ -289,7 +290,7 @@ fn receive(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     client: &mut quantick_control_local::client::LocalClient,
-) -> quantick_control::wire::ResponseEnvelope {
+) -> quantick_control::envelope::ResponseEnvelope {
     for _ in 0..400 {
         run_frame(app, ctx);
         if client.reply_pending(std::time::Duration::from_millis(5)) {
@@ -323,6 +324,7 @@ fn exact_range_remote_calls_preserve_grants_authorship_and_idempotency_policy() 
                     capability,
                     version,
                     input.clone(),
+                    None,
                 )
                 .unwrap();
             let response = receive(&mut app, &ctx, &mut client);
@@ -338,13 +340,12 @@ fn exact_range_remote_calls_preserve_grants_authorship_and_idempotency_policy() 
                         .is_some()
                 );
                 client
-                    .send_with_idempotency_key(
+                    .send_with_request_id(
                         quantick_control::id::RequestId::new(format!("key-{index}")).unwrap(),
                         capability,
                         version,
                         input,
-                        quantick_control::id::IdempotencyKey::new(format!("range-key-{index}"))
-                            .unwrap(),
+                        Some(IdempotencyKey::new(format!("range-key-{index}")).unwrap()),
                     )
                     .unwrap();
                 let refused = receive(&mut app, &ctx, &mut client);

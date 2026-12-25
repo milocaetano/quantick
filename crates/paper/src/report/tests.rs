@@ -348,17 +348,17 @@ equity.low: 0.0  equity.high: 15.0
       by_exit_reason: [
           ReasonReport {
               reason: StopLoss,
-              trades: 3,
+              exits: 3,
               net_points: -16,
           },
           ReasonReport {
               reason: TakeProfit,
-              trades: 3,
+              exits: 3,
               net_points: 27,
           },
           ReasonReport {
               reason: Manual,
-              trades: 2,
+              exits: 2,
               net_points: 4,
           },
       ],
@@ -476,17 +476,17 @@ equity.low: 0.0  equity.high: 11.0
       by_exit_reason: [
           ReasonReport {
               reason: StopLoss,
-              trades: 1,
+              exits: 1,
               net_points: -8,
           },
           ReasonReport {
               reason: TakeProfit,
-              trades: 2,
+              exits: 2,
               net_points: 15,
           },
           ReasonReport {
               reason: Manual,
-              trades: 2,
+              exits: 2,
               net_points: 4,
           },
       ],

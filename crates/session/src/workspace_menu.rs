@@ -41,6 +41,8 @@ pub enum WorkspaceCommand {
     Close(CloseScope, Vec<u64>),
     /// The close prompt's answer.
     AnswerClose(CloseAnswer),
+    /// The save the exit owed the script panel was made, or why it was refused.
+    ScriptSaved(Option<String>),
     /// A press in the header swatch's palette popover.
     Colour(ColourIntent),
     /// A press or key in Manage workspaces.
@@ -119,7 +121,9 @@ impl WorkspaceMenuState {
     /// down for it, so Esc and Enter answer it alone.
     #[must_use]
     pub fn asking(&self) -> bool {
-        self.close.question().is_some() || self.switch.question().is_some()
+        self.close.question().is_some()
+            || self.close.script_question().is_some()
+            || self.switch.question().is_some()
     }
 
     /// The cell of `tab` was clicked, or its shortcut pressed: open the menu
@@ -318,6 +322,32 @@ impl WorkspaceMenuState {
                 dialog.tab = tab;
             }
         }
+    }
+
+    /// Fill a newly opened create dialog once with its suggested name, the next
+    /// free colour, and initial timeframe from the focused chart's interval.
+    pub fn fill_create(&mut self, book: &WorkspaceBook, focused_interval_ms: Option<i64>) {
+        let Some(dialog) = self.dialog.as_mut() else {
+            return;
+        };
+        if dialog.colour.is_some() {
+            return;
+        }
+        dialog.name = match dialog.mode {
+            NameDialogMode::SaveAsNew => book.suggested_name(book.state_of(dialog.tab).0, 2),
+            NameDialogMode::New => book.suggested_name("Workspace", book.list().len() + 1),
+            NameDialogMode::Rename { .. } => return,
+        };
+        dialog.colour = Some(
+            quantick_stores::workspaces::palette::choosing(book, None)
+                .current
+                .key(),
+        );
+        let mut creation = quantick_workspace::workspace_book::WorkspaceCreation::default();
+        if let Some(ms) = focused_interval_ms.and_then(|ms| u64::try_from(ms).ok()) {
+            creation.timeframe_ms = ms;
+        }
+        dialog.creation = creation;
     }
 
     /// The window presenting `presented` (`None` on Home) holds `window`'s

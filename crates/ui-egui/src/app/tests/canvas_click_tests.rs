@@ -160,9 +160,9 @@ fn a_real_double_click_on_a_candle_opens_its_settings() {
     assert!(!live(&h));
 }
 
-/// Over the tape the double click returns the tape to live and leaves the
-/// candles; the third click zooms the tape it returned. Once live, each
-/// double click on the tape zooms it again. (egui 0.34, #7817: a click more
+/// Over the tape the double click returns the tape to live, centres the last
+/// price and leaves the candles' time view; the third click zooms the tape it
+/// returned. Once live, each double click on the tape zooms it again. (egui 0.34, #7817: a click more
 /// than `max_click_dist` away starts a new run, so the third lands on the tape.)
 #[test]
 fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_only() {
@@ -210,11 +210,7 @@ fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_on
     let pane = &h.state().active_tab().flow_pane;
     assert_eq!(candles_view(h.state()), before, "the candles never moved");
     assert!(!pane.model.viewport.follows_live());
-    assert_eq!(
-        pane.price_view.manual_range(),
-        Some(manual),
-        "nor the price"
-    );
+    assert_last_price_centred(pane);
     assert!(!h.state().surfaces.chart_settings.model_state.is_open());
 }
 

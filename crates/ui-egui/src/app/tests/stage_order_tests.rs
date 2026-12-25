@@ -2,6 +2,7 @@
 //! adapters with one declared dependency hoisted: each swap does visible
 //! harm, which is what the declaration exists to refuse.
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::ReportHarness as _;
 
 use super::frame::FrameStage;
 use super::*;
@@ -41,30 +42,10 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
         escape: bool,
     ) -> egui::FullOutput {
         let _ = phase(app, ctx, vec![egui::Event::PointerMoved(point)]);
-        let _ = phase(
-            app,
-            ctx,
-            vec![egui::Event::PointerButton {
-                pos: point,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::NONE,
-            }],
-        );
-        let mut events = vec![egui::Event::PointerButton {
-            pos: point,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        }];
+        let _ = phase(app, ctx, vec![pointer_button(point, true)]);
+        let mut events = vec![pointer_button(point, false)];
         if escape {
-            events.push(egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            });
+            events.push(key_press(egui::Key::Escape));
         }
         phase(app, ctx, events)
     }
@@ -421,7 +402,7 @@ fn the_capture_heartbeat_before_the_source_drain_leaves_a_reset_market_unrecorde
 
 #[test]
 fn the_note_hook_before_the_expiry_draws_a_frame_with_an_empty_lane() {
-    let ending = quantick_feed::history_reach::CampaignEnd::NothingComingBack;
+    let ending = quantick_sources::history_reach::CampaignEnd::NothingComingBack;
     let note_after_frame = |order: &[FrameStage]| {
         let ctx = egui::Context::default();
         let (mut app, _commands) = app_with_history(12);
@@ -456,8 +437,8 @@ fn the_pinned_inspector_before_the_demo_misses_the_selection_it_made() {
             .workspace
             .files
             .set_ui_state_path(scratch_ui_state("stage-order-demo-inspector"));
-        app.surfaces.drawing_chrome.set_inspector_pinned(true);
-        app.surfaces.drawing_chrome.set_inspector_pin_touched(true);
+        edit_chrome(&mut app).set_inspector_pinned(true);
+        edit_chrome(&mut app).set_inspector_pin_touched(true);
         app.surfaces.drawing_chrome.scenario(
             quantick_ui_model::drawing_chrome::scenario::Intent::RequestGallery(
                 DrawingsDemo::default(),
@@ -465,14 +446,11 @@ fn the_pinned_inspector_before_the_demo_misses_the_selection_it_made() {
         );
         for _ in 0..8 {
             staged_frame(&mut app, &ctx, order);
-            if !app.surfaces.drawing_chrome.demos().gallery_requested() {
+            if !demos(&app).gallery_requested() {
                 break;
             }
         }
-        assert!(
-            !app.surfaces.drawing_chrome.demos().gallery_requested(),
-            "the demo ran"
-        );
+        assert!(!demos(&app).gallery_requested(), "the demo ran");
         assert!(
             app.active_tab()
                 .drawing_pane()
@@ -774,6 +752,7 @@ fn the_report_before_the_seek_drains_misses_the_round_trip_it_closed() {
             let (report, env) = paper.report_parts();
             report.set_report_list_open(true);
             report.open(&env);
+            paper.land_report();
         }
         staged_frame(&mut app, &ctx, &FrameStage::ORDER);
         // A replay seek reaches the tab as a reset of its timeline.
@@ -783,6 +762,8 @@ fn the_report_before_the_seek_drains_misses_the_round_trip_it_closed() {
             app.active_tab().paper.position_summary().is_none(),
             "the seek closed the position on this frame either way"
         );
+        // The frame's tail asks for the read; only that read is waited for.
+        app.active_tab_mut().paper.land_report();
         app.active_tab()
             .paper
             .report_state()
@@ -794,12 +775,12 @@ fn the_report_before_the_seek_drains_misses_the_round_trip_it_closed() {
     assert_eq!(
         projected_rows_on_the_seek_frame(&FrameStage::ORDER),
         1,
-        "the report projects the round trip the seek closed"
+        "the report reads the round trip the seek closed"
     );
     assert_eq!(
         projected_rows_on_the_seek_frame(&late_drain),
         0,
-        "projected before the drain, the report misses it for the frame"
+        "run before the drain, the tail never asks for it on that frame"
     );
 }
 
@@ -841,10 +822,10 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
         app.runtime.workspace.trades_dir_picker().hold((), dialog);
         let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
         sender.send(None).unwrap();
-        app.runtime
-            .workspace
-            .picker_mut()
-            .hold(crate::workspace_picker::WorkspacePick::Import, dialog);
+        app.runtime.workspace.picker_mut().hold(
+            quantick_shell_runtime::workspace_picker::WorkspacePick::Import,
+            dialog,
+        );
     }
 
     let ctx = egui::Context::default();
@@ -859,32 +840,11 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
         .find(|text| text.contains("Open session browser"))
         .expect("the actual registered Paper body paints its browser button");
     let browser = painted_text_center(&painted, &browser_text).unwrap();
-    let _ = dock_frame(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(browser),
-            egui::Event::PointerButton {
-                pos: browser,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
-    );
+    let _ = dock_frame(&mut app, &ctx, press_at(browser, true));
     assert!(!app.surfaces.replay_browser.browser_is_open());
     ready_pickers(&mut app);
-    let (_, dock_steps) = super::paper_wiring::panel_effects::paper_panel_steps::observe(|| {
-        dock_frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::PointerButton {
-                pos: browser,
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-        )
+    let (_, dock_steps) = super::paper_panel_effects::paper_panel_steps::observe(|| {
+        dock_frame(&mut app, &ctx, vec![pointer_button(browser, false)])
     });
     assert_eq!(
         dock_steps,
@@ -909,7 +869,7 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
         closed: -10_000,
         mixed: false,
     });
-    let (_, tail_steps) = super::paper_wiring::panel_effects::paper_panel_steps::observe(|| {
+    let (_, tail_steps) = super::paper_panel_effects::paper_panel_steps::observe(|| {
         let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             assert!(app.run_report_tail_test(ctx, [DrawPaperReport]).is_empty());
         });

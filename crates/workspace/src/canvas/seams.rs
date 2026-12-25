@@ -9,11 +9,8 @@
 //! folded strip beside a seam is skipped: the seam trades with the nearest
 //! open child past it, and the strip slides along.
 
-use super::metrics::COLLAPSED_HIT_PX;
-#[cfg(doc)]
-use super::metrics::COLLAPSED_PANE_WIDTH_PX;
 use super::presets::{LayoutPreset, PaneKind};
-use super::rail_look::{RailHolds, RailLook};
+use super::rail_look::{Rail, RailHolds, rail_line, runs};
 use super::state::{CanvasRefusal, CanvasState};
 use super::tree::{CanvasRect, PaneSlot, PaneTree, SplitAxis, inset_seams};
 
@@ -44,89 +41,74 @@ pub struct TreeSeam {
     /// each side, sliding any minimized strip between them along; false when
     /// one side has only strips up to the split's end.
     pub resizable: bool,
-    /// The rail folded right beside it, which dragging it reopens.
-    pub rail: Option<SeamRail>,
+    /// The first chart of the fold right beside it, which dragging it
+    /// reopens: the window takes that drag on the fold's handle.
+    pub rail: Option<PaneSlot>,
 }
 
-/// A node a seam drag folded shut, painted as one rail.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A line of the tree where folded neighbours went, and the seams that open
+/// it.
+#[derive(Clone, Debug, PartialEq)]
 pub struct SeamRail {
-    /// The first pane it folded, in reading order: what a restore names.
-    pub slot: PaneSlot,
-    /// Where it paints: its tree rectangle less half a divider on each seam,
-    /// [`COLLAPSED_PANE_WIDTH_PX`] along `axis`.
-    pub rect: CanvasRect,
-    /// The axis of the split it folded in: a `Row` rail is vertical.
-    pub axis: SplitAxis,
-    /// Whether the open side it meets lies after it along `axis`.
-    pub meets_after: bool,
-    /// The panes folded behind it.
-    pub holds: RailHolds,
+    pub rail: Rail,
+    /// The split it folded in, and the first and last of its seams on the
+    /// line.
+    path: Vec<usize>,
+    seams: (usize, usize),
+    /// The seam a new press takes; `None` while only strips stand beside it.
+    seam: Option<usize>,
 }
 
 impl SeamRail {
-    /// The scene's name for the rail: its restore, as the strip's is.
+    /// The seam its drag moves: the one a hand already holds (`grabbed`) while
+    /// that is on this line, so folding and opening under one hold never lets
+    /// go.
     #[must_use]
-    pub fn control_id(&self) -> String {
-        format!("pane_menu.{}.rail", self.slot)
-    }
-
-    /// How it is drawn on a canvas of `area`: flat when folded across a
-    /// column, its chevron toward the open side it meets.
-    #[must_use]
-    pub fn look(&self, area: CanvasRect) -> RailLook {
-        let flat = self.axis == SplitAxis::Column;
-        RailLook::on(
-            self.rect,
-            area,
-            (flat, self.meets_after),
-            self.holds.panes(),
-        )
+    pub fn address(&self, grabbed: Option<&SeamAddress>) -> Option<SeamAddress> {
+        let held = grabbed
+            .filter(|at| at.path == self.path && (self.seams.0..=self.seams.1).contains(&at.index));
+        held.cloned().or_else(|| {
+            Some(SeamAddress {
+                path: self.path.clone(),
+                index: self.seam?,
+            })
+        })
     }
 }
 
 impl TreeSeam {
-    /// Whether the window paints it as a divider line: not beside a rail,
-    /// whose own edge is the one line there, the gutter left to the canvas.
+    /// Whether the window paints and drags it as a divider: beside a fold the
+    /// fold's own line and handle do.
     #[must_use]
     pub const fn is_line(&self) -> bool {
         self.rail.is_none()
     }
-}
 
-impl TreeSeam {
-    /// What takes the drag: the seam with `handle` points either side, or,
-    /// beside a rail, the rail's [`COLLAPSED_HIT_PX`] from its outer edge
-    /// through the seam, as the column painter's rail reaches.
+    /// What takes the drag: the seam with `handle` points either side, clear
+    /// of the closed price axes in `strips`.
     #[must_use]
-    pub fn grab(&self, handle: f32) -> CanvasRect {
-        let (at, row) = (self.rect, self.axis == SplitAxis::Row);
-        let (start, end) = if row {
-            (at.x - handle, at.right() + handle)
-        } else {
-            (at.y - handle, at.bottom() + handle)
-        };
-        let (start, end) = match self.rail {
-            Some(rail) if rail.meets_after => {
-                let outer = if row { rail.rect.x } else { rail.rect.y };
-                (outer, end.max(outer + COLLAPSED_HIT_PX))
-            }
-            Some(rail) => {
-                let outer = if row {
-                    rail.rect.right()
-                } else {
-                    rail.rect.bottom()
-                };
-                (start.min(outer - COLLAPSED_HIT_PX), outer)
-            }
-            None => (start, end),
-        };
-        if row {
-            CanvasRect::new(start, at.y, end - start, at.h)
-        } else {
-            CanvasRect::new(at.x, start, at.w, end - start)
+    pub fn grab(&self, handle: f32, strips: &[CanvasRect]) -> CanvasRect {
+        let at = self.rect;
+        match self.axis {
+            SplitAxis::Row => upright_grab(at, handle, strips),
+            SplitAxis::Column => CanvasRect::new(at.x, at.y - handle, at.w, at.h + 2.0 * handle),
         }
     }
+}
+
+/// What takes the drag of the upright `line`: `handle` points either side, but
+/// none of a closed price axis in `strips` that ends at the line. The strip is
+/// narrower than the margin and has no other place to be pressed.
+#[must_use]
+pub fn upright_grab(line: CanvasRect, handle: f32, strips: &[CanvasRect]) -> CanvasRect {
+    let from = line.x - handle;
+    let beside = |strip: &&CanvasRect| {
+        let along = strip.y < line.bottom() && strip.bottom() > line.y;
+        along && strip.x < line.x && strip.right() > from
+    };
+    let left = (strips.iter().filter(beside)).fold(from, |left, strip| left.max(strip.right()));
+    let left = left.min(line.x);
+    CanvasRect::new(left, line.y, line.right() + handle - left, line.h)
 }
 
 /// Every seam of `state`'s docked tree when the canvas is `area` with
@@ -174,9 +156,13 @@ fn collect(
             SplitAxis::Column => CanvasRect::new(cross.x, before.bottom() - half, cross.w, divider),
         };
         let pair = partners(state, children, index);
+        // Between two folds there is nothing to move.
+        let pair = pair.filter(|(first, second)| {
+            !(railed(state, &children[*first]) && railed(state, &children[*second]))
+        });
         let beside = |at: usize| {
-            let railed = railed(state, &children[at]) && pair.is_some();
-            railed.then(|| rail_of(&children[at], rects, (area, divider), *axis, at < index + 1))
+            let first = children[at].panes().first().map(|(slot, _)| *slot);
+            first.filter(|_| railed(state, &children[at]))
         };
         out.push(TreeSeam {
             address: SeamAddress {
@@ -199,57 +185,96 @@ fn collect(
     }
 }
 
-/// Every rail of `state`'s docked tree on a canvas of `area` with `divider`
-/// points between neighbours: what the window paints over the folded nodes.
+/// Every line of `state`'s docked tree where charts folded, on a canvas of
+/// `area` with `divider` points between neighbours: folds side by side share
+/// one, and so do folds of nested splits that end on the same line.
 #[must_use]
 pub fn tree_rails(state: &CanvasState, area: CanvasRect, divider: f32) -> Vec<SeamRail> {
-    fn walk(
-        state: &CanvasState,
-        node: &PaneTree,
-        at: (&[(PaneSlot, CanvasRect)], CanvasRect, f32),
-        out: &mut Vec<SeamRail>,
-    ) {
-        let PaneTree::Split { axis, children, .. } = node else {
-            return;
-        };
-        for (index, child) in children.iter().enumerate() {
-            if railed(state, child) {
-                out.push(rail_of(
-                    child,
-                    at.0,
-                    (at.1, at.2),
-                    *axis,
-                    index + 1 < children.len(),
-                ));
-            } else {
-                walk(state, child, at, out);
-            }
-        }
-    }
     let mut out = Vec::new();
     // Nothing folded, nothing to carve: the frame's usual case costs nothing.
     if state.maximized().is_none() && !state.railed().is_empty() {
         let rects = state.rects(area);
-        walk(state, state.tree(), (&rects, area, divider), &mut out);
+        let at = (rects.as_slice(), area, divider);
+        collect_rails(state, state.tree(), at, &mut Vec::new(), &mut out);
     }
     out
 }
 
-/// `node`, folded in a split along `axis`, as the rail it paints.
-fn rail_of(
+fn collect_rails(
+    state: &CanvasState,
     node: &PaneTree,
-    rects: &[(PaneSlot, CanvasRect)],
-    (area, divider): (CanvasRect, f32),
-    axis: SplitAxis,
-    meets_after: bool,
-) -> SeamRail {
-    SeamRail {
-        slot: node.panes().first().map_or(0, |(slot, _)| *slot),
-        rect: inset_seams(bounds(node, rects), area, divider),
-        axis,
-        meets_after,
-        holds: RailHolds::of(node.panes().into_iter().map(|(_, kind)| kind)),
+    (rects, area, divider): (&[(PaneSlot, CanvasRect)], CanvasRect, f32),
+    path: &mut Vec<usize>,
+    out: &mut Vec<SeamRail>,
+) {
+    let PaneTree::Split { axis, children, .. } = node else {
+        return;
+    };
+    let flat = *axis == SplitAxis::Column;
+    let cross = inset_seams(bounds(node, rects), area, divider);
+    for (first, last) in runs(children.len(), |at| railed(state, &children[at])) {
+        let panes: Vec<_> = (children[first..=last].iter())
+            .flat_map(PaneTree::panes)
+            .collect();
+        let start = bounds(&children[first], rects);
+        let at = if flat { start.y } else { start.x };
+        let rail = Rail {
+            holds: RailHolds::of(panes.iter().map(|(_, kind)| *kind)),
+            slots: panes.into_iter().map(|(slot, _)| slot).collect(),
+            line: rail_line(at, cross, flat, divider),
+            flat,
+            reach: [first > 0, last + 1 < children.len()],
+        };
+        let [before, after] = run_seams(state, children, (first, last));
+        let found = SeamRail {
+            rail,
+            path: path.clone(),
+            seams: (first.saturating_sub(1), last),
+            seam: after.or(before),
+        };
+        match out.iter_mut().find(|held| held.rail.shares(&found.rail)) {
+            Some(held) => held.join(found),
+            None => out.push(found),
+        }
     }
+    for (index, child) in children.iter().enumerate() {
+        if !railed(state, child) {
+            path.push(index);
+            collect_rails(state, child, (rects, area, divider), path, out);
+            path.pop();
+        }
+    }
+}
+
+impl SeamRail {
+    /// Take in `other`, a fold of a nested split on the same line.
+    fn join(&mut self, other: Self) {
+        self.rail.holds.charts += other.rail.holds.charts;
+        self.rail.holds.flow |= other.rail.holds.flow;
+        self.rail.slots.extend(other.rail.slots);
+        for (side, reach) in self.rail.reach.iter_mut().zip(other.rail.reach) {
+            *side |= reach;
+        }
+        if self.seam.is_none() {
+            (self.path, self.seams, self.seam) = (other.path, other.seams, other.seam);
+        }
+    }
+}
+
+/// The seams a drag of the fold run `first..=last` may move: the one before
+/// it, backward, and the one after it, forward, each while a chart stands open
+/// past it. A strip between them is skipped as the seams skip it.
+pub(super) fn run_seams(
+    state: &CanvasState,
+    children: &[PaneTree],
+    (first, last): (usize, usize),
+) -> [Option<usize>; 2] {
+    let open = |at: usize| !railed(state, &children[at]);
+    let before = first.checked_sub(1).filter(|at| {
+        partners(state, children, *at).is_some_and(|(to, from)| from == first && open(to))
+    });
+    let after = partners(state, children, last).filter(|(from, to)| *from == last && open(*to));
+    [before, after.map(|_| last)]
 }
 
 /// Whether `child` is folded: a pane minimized to its strip or railed, or a
@@ -527,6 +552,16 @@ impl CanvasState {
             pair.pair_share - own
         };
         self.place_seam(&seam, &pair, first)
+    }
+
+    /// Give a chart just opened the least a drag would leave it on a canvas
+    /// of `area`, where its neighbour has that to give.
+    pub(super) fn keep_floors(&mut self, slot: PaneSlot, area: CanvasRect) {
+        for axis in [SplitAxis::Row, SplitAxis::Column] {
+            if let Some(share) = self.pane_share(slot, axis, area) {
+                _ = self.resize_pane(slot, axis, share, area);
+            }
+        }
     }
 
     /// `slot`'s branch's extent over that of the deepest split along `axis`

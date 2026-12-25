@@ -272,4 +272,24 @@ fn every_path_set_aside_or_refused_is_listed_in_path_order_and_a_clean_load_is_n
         line.contains(&listed[0].1) && line.contains(&listed[1].1) && !line.contains('\n'),
         "one line holding both notices: {line}"
     );
+    let mine: Vec<_> = records()
+        .into_iter()
+        .filter(|record| record.path.starts_with(&dir))
+        .collect();
+    assert_eq!(
+        mine.iter().map(|record| &record.kind).collect::<Vec<_>>(),
+        [
+            &SetAsideKind::NewerKept { version: 4 },
+            &SetAsideKind::SetAside {
+                renamed_to: dir.join("b.toml.unreadable-1")
+            }
+        ]
+    );
+    assert_eq!(
+        mine.iter()
+            .map(|record| record.notice.as_str())
+            .collect::<Vec<_>>(),
+        [listed[0].1.as_str(), listed[1].1.as_str()],
+        "the notices are the records' own text"
+    );
 }

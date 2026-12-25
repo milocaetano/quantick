@@ -15,14 +15,12 @@ pub mod position_text;
 mod shape_core;
 
 // The names every tool file reaches through `super::`.
-#[allow(unused_imports)]
 use crate::{
-    AnchorSnap, AxisLevels, BodySnap, ChartPoint, Constrain, DEFAULT_DRAWING_COLOR, DrawContext,
-    DrawingBand, DrawingPayload, DrawingStyle, DrawingTool, FIB_LABEL_OFFSET_PX, FIB_LABEL_SIZE_PX,
-    GlyphSize, Handles, IconDots, IconLetter, IconStrokes, MarkTool, NoPayload, PointerHint,
-    PresetHost, SELECTED_ANCHOR_RADIUS_PX, SELECTED_ANCHOR_RING_WIDTH_PX, ToolFamily, ToolShortcut,
-    ValueUnit, dashed_segment_within, distance_to_segment, drawing_fill, drawing_stroke,
-    level_with, off_line_by, unit_normal,
+    AnchorSnap, AxisLevels, ChartPoint, Constrain, DrawContext, DrawingPayload, DrawingStyle,
+    DrawingTool, FIB_LABEL_OFFSET_PX, FIB_LABEL_SIZE_PX, GlyphSize, Handles, IconDots, IconLetter,
+    IconStrokes, MarkTool, PointerHint, SELECTED_ANCHOR_RADIUS_PX, SELECTED_ANCHOR_RING_WIDTH_PX,
+    ToolFamily, ToolShortcut, ValueUnit, dashed_segment_within, distance_to_segment, drawing_fill,
+    drawing_stroke, level_with, off_line_by, unit_normal,
 };
 
 macro_rules! register_drawing_tools {
@@ -95,8 +93,8 @@ pub use position_core::{
 };
 pub use position_payload::{
     FACTORY_ZONE_OPACITY_PCT, MAX_ZONE_OPACITY_PCT, PositionPayload, PositionRefusal, Rgb,
-    parse_rgb_hex, preset_of as position_preset_of, rgb_hex, set_plan_ratio,
-    set_width_bars as set_position_width, width_bars as position_width_bars,
+    preset_of as position_preset_of, set_plan_ratio, set_width_bars as set_position_width,
+    width_bars as position_width_bars,
 };
 pub use rectangle::{RectanglePayload, TOOL_ID as RECTANGLE_TOOL_ID};
 pub use text::{MAX_TEXT_PX, MIN_TEXT_PX, PLACEHOLDER as TEXT_PLACEHOLDER, TextPayload};

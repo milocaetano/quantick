@@ -3,6 +3,7 @@ use super::{
     HeatmapTheme,
     theme::{OrderflowRenderStyle, Palette, finite_unit, mix_rgb},
 };
+use crate::HeatRamp as _;
 use quantick_appearance::orderflow::OrderflowAppearance;
 use quantick_orderbook::BookSide;
 use serde::{Deserialize, Serialize};
@@ -115,6 +116,10 @@ impl OrderflowRenderStyle {
         }
     }
     pub fn thermal_rgb(&self, intensity: f32) -> [u8; 3] {
+        let lit = self.palette.is_some_and(|palette| palette.surface_bound);
+        if let Some(rgb) = self.heat_profile.ramp_rgb(intensity, lit) {
+            return rgb;
+        }
         let Some(p) = self.palette else {
             return super::theme::thermal_rgb(self.theme, intensity);
         };
@@ -147,18 +152,17 @@ impl OrderflowRenderStyle {
         Some((finite_unit(intensity) / fade).min(1.0))
     }
     pub fn resting_rgb(&self, side: BookSide, intensity: f32) -> [u8; 3] {
-        let Some(p) = self.palette else {
-            return super::theme::resting_rgb(self.theme, side, intensity);
+        let tint = match self.palette {
+            None => super::theme::resting_tint(self.theme, side),
+            Some(p) => {
+                let [r, g, b, _] = match side {
+                    BookSide::Bid => p.bid_tint,
+                    BookSide::Ask => p.ask_tint,
+                };
+                [r, g, b]
+            }
         };
-        let [r, g, b, _] = match side {
-            BookSide::Bid => p.bid_tint,
-            BookSide::Ask => p.ask_tint,
-        };
-        mix_rgb(
-            self.thermal_rgb(intensity),
-            [r, g, b],
-            (1.0 - finite_unit(intensity)) * 0.045,
-        )
+        super::theme::side_tinted(self.thermal_rgb(intensity), tint, intensity)
     }
 }
 impl PaletteChoice {
@@ -168,7 +172,6 @@ impl PaletteChoice {
         super::theme::ThemeBubbleRgb {
             buy: rgb(p.buy),
             sell: rgb(p.sell),
-            front: rgb(p.consumption),
             text: rgb(p.bubble_text),
         }
     }

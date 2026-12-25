@@ -1,12 +1,13 @@
 //! Wire snapshots for semantic pointer state and current UI selections.
 
+use quantick_control::annotation::PaneSideDto;
+use quantick_control::wire::AvailabilitySnapshot;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
-use quantick_control_host::wire::{AvailabilitySnapshot, PaneSideDto};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::chart::BarSnapshot;
-use quantick_control_host::wire::{canonical_decimal, wire_usize};
+use quantick_control::wire::{canonical_decimal, wire_usize};
 use quantick_orderflow::FlowCellHit;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -112,6 +113,10 @@ pub struct SelectionSnapshot {
     pub focused_pane_side: PaneSideDto,
     pub drawing: Option<DrawingSelectionSnapshot>,
     pub paper_trade_row: Option<PaperTradeSelectionSnapshot>,
+    /// The journaled trade picked in the trades list, which the chart marks
+    /// whatever its "Show trades" choice says; absent while none is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journaled_trade: Option<JournaledTradeSelectionSnapshot>,
     pub event_row: AvailabilitySnapshot,
 }
 
@@ -141,6 +146,19 @@ pub struct DrawingSelectionSnapshot {
 pub struct PaperTradeSelectionSnapshot {
     pub row_index: WireU64,
     pub provenance: String,
+}
+
+/// A journaled trade picked in the trades list, named as `journal.sessions`
+/// names one: its session file and which of that file's trades it is.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct JournaledTradeSelectionSnapshot {
+    pub session: String,
+    #[schemars(extend("x-unit" = "unix_milliseconds"))]
+    pub opened_unix_ms: i64,
+    #[schemars(extend("x-unit" = "unix_milliseconds"))]
+    pub closed_unix_ms: i64,
+    /// How many earlier trades of the session share both times.
+    pub nth: u32,
 }
 
 pub fn flow_cell_snapshot(cell: FlowCellHit) -> FlowCellSnapshot {

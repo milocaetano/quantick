@@ -1,20 +1,22 @@
 //! Virtual ledger rows resolved before a renderer lays them out.
 use super::LoadedHistory;
 use super::fit::TradeRowText;
-use super::ledger_state::LiveTrade;
+use super::ledger_state::{LiveTrade, PositionRef};
 use super::scope::ReportOrigin;
 use super::sessions::{
     SessionKey, SessionLabel, SessionRow, TradeRef, clock_second, group_by_day_and_session,
     place_session_rows, session_title, source_word, span_of,
 };
 use super::snapshot::OpenRow;
-use crate::format::{exit_reason_word, fmt_decimal, fmt_duration_ms, position_word};
+use crate::format::{exit_reason_word, position_word};
 use crate::pnl::{PnlReader, SymbolPnl};
 use quantick_engine::Side;
+use quantick_engine::civil::fmt_duration;
 use quantick_engine::civil::sanitize_symbol;
 use quantick_engine::civil::{CivilDate, TzOffset};
+use quantick_engine::display::display_decimal;
 use quantick_sim::history::SessionSource;
-use quantick_trading::ClosedTrade;
+use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet};
 /// One virtualised ledger line.
@@ -29,11 +31,11 @@ pub enum LedgerRow<'a> {
     SessionHead(SessionHead),
     /// The rename or delete row standing where its session's row was.
     Inline,
-    /// A closed trade from this session's simulator: selectable, its round trip on tape.
-    Session(usize, &'a ClosedTrade, TradeMeta<'a>),
-    /// A row loaded from an earlier session's journal. Selectable for its
-    /// tags; its tape is not the one on screen, so it never navigates.
-    Earlier(&'a str, &'a ClosedTrade, TradeMeta<'a>),
+    /// A closed trade, one row however many exits it left by: this
+    /// session's navigates the chart, a saved one is selectable for its tags.
+    Trade(&'a Item<'a>),
+    /// One exit of the opened trade above it.
+    Exit(&'a Item<'a>, &'a Exit<'a>),
     /// This session's trades the filter hides — said, never dropped.
     HiddenLive(usize),
     /// The control revealing the next page of saved history, with how many are held back.
@@ -70,47 +72,69 @@ pub struct TradeWords<'a> {
     pub route: String,
     pub symbol: Option<&'a str>,
     pub source: Option<SessionSource>,
-    /// The leading figure, written on line one, and the one that keeps it
-    /// honest, on line two ([`SymbolPnl::row_split`]).
+    /// The figure the row writes, and the one that keeps it honest, which
+    /// the row's hover carries ([`SymbolPnl::row_split`]).
     pub pnl: (String, String),
     /// Whether the trade won, lost or came out flat; `None` while the position is open.
     pub result: Option<std::cmp::Ordering>,
     /// The detail line's facts: the closing clock, how long it was held,
-    /// and why it ended with its tags ([`trade_detail_parts`]).
+    /// and its exit count with its tags.
     pub detail: [String; 3],
+    /// Whether the row opens to its exits, and is open: `None` for one exit.
+    pub caret: Option<bool>,
+    /// The row's hover: what the row itself leaves out.
+    pub hover: String,
 }
 
 impl<'a> TradeWords<'a> {
-    /// A closed trade of `instrument`'s row on the `chart`'s list, its tags
-    /// closing the detail line.
+    /// A closed trade's row on the `chart`'s list, `expanded` to its exits
+    /// or not.
     #[must_use]
-    pub fn closed(
-        trade: &ClosedTrade,
-        meta: TradeMeta<'_>,
-        (instrument, chart): (&'a str, &str),
-        tz: TzOffset,
-    ) -> Self {
-        let mut detail = trade_detail_parts(trade, tz);
-        if !meta.tags.is_empty() {
-            detail[2].push_str(&format!(" · #{}", meta.tags.join(" #")));
+    pub fn closed(item: &Item<'a>, chart: &str, tz: TzOffset, expanded: bool) -> Self {
+        let trade = &item.total;
+        let meta = item.pick().meta;
+        let [clock, held, reason] = trade_detail_parts(trade, tz);
+        let count = item.exits.len();
+        let grouped = count > 1;
+        let tags = tag_words(&item.tags);
+        let mut facts = Vec::new();
+        if grouped {
+            facts.push(format!("{count} exits"));
         }
+        if !tags.is_empty() {
+            facts.push(tags.clone());
+        }
+        let pnl = meta.pnl.closed_split(trade);
+        let mut hover = Vec::new();
+        if grouped {
+            hover.push(format!(
+                "One trade with {count} exits. Click to see each one"
+            ));
+        } else {
+            hover.push(format!("exit: {reason}"));
+        }
+        hover.push(pnl.1.clone());
+        hover.extend(account_words(meta.source));
+        hover.extend((!tags.is_empty()).then_some(tags));
         Self {
             side: trade.side,
             head: format!(
                 "{} {}",
                 position_word(trade.side),
-                fmt_decimal(trade.quantity)
+                display_decimal(trade.quantity)
             ),
             route: format!(
                 "{} → {}",
-                fmt_decimal(trade.entry_price),
-                fmt_decimal(trade.exit_price)
+                display_decimal(trade.entry_price),
+                display_decimal(trade.exit_price)
             ),
-            symbol: shown_symbol(instrument, chart),
+            symbol: shown_symbol(item.symbol, chart),
             source: meta.source,
-            pnl: meta.pnl.closed_split(trade),
+            pnl,
             result: Some(trade.net_points().cmp(&Decimal::ZERO)),
-            detail,
+            detail: [clock, held, facts.join(" · ")],
+            caret: grouped.then_some(expanded),
+            hover: hover.join("\n"),
         }
     }
 
@@ -120,34 +144,47 @@ impl<'a> TradeWords<'a> {
     #[must_use]
     pub fn open(open: &OpenRow, pnl: SymbolPnl<'a>, chart: &str) -> Self {
         let summary = &open.summary;
-        let exit = open.mark_price.map_or_else(|| "…".to_owned(), fmt_decimal);
+        let exit = open
+            .mark_price
+            .map_or_else(|| "…".to_owned(), |mark| open.prices.order(mark));
         let held = open
             .held_ms
-            .map_or_else(String::new, |ms| format!("open {}", fmt_duration_ms(ms)));
+            .map_or_else(String::new, |ms| format!("open {}", fmt_duration(ms)));
+        let figures: (String, String) = summary
+            .open_points
+            .map(|points| pnl.row_split(points, summary.quantity))
+            .unwrap_or_default();
+        let mut hover = vec![figures.1.clone()];
+        hover.extend(account_words(Some(open.source)));
+        hover.retain(|line| !line.is_empty());
         Self {
             side: summary.side,
             head: format!(
-                "{} {}",
+                "{} {}{}",
                 position_word(summary.side),
-                fmt_decimal(summary.quantity)
+                display_decimal(summary.quantity),
+                if summary.last_read {
+                    " (last read)"
+                } else {
+                    ""
+                }
             ),
-            route: format!("{} → {}", fmt_decimal(summary.avg_price), exit),
+            route: format!("{} → {}", open.prices.average(summary.avg_price), exit),
             symbol: shown_symbol(pnl.symbol, chart),
             source: Some(open.source),
-            pnl: summary
-                .open_points
-                .map(|points| pnl.row_split(points, summary.quantity))
-                .unwrap_or_default(),
+            pnl: figures,
             result: None,
             detail: [String::new(), held, "at the last print".to_owned()],
+            caret: None,
+            hover: hover.join("\n"),
         }
     }
 
     /// The row's words as [`super::fit::fit_trade_row`] fits them, after the source
-    /// `mark` the painter draws.
+    /// `mark` the painter draws; `caret` follows the exit count.
     #[must_use]
-    pub fn row_text<'s>(&'s self, mark: &'s str) -> TradeRowText<'s> {
-        let [clock, held, reason] = &self.detail;
+    pub fn row_text<'s>(&'s self, mark: &'s str, reason: &'s str) -> TradeRowText<'s> {
+        let [clock, held, _] = &self.detail;
         TradeRowText {
             head: &self.head,
             route: &self.route,
@@ -157,7 +194,74 @@ impl<'a> TradeWords<'a> {
             clock,
             held,
             reason,
-            behind: &self.pnl.1,
+            behind: "",
+        }
+    }
+}
+
+/// `#scalp #msc`, or nothing.
+fn tag_words(tags: &[String]) -> String {
+    tags.iter()
+        .map(|tag| format!("#{tag}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The broker account a row ran on, which only its hover states; `None` for
+/// a simulator row.
+fn account_words(source: Option<SessionSource>) -> Option<String> {
+    match source {
+        Some(source @ SessionSource::Broker(_)) => {
+            Some(format!("Account: {}", source.account_label()))
+        }
+        _ => None,
+    }
+}
+
+/// What one exit's line writes under its trade.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExitWords {
+    /// `out 2 → 169850 · 11:01:30`.
+    pub text: String,
+    /// The exit's own result, in the figure the list reads.
+    pub result: String,
+    pub outcome: std::cmp::Ordering,
+    pub hover: String,
+}
+
+/// One exit of a listed trade.
+pub struct Exit<'a> {
+    pub trade: &'a ClosedTrade,
+    /// Its index among this session's closed trades; `None` for a saved row.
+    pub live: Option<usize>,
+    pub meta: TradeMeta<'a>,
+}
+
+impl Exit<'_> {
+    #[must_use]
+    pub fn words(&self, tz: TzOffset) -> ExitWords {
+        let trade = self.trade;
+        let (result, behind) = self.meta.pnl.closed_split(trade);
+        let tags = tag_words(self.meta.tags);
+        let mut text = format!(
+            "out {} → {} · {}",
+            display_decimal(trade.quantity),
+            display_decimal(trade.exit_price),
+            clock_second(trade.closed_ms, tz)
+        );
+        if !tags.is_empty() {
+            text.push_str(&format!(" · {tags}"));
+        }
+        let mut hover = vec![
+            format!("exit: {}", exit_reason_word(trade.exit_reason)),
+            behind,
+        ];
+        hover.extend(account_words(self.meta.source));
+        ExitWords {
+            text,
+            result,
+            outcome: trade.net_points().cmp(&Decimal::ZERO),
+            hover: hover.join("\n"),
         }
     }
 }
@@ -183,27 +287,55 @@ pub fn trade_detail(trade: &ClosedTrade, tz: TzOffset) -> String {
 pub fn trade_detail_parts(trade: &ClosedTrade, tz: TzOffset) -> [String; 3] {
     [
         clock_second(trade.closed_ms, tz),
-        fmt_duration_ms(trade.closed_ms.saturating_sub(trade.opened_ms)),
+        fmt_duration(trade.closed_ms.saturating_sub(trade.opened_ms)),
         exit_reason_word(trade.exit_reason),
     ]
 }
 
-/// One trade before it is cut into rows.
+/// One trade before it is cut into rows: a position and the exits it left by.
 pub struct Item<'a> {
-    pub trade: &'a ClosedTrade,
+    /// The whole position, as its row reads it.
+    pub total: ClosedTrade,
     pub symbol: &'a str,
-    /// Its index among this session's closed trades; `None` for a saved row.
-    pub live: Option<usize>,
-    pub meta: TradeMeta<'a>,
+    /// Its exits in closing order; never empty.
+    pub exits: Vec<Exit<'a>>,
+    /// Every exit's tags, each once.
+    pub tags: Vec<String>,
 }
 
 impl<'a> Item<'a> {
-    /// This session's close as a list item on the chart's `symbol`.
+    /// The position `exits`, in closing order, left; `None` for no exits.
     #[must_use]
-    pub fn live(live: LiveTrade<'a>, symbol: &'a str, pnl: SymbolPnl<'a>) -> Self {
-        Self {
-            trade: live.trade,
+    pub fn new(symbol: &'a str, exits: Vec<Exit<'a>>) -> Option<Self> {
+        let grouped = Positions::group(exits.iter().map(|exit| ((), exit.trade)));
+        let total = grouped.all().first()?.total.clone();
+        let tags: BTreeSet<&String> = exits.iter().flat_map(|exit| exit.meta.tags).collect();
+        let tags = tags.into_iter().cloned().collect();
+        Some(Self {
+            total,
             symbol,
+            exits,
+            tags,
+        })
+    }
+
+    /// This session's positions, as [`Self::live`] makes each.
+    #[must_use]
+    pub fn live_all(
+        positions: Vec<Vec<LiveTrade<'a>>>,
+        symbol: &'a str,
+        pnl: SymbolPnl<'a>,
+    ) -> Vec<Self> {
+        (positions.into_iter())
+            .filter_map(|exits| Self::live(exits, symbol, pnl))
+            .collect()
+    }
+
+    /// This session's position as a list item on the chart's `symbol`.
+    #[must_use]
+    pub fn live(exits: Vec<LiveTrade<'a>>, symbol: &'a str, pnl: SymbolPnl<'a>) -> Option<Self> {
+        let exits = exits.into_iter().map(|live| Exit {
+            trade: live.trade,
             live: Some(live.index),
             meta: TradeMeta {
                 session: live.at.map(|at| &at.session),
@@ -212,25 +344,39 @@ impl<'a> Item<'a> {
                 tags: live.tags,
                 pnl,
             },
-        }
+        });
+        Self::new(symbol, exits.collect())
+    }
+
+    /// The exit the trade's row stands for when picked: its first tagged
+    /// one, so the tag strip opens on the tags, else its last.
+    #[must_use]
+    pub fn pick(&self) -> &Exit<'a> {
+        let tagged = self.exits.iter().find(|exit| !exit.meta.tags.is_empty());
+        tagged.unwrap_or(&self.exits[self.exits.len() - 1])
+    }
+
+    /// Which position this is, as the ledger's opened set names it.
+    #[must_use]
+    pub fn position(&self) -> PositionRef {
+        PositionRef::of(self.pick().meta.session, &self.total)
     }
 }
 
-/// The revealed page of saved rows, newest first, as list items: only the `shown`
-/// newest of the `kept` rows are walked, so a frame costs one page, not the history.
+/// The revealed page of saved positions, newest first, as list items: only the `shown`
+/// newest of the `kept` ones are walked, so a frame costs one page, not the history.
 #[must_use]
 pub fn saved_items<'a>(
     cache: Option<&'a LoadedHistory>,
-    kept: &[usize],
+    kept: &[Vec<usize>],
     shown: usize,
     pnl: PnlReader<'a>,
 ) -> Vec<Item<'a>> {
     let Some(cache) = cache else {
         return Vec::new();
     };
-    let item = |row: &'a super::HistoryRow| Item {
+    let exit = |row: &'a super::HistoryRow| Exit {
         trade: &row.trade,
-        symbol: &row.symbol,
         live: None,
         meta: TradeMeta {
             session: row.session.as_ref(),
@@ -243,7 +389,11 @@ pub fn saved_items<'a>(
     kept.iter()
         .rev()
         .take(shown)
-        .map(|&index| item(&cache.rows[index]))
+        .filter_map(|rows| {
+            let symbol = &cache.rows[*rows.first()?].symbol;
+            let exits = rows.iter().map(|&index| exit(&cache.rows[index]));
+            Item::new(symbol, exits.collect())
+        })
         .collect()
 }
 
@@ -251,6 +401,8 @@ pub fn saved_items<'a>(
 pub struct GroupView<'s> {
     pub collapsed_days: &'s BTreeSet<i64>,
     pub collapsed_sessions: &'s BTreeSet<SessionKey>,
+    /// Positions opened to their exits.
+    pub expanded: &'s BTreeSet<PositionRef>,
     /// The session F2 and Del act on.
     pub focused: Option<&'s SessionKey>,
     /// The session whose row an inline rename or delete replaces.
@@ -288,9 +440,10 @@ pub fn push_groups<'a>(
     inline_placed: &mut bool,
 ) {
     let mut days = group_by_day_and_session(
-        items
-            .iter()
-            .map(|item| (item.meta.session, item.meta.pnl, item.trade)),
+        items.iter().map(|item| {
+            let meta = item.pick().meta;
+            (meta.session, meta.pnl, &item.total)
+        }),
         view.tz,
     );
     place_session_rows(&mut days, view.editing, view.collapsed_days, inline_placed);
@@ -309,7 +462,7 @@ pub fn push_groups<'a>(
             continue;
         }
         for session in day.sessions {
-            let first = &items[session.items[0]];
+            let first = items[session.items[0]].pick();
             if session.row != SessionRow::Bare
                 && let Some(key) = &session.key
             {
@@ -320,7 +473,7 @@ pub fn push_groups<'a>(
                     // yet is titled the same way from what is listed.
                     let title = view.labels.get(key).map_or_else(
                         || {
-                            let trades = session.items.iter().map(|&index| items[index].trade);
+                            let trades = session.items.iter().map(|&index| &items[index].total);
                             let stem = source_word(first.meta.source);
                             session_title(stem, span_of(trades), view.tz)
                         },
@@ -341,13 +494,13 @@ pub fn push_groups<'a>(
                     continue;
                 }
             }
-            rows.extend(session.items.iter().map(|&index| {
+            for &index in &session.items {
                 let item = &items[index];
-                match item.live {
-                    Some(live) => LedgerRow::Session(live, item.trade, item.meta),
-                    None => LedgerRow::Earlier(item.symbol, item.trade, item.meta),
+                rows.push(LedgerRow::Trade(item));
+                if item.exits.len() > 1 && view.expanded.contains(&item.position()) {
+                    rows.extend(item.exits.iter().map(|exit| LedgerRow::Exit(item, exit)));
                 }
-            }));
+            }
         }
     }
 }
@@ -414,8 +567,8 @@ impl Place {
             LedgerRow::Header(..) | LedgerRow::HiddenLive(_) | LedgerRow::More(_) => Self::Outside,
             LedgerRow::Day(..) => Self::Day,
             LedgerRow::SessionHead(_) | LedgerRow::Inline => Self::Session,
-            LedgerRow::Session(_, _, meta) | LedgerRow::Earlier(_, _, meta) => {
-                if meta.session.is_some() {
+            LedgerRow::Trade(item) | LedgerRow::Exit(item, _) => {
+                if item.pick().meta.session.is_some() {
                     Self::InSession
                 } else {
                     Self::Loose
@@ -475,6 +628,16 @@ pub enum LedgerScope {
 }
 
 impl LedgerScope {
+    /// The one symbol the list shows on `chart`'s chart; `None` for all.
+    #[must_use]
+    pub fn named<'a>(&'a self, chart: &'a str) -> Option<&'a str> {
+        match self {
+            Self::Chart => Some(chart),
+            Self::Symbol(symbol) => Some(symbol),
+            Self::All => None,
+        }
+    }
+
     /// A scripted launch's scope: `chart`, `all`, or a symbol folder name;
     /// blank names none.
     #[must_use]
@@ -484,6 +647,15 @@ impl LedgerScope {
             "all" => Some(Self::All),
             "" => None,
             symbol => Some(Self::Symbol(symbol.to_owned())),
+        }
+    }
+
+    /// What an empty list says.
+    #[must_use]
+    pub fn empty_headline(&self, chart: &str) -> String {
+        match self.folder(chart) {
+            Some(symbol) if !symbol.is_empty() => format!("No trades for {symbol}."),
+            _ => "No trades in this view yet.".to_owned(),
         }
     }
 

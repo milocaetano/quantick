@@ -1,18 +1,31 @@
-//! The script library: where `.pine` sources come from.
+//! The script library: where `.js` sources come from.
 //!
-//! Embedded starter scripts plus the `.pine` files in the indicators
+//! Embedded starter scripts plus the `.js` files in the indicators
 //! directory (created on first scan). The window hands the directory in;
 //! nothing here reads the environment. The scan runs once at startup; the
 //! window reloads a loaded file-backed script when its mtime changes.
 
 use crate::StoreError;
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, is_javascript};
 use std::path::{Path, PathBuf};
 
 mod catalog;
 mod create_source;
 mod persistence;
-pub use catalog::{EMBEDDED_SCRIPTS, POPULAR_INDICATORS, ScriptMetadata, script_title};
+pub use catalog::{
+    EMBEDDED_SCRIPTS, POPULAR_INDICATORS, RETIRED_BUILTINS, ScriptMetadata, script_title,
+};
 pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
+
+/// Default scripts folder, relative to the working directory.
+pub const DEFAULT_DIR: &str = "indicators";
+
+/// The scripts folder for this launch: the operator's explicit folder
+/// (`QUANTICK_INDICATORS_DIR`, read by the window), else [`DEFAULT_DIR`].
+#[must_use]
+pub fn operator_dir(explicit: Option<&str>) -> PathBuf {
+    explicit.map_or_else(|| PathBuf::from(DEFAULT_DIR), PathBuf::from)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptEntry {
@@ -44,6 +57,10 @@ pub trait ScriptLibraryPort {
     fn read(&self, id: &str) -> Result<ScriptDocument, StoreError>;
     fn copy(&mut self, id: &str, new_id: &str) -> Result<ScriptDocument, StoreError>;
     fn save(&mut self, document: &ScriptDocument) -> Result<(), StoreError>;
+    /// When the file behind `id` last changed; `None` for a script with none.
+    fn modified(&self, _id: &str) -> Option<std::time::SystemTime> {
+        None
+    }
 }
 
 /// Value requests from either the editor surface or an admitted control call.
@@ -51,9 +68,22 @@ pub trait ScriptLibraryPort {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ScriptEditorAction {
     Inspect,
-    Open { id: String },
-    Copy { id: String, new_id: String },
-    ReplaceSource { source: String },
+    Open {
+        id: String,
+    },
+    Copy {
+        id: String,
+        new_id: String,
+    },
+    /// A whole new source from a call: saved once it has been idle.
+    ReplaceSource {
+        source: String,
+    },
+    /// The draft as typed in the panel, its lines ended by `\n`. Never saved
+    /// by itself.
+    Type {
+        source: String,
+    },
     Save,
     Close,
 }
@@ -104,7 +134,7 @@ impl ScriptLibrary {
             .collect()
     }
 
-    /// Embedded scripts plus the `.pine` files in `dir`, without creating it.
+    /// Embedded scripts plus the `.js` files in `dir`, without creating it.
     pub fn scan_dir(dir: &Path) -> Self {
         match std::fs::read_dir(dir) {
             Ok(read) => Self::listed(dir, read),
@@ -123,9 +153,9 @@ impl ScriptLibrary {
         }
     }
 
-    /// [`Self::scan_dir`] from one read of `dir`, for a caller that reports
-    /// how the folder read itself: `Ok(true)` found and listed, `Ok(false)`
-    /// for the default folder (`is_default`) that does not exist — no folder,
+    /// The strategy library: the embedded scripts plus the `.js` files of
+    /// `dir`, from one read, for a caller that reports how the folder read
+    /// itself: `Ok(true)` found and listed, `Ok(false)` for the default folder (`is_default`) that does not exist — no folder,
     /// not a fault. The embedded scripts stand in for both misses.
     ///
     /// # Errors
@@ -141,19 +171,15 @@ impl ScriptLibrary {
         }
     }
 
-    /// Embedded scripts plus the `.pine` files `read` lists from `dir`.
+    /// Embedded scripts plus the `.js` files `read` lists from `dir`, any
+    /// case: on Windows `EMA.JS` is a `.js` file.
     fn listed(dir: &Path, read: std::fs::ReadDir) -> Self {
         let mut entries = Self::embedded();
         let mut files: Vec<PathBuf> = read
             .filter_map(Result::ok)
             .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
             .map(|entry| entry.path())
-            .filter(|path| {
-                // Case-insensitive: on Windows `EMA.PINE` is a `.pine` file.
-                path.extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("pine"))
-            })
+            .filter(|path| is_javascript(&path.to_string_lossy()))
             .collect();
         // Deterministic menu order whatever the OS returns.
         files.sort();
@@ -205,15 +231,19 @@ impl ScriptLibrary {
         })
     }
 
+    /// The entry named `name`; a retired built-in's name finds its
+    /// JavaScript twin.
     pub fn index_of(&self, name: &str) -> Option<usize> {
-        self.entries.iter().position(|entry| entry.name == name)
+        self.entries
+            .iter()
+            .position(|entry| entry.name == twin_name(name))
     }
 
     /// Keep `source` as the new library file `name` (the desk's "save as").
     ///
     /// # Errors
     ///
-    /// A name that is not `letters-digits_.pine`, one already taken, or a
+    /// A name that is not `letters-digits_.js`, one already taken, or a
     /// write that failed.
     pub fn save_as(&mut self, name: &str, source: &str) -> Result<ScriptDocument, StoreError> {
         self.create_document(name, source)
@@ -223,7 +253,13 @@ impl ScriptLibrary {
     pub fn load(&self, name: &str) -> LoadedScript {
         let loaded = self.index_of(name).and_then(|index| self.load_at(index));
         loaded.unwrap_or_else(|| LoadedScript::Missing {
-            message: format!("{name} is not in the script library"),
+            message: if retired(name) == Some(None) {
+                format!("{name} was a built-in indicator and has been removed from the library")
+            } else if is_pine(name) {
+                format!("{name}: {NOT_JAVASCRIPT}")
+            } else {
+                format!("{name} is not in the script library")
+            },
         })
     }
 
@@ -237,6 +273,29 @@ impl ScriptLibrary {
             },
         })
     }
+}
+
+/// Whether `name` is a `.pine` file, any case.
+fn is_pine(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pine"))
+}
+
+/// The name a saved `name` goes by now: a retired built-in's JavaScript twin,
+/// else `name` itself.
+#[must_use]
+pub fn twin_name(name: &str) -> &str {
+    retired(name).flatten().unwrap_or(name)
+}
+
+/// `Some(twin)` for a name the library once bundled: `Some(new name)` when a
+/// JavaScript twin replaced it, `None` when it was removed.
+fn retired(name: &str) -> Option<Option<&'static str>> {
+    RETIRED_BUILTINS
+        .iter()
+        .find(|(old, _)| old.eq_ignore_ascii_case(name))
+        .map(|(_, twin)| *twin)
 }
 
 /// [`ScriptLibrary::load`]: each case carries the message its error slot
@@ -273,9 +332,13 @@ impl ScriptLibraryPort for ScriptLibrary {
     }
 
     fn read(&self, id: &str) -> Result<ScriptDocument, StoreError> {
-        let index = self
-            .index_of(id)
-            .ok_or_else(|| StoreError::not_found(format!("unknown script: {id}")))?;
+        let index = self.index_of(id).ok_or_else(|| {
+            if is_pine(id) {
+                StoreError::invalid(NOT_JAVASCRIPT)
+            } else {
+                StoreError::not_found(format!("unknown script: {id}"))
+            }
+        })?;
         let entry = &self.entries[index];
         Ok(ScriptDocument {
             id: entry.name.clone(),
@@ -293,6 +356,10 @@ impl ScriptLibraryPort for ScriptLibrary {
 
     fn save(&mut self, document: &ScriptDocument) -> Result<(), StoreError> {
         self.save_document(document)
+    }
+
+    fn modified(&self, id: &str) -> Option<std::time::SystemTime> {
+        Some(self.file_info(self.index_of(id)?)?.1)
     }
 }
 

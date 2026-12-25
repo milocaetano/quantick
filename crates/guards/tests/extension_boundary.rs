@@ -1,4 +1,5 @@
 //! Independent source specimens exercise the registered guard and compiled CLI.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[path = "../src/scratch_dir.rs"]
 mod scratch_dir;
@@ -6,10 +7,8 @@ mod scratch_dir;
 use std::fs;
 use std::process::Command;
 
-use quantick_guards::type_size::{fields, spread};
 use quantick_guards::{
-    GUARDS, app_lines, direct_paint, extension_boundary as boundary, graph, panic_hygiene,
-    test_modules, ui_free, window_reach,
+    GUARDS, app_lines, docking, extension_boundary as boundary, graph, ui_test_lines,
 };
 use scratch_dir::ScratchDir;
 
@@ -47,28 +46,13 @@ const SHAPES: &str = "\
 /// The root caps, written after [`SHAPES`] into the one baseline.
 const CAPS: &str = "!budget 8\nQuantickApp 4\nChartState 4\n";
 
-/// The window-reach ratchet runs beside this one in the CLI with no slack, so
-/// each specimen is signed at its own reach just before the CLI reads it. A
-/// tree the specimen made unreadable is left unsigned: that is its finding.
-/// These specimens therefore never test window-reach; its own tests do.
-fn sign_window_reach(root: &std::path::Path) {
-    let Ok(reach) = window_reach::measured(root) else {
-        return;
-    };
-    fs::write(
-        root.join(window_reach::BASELINE_FILE),
-        format!("!budget {reach}\nwindow-reach {reach}\n"),
-    )
-    .unwrap();
-}
-
 fn fixture() -> ScratchDir {
     let root = ScratchDir::new("extension-boundary");
     fs::create_dir_all(root.join("crates/ui-egui/src")).unwrap();
     // The second tree the guard walks; the specimens keep every root in app.
     fs::create_dir_all(root.join("crates/chart/src")).unwrap();
     fs::create_dir_all(root.join("crates/guards")).unwrap();
-    // The compiled CLI's context guard also checks instruction links. Supply a valid independent
+    // The compiled CLI's generated guard also checks Markdown links. Supply a valid independent
     // documentation tree so boundary assertions cannot fail on missing inputs.
     for dir in [".github", ".claude/skills", ".agents", "docs"] {
         fs::create_dir_all(root.join(dir)).unwrap();
@@ -81,59 +65,39 @@ fn fixture() -> ScratchDir {
     ] {
         fs::write(root.join(file), "# Fixture instructions\n").unwrap();
     }
-    fs::write(root.join("crates/guards/size-baseline.txt"), "!budget 0\n").unwrap();
-    fs::write(root.join("crates/guards/cycle-baseline.txt"), "!budget 0\n").unwrap();
-    // The UI-free ratchet runs beside this one in the CLI. A ceiling equal to
-    // its own slack admits any fixture total from zero to that many lines, so
-    // no specimen below has to be counted twice.
-    let ceiling = ui_free::SLACK;
-    fs::write(
-        root.join(ui_free::BASELINE_FILE),
-        format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
-    )
-    .unwrap();
-    // The absolute app-lines ratchet: the same ceiling-equals-slack trick.
-    let ceiling = app_lines::SLACK;
-    fs::write(
-        root.join(app_lines::BASELINE_FILE),
-        format!(
-            "!budget {ceiling}
-crates/ui-egui {ceiling}
-"
-        ),
-    )
-    .unwrap();
-    fs::write(
-        root.join(fields::BASELINE_FILE),
-        "!budget 0
-",
-    )
-    .unwrap();
-    // The fixture source calls no painter, so no file needs a ceiling.
-    fs::write(
-        root.join(direct_paint::BASELINE_FILE),
-        "!budget 0
-",
-    )
-    .unwrap();
-    // The fixture source neither panics nor returns a string error.
-    fs::write(root.join(panic_hygiene::BASELINE_FILE), "!budget 0\n").unwrap();
-    fs::write(root.join(test_modules::BASELINE_FILE), "!budget 0\n").unwrap();
-    // No crate in the fixture reaches the impl-spread size, so no ceiling.
-    fs::write(
-        root.join(spread::BASELINE_FILE),
-        "!budget 0
-",
-    )
-    .unwrap();
-    fs::write(root.join(graph::EXEMPTIONS_FILE), "").unwrap();
+    let write_sec = |section: &str, body: &str| {
+        quantick_guards::guard_manifest::write_section(
+            root.path(),
+            quantick_guards::guard_manifest::MANIFEST_FILE,
+            section,
+            body,
+        )
+        .unwrap();
+    };
+    write_sec("durable-write", "");
+    write_sec("headless", "");
+    // The app-lines cap runs beside this one in the CLI. A cap far above the
+    // fixture admits any specimen below.
+    let ceiling = 2000;
+    write_sec(
+        app_lines::POLICY.section,
+        &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
+    );
+    // The UI test total: the same.
+    let ceiling = 2000;
+    write_sec(
+        ui_test_lines::LINES_POLICY.section,
+        &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
+    );
+    write_sec(graph::EXEMPTIONS_SECTION, "");
+    // The docking counts run beside this one in the CLI; the fixture holds none.
+    write_sec(docking::POLICY.section, "!budget 0\n");
     fs::write(root.join("crates/ui-egui/src/app.rs"), SOURCE).unwrap();
     // Lexical tokens deliberately keep & and the lifetime separate.
-    fs::write(
-        root.join(boundary::BASELINE_FILE),
-        SHAPES.replace("&'a", "& 'a") + CAPS,
-    )
-    .unwrap();
+    write_sec(
+        boundary::POLICY.section,
+        &(SHAPES.replace("&'a", "& 'a") + CAPS),
+    );
     root
 }
 
@@ -167,9 +131,7 @@ fn assert_rejected(source: &str, evidence: &str) {
 }
 
 fn assert_cli_rejected(root: &std::path::Path, relative: &str, evidence: &str) {
-    sign_window_reach(root);
     let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .env_remove("QUANTICK_GUARDS_BASE_ROOT")
         .env("QUANTICK_GUARDS_ROOT", root)
         .args(["--file", relative])
         .output()
@@ -269,9 +231,7 @@ fn const_expression_blocks_cannot_hide_root_deposits() {
     )
     .unwrap();
     assert!(findings(&root).is_empty());
-    sign_window_reach(root.path());
     let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .env_remove("QUANTICK_GUARDS_BASE_ROOT")
         .env("QUANTICK_GUARDS_ROOT", root.path())
         .args(["--file", "crates/ui-egui/src/app.rs"])
         .output()
@@ -310,20 +270,13 @@ fn moving_a_root_impl_preserves_union_and_new_sibling_deposits_fail() {
 }
 
 #[test]
-fn cross_root_shrink_cannot_buy_growth_and_tighten_only_lowers() {
+fn cross_root_shrink_cannot_buy_growth() {
     let root = fixture();
     let source = SOURCE.replace("impl ChartState {\n    fn existing(&self) {}\n}\n", "")
         + "impl QuantickApp { fn deposit(&mut self) {} }\n";
     fs::write(root.join("crates/ui-egui/src/app.rs"), source).unwrap();
     assert!(findings(&root).contains("QuantickApp: 5"));
     assert_cli_rejected(&root, "crates/ui-egui/src/app.rs", "QuantickApp: 5");
-    boundary::tighten(&root).unwrap();
-    let baseline = boundary::POLICY.baseline(&root).unwrap();
-    let ceiling = |name: &str| baseline.entry(name).map(|entry| entry.ceiling);
-    assert_eq!(ceiling("QuantickApp"), Some(4));
-    assert_eq!(ceiling("ChartState"), Some(1));
-    assert_eq!(baseline.budget.map(|budget| budget.allowed), Some(5));
-    assert!(findings(&root).contains("QuantickApp: 5"));
 }
 
 const OWNED_NATIVE: &str = "\
@@ -355,9 +308,7 @@ fn realistic_native_owner_grows_in_same_or_new_file_but_root_deposit_fails() {
             .unwrap();
         }
         assert!(findings(&root).is_empty());
-        sign_window_reach(root.path());
         let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-            .env_remove("QUANTICK_GUARDS_BASE_ROOT")
             .env("QUANTICK_GUARDS_ROOT", root.path())
             .args([
                 "--file",
@@ -405,9 +356,7 @@ fn skipped_directory_modules_require_test_classification_or_scanned_inline_bodie
         )
         .unwrap();
         assert!(findings(&root).is_empty());
-        sign_window_reach(root.path());
         let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-            .env_remove("QUANTICK_GUARDS_BASE_ROOT")
             .env("QUANTICK_GUARDS_ROOT", root.path())
             .args(["--file", "crates/ui-egui/src/app.rs"])
             .output()
@@ -519,25 +468,34 @@ fn corrupt_or_unreadable_inputs_are_findings() {
         ),
     ] {
         let root = fixture();
-        fs::write(root.join(path), bytes).unwrap();
+        if path == boundary::BASELINE_FILE {
+            quantick_guards::guard_manifest::write_section(
+                root.path(),
+                boundary::BASELINE_FILE,
+                boundary::POLICY.section,
+                std::str::from_utf8(&bytes).unwrap(),
+            )
+            .unwrap();
+        } else {
+            fs::write(root.join(path), bytes).unwrap();
+        }
         assert!(findings(&root).contains(evidence));
         assert_cli_rejected(&root, boundary::BASELINE_FILE, evidence);
     }
     let root = fixture();
     fs::remove_file(root.join(boundary::BASELINE_FILE)).unwrap();
-    assert!(findings(&root).contains("unreadable baseline"));
+    assert!(findings(&root).contains("is unreadable"));
     let missing = ScratchDir::new("extension-missing-root");
     assert!(
         boundary::check(&missing)
             .iter()
-            .any(|f| f.line.contains("unreadable source directory"))
+            .any(|f| f.line.contains("directory could not be listed"))
     );
 }
 
 /// #365 item 3: a scan that fails is reported as a failure, not as 0 root
 /// lines. The fixture measures its literal caps; a source that does not
-/// decode, or a root with no source at all, has no measurement, and
-/// `--report` prints `failed` with the scan's own reason.
+/// decode, or a root with no source at all, has no measurement.
 #[test]
 fn a_failed_scan_is_not_measured_as_zero() {
     let root = fixture();
@@ -550,39 +508,10 @@ fn a_failed_scan_is_not_measured_as_zero() {
         failure.missed[0].starts_with("  crates/ui-egui/src/app.rs: unreadable source"),
         "{failure}"
     );
-    sign_window_reach(root.path());
-    let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .env_remove("QUANTICK_GUARDS_BASE_ROOT")
-        .env("QUANTICK_GUARDS_ROOT", root.path())
-        .arg("--report")
-        .output()
-        .unwrap();
-    let table = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        table
-            .lines()
-            .any(|line| line == "ratchet.extension-boundary.measured\tfailed"),
-        "{table}"
-    );
-    assert!(
-        !table
-            .lines()
-            .any(|line| line == "ratchet.extension-boundary.measured\t0")
-    );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains(
-            "extension-boundary: 1 path(s) could not be measured:
-  crates/ui-egui/src/app.rs: unreadable source"
-        ),
-        "{stderr}"
-    );
-    assert!(!output.status.success());
-
     let missing = ScratchDir::new("extension-measured-missing-root");
     let failure = boundary::measured(&missing).expect_err("no source is not zero lines");
     assert!(
-        failure.missed[0].contains("unreadable source directory"),
+        failure.missed[0].contains("directory could not be listed"),
         "{failure}"
     );
 }

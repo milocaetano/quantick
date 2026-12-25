@@ -1,6 +1,7 @@
 //! The binary run on the committed fixtures, its stdout diffed against the
-//! goldens CI diffs too, and its refusals: a nonzero exit with the reason on
+//! goldens (the one place CI checks them), and its refusals: a nonzero exit with the reason on
 //! stderr and nothing on stdout.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::process::{Command, Output};

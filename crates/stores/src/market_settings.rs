@@ -1,6 +1,8 @@
 //! Market settings persistence and the one-way move of drawings out of layouts.
 use crate::StoreError;
+use crate::error::report_unsaved;
 use crate::layouts;
+use crate::store_writer::StoreWriter;
 use crate::versioned_store;
 pub use quantick_workspace::drawing_identity::TargetResolveError;
 use quantick_workspace::layout_commit::LayoutSave;
@@ -60,27 +62,18 @@ pub(crate) fn load(path: &Path) -> Result<MarketSettings, ()> {
     }
 }
 
-/// Write the document durably (synced temp sibling + rename); returns whether
-/// it reached disk.
-pub fn save(path: &Path, settings: &MarketSettings) -> bool {
-    if versioned_store::guard(path).is_err() {
-        return false;
-    }
+/// Write the document durably (synced temp sibling + rename).
+pub fn save(path: &Path, settings: &MarketSettings) -> Result<(), StoreError> {
+    versioned_store::guard(path).map_err(StoreError::Io)?;
     let written = to_text(settings)
         .map_err(StoreError::parse)
         .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
-    if let Err(error) = &written {
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "MARKET_SETTINGS_WRITE_FAILED",
-            path = %path.display(),
-            %error,
-            action = "market_settings_not_saved",
-            "could not save the market settings"
-        );
-    }
-    written.is_ok()
+    report_unsaved(
+        written,
+        path,
+        "MARKET_SETTINGS_WRITE_FAILED",
+        "market_settings_not_saved",
+    )
 }
 
 /// Read the market settings and move in whatever drawings `book` still holds.
@@ -168,35 +161,48 @@ pub fn reload(
 
 /// The frame's write: the layouts file and the market file, each once its own
 /// debounce has settled. Drawing preferences and configuration gates are independent.
-pub fn save_settled(store: &mut LayoutStore, now: Instant) {
-    let layouts = store.take_save(now);
-    write_layouts(store, layouts, now);
-    if !store.identities_reserved() {
+/// With a `writer` the frame waits for neither; a file still being written takes
+/// no second write, so the edits made meanwhile go out together after it.
+pub fn save_settled(store: &mut LayoutStore, writer: Option<&StoreWriter>, now: Instant) {
+    if !store.is_writing() {
+        let layouts = store.take_save(now);
+        write_layouts(store, layouts, writer, now);
+    }
+    if !store.identities_reserved() || store.market().is_writing() {
         return;
     }
     let market = store.market_mut().take_save(now);
-    act_on(store.market_mut(), market, now);
+    act_on(store.market_mut(), market, writer, now);
 }
 
 /// Both files now, debounce or not (exit, before an export). Paused drawing
 /// scopes keep their disk snapshot; a failed market write is owed from `now`.
 pub fn flush(store: &mut LayoutStore, now: Instant) {
+    store.finish_writes();
     let layouts = store.take_flush();
-    write_layouts(store, layouts, now);
+    write_layouts(store, layouts, None, now);
     if !store.identities_reserved() {
         return;
     }
     let market = store.market_mut().take_flush();
-    act_on(store.market_mut(), market, now);
+    act_on(store.market_mut(), market, None, now);
 }
 
-fn write_layouts(store: &mut LayoutStore, decision: LayoutSave, now: Instant) {
+fn write_layouts(
+    store: &mut LayoutStore,
+    decision: LayoutSave,
+    writer: Option<&StoreWriter>,
+    now: Instant,
+) {
     if decision != LayoutSave::Write {
         layouts::act_on(store.path(), store.book(), decision);
         return;
     }
     let document = store.persistence_document();
-    if layouts::save(store.path(), &document) {
+    if let Some(writer) = writer {
+        let written = writer.write(store.path(), document, layouts::save);
+        store.begin_write(written, now);
+    } else if layouts::save(store.path(), &document).is_ok() {
         store.note_saved(document);
     } else {
         store.note_write_failed(now);
@@ -211,8 +217,9 @@ pub fn reserve_layout_identities(store: &mut LayoutStore, now: Instant) -> Resul
     if store.identities_reserved() {
         return Ok(());
     }
+    store.finish_write();
     let document = store.persistence_document();
-    if !store.is_blocked() && layouts::save(store.path(), &document) {
+    if !store.is_blocked() && layouts::save(store.path(), &document).is_ok() {
         store.note_saved(document);
         return Ok(());
     }
@@ -234,9 +241,10 @@ pub fn commit_layouts(store: &mut LayoutStore) -> Result<bool, StoreError> {
             store.path().display()
         )));
     }
+    store.finish_write();
     let changed = store.configuration_changed();
     let document = store.commit_document();
-    if !layouts::save(store.path(), &document) {
+    if layouts::save(store.path(), &document).is_err() {
         return Err(StoreError::invalid(format!(
             "{} could not be written",
             store.path().display()
@@ -377,6 +385,7 @@ pub fn migrate_workspace_scopes(
 /// # Errors
 /// The store is blocked or the write failed; nothing reads as saved.
 pub fn commit(market: &mut MarketSettingsStore, keys: &[DrawingKey]) -> Result<bool, StoreError> {
+    market.finish_write();
     let Some(document) = market.commit_document(keys) else {
         return Ok(false);
     };
@@ -388,6 +397,7 @@ pub fn commit(market: &mut MarketSettingsStore, keys: &[DrawingKey]) -> Result<b
 /// # Errors
 /// As [`commit`].
 pub fn commit_all(market: &mut MarketSettingsStore) -> Result<bool, StoreError> {
+    market.finish_write();
     if !market.owes_write() {
         return Ok(false);
     }
@@ -406,7 +416,7 @@ fn write_committed(
             market.path().display()
         )));
     }
-    if !save(market.path(), &document) {
+    if save(market.path(), &document).is_err() {
         return Err(StoreError::invalid(format!(
             "{} could not be written",
             market.path().display()
@@ -418,13 +428,21 @@ fn write_committed(
 
 /// Carry out the commit policy's decision; see [`crate::layouts::act_on`].
 /// The baseline moves only once the write lands; a failed one is owed again a
-/// quiet second after `now`.
-pub fn act_on(market: &mut MarketSettingsStore, decision: LayoutSave, now: Instant) {
+/// quiet second after `now`. A `writer` takes the write off the caller.
+fn act_on(
+    market: &mut MarketSettingsStore,
+    decision: LayoutSave,
+    writer: Option<&StoreWriter>,
+    now: Instant,
+) {
     match decision {
         LayoutSave::Wait => {}
         LayoutSave::Write => {
             let document = market.persistence_document();
-            if save(market.path(), &document) {
+            if let Some(writer) = writer {
+                let written = writer.write(market.path(), document, save);
+                market.begin_write(written, now);
+            } else if save(market.path(), &document).is_ok() {
                 market.note_saved(document);
             } else {
                 market.note_write_failed(now);
@@ -463,8 +481,8 @@ pub fn migrate(
     let report = settings.absorb(book, asset);
     let durable = !market_blocked
         && keep_old_layouts(layouts_path)
-        && save(path, settings)
-        && layouts::save(layouts_path, book);
+        && save(path, settings).is_ok()
+        && layouts::save(layouts_path, book).is_ok();
     tracing::info!(
         target: "quantick::app",
         schema_version = 1_u8,

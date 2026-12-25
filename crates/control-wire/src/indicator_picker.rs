@@ -1,19 +1,18 @@
 //! Bounded, retry-safe control of the indicator library dialog.
-use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use crate::readback::{EVERY_OPTIONAL_TEST, Expect, journal};
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::authority::{
-    COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, Spec, TRANSIENT,
+    COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, TRANSIENT,
 };
 use quantick_stores::indicator_picker::{Category, Choice, Entry, Picker, Request};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub const PICKER_CAPABILITY_ID: &str = "indicator.picker.set";
 pub const EVENT_KIND: &str = "indicator.picker.changed";
 pub const MAX_QUERY_BYTES: usize = 256;
 pub const MAX_PAGE: usize = 64;
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PickerAction {
     Inspect,
@@ -21,37 +20,63 @@ pub enum PickerAction {
     Close,
     Search { query: String, category: String },
 }
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerInput {
-    pub operation: PickerAction,
-    #[serde(default)]
-    pub offset: usize,
-    #[serde(default = "default_limit")]
-    pub limit: usize,
+crate::define_capability! {
+    pub const PICKER_CAPABILITY_ID: &str = "indicator.picker.set";
+    input: struct PickerInput {
+        pub operation: PickerAction,
+        #[serde(default)]
+        pub offset: usize,
+        #[serde(default = "default_limit")]
+        pub limit: usize,
+    },
+    result: struct PickerResult {
+        pub open: bool,
+        pub tab_id: Option<WireU64>,
+        pub pane_id: Option<WireU64>,
+        pub query: String,
+        pub category: String,
+        pub categories: Vec<String>,
+        pub entries: Vec<PickerEntry>,
+        pub total: usize,
+        pub next_offset: Option<usize>,
+    },
+    spec: PICKER = {
+        module: "indicator",
+        title: "Inspect and search the indicator picker",
+        description: "Opens or closes the centered indicator picker on the focused pane, searches its built-in and script library by case-insensitive name, or inspects its current state. Search does not attach an indicator. Categories: all, native, scripts, active. Active slots and their errors are read through analysis.indicators. Results are paginated (1..64); script IDs are library indices for this process. Changing focus dismisses the sitting. All operations return the state and matching library entries.",
+        permissions: &[
+            COCKPIT_PERMISSION_ID,
+            COCKPIT_LAYOUT_PERMISSION_ID,
+            "observe.user_text",
+        ],
+        stale_input_safety: Some(
+            "Open, close and search set explicit state and are safe to repeat. Inspect returns state without opening the dialog. No indicator is attached or removed.",
+        ),
+        posture: TRANSIENT,
+    },
+    readbacks: [journal(
+        PICKER_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        EVENT_KIND,
+        "payload.indicator_picker",
+        "the event reports the picker state after the call",
+        &[EVERY_OPTIONAL_TEST],
+    )
+    .replays(1, Expect::Moves, r#"{"operation": {"action": "open"}}"#)],
+    documents: [
+        ("indicator-picker-input-v1.schema.json", PickerInput),
+        ("indicator-picker-result-v1.schema.json", PickerResult),
+    ],
 }
 fn default_limit() -> usize {
     MAX_PAGE
 }
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerEntry {
     pub id: String,
     pub name: String,
     pub category: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-pub struct PickerResult {
-    pub open: bool,
-    pub tab_id: Option<WireU64>,
-    pub pane_id: Option<WireU64>,
-    pub query: String,
-    pub category: String,
-    pub categories: Vec<String>,
-    pub entries: Vec<PickerEntry>,
-    pub total: usize,
-    pub next_offset: Option<usize>,
-}
-
 /// Why a picker request is refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RequestError {
@@ -125,46 +150,6 @@ pub fn result(picker: &Picker, entries: Vec<Entry>, input: &PickerInput) -> Pick
         total,
         next_offset: (next < total).then_some(next),
     }
-}
-pub const PICKER: Spec = Spec {
-    id: PICKER_CAPABILITY_ID,
-    module: "indicator",
-    title: "Inspect and search the indicator picker",
-    description: "Opens or closes the centered indicator picker on the focused pane, searches its built-in and script library by case-insensitive name, or inspects its current state. Search does not attach an indicator. Categories: all, native, scripts, active. Active slots and their errors are read through analysis.indicators. Results are paginated (1..64); script IDs are library indices for this process. Changing focus dismisses the sitting. All operations return the state and matching library entries.",
-    permissions: &[
-        COCKPIT_PERMISSION_ID,
-        COCKPIT_LAYOUT_PERMISSION_ID,
-        "observe.user_text",
-    ],
-    stale_input_safety: Some(
-        "Open, close and search set explicit state and are safe to repeat. Inspect returns state without opening the dialog. No indicator is attached or removed.",
-    ),
-    posture: TRANSIENT,
-    pagination: None,
-};
-pub const READBACKS: &[Readback] = &[journal(
-    PICKER_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    EVENT_KIND,
-    "payload.indicator_picker",
-    "the event reports the picker state after the call",
-    &[EVERY_OPTIONAL_TEST],
-)
-.replays(1, Expect::Moves, r#"{"operation": {"action": "open"}}"#)];
-
-/// Published schemas of the indicator picker.
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    use quantick_control::schema::generated_schema as schema;
-    vec![
-        (
-            "indicator-picker-input-v1.schema.json",
-            schema::<PickerInput>(),
-        ),
-        (
-            "indicator-picker-result-v1.schema.json",
-            schema::<PickerResult>(),
-        ),
-    ]
 }
 
 #[cfg(test)]

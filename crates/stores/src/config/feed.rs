@@ -22,8 +22,8 @@ pub struct FeedConfig {
     /// Assets offered for this feed; the first is used as a fallback when the
     /// current symbol is not valid for a newly selected feed.
     pub symbols: Vec<String>,
-    /// Bubble preset applied when this feed is selected, by name. Absent, the panel
-    /// keeps the trader's active appearance. An unknown name is reported and ignored.
+    /// Bubble preset applied when this feed is selected, by name. Absent, the look
+    /// its declared symbols share, else the active one. An unknown name is reported and ignored.
     #[serde(default)]
     pub bubble_preset: Option<String>,
     /// Bubble presets per asset, overriding [`bubble_preset`](Self::bubble_preset).
@@ -60,6 +60,11 @@ pub struct FeedConfig {
     /// ([`AssetIcon`]): a glyph on a disc of the asset's colour.
     #[serde(default)]
     pub symbol_icons: BTreeMap<String, AssetIcon>,
+    /// Per-asset heat profiles, keyed like [`symbol_bubble_presets`](Self::symbol_bubble_presets):
+    /// the name of the profile ([`quantick_orderflow::HeatProfile`]) the asset's book reads in.
+    /// Absent, the default profile.
+    #[serde(default)]
+    pub symbol_heat_profiles: BTreeMap<String, String>,
     /// Which dated contract follows which: `contract_rolls = { "<symbol>" =
     /// "<next>" }`. Exact symbols, never a pattern. The one place a roll's
     /// target comes from ([`Self::next_contract`]).
@@ -154,6 +159,11 @@ pub struct BubbleAsset {
 }
 
 impl FeedConfig {
+    /// Every look this feed declares, for all its symbols or for one.
+    pub fn bubble_presets(&self) -> impl Iterator<Item = &String> {
+        (self.bubble_preset.iter()).chain(self.symbol_bubble_presets.values())
+    }
+
     /// The feed a declaration naming only these four keys reads as: every
     /// other key at its default.
     #[must_use]
@@ -172,6 +182,7 @@ impl FeedConfig {
             symbol_widgets: BTreeMap::new(),
             symbol_costs: BTreeMap::new(),
             symbol_icons: BTreeMap::new(),
+            symbol_heat_profiles: BTreeMap::new(),
             contract_rolls: BTreeMap::new(),
             default_layout: None,
             default_bars: None,
@@ -199,10 +210,12 @@ impl FeedConfig {
 
     /// The asset `symbol` belongs to on this feed: its [mode](AssetMode)'s when one is
     /// switched on, else the exact key, else the longest family pattern, else the
-    /// symbol alone on the feed-wide declaration.
+    /// symbol alone on the feed-wide declaration, or, offered here, on the one
+    /// look every declared symbol of the feed shares.
     #[must_use]
     pub fn bubble_asset(&self, symbol: &str) -> BubbleAsset {
         self.mode_asset(symbol)
+            .or_else(|| self.like_the_declared(symbol))
             .unwrap_or_else(|| self.plain_asset(symbol))
     }
 

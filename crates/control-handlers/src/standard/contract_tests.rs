@@ -3,11 +3,12 @@
 
 use super::{Unreached, contract, standard_actions};
 use crate::observer::{ANALYST_PROFILE_ID, OBSERVER_PROFILE_ID};
-use crate::wire::attention::MARK_CAPABILITY_ID;
+use quantick_control::envelope::RequestEnvelope;
 use quantick_control::handshake::{CURRENT_PROTOCOL_VERSION, ProfileAuthority as _};
 use quantick_control::id::{CapabilityId, InstanceId, RequestId};
-use quantick_control::wire::{ModuleRevision, RequestEnvelope, WireU64};
+use quantick_control::wire::{ModuleRevision, WireU64};
 use quantick_control_host::authority::{module, profile};
+use quantick_control_wire::attention::MARK_CAPABILITY_ID;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 

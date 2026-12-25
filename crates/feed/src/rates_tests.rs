@@ -55,3 +55,12 @@ fn each_daily_close_is_the_rate_of_its_utc_day_and_a_fetch_adds_to_the_store() {
         "a store that does not parse is never written over"
     );
 }
+
+#[test]
+fn a_session_that_writes_no_store_leaves_the_rates_alone() {
+    let scratch = crate::scratch::ScratchDir::new("rates-refused");
+    let path = scratch.path().join("rates.csv");
+    let _refused = quantick_workspace::write_refusal::refuse_test_writes();
+    write(&path, &[(pair(), vec![bar(0, 581)])], 2 * DAY_MS);
+    assert!(!path.exists());
+}

@@ -1,0 +1,4 @@
+# Per-call schemas and the observer catalog are produced on demand (see
+# docs/control-plane/README.md); only the files already tracked here are committed.
+# A new core or MCP-embedded schema needs `git add -f`.
+/*.json

@@ -5,6 +5,7 @@ use quantick_drawings::{
     ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingScope, DrawingStyle, NewDrawing,
 };
 use quantick_workspace::layout_document::LayoutId;
+use serde_json::json;
 
 use crate::test_support::TabsWindow;
 
@@ -197,4 +198,132 @@ fn a_selected_drawing_reads_its_pane_band_and_scope() {
         "a price mark has a value axis"
     );
     assert!(!read.locked && !read.hidden && !read.foreign_market && !read.off_series);
+}
+
+/// The indicators scope reads a rebuilt indicator's descriptor, newest
+/// committed reading and inputs, every number as an exact string.
+#[test]
+fn a_pane_lists_each_indicator_with_its_inputs_and_latest_reading() {
+    use quantick_indicators::{IndicatorDescriptor, InputSpec, PlotId, PlotSpec, PlotStyle, Rgba8};
+    let mut pane = pane(Drawings::default());
+    let slot = pane.indicators.allocate_slot("native.ema");
+    let descriptor = IndicatorDescriptor {
+        title: "EMA".to_owned(),
+        short_title: Some("ema".to_owned()),
+        overlay: true,
+        plots: vec![PlotSpec {
+            id: PlotId::new(0),
+            title: "EMA".to_owned(),
+            style: PlotStyle::Line,
+            base_color: Rgba8::opaque(1, 2, 3),
+            width: 1.0,
+            offset: 0,
+            marker: None,
+        }],
+        fills: Vec::new(),
+        inputs: vec![InputSpec::Int {
+            name: "len".to_owned(),
+            title: "Length".to_owned(),
+            default: 9,
+            min: Some(1),
+            max: Some(500),
+            step: Some(1),
+            options: Vec::new(),
+        }],
+    };
+    let columns = vec![vec![1.5, 2.25, 3.125]];
+    (pane.indicators).apply(crate::test_support::rebuilt(slot, descriptor, columns));
+
+    let read = pane_indicators(&pane, PaneSideDto::Flow);
+    let wire = serde_json::to_value(&read).expect("the pane serializes");
+    assert_eq!(wire["indicator_count"], "1");
+    assert_eq!(wire["indicators_truncated"], false);
+    let indicator = &wire["indicators"][0];
+    assert_eq!(indicator["kind"], "native.ema");
+    assert_eq!(
+        indicator["source_kind"], "native",
+        "a native kernel's diagnostics are ours, not the trader's"
+    );
+    assert_eq!(
+        (&indicator["title"], &indicator["short_title"]),
+        (&json!("EMA"), &json!("ema"))
+    );
+    assert_eq!(indicator["overlay"], true);
+    assert_eq!(indicator["committed_bar_count"], "3");
+    assert!(indicator["failure"].is_null(), "a clean evaluation");
+    let plot = &indicator["plots"][0];
+    assert_eq!(
+        (&plot["style"], &plot["base_color"]),
+        (&json!("line"), &json!("#010203ff"))
+    );
+    assert_eq!(
+        plot["latest_value"], "3.125",
+        "the newest committed reading crosses as an exact decimal string"
+    );
+    let input = &indicator["inputs"][0];
+    assert_eq!(
+        [
+            &input["name"],
+            &input["title"],
+            &input["kind"],
+            &input["default"]
+        ],
+        [&json!("len"), &json!("Length"), &json!("int"), &json!("9")]
+    );
+    assert_eq!(input["text_present"], false, "an int holds no free text");
+}
+
+/// The listing says that a mark was named, and where it sits, and never
+/// what the trader wrote: neither the typed name nor a note's own words.
+/// "Hide all" is the pane's own switch, read beside each mark's eye.
+#[test]
+fn the_listing_says_a_mark_was_named_without_its_text_and_reads_hide_all() {
+    const NAME: &str = "CANARY_NAME_C:\\Users\\Trader\\secret";
+    const WORDS: &str = "CANARY_NOTE_inline words";
+    let mut drawings = Drawings::default();
+    level(&mut drawings, 100.0);
+    drawings.rename_at(0, NAME);
+    let note = DRAWING_TOOLS
+        .into_iter()
+        .find(|tool| tool.id() == "text")
+        .unwrap();
+    let point = ChartPoint::at_time(4.0, 95.0, Some(1_700_000_000_000));
+    let fresh =
+        |tool: DrawingTool| NewDrawing::explicit(DrawingStyle::default(), tool.default_payload());
+    assert!(drawings.place_with(note, &DrawingBand::Price, point, fresh));
+    let payload = drawings.items_mut()[1].payload.as_any_mut();
+    let text = payload.downcast_mut::<quantick_drawings::TextPayload>();
+    text.expect("a note carries text").text = WORDS.to_owned();
+
+    let mut shown = pane(drawings);
+    let listed = pane_drawings(&shown, PaneSideDto::Flow);
+    assert_eq!(
+        listed
+            .drawings
+            .iter()
+            .map(|mark| mark.tool_id.as_str())
+            .collect::<Vec<_>>(),
+        ["horizontal-line", "text"],
+        "the note is listed, so its words had a way to cross"
+    );
+    let wire = serde_json::to_string(&listed).expect("the pane serializes");
+    assert!(!wire.contains(NAME), "the typed name never crosses");
+    assert!(!wire.contains(WORDS), "the note's words never cross");
+    let mark = &listed.drawings[0];
+    assert_eq!(mark.tool_id, "horizontal-line");
+    assert_eq!(
+        (mark.scope.as_str(), mark.band.as_str()),
+        ("all_charts", "price")
+    );
+    assert!(mark.user_label_present, "named, without saying what");
+    assert!(mark.author.is_none(), "placed by hand: no other author");
+    assert!(!listed.layer_hidden && !mark.hidden, "drawn");
+
+    shown.drawings.set_all_hidden(true);
+    let hidden = pane_drawings(&shown, PaneSideDto::Flow);
+    assert!(hidden.layer_hidden, "the pane says its whole layer is off");
+    assert!(
+        !hidden.drawings[0].hidden,
+        "without rewriting each mark's own eye, which `show all` restores"
+    );
 }

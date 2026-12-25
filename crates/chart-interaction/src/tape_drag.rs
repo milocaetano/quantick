@@ -21,11 +21,19 @@ impl TapeDrag {
         }
         let [x, y] = travel;
         if x.hypot(y) < DRAG_JUDGED_AFTER_PX {
+            self.judged = None;
             return false;
         }
         let sideways = x.abs() > y.abs();
         self.judged = Some((press, sideways));
         sideways
+    }
+
+    /// The press [`Self::moves_time`] last saw set off up or down: a price
+    /// drag. Unjudged or sideways, its vertical part is wobble.
+    #[must_use]
+    pub fn moves_price(&self) -> bool {
+        self.judged.is_some_and(|(_, sideways)| !sideways)
     }
 }
 

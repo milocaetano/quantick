@@ -1,7 +1,10 @@
 //! Toolbar state and availability, independent of painting and host effects.
-use quantick_control_handlers::window_act::WindowAct;
+use quantick_control_handlers::trade_position::CLOSE_COMMAND;
+use quantick_control_handlers::{trade, trade_lock, window_surface};
+use quantick_control_wire::{command::Invoke, history, market_palette, windows, workspace};
 use quantick_engine::Side;
-use quantick_session::paper::TradeCommand;
+use quantick_session::paper::ClosePositionInput;
+use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_sources::candles::OlderCandles;
 use quantick_sources::config::FeedCapabilities;
@@ -25,6 +28,8 @@ pub enum ToolbarAction {
     SwitchMarket,
     /// What the REC control beside the symbol asked for.
     DealRecording(quantick_replay::recorder::DealRecordingAction),
+    /// Cut the focused pane by the venue's deals (the REC popover's button).
+    ShowAsTrades,
     /// Fetch and prepend one more span of older venue candles.
     ///
     /// The trade twin above and this one are two different records — a page of
@@ -74,6 +79,8 @@ pub enum ToolbarAction {
     OpenAccountList,
     /// The day card's "Discipline rules…": open the Discipline window.
     OpenDiscipline,
+    /// The day card's "Lock now": `trade.lock.lock_now` on the active chart.
+    LockNow,
 }
 
 pub use ToolbarAction as Action;
@@ -91,31 +98,33 @@ impl ToolbarAction {
         }
     }
 
-    /// The trade a paper button stands for, sent to the active tab's desk as
-    /// every surface sends it.
+    /// The named call a button stands for, run as the trader's hand.
     #[must_use]
-    pub fn trade_command(self) -> Option<TradeCommand> {
+    pub fn invoke(self) -> Option<Invoke> {
+        let window = |act| window_surface::by_hand(act).ok();
         match self {
-            Self::PaperBuy => Some(TradeCommand::Market { side: Side::Buy }),
-            Self::PaperSell => Some(TradeCommand::Market { side: Side::Sell }),
-            Self::PaperClose => Some(TradeCommand::Close),
-            Self::PaperReverse => Some(TradeCommand::Reverse),
+            Self::SetLayout(preset) => Some(workspace::apply_preset(preset.id)),
+            Self::LoadHistory(reach) => Some(history::load(reach.token())),
+            Self::CancelHistory => Some(history::cancel()),
+            Self::LoadOlderCandles => Some(history::load_older_candles()),
+            Self::SwitchMarket => Some(market_palette::show_palette(true)),
+            Self::PaperBuy => Some(trade::market_by_ticket(Side::Buy)),
+            Self::PaperSell => Some(trade::market_by_ticket(Side::Sell)),
+            Self::PaperClose => Some(Invoke::new(CLOSE_COMMAND, &ClosePositionInput::default())),
+            Self::PaperReverse => Some(trade::reverse()),
+            Self::LockNow => Some(trade_lock::lock_now()),
+            Self::ToggleDock => window(WindowAct::ToggleDock),
+            Self::OpenIndicatorSettings(slot) => window(WindowAct::OpenIndicatorSettings(slot)),
+            Self::OpenDiscipline => window(WindowAct::Open(windows::DISCIPLINE)),
             _ => None,
         }
     }
 
-    /// The window act a button stands for: the window runs it through the
-    /// same owner the menu row and the pane ask reach.
+    /// Whether the window toasts why the call of [`Self::invoke`] was refused.
+    /// The desk toasts a refused trade, but never a refused lock.
     #[must_use]
-    pub fn window_act(self) -> Option<WindowAct> {
-        match self {
-            Self::ToggleDock => Some(WindowAct::ToggleDock),
-            Self::OpenIndicatorSettings(slot) => Some(WindowAct::OpenIndicatorSettings(slot)),
-            Self::OpenDiscipline => Some(WindowAct::Open(
-                quantick_control_handlers::wire::windows::DISCIPLINE,
-            )),
-            _ => None,
-        }
+    pub fn toasts_refusal(self) -> bool {
+        matches!(self, Self::LockNow | Self::LoadOlderCandles)
     }
 }
 
@@ -176,7 +185,7 @@ impl RevertSlot {
     /// What the slot does when pressed: none while empty.
     #[must_use]
     pub fn press(&self) -> Option<RevertPress<'_>> {
-        use quantick_control_handlers::workspace_book as calls;
+        use quantick_control_wire::workspace_calls as calls;
         let (action, hover, capability) = match self {
             Self::Empty => return None,
             Self::Revert(hover) => (

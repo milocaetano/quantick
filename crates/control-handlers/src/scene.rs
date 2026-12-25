@@ -6,36 +6,34 @@
 //! `visit_*` calls, so a capture builds nothing beyond the list it answers
 //! with. Every decision about those rows is made here; the window keeps only
 //! the reads of what it painted. The wire contract and the reasons behind its
-//! shape are [`crate::wire::scene`]'s.
+//! shape are [`quantick_control_wire::scene`]'s.
 
 use crate::feed_status::{FeedChip, FeedStatusView, feed_status_scene};
-use crate::orderflow_settings::SceneRow;
-use crate::wire::scene::{
-    ActiveSurfaceDto, CONTROLS_SCOPE_ID, DOCK_OWNER_ID, MODULE_ID, QUICK_RANGE_OWNER_ID,
-    SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto,
-    SceneOwnerSnapshot, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID, TOOL_RAIL_OWNER_ID,
-    pane_canvas_control_id, pane_header_controls, tab_control_id,
-};
-use crate::wire::settings_sections::SettingsSection;
-use crate::workspace_book::cell_menu::CellRow;
 use quantick_chart::pane_header::HeaderControl;
 use quantick_chart_interaction::{pane::PaneSide, quick_range::Action, tool_rail::RailControl};
 use quantick_control::{
+    annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
     limits::CONTROL_SCENE_MAX_CONTROLS,
     registry::ModuleDescriptor,
-    wire::WireU64,
-};
-use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistry, ProjectionRegistryError},
     wire::{
-        AvailabilitySnapshot, PaneSideDto, SCREEN_DECIMAL_PLACES, available, bounds_not_recorded,
+        AvailabilitySnapshot, SCREEN_DECIMAL_PLACES, WireU64, available, bounds_not_recorded,
         canonical_f32, unavailable,
     },
 };
+use quantick_control_host::projection::{ProjectionRegistry, ProjectionRegistryError};
+use quantick_control_wire::scene::SceneRow;
+use quantick_control_wire::scene::{
+    ActiveSurfaceDto, CONTROLS_SCOPE_ID, DOCK_OWNER_ID, MODULE_ID, QUICK_RANGE_OWNER_ID,
+    SCHEMA_VERSION, SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto,
+    SceneOwnerSnapshot, SceneParts, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID,
+    TOOL_RAIL_OWNER_ID, pane_canvas_control_id, pane_header_controls, tab_control_id,
+};
+use quantick_control_wire::settings_sections::{SettingsSection, SettingsShown};
 use quantick_orderflow::{LaneSide, LaneView};
 use quantick_paper::route::{Sheet, dock_title};
 use quantick_sources::recovery::Recovery;
+use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_workspace::dock::DockTab;
 
 /// A painted rectangle in window coordinates, in logical points, as the
@@ -175,15 +173,15 @@ pub trait SceneSource {
     /// The toolbar's list door, capsule and open layout popover.
     fn visit_toolbar(&self, visit: &mut dyn FnMut(DrawnRow<'_>));
     /// The workspace cell menu's rows in view.
-    fn visit_cell_menu(&self, visit: &mut dyn FnMut(&CellRow, ScreenRect));
+    fn visit_cell_menu(&self, visit: &mut dyn FnMut(SceneParts<'_>, ScreenRect));
     /// What the drawing rail painted; nothing while it is folded.
     fn visit_rail(&self, visit: &mut dyn FnMut(&RailControl));
     /// The magnet's state, where the rail paints its button.
     fn magnet(&self) -> Option<bool>;
     /// `None` while the dock is hidden.
     fn dock(&self) -> Option<DockLend<'_>>;
-    /// The section Settings shows, while it is up.
-    fn settings_section(&self) -> Option<SettingsSection>;
+    /// What Settings and the chart settings show, each while it is up.
+    fn settings_shown(&self) -> SettingsShown;
     fn feed_drawn(&self) -> FeedDrawn;
     /// Read only when [`Self::feed_drawn`] drew something.
     fn feed_status(&self) -> FeedLend<'_>;
@@ -191,18 +189,11 @@ pub trait SceneSource {
     fn visit_strip(&self, visit: &mut dyn FnMut(StripRow<'_>) -> bool);
 }
 
-/// How the host a registry is keyed on lends its scene for one capture.
-///
-/// A type rather than a method on the host, so the window docks the scope
-/// without growing an impl of its own: the lens wraps the host in whatever
-/// [`SceneSource`] reads it and hands it to [`scene_snapshot`].
-pub trait SceneLens<H: ?Sized> {
-    fn scene(host: &H) -> SceneSnapshot;
-}
-
-/// Dock the `scene` module and its `scene.controls` scope, read through `L`.
-pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
+/// Dock the `scene` module and its `scene.controls` scope, read through
+/// `scene`.
+pub fn register<H: ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
+    scene: fn(&H) -> SceneSnapshot,
 ) -> Result<(), ProjectionRegistryError> {
     let module_id = crate::ids::registry_id(ModuleId::new(MODULE_ID))?;
     registry.register_module(
@@ -211,7 +202,7 @@ pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
             title: "Scene".to_owned(),
             description: "What is on screen, as named controls rather than pixels.".to_owned(),
         },
-        L::scene,
+        scene,
     )?;
     registry.register_scope(
         crate::ids::registry_id(SnapshotScopeId::new(CONTROLS_SCOPE_ID))?,
@@ -231,12 +222,8 @@ pub fn register<H: ?Sized + 'static, L: SceneLens<H>>(
             "observe.workspace",
             "observe.market",
         ],
-        project::<H, L>,
+        move |host, _| scene(host),
     )
-}
-
-fn project<H: ?Sized, L: SceneLens<H>>(host: &H, _context: CaptureContext) -> SceneSnapshot {
-    L::scene(host)
 }
 
 /// The identifier of one button on the drawing rail.
@@ -410,8 +397,8 @@ fn push_toolbar<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapshot
             owner(SceneOwnerKindDto::Toolbar, TOOLBAR_OWNER_ID),
         ));
     });
-    source.visit_cell_menu(&mut |row, rect| {
-        controls.push(row.scene_control(TOOLBAR_OWNER_ID, rect_bounds(rect).into_snapshot()));
+    source.visit_cell_menu(&mut |parts, rect| {
+        controls.push(parts.control(TOOLBAR_OWNER_ID, rect_bounds(rect).into_snapshot()));
     });
 }
 
@@ -536,12 +523,16 @@ fn push_tab_strip<S: SceneSource + ?Sized>(
 
 /// The title strip's window controls, then its Home, new-market and overflow
 /// buttons, each where it was drawn.
+#[expect(
+    clippy::unreachable,
+    reason = "the title strip only publishes registered controls"
+)]
 fn push_title_bar<S: SceneSource + ?Sized>(
     controls: &mut Vec<SceneControlSnapshot>,
     source: &S,
     title: TitleBar,
 ) {
-    use crate::wire::window_menu::{AGENT_PILL_CONTROL, KEBAB_CONTROL};
+    use quantick_control_wire::window_menu::{AGENT_PILL_CONTROL, KEBAB_CONTROL};
     let mut push = |id: &str, label: &str, rect: ScreenRect, capability: Option<&str>| {
         controls.push(SceneControlSnapshot {
             control_id: format!("tab_strip.{id}"),
@@ -571,10 +562,10 @@ fn push_title_bar<S: SceneSource + ?Sized>(
             _ => unreachable!("the title strip publishes registered controls"),
         };
         let capability = matches!(id, "minimize" | "maximize")
-            .then_some(crate::wire::native_window::WINDOW_STATE_CAPABILITY_ID);
+            .then_some(quantick_control_wire::native_window::WINDOW_STATE_CAPABILITY_ID);
         push(id, label, rect, capability);
     });
-    let home = Some(crate::wire::home_tab::HOME_SHOW_CAPABILITY_ID);
+    let home = Some(quantick_control_wire::home_tab::HOME_SHOW_CAPABILITY_ID);
     for (id, label, rect, capability) in [
         ("home", "Home", title.home, home),
         ("new", "Open another market", title.add, None),
@@ -644,7 +635,9 @@ fn push_pane_headers<S: SceneSource + ?Sized>(
                     "the_rail_is_off_screen_or_its_rectangle_unreportable",
                 ),
                 bounds: bounds.into_snapshot(),
-                capability_id: Some(crate::wire::tape_fold::TAPE_FOLD_CAPABILITY_ID.to_owned()),
+                capability_id: Some(
+                    quantick_control_wire::tape_fold::TAPE_FOLD_CAPABILITY_ID.to_owned(),
+                ),
             });
         }
     });
@@ -678,7 +671,7 @@ fn push_tool_rail<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapsh
             SceneRoleDto::Toggle,
             rail(),
             on,
-            Some(crate::wire::drawing_magnet::DRAWING_MAGNET_CAPABILITY_ID),
+            Some(quantick_control_wire::drawing_magnet::DRAWING_MAGNET_CAPABILITY_ID),
         ));
     }
 }
@@ -690,12 +683,12 @@ fn push_dock<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapshot>, 
     };
     let dock_owner = || owner(SceneOwnerKindDto::Dock, DOCK_OWNER_ID);
     controls.push(unbounded(
-        crate::wire::alerts::RAIL_CONTROL.to_owned(),
+        quantick_control_wire::alerts::RAIL_CONTROL.to_owned(),
         "Alerts",
         SceneRoleDto::Tab,
         dock_owner(),
         dock.alerts_open,
-        Some(crate::wire::alerts::OPEN),
+        Some(quantick_control_wire::alerts::OPEN),
     ));
     for tab in DockTab::ALL {
         controls.push(unbounded(
@@ -709,10 +702,32 @@ fn push_dock<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapshot>, 
     }
 }
 
-/// The Settings window's sections, while it is up; the one on screen is selected.
-/// `settings.open` operates all but Agent access, which only the trader opens.
+/// A chart settings tab's control in the scene.
+const fn chart_settings_tab_control_id(tab: ChartSettingsTab) -> &'static str {
+    match tab {
+        ChartSettingsTab::Candles => "chart_settings.tab.candles",
+        ChartSettingsTab::Footprint => "chart_settings.tab.footprint",
+    }
+}
+
+/// The Settings window's sections and the chart settings window's tabs, each
+/// while it is up; the one on screen is selected. `settings.open` operates all
+/// but Agent access, which only the trader opens.
 fn push_settings<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapshot>, source: &S) {
-    let Some(shown) = source.settings_section() else {
+    let shown = source.settings_shown();
+    if let Some(on) = shown.chart_tab {
+        for tab in ChartSettingsTab::ALL {
+            controls.push(unbounded(
+                chart_settings_tab_control_id(tab).to_owned(),
+                tab.title(),
+                SceneRoleDto::Tab,
+                owner(SceneOwnerKindDto::TabStrip, "chart_settings"),
+                on == tab,
+                Some(quantick_control_wire::chart_settings::CHART_SETTINGS_CAPABILITY_ID),
+            ));
+        }
+    }
+    let Some(shown) = shown.section else {
         return;
     };
     for section in SettingsSection::ALL {

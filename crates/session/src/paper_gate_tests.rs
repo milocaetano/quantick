@@ -280,7 +280,11 @@ fn a_locked_real_route_refuses_entries_by_rule_and_takes_the_exit() {
     }))
     .expect("a locked REAL day");
     let lock = LockHandle::new(TradingLock::new(day.rules.clone(), Some(day)));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    lock.tell(
+        0,
+        CivilDate::from_ymd(2026, 12, 3),
+        quantick_paper::trading_lock::ClockTime::hm(9, 0),
+    );
     let mut paper = real();
     exposed(&mut paper);
     paper.account.set_trading_lock(lock);

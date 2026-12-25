@@ -1,10 +1,11 @@
-//! Where orders go: the simulator, or the broker account the MetaTrader
-//! terminal is logged into, demo or real.
+//! Where orders go: the simulator, or the account the broker venue is logged
+//! into, demo or real.
 //!
 //! One global route, decided here with no clock and no window: the host hands over
 //! [`RouteFacts`] and the time, and carries out the [`RouteChange`] it gets back.
 //! Every run starts on the simulator; REAL arms only by a held row; an agent never arms.
 
+use quantick_trading::broker::FEED_CANNOT_ROUTE;
 use quantick_trading::{AccountFacts, TradeMode, VenueNotice};
 
 mod desk;
@@ -15,9 +16,9 @@ mod sheet;
 #[cfg(test)]
 mod tests;
 
-pub use desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
+pub use desk::{AccountsPort, BrokerDesk, EXIT_READ_MS, RoutePress, SourceFacts};
 pub use scene::Scene;
-pub use session::{BrokerSession, RouteCall, RouteHost, RouteRead, Staged};
+pub use session::{BrokerSession, KillReport, RouteCall, RouteHost, RouteRead, Staged};
 pub use sheet::{
     AccountRow, Dot, LEAVE_CHOICES, LEAVE_PROMPT, NOTICE_LEAD, RouteNotice, RouteTone, RowGesture,
     RowState, SIM_TITLE, Sheet, dock_title,
@@ -29,6 +30,25 @@ pub const HOLD_TO_ARM_MS: i64 = 1_000;
 /// How long an armed route waits for its lost link before it disarms, in
 /// milliseconds.
 pub const RECONNECT_GRACE_MS: i64 = 30_000;
+
+/// Why an entry is refused on a chart that cannot route while a broker route
+/// is armed on another.
+pub const STANDBY_ENTRY_BLOCK: &str = "a broker account is armed on another chart - this chart cannot route orders, so nothing was sent; switch back to that chart or choose the simulator";
+
+/// Why a chart of another asset takes no broker orders while the broker venue
+/// stays with what is open on its own.
+pub const HELD_ENTRY_BLOCK: &str = "another chart's asset has an open position or order at the broker: close it first or go back to Simulated";
+
+/// Why an entry waits while a close on another chart has a result not read.
+pub const UNREAD_ENTRY_BLOCK: &str = "a close on another chart has a result not read yet, and the day limit must count it first: show that chart to read it - closing here works";
+
+/// Why nothing goes out of a chart for a moment, an exit included.
+pub const READING_BLOCK: &str =
+    "nothing sent: the result of a close on another chart was being read - press again now";
+
+/// Why nothing goes out while the broker has not said what is open here.
+pub const UNREAD_BLOCK: &str =
+    "nothing sent: the broker has not said yet what is open here - wait a moment and press again";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Route {
@@ -82,7 +102,7 @@ impl Route {
 
 /// Which account a terminal is logged into: its login and a fingerprint of
 /// its server. Two REAL accounts share a route word; they never share this.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct AccountKey {
     pub login: u64,
     server: u64,
@@ -121,7 +141,8 @@ pub enum Actor {
 pub struct RouteFacts {
     /// `[broker.metatrader] enabled`.
     pub broker_enabled: bool,
-    /// The active chart's source can route orders (`FeedCapabilities`).
+    /// The venue takes orders from the active chart
+    /// ([`quantick_trading::BrokerConnector::route_block`]).
     pub source_routes: bool,
     /// The broker route the terminal's account allows, once it has said.
     pub account: Option<Route>,
@@ -139,10 +160,15 @@ pub struct RouteFacts {
 pub enum Refusal {
     BrokerOff,
     SourceCannotRoute,
+    /// [`Self::SourceCannotRoute`] in the venue's own sentence.
+    VenueCannotRoute(&'static str),
     NoAccount,
     LinkDown,
     NotThisAccount,
     AgentCannotArm,
+    AgentCannotClearKill,
+    AgentCannotAckReconcile,
+    Reconcile(&'static str),
     RealNeedsHold,
     ExposureNeedsChoice,
     AgentOrdersOff,
@@ -155,11 +181,14 @@ impl Refusal {
     pub const fn code(self) -> &'static str {
         match self {
             Self::BrokerOff => "route.broker_off",
-            Self::SourceCannotRoute => "route.source_cannot_route",
+            Self::SourceCannotRoute | Self::VenueCannotRoute(_) => "route.source_cannot_route",
             Self::NoAccount => "route.no_account",
             Self::LinkDown => "route.link_down",
             Self::NotThisAccount => "route.not_this_account",
             Self::AgentCannotArm => "route.agent_cannot_arm",
+            Self::AgentCannotClearKill => "route.agent_cannot_clear_kill",
+            Self::AgentCannotAckReconcile => "route.agent_cannot_ack_reconcile",
+            Self::Reconcile(_) => "route.reconcile_refused",
             Self::RealNeedsHold => "route.real_needs_hold",
             Self::ExposureNeedsChoice => "route.exposure_needs_choice",
             Self::AgentOrdersOff => "route.agent_orders_off",
@@ -172,13 +201,16 @@ impl Refusal {
     pub const fn sentence(self) -> &'static str {
         match self {
             Self::BrokerOff => {
-                "broker routes are off - set [broker.metatrader] enabled = true to offer them"
+                "broker routes are off - enable a venue under [broker] in the config"
             }
-            Self::SourceCannotRoute => "this source does not route orders",
-            Self::NoAccount => "the execution bridge has not reported an account yet",
+            Self::SourceCannotRoute => FEED_CANNOT_ROUTE,
+            Self::NoAccount => "the broker has not reported an account yet",
             Self::LinkDown => "no link to the broker",
-            Self::NotThisAccount => "the terminal is not logged into that kind of account",
+            Self::NotThisAccount => "the broker is not logged into that kind of account",
             Self::AgentCannotArm => "only the trader's own hand arms a broker account",
+            Self::AgentCannotClearKill => "only the trader's own hand clears the kill switch",
+            Self::AgentCannotAckReconcile => "only the trader acknowledges a broker mismatch",
+            Self::Reconcile(sentence) | Self::VenueCannotRoute(sentence) => sentence,
             Self::RealNeedsHold => {
                 "a REAL account arms only by holding its row in the Trading panel"
             }
@@ -186,7 +218,7 @@ impl Refusal {
                 "a position or orders are open at the broker - flatten them first or leave them there"
             }
             Self::AgentOrdersOff => {
-                "agents may not place broker orders - set [broker.metatrader] allow_agent_orders = true to allow it"
+                "agents may not place broker orders - set allow_agent_orders = true on the venue under [broker] in the config"
             }
             Self::ParkedAtBroker => {
                 "orders left at the broker answer only the trader's own hand - close them in the window, or arm the account again"
@@ -204,6 +236,7 @@ pub enum Disarm {
     LinkLost,
     AccountChanged,
     AccountRefused(&'static str),
+    /// The chart the route is armed on stopped routing: its own source changed.
     SourceCannotRoute,
     BrokerOff,
 }
@@ -214,7 +247,7 @@ impl Disarm {
     pub const fn sentence(self) -> &'static str {
         match self {
             Self::LinkLost => "no link with the broker - disarmed",
-            Self::AccountChanged => "the terminal changed account - disarmed",
+            Self::AccountChanged => "the broker account changed - disarmed",
             Self::AccountRefused(sentence) => sentence,
             Self::SourceCannotRoute => "this source does not route orders - disarmed",
             Self::BrokerOff => "broker routes are off - disarmed",
@@ -279,6 +312,9 @@ pub struct AccountRoute {
     leaving: bool,
     /// When the armed route's link was lost, while it waits to come back.
     reconnecting_since: Option<i64>,
+    /// The armed route waits while the active chart cannot route: it stays
+    /// armed for the chart it was armed on, and nothing is sent from here.
+    away: bool,
 }
 
 impl AccountRoute {
@@ -296,6 +332,12 @@ impl AccountRoute {
     #[must_use]
     pub fn last_disarm(&self) -> Option<(Disarm, i64)> {
         self.disarmed
+    }
+
+    /// Whether the armed route waits while the active chart cannot route.
+    #[must_use]
+    pub fn away(&self) -> bool {
+        self.away
     }
 
     #[must_use]
@@ -378,6 +420,7 @@ impl AccountRoute {
         self.route = Route::Sim;
         self.leaving = false;
         self.reconnecting_since = None;
+        self.away = false;
         Ok(RouteChange::ToSim { flatten })
     }
 
@@ -482,15 +525,22 @@ impl AccountRoute {
 
     /// Re-read the facts each frame: a route whose link is down reconnects
     /// until [`RECONNECT_GRACE_MS`] has passed; one that has become unsafe
-    /// otherwise goes back to the simulator, with the reason. A hold the
-    /// facts no longer allow is dropped.
+    /// otherwise goes back to the simulator, with the reason. A chart that
+    /// cannot route only makes the route wait ([`Self::away`]): switching
+    /// charts never disarms. A hold the facts no longer allow is dropped.
     pub fn observe(&mut self, facts: &RouteFacts, now_ms: i64) -> RouteChange {
         if self.hold_started_ms.is_some() && Self::availability(facts, Route::Real).is_err() {
             self.hold_started_ms = None;
         }
         if !self.route.is_broker() {
+            self.away = false;
             return RouteChange::None;
         }
+        self.away = !facts.source_routes;
+        let facts = &RouteFacts {
+            source_routes: true,
+            ..*facts
+        };
         let reason = match Self::availability(facts, self.route) {
             Ok(()) if facts.account_key == self.account_key => {
                 // Back on the account that was armed: the same route resumes.
@@ -500,7 +550,6 @@ impl AccountRoute {
             // The same kind of account, but not the one that was armed.
             Ok(()) => Disarm::AccountChanged,
             Err(Refusal::BrokerOff) => Disarm::BrokerOff,
-            Err(Refusal::SourceCannotRoute) => Disarm::SourceCannotRoute,
             Err(Refusal::LinkDown | Refusal::NoAccount) => {
                 let since = *self.reconnecting_since.get_or_insert(now_ms);
                 if now_ms.saturating_sub(since) < RECONNECT_GRACE_MS {
@@ -537,11 +586,21 @@ impl AccountRoute {
         self.disarm(reason, now_ms)
     }
 
+    /// The chart the route waits away from is the one it is armed on: its own
+    /// source stopped routing, so the route goes back to the simulator.
+    pub fn home_stopped_routing(&mut self, now_ms: i64) -> RouteChange {
+        if !self.away {
+            return RouteChange::None;
+        }
+        self.disarm(Disarm::SourceCannotRoute, now_ms)
+    }
+
     fn disarm(&mut self, reason: Disarm, now_ms: i64) -> RouteChange {
         self.route = Route::Sim;
         self.hold_started_ms = None;
         self.leaving = false;
         self.reconnecting_since = None;
+        self.away = false;
         self.disarmed = Some((reason, now_ms));
         // Never flattened on the trader's behalf: protective prices already
         // rest at the broker, and a close nobody asked for is a trade.
@@ -550,7 +609,8 @@ impl AccountRoute {
 
     /// Why a broker order from `actor` is refused, if it is: anyone's while
     /// the route reconnects, and on a broker route an agent's unless the
-    /// config allows it.
+    /// config allows it. A chart standing by refuses its own entries
+    /// ([`crate::PaperAccount::stand_by`]).
     #[must_use]
     pub fn write_block(&self, actor: Actor, allow_agent_orders: bool) -> Option<Refusal> {
         if self.reconnecting_since.is_some() {

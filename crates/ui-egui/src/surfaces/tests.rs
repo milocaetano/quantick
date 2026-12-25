@@ -1,3 +1,10 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    reason = "test code: a failed expectation panics like `assert!`"
+)]
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
@@ -23,17 +30,13 @@ impl SurfaceResponse {
             })
     }
     pub(crate) fn undo_drawing(&self) -> bool {
-        self.model_effects
-            .iter()
-            .any(|effect| matches!(effect, HostEffect::Toast(toast) if toast.undo_drawing))
+        self.model_effects.iter().any(
+            |effect| matches!(effect, HostEffect::Toast(toast) if !toast.undo_drawing.is_empty()),
+        )
     }
-    pub(crate) fn bar_switch(self) -> Option<BarSwitchRequest> {
-        self.model_effects
-            .into_iter()
-            .find_map(|effect| match effect {
-                HostEffect::BarSwitch(request) => request,
-                _ => None,
-            })
+    /// The first call the trader's hand made, if any.
+    pub(crate) fn hand(self) -> Option<quantick_control_wire::command::Invoke> {
+        self.late().hand.into_iter().next()
     }
     pub(crate) fn market(self) -> Option<PaletteIntent> {
         self.model_effects
@@ -68,11 +71,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
                 response = crate::panel_test_support::in_root(ctx, |target| {
                     registry.draw_slot_unscoped_with_env(slot, target, env.as_deref_mut())
                 });
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show_in_root(ctx, |ui| {
-                        canvas = ui.max_rect();
-                    });
+                canvas = crate::panel_test_support::rest_of(ctx);
             },
         );
         (response, canvas)
@@ -259,11 +258,7 @@ fn edge_panels_dock_in_catalog_order_before_canvas() {
             response = crate::panel_test_support::in_root(ctx, |target| {
                 registry.draw_slot_unscoped(Slot::EdgePanels, target)
             });
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show_in_root(ctx, |ui| {
-                    canvas = ui.max_rect();
-                });
+            canvas = crate::panel_test_support::rest_of(ctx);
         },
     );
     let first = registry
@@ -320,11 +315,7 @@ fn edge_panels_dock_in_catalog_order_before_canvas() {
             response = crate::panel_test_support::in_root(ctx, |target| {
                 registry.draw_slot_unscoped(Slot::EdgePanels, target)
             });
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show_in_root(ctx, |ui| {
-                    canvas = ui.max_rect();
-                });
+            canvas = crate::panel_test_support::rest_of(ctx);
         },
     );
     assert!(registry.chrome_edge_first.view.painted.is_none());
@@ -403,11 +394,7 @@ fn early_edge_panels_dispatch_in_order_before_rail_and_dock() {
                 .show_in_root(ctx, |_| {})
                 .response
                 .rect;
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show_in_root(ctx, |ui| {
-                    canvas = ui.max_rect();
-                });
+            canvas = crate::panel_test_support::rest_of(ctx);
         },
     );
     let first = registry.chrome_early_first.view.painted.unwrap();
@@ -596,7 +583,9 @@ fn an_outside_typed_view_delivers_boolean_and_value_requests() {
         response.model_effects,
         vec![
             HostEffect::First((8, 17)),
-            HostEffect::Toast(quantick_ui_model::toast::Effects { undo_drawing: true })
+            HostEffect::Toast(quantick_ui_model::toast::Effects {
+                undo_drawing: vec![(0, Default::default())]
+            })
         ]
     );
     assert_eq!(adapter.view.painted, Some(0));
@@ -667,7 +656,7 @@ fn a_response_stays_small_enough_to_return_every_frame() {
 fn a_quiet_surface_cannot_cancel_an_earlier_request() {
     let mut merged = SurfaceResponse {
         model_effects: vec![HostEffect::Toast(quantick_ui_model::toast::Effects {
-            undo_drawing: true,
+            undo_drawing: vec![(0, Default::default())],
         })],
     };
     merged.merge(SurfaceResponse::default());

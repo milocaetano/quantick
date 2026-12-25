@@ -9,20 +9,13 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-quantick-pine = { path = "../crates/pine" }
+quantick-control = { path = "../crates/control" }
 quantick-feed-binance = { path = "../crates/feed-binance" }
 quantick-feed-hyperliquid = { path = "../crates/feed-hyperliquid" }
 quantick-feed-mt5 = { path = "../crates/feed-mt5" }
 
 [workspace]
 members = ["."]
-
-[[bin]]
-name = "pine_parse"
-path = "fuzz_targets/pine_parse.rs"
-test = false
-doc = false
-bench = false
 
 [[bin]]
 name = "feed_binance_decode"
@@ -41,6 +34,13 @@ bench = false
 [[bin]]
 name = "feed_mt5_decode"
 path = "fuzz_targets/feed_mt5_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "control_request_decode"
+path = "fuzz_targets/control_request_decode.rs"
 test = false
 doc = false
 bench = false

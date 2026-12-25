@@ -1,5 +1,6 @@
-use crate::panel_test_support::TestPass as _;
+use crate::event_test_support::pointer_button;
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use crate::surfaces::Surface;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
@@ -153,12 +154,7 @@ fn click(
             ctx,
             vec![
                 egui::Event::PointerMoved(at),
-                egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
+                pointer_button(at, pressed),
             ],
         )
         .1;
@@ -226,12 +222,7 @@ fn painted_sound_test_routes_the_current_cue_without_closing() {
                 )),
                 events: vec![
                     egui::Event::PointerMoved(at),
-                    egui::Event::PointerButton {
-                        pos: at,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
+                    pointer_button(at, pressed),
                 ],
                 ..Default::default()
             },
@@ -249,7 +240,7 @@ fn painted_sound_test_routes_the_current_cue_without_closing() {
     }
     assert_eq!(
         response.late().test_alert,
-        Some(crate::audio::Cue::new(
+        Some(quantick_strategy::sound::Cue::new(
             AlertSound::default(),
             Some(presets::DEFAULT_ALARM_PLAY_SECS)
         ))
@@ -269,7 +260,7 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
         // The app's rows: 0.38's bare defaults are taller and scroll the bank away.
         crate::theme::apply(&ctx);
         let mut surface = surface();
-        surface.view.bank = presets::StrategyBank::load_from(path.clone());
+        surface.view.bank = StrategyBank::load_from(path.clone());
         open(&mut surface);
         frame(&mut surface, &ctx, vec![]);
         let (painted, _) = frame(&mut surface, &ctx, vec![]);
@@ -293,7 +284,7 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
         );
         if !refused {
             assert!(
-                presets::StrategyBank::load_from(path.clone())
+                StrategyBank::load_from(path.clone())
                     .get("remembered")
                     .is_some()
             );
@@ -309,12 +300,11 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
         assert_eq!(surface.model_state.rows()[0].1.quantity, "25");
         let (painted, _) = frame(&mut surface, &ctx, vec![]);
         click(&mut surface, &ctx, text_center(&painted, "Delete preset"));
+        assert_eq!(surface.model_state.rows().len(), 1, "the click only asks");
+        let (painted, _) = frame(&mut surface, &ctx, vec![]);
+        click(&mut surface, &ctx, text_center(&painted, "Delete"));
         assert!(surface.model_state.rows().is_empty());
-        assert!(
-            presets::StrategyBank::load_from(path)
-                .get("remembered")
-                .is_none()
-        );
+        assert!(StrategyBank::load_from(path).get("remembered").is_none());
         assert!(surface.model_state.is_open());
     }
 }

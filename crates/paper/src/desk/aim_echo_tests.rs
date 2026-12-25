@@ -71,12 +71,15 @@ fn marked_account(dir: &ScratchDir) -> PaperAccount {
 /// One input frame on the aimed pane, the pointer at `pointer`.
 fn frame(pointer: Option<Point>, keys: HeldKeys) -> ChartFrame {
     ChartFrame {
+        pane: 0,
+        tape: false,
         chart: aimed_band(),
         aim_area: aimed_band(),
         pointer,
         primary_pressed: false,
         primary_down: false,
         primary_released: false,
+        click: Default::default(),
         keys,
         canvas_claimed: false,
         on_chrome: false,

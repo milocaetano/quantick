@@ -428,6 +428,8 @@ fn non_finite_dimensions_and_scale_produce_finite_safe_geometry() {
         top: f32::NAN,
         bottom: f32::INFINITY,
         inverted: false,
+        decimals: 0,
+        tag_room: f32::NAN,
     };
     let geometry = candle_geometry(
         &invalid_scale,
@@ -519,23 +521,6 @@ fn very_wide_candles_still_leave_room_between_labels() {
         time_label_stride(60.0, 50.0) as f32 * 60.0 >= TIME_LABEL_SPACING_PX,
         "labels stay at least a comfortable distance apart"
     );
-}
-
-/// Seconds are dropped before labels are: a strip too narrow for two full
-/// timestamps writes the same instants coarser rather than showing one
-/// lonely label.
-#[test]
-fn a_strip_too_narrow_for_the_full_format_drops_the_seconds() {
-    let measured = |format: TimeLabelFormat| match format {
-        TimeLabelFormat::Full => 50.0,
-        TimeLabelFormat::Short => 31.0,
-    };
-    assert_eq!(time_label_format(400.0, measured), TimeLabelFormat::Full);
-    // 2 x (50 + 12) = 124: below that the full form stops fitting twice.
-    assert_eq!(time_label_format(123.0, measured), TimeLabelFormat::Short);
-    // Narrower than even the short form fits twice: it is still what gets
-    // written, because a coarser instant is true and a blank axis is not.
-    assert_eq!(time_label_format(10.0, measured), TimeLabelFormat::Short);
 }
 
 /// The pointer's chip follows the pointer but stays whole on the strip,

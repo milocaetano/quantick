@@ -104,43 +104,6 @@ fn open_close_and_tab_switching_emit_expected_catalog_refreshes() {
 }
 
 #[test]
-fn filtered_catalog_matches_fields_case_insensitively() {
-    let cases: &[(&str, &str, &[&str])] = &[
-        ("empty query returns all", "", &["cedro-b3", "mt5-bridge"]),
-        (
-            "whitespace query returns all",
-            "   ",
-            &["cedro-b3", "mt5-bridge"],
-        ),
-        ("matches id", "CEDRO-B3", &["cedro-b3"]),
-        ("matches name", "crystal data", &["cedro-b3"]),
-        ("matches short_name", "mt5", &["mt5-bridge"]),
-        ("matches description", "equities and index", &["cedro-b3"]),
-        ("matches default_symbols", "xauusd", &["mt5-bridge"]),
-        ("matches partial symbol", "petr", &["cedro-b3"]),
-        ("no match returns empty", "nonexistent", &[]),
-    ];
-
-    for &(case, query, expected_ids) in cases {
-        let mut state = seeded_state();
-        let effects = state.update(PluginsIntent::SetSearchQuery(query.to_string()));
-        assert_eq!(
-            effects,
-            vec![PluginsEffect::RefreshCatalog {
-                query: query.to_string()
-            }],
-            "case '{case}' should emit RefreshCatalog"
-        );
-        let actual: Vec<&str> = state
-            .filtered_catalog()
-            .into_iter()
-            .map(|e| e.id.as_str())
-            .collect();
-        assert_eq!(actual, expected_ids, "case '{case}'");
-    }
-}
-
-#[test]
 fn install_from_catalog_emits_effect_and_refuses_duplicates_or_invalid_ids() {
     let mut state = seeded_state();
     assert!(state.is_installed("cedro-b3"));

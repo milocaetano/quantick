@@ -43,11 +43,11 @@ impl std::error::Error for FillError {
     }
 }
 
-/// The transport test proving no production grant reaches a trade-tier
-/// capability: the proof every `trade.*` row and `strategy.script.action.set`
-/// cite, here because both a handler family and a wire family name it.
-pub const TRADE_UNREACHABLE_TEST: &str =
-    "no_production_grant_reaches_a_trade_capability_keyed_or_not";
+/// The grant test proving no grant hands out the ceiling a trade-tier
+/// capability needs: the proof every `trade.*` row and
+/// `strategy.script.action.set` cite, here because both a handler family and
+/// a wire family name it.
+pub const TRADE_UNREACHABLE_TEST: &str = "no_grant_hands_out_a_ceiling_outside_the_grantable_list";
 
 /// One mutable capability, and how a client reconciles a call to it whose
 /// answer it never saw.
@@ -76,11 +76,14 @@ pub struct Readback {
     /// before the call.
     pub applied_when: &'static str,
     /// The tests that exercise this row: transport tests through the real
-    /// local gateway, or a `control-handlers` test through a fake host.
+    /// local gateway, a `control-handlers` test through a fake host, or a
+    /// test in the crate that owns the rule the row relies on.
     pub proven_by: &'static [&'static str],
     /// How [`EVERY_OPTIONAL_TEST`] replays this row's call with its answer
-    /// dropped, or [`EVERY_FORBIDDEN_TEST`] sends it keyed. Not rendered: it is the transport suite's input, kept on the
-    /// row so a new call docks its sample here and touches no app test.
+    /// dropped. A `forbidden` row's sample is sent by no test: the drift
+    /// guard checks it against the input schema. Not rendered: it is the
+    /// transport suite's input, kept on the row so a new call docks its
+    /// sample here and touches no app test.
     pub replay: Option<Replay>,
 }
 
@@ -218,9 +221,9 @@ impl SampleFacts {
 pub const EVERY_OPTIONAL_TEST: &str =
     "every_reachable_optional_row_replays_a_dropped_answer_and_begins_once";
 
-/// Every reachable `forbidden` row, one keyed call each.
-pub const EVERY_FORBIDDEN_TEST: &str =
-    "every_reachable_forbidden_row_refuses_a_key_before_the_application";
+/// The registry test that a `forbidden` policy refuses every key; the drift
+/// guard holds each row's policy to its descriptor's.
+pub const EVERY_FORBIDDEN_TEST: &str = "check_idempotency_key_states_the_whole_policy";
 
 pub const UNKNOWN_OUTCOME_TEST: &str =
     "a_keyed_action_held_past_its_deadline_is_refused_as_unknown_and_reconciled_by_readback";

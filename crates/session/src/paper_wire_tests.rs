@@ -1,6 +1,8 @@
 //! The named trade calls, decided where the tab decides them: what each
 //! input states, and what the desk answers. The control plane only decodes
 //! and journals (`quantick_control_handlers::trade`).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use crate::error::SessionError;
 use std::path::PathBuf;
@@ -71,6 +73,11 @@ fn each_call_states_the_command_a_click_sends() {
         })
     );
     assert_eq!(
+        command::<PlaceInput>(json!({ "side": "buy", "kind": "market" })),
+        Ok(TradeCommand::Market { side: Side::Buy }),
+        "no quantity is BUY's: the ticket sizes it"
+    );
+    assert_eq!(
         command::<BracketInput>(json!({ "order_id": 3, "take_profit": "110" })),
         Ok(TradeCommand::Amend {
             id: OrderId(3),
@@ -107,6 +114,17 @@ fn an_input_that_states_no_order_is_refused_with_the_reason() {
             "a limit or stop needs the price it rests at"
         ))
     );
+    for unsized_order in [
+        json!({ "side": "buy", "kind": "limit", "price": "99" }),
+        json!({ "side": "buy", "kind": "market", "stop_loss": "95" }),
+        json!({ "side": "sell", "kind": "market", "take_profit": "90" }),
+    ] {
+        assert_eq!(
+            command::<PlaceInput>(unsized_order.clone()),
+            Err(SessionError::input(TICKET_SIZES_A_BARE_MARKET)),
+            "{unsized_order}"
+        );
+    }
     let bad_quantity = json!({ "side": "buy", "kind": "market", "quantity": "two" });
     assert!(
         command::<PlaceInput>(bad_quantity)
@@ -248,7 +266,6 @@ fn the_lock_refuses_a_named_order_over_the_budget() {
         amount: Decimal::from(100),
         amount_currency: None,
         percent: Decimal::ZERO,
-        lock: true,
     });
     let mut paper = TabPaper::new(account);
     paper.seed(&print(0, 140_000));
@@ -267,7 +284,10 @@ fn the_lock_refuses_a_named_order_over_the_budget() {
         panic!("the lock refuses: {outcome:?}");
     };
     assert!(sentence.contains("8000 BRL"), "{sentence}");
-    assert!(sentence.contains("turn the lock off"), "{sentence}");
+    assert!(
+        sentence.contains("set the trading lock to warn"),
+        "{sentence}"
+    );
     assert_eq!(Some(sentence), expected, "the ticket's own sentence");
     assert!(outcome.events.is_empty());
     assert!(paper.working_orders().is_empty() && paper.is_flat());
@@ -402,6 +422,7 @@ fn the_answer_reads_the_position_and_its_protection_back() {
             stop_loss: Some("105".to_owned()),
             take_profit: Some("90".to_owned()),
             laddered: false,
+            last_read: false,
         })
     );
     call::<ClosePositionInput>(&mut paper, json!({ "quantity": "1" }));

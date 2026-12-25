@@ -11,12 +11,12 @@ rust_decimal = { workspace = true }
 thiserror = { workspace = true }
 
 [features]
-# `golden::assert_golden` for integration tests; only `[dev-dependencies]`
-# turn it on, so no production build compiles it.
+# `golden::assert_golden` and the shared `test_support` builders; only
+# `[dev-dependencies]` turn it on, so no production build compiles them.
 test-support = []
 
 [dev-dependencies]
-# The integration tests under tests/ call `golden::assert_golden`.
+# The integration tests under tests/ call `golden` and `test_support`.
 quantick-engine = { path = ".", features = ["test-support"] }
 
 [[bench]]

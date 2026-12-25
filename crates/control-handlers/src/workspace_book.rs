@@ -1,4 +1,4 @@
-//! `tab.workspace.set` and the `workspace.*` calls, through a headless host port.
+//! `tab.workspace.set` and the `workspace.*` calls, over the [`Workspaces`] family.
 //!
 //! The book decides; the window lends the book, writes it and redraws a tab. A
 //! call that changed nothing answers `changed: false` and journals nothing. A
@@ -7,14 +7,14 @@
 //!
 //! Rate class: a human or an agent acting on the window. Never per trade.
 
-use crate::wire::window_menu as text;
-use crate::wire::workspace::{MODULE_ID, WorkspaceColourDto, WorkspaceColourRow};
 use quantick_control::{
+    envelope::ActorContext,
     error::{ControlError, codes},
-    id::ErrorCode,
-    wire::{ActorContext, WireU64},
+    wire::WireU64,
 };
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::window_menu as text;
+use quantick_control_wire::workspace::{MODULE_ID, WorkspaceColourDto, WorkspaceColourRow};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::close_queue::{
@@ -22,28 +22,27 @@ use quantick_session::close_queue::{
 };
 use quantick_session::prompt::Prompt;
 use quantick_session::workspace_menu::{NameDialogMode, WorkspaceCommand, WorkspaceMenuState};
+use quantick_stores::save_effects::SaveEffects;
 use quantick_stores::workspaces::{
     ColourOutcome, ColourTaken, CreateOutcome, DeleteOutcome, RenameOutcome, SaveOutcome,
     SetOutcome, UnsavedEdits, Unsynced, WorkspaceBook, WorkspaceBookStore, WorkspaceColour,
     WorkspaceRecipe, WorkspaceRefusal,
 };
+use quantick_workspace::workspace_book::DEFAULT_WORKSPACE;
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
-use crate::lend::lent_host;
+use crate::lend::Family;
 use crate::owner_fault::OwnerFault;
 use crate::tabs::TabDirectory;
 
 mod calls;
-pub mod cell_menu;
 pub mod colour_popover;
 pub mod manage;
-pub mod manage_wire;
 mod revert;
-mod shapes;
 pub mod switch;
 pub use calls::{READBACKS, register};
-pub use shapes::*;
+use quantick_control_wire::workspace_calls::*;
 pub use switch::{menu_prompt, prompt_answer};
 
 pub(crate) fn unavailable() -> ControlError {
@@ -94,8 +93,9 @@ pub trait WorkspaceOwner: TabDirectory {
                 .map_err(|error| PersistError::failed(error.to_string()))
         })
     }
-    /// Put a recipe on a tab's charts.
-    fn show_tab_recipe(&mut self, _tab: u64, _recipe: &WorkspaceRecipe) {}
+    /// Put a recipe on a tab's charts. `told`: the trader discarded the tab's
+    /// edits or undid that, so it wins over what other tabs there show.
+    fn show_tab_recipe(&mut self, _tab: u64, _recipe: &WorkspaceRecipe, _told: bool) {}
     /// Rebind drawings after an owner change without replacing the tab's live recipe.
     fn follow_workspace_owner(&mut self, _tab: u64) {}
     /// Validate, then select a generic strip layout for a newly created workspace.
@@ -129,23 +129,31 @@ pub trait WorkspaceOwner: TabDirectory {
     fn workspace_menu(&mut self) -> Option<(&mut WorkspaceMenuState, bool)> {
         None
     }
+    /// The script open in the script panel, when the panel holds edits its
+    /// file does not.
+    fn unsaved_script(&self) -> Option<String> {
+        None
+    }
     /// Close a market tab; `false` when it is its window's last. With `close`
     /// false nothing closes and the answer says whether it would: asked
     /// before anything is saved or flushed, so the refusal writes nothing.
     fn close_market_tab(&mut self, _tab: u64, _close: bool) -> bool {
         false
     }
+    /// Why the broker keeps this tab open, if it does
+    /// ([`quantick_paper::PaperAccount::leave_block`]).
+    fn tab_leave_block(&self, _tab: u64) -> Option<String> {
+        None
+    }
 }
 
-lent_host! {
-    /// The door to the window's [`WorkspaceOwner`].
-    pub trait WorkspaceBookHost {
-        /// The owner, borrowed for one call; `None` for a host without workspaces.
-        fn workspaces(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
-            None
-        }
-    }
-    impl From;
+/// The workspace book family: every call borrows the window's
+/// [`WorkspaceOwner`]; `None` for a host without workspaces, which answers
+/// unavailable.
+pub struct Workspaces;
+
+impl Family for Workspaces {
+    type Lent<'a> = Option<Box<dyn WorkspaceOwner + 'a>>;
 }
 
 /// Every workspace's colour in `book`, `Default` first, as the snapshot reads
@@ -165,7 +173,7 @@ pub fn colour_rows(book: &WorkspaceBook) -> Vec<WorkspaceColourRow> {
 pub type Journal<'a, A> = Option<(&'a mut A, &'a ActorContext)>;
 
 fn save_prompt_label(workspace: &str) -> String {
-    if workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE {
+    if workspace == DEFAULT_WORKSPACE {
         text::SAVE_AS_DIALOG_TITLE.to_owned()
     } else {
         text::save_to_short_label(workspace)
@@ -231,6 +239,10 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
         }
         WorkspaceCommand::AnswerClose(answer) => {
             menu.close.answer(answer);
+            return run_close(host, &mut to, &mut menu.close);
+        }
+        WorkspaceCommand::ScriptSaved(refusal) => {
+            menu.close.script_saved(refusal);
             return run_close(host, &mut to, &mut menu.close);
         }
         WorkspaceCommand::Colour(intent) => {
@@ -366,8 +378,8 @@ fn tab_on_book<H: WorkspaceOwner + ?Sized>(
 }
 
 fn not_ready(tab: u64) -> ControlError {
-    let mut error = ControlError::new(
-        crate::ids::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)),
+    let mut error = ControlError::known(
+        codes::CAPABILITY_UNAVAILABLE,
         WorkspaceRefusal::TabOpening(tab).to_string(),
         true,
     );
@@ -399,10 +411,19 @@ where
 
 /// Redraw each tab on the arrangement the book now holds for it.
 fn show<H: WorkspaceOwner + ?Sized>(app: &mut H, tabs: &[u64]) -> Result<(), ControlError> {
+    show_as(app, tabs, false)
+}
+
+/// [`show`], `told` as [`WorkspaceOwner::show_tab_recipe`] reads it.
+fn show_as<H: WorkspaceOwner + ?Sized>(
+    app: &mut H,
+    tabs: &[u64],
+    told: bool,
+) -> Result<(), ControlError> {
     for tab in tabs {
         let copy = book(app)?.tab_copy(*tab).cloned();
         if let Some(copy) = copy {
-            app.show_tab_recipe(*tab, &copy);
+            app.show_tab_recipe(*tab, &copy, told);
         }
     }
     Ok(())
@@ -662,7 +683,8 @@ pub fn set_autosave<H: WorkspaceOwner + ?Sized>(
 /// edit first, and asks for a copy it did not write.
 ///
 /// # Errors
-/// Edits held and no decision, no book, a failed save, or the last tab.
+/// Edits held and no decision, no book, a failed save, the last tab, or
+/// something open at the broker on its asset.
 pub fn close_tab<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
@@ -672,6 +694,11 @@ pub fn close_tab<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     // First: the tab that stays open writes and asks nothing.
     if !app.close_market_tab(tab, false) {
         return Err(last_tab());
+    }
+    if let Some(why) = app.tab_leave_block(tab) {
+        let mut error = ControlError::invalid_request(why);
+        error.context.details = Some(json!({ "code": BROKER_HOLDS_CODE }));
+        return Err(error);
     }
     flush(app, to, tab)?;
     let saved = match (close_question(app, tab), save) {
@@ -694,17 +721,18 @@ fn unsaved(asked: &CloseQuestion) -> ControlError {
     let CloseQuestion {
         workspace,
         changes,
+        saving,
         followers,
         ..
     } = asked;
-    let keep = if workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE {
+    let keep = if workspace == DEFAULT_WORKSPACE {
         "Call workspace.save_as first to keep the edits".to_owned()
     } else {
         format!("Pass save true to save to {workspace}")
     };
     let mut error = ControlError::invalid_request(format!(
         "{} {keep}, or save false to close without saving.",
-        text::close_prompt_body(workspace, changes, followers),
+        text::close_prompt_body(workspace, changes, saving, followers),
     ));
     error.context.details = Some(json!({ "code": UNSAVED_EDITS_CODE,
         "workspace": workspace, "followers": followers, "changes": changes }));
@@ -716,25 +744,60 @@ fn unsaved(asked: &CloseQuestion) -> ControlError {
 /// refuses with this same question, so the call and the window's prompt
 /// cannot disagree on when to ask.
 pub fn close_question<H: WorkspaceOwner + ?Sized>(app: &mut H, tab: u64) -> Option<CloseQuestion> {
+    let book = app.workspace_book()?;
     let UnsavedEdits {
         workspace,
         followers,
         changes,
-    } = app.workspace_book()?.unsaved_edits(tab)?;
+    } = book.unsaved_edits(tab)?;
+    let saving = save_effects(book, tab);
     Some(CloseQuestion {
         tab,
         symbol: app.tab_symbols(&[tab]).pop().unwrap_or_default(),
         followers: app.tab_symbols(&followers),
         workspace,
         changes,
+        saving,
     })
+}
+
+/// What a save of `tab` does to its workspace: nothing on `Default`, whose
+/// save makes a workspace of its own.
+fn save_effects(book: &WorkspaceBook, tab: u64) -> SaveEffects {
+    book.layout_edit(tab)
+        .filter(|_| book.tab_workspace(tab) != DEFAULT_WORKSPACE)
+        .map(|(held, saved)| SaveEffects::of(&held, saved))
+        .unwrap_or_default()
+}
+
+/// Enter's button: the save, last in the row, unless it takes something out
+/// of the workspace. Then Enter answers nothing.
+fn enter_saves(saving: &SaveEffects, buttons: usize) -> Option<usize> {
+    buttons.checked_sub(1).filter(|_| !saving.removes())
 }
 
 /// The window's words for the question up: `Close WINZ26`, what changed and
 /// who follows, then Cancel / Close without saving / Save to Scalp, with
-/// Enter on the save and Esc on Cancel.
+/// Enter on the save ([`enter_saves`]) and Esc on Cancel. An exit's question about the script
+/// panel's edits answers the same three ways.
 #[must_use]
 pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
+    if let Some(asked) = queue.script_question() {
+        let label = |answer| match answer {
+            CloseAnswer::Cancel => text::CLOSE_CANCEL.to_owned(),
+            CloseAnswer::CloseWithoutSaving => text::CLOSE_WITHOUT_SAVING.to_owned(),
+            CloseAnswer::Save => text::EXIT_SAVE_SCRIPT.to_owned(),
+        };
+        return Some(Prompt {
+            id: "exit_script_prompt".to_owned(),
+            title: text::EXIT_TITLE.to_owned(),
+            body: text::exit_script_body(&asked.name),
+            note: (asked.refusal.as_deref()).map(text::exit_script_refused),
+            buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
+            enter: Some(CloseAnswer::BUTTONS.len() - 1),
+            escape: 0,
+        });
+    }
     let asked = queue.question()?;
     let label = |answer| match answer {
         CloseAnswer::Cancel => text::CLOSE_CANCEL.to_owned(),
@@ -744,10 +807,15 @@ pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
     Some(Prompt {
         id: format!("workspace_close_prompt_{}", asked.tab),
         title: text::close_prompt_title(&asked.symbol),
-        body: text::close_prompt_body(&asked.workspace, &asked.changes, &asked.followers),
+        body: text::close_prompt_body(
+            &asked.workspace,
+            &asked.changes,
+            &asked.saving,
+            &asked.followers,
+        ),
         note: None,
         buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
-        enter: CloseAnswer::BUTTONS.len() - 1,
+        enter: enter_saves(&asked.saving, CloseAnswer::BUTTONS.len()),
         escape: 0,
     })
 }
@@ -764,14 +832,23 @@ fn run_close<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
 ) -> Option<String> {
     let tabs = queue.scope() == Some(CloseScope::Tabs);
     let ask = |app: &mut H, tab| {
-        let stays = tabs && !app.close_market_tab(tab, false);
+        let held = |app: &H| app.tab_leave_block(tab).is_some();
+        let stays = tabs && (!app.close_market_tab(tab, false) || held(app));
         if stays {
             None
         } else {
             close_question(app, tab)
         }
     };
-    while let CloseStep::Settle { tab, save, scope } = queue.next(|tab| ask(app, tab)) {
+    loop {
+        let (tab, save, scope) = match queue.next(|tab| ask(app, tab)) {
+            CloseStep::Settle { tab, save, scope } => (tab, save, scope),
+            CloseStep::ReadScript => {
+                queue.script_read(app.unsaved_script());
+                continue;
+            }
+            _ => return None,
+        };
         let settled = match scope {
             CloseScope::Tabs => close_tab(app, to, tab, save).map(drop),
             CloseScope::App => settle_in_place(app, to, tab, save),
@@ -781,7 +858,6 @@ fn run_close<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             return (code_of(&error) != Some(&json!(LAST_TAB_CODE))).then_some(error.message);
         }
     }
-    None
 }
 
 /// Exit's settle, once every tab is answered (the queue defers them, so a
@@ -799,7 +875,7 @@ fn settle_in_place<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
         Some(true) => save_to_journaled(app, to, tab).map(drop),
         Some(false) => {
             if book(app)?.discard_edits(tab) {
-                show(app, &[tab])?;
+                show_as(app, &[tab], true)?;
             }
             Ok(())
         }
@@ -1026,7 +1102,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.workspace.set",
         title: "Put a tab on a saved workspace",
-        reach: "the capsule's workspace name, Ctrl+Shift+O",
         keys: &[
             (Source::Hotkey, "WORKSPACE_MENU_SHORTCUT"),
             (Source::ToolbarAction, "ToggleWorkspaceMenu"),
@@ -1036,7 +1111,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "workspace.save_to",
         title: "Save a tab's edits to its workspace",
-        reach: "the capsule's floppy, its workspace menu, window menu, Save to, Ctrl+S",
         keys: &[
             (Source::ToolbarAction, "SaveWorkspace"),
             (Source::MenuEntry, "Save to workspace"),
@@ -1047,69 +1121,42 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "workspace.revert",
         title: "Discard a tab's unsaved layout edits, back to its workspace as saved",
-        reach: "the capsule's revert arrow, right of the floppy, while the tab holds edits",
         keys: &[(Source::ToolbarAction, "RevertWorkspace")],
         mapping: Mapping::Capabilities(&["workspace.revert"]),
     },
     UiBehaviour {
         id: "workspace.revert.undo",
         title: "Bring back the edits a revert dropped, until a save or a switch",
-        reach: "the capsule's restore arrow, in the revert's slot after a revert",
         keys: &[(Source::ToolbarAction, "UndoRevertWorkspace")],
         mapping: Mapping::Capabilities(&["workspace.revert.undo"]),
     },
     UiBehaviour {
         id: "workspace.save_as",
         title: "Save a tab as a new workspace",
-        reach: "window menu, Workspace, Save as new, or the capsule's workspace menu, Save as\u{2026}: \
-                its dialog suggests a name and holds the palette on the next free colour",
-        keys: &[
-            (Source::MenuEntry, "Save as new\u{2026}"),
-            (
-                Source::Authored,
-                "the dialog's name field, palette and Save are marks the dialog paints: listed \
-                 in the scene as toolbar.name_dialog.colour.<key>",
-            ),
-        ],
+        keys: &[(Source::MenuEntry, "Save as new\u{2026}")],
         mapping: Mapping::Capabilities(&["workspace.dialog.open", "workspace.save_as"]),
     },
     UiBehaviour {
         id: "workspace.new",
         title: "Make a new, empty workspace for a tab",
-        reach: "the capsule's workspace menu, New workspace\u{2026}, or Manage workspaces' footer: \
-                its dialog suggests a name and holds the palette on the next free colour",
         keys: &[(Source::MenuEntry, "New workspace\u{2026}")],
         mapping: Mapping::Capabilities(&["workspace.dialog.open", "workspace.new"]),
     },
     UiBehaviour {
         id: "workspace.autosave.set",
         title: "Turn auto save layout changes on or off",
-        reach: "the capsule's workspace menu, Auto save",
         keys: &[(Source::MenuEntry, "Auto save layout changes")],
         mapping: Mapping::Capabilities(&["workspace.autosave.set"]),
     },
     UiBehaviour {
         id: "workspace.rename",
         title: "Rename a workspace",
-        reach: "window menu, Workspace, Rename, the capsule's workspace menu, Rename\u{2026}, or \
-                inline in a Manage workspaces row (pencil, F2 or a double click)",
         keys: &[(Source::MenuEntry, "Rename workspace\u{2026}")],
         mapping: Mapping::Capabilities(&["workspace.rename"]),
     },
     UiBehaviour {
-        id: "workspace.colour.set",
-        title: "Give a workspace a colour, swapping with its holder only when asked",
-        reach: "the capsule's workspace menu, the header swatch, or a row's chip in Manage workspaces",
-        keys: &[(
-            Source::Authored,
-            "the header swatch's popover is marks the workspace menu paints: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key>",
-        )],
-        mapping: Mapping::Capabilities(&["workspace.colour.set"]),
-    },
-    UiBehaviour {
         id: "workspace.list",
         title: "List the workspaces and the tabs using each",
-        reach: "window menu, Workspace, whose list names each workspace",
         keys: &[(Source::MenuEntry, "Workspace")],
         mapping: Mapping::Capabilities(&["workspace.list"]),
     },
@@ -1117,73 +1164,14 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         id: "workspace.manage",
         title: "Open Manage workspaces: every workspace with its colour, name, tab count, \
                 rename and delete",
-        reach: "window menu, Workspace, Manage workspaces\u{2026}, or the capsule's workspace menu",
         keys: &[(Source::MenuEntry, "Manage workspaces\u{2026}")],
         mapping: Mapping::Capabilities(&["workspace.dialog.open", "workspace.list"]),
     },
     UiBehaviour {
         id: "workspace.manage.colour",
         title: "Recolour any workspace from its Manage row, swapping with the holder when asked",
-        reach: "Manage workspaces, a row's colour chip or C on the chosen row",
-        keys: &[(
-            Source::Authored,
-            "the chip and the palette under the row are marks the dialog paints: listed in the \
-             scene as toolbar.manage_workspaces.<workspace>.chip and \
-             toolbar.manage_workspaces.<workspace>.colour.<key>",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.colour.set", "workspace.colour.palette"]),
-    },
-    UiBehaviour {
-        id: "workspace.manage.rename",
-        title: "Rename a workspace in its Manage row: Enter saves, Esc cancels",
-        reach: "Manage workspaces, a row's pencil, F2 on the chosen row, or a double click on the name",
-        keys: &[(
-            Source::Authored,
-            "the pencil and the field are marks the dialog paints: \
-             toolbar.manage_workspaces.<workspace>.rename and .name",
-        )],
-        mapping: Mapping::Capabilities(&["workspace.rename"]),
-    },
-    UiBehaviour {
-        id: "workspace.manage.delete",
-        title: "Delete a workspace, confirmed in its row naming the tabs that go back to Default",
-        reach: "Manage workspaces, a row's trash or Del on the chosen row, then Delete or Enter",
-        keys: &[(
-            Source::Authored,
-            "the trash, Delete and Keep are marks the dialog paints: \
-             toolbar.manage_workspaces.<workspace>.delete, .confirm and .keep",
-        )],
-        mapping: Mapping::Capabilities(&["workspace.delete"]),
-    },
-    UiBehaviour {
-        id: "workspace.manage.undo",
-        title: "Undo a workspace delete for 10 seconds: the workspace, its colour and its tabs",
-        reach: "Manage workspaces, the deleted row's Undo or Ctrl+Z",
-        keys: &[(
-            Source::Authored,
-            "the Undo row is marks the dialog paints: toolbar.manage_workspaces.<workspace>.undo",
-        )],
-        mapping: Mapping::Capabilities(&["workspace.delete.undo"]),
-    },
-    UiBehaviour {
-        id: "workspace.colour.palette",
-        title: "Read a workspace's palette: the presets, who holds each, the last custom colour",
-        reach: "the capsule's workspace menu, the header swatch's popover",
-        keys: &[(
-            Source::Authored,
-            "the popover is drawn from this model; its swatches are scene entries toolbar.workspace_menu.colour.<key>",
-        )],
-        mapping: Mapping::Capabilities(&["workspace.colour.palette"]),
-    },
-    UiBehaviour {
-        id: "workspace.colour.popover",
-        title: "Open the colour popover, pick a swatch, type a Custom colour and answer the swap question",
-        reach: "the capsule's workspace menu, the header swatch",
-        keys: &[(
-            Source::Authored,
-            "a press on the header swatch, a swatch, Custom\u{2026}, Apply, Swap or Cancel; arrows, Enter and Esc in the popover",
-        )],
-        mapping: Mapping::Capabilities(&["workspace.colour.popover"]),
     },
 ];
 

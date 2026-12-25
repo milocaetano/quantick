@@ -2,7 +2,7 @@
 //! the replaying tab as its own command, every refusal sends nothing, and the
 //! folder listing is relative, coded and bounded.
 
-use quantick_control::wire::ActorContext;
+use quantick_control::envelope::ActorContext;
 use serde_json::{Value, json};
 
 use super::*;
@@ -71,17 +71,7 @@ impl ReplayTransportPort for &mut Window {
     }
 }
 
-impl TabDirectory for Window {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        [10, 20].iter().position(|id| *id == tab_id)
-    }
-    fn tab_id_at(&self, index: usize) -> u64 {
-        [10, 20][index]
-    }
-}
+crate::test_support::fake_tab_directory!(Window, |_host| [10, 20]);
 
 fn run<C: Call<Window>>(window: &mut Window, input: Value) -> Result<Value, ControlError> {
     let actor: ActorContext = FakeWindow::assistant();
@@ -154,6 +144,30 @@ fn every_transport_action_reaches_the_replaying_tab() {
         let echo = rounded.unwrap_or_else(|| op.clone());
         assert_eq!(answer["op"], echo, "{op}: the number the transport took");
         assert_eq!(answer["queued"], true, "{op}");
+    }
+}
+
+/// What the transport bar sends by hand reaches the tab on screen as the
+/// very control the bar asked for.
+#[test]
+fn each_bar_control_by_hand_reaches_the_tab_on_screen_unchanged() {
+    let rows = [
+        ReplayControl::Play,
+        ReplayControl::Pause,
+        ReplayControl::TogglePlay,
+        ReplayControl::Restart,
+        ReplayControl::SetSpeed(0.5),
+        ReplayControl::SetSpeed(MAX_SPEED),
+        ReplayControl::SeekToFraction(0.0),
+        ReplayControl::SeekToFraction(0.375),
+        ReplayControl::SeekToFraction(1.0),
+    ];
+    for control in rows {
+        let mut window = Window::new();
+        let call = by_hand(control);
+        assert_eq!(call.id, TRANSPORT_SET_CAPABILITY_ID, "{control:?}");
+        transport(&mut window, call.input).unwrap_or_else(|error| panic!("{control:?}: {error:?}"));
+        assert_eq!(window.sent(0), [control], "{control:?}");
     }
 }
 

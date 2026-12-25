@@ -1,18 +1,65 @@
 //! Manual price-axis control (vertical pan, zoom and orientation).
 //!
-//! By default the price axis auto-fits the visible bars. A vertical drag (pan)
-//! or a gutter drag (zoom) switches it to an explicit `(lo, hi)` range that
-//! holds as new bars arrive until reset. The view also owns which way up the
+//! By default the price axis auto-fits the visible bars, once: at the opening
+//! and at each act of the trader's on the time view. A vertical drag (pan) or
+//! a gutter drag (zoom) switches it to an explicit `(lo, hi)` range. The
+//! market changes neither span: it only slides the range, to keep the last
+//! price on screen while the pane follows live. The view also owns which way up the
 //! chart is: an expanding drag past [`FLIP_SPAN_FACTOR`] or the axis menu's
 //! "Inverted chart" toggle flips it. Whether the drag may flip at all is the
 //! pane's "Flip on drag" choice ([`PriceView::flips_on_drag`]).
 
-pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR};
+mod drag;
+
+use crate::constants::{FIT_GROW_SECONDS, FIT_GROWN, FIT_OPENING_BARS};
+pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR, FOLLOW_QUIET_SECONDS};
 use crate::geometry::PriceScale;
+use crate::price_follow::PriceFollow;
+use crate::price_tag::GutterFit;
+use quantick_appearance::AxisMetrics;
 use quantick_chart_interaction::pane_axis::ScaleAction;
+use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Bar;
-use quantick_workspace::workspace_recipe::FLOW_PANE;
 use rust_decimal::prelude::ToPrimitive as _;
+use std::hash::{Hash as _, Hasher as _};
+
+pub use drag::{AxisDragStep, AxisHand};
+
+/// What a pane's frame tells its price view about the live edge.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LiveFrame {
+    /// A return to live asked for the last price at mid-height.
+    pub centre: bool,
+    /// The pane shows live, not a time held in the past.
+    pub live: bool,
+    /// The trader is working on the pane: a button down, a wheel turning, a
+    /// drawing half placed, a menu or a text field open. The axis stands
+    /// still under him, and for [`FOLLOW_QUIET_SECONDS`] after.
+    pub busy: bool,
+    /// The host's monotonic clock, in seconds.
+    pub now: f64,
+    /// The plot's height, in points.
+    pub height: f32,
+    /// Changes when the trader moves the time view, never when the market does.
+    pub view: u64,
+    /// The bars the series holds.
+    pub bars: usize,
+    /// When its oldest bar opened: history that arrives makes it older.
+    pub oldest: Option<i64>,
+}
+
+/// The auto-fit as it was last made, and where it slid since.
+#[derive(Debug, Clone, Copy)]
+struct Fit {
+    range: (f64, f64),
+    view: u64,
+    oldest: Option<i64>,
+    /// Still growing to its bars: the chart opened on few, or history came
+    /// to a view held in the past.
+    growing: bool,
+    /// Part way through that growth.
+    easing: bool,
+}
 
 /// The vertical price view: auto-fit or a manual price range, either way up.
 #[derive(Debug, Clone, Copy)]
@@ -28,6 +75,16 @@ pub struct PriceView {
     /// An expanding gutter drag past the threshold flips the chart; off, the
     /// drag is a plain zoom ([`Self::drag_flip_span`]).
     flip_on_drag: bool,
+    /// Which closed trades the pane paints; persisted as pane settings.
+    trades: TradeDisplay,
+    fit: Option<Fit>,
+    follow: PriceFollow,
+    /// The decimals this axis writes the shown symbol's prices in.
+    decimals: u32,
+    /// How wide the gutter this axis is written in stands.
+    gutter: GutterFit,
+    /// A press that may still open or close that gutter.
+    drag: Option<drag::AxisDrag>,
 }
 
 impl Default for PriceView {
@@ -37,6 +94,12 @@ impl Default for PriceView {
             inverted: false,
             flip_parked: false,
             flip_on_drag: true,
+            trades: TradeDisplay::default(),
+            fit: None,
+            follow: PriceFollow::default(),
+            decimals: 0,
+            gutter: GutterFit::default(),
+            drag: None,
         }
     }
 }
@@ -47,20 +110,14 @@ impl PriceView {
         Self::default()
     }
 
-    /// A pane's view as it opens: the flow pane, or a context pane, with
-    /// each pane switch at its default there ([`crate::pane_switch`]).
+    /// A pane's view as it opens: the flow pane zooms far out on a drag
+    /// (to read resting liquidity) where a context pane flips.
     #[must_use]
     pub fn for_pane(flow: bool) -> Self {
-        let index = FLOW_PANE + usize::from(!flow);
-        let mut view = Self::default();
-        let nothing_kept = quantick_workspace::workspace_recipe::WorkspaceRecipe::default();
-        crate::pane_switch::apply(
-            &nothing_kept,
-            index,
-            &mut view,
-            crate::pane_switch::PANE_SWITCHES,
-        );
-        view
+        Self {
+            flip_on_drag: !flow,
+            ..Self::default()
+        }
     }
 
     #[must_use]
@@ -80,6 +137,7 @@ impl PriceView {
             return false;
         }
         self.manual = Some((low, high));
+        self.follow.framed(true);
         true
     }
 
@@ -93,15 +151,108 @@ impl PriceView {
             .iter()
             .all(|value| value.is_finite());
         let half = (price - auto.0).abs().max((auto.1 - price).abs());
-        finite && half > 0.0 && self.set_manual_range(price - half, price + half)
+        let framed = finite && half > 0.0 && self.set_manual_range(price - half, price + half);
+        if framed {
+            self.follow.forget();
+        }
+        framed
     }
 
-    /// [`Self::centre_on`] the close of `newest`, the series' last price;
-    /// `false` without a bar.
-    pub fn centre_on_close(&mut self, newest: Option<&Bar>, auto: (f64, f64)) -> bool {
-        newest
-            .and_then(|bar| bar.close.to_f64())
-            .is_some_and(|price| self.centre_on(price, auto))
+    /// The frame's live framing of `newest`'s close, the series' last price:
+    /// centred when a return to live asked, else slid just enough to stay on
+    /// screen while the pane shows live. `auto` is the fit of the bars on
+    /// screen now; an auto view takes it up only when the trader moved the
+    /// view. The gutter is then fitted to the prices this left on the axis, for
+    /// the next frame. Answers whether the range moved.
+    pub fn follow(&mut self, newest: Option<&Bar>, auto: (f64, f64), frame: LiveFrame) -> bool {
+        let price = newest.and_then(|bar| bar.close.to_f64());
+        let moved = price.is_some_and(|price| self.follow_price(price, auto, frame));
+        let (low, high) = self.resolve(auto);
+        let prices = [low, high, price.unwrap_or(high)];
+        (self.gutter).show(prices, self.decimals, frame.busy);
+        moved
+    }
+
+    fn follow_price(&mut self, price: f64, auto: (f64, f64), frame: LiveFrame) -> bool {
+        let before = self.resolve(auto);
+        let dt = self.follow.tick(frame.now, frame.busy);
+        if frame.centre && self.centre_on(price, auto) {
+            self.follow.acted(frame.now);
+            return true;
+        }
+        if self.manual.is_none() {
+            self.hold_fit(auto, price, frame, dt);
+        }
+        if frame.live {
+            let shift = (self.follow).step(self.resolve(auto), price, frame.height, dt);
+            let range = self.manual.as_mut();
+            if let Some((lo, hi)) = range.or(self.fit.as_mut().map(|fit| &mut fit.range))
+                && shift != 0.0
+            {
+                (*lo, *hi) = (*lo + shift, *hi + shift);
+            }
+        } else {
+            // A return to live follows again, whatever was left before it.
+            self.follow.forget();
+        }
+        self.resolve(auto) != before
+    }
+
+    /// Keep the fit the trader's last act made; the market never remakes it.
+    /// A chart still opening, or history filling a view held in the past,
+    /// eases it out to the bars that came, never in.
+    fn hold_fit(&mut self, auto: (f64, f64), price: f64, frame: LiveFrame, dt: f64) {
+        let opening = frame.bars < FIT_OPENING_BARS;
+        let Some(fit) = self.fit.as_mut().filter(|fit| fit.view == frame.view) else {
+            if self.fit.is_some() {
+                self.follow.acted(frame.now);
+            }
+            self.fit = Some(Fit {
+                range: auto,
+                view: frame.view,
+                oldest: frame.oldest,
+                growing: opening,
+                easing: false,
+            });
+            self.follow.left(auto, price);
+            return;
+        };
+        fit.growing |= !frame.live && fit.oldest != frame.oldest;
+        fit.oldest = frame.oldest;
+        fit.easing = false;
+        if !fit.growing || frame.busy || (frame.live && self.follow.is_waiting()) {
+            return;
+        }
+        let target = (fit.range.0.min(auto.0), fit.range.1.max(auto.1));
+        let part = 1.0 - (-dt / FIT_GROW_SECONDS).exp();
+        let (low, high) = (target.0 - fit.range.0, target.1 - fit.range.1);
+        if (high - low) * (1.0 - part) > (target.1 - target.0) * FIT_GROWN {
+            fit.range.0 += low * part;
+            fit.range.1 += high * part;
+            fit.easing = true;
+        } else {
+            fit.range = target;
+            fit.growing = opening;
+        }
+        self.follow.left(fit.range, price);
+    }
+
+    /// Whether a live view keeps the last price on screen: always, unless the
+    /// trader's own framing left it off, until the next return to live.
+    #[must_use]
+    pub fn follows_last_price(&self) -> bool {
+        !self.follow.is_away()
+    }
+
+    /// Seconds until the view next moves by itself: `0` part way through a
+    /// slide, `None` while nothing is due.
+    #[must_use]
+    pub fn moves_in(&self) -> Option<f64> {
+        let easing = self.manual.is_none() && self.fit.is_some_and(|fit| fit.easing);
+        let view = self.follow.moves_in().or(easing.then_some(0.0));
+        view.into_iter()
+            .chain(self.gutter.moves_in())
+            .reduce(f64::min)
     }
 
     #[must_use]
@@ -115,6 +266,76 @@ impl PriceView {
     /// pass through here.
     pub fn set_inverted(&mut self, inverted: bool) {
         self.inverted = inverted;
+    }
+
+    /// Write this axis's prices in the shown symbol's `decimals`.
+    pub fn set_decimals(&mut self, decimals: u32) {
+        self.decimals = decimals;
+    }
+
+    /// Name the symbol this axis shows: only another one refits its gutter.
+    pub fn set_market(&mut self, symbol: &str) {
+        let mut market = std::hash::DefaultHasher::new();
+        symbol.hash(&mut market);
+        self.gutter.on_market(market.finish());
+    }
+
+    /// Hold the gutter wide enough for tags `glyphs` long: an order's level may
+    /// have more digits than the prices on the axis.
+    pub fn hold_tags(&mut self, glyphs: usize) {
+        self.gutter.hold_tags(glyphs);
+    }
+
+    /// `metrics` with this axis's own gutter in it: as wide as the longest
+    /// price it has had to show, as the theme fixes it, or closed. `over_panes` says
+    /// indicator panes write their values in the same column.
+    #[must_use]
+    pub fn axis_metrics(&self, metrics: AxisMetrics, over_panes: bool) -> AxisMetrics {
+        let gutter = self.gutter.width(&metrics, over_panes);
+        AxisMetrics { gutter, ..metrics }
+    }
+
+    /// Whether this axis's gutter is open, at its fitted width, or closed to a
+    /// strip with its tags inside the plot.
+    #[must_use]
+    pub fn is_axis_open(&self) -> bool {
+        self.gutter.is_open()
+    }
+
+    /// Open or close this axis's gutter: the one door for the axis menu's
+    /// "Price axis" row, the calls, the strip's double click and the divider's
+    /// drag ([`Self::drag_axis`]). Answers whether it moved.
+    pub fn set_axis_open(&mut self, open: bool) -> bool {
+        self.gutter.set_open(open)
+    }
+
+    /// Measure in `metrics` the width this axis's tags take inside the plot
+    /// while its gutter is closed.
+    pub fn measure_inside_tags(&mut self, metrics: &AxisMetrics) {
+        self.gutter.measure_inside(metrics);
+    }
+
+    /// Cut a gutter that has shown no price yet for `newest`, the pane's last bar,
+    /// before the frame is laid out; one that has keeps its width.
+    pub fn open_gutter(&mut self, newest: Option<&Bar>) {
+        if let Some(price) = newest.and_then(|bar| bar.close.to_f64()) {
+            self.gutter.open(price, self.decimals);
+        }
+    }
+
+    /// Take the width this axis's gutter is drawn at, for the tags in it.
+    pub fn set_gutter_width(&mut self, width: f32) {
+        self.gutter.draw_at(width);
+    }
+
+    /// The pane's "Show trades" choice.
+    #[must_use]
+    pub fn trades(&self) -> TradeDisplay {
+        self.trades
+    }
+
+    pub fn trades_mut(&mut self) -> &mut TradeDisplay {
+        &mut self.trades
     }
 
     /// Whether an expanding gutter drag past the threshold flips the chart.
@@ -142,19 +363,23 @@ impl PriceView {
         auto.map(|(lo, hi)| fitted.unwrap_or(hi - lo))
     }
 
-    /// The `(lo, hi)` range to display: the manual range if set, else `auto`.
+    /// The `(lo, hi)` range to display: the manual range if set, else the
+    /// auto-fit held since the trader last moved the view, else `auto`.
     #[must_use]
     pub fn resolve(&self, auto: (f64, f64)) -> (f64, f64) {
-        self.manual.unwrap_or(auto)
+        (self.manual.or(self.fit.map(|fit| fit.range))).unwrap_or(auto)
     }
 
     /// The frame's price→pixel mapping in one call: the resolved range over
-    /// `[top, bottom]`, carrying this view's orientation — so no caller can
-    /// rebuild the scale and forget the chart is upside down.
+    /// `[top, bottom]`, carrying this view's orientation and decimals — so no
+    /// caller can rebuild the scale and forget either.
     #[must_use]
     pub fn scale(&self, auto: (f64, f64), top: f32, bottom: f32) -> PriceScale {
         let (lo, hi) = self.resolve(auto);
-        PriceScale::from_range(lo, hi, top, bottom).with_inverted(self.inverted)
+        PriceScale::from_range(lo, hi, top, bottom)
+            .with_inverted(self.inverted)
+            .with_decimals(self.decimals)
+            .with_tag_room(self.gutter.tag_room())
     }
 
     /// Return to auto-fitting the visible bars. Framing only: orientation is a
@@ -162,6 +387,8 @@ impl PriceView {
     /// chart over would make the panic gesture mean two things at once.
     pub fn reset(&mut self) {
         self.manual = None;
+        self.fit = None;
+        self.follow.forget();
     }
 
     /// Forget everything measured against the bars on screen (the manual
@@ -169,8 +396,9 @@ impl PriceView {
     /// and "Flip on drag" are the trader's standing choices about the view,
     /// not about these bars, so they stay.
     pub fn forget_framing(&mut self) {
-        self.manual = None;
+        self.reset();
         self.flip_parked = false;
+        self.gutter.rebuild();
     }
 
     /// Execute one axis or pane-body scale gesture resolved by `pane_axis`.
@@ -199,6 +427,7 @@ impl PriceView {
         }
         let (lo, hi) = self.resolve(auto);
         self.manual = Some((lo + delta, hi + delta));
+        self.follow.framed(true);
     }
 
     /// Pan by a screen drag instead of a price delta: positive `delta_px`
@@ -219,6 +448,18 @@ impl PriceView {
         }
     }
 
+    /// The canvas drag's vertical part: [`Self::pan_pixels`], a price framing
+    /// only when the drag set off up or down (`price`). A time pan's wobble
+    /// moves the frame but never stops it following the last price.
+    pub fn pan_drag(&mut self, delta_px: f64, height: f64, auto: (f64, f64), price: bool) {
+        let before = self.follow;
+        self.pan_pixels(delta_px, height, auto);
+        if !price && self.follow != before {
+            self.follow = before;
+            self.follow.framed(false);
+        }
+    }
+
     /// Zoom the price span by `factor` around its centre: `> 1` expands the span
     /// (smaller candles), `< 1` compresses it (bigger candles).
     pub fn zoom(&mut self, factor: f64, auto: (f64, f64)) {
@@ -229,6 +470,8 @@ impl PriceView {
         let center = f64::midpoint(lo, hi);
         let half = ((hi - lo) / 2.0 * factor).max(1e-9);
         self.manual = Some((center - half, center + half));
+        // A span, not a place: it never sends a followed price off screen.
+        self.follow.framed(self.follow.is_away());
     }
 
     /// [`Self::zoom`] for the gutter drag: expanding to [`FLIP_SPAN_FACTOR`]

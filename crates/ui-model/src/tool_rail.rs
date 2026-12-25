@@ -3,7 +3,7 @@ pub use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_chart_interaction::tool_rail::{BandWindow, RailControl, RailControlKind, RailStage};
 pub use quantick_drawings::arming::Tool;
 use quantick_drawings::{DRAWING_TOOLS, DrawingTool, ToolFamily, ToolShortcut};
-use quantick_stores::ui_state::SavedRailDock;
+use quantick_workspace::arrangement_document::SavedRailDock;
 use std::collections::BTreeMap;
 
 #[path = "tool_rail/favorites_popup.rs"]
@@ -471,7 +471,7 @@ impl crate::Model for Model {
 }
 
 /// The rail owns its magnet: `annotate.magnet.set` confirms the switch here.
-impl quantick_control_handlers::drawing_magnet::RailMagnetPort for State {
+impl quantick_control_wire::drawing_magnet::RailMagnetPort for State {
     fn switch_rail_magnet(&mut self, on: bool) -> bool {
         let moved = self.magnet != on;
         <Model as crate::Model>::update(self, Intent::ConfirmMagnet(on));

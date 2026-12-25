@@ -48,9 +48,9 @@ impl super::View<Model> for View {
             return;
         }
         let typing = ctx.memory(|memory| memory.has_focus(query_id));
-        let (escape, enter, down, up) = ctx.input(|input| {
+        let escape = crate::popup::take_escape(ctx, egui::Id::unique(id));
+        let (enter, down, up) = ctx.input(|input| {
             (
-                input.key_pressed(egui::Key::Escape),
                 typing && input.key_pressed(egui::Key::Enter),
                 typing && input.key_pressed(egui::Key::ArrowDown),
                 typing && input.key_pressed(egui::Key::ArrowUp),
@@ -93,7 +93,7 @@ impl super::View<Model> for View {
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
-        crate::hooks::captured::var("QUANTICK_BAR_SWITCH")
+        quantick_feed::hooks::captured::var("QUANTICK_BAR_SWITCH")
             .filter(|query| !query.is_empty())
             .map(|query| Intent::Open {
                 tab: env.active_tab,
@@ -175,12 +175,16 @@ fn switch_body(
     clicked
 }
 
+/// The chosen rule, sent as the trader's `layout.pane.set_bar_spec` call.
 pub(crate) fn effects(request: Option<BarSwitchRequest>) -> SurfaceResponse {
-    SurfaceResponse::effect_if(request.is_some(), super::HostEffect::BarSwitch(request))
+    let model_effects = request.map(|request| super::HostEffect::Hand(request.call()));
+    SurfaceResponse {
+        model_effects: model_effects.into_iter().collect(),
+    }
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_BAR_SWITCH"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_BAR_SWITCH"];
 
 #[cfg(test)]
 #[path = "tests/bar_switch.rs"]

@@ -84,11 +84,6 @@ pub fn describe(prims: &[ScenePrim]) -> Vec<String> {
                 ink(*fill),
                 stroke(line)
             ),
-            ScenePrim::OutlinedRect([l, t, r, b], radius, fill, line) => format!(
-                "outlined {l},{t} {r},{b} r{radius} {} {}",
-                ink(*fill),
-                stroke(line)
-            ),
             ScenePrim::Ring(centre, radius, line) => {
                 format!("ring {} r{radius} {}", point(*centre), stroke(line))
             }

@@ -3,7 +3,7 @@
 //! and journals who asked. What a call states and what the desk answers are
 //! `quantick_session::paper`'s tests (`paper_wire_tests.rs`, `paper_gate_tests.rs`).
 
-use quantick_control::wire::ActorKind;
+use quantick_control::envelope::ActorKind;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::TRADE_EFFECT_ID;
 use quantick_sources::sync::{Desync, LinkState, SyncLimits, SyncReading};
@@ -63,10 +63,10 @@ fn every_trade_call_docks_decodes_refuses_and_journals_through_one_adapter() {
         place.input.validate(&priced).is_err(),
         "a price is a decimal string"
     );
-    let no_quantity = json!({ "side": "buy", "kind": "limit" });
+    let by_ticket = json!({ "side": "buy", "kind": "market" });
     assert!(
-        place.input.validate(&no_quantity).is_err(),
-        "quantity is required"
+        place.input.validate(&by_ticket).is_ok(),
+        "the ticket sizes a bare market order"
     );
 
     let trader = FakeWindow::trader();
@@ -269,16 +269,6 @@ fn agents_refusal(id: &str, start: serde_json::Value, edit: &serde_json::Value) 
 }
 
 #[test]
-fn an_agent_may_not_take_the_risk_lock_down() {
-    let start = json!({ "basis": "amount", "amount": "50", "lock": true });
-    let edit = json!({ "basis": "amount", "lock": false });
-    assert_eq!(
-        agents_refusal(SET_RISK_CAPABILITY_ID, start, &edit),
-        "an agent may not take the risk lock down - only the trader can"
-    );
-}
-
-#[test]
 fn an_agent_may_not_raise_the_amount_in_force() {
     let start = json!({ "basis": "amount", "amount": "50" });
     let edit = json!({ "basis": "amount", "amount": "60" });
@@ -337,6 +327,33 @@ fn an_agents_lower_point_value_is_denied_and_the_traders_goes() {
     );
 }
 
+/// In refuse mode, a named order on an instrument trading in another
+/// currency than the fixed amount's is refused with the lock's sentence.
+#[test]
+fn the_lock_refuses_a_named_order_against_an_amount_in_another_currency() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    register(&mut registry).unwrap();
+    let action = |id| registry.lookup(id, CAPABILITY_VERSION).unwrap();
+    let mut access = FakeAccess::with_budget(0);
+    let mut window = desk_window();
+    let trader = FakeWindow::trader();
+    let mut call = |id, input: serde_json::Value| {
+        (action(id).handler)(&mut window, &mut access, &trader, &input)
+    };
+    let usd = json!({ "point_value": "50", "size_step": "1", "currency": "USD" });
+    call(SET_INSTRUMENT_MONEY_CAPABILITY_ID, usd).expect("declared");
+    let brl = json!({ "basis": "amount", "amount": "100", "capital": "1", "currency": "BRL" });
+    call(SET_RISK_CAPABILITY_ID, brl).expect("stamped BRL");
+    let order = json!({ "side": "buy", "kind": "market", "quantity": "1", "stop_loss": "99" });
+    let refused = call(PLACE_CAPABILITY_ID, order.clone()).expect_err("refused");
+    assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST);
+    assert_eq!(
+        refused.message,
+        "risk budget is 100 BRL; this instrument trades in USD - nothing here converts \
+         between currencies. Set a risk in USD, or set the trading lock to warn."
+    );
+}
+
 /// Whose order opened a position rides into the round trip it closes, and
 /// the paper snapshot reads it back: an agent's entry closed by the trader
 /// is the agent's, the trader's entry closed by an agent the trader's (no
@@ -352,10 +369,10 @@ fn a_closed_trade_reads_back_whose_order_opened_it() {
     let mut round_trip = |opener, closer, id: u64| {
         let place = action(PLACE_CAPABILITY_ID);
         (place.handler)(&mut window, &mut access, opener, &market).expect("placed");
-        window.desk.account.on_trade(&print(id, 100));
+        window.desk.account_mut().on_trade(&print(id, 100));
         let flatten = action(FLATTEN_CAPABILITY_ID);
         (flatten.handler)(&mut window, &mut access, closer, &json!({})).expect("flattened");
-        window.desk.account.on_trade(&print(id + 1, 101));
+        window.desk.account_mut().on_trade(&print(id + 1, 101));
     };
     let (trader, agent) = (FakeWindow::trader(), FakeWindow::assistant());
     round_trip(&agent, &trader, 1);
@@ -369,9 +386,9 @@ fn a_closed_trade_reads_back_whose_order_opened_it() {
         0,
         1,
     );
-    let trades = window.desk.account.session_trades().iter();
+    let trades = window.desk.account().session_trades().iter();
     let origins: Vec<_> = (trades.chain([&unstamped]))
-        .map(crate::wire::session::closed_trade_origin)
+        .map(quantick_control_wire::session::closed_trade_origin)
         .map(|origin| origin.map(|origin| serde_json::to_value(origin).expect("encodes")))
         .collect();
     assert_eq!(

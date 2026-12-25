@@ -31,7 +31,7 @@ fn drawn(app: &mut QuantickApp, ctx: &egui::Context, id: &str) -> egui::Rect {
 }
 
 fn call(app: &mut QuantickApp, id: &str, input: serde_json::Value) -> serde_json::Value {
-    let human = crate::control::ActionOrigin::Human;
+    let human = quantick_control_wire::local_invoke::ActionOrigin::Human;
     app.control_action(id, 1, human, input).expect(id)
 }
 
@@ -432,19 +432,5 @@ fn expanded_colour_scroll_reaches_both_footer_actions() {
 }
 
 fn scroll_dialog(app: &mut QuantickApp, ctx: &egui::Context, size: egui::Vec2, anchor: egui::Pos2) {
-    run_sized_frame(
-        app,
-        ctx,
-        size,
-        vec![
-            egui::Event::PointerMoved(anchor),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -160.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
-    );
+    run_sized_frame(app, ctx, size, wheel_at(anchor, -160.0));
 }

@@ -1,6 +1,5 @@
 //! The footprint layer's contrast budget, graded against the default theme.
 use super::bar::{CLUSTER_TOTAL_SILHOUETTE_ALPHA, IMBALANCE_CELL_ALPHA};
-use quantick_appearance::color::RgbaExt as _;
 use quantick_appearance::contrast::{contrast_ratio, over, side_ink};
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme, Token};
 use quantick_engine::Side;

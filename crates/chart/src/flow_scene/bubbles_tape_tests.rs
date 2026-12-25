@@ -3,8 +3,8 @@
 
 use super::bubble::bubble_radius;
 use super::bubble_support::{
-    cheap_dots, circles, mark, projection, radii, rect, rect_at, shapes, sizing, style_for,
-    tape_config,
+    cheap_dots, circles, mark, native_config, projection, radii, rect, rect_at, shapes, sizing,
+    style_for, tape_config,
 };
 use super::context::RenderContext;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -18,7 +18,7 @@ use quantick_orderflow::projection::{
 };
 use quantick_orderflow::{
     AggressionPrimitive, BubbleDisplayScale, BubbleRenderMode, BubbleSizeReference, DotSizing,
-    HeatmapConfig, LiveEdge, PriceWindow, ViewportBubbleScale,
+    LiveEdge, PriceWindow, ViewportBubbleScale,
 };
 use rust_decimal::Decimal;
 use std::cell::RefCell;
@@ -65,7 +65,6 @@ fn stable_native_style(spheres: bool) -> OrderflowRenderStyle {
     style.live_lane.stable_size = true;
     style.bubbles.max_radius = 15.0;
     style.bubbles.outline_width = 0.0;
-    style.bubbles.show_impact_ring = false;
     style.bubbles.size_reference = BubbleSizeReference::Fixed;
     style.bubbles.size_reference_quantity = 8.0;
     if spheres {
@@ -75,12 +74,7 @@ fn stable_native_style(spheres: bool) -> OrderflowRenderStyle {
     style
 }
 
-const EDGE_6S: LiveEdge = LiveEdge {
-    now_ms: 6_000,
-    window_ms: 6_000,
-    reference_ms: 6_000,
-    on_newest_bar: true,
-};
+const EDGE_6S: LiveEdge = LiveEdge::new(6_000, 6_000);
 
 /// A timed native-tape print: `quantity` at `(x, y)` on `live`'s pane, sold
 /// when `sell`.
@@ -677,16 +671,6 @@ fn short_tape_axes_keep_extreme_forming_discs_whole_without_moving_their_price()
 }
 
 /// A native-tape config with the lit lane on and depth averaging as given.
-fn native_config(depth_time_averaging: bool) -> HeatmapConfig {
-    let mut config = tape_config(false);
-    config.live_lane.native_tape = true;
-    config.live_lane.depth_time_averaging = depth_time_averaging;
-    config.show_aggressions = true;
-    config.live_lane.enabled = true;
-    config.live_lane.show_aggressions = true;
-    config
-}
-
 /// Without depth time-averaging a native tape keeps the legacy display: its
 /// book, reduction fronts and picking stay on the linear lane the approved
 /// WIN tape paints, while its dots keep their own inset.
@@ -792,4 +776,57 @@ fn the_context_hands_the_layout_its_native_tape_geometry() {
     assert!(expected.is_some(), "an averaged native tape");
     let context = RenderContext::new(&frame, layout, &style);
     assert_eq!(context.layout.tape_geometry, expected);
+}
+
+/// The depth pass carves the eaten wall around each bubble as it is painted:
+/// every cut is centred on its painted disc, at its painted radius, on the
+/// tape and on the candles alike; a print that ate liquidity but has no dot
+/// on screen cuts nothing, and a print that ate none cuts nothing either.
+#[test]
+fn each_cut_follows_its_painted_dot_and_no_dot_cuts_nothing() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(1000.0, 400.0), &viewport, 3, 0, 4, 300.0);
+    let style = stable_native_style(false);
+    let mut marks = Vec::new();
+    for (index, quantity) in [1, 4, 8].into_iter().enumerate() {
+        let y = 0.2 + index as f64 * 0.3;
+        for mut print in [
+            timed(index, true, quantity, (0.8, y)),
+            timed(index, false, quantity, (0.3, y)),
+        ] {
+            // The middle level ate nothing.
+            print.matched_fraction = if index == 1 { 0.0 } else { 0.5 };
+            marks.push(print);
+        }
+    }
+    // Ate liquidity, but traded below the candle axis: no dot, no cut.
+    let mut below = timed(3, false, 8, (0.3, 1.4));
+    below.matched_fraction = 1.0;
+    marks.push(below);
+    let frame = projection(marks);
+    let memory = RefCell::new(TapeDotMemory::default());
+    let context = RenderContext::new(&frame, layout, &style)
+        .with_tape_price_range((0.0, 100.0))
+        .with_tape_time(EDGE_6S, 100)
+        .with_tape_memory(&memory, None);
+    let painted = super::bubbles::painted_bubbles(&context);
+    let discs = circles(&shapes(&context.with_painted(Some(&painted))));
+    assert_eq!(discs.len(), 6, "a dot per level on each pane: {discs:?}");
+    assert_eq!(
+        painted.cuts.len(),
+        4,
+        "the two outer levels of each pane ate liquidity: {:?}",
+        painted.cuts
+    );
+    let lane = layout.lane_rect();
+    let on_tape = painted.cuts.iter().filter(|cut| cut.pane == lane).count();
+    assert_eq!(on_tape, 2, "the tape's dots cut on the tape");
+    for cut in &painted.cuts {
+        assert!(
+            discs
+                .iter()
+                .any(|&(center, radius)| center == cut.center && radius == cut.radius),
+            "{cut:?} is centred on no painted disc of its size: {discs:?}"
+        );
+    }
 }

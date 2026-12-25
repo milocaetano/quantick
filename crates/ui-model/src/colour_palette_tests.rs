@@ -39,7 +39,7 @@ fn mock(last_custom: bool) -> WorkspaceBook {
 
 /// The menu's header pieces on tab 1, which is on `Default`.
 fn header(book: &WorkspaceBook, dark: bool) -> Vec<Piece> {
-    use quantick_control_handlers::workspace_book::cell_menu::cell_menu;
+    use crate::cell_menu::cell_menu;
     use quantick_workspace::canvas::{PaneKind, PaneTree};
     let live = PaneTree::pane(0, PaneKind::Flow);
     let menu = cell_menu(book, 1, "Ctrl+S", &live, dark, |tab| format!("T{tab}"));

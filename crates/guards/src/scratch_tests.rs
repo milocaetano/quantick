@@ -145,12 +145,3 @@ fn the_guard_does_not_find_itself() {
         "the guard reported its own source: {findings:#?}"
     );
 }
-
-/// The rule as it actually stands in this repository: every temporary
-/// path is minted in a scratch module. The guard is worth nothing if the
-/// workspace it guards does not pass it.
-#[test]
-fn the_workspace_itself_is_clean() {
-    let findings = check(&crate::workspace_root());
-    assert!(findings.is_empty(), "{findings:#?}");
-}

@@ -1,9 +1,10 @@
 //! One addressed indicator editor. The host retains descriptor, preset and worker authority.
 use crate::indicator_layout::IndicatorEdit;
 use quantick_chart::indicator_registry::{TabSlot, remap_side};
-use quantick_chart::indicator_session::IndicatorCommand;
+use quantick_chart::indicator_session::{IndicatorCommand, SlotId};
 use quantick_chart::indicator_views::IndicatorView;
-use quantick_indicators::{InputSpec, InputValue};
+use quantick_chart_interaction::pane::PaneSide;
+use quantick_indicators::{InputSpec, InputValue, bind_by_position, carry_by_name};
 
 #[path = "indicator_settings/preset.rs"]
 mod preset;
@@ -40,10 +41,21 @@ pub struct SettingsDialog {
     pub tab: SettingsTab,
     pub draft: Vec<InputValue>,
     pub committed: Vec<InputValue>,
+    /// The inputs `draft` and `committed` hold a value for, one each.
+    pub declared: Vec<InputSpec>,
+    /// What the target's chart ran when last read, a preview included.
+    pub running: Vec<InputValue>,
     pub previewed: bool,
     pub settled: bool,
     pub preset_label: Option<String>,
     pub preset_name_draft: String,
+}
+
+impl SettingsDialog {
+    /// Whether `view` still runs what it did when last read.
+    fn follows(&self, view: &IndicatorView) -> bool {
+        self.declared == view.descriptor.inputs && self.running == view.input_values
+    }
 }
 
 #[derive(Debug, Default)]
@@ -62,6 +74,45 @@ impl State {
 
     pub fn previewed(&self) -> bool {
         self.dialog().is_some_and(|dialog| dialog.previewed)
+    }
+
+    /// The draft and the applied value of input `index`; `None` for one the
+    /// dialog holds no value for.
+    pub fn values_at(&self, index: usize) -> Option<(&InputValue, &InputValue)> {
+        let dialog = self.dialog()?;
+        dialog.draft.get(index).zip(dialog.committed.get(index))
+    }
+
+    /// What a frame tells the dialog of the `view` the host resolved at `at`:
+    /// whether its target still stands, and what its chart runs when that
+    /// changed. `by_name` is how that chart's reload binds its inputs.
+    #[must_use]
+    pub fn observe(
+        &self,
+        at: Option<TabSlot>,
+        view: Option<&IndicatorView>,
+        by_name: bool,
+    ) -> [Option<Intent>; 2] {
+        let target = Intent::ObserveTarget {
+            valid: at == self.target() && view.is_some(),
+            label: view.map_or_else(String::new, |view| view.label().to_owned()),
+            has_style: view.is_some_and(|view| !view.descriptor.plots.is_empty()),
+        };
+        let changed = (self.dialog().zip(view)).filter(|(dialog, view)| !dialog.follows(view));
+        let running = changed.map(|(_, view)| Intent::Running {
+            declared: view.descriptor.inputs.clone(),
+            values: view.input_values.clone(),
+            by_name,
+        });
+        [Some(target), running]
+    }
+
+    /// The slot whose unapplied draft the pane `side` of tab `tab` is showing,
+    /// which its legend marks; `None` when nothing is previewed there.
+    pub fn previewed_slot(&self, tab: u64, side: PaneSide) -> Option<SlotId> {
+        self.dialog()
+            .filter(|dialog| dialog.previewed && dialog.target.tab == tab && dialog.target.side == side)
+            .map(|dialog| dialog.target.slot)
     }
 }
 
@@ -87,7 +138,16 @@ pub enum Intent {
     Open {
         target: TabSlot,
         title: String,
+        declared: Vec<InputSpec>,
         values: Vec<InputValue>,
+    },
+    /// The target's chart now runs `values` under the inputs `declared`.
+    /// `by_name` is how the chart bound them to a new declaration, else by
+    /// position.
+    Running {
+        declared: Vec<InputSpec>,
+        values: Vec<InputValue>,
+        by_name: bool,
     },
     ObserveTarget {
         valid: bool,
@@ -138,6 +198,7 @@ impl Intent {
         Self::Open {
             target,
             title: view.label().to_owned(),
+            declared: view.descriptor.inputs.clone(),
             values: view.input_values.clone(),
         }
     }
@@ -162,19 +223,11 @@ impl Change {
         }
     }
 
-    /// The slot whose worker hears it: only inputs reach the worker.
-    #[must_use]
-    pub fn worker_target(&self) -> Option<TabSlot> {
-        match self {
-            Self::Inputs { target, .. } => Some(*target),
-            Self::Style(_) => None,
-        }
-    }
-
     /// Split the change into the persisted edit and the worker command: only
     /// a committed input change persists, a preview stays with the worker.
+    /// `declared` is what the slot's view declares, which the values are under.
     #[must_use]
-    pub fn route(self) -> (Option<IndicatorEdit>, Option<IndicatorCommand>) {
+    pub fn route(self, declared: &[InputSpec]) -> (Option<IndicatorEdit>, Option<IndicatorCommand>) {
         match self {
             Self::Style(target) => (Some(IndicatorEdit::Style(target)), None),
             Self::Inputs {
@@ -186,6 +239,7 @@ impl Change {
                 Some(IndicatorCommand::SetInputs {
                     slot: target.slot,
                     values,
+                    declared: declared.to_vec(),
                 }),
             ),
         }
@@ -226,6 +280,7 @@ impl crate::Model for Model {
             Intent::Open {
                 target,
                 title,
+                declared,
                 values,
             } => {
                 state.dialog = Some(SettingsDialog {
@@ -233,12 +288,46 @@ impl crate::Model for Model {
                     title,
                     tab: SettingsTab::Inputs,
                     committed: values.clone(),
+                    running: values.clone(),
                     draft: values,
+                    declared,
                     previewed: false,
                     settled: false,
                     preset_label: None,
                     preset_name_draft: String::new(),
                 });
+            }
+            Intent::Running {
+                declared,
+                values,
+                by_name,
+            } => {
+                let Some(dialog) = &mut state.dialog else {
+                    return Effects::default();
+                };
+                let redeclared = dialog.declared != declared;
+                if redeclared {
+                    let shown = !dialog.previewed && dialog.committed == dialog.running;
+                    let current: Vec<_> = values.iter().cloned().map(Some).collect();
+                    for held in [&mut dialog.draft, &mut dialog.committed] {
+                        *held = if shown {
+                            values.clone()
+                        } else if by_name {
+                            carry_by_name(&dialog.declared, held, &declared, &current)
+                        } else {
+                            let cells: Vec<_> = held.drain(..).map(Some).collect();
+                            bind_by_position(&declared, &cells).values
+                        };
+                    }
+                    dialog.declared = declared;
+                }
+                // A reloaded chart runs the applied values: preview the draft
+                // again.
+                let reverted = values == dialog.committed && values != dialog.draft;
+                dialog.running = values;
+                if dialog.previewed && (redeclared || reverted) {
+                    return finish(state, SettingsOutcome::Preview);
+                }
             }
             Intent::ObserveTarget {
                 valid,
@@ -390,6 +479,20 @@ fn finish(state: &mut State, outcome: SettingsOutcome) -> Effects {
         }
     }
     effects
+}
+
+/// The dialog's closing button and its hover. While a preview is pending the
+/// same button destroys work, and its name must say so (trader-ux review).
+#[must_use]
+pub fn close_words(previewed: bool) -> (&'static str, &'static str) {
+    if previewed {
+        (
+            "Discard",
+            "close and revert the chart to the applied values",
+        )
+    } else {
+        ("Close", "close without applying the current edits")
+    }
 }
 
 pub fn split_section(title: &str) -> (&str, &str) {

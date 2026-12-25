@@ -4,9 +4,9 @@
 use quantick_control_handlers::OpenTabs;
 
 use crate::app::control_host::{ControlPort, WorkspaceRuntime};
-use crate::config::AppConfig;
 use crate::shell::Tab;
 use crate::toolrail::ToolRailExt as _;
+use quantick_stores::config::AppConfig;
 
 impl OpenTabs for dyn ControlPort {
     type Tab = Tab;

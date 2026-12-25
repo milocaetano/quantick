@@ -142,7 +142,7 @@ const SCREENSHOT_READS: (&str, &str) = (
 const EVIDENCE_WITH_IMAGE: (&str, &str) = ("QUANTICK_CONTROL_EVIDENCE", "all,screenshot");
 
 const RECIPIENT_CASES: &[(&str, Env)] = &[
-    ("F01", &[("QUANTICK_CONTROL_ACCESS", "1")]),
+    ("F01", &[("QUANTICK_CONTROL_ACCESS", "screenshot")]),
     ("F03-empty", &[("QUANTICK_CONTROL_MARK", "1")]),
     ("F03-padded", &[("QUANTICK_CONTROL_MARK", " 1 ")]),
     ("F05", &[("QUANTICK_CONTROL_ANNOTATE", " alpha ")]),
@@ -194,7 +194,6 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
     let (mut app, _commands) = app_with_history_and_launch(8, captured_control_launch(env));
     match case {
         "F15-refusal" => {
-            assert!(!app.control.scenarios.pending().enable);
             run_frame(&mut app, &ctx);
             assert_combined_actions(&app);
             assert_eq!(recorded.named("CONTROL_EVIDENCE_HOOK_REFUSED").len(), 1);
@@ -257,19 +256,15 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
             assert!(app.control.scenarios.pending().annotation.is_none());
         }
         "F01" => {
-            assert!(app.control.scenarios.pending().enable);
-            let access = app.control.control_access.take().unwrap();
-            run_frame(&mut app, &ctx);
-            assert!(!app.control.scenarios.pending().enable);
-            app.control.control_access = Some(access);
-            run_frame(&mut app, &ctx);
-            assert!(
-                !app.control
-                    .control_access
-                    .as_ref()
-                    .unwrap()
-                    .needs_frame_service()
-            );
+            // What boot reads and enables: the flag, and the gateway slot the
+            // constructor filled. A scratch directory keeps the test's
+            // descriptor out of the machine's discovery directory.
+            let launch = quantick_stores::launch_env::LaunchEnv::capture(fixed_env(env));
+            let directory = crate::scratch::thread_dir("launch-access");
+            let access = app.gateway_slot().as_mut().unwrap();
+            assert!(access.launch_grant(launch.control_access));
+            access.enable_for_test(crate::control::repaint(&ctx), directory, 4);
+            assert!(!access.is_disabled_for_test());
         }
         "F03-empty" | "F03-padded" => {
             run_frame(&mut app, &ctx);

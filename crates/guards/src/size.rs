@@ -1,146 +1,109 @@
-//! Ratchet guard for the size of the trunk: no file may quietly absorb a crate.
+//! The size of the trunk: no production file passes 1,500 lines.
 //!
-//! Capabilities should dock as a new file plus one registration line. fmt,
-//! clippy and the test suite cannot see a file growing without bound, so the
-//! rule is enforced mechanically, like [`crate::language`] and
-//! [`crate::encoding`].
+//! `CLAUDE.md`'s docking rule asks whether a new capability can dock as a new
+//! file plus one registration line, and recent features answered yes
+//! honestly — `pointer_compass.rs` really is a new file. `app.rs` still grew
+//! from 108 lines to over 36,000 in the five weeks after it was created,
+//! monotonically, never once shrinking. The review measures the leaf and
+//! never the trunk: nothing asks *where the registration lines accumulate*.
+//! They accumulate in `QuantickApp` and in its constructor, because a
+//! capability with no port is docked by hand — a field, an init, a draw call,
+//! a hotkey — and every one of those four edits lands in the same file.
 //!
-//! # What is measured
+//! Nothing else in the repo can see that. fmt, clippy, build and the whole
+//! suite stay green while one file absorbs a crate, exactly as they stay
+//! green through a Portuguese comment ([`crate::language`]) or a codepage
+//! round-trip ([`crate::encoding`]). So the rule is enforced the same way
+//! those are: mechanically, because a rule that lives only in a skill's
+//! judgement drifts. `CLAUDE.md` already says as much about worktrees —
+//! "enforced by hooks, not by memory".
 //!
-//! Production lines only: everything outside `#[cfg(test)]` items. Test code
-//! may grow freely, and files under `tests/` are not tracked, so the guard
-//! never teaches an author to write fewer tests.
+//! # What is measured, and what is deliberately not
 //!
-//! # Both directions
+//! **Production lines only** — everything before a file's test module. Two
+//! thirds of `app.rs` is `#[cfg(test)]`, and the review asks for exactly
+//! that. A guard counting total lines would fire on a well-tested change and
+//! teach the author to write fewer tests, which is worse than the disease.
+//! Test code may grow without limit, and files under `tests/` are not tracked
+//! at all, for the same reason.
 //!
-//! A tracked file may not grow past its recorded ceiling, and may not sit more
-//! than [`SLACK`] below it: unclaimed headroom is refilled silently. A file
-//! that shrank has its entry tightened in the same commit, and [`tighten`]
-//! computes the number.
+//! Keeping unit tests beside the code is the Rust convention, not an accident
+//! of this repo: a child module sees its parent's private items, so a test in
+//! the same file reaches a private function without widening its visibility,
+//! and `#[cfg(test)]` compiles the whole module out of the shipped binary.
+//! The convention assumes files stay navigable, which is the assumption this
+//! guard restores. When a surface moves out to its own module, its tests move
+//! with it — one extraction, both halves.
 //!
-//! # Raising a ceiling must be signed
+//! # A ban, not a ratchet
 //!
-//! The guard forbids invisible growth, not growth. Either move the code into
-//! its own module behind a port (`new-extension`), or raise the number in
-//! `size-baseline.txt` with a comment saying why, so a reviewer sees it.
-//!
-//! # The total is capped
-//!
-//! [`BUDGET_DIRECTIVE`](crate::ratchet::BUDGET_DIRECTIVE) caps the sum of every
-//! recorded ceiling, so a raise must be paid for by lowering another entry;
-//! raising the budget line itself is the deliberate escape hatch. Three
-//! properties keep it from becoming a bypass, each tested. [`tighten`] follows
-//! ceilings down and never up. A missing directive is a finding naming the
-//! uncapped total. A stale entry keeps spending its ceiling, so a deleted file
-//! cannot finance a raise.
+//! It began as a ratchet: one signed ceiling per large file and a `!budget`
+//! capping their sum, so a raise had to be paid for by an extraction. Campaign
+//! #367 drained every entry and the budget to zero, and a zero budget with no
+//! entry is a ban that still advertised a raise path. So the raise path went:
+//! no production file passes [`THRESHOLD`], and the only fix is the one the
+//! failure asks for, a module behind a port.
 
 use std::fs;
 use std::path::Path;
 
 use crate::Finding;
-use crate::error::GuardError;
-use crate::ratchet::{self, Baseline, Policy};
+use crate::lex;
+use crate::ratchet;
+use crate::walk::{self, Links, Missed};
 
-/// Production lines above which a file must carry a baseline entry.
+/// Production lines a file may hold. Above it a file is absorbing a crate,
+/// and no baseline signs an exception.
 pub const THRESHOLD: usize = 1_500;
 
-/// How far below its ceiling a tracked file may sit before the entry must be
-/// tightened.
-pub const SLACK: usize = 200;
+/// What the guard asks for when a file passes [`THRESHOLD`].
+pub const REMEDY: &str = "A production file passed 1,500 lines: a capability docked by editing the \
+                          trunk instead of by adding a module. Give the capability its own file \
+                          and a port to dock into, as the new-extension skill describes, so the \
+                          edit here is a registration line rather than a body. There is no \
+                          exception list to add the file to.";
 
-/// The recorded ceilings, as a workspace-relative path.
-pub const BASELINE_FILE: &str = "crates/guards/size-baseline.txt";
+/// What the guard asks for when the tree could not be scanned whole.
+pub const UNMEASURED_REMEDY: &str = "A path under crates/ could not be listed or read, so file \
+                                     sizes were not checked there. Fix the path the finding names. \
+                                     Until then the guard is not reporting a clean tree; it is \
+                                     reporting that it could not look.";
 
-/// How far below the budget the recorded total may sit before the budget
-/// itself has to come down. Wider than [`SLACK`] because ordinary tightening
-/// moves the total constantly.
-///
-/// This does not bound all hidden headroom: [`Baseline::recorded`] sums
-/// *ceilings*, so each tracked file may also sit up to [`SLACK`] under its own
-/// entry. Summing measured counts instead would make a branch go over for
-/// touching a file it never grew.
-pub const BUDGET_SLACK: usize = 500;
-
-/// What the guard asks for when the recorded total is over budget.
-pub const BUDGET_REMEDY: &str = "The debt budget is the sum of every recorded ceiling — the one \
-                                 number that says whether this repository's largest files are \
-                                 getting better or worse. Individually signed raises cannot \
-                                 answer that: eighteen entries each raised `for this branch` read \
-                                 as eighteen reasonable decisions and one lost repository. So \
-                                 growth is pay-as-you-go. A branch needing a ceiling raised moves \
-                                 comparable code out of some debt file in the same change, and \
-                                 the total does not move; extract, and both numbers fall on their \
-                                 own. Raising the budget line itself stays available and is the \
-                                 escape hatch on purpose — it is one number, in one place, that a \
-                                 reviewer watches move, which a +115 buried among eighteen \
-                                 entries never was.";
-
-/// What the guard asks for beyond the list of violations.
-pub const REMEDY: &str = "A file over its ceiling means a capability docked by editing the trunk \
-                          instead of by adding a module. The fix asked for is the one in the \
-                          new-extension skill: give the capability its own file and a port to \
-                          dock into, so the edit here is a registration line rather than a body. \
-                          An exception on purpose is still allowed — write a new file in \
-                          crates/guards/size-baseline.d/ named for the branch, `<path> +N` and \
-                          `!budget +N` with a comment saying why, so a \
-                          reviewer argues with a visible decision instead of missing an \
-                          invisible one. A \
-                          file that shrank needs no argument at all: `cargo run -p \
-                          quantick-guards -- --tighten` writes the new number.";
-
-/// What the guard asks for when the recorded total has fallen below its budget:
-/// one command, not [`BUDGET_REMEDY`], which would ask for payment on a raise never made.
-pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceilings now total less than the budget caps \
-                                       them at, which means code left a debt file and the cap has \
-                                       not caught up. Nothing has to be argued: `cargo run -p \
-                                       quantick-guards -- --tighten` writes the new total, and \
-                                       only ever downward.";
-
-/// What the guard asks for when the baseline cannot be read as data: a syntax
-/// finding, so neither of the other remedies applies.
-pub const BASELINE_REMEDY: &str = "The baseline could not be read as data, so no ceiling was \
-                                   checked at all — this is a syntax finding, not a size one. \
-                                   Every line in crates/guards/size-baseline.txt is blank, a `#` \
-                                   comment, the one `!budget <count>` directive, or a `<path> \
-                                   <count>` pair. Fix the line the finding names and the guard \
-                                   resumes. Until then it is not reporting a clean repository, it \
-                                   is reporting that it could not look.";
-
-/// This guard's numbers and wordings, handed to the shared ratchet mechanism.
-pub const POLICY: Policy = Policy {
-    baseline_file: BASELINE_FILE,
-    threshold: THRESHOLD,
-    slack: SLACK,
-    budget_slack: BUDGET_SLACK,
-    // Zero: this budget sums signed permissions, and a raise is an act.
-    budget_headroom: 0,
-    unit: "production lines",
-    remedy: REMEDY,
-    budget_remedy: BUDGET_REMEDY,
-    budget_slack_remedy: BUDGET_SLACK_REMEDY,
-    baseline_remedy: BASELINE_REMEDY,
-};
-
-/// The recorded ceilings and the budget, from [`BASELINE_FILE`].
-fn baseline(root: &Path) -> Result<Baseline, GuardError> {
-    POLICY.baseline(root)
+/// The one verdict, shared by the scan and the edit-time hook.
+fn verdict(path: &str, lines: usize) -> Option<Finding> {
+    Finding::over_cap(path, lines, THRESHOLD, "production lines", REMEDY)
 }
 
-/// Lines of a source file that ship in the binary: every line outside a
-/// top-level `#[cfg(test)]` item.
+/// Lines of a source file that ship in the binary: every line that is not part
+/// of a top-level `#[cfg(test)]` item.
 ///
-/// A `#[cfg(test)] use`/`const`/`fn` above the test module is skipped and
-/// counting continues, so such an item cannot switch the guard off for the rest
-/// of the file. Only column-0 attributes count; an indented one governs
-/// something already inside a counted item.
+/// The obvious implementation — stop counting at the first `#[cfg(test)]` — was
+/// written first and was wrong in a way that mattered: fifteen files in this
+/// repo carry a top-level `#[cfg(test)] use`, `#[cfg(test)] const` or
+/// `#[cfg(test)] fn` *above* their test module, and truncating there scored
+/// `control/gateway.rs` at 72 lines of 4,566 and `drawings/mod.rs` at 221 of
+/// 4,455. The guard was blind on the largest files in the repo, and one
+/// `#[cfg(test)] use` at the top of `app.rs` would have switched it off there
+/// too. So the count skips each such item and keeps going.
+///
+/// Only column-0 attributes are considered. A `#[cfg(test)]` on a field or a
+/// method inside an `impl` is indented and governs something that is already
+/// inside an item being counted.
+///
+/// Test code above the module therefore costs nothing, and production code
+/// below it is counted — which is the direction a ratchet should err in.
 pub fn production_lines(source: &str) -> usize {
     production_source(source).len()
 }
 
-/// The production lines themselves, in file order.
+/// The production lines themselves, in file order — the same law as
+/// [`production_lines`], which is now a count of what this returns.
 ///
-/// One owner of "where does the test code start?" so [`crate::cycle`] does not
-/// see `use crate::` lines a test module writes.
+/// Split out for [`crate::cycle`], which reads `use crate::` statements and
+/// must not see the ones a test module writes to reach a fixture. Two copies
+/// of "where does the test code start?" would drift, and the first symptom
+/// would be a cycle guard that fires on a test import — the false positive
+/// that gets a guard switched off.
 pub fn production_source(source: &str) -> Vec<&str> {
     source
         .lines()
@@ -151,8 +114,13 @@ pub fn production_source(source: &str) -> Vec<&str> {
 
 /// One flag per line of `source`: true where the line ships in the binary.
 ///
-/// For callers that need a line *number* ([`crate::extension_boundary`]), which
-/// a filtered list of lines cannot give.
+/// The law itself, now that two callers need two views of it. This one is for
+/// [`crate::extension_boundary`], which holds a line *number* and must ask
+/// whether that position is production — a question a filtered list of lines
+/// cannot answer, because filtering is exactly what destroys the numbering. Splitting the flags out rather than writing the walk a second
+/// time is the same argument [`production_source`] itself was split out under:
+/// two copies of "where does the test code start?" drift, and the drift is
+/// invisible until a guard fires on the wrong line.
 pub fn production_flags(source: &str) -> Vec<bool> {
     let lines: Vec<&str> = source.lines().collect();
     let mut flags = vec![true; lines.len()];
@@ -162,7 +130,8 @@ pub fn production_flags(source: &str) -> Vec<bool> {
             index += 1;
             continue;
         }
-        // Step over the attribute and any further attributes or doc lines.
+        // Step over the attribute, then any further attributes or doc lines,
+        // to reach the item itself.
         flags[index] = false;
         index += 1;
         while index < lines.len()
@@ -174,7 +143,8 @@ pub fn production_flags(source: &str) -> Vec<bool> {
             index += 1;
         }
         let Some(item) = lines.get(index) else { break };
-        // A `use` or `mod tests;` ends on its own line; anything else closes at column 0.
+        // A `use` or a `mod tests;` ends on its own line; everything else
+        // opens a block that closes on a brace back in column 0.
         if item.ends_with(';') {
             flags[index] = false;
             index += 1;
@@ -196,108 +166,52 @@ pub fn production_flags(source: &str) -> Vec<bool> {
 
 /// Whether a workspace-relative path is one this guard tracks.
 ///
-/// Shared by the walker and [`check_file`] so the edit-time hook and the full
-/// scan agree. `tests/` and `target/` are out of scope, and so are `tests.rs`
-/// and `*_tests.rs`: a test module moved out of its parent must not raise the
-/// ratchet it was meant to relieve.
+/// The single owner of that question, called by the walker below *and* by
+/// [`check_file`], because those are the two surfaces the edit-time hook
+/// trusts to say the same thing. `tests/` is out of scope because test code
+/// is asked for rather than rationed; `target/` because it holds build output
+/// and vendored sources, and asking an author to record a generated file in
+/// the ratchet is how a guard becomes noise. The sibling guards skip
+/// `target/` too — this one did not, until a review pointed at the
+/// divergence.
+///
+/// A `tests.rs` or `*_tests.rs` file is a test module moved out of its parent
+/// (`#[cfg(test)] mod tests;`). Inline, those lines were never counted; moved
+/// to a sibling file they would have been, so moving tests out of a
+/// production file raised the ratchet it was meant to relieve.
+/// [`lex::is_test_file`] is that rule, for every guard.
 pub fn tracked(relative: &str) -> bool {
-    let file = relative.rsplit('/').next().unwrap_or(relative);
     relative.starts_with("crates/")
         && relative.ends_with(".rs")
-        && file != "tests.rs"
-        && !file.ends_with("_tests.rs")
-        && !relative
-            .split('/')
-            .any(|part| part == "tests" || part == "target")
+        && !lex::is_test_file(relative)
+        && !relative.split('/').any(|part| part == "target")
 }
 
 /// What a walk of `crates/` found.
 pub struct Measured {
     /// Production-line counts by workspace-relative path, sorted.
     pub counts: Vec<(String, usize)>,
-    /// Paths that exist and could not be read at all; reported, never skipped.
+    /// Paths that exist and could not be read at all. Reported rather than
+    /// skipped: a file the guard cannot open is not a file it has cleared,
+    /// and silence there is indistinguishable from a clean result.
     pub unreadable: Vec<String>,
-    /// Tracked paths that do not decode as UTF-8. Counted as seen, or the
-    /// stale-entry check would call them deleted and its remedy would drop the
-    /// ceiling. The encoding guard reports the real problem.
+    /// Tracked paths that were read but do not decode as UTF-8: seen, with
+    /// no count. [`measure_under`] reports them as missed, so a ratchet over a
+    /// slice never sums a smaller tree; the encoding guard says what is wrong.
     pub undecodable: Vec<String>,
-    /// Directory prefixes the walk could not list, with a trailing slash. Entries
-    /// under one must not read as stale. Same field as
-    /// [`crate::context::Measured::blind`].
+    /// Directory prefixes the walk could not see whole, with a trailing slash, so
+    /// [`measure_under`] can tell an ancestor that hid its whole prefix.
     pub blind: Vec<String>,
 }
 
-/// Every tracked `.rs` file under `crates`, as workspace-relative forward-slash paths.
-fn scan(dir: &Path, root: &Path, found: &mut Measured) {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        // An unlistable directory is recorded, never read as clean.
-        Err(e) => {
-            let relative = dir
-                .strip_prefix(root)
-                .unwrap_or(dir)
-                .to_string_lossy()
-                .replace('\\', "/");
-            found
-                .unreadable
-                .push(format!("  {relative}/: directory could not be listed: {e}"));
-            found.blind.push(format!("{relative}/"));
-            return;
-        }
-    };
-    for entry in entries {
-        let path = entry.expect("dir entry is readable").path();
-        let relative = path
-            .strip_prefix(root)
-            .expect("scanned path sits under the workspace root")
-            .to_string_lossy()
-            .replace('\\', "/");
-        if path.is_dir() {
-            if matches!(
-                path.file_name().and_then(|n| n.to_str()),
-                Some("tests" | "target")
-            ) {
-                continue;
-            }
-            scan(&path, root, found);
-            continue;
-        }
-        if !tracked(&relative) {
-            continue;
-        }
-        match fs::read(&path) {
-            // Not valid UTF-8 is the encoding guard's finding; skipped here.
-            Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(source) => found.counts.push((relative, production_lines(&source))),
-                Err(_) => found.undecodable.push(relative),
-            },
-            Err(e) => found
-                .unreadable
-                .push(format!("  {relative}: could not be read: {e}")),
-        }
-    }
-}
-
-/// What every tracked path measures today, summed, for [`crate::report`].
+/// Production-line counts for every file under one workspace-relative
+/// prefix, or everything under it the walk could not measure.
 ///
-/// An error rather than a smaller total when the walk missed anything: an
-/// unlistable directory, an unreadable file, or one that does not decode.
-pub fn measured(root: &Path) -> Result<usize, ratchet::Unmeasured> {
-    let found = measure(root);
-    let mut missed = found.unreadable;
-    missed.extend(
-        found
-            .undecodable
-            .iter()
-            .map(|path| format!("  {path}: does not decode as UTF-8")),
-    );
-    ratchet::complete_total(&found.counts, &missed)
-}
-
-/// Production-line counts for every file under one workspace-relative prefix.
-///
-/// An error rather than a smaller list when anything inside the prefix, or an
-/// ancestor hiding it, could not be listed, read or decoded.
+/// The ratchets that ration a slice of the tree — the UI-free code in `ui-egui`,
+/// all of `ui-egui`, the width of every struct — share this rather than each
+/// filtering [`measure`] its own way: an error rather than a smaller list
+/// when anything inside the prefix, or an ancestor hiding it, could not be
+/// listed, read or decoded, because a partial walk is the flattering number.
 pub fn measure_under(
     root: &Path,
     prefix: &str,
@@ -308,19 +222,21 @@ pub fn measure_under(
         });
     }
     let walk = measure(root);
-    // `scan` records an unlistable directory in `unreadable` too, so one inside the prefix is caught here.
+    // `measure` writes an unlistable directory to `unreadable` as well as to
+    // `blind`, so one inside the prefix is caught here, not below.
     let mut missed: Vec<String> = walk
         .unreadable
         .iter()
         .filter(|line| line.trim_start().starts_with(prefix))
         .cloned()
         .collect();
-    // An unlistable ancestor hides the whole prefix; its line names the ancestor.
+    // An ancestor the walk could not list hides the whole prefix; its line in
+    // `unreadable` names the ancestor, which the filter above cannot match.
     missed.extend(
         walk.blind
             .iter()
             .filter(|dir| prefix.starts_with(dir.as_str()) && !dir.starts_with(prefix))
-            .map(|dir| format!("  {dir}: directory could not be listed")),
+            .map(|dir| format!("  {dir}: directory could not be read whole")),
     );
     missed.extend(
         walk.undecodable
@@ -338,71 +254,70 @@ pub fn measure_under(
         .collect())
 }
 
-/// Production-line counts for every scanned file, sorted by path.
+/// Production-line counts for every tracked `.rs` file under `crates`, sorted
+/// by path.
 pub fn measure(root: &Path) -> Measured {
+    let listing = walk::files(
+        root,
+        "crates",
+        Links::Follow,
+        &walk::outside_tests,
+        &tracked,
+    );
+    let blind = |missed: &Missed| format!("{}/", missed.path.trim_end_matches('/'));
     let mut found = Measured {
         counts: Vec::new(),
-        unreadable: Vec::new(),
+        unreadable: listing.missed.iter().map(Missed::line).collect(),
         undecodable: Vec::new(),
-        blind: Vec::new(),
+        blind: listing.missed.iter().map(blind).collect(),
     };
-    scan(&root.join("crates"), root, &mut found);
-    found.counts.sort();
+    for relative in listing.files {
+        match fs::read(root.join(&relative)).map(String::from_utf8) {
+            Ok(Ok(source)) => found.counts.push((relative, production_lines(&source))),
+            // Not valid UTF-8 is the encoding guard's finding, not this
+            // one's, and it is skipped here rather than reported twice.
+            Ok(Err(_)) => found.undecodable.push(relative),
+            Err(e) => found.unreadable.push(Missed::unread(&relative, &e).line()),
+        }
+    }
     found
 }
 
-/// Every way the recorded baseline and the files on disk disagree.
+/// Every tracked file over [`THRESHOLD`], and every path the walk could not read.
 pub fn check(root: &Path) -> Vec<Finding> {
-    // Checked first: an unreadable `crates/` measures as empty, which would make every entry look stale.
     let sources = root.join("crates");
     if !sources.is_dir() {
         return vec![Finding::new(
             format!(
-                "  {} is not a readable directory — there is nothing to measure, and every \
-                 baseline entry would otherwise be reported stale",
+                "  {} is not a readable directory — there is nothing to measure",
                 sources.display()
             ),
-            BASELINE_REMEDY,
+            UNMEASURED_REMEDY,
         )];
     }
-    let recorded = match baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
     let found = measure(root);
-    // Each unreadable path is a file the guard could not clear.
     let mut violations: Vec<Finding> = found
         .unreadable
         .iter()
-        .map(|line| Finding::new(line.clone(), REMEDY))
+        .map(|line| Finding::new(line.clone(), UNMEASURED_REMEDY))
         .collect();
-
-    // `0`: a file under the threshold is not a split made to dodge a ceiling.
-    violations.extend(POLICY.against(&recorded, &found.counts, 0, &|path| {
-        found.counts.iter().any(|(scanned, _)| scanned == path)
-            || found.undecodable.iter().any(|scanned| scanned == path)
-            || found
-                .unreadable
-                .iter()
-                .any(|line| line.starts_with(&format!("  {path}: ")))
-            || found.blind.iter().any(|dir| path.starts_with(dir.as_str()))
-    }));
-
+    violations.extend(
+        found
+            .counts
+            .iter()
+            .filter_map(|(path, lines)| verdict(path, *lines)),
+    );
     violations
 }
 
-/// The same verdict for one file, without walking the repo; the edit-time hook calls it.
+/// The same verdict for one file, without walking the repo. This is what the
+/// edit-time hook calls, so it answers in milliseconds.
 ///
-/// A path [`tracked`] rejects reports nothing. A tracked path that cannot be
-/// read reports that, never an empty all-clear.
+/// A path [`tracked`] rejects reports nothing — the same silence [`check`]
+/// gives it. A tracked path that cannot be read reports *that*, rather than
+/// nothing: the hook prints whatever comes back, and an empty result is what
+/// an author reads as an all-clear.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    // The baseline is not a source file, but it is where a raise is written; answered from the baseline alone.
-    if POLICY.owns(relative) {
-        return match baseline(root) {
-            Ok(recorded) => POLICY.budget_verdict(&recorded, 0).into_iter().collect(),
-            Err(problem) => vec![POLICY.unparsed(&problem)],
-        };
-    }
     if !tracked(relative) {
         return Vec::new();
     }
@@ -411,34 +326,18 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
         Err(e) => {
             return vec![Finding::new(
                 format!("  {relative}: could not be read: {e}"),
-                REMEDY,
+                UNMEASURED_REMEDY,
             )];
         }
     };
-    // Not valid UTF-8 belongs to the encoding guard.
+    // Not valid UTF-8 belongs to the encoding guard, which runs beside this
+    // one over the same file and words it better.
     let Ok(source) = String::from_utf8(bytes) else {
         return Vec::new();
     };
-    let recorded = match baseline(root) {
-        Ok(recorded) => recorded,
-        Err(problem) => return vec![POLICY.unparsed(&problem)],
-    };
-    POLICY
-        .verdict(
-            recorded.entry(relative),
-            relative,
-            production_lines(&source),
-        )
+    verdict(relative, production_lines(&source))
         .into_iter()
         .collect()
-}
-
-/// Rewrite entries more than [`SLACK`] below their ceiling to their actual size.
-/// Growth is untouched: that is the decision a human signs.
-///
-/// Returns one line per entry rewritten.
-pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    POLICY.tighten(root, &measure(root).counts, 0)
 }
 
 #[cfg(test)]

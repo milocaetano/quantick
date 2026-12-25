@@ -26,7 +26,7 @@ fn presets_round_trip_through_disk() {
         "fast",
         vec![SavedInput::Int(9)]
     ));
-    store.save(&path);
+    store.save(&path).unwrap();
 
     let loaded = PresetStore::load(&path);
     assert_eq!(
@@ -90,6 +90,36 @@ inputs = []
     std::fs::remove_file(&path).ok();
 }
 
+/// The built-in EMA is now `ema.js`: presets saved on `ema.pine` load as
+/// its own, and one it already has under the same name wins.
+#[test]
+fn presets_saved_on_a_retired_built_in_belong_to_its_twin() {
+    let path = default_path();
+    let script = |name: &str| SavedKind::Script {
+        name: name.to_owned(),
+    };
+    let mut store = PresetStore::default();
+    assert!(store.insert(&script("ema.pine"), "fast", vec![SavedInput::Int(9)]));
+    assert!(store.insert(&script("ema.pine"), "slow", vec![SavedInput::Int(50)]));
+    assert!(store.insert(&script("ema.js"), "slow", vec![SavedInput::Int(200)]));
+    store.save(&path).unwrap();
+
+    let loaded = PresetStore::load(&path);
+    let twin = script("ema.js");
+    assert_eq!(
+        loaded.names_for(&twin).collect::<Vec<_>>(),
+        ["fast", "slow"]
+    );
+    assert_eq!(loaded.get(&twin, "fast"), Some(&[SavedInput::Int(9)][..]));
+    assert_eq!(
+        loaded.get(&twin, "slow"),
+        Some(&[SavedInput::Int(200)][..]),
+        "the twin's own preset wins"
+    );
+    assert_eq!(loaded.names_for(&script("ema.pine")).count(), 0);
+    std::fs::remove_file(&path).ok();
+}
+
 #[test]
 fn a_missing_or_unusable_file_costs_no_chart_and_is_kept() {
     let count = |path: &Path| PresetStore::load(path).names_for(&copilot()).count();
@@ -97,7 +127,7 @@ fn a_missing_or_unusable_file_costs_no_chart_and_is_kept() {
     crate::versioned_store::fixture::assert_kept_through_a_save(
         &default_path(),
         |path| assert_eq!(count(path), 0),
-        |path| PresetStore::default().save(path),
+        |path| PresetStore::default().save(path).unwrap(),
     );
 }
 

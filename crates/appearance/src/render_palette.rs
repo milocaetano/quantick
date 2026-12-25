@@ -128,9 +128,6 @@ impl<T: Copy> RenderPalette<T> {
     pub fn side_color_for(&self, buy: bool) -> T {
         *self.get(if buy { Token::Buy } else { Token::Sell })
     }
-    pub fn side_ink_for(&self, buy: bool) -> T {
-        *self.get(if buy { Token::BuyInk } else { Token::SellInk })
-    }
 
     pub fn drawing_swatches(&self) -> [T; 8] {
         [

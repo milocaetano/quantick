@@ -4,7 +4,7 @@
 use super::*;
 use crate::scratch::ScratchDir;
 use crate::tabs::TabDirectory;
-use crate::wire::workspace::MarketWindowSnapshot;
+use quantick_control_wire::workspace::MarketWindowSnapshot;
 use quantick_stores::config::AppConfig;
 
 /// One tab's canvas as plain fields a test sets; its panes are the flow
@@ -41,6 +41,7 @@ impl WorkspaceScopeTab for FakeTab {
             focused_index: self.focused_index,
             split_fraction: self.split_fraction,
             folds: self.folds,
+            context_toggle: None,
             canvas: CanvasView {
                 preset_id: None,
                 panes: Vec::new(),

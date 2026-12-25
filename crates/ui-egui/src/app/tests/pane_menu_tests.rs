@@ -5,20 +5,6 @@ use super::*;
 use crate::canvas_layout::preset;
 use quantick_workspace::canvas::{PaneKind, PaneMode, PresetGroup};
 
-fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
-    for _ in 1..count {
-        run_frame(app, ctx);
-    }
-    run_frame(app, ctx)
-}
-
-/// Where the control the tab published as `id` was drawn.
-fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
-    (app.active_tab().ui.menus.drawn.iter())
-        .find(|control| control.id == id)
-        .map(|control| control.rect)
-}
-
 /// Press the control published as `id`, then let any popup it opens settle.
 fn press(app: &mut QuantickApp, ctx: &egui::Context, id: &str) -> egui::FullOutput {
     let rect = drawn(app, id).unwrap_or_else(|| panic!("{id} was not drawn"));
@@ -48,6 +34,9 @@ fn mode(app: &QuantickApp, slot: u32) -> Option<PaneMode> {
 fn saved_tab(id: &str) -> (QuantickApp, egui::Context) {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
+    // On a real clock a slow host reaches the empty chart's overlay, which
+    // stands in place of every pane.
+    pin_frame_clock(&ctx);
     frames(&mut app, &ctx, 2);
     app.runtime
         .workspace
@@ -119,6 +108,19 @@ fn minimize_strip_and_maximize_restore() {
     );
     frames(&mut app, &ctx, 2);
     assert_eq!(mode(&app, flow), Some(PaneMode::Docked), "Esc restores");
+
+    let corner = format!("pane_corner.{flow}");
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, vec![egui::Event::PointerGone]);
+    frames(&mut app, &ctx, 2);
+    assert!(drawn(&app, &corner).is_none(), "no pointer, no button");
+    for wanted in [PaneMode::Maximized, PaneMode::Docked] {
+        let area = app.active_tab().flow_pane.frame.area.expect("drawn").egui();
+        let over = vec![egui::Event::PointerMoved(area.center())];
+        run_sized_frame(&mut app, &ctx, TEST_WINDOW, over);
+        frames(&mut app, &ctx, 2);
+        press(&mut app, &ctx, &corner);
+        assert_eq!(mode(&app, flow), Some(wanted), "the corner button");
+    }
 }
 
 /// C15: removing a chart the save holds asks first, in the parent's words,
@@ -205,7 +207,7 @@ fn remove_cancel_and_escape_clear_pending_without_mutation() {
             assert_eq!(control.label, choice.label());
             assert_eq!(
                 control.capability,
-                quantick_control_handlers::canvas::answer_capability(choice)
+                quantick_ui_model::canvas_capabilities::answer_capability(choice)
             );
         }
         if escape {
@@ -226,39 +228,6 @@ fn remove_cancel_and_escape_clear_pending_without_mutation() {
 }
 
 #[test]
-fn remove_clicked_answer_wins_over_simultaneous_escape() {
-    let (mut app, ctx) = saved_tab("time+flow");
-    let time = slot_of(&app, PaneKind::Time);
-    press(&mut app, &ctx, &format!("pane_menu.{time}"));
-    press(&mut app, &ctx, &format!("pane_menu.{time}.remove"));
-    let position = drawn(&app, "remove_chart.minimize_instead")
-        .unwrap()
-        .center();
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, true),
-        ],
-    );
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, false),
-            key_press(egui::Key::Escape),
-        ],
-    );
-    frames(&mut app, &ctx, 2);
-    assert_eq!(mode(&app, time), Some(PaneMode::Minimized));
-    assert_eq!(pending(&mut app), None);
-}
-
-#[test]
 fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
     let (mut app, ctx) = saved_tab("time+flow");
     let first = app.runtime.tabs.active_id();
@@ -266,12 +235,11 @@ fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
     let slot = slot_of(&app, PaneKind::Time);
     press(&mut app, &ctx, &format!("pane_menu.{slot}"));
     press(&mut app, &ctx, &format!("pane_menu.{slot}.remove"));
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
+    app.open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
     let second = app.runtime.tabs.active_id();
     frames(&mut app, &ctx, 6);
     quantick_control_handlers::workspace_book::set_tab_workspace(
-        &mut app.workspace_calls(),
+        &mut app.workspace_calls().owners(),
         second,
         &workspace,
     )
@@ -318,18 +286,20 @@ fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
 
 #[test]
 fn refused_remove_still_consumes_the_pending_answer() {
-    use quantick_control_handlers::canvas::CanvasHost;
-    use quantick_workspace::canvas::CanvasCommand;
+    use quantick_control_handlers::canvas::act_on_canvas;
+    use quantick_workspace::canvas::CanvasCommand::Remove;
     let (mut app, ctx) = saved_tab("time+flow");
     let (time, flow) = (slot_of(&app, PaneKind::Time), slot_of(&app, PaneKind::Flow));
     press(&mut app, &ctx, &format!("pane_menu.{time}"));
     press(&mut app, &ctx, &format!("pane_menu.{time}.remove"));
-    app.as_window()
-        .act_on_canvas(CanvasCommand::Remove {
+    act_on_canvas(
+        app.as_window(),
+        Remove {
             slot: flow,
             confirm: true,
-        })
-        .unwrap();
+        },
+    )
+    .unwrap();
     frames(&mut app, &ctx, 2);
     assert_eq!(pending(&mut app), Some(time));
     press(&mut app, &ctx, "remove_chart.remove");

@@ -11,7 +11,10 @@ use quantick_workspace::orderflow_panel::{PANEL_MAX_WIDTH_PX, PANEL_MIN_WIDTH_PX
 use crate::pane_header::{PaintedControls, record};
 use crate::panel_chrome;
 use crate::shell::Tab;
-use crate::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
+use quantick_stores::config::FeedCapabilities;
+use quantick_workspace::orderflow_panel::{AssetFolds, OrderFlowPanel, PanelSection};
+
+mod page;
 
 /// The title line's words.
 const TITLE_SIZE: f32 = 15.0;
@@ -28,13 +31,6 @@ pub(crate) fn flow_pane_shown(tab: &Tab) -> bool {
     tab.canvas.layout.shows_flow() && !tab.canvas.folds().1
 }
 
-/// The panel's key: the gear's left click, wherever focus sits.
-pub(crate) fn toggle(tab: &mut Tab) {
-    if flow_pane_shown(tab) {
-        tab.tape_mut().settings_panel.toggle();
-    }
-}
-
 /// The panel at `chart`'s right end, when it is open and there is room for a
 /// chart beside it; answers the chart that is left.
 pub(crate) fn draw(
@@ -42,7 +38,12 @@ pub(crate) fn draw(
     ui: &mut egui::Ui,
     chart: egui::Rect,
     folds: &mut AssetFolds,
+    (style, capabilities): (&crate::style::ChartStyle, FeedCapabilities),
 ) -> egui::Rect {
+    let lit_theme = crate::theme::get(ui.ctx()).resolved.has_lit_flow();
+    let facts = page::facts(&tab.flow_pane, style, capabilities, lit_theme);
+    let mut acts = Vec::new();
+    let to_page = std::mem::take(&mut tab.ui.flow_page_asked);
     let symbol = tab.core.symbol.as_str();
     let pane = &mut tab.flow_pane;
     let id = pane.core.id;
@@ -65,6 +66,8 @@ pub(crate) fn draw(
             .id_salt(("orderflow_panel_seat", id))
             .max_rect(chart),
     );
+    // An ask for the page ends a section's landing, as a hand on the panel does.
+    view.settings_panel.hand_moved(to_page);
     let landing = view.settings_panel.take_request(symbol, folds);
     let mut close = false;
     let mut restart_capture = false;
@@ -83,6 +86,15 @@ pub(crate) fn draw(
                 .id_salt("orderflow_panel_scroll")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    if to_page {
+                        ui.scroll_to_cursor(Some(egui::Align::TOP));
+                    }
+                    if let Some(facts) = &facts {
+                        let lights = view.settings_panel.lights_on();
+                        let samples = (view.look(), view.cached_config(), lights);
+                        page::draw(ui, facts, &samples, &mut acts);
+                        ui.add_space(BLOCK_GAP_PX);
+                    }
                     for section in PanelSection::ALL {
                         let open = folds.section_open(symbol, section);
                         let state = view.panel_section_state(section);
@@ -121,6 +133,7 @@ pub(crate) fn draw(
     if restart_capture {
         tab.restart_book_capture();
     }
+    tab.ui.flow_page_acts.append(&mut acts);
     chart.with_max_x(left)
 }
 

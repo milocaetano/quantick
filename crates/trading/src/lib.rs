@@ -34,13 +34,17 @@
 pub mod broker;
 mod command;
 mod costs;
+mod drawdown;
 mod events;
+mod fill;
 mod intent;
 mod money;
 mod order;
 mod origin;
 mod position;
+mod positions;
 pub mod rates;
+pub mod reconcile;
 mod venue;
 mod wire;
 
@@ -50,10 +54,11 @@ pub mod fake;
 pub use broker::{AccountFacts, BrokerConnector, BrokerVenue, LinkState, MarginMode, TradeMode};
 pub use command::Command;
 pub use costs::{Commission, CostsError, FillCosts};
+pub use drawdown::deepest_drawdown;
 pub use events::{
-    CancelReason, ExitReason, Fill, FillRole, RejectReason, VENUE_TEXT_BYTES, VenueEvent,
-    VenueNotice, VenueRequest, VenueText,
+    CancelReason, RejectReason, VENUE_TEXT_BYTES, VenueEvent, VenueNotice, VenueRequest, VenueText,
 };
+pub use fill::{ExitReason, Fill, FillRole};
 pub use intent::{BracketTarget, CloseAmount, OrderIntent};
 pub use money::{
     Currency, InstrumentMoney, Money, MoneySource, SizeOutcome, SizeRefusal, SizedEntry, risk_at,
@@ -64,5 +69,6 @@ pub use order::{
 };
 pub use origin::TradeOrigin;
 pub use position::{Book, ClosedTrade, Position, signed_points};
-pub use venue::TradingVenue;
+pub use positions::{ClosedPosition, Positions, Tally};
+pub use venue::{POSITION_UNKNOWN, TradingVenue};
 pub use wire::{ActionEntryKind, ActionSide};

@@ -1,14 +1,13 @@
-//! Launch hooks on the feed's side: the captured values, the registry's
-//! rendering and the check for a `QUANTICK_*` nothing declares.
+//! Launch hooks on the feed's side: the captured values and the check for a
+//! `QUANTICK_*` nothing declares.
 //! `quantick-ui-egui`'s `hooks` module owns the `OWNERS` table — read it first.
-//! The declaration type and macro, with `CapturedInputs`, `catalog` and
-//! `names`, live in `quantick-operability`, below both this crate and the
-//! headless launch scenario; they are re-exported here so every adapter keeps
-//! declaring through `crate::hooks`.
+//! It is also the window's surface for declaring hooks: `HookSpec`,
+//! `declare_hooks!`, `CapturedInputs`, `catalog` and `names` are defined in
+//! `quantick-operability`, below this crate and the headless launch scenario,
+//! and `quantick-ui-egui` declares its hooks through this module.
 
 #[cfg(any(test, feature = "harness"))]
 pub mod captured;
-pub mod registry;
 #[cfg(any(test, feature = "harness"))]
 mod staged_broker;
 

@@ -1,7 +1,9 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use std::collections::BTreeSet;
 
 use quantick_control::{
     codec::{BoundedCodec, FrameRole},
+    envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
     error::codes,
     fake::{
         COUNTER_READ, COUNTER_SET, EnvelopeTransport, FakeClient, FakeConnection, FakeHost,
@@ -9,7 +11,7 @@ use quantick_control::{
     },
     id::{ConnectionId, IdempotencyKey, InstanceId, ModuleId, PermissionId, PrincipalId},
     limits::CONTROL_IDEMPOTENCY_MAX_ENTRIES,
-    wire::{ModuleRevision, RequestEnvelope, ResponseEnvelope, ResponseOutcome, WireU64},
+    wire::{ModuleRevision, WireU64},
 };
 use serde_json::{Value, json};
 

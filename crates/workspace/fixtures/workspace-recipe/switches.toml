@@ -1,5 +1,6 @@
-# The same recipe as saves write it now: each pane's on/off switches under
-# `switches`, only those off their pane's default.
+# The same recipe as saves wrote it once switches came and before pane
+# settings: each pane's on/off switches under `switches`, only those off
+# their pane's default, and one footprint style for every pane.
 layout = "time+time+flow"
 split_fraction = 0.5
 footprint_style = "bid_ask"

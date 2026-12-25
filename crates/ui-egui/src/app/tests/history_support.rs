@@ -2,10 +2,10 @@ use super::*;
 
 /// A minute candle at `minute`, priced so a fold is visible in the result.
 pub(super) fn venue_candle(minute: i64, seed: i64) -> quantick_engine::Bar {
-    let open_time = minute * quantick_feed::OHLCV_BASE_INTERVAL_MS;
+    let open_time = minute * quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
     quantick_engine::Bar {
         open_time,
-        close_time: open_time + quantick_feed::OHLCV_BASE_INTERVAL_MS - 1,
+        close_time: open_time + quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS - 1,
         open: Decimal::from(100 + seed),
         high: Decimal::from(110 + seed),
         low: Decimal::from(90 + seed),
@@ -26,7 +26,7 @@ pub(super) fn minute_trade(minute: u64) -> quantick_engine::Trade {
 /// "load older" delivers.
 pub(super) fn minute_trade_at(minute: i64) -> quantick_engine::Trade {
     let mut trade = trade(minute.unsigned_abs() + 1);
-    trade.timestamp_ms = minute * quantick_feed::OHLCV_BASE_INTERVAL_MS + 1_000;
+    trade.timestamp_ms = minute * quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS + 1_000;
     trade
 }
 
@@ -142,38 +142,21 @@ pub(super) fn app_backfilled_with(
     mpsc::Sender<FeedEvent>,
     mpsc::Receiver<FeedCommand>,
 ) {
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, cmd_rx) = mpsc::channel(16);
-    let mut app = QuantickApp::new(
-        test_config(),
-        "binance",
-        "TESTUSDT",
-        BarSpec::Tick(1),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(FeedCapabilities {
-                transport: true,
-                history_paging: true,
-                traded_volume: true,
-                ohlcv_history: true,
-                ..FeedCapabilities::none()
-            }),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-    let _ = book_tx;
-    evt_tx.try_send(FeedEvent::Backfilled(trades)).unwrap();
+    let (feed, ends) = stub_feed_with(FeedCapabilities {
+        transport: true,
+        history_paging: true,
+        traded_volume: true,
+        ohlcv_history: true,
+        ..FeedCapabilities::none()
+    });
+    let mut app = QuantickApp::new(test_config(), "binance", "TESTUSDT", BarSpec::Tick(1), feed);
+    ends.events.try_send(FeedEvent::Backfilled(trades)).unwrap();
     app.drain_tabs();
     run_frame(&mut app, ctx);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     run_frame(&mut app, ctx);
     run_frame(&mut app, ctx);
-    (app, evt_tx, cmd_rx)
+    (app, ends.events, ends.commands)
 }
 
 /// Two hundred prints walking a `step`-wide grid from `first_price` — the
@@ -184,7 +167,7 @@ pub(super) fn grid_trades(first_price: Decimal, step: Decimal) -> Vec<quantick_e
     (0..200)
         .map(|i| quantick_engine::Trade {
             agg_id: i + 1,
-            timestamp_ms: i as i64 * quantick_feed::OHLCV_BASE_INTERVAL_MS + 1_000,
+            timestamp_ms: i as i64 * quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS + 1_000,
             price: first_price + step * Decimal::from(i % 20),
             quantity: Decimal::ONE,
             side: if i.is_multiple_of(2) {

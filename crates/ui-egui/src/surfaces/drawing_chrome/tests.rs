@@ -1,19 +1,19 @@
-use crate::panel_test_support::TestPass as _;
 use super::*;
+use crate::panel_test_support::TestPass as _;
 use quantick_ui_model::{HostEffect, Slot};
 
 mod env_fixture;
 
 fn note() -> Drawing {
-    let tool = crate::drawings::DRAWING_TOOLS
+    let tool = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.holds_text())
         .unwrap();
     let mut store = crate::drawings::Drawings::default();
     store.place_on(
         tool,
-        &crate::drawings::DrawingBand::Price,
-        crate::drawings::ChartPoint::at(1.0, 10.0),
+        &quantick_drawings::DrawingBand::Price,
+        quantick_drawings::ChartPoint::at(1.0, 10.0),
     );
     store.items()[0].clone()
 }
@@ -22,8 +22,8 @@ fn note() -> Drawing {
 fn catalog_passes_commit_original_inline_target_once_before_queued_menu() {
     let mut owner = new_owner();
     let drawing = note();
-    assert!(owner.begin_inline_text_edit(7, PaneSide::Flow, 3, &drawing));
-    owner.ask_from_menu(
+    assert!(owner.edit().begin_inline_text_edit(7, PaneSide::Flow, 3, &drawing));
+    owner.edit().ask_from_menu(
         42,
         DrawingChromeAsk {
             record_inline_edit: Some(Box::new(DrawingEdit {
@@ -84,7 +84,7 @@ fn catalog_passes_commit_original_inline_target_once_before_queued_menu() {
     );
     assert_eq!(effects.manager_delete, Some(8));
     assert!(effects.content_editing_changed);
-    assert_eq!(owner.content_editing_target(), None);
+    assert_eq!(owner.edit().content_editing_target(), None);
     assert_eq!(owner.menu_target(), None);
 }
 
@@ -113,7 +113,11 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
         let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             let mut borrowed = BorrowedSurfaceEnv::Drawings(env);
             response = crate::panel_test_support::in_root(ctx, |target| {
-                surfaces.draw_slot_unscoped_with_env(Slot::PinnedInspector, target, Some(&mut borrowed))
+                surfaces.draw_slot_unscoped_with_env(
+                    Slot::PinnedInspector,
+                    target,
+                    Some(&mut borrowed),
+                )
             });
         });
         response
@@ -145,8 +149,8 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
         });
     };
     floating(&mut surfaces, &env);
-    surfaces.drawing_chrome.set_inspector_pinned(true);
-    surfaces.drawing_chrome.set_inspector_open(true);
+    surfaces.drawing_chrome.edit().set_inspector_pinned(true);
+    surfaces.drawing_chrome.edit().set_inspector_open(true);
     let _ = pass(&mut surfaces, &env);
     assert_eq!(
         surfaces
@@ -157,7 +161,11 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
             .last_selection,
         Some(3)
     );
-    let panel = crate::panel_test_support::root_panel_rect(&ctx, egui::Id::unique((ctx.viewport_id(), "drawing_inspector_panel"))).expect("the registered inspector reserves its native panel geometry");
+    let panel = crate::panel_test_support::root_panel_rect(
+        &ctx,
+        egui::Id::unique((ctx.viewport_id(), "drawing_inspector_panel")),
+    )
+    .expect("the registered inspector reserves its native panel geometry");
     assert!(panel.width() >= INSPECTOR_MIN_WIDTH_PX);
     // The unchanged floating pass reads the very state the borrowed pass updated.
     floating(&mut surfaces, &env);

@@ -6,7 +6,7 @@ use eframe::egui;
 
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 #[cfg(any(feature = "scenario-harness", test))]
-use crate::control::AgentPopup;
+use quantick_control_wire::notify::AgentPopup;
 use crate::theme;
 use quantick_ui_model::agent_popup::{Intent, Model, State};
 
@@ -79,7 +79,7 @@ impl super::View<Model> for View {
     /// the same model intent used by `quantick_notify`.
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
-        if crate::hooks::captured::var("QUANTICK_AGENT_POPUP").is_some_and(|value| value == "1") {
+        if quantick_feed::hooks::captured::var("QUANTICK_AGENT_POPUP").is_some_and(|value| value == "1") {
             Some(Intent::Show(AgentPopup {
                 title: "Assistant".to_string(),
                 message: "Volume at 108k is three times the session median.".to_string(),
@@ -96,7 +96,7 @@ pub(crate) fn effects((): ()) -> SurfaceResponse {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_AGENT_POPUP"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_AGENT_POPUP"];
 
 #[cfg(test)]
 #[path = "agent_popup/tests.rs"]

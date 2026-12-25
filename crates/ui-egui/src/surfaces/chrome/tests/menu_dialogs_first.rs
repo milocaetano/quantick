@@ -21,7 +21,7 @@ fn menu_dialogs_paint_in_catalog_order_after_menu() {
         quantick_ui_model::chrome_menu_dialogs_second::Intent::Show(true),
     );
     let ctx = eframe::egui::Context::default();
-    let mut host = crate::control::ControlAccess::new();
+    let mut host = crate::control::new_access();
     // Inactive and active panels must preserve the independent row order.
     for (pass, open, has_host) in [(1, false, true), (2, true, false), (3, true, true)] {
         let _ = ctx.test_pass(Default::default(), |ctx| {

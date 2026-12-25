@@ -1,5 +1,6 @@
 //! Layout-session decisions and read-only pane membership.
 use crate::indicator_document::{SavedIndicator, SavedKind};
+use crate::invariant::Invariant;
 use crate::layout_document::{LayoutBook, LayoutError, LayoutId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{cell::Cell, rc::Rc};
@@ -151,6 +152,9 @@ pub struct LayoutSession {
     settled_tabs: BTreeSet<u64>,
     /// The holder each tab left since the last [`Self::own_copies`].
     left: BTreeMap<u64, Holder>,
+    /// The copies named by saved tabs that no pane shows, a bookmark's or one
+    /// waiting for its market: they stay in the book, whoever else lets go.
+    awaited: BTreeSet<LayoutId>,
 }
 
 /// Who owns a private copy: the workspace its tabs are on, so every tab on
@@ -180,6 +184,7 @@ impl LayoutSession {
             set_from: BTreeMap::new(),
             settled_tabs: BTreeSet::new(),
             left: BTreeMap::new(),
+            awaited: BTreeSet::new(),
         }
     }
     /// The holder of the copies `tab`'s panes share.
@@ -243,6 +248,13 @@ impl LayoutSession {
     ) -> Option<&mut Vec<crate::indicator_document::SavedIndicator>> {
         self.book.get_mut(id).map(|layout| &mut layout.indicators)
     }
+    /// See [`LayoutBook::script_entries_mut`].
+    pub fn script_entries_mut<'a>(
+        &'a mut self,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a mut crate::indicator_document::SavedIndicator> + 'a {
+        self.book.script_entries_mut(name)
+    }
     /// [`Self::register`] a pane of `tab`, so a selection knows its tab at once.
     pub fn register_in(&mut self, tab: u64, pane: u64, named: Option<LayoutId>) -> LayoutView {
         self.tab_of.insert(pane, tab);
@@ -257,7 +269,7 @@ impl LayoutSession {
                 .or_insert_with(|| {
                     *next_generation = next_generation
                         .checked_add(1)
-                        .expect("layout generation exhausted");
+                        .invariant("layout generation exhausted");
                     Rc::new(Cell::new(Membership {
                         layout: named,
                         seeded: false,
@@ -348,14 +360,22 @@ impl LayoutSession {
                 return;
             }
         }
-        self.book.remove_private(layout);
+        if !self.awaited.contains(&layout) {
+            self.book.remove_private(layout);
+        }
         self.owner.remove(&layout);
         self.kept.retain(|_, copy| *copy != layout);
     }
     /// Drop every private copy that no pane holds and `named` does not name: a
     /// copy a desk read from disk no longer refers to. Answers whether any went.
-    pub fn prune_private(&mut self, named: impl IntoIterator<Item = LayoutId>) -> bool {
-        let mut keep: std::collections::BTreeSet<LayoutId> = named.into_iter().collect();
+    /// `awaited` stay until the next prune; see the field.
+    pub fn prune_private(
+        &mut self,
+        named: impl IntoIterator<Item = LayoutId>,
+        awaited: BTreeSet<LayoutId>,
+    ) -> bool {
+        let mut keep: BTreeSet<LayoutId> = named.into_iter().chain(awaited.clone()).collect();
+        self.awaited = awaited;
         keep.extend(self.panes.values().filter_map(|state| state.get().layout));
         let pruned = self.book.retain_private(|id| keep.contains(&id));
         let book = &self.book;
@@ -377,7 +397,7 @@ impl LayoutSession {
         self.next_generation = self
             .next_generation
             .checked_add(1)
-            .expect("layout generation exhausted");
+            .invariant("layout generation exhausted");
         let left = value.layout.replace(copy);
         value.generation = self.next_generation;
         state.set(value);
@@ -586,53 +606,6 @@ impl LayoutSession {
             "one workspace held two copies of a layout; the fuller one stays"
         );
     }
-    /// Before a recipe lands on one tab's panes, given as `(pane, set)` in
-    /// pane order: the set each pane shows. The panes on one copy show one
-    /// set: the fullest they are given, see [`fullness`], a tie going to the
-    /// first of them. A recipe never parts a copy; where its sets for one
-    /// copy differ, what is not shown is logged. Call after
-    /// [`Self::own_copies`], once per landing.
-    #[must_use]
-    pub fn shared_sets<'a>(
-        &self,
-        wanted: impl IntoIterator<Item = (u64, &'a [SavedIndicator])>,
-    ) -> Vec<(u64, &'a [SavedIndicator])> {
-        let wanted: Vec<_> = wanted
-            .into_iter()
-            .map(|(pane, set)| (pane, self.held(pane), set))
-            .collect();
-        let mut best: Vec<(LayoutId, &'a [_])> = Vec::new();
-        for &(_, copy, set) in &wanted {
-            let Some(copy) = copy else {
-                continue;
-            };
-            match best.iter_mut().find(|(held, _)| *held == copy) {
-                Some((_, winner)) if fullness(set) > fullness(winner) => *winner = set,
-                Some(_) => {}
-                None => best.push((copy, set)),
-            }
-        }
-        let tab = wanted
-            .first()
-            .and_then(|(pane, _, _)| self.tab_of.get(pane));
-        for &(copy, shown) in &best {
-            let given = wanted
-                .iter()
-                .filter(|(_, held, _)| *held == Some(copy))
-                .map(|&(_, _, set)| set);
-            self.log_joined(tab.copied(), copy, shown, given, "fullest_set_shown");
-        }
-        let shown = |copy: Option<LayoutId>| {
-            let copy = copy?;
-            best.iter()
-                .find(|(held, _)| *held == copy)
-                .map(|(_, set)| *set)
-        };
-        wanted
-            .iter()
-            .map(|&(pane, copy, set)| (pane, shown(copy).unwrap_or(set)))
-            .collect()
-    }
     /// Tell which workspace each open tab is on, as `(tab, workspace,
     /// settled)`: a tab missing is on none yet. `settled`: its panes stand on
     /// what its workspace showed it, so a tab landing there takes their sets.
@@ -668,7 +641,7 @@ impl LayoutSession {
                 None => {
                     let id = self.next_workspace_id;
                     self.next_workspace_id =
-                        id.checked_add(1).expect("workspace numbers exhausted");
+                        id.checked_add(1).invariant("workspace numbers exhausted");
                     self.workspace_ids.insert(name.to_owned(), id);
                     id
                 }
@@ -726,14 +699,18 @@ impl LayoutSession {
     /// and the set the other tabs on the copy show, see [`fullness`], a tie
     /// going to the first tab in strip order, then the first pane: a restore
     /// lands the fullest whatever order the tabs land in. Otherwise the
-    /// fullest the recipe gives, as [`Self::shared_sets`]. Every set not
+    /// fullest the recipe gives, a tie going to the first given. Every set not
     /// shown is logged. Any pane of another tab on a copy whose set changes
     /// is listed too, so no pane shows a set its copy no longer holds. Call
     /// after [`Self::own_copies`], once per landing; sets are cloned only here.
+    /// `told`: the trader discarded the tab's edits or undid that, so the
+    /// recipe wins over what the other tabs show, unless they show a set it
+    /// gives already.
     #[must_use]
     pub fn landing_sets<'a>(
         &mut self,
         wanted: impl IntoIterator<Item = (u64, &'a [SavedIndicator])>,
+        told: bool,
     ) -> Vec<(u64, Vec<SavedIndicator>)> {
         let wanted: Vec<(u64, &[SavedIndicator])> = wanted.into_iter().collect();
         let tab = wanted
@@ -770,7 +747,8 @@ impl LayoutSession {
             let from = (self.set_from.get(&copy).copied())
                 .filter(|by| others.clone().any(|other| other == *by))
                 .or(first);
-            let (winner, action) = if !back && settled {
+            let kept = !told || given.clone().any(|set| set == current);
+            let (winner, action) = if !back && settled && kept {
                 (current, "shown_set_kept")
             } else {
                 let landing = tab.unwrap_or_default();
@@ -893,7 +871,7 @@ impl LayoutSession {
         self.next_generation = self
             .next_generation
             .checked_add(1)
-            .expect("layout generation exhausted");
+            .invariant("layout generation exhausted");
         value.generation = self.next_generation;
         value.layout = Some(layout);
         value.seeded = true;
@@ -964,7 +942,7 @@ impl LayoutSession {
         self.next_generation = self
             .next_generation
             .checked_add(1)
-            .expect("layout generation exhausted");
+            .invariant("layout generation exhausted");
         value.generation = self.next_generation;
         value.layout = Some(landed);
         if selection.changed() {
@@ -1105,7 +1083,9 @@ impl LayoutSession {
             .filter(|copy| self.book.origin_of(*copy) == id)
             .collect();
         for copy in copies {
-            self.book.remove_private(copy);
+            if !self.awaited.contains(&copy) {
+                self.book.remove_private(copy);
+            }
             self.owner.remove(&copy);
             self.kept.retain(|_, kept| *kept != copy);
         }

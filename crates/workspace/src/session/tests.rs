@@ -247,7 +247,7 @@ fn entry(kind: crate::indicator_document::SavedKind) -> SavedIndicator {
 
 fn force_bar() -> SavedIndicator {
     entry(SavedKind::Script {
-        name: "force_bar.pine".to_owned(),
+        name: "force_bar.js".to_owned(),
     })
 }
 
@@ -276,8 +276,8 @@ fn the_fullest_set_counts_kinds_not_entries() {
     }
     session.own_copies([(10, 1), (10, 2)]);
     assert_eq!([session.layout(1), session.layout(2)], [copies[1]; 2]);
-    let shown = session.shared_sets([(1, three.as_slice()), (2, two.as_slice())]);
-    assert_eq!(shown, [(1, two.as_slice()), (2, two.as_slice())]);
+    let shown = session.landing_sets([(1, three.as_slice()), (2, two.as_slice())], false);
+    assert_eq!(shown, [(1, two.clone()), (2, two.clone())]);
 }
 
 /// What a merge or a landing leaves out is named: a kind the shown set lacks,
@@ -298,7 +298,8 @@ fn what_is_not_shown_names_lost_kinds_and_lost_settings() {
 }
 
 /// What a pane's drawings belong to: its strip layout, a copy read as the one
-/// it came from, and the default for a pane that names none.
+/// it came from, and the default for a pane that names none. A pane on a copy
+/// counts as one showing its origin.
 #[test]
 fn a_panes_strip_layout_reads_a_copy_as_its_origin() {
     let mut book = LayoutBook::default();
@@ -308,6 +309,9 @@ fn a_panes_strip_layout_reads_a_copy_as_its_origin() {
     assert_eq!(session.strip_layout_of(Some(copy)), LayoutId(1));
     assert_eq!(session.strip_layout_of(Some(other)), other);
     assert_eq!(session.strip_layout_of(None), session.book().active_id());
+    let view = session.register(1, Some(copy));
+    assert!(session.shows_origin(&view, LayoutId(1)));
+    assert!(!session.shows_origin(&view, other));
 }
 
 #[test]
@@ -322,4 +326,29 @@ fn a_finished_delete_answers_where_its_panes_went() {
         "the first's right"
     );
     assert_eq!(session.finish_delete(third), Err(LayoutError::Last));
+}
+
+/// A pane shows its tab's copy of a strip layout, so the count the strip's
+/// snapshot reads is the copy's, not the strip layout's.
+#[test]
+fn a_pane_counts_what_its_tabs_copy_shows() {
+    let mut session = LayoutSession::new(LayoutBook::starter(Vec::new()));
+    let public = session.book().active_id();
+    session.register_in(10, 1, None);
+    session.seed(1, None, None);
+    session.own_copies([(10, 1)]);
+    let copy = session.layout(1);
+    assert_ne!(copy, public);
+    session.indicators_mut(copy).unwrap().push(cvd());
+    assert_eq!(
+        session.shown_count(1, public),
+        1,
+        "the chart shows the copy"
+    );
+    assert!(session.book().get(public).unwrap().indicators.is_empty());
+    assert_eq!(
+        session.shown_count(2, public),
+        0,
+        "a pane that is not there"
+    );
 }

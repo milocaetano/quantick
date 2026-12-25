@@ -5,9 +5,7 @@ use crate::flow_geometry::FlowRect;
 use quantick_appearance::scene::TextMeasure;
 use quantick_appearance::scene::{Mesh, ScenePrim};
 use quantick_appearance::{FontRole, PremultipliedRgba, ResolvedTheme};
-use quantick_orderflow::config::painting::{
-    LABEL_FONT_SCALE, LABEL_MAX_FONT_PX, LABEL_MIN_FONT_PX,
-};
+use quantick_orderflow::config::painting::label_font_px;
 
 #[test]
 fn perimeters_never_expand_past_or_fill_the_earned_disc_even_at_subpixel_radii() {
@@ -54,14 +52,9 @@ const AREA: [[f32; 2]; 2] = [[0.0, 0.0], [400.0, 300.0]];
 
 #[test]
 fn a_placed_label_is_centred_on_its_sphere_in_the_configured_font() {
-    let placed = place_labels(
-        vec![label("123.4", [100.0, 90.0], 60.0)],
-        AREA,
-        &Fixed,
-        false,
-    );
+    let placed = place_labels(vec![label("123.4", [100.0, 90.0], 60.0)], AREA, &Fixed);
     assert_eq!(placed.len(), 1, "a roomy sphere carries its quantity");
-    let font = (60.0 * LABEL_FONT_SCALE).clamp(LABEL_MIN_FONT_PX, LABEL_MAX_FONT_PX);
+    let font = label_font_px(60.0);
     let [w, h] = Fixed.measure("123.4", FontRole::ChartLabel, font);
     assert_eq!(placed[0].0, [100.0 - w / 2.0, 90.0 - h / 2.0]);
     let prims = label_prims(&placed, ResolvedTheme::bundled_dark());
@@ -72,24 +65,12 @@ fn a_placed_label_is_centred_on_its_sphere_in_the_configured_font() {
 }
 
 #[test]
-fn a_fifteen_pixel_peak_sphere_carries_its_compact_quantity() {
-    let compact = quantick_orderflow::config::labels::format_quantity_compact(86_307.into());
-    let placed = place_labels(
-        vec![label(&compact, [200.0, 150.0], 15.1)],
-        AREA,
-        &Fixed,
-        true,
-    );
-    assert_eq!(placed.len(), 1, "{compact} fits a 15.1 px sphere");
-}
-
-#[test]
 fn colliding_labels_never_overlap_and_off_screen_ones_are_skipped() {
     let labels = (0..12)
         .map(|index| label("12.8K", [200.0 + index as f32 * 9.0, 150.0], 30.0))
         .chain([label("9.9K", [2.0, 150.0], 30.0)])
         .collect();
-    let placed = place_labels(labels, AREA, &Fixed, false);
+    let placed = place_labels(labels, AREA, &Fixed);
     assert!(placed.len() < 12, "the crowd thins out");
     assert!(
         placed.iter().all(|(at, _)| at[0] >= 0.0),
@@ -98,8 +79,7 @@ fn colliding_labels_never_overlap_and_off_screen_ones_are_skipped() {
     let boxes: Vec<_> = placed
         .iter()
         .map(|(at, label)| {
-            let font =
-                (label.radius * LABEL_FONT_SCALE).clamp(LABEL_MIN_FONT_PX, LABEL_MAX_FONT_PX);
+            let font = label_font_px(label.radius);
             let [w, h] = Fixed.measure(&label.text, FontRole::ChartLabel, font);
             [at[0], at[1], at[0] + w, at[1] + h]
         })

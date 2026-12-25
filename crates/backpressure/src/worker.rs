@@ -1,4 +1,4 @@
-//! The worker-thread port. A crate below `app` describes what its worker
+//! The worker-thread port. A crate below the shell layer describes what its worker
 //! does and when one starts; the host that may own threads and a clock
 //! starts it and tells it the time.
 
@@ -11,7 +11,7 @@ use std::time::Instant;
 /// The host a worker runs on: the window in production, a test's own
 /// threads under test. One host supplies the threads, the worker's clock
 /// and, through [`WorkerProgress::on`], its progress clock.
-pub trait WorkerThreads {
+pub trait WorkerThreads: 'static {
     /// Run `body` on a new thread named `name`, or say why the host could
     /// not start one.
     ///

@@ -3,25 +3,28 @@
 //!
 //! One rule for both painters. The column painter's divider and every seam of
 //! the tree fold a side within [`COLLAPSE_AT_PX`] of the pair's edge to a
-//! [`COLLAPSED_PANE_WIDTH_PX`] rail a pointer finds over [`COLLAPSED_HIT_PX`],
-//! and open it again when dragged back past the threshold. The constants have
-//! their one owner in [`super::metrics`]; `canvas_layout` re-exports them.
+//! rail of no width, whose handle ([`super::rail_look`]) a pointer finds over
+//! [`COLLAPSED_HIT_PX`], and open it again when dragged back past the
+//! threshold. A click on the handle restores instead, at the size the fold
+//! found. The constants have their one owner in [`super::metrics`];
+//! `canvas_layout` re-exports them.
 
-use super::metrics::{COLLAPSE_AT_PX, PICK_SEAM_PX};
 #[cfg(doc)]
-use super::metrics::{COLLAPSED_HIT_PX, COLLAPSED_PANE_WIDTH_PX};
+use super::metrics::COLLAPSED_HIT_PX;
+use super::metrics::{COLLAPSE_AT_PX, PICK_SEAM_PX};
 use super::presets::PaneKind;
+use super::rail_look::runs;
 use super::seams::{
     MIN_TREE_PANE_PX, SeamAddress, along, bounds, extent, node_at, node_at_mut, partners, pinned,
-    railed,
+    railed, run_seams,
 };
 use super::state::{CanvasRefusal, CanvasState};
 use super::tree::{CanvasRect, PaneSlot, PaneTree, SplitAxis};
 use serde::{Deserialize, Serialize};
 
 /// One frame of a hand on a seam, a divider or a rail, as the window reads
-/// its pointer's drag. A press let go without a move is no click here: only
-/// a drag folds or opens a rail.
+/// its pointer's drag. A press let go without a move does nothing here: the
+/// window reads a click on a rail's handle as its restore.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hand {
     /// The press landed this frame.
@@ -32,6 +35,9 @@ pub struct Hand {
     pub delta: f32,
     /// Let go this frame.
     pub released: bool,
+    /// How far past the line the press landed, along the split. A rail opens
+    /// with its boundary under the pointer, not beside it by this much.
+    pub grab: f32,
 }
 
 impl Hand {
@@ -44,6 +50,7 @@ impl Hand {
             held,
             delta,
             released,
+            grab: 0.0,
         }
     }
 }
@@ -74,18 +81,23 @@ pub struct SeamDrag {
     picked: bool,
     /// The travel along the split before the pick, applied whole once made.
     pending: f32,
+    /// Whether the press found either side folded whole.
+    from_rail: bool,
 }
 
 /// What a seam fold took from its open partner: the folded node's first
 /// slot, the partner's, and the two shares they had before the fold. A
 /// restore puts those two back and leaves the split's other children alone;
 /// the fold had to grow the partner's share, in their units, to fill the
-/// space.
+/// space. `part` is the folded node's part of the split's open width then,
+/// 0 in a fold saved without it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Reopen {
     pub(super) folded: PaneSlot,
     partner: PaneSlot,
     shares: [f32; 2],
+    #[serde(default)]
+    part: f32,
 }
 
 impl SeamDrag {
@@ -94,6 +106,21 @@ impl SeamDrag {
         if delta.is_finite() {
             self.travel += delta;
         }
+    }
+
+    /// The seam the hand pressed.
+    #[must_use]
+    pub fn grabbed(&self) -> &SeamAddress {
+        &self.grabbed
+    }
+
+    /// The drag begun `grab` points past its line: a rail's boundary starts
+    /// under the pointer.
+    fn grabbed_at(mut self, grab: f32) -> Self {
+        if self.from_rail && grab.is_finite() {
+            self.travel = grab;
+        }
+        self
     }
 }
 
@@ -142,25 +169,24 @@ impl CanvasState {
             grabbed: seam.clone(),
             picked: false,
             pending: 0.0,
+            from_rail: railed(self, &first) || railed(self, &second),
         })
     }
 
-    /// The seams either side of the rail `seam` borders, before it and
-    /// after it, when that rail has a partner on both sides: a press there
-    /// leaves the first move to pick which seam it drags. A strip beside the
-    /// rail is skipped as the seams skip it.
+    /// The seams either side of the folds `seam` borders, before them and
+    /// after them, when a chart stands open on both sides: a press there
+    /// leaves the first move to pick which seam it drags.
     fn rail_seams(&self, seam: &SeamAddress) -> Option<[SeamAddress; 2]> {
         let Some(PaneTree::Split { children, .. }) = node_at(self.tree(), &seam.path) else {
             return None;
         };
         let (first, second) = partners(self, children, seam.index)?;
-        let rail = [first, second]
-            .into_iter()
-            .find(|at| railed(self, &children[*at]))?;
-        let paired = |index: usize| partners(self, children, index);
-        let before =
-            (rail.checked_sub(1)).filter(|at| paired(*at).is_some_and(|(_, to)| to == rail));
-        let after = paired(rail).filter(|(from, _)| *from == rail).map(|_| rail);
+        let folds = runs(children.len(), |at| railed(self, &children[at]));
+        let run = (folds.into_iter()).find(|(from, to)| {
+            let held = *from..=*to;
+            held.contains(&first) || held.contains(&second)
+        })?;
+        let [before, after] = run_seams(self, children, run);
         let at = |index| SeamAddress {
             path: seam.path.clone(),
             index,
@@ -186,7 +212,8 @@ impl CanvasState {
             return false;
         }
         if hand.pressed || drag.as_ref().is_none_or(|held| held.grabbed != *seam) {
-            *drag = self.begin_seam_drag(seam, area).ok();
+            let begun = self.begin_seam_drag(seam, area).ok();
+            *drag = begun.map(|drag| drag.grabbed_at(hand.grab));
         }
         let mut delta = hand.delta;
         if let Some(held) = drag
@@ -209,7 +236,7 @@ impl CanvasState {
                 *held = SeamDrag {
                     grabbed: seam.clone(),
                     picked: true,
-                    ..taken
+                    ..taken.grabbed_at(held.travel)
                 };
             }
         }
@@ -319,6 +346,8 @@ impl CanvasState {
                 folded: slots(folded)[0],
                 partner: slots([&one, &two][partner])[0],
                 shares: [drag.open[kept], drag.open[partner]],
+                part: drag.open[kept]
+                    / (open_share + drag.open[kept] + drag.open[partner]).max(f32::EPSILON),
             });
             let rail = extent(bounds(folded, &next.rects(area)), axis);
             let open = paid(pair_px - rail, open_press);
@@ -374,36 +403,85 @@ impl CanvasState {
         }
     }
 
-    /// Open the rail `slot` folded to, every pane of it, giving the pair a
-    /// seam fold traded between the shares it had before; answers whether
-    /// it was folded to one.
+    /// Open the folded chart `slot`, and no other behind the same handle, at
+    /// the size its fold found: the shares the fold traded with the chart
+    /// beside it or, that one folded since, its own part of the split. One
+    /// folded with nothing left of its size takes an even part. Answers
+    /// whether it was folded to a rail.
     pub(super) fn unrail(&mut self, slot: PaneSlot) -> bool {
+        if !self.railed().contains(&slot) {
+            return false;
+        }
         let (mut node, mut path) = (self.tree(), Vec::new());
-        while let PaneTree::Split { children, .. } = node {
+        while let PaneTree::Split {
+            children, shares, ..
+        } = node
+        {
             let Some(index) = children.iter().position(|child| child.holds(slot)) else {
                 return false;
             };
             if railed(self, &children[index]) {
-                let folded = slots(&children[index]);
+                let first = slots(&children[index])[0];
                 // A rail inside it may share its first slot: take the fold
                 // whose partner stands beside it in this split.
-                let mut kept = (self.reopen.iter()).filter(|kept| kept.folded == folded[0]);
-                let back = kept.find_map(|kept| {
-                    let partner = children
-                        .iter()
-                        .position(|child| child.holds(kept.partner))
-                        .filter(|partner| *partner != index)?;
-                    (!pinned(self, &children[partner])).then_some((partner, kept.shares))
-                });
-                if let Some((partner, [one, two])) = back {
-                    self.set_pair_shares(&path, [index, partner], (one, two));
+                let kept = self.reopen.iter().enumerate();
+                let back =
+                    (kept.filter(|(_, kept)| kept.folded == first)).find_map(|(at, kept)| {
+                        let partner = (children.iter())
+                            .position(|child| child.holds(kept.partner))
+                            .filter(|partner| *partner != index)?;
+                        Some((at, partner, kept.shares, kept.part))
+                    });
+                let share = |at: usize| shares.get(at).map_or(0.0, |share| share.max(0.0));
+                let open: f32 = (0..children.len())
+                    .filter(|at| !pinned(self, &children[*at]))
+                    .map(share)
+                    .sum();
+                // The share that is `part` of the split once it stands open.
+                let part_of = |part: f32| {
+                    let share = part / (1.0 - part) * open;
+                    (part < 1.0 && share > f32::EPSILON).then_some(share)
+                };
+                let even = part_of(1.0 / children.len() as f32);
+                let own = Some(share(index)).filter(|share| *share > f32::EPSILON);
+                let (partner, pair) = match back {
+                    Some((_, partner, [one, two], _)) if !pinned(self, &children[partner]) => {
+                        (partner, (one, two))
+                    }
+                    Some((_, partner, _, part)) => {
+                        let opened = part_of(part).or(own).or(even).unwrap_or(1.0);
+                        (partner, (opened, share(partner)))
+                    }
+                    None => {
+                        let opened = own.or(even).unwrap_or(1.0);
+                        let partner = if index == 0 { 1 } else { index - 1 };
+                        (partner, (opened, share(partner)))
+                    }
+                };
+                self.set_pair_shares(&path, [index, partner], pair);
+                if let Some((at, ..)) = back {
+                    self.reopen.remove(at);
                 }
-                return self.set_railed(&folded, false);
+                break;
             }
             path.push(index);
             node = &children[index];
         }
-        false
+        self.kept.remove(&slot);
+        self.set_railed(&[slot], false)
+    }
+
+    /// `slots` in the order that opens each at the size its fold found: the
+    /// last folded first.
+    #[must_use]
+    pub fn reopening(&self, slots: &[PaneSlot]) -> Vec<PaneSlot> {
+        let folds = self.reopen.iter().rev().map(|kept| kept.folded);
+        let mut out: Vec<PaneSlot> = folds.filter(|slot| slots.contains(slot)).collect();
+        out.dedup();
+        let rest = slots.iter().filter(|slot| !out.contains(slot)).copied();
+        let rest: Vec<PaneSlot> = rest.collect();
+        out.extend(rest);
+        out
     }
 
     /// Where the flow pane sits: the path of the split holding it and its
@@ -633,26 +711,6 @@ impl CanvasState {
                 PaneTree::Split { .. } => None,
             })
             .collect()
-    }
-
-    /// The scene's name for the rail of one side of the flow pane, the flow
-    /// pane's own (`flow`) or the charts beside it, while it is folded.
-    /// Walks the tree without allocating: only the name is built.
-    #[must_use]
-    pub fn side_rail_id(&self, flow: bool) -> Option<String> {
-        fn first(node: &PaneTree, railed: &dyn Fn(PaneSlot) -> bool) -> Option<PaneSlot> {
-            match node {
-                PaneTree::Pane { slot, .. } => railed(*slot).then_some(*slot),
-                PaneTree::Split { children, .. } => {
-                    children.iter().find_map(|child| first(child, railed))
-                }
-            }
-        }
-        let (children, index) = self.flow_split()?;
-        let railed = |slot: PaneSlot| self.railed().contains(&slot);
-        let mut side = (children.iter().enumerate()).filter(|(at, _)| (*at == index) == flow);
-        let slot = side.find_map(|(_, child)| first(child, &railed))?;
-        Some(format!("pane_menu.{slot}.rail"))
     }
 
     /// This canvas with the column painter's two flags folded in: what a

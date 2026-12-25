@@ -3,7 +3,7 @@
 //!
 //! Domain-free on purpose: a [`Clip`] is bytes, a name for the log and an
 //! optional cut; a [`BeepStyle`] is one of the scheme sounds Windows keeps.
-//! Which alarm maps to which is the caller's (`app`'s `audio` module).
+//! Which alarm maps to which is the caller's (`ui-egui`'s `audio` module).
 //! Windows only, like every other binding here: other targets answer each
 //! call with an honest refusal, so a build without an audio backend (Linux
 //! CI carries no ALSA) still compiles and says why nothing was heard.

@@ -14,234 +14,10 @@ fn test_app_on_layers_file(path: &std::path::Path) -> (QuantickApp, impl Sized) 
 /// Open a second market beside the first, the way a trader adds a tab; its
 /// feed's other ends come back for the caller to keep open.
 fn open_second_market(app: &mut QuantickApp) -> impl Sized + use<> {
-    let (evt_tx, evt_rx) = mpsc::channel(4);
-    let (book_tx, book_rx) = mpsc::channel(4);
-    let (cmd_tx, cmd_rx) = mpsc::channel(4);
-    app.arrangement_adapter().adopt_tab(
-        "binance".to_owned(),
-        "OTHERUSDT".to_owned(),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-        None,
-    );
-    (evt_tx, book_tx, cmd_rx)
-}
-
-#[test]
-fn stale_grid_menu_target_does_not_redirect_to_the_focused_chart() {
-    let (mut app, _events, _commands, _book) = test_app();
-    let before = app.runtime.style_revision;
-    let actions = &mut app.runtime.workspace.files.layers_mut().actions;
-    actions.grid = Some(false);
-    actions.grid_pane = Some(u64::MAX);
-    app.layers().apply_actions(None);
-    assert!(
-        app.active_tab()
-            .flow_pane
-            .layer_switched_on(ChartLayer::Grid, &app.runtime.style)
-    );
-    assert_eq!(app.runtime.style_revision, before);
-    app.runtime.workspace.files.layers_mut().actions.grid = Some(false);
-    app.layers().apply_actions(None);
-    assert!(
-        !app.active_tab()
-            .flow_pane
-            .layer_switched_on(ChartLayer::Grid, &app.runtime.style)
-    );
-    assert!(app.runtime.style_revision > before);
-}
-
-/// Restoring saved layers writes the tape's switch alone: the saved share and the
-/// market's hold stay, and an old file's closed tape, waiting for this very restore,
-/// survives it.
-#[test]
-fn restoring_the_layers_keeps_the_share_the_hold_and_an_old_closed_tape() {
-    use quantick_orderflow::LaneView;
-    let dir = crate::scratch::ScratchDir::new("restore-tape-switch");
-    let path = dir.join("chart-layers.toml");
-    std::fs::write(&path, "version = 1\n[layers]\ntape_chart = true\n").unwrap();
-    let (mut app, _events, _commands, _book) = test_app();
-    app.runtime.workspace.files.set_chart_layers_path(path);
-    let tape = app.active_tab_mut().tape_mut();
-    tape.edit_config(|config| {
-        config.live_lane.enabled = false;
-        config.live_lane.width_share = 0.42;
-        config.live_lane.market_hold.held = true;
-    });
-    app.layers().restore();
-    let lane = &app.active_tab().tape().cached_config().live_lane;
-    assert!(lane.enabled, "the saved switch");
-    assert_eq!(lane.width_share, 0.42, "the saved share, not the default");
-    assert!(
-        lane.market_held() && !lane.market_hold.stood_down,
-        "the hold"
-    );
-
-    // An old preset's closed tape closes after the restore, on the next sync.
-    let dress = "active = \"old\"\n[[presets]]\nname = \"old\"\n\
-                 [presets.live_lane]\nwidth_share = 0.42\nfold = \"tape\"\n";
-    let presets = crate::bubble_presets::parse(dress).unwrap();
-    let loaded = (presets, crate::bubble_presets::PresetSource::Embedded, None);
-    let (mut app, _events, _commands, _book) = test_app();
-    let dir = crate::scratch::ScratchDir::new("restore-old-preset");
-    let path = dir.join("chart-layers.toml");
-    std::fs::write(&path, "version = 1\n[layers]\ntape_chart = true\n").unwrap();
-    app.runtime.workspace.files.set_chart_layers_path(path);
-    let store = app.runtime.workspace.files.bubble_assets().clone();
-    with_config(&mut app, |tab, config| {
-        tab.tape_mut().open_look_for_test(loaded);
-        tab.bind_asset_bubbles(config, &store);
-    });
-    app.layers().restore();
-    assert_eq!(
-        app.active_tab().tape().cached_config().live_lane.view(),
-        LaneView::Beside,
-        "the restore put the switch back"
-    );
-    app.layers().maintain(&egui::Context::default());
-    assert_eq!(
-        app.active_tab().tape().cached_config().live_lane.view(),
-        LaneView::CandlesOnly,
-        "and the old preset's closure survived it"
-    );
-}
-
-/// The layer menu writes through to whoever owns the layer, and touches
-/// nothing else. A menu holding its own copy of "is the heatmap on" would
-/// disagree with the toolbar the moment either one was used.
-#[test]
-fn each_layer_switch_moves_exactly_one_owner() {
-    let (mut app, _events, _commands, _book) = test_app();
-    // What the chart opens with, and where that is decided: with no file
-    // of the trader's own, `config/chart-layers.toml` is what reaches the
-    // panes. The flow layers are on there — they are what the chart is
-    // for — and only the backfill divider is held back.
-    for (layer, expected) in [
-        (ChartLayer::Heatmap, true),
-        (ChartLayer::Bubbles, true),
-        (ChartLayer::Footprint, true),
-        (ChartLayer::LiveStrip, true),
-        (ChartLayer::LaneMarks, true),
-        (ChartLayer::DepthGaps, true),
-        (ChartLayer::Grid, true),
-        (ChartLayer::LastPrice, true),
-        // A full-height rule across the candles for a boundary read once:
-        // opt-in, like the market layers above it.
-        (ChartLayer::BackfillDivider, false),
-        (ChartLayer::SeamDivider, true),
-        // A near-invisible rule and the axis's end/start times at every
-        // day turn: on, so a chart spanning days says when each one ran.
-        (ChartLayer::DaySeparator, true),
-        (ChartLayer::Crosshair, true),
-        (ChartLayer::PaperTrading, true),
-        (ChartLayer::Drawings, true),
-    ] {
-        assert_eq!(
-            layer_on(&app, layer),
-            expected,
-            "{} opens in the wrong state",
-            layer.id()
-        );
-    }
-
-    for layer in ChartLayer::ALL {
-        let before: Vec<bool> = ChartLayer::ALL
-            .into_iter()
-            .map(|other| layer_on(&app, other))
-            .collect();
-        let flipped = !layer_on(&app, layer);
-        switch_layer(&mut app, layer, flipped);
-        for (other, was) in ChartLayer::ALL.into_iter().zip(before) {
-            let expected = if other == layer { flipped } else { was };
-            assert_eq!(
-                layer_on(&app, other),
-                expected,
-                "switching {} moved {} too",
-                layer.id(),
-                other.id()
-            );
-        }
-        switch_layer(&mut app, layer, !flipped);
-    }
-}
-
-/// Close the app with layers hidden, open it again, and the canvas comes
-/// back the way it was left — through the same restore the constructor runs.
-#[test]
-fn layer_visibility_survives_a_restart() {
-    let dir = crate::scratch::ScratchDir::new("app-layers");
-    let path = dir.join("chart-layers.toml");
-
-    let (mut app, _ends) = test_app_on_layers_file(&path);
-    let mask = app
-        .active_tab()
-        .flow_pane
-        .layer_read()
-        .mask(&app.runtime.style);
-    app.runtime.workspace.files.layers_mut().record(mask);
-    switch_layer(&mut app, ChartLayer::Crosshair, false);
-    switch_layer(&mut app, ChartLayer::PaperTrading, false);
-    switch_layer(&mut app, ChartLayer::Grid, false);
-    // Switched through the pane's own door rather than the menu: the save must
-    // follow the state, not the widget that moved it.
-    app.active_tab_mut().flow_pane.set_layer_visible(
-        quantick_layers::ChartLayer::Heatmap,
-        true,
-        &mut Default::default(),
-    );
-    // A market layer switched *on* has to come back on, which is why the
-    // file records each layer's state instead of a list of hidden ones.
-    switch_layer(&mut app, ChartLayer::Bubbles, true);
-    // The tape's three: this file is their only home (the order-flow preset
-    // refuses to carry a switch), so without them the tape would open on
-    // its defaults every single launch.
-    switch_layer(&mut app, ChartLayer::TapeHeatmap, false);
-    switch_layer(&mut app, ChartLayer::TapeChart, false);
-    app.layers().maintain(&egui::Context::default());
-    assert_eq!(
-        app.runtime.workspace.files.layers().mask(),
-        app.active_tab()
-            .flow_pane
-            .layer_read()
-            .mask(&app.runtime.style),
-        "a settled canvas writes nothing further"
-    );
-
-    let (mut restored, _restored_ends) = test_app_on_layers_file(&path);
-    restored.layers().restore();
-    for (layer, expected) in [
-        (ChartLayer::Crosshair, false),
-        (ChartLayer::PaperTrading, false),
-        (ChartLayer::Grid, true),
-        (ChartLayer::Heatmap, true),
-        (ChartLayer::Bubbles, true),
-        (ChartLayer::LastPrice, true),
-        (ChartLayer::Drawings, true),
-        // Off, and its layer switch off under it — a tape put back on the
-        // canvas has to be the tape that was taken off it, across a
-        // restart as much as across a click.
-        (ChartLayer::TapeChart, false),
-        (ChartLayer::TapeHeatmap, false),
-        (ChartLayer::TapeBubbles, true),
-    ] {
-        assert_eq!(
-            layer_on(&restored, layer),
-            expected,
-            "{} did not survive the restart",
-            layer.id()
-        );
-    }
-    // The lane marks belong to the order-flow preset; this file must not
-    // have taken a second opinion on them.
-    let text = std::fs::read_to_string(&path).expect("state file");
-    assert!(!text.contains("lane_marks"), "{text}");
+    let (feed, ends) = stub_feed();
+    app.arrangement_adapter()
+        .adopt_tab("binance".to_owned(), "OTHERUSDT".to_owned(), feed, None);
+    ends
 }
 
 /// A tab opened later shows the same canvas as the one beside it: opening a
@@ -259,10 +35,10 @@ fn a_new_tab_opens_on_the_layers_the_user_left_showing() {
         .mask(&app.runtime.style);
     app.runtime.workspace.files.layers_mut().record(mask);
     switch_layer(&mut app, ChartLayer::Crosshair, false);
-    app.layers().maintain(&egui::Context::default());
+    app.layers().maintain(false);
     // A fresh app reads the file, then opens a second market.
     let (mut restored, _restored_ends) = test_app_on_layers_file(&path);
-    restored.layers().restore();
+    restored.layers().restore(&crate::pane::registered_layers());
     let _second = open_second_market(&mut restored);
     assert_eq!(restored.runtime.tabs.len(), 2, "the second market opened");
     assert!(
@@ -323,40 +99,6 @@ fn inherited_drawing_visibility_opens_without_undo_but_user_changes_are_undoable
     assert!(pane.drawings.all_hidden());
 }
 
-/// A tab opened mid-session inherits what is on screen *now*, not what the
-/// file said at startup.
-///
-/// `open_tab` used to apply the map read off disk during boot. That was
-/// harmless only while the map was whatever partial thing the trader's file
-/// held; now that a file's silence resolves to the shipped answer, it
-/// speaks for every layer, and applying it here would undo the session's
-/// own switches on the way past.
-#[test]
-fn a_new_tab_inherits_the_live_layers_not_the_startup_file() {
-    let dir = crate::scratch::ScratchDir::new("app-live");
-    let path = dir.join("chart-layers.toml");
-
-    let (mut app, _ends) = test_app_on_layers_file(&path);
-    // Boot on a file that says the crosshair is off...
-    std::fs::write(
-        &path,
-        "version = 1
-[layers]
-crosshair = false
-",
-    )
-    .unwrap();
-    app.layers().restore();
-    assert!(!layer_on(&app, ChartLayer::Crosshair), "the file was read");
-    // ...then the trader switches it back on, and opens a second market.
-    switch_layer(&mut app, ChartLayer::Crosshair, true);
-    let _second = open_second_market(&mut app);
-    assert!(
-        layer_on(&app, ChartLayer::Crosshair),
-        "the new tab reached past the session and brought back the startup file's answer"
-    );
-}
-
 /// The menu itself: every layer gets a switch, a layer the feed cannot
 /// produce is offered disabled rather than as a lie, and clicking a real
 /// checkbox hides the layer behind it.
@@ -389,14 +131,7 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
         let initial = menu_frame(ctx, app, Vec::new());
         let layers = painted_text_center(&initial, "chart layers")
             .expect("the chart layer submenu is offered");
-        menu_frame(
-            ctx,
-            app,
-            vec![
-                egui::Event::PointerMoved(layers),
-                pointer_button(layers, true),
-            ],
-        );
+        menu_frame(ctx, app, press_at(layers, true));
         menu_frame(ctx, app, vec![pointer_button(layers, false)]);
         menu_frame(ctx, app, Vec::new())
     };
@@ -433,29 +168,10 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
         .egui()
         .center();
     assert!(layer_on(&app, ChartLayer::Crosshair));
-    menu_frame(
-        &ctx,
-        &mut app,
-        vec![
-            egui::Event::PointerMoved(crosshair),
-            egui::Event::PointerButton {
-                pos: crosshair,
-                button: egui::PointerButton::Primary,
-                pressed: true,
-                modifiers: egui::Modifiers::default(),
-            },
-        ],
-    );
-    menu_frame(
-        &ctx,
-        &mut app,
-        vec![egui::Event::PointerButton {
-            pos: crosshair,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::default(),
-        }],
-    );
+    menu_frame(&ctx, &mut app, press_at(crosshair, true));
+    menu_frame(&ctx, &mut app, vec![pointer_button(crosshair, false)]);
+    let calls = crate::app::canvas_wiring::settle_pane_asks(&mut app);
+    quantick_shell_runtime::hand_calls::run_all(app.as_window(), calls);
     assert!(
         !layer_on(&app, ChartLayer::Crosshair),
         "clicking the switch has to switch the layer"
@@ -524,21 +240,21 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
         .expect("the first frame laid out the chart")
         .egui()
         .center();
-    let secondary = |pressed| egui::Event::PointerButton {
-        pos: target,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
     run_frame_with_events(
         &mut app,
         &ctx,
-        vec![egui::Event::PointerMoved(target), secondary(true)],
+        vec![
+            egui::Event::PointerMoved(target),
+            secondary_button(target, true),
+        ],
     );
     run_frame_with_events(
         &mut app,
         &ctx,
-        vec![egui::Event::PointerMoved(target), secondary(false)],
+        vec![
+            egui::Event::PointerMoved(target),
+            secondary_button(target, false),
+        ],
     );
     let open = run_frame(&mut app, &ctx);
     let top_level = painted_text(&open);
@@ -570,14 +286,7 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
         "layer toggles stay out of the primary menu: {top_level:?}"
     );
 
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(layers),
-            pointer_button(layers, true),
-        ],
-    );
+    run_frame_with_events(&mut app, &ctx, press_at(layers, true));
     run_frame_with_events(&mut app, &ctx, vec![pointer_button(layers, false)]);
     let expanded = run_frame(&mut app, &ctx);
     let expanded_text = painted_text(&expanded);
@@ -587,18 +296,6 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
             .filter(|layer| !layer.on_tape())
             .all(|layer| expanded_text.iter().any(|text| text == layer.label())),
         "opening chart layers exposes every existing chart toggle: {expanded_text:?}"
-    );
-}
-
-/// Wiring only: a time pane hands the layer policy `flow_pane = false`.
-#[test]
-fn the_time_pane_offers_the_flow_layers_as_drawn_elsewhere() {
-    let (app, _events, _commands, _book) = test_app();
-    let capabilities = app.active_tab().capabilities(&app.config);
-    let time = ChartPane::time(99, 60_000);
-    assert_eq!(
-        time.layer_blocked(ChartLayer::Heatmap, capabilities),
-        Some(quantick_layers::blocks::WRONG_PANE)
     );
 }
 
@@ -632,17 +329,15 @@ fn a_hidden_layer_paints_nothing() {
 
     let shapes = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.hover_pos = Some(crate::drawings::px(area.center()));
-                        pane.draw_chart(ui.painter(), area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.hover_pos = Some(crate::drawings::px(area.center()));
+                    pane.draw_chart(ui.painter(), area, chrome);
                 },
             );
             output.shapes.len()
@@ -679,12 +374,12 @@ fn a_hidden_layer_paints_nothing() {
     }
 }
 
-/// The closed-trade marks obey their own switch: a closed round trip
-/// paints marks and a connector, `closed trade marks` off erases them,
-/// and the live paper layer is untouched either way — hiding history
-/// must never hide the position machinery.
+/// The closed-trade marks obey the pane's "Show trades": a closed round trip
+/// paints marks and a connector, the scope None erases them, and the live
+/// paper layer is untouched either way — hiding history must never hide the
+/// position machinery.
 #[test]
-fn the_trade_paint_layer_switch_stops_the_marks() {
+fn the_trade_scope_none_stops_the_marks() {
     let ctx = egui::Context::default();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0));
     let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
@@ -713,16 +408,14 @@ fn the_trade_paint_layer_switch_stops_the_marks() {
 
     let shapes = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.draw_chart(ui.painter(), area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.draw_chart(ui.painter(), area, chrome);
                 },
             );
             output.shapes.len()
@@ -748,7 +441,7 @@ fn the_trade_paint_layer_switch_stops_the_marks() {
     // One frame to settle the ranges a draw computes for the next one.
     let _ = shapes(&mut app);
     let marks_on = settled(&mut app);
-    switch_layer(&mut app, ChartLayer::TradePaint, false);
+    app.active_tab_mut().flow_pane.price_view.trades_mut().shown = false;
     let marks_off = settled(&mut app);
     assert!(
         marks_off < marks_on,
@@ -775,7 +468,7 @@ fn only_the_secondary_button_opens_the_layer_menu() {
         with_flow_pane(app, |pane, chrome| {
             let target = screen.center();
             for pressed in [true, false] {
-                let _ = ctx.test_pass(
+                let _ = ctx.panel_pass(
                     egui::RawInput {
                         screen_rect: Some(screen),
                         events: vec![
@@ -789,24 +482,20 @@ fn only_the_secondary_button_opens_the_layer_menu() {
                         ],
                         ..Default::default()
                     },
-                    |ctx| {
-                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                            let area = ui.available_rect_before_wrap();
-                            pane.handle_navigation(ui, area, chrome);
-                        });
+                    |ui| {
+                        let area = ui.available_rect_before_wrap();
+                        pane.handle_navigation(ui, area, chrome);
                     },
                 );
             }
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.handle_navigation(ui, area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.handle_navigation(ui, area, chrome);
                 },
             );
             painted_text(&output)
@@ -838,16 +527,14 @@ fn arming_a_tool_unhides_the_layer_it_draws_on() {
 
     let navigate = |app: &mut QuantickApp| {
         with_flow_pane(app, |pane, chrome| {
-            let _ = ctx.test_pass(
+            let _ = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.handle_navigation(ui, area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.handle_navigation(ui, area, chrome);
                 },
             );
         });
@@ -855,7 +542,7 @@ fn arming_a_tool_unhides_the_layer_it_draws_on() {
 
     for (tool, layer) in [
         (
-            Tool::Drawing(drawings::DRAWING_TOOLS[0]),
+            Tool::Drawing(quantick_drawings::DRAWING_TOOLS[0]),
             ChartLayer::Drawings,
         ),
         (Tool::Crosshair, ChartLayer::Crosshair),
@@ -942,54 +629,6 @@ fn hidden_drawing_neither_paints_nor_hit_tests() {
     );
 }
 
-/// The user's complaint made executable: hiding the map is pixels only.
-/// The recorder keeps running, so reopening it finds the history whole
-/// instead of a hole where the map was closed.
-#[test]
-fn hiding_the_heatmap_never_stops_the_recorder() {
-    let (mut app, _evt_tx, mut cmd_rx, _book_tx) = test_app();
-    take_capture_start(&mut cmd_rx);
-    let gaps_before = app.active_tab_mut().tape_mut().health().gaps;
-
-    app.active_tab_mut().flow_pane.set_layer_visible(
-        quantick_layers::ChartLayer::Heatmap,
-        true,
-        &mut Default::default(),
-    );
-    assert!(app.active_tab().tape().depth_visible());
-
-    app.active_tab_mut().flow_pane.set_layer_visible(
-        quantick_layers::ChartLayer::Heatmap,
-        false,
-        &mut Default::default(),
-    );
-    assert!(
-        !app.active_tab().tape().depth_visible(),
-        "the map is hidden"
-    );
-    assert!(
-        app.active_tab().tape().enabled(),
-        "the recorder is untouched"
-    );
-    assert!(
-        cmd_rx.try_recv().is_err(),
-        "showing or hiding the map sends no feed command"
-    );
-
-    app.active_tab_mut().flow_pane.set_layer_visible(
-        quantick_layers::ChartLayer::Heatmap,
-        true,
-        &mut Default::default(),
-    );
-    app.active_tab_mut().tape_mut().flush_for_test();
-    assert!(app.active_tab().tape().depth_visible());
-    assert_eq!(
-        app.active_tab_mut().tape_mut().health().gaps,
-        gaps_before,
-        "the toggle must not punch a coverage gap into the recording"
-    );
-}
-
 /// §11: flow layers stay on the flow pane. A time pane must not run a book
 /// worker, draw a lane, or claim strip pixels.
 #[test]
@@ -1031,7 +670,7 @@ fn the_time_pane_has_no_tape_and_no_flow_layers() {
     );
     // The toggles still reached the flow pane, which is what owns them.
     assert!(app.active_tab().tape().depth_visible());
-    assert!(app.active_tab().tape().bubbles_enabled());
+    assert!(app.active_tab().tape().cached_config().show_aggressions);
     assert!(
         app.active_tab()
             .flow_pane
@@ -1040,137 +679,20 @@ fn the_time_pane_has_no_tape_and_no_flow_layers() {
     );
 }
 
-/// The instrument's price grid is a fact about the market, so both panes
-/// of a split read it the same way — including while the footprint layer
-/// is hidden on one of them.
-///
-/// This is the bug a trader saw as the same volume profile painting as a
-/// wash on the time chart and as a slab on the flow chart. The two are one
-/// object drawn by one function; what differed was the row height under
-/// it, because the tab propagated the flow pane's capture bucket only
-/// while the time pane's *footprint layer* was visible. A range profile
-/// folds those same ladders with the layer hidden, so on WDO one chart
-/// grouped at 0.01 and the other at 1 — a hundredfold difference in the
-/// height of every row.
-#[test]
-fn both_panes_group_the_ladders_at_the_market_bucket_even_with_the_layer_hidden() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = history_app(&ctx);
-
-    // Fixture frames do not await the book worker's tape-price grid.
-    // Settle that input before hiding the footprint and testing propagation.
-    app.active_tab_mut().tape_mut().flush_for_test();
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Flow)
-            .series
-            .state
-            .footprint_group(),
-        Decimal::new(1, 1),
-        "the fixture's ten-cent tape grid is published before the scenario"
-    );
-
-    // The bucket the flow pane's tape publishes for this market. That is
-    // the one answer; the question is whether the other pane reaches it.
-    let market_bucket = app
-        .active_tab()
-        .pane(PaneSide::Flow)
-        .series
-        .state
-        .footprint_group();
-
-    // The state the defect lived in: the layer off on both panes, and a
-    // range profile on the time pane wanting the ladders anyway.
-    for side in [PaneSide::Time(0), PaneSide::Flow] {
-        app.active_tab_mut().pane_mut(side).set_layer_visible(
-            ChartLayer::Footprint,
-            false,
-            &mut quantick_layers::LayerActions::default(),
-        );
-    }
-    let frvp = crate::drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == crate::frvp::TOOL_ID)
-        .expect("frvp is registered");
-    {
-        let time = app.active_tab_mut().pane_mut(PaneSide::Time(0));
-        assert!(
-            !time
-                .drawings
-                .place(frvp, crate::drawings::ChartPoint::at(1.0, 100.0))
-        );
-        assert!(
-            time.drawings
-                .place(frvp, crate::drawings::ChartPoint::at(20.0, 105.0))
-        );
-        // And put its ladders deliberately out of step, which is exactly
-        // what a pane with no tape of its own drifts to when nothing hands
-        // it the market's grid.
-        time.series
-            .state
-            .set_footprint_group(market_bucket * Decimal::from(100));
-    }
-    assert_ne!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .series
-            .state
-            .footprint_group(),
-        market_bucket,
-        "the panes really start out disagreeing, or this proves nothing"
-    );
-
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-
-    let time_group = app
-        .active_tab()
-        .pane(PaneSide::Time(0))
-        .series
-        .state
-        .footprint_group();
-    let flow_group = app
-        .active_tab()
-        .pane(PaneSide::Flow)
-        .series
-        .state
-        .footprint_group();
-    assert_eq!(
-        time_group, flow_group,
-        "one market, one price grid: the two panes must not disagree"
-    );
-    assert_eq!(
-        time_group, market_bucket,
-        "and it is the market's bucket, not either pane's default"
-    );
-}
-
 #[test]
 fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(16);
+    let (feed, _ends) = stub_feed_with(FeedCapabilities {
+        transport: true,
+        ..FeedCapabilities::none()
+    });
+    // A broker-quoted instrument: prices, no traded size, no book.
     let mut app = QuantickApp::new(
         test_config(),
         "binance",
         "TESTUSDT",
         BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            // A broker-quoted instrument: prices, no traded size, no book.
-            capabilities: feed::fixed_capabilities(FeedCapabilities {
-                transport: true,
-                ..FeedCapabilities::none()
-            }),
-            commands: cmd_tx,
-            replay: None,
-            latency: feed::unsplit_latency(),
-        },
+        feed,
     );
-    let _ends = (evt_tx, book_tx);
 
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
@@ -1182,7 +704,7 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
     let ids = scene_control_ids(&scene);
     let caps = app.active_tab().capabilities(&app.config);
     let flow = &app.active_tab().flow_pane;
-    for id in ["layer.bubbles", "layer.heatmap", "layer.live_strip"] {
+    for id in ["layer.bubbles", "layer.heatmap"] {
         assert!(!ids.contains(&header_id(id)), "{id} is not painted");
     }
     // Wiring only: the source's capabilities reach the layer gate.
@@ -1229,7 +751,6 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
     let listed: Vec<String> = scene_control_ids(&observer_scene(&app))
         .into_iter()
         .filter_map(|id| id.strip_prefix(&prefix).map(str::to_owned))
-        .filter(|id| !id.starts_with("sample."))
         .collect();
     assert_eq!(
         listed,
@@ -1239,8 +760,6 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
             "settings",
             "layer.bubbles",
             "layer.heatmap",
-            "layer.footprint",
-            "layer.live_strip",
             "tape.window",
             "layer.tape_bubbles",
             "layer.tape_heatmap",

@@ -1,16 +1,16 @@
-//! `strategy.script.arm`, `.list` and `.disarm`: a Pine script from the
-//! strategy library armed on one chart's bars, read and removed by id, as
-//! named calls. `strategy.script.action.set` runs through the desk
+//! `strategy.script.arm`, `.list` and `.disarm`: a JavaScript script from
+//! the strategy library armed on one chart's bars, read and removed by
+//! id, as named calls. `strategy.script.action.set` runs through the desk
 //! (`crate::strategy_desk`) and parses here.
 //!
-//! A script fires when one of its `alertcondition`s holds on a closed bar
-//! whose body meets the placement; the title's first word is the side. It
-//! rings, or — once `strategy.script.action.set` says so — places a paper
-//! order of a set quantity and protection. Instances live for the session
-//! only.
+//! A `.js` script fires when its body raises an alert naming its side on a
+//! closed bar whose body meets the placement, and runs on the engine the
+//! shell lends ([`ScriptTab::runtime`]). It rings, or — once
+//! `strategy.script.action.set` says so — places a paper order of a set
+//! quantity and protection. Instances live for the session only.
 //!
 //! The tab's strategies decide (`quantick_session::script_strategies`):
-//! whether a script's titles name sides, what each instance is doing. What
+//! whether a script arms, what each instance is doing. What
 //! is here is parsing, reading the source through the script library the
 //! indicators use, the drawing check a region placement needs, the
 //! footprint warmup, and the journal. The tab lends itself through
@@ -27,7 +27,8 @@ use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
 use quantick_session::script_strategies::{
-    OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, SignalAction, SignalOrder,
+    ArmSpec, OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, ScriptRuntime, SignalAction,
+    SignalOrder,
 };
 use quantick_session::strategies::TabStrategies;
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary};
@@ -41,8 +42,8 @@ use crate::JournalAccess;
 use crate::invalid;
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
-use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
-use crate::wire::script::{SCRIPT, SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
+use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
+use quantick_control_wire::script::{SCRIPT, SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
 
 pub const ARM_CAPABILITY_ID: &str = "strategy.script.arm";
 pub const LIST_CAPABILITY_ID: &str = "strategy.script.list";
@@ -92,8 +93,8 @@ pub struct ArmInput {
     /// chart.
     #[serde(default)]
     pub pane_id: Option<WireU64>,
-    /// A `.pine` file name in the strategy library, as `strategy.script.list`
-    /// reports it.
+    /// A `.js` file name in the strategy library, as
+    /// `strategy.script.list` reports it.
     #[schemars(length(min = 1, max = STRATEGY_NAME_MAX_BYTES))]
     pub script: String,
     /// The side the instance hunts: alerts whose title names the other side
@@ -142,6 +143,11 @@ pub struct ScriptStrategy {
     pub side: ActionSide,
     pub placement: Placement,
     pub state: ScriptStrategyState,
+    /// True while a `watching` instance still runs its warm-up off the
+    /// frame: it judges no bar, so it rings and places nothing yet; `status`
+    /// says how far it got.
+    #[serde(default)]
+    pub warming_up: bool,
     /// Why it stopped: `line N: <CODE> <message>` when its script failed at
     /// runtime, otherwise the disarm reason in the badge's words.
     pub disarm_reason: Option<String>,
@@ -160,9 +166,6 @@ pub struct ScriptStrategy {
     /// Absent for an alarm.
     pub gain: Option<String>,
 }
-
-/// The word [`ScriptStrategy::quantity`] uses for the ticket's quantity.
-pub const TICKET_QUANTITY: &str = "ticket";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -189,7 +192,7 @@ pub struct LibraryListing {
     /// Why the folder could not be read; its scripts are then missing here.
     pub error: Option<String>,
     /// The scripts `strategy.script.arm` can name: the bundled ones, then
-    /// the folder's `.pine` files, sorted.
+    /// the folder's `.js` files, sorted.
     pub scripts: Vec<String>,
 }
 
@@ -225,20 +228,23 @@ pub struct ScriptPane<'a> {
 pub(crate) const DEFAULT_LIBRARY: &str = "strategies";
 
 /// One open tab, lent for one call: its strategies, its charts with the
-/// flow chart first, and the library folder the launch named (`None`: the
-/// default).
+/// flow chart first, the library folder the launch named (`None`: the
+/// default), and the engine `.js` scripts run on (`None`: refused).
 pub struct ScriptTab<'a> {
     pub strategies: &'a mut TabStrategies<DrawingId>,
     pub panes: Vec<ScriptPane<'a>>,
     pub library: Option<&'a str>,
+    pub runtime: Option<&'static dyn ScriptRuntime>,
 }
 
 impl<'a> ScriptTab<'a> {
     /// Lend a tab from its strategies, the library folder the launch named,
-    /// and each chart as `(id, series, drawings)`, the flow chart first.
+    /// the JavaScript engine the shell lends, and each chart as
+    /// `(id, series, drawings)`, the flow chart first.
     pub fn lend(
         strategies: &'a mut TabStrategies<DrawingId>,
         library: Option<&'a str>,
+        runtime: Option<&'static dyn ScriptRuntime>,
         panes: impl IntoIterator<Item = (u64, PaneSeriesRead<'a>, &'a Drawings<DrawingTool>)>,
     ) -> Self {
         let panes = (panes.into_iter())
@@ -252,6 +258,7 @@ impl<'a> ScriptTab<'a> {
             strategies,
             panes,
             library,
+            runtime,
         }
     }
 }
@@ -303,7 +310,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
             id: ARM_CAPABILITY_ID,
             module: STRATEGY_MODULE_ID,
             title: "Arm a script strategy",
-            description: "Loads a .pine file from the strategy library and arms it as an alarm on one chart's closed bars: an alertcondition that holds rings the alarm when the bar's body meets the placement (a drawn rectangle, a fixed range, a line crossed one way, or anywhere). The title's first word is the side (bull, buy or long; bear, sell or short; any case); a script with a title naming no side, a computed title, no alertcondition, no title naming the side asked for, or a compile error is refused with the reason, compile errors as `line N: <CODE> <message>`. Places no order: an `action` of `order` is refused, and strategy.script.action.set, in the trade tier, switches an armed instance to orders. A runtime error later disarms that instance alone; strategy.script.list shows the reason. Journaled as strategy.script.armed. Lives for the session.",
+            description: "Loads a .js file from the strategy library and arms it as an alarm on one chart's closed bars: an alert its body raises for the side asked rings the alarm when the bar's body meets the placement (a drawn rectangle, a fixed range, a line crossed one way, or anywhere). Any other file is refused. A script that does not load or declares what its contract does not allow is refused with the reason, as `<CODE> line N: <message>`; an indicator() alarm can never be switched to orders. Places no order: an `action` of `order` is refused, and strategy.script.action.set, in the trade tier, switches an armed instance to orders. A runtime error later disarms that instance alone; strategy.script.list shows the reason. Journaled as strategy.script.armed. Lives for the session.",
             permissions: SCRIPT_PERMISSIONS,
             stale_input_safety: Some(ARMED_TWICE),
             posture: SCRIPT_ACTION,
@@ -320,50 +327,98 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
         if input.action == Some(FireAction::Order) {
             return Err(invalid(ORDER_ARM));
         }
-        let index = tab_index(host, input.tab_id)?;
-        let tab_id = host.tab_id_at(index);
-        let place = place_of(&input.placement)?;
-        let ScriptTab {
-            strategies,
-            panes,
-            library,
-        } = host.script_tab(index).ok_or_else(tab_closed)?;
-        let pane = match input.pane_id {
-            None => panes.first(),
-            Some(id) => panes.iter().find(|pane| pane.id == id.get()),
-        }
-        .ok_or_else(|| invalid("the tab has no such chart; omit pane_id for the flow chart"))?;
-        if let ScriptPlacement::Region(drawing) = place {
+        let spec = ArmSpec {
+            placement: place_of(&input.placement)?,
+            ..ArmSpec::alarm(input.side.into_engine())
+        };
+        let (tab_id, readings) = arm_on(
+            host,
+            &Arming {
+                tab_id: input.tab_id,
+                pane_id: input.pane_id,
+                script: &input.script,
+                specs: &[spec],
+            },
+        )?;
+        let reading = readings
+            .first()
+            .ok_or_else(|| invalid("nothing was armed"))?;
+        Ok(ArmResult {
+            tab_id: WireU64::new(tab_id),
+            strategy: strategy(reading),
+        })
+    }
+}
+
+/// One arm as `strategy.script.arm` and `script.enable` ask it: a library
+/// script on one chart, one instance per spec.
+pub(crate) struct Arming<'a> {
+    pub(crate) tab_id: Option<WireU64>,
+    pub(crate) pane_id: Option<WireU64>,
+    pub(crate) script: &'a str,
+    pub(crate) specs: &'a [ArmSpec<DrawingId>],
+}
+
+/// Arm `arming` on its tab: the tab's id and one reading per spec, in order.
+///
+/// # Errors
+/// The tab, chart, placement drawing or script is not there, or the session
+/// refuses the script.
+pub(crate) fn arm_on<H: ScriptStrategyHost + ?Sized>(
+    host: &mut H,
+    arming: &Arming<'_>,
+) -> Result<(u64, Vec<ScriptReading<DrawingId>>), ControlError> {
+    let index = tab_index(host, arming.tab_id)?;
+    let tab_id = host.tab_id_at(index);
+    let ScriptTab {
+        strategies,
+        panes,
+        library,
+        runtime,
+    } = host.script_tab(index).ok_or_else(tab_closed)?;
+    let pane = match arming.pane_id {
+        None => panes.first(),
+        Some(id) => panes.iter().find(|pane| pane.id == id.get()),
+    }
+    .ok_or_else(|| invalid("the tab has no such chart; omit pane_id for the flow chart"))?;
+    for spec in arming.specs {
+        if let ScriptPlacement::Region(drawing) = spec.placement {
             let closed = pane.series.closed_slots();
             quantick_drawings::alert_geometry::check_arm(pane.drawings, drawing, closed)
                 .map_err(|refusal| invalid(format!("drawing {}: {refusal}", drawing.0)))?;
         }
-        let (scripts, read) = library_of(library);
-        let source = match scripts.load(&input.script) {
-            LoadedScript::Read { text, .. } => text,
-            LoadedScript::Unreadable { message, .. } => return Err(invalid(message)),
-            LoadedScript::Missing { message } => {
-                return Err(invalid(match read {
-                    Err(folder) => format!("{message}; {folder}"),
-                    Ok(_) => message,
-                }));
-            }
-        };
+    }
+    let source = load_source(library, arming.script)?;
+    let mut readings = Vec::new();
+    for spec in arming.specs {
         let request = ScriptArm {
             pane_id: pane.id,
-            script: &input.script,
+            script: arming.script,
             source: &source,
-            side: input.side.into_engine(),
-            place,
-            action: SignalAction::Alarm,
+            runtime,
+            spec: *spec,
         };
         let reading = strategies
-            .arm_script(request, |depth| footprint_warmup(&pane.series, depth))
+            .arm_script(request, || chart_warmup(&pane.series))
             .map_err(invalid)?;
-        Ok(ArmResult {
-            tab_id: WireU64::new(tab_id),
-            strategy: strategy(&reading),
-        })
+        readings.push(reading);
+    }
+    Ok((tab_id, readings))
+}
+
+/// The text of library script `name` in the folder the launch named.
+///
+/// # Errors
+/// The library does not have it, or its file cannot be read.
+pub(crate) fn load_source(folder: Option<&str>, name: &str) -> Result<String, ControlError> {
+    let (scripts, read) = library_of(folder);
+    match scripts.load(name) {
+        LoadedScript::Read { text, .. } => Ok(text),
+        LoadedScript::Unreadable { message, .. } => Err(invalid(message)),
+        LoadedScript::Missing { message } => Err(invalid(match read {
+            Err(folder) => format!("{message}; {folder}"),
+            Ok(_) => message,
+        })),
     }
 }
 
@@ -378,7 +433,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
         id: LIST_CAPABILITY_ID,
         module: STRATEGY_MODULE_ID,
         title: "List script strategies",
-        description: "Reads the strategy library (the bundled scripts, then the folder's .pine files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
+        description: "Reads the strategy library (the bundled scripts, then the folder's .js files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,
@@ -393,6 +448,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
         let index = tab_index(host, input.tab_id)?;
         let tab_id = host.tab_id_at(index);
         let tab = host.script_tab(index).ok_or_else(tab_closed)?;
+        tab.strategies.catch_up_scripts();
         Ok(ListResult {
             tab_id: WireU64::new(tab_id),
             library: listing(tab.library),
@@ -457,7 +513,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
 /// How the folder read is labelled rather than lost: `Ok(false)` for the
 /// default folder that does not exist (no folder, not a fault), `Err` for one
 /// that cannot be read — the bundled scripts stand in for both.
-fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUnreadable>) {
+pub(crate) fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUnreadable>) {
     let path = Path::new(folder.unwrap_or(DEFAULT_LIBRARY));
     let (library, read) = ScriptLibrary::scan_reporting(path, folder.is_none());
     let read = read.map_err(|error| FolderUnreadable {
@@ -470,7 +526,7 @@ fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, FolderUnread
 /// The strategy library folder exists but could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("the strategy library folder {folder} cannot be read: {cause}")]
-struct FolderUnreadable {
+pub(crate) struct FolderUnreadable {
     folder: String,
     cause: String,
 }
@@ -482,14 +538,24 @@ fn listing(folder: Option<&str>) -> LibraryListing {
         found: read == Ok(true),
         error: read.err().map(|error| error.to_string()),
         scripts: (library.entries().iter())
+            .filter(|entry| quantick_indicators::script_runtime::is_javascript(&entry.name))
             .map(|entry| entry.name.clone())
             .collect(),
     }
 }
 
+/// Every closed bar the pane shows with its footprint POC, oldest first,
+/// venue candles included: what the chart's own copy of a script ran over, so
+/// an armed one carries the same `cvd` and `ta.*` values.
+pub(crate) fn chart_warmup(series: &PaneSeriesRead<'_>) -> Vec<(Bar, Option<Decimal>)> {
+    (series.closed_footprint_bars().into_iter())
+        .map(|closed| (closed.bar, closed.poc))
+        .collect()
+}
+
 /// The pane's last `depth` closed live bars with their footprint POC, oldest
-/// first: what the chart's own copy of a script read, so a strategy armed on
-/// it judges the next brick against the same history.
+/// first: what warms a drawn instance, whose ruler never measures a venue
+/// candle.
 pub(crate) fn footprint_warmup(
     series: &PaneSeriesRead<'_>,
     depth: usize,
@@ -523,26 +589,9 @@ pub fn signal_action(
             )),
         };
     }
-    let quantity = quantity.ok_or_else(|| {
-        invalid(format!(
-            "an order needs a quantity: a size or `{TICKET_QUANTITY}`"
-        ))
-    })?;
-    let quantity = if quantity.trim().eq_ignore_ascii_case(TICKET_QUANTITY) {
-        OrderQuantity::Ticket
-    } else {
-        OrderQuantity::Fixed(quantity.trim().parse().map_err(|_| {
-            invalid(format!(
-                "`quantity` must be a size or `{TICKET_QUANTITY}`, got `{quantity}`"
-            ))
-        })?)
-    };
-    let distance = |field, text: Option<&str>| text.map_or(Ok(Decimal::ZERO), |t| price(field, t));
-    Ok(SignalAction::Order(SignalOrder {
-        quantity,
-        stop: distance("stop", stop)?,
-        gain: distance("gain", gain)?,
-    }))
+    SignalOrder::parse(quantity, stop, gain)
+        .map(SignalAction::Order)
+        .map_err(invalid)
 }
 
 /// `action` as the wire words it: what fires, then an order's quantity,
@@ -555,7 +604,7 @@ pub(crate) fn action_words(
     };
     let quantity = match order.quantity {
         OrderQuantity::Fixed(count) => count.normalize().to_string(),
-        OrderQuantity::Ticket => TICKET_QUANTITY.to_owned(),
+        OrderQuantity::Ticket => OrderQuantity::TICKET_WORD.to_owned(),
     };
     let word = |distance: Decimal| Some(distance.normalize().to_string());
     (
@@ -566,13 +615,11 @@ pub(crate) fn action_words(
     )
 }
 
-fn price(field: &str, text: &str) -> Result<Decimal, ControlError> {
-    text.trim()
-        .parse()
-        .map_err(|_| invalid(format!("`{field}` must be a decimal price, got `{text}`")))
+fn price(field: &'static str, text: &str) -> Result<Decimal, ControlError> {
+    SignalOrder::parse_price(field, text).map_err(invalid)
 }
 
-fn place_of(placement: &Placement) -> Result<ScriptPlacement<DrawingId>, ControlError> {
+pub(crate) fn place_of(placement: &Placement) -> Result<ScriptPlacement<DrawingId>, ControlError> {
     Ok(match placement {
         Placement::Region { drawing_id } => ScriptPlacement::Region(DrawingId(drawing_id.get())),
         Placement::Range { low, high } => ScriptPlacement::Range {
@@ -608,7 +655,7 @@ pub(crate) fn placement(place: ScriptPlacement<DrawingId>) -> Placement {
     }
 }
 
-fn strategy(reading: &ScriptReading<DrawingId>) -> ScriptStrategy {
+pub(crate) fn strategy(reading: &ScriptReading<DrawingId>) -> ScriptStrategy {
     let (action, quantity, stop, gain) = action_words(reading.action);
     ScriptStrategy {
         id: WireU64::new(reading.id),
@@ -624,6 +671,7 @@ fn strategy(reading: &ScriptReading<DrawingId>) -> ScriptStrategy {
         } else {
             ScriptStrategyState::Disarmed
         },
+        warming_up: reading.warming_up,
         disarm_reason: reading.disarm_reason.clone(),
         status: reading.status.clone(),
         alarm_only: action == FireAction::Alarm,
@@ -643,7 +691,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.strategy.id",
         "an event after the pre-call cursor names the armed instance, its script and placement as the call asked",
         &[ARM_LIST_DISARM_TEST, EVERY_FORBIDDEN_TEST],
-    ).replays(1, Expect::Stays, r#"{"script": "keyed.pine", "side": "buy", "placement": {"kind": "anywhere"}}"#),
+    ).replays(1, Expect::Stays, r#"{"script": "keyed.js", "side": "buy", "placement": {"kind": "anywhere"}}"#),
     journal(
         DISARM_CAPABILITY_ID,
         IdempotencyPolicy::Forbidden,
@@ -656,4 +704,4 @@ pub const READBACKS: &[Readback] = &[
 
 #[cfg(test)]
 #[path = "script_strategy_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -77,17 +77,17 @@ fn paper_values_and_actions_fit_narrow_panels() {
                     paper.on_trade(&print(2, 123456799));
                     paper.market(side);
                     paper.on_trade(&print(3, 123456799));
-                    let open_text = paper.account.open_pnl_text().unwrap();
+                    let open_text = paper.account().open_pnl_text().unwrap();
                     // A trade row writes its leading figure on line one and
                     // the one that keeps it honest on line two; the open
                     // row words its figures the same way.
                     let (closed_lead, closed_check) = paper
-                        .account
+                        .account()
                         .symbol_pnl()
                         .closed_split(&paper.session_trades()[0]);
-                    let summary = paper.account.position_summary().unwrap();
+                    let summary = paper.account().position_summary().unwrap();
                     let (open_lead, open_check) = paper
-                        .account
+                        .account()
                         .symbol_pnl()
                         .row_split(summary.open_points.unwrap(), summary.quantity);
                     // Logical width: the ledger keeps its figures whole
@@ -224,7 +224,7 @@ fn paper_values_and_actions_fit_narrow_panels_report_action_scrolls_into_view() 
             "ordinary wheel input exposes complete Report action at {width}"
         );
         assert!(
-            paper.account.venue().position().is_some(),
+            paper.account().venue().position().is_some(),
             "scrolling never changes position"
         );
     }

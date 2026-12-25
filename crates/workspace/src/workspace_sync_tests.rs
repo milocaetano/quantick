@@ -2,7 +2,8 @@ use super::*;
 use crate::indicator_document::SavedIndicator;
 use crate::layout_document::{LayoutBook, LayoutId};
 use crate::session::{LayoutSession, OwnedCopies, PaneFacts};
-use crate::workspace_recipe::PaneRecipe;
+use crate::workspace_recipe::{FLOW_PANE, PaneRecipe};
+use std::collections::BTreeSet;
 
 fn with_layer(on: bool) -> WorkspaceRecipe {
     WorkspaceRecipe {
@@ -103,10 +104,8 @@ fn a_change_after_settling_is_an_edit_once() {
 fn what_a_recipe_leaves_open_stays_open_until_it_moves() {
     let mut sync = TabRecipeSync::default();
     let copy = WorkspaceRecipe::default();
-    let live = WorkspaceRecipe {
-        footprint_style: Some("cluster".to_owned()),
-        ..with_layer(true)
-    };
+    let mut live = with_layer(true);
+    live.set_setting(FLOW_PANE, "footprint_style", None, "cluster".into());
     sync.settle(1, live.clone());
     let moved_elsewhere = WorkspaceRecipe {
         split_fraction: Some(0.5),
@@ -114,7 +113,7 @@ fn what_a_recipe_leaves_open_stays_open_until_it_moves() {
     };
     let edit = sync.observe(1, moved_elsewhere, &copy).expect("an edit");
     assert!(edit.panes[0].layers.is_empty());
-    assert_eq!(edit.footprint_style, None);
+    assert_eq!(edit.setting(FLOW_PANE, "footprint_style"), None);
     let layer_moved = WorkspaceRecipe {
         panes: with_layer(false).panes,
         ..live
@@ -276,8 +275,8 @@ fn a_pane_back_from_a_switch_finds_its_tabs_one_copy() {
     let mut session = two_tabs_on_one_layout();
     let (shared, public) = (session.layout(1), session.book().active_id());
     let (none, one) = (Vec::new(), vec![ema()]);
-    let shown = session.shared_sets([(1, none.as_slice()), (2, one.as_slice())]);
-    assert_eq!(shown, [(1, one.as_slice()), (2, one.as_slice())]);
+    let shown = session.landing_sets([(1, none.as_slice()), (2, one.as_slice())], false);
+    assert_eq!(shown, [(1, one.clone()), (2, one.clone())]);
     assert_eq!(session.layout(2), shared, "nothing parted");
     session.indicators_mut(shared).unwrap().push(ema());
     let levels = session.create(Some("levels")).unwrap();
@@ -331,9 +330,9 @@ fn three_twins(sets: [Vec<SavedIndicator>; 3]) -> (LayoutSession, [LayoutId; 3])
 /// The trader's WINZ26 tab, as his stored file holds it.
 fn winz26() -> [Vec<SavedIndicator>; 3] {
     [
-        vec![script("force_bar.pine"), native("native.cvd")],
-        vec![script("force_bar.pine")],
-        vec![script("force_bar.pine"), script("cvd.pine")],
+        vec![script("force_bar.js"), native("native.cvd")],
+        vec![script("force_bar.js")],
+        vec![script("force_bar.js"), script("cvd.js")],
     ]
 }
 
@@ -344,19 +343,13 @@ fn winz26() -> [Vec<SavedIndicator>; 3] {
 /// as it was left.
 #[test]
 fn panes_of_one_tab_on_one_strip_layout_always_share_a_set() {
-    let session = two_tabs_on_one_layout();
+    let mut session = two_tabs_on_one_layout();
     let (none, one) = (Vec::new(), vec![ema()]);
     let cvd = vec![native("native.cvd")];
-    let shown = session.shared_sets([(1, none.as_slice()), (2, one.as_slice())]);
-    assert_eq!(
-        shown,
-        [(1, one.as_slice()), (2, one.as_slice())],
-        "the fuller"
-    );
-    let tie = session.shared_sets([(1, cvd.as_slice()), (2, one.as_slice())]);
-    assert_eq!(tie, [(1, cvd.as_slice()), (2, cvd.as_slice())], "the first");
-    let apart = session.shared_sets([(1, none.as_slice()), (3, one.as_slice())]);
-    assert_eq!(apart, [(1, none.as_slice()), (3, one.as_slice())], "tab 20");
+    let shown = session.landing_sets([(1, none.as_slice()), (2, one.as_slice())], false);
+    assert_eq!(shown, [(1, one.clone()), (2, one.clone())], "the fuller");
+    let tie = session.landing_sets([(1, cvd.as_slice()), (2, one.as_slice())], false);
+    assert_eq!(tie, [(1, cvd.clone()), (2, cvd.clone())], "the first");
 
     let (mut session, [flow, twin, other]) = three_twins(winz26());
     let owned = session.own_copies([(10, 1), (10, 2), (10, 3)]);
@@ -367,18 +360,21 @@ fn panes_of_one_tab_on_one_strip_layout_always_share_a_set() {
         [flow; 3],
         "a tie"
     );
-    let force = vec![script("force_bar.pine"), native("native.cvd")];
+    let force = vec![script("force_bar.js"), native("native.cvd")];
     assert_eq!(session.book().get(flow).unwrap().indicators, force);
     assert!(session.book().get(twin).is_none() && session.book().get(other).is_none());
     // An edit reaches every pane on the copy it writes to.
     let views = [1, 2, 3].map(|pane| session.register(pane, None));
     assert!(views.iter().all(|view| session.shows(view, flow)));
-    let again = session.shared_sets([
-        (1, force.as_slice()),
-        (2, none.as_slice()),
-        (3, one.as_slice()),
-    ]);
-    assert!(again.iter().all(|(_, set)| *set == force.as_slice()));
+    let again = session.landing_sets(
+        [
+            (1, force.as_slice()),
+            (2, none.as_slice()),
+            (3, one.as_slice()),
+        ],
+        false,
+    );
+    assert!(again.iter().all(|(_, set)| *set == force));
 
     let text = toml::to_string(session.book()).unwrap();
     let mut reread = LayoutSession::new(crate::layout_document::parse(&text).unwrap());
@@ -386,7 +382,10 @@ fn panes_of_one_tab_on_one_strip_layout_always_share_a_set() {
         reread.register(pane, Some(flow));
         reread.seed(pane, None, None);
     }
-    assert!(!reread.prune_private([flow]), "the file holds one copy");
+    assert!(
+        !reread.prune_private([flow], BTreeSet::new()),
+        "the file holds one copy"
+    );
     let owned = reread.own_copies([(10, 1), (10, 2), (10, 3)]);
     assert_eq!(owned, OwnedCopies::default(), "nothing left to merge");
     assert_eq!([1, 2, 3].map(|pane| reread.layout(pane)), [flow; 3]);
@@ -398,8 +397,8 @@ fn panes_of_one_tab_on_one_strip_layout_always_share_a_set() {
 #[test]
 fn the_fullest_twin_survives_a_merge() {
     // The trader's Fluxo BTC tab: the context panes hold CVD, the flow pane not.
-    let fluxo = vec![script("force_bar.pine"), script("cvd.pine")];
-    let sets = [vec![script("force_bar.pine")], fluxo.clone(), fluxo.clone()];
+    let fluxo = vec![script("force_bar.js"), script("cvd.js")];
+    let sets = [vec![script("force_bar.js")], fluxo.clone(), fluxo.clone()];
     let (mut session, [_, survivor, _]) = three_twins(sets);
     let owned = session.own_copies([(10, 1), (10, 2), (10, 3)]);
     assert_eq!(owned.reshow, [1], "only the flow pane showed less");
@@ -421,6 +420,11 @@ fn a_pane_seeded_from_another_tabs_edited_copy_never_shows_its_edits() {
     let session = two_tabs_on_one_layout();
     let theirs = session.layout(1);
     let mut fresh = LayoutSession::new(session.book().clone());
+    let strip = fresh.book().strip_layout(theirs);
+    fresh
+        .indicators_mut(strip)
+        .unwrap()
+        .push(native("native.cvd"));
     fresh.indicators_mut(theirs).unwrap().push(ema());
     fresh.register(1, Some(theirs));
     fresh.seed(1, None, None);
@@ -430,7 +434,8 @@ fn a_pane_seeded_from_another_tabs_edited_copy_never_shows_its_edits() {
     let owned = fresh.own_copies([(10, 1), (30, 4)]);
     assert_eq!(owned.reshow, [4], "it showed tab 10's set");
     let mine = fresh.layout(4);
-    assert!(fresh.book().get(mine).unwrap().indicators.is_empty());
+    let opened = fresh.book().get(mine).unwrap().indicators.clone();
+    assert_eq!(opened, [native("native.cvd")], "the strip layout's set");
     assert_eq!(fresh.book().get(theirs).unwrap().indicators, [ema()]);
 }
 
@@ -440,6 +445,7 @@ fn a_pane_seeded_from_another_tabs_edited_copy_never_shows_its_edits() {
 fn a_fresh_pane_of_a_known_tab_never_commits_on_a_strip_layout() {
     let mut session = LayoutSession::new(LayoutBook::starter(Vec::new()));
     let public = session.book().active_id();
+    session.indicators_mut(public).unwrap().push(ema());
     session.register_in(10, 1, None);
     let selection = session.select(1, public, PaneFacts::default()).unwrap();
     assert!(!selection.changed());
@@ -447,6 +453,13 @@ fn a_fresh_pane_of_a_known_tab_never_commits_on_a_strip_layout() {
     let held = session.layout(1);
     assert!(session.book().is_private(held));
     assert_eq!(session.book().origin_of(held), public);
+    // An add lands on the copy, which opened on the strip layout's set.
+    assert_eq!(session.book().get(held).unwrap().indicators, [ema()]);
+    session
+        .indicators_mut(held)
+        .unwrap()
+        .push(native("native.cvd"));
+    assert_eq!(session.book().get(public).unwrap().indicators, [ema()]);
 }
 
 /// Deleting a strip layout moves the panes on its copies to the neighbour and
@@ -497,22 +510,14 @@ fn another_tabs_private_copy_is_refused_by_the_strip_and_the_switch() {
 /// the fuller, a tie going to the first in the order given. One set stays one.
 #[test]
 fn a_recipe_never_parts_a_tabs_copy() {
-    let session = two_tabs_on_one_layout();
+    let mut session = two_tabs_on_one_layout();
     let (none, one, cvd) = (Vec::new(), vec![ema()], vec![native("native.cvd")]);
-    let same = session.shared_sets([(1, none.as_slice()), (2, none.as_slice())]);
-    assert_eq!(same, [(1, none.as_slice()), (2, none.as_slice())]);
-    let two = session.shared_sets([(2, none.as_slice()), (1, one.as_slice())]);
-    assert_eq!(
-        two,
-        [(2, one.as_slice()), (1, one.as_slice())],
-        "the fuller"
-    );
-    let tie = session.shared_sets([(2, one.as_slice()), (1, cvd.as_slice())]);
-    assert_eq!(
-        tie,
-        [(2, one.as_slice()), (1, one.as_slice())],
-        "the first given"
-    );
+    let same = session.landing_sets([(1, none.as_slice()), (2, none.as_slice())], false);
+    assert_eq!(same, [(1, none.clone()), (2, none.clone())]);
+    let two = session.landing_sets([(2, none.as_slice()), (1, one.as_slice())], false);
+    assert_eq!(two, [(2, one.clone()), (1, one.clone())], "the fuller");
+    let tie = session.landing_sets([(2, one.as_slice()), (1, cvd.as_slice())], false);
+    assert_eq!(tie, [(2, one.clone()), (1, one.clone())], "the first given");
 }
 
 /// A desk read from disk names the copies its tabs use; the rest are dropped.
@@ -529,11 +534,14 @@ fn prune_keeps_held_and_named_copies_and_drops_the_rest() {
     book = crate::layout_document::parse(&text).unwrap();
     let mut reread = LayoutSession::new(book);
     reread.register(3, Some(three));
-    assert!(reread.prune_private([one]));
+    assert!(reread.prune_private([one], BTreeSet::new()));
     assert!(reread.book().get(one).is_some(), "a restored tab names it");
     assert!(reread.book().get(three).is_some(), "a pane holds it");
     assert!(reread.book().get(two).is_none(), "nobody refers to it");
-    assert!(!reread.prune_private([one]), "a second pass finds nothing");
+    assert!(
+        !reread.prune_private([one], BTreeSet::new()),
+        "a second pass finds nothing"
+    );
 }
 
 #[test]
@@ -588,6 +596,10 @@ fn a_layer_moved_on_a_context_pane_is_an_edit_of_that_pane_only() {
             &copy,
         )
         .expect("the second pane moved");
+    assert!(
+        edit.panes[0].layers.is_empty(),
+        "the flow pane did not move"
+    );
     assert!(edit.context_panes()[0].layers.is_empty());
     assert_eq!(edit.context_panes()[1].layers.get("bubbles"), Some(&false));
 }

@@ -11,7 +11,7 @@ mod chrome_probe_view;
 pub(crate) struct PaperPanelEnv<'a> {
     pub paper: &'a mut crate::paper_trading::PaperTrading,
     pub replay: Option<&'a quantick_session::feed_state::ReplayView>,
-    pub timezone: crate::timezone::TzOffset,
+    pub timezone: quantick_engine::civil::TzOffset,
     pub facts: DockFacts<'a>,
 }
 /// The dock's optional readings: a new one is a field here and one fill site.
@@ -28,14 +28,16 @@ pub(crate) struct DockFacts<'a> {
 /// Validated indicator address and authoritative descriptor/preset services.
 pub(crate) struct IndicatorPanelEnv<'a> {
     pub target: Option<quantick_chart::indicator_registry::TabSlot>,
-    pub view: Option<&'a mut crate::indicators::IndicatorView>,
+    pub view: Option<&'a mut quantick_chart::indicator_views::IndicatorView>,
     pub kind: Option<&'a quantick_workspace::indicator_document::SavedKind>,
+    pub reloads_by_name: bool,
     pub presets: &'a mut quantick_stores::indicator_presets::PresetStore,
     pub presets_path: &'a std::path::Path,
 }
 /// The access host is optional during initialization and teardown.
+mod access_panel_body;
 pub(crate) struct AccessPanelEnv<'a> {
-    pub access: Option<&'a mut crate::control::ControlAccess>,
+    pub access: Option<&'a mut dyn access_panel::AccessPanel>,
 }
 /// A pass lends one domain facet; models and responses never retain it.
 pub(crate) enum BorrowedSurfaceEnv<'a> {
@@ -48,14 +50,11 @@ pub(crate) enum BorrowedSurfaceEnv<'a> {
 use std::time::Instant;
 
 use eframe::egui;
+use quantick_control_wire::settings_sections::SettingsShown;
 
-pub(crate) use bar_switch::BarSwitchRequest;
 pub(crate) use drawing_chrome::{DrawingChromeSurface, DrawingEnv};
 pub(crate) use market_palette::MarketPaletteSurface;
 pub(crate) use quantick_ui_model::HostEffect;
-pub(crate) use quantick_ui_model::chart_settings::{
-    ChartSettingsTab, State as ChartSettingsSurface,
-};
 pub(crate) use strategy_popup::StrategyPopupSurface;
 pub(crate) use toast::ToastSurface;
 
@@ -67,7 +66,6 @@ pub(crate) struct SurfaceEnv<'a> {
     pub alert_context: Option<&'a alerts::Context>,
     #[cfg(any(feature = "scenario-harness", test))]
     pub picker_pane_id: u64,
-    pub picker_scripts: &'a [quantick_stores::script_library::ScriptEntry],
     /// The frame's clock reading, passed in rather than sampled, so a surface
     /// that expires on a deadline stays as testable as the engine is.
     pub now: Instant,
@@ -83,7 +81,7 @@ pub(crate) struct SurfaceEnv<'a> {
     pub style_surface: quantick_appearance::ChartSurface,
     /// Which pane has focus, so a window editing "the focused chart" can say
     /// in its title which chart that is.
-    pub focused_side: crate::pane::PaneSide,
+    pub focused_side: quantick_chart_interaction::pane::PaneSide,
     /// What "Open a market" lists. Built by the host **only while the
     /// palette is open**; `None` otherwise.
     pub markets: Option<&'a std::sync::Arc<quantick_workspace::market_list::MarketSnapshot>>,
@@ -102,7 +100,7 @@ pub(crate) struct SurfaceEnv<'a> {
     /// An adaptive rule closes on a condition, and there is no share of it to
     /// wait for; the alarm can only speak at the close. Built by the host
     /// only while the dialog that reads it is open, like the open markets.
-    pub counted_bar_sides: &'a [crate::pane::PaneSide],
+    pub counted_bar_sides: &'a [quantick_chart_interaction::pane::PaneSide],
     /// Why the last sound could not be played, if it could not. Shown under
     /// the alarm controls, so a trader auditioning a clip learns immediately
     /// that the signal would have been silent too.
@@ -124,12 +122,11 @@ impl SurfaceEnv<'static> {
             alert_error: None,
             alert_context: None,
             picker_pane_id: 0,
-            picker_scripts: &[],
             now,
             indicator_preview_area: None,
             focused_chart_area: None,
             style_surface: quantick_appearance::ChartSurface::Paper,
-            focused_side: crate::pane::PaneSide::Flow,
+            focused_side: quantick_chart_interaction::pane::PaneSide::Flow,
             markets: None,
             active_tab: 0,
             counted_bar_sides: &[],
@@ -163,7 +160,6 @@ pub(crate) struct SurfaceResponse {
     pub model_effects: Vec<HostEffect>,
 }
 
-pub(crate) use quantick_ui_model::chart_settings::FootprintChange;
 pub(crate) use quantick_ui_model::dock::PaperPanelEffects;
 
 impl SurfaceResponse {
@@ -283,8 +279,7 @@ impl<M: quantick_ui_model::Model, V: View<M>> Surface for Adapter<M, V> {
     }
 }
 
-// Filter explicit host opt-ins before expanding enum variants and match arms.
-// Local views and hooks still use the same typed adapter and model session.
+// Filter host opt-ins before expanding; local views keep the same adapter and session.
 macro_rules! register_host_routes {
     ([$($rows:tt)*] ; Local [$($attr:meta),*] $tag:ident $model:ident $field:ident; $($rest:tt)*) => {
         register_host_routes! { [$($rows)*] ; $($rest)* }
@@ -293,7 +288,7 @@ macro_rules! register_host_routes {
         register_host_routes! { [$($rows)* ([$($attr),*] $tag $model $field)] ; $($rest)* }
     };
     ([$(([$($attr:meta),*] $tag:ident $model:ident $field:ident))*] ;) => {
-        /// Only catalog entries with an external host route have a variant.
+        /// One variant per `catalog.rs` row ending `, Host;` (an external host route).
         pub(crate) enum HostIntent {
             $($(#[$attr])* $tag(Box<<quantick_ui_model::$model::Model as quantick_ui_model::Model>::Intent>),)*
         }
@@ -318,6 +313,7 @@ macro_rules! register_surfaces {
         )* }
         $(pub(crate) mod $module;)*
         $($(#[$view_attr])* #[path = $view_file] pub(crate) mod $view;)*
+        /// One field per row of `catalog.rs` (`field: Tag => ...`), plus `widgets`.
         pub(crate) struct Surfaces {
             $($(#[$view_attr])* pub $field: Adapter<quantick_ui_model::$model::Model, $view::View>,)*
             pub widgets: crate::widget_surfaces::WidgetSurfaces,
@@ -399,12 +395,19 @@ macro_rules! register_surfaces {
 quantick_ui_model::surface_catalog!(register_surfaces);
 
 impl Surfaces {
-    pub(crate) fn with_describe_provider(worker: strategy_describe::provider::Worker) -> Self {
+    pub(crate) fn with_describe_provider(
+        worker: quantick_shell_runtime::strategy_describe::Worker,
+    ) -> Self {
         let mut surfaces = Self::default();
         surfaces.strategy_describe.view.worker = worker;
         surfaces
     }
 
+    /// What Settings and the chart settings show, each while it is up.
+    pub(crate) fn settings_shown(&self) -> SettingsShown {
+        let chart = self.chart_settings.model_state.shown();
+        SettingsShown::new(self.settings_window.model_state.shown(), chart)
+    }
     #[cfg(test)]
     fn trace_phase(&mut self, phase: &'static str, entry: &'static str) {
         if let Some(trace) = self.phase_trace.as_mut() {

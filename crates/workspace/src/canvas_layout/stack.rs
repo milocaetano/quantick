@@ -9,10 +9,12 @@
 
 use super::split::{Span, centre};
 use super::{
-    CANVAS_DIVIDER_PX, COLLAPSE_AT_PX, COLLAPSED_PANE_WIDTH_PX, MAX_CONTEXT_PANES,
-    MIN_PANE_WIDTH_PX, PaneWidth, resolve_shares, split,
+    CANVAS_DIVIDER_PX, COLLAPSE_AT_PX, MAX_CONTEXT_PANES, MIN_PANE_WIDTH_PX, PaneKind, PaneWidth,
+    resolve_shares, split,
 };
-use crate::canvas::{CanvasRect, CanvasState, Hand, PaneSlot, Seats};
+use crate::canvas::metrics::PICK_SEAM_PX;
+use crate::canvas::rail_look::{rail_line, runs};
+use crate::canvas::{CanvasRect, CanvasState, Hand, PaneSlot, Rail, RailHolds, Seats};
 
 /// One tab's stacked context charts.
 #[derive(Debug, Default)]
@@ -23,13 +25,15 @@ pub struct ContextStack {
     hold: Option<StackHold>,
 }
 
-/// A hand on the divider below chart `index`: where the divider stood at
-/// the press, the pointer's travel since, and the heights then.
+/// A hand on the divider below chart `index`: where the boundary stood at
+/// the press, a fold's under the pointer, the pointer's travel since, the
+/// divider that travel moves once it has picked one, and the heights then.
 #[derive(Debug)]
 struct StackHold {
     index: usize,
     at: f32,
     travel: f32,
+    moves: Option<usize>,
     heights: Vec<PaneWidth>,
 }
 
@@ -94,8 +98,9 @@ impl ContextStack {
         (0..self.heights.len()).for_each(|slot| self.open(slot));
     }
 
-    /// Reopen chart `slot` at the height it had, if folded; a folded pair
-    /// gives its partner back the rest.
+    /// Reopen chart `slot` at the height it had, if folded: its partner in a
+    /// pair keeps the rest, and in a taller stack the larger neighbour, the one
+    /// that grew over it, gives back what the column is short of.
     fn open(&mut self, slot: usize) {
         let Some(PaneWidth::Collapsed { restore }) = self.heights.get(slot).copied() else {
             return;
@@ -103,7 +108,44 @@ impl ContextStack {
         self.heights[slot] = PaneWidth::Manual(restore);
         if self.heights.len() == 2 {
             self.heights[1 - slot] = PaneWidth::Manual(1.0 - restore);
+            return;
         }
+        let share = |height: &PaneWidth| match *height {
+            PaneWidth::Auto => None,
+            PaneWidth::Manual(share) => Some(share),
+            PaneWidth::Collapsed { .. } => Some(0.0),
+        };
+        let Some(total) = self.heights.iter().map(share).sum::<Option<f32>>() else {
+            return;
+        };
+        let over = total - 1.0;
+        let open = |at: usize| {
+            (self.heights.get(at).and_then(share))
+                .filter(|share| *share > 0.0)
+                .map(|share| (at, share))
+        };
+        let above = (0..slot).rev().find_map(open);
+        let below = (slot + 1..self.heights.len()).find_map(open);
+        let grown = (above.into_iter().chain(below)).max_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((at, share)) = grown.filter(|(_, share)| over > f32::EPSILON && *share > over) {
+            self.heights[at] = PaneWidth::Manual(share - over);
+        }
+    }
+
+    /// The dividers the folds around divider `index` open by, of the `shown`
+    /// charts: the one above them and the one below, each while an open chart
+    /// stands past it. Both `None` between two open charts.
+    fn fold_dividers(&self, index: usize, shown: usize) -> [Option<usize>; 2] {
+        let folded = |at: usize| {
+            self.heights
+                .get(at)
+                .is_some_and(|height| height.is_collapsed())
+        };
+        let run = (runs(shown, folded).into_iter())
+            .find(|(first, last)| (first.saturating_sub(1)..=*last).contains(&index));
+        run.map_or([None, None], |(first, last)| {
+            [first.checked_sub(1), (last + 1 < shown).then_some(last)]
+        })
     }
 
     /// Hold at least `count` charts, a new one sized automatically.
@@ -180,19 +222,27 @@ impl ContextStack {
     }
 
     /// The hand on the divider below chart `index`, drawn centred at `at`,
-    /// one frame: the boundary it asks for, the divider's place at the press
-    /// plus the pointer's travel since, so a grab off the divider's centre
-    /// never jumps it; `None` on a frame it did not move. Let go back where
-    /// it was pressed, the heights are as they were at the press.
-    pub fn hand(&mut self, index: usize, hand: Hand, at: f32) -> Option<f32> {
+    /// one frame: the divider it moves and the boundary it asks of it, the
+    /// divider's place at the press plus the pointer's travel since, so a grab
+    /// off the divider's centre never jumps it; `None` on a frame it did not
+    /// move. A fold's boundary starts under the pointer, and a fold between
+    /// two open charts waits for the travel to pick the one it opens over. Let
+    /// go back where it was pressed, the heights are as they were at the press.
+    pub fn hand(&mut self, index: usize, hand: Hand, at: f32) -> Option<(usize, f32)> {
         let ours = |hold: &StackHold| hold.index == index;
         if hand.pressed || (hand.held && !self.hold.as_ref().is_some_and(ours)) {
             let heights = self.heights.clone();
-            let travel = 0.0;
+            let shown = (self.frame.as_ref()).map_or(heights.len(), |frame| frame.pane_ids.len());
+            let sides = self.fold_dividers(index, shown.min(heights.len()));
+            let folded = sides != [None, None];
             self.hold = Some(StackHold {
                 index,
-                at,
-                travel,
+                at: if folded { at + hand.grab } else { at },
+                travel: 0.0,
+                moves: match sides {
+                    [Some(_), Some(_)] => None,
+                    [above, below] => Some(above.or(below).unwrap_or(index)),
+                },
                 heights,
             });
         }
@@ -202,11 +252,17 @@ impl ContextStack {
         {
             self.heights = hold.heights;
         }
-        let hold = self.hold.as_mut().filter(|hold| ours(hold) && hand.held)?;
-        (hand.delta.abs() > f32::EPSILON && hand.delta.is_finite()).then(|| {
-            hold.travel += hand.delta;
-            hold.at + hold.travel
-        })
+        if !hand.held || !hand.delta.is_finite() || hand.delta.abs() <= f32::EPSILON {
+            return None;
+        }
+        let shown = (self.frame.as_ref()).map_or(usize::MAX, |frame| frame.pane_ids.len());
+        let [above, below] = self.fold_dividers(index, shown.min(self.heights.len()));
+        let hold = self.hold.as_mut().filter(|hold| ours(hold))?;
+        hold.travel += hand.delta;
+        if hold.moves.is_none() && hold.travel.abs() >= PICK_SEAM_PX {
+            hold.moves = if hold.travel < 0.0 { above } else { below };
+        }
+        hold.moves.map(|moves| (moves, hold.at + hold.travel))
     }
 
     /// Which boundary of the drawn stack `request` names.
@@ -221,9 +277,8 @@ impl ContextStack {
     }
 
     /// Move the boundary below chart `index` of the stack drawn in `column`
-    /// towards `wanted_y`, each chart keeping its floor (`footer_px` of
-    /// footer on top of a pane's); dragged within reach of an edge, a chart
-    /// folds, and dragged back out it reopens.
+    /// towards `wanted_y`, each chart keeping its floor; dragged within reach
+    /// of an edge, a chart folds, and dragged back out it reopens.
     ///
     /// # Errors
     /// `wanted_y` is not finite.
@@ -233,7 +288,6 @@ impl ContextStack {
         wanted_y: f32,
         column: CanvasRect,
         dividers: &[Span],
-        footer_px: f32,
     ) -> Result<ContextPairResult, ContextResizeError> {
         if !wanted_y.is_finite() {
             return Err(ContextResizeError::InvalidCoordinate);
@@ -245,18 +299,16 @@ impl ContextStack {
             .get(index + 1)
             .map_or(column.bottom(), |at| centre(*at));
         let pair_height = pair_bottom - pair_top;
-        // Height buys the pane-local footer too, so it cannot eat the chart's floor.
-        let floor = MIN_PANE_WIDTH_PX + footer_px;
         let previous_y = centre(dividers[index]);
         // A fold by the hand keeps the boundary its press found on an open
         // pair, not the floor the drag passed.
         let open_at_press = |hold: &&StackHold| {
             let open = |slot: usize| hold.heights.get(slot).is_some_and(|at| !at.is_collapsed());
-            hold.index == index && open(index) && open(index + 1)
+            hold.moves == Some(index) && open(index) && open(index + 1)
         };
         let kept_y = (self.hold.as_ref().filter(open_at_press)).map_or(previous_y, |hold| hold.at);
         let fraction = |y: f32| (y - column.y) / column.h;
-        if pair_height < floor + COLLAPSED_PANE_WIDTH_PX {
+        if pair_height < MIN_PANE_WIDTH_PX {
             return Ok(ContextPairResult {
                 fraction: fraction(previous_y),
                 changed: false,
@@ -264,27 +316,22 @@ impl ContextStack {
         }
         let (upper, lower) = (self.heights[index], self.heights[index + 1]);
         let pair_share = pair_height / column.h;
-        let count = self.heights.len();
-        let collapsed_share = |slot: usize| {
-            let dividers = usize::from(slot > 0) + usize::from(slot + 1 < count);
-            (COLLAPSED_PANE_WIDTH_PX + dividers as f32 * CANVAS_DIVIDER_PX / 2.0) / column.h
-        };
         let collapse_upper = wanted_y - pair_top < COLLAPSE_AT_PX;
         let collapse_lower = pair_bottom - wanted_y < COLLAPSE_AT_PX;
         let open = !upper.is_collapsed() && !lower.is_collapsed();
         if collapse_upper && open {
             let restore = (kept_y - pair_top) / column.h;
             self.heights[index] = PaneWidth::Collapsed { restore };
-            self.heights[index + 1] = PaneWidth::Manual(pair_share - collapsed_share(index));
+            self.heights[index + 1] = PaneWidth::Manual(pair_share);
         } else if collapse_lower && open {
             let restore = (pair_bottom - kept_y) / column.h;
-            self.heights[index] = PaneWidth::Manual(pair_share - collapsed_share(index + 1));
+            self.heights[index] = PaneWidth::Manual(pair_share);
             self.heights[index + 1] = PaneWidth::Collapsed { restore };
         } else if !collapse_upper && !collapse_lower {
             // A short column can hold one open pane and a rail but cannot
             // satisfy two full floors. Reopening must still be reachable.
-            let open_floor = if pair_height >= floor * 2.0 {
-                floor
+            let open_floor = if pair_height >= MIN_PANE_WIDTH_PX * 2.0 {
+                MIN_PANE_WIDTH_PX
             } else {
                 COLLAPSE_AT_PX
             };
@@ -303,6 +350,45 @@ impl ContextStack {
             changed,
         })
     }
+}
+
+/// The folds of `stack` among the charts it last drew, in `column`, the charts `state` and `seats` seat
+/// in it, each with the divider its drag presses:
+/// the one a hand already holds there, so folding and opening under one hold
+/// never lets go.
+#[must_use]
+pub fn stack_rails(
+    stack: &ContextStack,
+    (state, seats): (&CanvasState, &Seats),
+    column: CanvasRect,
+) -> Vec<(Rail, usize)> {
+    let slots = stack_slots(state, &seats.current(state));
+    // A launch or a layout pick seats charts a frame before they are built.
+    let built = (stack.frame.as_ref()).map_or(slots.len(), |frame| frame.pane_ids.len());
+    let count = slots.len().min(stack.heights.len()).min(built);
+    let heights = &stack.heights[..count];
+    let folds = runs(count, |at| heights[at].is_collapsed());
+    if folds.is_empty() {
+        return Vec::new();
+    }
+    let laid = split(column.y, column.h, heights);
+    (folds.into_iter())
+        .filter_map(|(first, last)| {
+            let reach = [first > 0, last + 1 < count];
+            let seams = first.saturating_sub(1)..=last.min(count.checked_sub(2)?);
+            let held = stack.hold.as_ref().map(|hold| hold.index);
+            let divider = held.filter(|at| seams.contains(at)).unwrap_or(*seams.end());
+            let at = centre(*laid.dividers().get(divider)?);
+            let rail = Rail {
+                slots: slots[first..=last].to_vec(),
+                holds: RailHolds::of(vec![PaneKind::Time; last - first + 1]),
+                line: rail_line(at, column, true, CANVAS_DIVIDER_PX),
+                flat: true,
+                reach,
+            };
+            Some((rail, divider))
+        })
+        .collect()
 }
 
 /// The column painter's stack and the canvas model as one: `op` runs on

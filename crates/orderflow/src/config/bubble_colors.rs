@@ -17,13 +17,11 @@ use super::theme::{Palette, mix_rgb};
 pub struct BubbleColors<C> {
     pub buy: C,
     pub sell: C,
-    pub front: C,
-    pub trail: C,
     pub text: C,
     pub crown_backing: C,
     pub separator: C,
-    /// The crown's colour per side, derived from the side colour rather than
-    /// from [`front`](Self::front) unless the panel overrode the consumption colour.
+    /// The crown's colour per side, derived from the side colour unless the
+    /// panel overrode the consumption colour.
     pub crown_buy: C,
     pub crown_sell: C,
     /// Flat bubbles ringed in these, buy then sell, where the palette says so.
@@ -69,7 +67,6 @@ impl<C: Copy> BubbleColors<C> {
         opaque: impl Fn([u8; 3]) -> C,
         rgb: impl Fn(C) -> [u8; 3],
     ) -> Self {
-        let front = bubbles.front_color.map_or(palette.consumption, &opaque);
         let buy = bubbles.buy_color.map_or(palette.buy, &opaque);
         let sell = bubbles.sell_color.map_or(palette.sell, &opaque);
         let crown_of = |side: C| match bubbles.front_color {
@@ -79,9 +76,6 @@ impl<C: Copy> BubbleColors<C> {
         Self {
             buy,
             sell,
-            front,
-            // The trail is the front's own glow, so it follows it by default.
-            trail: bubbles.trail_color.map_or(front, &opaque),
             text: bubbles.label_color.map_or(palette.bubble_text, &opaque),
             crown_backing: palette.crown_backing,
             separator: palette.separator,

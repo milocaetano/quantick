@@ -67,13 +67,15 @@ pub(crate) fn paint_logo(ui: &egui::Ui, rect: egui::Rect, logo: Logo) {
     let ctx = ui.ctx();
     let id = egui::Id::unique(("logo", logo));
     let cached = ctx.data_mut(|data| data.get_temp::<egui::TextureHandle>(id));
-    let texture = cached.unwrap_or_else(|| {
+    let Some(texture) = cached.or_else(|| {
         let mipmaps = Some(egui::TextureFilter::Linear);
         let options = egui::TextureOptions::LINEAR.with_mipmap_mode(mipmaps);
-        let texture = ctx.load_texture(LOGOS[logo as usize].0, logo_image(logo), options);
+        let texture = ctx.load_texture(LOGOS[logo as usize].0, logo_image(logo)?, options);
         ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
-        texture
-    });
+        Some(texture)
+    }) else {
+        return;
+    };
     let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
     let painter = ui.painter();
     let rect = egui::emath::GuiRounding::round_to_pixels(rect, painter.pixels_per_point());
@@ -81,15 +83,13 @@ pub(crate) fn paint_logo(ui: &egui::Ui, rect: egui::Rect, logo: Logo) {
 }
 
 /// A logo as egui reads it: the plated one straight, the Q premultiplied in
-/// sRGB, as browsers do.
-pub(crate) fn logo_image(logo: Logo) -> egui::ColorImage {
-    let png = eframe::icon_data::from_png_bytes(LOGOS[logo as usize].1);
-    #[allow(clippy::expect_used, reason = "the logos are bundled assets, bundled by the build")]
-    let mut icon = png.expect("bundled logo is a valid PNG");
+/// sRGB, as browsers do; `None` if a bundled PNG does not decode.
+pub(crate) fn logo_image(logo: Logo) -> Option<egui::ColorImage> {
+    let mut icon = eframe::icon_data::from_png_bytes(LOGOS[logo as usize].1).ok()?;
     let size = [icon.width as usize, icon.height as usize];
     if logo == Logo::Plated {
-        return egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba);
+        return Some(egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba));
     }
     quantick_appearance::color::premultiply_in_srgb(&mut icon.rgba);
-    egui::ColorImage::from_rgba_premultiplied(size, &icon.rgba)
+    Some(egui::ColorImage::from_rgba_premultiplied(size, &icon.rgba))
 }

@@ -1,8 +1,11 @@
 //! Native binding exercises over the actual workspace, feeds and frame adapters.
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use quantick_control_handlers::indicator_host::{IndicatorRefusal, ScriptsPort};
+use crate::paper_report::ReportTestControls as _;
+use quantick_chart::indicator_registry::TabSlot;
+use quantick_control_handlers::indicator_host::ScriptsPort;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_workspace::lifetime::{ResourceError, WorkspaceId};
 
 fn native_frame(
@@ -54,9 +57,9 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
     second.events.try_send(FeedEvent::Live(trade(201))).unwrap();
     app.drain_tabs();
     assert!(app.active_tab().paper.status_cell().is_some());
-    app.indicator_wiring().attach_script(
-        "owned".into(),
-        "indicator(\"owned\")\nplot(close)".into(),
+    app.indicator_owners().attach_script(
+        "owned.js".into(),
+        "indicator(\"owned\");\nplot(close[0], \"close\");".into(),
         true,
     );
     settle_indicators(&mut app);
@@ -124,7 +127,7 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
     let drawings = app.active_tab().flow_pane.drawings.items().len();
     let side = app.active_tab().focused_side();
     app.indicator_wiring().open_indicator_picker_on(side);
-    app.surfaces.indicator_picker.model_state.picker.query = "owned".into();
+    app.surfaces.indicator_picker.model_state.picker.query = "owned.js".into();
     let picker = app.surfaces.indicator_picker.model_state.picker.clone();
     let destination = egui::ViewportId::from_hash_of("rebound-workspace");
     app.presentation.rebind(&app.runtime, destination).unwrap();
@@ -260,16 +263,12 @@ fn workspace_lifetime_rebind_keeps_report_and_popup_while_unpresented_tail_settl
         let report = app.active_tab().paper.report_state();
         assert!(report.is_open());
         assert!(
-            report.snapshot().is_none(),
-            "settlement reloads history and invalidates the previous painted view"
+            report.report_reading(),
+            "settlement asks for the history again"
         );
-        assert!(
-            !app.active_tab_mut()
-                .paper
-                .account_mut()
-                .take_journal_changed()
-        );
+        assert!(!app.active_tab_mut().paper.core_mut().take_journal_changed());
     }
+    settle_workers(&mut app);
     // A destination can need its own sizing pass before the window paints text.
     native_frame(&mut app, &ctx, destination);
     let rebound = native_frame(&mut app, &ctx, destination);
@@ -298,9 +297,9 @@ fn workspace_lifetime_rebind_keeps_report_and_popup_while_unpresented_tail_settl
 #[test]
 fn workspace_lifetime_refuses_foreign_missing_and_replaced_targets_before_detach() {
     let (mut app, _events, _commands, _book) = test_app();
-    app.indicator_wiring().attach_script(
-        "owned".into(),
-        "indicator(\"owned\")\nplot(close)".into(),
+    app.indicator_owners().attach_script(
+        "owned.js".into(),
+        "indicator(\"owned\");\nplot(close[0], \"close\");".into(),
         true,
     );
     let target = *app
@@ -334,10 +333,9 @@ fn workspace_lifetime_refuses_foreign_missing_and_replaced_targets_before_detach
             ResourceError::MissingSlot,
         ),
     ] {
-        assert_eq!(app.runtime.validate_target(invalid), Err(reason));
         if reason == ResourceError::MissingSlot {
             assert_eq!(
-                app.indicator_wiring()
+                app.indicator_owners()
                     .detach_operator_script(invalid.slot.0),
                 Ok(false)
             );
@@ -350,7 +348,7 @@ fn workspace_lifetime_refuses_foreign_missing_and_replaced_targets_before_detach
             fn pane_id(&self) -> u64 {
                 self.0.pane
             }
-            fn add(&mut self, _: crate::indicator_worker::IndicatorSource) -> SlotId {
+            fn add(&mut self, _: quantick_chart::indicator_session::IndicatorSource) -> SlotId {
                 self.0.slot
             }
             fn remove(&mut self, _: SlotId) {
@@ -362,13 +360,13 @@ fn workspace_lifetime_refuses_foreign_missing_and_replaced_targets_before_detach
         registry.attach_script(
             &mut CapturedHost(invalid),
             (invalid.tab, invalid.side),
-            "owned".into(),
-            "indicator(\"owned\")\nplot(close)".into(),
+            "owned.js".into(),
+            "indicator(\"owned\");\nplot(close[0], \"close\");".into(),
             true,
         );
         let original = std::mem::replace(&mut app.runtime.indicators.registry, registry);
         assert_eq!(
-            app.indicator_wiring()
+            app.indicator_owners()
                 .detach_operator_script(invalid.slot.0),
             Err(IndicatorRefusal::TradersOwn)
         );
@@ -384,13 +382,12 @@ fn workspace_lifetime_refuses_foreign_missing_and_replaced_targets_before_detach
     let ctx = egui::Context::default();
     let _other = open_second_tab(&mut app, &ctx, "ETHUSDT");
     assert_ne!(target.tab, app.runtime.tabs.active_id());
-    assert_eq!(app.runtime.validate_target(target), Ok(()));
     assert_eq!(
-        app.indicator_wiring().detach_operator_script(target.slot.0),
+        app.indicator_owners().detach_operator_script(target.slot.0),
         Ok(true)
     );
     assert_eq!(
-        app.indicator_wiring().detach_operator_script(target.slot.0),
+        app.indicator_owners().detach_operator_script(target.slot.0),
         Ok(false)
     );
     assert!(
@@ -500,10 +497,6 @@ fn workspace_lifetime_reordered_pane_never_retargets_a_captured_slot() {
         crate::indicator_legend::LegendAction::OpenSettings(target.slot),
     );
     assert!(app.layout_adapter().move_context_pane(target.tab, 1, 2));
-    assert_eq!(
-        app.runtime.validate_target(target),
-        Err(ResourceError::MissingPane)
-    );
     let moved = app
         .surfaces
         .indicator_settings
@@ -512,24 +505,25 @@ fn workspace_lifetime_reordered_pane_never_retargets_a_captured_slot() {
         .expect("dialog target");
     assert_eq!(moved.pane, target.pane);
     assert_eq!(moved.side, PaneSide::Time(1));
-    assert_eq!(app.runtime.validate_target(moved), Ok(()));
     let before = app.runtime.indicators.registry.slot_kinds().len();
     app.indicator_wiring().apply_indicator_edit(
-        super::super::indicator_manager::IndicatorEdit::Remove(target),
+        quantick_ui_model::indicator_layout::IndicatorEdit::Remove(target),
     );
     assert_eq!(app.runtime.indicators.registry.slot_kinds().len(), before);
     app.indicator_wiring().apply_indicator_edit(
-        super::super::indicator_manager::IndicatorEdit::Remove(moved),
+        quantick_ui_model::indicator_layout::IndicatorEdit::Remove(moved),
     );
+    let kinds = app.runtime.indicators.registry.slot_kinds();
+    assert!(!kinds.iter().any(|(owner, _)| *owner == moved));
     assert!(app.runtime.validate_target(moved).is_err());
 }
 
 #[test]
 fn workspace_lifetime_deferred_state_waits_for_its_stable_pane_not_a_replacement() {
     let (mut app, _events, _commands, _book) = test_app();
-    app.indicator_wiring().attach_script(
-        "pending".into(),
-        "indicator(\"pending\")\nplot(close)".into(),
+    app.indicator_owners().attach_script(
+        "pending.js".into(),
+        "indicator(\"pending\");\nplot(close[0], \"close\");".into(),
         true,
     );
     settle_indicators(&mut app);

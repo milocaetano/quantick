@@ -1,13 +1,20 @@
 //! `indicator.native.*` through the fake window.
 use super::wire::{EditInput, EditResult};
 use super::*;
-use crate::test_support::FakeWindow;
+use crate::test_support::{FakeAccess, FakeWindow};
+use quantick_control::envelope::ActorKind;
 use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
 fn list_target(window: &mut FakeWindow) -> Result<Value, ControlError> {
     let input = json!({ "target": { "tab_id": "1", "pane_id": "2" } });
-    list_request(window, &mut (), &FakeWindow::assistant(), &input)
+    let access = &mut FakeAccess::default();
+    crate::call::handler::<List, FakeWindow, FakeAccess>()(
+        window,
+        access,
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 #[test]
@@ -44,7 +51,12 @@ fn edit_target(
     operation: Value,
 ) -> Result<Value, ControlError> {
     let input = json!({ "target": { "tab_id": "1", "pane_id": "2" }, "operation": operation });
-    edit_request(window, access, &FakeWindow::assistant(), &input)
+    crate::call::handler::<Edit, FakeWindow, FakeAccess>()(
+        window,
+        access,
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 /// An edit asks the indicators grant and a retry key, unlike a layout edit.
@@ -177,7 +189,7 @@ fn script() -> (u64, quantick_stores::indicator_state::SavedIndicator, bool) {
     use quantick_stores::indicator_state::{SavedIndicator, SavedKind};
     let saved = SavedIndicator {
         kind: SavedKind::Script {
-            name: "mine.pine".into(),
+            name: "mine.js".into(),
         },
         hidden: false,
         mouse_vertical_line: false,
@@ -194,7 +206,12 @@ fn set_slot(
     op: Value,
 ) -> Result<Value, ControlError> {
     let input = json!({ "target": { "tab_id": "1", "pane_id": "2" }, "slot_id": slot, "op": op });
-    slot_set_request(window, access, &FakeWindow::assistant(), &input)
+    crate::call::handler::<SlotSet, FakeWindow, FakeAccess>()(
+        window,
+        access,
+        &FakeWindow::assistant(),
+        &input,
+    )
 }
 
 /// What the owner was asked to apply: slot, and the hidden state set or
@@ -341,4 +358,104 @@ fn native_slots_answer_exactly_as_the_native_edit_does() {
             assert_eq!(applied(&by_slot), applied(&by_edit), "{row}");
         }
     }
+}
+
+/// Each toolbar act's call, run by the trader's hand, journals the row the
+/// agent's same call journals, under the trader's actor.
+#[test]
+fn each_toolbar_indicator_act_journals_the_agents_row_by_hand() {
+    use quantick_control::envelope::ActorKind;
+    let mut actions = ActionRegistry::<FakeWindow, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let mut window = FakeWindow::new(Vec::new());
+    window.indicators.saved = vec![volume(true)];
+    for call in [
+        wire::add(1, 2, "native.volume"),
+        wire::set_slot(1, 2, 3, wire::SlotOp::SetHidden { hidden: true }),
+        wire::set_slot(1, 2, 3, wire::SlotOp::SetHidden { hidden: false }),
+        wire::set_slot(1, 2, 3, wire::SlotOp::Remove {}),
+    ] {
+        let action = actions.lookup(call.id, call.version).unwrap();
+        let [agent, hand] = [FakeWindow::assistant(), FakeWindow::trader()].map(|actor| {
+            let mut access = FakeAccess::default();
+            (action.handler)(&mut window, &mut access, &actor, &call.input).unwrap();
+            assert_eq!(access.events.len(), 1, "{}: one row", call.id);
+            access.events.remove(0)
+        });
+        let row = |event: &quantick_control_host::journal::NewEvent| {
+            (
+                event.module_id.clone(),
+                event.kind.clone(),
+                event.payload.clone(),
+            )
+        };
+        assert_eq!(row(&hand), row(&agent), "{}", call.id);
+        let kind =
+            |event: &quantick_control_host::journal::NewEvent| event.actor.clone().unwrap().kind;
+        assert_eq!(
+            (kind(&agent), kind(&hand)),
+            (ActorKind::Agent, ActorKind::HumanUi)
+        );
+    }
+}
+
+/// With the settings dialog open the trader's own hand still edits, as the
+/// toolbar always did; an agent's same edit waits for it to close.
+#[test]
+fn an_open_settings_dialog_refuses_the_agent_but_not_the_hand() {
+    let mut actions = ActionRegistry::<FakeWindow, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let mut window = FakeWindow::new(Vec::new());
+    window.indicators.saved = vec![volume(true)];
+    window.indicators.settings_open = true;
+    for call in [
+        wire::add(1, 2, "native.volume"),
+        wire::set_slot(1, 2, 3, wire::SlotOp::SetHidden { hidden: true }),
+        wire::set_slot(1, 2, 3, wire::SlotOp::Remove {}),
+    ] {
+        let action = actions.lookup(call.id, call.version).unwrap();
+        let mut run =
+            |actor| (action.handler)(&mut window, &mut FakeAccess::default(), &actor, &call.input);
+        let refused = run(FakeWindow::assistant()).unwrap_err();
+        assert!(
+            refused.message.contains("close indicator settings"),
+            "{}",
+            call.id
+        );
+        run(FakeWindow::trader()).unwrap();
+    }
+    assert_eq!(
+        window.indicators.applied.len(),
+        3,
+        "only the hand's applied"
+    );
+}
+
+/// A replayed recording re-injects the hand's act as automation's, and the
+/// call asks the recorded run whose hand it was: the trader's act still goes
+/// through an open settings dialog, an agent's still waits.
+#[test]
+fn a_replayed_hand_act_keeps_the_hands_exemption_from_open_settings() {
+    let mut actions = ActionRegistry::<FakeWindow, FakeAccess>::new();
+    register(&mut actions).unwrap();
+    let mut window = FakeWindow::new(Vec::new());
+    window.indicators.saved = vec![volume(true)];
+    window.indicators.settings_open = true;
+    let call = wire::set_slot(1, 2, 3, wire::SlotOp::SetHidden { hidden: true });
+    let action = actions.lookup(call.id, call.version).unwrap();
+    let mut automation = FakeWindow::assistant();
+    automation.actor_kind = ActorKind::Automation;
+    let mut run = |recorded: Option<ActorKind>| {
+        let mut access = FakeAccess {
+            replayed: recorded.map(|kind| (kind, "recorded".to_owned())),
+            ..FakeAccess::default()
+        };
+        (action.handler)(&mut window, &mut access, &automation, &call.input)
+    };
+    assert!(run(None).is_err(), "unrecorded automation waits");
+    assert!(
+        run(Some(ActorKind::Agent)).is_err(),
+        "a replayed agent waits"
+    );
+    run(Some(ActorKind::HumanUi)).expect("a replayed hand goes through");
 }

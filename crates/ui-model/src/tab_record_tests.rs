@@ -1,8 +1,9 @@
 //! The tab record over a fake tab: what it saves, the recipe and signal it
 //! reads, the bar rules it puts and what a new tab inherits.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use super::*;
-use quantick_chart::pane_switch::FLIP_ON_DRAG;
 use quantick_drawings::{DrawingTool, Drawings};
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::LayerState;
@@ -197,10 +198,39 @@ fn the_shown_recipe_is_the_saved_row_with_each_panes_layers() {
     let layers = |pane: &Pane| recipe_layers(pane.layer_read().states(&style));
     let context: Vec<_> = tab.context.iter().map(layers).collect();
     let all = [vec![layers(&tab.flow)], context].concat();
-    let footprint = Some(window.style.id().to_owned());
-    let saved = saved_tab_of(&tab);
-    let expected = capture_recipe(&saved, &layouts, &all, footprint);
+    let mut expected = capture_recipe(&saved_tab_of(&tab), &layouts, &all);
+    for index in 0..all.len() {
+        expected.set_setting(index, "footprint_style", None, window.style.id().into());
+    }
     assert_eq!(recipe, expected, "every pane on its default drag flip");
+}
+
+/// A layer switched on one context pane belongs to that pane of the shown
+/// recipe, and moves no other pane's.
+#[test]
+fn a_layer_switched_on_a_context_pane_lands_on_that_pane_of_the_recipe() {
+    let (style, window) = (ChartStyle::default(), FootprintConfig::default());
+    let layouts = LayoutBook::default();
+    let mut tab = tab();
+    let before = shown_recipe(&tab, &style, &window, &layouts);
+    let pane = &mut tab.context[0].layers;
+    let layers = pane.registry().layers().to_vec();
+    let moved = layers
+        .into_iter()
+        .filter(|layer| layer.persisted())
+        .find(|layer| {
+            let was = pane.requested(*layer);
+            matches!(pane.set(*layer, !was), Ok(None))
+        });
+    let moved = moved.expect("a local layer to switch").id().to_owned();
+    let after = shown_recipe(&tab, &style, &window, &layouts);
+    let (was, now) = (
+        &before.context_panes()[0].layers,
+        &after.context_panes()[0].layers,
+    );
+    assert_ne!(was.get(&moved), now.get(&moved), "that pane's switch moved");
+    assert_eq!(after.panes[0], before.panes[0], "the flow pane did not");
+    assert_eq!(after.context_panes()[1], before.context_panes()[1]);
 }
 
 /// Each pane's drag flip lands on that pane of the recipe, and only there.
@@ -211,9 +241,17 @@ fn the_shown_recipe_keeps_each_panes_drag_flip() {
     tab.context[0].price_view.set_flip_on_drag(false);
     let (style, window) = (ChartStyle::default(), FootprintConfig::default());
     let recipe = shown_recipe(&tab, &style, &window, &LayoutBook::default());
-    let flip = |index| recipe.switch(index, FLIP_ON_DRAG.id, (FLIP_ON_DRAG.default)(index));
-    let flips: Vec<bool> = (0..3).map(flip).collect();
-    assert_eq!(flips, [true, false, true]);
+    let flip = |index| {
+        recipe
+            .setting(index, "flip_on_drag")
+            .and_then(|on| on.as_bool())
+    };
+    let flips: Vec<_> = (0..3).map(flip).collect();
+    assert_eq!(
+        flips,
+        [Some(true), Some(false), None],
+        "the default left out"
+    );
 }
 
 #[test]

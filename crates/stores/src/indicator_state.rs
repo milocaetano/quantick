@@ -6,6 +6,7 @@
 //! aside ([`crate::versioned_store`]) and starts empty, never half-read.
 
 use crate::StoreError;
+use crate::error::report_unsaved;
 use serde::{Deserialize, Serialize};
 
 use crate::versioned_store;
@@ -108,34 +109,20 @@ pub fn load(path: &std::path::Path) -> Vec<SavedIndicator> {
 
 /// Write the saved set. The app only reads this file (to migrate into
 /// layouts); migration tests write it.
-pub fn save(path: &std::path::Path, indicators: &[SavedIndicator]) {
+pub fn save(path: &std::path::Path, indicators: &[SavedIndicator]) -> Result<(), StoreError> {
     let file = StateFile {
         version: FORMAT_VERSION,
         indicators: indicators.to_vec(),
     };
-    match toml::to_string_pretty(&file) {
-        Ok(text) => {
-            if let Err(error) = crate::atomic_write::atomic_write(path, text) {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "INDICATOR_STATE_WRITE_FAILED",
-                    path = %path.display(),
-                    %error,
-                    action = "state_not_saved",
-                    "could not save the indicator state"
-                );
-            }
-        }
-        Err(error) => tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "INDICATOR_STATE_WRITE_FAILED",
-            %error,
-            action = "state_not_saved",
-            "could not serialize the indicator state"
-        ),
-    }
+    let written = toml::to_string_pretty(&file)
+        .map_err(StoreError::parse)
+        .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
+    report_unsaved(
+        written,
+        path,
+        "INDICATOR_STATE_WRITE_FAILED",
+        "state_not_saved",
+    )
 }
 
 #[cfg(test)]

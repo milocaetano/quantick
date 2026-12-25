@@ -181,30 +181,6 @@ impl PluginsState {
         self.installed.iter().find(|row| row.id == id)
     }
 
-    /// Filter catalog entries by `search_query` using case-insensitive ASCII
-    /// substring matching against `id`, `name`, `short_name`, `description`,
-    /// and `default_symbols`.
-    #[must_use]
-    pub fn filtered_catalog(&self) -> Vec<&PluginCatalogEntry> {
-        let needle = self.search_query.trim().to_ascii_lowercase();
-        if needle.is_empty() {
-            return self.catalog.iter().collect();
-        }
-        self.catalog
-            .iter()
-            .filter(|entry| {
-                entry.id.to_ascii_lowercase().contains(&needle)
-                    || entry.name.to_ascii_lowercase().contains(&needle)
-                    || entry.short_name.to_ascii_lowercase().contains(&needle)
-                    || entry.description.to_ascii_lowercase().contains(&needle)
-                    || entry
-                        .default_symbols
-                        .iter()
-                        .any(|sym| sym.to_ascii_lowercase().contains(&needle))
-            })
-            .collect()
-    }
-
     /// Apply `intent` deterministically and return any host effects to perform.
     pub fn update(&mut self, intent: PluginsIntent) -> Vec<PluginsEffect> {
         match intent {

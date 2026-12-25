@@ -54,7 +54,7 @@ fn one_batch(commands: Vec<IndicatorCommand>) -> (IndicatorViews, Vec<LaneSample
         tx.send(command.into()).unwrap();
     }
     drop(tx);
-    run_observed(&rx, &events, observed, str::to_owned);
+    run_observed(&rx, &events, observed, str::to_owned, None);
     drop(events);
     collect(output.try_iter().collect())
 }
@@ -148,7 +148,7 @@ fn close_cuts_an_earlier_partial_before_the_next_run_in_the_same_batch() {
         add(),
         IndicatorCommand::Backfilled(vec![bar(&[print(0, 10)]).into()]),
         update(&old, &old, 8),
-        IndicatorCommand::BarClosed(bar(&old).into(), 0),
+        IndicatorCommand::BarClosed(bar(&old).into()),
         update(&next, &next[..1], 8),
         update(&next, &next[1..], 8),
     ]);
@@ -170,7 +170,7 @@ fn close_cuts_an_earlier_partial_before_the_next_run_in_the_same_batch() {
     let (closed, lane) = one_batch(vec![
         add(),
         update(&old, &old, 8),
-        IndicatorCommand::BarClosed(bar(&old).into(), 0),
+        IndicatorCommand::BarClosed(bar(&old).into()),
     ]);
     assert_eq!(closed.all()[0].columns, vec![vec![1.0]]);
     assert!(closed.all()[0].preview.is_none());
@@ -255,7 +255,7 @@ fn retired_epoch_releases_peak_capacity_and_preserves_small_run_outputs() {
     let history = bar(&[print(0, 10)]);
     for (reset, mut columns) in [
         (
-            IndicatorCommand::BarClosed(bar(&large).into(), 0),
+            IndicatorCommand::BarClosed(bar(&large).into()),
             vec![10.0, 10.0],
         ),
         (
@@ -336,7 +336,7 @@ fn retired_epoch_releases_peak_capacity_and_preserves_small_run_outputs() {
             worker.send(update(&run, &[], 2));
             assert_eq!(publish(&worker, &mut views), lane);
             assert_eq!(worker.retained_lane_for_test(), (length, capacity));
-            worker.send(IndicatorCommand::BarClosed(bar(&run).into(), 0));
+            worker.send(IndicatorCommand::BarClosed(bar(&run).into()));
             assert!(publish(&worker, &mut views).is_empty());
             assert_eq!(worker.retained_lane_for_test(), (0, 0));
             columns.push(preview);

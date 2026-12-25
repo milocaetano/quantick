@@ -30,6 +30,8 @@ pub trait LinkPort {
     fn next_event(&mut self) -> Pull<FeedEvent>;
     /// The next depth event on the book channel.
     fn next_depth(&mut self) -> Pull<Self::Depth>;
+    /// How many depth events wait on the book channel.
+    fn book_queue_len(&self) -> usize;
     /// The next notice the feed sent; `None` when none waits or the channel
     /// is closed — a feed with nothing to report.
     fn next_notice(&mut self) -> Option<FeedNotice>;

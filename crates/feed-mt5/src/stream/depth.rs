@@ -1,5 +1,6 @@
 //! Bounded Depth of Market availability for one bridge connection.
 
+use crate::invariant::Invariant;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -118,7 +119,10 @@ impl DepthSession {
             self.last_seq = None;
             if self.publishing {
                 self.publishing = false;
-                let mapper = self.mapper.as_mut().expect("publishing requires a mapper");
+                let mapper = self
+                    .mapper
+                    .as_mut()
+                    .invariant("publishing requires a mapper");
                 mapper.restart(mapper.generation());
                 send_depth_status(tx, &self.symbol, mapper.generation(), DepthStatus::Stopped)
                     .await?;
@@ -151,7 +155,7 @@ impl DepthSession {
         let (since, limit, error_class) = match self.last_usable_at {
             Some(last) => (last, STALE_DEPTH_WAIT, "stale_depth"),
             None => (
-                self.waiting_since.expect("capture opened"),
+                self.waiting_since.invariant("capture opened"),
                 INITIAL_DEPTH_WAIT,
                 "no_depth_signal",
             ),
@@ -197,7 +201,10 @@ impl DepthSession {
             return Ok(());
         }
         let lost_images = self.images_lost(image.seq);
-        let mapper = self.mapper.as_mut().expect("publishing requires a mapper");
+        let mapper = self
+            .mapper
+            .as_mut()
+            .invariant("publishing requires a mapper");
         if lost_images && !self.offline {
             send_depth_status(
                 tx,

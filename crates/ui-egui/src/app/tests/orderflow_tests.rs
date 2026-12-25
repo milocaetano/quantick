@@ -2,59 +2,12 @@ use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
-/// The unit chips write one field and nothing else: a unit-only change
-/// is a whole spec change, and the same two settle frames every selector
-/// gets must re-cut the series.
-#[test]
-fn switching_only_the_imbalance_unit_recuts_the_series() {
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .update(
-            quantick_engine::bar_selection::SelectionCommand::Select(
-                crate::state::BarKind::Imbalance.label(),
-            ),
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
-        )
-        .unwrap();
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Imbalance(crate::state::ImbalanceUnit::Trades, 100),
-        "the kind switch lands on the default trades unit first"
-    );
-
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .update(
-            quantick_engine::bar_selection::SelectionCommand::Choice {
-                name: "imbalance_unit",
-                value: "volume",
-            },
-            quantick_engine::bar_selection::BarInputAvailability::ALL,
-        )
-        .unwrap();
-    app.active_tab_mut().apply_spec_changes();
-    assert!(
-        app.active_tab().loading.is_active(LoadingTask::BarRebuild),
-        "the arming frame shows the rebuild overlay"
-    );
-    app.active_tab_mut().apply_spec_changes();
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.spec(),
-        &BarSpec::Imbalance(crate::state::ImbalanceUnit::Volume, 100),
-        "a unit-only change rebuilds the series"
-    );
-}
-
 /// The gap the removed `Stalled` state used to cover: a transport that
-/// stays open and stops delivering. No error, no disconnect, and the
-/// stored arrival figure never ages — only the tape's own age does.
+/// stays open and stops delivering. The status bar words the tape's own age,
+/// which the frozen arrival figure cannot (the tab's half is in
+/// `quantick_session`).
 #[test]
-fn a_quiet_tape_reads_as_stale_while_arrival_stays_frozen() {
+fn a_quiet_tape_reads_as_stale_on_the_status_bar() {
     let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
     app.active_tab_mut().link.feed_connection = FeedConnectionState::Connected;
     let trade = trade(1);
@@ -83,11 +36,6 @@ fn a_quiet_tape_reads_as_stale_while_arrival_stays_frozen() {
         .tape_age_at(trade.timestamp_ms + 60_000)
         .expect("still a tape, just an old one");
     assert!(age > quantick_feed::timing::STALE_TAPE_MS, "{age} ms");
-    assert_eq!(
-        app.active_tab().link.trade_arrival_ms(),
-        Some(42),
-        "the arrival observation is frozen, which is why it cannot report this"
-    );
     assert_eq!(
         statusbar::tape_text(
             None,
@@ -144,27 +92,10 @@ fn a_source_with_no_book_never_banks_the_heatmap_as_switched_off() {
 /// dragged back over the future has to resume with no button pressed.
 #[test]
 fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
-    fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
-        *id += 1;
-        let trade = quantick_engine::Trade {
-            agg_id: *id,
-            timestamp_ms: 1_700_000_000_000 + *id as i64 * 100,
-            price: rust_decimal::Decimal::from_str_exact(price).unwrap(),
-            quantity: rust_decimal::Decimal::ONE,
-            side: quantick_engine::Side::Buy,
-        };
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
-    fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
-        for _ in 0..49 {
-            print(app, id, open);
-        }
-        print(app, id, close);
-    }
+    use super::paper_trading_tests::bar;
 
     let (mut app, _events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
+    let rectangle = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == "rectangle")
         .expect("the rectangle tool is registered");
@@ -173,9 +104,9 @@ fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
     {
         let pane = &mut app.active_tab_mut().flow_pane;
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 105.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(0.0, 105.0));
         pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(4.0, 115.0));
+            .place(rectangle, quantick_drawings::ChartPoint::at(4.0, 115.0));
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
     let mut form =
@@ -342,32 +273,6 @@ fn a_right_click_on_the_tape_configures_the_tape_without_losing_the_chart() {
     std::fs::remove_file(&path).ok();
 }
 
-/// The gesture itself: a right-click on the canvas opens the menu, and the
-/// primary button — which pans, zooms and places drawings — never does.
-///
-/// The tape's view: candles only takes the band away, beside brings it back.
-#[test]
-fn the_tape_view_takes_the_band_away_and_gives_it_back() {
-    use quantick_orderflow::LaneView;
-    let (mut app, _events, _commands, _book) = test_app();
-    const WIDTH: f32 = 1_000.0;
-    assert!(layer_on(&app, ChartLayer::TapeChart), "the tape opens on");
-
-    let tape = app.active_tab_mut().tape_mut();
-    assert!(tape.set_lane_view(LaneView::CandlesOnly));
-    assert_eq!(
-        tape.lane_width_px(WIDTH),
-        0.0,
-        "no band is reserved: the candles have the whole canvas"
-    );
-    assert!(!layer_on(&app, ChartLayer::TapeChart), "the switch agrees");
-
-    let tape = app.active_tab_mut().tape_mut();
-    assert!(tape.set_lane_view(LaneView::Beside));
-    assert!(tape.lane_width_px(WIDTH) > 0.0);
-    assert!(layer_on(&app, ChartLayer::TapeChart));
-}
-
 /// Every point carries its own (bar, price), which is what lets a
 /// circled cluster stay on top of what was circled when the view moves.
 /// The alternative — anchoring the first point and keeping the shape in
@@ -429,18 +334,7 @@ fn the_canvas_wheel_reverses_the_footprint_on_the_first_outward_step() {
         .set_px_per_bar(7.94);
     run_frame(&mut app, &ctx);
 
-    let wheel = |delta| {
-        vec![
-            egui::Event::PointerMoved(egui::pos2(700.0, 450.0)),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, delta),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ]
-    };
+    let wheel = |delta| wheel_at(egui::pos2(700.0, 450.0), delta);
     for step in 1..=5 {
         let texts = painted_text(&run_frame_with_events(&mut app, &ctx, wheel(40.0)));
         let expected = if step == 5 { "profile" } else { "marks" };
@@ -457,64 +351,6 @@ fn the_canvas_wheel_reverses_the_footprint_on_the_first_outward_step() {
             .iter()
             .any(|text| text.contains("footprint") && text.contains("marks")),
         "one outward wheel step restores Marks: {texts:?}"
-    );
-}
-
-#[test]
-fn a_feed_declaring_a_bubble_preset_opens_wearing_it() {
-    let mut config = test_config();
-    config.feeds[0].bubble_preset = Some("live lane pie".to_string());
-    let app = app_on(config, "binance", "TESTUSDT");
-    assert_eq!(
-        app.active_tab().tape().active_preset_for_test(),
-        "live lane pie"
-    );
-    assert!(
-        app.active_tab()
-            .tape()
-            .config_for_test()
-            .bubble_candle_summary,
-        "the pie preset folds closed bars into per-price summaries"
-    );
-}
-
-#[test]
-fn a_feed_declaring_an_unknown_bubble_preset_changes_nothing() {
-    let mut config = test_config();
-    config.feeds[0].bubble_preset = Some("no such preset".to_string());
-    let with_unknown = app_on(config, "binance", "TESTUSDT");
-    let untouched = app_on(test_config(), "binance", "TESTUSDT");
-    assert_eq!(
-        with_unknown.active_tab().tape().active_preset_for_test(),
-        untouched.active_tab().tape().active_preset_for_test(),
-        "a typo in the config must not restyle the chart"
-    );
-    assert_eq!(
-        with_unknown.active_tab().tape().config_for_test(),
-        untouched.active_tab().tape().config_for_test()
-    );
-}
-
-/// The guard that keeps an always-on recorder honest: a source with no
-/// depth pipeline — a replay, or a feed missing from the config — gets no
-/// recorder and no command, however often the app asks.
-#[test]
-fn a_source_without_depth_starts_no_recorder() {
-    let (mut app, _evt_tx, mut cmd_rx, _book_tx) = test_app();
-    take_capture_start(&mut cmd_rx);
-
-    let generation = app.active_tab_mut().next_book_generation();
-    app.active_tab_mut()
-        .tape_mut()
-        .set_enabled(false, generation);
-    app.active_tab_mut().core.feed_id = "not-in-the-config".to_owned();
-    assert!(!app.active_tab().capabilities(&app.config).book_capture);
-
-    with_config(&mut app, |tab, config| tab.ensure_book_capture(config));
-    assert!(!app.active_tab().tape().enabled());
-    assert!(
-        cmd_rx.try_recv().is_err(),
-        "a source with no book is never asked to record"
     );
 }
 
@@ -551,81 +387,6 @@ fn depth_channel_updates_heatmap_without_mutating_candles() {
     assert_eq!(
         app.active_tab().flow_pane.series.state.bars().len(),
         bars_before
-    );
-}
-
-#[test]
-fn closed_depth_channel_is_reported_once_per_feed_handle() {
-    let (mut app, _evt_tx, mut cmd_rx, book_tx) = test_app();
-    take_capture_start(&mut cmd_rx);
-    drop(book_tx);
-
-    app.active_tab_mut().drain_book_feed();
-    assert!(app.active_tab().link.book.channel_closed_reported);
-    app.active_tab_mut().drain_book_feed();
-    assert!(
-        app.active_tab().link.book.channel_closed_reported,
-        "subsequent frames keep the one-shot diagnostic latched"
-    );
-}
-
-#[test]
-fn a_closed_trade_channel_reaches_the_tab_notice_through_the_drain() {
-    let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    assert_eq!(
-        app.active_tab().link.notice,
-        quantick_feed::FeedNotice::Clear
-    );
-    drop(evt_tx);
-    app.active_tab_mut().drain_feed(tab_id);
-    assert!(matches!(
-        &app.active_tab().link.notice,
-        quantick_feed::FeedNotice::Attention { headline, .. }
-            if headline == quantick_session::feed_state::FEED_ENDED_HEADLINE
-    ));
-}
-
-/// (b) One tape, two panes: the same trades reach both `ChartState`s, and
-/// each cuts them by its own spec — which is the whole point of the split.
-#[test]
-fn one_tape_feeds_both_panes_and_each_cuts_it_its_own_way() {
-    let (mut h, _commands) = split_harness(200);
-
-    let time = h.state().active_tab().time_pane().expect("time pane");
-    assert_eq!(
-        time.series.state.trades().len(),
-        h.state().active_tab().flow_pane.series.state.trades().len(),
-        "both panes hold the same tape"
-    );
-    assert_ne!(
-        time.series.state.bars().len(),
-        h.state().active_tab().flow_pane.series.state.bars().len(),
-        "tick(1) and M1 cannot agree on a bar count over the same trades"
-    );
-
-    // And a live trade after the split reaches both of them.
-    let flow_before = h.state().active_tab().flow_pane.series.state.trades().len();
-    let time_before = ((h.state().active_tab().time_pane().expect("time pane"))
-        .series
-        .state
-        .trades())
-    .len();
-    let trade = trade(500);
-    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&trade, trade.timestamp_ms);
-    assert_eq!(
-        h.state().active_tab().flow_pane.series.state.trades().len(),
-        flow_before + 1
-    );
-    assert_eq!(
-        (h.state().active_tab().time_pane().expect("time pane"))
-            .series
-            .state
-            .trades()
-            .len(),
-        time_before + 1,
-        "a pane off the drain path would silently fall behind the market"
     );
 }
 

@@ -8,6 +8,7 @@ use quantick_chart_interaction::live_trade_plan::LiveTradePlan;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, RECTANGLE_TOOL_ID};
 use quantick_engine::{Side, Trade};
+use quantick_indicators::javascript::fake::{FAKE_RUNTIME, STEADY};
 use quantick_stores::alerts::Source;
 use quantick_stores::script_alarms::{AlarmLabels, SourceRef};
 use quantick_strategy::presets::StoredPreset;
@@ -17,6 +18,7 @@ use rust_decimal::Decimal;
 use super::*;
 use crate::market::TabMarket;
 use crate::pane_core::test_support::ChartPane;
+use crate::script_strategies::{ArmSpec, ScriptArm};
 
 const FLOW: u64 = 1;
 const MINUTE_MS: i64 = 60_000;
@@ -191,23 +193,42 @@ fn a_print_reaches_the_paper_then_every_pane_flow_first() {
     );
 }
 
+/// The label is fixed when the script rings: the chart is its own pane's, and
+/// a market the tab moves to before the window delivers does not rename it.
 #[test]
-fn each_close_is_tagged_with_its_own_panes_chart() {
-    let mut tab = Tab::new(1);
-    tab.print();
-    let source = SourceRef::Live("feed");
-    let mut tag = |chart: BarConfiguration| tab.labels.tag(source, SYMBOL, chart);
-    assert_eq!(tag(BarSpec::Tick(3).into()), 1, "the flow pane's bars");
-    assert_eq!(
-        tag(BarSpec::Time(MINUTE_MS).into()),
-        2,
-        "the minute chart's bars"
-    );
-    assert_eq!(
-        tag(BarSpec::Tick(2).into()),
-        3,
-        "no pane tagged any other chart"
-    );
+fn each_ring_is_labelled_with_its_own_panes_chart() {
+    const SPAN_MS: i64 = 5 * MINUTE_MS;
+    let mut tab = Tab::new(0);
+    let core = ChartPane::time(200, SPAN_MS);
+    tab.context.push(Pane { core, key: None });
+    for (pane_id, script) in [(FLOW, "flow.js"), (200, "context.js")] {
+        let request = ScriptArm {
+            pane_id,
+            script,
+            source: STEADY.source,
+            runtime: Some(&FAKE_RUNTIME),
+            spec: ArmSpec::alarm(Side::Buy),
+        };
+        let armed = (tab.market.strategies).arm_script(request, Vec::new);
+        armed.expect("the alarm arms");
+    }
+    for price in 100..112 {
+        tab.print_at(price);
+    }
+    let _ = (tab.labels.on(SourceRef::Live("other"), "ELSEWHERE")).tag(BarSpec::Tick(3).into());
+    let rings: std::collections::BTreeSet<_> = (tab.market.drain_rings())
+        .map(|ring| tab.labels.raise(ring).expect("a ring keeps its label"))
+        .map(|raised| (raised.alarm.indicator, raised.symbol, raised.chart))
+        .collect();
+    let label = |script: &str, chart: BarSpec| {
+        let chart = BarConfiguration::from(chart).caption();
+        (script.to_owned(), SYMBOL.to_owned(), chart)
+    };
+    let expected = [
+        label("flow.js", BarSpec::Tick(3)),
+        label("context.js", BarSpec::Time(SPAN_MS)),
+    ];
+    assert_eq!(rings, expected.into());
 }
 
 #[test]

@@ -59,7 +59,7 @@ fn picker_event_bundle_redacts_search_and_script_names_preserving_navigation() {
         indicator_picker::Picker,
         script_library::{ScriptEntry, ScriptOrigin},
     };
-    let scripts = ["Private setup alpha.pine", "Private setup beta.pine"].map(|name| ScriptEntry {
+    let scripts = ["Private setup alpha.js", "Private setup beta.js"].map(|name| ScriptEntry {
         name: name.into(),
         origin: ScriptOrigin::Embedded(""),
     });
@@ -165,12 +165,10 @@ fn bundle_naming(named: &str) -> EvidenceManifest {
         },
         snapshot,
         events: recent_events(&journal, &instance(), None).unwrap(),
-        system: quantick_control_host::system::snapshot(
-            quantick_control_host::system::BuildIdentity {
-                application_version: "test",
-                git_commit: None,
-            },
-        ),
+        system: quantick_control_host::system::snapshot(quantick_control::system::BuildIdentity {
+            application_version: "test",
+            git_commit: None,
+        }),
         configuration,
         screenshot: None,
         pending_gaps,

@@ -1,24 +1,20 @@
-//! Headless provider plugin registry and local catalog source.
+//! Headless provider plugin registry.
 //!
 //! Owns discovery, installation, enable/disable state, and uninstallation of
 //! out-of-process provider plugins under a caller-supplied plugins root
-//! directory, plus [`LocalCatalogSource`] implementing
-//! [`quantick_sources::plugin_catalog::PluginCatalogSource`] for offline
-//! discovery.
+//! directory.
 //!
 //! Strictly headless: no async, no network, no wall clock, deterministic
 //! ordering (`BTreeMap` / sorted `Vec`), and every state file write goes
 //! through [`crate::atomic_write::atomic_write`].
 
 use crate::StoreError;
+use crate::versioned_store::{self, Format};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use quantick_sources::plugin::{PluginManifest, validate_plugin_id};
-use quantick_sources::plugin_catalog::{
-    PluginCatalogEntry, PluginCatalogSource, StaticPluginCatalog,
-};
 use serde::{Deserialize, Serialize};
 
 /// Filename of each plugin's static manifest inside its install directory.
@@ -26,6 +22,8 @@ pub const PLUGIN_MANIFEST_FILE: &str = "plugin.toml";
 
 /// Filename of the enabled/disabled state map at the plugins root.
 pub const PLUGINS_STATE_FILE: &str = "plugins-state.toml";
+/// The state file carries no `version` key yet, so every file reads as this one.
+const PLUGINS_STATE_VERSION: u32 = 1;
 
 /// One validated plugin installed under the plugins root directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -277,83 +275,6 @@ impl PluginRegistry {
     }
 }
 
-/// Offline [`PluginCatalogSource`] backed by one or more local directories
-/// containing `<dir>/<plugin>/plugin.toml` (or `<dir>/plugin.toml`) manifests.
-#[derive(Debug, Clone)]
-pub struct LocalCatalogSource {
-    catalog: StaticPluginCatalog,
-    source_dirs: BTreeMap<String, PathBuf>,
-}
-
-impl LocalCatalogSource {
-    /// Scan `roots` in order and build a deterministic offline catalog.
-    ///
-    /// When multiple roots contain a plugin with the same `id`, the first root
-    /// wins. Invalid or unreadable manifests are skipped without failing.
-    #[must_use]
-    pub fn from_dirs<I, P>(roots: I) -> Self
-    where
-        I: IntoIterator<Item = P>,
-        P: AsRef<Path>,
-    {
-        let mut entries_by_id: BTreeMap<String, PluginCatalogEntry> = BTreeMap::new();
-        let mut source_dirs: BTreeMap<String, PathBuf> = BTreeMap::new();
-
-        for root in roots {
-            let root = root.as_ref();
-            if !root.is_dir() {
-                continue;
-            }
-            let mut candidates = Vec::new();
-            if root.join(PLUGIN_MANIFEST_FILE).is_file() {
-                candidates.push(root.to_path_buf());
-            }
-            if let Ok(mut subdirs) = list_subdirectories(root) {
-                subdirs.sort();
-                candidates.extend(subdirs);
-            }
-            for dir in candidates {
-                let manifest_path = dir.join(PLUGIN_MANIFEST_FILE);
-                if !manifest_path.is_file() {
-                    continue;
-                }
-                let Ok(manifest) = load_and_validate_manifest(&manifest_path) else {
-                    continue;
-                };
-                if entries_by_id.contains_key(&manifest.id) {
-                    continue;
-                }
-                let entry = PluginCatalogEntry::from(&manifest);
-                source_dirs.insert(manifest.id.clone(), dir);
-                entries_by_id.insert(manifest.id, entry);
-            }
-        }
-
-        let entries: Vec<PluginCatalogEntry> = entries_by_id.into_values().collect();
-        Self {
-            catalog: StaticPluginCatalog::new(entries),
-            source_dirs,
-        }
-    }
-
-    /// The local source directory that provided `id`, for passing to
-    /// [`PluginRegistry::install_from_dir`].
-    #[must_use]
-    pub fn source_dir(&self, id: &str) -> Option<&Path> {
-        self.source_dirs.get(id).map(PathBuf::as_path)
-    }
-}
-
-impl PluginCatalogSource for LocalCatalogSource {
-    fn search(&self, query: &str) -> Vec<PluginCatalogEntry> {
-        self.catalog.search(query)
-    }
-
-    fn describe(&self, id: &str) -> Option<PluginCatalogEntry> {
-        self.catalog.describe(id)
-    }
-}
-
 fn load_and_validate_manifest(manifest_path: &Path) -> Result<PluginManifest, StoreError> {
     let raw = fs::read_to_string(manifest_path).map_err(|e| {
         StoreError::io(
@@ -376,28 +297,19 @@ fn load_state_file(
     diagnostics: &mut Vec<PluginDiagnostic>,
 ) -> PluginsStateFile {
     let state_path = plugins_root.join(PLUGINS_STATE_FILE);
-    if !state_path.exists() {
-        return PluginsStateFile::default();
-    }
-    match fs::read_to_string(&state_path) {
-        Ok(raw) => match toml::from_str::<PluginsStateFile>(&raw) {
-            Ok(state) => state,
-            Err(error) => {
-                diagnostics.push(PluginDiagnostic {
-                    path: state_path,
-                    error: format!("invalid TOML in plugins state file: {error}"),
-                });
-                PluginsStateFile::default()
-            }
-        },
-        Err(error) => {
+    let format = Format::only(PLUGINS_STATE_VERSION);
+    let opened = versioned_store::open(&state_path, "plugin switches", |text| {
+        versioned_store::parse_versioned::<PluginsStateFile>(text, &format)
+    });
+    opened.loaded().unwrap_or_else(|| {
+        if let Some(error) = versioned_store::notice(&state_path) {
             diagnostics.push(PluginDiagnostic {
                 path: state_path,
-                error: format!("could not read plugins state file: {error}"),
+                error,
             });
-            PluginsStateFile::default()
         }
-    }
+        PluginsStateFile::default()
+    })
 }
 
 fn save_state_file(plugins_root: &Path, state: &PluginsStateFile) -> Result<(), StoreError> {

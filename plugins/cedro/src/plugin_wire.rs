@@ -3,7 +3,7 @@
 //! Wire types match `crates/sources/src/plugin.rs` byte-for-byte.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -11,14 +11,19 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tracing::{debug, info, warn};
 
-use crate::book::{BookOutput, OrderBookState, PluginBookLevelWire};
+use crate::backfill_frames::backfill_frames;
+use crate::book::{BookOutput, OrderBookState, PluginBookLevelWire, SymbolBook};
+use crate::book_hold::{BookCondition, CrossHold, HoldStep};
 use crate::cedro_client::{CedroConfig, CedroConnection, ConnectError};
+use crate::coalesce::FillCoalescer;
 use crate::protocol::{
-    Aggressor, CedroMessage, RawCandle, RawTrade, cmd_fetch_candles, cmd_subscribe_book,
-    cmd_subscribe_quote, cmd_subscribe_trades, cmd_unsubscribe_book, cmd_unsubscribe_quote,
-    cmd_unsubscribe_trades, map_interval_ms_to_candle_period, sanitize_request_id, sanitize_symbol,
+    Aggressor, CedroMessage, RawCandle, RawTrade, cmd_fetch_candles, cmd_get_time,
+    cmd_subscribe_book, cmd_subscribe_quote, cmd_subscribe_trades, cmd_unsubscribe_book,
+    cmd_unsubscribe_quote, cmd_unsubscribe_trades, map_interval_ms_to_candle_period,
+    sanitize_request_id, sanitize_symbol,
 };
 use crate::quote::{DataMode, SymbolQuoteState};
+use crate::tape_journal::{self, TapeJournal};
 use crate::time::{
     BRT_TO_UTC_OFFSET_MS, CivilDate, brt_date_time_to_utc_ms, parse_candle_timestamp_brt,
     parse_yyyymmddhhmmss_brt,
@@ -59,7 +64,7 @@ impl Default for PluginCapabilitiesWire {
             book_capture: true,
             history_paging: false,
             traded_volume: true,
-            deal_counter: false,
+            deal_counter: true,
             ohlcv_history: true,
             ohlcv_aggressor_split: false,
             native_candle_intervals: true,
@@ -197,6 +202,13 @@ pub enum PluginToHostMsg {
         #[serde(default)]
         complete: bool,
     },
+    /// Market time inside the backfill no recording covers: Quantick was closed and the
+    /// snapshot did not reach back that far. Sent after the backfill it qualifies.
+    TapeGap {
+        symbol: String,
+        from_ms: i64,
+        to_ms: i64,
+    },
     Trade {
         symbol: String,
         trade: PluginTradeWire,
@@ -245,6 +257,10 @@ pub enum PluginToHostMsg {
         low: Option<Decimal>,
         #[serde(default)]
         last: Option<Decimal>,
+        /// The instrument's minimum price increment: the host sizes the book
+        /// heatmap's rows on it (WIN moves in 5-point ticks).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tick_size: Option<Decimal>,
     },
     SymbolsList {
         request_id: u64,
@@ -274,6 +290,8 @@ pub struct BridgeOptions {
     pub cedro_config: Option<CedroConfig>,
     pub missing_credentials_notice: Option<String>,
     pub reconnect_delay: Duration,
+    /// Where the day tape journal lives; `None` records nothing.
+    pub tape_dir: Option<std::path::PathBuf>,
 }
 
 struct PendingCandleRequest {
@@ -292,13 +310,22 @@ struct BridgeState {
     quote_subs: BTreeSet<String>,
     tape_snapshot_done: BTreeSet<String>,
     pending_tape_backfill: BTreeMap<String, Vec<PluginTradeWire>>,
-    books: BTreeMap<String, OrderBookState>,
-    book_seq: BTreeMap<String, u64>,
+    fills: FillCoalescer,
+    /// Per symbol, its book and the state beside it. Dirty books are
+    /// published together at `book_flush_at`.
+    books: BTreeMap<String, SymbolBook>,
+    book_flush_at: Option<tokio::time::Instant>,
+    /// The latest a book barrier waits for its `GTC` answer.
+    book_barrier_at: Option<tokio::time::Instant>,
     quotes: BTreeMap<String, SymbolQuoteState>,
     published_symbol_modes: BTreeMap<String, DataMode>,
     pending_candles: BTreeMap<String, PendingCandleRequest>,
     next_req_seq: u64,
     locked_out: bool,
+    journal: Option<TapeJournal>,
+    /// Newest print time the host holds per tape symbol. A resubscribe after a Cedro
+    /// reconnect sends only what is past it: the host appends a backfill as it comes.
+    host_through_ms: BTreeMap<String, i64>,
 }
 
 impl BridgeState {
@@ -312,13 +339,17 @@ impl BridgeState {
             quote_subs: BTreeSet::new(),
             tape_snapshot_done: BTreeSet::new(),
             pending_tape_backfill: BTreeMap::new(),
+            fills: FillCoalescer::default(),
             books: BTreeMap::new(),
-            book_seq: BTreeMap::new(),
+            book_flush_at: None,
+            book_barrier_at: None,
             quotes: BTreeMap::new(),
             published_symbol_modes: BTreeMap::new(),
             pending_candles: BTreeMap::new(),
             next_req_seq: 1,
             locked_out: false,
+            journal: None,
+            host_through_ms: BTreeMap::new(),
         }
     }
 
@@ -332,28 +363,27 @@ impl BridgeState {
         current_brt_civil_date()
     }
 
-    fn next_book_seq(&mut self, symbol: &str) -> u64 {
-        let entry = self.book_seq.entry(symbol.to_string()).or_insert(0);
-        *entry = entry.saturating_add(1);
-        *entry
+    fn book_entry(&mut self, symbol: &str) -> &mut SymbolBook {
+        self.books.entry(symbol.to_string()).or_default()
     }
 
     fn reset_stream_snapshots_for_reconnect(&mut self) {
         self.tape_snapshot_done.clear();
         self.pending_tape_backfill.clear();
         for book in self.books.values_mut() {
-            *book = OrderBookState::new();
+            book.reset_on_reconnect();
         }
+        self.book_barrier_at = None;
     }
 
     fn next_cedro_req_id(&mut self, host_request_id: u64) -> String {
-        let candidate = sanitize_request_id(&format!("r{host_request_id}"));
+        let candidate = sanitize_request_id(&format!("R{host_request_id}"));
         if !self.pending_candles.contains_key(&candidate) {
             return candidate;
         }
         let seq = self.next_req_seq;
         self.next_req_seq = self.next_req_seq.saturating_add(1);
-        sanitize_request_id(&format!("q{seq}"))
+        sanitize_request_id(&format!("Q{seq}"))
     }
 }
 
@@ -371,6 +401,10 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
     send_host_msg(&mut host_write, &PluginToHostMsg::hello(opts.token.clone())).await?;
 
     let mut state = BridgeState::new(opts.default_symbols.clone());
+    state.journal = opts
+        .tape_dir
+        .clone()
+        .map(|dir| TapeJournal::open(dir, Instant::now()));
     let mut cedro_conn: Option<CedroConnection> = None;
 
     if let Some(notice) = &opts.missing_credentials_notice {
@@ -395,9 +429,30 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
     reconnect_sleep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Consume the immediate first tick.
     reconnect_sleep.tick().await;
+    let mut journal_tick = tokio::time::interval(tape_journal::FLUSH_EVERY);
+    journal_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
+        let book_flush_at = state.book_flush_at;
+        let book_barrier_at = state.book_barrier_at;
         tokio::select! {
+            _ = journal_tick.tick() => {
+                if let Some(journal) = state.journal.as_mut()
+                    && let Err(err) = journal.flush_due(Instant::now())
+                {
+                    warn!(error = %err, "Tape journal flush failed");
+                }
+            }
+
+            () = sleep_until_some(book_flush_at) => {
+                flush_books(&mut state, cedro_conn.as_mut(), &mut host_write).await?;
+            }
+
+            () = sleep_until_some(book_barrier_at) => {
+                warn!("no GTC answer after UBQ; subscribing the fresh book anyway");
+                finish_book_resyncs(&mut state, cedro_conn.as_mut()).await;
+            }
+
             host_res = host_lines.next_line() => {
                 match host_res {
                     Ok(Some(line)) => {
@@ -452,8 +507,15 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
                 match cedro_msg {
                     Some(msg) => {
                         let action = handle_cedro_message(msg, &mut state, &mut host_write).await?;
+                        // Read-batch end: nothing queued behind this line, so a held print leaves now.
+                        if cedro_conn.as_ref().is_none_or(|conn| conn.rx.is_empty()) {
+                            flush_prints(&mut state, &mut host_write).await?;
+                        }
                         match action {
                             CedroLoopAction::Continue => {}
+                            CedroLoopAction::BookBarrier => {
+                                finish_book_resyncs(&mut state, cedro_conn.as_mut()).await;
+                            }
                             CedroLoopAction::StopLockedOut => {
                                 state.locked_out = true;
                                 if let Some(conn) = cedro_conn.take() {
@@ -510,6 +572,8 @@ pub async fn run_bridge(opts: BridgeOptions) -> Result<(), String> {
 
 enum CedroLoopAction {
     Continue,
+    /// The `GTC` sent behind a `UBQ` answered: the old book stream is over.
+    BookBarrier,
     StopLockedOut,
     Redirect(String),
 }
@@ -749,6 +813,7 @@ async fn handle_host_message(
             let sym = sanitize_symbol(&symbol);
             if state.tape_subs.remove(&sym) {
                 state.tape_snapshot_done.remove(&sym);
+                state.host_through_ms.remove(&sym);
                 state.pending_tape_backfill.remove(&sym);
                 if let Some(conn) = cedro_conn.as_mut() {
                     let _ = conn.send_raw(&cmd_unsubscribe_trades(&sym)).await;
@@ -763,7 +828,7 @@ async fn handle_host_message(
             }
             let added_book = state.book_subs.insert(sym.clone());
             if added_book {
-                state.books.insert(sym.clone(), OrderBookState::new());
+                state.book_entry(&sym).book = Some(OrderBookState::new());
             }
             if let Some(conn) = cedro_conn.as_mut()
                 && added_book
@@ -774,8 +839,9 @@ async fn handle_host_message(
         HostToPluginMsg::UnsubscribeBook { symbol } => {
             let sym = sanitize_symbol(&symbol);
             if state.book_subs.remove(&sym) {
-                state.books.remove(&sym);
-                state.book_seq.remove(&sym);
+                if let Some(book) = state.books.get_mut(&sym) {
+                    book.clear_on_unsubscribe();
+                }
                 if let Some(conn) = cedro_conn.as_mut() {
                     let _ = conn.send_raw(&cmd_unsubscribe_book(&sym)).await;
                 }
@@ -882,6 +948,9 @@ async fn handle_cedro_message(
     state: &mut BridgeState,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
 ) -> Result<CedroLoopAction, String> {
+    if !matches!(msg, CedroMessage::TradeAdd(_)) {
+        flush_prints(state, host_write).await?;
+    }
     match msg {
         CedroMessage::Empty | CedroMessage::Connected => {}
 
@@ -889,6 +958,9 @@ async fn handle_cedro_message(
             if let Some((date, _)) = parse_yyyymmddhhmmss_brt(&raw) {
                 state.session_date = Some(date);
                 debug!(session_date = %date.to_yyyymmdd(), "Updated session date from Cedro GTC");
+            }
+            if state.books.values().any(|book| book.barrier) {
+                return Ok(CedroLoopAction::BookBarrier);
             }
         }
 
@@ -953,39 +1025,52 @@ async fn handle_cedro_message(
         }
 
         CedroMessage::TradeAdd(raw) => {
-            let symbol = raw.symbol.clone();
-            let date = state.effective_session_date(&symbol);
+            let date = state.effective_session_date(&raw.symbol);
             let wire = raw_trade_to_wire(&raw, date);
-            if state.tape_snapshot_done.contains(&symbol) {
-                send_host_msg(
-                    host_write,
-                    &PluginToHostMsg::Trade {
-                        symbol,
-                        trade: wire,
-                    },
-                )
-                .await?;
-            } else {
-                state
-                    .pending_tape_backfill
-                    .entry(symbol)
-                    .or_default()
-                    .push(wire);
+            if let Some(print) = state.fills.push(&raw.symbol, wire) {
+                route_print(raw.symbol, print, state, host_write).await?;
             }
         }
 
         CedroMessage::TradeSnapshotEnd { symbol } => {
             state.tape_snapshot_done.insert(symbol.clone());
-            let trades = state
+            let snapshot = state
                 .pending_tape_backfill
                 .remove(&symbol)
                 .unwrap_or_default();
+            let (trades, gaps) = journal_snapshot(state, &symbol, snapshot);
+            if let Some(last) = trades.last() {
+                state
+                    .host_through_ms
+                    .insert(symbol.clone(), last.timestamp_ms);
+            }
+            for frame in backfill_frames(&symbol, trades) {
+                send_host_msg(host_write, &frame).await?;
+            }
+            for gap in gaps {
+                send_host_msg(
+                    host_write,
+                    &PluginToHostMsg::TapeGap {
+                        symbol: symbol.clone(),
+                        from_ms: gap.from_ms,
+                        to_ms: gap.to_ms,
+                    },
+                )
+                .await?;
+            }
+            // The symbol's stream is live from here. The host keeps the tab's
+            // link at "connecting", ignores arrivals for the tape's age and
+            // pauses new entries until it hears `connected`. Per symbol, so a
+            // symbol subscribed later, or re-subscribed after a reconnect,
+            // gets its own.
             send_host_msg(
                 host_write,
-                &PluginToHostMsg::TapeBackfill {
-                    symbol,
-                    trades,
-                    complete: true,
+                &PluginToHostMsg::Notice {
+                    level: PluginNoticeLevel::Connected,
+                    symbol: Some(symbol),
+                    headline: None,
+                    next_step: None,
+                    unlisted: None,
                 },
             )
             .await?;
@@ -1005,50 +1090,36 @@ async fn handle_cedro_message(
 
         CedroMessage::BookAdd(entry) => {
             let symbol = entry.symbol.clone();
-            let output = state
-                .books
-                .entry(symbol.clone())
-                .or_default()
-                .apply_add(&entry);
-            if let Some(output) = output {
-                let seq = state.next_book_seq(&symbol);
-                emit_book_output(symbol, seq, output, host_write).await?;
-            }
+            defer_book(state, &symbol, |book| book.apply_add(&entry));
         }
 
         CedroMessage::BookUpdate(entry) => {
             let symbol = entry.symbol.clone();
-            let output = state
-                .books
-                .entry(symbol.clone())
-                .or_default()
-                .apply_update(&entry);
-            if let Some(output) = output {
-                let seq = state.next_book_seq(&symbol);
-                emit_book_output(symbol, seq, output, host_write).await?;
-            }
+            defer_book(state, &symbol, |book| book.apply_update(&entry));
+        }
+
+        CedroMessage::BookMove {
+            old_position,
+            entry,
+        } => {
+            let symbol = entry.symbol.clone();
+            defer_book(state, &symbol, |book| book.apply_move(old_position, &entry));
         }
 
         CedroMessage::BookDelete { symbol, kind } => {
-            let output = state
-                .books
-                .entry(symbol.clone())
-                .or_default()
-                .apply_delete(&kind);
-            if let Some(output) = output {
-                let seq = state.next_book_seq(&symbol);
-                emit_book_output(symbol, seq, output, host_write).await?;
-            }
+            defer_book(state, &symbol, |book| book.apply_delete(&kind));
         }
 
         CedroMessage::BookSnapshotEnd { symbol } => {
-            let output = state
-                .books
-                .entry(symbol.clone())
-                .or_default()
-                .apply_snapshot_end();
-            let seq = state.next_book_seq(&symbol);
-            emit_book_output(symbol, seq, output, host_write).await?;
+            defer_book(state, &symbol, |book| book.apply_snapshot_end());
+        }
+
+        CedroMessage::BookUnreadable { symbol, raw } => {
+            warn!(symbol = %symbol, raw = %raw, "unreadable Cedro book line: positions after it are unreliable");
+            defer_book(state, &symbol, |book| {
+                book.mark_unreadable();
+                None
+            });
         }
 
         CedroMessage::Candle(raw) => {
@@ -1092,6 +1163,9 @@ async fn handle_cedro_message(
                 state.session_date = Some(date);
             }
             let reference = quote_state.to_reference(state.global_data_mode);
+            if reference.tick_size.is_none() {
+                debug!(symbol = %symbol, "quote carries no tick size (fields 110 and 112 empty)");
+            }
             let date = state.effective_session_date(&symbol);
             let timestamp_ms = brt_date_time_to_utc_ms(date, &time).unwrap_or_else(now_utc_ms);
 
@@ -1122,6 +1196,7 @@ async fn handle_cedro_message(
                     high: reference.high,
                     low: reference.low,
                     last: reference.last,
+                    tick_size: reference.tick_size,
                 },
             )
             .await?;
@@ -1135,13 +1210,374 @@ async fn handle_cedro_message(
     Ok(CedroLoopAction::Continue)
 }
 
+/// How long book changes gather before one diff a symbol goes to the host.
+/// Under a frame at 60 Hz; caps book messages near 60 a second whatever
+/// Cedro's line rate, so the host's depth pipeline never queues behind it.
+const BOOK_FLUSH_INTERVAL: Duration = Duration::from_millis(16);
+
+fn defer_book(
+    state: &mut BridgeState,
+    symbol: &str,
+    apply: impl FnOnce(&mut OrderBookState) -> Option<BookOutput>,
+) {
+    if state.books.get(symbol).is_some_and(|entry| entry.barrier) {
+        return;
+    }
+    let entry = state.book_entry(symbol);
+    let book = entry.book.get_or_insert_with(OrderBookState::default);
+    book.defer_output();
+    // Deferred: always `None`; the flush publishes the net change.
+    let _ = apply(book);
+    if entry.dirty_since_ms.is_none() {
+        entry.dirty_since_ms = Some(entry.clock.stamp(Instant::now(), now_utc_ms()));
+    }
+    if state.book_flush_at.is_none() {
+        state.book_flush_at = Some(tokio::time::Instant::now() + BOOK_FLUSH_INTERVAL);
+    }
+}
+
+/// The tick to state beside a symbol's first book image when Cedro stated
+/// none. The host sizes its liquidity rows from the tick sent with that image;
+/// without one WIN's 5-point grid was guessed at 2 points and every other row
+/// stayed empty. Read off the book's own price grid, never invented.
+fn inferred_tick(state: &BridgeState, symbol: &str) -> Option<Decimal> {
+    let book = state.books.get(symbol)?.book.as_ref()?;
+    if !book.snapshot_waiting() {
+        return None;
+    }
+    let stated = state
+        .quotes
+        .get(symbol)
+        .and_then(|quote| quote.to_reference(state.global_data_mode).tick_size);
+    if stated.is_some() {
+        return None;
+    }
+    let grid = book.price_grid();
+    if grid.is_none() {
+        warn!(symbol = %symbol, "no tick size: Cedro stated none and the book is too thin to read one");
+    }
+    grid
+}
+
+async fn flush_books(
+    state: &mut BridgeState,
+    mut cedro_conn: Option<&mut CedroConnection>,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    state.book_flush_at = None;
+    let mut resyncs = Vec::new();
+    let dirty: Vec<(String, i64)> = state
+        .books
+        .iter_mut()
+        .filter_map(|(symbol, entry)| Some((symbol.clone(), entry.dirty_since_ms.take()?)))
+        .collect();
+    for (symbol, timestamp_ms) in dirty {
+        if let Some(tick) = inferred_tick(state, &symbol) {
+            info!(symbol = %symbol, tick = %tick, "tick size read off the book's price grid");
+            send_host_msg(
+                host_write,
+                &PluginToHostMsg::QuoteReference {
+                    symbol: symbol.clone(),
+                    timestamp_ms: now_utc_ms(),
+                    prev_close: None,
+                    open: None,
+                    high: None,
+                    low: None,
+                    last: None,
+                    tick_size: Some(tick),
+                },
+            )
+            .await?;
+        }
+        if observe_hold(state, &symbol) {
+            resyncs.push(symbol.clone());
+        }
+        let output = state
+            .books
+            .get_mut(&symbol)
+            .and_then(|entry| entry.book.as_mut())
+            .and_then(OrderBookState::take_output);
+        if let Some(output) = output {
+            let image = matches!(output, BookOutput::Snapshot { .. });
+            if image {
+                let stated = state
+                    .quotes
+                    .get(&symbol)
+                    .and_then(|quote| quote.to_reference(state.global_data_mode).tick_size);
+                info!(symbol = %symbol, stated_tick = ?stated, "publishing book image");
+            }
+            let seq = state.book_entry(&symbol).next_seq();
+            emit_book_output(symbol.clone(), seq, timestamp_ms, output, host_write).await?;
+            // The fresh image ends the resync the host was told about; a
+            // delayed-data notice it would clear is not overwritten.
+            if image
+                && std::mem::take(&mut state.book_entry(&symbol).resync_announced)
+                && state.global_data_mode != DataMode::Delay
+            {
+                send_host_msg(
+                    host_write,
+                    &symbol_notice(&symbol, PluginNoticeLevel::Clear, None),
+                )
+                .await?;
+            }
+        }
+    }
+    for symbol in resyncs {
+        start_book_resync(state, cedro_conn.as_deref_mut(), &symbol, host_write).await?;
+    }
+    Ok(())
+}
+
+/// Release every print the coalescer holds: on a non-trade message and at each read-batch end.
+async fn flush_prints(
+    state: &mut BridgeState,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    for (symbol, print) in state.fills.drain() {
+        route_print(symbol, print, state, host_write).await?;
+    }
+    Ok(())
+}
+
+/// Merge `symbol`'s snapshot with today's journal: the backfill to send, oldest first, and
+/// every stretch no recording covers. Snapshot prints the journal lacked are appended to it.
+/// Without a journal, or when it fails, the snapshot goes out as it came.
+///
+/// A resubscribe after a Cedro reconnect, to a host that already holds the tape through
+/// `host_through_ms`, sends only the prints past that point and only a gap found now.
+fn journal_snapshot(
+    state: &mut BridgeState,
+    symbol: &str,
+    snapshot: Vec<PluginTradeWire>,
+) -> (Vec<PluginTradeWire>, Vec<tape_journal::TapeGap>) {
+    let date = state.effective_session_date(symbol);
+    let through = state.host_through_ms.get(symbol).copied();
+    let unjournaled = |snapshot: Vec<PluginTradeWire>| match through {
+        Some(ms) => snapshot
+            .into_iter()
+            .filter(|p| p.timestamp_ms > ms)
+            .collect(),
+        None => snapshot,
+    };
+    let Some(journal) = state.journal.as_mut() else {
+        return (unjournaled(snapshot), Vec::new());
+    };
+    let recorded = match journal.load(date, symbol) {
+        Ok(recorded) => recorded,
+        Err(err) => {
+            warn!(symbol = %symbol, error = %err, "Tape journal read failed; sending the snapshot alone");
+            return (unjournaled(snapshot), Vec::new());
+        }
+    };
+    let merged = tape_journal::merge(recorded, snapshot);
+    let now = Instant::now();
+    let written = merged
+        .unrecorded
+        .iter()
+        .try_for_each(|print| journal.append(date, symbol, print, now))
+        .and_then(|()| match merged.new_gap {
+            Some(gap) => journal.record_gap(date, symbol, gap),
+            None => Ok(()),
+        })
+        .and_then(|()| journal.flush_all(now));
+    if let Err(err) = written {
+        warn!(symbol = %symbol, error = %err, "Tape journal write failed");
+    }
+    info!(
+        symbol = %symbol,
+        backfill = merged.trades.len(),
+        from_snapshot = merged.unrecorded.len(),
+        gaps = merged.gaps.len(),
+        resend = through.is_some(),
+        "Merged the tape snapshot with the day journal"
+    );
+    match through {
+        // The journal holds every print the host was sent, so what it lacked is new to the host.
+        Some(ms) => (
+            merged
+                .unrecorded
+                .into_iter()
+                .filter(|p| p.timestamp_ms >= ms)
+                .collect(),
+            merged.new_gap.into_iter().collect(),
+        ),
+        None => (merged.trades, merged.gaps),
+    }
+}
+
+/// Look at `symbol`'s book through its crossed hold; logs entering and
+/// leaving the hold, and answers whether the book must be resubscribed.
+fn observe_hold(state: &mut BridgeState, symbol: &str) -> bool {
+    let Some(book) = state
+        .books
+        .get(symbol)
+        .and_then(|entry| entry.book.as_ref())
+    else {
+        return false;
+    };
+    if !book.is_snapshot_complete() && !book.is_unreadable() {
+        return false;
+    }
+    let condition = BookCondition {
+        crossed: book.is_crossed(),
+        unreadable: book.is_unreadable(),
+        auction: state
+            .quotes
+            .get(symbol)
+            .is_some_and(SymbolQuoteState::in_auction),
+    };
+    let (best_bid, best_ask) = book.best_bid_ask();
+    let hold = state
+        .book_entry(symbol)
+        .hold
+        .get_or_insert_with(CrossHold::default);
+    match hold.observe(condition, Instant::now()) {
+        HoldStep::Steady => false,
+        HoldStep::Entered => {
+            info!(symbol = %symbol, best_bid = ?best_bid, best_ask = ?best_ask, auction = condition.auction, "book crossed: holding its output");
+            false
+        }
+        HoldStep::Left { held } => {
+            info!(symbol = %symbol, best_bid = ?best_bid, best_ask = ?best_ask, held_ms = held.as_millis(), "book uncrossed: publishing again");
+            false
+        }
+        HoldStep::Resync(reason) => {
+            warn!(symbol = %symbol, best_bid = ?best_bid, best_ask = ?best_ask, reason = ?reason, "book image is stale: resubscribing it");
+            true
+        }
+    }
+}
+
+/// Drop `symbol`'s book and unsubscribe it; the `GTC` behind the `UBQ` marks
+/// where the old stream ends ([`finish_book_resyncs`] subscribes it again).
+/// The host keeps the last image, labelled stale by a notice until the fresh
+/// one replaces it whole.
+async fn start_book_resync(
+    state: &mut BridgeState,
+    cedro_conn: Option<&mut CedroConnection>,
+    symbol: &str,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    let Some(conn) = cedro_conn else {
+        return Ok(());
+    };
+    if !state.book_subs.contains(symbol) {
+        return Ok(());
+    }
+    let entry = state.book_entry(symbol);
+    entry.book = Some(OrderBookState::new());
+    entry.dirty_since_ms = None;
+    entry.barrier = true;
+    entry.resync_announced = true;
+    state
+        .book_barrier_at
+        .get_or_insert_with(|| tokio::time::Instant::now() + BOOK_BARRIER_TIMEOUT);
+    let _ = conn.send_raw(&cmd_unsubscribe_book(symbol)).await;
+    let _ = conn.send_raw(cmd_get_time()).await;
+    send_host_msg(
+        host_write,
+        &symbol_notice(
+            symbol,
+            PluginNoticeLevel::Working,
+            Some("Cedro book went stale; downloading it again".to_string()),
+        ),
+    )
+    .await
+}
+
+/// The old book streams are over: subscribe every book awaiting a resync.
+async fn finish_book_resyncs(
+    state: &mut BridgeState,
+    mut cedro_conn: Option<&mut CedroConnection>,
+) {
+    state.book_barrier_at = None;
+    let barred: Vec<String> = state
+        .books
+        .iter_mut()
+        .filter_map(|(symbol, entry)| std::mem::take(&mut entry.barrier).then(|| symbol.clone()))
+        .collect();
+    for symbol in barred {
+        if !state.book_subs.contains(&symbol) {
+            continue;
+        }
+        state.book_entry(&symbol).book = Some(OrderBookState::new());
+        if let Some(conn) = cedro_conn.as_deref_mut() {
+            info!(symbol = %symbol, "subscribing the book again");
+            let _ = conn.send_raw(&cmd_subscribe_book(&symbol)).await;
+        }
+    }
+}
+
+/// The longest wait for the `GTC` answer behind a `UBQ`.
+const BOOK_BARRIER_TIMEOUT: Duration = Duration::from_secs(2);
+
+fn symbol_notice(
+    symbol: &str,
+    level: PluginNoticeLevel,
+    headline: Option<String>,
+) -> PluginToHostMsg {
+    PluginToHostMsg::Notice {
+        level,
+        symbol: Some(symbol.to_string()),
+        headline,
+        next_step: None,
+        unlisted: None,
+    }
+}
+
+async fn sleep_until_some(at: Option<tokio::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Send a print live once the symbol's tape snapshot ended; until then it joins the backfill.
+async fn route_print(
+    symbol: String,
+    print: PluginTradeWire,
+    state: &mut BridgeState,
+    host_write: &mut tokio::net::tcp::OwnedWriteHalf,
+) -> Result<(), String> {
+    if state.tape_snapshot_done.contains(&symbol) {
+        // A live print: a held cross is no auction any more.
+        let entry = state.book_entry(&symbol);
+        if let Some(hold) = entry.hold.as_mut() {
+            hold.note_trade();
+        }
+        entry.clock.note_print(print.timestamp_ms, Instant::now());
+        let date = state.effective_session_date(&symbol);
+        let through = state
+            .host_through_ms
+            .entry(symbol.clone())
+            .or_insert(i64::MIN);
+        *through = (*through).max(print.timestamp_ms);
+        if let Some(journal) = state.journal.as_mut()
+            && let Err(err) = journal.append(date, &symbol, &print, Instant::now())
+        {
+            warn!(symbol = %symbol, error = %err, "Tape journal append failed");
+        }
+        let msg = PluginToHostMsg::Trade {
+            symbol,
+            trade: print,
+        };
+        return send_host_msg(host_write, &msg).await;
+    }
+    state
+        .pending_tape_backfill
+        .entry(symbol)
+        .or_default()
+        .push(print);
+    Ok(())
+}
+
 async fn emit_book_output(
     symbol: String,
     sequence: u64,
+    timestamp_ms: i64,
     output: BookOutput,
     host_write: &mut tokio::net::tcp::OwnedWriteHalf,
 ) -> Result<(), String> {
-    let timestamp_ms = now_utc_ms();
     let msg = match output {
         BookOutput::Snapshot { bids, asks } => PluginToHostMsg::BookSnapshot {
             symbol,
@@ -1169,7 +1605,7 @@ fn raw_trade_to_wire(raw: &RawTrade, session_date: CivilDate) -> PluginTradeWire
         quantity: raw.qty.normalize(),
         side: raw.aggressor,
         trade_id: non_empty(&raw.trade_id),
-        deal_count: None,
+        deal_count: Some(1),
     }
 }
 
@@ -1290,7 +1726,7 @@ mod tests {
         assert_eq!(val["capabilities"]["book_capture"], true);
         assert_eq!(val["capabilities"]["history_paging"], false);
         assert_eq!(val["capabilities"]["traded_volume"], true);
-        assert_eq!(val["capabilities"]["deal_counter"], false);
+        assert_eq!(val["capabilities"]["deal_counter"], true);
         assert_eq!(val["capabilities"]["ohlcv_history"], true);
         assert_eq!(val["capabilities"]["ohlcv_aggressor_split"], false);
         assert_eq!(val["capabilities"]["native_candle_intervals"], true);

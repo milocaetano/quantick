@@ -3,7 +3,7 @@
 //! unedited.
 use super::*;
 use crate::test_support::{FakeBubbles, FakePane, FakeTab, FakeWindow};
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// One tab (id 1) whose pane (id 2) has an order-flow view bound to `asset`.
 fn window(asset: Option<&str>) -> FakeWindow {
@@ -26,7 +26,14 @@ fn saving(window: &FakeWindow) -> bool {
 
 fn call(window: &mut FakeWindow, on: bool) -> Result<Value, ControlError> {
     let input = json!({"tab_id": "1", "pane_id": "2", "save_changes": on});
-    set(window, &mut (), &FakeWindow::assistant(), &input)
+    let mut access = crate::test_support::FakeAccess::default();
+    let actor = FakeWindow::assistant();
+    let mut cx = CallCx {
+        actor: &actor,
+        access: &mut access,
+    };
+    let done = SaveChanges::run(serde_json::from_value(input).unwrap(), window, &mut cx)?;
+    crate::call::answer(&done)
 }
 
 #[test]

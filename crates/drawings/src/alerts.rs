@@ -1,14 +1,16 @@
 //! Pure drawing projections for the reusable alert observer.
 use quantick_alerts::{Geometry, Line, Point, TargetKind, Unavailable};
 
+use crate::DrawingTool;
+
 /// Every alert fact a pane's drawings supply, in drawing order, borrowed.
 /// Named, not `impl Iterator`, so an object-safe observer can take it.
-pub struct Facts<'a, T = crate::DrawingTool> {
+pub struct Facts<'a, T = DrawingTool> {
     drawings: std::slice::Iter<'a, crate::Drawing<T>>,
     key: Option<&'a quantick_workspace::market_settings::DrawingKey>,
 }
 
-impl<'a, T: crate::ToolCatalog> Iterator for Facts<'a, T> {
+impl<'a> Iterator for Facts<'a, DrawingTool> {
     type Item = quantick_alerts::observer::Drawing<'a>;
     fn next(&mut self) -> Option<Self::Item> {
         let key = self.key;
@@ -16,12 +18,12 @@ impl<'a, T: crate::ToolCatalog> Iterator for Facts<'a, T> {
     }
 }
 
-impl<T: crate::ToolCatalog> crate::Drawings<T> {
+impl crate::Drawings<DrawingTool> {
     /// The alert facts of these drawings under the pane's market `key`.
     pub fn alert_facts<'a>(
         &'a self,
         key: Option<&'a quantick_workspace::market_settings::DrawingKey>,
-    ) -> Facts<'a, T> {
+    ) -> Facts<'a, DrawingTool> {
         Facts {
             drawings: self.items().iter(),
             key,
@@ -30,8 +32,8 @@ impl<T: crate::ToolCatalog> crate::Drawings<T> {
 }
 
 /// Supply mirror provenance from the existing durable drawing owner contract.
-pub fn fact<'a, T: crate::ToolCatalog>(
-    drawing: &'a crate::Drawing<T>,
+pub fn fact<'a>(
+    drawing: &'a crate::Drawing<DrawingTool>,
     key: Option<&quantick_workspace::market_settings::DrawingKey>,
 ) -> Option<quantick_alerts::observer::Drawing<'a>> {
     let target = drawing.durable_identity.as_ref()?;
@@ -102,9 +104,7 @@ pub fn target_kind(tool: &str) -> Option<TargetKind> {
     })
 }
 
-pub fn project<T: crate::ToolCatalog>(
-    drawing: &crate::Drawing<T>,
-) -> Result<Geometry, Unavailable> {
+pub fn project(drawing: &crate::Drawing<DrawingTool>) -> Result<Geometry, Unavailable> {
     if drawing.foreign_market {
         return Err(Unavailable::OutsideTimeDomain);
     }

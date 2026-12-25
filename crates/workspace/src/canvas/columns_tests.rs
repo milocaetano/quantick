@@ -59,7 +59,7 @@ fn a_column_fold_stays_one_rail_across_the_painter_switch() {
         );
         let one_rail = |state: &CanvasState| {
             let rails = tree_rails(state, AREA, CANVAS_DIVIDER_PX);
-            rails.len() == 1 && (rails[0].rect.w - COLLAPSED_PANE_WIDTH_PX).abs() < 1e-3
+            rails.len() == 1 && !rails[0].rail.divides()
         };
         assert!(one_rail(&state), "{id}");
         let float = state.add(PaneKind::Time, AREA).unwrap();
@@ -288,8 +288,8 @@ fn a_divider_drag_holds_folds_or_opens_by_where_the_pointer_is() {
     let (open, context, flow) = ((false, false), (true, false), (false, true));
     let (low, high) = (MIN_PANE_WIDTH_PX / W, (W - MIN_PANE_WIDTH_PX) / W);
     for (row, wanted, width, from, asked) in [
-        ("context rail at its edge", 3.0, W, context, Hold),
-        ("flow rail at its edge", W - 3.0, W, flow, Hold),
+        ("context fold at its edge", 0.0, W, context, Hold),
+        ("flow fold at its edge", W, W, flow, Hold),
         ("at the left edge", 0.0, W, open, FoldContext),
         ("left threshold", 100.0, W, open, FoldContext),
         ("right threshold", W - 100.0, W, open, FoldFlow),

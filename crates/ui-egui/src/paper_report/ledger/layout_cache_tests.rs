@@ -63,6 +63,7 @@ fn measured_ledger_warm_frames_only_visit_the_viewport() {
                         rows: &rows,
                         selected: None,
                         selected_saved: None,
+                        expanded: &Default::default(),
                         chart: "",
                         tz: TzOffset::new(0),
                         deletes: false,

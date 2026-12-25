@@ -29,7 +29,7 @@ mod cases {
                 SavedInput::Source("open".into()),
             ]
         ));
-        presets.save(&path);
+        presets.save(&path).unwrap();
         let mut presets = PresetStore::load(&path);
         let target = target_slot();
         let ema = Ema::new(9, SourceId::Close);
@@ -40,6 +40,7 @@ mod cases {
         editor.update(Intent::Open {
             target,
             title: "EMA".into(),
+            declared: specs.clone(),
             values: original.clone(),
         });
         let mut rebinds = Vec::new();
@@ -96,6 +97,7 @@ mod cases {
         let open = || Intent::Open {
             target,
             title: "EMA".to_owned(),
+            declared: vec![],
             values: vec![quantick_indicators::InputValue::Int(9)],
         };
         editor.update(open());

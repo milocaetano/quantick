@@ -1,5 +1,5 @@
 //! The flow pane with its lights on: a second surface a theme may author for
-//! the order-flow pane, picked by the bulb on the pane's band. It derives from
+//! the order-flow pane, picked by the On white colours in its settings. It derives from
 //! the root theme, not from the dark island, so drawings, plot inks and every
 //! colour it leaves out are the root's paper defaults.
 use crate::orderflow::OrderflowOverride;
@@ -145,7 +145,7 @@ impl LitFlowOverride {
 }
 
 impl ResolvedTheme {
-    /// Whether the theme authors a lit flow pane: the bulb is offered only then.
+    /// Whether the theme authors a lit flow pane: the white ground is offered only then.
     #[must_use]
     pub fn has_lit_flow(&self) -> bool {
         self.lit_flow.is_some()

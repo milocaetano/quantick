@@ -15,6 +15,10 @@ implementing **Quantick Provider Plugin Protocol v1** over loopback NDJSON.
 - **Full Crystal PRO parsers**:
   - `GQT` / `UQT` (`V:`): tape snapshot (`tape_backfill`) and live `trade` stream with aggressor
     normalization (`A` -> `buy`, `V` -> `sell`, others -> `unknown`).
+- **Day tape journal**: every print is appended to `tapes/<yyyymmdd>/<SYMBOL>.tape` beside the
+  executable (`CEDRO_TAPE_DIR` overrides), flushed at least once a second. On subscribe the day's
+  file is merged with the `GQT` snapshot (deduplicated by trade id) and sent as the backfill; the
+  stretch neither covers goes out as `tape_gap`. The newest 5 session dates are kept.
   - `SAB` / `UAB` (`Z:`): positional aggregated L2 book (`book_snapshot` / `book_delta`, removing
     price levels with quantity `"0"`).
   - `GCH` (`H:`): historical candles (`1`, `3`, `5`, `15`, `30`, `D`, `1W`, `1M`, `1Y`) with

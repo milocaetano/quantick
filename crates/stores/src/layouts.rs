@@ -1,5 +1,6 @@
 //! Layout document validation and guarded disk persistence.
 use crate::StoreError;
+use crate::error::report_unsaved;
 use quantick_workspace::layout_commit::LayoutSave;
 use quantick_workspace::layout_document::{FORMAT_VERSION, LayoutBook, ParseError, parse};
 use std::path::Path;
@@ -39,7 +40,12 @@ pub fn load(path: &Path) -> Loaded {
         })
     };
     match versioned_store::open(path, "Layouts", parse) {
-        Opened::Loaded(book) => Loaded::Book(book),
+        Opened::Loaded(mut book) => {
+            // The workspaces file is read the same way: a set under two names
+            // for one script would count as two sets.
+            book.rename_scripts(crate::script_library::twin_name);
+            Loaded::Book(book)
+        }
         Opened::Missing => Loaded::Missing,
         Opened::SetAside(_) => Loaded::Refused { set_aside: true },
         Opened::Refused => Loaded::Refused { set_aside: false },
@@ -47,39 +53,13 @@ pub fn load(path: &Path) -> Loaded {
 }
 
 /// Write the book via temp sibling + rename, so a crash leaves the previous
-/// file. Returns whether it reached disk.
-pub fn save(path: &Path, book: &LayoutBook) -> bool {
-    if quantick_workspace::write_refusal::guard_write(path).is_err() {
-        return false;
-    }
-    match toml::to_string_pretty(book) {
-        Ok(text) => {
-            if let Err(error) = crate::atomic_write::atomic_write(path, text) {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "LAYOUTS_WRITE_FAILED",
-                    path = %path.display(),
-                    %error,
-                    action = "layouts_not_saved",
-                    "could not save the layouts"
-                );
-                return false;
-            }
-            true
-        }
-        Err(error) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "LAYOUTS_WRITE_FAILED",
-                %error,
-                action = "layouts_not_saved",
-                "could not encode the layouts"
-            );
-            false
-        }
-    }
+/// file. A session that writes no store is refused without a log line.
+pub fn save(path: &Path, book: &LayoutBook) -> Result<(), StoreError> {
+    quantick_workspace::write_refusal::guard_write(path)?;
+    let written = toml::to_string_pretty(book)
+        .map_err(StoreError::parse)
+        .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
+    report_unsaved(written, path, "LAYOUTS_WRITE_FAILED", "layouts_not_saved")
 }
 
 /// Read the layouts file, else migrate the legacy indicator set, else start
@@ -102,7 +82,9 @@ pub fn load_or_starter(path: &Path, legacy_indicators: &Path) -> (LayoutBook, bo
                     "the indicator set became Layout 1"
                 );
             }
-            (LayoutBook::starter(legacy), false)
+            let mut book = LayoutBook::starter(legacy);
+            book.rename_scripts(crate::script_library::twin_name);
+            (book, false)
         }
     }
 }
@@ -113,7 +95,7 @@ pub fn act_on(path: &Path, book: &LayoutBook, decision: LayoutSave) {
     match decision {
         LayoutSave::Wait => {}
         LayoutSave::Write => {
-            save(path, book);
+            let _ = save(path, book);
         }
         LayoutSave::Blocked => tracing::warn!(
             target: "quantick::app",

@@ -1,6 +1,7 @@
 use super::*;
 use crate::toast::Effects;
 use quantick_alerts::sound::AlertSound;
+use quantick_control_wire::script_editor::{EditorOperation, by_hand};
 
 fn remove(symbol: &str) -> PaletteIntent {
     PaletteIntent::Remove {
@@ -13,16 +14,20 @@ fn remove(symbol: &str) -> PaletteIntent {
 fn the_first_palette_ask_wins_and_undo_folds_to_one() {
     let late = LateEffects::fold([
         HostEffect::MarketPalette(None),
-        HostEffect::Toast(Effects { undo_drawing: true }),
+        HostEffect::Toast(Effects {
+            undo_drawing: vec![(0, Default::default())],
+        }),
         HostEffect::MarketPalette(Some(remove("FIRST"))),
-        HostEffect::Toast(Effects { undo_drawing: true }),
+        HostEffect::Toast(Effects {
+            undo_drawing: vec![(0, Default::default())],
+        }),
         HostEffect::MarketPalette(Some(remove("SECOND"))),
     ]);
     assert_eq!(
         late,
         LateEffects {
             market: Some(remove("FIRST")),
-            undo_drawing: true,
+            undo_drawing: vec![(0, Default::default())],
             ..LateEffects::default()
         }
     );
@@ -32,7 +37,7 @@ fn the_first_palette_ask_wins_and_undo_folds_to_one() {
 fn a_quiet_toast_or_another_surface_asks_nothing() {
     let late = LateEffects::fold([
         HostEffect::Toast(Effects {
-            undo_drawing: false,
+            undo_drawing: vec![],
         }),
         HostEffect::BarSwitch(None),
     ]);
@@ -65,7 +70,7 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
         HostEffect::Alerts(crate::alerts::Effects {
             request: Some(Box::new(AlertRequest::default())),
             preview: Some(cue(AlertSound::Question)),
-            call: None,
+            invoke: None,
         }),
         HostEffect::StrategyPopup(crate::strategy_popup::Effects {
             arm: Some(arm("second")),
@@ -78,7 +83,7 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
                 ..AlertRequest::default()
             })),
             preview: None,
-            call: None,
+            invoke: None,
         }),
     ]);
     assert_eq!(
@@ -89,28 +94,25 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
     assert_eq!(late.alerts, Some(Box::new(AlertRequest::default())));
 }
 
-/// Every hand call a frame's surfaces made runs, in the order they made it.
+/// Every alert command a frame's surfaces made runs, in the order they made it.
 #[test]
-fn hand_calls_keep_emission_order() {
-    let call = |capability| crate::HandCall {
-        capability,
-        version: 1,
-        input: serde_json::json!({}),
-        reply: crate::CallReply::AlertEditor,
+fn alert_commands_keep_emission_order() {
+    let invoke = |expected_revision| {
+        let id = quantick_alerts::AlertId(1);
+        quantick_control_handlers::alerts::invoke(quantick_alerts::AlertCommand::Pause {
+            id,
+            expected_revision,
+        })
     };
     let alerts = |asked| {
         HostEffect::Alerts(crate::alerts::Effects {
-            call: Some(call(asked)),
+            invoke: Some(invoke(asked)),
             ..crate::alerts::Effects::default()
         })
     };
-    let late = LateEffects::fold([
-        alerts("alerts.pause"),
-        HostEffect::BarSwitch(None),
-        alerts("alerts.delete"),
-    ]);
-    assert_eq!(late.calls, [call("alerts.pause"), call("alerts.delete")]);
-    assert_eq!(late.alerts, None, "a call is not a host request");
+    let late = LateEffects::fold([alerts(1), HostEffect::BarSwitch(None), alerts(2)]);
+    assert_eq!(late.alert_invokes, [invoke(1), invoke(2)]);
+    assert_eq!(late.alerts, None, "a command is not a host request");
 }
 
 #[test]
@@ -159,10 +161,12 @@ fn picker_and_editor_actions_keep_draw_order() {
             PickerEffect::Active(5, ActiveAction::Settings),
             PickerEffect::Active(6, ActiveAction::Remove),
         ]),
-        HostEffect::ScriptEditor(vec![EditorEffect::Requests {
-            actions: vec![ScriptEditorAction::Close],
-            add_to_chart: Some(3),
-        }]),
+        HostEffect::ScriptEditor(vec![
+            EditorEffect::Requests {
+                actions: vec![ScriptEditorAction::Save],
+            },
+            EditorEffect::Hand(vec![by_hand(EditorOperation::Close)]),
+        ]),
     ]);
     assert_eq!(
         late.indicator_actions,
@@ -172,33 +176,25 @@ fn picker_and_editor_actions_keep_draw_order() {
             ToolbarAction::ToggleIndicatorHidden(4),
             ToolbarAction::OpenIndicatorSettings(5),
             ToolbarAction::RemoveIndicator(6),
-            ToolbarAction::AddScriptIndicator(3),
         ]
     );
-    assert_eq!(
-        late.script_editor_actions,
-        vec![
-            ScriptEditorAction::Open {
-                id: "ema".to_owned()
-            },
-            ScriptEditorAction::Close
-        ]
-    );
+    assert_eq!(late.script_editor_actions, vec![ScriptEditorAction::Save]);
+    let open = EditorOperation::Open { id: "ema".into() };
+    let close = EditorOperation::Close;
+    assert_eq!(late.hand, vec![by_hand(open), by_hand(close)]);
 }
 
 #[test]
-fn the_first_bar_switch_wins() {
-    let config = quantick_engine::bar_registry::BUILTIN_BARS.quick_matches("1m")[0];
-    let request = |tab| crate::bar_switch::BarSwitchRequest {
-        tab,
-        side: quantick_chart_interaction::pane::PaneSide::Flow,
-        config,
+fn hand_calls_keep_draw_order() {
+    let call = |tab| {
+        let config = quantick_engine::bar_registry::BUILTIN_BARS.quick_matches("1m")[0];
+        let side = quantick_chart_interaction::pane::PaneSide::Flow;
+        crate::bar_switch::BarSwitchRequest { tab, side, config }.call()
     };
-    let first = request(1);
     let late = LateEffects::fold([
+        HostEffect::Hand(call(1)),
         HostEffect::BarSwitch(None),
-        HostEffect::BarSwitch(Some(request(1))),
-        HostEffect::BarSwitch(Some(request(2))),
+        HostEffect::Hand(call(2)),
     ]);
-    assert_eq!(late.bar_switch, Some(first));
+    assert_eq!(late.hand, [call(1), call(2)]);
 }

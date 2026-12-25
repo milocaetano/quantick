@@ -18,17 +18,21 @@
 //! config (override with `QUANTICK_CHART_LAYERS`), read once at startup,
 //! written when a switch flips, temp-file-and-rename so a crash mid-write
 //! cannot leave half a file behind. Anything unreadable falls back to the
-//! shipped default rather than to a half-read file.
+//! shipped default rather than to a half-read file, and the file is kept.
 //!
 //! The registry is the caller's: the window builds it from its render
 //! registry and hands it in, so an extension layer resolves here without this
 //! crate knowing who draws it. The log target stays `quantick::app`, where
 //! the harness and the trader's log already look for these event codes.
 
+use crate::StoreError;
+use crate::error::report_unsaved;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use quantick_layers::{ChartLayer, DocumentError, LayerDocument, LayerRegistry};
+use quantick_layers::{ChartLayer, FORMAT_VERSION, LayerDocument, LayerRegistry};
+
+use crate::versioned_store::{self, Format};
 
 /// What a launch opens with when the trader has no file of their own, shipped
 /// as config rather than decided by a field initialiser: which layers a fresh
@@ -39,7 +43,8 @@ pub const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/chart-laye
 
 /// Load the stored visibility **over** [`shipped_default`], falling back to the
 /// shipped answer alone when the file is missing, unreadable or from an unknown
-/// version — all three mean "we do not know what this trader chose", which is
+/// version (an unusable file is first set aside or kept, never overwritten; see
+/// [`crate::versioned_store`]) — all three mean "we do not know what this trader chose", which is
 /// the question a first launch asks. Unknown ids are dropped one by one, so a
 /// file from a newer build still restores the layers this one has.
 ///
@@ -68,35 +73,12 @@ pub const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/chart-laye
 /// default acceptable at all (`the_traders_own_choice_outranks_the_shipped_default`).
 #[must_use]
 pub fn load(path: &Path, registry: &LayerRegistry) -> BTreeMap<ChartLayer, bool> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let format = Format::only(FORMAT_VERSION);
+    let opened = versioned_store::open(path, "chart layers", |text| {
+        versioned_store::parse_versioned::<LayerDocument>(text, &format)
+    });
+    let Some(stored) = opened.loaded() else {
         return shipped_default(registry);
-    };
-    let stored = match LayerDocument::parse(&text) {
-        Ok(file) => file,
-        Err(DocumentError::Version(version)) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "CHART_LAYERS_VERSION",
-                path = %path.display(),
-                version,
-                action = "keeping_shipped_visibility",
-                "chart layer file is from an unknown version"
-            );
-            return shipped_default(registry);
-        }
-        Err(error) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "CHART_LAYERS_UNREADABLE",
-                path = %path.display(),
-                %error,
-                action = "keeping_shipped_visibility",
-                "chart layer file is unreadable"
-            );
-            return shipped_default(registry);
-        }
     };
     // The trader's answers over the shipped ones, never instead of them.
     let mut states = shipped_default(registry);
@@ -120,33 +102,31 @@ pub fn shipped_default(registry: &LayerRegistry) -> BTreeMap<ChartLayer, bool> {
     LayerDocument::restore(EMBEDDED_DEFAULT, None, registry)
 }
 
-/// Write the current visibility of every layer this file owns. Best effort: a
-/// session that writes no store returns quietly, any other failure is logged.
-pub fn save(path: &Path, states: &BTreeMap<ChartLayer, bool>) {
-    if quantick_workspace::write_refusal::guard_write(path).is_err() {
-        return;
-    }
-    let Ok(text) = LayerDocument::encode(states) else {
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "CHART_LAYERS_WRITE_FAILED",
-            action = "layers_not_saved",
-            "could not serialize the chart layer visibility"
-        );
-        return;
-    };
-    if let Err(error) = crate::atomic_write::atomic_write(path, text) {
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "CHART_LAYERS_WRITE_FAILED",
-            path = %path.display(),
-            %error,
-            action = "layers_not_saved",
-            "could not save the chart layer visibility"
-        );
-    }
+/// Write `switches` over what the file says, and nothing else of the chart
+/// they moved on: its other layers may be a workspace's.
+pub fn save_switches(
+    path: &Path,
+    switches: BTreeMap<ChartLayer, bool>,
+    registry: &LayerRegistry,
+) -> Result<(), StoreError> {
+    let mut states = load(path, registry);
+    states.extend(switches);
+    save(path, &states)
+}
+
+/// Write the current visibility of every layer this file owns. A session that
+/// writes no store is refused without a log line; any other failure is logged.
+pub fn save(path: &Path, states: &BTreeMap<ChartLayer, bool>) -> Result<(), StoreError> {
+    quantick_workspace::write_refusal::guard_write(path)?;
+    let written = LayerDocument::encode(states)
+        .map_err(StoreError::parse)
+        .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
+    report_unsaved(
+        written,
+        path,
+        "CHART_LAYERS_WRITE_FAILED",
+        "layers_not_saved",
+    )
 }
 
 #[cfg(test)]

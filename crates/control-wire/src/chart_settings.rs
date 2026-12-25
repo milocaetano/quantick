@@ -8,6 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
+use quantick_stores::candle_settings::ChartSettingsTab;
 
 mod style_schema;
 pub mod style_wire;
@@ -15,31 +16,6 @@ pub mod style_wire;
 pub const CHART_SETTINGS_CAPABILITY_ID: &str = "chart.settings.set";
 
 pub const CHART_SETTINGS_EVENT_KIND: &str = "chart.settings.changed";
-
-/// A tab of the chart settings window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ChartSettingsTab {
-    /// Candle and canvas appearance, with its presets.
-    #[default]
-    Candles,
-    /// The focused chart's footprint knobs, with their presets.
-    Footprint,
-}
-
-impl ChartSettingsTab {
-    /// Every tab, in the order the window shows them.
-    pub const ALL: [Self; 2] = [Self::Candles, Self::Footprint];
-
-    /// The tab's caption.
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Candles => "Candles",
-            Self::Footprint => "Footprint",
-        }
-    }
-}
 
 /// Stable runtime address, published by chart.summary. Both IDs must still exist.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

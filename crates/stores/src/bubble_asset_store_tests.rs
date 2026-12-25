@@ -335,3 +335,62 @@ fn a_reloaded_store_reaches_every_bound_view() {
     assert_eq!(adopted, imported);
     assert_eq!(win.source(), AssetSource::Stored);
 }
+
+/// Seen live: a feed the config resolves to the contract itself (`WINZ26`,
+/// nothing declared) while the store tunes the family (`WIN*`). Opening wears
+/// the family's look and files nothing; an edit files the contract seeded
+/// from the family, never from the default look; the family's look again
+/// forgets the contract's entry.
+#[test]
+fn a_contract_only_a_stored_family_names_opens_on_it_and_seeds_its_edit_from_it() {
+    let store = memory_store();
+    let (mut family, opened) = bind(&store, "WINV26");
+    let mut tuned = opened;
+    tuned.look.cluster_ms = 300;
+    tuned.flow_ignore_opening = true;
+    family.note_edit();
+    assert!(family.file(tuned.clone()));
+    assert_eq!(family.key(), "WIN*");
+
+    let mut config = shipped_config();
+    config.feeds.push(crate::config::FeedConfig::new(
+        "venue",
+        "Venue",
+        crate::config::ProviderKind::Binance,
+        &["WINZ26"],
+    ));
+    let presets = bubble_presets::embedded();
+    let (mut contract, worn) =
+        AssetBinding::bind(store.clone(), &config, ("venue", "WINZ26"), &presets, false);
+    assert_eq!(contract.key(), "WINZ26");
+    assert_eq!(
+        worn.look.name, NATIVE_PRESET,
+        "the family's look, not the default"
+    );
+    assert_eq!(worn.look.cluster_ms, 300);
+    assert!(worn.flow_ignore_opening);
+    assert!(!contract.file(worn.clone()), "opening files nothing");
+    assert!(store.borrow().get("WINZ26").is_none());
+
+    let mut edited = worn.clone();
+    edited.bubbles = false;
+    contract.note_edit();
+    assert!(contract.file(edited.clone()));
+    let filed = store.borrow().get("WINZ26").cloned();
+    assert_eq!(filed, Some(edited), "seeded from the family");
+
+    contract.note_edit();
+    assert!(contract.file(worn));
+    assert!(
+        store.borrow().get("WINZ26").is_none(),
+        "the family's look again needs no entry"
+    );
+}
+
+#[test]
+fn the_bubbles_layer_opens_on_the_layers_own_default() {
+    use crate::bubble_assets::BUBBLES_LAYER_DEFAULT;
+    use quantick_layers::ChartLayer;
+    assert_eq!(BUBBLES_LAYER_DEFAULT, ChartLayer::Bubbles.0.default_on);
+    assert!(!ChartLayer::Bubbles.persisted(), "not in chart-layers.toml");
+}

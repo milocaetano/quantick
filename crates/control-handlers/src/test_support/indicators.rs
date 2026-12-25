@@ -1,10 +1,15 @@
 use crate::indicator_host::{
-    AttachedScript, IndicatorGuidePort, IndicatorPickerPort, IndicatorRefusal, NativePort,
-    ScriptEditorPort, ScriptsPort,
+    AttachedScript, IndicatorGuidePort, IndicatorPickerPort, NativePort, ScriptEditorPort,
+    ScriptsPort,
 };
-use crate::native_indicator_wire as wire;
-use crate::script_editor_wire::{EditorResult, NumericValue, ScriptDocument, ScriptEditorAction};
-use quantick_control_host::wire::PaneSideDto;
+use quantick_chart::indicator_session::{IndicatorEvent, SlotId};
+use quantick_control::annotation::PaneSideDto;
+use quantick_control_wire::indicator_host::IndicatorRefusal;
+use quantick_control_wire::native_indicator as wire;
+use quantick_control_wire::script_editor::{
+    EditorResult, NumericValue, ScriptDocument, ScriptEditorAction,
+};
+use quantick_indicators::IndicatorDescriptor;
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;
 
@@ -20,6 +25,8 @@ pub struct FakeIndicators {
     pub added: Vec<String>,
     /// Every editor action run.
     pub actions: Vec<ScriptEditorAction>,
+    /// Every library file written: name, source, replace.
+    pub written: Vec<(String, String, bool)>,
     /// Every native edit applied: slot, edit.
     pub applied: Vec<(Option<u64>, wire::Prepared)>,
     /// The saved native indicators every target reads.
@@ -95,6 +102,17 @@ impl ScriptEditorPort for &mut FakeIndicators {
         self.added.push(id.to_owned());
         Ok(())
     }
+    fn write_library_script(
+        &mut self,
+        id: &str,
+        source: &str,
+        replace: bool,
+    ) -> Result<(), IndicatorRefusal> {
+        self.refused()?;
+        self.written
+            .push((id.to_owned(), source.to_owned(), replace));
+        Ok(())
+    }
     fn script_editor(
         &mut self,
         action: ScriptEditorAction,
@@ -127,5 +145,24 @@ impl NativePort for &mut FakeIndicators {
     ) -> Result<u64, IndicatorRefusal> {
         self.applied.push((slot, edit));
         Ok(slot.unwrap_or(7))
+    }
+}
+
+/// The rebuild a worker sends for `slot`, as a test shapes it: no paint, no
+/// bound inputs, not stale, and the row count taken from the columns, which
+/// is exact for every test that declares its plots.
+pub(crate) fn rebuilt(
+    slot: SlotId,
+    descriptor: IndicatorDescriptor,
+    columns: Vec<Vec<f64>>,
+) -> IndicatorEvent {
+    IndicatorEvent::Rebuilt {
+        slot,
+        descriptor,
+        rows: columns.first().map_or(0, Vec::len),
+        columns,
+        bar_paint: Vec::new(),
+        inputs: Vec::new(),
+        stale: None,
     }
 }

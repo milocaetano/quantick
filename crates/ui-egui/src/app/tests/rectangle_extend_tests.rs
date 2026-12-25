@@ -21,11 +21,11 @@ fn short_inspector_keeps_compact_alert_action_clear_of_its_body() {
     let size = egui::vec2(1000.0, 360.0);
     let parked = egui::pos2(100.0, 150.0);
     (h.state_mut().surfaces.drawing_chrome.context_bar_mut()).set_manual(parked);
-    (h.state_mut().surfaces.drawing_chrome).set_inspector_open(true);
-    (h.state_mut().surfaces.drawing_chrome).place_inspector_by_hand(egui::pos2(288.0, 96.0));
+    edit_chrome(h.state_mut()).set_inspector_open(true);
+    edit_chrome(h.state_mut()).place_inspector_by_hand(egui::pos2(288.0, 96.0));
     h.set_size(size);
     h.run_steps(30);
-    (h.state_mut().surfaces.drawing_chrome).forget_context_bar_rect();
+    edit_chrome(h.state_mut()).forget_context_bar_rect();
     let output = frame(&mut h);
     let inspector = (h.ctx)
         .memory(|memory| memory.area_rect(egui::Id::unique("drawing_inspector")))
@@ -48,7 +48,7 @@ fn short_inspector_keeps_compact_alert_action_clear_of_its_body() {
         (h.state_mut().surfaces.drawing_chrome.context_bar_mut()).manual_position(),
         Some(parked)
     );
-    (h.state_mut().surfaces.drawing_chrome).set_inspector_open(false);
+    edit_chrome(h.state_mut()).set_inspector_open(false);
     h.run_steps(3);
     assert!(
         (h.state().surfaces.drawing_chrome.context_bar_rect()).is_some(),
@@ -67,7 +67,7 @@ fn drawn_rectangle() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
 }
 
 fn drawn_rectangle_with_fill(fill_alpha: u8) -> (AppHarness, mpsc::Receiver<FeedCommand>) {
-    let (app, commands) = super::bare_canvas::app_with_history(200);
+    let (app, commands) = super::bare_canvas::bare_app_with_history(200);
     let mut h = app_harness(app, TEST_WINDOW);
     arm_drawing_from_toolbox(&mut h, "rectangle");
     drag_on(&mut h, egui::pos2(LEFT, TOP), egui::pos2(RIGHT, BOTTOM));
@@ -86,7 +86,7 @@ fn extent(app: &QuantickApp) -> (bool, bool) {
     let payload = app.active_tab().flow_pane.drawings.items()[0]
         .payload
         .as_any()
-        .downcast_ref::<drawings::RectanglePayload>()
+        .downcast_ref::<quantick_drawings::RectanglePayload>()
         .expect("a rectangle carries a rectangle payload");
     (payload.extend_left, payload.extend_right)
 }
@@ -194,7 +194,7 @@ fn an_extended_outline_band_leaves_the_charts_double_click_to_the_chart() {
     let (mut h, _commands) = drawn_rectangle_with_fill(0);
     let payload = ((h.state_mut().active_tab_mut().flow_pane.drawings).items_mut()[0].payload)
         .as_any_mut()
-        .downcast_mut::<drawings::RectanglePayload>()
+        .downcast_mut::<quantick_drawings::RectanglePayload>()
         .expect("a rectangle carries a rectangle payload");
     (payload.extend_left, payload.extend_right) = (true, true);
     {

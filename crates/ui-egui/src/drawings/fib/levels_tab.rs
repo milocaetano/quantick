@@ -1,6 +1,6 @@
 //! The Levels tab both Fib tools mount in the inspector.
 //!
-//! One view component per section, each owning its own inputs and reporting
+//! One view per section, each taking its own inputs and reporting
 //! what it changed: the preset rows, the level list, the display options and
 //! the "new objects" defaults. [`draw_levels_tab`] lays them out in order and
 //! folds their results into the single `edited` flag the inspector coalesces
@@ -15,16 +15,17 @@ use quantick_drawings::{
 
 use quantick_ui_model::drawing_chrome::{RowKind, SavedDefault, defaults_row};
 
+use super::super::Drawing;
 use super::super::tool_tabs::preset_picker;
-use super::super::{Drawing, PresetHost};
-use crate::drawings::DrawingPayload;
+use quantick_drawings::DrawingPayload;
+use quantick_drawings::PresetHost;
 
 /// The Levels tab both Fib tools mount in the inspector. Returns whether the
 /// payload or the geometry changed (folded into the shared undo coalescing).
 pub(in crate::drawings) fn draw_levels_tab(
     ui: &mut egui::Ui,
     drawing: &mut Drawing,
-    presets: &mut crate::drawings::PresetContext<&mut dyn PresetHost>,
+    presets: &mut quantick_drawings::PresetContext<&mut dyn PresetHost>,
 ) -> bool {
     let tool_id = drawing.tool.id();
     let anchor_prices: Vec<f64> = drawing.points.iter().map(|point| point.price).collect();
@@ -32,10 +33,7 @@ pub(in crate::drawings) fn draw_levels_tab(
         return false;
     };
 
-    let mut edited = BuiltinPresetRow {
-        payload: &mut *payload,
-    }
-    .show(ui);
+    let mut edited = builtin_preset_row(ui, payload);
     edited |= CustomPresetRows {
         payload: &mut *payload,
         host: presets.host_mut(),
@@ -78,24 +76,18 @@ pub(in crate::drawings) fn draw_levels_tab(
 }
 
 /// Built-in presets: read-only ratio sets, applied as one edit.
-struct BuiltinPresetRow<'a> {
-    payload: &'a mut FibPayload,
-}
-
-impl BuiltinPresetRow<'_> {
-    fn show(self, ui: &mut egui::Ui) -> bool {
-        let mut edited = false;
-        ui.horizontal(|ui| {
-            ui.label("Preset");
-            for preset in builtin_presets(self.payload.kind) {
-                if ui.small_button(preset.name).clicked() {
-                    self.payload.apply_preset(preset);
-                    edited = true;
-                }
+fn builtin_preset_row(ui: &mut egui::Ui, payload: &mut FibPayload) -> bool {
+    let mut edited = false;
+    ui.horizontal(|ui| {
+        ui.label("Preset");
+        for preset in builtin_presets(payload.kind) {
+            if ui.small_button(preset.name).clicked() {
+                payload.apply_preset(preset);
+                edited = true;
             }
-        });
-        edited
-    }
+        }
+    });
+    edited
 }
 
 /// Custom presets via the host: apply, save (with explicit overwrite),
@@ -143,14 +135,12 @@ impl CustomPresetRows<'_> {
             let trimmed = name.trim();
             let valid = !trimmed.is_empty() && trimmed.len() <= MAX_LEVEL_LABEL_LEN;
             if pending {
-                ui.label("Overwrite?");
-                if ui.small_button("Yes").clicked() {
-                    if let Some(value) = payload.export_preset() {
+                if let Some(overwrite) =
+                    crate::widgets::confirm_row(ui, "Overwrite?", "Overwrite", "")
+                {
+                    if overwrite && let Some(value) = payload.export_preset() {
                         host.save_custom_preset(tool_id, trimmed, value, true);
                     }
-                    ui.data_mut(|data| data.insert_temp(confirm_id, false));
-                }
-                if ui.small_button("No").clicked() {
                     ui.data_mut(|data| data.insert_temp(confirm_id, false));
                 }
             } else if ui
@@ -480,7 +470,7 @@ pub(crate) fn paint_defaults_row(
     ui: &mut egui::Ui,
     kind: RowKind,
     drawing: &Drawing,
-    presets: &mut crate::drawings::PresetContext<&mut dyn PresetHost>,
+    presets: &mut quantick_drawings::PresetContext<&mut dyn PresetHost>,
 ) -> Option<SavedDefault> {
     let has_saved = presets.has_saved_default(drawing.tool);
     let row = defaults_row(drawing.tool, presets.ground(), has_saved, kind);
@@ -516,7 +506,7 @@ pub(crate) fn paint_defaults_row(
 fn drawing_color_of(ui: &egui::Ui) -> egui::Color32 {
     ui.data(|data| data.get_temp(egui::Id::unique("fib-editor-drawing-color")))
         .unwrap_or(crate::drawings::to_color32(
-            crate::drawings::DEFAULT_DRAWING_COLOR,
+            quantick_drawings::DEFAULT_DRAWING_COLOR,
         ))
 }
 

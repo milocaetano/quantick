@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use super::latency::parse_forced_latency;
 use super::*;
 
@@ -260,14 +262,16 @@ async fn a_bridge_session_flows_history_then_live_into_feed_events() {
         .unwrap();
     assert!(matches!(
         event,
-        Some(FeedEvent::Continuity(crate::FeedContinuity {
-            gap: Some(crate::FeedGap {
-                from_ms: 10_801_002,
-                to_ms: 10_801_003
-            }),
-            missing_messages: Some(2),
-            non_monotonic: false,
-        }))
+        Some(FeedEvent::Continuity(
+            quantick_sources::feed_event::FeedContinuity {
+                gap: Some(quantick_sources::feed_event::FeedGap {
+                    from_ms: 10_801_002,
+                    to_ms: 10_801_003
+                }),
+                missing_messages: Some(2),
+                non_monotonic: false,
+            }
+        ))
     ));
     let event = tokio::time::timeout(Duration::from_secs(5), tape_event(&mut feed.events))
         .await
@@ -1305,8 +1309,8 @@ async fn the_candle_capability_rises_only_when_a_block_is_in_hand() {
     // Ask before anything exists, as a pane's first frame does.
     feed.commands
         .send(FeedCommand::FetchOhlcv {
-            interval_ms: crate::OHLCV_BASE_INTERVAL_MS,
-            span_ms: crate::TIME_HISTORY_SPAN_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+            span_ms: quantick_sources::ohlcv::TIME_HISTORY_SPAN_MS,
             slice_ms: None,
             before_ms: None,
         })
@@ -1389,9 +1393,9 @@ async fn the_candle_capability_rises_only_when_a_block_is_in_hand() {
     // no venue round trip here for slicing to shorten.
     feed.commands
         .send(FeedCommand::FetchOhlcv {
-            interval_ms: crate::OHLCV_BASE_INTERVAL_MS,
-            span_ms: crate::TIME_HISTORY_SPAN_MS,
-            slice_ms: Some(crate::OHLCV_SLICE_SPAN_MS),
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+            span_ms: quantick_sources::ohlcv::TIME_HISTORY_SPAN_MS,
+            slice_ms: Some(quantick_sources::ohlcv::OHLCV_SLICE_SPAN_MS),
             before_ms: None,
         })
         .await
@@ -1418,7 +1422,7 @@ async fn the_candle_capability_rises_only_when_a_block_is_in_hand() {
     let (interval_ms, bars, slice) = reply;
     assert_eq!(
         slice,
-        crate::OhlcvSlice::Last { complete: true },
+        quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         "a held block is answered once, whatever slicing was asked for"
     );
     assert_eq!(interval_ms, 60_000);
@@ -1453,8 +1457,8 @@ async fn a_session_without_candles_still_answers_the_request() {
 
     feed.commands
         .send(FeedCommand::FetchOhlcv {
-            interval_ms: crate::OHLCV_BASE_INTERVAL_MS,
-            span_ms: crate::TIME_HISTORY_SPAN_MS,
+            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+            span_ms: quantick_sources::ohlcv::TIME_HISTORY_SPAN_MS,
             slice_ms: None,
             before_ms: None,
         })
@@ -1542,8 +1546,8 @@ async fn an_empty_first_block_does_not_bury_the_one_that_follows() {
     async fn ask(feed: &mut FeedHandle) -> Vec<quantick_engine::Bar> {
         feed.commands
             .send(FeedCommand::FetchOhlcv {
-                interval_ms: crate::OHLCV_BASE_INTERVAL_MS,
-                span_ms: crate::TIME_HISTORY_SPAN_MS,
+                interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
+                span_ms: quantick_sources::ohlcv::TIME_HISTORY_SPAN_MS,
                 slice_ms: None,
                 before_ms: None,
             })

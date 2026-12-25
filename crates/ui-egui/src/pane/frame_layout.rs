@@ -95,7 +95,7 @@ pub(super) struct FrameLayout {
     /// The slots the price axis fits: `start..end`, or in tape only the ones
     /// the candles would show beside the tape, so both views fit one window.
     pub(super) fit_slots: (usize, usize),
-    /// The candle view this frame reads ([`super::ChartPane::shown_viewport`]).
+    /// The candle view this frame reads ([`quantick_session::pane_core::PaneCore::shown_viewport`]).
     pub(super) view: crate::viewport::Viewport,
     /// One slot's width in pixels, read after the clamp.
     pub(super) cw: f32,

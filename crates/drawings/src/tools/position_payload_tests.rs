@@ -118,12 +118,43 @@ fn an_unreadable_look_is_refused_and_changes_nothing() {
     }
 }
 
+/// A look states its colours in upper case and reads them in either.
 #[test]
 fn colours_read_and_write_as_hex() {
-    assert_eq!(rgb_hex(FACTORY_TARGET_RGB), "#388E3C");
-    assert_eq!(parse_rgb_hex("#388e3c"), Some(FACTORY_TARGET_RGB));
-    for bad in ["d63031", "#d6303", "#d630311", "#zz3031", "#d63é1"] {
-        assert_eq!(parse_rgb_hex(bad), None, "{bad}");
+    let written = PositionPayload::default().export_preset().unwrap();
+    assert_eq!(written["target_color"].as_str(), Some("#388E3C"));
+    for text in ["#AB12EF", "#ab12ef"] {
+        for key in ["target_color", "stop_color"] {
+            let value = toml::from_str(&format!("version = 1\nratio = 1.0\n{key} = \"{text}\"\n"));
+            let value: toml::Value = value.unwrap();
+            let (mut preset, mut saved) = (PositionPayload::default(), PositionPayload::default());
+            assert!(preset.import_preset(&value), "{key} {text}");
+            assert!(saved.import_saved(&value), "{key} {text}");
+            assert_eq!(preset, saved);
+            let read = match key {
+                "target_color" => preset.target_rgb,
+                _ => preset.stop_rgb,
+            };
+            assert_eq!(read, [0xAB, 0x12, 0xEF], "{key} {text}");
+        }
+    }
+}
+
+/// One malformed colour refuses the preset or the saved look it is in, and
+/// the payload keeps what it held.
+#[test]
+fn a_look_with_a_malformed_colour_is_refused_and_changes_nothing() {
+    for bad in [
+        "#+1+2+3", "#zz3031", "#d6303", "#d630311", "d63031", "#d63é1",
+    ] {
+        for key in ["target_color", "stop_color"] {
+            let value = toml::from_str(&format!("version = 1\nratio = 2.0\n{key} = \"{bad}\"\n"));
+            let value: toml::Value = value.unwrap();
+            let mut payload = custom_look();
+            assert!(!payload.import_preset(&value), "{key} {bad}");
+            assert!(!payload.import_saved(&value), "{key} {bad}");
+            assert_eq!(payload, custom_look(), "{key} {bad}");
+        }
     }
 }
 

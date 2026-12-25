@@ -1,27 +1,7 @@
 use super::*;
-use crate::panel_test_support::ShowInRoot as _;
+use crate::event_test_support::{key_press, pointer_button};
+use crate::paint_test_support::painted_text;
 use crate::panel_test_support::TestPass as _;
-
-/// Every string one frame painted, so a test can ask what reached the
-/// screen rather than what the builder was handed.
-fn painted_text(output: &egui::FullOutput) -> Vec<String> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Text(text) => found.push(text.galley.text().to_owned()),
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, found);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
-}
 
 /// The letter has to reach the screen, not just the builder. A vector
 /// icon takes the *strokes* branch of the paint, which is exactly the
@@ -47,20 +27,18 @@ fn light_controls_use_resolved_ink_and_keep_explicit_accents() {
 
 #[test]
 fn a_vector_icon_paints_the_letter_it_was_given() {
-    let strokes: crate::drawings::IconStrokes = &[&[(0.4, 0.9), (0.9, 0.2)]];
-    let letter = crate::drawings::IconLetter {
+    let strokes: quantick_drawings::IconStrokes = &[&[(0.4, 0.9), (0.9, 0.2)]];
+    let letter = quantick_drawings::IconLetter {
         text: "R",
         at: (0.15, 0.26),
         height: 0.46,
     };
     let ctx = egui::Context::default();
-    let draw = |with_letter: Option<crate::drawings::IconLetter>| {
-        ctx.test_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                IconButton::new("", TOOLRAIL_ICON)
-                    .vector_icon(strokes, &[], with_letter)
-                    .show(ui);
-            });
+    let draw = |with_letter: Option<quantick_drawings::IconLetter>| {
+        ctx.panel_pass(egui::RawInput::default(), |ui| {
+            IconButton::new("", TOOLRAIL_ICON)
+                .vector_icon(strokes, &[], with_letter)
+                .show(ui);
         })
     };
     // Twice: egui lays a frame out against the previous one, and the
@@ -182,7 +160,7 @@ fn icon_geometries_match_the_model() {
 #[test]
 fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     let ctx = egui::Context::default();
-    let prompt = quantick_session::prompt::Prompt {
+    let mut prompt = quantick_session::prompt::Prompt {
         id: "close".to_owned(),
         title: "Close WINZ26".to_owned(),
         body: "This tab changed its layout since Scalp was last saved (RSI, CVD, 3 drawings)."
@@ -191,7 +169,7 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
         buttons: ["Cancel", "Close without saving", "Save to Scalp"]
             .map(str::to_owned)
             .to_vec(),
-        enter: 2,
+        enter: Some(2),
         escape: 0,
     };
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
@@ -239,12 +217,7 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     );
     let right = (save.max.x - body.max.x).abs();
     assert!(right < 12.0, "the row ends where the body does: {texts:?}");
-    let press = |pressed| egui::Event::PointerButton {
-        pos: corner,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let press = |pressed| pointer_button(corner, pressed);
     let _ = frame(vec![egui::Event::PointerMoved(corner), press(true)]);
     let (clicked, _) = frame(vec![press(false)]);
     assert!(!clicked, "the scrim took the click");
@@ -255,6 +228,10 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
         egui::Id::unique("close"),
         "and the prompt stays on top"
     );
+    prompt.enter = None;
+    let mut input = egui::RawInput::default();
+    input.events.push(key_press(egui::Key::Enter));
+    let _ = ctx.test_pass(input, |ctx| assert_eq!(ask(ctx, &prompt), None));
 }
 
 /// egui 0.38's `lost_focus` holds for two passes; [`lost_focus`] reports the
@@ -267,13 +244,7 @@ fn a_focus_loss_is_reported_on_one_pass() {
     let mut pass = |enter: bool| {
         let_go |= enter;
         let events = if enter {
-            vec![egui::Event::Key {
-                key: egui::Key::Enter,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }]
+            vec![key_press(egui::Key::Enter)]
         } else {
             Vec::new()
         };
@@ -282,14 +253,12 @@ fn a_focus_loss_is_reported_on_one_pass() {
             events,
             ..Default::default()
         };
-        let _ = ctx.test_pass(input, |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                let response = ui.add(egui::TextEdit::singleline(&mut text).id_salt("field"));
-                if !let_go && !response.has_focus() {
-                    response.request_focus();
-                }
-                seen = (response.lost_focus(), lost_focus(&response));
-            });
+        let _ = ctx.panel_pass(input, |ui| {
+            let response = ui.add(egui::TextEdit::singleline(&mut text).id_salt("field"));
+            if !let_go && !response.has_focus() {
+                response.request_focus();
+            }
+            seen = (response.lost_focus(), lost_focus(&response));
         });
         seen
     };

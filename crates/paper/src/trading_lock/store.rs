@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{LockDay, LockHandle, LockRules, TradingLock};
+use super::{LockDay, LockHandle, LockMode, LockRules, TradingLock};
 
 /// The trader's rules, beside the other stores in the cockpit home.
 pub const RULES_FILE: &str = "trading-lock.toml";
@@ -33,6 +33,10 @@ pub const LAST_GOOD_FILE: &str = "trading-lock.last-good.toml";
 pub const DAY_FILE: &str = "trading-lock-day.toml";
 /// Present while an agent's loosening waits, naming the date it waits out.
 pub const WAIT_FILE: &str = "trading-lock-wait.toml";
+/// The MetaTrader execution bridge's kill-switch latch, beside the rules
+/// unless `[broker.metatrader] halt_file` names another. The bridge writes
+/// and removes it; nothing here reads it.
+pub const HALT_FILE: &str = "kill-switch.halt";
 /// Bumped on a breaking change to the day file; another version is skipped.
 pub const DAY_VERSION: u32 = 1;
 
@@ -217,6 +221,21 @@ impl HostedLock {
             *self.unreadable.borrow_mut() = None;
         } else {
             save_rules(&self.rules, &rules);
+        }
+    }
+
+    /// Read a sidecar's retired risk-per-trade switch, `refused`, into this
+    /// lock's mode once: while no rules file exists yet, a switch the trader
+    /// took down becomes warn mode, saved at once so it is never read again.
+    /// A rules file already written wins, whatever its mode says.
+    pub fn adopt_retired_risk_lock(&self, refused: Option<bool>) {
+        if refused != Some(false) || self.rules.exists() {
+            return;
+        }
+        let mut rules = self.handle.report().wanted().clone();
+        rules.mode = LockMode::Warn;
+        if self.handle.set_rules(rules).is_ok() {
+            self.save();
         }
     }
 

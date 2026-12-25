@@ -1,4 +1,5 @@
 //! A plain second host using the public owned contract, with no desktop types.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 /// The three envelope fields this tier used to refuse together, now that
 /// only two of them are still refused together.
 ///
@@ -55,6 +56,7 @@ fn an_expected_revision_is_still_refused_by_this_tier() {
     );
 }
 use quantick_control::{
+    envelope::RequestEnvelope,
     error::{ControlError, codes},
     fake::{COUNTER_READ, reference_registry},
     handshake::CURRENT_PROTOCOL_VERSION,
@@ -67,7 +69,6 @@ use quantick_control::{
         ModuleDescriptor, PermissionDescriptor, ProfileDescriptor, RegistryError, RevisionPolicy,
     },
     schema::CompiledSchema,
-    wire::RequestEnvelope,
 };
 use quantick_control_host::{
     admission::TierPolicy,

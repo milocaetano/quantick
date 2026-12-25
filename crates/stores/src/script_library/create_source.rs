@@ -5,30 +5,16 @@ use crate::StoreError;
 use std::io::Write;
 
 impl ScriptLibrary {
-    /// Publish a complete new file without replacing another writer's source.
+    /// Publish a complete new `.js` file without replacing another
+    /// writer's source.
     pub fn create_source(&mut self, id: &str, source: &str) -> Result<ScriptDocument, StoreError> {
-        let stem = id
-            .strip_suffix(".pine")
-            .ok_or_else(|| StoreError::invalid("Use a .pine file name"))?;
-        if stem.is_empty()
-            || id.len() > 128
-            || !stem
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        {
-            return Err(StoreError::invalid(
-                "Use letters, digits, underscores or hyphens followed by .pine",
-            ));
-        }
+        super::persistence::validate_id(id)?;
         if source.len() > MAX_SOURCE_BYTES {
             return Err(StoreError::invalid("Source exceeds 256 KiB"));
         }
         std::fs::create_dir_all(&self.directory).map_err(StoreError::Io)?;
         let path = self.directory.join(id);
-        let staging = self
-            .directory
-            .join(id.to_ascii_lowercase())
-            .with_extension("pine.creating");
+        let staging = (self.directory).join(format!("{}.creating", id.to_ascii_lowercase()));
         let mut file = std::fs::File::create_new(&staging)
             .map_err(|e| StoreError::io("Cannot reserve strategy name", e))?;
         let written = (|| -> std::io::Result<()> {
@@ -38,9 +24,9 @@ impl ScriptLibrary {
                     "A script with that name already exists",
                 )
             };
-            if super::EMBEDDED_SCRIPTS
-                .iter()
-                .any(|(name, _)| name.eq_ignore_ascii_case(id))
+            if (super::EMBEDDED_SCRIPTS.iter())
+                .map(|(name, _)| *name)
+                .any(|name| name.eq_ignore_ascii_case(id))
             {
                 return Err(collision());
             }

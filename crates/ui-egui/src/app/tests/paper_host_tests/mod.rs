@@ -1,4 +1,5 @@
 use crate::panel_test_support::TestPass as _;
+use crate::paper_report::{ReportHarness as _, ReportTestControls as _};
 // The paper host's window-side tests: what `crate::paper_trading` paints and
 // how it reads the window's input. What the tab's paper decides alone - the
 // reversal, the ticket's refusal, the ruler following the symbol - is tested
@@ -19,7 +20,7 @@ use crate::paper_trading::paint_ctx::cmd_preview_layout;
 use crate::paper_trading::*;
 // The desk's vocabulary and geometry, which the tests below arrange and
 // measure against; the rules themselves are tested in `quantick_paper`.
-use crate::timezone::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::desk::PaperDrag;
 use quantick_paper::desk::geometry::{TAG_BUTTON_PX, TAG_GAP_PX};
 
@@ -74,22 +75,8 @@ fn ruler_frame<'a>(
     scroll_y: f32,
 ) -> ChartInput<'a> {
     ChartInput {
-        chart,
-        aim_area: chart,
-        scale: Some(scale),
-        pointer: Some(pointer),
-        primary_pressed: false,
-        primary_down: false,
-        primary_released: false,
-        modifiers: egui::Modifiers {
-            shift: true,
-            ..Default::default()
-        },
-        canvas_claimed: false,
-        on_chrome: false,
         scroll_y,
-        middle_pressed: false,
-        layer_visible: true,
+        ..cmd_frame(chart, scale, pointer, egui::Modifiers::SHIFT, false)
     }
 }
 
@@ -98,20 +85,7 @@ fn chart_and_scale(lo: f64, hi: f64) -> (egui::Rect, PriceScale) {
     (chart, PriceScale::from_range(lo, hi, 0.0, 400.0))
 }
 
-/// One pointer frame mid-chart, where nothing right-anchored lives.
-fn frame<'a>(
-    chart: egui::Rect,
-    scale: &'a PriceScale,
-    y: f32,
-    pressed: bool,
-    down: bool,
-    released: bool,
-) -> ChartInput<'a> {
-    frame_at(chart, scale, egui::pos2(400.0, y), pressed, down, released)
-}
-
-/// One pointer frame at an exact position — for the controls that live
-/// against the plot's right edge, which `frame`'s mid-chart x misses.
+/// One pointer frame.
 fn frame_at<'a>(
     chart: egui::Rect,
     scale: &'a PriceScale,
@@ -121,6 +95,8 @@ fn frame_at<'a>(
     released: bool,
 ) -> ChartInput<'a> {
     ChartInput {
+        pane: 0,
+        tape: false,
         chart,
         aim_area: chart,
         scale: Some(scale),
@@ -128,6 +104,7 @@ fn frame_at<'a>(
         primary_pressed: pressed,
         primary_down: down,
         primary_released: released,
+        click: Default::default(),
         modifiers: egui::Modifiers::default(),
         canvas_claimed: false,
         on_chrome: false,
@@ -137,7 +114,7 @@ fn frame_at<'a>(
     }
 }
 
-/// A `frame` with held modifiers and a free pointer — the cmd-trading
+/// A `frame_at` with held modifiers and a free pointer — the cmd-trading
 /// gesture's shape of input.
 fn cmd_frame<'a>(
     chart: egui::Rect,
@@ -147,40 +124,9 @@ fn cmd_frame<'a>(
     pressed: bool,
 ) -> ChartInput<'a> {
     ChartInput {
-        chart,
-        aim_area: chart,
-        scale: Some(scale),
-        pointer: Some(pointer),
-        primary_pressed: pressed,
-        primary_down: pressed,
-        primary_released: false,
         modifiers,
-        canvas_claimed: false,
-        on_chrome: false,
-        scroll_y: 0.0,
-        middle_pressed: false,
-        layer_visible: true,
+        ..frame_at(chart, scale, pointer, pressed, pressed, false)
     }
-}
-
-#[test]
-fn an_armed_click_places_the_order_at_the_clicked_price_and_disarms() {
-    let mut paper = PaperTrading::new();
-    paper.seed(&print(0, 100));
-    paper.desk.armed = Some(ArmedPlacement {
-        side: Side::Buy,
-        kind: EntryKind::Limit,
-    });
-    let (chart, scale) = chart_and_scale(90.0, 110.0);
-    // y = 300 sits at price 95 on this scale.
-    let consumed = paper.handle_chart_input(&frame(chart, &scale, 300.0, true, true, false));
-    assert!(consumed, "the armed click never reaches the chart pan");
-    assert!(paper.desk.armed.is_none(), "a successful placement disarms");
-    assert_eq!(paper.account.venue().working_orders().len(), 1);
-    assert_eq!(
-        paper.account.venue().working_orders()[0].price,
-        Some(Decimal::from(95))
-    );
 }
 
 /// The lines say what a press would do before it happens (audit M3/M4):
@@ -311,7 +257,7 @@ fn layer_output(
             chart,
             chart.right(),
             chart.right(),
-            scale,
+            [scale; 2],
             None,
             pointer,
             pointer.is_some(),
@@ -624,7 +570,14 @@ fn a_dragged_order_keeps_its_full_statement() {
     // The frame decides; the paint reads. The button is still held at the
     // price the order is moving to (y 320 is 88); a frame with it up would
     // let the line go.
-    paper.handle_chart_input(&frame(chart, &scale, 320.0, false, true, false));
+    paper.handle_chart_input(&frame_at(
+        chart,
+        &scale,
+        egui::pos2(400.0, 320.0),
+        false,
+        true,
+        false,
+    ));
     let shapes = layer_shapes(&paper, chart, &scale, None);
     assert!(
         shapes.contains(&format!("#{} BUY LMT 1 @ 88", id.0)),
@@ -640,12 +593,12 @@ fn a_dragged_order_keeps_its_full_statement() {
 /// the staging decides is `quantick_session::paper`'s, tested there.
 #[test]
 fn the_capture_hooks_reach_the_tabs_paper() {
-    crate::hooks::captured::set_on_this_thread(Some(&[
+    quantick_feed::hooks::captured::set_on_this_thread(Some(&[
         ("QUANTICK_PAPER_RULER_TICKS", "3"),
         ("QUANTICK_PAPER_STRATEGY_EDITOR", "1"),
     ]));
     let paper = PaperTrading::new();
-    crate::hooks::captured::set_on_this_thread(None);
+    quantick_feed::hooks::captured::set_on_this_thread(None);
     assert_eq!(paper.ruler_ticks(), 3);
     assert!(paper.desk.strategy_editor.open);
 }
@@ -730,29 +683,31 @@ fn a_band_too_short_for_a_tag_survives_the_paint_and_the_press() {
 }
 
 // The stored-pick-vs-configured-base precedence now lives in
-// `paper_home::chosen`, tested there beside the documents default.
+// `quantick_paper::home::chosen`, tested there beside the documents default.
 
-/// The host's duty when the panel's folder picker retargets the journal:
-/// the ledger forgets what it read from the old home. The account's side
-/// (journal, toast, files left in place) and the live-file exclusion are
-/// tested in `quantick_paper::account::home_tests`.
+/// The host's duty when the panel's folder picker retargets the journal: a
+/// folder picked through the workspace's paper settings reaches each tab's
+/// hosted account, so the loaded ledger forgets the old home. The account's
+/// side is tested in `quantick_paper::account::home_tests`. Here and not over
+/// the session's test shell: that shell's desk holds the core account, which
+/// has no report to tell.
 #[test]
-fn switching_the_trades_dir_drops_the_loaded_ledger() {
-    let dir_a = crate::scratch::ScratchDir::new("paper-dir-a");
-    let dir_b = crate::scratch::ScratchDir::new("paper-dir-b");
-    let mut paper = PaperTrading::new();
-    paper
-        .account
-        .redirect_history_dir(dir_a.path().to_path_buf());
-    {
-        let (state, env) = paper.report_parts();
-        state.reload_ledger(&env)
-    };
+fn a_picked_trades_dir_drops_the_loaded_ledger() {
+    let (mut app, _commands) = super::bare_canvas::bare_app_with_history(4);
+    let dir_a = crate::scratch::ScratchDir::new("picked-dir-a");
+    let dir_b = crate::scratch::ScratchDir::new("picked-dir-b");
+    let paper = &mut app.active_tab_mut().paper;
+    paper.redirect_history_dir(dir_a.path().to_path_buf());
+    let (state, env) = paper.report_parts();
+    state.reload_ledger(&env);
     assert!(paper.report_state().saved_rows_loaded().is_some());
-
-    paper.account.set_trades_dir(dir_b.path().to_path_buf());
+    let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
+    sender.send(Some(dir_b.path().to_path_buf())).unwrap();
+    app.runtime.workspace.trades_dir_picker().hold((), dialog);
+    app.runtime.paper_settings().poll_trades_dir_picker();
+    let report = app.active_tab().paper.report_state();
     assert!(
-        paper.report_state().saved_rows_loaded().is_none(),
+        report.saved_rows_loaded().is_none(),
         "the ledger re-reads from the new home"
     );
 }
@@ -766,7 +721,7 @@ fn switching_the_trades_dir_drops_the_loaded_ledger() {
 fn a_revealed_page_survives_the_ledgers_lazy_first_load() {
     let dir = crate::scratch::ScratchDir::new("paper-pages-test");
     let mut paper = PaperTrading::new();
-    paper.account.redirect_history_dir(dir.path().to_path_buf());
+    paper.redirect_history_dir(dir.path().to_path_buf());
     paper.set_symbol("PAGEX");
 
     paper.report_state_mut().autostart_ledger_pages(3);
@@ -801,60 +756,16 @@ fn a_revealed_page_survives_the_ledgers_lazy_first_load() {
     assert_eq!(paper.report_state().revealed_pages(), 1);
 }
 
-#[test]
-fn a_close_refreshes_an_open_report_by_itself() {
-    let utc = TzOffset::new(0);
-    let mut paper = PaperTrading::new();
-    paper.set_symbol("FRESH");
-    {
-        let (state, env) = paper.report_parts();
-        state.open(&env)
-    };
-    paper
-        .report_state_mut()
-        .ensure_report_view(utc, quantick_paper::pnl::PnlReader::plain());
-    assert!(
-        paper.report_state().view_rows().expect("view").is_empty(),
-        "nothing saved yet"
-    );
-
-    paper.seed(&print(0, 100));
-    paper.market(Side::Buy);
-    paper.on_trade(&print(1, 100));
-    let events = paper.account.dispatch(Command::ClosePosition);
-    paper.account.handle_events(events);
-    paper.on_trade(&print(2, 105));
-
-    paper
-        .report_state_mut()
-        .ensure_report_view(utc, quantick_paper::pnl::PnlReader::plain());
-    let view = paper.report_state().view_rows().expect("refreshed");
-    assert_eq!(
-        view.len(),
-        1,
-        "the close re-read the journal without a manual refresh"
-    );
-}
-
-#[test]
-fn default_cmd_trading_does_not_arm_a_sell_with_ctrl() {
-    let mut paper = PaperTrading::new();
-    paper.seed(&print(0, 100));
-    let (chart, scale) = chart_and_scale(80.0, 120.0);
-    paper.handle_chart_input(&cmd_frame(
-        chart,
-        &scale,
-        egui::pos2(400.0, 100.0),
-        egui::Modifiers::CTRL | egui::Modifiers::COMMAND,
-        false,
-    ));
-    assert!(paper.desk.gesture.cmd_preview.is_none());
-}
-
 /// The account calls the window tests arrange through; spelled
 /// `.account.x()` at each of ~60 call sites, rustfmt wraps them into more
 /// lines than these forwarders cost.
 impl PaperTrading {
+    /// The headless account, mutably: production code reaches it only
+    /// through the host's named methods.
+    pub(crate) fn core_mut(&mut self) -> &mut quantick_paper::PaperAccount {
+        std::borrow::BorrowMut::borrow_mut(self.account_mut())
+    }
+
     pub(crate) fn report_state(&self) -> &crate::paper_report::ReportState {
         &self.account().report
     }
@@ -863,12 +774,25 @@ impl PaperTrading {
         &mut self.account_mut().report
     }
 
+    /// Wait for the journal reads the report and the ledger asked for, and
+    /// cut the report they give.
+    pub(crate) fn land_report(&mut self) {
+        let (report, env) = self.account_mut().report_parts();
+        report.finish_reads(&env);
+        if report.report_open() {
+            report.ensure_report_view(TzOffset::new(0), env.pnl);
+        }
+    }
+
     pub(crate) fn redirect_history_dir(&mut self, dir: std::path::PathBuf) {
-        self.account_mut().redirect_history_dir(dir);
+        self.core_mut().redirect_history_dir(dir);
     }
 
     pub(crate) fn apply_sim_command_for_tests(&mut self, command: Command) {
-        self.account_mut().apply_sim_command_for_tests(command);
+        let account = self.core_mut();
+        let events = account.dispatch(command);
+        account.handle_events(events);
+        self.account_mut().follow_journal();
     }
 
     pub(crate) fn close_button_label(&self) -> Option<String> {

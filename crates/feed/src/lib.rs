@@ -20,22 +20,16 @@
 //! clock (see [`clock`]); everything below it stays clock-free. `README.md`
 //! states the rule in full.
 
+mod invariant;
+
 pub mod binance;
 #[cfg(test)]
 mod binance_admission_tests;
 #[cfg(test)]
 mod binance_history_tests;
-pub use quantick_sources::candle_base;
-pub use quantick_sources::candles;
 pub mod clock;
-pub use quantick_sources::config;
 pub mod continuity;
 pub mod day_reference;
-pub use quantick_sources::day_reference::{DayReference, VenueQuote};
-pub mod timing;
-pub use quantick_sources::history_reach;
-pub use quantick_sources::history_run;
-pub use quantick_sources::seams;
 pub mod hooks;
 pub mod hyperliquid;
 mod idle_timeout;
@@ -53,7 +47,9 @@ pub mod replay_download;
 #[path = "scratch_tests.rs"]
 mod scratch;
 pub mod stall;
+pub mod timing;
 mod venue_loop;
+pub mod worker_threads;
 
 use std::path::PathBuf;
 
@@ -61,41 +57,21 @@ use tokio::sync::{mpsc, watch};
 
 #[cfg(doc)]
 use quantick_engine::Bar;
-// The provider-neutral depth type, from the crate that defines it. Three
-// feeds publish on this channel now; routing the shared type through one
-// venue's re-export is the name the next feed author would copy.
-pub use quantick_orderbook::DepthEvent;
-
-use crate::config::{FeedCapabilities, MetaTraderSettings, ProviderKind};
+use quantick_orderbook::DepthEvent;
+use quantick_replay::clock::ReplayControl;
+use quantick_sources::config::{FeedCapabilities, MetaTraderSettings, ProviderKind};
+use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 use quantick_sources::link_request::{BookCommand, FeedRequest, LinkRequest};
+use quantick_sources::seams::ResumeSeam;
+use quantick_sources::timing::FeedLatency;
 
-pub use continuity::{FeedContinuity, FeedIntegrity, ResumeSeam};
 pub use metatrader::forced_latency_split;
 pub use port::FeedPort;
-pub use replay::{ReplayControl, ReplayLink, ReplayOptions, ReplayRequest};
-
-// A plain reading with no runtime in it, so it lives headless where the
-// window's health scope can name it; re-exported so providers keep one name.
-pub use quantick_sources::timing::FeedLatency;
+pub use replay::{ReplayLink, ReplayOptions, ReplayRequest};
 
 /// Default number of recent trades to backfill so the chart opens populated,
 /// when `QUANTICK_BACKFILL` is unset. One Binance REST page.
 pub const DEFAULT_BACKFILL_TARGET: usize = 1000;
-
-// The candle vocabulary the feed host and the tab session both speak lives
-// below this host, in `quantick-sources`; these names keep their old paths.
-pub use quantick_sources::ohlcv::{
-    DAILY_HISTORY_SPAN_MS, OHLCV_BASE_INTERVAL_MS, OHLCV_DAILY_INTERVAL_MS, OHLCV_SLICE_SPAN_MS,
-    OhlcvSlice, TIME_HISTORY_SPAN_MS, ohlcv_base_interval_for, ohlcv_span_for,
-};
-
-// What a feed says to its chart is clock-free data, so it lives below this
-// host where a headless consumer can match on it; these names keep their
-// old paths.
-pub use quantick_sources::feed_event::{
-    FeedConnectionState, FeedEvent, FeedGap, FeedNotice, MAX_REMEMBERED_GAPS, MIN_MARKED_GAP_MS,
-    REFILL_PRINTS_PER_DRAIN, past_resume_floor,
-};
 
 /// A command from the UI to the feed thread.
 pub enum FeedCommand {
@@ -255,8 +231,9 @@ pub enum FeedSource {
 /// so the mark lands where a real silence of that length would have put it.
 ///
 /// Unset or unparseable means no demo gap, and a value under
-/// [`MIN_MARKED_GAP_MS`] is refused rather than rounded up: a hook must not
-/// photograph a mark the application would not have drawn.
+/// [`quantick_sources::feed_event::MIN_MARKED_GAP_MS`] is refused rather than
+/// rounded up: a hook must not photograph a mark the application would not
+/// have drawn.
 #[must_use]
 pub fn demo_gap_ms() -> Option<i64> {
     // The hook compiles only with the `harness` feature (or under test).
@@ -265,7 +242,7 @@ pub fn demo_gap_ms() -> Option<i64> {
         let requested: i64 = crate::hooks::captured::var("QUANTICK_FEED_GAP")?
             .parse()
             .ok()?;
-        (requested >= MIN_MARKED_GAP_MS).then_some(requested)
+        (requested >= quantick_sources::feed_event::MIN_MARKED_GAP_MS).then_some(requested)
     }
     #[cfg(not(any(test, feature = "harness")))]
     None
@@ -458,7 +435,7 @@ pub fn spawn_live(
 }
 
 #[cfg(any(test, feature = "harness"))]
-crate::hooks::declare_hooks!["QUANTICK_BACKFILL", "QUANTICK_FEED_GAP"];
+quantick_operability::declare_hooks!["QUANTICK_BACKFILL", "QUANTICK_FEED_GAP"];
 
 #[cfg(test)]
 #[path = "lib_inline_tests.rs"]

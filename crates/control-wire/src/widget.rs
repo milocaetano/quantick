@@ -2,6 +2,7 @@
 //! control plane: open one in its floating window, close it, and read what it
 //! paints. Presentation only: nothing a chart holds changes, and nothing is
 //! saved.
+use crate::command::CommandId;
 use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::{
     LAYOUT_PERMISSIONS, READ, Spec, TRANSIENT, WIDGET_MODULE_ID,
@@ -14,6 +15,8 @@ use crate::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 pub const WIDGET_OPEN_CAPABILITY_ID: &str = "widget.open";
 pub const WIDGET_CLOSE_CAPABILITY_ID: &str = "widget.close";
 pub const WIDGET_READ_CAPABILITY_ID: &str = "widget.read";
+/// `widget.close` by name, with the input it decodes.
+pub const WIDGET_CLOSE_COMMAND: CommandId<WidgetInput> = CommandId::new(WIDGET_CLOSE_CAPABILITY_ID);
 pub const WIDGET_CHANGED_EVENT_KIND: &str = "widget.changed";
 
 /// The most text items a read returns; a pane paints far fewer.

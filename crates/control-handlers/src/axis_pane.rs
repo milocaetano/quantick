@@ -5,8 +5,8 @@
 //! `chart.time_axis.reset` ([`crate::time_axis`]). They take the same
 //! paths the axis gestures take, so the call and the hand cannot drift. The
 //! pane's marks are [`crate::pane_marks::PaneMarks`].
-use crate::wire::chart::ViewportSnapshot;
-use crate::wire::tape_view::TapeViewSnapshot;
+use quantick_control_wire::chart::ViewportSnapshot;
+use quantick_control_wire::tape_view::TapeViewSnapshot;
 use quantick_orderflow::LaneWindow;
 use quantick_orderflow::tape_view::TapeEnd;
 
@@ -24,9 +24,9 @@ pub trait AxisPane {
     /// The chart strip's triple click: every bar in view; `false` when the
     /// pane cannot show that.
     fn show_live_overview(&mut self) -> bool;
-    /// Centre the live bar, zoomed in when `zoom_in`; `false` when the pane
-    /// cannot.
-    fn centre_live(&mut self, zoom_in: bool) -> bool;
+    /// Return the candles, or the `tape`, to live with the last price centred,
+    /// zoomed in when `zoom_in`; `false` when the pane does not show that side.
+    fn centre_live(&mut self, tape: bool, zoom_in: bool) -> bool;
     /// The pane's framing as its last frame laid it out.
     fn framing(&self) -> ViewportSnapshot;
     /// The pane's order-flow view, when it draws a native tape.

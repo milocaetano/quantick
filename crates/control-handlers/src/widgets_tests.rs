@@ -1,5 +1,6 @@
 use quantick_chart::widgets::depth::DEPTH_EMPTY;
-use quantick_engine::{Side, Trade};
+use quantick_engine::Side;
+use quantick_engine::test_support::trade;
 
 use super::*;
 
@@ -7,16 +8,6 @@ const SIZE: (f32, f32) = (400.0, 300.0);
 
 fn d(text: &str) -> Decimal {
     text.parse().expect("fixture decimal")
-}
-
-fn trade(agg_id: u64, timestamp_ms: i64, price: &str, quantity: &str, side: Side) -> Trade {
-    Trade {
-        agg_id,
-        timestamp_ms,
-        price: d(price),
-        quantity: d(quantity),
-        side,
-    }
 }
 
 fn tape() -> TradeTape {
@@ -280,8 +271,8 @@ impl WidgetOwner for Panes<'_> {
     }
 }
 
-impl WidgetHost for Window {
-    fn widgets(&mut self) -> Option<Box<dyn WidgetOwner + '_>> {
+impl Lend<Widgets> for Window {
+    fn lend(&mut self) -> Option<Box<dyn WidgetOwner + '_>> {
         let panes: Box<dyn WidgetOwner + '_> = Box::new(Panes(&mut self.asked));
         self.lends.then_some(panes)
     }

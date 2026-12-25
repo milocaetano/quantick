@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use eframe::egui;
-use quantick_control::{error::ControlError, wire::ActorContext};
-use quantick_control_handlers::indicator_host::{IndicatorRefusal, ScriptEditorPort};
-use quantick_control_host::actions::ActionRegistry;
+use quantick_control::{envelope::ActorContext, error::ControlError};
+use quantick_control_handlers::indicator_host::ScriptEditorPort;
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_stores::script_library::{
     ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort, ScriptOrigin,
 };
@@ -22,15 +23,15 @@ struct FakeLibrary {
 impl FakeLibrary {
     fn new() -> Self {
         let doc = ScriptDocument {
-            id: "starter.pine".into(),
+            id: "starter.js".into(),
             title: "Starter".into(),
-            source: "plot(close)".into(),
+            source: "indicator('x');".into(),
             read_only: true,
         };
         Self {
             entries: vec![ScriptEntry {
                 name: doc.id.clone(),
-                origin: ScriptOrigin::Embedded("plot(close)"),
+                origin: ScriptOrigin::Embedded("indicator('x');"),
             }],
             documents: BTreeMap::from([(doc.id.clone(), doc)]),
         }
@@ -74,18 +75,21 @@ impl ScriptEditorPort for FakeEditor {
         &mut self,
         _id: &str,
         _name: &str,
-        _value: quantick_control_handlers::script_editor_wire::NumericValue,
+        _value: quantick_control_wire::script_editor::NumericValue,
     ) -> Result<(), IndicatorRefusal> {
         Err(IndicatorRefusal::NotAttached)
     }
     fn add_library_script(&mut self, _id: &str) -> Result<(), IndicatorRefusal> {
         Err(IndicatorRefusal::NotAttached)
     }
+    fn write_library_script(&mut self, _: &str, _: &str, _: bool) -> Result<(), IndicatorRefusal> {
+        Err(IndicatorRefusal::NotAttached)
+    }
     fn script_library_state(
         &self,
         _offset: usize,
         _limit: usize,
-    ) -> quantick_control_handlers::script_editor_wire::EditorResult {
+    ) -> quantick_control_wire::script_editor::EditorResult {
         Default::default()
     }
     fn script_editor(
@@ -125,8 +129,6 @@ impl crate::surfaces::View<Model> for FakeView {
     ) -> Option<Intent> {
         Some(Intent::Requests {
             actions: std::mem::take(&mut self.actions),
-            add_to_chart: None,
-            copy_name: String::new(),
         })
     }
 }
@@ -143,15 +145,12 @@ fn control_dispatch(
 }
 fn actor() -> ActorContext {
     use quantick_control::id::{ConnectionId, PrincipalId, RequestId};
+    use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES as ID_BYTES;
     ActorContext {
-        actor_kind: quantick_control::wire::ActorKind::Agent,
-        principal_id: PrincipalId::from_bytes(
-            [1; quantick_control::limits::CONTROL_RUNTIME_ID_BYTES],
-        ),
+        actor_kind: quantick_control::envelope::ActorKind::Agent,
+        principal_id: PrincipalId::from_bytes([1; ID_BYTES]),
         client_name: "extension contract".into(),
-        connection_id: ConnectionId::from_bytes(
-            [2; quantick_control::limits::CONTROL_RUNTIME_ID_BYTES],
-        ),
+        connection_id: ConnectionId::from_bytes([2; ID_BYTES]),
         request_id: RequestId::new("extension-contract").unwrap(),
         reason: None,
         requested_at_unix_ms: 0,
@@ -162,30 +161,32 @@ fn actor() -> ActorContext {
 fn script_library_extension_contract() {
     let mut registry: ActionRegistry<FakeEditor, ()> = ActionRegistry::new();
     let mut descriptor = spec_descriptor::<
-        quantick_control_handlers::wire::indicator_picker::PickerInput,
-        quantick_control_handlers::wire::indicator_picker::PickerResult,
-    >(&quantick_control_handlers::wire::indicator_picker::PICKER);
+        quantick_control_wire::indicator_picker::PickerInput,
+        quantick_control_wire::indicator_picker::PickerResult,
+    >(&quantick_control_wire::indicator_picker::PICKER);
     descriptor.id = quantick_control::id::CapabilityId::new("indicator.fake_editor").unwrap();
     descriptor.input_schema = quantick_control::schema::generated_schema::<Value>();
     descriptor.output_schema = quantick_control::schema::generated_schema::<Value>();
-    registry.register(descriptor, control_dispatch).unwrap();
+    registry
+        .register(descriptor, control_dispatch, ReplayTrace::Recorded)
+        .unwrap();
     let registered = registry.lookup("indicator.fake_editor", 1).unwrap();
     let mut editor = FakeEditor {
         library: FakeLibrary::new(),
         state: State::default(),
     };
-    assert_eq!(editor.library.list()[0].name, "starter.pine");
+    assert_eq!(editor.library.list()[0].name, "starter.js");
     let view = FakeView {
         actions: vec![
             ScriptEditorAction::Open {
-                id: "starter.pine".into(),
+                id: "starter.js".into(),
             },
             ScriptEditorAction::Copy {
-                id: "starter.pine".into(),
-                new_id: "copy.pine".into(),
+                id: "starter.js".into(),
+                new_id: "copy.js".into(),
             },
             ScriptEditorAction::ReplaceSource {
-                source: "plot(high)".into(),
+                source: "indicator('y');".into(),
             },
             ScriptEditorAction::Save,
         ],
@@ -206,14 +207,14 @@ fn script_library_extension_contract() {
         .unwrap();
     }
     assert_eq!(
-        editor.library.read("copy.pine").unwrap().source,
-        "plot(high)"
+        editor.library.read("copy.js").unwrap().source,
+        "indicator('y');"
     );
     assert_eq!(
-        editor.library.read("starter.pine").unwrap().source,
-        "plot(close)"
+        editor.library.read("starter.js").unwrap().source,
+        "indicator('x');"
     );
-    assert!(editor.library.read("starter.pine").unwrap().read_only);
+    assert!(editor.library.read("starter.js").unwrap().read_only);
     use quantick_ui_model::Model as _;
     let document = editor.state.editor().document.clone().unwrap();
     let revision = editor.state.editor().revision;
@@ -223,7 +224,8 @@ fn script_library_extension_contract() {
             revision,
             document,
             error: None,
-            inputs: vec![],
+            declared: Default::default(),
+            found: Default::default(),
         },
     );
     editor.script_editor(ScriptEditorAction::Close).unwrap();
@@ -243,8 +245,8 @@ fn script_library_extension_contract_preserves_existing_behavior() {
     let original = ScriptLibraryPort::read(&library, &id).unwrap();
     assert_eq!(Some(Ok(original.source.clone())), library.read(0));
     assert!(original.read_only);
-    assert!(ScriptLibraryPort::read(&library, "missing.pine").is_err());
-    assert!(!library.copy(&id, "copy.pine").unwrap().read_only);
+    assert!(ScriptLibraryPort::read(&library, "missing.js").is_err());
+    assert!(!library.copy(&id, "copy.js").unwrap().read_only);
     assert!(library.save(&original).is_err());
     let mut surfaces = crate::surfaces::Surfaces::default();
     assert!(
@@ -280,5 +282,5 @@ fn script_library_extension_contract_preserves_existing_behavior() {
         surfaces.script_editor.model_state.editor().document,
         Some(original)
     );
-    assert!(dir.join("copy.pine").exists());
+    assert!(dir.join("copy.js").exists());
 }

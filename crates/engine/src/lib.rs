@@ -1,7 +1,3 @@
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
 //! quantick-engine: raw trades in, alternative bars out. Headless and deterministic (no UI,
 //! network, async or wall clock): same trades in, same bars out. [`bar_registry`] holds the
 //! definitions ([`BarSpec`] adapts the enum); [`fixture`] feeds golden tests.
@@ -14,6 +10,8 @@ pub mod display;
 pub mod fixture;
 pub mod forming_run;
 pub mod golden;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod trade_tape;
 pub mod work_meter;
 

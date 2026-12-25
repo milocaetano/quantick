@@ -1,9 +1,10 @@
 //! The layer switch through the fake window: a blocked layer is refused
 //! before anything switches, and every admitted switch is journaled.
 use super::*;
-use crate::chart_layer::LayerBlocked;
 use crate::test_support::{FakeAccess, FakePane, FakeTab, FakeWindow};
-use crate::wire::layers::LayerSnapshot;
+use quantick_control_wire::layers::LayerSnapshot;
+use quantick_layers::LayerBlock;
+use serde_json::Value;
 
 fn layer(id: &str, requested: bool) -> LayerSnapshot {
     LayerSnapshot {
@@ -21,7 +22,7 @@ fn layer(id: &str, requested: bool) -> LayerSnapshot {
 fn window() -> FakeWindow {
     let mut pane = FakePane::with_trades(2, 50, []);
     pane.layers.push((layer("grid", false), None));
-    let blocked = LayerBlocked {
+    let blocked = LayerBlock {
         code: "needs_order_flow",
         explanation: "the pane draws no order flow",
     };
@@ -29,6 +30,16 @@ fn window() -> FakeWindow {
     let mut tab = FakeTab::new(1, "BTCUSDT");
     tab.panes.push(pane);
     FakeWindow::new(vec![tab])
+}
+
+/// The docked `layers.visibility.set` handler.
+fn set_visibility(
+    window: &mut FakeWindow,
+    access: &mut FakeAccess,
+    actor: &quantick_control::envelope::ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<SetVisibilityInput, _, _>()(window, access, actor, input)
 }
 
 fn input(layer: &str, visible: bool) -> Value {

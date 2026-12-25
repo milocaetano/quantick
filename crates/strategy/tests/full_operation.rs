@@ -2,7 +2,9 @@
 //! bar builder, the kernel and the simulator, twice — and the two runs must
 //! be identical, or the kernel broke the determinism rule everything else
 //! in the workspace keeps.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use quantick_engine::test_support::dec;
 use quantick_engine::{BarBuilder as _, Side, TickBarBuilder, Trade};
 use quantick_sim::Simulator;
 use quantick_strategy::{
@@ -11,11 +13,6 @@ use quantick_strategy::{
 };
 use quantick_trading::{ClosedTrade, Command, ExitReason, Position};
 use rust_decimal::Decimal;
-
-fn dec(s: &str) -> Decimal {
-    use core::str::FromStr as _;
-    Decimal::from_str(s).unwrap()
-}
 
 fn trade(agg_id: u64, price: &str) -> Trade {
     Trade {

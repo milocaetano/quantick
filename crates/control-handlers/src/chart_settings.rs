@@ -1,187 +1,23 @@
-//! Chart settings decisions shared by the desktop and other adapters, and
 //! `chart.settings.set`, which reaches the same owner the double click, the
-//! toolbar and the menus reach ([`crate::chart::ChartPort::apply_chart_settings`]).
-use crate::call::{journal_answer, parse};
-use crate::wire::chart::MODULE_ID;
-use crate::wire::chart_settings::{
-    CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND, ChartSettingsInput, ChartSettingsResult,
-    ChartSettingsTab, ChartSettingsTarget, style_wire,
-};
-use quantick_chart::pane_style::{StyleEditor, StyleSurface, StyleTarget};
-use quantick_chart::style::{CandlePreset, ChartStyle};
+//! toolbar and the menus reach ([`ChartStyleOwner::apply_chart_settings`]).
+//!
+//! The chart style family: this call, the layer switch (`crate::layers`),
+//! the pane menu's rows (`crate::pane_menu`) and Save drawing
+//! (`crate::drawing_autosave`) are `Call`s bound `H: Lend<ChartLook>`.
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::{Family, Lend};
 use quantick_control::error::{ControlError, codes};
-use quantick_control::wire::{ActorContext, WireU64};
-use quantick_control::{id::ErrorCode, registry::RegistryError};
-use quantick_control_host::authority::spec_descriptor;
+use quantick_control::registry::RegistryError;
+use quantick_control::wire::WireU64;
+use quantick_control_wire::chart_settings::{
+    CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND, ChartSettingsInput, ChartSettingsResult,
+};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
-use crate::lend::lent_host;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::candle_presets::PresetError;
-use quantick_stores::candle_settings::CandleSettings;
-use quantick_stores::chart_style::StyleFile;
-
-#[derive(Default)]
-pub struct ChartSettingsSession {
-    pub open: bool,
-    pub tab: ChartSettingsTab,
-    pub editor: StyleEditor,
-}
-impl ChartSettingsSession {
-    pub fn open(
-        &mut self,
-        tab: ChartSettingsTab,
-        target: Option<StyleTarget>,
-        style: ChartStyle,
-        candles: &mut CandleSettings,
-    ) {
-        if target.is_some_and(|target| self.editor.pin(target)) {
-            candles.end();
-        }
-        self.open = true;
-        self.tab = tab;
-        candles.begin(style);
-    }
-    pub fn close(&mut self, candles: &mut CandleSettings) {
-        self.open = false;
-        self.editor.last_target = self.editor.target.or(self.editor.last_target);
-        self.editor.target = None;
-        self.editor.stale = false;
-        candles.end();
-    }
-}
-
-pub fn requested(input: &ChartSettingsInput) -> Option<StyleTarget> {
-    match input {
-        ChartSettingsInput::Open { target, .. }
-        | ChartSettingsInput::ApplyCandlePreset { target, .. }
-        | ChartSettingsInput::SaveCandlePreset { target, .. }
-        | ChartSettingsInput::ResetCandles { target }
-        | ChartSettingsInput::Inspect { target }
-        | ChartSettingsInput::UpdateCandles { target, .. } => target.map(|target| StyleTarget {
-            tab_id: target.tab_id.0,
-            pane_id: target.pane_id.0,
-        }),
-        ChartSettingsInput::Close | ChartSettingsInput::DeleteCandlePreset { .. } => None,
-    }
-}
-pub struct Applied {
-    pub result: ChartSettingsResult,
-    pub style: Option<ChartStyle>,
-    pub preset: Option<CandlePreset>,
-}
-
-/// Only an explicit open may rebind a retired editor sitting to a new source.
-pub fn addressed_style(
-    input: &ChartSettingsInput,
-    current: Option<ChartStyle>,
-    available: bool,
-) -> Option<ChartStyle> {
-    current.filter(|_| available || matches!(input, ChartSettingsInput::Open { .. }))
-}
-
-pub fn require_editor(available: bool) -> Result<(), PresetError> {
-    available.then_some(()).ok_or(PresetError::Refused(
-        "the editor's chart source changed; reopen settings on a live pane",
-    ))
-}
-
-pub fn apply(
-    session: &mut ChartSettingsSession,
-    candles: &mut CandleSettings,
-    input: ChartSettingsInput,
-    target: Option<StyleTarget>,
-    current: Option<ChartStyle>,
-    surface: StyleSurface<'_>,
-) -> Result<Applied, PresetError> {
-    let window_before = (session.open, session.tab, session.editor.target);
-    let mut look = current;
-    let mut list_changed = false;
-    let mut preset = None;
-    let required = || {
-        current.ok_or(PresetError::Refused(
-            "the addressed chart pane no longer exists; open settings on a live pane",
-        ))
-    };
-    match input {
-        ChartSettingsInput::Open { tab, .. } => session.open(tab, target, required()?, candles),
-        ChartSettingsInput::Close => session.close(candles),
-        ChartSettingsInput::ApplyCandlePreset { name, .. } => {
-            let (style, selected) =
-                candles
-                    .apply(&name, &required()?)
-                    .ok_or(PresetError::Refused(
-                        "no built-in or saved candle preset has that name",
-                    ))?;
-            look = Some(style);
-            preset = selected;
-        }
-        ChartSettingsInput::SaveCandlePreset { name, .. } => {
-            let current = required()?;
-            let before = candles.saved(&name);
-            candles.save(&name, current)?;
-            list_changed = before != Some(current.snapshot());
-        }
-        ChartSettingsInput::DeleteCandlePreset { name } => {
-            if CandlePreset::from_name(&name).is_some() {
-                return Err(PresetError::Refused("built-in presets cannot be deleted"));
-            }
-            list_changed = candles.delete(&name)?;
-        }
-        ChartSettingsInput::ResetCandles { .. } => {
-            if !session.open || session.editor.target != target || !candles.in_sitting() {
-                return Err(PresetError::Refused(
-                    "reset requires the editor to be open on that same chart pane",
-                ));
-            }
-            look = Some(candles.reset(&required()?).unwrap_or(required()?));
-        }
-        ChartSettingsInput::Inspect { .. } => {
-            required()?;
-        }
-        ChartSettingsInput::UpdateCandles { style, .. } => {
-            let stored = required()?;
-            let file = style_wire::decode(style).map_err(PresetError::Refused)?;
-            if !file.valid() {
-                return Err(PresetError::Refused(
-                    "chart style values must be finite and within the documented bounds",
-                ));
-            }
-            let edited: ChartStyle = file.into();
-            if let Some(refusal) = edited.theme_owned_edit(&stored, &surface.resolve(stored)) {
-                return Err(PresetError::Refused(refusal));
-            }
-            look = Some(edited);
-        }
-    }
-    let look = look.map(|style| surface.resolve(style));
-    let changed = look != current;
-    let result = ChartSettingsResult {
-        open: session.open,
-        tab: session.tab,
-        target: target.map(|target| ChartSettingsTarget {
-            tab_id: WireU64(target.tab_id),
-            pane_id: WireU64(target.pane_id),
-        }),
-        effective_style: look.map(|style| style_wire::encode(&StyleFile::from(&style))),
-        candle_preset: look.and_then(|style| candles.matching(&style)),
-        built_in_presets: CandlePreset::ALL
-            .iter()
-            .map(|preset| preset.label().to_owned())
-            .collect(),
-        custom_presets: candles.custom_names(),
-        changed: changed
-            || list_changed
-            || window_before != (session.open, session.tab, session.editor.target),
-    };
-    Ok(Applied {
-        result,
-        style: if changed { look } else { None },
-        preset,
-    })
-}
 
 /// The chart look's owner: the settings window and its candle presets the
 /// double click, the toolbar and the menus reach, the layer switches the
@@ -227,12 +63,19 @@ pub trait ChartStyleOwner {
     ) -> Result<(), ControlError>;
 }
 
-lent_host! {
-    /// The window lends its [`ChartStyleOwner`] for one call.
-    pub trait ChartStyleHost {
-        fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_>;
+/// The chart style family: every call borrows the window's
+/// [`ChartStyleOwner`] for its length.
+pub struct ChartLook;
+
+impl Family for ChartLook {
+    type Lent<'a> = Box<dyn ChartStyleOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: ChartStyleOwner + 'a> From<T> for Box<dyn ChartStyleOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
-    impl From;
 }
 
 /// The refusal a [`ChartStyleOwner`] call gets when its address names
@@ -257,34 +100,30 @@ pub fn require_pane<D: crate::TabDirectory + ?Sized>(
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<H: ChartStyleHost + ?Sized, A: JournalAccess>(
+pub fn register<H: Lend<ChartLook> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<ChartSettingsInput, ChartSettingsResult>(&CHART_SETTINGS),
-        set,
-    )
+    dock_call::<ChartSettingsInput, _, _>(registry)
 }
 
-fn set<H: ChartStyleHost + ?Sized, A: JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: ChartSettingsInput = parse(input)?;
-    let result = host
-        .style_owner()
-        .apply_chart_settings(input)
-        .map_err(preset_error)?;
-    journal_answer(
-        access,
-        actor,
-        MODULE_ID,
-        CHART_SETTINGS_EVENT_KIND,
-        Some("chart_settings"),
-        &result,
-    )
+impl<H: Lend<ChartLook> + ?Sized> Call<H> for ChartSettingsInput {
+    type Input = Self;
+    type Answer = ChartSettingsResult;
+    const SPEC: CallSpec = CallSpec::journaled(CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<ChartSettingsResult, ControlError> {
+        Lend::<ChartLook>::lend(host)
+            .apply_chart_settings(input)
+            .map_err(preset_error)
+    }
+
+    fn entry(_: Value, answer: &Value) -> Value {
+        json!({ "chart_settings": answer })
+    }
 }
 
 /// A refusal is the caller's to fix; a failed write is the disk's, nothing
@@ -293,53 +132,20 @@ fn preset_error(error: PresetError) -> ControlError {
     match error {
         PresetError::Refused(reason) => ControlError::invalid_request(reason),
         PresetError::NotWritten(_) => {
-            let code = crate::ids::static_id(ErrorCode::new(codes::CAPABILITY_UNAVAILABLE));
-            let mut refused = ControlError::new(code, error.message(), true);
+            let mut refused =
+                ControlError::known(codes::CAPABILITY_UNAVAILABLE, error.message(), true);
             refused.context.details = Some(json!({ "reason": "presets_not_written" }));
             refused
         }
     }
 }
 
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "appearance.dialog.toggle",
-        title: "Open the chart settings on the Candles tab — candles, canvas, grid",
-        reach: "Settings window, a double click on a candle",
-        keys: &[(Source::MenuEntry, "Appearance…")],
-        mapping: Mapping::Capabilities(&["chart.settings.set"]),
-    },
-    UiBehaviour {
-        id: "appearance.candle_presets",
-        title: "Apply, save, delete or reset a candle preset",
-        reach: "the chart settings window's Candles tab",
-        keys: &[(
-            Source::Authored,
-            "the Candles tab's preset row, save field and Reset are widgets, not registry entries",
-        )],
-        mapping: Mapping::Capabilities(&["chart.settings.set"]),
-    },
-    UiBehaviour {
-        id: "chart.drawings.autosave.set",
-        title: "Save drawing changes independently of workspace configuration",
-        reach: "Save drawing checkbox in the chart context menu",
-        keys: &[(
-            Source::Authored,
-            "the chart menu's SetDrawingAutosave intent",
-        )],
-        mapping: Mapping::Capabilities(&["chart.drawings.autosave.set"]),
-    },
-    UiBehaviour {
-        id: "layer.footprint.settings.open",
-        title: "Open the footprint's settings window",
-        reach: "right-click the capsule's footprint glyph; the pane's footprint menu",
-        keys: &[(
-            Source::Authored,
-            "a capsule glyph's right click and the pane menu's entry, not entries in the toolbar's action enum",
-        )],
-        mapping: Mapping::Capabilities(&["chart.settings.set"]),
-    },
-];
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "appearance.dialog.toggle",
+    title: "Open the chart settings on the Candles tab — candles, canvas, grid",
+    keys: &[(Source::MenuEntry, "Appearance…")],
+    mapping: Mapping::Capabilities(&["settings.appearance.open", "chart.settings.set"]),
+}];
 
 #[cfg(test)]
 mod tests;

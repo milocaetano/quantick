@@ -1,5 +1,7 @@
 use super::*;
-use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
+use serde_json::Value;
+
+use crate::test_support::{FakeAccess, FakeWindow, PaperDesk, run_call};
 use crate::trade::{PaperOwner, TradeDesk};
 use quantick_control_host::authority::spec_descriptor;
 use quantick_engine::civil::TzOffset;
@@ -15,7 +17,7 @@ fn sources_call_normalizes_unions_and_rejects_invalid_input_without_success_even
         dir: scratch.path().join("paper"),
     };
     let mut access = FakeAccess::with_budget(0);
-    let inspected = open(
+    let inspected = run_call::<ReportInput, _>(
         &mut host,
         &mut access,
         &FakeWindow::assistant(),
@@ -23,7 +25,7 @@ fn sources_call_normalizes_unions_and_rejects_invalid_input_without_success_even
     )
     .unwrap();
     assert_eq!(inspected["open"], false);
-    let dates = open(
+    let dates = run_call::<ReportInput, _>(
         &mut host,
         &mut access,
         &FakeWindow::assistant(),
@@ -35,9 +37,9 @@ fn sources_call_normalizes_unions_and_rejects_invalid_input_without_success_even
     assert_eq!(dates["applied_days"], json!([]));
     assert_eq!(dates["applied_day_count"], "0");
     let input_schema = spec_descriptor::<
-        crate::wire::session_reports::ReportInput,
-        crate::wire::session_reports::ReportOutput,
-    >(&crate::wire::session_reports::REPORT_OPEN)
+        quantick_control_wire::session_reports::ReportInput,
+        quantick_control_wire::session_reports::ReportOutput,
+    >(&quantick_control_wire::session_reports::REPORT_OPEN)
     .input_schema;
     let first = quantick_engine::civil::CivilDate::from_ymd(2026, 11, 1);
     let too_many: Vec<String> = (0..=MAX_LISTED_DAYS as i64)
@@ -65,7 +67,9 @@ fn sources_call_normalizes_unions_and_rejects_invalid_input_without_success_even
         // The schema admits every day list, so the gateway hands each one to
         // the handler and the refusal carries its code.
         quantick_control::schema::validate_instance(&input_schema, &input).unwrap();
-        let error = open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap_err();
+        let error =
+            run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+                .unwrap_err();
         let wire = serde_json::to_string(&error).unwrap();
         assert!(!wire.contains("9999"), "no echo of the long entry: {wire}");
         assert_eq!(error.context.details.unwrap()["code"], code);
@@ -81,12 +85,15 @@ fn sources_call_normalizes_unions_and_rejects_invalid_input_without_success_even
         (json!([]), json!([])),
     ] {
         let input = json!({"action":"sources", "sources":sources});
-        let output = open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap();
+        let output =
+            run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+                .unwrap();
         assert_eq!(output["sources"], expected);
         assert_eq!(output["action"], "sources");
         assert_eq!(access.events.last().unwrap().payload["report"], output);
         assert_eq!(
-            open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap(),
+            run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+                .unwrap(),
             output
         );
     }
@@ -96,11 +103,14 @@ fn sources_call_normalizes_unions_and_rejects_invalid_input_without_success_even
         json!({"action":"sources", "sources":vec!["real"; 6]}),
         json!({"action":"sources", "session":"X/a.csv"}),
     ] {
-        assert!(open(&mut host, &mut access, &FakeWindow::assistant(), &input).is_err());
+        assert!(
+            run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+                .is_err()
+        );
     }
     assert_eq!(access.events.len(), before);
     host.desk = None;
-    let error = open(
+    let error = run_call::<ReportInput, _>(
         &mut host,
         &mut access,
         &FakeWindow::assistant(),
@@ -108,6 +118,22 @@ fn sources_call_normalizes_unions_and_rejects_invalid_input_without_success_even
     )
     .unwrap_err();
     assert_eq!(error.context.details.unwrap()["code"], "no_ledger");
+}
+
+/// The report acts on the trader's own trades journal, which no tape owns: a
+/// replay's control trace never records it and never runs it.
+#[test]
+fn the_report_is_never_recorded_into_or_replayed_from_a_control_trace() {
+    let mut registry = quantick_control_host::actions::ActionRegistry::<Host, FakeAccess>::new();
+    register(&mut registry).unwrap();
+    let id = quantick_control_wire::session_reports::REPORT_OPEN.id;
+    let action = registry.lookup(id, 1).expect("the call is docked");
+    assert!(!action.traced(false, false).unwrap());
+    let error = action.traced(true, false).unwrap_err();
+    assert_eq!(
+        error.code.as_str(),
+        quantick_control::error::codes::CAPABILITY_UNAVAILABLE
+    );
 }
 
 struct Host {
@@ -158,7 +184,9 @@ fn session_and_day_calls_show_the_report_return_scope_and_journal_readback() {
             2,
         ),
     ] {
-        let result = open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap();
+        let result =
+            run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+                .unwrap();
         assert_eq!(result["origin"], "broker");
         assert_eq!(
             result["skipped_rows"], "1",
@@ -172,13 +200,15 @@ fn session_and_day_calls_show_the_report_return_scope_and_journal_readback() {
         );
         assert_eq!(access.events.last().unwrap().kind.as_str(), EVENT_KIND);
         assert_eq!(access.events.last().unwrap().payload["report"], result);
-        let repeated = open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap();
+        let repeated =
+            run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+                .unwrap();
         assert_eq!(
             repeated, result,
             "a retry selects the same scope without a journal write"
         );
     }
-    let ordinary = open(
+    let ordinary = run_call::<ReportInput, _>(
         &mut host,
         &mut access,
         &FakeWindow::assistant(),
@@ -196,11 +226,14 @@ fn session_and_day_calls_show_the_report_return_scope_and_journal_readback() {
         json!({"action":"day", "session":"broker/WINZ26/a.csv", "day":"2026-11-19"}),
         json!({"action":"day", "session":"broker/WINZ26/a.csv", "day":"2026-02-30"}),
     ] {
-        assert!(open(&mut host, &mut access, &FakeWindow::assistant(), &input).is_err());
+        assert!(
+            run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+                .is_err()
+        );
     }
     assert_eq!(host.desk.as_ref().unwrap().reports.len(), before);
     host.desk = None;
-    let error = open(
+    let error = run_call::<ReportInput, _>(
         &mut host,
         &mut access,
         &FakeWindow::assistant(),
@@ -286,7 +319,9 @@ fn whole_day_and_tag_calls_open_one_origin_and_refuse_empty_or_invalid_scopes() 
             1,
         ),
     ] {
-        let result = open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap();
+        let result =
+            run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+                .unwrap();
         assert_eq!(result["action"], action);
         assert_eq!(result["origin"], origin);
         assert_eq!(
@@ -306,7 +341,9 @@ fn whole_day_and_tag_calls_open_one_origin_and_refuse_empty_or_invalid_scopes() 
             count as usize
         );
         assert_eq!(access.events.last().unwrap().payload["report"], result);
-        let repeated = open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap();
+        let repeated =
+            run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+                .unwrap();
         assert_eq!(repeated, result, "a retry selects the same scope");
     }
     let reports = host.desk.as_ref().unwrap().reports.len();
@@ -330,7 +367,9 @@ fn whole_day_and_tag_calls_open_one_origin_and_refuse_empty_or_invalid_scopes() 
         ),
         (json!({"action":"tag", "tag":"setup"}), None),
     ] {
-        let error = open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap_err();
+        let error =
+            run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+                .unwrap_err();
         assert_eq!(
             error.context.details.map(|details| details["code"].clone()),
             code.map(Value::from),
@@ -353,7 +392,8 @@ fn days_call_sets_the_picked_days_idempotently_and_clear_dates_empties_them() {
     let mut access = FakeAccess::with_budget(0);
     let input =
         json!({"action":"days", "days":["2026-11-25", "2026-11-12", "2026-11-24", "2026-11-25"]});
-    let set = open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap();
+    let set = run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+        .unwrap();
     assert_eq!(set["action"], "days");
     assert_eq!(
         set["applied_days"],
@@ -364,11 +404,12 @@ fn days_call_sets_the_picked_days_idempotently_and_clear_dates_empties_them() {
     assert_eq!(set["timezone"], "UTC-03:00");
     assert_eq!(access.events.last().unwrap().payload["report"], set);
     assert_eq!(
-        open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap(),
+        run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &input)
+            .unwrap(),
         set,
         "a retry sets the same days, never toggles them"
     );
-    let cleared = open(
+    let cleared = run_call::<ReportInput, _>(
         &mut host,
         &mut access,
         &FakeWindow::assistant(),
@@ -377,7 +418,7 @@ fn days_call_sets_the_picked_days_idempotently_and_clear_dates_empties_them() {
     .unwrap();
     assert_eq!(cleared["applied_days"], json!([]));
     assert_eq!(cleared["applied_day_count"], "0");
-    let emptied = open(
+    let emptied = run_call::<ReportInput, _>(
         &mut host,
         &mut access,
         &FakeWindow::assistant(),
@@ -387,12 +428,13 @@ fn days_call_sets_the_picked_days_idempotently_and_clear_dates_empties_them() {
     assert_eq!(emptied["applied_days"], json!([]));
     let copies = json!({"action":"days", "days":vec!["2026-11-24"; MAX_LISTED_DAYS + 1]});
     let input_schema = spec_descriptor::<
-        crate::wire::session_reports::ReportInput,
-        crate::wire::session_reports::ReportOutput,
-    >(&crate::wire::session_reports::REPORT_OPEN)
+        quantick_control_wire::session_reports::ReportInput,
+        quantick_control_wire::session_reports::ReportOutput,
+    >(&quantick_control_wire::session_reports::REPORT_OPEN)
     .input_schema;
     quantick_control::schema::validate_instance(&input_schema, &copies).unwrap();
-    let one = open(&mut host, &mut access, &FakeWindow::assistant(), &copies).unwrap();
+    let one = run_call::<ReportInput, _>(&mut host, &mut access, &FakeWindow::assistant(), &copies)
+        .unwrap();
     assert_eq!(
         one["applied_days"],
         json!(["2026-11-24"]),
@@ -416,7 +458,7 @@ fn a_long_pick_reads_back_its_newest_days() {
         dir: scratch.path().join("paper"),
     };
     let mut access = FakeAccess::with_budget(0);
-    let read = open(
+    let read = run_call::<ReportInput, _>(
         &mut host,
         &mut access,
         &FakeWindow::assistant(),
@@ -443,8 +485,9 @@ fn symbols_and_merge_calls_set_the_selection_and_the_currency_and_refuse_the_unk
         dir: scratch.path().join("paper"),
     };
     let mut access = FakeAccess::with_budget(0);
-    let mut call =
-        |host: &mut Host, input| open(host, &mut access, &FakeWindow::assistant(), &input);
+    let mut call = |host: &mut Host, input| {
+        run_call::<ReportInput, _>(host, &mut access, &FakeWindow::assistant(), &input)
+    };
     let chosen = call(
         &mut host,
         json!({"action":"symbols", "symbols":["WINZ26", "BTCUSDT"]}),
@@ -481,7 +524,7 @@ fn symbols_and_merge_calls_set_the_selection_and_the_currency_and_refuse_the_unk
     );
     let desk = host.desk.as_ref().unwrap();
     assert_eq!(
-        desk.account
+        desk.account()
             .pnl_settings()
             .merge_currency
             .as_ref()

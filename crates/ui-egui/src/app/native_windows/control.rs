@@ -3,7 +3,7 @@ use super::{ArrangementHost, NativeWindows, QuantickApp, WindowId, present};
 use eframe::egui;
 use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_handlers::market_windows::*;
-use quantick_control_handlers::wire::{
+use quantick_control_wire::{
     native_window::{WindowInput, WindowState},
     scene::SceneSnapshot,
     workspace::{NativeObservation, PhysicalPlacement},
@@ -28,12 +28,24 @@ pub(super) fn observe(native: &mut NativeWindows, ctx: &egui::Context, window: W
                 source: "native_viewport".to_owned(),
                 outer: info.outer_rect.and_then(rect),
                 inner: info.inner_rect.and_then(rect),
-                pixels_per_point: quantick_control_host::wire::canonical_f32(scale, 6),
+                pixels_per_point: quantick_control::wire::canonical_f32(scale, 6),
                 focused: info.focused,
                 minimized: info.minimized,
                 maximized: info.maximized,
             },
         );
+    });
+}
+
+/// Which windows are minimised or focused while none paints; the rest of an
+/// observation stays as last painted.
+pub(super) fn observe_hidden(native: &mut NativeWindows, ctx: &egui::Context) {
+    ctx.input(|input| {
+        for (window, seen) in &mut native.observed {
+            if let Some(info) = input.raw.viewports.get(&super::viewport(*window)) {
+                (seen.focused, seen.minimized) = (info.focused, info.minimized);
+            }
+        }
     });
 }
 

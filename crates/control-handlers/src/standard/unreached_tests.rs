@@ -4,9 +4,9 @@
 
 use quantick_chart::loading::LoadingTracker;
 use quantick_chart_interaction::drawing_model::DrawingId;
+use quantick_control::system::{BuildIdentity, BuiltBy};
 use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_host::journal::NewEvent;
-use quantick_control_host::system::{BuildIdentity, BuiltBy};
 use quantick_drawings::{DrawingTool, Drawings, PresetHost};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::strategy_reading::ArmedReading;
@@ -21,27 +21,25 @@ use crate::analysis::{AnalysisPaneEntry, AnalysisTab};
 use crate::bubble_pane::{AssetSave, BubbleLook, BubblePane, BubbleTheme, TickSpherePane};
 use crate::bubble_scale::{BubbleScalePane, BubbleScalePort};
 use crate::chart::{ChartPort, ChartTab, ChartTabPane};
-use crate::feed_source::{FeedLens, FeedSnapshot};
+use crate::feed_source::FeedSnapshot;
 use crate::health::{FrameReading, HealthScopePort, HealthTab, PaneHealthRead};
-use crate::interaction::InteractionLens;
 use crate::market_tab::{
     DrawingGestures, FeedSelection, LentTab, MarketTab, MarketTabOwner, RecoveredFeed,
 };
 use crate::orderflow::{OrderflowPaneEntry, OrderflowPort, PanelVisit};
-use crate::scene::SceneLens;
 use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
-use crate::wire::bubble_scale::BubbleScaleTarget;
-use crate::wire::chart::ViewportSnapshot;
-use crate::wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
-use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
-use crate::wire::opening_scale::OpeningScaleTarget;
-use crate::wire::scene::SceneSnapshot;
 use crate::workspace::{
     WorkspacePaneRead, WorkspaceScopePort, WorkspaceScopeTab, WorkspaceTabReading,
     WorkspaceWindowReading,
 };
 use crate::{JournalAccess, OpenTabs, TabDirectory};
+use quantick_control_wire::bubble_scale::BubbleScaleTarget;
+use quantick_control_wire::chart::ViewportSnapshot;
+use quantick_control_wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
+use quantick_control_wire::interaction::{CursorSnapshot, SelectionSnapshot};
+use quantick_control_wire::opening_scale::OpeningScaleTarget;
+use quantick_control_wire::scene::SceneSnapshot;
 
 /// The host, its tab, pane, workspace, lent calls, access and lens at once.
 pub(crate) enum Unreached {}
@@ -53,19 +51,13 @@ impl BuiltBy for Unreached {
     };
 }
 
-impl SceneLens<Unreached> for Unreached {
+impl crate::standard::WindowLens<Unreached> for Unreached {
     fn scene(host: &Unreached) -> SceneSnapshot {
         match *host {}
     }
-}
-
-impl FeedLens<Unreached> for Unreached {
     fn feed(host: &Unreached, _: Option<i64>) -> FeedSnapshot {
         match *host {}
     }
-}
-
-impl InteractionLens<Unreached> for Unreached {
     fn cursor(host: &Unreached) -> CursorSnapshot {
         match *host {}
     }
@@ -81,19 +73,7 @@ impl JournalAccess for Unreached {
     fn now_unix_ms(&self) -> i64 {
         match *self {}
     }
-    fn recorded_actor(&self) -> Option<(quantick_control::wire::ActorKind, &str)> {
-        match *self {}
-    }
-}
-
-impl crate::notify::NotifyAccess for Unreached {
-    fn allow_notification(
-        &mut self,
-        _: &quantick_control::wire::ActorContext,
-    ) -> Result<(), std::time::Duration> {
-        match *self {}
-    }
-    fn record_event(&mut self, _: NewEvent) {
+    fn recorded_actor(&self) -> Option<(quantick_control::envelope::ActorKind, &str)> {
         match *self {}
     }
 }
@@ -120,23 +100,48 @@ lends!(
     crate::alerts::AlertDefinitionsPort,
     crate::annotate::AnnotateOwner,
     crate::appearance::AppearancePort,
-    crate::canvas::owner::CanvasOwner,
     crate::chart_settings::ChartStyleOwner,
-    crate::desk::DeskOwner,
-    crate::drawing_magnet::RailMagnetPort,
+    quantick_control_wire::drawing_magnet::RailMagnetPort,
     crate::indicator_host::IndicatorOwner,
     crate::layout::LayoutOwner,
-    crate::market_palette::MarketPaletteOwner,
     crate::notify::Attention,
     crate::orderflow_settings::OrderflowSettingsOwner,
     crate::replay::ReplayTransportPort,
     crate::trade::PaperOwner,
-    crate::widgets::WidgetOwner,
     crate::window_act::WindowOwner,
-    crate::workspace_book::WorkspaceOwner,
 );
 
-impl<'a> From<Unreached> for crate::home_tab::HomeTab<'a> {
+impl<'a> From<Unreached> for Option<Box<dyn crate::workspace_book::WorkspaceOwner + 'a>> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
+
+impl<'a> From<Unreached> for Option<Box<dyn crate::canvas::owner::CanvasOwner + 'a>> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
+
+impl<'a> From<Unreached> for Option<Box<dyn crate::desk::DeskOwner + 'a>> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
+
+impl<'a> From<Unreached> for Option<Box<dyn crate::market_palette::MarketPaletteOwner + 'a>> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
+
+impl<'a> From<Unreached> for Option<Box<dyn crate::widgets::WidgetOwner + 'a>> {
+    fn from(never: Unreached) -> Self {
+        match never {}
+    }
+}
+
+impl<'a> From<Unreached> for Option<crate::home_tab::HomeTab<'a>> {
     fn from(never: Unreached) -> Self {
         match never {}
     }
@@ -151,8 +156,8 @@ impl From<Unreached> for &mut dyn PresetHost {
 impl crate::strategy_describe::DescribeOwner for Unreached {
     fn describe(
         &mut self,
-        _: crate::strategy_describe::Command,
-    ) -> Result<crate::strategy_describe::Status, ControlError> {
+        _: quantick_control_wire::strategy_describe::Command,
+    ) -> Result<quantick_control_wire::strategy_describe::Status, ControlError> {
         match *self {}
     }
 }
@@ -331,6 +336,13 @@ impl MarketTab for Unreached {
     fn history(&mut self, _: &AppConfig, _: HistoryAct) -> HistoryOutcome {
         match *self {}
     }
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
+        match *self {}
+    }
     fn session(&self) -> SessionSnapshot {
         match *self {}
     }
@@ -385,7 +397,7 @@ impl crate::axis_pane::AxisPane for Unreached {
     fn show_live_overview(&mut self) -> bool {
         match *self {}
     }
-    fn centre_live(&mut self, _: bool) -> bool {
+    fn centre_live(&mut self, _: bool, _: bool) -> bool {
         match *self {}
     }
     fn framing(&self) -> ViewportSnapshot {

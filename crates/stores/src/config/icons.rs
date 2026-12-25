@@ -2,6 +2,7 @@
 //! the config does not name wears its first letter on a neutral disc.
 
 use crate::StoreError;
+use quantick_workspace::workspace_colour::parse_hex;
 use serde::Deserialize;
 
 use super::{FeedConfig, declared};
@@ -23,12 +24,7 @@ impl AssetIcon {
     /// The colour as RGB, when it is `#RRGGBB`.
     #[must_use]
     pub fn rgb(&self) -> Option<[u8; 3]> {
-        let hex = self.colour.strip_prefix('#')?;
-        if hex.len() != 6 || !hex.is_ascii() {
-            return None;
-        }
-        let byte = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
-        Some([byte(0)?, byte(2)?, byte(4)?])
+        parse_hex(&self.colour)
     }
 }
 

@@ -37,8 +37,7 @@ use quantick_backtest::diagnostics::Event;
 use quantick_backtest::fills::{CostFlags, LimitFills};
 use quantick_backtest::report::render_run;
 use quantick_backtest::run::{RunOutcome, SessionRun, run_session_with_costs};
-use quantick_backtest::script_orders::ScriptOrders;
-use quantick_backtest::strategies::{EmaCross, ForceRegion, PlotSignal, Protection};
+use quantick_backtest::strategies::{EmaCross, ForceRegion, Protection};
 use quantick_backtest::strategy::Strategy;
 use quantick_engine::Side;
 use quantick_replay::format::ParseOptions;
@@ -81,10 +80,6 @@ const STRATEGIES: &[(&str, &str)] = &[
         "fast/slow EMA cross, optionally confirmed by cumulative delta",
     ),
     (
-        "script",
-        "signal from a compiled .pine plot column, or its alerts with --alerts (needs --script)",
-    ),
-    (
         "force-region",
         "the chart's armed-rectangle kernel over a fixed price region (needs --region)",
     ),
@@ -94,7 +89,6 @@ const STRATEGIES: &[(&str, &str)] = &[
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StrategyKind {
     EmaCross,
-    Script,
     ForceRegion,
 }
 
@@ -102,7 +96,6 @@ impl StrategyKind {
     fn parse(name: &str) -> Option<Self> {
         match name {
             "ema-cross" => Some(Self::EmaCross),
-            "script" => Some(Self::Script),
             "force-region" => Some(Self::ForceRegion),
             _ => None,
         }
@@ -151,16 +144,11 @@ struct Args {
     to: Option<Day>,
     bars: quantick_engine::bar_registry::BarConfiguration,
     /// `None` until resolved: an explicit `--strategy` wins, a bare
-    /// `--script` implies `script`, and the default is the EMA cross.
+    /// `--region` implies `force-region`, and the default is the EMA cross.
     strategy: Option<StrategyKind>,
     fast: usize,
     slow: usize,
     confirm_flow: bool,
-    script: Option<PathBuf>,
-    plot: usize,
-    /// Script only: trade the script's `alertcondition`s naming this side,
-    /// through the chart's script instance, instead of a plot column.
-    alerts: Option<Side>,
     region: Option<RegionSpec>,
     /// Force-region only: on a bar cutting through the region, rest a limit
     /// at the cut edge (cancelled at the bar's target) instead of holding
@@ -226,11 +214,6 @@ fn usage() -> String {
   --fast <n> --slow <n>    EMA lengths for the built-in cross \
 ({DEFAULT_FAST_EMA} / {DEFAULT_SLOW_EMA})
   --confirm-flow           require CVD to agree with the cross
-  --script <file.pine>     the script the `script` strategy reads
-  --plot <n>               which plot column of that script (default 0)
-  --alerts <buy|sell>      script: trade its alertconditions naming that side
-                           as the chart's script instance does, --quantity
-                           per order and --stop/--target from the entry
   --region <low:high:side> the force-region strategy's price band and the
                            side it hunts (buy|sell); auto re-arms so every
                            qualifying bar in the recording is measured
@@ -276,9 +259,6 @@ fn parse_args() -> Result<Args, BacktestError> {
         fast: DEFAULT_FAST_EMA,
         slow: DEFAULT_SLOW_EMA,
         confirm_flow: false,
-        script: None,
-        plot: 0,
-        alerts: None,
         region: None,
         retest_limit: false,
         quantity: DEFAULT_QUANTITY,
@@ -320,26 +300,8 @@ fn parse_args() -> Result<Args, BacktestError> {
             "--fast" => args.fast = positive_count("--fast", &value()?)?,
             "--slow" => args.slow = positive_count("--slow", &value()?)?,
             "--confirm-flow" => args.confirm_flow = true,
-            "--script" => args.script = Some(PathBuf::from(value()?)),
             "--region" => args.region = Some(RegionSpec::parse(&value()?)?),
             "--retest-limit" => args.retest_limit = true,
-            "--alerts" => {
-                args.alerts = Some(match value()?.as_str() {
-                    "buy" => Side::Buy,
-                    "sell" => Side::Sell,
-                    other => {
-                        return Err(BacktestError::usage(format!(
-                            "--alerts `{other}` is not buy or sell"
-                        )));
-                    }
-                });
-            }
-            "--plot" => {
-                let text = value()?;
-                args.plot = text
-                    .parse()
-                    .map_err(|_| format!("--plot `{text}` is not a column index"))?;
-            }
             "--quantity" => args.quantity = positive_decimal("--quantity", &value()?)?,
             "--stop" => args.protection.stop_points = Some(positive_decimal("--stop", &value()?)?),
             "--target" => {
@@ -378,11 +340,7 @@ fn parse_args() -> Result<Args, BacktestError> {
     if args.dir.is_none() {
         args.dir = std::env::var_os(REPLAY_DIR_ENV).map(PathBuf::from);
     }
-    args.strategy = Some(resolve_strategy(
-        args.strategy,
-        args.script.is_some(),
-        args.region.is_some(),
-    )?);
+    args.strategy = Some(resolve_strategy(args.strategy, args.region.is_some())?);
 
     if args.strategy == Some(StrategyKind::EmaCross) && args.fast >= args.slow {
         return Err(BacktestError::usage(format!(
@@ -396,11 +354,6 @@ fn parse_args() -> Result<Args, BacktestError> {
             "--retest-limit belongs to the force-region strategy — pass --region <low:high:side>",
         ));
     }
-    if args.alerts.is_some() && args.strategy != Some(StrategyKind::Script) {
-        return Err(BacktestError::usage(
-            "--alerts belongs to the script strategy — pass --script <file.pine>",
-        ));
-    }
     if let (Some(from), Some(to)) = (args.from, args.to)
         && from > to
     {
@@ -411,48 +364,29 @@ fn parse_args() -> Result<Args, BacktestError> {
     Ok(args)
 }
 
-/// Settle `--strategy` against `--script`.
+/// Settle `--strategy` against `--region`.
 ///
-/// A bare `--script` means the script strategy, because naming a file and
-/// then not running it is never what was meant. Every other combination is
-/// either explicit or a contradiction, and a contradiction is refused rather
-/// than resolved by precedence — silently ignoring one of two flags a person
-/// typed on purpose is how a run measures something nobody asked for.
+/// A bare `--region` means the force-region strategy, because naming a
+/// region and then not running it is never what was meant. A contradiction
+/// is refused rather than resolved by precedence — silently ignoring one of
+/// two flags a person typed on purpose is how a run measures something
+/// nobody asked for.
 fn resolve_strategy(
     asked: Option<StrategyKind>,
-    has_script: bool,
     has_region: bool,
 ) -> Result<StrategyKind, BacktestError> {
-    match (asked, has_script, has_region) {
-        (None, false, false) => Ok(StrategyKind::EmaCross),
-        (None, true, false) => Ok(StrategyKind::Script),
-        (None, false, true) => Ok(StrategyKind::ForceRegion),
-        (None, true, true) => Err(BacktestError::usage(
-            "--script and --region name different strategies; drop one so the run \
-             measures the rule you meant",
-        )),
-        (Some(StrategyKind::Script), false, _) => Err(BacktestError::usage(
-            "--strategy script needs --script <file.pine> to read a signal from",
-        )),
-        (Some(StrategyKind::ForceRegion), _, false) => Err(BacktestError::usage(
+    match (asked, has_region) {
+        (None, false) => Ok(StrategyKind::EmaCross),
+        (None, true) => Ok(StrategyKind::ForceRegion),
+        (Some(StrategyKind::ForceRegion), false) => Err(BacktestError::usage(
             "--strategy force-region needs --region <low:high:side>: the region is the \
              human half of the setup and the harness never invents it",
         )),
-        (Some(StrategyKind::EmaCross), true, _) => Err(BacktestError::usage(
-            "--strategy ema-cross ignores --script; drop one of them so the run measures \
-             the rule you meant",
-        )),
-        (Some(StrategyKind::EmaCross), _, true) | (Some(StrategyKind::Script), _, true) => {
-            Err(BacktestError::usage(
-                "--region belongs to the force-region strategy; drop one of the flags so the \
+        (Some(StrategyKind::EmaCross), true) => Err(BacktestError::usage(
+            "--region belongs to the force-region strategy; drop one of the flags so the \
              run measures the rule you meant",
-            ))
-        }
-        (Some(StrategyKind::ForceRegion), true, true) => Err(BacktestError::usage(
-            "--strategy force-region ignores --script; drop one of them so the run \
-             measures the rule you meant",
         )),
-        (Some(kind), _, _) => Ok(kind),
+        (Some(kind), _) => Ok(kind),
     }
 }
 
@@ -676,7 +610,6 @@ fn build_strategy(args: &Args) -> Result<Box<dyn Strategy>, BacktestError> {
             args.protection,
             args.confirm_flow,
         ))),
-        StrategyKind::Script => build_script_strategy(args),
         StrategyKind::ForceRegion => {
             let region = args.region.ok_or_else(|| {
                 BacktestError::run("the force-region strategy needs --region <low:high:side>")
@@ -708,53 +641,6 @@ fn build_strategy(args: &Args) -> Result<Box<dyn Strategy>, BacktestError> {
                     bracket: None,
                 },
                 quantick_strategy::ForceParams::default_band(),
-            )))
-        }
-    }
-}
-
-fn build_script_strategy(args: &Args) -> Result<Box<dyn Strategy>, BacktestError> {
-    // `resolve_strategy` refuses `script` without a file, so this is
-    // unreachable through the CLI; the message covers a future caller.
-    let path = args
-        .script
-        .as_deref()
-        .ok_or_else(|| BacktestError::run("the script strategy needs --script <file.pine>"))?;
-    let source = std::fs::read_to_string(path)
-        .map_err(|e| BacktestError::run(format!("cannot read {}: {e}", path.display())))?;
-    let name = path.file_stem().map_or_else(
-        || path.display().to_string(),
-        |s| s.to_string_lossy().into(),
-    );
-    if let Some(side) = args.alerts {
-        let script =
-            quantick_strategy::script::Script::load(&name, &source).map_err(|refusal| {
-                BacktestError::run(format!(
-                    "{} cannot trade its alerts: {refusal}",
-                    path.display()
-                ))
-            })?;
-        let bracket = quantick_strategy::PriceBracket {
-            stop: args.protection.stop_points.unwrap_or_default(),
-            gain: args.protection.target_points.unwrap_or_default(),
-        };
-        let strategy = ScriptOrders::new(script, side, args.quantity, bracket);
-        return Ok(Box::new(strategy));
-    }
-    match PlotSignal::compile(&name, &source, args.plot, args.quantity, args.protection) {
-        Ok(strategy) => Ok(Box::new(strategy)),
-        Err(errors) => {
-            let file = path.display().to_string();
-            for error in &errors {
-                Event::new("BACKTEST_SCRIPT_INVALID")
-                    .text("file", &file)
-                    .text("code", error.code.as_str())
-                    .text("detail", &error.render(&file, &source))
-                    .emit();
-            }
-            Err(BacktestError::run(format!(
-                "{file} did not compile ({} error(s) reported above)",
-                errors.len()
             )))
         }
     }
@@ -866,7 +752,7 @@ fn write_trades(
         .map_err(|e| BacktestError::run(format!("cannot write {}: {e}", path.display())))?;
     Event::new("BACKTEST_TRADES_WRITTEN")
         .text("file", &path.display().to_string())
-        .count("trades", run.trades.len() as u64)
+        .count("trades", run.report.trades)
         .emit();
     Ok(())
 }

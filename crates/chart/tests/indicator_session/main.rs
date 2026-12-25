@@ -1,6 +1,6 @@
 //! The indicator session's public command/effect contract, driven from outside
-//! the crate as `app`'s worker drives it.
-mod alert_fired;
-mod poc_builtin;
+//! the crate as `ui-egui`'s worker drives it.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 mod public_session;
 mod unloaded_script;

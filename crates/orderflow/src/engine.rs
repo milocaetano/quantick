@@ -1,8 +1,8 @@
 //! Thread-free order-book state machine behind the heatmap.
 //!
 //! Owns the authoritative [`LiquidityHistory`], synchronization status,
-//! diagnostic counters and the projection cache; it has no egui, no channels and no
-//! clock besides cache aging. At runtime `orderflow_worker` owns one instance on a
+//! diagnostic counters and the projection caches; it has no egui, no channels and no
+//! clock: the caller says when the settled half may take new history. At runtime `orderflow_worker` owns one instance on a
 //! dedicated thread and the UI only reads published snapshots.
 
 use std::sync::Arc;
@@ -11,30 +11,26 @@ use rust_decimal::Decimal;
 
 use crate::{HeatmapConfig, LiquidityHistory};
 
-#[path = "engine_auto_base.rs"]
 mod auto_base;
-#[path = "engine_frame.rs"]
 mod frame;
-#[path = "engine_ingest.rs"]
 mod ingest;
-#[path = "engine_live_tape.rs"]
 mod live_tape;
-#[path = "engine_past_tape.rs"]
 mod past_tape;
-#[path = "engine_pending.rs"]
 mod pending;
-#[path = "engine_project.rs"]
+mod price_rows;
+mod print_record;
 mod project;
-#[path = "engine_published.rs"]
 mod published;
-#[path = "engine_readout.rs"]
 mod readout;
-#[path = "engine_settings.rs"]
 mod settings;
+mod sides;
+mod stats;
+use stats::ProjectionStats;
 
 use frame::typical_bar_ms;
-pub use frame::{ProjectionLayout, ProjectionRequest, VisibleOrderflow};
-use project::ProjectionCache;
+pub use frame::{ProjectionLayout, ProjectionRequest, SideRequests, VisibleOrderflow};
+pub use project::SettledAge;
+use project::SettledCache;
 pub use published::{BookLadder, BookPublished, CaptureStatus, OrderflowHealth};
 // The sibling test modules glob-import `super::*`; keep the names they used
 // before this module was split.
@@ -74,26 +70,18 @@ pub struct BookEngine {
     depth_updates: u64,
     depth_updates_since_summary: u64,
     config_revision: u64,
-    last_projection_cells: usize,
-    last_projection_aggressions: usize,
-    last_projection_liquidity_events: usize,
-    last_dropped_cells: usize,
-    last_folded_aggressions: usize,
-    last_floored_quantity: Decimal,
-    last_dropped_liquidity_events: usize,
-    last_effective_grouping: Decimal,
-    last_effective_grouping_multiple: u32,
-    last_projection_ms: f32,
-    /// Cost of the half rebuilt on every request, which is the one that has to
-    /// stay inside a frame's budget.
-    last_live_ms: f32,
+    stats: ProjectionStats,
     projection_builds: u64,
     projection_cache_hits: u64,
     /// Advances when retained book/trade history can change the settled half.
-    /// Unlike cache invalidation, a revision change respects the cadence so a
-    /// burst is still coalesced into one rebuild.
+    /// Unlike cache invalidation, a revision change rebuilds only when the
+    /// caller asks for fresh history, so a burst is coalesced into one rebuild.
     settled_revision: u64,
-    projection_cache: Option<ProjectionCache>,
+    settled_cache: SettledCache,
+    /// The most closed runs one build reads ([`crate::projection::PIECE_RUNS`]).
+    piece_runs: usize,
+    /// Why each projection was rebuilt, counted by cause.
+    rebuilds: crate::rebuild_cause::RebuildRecord,
     /// Last successfully built frame. Survives soft cache invalidation so the
     /// UI never flashes to an empty heatmap between rebuilds; cleared by hard
     /// resets (symbol change, grouping reset, capture off).
@@ -101,6 +89,9 @@ pub struct BookEngine {
     /// What the view last asked beside its frame: the price window published
     /// ladders clip to, and where the native tape is held.
     view: past_tape::ViewAsk,
+    /// The trail's own rows, cache and last frame, once the two sides asked
+    /// for different ranges; `None` while the fields above answer both.
+    trail: Option<Box<sides::TrailState>>,
 }
 
 impl BookEngine {
@@ -109,7 +100,7 @@ impl BookEngine {
         let config = HeatmapConfig::default();
         Self {
             symbol: symbol.into(),
-            history: LiquidityHistory::new(config.clone()),
+            history: LiquidityHistory::new(price_rows::history_config(&config)),
             config,
             auto_base: true,
             venue_price_step: None,
@@ -122,23 +113,16 @@ impl BookEngine {
             depth_updates: 0,
             depth_updates_since_summary: 0,
             config_revision: 0,
-            last_projection_cells: 0,
-            last_projection_aggressions: 0,
-            last_projection_liquidity_events: 0,
-            last_dropped_cells: 0,
-            last_folded_aggressions: 0,
-            last_floored_quantity: Decimal::ZERO,
-            last_dropped_liquidity_events: 0,
-            last_effective_grouping: HeatmapConfig::default().price_grouping,
-            last_effective_grouping_multiple: 1,
-            last_projection_ms: 0.0,
-            last_live_ms: 0.0,
+            stats: ProjectionStats::default(),
             projection_builds: 0,
             projection_cache_hits: 0,
             settled_revision: 0,
-            projection_cache: None,
+            settled_cache: SettledCache::default(),
+            piece_runs: crate::projection::PIECE_RUNS,
+            rebuilds: crate::rebuild_cause::RebuildRecord::default(),
             last_frame: None,
             view: past_tape::ViewAsk::default(),
+            trail: None,
         }
     }
 
@@ -175,7 +159,10 @@ impl BookEngine {
         self.auto_base = true;
         self.venue_price_step = None;
         self.reference_price = None;
-        self.history = LiquidityHistory::new(self.config.clone());
+        // The new history starts past the old one's epoch: no cache built
+        // on the old symbol's book can match it.
+        self.history = LiquidityHistory::new(price_rows::history_config(&self.config))
+            .succeeding(self.history.epoch());
         self.status = CaptureStatus::Disabled;
         self.generation_floor = 0;
         self.latest_generation = None;
@@ -183,22 +170,15 @@ impl BookEngine {
         self.latest_arrival_latency_ms = None;
         self.depth_updates = 0;
         self.depth_updates_since_summary = 0;
-        self.last_projection_cells = 0;
-        self.last_projection_aggressions = 0;
-        self.last_projection_liquidity_events = 0;
-        self.last_dropped_cells = 0;
-        self.last_folded_aggressions = 0;
-        self.last_floored_quantity = Decimal::ZERO;
-        self.last_dropped_liquidity_events = 0;
-        self.last_effective_grouping = self.config.price_grouping;
-        self.last_effective_grouping_multiple = 1;
-        self.last_projection_ms = 0.0;
-        self.last_live_ms = 0.0;
+        self.stats = ProjectionStats::new(self.config.price_grouping);
         self.projection_builds = 0;
         self.projection_cache_hits = 0;
         self.settled_revision = 0;
-        self.projection_cache = None;
-        self.last_frame = None;
+        self.settled_cache = SettledCache::default();
+        self.release_held();
+        self.view.lane_fold = Default::default();
+        self.rebuilds = crate::rebuild_cause::RebuildRecord::default();
+        self.drop_frames();
         self.view.price_window = None;
     }
 
@@ -222,7 +202,7 @@ impl BookEngine {
     }
 
     /// Mark retained history newer without throwing away the last good frame, which
-    /// the cache may serve until the cadence elapses.
+    /// the cache may serve until the caller asks for fresh history.
     fn mark_settled_dirty(&mut self) {
         self.settled_revision = self.settled_revision.saturating_add(1);
     }
@@ -259,3 +239,15 @@ mod tape_seal_tests;
 #[cfg(test)]
 #[path = "engine_book_carry_tests.rs"]
 mod book_carry_tests;
+
+#[cfg(test)]
+#[path = "engine_live_perf_tests.rs"]
+mod live_perf_tests;
+
+#[cfg(test)]
+#[path = "engine_rebuild_cause_tests.rs"]
+mod rebuild_cause_tests;
+
+#[cfg(test)]
+#[path = "engine_shadow_tests.rs"]
+mod shadow_tests;

@@ -173,8 +173,11 @@ impl SharedSettings {
             } => {
                 state.risk_per_trade_basis = Some(risk.basis.token().to_owned());
                 state.risk_per_trade_amount = Some(risk.amount.normalize().to_string());
+                state.risk_per_trade_currency =
+                    (risk.amount_currency.as_ref()).map(|code| code.code().to_owned());
                 state.risk_per_trade_percent = Some(risk.percent.normalize().to_string());
-                state.risk_per_trade_lock = Some(risk.lock);
+                // Retired: read once into the trading lock's mode at boot.
+                state.risk_per_trade_lock = None;
                 state.paper_capital = records_from_capital(capital);
                 state.instrument_money = records_from_book(book);
                 state.pnl_primary = pnl.chosen.map(|primary| primary.token().to_owned());
@@ -259,7 +262,6 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 state.risk_per_trade_amount.as_deref(),
                 state.risk_per_trade_currency.as_deref(),
                 state.risk_per_trade_percent.as_deref(),
-                state.risk_per_trade_lock,
             ));
             account.set_capital(capital_from_records(&state.paper_capital));
         }

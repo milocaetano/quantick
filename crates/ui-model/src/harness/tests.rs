@@ -213,3 +213,31 @@ fn the_scripted_click_lands_inside_the_segment_it_names() {
         );
     }
 }
+
+/// The axis and time hooks land on the centre of the strip the draw
+/// published, and on nothing before it published one.
+#[test]
+fn the_axis_and_time_hooks_land_on_their_published_strips() {
+    let (axis, time) = (ContextMenuPane::Axis, ContextMenuPane::Time);
+    let none = MenuTargets::default();
+    for pane in [axis, time] {
+        assert_eq!(
+            context_menu_point(pane, none),
+            None,
+            "{pane:?}: no draw yet"
+        );
+    }
+    let strip = |left: f32, top: f32| PixelRect {
+        left,
+        right: left + 60.0,
+        top,
+        bottom: top + 20.0,
+    };
+    let drawn = MenuTargets {
+        price_gutter: Some(strip(1000.0, 0.0)),
+        time_strip: Some(strip(0.0, 400.0)),
+        ..none
+    };
+    assert_eq!(context_menu_point(axis, drawn), Some([1030.0, 10.0]));
+    assert_eq!(context_menu_point(time, drawn), Some([30.0, 410.0]));
+}

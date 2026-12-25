@@ -1,8 +1,8 @@
 //! Discovery: capability search, lookup and the describe index, with version resolution.
 
+use quantick_control::envelope::ResponseOutcome;
 use quantick_control::error::unregistered_capability;
 use quantick_control::id::InstanceId;
-use quantick_control::wire::ResponseOutcome;
 use serde_json::{Map, Value, json};
 
 use super::{

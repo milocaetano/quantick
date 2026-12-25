@@ -43,7 +43,7 @@ fn finish(state: &mut State) -> Option<PaletteIntent> {
         state,
         Intent::Finish {
             escape: false,
-            scrim_clicked: false,
+            scrim_pressed: false,
             dropdown_open: false,
         },
     )
@@ -113,7 +113,7 @@ fn ordered_keys_and_rows_keep_first_effect_while_all_inputs_update_state() {
 
 #[test]
 fn dismissal_cancels_submission_but_dropdown_dismissal_does_not_close() {
-    for (escape, scrim_clicked, dropdown_open, closed) in [
+    for (escape, scrim_pressed, dropdown_open, closed) in [
         (true, false, true, true),
         (false, true, false, true),
         (false, true, true, false),
@@ -127,7 +127,7 @@ fn dismissal_cancels_submission_but_dropdown_dismissal_does_not_close() {
             &mut state,
             Intent::Finish {
                 escape,
-                scrim_clicked,
+                scrim_pressed,
                 dropdown_open,
             },
         );

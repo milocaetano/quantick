@@ -19,7 +19,6 @@ use tracing::{debug, info, warn};
 use quantick_engine::Trade;
 
 use crate::backfill::FeedError;
-use crate::continuity::ContinuityTracker;
 use crate::wire;
 
 /// Binance's public single-stream WebSocket base URL.
@@ -65,7 +64,6 @@ pub fn decode_text(text: &str) -> Result<Trade, FeedError> {
 pub async fn run_agg_trade_stream(
     url: &str,
     tx: &Sender<Trade>,
-    tracker: &mut ContinuityTracker,
     connected: &watch::Sender<bool>,
     idle_timeout: Duration,
 ) -> Result<u64, FeedError> {
@@ -110,9 +108,6 @@ pub async fn run_agg_trade_stream(
         match msg {
             Message::Text(text) => match decode_text(text.as_str()) {
                 Ok(trade) => {
-                    // Detect (and log) any sequence anomaly, but still forward
-                    // the trade — labelling a hole, not patching it.
-                    let _ = tracker.observe(&trade);
                     forwarded += 1;
                     if tx.send(trade).await.is_err() {
                         debug!(target: "quantick::feed", forwarded, "consumer dropped; stopping stream");

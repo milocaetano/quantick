@@ -4,7 +4,7 @@ use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use eframe::egui;
 use quantick_alerts::{AlertBook, AlertError};
 use quantick_ui_model::UpdateSession;
-pub(crate) use quantick_ui_model::alerts::{Context, DrawingChoice, Request};
+pub(crate) use quantick_ui_model::alerts::{Context, Request};
 use quantick_ui_model::alerts::{Draft, Effects, Intent, Model, State, Subview};
 mod editor;
 mod manager;
@@ -45,10 +45,8 @@ impl super::View<Model> for View {
             let context = env.alert_context.cloned().map(Box::new);
             session.update(Intent::ConsumePending(context));
         }
-        // Consume Escape only after a nested combo has had an opportunity to close.
-        if !egui::Popup::is_any_open(&ctx)
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
+        let id = egui::Id::unique("alerts_surface");
+        if crate::popup::take_escape(&ctx, id) {
             session.update(Intent::Escape);
             return;
         }
@@ -60,7 +58,7 @@ impl super::View<Model> for View {
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
-        let mode = crate::hooks::captured::var("QUANTICK_ALERTS")?;
+        let mode = quantick_feed::hooks::captured::var("QUANTICK_ALERTS")?;
         let subview = match mode.as_str() {
             "editor" => Some(Subview::Conditions),
             "editor-message" => Some(Subview::Message),
@@ -193,7 +191,7 @@ pub(crate) fn new_surface() -> AlertSurface {
 fn ready_fixture<'a>(state: &State, env: &SurfaceEnv<'a>) -> Option<&'a Context> {
     state.pending_fixture()?;
     let context = env.alert_context?;
-    let replay_requested = crate::hooks::captured::var("QUANTICK_REPLAY_AUTOSTART")
+    let replay_requested = quantick_feed::hooks::captured::var("QUANTICK_REPLAY_AUTOSTART")
         .is_some_and(|mode| mode == "1" || mode == "paused");
     let replay_ready = context.price.is_some()
         && matches!(
@@ -219,4 +217,4 @@ fn show_storage_error(ui: &mut egui::Ui, problem: &AlertError) {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_ALERTS"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_ALERTS"];

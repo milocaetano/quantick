@@ -16,7 +16,6 @@ quantick-operability = { path = "../operability" }
 quantick-orderflow = { path = "../orderflow" }
 # The named scalar P&L mode the P&L display catalog publishes as it is.
 quantick-paper = { path = "../paper" }
-quantick-pine = { path = "../pine" }
 quantick-stores = { path = "../stores" }
 # The closed trades a session report row is projected from.
 quantick-trading = { path = "../trading" }
@@ -27,6 +26,12 @@ rust_decimal = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The indicator refusal a script or native indicator call answers with.
+thiserror = { workspace = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Property tests over every public wire type, sampled from its own schema.
+proptest = { workspace = true }

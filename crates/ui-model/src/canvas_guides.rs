@@ -53,7 +53,9 @@ pub fn guides(
                 ) => GuideMark::Split(edge),
                 DropTarget::Dock(DockTarget::Swap(_)) => GuideMark::Swap,
                 DropTarget::Park(_) => GuideMark::Park,
-                DropTarget::Float => unreachable!("floating has no drop zone"),
+                DropTarget::Float => {
+                    quantick_control_wire::held::broken("floating has no drop zone")
+                }
             };
             let badge = CanvasRect::new(
                 0.0,

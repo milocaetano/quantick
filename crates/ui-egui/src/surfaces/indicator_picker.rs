@@ -3,7 +3,7 @@ use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use crate::theme;
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_stores::indicator_picker::{Category, Choice};
+use quantick_stores::indicator_picker::{Category, Choice, Entry};
 use quantick_ui_model::UpdateSession;
 use quantick_ui_model::indicator_picker::{
     ActiveAction, ActiveEntry, Effect, Intent, Model, State, Status,
@@ -14,36 +14,14 @@ pub(crate) type IndicatorPickerSurface = super::Adapter<Model, View>;
 
 #[derive(Default)]
 pub(crate) struct View {
-    keyboard: Option<(Vec<egui::Event>, std::collections::HashSet<egui::Key>)>,
-}
-fn keyboard_event(event: &egui::Event) -> bool {
-    matches!(
-        event,
-        egui::Event::Key { .. }
-            | egui::Event::Text(_)
-            | egui::Event::Paste(_)
-            | egui::Event::Copy
-            | egui::Event::Cut
-            | egui::Event::Ime(_)
-    )
+    keyboard: Option<crate::widgets::HeldKeys>,
 }
 
 impl super::View<Model> for View {
     /// Hold keyboard input away from the chrome until the modal paints it.
     fn capture_keyboard(&mut self, state: &State, ctx: &egui::Context) {
         if state.picker.target.is_some() {
-            self.keyboard = Some(ctx.input_mut(|input| {
-                let mut keyboard = Vec::new();
-                input.events.retain(|event| {
-                    if keyboard_event(event) {
-                        keyboard.push(event.clone());
-                        false
-                    } else {
-                        true
-                    }
-                });
-                (keyboard, std::mem::take(&mut input.keys_down))
-            }));
+            self.keyboard = Some(crate::widgets::hold_keys(ctx));
         }
     }
 
@@ -52,7 +30,9 @@ impl super::View<Model> for View {
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
-        if crate::hooks::captured::var("QUANTICK_INDICATOR_PICKER").is_some_and(|v| v == "1") {
+        if quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PICKER")
+            .is_some_and(|v| v == "1")
+        {
             Some(Intent::Open((env.active_tab, env.picker_pane_id)))
         } else {
             None
@@ -69,14 +49,17 @@ impl super::View<Model> for View {
         if session.state().picker.target.is_none() {
             return;
         }
-        if let Some((events, keys)) = self.keyboard.take() {
-            ctx.input_mut(|input| {
-                input.events.extend(events);
-                input.keys_down = keys;
-            });
+        if let Some(held) = self.keyboard.take() {
+            crate::widgets::release_keys(ctx, held);
         }
-        let escape =
-            ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let id = egui::Id::unique(self.id());
+        let layer = egui::LayerId::new(egui::Order::Foreground, id);
+        let escape = crate::popup::take_escape(ctx, id);
+        let mut moved = false;
+        for intent in keyboard_intents(ctx) {
+            moved |= matches!(intent, Intent::MoveSelection(_));
+            session.update(intent);
+        }
         let mut intents = Vec::new();
         let mut open = true;
         let available = ctx.content_rect().size();
@@ -97,7 +80,7 @@ impl super::View<Model> for View {
             })
             .inner;
         egui::Window::new("Indicators")
-            .id(egui::Id::unique(self.id()))
+            .id(id)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .resizable(false)
@@ -161,34 +144,10 @@ impl super::View<Model> for View {
                                 if session.state().picker.category == Category::Active {
                                     draw_active(ui, &session.state().active, &mut intents);
                                 } else {
-                                    for entry in &session.state().entries {
-                                        if let Choice::Script(index) = &entry.choice {
-                                            ui.horizontal(|ui| {
-                                                ui.label(&entry.name);
-                                                if ui.small_button("View source").clicked() {
-                                                    intents.push(Intent::ViewSource(*index));
-                                                }
-                                                if ui.small_button("Add to chart").clicked() {
-                                                    intents.push(Intent::SelectEntry(
-                                                        entry.choice.clone(),
-                                                    ));
-                                                }
-                                            });
-                                            continue;
-                                        }
-                                        if ui
-                                            .allocate_ui_with_layout(
-                                                egui::vec2(ui.available_width(), 32.0),
-                                                egui::Layout::left_to_right(egui::Align::Center)
-                                                    .with_main_align(egui::Align::Min)
-                                                    .with_main_justify(true),
-                                                |ui| ui.selectable_label(false, &entry.name),
-                                            )
-                                            .inner
-                                            .clicked()
-                                        {
-                                            intents.push(Intent::SelectEntry(entry.choice.clone()));
-                                        }
+                                    let state = session.state();
+                                    for (row, entry) in state.entries.iter().enumerate() {
+                                        let selected = row == state.selected;
+                                        intents.extend(draw_entry(ui, entry, selected, moved));
                                     }
                                 }
                             });
@@ -197,22 +156,69 @@ impl super::View<Model> for View {
             });
         // A press raises the layer under it, and the scrim shares this layer
         // order: left alone, it would cover the window and take every click.
-        ctx.move_to_top(egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::unique(self.id()),
-        ));
-        if !open || escape || scrim.clicked() {
+        ctx.move_to_top(layer);
+        if !open || escape || crate::popup::scrim_pressed(ctx, scrim.layer_id) {
             intents.push(Intent::Close);
         }
         // The chart paints after surfaces; it must never see this modal's keys.
-        ctx.input_mut(|input| {
-            input.events.retain(|event| !keyboard_event(event));
-            input.keys_down.clear();
-        });
+        drop(crate::widgets::hold_keys(ctx));
         for intent in intents {
             session.update(intent);
         }
     }
+}
+
+/// Enter adds the selected row, Ctrl+Enter opens its source, the arrows move
+/// the selection; the search field keeps every other key.
+fn keyboard_intents(ctx: &egui::Context) -> Vec<Intent> {
+    ctx.input_mut(|input| {
+        let mut intents = Vec::new();
+        for (key, step) in [(egui::Key::ArrowUp, -1), (egui::Key::ArrowDown, 1)] {
+            let presses = input.count_and_consume_key(egui::Modifiers::NONE, key);
+            intents.extend((0..presses).map(|_| Intent::MoveSelection(step)));
+        }
+        if input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter) {
+            intents.push(Intent::EditSelected);
+        } else if input.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+            intents.push(Intent::AddSelected);
+        }
+        intents
+    })
+}
+
+/// One library row: a click adds it; a script row also shows a code icon,
+/// on hover or selection, that only opens its source.
+fn draw_entry(ui: &mut egui::Ui, entry: &Entry, selected: bool, scroll: bool) -> Option<Intent> {
+    let (rect, row) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
+    let hovered = ui.rect_contains_pointer(rect);
+    let visuals = ui.style().interact_selectable(&row, selected);
+    if selected || hovered {
+        ui.painter()
+            .rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+    }
+    ui.painter().text(
+        rect.left_center() + egui::vec2(8.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        &entry.name,
+        egui::TextStyle::Button.resolve(ui.style()),
+        visuals.text_color(),
+    );
+    if selected && scroll {
+        row.scroll_to_me(None);
+    }
+    if let Choice::Script(index) = entry.choice
+        && (selected || hovered)
+    {
+        let code = egui::Button::new(icons::BRACKETS_CURLY).frame_when_inactive(false);
+        let code = ui.put(rect.with_min_x(rect.max.x - 40.0).shrink(2.0), code);
+        code.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Open source"));
+        if code.on_hover_text("Source code").clicked() {
+            return Some(Intent::ViewSource(index));
+        }
+    }
+    row.clicked()
+        .then(|| Intent::SelectEntry(entry.choice.clone()))
 }
 
 fn draw_active(ui: &mut egui::Ui, entries: &[ActiveEntry], intents: &mut Vec<Intent>) {
@@ -249,40 +255,13 @@ fn draw_active(ui: &mut egui::Ui, entries: &[ActiveEntry], intents: &mut Vec<Int
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_INDICATOR_PICKER"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_INDICATOR_PICKER"];
 
 pub(crate) fn effects(effects: Vec<Effect>) -> SurfaceResponse {
     SurfaceResponse::effect_if(
         !effects.is_empty(),
         super::HostEffect::IndicatorPicker(effects),
     )
-}
-
-/// The pre-draw refresh; rows only while open or a launch hook may open it in this draw.
-pub(crate) fn refresh(
-    registry: &mut super::Surfaces,
-    target: (u64, u64),
-    views: &[quantick_chart::indicator_views::IndicatorView],
-    scripts: &[quantick_stores::script_library::ScriptEntry],
-) {
-    let picker = &registry.indicator_picker.model_state.picker;
-    let open = registry.hooks_pending() || picker.target.is_some();
-    let views = if open { views } else { &[] };
-    let refresh = Intent::Refresh {
-        target,
-        scripts: scripts.to_vec(),
-        active: views
-            .iter()
-            .map(|view| ActiveEntry {
-                slot: view.slot.0,
-                label: view.label().to_owned(),
-                hidden: view.hidden,
-                errored: view.error.is_some(),
-                stale: view.stale.is_some(),
-            })
-            .collect(),
-    };
-    registry.update(super::HostIntent::IndicatorPicker(Box::new(refresh)));
 }
 
 #[cfg(test)]

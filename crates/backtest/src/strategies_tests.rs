@@ -117,22 +117,3 @@ fn protection_is_measured_from_the_mark_and_needs_one() {
 fn an_ema_cross_of_equal_lengths_is_refused_at_construction() {
     let _ = EmaCross::new(9, 9, Decimal::ONE, Protection::default(), false);
 }
-
-#[test]
-fn a_script_that_does_not_compile_reports_the_compiler_error() {
-    let outcome = PlotSignal::compile(
-        "broken",
-        "indicator(\"x\")\nplot(",
-        0,
-        Decimal::ONE,
-        Protection::default(),
-    );
-    // `PlotSignal` holds a compiled script and is deliberately not
-    // `Debug`, so the error side is matched rather than unwrapped.
-    let Err(errors) = outcome else {
-        panic!("an unclosed call is not valid Pine");
-    };
-    assert!(!errors.is_empty());
-    let rendered = errors[0].render("broken.pine", "indicator(\"x\")\nplot(");
-    assert!(rendered.contains("broken.pine:2"), "{rendered}");
-}

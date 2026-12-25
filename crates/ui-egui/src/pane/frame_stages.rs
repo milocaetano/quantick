@@ -20,14 +20,16 @@ use quantick_chart::flow_geometry::{FlowWindow, FlowWindowInputs};
 use quantick_chart::flow_scene::legend::legend_tick_regions;
 use quantick_chart::indicator_scene::{LaneWindow, PaneFrame, PlotX};
 use quantick_orderflow::engine::VisibleOrderflow;
+use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
 use quantick_orderflow::reserved_span_ms;
+use quantick_shell_runtime::metrics::StageClock;
 
 use crate::drawings::Drawings;
-use crate::indicators::IndicatorViews;
 use crate::orderflow_view::{LiveLane, OrderflowView, VisibleBarTimeline};
 use crate::style::CandleStyle;
 use crate::viewport::Viewport;
 use quantick_chart::footprint_scene::{LayerFrame, Sink};
+use quantick_chart::indicator_views::IndicatorViews;
 use quantick_stores::footprint_presentation::{CandleStyles, LadderSlots};
 
 use super::PaneChrome;
@@ -46,7 +48,7 @@ fn footprint_debug() -> bool {
     {
         static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *DEBUG.get_or_init(|| {
-            crate::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG")
+            quantick_feed::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG")
                 .is_some_and(|value| value == "1")
         })
     }
@@ -54,8 +56,23 @@ fn footprint_debug() -> bool {
     false
 }
 
+/// The FRVP fold budget the process was launched with, read once so a fold
+/// never touches the environment on a frame. `QUANTICK_FRVP_FOLD_BUDGET` is a
+/// capture hook (scenario harness or test only): at one bar a fold advances
+/// one bar per frame, holding the filling profile on screen for a capture.
+pub(super) fn fold_budget() -> usize {
+    static BUDGET: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        #[cfg(any(feature = "scenario-harness", test))]
+        let explicit = quantick_feed::hooks::captured::var("QUANTICK_FRVP_FOLD_BUDGET");
+        #[cfg(not(any(feature = "scenario-harness", test)))]
+        let explicit: Option<String> = None;
+        quantick_drawings::frvp::fold_budget(explicit.as_deref())
+    })
+}
+
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG", "QUANTICK_FRVP_FOLD_BUDGET"];
 
 /// The tape's share of one frame: the geometry every flow pass reads and the
 /// projection this frame got back from the book worker.
@@ -131,19 +148,16 @@ impl<'a> FlowFrame<'a> {
             prefix_len: self.prefix_len,
             start: frame.start,
             end: frame.end,
-            closed_start: frame.closed_start,
+            closed_total: frame.closed_total,
             chart: flow_rect(self.rect),
             history: flow_rect(self.history),
             lane_width_px: self.lane_width,
         });
-        let timeline = VisibleBarTimeline::new(
-            state.timeline_revision(),
-            window.first_state_slot,
-            frame.visible_state,
-            frame.partial_visible,
-        );
+        let series = (frame.prefix, frame.closed, frame.partial);
+        let timeline = VisibleBarTimeline::of_window(state.timeline_revision(), &window, series);
         self.tick_chart = state.tick_membership().is_some();
         self.projection = orderflow.and_then(|orderflow| {
+            let mut clock = StageClock::start();
             orderflow.project_flow_executions(
                 state,
                 window.slots.clone(),
@@ -151,25 +165,31 @@ impl<'a> FlowFrame<'a> {
                 self.price_range,
                 window.clip,
             );
-            if orderflow.flow_execution_progress().pending {
+            clock.ended(FrameStage::FlowExecutions, None);
+            let held_input = |i: &egui::InputState| i.pointer.any_down();
+            orderflow.note_tape_gesture(self.painter.ctx().input(held_input));
+            if orderflow.flow_execution_progress().pending || orderflow.tape_moving() {
                 self.painter
                     .ctx()
                     .request_repaint_after(FLOW_PENDING_REPAINT);
             }
-            orderflow.trail_strip_px = window.trail_strip_px;
+            orderflow.set_slice_marks(window.trail_strip_px, self.prefix_len);
             orderflow.set_projection_demand(demand);
             let window_ms = orderflow.live_lane_window_ms(frame.closed);
             // The tape's automatic window comes from the newest bars of the
             // series, never from the slice on screen: panning the candles is
             // not a statement about how much market time the tape shows.
-            orderflow.project_visible(
+            let projected = orderflow.project_visible(
                 timeline,
                 window.lane,
                 window.on_newest_bar,
                 Some(reserved_span_ms(frame.closed)),
                 frame.scale.range(),
                 Some(window.pane_geometry(frame.closed, frame.partial, window_ms)),
-            )
+                &mut clock,
+            );
+            orderflow.record_stages(clock.laps());
+            projected
         });
     }
 
@@ -244,10 +264,10 @@ impl<'a> FlowFrame<'a> {
                 self.painter,
                 self.history,
                 frame,
-                geometry.with_display_scale(owner.cached_config().bubbles.display_scale.candle),
+                geometry.with_display_scale(owner.flow_config().bubbles.display_scale.candle),
                 self.background,
                 backing,
-                owner.cached_config().tick_look(),
+                owner.flow_config().tick_look(),
             );
             drawing.paint(self.painter, false);
             owner.note_flow_paint(frame, drawing.viewport_frame.as_ref());
@@ -298,7 +318,7 @@ impl<'a> FlowFrame<'a> {
         let tick_regions = owner.and_then(|owner| {
             legend_tick_regions(
                 owner.flow_execution_replaces_history(),
-                owner.cached_config().volume_dots.tick_bubbles.is_some(),
+                owner.flow_config().volume_dots.tick_bubbles.is_some(),
                 self.regional.as_ref().map(|(_, drawing)| &drawing.plan),
             )
         });
@@ -348,7 +368,7 @@ impl<'a> FlowFrame<'a> {
 }
 
 /// Bring the drawings' cached folds up to date before anything paints over
-/// the depth map: the range profiles (`crate::frvp`) and the anchored VWAPs
+/// the depth map: the range profiles (`quantick_drawings::frvp`) and the anchored VWAPs
 /// (`quantick_drawings::avwap`), both from the same series.
 ///
 /// Key-guarded inside: the common frame compares one small key per object
@@ -358,10 +378,10 @@ impl<'a> FlowFrame<'a> {
 /// object exists.
 pub(super) fn refresh_drawing_folds(
     drawings: &mut Drawings,
-    inputs: &crate::frvp::RefreshInputs<'_>,
+    inputs: &quantick_drawings::frvp::RefreshInputs<'_>,
     ctx: &egui::Context,
 ) {
-    if crate::frvp::refresh(drawings, inputs) {
+    if quantick_drawings::frvp::refresh(drawings, inputs) {
         // A range too long for one pass: paint what is folded and come
         // straight back for the next slice. Without this the fill would
         // stall wherever the tape happened to stop waking the window.
@@ -465,6 +485,7 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
         let history = frame.history_rect;
         let layer = LayerFrame {
             chart_rect: flow_rect(history),
+            legend_inset: crate::layout_strip::label_width(frame.painter, chrome),
             scale: &frame.scale,
             footprints: state.bar_footprints(),
             first_state_slot: frame.prefix.len(),

@@ -24,6 +24,7 @@ kind counts what the venue counts.
 | Feed | `trades` kind | REC | Count |
 | --- | --- | --- | --- |
 | MetaTrader 5 — B3 (`WIN`, `WDO`) | yes | yes, beside the symbol | the session counter, which the terminal refreshes about every 31 s (measured over a whole session: 592 readings, median interval 31.2 s, 1 500 to 10 000 deals apart); the bridge reads it every poll and stamps every live tick (`deals` in `bridge/mt5/PROTOCOL.md`), so a new reading reaches the chart within one poll of the terminal publishing it |
+| Cedro plugin — B3 | yes | yes | the plugin folds the fills of one aggression into one print and stamps its `deal_count`; the host sums them into a reading per tape second, counted from the first print it saw, so bars fall on multiples since the feed connected, not the session's; a backfill batch gives one reading, so its prints go uncounted. A Cedro `tick:N` now counts aggressions, as on MetaTrader |
 | MetaTrader 5 — a quoted CFD (`XAUUSD`, `US500`) | not offered | none | the broker prints no deals; the hello says `deal_counter: false` |
 | Binance, Hyperliquid | not offered | none | out of scope for now. Binance's aggTrades carry the first and last deal id of every print, so the count would need no recording there — a later mission |
 | Replay | not offered | none | later: read the `.deals` file beside an exported tape |
@@ -80,7 +81,7 @@ selector can name — and the config loader refuses `trades:N` and
 
 Recording belongs to the **asset**, never to the pane. It writes each reading
 to `Documents/Quantick/deals/<SYMBOL>/<YYYY-MM-DD>.deals` (text, delta
-encoded; see `crates/ui-egui/src/deal_recording.rs`). The directory is
+encoded; see `crates/replay/src/recorder.rs`). The directory is
 `QUANTICK_DEALS_DIR`, then `[deals] dir` in the config, then that default.
 
 - **REC** beside the symbol starts and stops it. Red while recording, amber

@@ -1,11 +1,10 @@
 //! Paint the strategy form and emit field intents; bank IO stays host-owned.
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
-use crate::{
-    audio::{AlertSound, SoundCategory},
-    theme,
-};
+use crate::theme;
 use eframe::egui;
+use quantick_stores::strategy_bank::{STRATEGIES_FILE, StrategyBank};
 use quantick_strategy::presets::{self, Kind, PRESET_FIELDS, PresetField};
+use quantick_strategy::sound::{AlertSound, SoundCategory};
 use quantick_ui_model::{
     UpdateSession,
     strategy_popup::{Effects, Field, Intent, Model},
@@ -16,15 +15,13 @@ pub(crate) type StrategyPopupSurface = super::Adapter<Model, View>;
 const ARM_DIALOG_BODY_SCREEN_FRACTION: f32 = 0.45;
 const ARM_DIALOG_MIN_BODY_PT: f32 = 200.0;
 pub(crate) struct View {
-    pub bank: presets::StrategyBank,
+    pub bank: StrategyBank,
     initialized: bool,
 }
 impl Default for View {
     fn default() -> Self {
         Self {
-            bank: presets::StrategyBank::load_from(crate::store_home::path(
-                presets::STRATEGIES_FILE,
-            )),
+            bank: StrategyBank::load_from(crate::store_home::path(STRATEGIES_FILE)),
             initialized: false,
         }
     }
@@ -159,6 +156,13 @@ fn preset_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
     });
 }
 fn bank_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
+    let asking = egui::Id::unique("strategy_preset_delete");
+    // Above the row: beside or under it the question runs out of sight.
+    if let Some(chosen) = popup(session).preset_choice.clone()
+        && crate::widgets::asked_delete(ui, asking, &chosen)
+    {
+        session.update(Intent::DeletePreset);
+    }
     ui.horizontal(|ui| {
         let mut name = popup(session).save_name.clone();
         if ui
@@ -178,13 +182,13 @@ fn bank_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
         {
             session.update(Intent::SavePreset);
         }
-        if popup(session).preset_choice.is_some()
+        if let Some(chosen) = &popup(session).preset_choice
             && ui
                 .button("Delete preset")
                 .on_hover_text("remove it from the bank; the form keeps its values")
                 .clicked()
         {
-            session.update(Intent::DeletePreset);
+            crate::widgets::ask_delete(ui, asking, chosen);
         }
     });
 }

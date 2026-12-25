@@ -1,9 +1,5 @@
 use super::*;
-use std::str::FromStr as _;
-
-fn dec(text: &str) -> Decimal {
-    Decimal::from_str(text).unwrap()
-}
+use crate::test_support::dec;
 
 /// Fold a whole tape of prices in one call.
 fn grid_of(prices: &[&str]) -> PriceGrid {

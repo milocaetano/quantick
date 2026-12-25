@@ -130,6 +130,15 @@ fn retained_parameters_and_deferred_rebuild_belong_to_the_headless_owner() {
     );
 }
 
+/// `bars → time` from a tick chart opens on one minute, never one second.
+#[test]
+fn selecting_time_opens_on_the_default_minute() {
+    let mut selection = BarSelection::new(BarSpec::Tick(1));
+    let effect = selection.update(SelectionCommand::Select("time"), BarInputAvailability::ALL);
+    assert_eq!(effect.unwrap(), SelectionEffect::Changed);
+    assert_eq!(selection.spec(), BarSpec::Time(60_000));
+}
+
 #[test]
 fn unavailable_and_unknown_requests_leave_selection_unchanged() {
     let mut selection = BarSelection::default();

@@ -1,16 +1,7 @@
 use super::*;
 use crate::Side;
+use crate::test_support::trade;
 use std::str::FromStr as _;
-
-fn trade(agg_id: u64, ts: i64, price: &str, qty: &str, side: Side) -> Trade {
-    Trade {
-        agg_id,
-        timestamp_ms: ts,
-        price: Decimal::from_str(price).unwrap(),
-        quantity: Decimal::from_str(qty).unwrap(),
-        side,
-    }
-}
 
 #[test]
 #[should_panic(expected = "tick bar size N must be >= 1")]

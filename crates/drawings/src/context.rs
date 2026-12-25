@@ -60,3 +60,31 @@ impl DrawContext<'_> {
         crate::TextSpacing::at(self.px_per_bar, Some(self.scale))
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+impl<'a> DrawContext<'a> {
+    /// The context a tool test starts from: dark theme, price band, 20 px per
+    /// bar, default style, unselected, unmeasured text. Tests override fields
+    /// with `..DrawContext::base(..)`.
+    #[must_use]
+    pub fn base(
+        payload: &'a dyn DrawingPayload,
+        anchors: &'a [ChartPoint],
+        scale: &'a PriceScale,
+    ) -> Self {
+        Self {
+            appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
+            payload,
+            anchors,
+            scale,
+            px_per_bar: 20.0,
+            unit: ValueUnit::Price,
+            primary_band: true,
+            style: DrawingStyle::default(),
+            selected: false,
+            halo: false,
+            content_editing: false,
+            text: &crate::UNMEASURED,
+        }
+    }
+}

@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use quantick_control::{
+    envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
     id::RequestId,
-    wire::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
 };
 
 const DESCRIBE: &str = "control.describe";
@@ -33,9 +33,8 @@ impl RetryState {
 
     pub(super) fn begin(&mut self, request: &RequestEnvelope) -> Result<(), ControlError> {
         if self.pending.len() >= MAX_PENDING {
-            return Err(ControlError::new(
-                quantick_control::id::ErrorCode::new(codes::BACKPRESSURE)
-                    .expect("known error code"),
+            return Err(ControlError::known(
+                codes::BACKPRESSURE,
                 "read outstanding responses before sending more requests",
                 true,
             ));

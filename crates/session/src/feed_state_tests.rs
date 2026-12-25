@@ -114,9 +114,25 @@ fn a_told_reading_replaces_the_capabilities_latency_and_playhead() {
             ..Playback::default()
         }),
     };
+    assert_eq!(
+        live.latency_split(),
+        None,
+        "nothing told, nothing to report"
+    );
     live.tell(told);
     assert!(live.feed_capabilities.transport);
     assert_eq!(live.latency_split(), Some(split));
+    let unsplit = FeedReading {
+        latency: None,
+        ..told
+    };
+    live.tell(unsplit);
+    assert_eq!(
+        live.latency_split(),
+        None,
+        "told none, never a split of zeros"
+    );
+    live.tell(told);
     assert!(live.replay.is_none(), "a playhead opens no recording");
 
     let mut replaying = replaying();
@@ -671,4 +687,22 @@ fn a_feed_that_never_connects_stalls_and_a_forced_stall_wins() {
         at(&forced, true, 1).is_some(),
         "the hook overrides the judgement"
     );
+}
+
+/// Every feed session the state takes over advances the generation
+/// `feed.status` reports by exactly one: what lets a client that lost the
+/// answer to `feed.reconnect` or `feed.reload` see whether a new session
+/// was taken.
+#[test]
+fn the_feed_generation_advances_by_one_on_every_attach() {
+    let (mut link, _port) = link();
+    let opened = link.feed_generation();
+    for respawn in 1..=2 {
+        attach(&mut link, respawn * 1_000);
+        assert_eq!(
+            link.feed_generation(),
+            opened + respawn as u64,
+            "attach {respawn}"
+        );
+    }
 }

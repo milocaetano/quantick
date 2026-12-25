@@ -1,4 +1,4 @@
-//! A headless desk for tests: one fake tab's marks, the tool rail's and the
+//! A headless desk for tests: one pane's marks, the tool rail's and the
 //! drawing chrome's state, every toast, and an explicit `now`, driven through
 //! the production [`route::resolve`]. Behind `test-support`; the second
 //! [`DrawingHost`] after the application window's.
@@ -12,17 +12,15 @@ use crate::tool_rail;
 use quantick_alerts::delivery::AlertSink;
 use quantick_chart_interaction::pane::{ObjectAction, PaneSide};
 use quantick_control::error::ControlError;
-use quantick_control_handlers::test_support::{FakePane, FakeTab, FakeWindow};
 use quantick_drawings::presets::PresetStore;
 use quantick_drawings::{
     ChartPoint, DrawingBand, DrawingEffect, DrawingId, DrawingIntent, DrawingTool, NewDrawing,
     PresetContext,
 };
 use quantick_strategy::presets::StoredPreset;
-use serde_json::Value;
 use std::time::Instant;
 
-/// The one tab and pane a desk holds.
+/// The one tab a desk holds.
 const TAB: u64 = 1;
 
 struct Silent;
@@ -33,25 +31,24 @@ impl AlertSink for Silent {
 }
 
 pub struct Desk {
-    window: FakeWindow,
+    /// The one pane's marks.
+    drawings: Drawings,
+    toasts: Vec<String>,
     rail: tool_rail::State,
     chrome: drawing_chrome::State,
     presets: PresetStore,
-    calls: Vec<(String, Value)>,
     alerts: Silent,
     now: Instant,
 }
 
 impl Desk {
     pub fn new(now: Instant) -> Self {
-        let mut tab = FakeTab::new(TAB, "BTCUSDT");
-        tab.panes.push(FakePane::with_trades(2, 50, []));
         Self {
-            window: FakeWindow::new(vec![tab]),
+            drawings: Drawings::default(),
+            toasts: Vec::new(),
             rail: tool_rail::State::default(),
             chrome: drawing_chrome::State::default(),
             presets: PresetStore::load_from(std::path::PathBuf::new()),
-            calls: Vec::new(),
             alerts: Silent,
             now,
         }
@@ -63,7 +60,7 @@ impl Desk {
         };
         for (bar, price) in prices.iter().enumerate() {
             let at = ChartPoint::at_time(bar as f32, *price, None);
-            assert!(self.pane().drawings.place(tool, at), "mark {bar} places");
+            assert!(self.drawings.place(tool, at), "mark {bar} places");
         }
         self
     }
@@ -78,27 +75,16 @@ impl Desk {
         let ask = objects_ask(self.marks(), action);
         route::resolve(self, ask, self.now);
     }
-    /// One capability call as the trader's hand; recorded, and always granted.
-    pub fn call(&mut self, capability: &str, input: Value) -> Result<(), ControlError> {
-        self.control_action(capability, 1, input)
-    }
     pub fn marks(&self) -> &Drawings {
-        &self.window.tabs[0].panes[0].drawings
-    }
-    /// Every capability called, with its input.
-    pub fn calls(&self) -> &[(String, Value)] {
-        &self.calls
+        &self.drawings
     }
     pub fn toasts(&self) -> &[String] {
-        &self.window.toasts
-    }
-    fn pane(&mut self) -> &mut FakePane {
-        &mut self.window.tabs[0].panes[0]
+        &self.toasts
     }
 }
 
-/// The marks the router edits: the fake tab's one pane.
-pub struct Marks<'a>(&'a mut FakePane);
+/// The marks the router edits: the desk's one pane.
+pub struct Marks<'a>(&'a mut Drawings);
 
 impl DrawingHost for Desk {
     type Desk<'a> = Marks<'a>;
@@ -106,17 +92,15 @@ impl DrawingHost for Desk {
         Parts {
             state: &mut self.chrome,
             presets: &mut self.presets,
-            desk: Marks(&mut self.window.tabs[0].panes[0]),
+            desk: Marks(&mut self.drawings),
             alerts: &mut self.alerts,
         }
     }
-    fn control_action(
+    /// Every call is granted; the desk holds no registry.
+    fn invoke(
         &mut self,
-        capability: &str,
-        _version: u32,
-        input: Value,
+        _call: quantick_control_wire::command::Invoke,
     ) -> Result<(), ControlError> {
-        self.calls.push((capability.to_owned(), input));
         Ok(())
     }
     fn open_alert_target(&mut self, _selector: quantick_control_wire::alerts::DrawingSelector) {}
@@ -126,8 +110,7 @@ impl DrawingHost for Desk {
     }
     fn sync_inline(&mut self) {}
     fn settle(&mut self, effects: DrawingEffects) {
-        self.window
-            .toasts
+        self.toasts
             .extend(effects.notices.into_iter().map(|(text, ..)| text));
         if let Some(tool) = effects.arm {
             self.rail(tool_rail::Intent::Pick(tool_rail::Tool::Drawing(tool)));
@@ -137,32 +120,32 @@ impl DrawingHost for Desk {
 
 impl DrawingDesk for Marks<'_> {
     fn drawings(&self) -> &Drawings {
-        &self.0.drawings
+        self.0
     }
     fn drawings_mut(&mut self) -> &mut Drawings {
-        &mut self.0.drawings
+        self.0
     }
     fn target(&self) -> (u64, PaneSide) {
         (TAB, PaneSide::Flow)
     }
     fn update(&mut self, intent: DrawingIntent) -> Vec<DrawingEffect> {
-        quantick_drawings::update(&mut self.0.drawings, intent)
+        quantick_drawings::update(self.0, intent)
     }
     fn remove_strategy(&mut self, _id: DrawingId) {}
     fn presets_of(&self, _tab: u64, _side: PaneSide) -> PresetContext<()> {
-        PresetContext::of_pane(Some(&self.0.drawings), ())
+        PresetContext::of_pane(Some(self.0), ())
     }
     fn drawing_at(&self, _tab: u64, _side: PaneSide, index: usize) -> Option<&Drawing> {
-        self.0.drawings.items().get(index)
+        self.0.items().get(index)
     }
     fn record(&mut self, _tab: u64, _side: PaneSide, index: usize, before: Drawing) {
-        self.0.drawings.record_edit_of(index, before);
+        self.0.record_edit_of(index, before);
     }
-    fn remove_authored(&mut self) -> usize {
-        self.0.drawings.remove_authored()
+    fn remove_authored(&mut self) -> (usize, crate::toast::Panes) {
+        (self.0.remove_authored(), vec![self.target()])
     }
     fn delete_all_drawings(&mut self) -> usize {
-        self.0.drawings.delete_all()
+        self.0.delete_all()
     }
     fn center_on_drawing(&mut self, _index: usize) {}
     fn seed_draft(
@@ -174,7 +157,7 @@ impl DrawingDesk for Marks<'_> {
         points: &[ChartPoint],
         opening: NewDrawing,
     ) -> bool {
-        self.0.drawings.seed_draft(tool, band, points, opening)
+        self.0.seed_draft(tool, band, points, opening)
     }
     fn watching_strategies(&self, _source: DrawingId) -> Vec<(StoredPreset, String)> {
         Vec::new()

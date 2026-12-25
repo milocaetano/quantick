@@ -60,7 +60,7 @@ fn an_unreadable_rules_file_leaves_every_rule_off_and_says_so() {
     std::fs::write(&home.rules, BROKEN).expect("written");
 
     let hosted = home.open();
-    hosted.handle.tell(OPEN_MS, today());
+    hosted.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     let report = hosted.handle.report();
 
     assert_eq!(report.rules, LockRules::default(), "every rule off");
@@ -100,7 +100,7 @@ fn an_unreadable_rules_file_leaves_every_rule_off_and_says_so() {
 fn a_missing_rules_file_reads_as_no_rules_and_no_warning() {
     let home = Home::new("trading-lock-missing-state");
     let hosted = home.open();
-    hosted.handle.tell(OPEN_MS, today());
+    hosted.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     let report = hosted.handle.report();
     assert_eq!(report.rules, LockRules::default());
     assert_eq!(report.rules_file, LockRulesState::Read, "no banner");
@@ -117,7 +117,7 @@ fn a_good_load_and_every_save_keep_a_last_good_copy() {
     assert_eq!(hosted.handle.report().rules_file, LockRulesState::Read);
     assert_eq!(store::load_rules(&home.last_good()), profile(), "the load");
 
-    hosted.handle.tell(OPEN_MS, today());
+    hosted.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     let edited = loss_on(LossBasis::Gross, 900);
     hosted
         .handle
@@ -136,7 +136,7 @@ fn restore_brings_back_the_last_rules_and_keeps_the_broken_file_aside() {
     std::fs::write(&home.rules, BROKEN).expect("broken by hand");
 
     let hosted = home.open();
-    hosted.handle.tell(at(1), today());
+    hosted.handle.tell(at(1), today(), ClockTime::hm(9, 0));
     assert!(matches!(
         hosted.handle.report().rules_file,
         LockRulesState::Unreadable {
@@ -177,7 +177,7 @@ fn restore_on_a_day_with_activity_still_puts_the_rules_back_today() {
     std::fs::write(&home.rules, BROKEN).expect("broken by hand");
 
     let hosted = home.open();
-    hosted.handle.tell(OPEN_MS, today());
+    hosted.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     hosted
         .handle
         .record_close(Route::Sim, &closed(OPEN_MS, 3, -1300));
@@ -203,7 +203,7 @@ fn without_a_copy_restore_is_refused_and_a_save_still_keeps_the_broken_file() {
     std::fs::write(&home.rules, BROKEN).expect("written");
 
     let hosted = home.open();
-    hosted.handle.tell(at(2), today());
+    hosted.handle.tell(at(2), today(), ClockTime::hm(9, 0));
     assert_eq!(
         hosted.handle.restore_last_good(Actor::Trader),
         Err(PaperError::refused(
@@ -232,7 +232,7 @@ fn a_stricter_saved_day(name: &str) -> (Home, store::HostedLock) {
     let home = Home::new(name);
     write_rules(&home.rules, &loss_on(LossBasis::Net, 500));
     let first = home.open();
-    first.handle.tell(OPEN_MS, today());
+    first.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     first
         .handle
         .record_close(Route::Sim, &closed(OPEN_MS, 1, -100));
@@ -243,7 +243,7 @@ fn a_stricter_saved_day(name: &str) -> (Home, store::HostedLock) {
     std::fs::write(&home.rules, BROKEN).expect("broken by hand");
 
     let hosted = home.open();
-    hosted.handle.tell(at(1), today());
+    hosted.handle.tell(at(1), today(), ClockTime::hm(9, 0));
     let report = hosted.handle.report();
     assert_eq!(report.rules, loss_on(LossBasis::Net, 500), "the day stands");
     assert!(matches!(
@@ -298,7 +298,7 @@ fn a_broken_file_that_cannot_be_kept_aside_is_not_replaced_and_still_said() {
     let home = Home::new("trading-lock-not-kept");
     std::fs::create_dir(&home.rules).expect("a folder where the rules go");
     let hosted = home.open();
-    hosted.handle.tell(at(3), today());
+    hosted.handle.tell(at(3), today(), ClockTime::hm(9, 0));
     assert!(matches!(
         hosted.handle.rules_file(),
         LockRulesState::Unreadable { .. }
@@ -328,7 +328,7 @@ fn a_second_broken_file_at_the_same_time_never_overwrites_the_first() {
     for broken in [BROKEN, "[stop]\nenabled = 1\n"] {
         std::fs::write(&home.rules, broken).expect("broken by hand");
         let hosted = home.open();
-        hosted.handle.tell(at(4), today());
+        hosted.handle.tell(at(4), today(), ClockTime::hm(9, 0));
         hosted
             .handle
             .set_rules(LockRules::default())
@@ -348,7 +348,7 @@ fn rules_that_cannot_be_written_over_the_broken_file_leave_it_said() {
     let home = Home::new("trading-lock-not-written");
     std::fs::write(&home.rules, BROKEN).expect("broken by hand");
     let hosted = home.open();
-    hosted.handle.tell(at(5), today());
+    hosted.handle.tell(at(5), today(), ClockTime::hm(9, 0));
     // The file can be kept aside, but the durable write over it cannot
     // stage its temporary file: a folder holds that name.
     let mut staged = home.rules.clone().into_os_string();
@@ -381,7 +381,7 @@ fn restore_waits_for_tomorrow_while_a_position_is_open() {
     std::fs::write(&home.rules, BROKEN).expect("broken by hand");
 
     let hosted = home.open();
-    hosted.handle.tell(OPEN_MS, today());
+    hosted.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     hosted
         .handle
         .record_close(Route::Sim, &closed(OPEN_MS, 1, -100));
@@ -394,4 +394,41 @@ fn restore_waits_for_tomorrow_while_a_position_is_open() {
     let report = hosted.handle.report();
     assert_eq!(report.rules, LockRules::default(), "today unchanged");
     assert_eq!(report.next_rules, Some(loss_on(LossBasis::Net, 1200)));
+}
+
+/// A sidecar's retired risk-per-trade switch is read into the mode once,
+/// only while no rules file exists; a rules file wins whatever it says.
+#[test]
+fn the_retired_risk_lock_becomes_the_mode_once_and_a_rules_file_wins() {
+    use LockMode::{Refuse, Warn};
+    let rows: [(&str, Option<LockMode>, Option<bool>, LockMode); 5] = [
+        ("no file, the old switch down", None, Some(false), Warn),
+        ("no file, the old switch up", None, Some(true), Refuse),
+        ("no file, never touched", None, None, Refuse),
+        ("a file in refuse wins", Some(Refuse), Some(false), Refuse),
+        ("a file in warn wins", Some(Warn), Some(true), Warn),
+    ];
+    for (row, file, old, wanted) in rows {
+        let home = Home::new("trading-lock-retired-risk-lock");
+        if let Some(mode) = file {
+            write_rules(&home.rules, &Preset::Off.rules(mode));
+        }
+        home.open().adopt_retired_risk_lock(old);
+        let reopened = home.open();
+        assert_eq!(reopened.handle.mode(""), wanted, "{row}: saved");
+        assert_eq!(
+            home.rules.exists(),
+            file.is_some() || old == Some(false),
+            "{row}"
+        );
+        // The trader's later choice stands over the old switch.
+        let other = if wanted == Warn { Refuse } else { Warn };
+        reopened
+            .handle
+            .set_rules(Preset::Off.rules(other))
+            .expect("an edit");
+        reopened.save();
+        reopened.adopt_retired_risk_lock(old);
+        assert_eq!(home.open().handle.mode(""), other, "{row}: read only once");
+    }
 }

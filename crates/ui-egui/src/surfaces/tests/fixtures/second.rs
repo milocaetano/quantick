@@ -36,7 +36,7 @@ pub(crate) fn effects((value, now): (i64, u64)) -> SurfaceResponse {
     let mut model_effects = vec![super::HostEffect::Second((value, now))];
     if value == 8 && now == 17 {
         model_effects.push(super::HostEffect::Toast(
-            quantick_ui_model::toast::Effects { undo_drawing: true },
+            quantick_ui_model::toast::Effects { undo_drawing: vec![(0, Default::default())] },
         ));
     }
     SurfaceResponse {

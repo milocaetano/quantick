@@ -1,6 +1,7 @@
 //! Frame, loading, indicator, and order-flow health projection.
 
-use quantick_control_host::wire::{PaneSideDto, canonical_decimal, canonical_f32, wire_usize};
+use quantick_control::annotation::PaneSideDto;
+use quantick_control::wire::{canonical_decimal, canonical_f32, wire_usize};
 
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 
@@ -8,7 +9,13 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 
+use quantick_orderflow::duty_cycle::DutyReading;
 use quantick_orderflow::engine::OrderflowHealth;
+use quantick_orderflow::frame_stages::StageReading;
+use quantick_orderflow::rebuild_cause::RebuildRecord;
+use rust_decimal::Decimal;
+use std::collections::BTreeMap;
+use std::fmt::Display;
 
 pub const SCOPE_ID: &str = "health.summary";
 
@@ -47,6 +54,10 @@ impl HealthSnapshot {
                     late: tape.arrival_latency_ms.is_some_and(|ms| ms > high_lag_ms),
                 });
                 tab.tape = None;
+                // Stage costs and rebuild counts move on every painted frame.
+                for pane in &mut tab.panes {
+                    pane.flow_diagnosis = None;
+                }
                 // The pause's edges and cause move it; its ageing figures do not.
                 let trade_gate = tab.trade_gate.take().map(|gate| (gate.reading, gate.link));
                 TabHealthRevisionKey {
@@ -205,6 +216,11 @@ pub struct TapeHealthSnapshot {
     /// drain-time figures never travel under this name, because they
     /// measure something else.
     // Boxed so the empty field costs a capture one pointer, not the whole shape.
+    // Retired (control contract section 2.2): `#[deprecated]` emits the
+    // standard `deprecated` keyword and `x-retired` says the value is always
+    // `null` until the field is removed.
+    #[deprecated(note = "retired: always `null`; read `drain_time`")]
+    #[schemars(extend("x-retired" = true))]
     pub intake_lag: Option<Box<IntakeLagSnapshot>>,
     /// The whole drain's duration, per live print, over the newest prints;
     /// `None` before the feed session's first live print. Added to version 1
@@ -276,6 +292,221 @@ pub struct PaneHealthSnapshot {
     pub indicator_stale_count: WireU64,
     pub indicator_issues: Vec<IndicatorIssueSnapshot>,
     pub orderflow: Option<OrderflowHealthSnapshot>,
+    /// Why an order-flow pane is slow: where its frame time goes and why its
+    /// projection rebuilt; absent without order flow. Added to version 1 as
+    /// an optional field; not part of the revision key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_diagnosis: Option<FlowDiagnosisSnapshot>,
+}
+
+/// An order-flow pane's frame stages and projection rebuilds by cause.
+/// Every code is from a closed list (`quantick_orderflow::frame_stages`,
+/// `quantick_orderflow::rebuild_cause`); counts run since the engine started
+/// or changed symbol.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FlowDiagnosisSnapshot {
+    /// The frame's stages over its recent frames, in frame order.
+    pub frame_stages: Vec<FrameStageSnapshot>,
+    /// Settled-half rebuilds by cause: `first`, `invalidated.<what>`
+    /// (`config.<field>`, `grouping`, `capture`, `restart`, `snapshot`,
+    /// `gap`, `delta_rejected`), `layout.<part>` (`first_bar`, `slot_count`,
+    /// `lane`, `newest_bar`, `price_rows`), `dot_rungs`, `seam`, `timeline`,
+    /// `new_data`. Each one also writes `HEATMAP_SETTLED_REBUILT`.
+    /// `layout.price_rows` counts rebuilds because the quantized price window
+    /// moved (a vertical pan, a zoom or an auto-fit); a count that keeps
+    /// climbing while the chart is idle means the axis is being refit every frame.
+    pub settled_rebuild_causes: BTreeMap<String, WireU64>,
+    /// The newest settled rebuilds' causes, oldest first, at most 16.
+    pub recent_settled_rebuild_causes: Vec<String>,
+    /// Live-half rebuilds by cause: `first`, `settled_rebuilt`,
+    /// `tape_window`, `new_data`, `config`, `tape_end`, `request.<field>`.
+    pub live_rebuild_causes: BTreeMap<String, WireU64>,
+    /// Live passes that continued the last publication's sealed native tape,
+    /// folding only the prints after its seal.
+    pub tape_continued: WireU64,
+    /// Live passes that folded the whole native tape again, by cause:
+    /// `unsealed`, `fold_settings`, `window`, `bucket`, `level`, `coverage`,
+    /// `lane_start`, `history_cut`, `late_print`, `evidence`. A change of
+    /// outcome or cause also writes `HEATMAP_TAPE_FOLD_CHANGED`.
+    pub tape_refold_causes: BTreeMap<String, WireU64>,
+    /// Reads of a tape held in the past out of its sealed 30 s chunks, folding
+    /// only new prints and the chunks a pan exposed. A held tape is folded
+    /// beside the live half, so its cost is not in `live_projection_ms`.
+    pub held_tape_continued: WireU64,
+    /// Reads of a held tape that found no chunk sealed, by cause: `unsealed`
+    /// (none ever was), `moved` (a jump to chunks none of which was) and the
+    /// live tape's codes. A change of outcome or
+    /// cause also writes `HEATMAP_TAPE_FOLD_CHANGED` with `tape` `held`.
+    pub held_tape_refold_causes: BTreeMap<String, WireU64>,
+    /// What the newest fold of a held tape cost, its book included; absent
+    /// before one.
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub held_tape_fold_ms: Option<CanonicalDecimal>,
+    /// Thirty-second chunks of the recorded book sealed for the tape, live or
+    /// held. A tick, or a drag over time already read, adds none.
+    pub tape_tiles_built: WireU64,
+    /// The tape on screen has more book than its cell cap: its heat is merged
+    /// in columns of up to this much market time, each row showing its largest
+    /// size there. Absent when every size is drawn as it was. A change also
+    /// writes `HEATMAP_TAPE_MERGED`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub tape_heat_column_ms: Option<i64>,
+    /// What the newest read of a held tape's book cost; absent before one.
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub held_book_read_ms: Option<CanonicalDecimal>,
+    /// Thirty-second chunks left before a held tape is whole. A hold, a pan
+    /// or a tape setting folds a few a worker pass, so the app never freezes
+    /// on it; those read so far are drawn. Zero once whole; a longer fold
+    /// also writes `HEATMAP_TAPE_FOLD_CHANGED` with `tape` `held` and
+    /// `outcome` `folding` where it starts, and `folded` where it ends or
+    /// `dropped` where the hold let it go.
+    pub held_fold_pending_pieces: WireU64,
+    /// Passes that dropped a held tape's fold because their request drew no
+    /// held tape; the tape published before stays drawn.
+    pub held_tape_dropped: WireU64,
+    /// Market-time right edge of the held tape published, whole or partial;
+    /// absent with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-unit" = "unix_milliseconds"))]
+    pub held_shown_end_unix_ms: Option<i64>,
+    /// The book worker's busy time and depth traffic over its newest closed
+    /// one-second window; absent before one closes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_duty: Option<WorkerDutySnapshot>,
+}
+
+/// What the book worker did over one window, per second. Measurement only:
+/// the worker never changes what it does because of these figures.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkerDutySnapshot {
+    /// How long the window ran.
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub window_ms: CanonicalDecimal,
+    /// Settled-half rebuild time per second of window.
+    #[schemars(extend("x-unit" = "milliseconds_per_second"))]
+    pub settled_busy_ms_per_s: CanonicalDecimal,
+    /// Live-half rebuild time per second; one second is a worker that never rests.
+    #[schemars(extend("x-unit" = "milliseconds_per_second"))]
+    pub live_busy_ms_per_s: CanonicalDecimal,
+    /// Held-tape fold time per second, its book read apart.
+    #[schemars(extend("x-unit" = "milliseconds_per_second"))]
+    pub held_tape_busy_ms_per_s: CanonicalDecimal,
+    /// Held-tape book read time per second.
+    #[schemars(extend("x-unit" = "milliseconds_per_second"))]
+    pub held_book_busy_ms_per_s: CanonicalDecimal,
+    /// Depth updates the worker received per second.
+    #[schemars(extend("x-unit" = "per_second"))]
+    pub depth_updates_received_per_s: CanonicalDecimal,
+    /// Depth updates per second that a published frame covered; below
+    /// `depth_updates_received_per_s` while the worker folds several into one frame.
+    #[schemars(extend("x-unit" = "per_second"))]
+    pub depth_updates_projected_per_s: CanonicalDecimal,
+}
+
+impl WorkerDutySnapshot {
+    fn new(reading: &DutyReading) -> Option<Self> {
+        let window = u128::from(reading.window_us);
+        let per_second = |amount: u64, unit: u64| {
+            let scaled = u128::from(amount) * u128::from(unit) * 1_000 / window.max(1);
+            canonical_decimal(Decimal::new(i64::try_from(scaled).unwrap_or(i64::MAX), 3))
+        };
+        (window > 0).then(|| Self {
+            window_ms: canonical_decimal(Decimal::new(
+                i64::try_from(reading.window_us).unwrap_or(i64::MAX),
+                3,
+            )),
+            settled_busy_ms_per_s: per_second(reading.settled_us, 1_000),
+            live_busy_ms_per_s: per_second(reading.live_us, 1_000),
+            held_tape_busy_ms_per_s: per_second(reading.held_tape_us, 1_000),
+            held_book_busy_ms_per_s: per_second(reading.held_book_us, 1_000),
+            depth_updates_received_per_s: per_second(reading.received, 1_000_000),
+            depth_updates_projected_per_s: per_second(reading.projected, 1_000_000),
+        })
+    }
+}
+
+impl FlowDiagnosisSnapshot {
+    #[must_use]
+    pub fn new(stages: &[StageReading], rebuilds: &RebuildRecord) -> Self {
+        Self {
+            frame_stages: stages.iter().map(FrameStageSnapshot::from).collect(),
+            settled_rebuild_causes: counted(&rebuilds.settled),
+            recent_settled_rebuild_causes: (rebuilds.recent_settled.iter())
+                .map(ToString::to_string)
+                .collect(),
+            live_rebuild_causes: counted(&rebuilds.live),
+            tape_continued: WireU64::new(rebuilds.tape_continued),
+            tape_refold_causes: counted(&rebuilds.tape_refolded),
+            held_tape_continued: WireU64::new(rebuilds.held_tape_continued),
+            held_tape_refold_causes: counted(&rebuilds.held_tape_refolded),
+            held_tape_fold_ms: milliseconds(rebuilds.held_tape_fold_us),
+            tape_tiles_built: WireU64::new(rebuilds.tape_tiles_built),
+            tape_heat_column_ms: rebuilds.tape_heat_column_ms,
+            held_book_read_ms: milliseconds(rebuilds.held_book_read_us),
+            held_fold_pending_pieces: WireU64::new(rebuilds.held_fold_pending_pieces),
+            held_tape_dropped: WireU64::new(rebuilds.held_dropped),
+            held_shown_end_unix_ms: rebuilds.held_shown_end_ms,
+            worker_duty: rebuilds
+                .duty
+                .last
+                .as_ref()
+                .and_then(WorkerDutySnapshot::new),
+        }
+    }
+}
+
+/// `micros` in milliseconds; absent when zero, before any reading.
+fn milliseconds(micros: u64) -> Option<CanonicalDecimal> {
+    (micros > 0).then(|| {
+        let micros = i64::try_from(micros).unwrap_or(i64::MAX);
+        canonical_decimal(Decimal::new(micros, 3))
+    })
+}
+
+fn counted<K: Display>(counts: &BTreeMap<K, u64>) -> BTreeMap<String, WireU64> {
+    counts
+        .iter()
+        .map(|(cause, count)| (cause.to_string(), WireU64::new(*count)))
+        .collect()
+}
+
+/// One stage of an order-flow pane's frame over its recent frames.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FrameStageSnapshot {
+    /// `flow_executions`, `request`, `pending_tape`, `bubble_placement`,
+    /// `heat_cells`, `coverage`, `bbo_lines`, `lane_marks`,
+    /// `liquidity_events`, `bubbles`, `footprint` or `paint`.
+    pub stage: String,
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub average_ms: Option<CanonicalDecimal>,
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub worst_ms: Option<CanonicalDecimal>,
+    /// Frames the figures cover.
+    pub frames: WireU64,
+    /// Scene primitives the newest frame drew in this stage; `null` for a
+    /// stage that draws none it counts.
+    pub primitives: Option<WireU64>,
+    /// Frames since the pane opened that drew under half the primitives of
+    /// both the frame before and the frame after: marks gone for a frame and
+    /// back. Zero is the steady pane.
+    pub blinks: WireU64,
+}
+
+impl From<&StageReading> for FrameStageSnapshot {
+    fn from(reading: &StageReading) -> Self {
+        let ms = |elapsed: std::time::Duration| {
+            canonical_f32(elapsed.as_secs_f32() * 1000.0, METRIC_DECIMAL_PLACES)
+        };
+        Self {
+            stage: reading.stage.code().to_owned(),
+            average_ms: ms(reading.average),
+            worst_ms: ms(reading.worst),
+            frames: wire_usize(reading.frames),
+            primitives: reading.primitives.map(wire_usize),
+            blinks: WireU64::new(reading.blinks),
+        }
+    }
 }
 
 /// Borrowed indicator facts; diagnostics never carry private script text.
@@ -335,6 +566,7 @@ impl PaneHealthSnapshot {
             indicator_stale_count: wire_usize(stale),
             indicator_issues: issues,
             orderflow: orderflow.map(orderflow_health),
+            flow_diagnosis: None,
         }
     }
 }
@@ -428,3 +660,7 @@ pub fn orderflow_health(health: &OrderflowHealth) -> OrderflowHealthSnapshot {
         gaps: WireU64::new(health.gaps),
     }
 }
+
+#[cfg(test)]
+#[path = "health_duty_tests.rs"]
+mod duty_tests;

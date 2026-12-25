@@ -215,6 +215,27 @@ fn ordinary_lane_opening_never_stretches_old_depth_across_forward_space() {
     }
 }
 
+/// A band that begins exactly at the tape's opening is the tape's at every
+/// count of slots: `1 - 1/7` lies past `6/7`, and a band taken for a candle's
+/// there was painted over the strip as well.
+#[test]
+fn a_band_from_the_tapes_opening_stays_on_the_tape_at_every_slot_count() {
+    let chart = rect(0.0, 0.0, 1000.0, 100.0);
+    let mut viewport = Viewport::new();
+    viewport.pan_pixels(-160.0, 500);
+    for slots in 2..=400_usize {
+        let layout = ProjectedLayout::new(chart, &viewport, 500, 500 - slots, slots, 300.0);
+        let divider = layout.lane_left_x().unwrap();
+        let opening = (slots - 1) as f64 / slots as f64;
+        let band = layout.band(opening, 1.0, 0.2, 0.3, 1.0);
+        assert!(
+            band.left >= divider - 0.01,
+            "{slots} slots: the band starts at {}, left of the divider {divider}",
+            band.left
+        );
+    }
+}
+
 /// A live strip on the candles' side of the divider: the candles' pane, and every
 /// bar mapped into it, ends where the strip starts; the tape still opens on the
 /// divider, as wide as it was.
@@ -334,7 +355,7 @@ fn flow_window(edit: impl FnOnce(&mut FlowWindowInputs<'_>)) -> FlowWindow {
         prefix_len: 3,
         start: 2,
         end: 10,
-        closed_start: 2,
+        closed_total: 9,
         chart: rect(0.0, 0.0, 1000.0, 400.0),
         history: rect(0.0, 0.0, 690.0, 400.0),
         lane_width_px: 300.0,
@@ -388,8 +409,54 @@ fn flow_window_timeline_starts_at_the_first_state_bar_across_the_venue_seam() {
         3,
         "a window straddling the seam starts its timeline at the seam",
     );
-    let past_seam = flow_window(|inputs| inputs.closed_start = 5);
-    assert_eq!(past_seam.first_state_slot, 5);
+    let past_seam = flow_window(|inputs| {
+        inputs.total = 100;
+        inputs.closed_total = 99;
+        (inputs.start, inputs.end) = (40, 60);
+    });
+    assert_eq!(
+        past_seam.first_state_slot, 32,
+        "the projected slice's first slot, past the seam"
+    );
+}
+
+#[test]
+fn overscan_widens_each_side_by_a_snapped_block_and_stops_at_the_newest_slot() {
+    // (start, end, total, projected): blocks of a quarter of the slice,
+    // rounded up to a power of two and never under four slots.
+    let rows = [
+        ((40, 60, 100), (32, 72), "a 20-slot slice: blocks of 8"),
+        ((41, 59, 100), (36, 64), "an 18-slot slice: blocks of 4"),
+        ((0, 10, 10), (0, 10), "the whole series: nothing to widen"),
+        (
+            (90, 100, 100),
+            (84, 100),
+            "at the newest slot: the left side only",
+        ),
+        ((300, 500, 1000), (192, 576), "200 slots: blocks of 64"),
+        (
+            (5, 5, 10),
+            (0, 10),
+            "an empty slice still gets a block a side",
+        ),
+    ];
+    for ((start, end, total), projected, why) in rows {
+        assert_eq!(overscan(start, end, total), projected, "{why}");
+    }
+}
+
+/// A zoom out or a pan smaller than a block keeps every visible slot inside
+/// the slice already projected, whatever the request it now sends.
+#[test]
+fn overscan_holds_the_visible_slice_across_a_block_of_movement() {
+    let (start, end, total) = (400, 600, 1000);
+    let (low, high) = overscan(start, end, total);
+    for moved in [(337, 600), (350, 550), (420, 630), (336, 663)] {
+        assert!(
+            low <= moved.0 && moved.1 <= high,
+            "{moved:?} inside {low}..{high}"
+        );
+    }
 }
 
 #[test]
@@ -399,8 +466,16 @@ fn flow_window_marks_the_lane_and_the_newest_bar() {
 
     let laneless = flow_window(|inputs| inputs.lane_width_px = 0.0);
     assert!(!laneless.lane, "no lane drawn, none projected");
-    let panned = flow_window(|inputs| inputs.end = 9);
+    let panned = flow_window(|inputs| {
+        inputs.total = 100;
+        (inputs.start, inputs.end) = (40, 60);
+    });
     assert!(!panned.on_newest_bar, "a slice short of the newest bar");
+    let near = flow_window(|inputs| {
+        inputs.total = 100;
+        (inputs.start, inputs.end) = (78, 98);
+    });
+    assert!(near.on_newest_bar, "its overscan reaches the newest bar");
 }
 
 #[test]
@@ -418,4 +493,261 @@ fn flow_window_pane_geometry_carries_the_lane_bars_of_its_window() {
         lane_bars(&closed, Some(&partial), 1_000),
         "the series' bars the tape may reach over the window",
     );
+}
+
+/// A row the worker placed on prices `100..200` paints, after the axis moved
+/// to `150..250`, at its price on the axis painted now: a bubble's place.
+#[test]
+fn a_stale_heat_row_paints_at_its_price_on_the_current_axis() {
+    let viewport = Viewport::new();
+    let mut projection = quantick_orderflow::HeatmapProjection::empty(
+        true,
+        quantick_orderflow::EffectiveGrouping::resolve(
+            quantick_orderflow::DisplayGrouping::Native,
+            Decimal::ONE,
+            Decimal::ONE,
+        ),
+    );
+    projection.price_window =
+        quantick_orderflow::projection::PriceWindow::new(Decimal::from(100), Decimal::from(200));
+    let shift = MarketTransform::IDENTITY.onto_axis(&projection, (150.0, 250.0));
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1000.0, 100.0), &viewport, 3, 0, 4, 300.0)
+        .with_transform(shift);
+    // Prices 160..150 were rows 0.4..0.5; on 150..250 they are 0.9..1.0.
+    let row = layout.band(0.1, 0.4, 0.4, 0.5, 1.0);
+    assert!(
+        (row.top - 90.0).abs() < 1e-3 && (row.bottom - 100.0).abs() < 1e-3,
+        "{row:?}"
+    );
+}
+
+/// One band of the held-book fixture: its span as fractions of the read,
+/// its rows' prices and, unique to it, its quantity.
+type HeldBand = ((f64, f64), (i64, i64), i64);
+
+const HELD_BANDS: [HeldBand; 6] = [
+    ((0.0, 0.12), (120, 130), 1),
+    ((0.05, 0.55), (140, 150), 2),
+    ((0.3, 0.9), (160, 170), 3),
+    ((0.6, 1.0), (100, 110), 4),
+    ((0.93, 1.0), (180, 190), 5),
+    ((0.0, 1.0), (150, 160), 6),
+];
+
+/// The fixture book over `[0, 60 s)`, one sequence gap in it, with `lead_ms` read each side, its
+/// rows on `prices`.
+fn held_book(
+    prices: quantick_orderflow::projection::PriceWindow,
+    lead_ms: i64,
+) -> quantick_orderflow::projection::PastHeat {
+    let grouping = quantick_orderflow::EffectiveGrouping::resolve(
+        quantick_orderflow::DisplayGrouping::Native,
+        Decimal::ONE,
+        Decimal::ONE,
+    );
+    let mut heat = quantick_orderflow::projection::PastHeat::empty(0, 60_000, prices, grouping);
+    heat.lead_ms = lead_ms;
+    heat.lead_capped = lead_ms > 0;
+    let y = |price: i64| {
+        prices
+            .y_unclamped(Decimal::from(price))
+            .expect("a finite row")
+    };
+    heat.cells = HELD_BANDS
+        .iter()
+        .map(|&((x0, x1), (low, high), quantity)| HeatmapCell {
+            generation: 1,
+            side: quantick_orderflow::RestingSide::Bid,
+            price_bucket: Decimal::from(low),
+            quantity: Decimal::from(quantity),
+            x0,
+            x1,
+            y0: y(high),
+            y1: y(low),
+            intensity: 0.5,
+            alpha: 1.0,
+            carried: false,
+            time_averaged: false,
+            current_book: false,
+            lead_span: None,
+        })
+        .collect();
+    heat.gaps = vec![quantick_orderflow::GapPrimitive {
+        from_generation: Some(1),
+        to_generation: Some(2),
+        x0: 0.2,
+        x1: 0.25,
+        reason: "sequence_gap".to_owned(),
+        lead_span: None,
+    }];
+    heat
+}
+
+/// Each band's painted rect, by quantity: the pieces a band is cut into
+/// joined into the one rect they cover; none for a band off the axis.
+fn held_rects(
+    projection: &quantick_orderflow::HeatmapProjection,
+    layout: ProjectedLayout<'_>,
+    style: &OrderflowRenderStyle,
+) -> std::collections::BTreeMap<i64, FlowRect> {
+    let layout = crate::flow_scene::context::RenderContext::new(projection, layout, style).layout;
+    let mut rects = std::collections::BTreeMap::new();
+    for cell in projection.cells.iter() {
+        let piece = layout.heat_cell_rect(cell, 0.0, false);
+        // A band off the axis paints nothing: the outright placement clamps
+        // it to a sliver at the edge, the shifted one past it.
+        if piece.right <= piece.left || piece.bottom - piece.top < 1.0 {
+            continue;
+        }
+        let quantity = i64::try_from(cell.quantity.mantissa()).expect("a whole quantity");
+        rects
+            .entry(quantity)
+            .and_modify(|joined: &mut FlowRect| {
+                *joined = rect(
+                    joined.left.min(piece.left),
+                    joined.top.min(piece.top),
+                    joined.right.max(piece.right),
+                    joined.bottom.max(piece.bottom),
+                );
+            })
+            .or_insert(piece);
+    }
+    rects
+}
+
+/// The fill rects `projection`'s gaps paint, its bands left out.
+fn held_gap_fills(
+    projection: &quantick_orderflow::HeatmapProjection,
+    layout: ProjectedLayout<'_>,
+    style: &OrderflowRenderStyle,
+) -> Vec<[f32; 4]> {
+    let gaps_only = quantick_orderflow::HeatmapProjection {
+        cells: std::sync::Arc::new(Vec::new()),
+        ..projection.clone()
+    };
+    let context = crate::flow_scene::context::RenderContext::new(&gaps_only, layout, style);
+    crate::flow_scene::heatmap::heatmap_background(context.heat_frame(), None).map_or_else(
+        Vec::new,
+        |layer| {
+            layer
+                .prims
+                .iter()
+                .filter_map(|prim| match prim {
+                    quantick_appearance::scene::ScenePrim::Rect(corners, ..) => Some(*corners),
+                    _ => None,
+                })
+                .collect()
+        },
+    )
+}
+
+/// A held book placed once and moved at paint lands where one placed on
+/// each clock and read on each axis does: pan steps from before its read
+/// to past it, the axis moving down with them, every band and gap fill
+/// within 1e-3 px, on a tape with insets and on one without.
+#[test]
+fn a_held_book_moved_at_paint_lands_where_one_placed_on_the_clock_does() {
+    use quantick_orderflow::projection::{PastHeat, PlacedPastHeat, PriceWindow};
+    use std::sync::Arc;
+    let viewport = Viewport::new();
+    let chart = rect(0.0, 0.0, 1000.0, 400.0);
+    let layout = ProjectedLayout::new(chart, &viewport, 3, 0, 4, 300.0);
+    let window = |low: i64, high: i64| {
+        PriceWindow::new(Decimal::from(low), Decimal::from(high)).expect("a window")
+    };
+    for (averaging, lead_ms) in [(true, 10_000), (false, 0)] {
+        let mut config = HeatmapConfig::default();
+        config.volume_dots.enabled = true;
+        config.live_lane.enabled = true;
+        config.live_lane.tape_only = true;
+        config.live_lane.depth_time_averaging = averaging;
+        config.enabled = true;
+        config.live_lane.show_depth = true;
+        let style = OrderflowRenderStyle::from_config(&config, [0, 0, 0, 255]);
+        let read = Arc::new(held_book(window(50, 250), lead_ms));
+        let grouping = read.effective_grouping;
+        let mut placed = PlacedPastHeat::default();
+        let mut gaps_seen = 0;
+        for step in 0..12_i64 {
+            let (end_ms, window_ms) = (12_000 + step * 5_000, 20_000);
+            let axis = (100 - step * 5, 200 - step * 5);
+            let clock = (end_ms, window_ms, 4);
+            let held = placed.place(Some(&read), clock, grouping);
+            let painted = layout.on_held(&held, Some((axis.0 as f64, axis.1 as f64)));
+            let moved = held_rects(&held.projection, painted, &style);
+            let on_axis: PastHeat = held_book(window(axis.0, axis.1), lead_ms);
+            let outright = on_axis.placed(end_ms, window_ms, 4);
+            let expected = held_rects(&outright, layout.with_lane_only(), &style);
+            let row = format!("averaging {averaging}, step {step}");
+            let gaps = held_gap_fills(&held.projection, painted, &style);
+            let want = held_gap_fills(&outright, layout.with_lane_only(), &style);
+            assert_eq!(gaps.len(), want.len(), "{row}: the same gaps show");
+            for (got, want) in gaps.iter().zip(&want) {
+                assert!(
+                    got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3),
+                    "{row}: gap at {got:?}, placed outright at {want:?}"
+                );
+            }
+            gaps_seen += gaps.len();
+            assert_eq!(
+                moved.keys().collect::<Vec<_>>(),
+                expected.keys().collect::<Vec<_>>(),
+                "{row}: the same bands show"
+            );
+            for (quantity, want) in &expected {
+                let got = moved[quantity];
+                let off = [
+                    got.left - want.left,
+                    got.top - want.top,
+                    got.right - want.right,
+                    got.bottom - want.bottom,
+                ];
+                assert!(
+                    off.iter().all(|px| px.abs() < 1e-3),
+                    "{row}: band {quantity} at {got:?}, placed outright at {want:?}"
+                );
+            }
+        }
+        assert!(
+            gaps_seen > 0,
+            "averaging {averaging}: the pan crossed the gap"
+        );
+        assert_eq!(
+            placed.placed_cells(),
+            HELD_BANDS.len() as u64,
+            "averaging {averaging}: the drag placed no band"
+        );
+    }
+}
+
+/// On a long history the slots in a rect cut on slot edges are its own,
+/// however far the frame stands from the series' first bar.
+#[test]
+fn slots_within_a_rect_are_its_own_on_a_long_history() {
+    for (total, px_per_bar) in [
+        (120, 10.0),
+        (20_000, 13.37),
+        (100_000, 7.3),
+        (100_000, 23.1),
+    ] {
+        let mut viewport = Viewport::new();
+        viewport.set_px_per_bar(px_per_bar);
+        // The frame stands off screen, as a fast drag leaves it.
+        let first: usize = (total - 10_000.min(total / 2)).min(total - 60);
+        let layout = ProjectedLayout::new(
+            rect(0.0, 0.0, 400.0, 200.0),
+            &viewport,
+            total,
+            first,
+            60,
+            0.0,
+        );
+        let (from, to) = (total - 20, total - 12);
+        let band = rect(layout.slot_edge_x(from), 0.0, layout.slot_edge_x(to), 200.0);
+        assert_eq!(
+            layout.slots_within(0..total, band),
+            from..to,
+            "{total} bars at {px_per_bar} px"
+        );
+    }
 }

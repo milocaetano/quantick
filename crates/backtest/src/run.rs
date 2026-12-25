@@ -10,6 +10,7 @@
 //! bars detached from the prints that made them, and the simulator must see
 //! every print, in order, interleaved with the bars.
 
+use quantick_trading::Positions;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -157,7 +158,10 @@ pub fn reject_code(reason: &RejectReason) -> &'static str {
         RejectReason::NoPosition => "no_position",
         RejectReason::UnknownOrder(_) => "unknown_order",
         RejectReason::Venue { .. } => "venue_refused",
+        RejectReason::Unclear { .. } => "venue_unclear",
         RejectReason::Blocked(_) => "venue_blocked",
+        RejectReason::KillHalted => "kill_halted",
+        RejectReason::KillCloses => "kill_closes",
     }
 }
 
@@ -289,7 +293,7 @@ pub struct SessionRun {
 /// # Panics
 ///
 /// On a deal-count (`trades:N`) spec: a recorded session carries no deal
-/// counter to cut it on. [`crate::bars::parse_runnable`] refuses that spec
+/// counter to cut it on. [`crate::bars::parse_configuration`] refuses that spec
 /// with a typed error before any run, so reaching this is a caller's bug.
 pub fn run_session(
     session: &Session,
@@ -317,7 +321,7 @@ pub fn run_session_with_costs(
             .refusal(spec.requirements())
             .is_none(),
         "{} needs the venue's deal counter, which a recorded session does not carry; \
-         bars::parse_runnable refuses it before a run",
+         bars::parse_configuration refuses it before a run",
         spec.to_config_string()
     );
     let mut builder = spec.build();
@@ -447,6 +451,9 @@ impl RunOutcome {
     ) -> Self {
         let spec = spec.into();
         let mut all_trades = Vec::new();
+        // Each session is a journal of its own: the positions never merge
+        // across two, whatever their opening times.
+        let mut journals = Vec::new();
         let mut anomalies = Anomalies::default();
         let mut distribution = Distribution {
             sessions: sessions.len(),
@@ -454,8 +461,9 @@ impl RunOutcome {
         };
         let mut nets: Vec<Decimal> = Vec::new();
 
-        for session in &sessions {
+        for (journal, session) in sessions.iter().enumerate() {
             all_trades.extend(session.trades.iter().cloned());
+            journals.resize(all_trades.len(), journal);
             anomalies.absorb(&session.anomalies);
             if session.open_at_end.is_some() {
                 distribution.open_at_end += 1;
@@ -492,7 +500,10 @@ impl RunOutcome {
             strategy: strategy.to_owned(),
             spec,
             limit_fills,
-            aggregate: PerformanceReport::from_trades(&all_trades),
+            aggregate: PerformanceReport::from_positions(
+                &all_trades,
+                &Positions::group(journals.into_iter().zip(&all_trades)),
+            ),
             sessions,
             distribution,
             anomalies,

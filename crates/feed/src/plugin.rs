@@ -6,6 +6,7 @@
 //! same plugin (e.g. `"cedro-crystal"`) multiplex onto **one** supervised
 //! plugin process, and automatically shuts it down when the last tab closes.
 
+use crate::invariant::Invariant;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -18,9 +19,10 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 
 use crate::{
-    FeedCommand, FeedHandle, FeedNotice, config::ProviderKind, fixed_capabilities,
-    initial_backfill_target, unsplit_latency,
+    FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target, unsplit_latency,
 };
+use quantick_sources::config::ProviderKind;
+use quantick_sources::feed_event::FeedNotice;
 
 type HubSlot = Arc<AsyncMutex<Option<PluginSessionHub>>>;
 
@@ -34,7 +36,7 @@ fn plugin_runtime() -> &'static Runtime {
             .thread_name("quantick-plugin-host")
             .enable_all()
             .build()
-            .expect("build plugin host tokio runtime")
+            .invariant("build plugin host tokio runtime")
     })
 }
 
@@ -99,7 +101,7 @@ pub fn spawn(
     install_dir: &Path,
 ) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
-    let (book_tx, book_events) = mpsc::channel(256);
+    let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
     let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
     let (commands, commands_rx) = mpsc::channel(64);
@@ -187,7 +189,7 @@ pub fn spawn(
 #[must_use]
 pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
     let (events_tx, events) = mpsc::channel(2048);
-    let (book_tx, book_events) = mpsc::channel(256);
+    let (book_tx, book_events) = mpsc::channel(quantick_feed_plugin::BOOK_EVENT_CHANNEL_CAPACITY);
     let (notices_tx, notices) = mpsc::channel(32);
     let (caps_tx, capabilities) = watch::channel(ProviderKind::Plugin.capabilities());
     let (commands, commands_rx) = mpsc::channel(64);
@@ -267,9 +269,9 @@ pub fn spawn_unconfigured(plugin_id: &str, symbol: &str) -> FeedHandle {
 async fn bridge_subscription(
     mut sub: PluginSubscription,
     events_tx: mpsc::Sender<FeedEvent>,
-    book_tx: mpsc::Sender<crate::DepthEvent>,
+    book_tx: mpsc::Sender<quantick_orderbook::DepthEvent>,
     notices_tx: mpsc::Sender<FeedNotice>,
-    caps_tx: watch::Sender<crate::config::FeedCapabilities>,
+    caps_tx: watch::Sender<quantick_sources::config::FeedCapabilities>,
     mut commands_rx: mpsc::Receiver<FeedCommand>,
 ) {
     caps_tx.send_replace(*sub.capabilities.borrow());

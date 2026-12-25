@@ -10,12 +10,12 @@ use crate::pane::{PaneIndex, PaneSide};
 use eframe::egui;
 use smallvec::SmallVec;
 
-use crate::config::{MetaTraderSettings, ProviderKind};
 use crate::paper_trading::PaperTrading;
 use quantick_feed::{FeedHandle, FeedPort, ReplayRequest};
 use quantick_session::feed_state::{FeedHooks, FeedReading};
 use quantick_session::tab_core::source::RecordingNote;
 use quantick_session::tab_shell::{OpenedFeed, TabShell};
+use quantick_stores::config::{MetaTraderSettings, ProviderKind};
 
 /// The window's shell: what every tab in it holds.
 pub(crate) enum EguiShell {}
@@ -47,30 +47,24 @@ pub(crate) struct CanvasUi {
     /// scale the gesture started on. Between gestures the pointer decides
     /// afresh every frame, so this never pins anything.
     pub(crate) paper_drag_pane: Option<PaneIndex>,
+    /// What the order-flow panel's page was pressed with this frame, for
+    /// the frame's one drain of pane asks to send as named calls.
+    pub(crate) flow_page_acts: Vec<quantick_ui_model::flow_page::Act>,
+    /// A menu row asked for the page: the open panel scrolls back to it.
+    pub(crate) flow_page_asked: bool,
     #[cfg(test)]
     pub(crate) canvas_divider: Option<egui::Rect>,
     #[cfg(test)]
     pub(crate) context_dividers: SmallVec<[egui::Rect; crate::canvas_layout::MAX_CONTEXT_PANES]>,
-    #[cfg(test)]
-    pub(crate) collapsed_rail: Option<egui::Rect>,
 }
 
 impl CanvasUi {
-    /// The flow column's rail, while that column is the folded one.
-    #[cfg(test)]
-    pub(crate) fn flow_rail(
-        &self,
-        canvas: &quantick_session::tab::layout::TabCanvas,
-    ) -> Option<egui::Rect> {
-        canvas.folds().1.then_some(self.collapsed_rail).flatten()
-    }
-
     /// Hold a floating chart as the `QUANTICK_CANVAS_HOLD` hook asks.
     #[cfg(any(feature = "scenario-harness", test))]
     pub(crate) fn hold_from_hook(&mut self, canvas: &quantick_session::tab::layout::TabCanvas) {
-        let held = quantick_control_handlers::canvas::owner::hold_from_hook(
+        let held = quantick_shell_runtime::canvas_hooks::hold_from_hook(
             &canvas.state,
-            || crate::hooks::captured::var("QUANTICK_CANVAS_HOLD").unwrap_or_default(),
+            || quantick_feed::hooks::captured::var("QUANTICK_CANVAS_HOLD").unwrap_or_default(),
             canvas.last_canvas,
             self.floats.pinned.is_some(),
         );
@@ -82,7 +76,7 @@ impl CanvasUi {
 }
 
 impl TabShell for EguiShell {
-    type Threads = crate::worker_progress::OsThreads;
+    type Threads = quantick_feed::worker_threads::OsThreads;
     type Flow = crate::orderflow_view::OrderflowView;
     type Pane = crate::pane::ChartPane;
     type Port = FeedPort;
@@ -130,7 +124,7 @@ impl TabShell for EguiShell {
     }
     fn spawn_recording(recording: ReplayRequest, mt: &MetaTraderSettings) -> FeedHandle {
         let source = quantick_feed::FeedSource::Replay(Box::new(recording));
-        quantick_feed::spawn(source, mt, crate::paper_home::shelf_dir())
+        quantick_feed::spawn(source, mt, quantick_shell_runtime::paper_home::shelf_dir())
     }
     fn spawn_plugin(plugin_id: &str, symbol: &str) -> FeedHandle {
         quantick_feed::plugin::spawn_registered(plugin_id, symbol)
@@ -139,7 +133,7 @@ impl TabShell for EguiShell {
         quantick_platform::folders::reveal(dir);
     }
     fn shelf() -> Option<PathBuf> {
-        crate::paper_home::shelf_dir()
+        quantick_shell_runtime::paper_home::shelf_dir()
     }
     fn spawn_live(
         provider: ProviderKind,
@@ -163,4 +157,4 @@ pub(crate) fn play_detached(tab: &mut Tab, recording: quantick_feed::ReplayLink)
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_CANVAS_HOLD"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_CANVAS_HOLD"];

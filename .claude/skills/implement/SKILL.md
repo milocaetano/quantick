@@ -4,29 +4,25 @@ description: "Prepare a minimal implementation goal; do not implement."
 disable-model-invocation: true
 ---
 
-Use the request and existing answers.
 Write plans and `/goal` instructions in English; preserve exact paths and identifiers.
-Ask questions in the user's language.
 
 # Plan only
-Allow targeted reads, essential questions and one plan MD.
+Allow targeted reads, `needs-owner` issues and one plan MD.
 Do not change code/config/Git, create worktrees, run tests/agents/reviews, open PRs or execute `/goal`.
-This path prepares PRs against `main`, `feat/*` or `feature/*`.
-For another target, stop without a plan or `/goal` line.
+Target: `main`; for another, stop without a plan or `/goal` line.
 
 # Minimal context
 Aim for <=200 tokens a plan; never pad.
 Exceed only for essential contracts, safety or acceptance.
 Include only implementation/validation facts: no history, copied code/logs, explanations, repetition, empty sections or permanent rules.
 Search paths/symbols before reading files; stop when sufficient.
-Ask only blocking decisions, at most three short questions a round; never repeat answers available in the request/repo.
+Decide, or record the question, as [who decides what](../../../docs/agentic-development.md#who-decides-what) says, and leave what waits for him out of the plan; never ask what the request or repo answers.
 
 # Generate
 1. Read repo root, status, PR target, its tip as base SHA, open PRs and relevant paths.
    Do not assume pending changes belong to this task.
-2. Resolve `references/execute.md` from this installed skill's directory.
-   Verify existence without reading it; record its absolute path.
-3. Save to the requested location if repository permissions allow it.
+2. Record the absolute path of this skill's `references/execute.md`; verify it exists, unread.
+3. Save where requested if permissions allow.
    Otherwise use the ignored, hook-exempt `<repo>/.claude/GOAL.md` when unused; else a unique file outside the repo.
    Never overwrite an unrelated goal or write a tracked plan into the protected main checkout.
 
@@ -38,17 +34,17 @@ Do: <change and essential contract>.
 Touch: <paths/symbols: headless crate outside `ui-egui` for logic first; `ui-egui` only for the field, calls and painting>.
 After: <#N of each open PR touching a Touch path>.
 Done: <verifiable acceptance>.
-Size: <crate.lines.ui-egui (<=0, or why) and .total deltas>.
+Reuse: <existing type or helper that already solves this, or "none found: <searched>">.
+Size: <production `.rs` files (fix/feat <=6, or why) and lines>.
 Check: <known checks or discovery location; performance if relevant>.
-Review: <requested low|medium|high; only when the request starts with small|medium|high>.
+Review: <low, medium or high from a request starting small, medium or high; else omit>.
 No: <essential exclusion; optional>.
 ```
 
 Never invent commands.
-Set `Review:` only from a leading `small` (low), `medium` or `high`; otherwise omit it.
 
 # Output
-Ask if a blocking decision remains; otherwise output only:
+Output only:
 ```text
 /goal Implement "<absolute-plan-path>" under its Rules; done only when its PR is open non-draft, its Evidence giving measured vs planned Size, tested by an independent agent, reviewed, CI green at the current remote HEAD, not hand-merged; end by printing the PR's full URL.
 ```

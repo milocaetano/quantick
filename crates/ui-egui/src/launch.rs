@@ -21,10 +21,9 @@
 
 use std::ffi::OsString;
 
-use quantick_stores::launch_env::{LaunchEnv, OperatorPaths, restore_size};
+use quantick_stores::launch_env::{LaunchEnv, restore_size};
 
 // Gated inside the file (`#![cfg]`): the window hooks are harness.
-pub(super) mod boot;
 pub(crate) mod window;
 
 /// The commit this binary was built from, when the build said so. Build
@@ -98,11 +97,9 @@ impl LaunchConfig {
 /// real cockpit (decision DS7). Refusing the session's writes, rather than
 /// guessing which variable meant what, is the one answer that cannot write
 /// half of it. Only the prefix is spelled here: no hook name is.
-pub(crate) fn persistence_refusal<'a>(
-    environment: impl Iterator<Item = &'a str>,
-    registered: &std::collections::BTreeSet<&'static str>,
-) -> Option<crate::store_home::WritesRefused> {
-    let unknown = crate::hooks::unknown_hooks(environment, registered);
+pub(crate) fn persistence_refusal(
+    unknown: Vec<String>,
+) -> Option<quantick_workspace::write_refusal::WritesRefused> {
     if unknown.is_empty() {
         return None;
     }
@@ -113,30 +110,18 @@ pub(crate) fn persistence_refusal<'a>(
         hooks = %names,
         action = "store_writes_refused",
         "this build reads none of these; nothing is saved this session. \
-         Check the spelling against .claude/skills/ui-harness/references/hook-registry.md; \
+         Check the spelling against docs/ui-harness/hook-prose.md; \
          harness hooks need a `--features harness` build"
     );
-    Some(crate::store_home::WritesRefused { hooks: unknown })
+    Some(quantick_workspace::write_refusal::WritesRefused { hooks: unknown })
 }
 
-static OPERATOR_PATHS: std::sync::OnceLock<OperatorPaths> = std::sync::OnceLock::new();
-
-/// Hand the stores their folders. Called once by `main`, before any store is
-/// read; a second call is ignored.
-pub(crate) fn install(paths: OperatorPaths) {
-    let _ = OPERATOR_PATHS.set(paths);
-}
-
-/// The operator's folders for this run. Nothing installed — every test —
-/// means no override, so a test never reads the trader's own environment.
-pub(crate) fn operator_paths() -> &'static OperatorPaths {
-    OPERATOR_PATHS.get_or_init(OperatorPaths::default)
-}
-
-crate::hooks::declare_hooks![
+quantick_feed::hooks::declare_hooks![
     "QUANTICK_BOOK_DEPTH",
     "QUANTICK_BUBBLES",
     "QUANTICK_CONFIG",
+    "QUANTICK_CONTROL_ACCESS",
+    "QUANTICK_DATA_DIR",
     "QUANTICK_DEALS_DIR",
     "QUANTICK_DEFAULT_FEED",
     "QUANTICK_DEFAULT_SYMBOL",

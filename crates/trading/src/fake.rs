@@ -14,7 +14,8 @@
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
-use crate::events::{CancelReason, ExitReason, Fill, FillRole, RejectReason, VenueEvent};
+use crate::events::{CancelReason, RejectReason, VenueEvent};
+use crate::fill::{ExitReason, Fill, FillRole};
 use crate::intent::{BracketTarget, CloseAmount, OrderIntent};
 use crate::order::{Bracket, Order, OrderId, OrderRole};
 use crate::position::{Book, ClosedTrade};
@@ -36,17 +37,13 @@ pub struct FakeVenue {
     pub submitted: Vec<OrderIntent>,
     /// The refusal to answer the next write with, if a test armed one.
     refusal: Option<RejectReason>,
+    halted: bool,
 }
 
 impl FakeVenue {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Answer the next write with this refusal instead of acting on it.
-    pub fn refuse_next(&mut self, reason: RejectReason) {
-        self.refusal = Some(reason);
     }
 
     /// Fill a working order at `price`, whatever the market has done — the
@@ -146,6 +143,9 @@ fn closed_event(trade: ClosedTrade) -> VenueEvent {
 impl TradingVenue for FakeVenue {
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
         self.submitted.push(intent);
+        if self.halted {
+            return vec![VenueEvent::Rejected(RejectReason::KillHalted)];
+        }
         if let Some(refusal) = self.refused() {
             return refusal;
         }
@@ -239,6 +239,20 @@ impl TradingVenue for FakeVenue {
             events.extend(self.close(CloseAmount::All));
         }
         events
+    }
+
+    fn halt(&mut self) -> Vec<VenueEvent> {
+        self.halted = true;
+        self.flatten()
+    }
+
+    fn resume(&mut self) -> Vec<VenueEvent> {
+        self.halted = false;
+        Vec::new()
+    }
+
+    fn halted(&self) -> bool {
+        self.halted
     }
 
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {

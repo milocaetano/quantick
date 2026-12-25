@@ -8,12 +8,13 @@
 //! ([`MoneyEdit::loosening`]); the trader's own edit is never judged.
 
 use crate::error::PaperError;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{Currency, InstrumentMoney};
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
 use crate::pnl::PnlBook;
-use crate::risk_sizing::{Capital, RiskBasis, RiskSettings};
+use crate::risk_sizing::{Capital, RiskBasis, RiskDraft, RiskSettings};
 use crate::route::Actor;
 
 /// A risk-per-trade change, validated before any account is touched.
@@ -24,8 +25,6 @@ pub struct RiskEdit {
     pub amount: Option<Decimal>,
     /// The share of capital one trade may lose; `None` keeps the current one.
     pub percent: Option<Decimal>,
-    /// The lock; `None` keeps the current one.
-    pub lock: Option<bool>,
     /// The capital to declare and its currency. A zero or negative amount
     /// clears that currency's declaration.
     pub capital: Option<(Decimal, Currency)>,
@@ -43,7 +42,6 @@ pub struct RiskEditText<'a> {
     pub capital: Option<&'a str>,
     /// The capital's currency code.
     pub currency: Option<&'a str>,
-    pub lock: Option<bool>,
 }
 
 fn decimal(field: &str, text: Option<&str>) -> Result<Option<Decimal>, PaperError> {
@@ -99,7 +97,6 @@ impl RiskEdit {
             basis,
             amount,
             percent,
-            lock: text.lock,
             capital,
             currency,
         })
@@ -108,13 +105,13 @@ impl RiskEdit {
 
 impl RiskEdit {
     /// Why an agent may not make this edit over `risk` and `capital` on an
-    /// instrument priced in `instrument`: it takes the lock down, moves the
-    /// basis off the one in force, raises the amount or percent in force,
-    /// stamps the amount in force with another currency, or with one where
-    /// none was (an amount in another currency sizes nothing, so the lock
-    /// lets every entry by),
-    /// or raises or clears a capital a percent risk is sized on. `None`
-    /// while it only tightens or leaves things be.
+    /// instrument priced in `instrument`: it moves the basis off the one in
+    /// force, raises the amount or percent in force, stamps the amount in
+    /// force with another currency, or with one where none was (it moves
+    /// which instruments the amount sizes, and in warn mode an amount in
+    /// another currency sizes nothing), or raises or clears a capital a
+    /// percent risk is sized on. `None` while it only tightens or leaves
+    /// things be.
     #[must_use]
     pub fn loosening(
         &self,
@@ -122,11 +119,6 @@ impl RiskEdit {
         capital: &Capital,
         instrument: Option<&Currency>,
     ) -> Option<String> {
-        if risk.lock && self.lock == Some(false) {
-            return Some(
-                "an agent may not take the risk lock down - only the trader can".to_owned(),
-            );
-        }
         if risk.basis != RiskBasis::Off && self.basis != risk.basis {
             return Some(format!(
                 "an agent may not change the risk per trade from {} - only the trader can",
@@ -149,13 +141,13 @@ impl RiskEdit {
             RiskBasis::Amount if raised(self.amount, risk.amount) => {
                 return Some(format!(
                     "an agent may not raise the risk per trade above {}",
-                    crate::format::fmt_decimal(risk.amount)
+                    display_decimal(risk.amount)
                 ));
             }
             RiskBasis::PercentOfCapital if raised(self.percent, risk.percent) => {
                 return Some(format!(
                     "an agent may not raise the risk per trade above {}%",
-                    crate::format::fmt_decimal(risk.percent)
+                    display_decimal(risk.percent)
                 ));
             }
             _ => {}
@@ -202,9 +194,6 @@ impl PaperAccount {
         }
         if let Some(percent) = edit.percent {
             risk.percent = percent;
-        }
-        if let Some(lock) = edit.lock {
-            risk.lock = lock;
         }
         self.set_risk_settings(risk);
         if let Some((amount, currency)) = edit.capital {
@@ -309,6 +298,58 @@ impl PaperAccount {
     }
 }
 
+impl PaperAccount {
+    /// The risk surface for the ticket to draw on; see [`RiskDraft`].
+    #[must_use]
+    pub fn risk_draft(&self) -> RiskDraft {
+        RiskDraft {
+            symbol: self.symbol().to_owned(),
+            settings: self.risk_settings().clone(),
+            capital: self.capital().clone(),
+            book: self.instrument_money().clone(),
+            seeded: self.seeded_money(),
+        }
+    }
+
+    /// Hand what the trader changed on `draft` to the trader's own edits,
+    /// the path `trade.set_risk` and `trade.set_instrument_money` take: a new
+    /// amount is stamped with the instrument's currency, and a declaration
+    /// keeps the strictest size limits any feed reads. Never judged.
+    pub fn apply_risk_draft(&mut self, draft: RiskDraft) {
+        let (was, risk) = (self.risk_settings(), &draft.settings);
+        let changed = |now: Decimal, was: Decimal| (now != was).then_some(now);
+        let mut codes = draft.capital.keys().chain(self.capital().keys());
+        let capital = codes
+            .find(|code| draft.capital.get(*code) != self.capital().get(*code))
+            .and_then(|code| Currency::new(code))
+            .map(|currency| {
+                let amount = draft.capital.get(currency.code()).copied();
+                (amount.unwrap_or_default(), currency)
+            });
+        let edit = RiskEdit {
+            basis: risk.basis,
+            amount: changed(risk.amount, was.amount),
+            percent: changed(risk.percent, was.percent),
+            capital,
+            currency: None,
+        };
+        if *risk != *was || edit.capital.is_some() {
+            let _ = self.apply_risk_edit(edit, Actor::Trader);
+        }
+        let money = draft.book.get(&draft.symbol);
+        if money == self.instrument_money().get(&draft.symbol) {
+            return;
+        }
+        let fact = |value: fn(&InstrumentMoney) -> Decimal| money.map(|m| value(m).to_string());
+        let (point_value, size_step) = (fact(|m| m.point_value), fact(|m| m.size_step));
+        let currency = money.map(|money| money.currency.code());
+        let (point_value, size_step) = (point_value.as_deref(), size_step.as_deref());
+        if let Ok(edit) = self.money_edit(Some(&draft.symbol), point_value, size_step, currency) {
+            let _ = self.apply_money_edit(edit, Actor::Trader);
+        }
+    }
+}
+
 /// A declaration of what a point of one instrument is worth, validated
 /// before any account is touched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -323,8 +364,9 @@ impl MoneyEdit {
     /// Why an agent may not make this declaration over `book`: on some
     /// feed the money the symbol is then read in (the declared, else that
     /// feed's catalog entry) sizes an entry's risk smaller than today's -
-    /// none at all, another currency (a budget in another sizes nothing, so
-    /// the risk lock lets every entry by), or a lower point value - or
+    /// none at all, another currency (a percent budget finds no capital
+    /// there, and in warn mode no budget in another currency sizes
+    /// anything), or a lower point value - or
     /// relaxes its size limits: a lower minimum, a higher or no maximum.
     /// A refusal earned on another feed than `book`'s names it. `None`
     /// while it raises or keeps what an entry measures on every feed; a
@@ -362,7 +404,7 @@ impl MoneyEdit {
         if now.point_value < was.point_value {
             return Some(format!(
                 "an agent may not lower what a point of {symbol} is worth below {} {}",
-                crate::format::fmt_decimal(was.point_value),
+                display_decimal(was.point_value),
                 was.currency.code()
             ));
         }

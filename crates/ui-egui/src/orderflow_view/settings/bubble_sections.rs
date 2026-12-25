@@ -4,32 +4,31 @@
 //! `show`; the tab composes them in order and commits whatever changed once.
 
 use eframe::egui;
-use quantick_chart::pane_header::{MARKET_FOLD_SETTING, MARKET_FOLD_SETTING_HOVER};
-use quantick_orderflow::config::labels::{
-    cluster_label, consumption_mark_label, dust_label, lane_cluster_label, region_label,
-    region_window_label, render_mode_label, size_reference_label,
+use quantick_chart::flow_words::health_words::{BubbleHealthWords, FLOORED_HOVER, FOLDED_HOVER};
+use quantick_chart::flow_words::labels::{
+    cluster_label, dust_label, lane_cluster_label, region_label, region_window_label,
+    render_mode_label, size_reference_label,
 };
+use quantick_chart::pane_header::{MARKET_FOLD_SETTING, MARKET_FOLD_SETTING_HOVER};
 use quantick_orderflow::engine::OrderflowHealth;
-use quantick_orderflow::health_words::{BubbleHealthWords, FLOORED_HOVER, FOLDED_HOVER};
 use quantick_orderflow::{
-    BubbleRenderMode, BubbleSizeReference, BubbleStyle, ConsumptionMark, HeatmapConfig, LaneView,
-    LaneWindow, LiveLaneStyle, MAX_BUBBLE_MAX_RADIUS, MAX_LIVE_LANE_RADIUS_SCALE,
-    MAX_LIVE_LANE_SHARE, MAX_LIVE_LANE_WINDOW_MS, MAX_LIVE_LANE_ZOOM, MIN_BUBBLE_MAX_RADIUS,
-    MIN_LIVE_LANE_RADIUS_SCALE, MIN_LIVE_LANE_SHARE, MIN_LIVE_LANE_WINDOW_MS, MIN_LIVE_LANE_ZOOM,
-    format_window_ms, lane_window_label, lane_window_options, lane_window_pick, same_lane_window,
+    BubbleRenderMode, BubbleSizeReference, BubbleStyle, HeatmapConfig, LaneView, LaneWindow,
+    LiveLaneStyle, MAX_BUBBLE_MAX_RADIUS, MAX_LIVE_LANE_RADIUS_SCALE, MAX_LIVE_LANE_SHARE,
+    MAX_LIVE_LANE_WINDOW_MS, MAX_LIVE_LANE_ZOOM, MIN_BUBBLE_MAX_RADIUS, MIN_LIVE_LANE_RADIUS_SCALE,
+    MIN_LIVE_LANE_SHARE, MIN_LIVE_LANE_WINDOW_MS, MIN_LIVE_LANE_ZOOM, format_window_ms,
+    lane_window_label, lane_window_options, lane_window_pick, same_lane_window,
 };
 
-use crate::orderflow_view::constants::{
-    CLUSTER_WINDOW_CHOICES_MS, DETAIL_MIN_RADIUS_RANGE, DOT_FULL_QUANTITY_DRAG_SPEED,
-    DOT_FULL_QUANTITY_RANGE, DUST_FOLD_CHOICES_MS, FRONT_LENGTH_SCALE_RANGE, FRONT_WIDTH_RANGE,
-    HALO_STRENGTH_RANGE, IMPACT_RING_WIDTH_RANGE, LABEL_MIN_RADIUS_RANGE, LANE_CLUSTER_CHOICES_MS,
-    MIN_QUANTITY_DRAG_SPEED, MIN_QUANTITY_RANGE, MIN_RADIUS_RANGE, OPACITY_RANGE,
-    OUTLINE_WIDTH_RANGE, READABLE_MIN_RADIUS_RANGE, REGION_ROW_CHOICES, REGION_WINDOW_CHOICES_MS,
-    SIDE_OFFSET_RANGE, SIZE_REFERENCE_QUANTITY_DRAG_SPEED, SIZE_REFERENCE_QUANTITY_RANGE,
-    SPHERE_HIGHLIGHT_RANGE, SPHERE_SHADING_RANGE, TRAIL_LENGTH_RANGE, TRAIL_OPACITY_RANGE,
-};
 use crate::panel_chrome;
 use quantick_layers::ChartLayer;
+use quantick_orderflow::config::controls::{
+    CLUSTER_WINDOW_CHOICES_MS, DETAIL_MIN_RADIUS_RANGE, DOT_FULL_QUANTITY_DRAG_SPEED,
+    DOT_FULL_QUANTITY_RANGE, DUST_FOLD_CHOICES_MS, HALO_STRENGTH_RANGE, LABEL_MIN_RADIUS_RANGE,
+    LANE_CLUSTER_CHOICES_MS, MIN_QUANTITY_DRAG_SPEED, MIN_QUANTITY_RANGE, MIN_RADIUS_RANGE,
+    OPACITY_RANGE, OUTLINE_WIDTH_RANGE, READABLE_MIN_RADIUS_RANGE, REGION_ROW_CHOICES,
+    REGION_WINDOW_CHOICES_MS, SIDE_OFFSET_RANGE, SIZE_REFERENCE_QUANTITY_DRAG_SPEED,
+    SIZE_REFERENCE_QUANTITY_RANGE, SPHERE_HIGHLIGHT_RANGE, SPHERE_SHADING_RANGE,
+};
 use quantick_orderflow::config::theme::ThemeBubbleRgb;
 
 fn select<T: Copy + PartialEq, L: Into<egui::WidgetText>>(
@@ -217,14 +216,6 @@ impl LiveLaneSection<'_> {
             .changed()
         {
             lane.native_tape = native;
-        }
-        let mut tape_only = lane.tape_only;
-        let tape_only_box = ui.checkbox(&mut tape_only, "Tape only (hide trail)");
-        if tape_only_box
-            .on_hover_text(ChartLayer::TapeOnly.hint())
-            .changed()
-        {
-            lane.set_tape_only(tape_only);
         }
         let bbo_box = egui::Checkbox::new(&mut lane.bbo_lines, "Best bid/ask lines");
         ui.add_enabled(bbo_block.is_none(), bbo_box)
@@ -532,35 +523,28 @@ fn finish_rows(ui: &mut egui::Ui, bubbles: &mut BubbleStyle, native_tape: bool) 
             .text("detail from px"),
     )
     .on_hover_text(
-        "bubbles smaller than this are plain dots (no halo, rim or impact ring). \
+        "bubbles smaller than this are plain dots (no halo or rim). \
              Raising it buys frame time on a fast tape.",
     );
     ui.add(
         egui::Slider::new(&mut bubbles.readable_min_radius, READABLE_MIN_RADIUS_RANGE).text("readable from px"),
     )
     .on_hover_text(if native_tape {
-        "minimum radius for a readable buy/sell pie; smaller dots use the dominant side's colour, or the hollow-buy style below. This does not fold tape history."
+        "minimum radius for a readable buy/sell pie; smaller dots use the dominant side's colour. This does not fold tape history."
     } else {
         "the size at which a bubble stops being readable on its own. Prints below \
-         it are what \"fold dust\" merges, and what the ring below marks. Raise it \
-         for fewer, larger bubbles; zero disables both."
+         it are what \"fold dust\" merges. Raise it for fewer, larger bubbles; zero \
+         folds none."
     });
-    ui.checkbox(&mut bubbles.hollow_small_buys, "hollow small buys")
-        .on_hover_text(
-            "draw buy prints below the readable radius as an open ring instead of \
-             a solid dot. At that size a green speck and a red speck read the same; \
-             a ring and a disc do not. Larger bubbles keep their fill.",
-        );
 }
 
-/// The marks a print leaves when it ate resting liquidity.
+/// The crown a print wears when it ate resting liquidity.
 pub(super) struct ConsumptionMarksSection<'a> {
     pub(super) bubbles: &'a mut BubbleStyle,
 }
 
 impl ConsumptionMarksSection<'_> {
     pub(super) fn show(self, ui: &mut egui::Ui) {
-        let bubbles = self.bubbles;
         panel_chrome::folding_caption(
             ui,
             ("consumption marks", "bubble_consumption_section"),
@@ -568,65 +552,20 @@ impl ConsumptionMarksSection<'_> {
             |ui| {
                 ui.small(
                     "Drawn only when a print aligned with a factual L2 reduction — the bubble \
-                     ate resting liquidity.",
+                     ate resting liquidity. The crown is an open arc just outside the rim, on \
+                     the side of the book the print ate; its length grows with how much of the \
+                     print matched.",
                 );
-                ui.horizontal(|ui| {
-                    ui.label("mark");
-                    select(
-                        ui,
-                        "bubble_consumption_mark",
-                        &mut bubbles.consumption_mark,
-                        [
-                            ConsumptionMark::Crown,
-                            ConsumptionMark::Front,
-                            ConsumptionMark::None,
-                        ],
-                        consumption_mark_label,
-                    )
-                    .on_hover_text(
-                        "the crown is an open arc just outside the rim, on the side of the \
-                             book the print ate — its length grows with how much of the print \
-                             matched, and it never crosses the disc whose area is the quantity. \
-                             The front is the older vertical line through the bubble.",
-                    );
-                });
-                if bubbles.consumption_mark.is_front() {
-                    ui.add(
-                        egui::Slider::new(&mut bubbles.front_width, FRONT_WIDTH_RANGE)
-                            .text("front width px"),
-                    );
-                    ui.add(
-                        egui::Slider::new(
-                            &mut bubbles.front_length_scale,
-                            FRONT_LENGTH_SCALE_RANGE,
-                        )
-                        .text("front length × radius"),
-                    );
-                }
-                ui.checkbox(&mut bubbles.show_impact_ring, "impact ring on the rim");
-                ui.add_enabled(
-                    bubbles.show_impact_ring,
-                    egui::Slider::new(&mut bubbles.impact_ring_width, IMPACT_RING_WIDTH_RANGE)
-                        .text("ring width px"),
-                )
-                .on_hover_text("brightness of the ring also tracks how much of the print matched");
-                ui.add(
-                    egui::Slider::new(&mut bubbles.trail_length, TRAIL_LENGTH_RANGE)
-                        .text("trail length px"),
-                )
-                .on_hover_text(
-                    "the glow leaking into the consumed side, marking where the wall ended; \
-                     zero draws no trail",
-                );
-                ui.add_enabled(
-                    bubbles.trail_length > 0.0,
-                    egui::Slider::new(&mut bubbles.trail_opacity, TRAIL_OPACITY_RANGE)
-                        .text("trail opacity"),
-                );
+                let color = &mut self.bubbles.front_color;
+                color_override(ui, "crown, both sides", color, CROWN_PICKER_START);
+                ui.small("Unset, each side's crown is its own colour pushed toward white.");
             },
         );
     }
 }
+
+/// Where the crown's colour picker starts while the crown follows its side.
+const CROWN_PICKER_START: [u8; 3] = [255, 255, 255];
 
 /// Quantity and cluster-count labels inside the bubbles.
 pub(super) struct LabelsSection<'a> {
@@ -661,16 +600,8 @@ impl ColoursSection<'_> {
     pub(super) fn show(self, ui: &mut egui::Ui) {
         let Self { bubbles, theme_rgb } = self;
         panel_chrome::folding_caption(ui, ("colours", "bubble_colour_section"), false, |ui| {
-            let front_fallback = bubbles.front_color.unwrap_or(theme_rgb.front);
             color_override(ui, "buy", &mut bubbles.buy_color, theme_rgb.buy);
             color_override(ui, "sell", &mut bubbles.sell_color, theme_rgb.sell);
-            color_override(
-                ui,
-                "consumption front",
-                &mut bubbles.front_color,
-                theme_rgb.front,
-            );
-            color_override(ui, "trail", &mut bubbles.trail_color, front_fallback);
             color_override(ui, "label", &mut bubbles.label_color, theme_rgb.text);
             ui.small("Unset colours follow the chart theme.");
         });

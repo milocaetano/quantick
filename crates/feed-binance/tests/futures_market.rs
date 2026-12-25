@@ -1,4 +1,5 @@
 //! USD-M routes and continuity exercised independently from Spot fixtures.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_feed_binance::{
     AggTradeSource, BinanceHttp, BinanceKlineHttp, BinanceMarket, KlineSource,

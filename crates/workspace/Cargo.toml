@@ -20,6 +20,8 @@ test-support = []
 [dev-dependencies]
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
+# `work_meter::Counting`, the heap tally the read-cost test installs.
+quantick-engine = { path = "../engine" }
 
 [lints]
 workspace = true

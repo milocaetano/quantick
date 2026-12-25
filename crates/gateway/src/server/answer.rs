@@ -8,8 +8,8 @@ use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use quantick_control::codec::{BoundedCodec, FrameRole};
+use quantick_control::envelope::{ResponseEnvelope, ResponseOutcome};
 use quantick_control::id::RequestId;
-use quantick_control::wire::{ResponseEnvelope, ResponseOutcome};
 
 use super::ConnectionSlots;
 
@@ -152,3 +152,7 @@ mod test_gate {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "answer_tests.rs"]
+mod answer_tests;

@@ -21,6 +21,7 @@ Copy-Item (Join-Path $PSScriptRoot "..\..\config\bubbles.toml") (Join-Path $stor
 # Clear every QUANTICK_* inherited from the shell first.
 Get-ChildItem Env: | Where-Object { $_.Name -like "QUANTICK_*" } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
 
+$env:QUANTICK_DATA_DIR = $store
 $env:QUANTICK_UI_STATE = Join-Path $store "ui-state.toml"
 $env:QUANTICK_CHART_LAYERS = Join-Path $store "chart-layers.toml"
 $env:QUANTICK_SYMBOLS = Join-Path $store "symbols.toml"

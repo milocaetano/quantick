@@ -1,4 +1,5 @@
 //! Headless workspace document and layout-session policy.
+
 pub mod arrangement;
 pub mod arrangement_document;
 pub mod book_upkeep;
@@ -14,6 +15,7 @@ pub mod indicator_document;
 pub mod indicator_mirror;
 #[cfg(test)]
 mod indicator_mirror_tests;
+mod invariant;
 pub mod layout_commit;
 pub mod layout_document;
 pub mod layout_store;
@@ -22,6 +24,7 @@ pub mod market_settings;
 pub mod market_settings_store;
 pub mod orderflow_panel;
 pub mod pane_layout;
+pub mod pending_write;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod scratch;

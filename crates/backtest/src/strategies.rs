@@ -5,23 +5,22 @@
 //! rules: WP-03 brings those, over this same port, and nothing here should be
 //! read as a claim about edge.
 //!
-//! Both of them answer one question per bar — *long, short, or flat?* — and
-//! hand the answer to [`follow`], which is where the order decision actually
-//! happens. That split is the point of the second implementation: swapping
-//! the signal source (native EMAs for a compiled script) changes nothing
-//! about how orders are placed.
+//! The EMA cross answers one question per bar — *long, short, or flat?* —
+//! and hands the answer to [`follow`], which is where the order decision
+//! actually happens.
 
 use quantick_engine::{Bar, Side};
 use quantick_indicators::{
     Indicator, PlotId, SourceId,
     native::{Cvd, Ema},
 };
-use quantick_pine::{CompiledScript, PineError, ScriptIndicator};
 use quantick_strategy::runner;
 use quantick_trading::{Bracket, Command};
 use rust_decimal::Decimal;
 
-use crate::strategy::{Account, BarView, Signals, SimPort, Strategy};
+use quantick_strategy::runner::apply_and_echo;
+
+use crate::strategy::{Account, Signals, SimPort, Strategy};
 
 /// Protective distances in points, applied to each entry.
 ///
@@ -66,11 +65,9 @@ impl Protection {
 
 /// Turn "I want to be long / short / flat" into simulator commands.
 ///
-/// This is the Rust half the dialect refuses to give a script: `strategy.*`
-/// is rejected by the compiler with a stable error code, so a `.pine` file
-/// can shape a signal and nothing else. Reversals close first and enter
-/// after — two commands, applied in order on the next print — so the exit is
-/// recorded as what it was rather than folded into a netting entry.
+/// Reversals close first and enter after — two commands, applied in order on
+/// the next print — so the exit is recorded as what it was rather than folded
+/// into a netting entry.
 #[must_use]
 pub fn follow(
     target: Option<Side>,
@@ -169,15 +166,21 @@ impl Strategy for EmaCross {
         ]
     }
 
-    fn on_bar(&mut self, view: &BarView<'_>) -> Vec<Command> {
-        let fast_now = view.signals.latest(Self::FAST, VALUE);
-        let slow_now = view.signals.latest(Self::SLOW, VALUE);
-        let fast_before = view.signals.back(Self::FAST, VALUE, 1);
-        let slow_before = view.signals.back(Self::SLOW, VALUE, 1);
+    fn on_closed_bar(
+        &mut self,
+        _bar: &Bar,
+        _index: usize,
+        signals: Signals<'_>,
+        port: &mut dyn SimPort,
+    ) {
+        let fast_now = signals.latest(Self::FAST, VALUE);
+        let slow_now = signals.latest(Self::SLOW, VALUE);
+        let fast_before = signals.back(Self::FAST, VALUE, 1);
+        let slow_before = signals.back(Self::SLOW, VALUE, 1);
         // `na` during warmup. A comparison against NaN is false either way,
         // but reading it explicitly says the absence was considered.
         if fast_now.is_nan() || slow_now.is_nan() || fast_before.is_nan() || slow_before.is_nan() {
-            return Vec::new();
+            return;
         }
 
         let crossed_up = fast_now > slow_now && fast_before <= slow_before;
@@ -187,11 +190,11 @@ impl Strategy for EmaCross {
         } else if crossed_down {
             Side::Sell
         } else {
-            return Vec::new();
+            return;
         };
 
         if self.confirm_with_flow {
-            let flow = view.signals.latest(Self::FLOW, VALUE);
+            let flow = signals.latest(Self::FLOW, VALUE);
             let agrees = match side {
                 Side::Buy => flow > 0.0,
                 Side::Sell => flow < 0.0,
@@ -199,83 +202,11 @@ impl Strategy for EmaCross {
             // NaN flow fails both comparisons, so an unknown reading is
             // treated as "not confirmed" rather than as agreement.
             if !agrees {
-                return Vec::new();
+                return;
             }
         }
-        follow(Some(side), self.quantity, self.protection, &view.account)
-    }
-}
-
-/// A strategy whose signal comes from a compiled Quantick Pine script.
-///
-/// The script plots a number; this reads column `plot` of it and treats
-/// positive as long, negative as short, exactly zero as flat, and `na` as
-/// "no opinion — hold whatever is open". Position sizing, protection and the
-/// reversal rule stay in Rust, because that is where the dialect insists they
-/// belong.
-pub struct PlotSignal {
-    name: String,
-    compiled: CompiledScript,
-    source: String,
-    plot: PlotId,
-    quantity: Decimal,
-    protection: Protection,
-}
-
-impl PlotSignal {
-    /// Compile `source` and take its signal from plot index `plot`.
-    ///
-    /// # Errors
-    ///
-    /// The compiler's own errors, which render with file, line and a stable
-    /// code through [`PineError::render`].
-    pub fn compile(
-        name: &str,
-        source: &str,
-        plot: usize,
-        quantity: Decimal,
-        protection: Protection,
-    ) -> Result<Self, Vec<PineError>> {
-        let compiled = quantick_pine::compile(source, name)?;
-        Ok(Self {
-            name: format!("script({name})"),
-            compiled,
-            source: source.to_owned(),
-            plot: PlotId::new(plot),
-            quantity,
-            protection,
-        })
-    }
-}
-
-impl Strategy for PlotSignal {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn indicators(&mut self) -> Vec<Box<dyn Indicator>> {
-        // Cloned rather than re-parsed: the compile is kept precisely so a
-        // second session runs the script that was validated at startup, not
-        // whatever the file says now.
-        vec![Box::new(ScriptIndicator::new(
-            self.compiled.clone(),
-            self.source.clone(),
-        ))]
-    }
-
-    fn on_bar(&mut self, view: &BarView<'_>) -> Vec<Command> {
-        let signal = view.signals.latest(0, self.plot);
-        if signal.is_nan() {
-            return Vec::new();
-        }
-        let target = if signal > 0.0 {
-            Some(Side::Buy)
-        } else if signal < 0.0 {
-            Some(Side::Sell)
-        } else {
-            None
-        };
-        follow(target, self.quantity, self.protection, &view.account)
+        let commands = follow(Some(side), self.quantity, self.protection, &port.account());
+        apply_and_echo(port, commands, |_| {});
     }
 }
 

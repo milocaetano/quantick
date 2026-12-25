@@ -8,7 +8,7 @@ publish.workspace = true
 
 [features]
 # The fake window and its tabs, open to app's controller tests.
-test-support = ["quantick-control-handlers/test-support"]
+test-support = []
 scenario-harness = []
 # The drawing demos' launch capture and the shared synthetic venue prefix.
 drawing-harness = []
@@ -26,6 +26,8 @@ quantick-control = { path = "../control" }
 # The launch scenario declares its hooks with the registry's one type.
 quantick-operability = { path = "../operability" }
 quantick-strategy = { path = "../strategy" }
+# What each part of an open script is, for its colours.
+quantick-script-lint = { path = "../script-lint" }
 quantick-indicators = { path = "../indicators" }
 quantick-drawings = { path = "../drawings" }
 quantick-appearance = { path = "../appearance" }
@@ -33,9 +35,10 @@ toml.workspace = true
 # The provider's chat exchange (`strategy_describe::protocol`).
 serde.workspace = true
 serde_json.workspace = true
-quantick-control-handlers = { path = "../control-handlers" }
 # The wire shapes, for the surfaces that speak only them.
 quantick-control-wire = { path = "../control-wire" }
+# The call an alert definition change runs as, owned beside its handler.
+quantick-control-handlers = { path = "../control-handlers" }
 quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-stores = { path = "../stores" }
 quantick-session = { path = "../session" }
@@ -44,6 +47,8 @@ quantick-engine = { path = "../engine" }
 quantick-orderflow = { path = "../orderflow" }
 
 quantick-paper = { path = "../paper" }
+# `LedgerAction::centre` names the closed trade it centres on.
+quantick-trading = { path = "../trading" }
 # The Discipline form reads the numbers the trader types.
 rust_decimal.workspace = true
 quantick-replay = { path = "../replay" }
@@ -55,14 +60,16 @@ quantick-workspace = { path = "../workspace" }
 quantick-appearance = { path = "../appearance", features = ["test-support"] }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
-quantick-trading = { path = "../trading" }
 quantick-sim = { path = "../sim" }
 quantick-drawings = { path = "../drawings", features = ["test-support"] }
+# The indicator worker's flush the tab layout tests wait on.
+quantick-chart = { path = "../chart", features = ["test-support"] }
+# The fake script engine (`javascript::fake`).
+quantick-indicators = { path = "../indicators", features = ["test-support"] }
 # The pane stack a print folds across, on the test host's threads.
 quantick-session = { path = "../session", features = ["test-support"] }
-
-# The Desk testkit's fake window, also under this crate's own tests.
-quantick-control-handlers = { path = "../control-handlers", features = ["test-support"] }
+# The test threads a headless order-flow pane runs its book worker on.
+quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
 
 [lints]
 workspace = true

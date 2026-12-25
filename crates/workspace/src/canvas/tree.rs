@@ -5,7 +5,6 @@
 //! live canvas (owned, edited by docking and removing), so a canvas and the
 //! preset it came from are compared by one rule: [`PaneTree::shape`].
 
-use super::metrics::{CANVAS_DIVIDER_PX, COLLAPSED_PANE_WIDTH_PX};
 use super::presets::PaneKind;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -269,7 +268,7 @@ impl PaneTree {
         pin: &dyn Fn(PaneSlot) -> Pin,
     ) -> Vec<(PaneSlot, CanvasRect)> {
         let mut out = Vec::new();
-        self.carve((area, area), pin, &mut out);
+        self.carve(area, pin, &mut out);
         out.sort_by_key(|(slot, _)| *slot);
         out
     }
@@ -285,7 +284,7 @@ impl PaneTree {
 
     fn carve(
         &self,
-        (area, root): (CanvasRect, CanvasRect),
+        area: CanvasRect,
         pin: &dyn Fn(PaneSlot) -> Pin,
         out: &mut Vec<(PaneSlot, CanvasRect)>,
     ) {
@@ -300,23 +299,15 @@ impl PaneTree {
                 shares,
             } => (*axis, children, shares),
         };
-        let (extent, (first, last), (root_first, root_last)) = match axis {
-            SplitAxis::Row => (area.w, (area.x, area.right()), (root.x, root.right())),
-            SplitAxis::Column => (area.h, (area.y, area.bottom()), (root.y, root.bottom())),
+        let extent = match axis {
+            SplitAxis::Row => area.w,
+            SplitAxis::Column => area.h,
         };
         let count = children.len();
-        // A rail buys back the half divider the window insets on each of its
-        // edges that meets a neighbour, so it paints the column painter's width.
-        let rail = |index: usize| {
-            let before = index > 0 || first > root_first + EDGE_SLACK_PX;
-            let after = index + 1 < count || last < root_last - EDGE_SLACK_PX;
-            COLLAPSED_PANE_WIDTH_PX
-                + f32::from(u8::from(before) + u8::from(after)) * CANVAS_DIVIDER_PX / 2.0
-        };
-        let mut pinned: Vec<Option<f32>> = (children.iter().enumerate())
-            .map(|(index, child)| {
+        let mut pinned: Vec<Option<f32>> = (children.iter())
+            .map(|child| {
                 (count > 1)
-                    .then(|| child.folded_extent(axis, pin, rail(index)))
+                    .then(|| child.folded_extent(axis, pin))
                     .flatten()
             })
             .collect();
@@ -350,7 +341,7 @@ impl PaneTree {
                 };
                 pinned_before(&pinned, index) + free * spent_share
             };
-            // Rails wider than a narrow canvas end at its edge, never past
+            // Strips wider than a narrow canvas end at its edge, never past
             // it or before their own start.
             let end = if index + 1 == children.len() {
                 extent
@@ -362,26 +353,21 @@ impl PaneTree {
                 SplitAxis::Row => CanvasRect::new(area.x + start, area.y, end - start, area.h),
                 SplitAxis::Column => CanvasRect::new(area.x, area.y + start, area.w, end - start),
             };
-            child.carve((piece, root), pin, out);
+            child.carve(piece, pin, out);
             start = end;
         }
     }
 
     /// How far this node reaches along `axis` when `pin` holds every pane
-    /// it holds: a node folded to a rail `rail`, however many panes it lays
+    /// it holds: a node folded to a rail nothing, however many panes it lays
     /// out; a minimized pane its strip, and a split of them one strip across
     /// `axis` or its strips end to end along it. `None` while any pane it
     /// holds is open.
-    fn folded_extent(
-        &self,
-        axis: SplitAxis,
-        pin: &dyn Fn(PaneSlot) -> Pin,
-        rail: f32,
-    ) -> Option<f32> {
+    fn folded_extent(&self, axis: SplitAxis, pin: &dyn Fn(PaneSlot) -> Pin) -> Option<f32> {
         match self {
             Self::Pane { slot, .. } => match pin(*slot) {
                 Pin::Strip(px) => Some(px),
-                Pin::Rail => Some(rail),
+                Pin::Rail => Some(0.0),
                 Pin::Open => None,
             },
             Self::Split {
@@ -390,13 +376,8 @@ impl PaneTree {
                 ..
             } => {
                 let extents = (children.iter())
-                    .map(|child| child.folded_extent(axis, pin, rail))
+                    .map(|child| child.folded_extent(axis, pin))
                     .collect::<Option<Vec<f32>>>()?;
-                // Asked only once every pane is folded, so an open tree pays
-                // nothing for it.
-                if self.railed(pin) {
-                    return Some(rail);
-                }
                 if *own == axis {
                     Some(extents.iter().sum())
                 } else {

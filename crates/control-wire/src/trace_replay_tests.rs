@@ -1,7 +1,8 @@
 //! The trace walk over tabs that share a recording.
 
+use quantick_control::envelope::ActorKind;
 use quantick_control::id::CapabilityId;
-use quantick_control::wire::{ActorKind, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::trace::TRACE_VERSION;
 use serde_json::json;
 

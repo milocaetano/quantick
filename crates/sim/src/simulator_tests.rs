@@ -1202,3 +1202,79 @@ fn a_position_and_its_round_trips_are_whoever_placed_its_opening_order() {
     let trader = Some(TradeOrigin::Trader);
     assert_eq!(origins, [Some(agent.clone()), Some(agent), trader]);
 }
+
+#[test]
+fn a_halted_simulator_refuses_entries_and_loosened_stops_and_books_its_close_as_the_kill_switchs() {
+    use quantick_trading::{ExitReason, TradingVenue};
+    let mut sim = seeded(100);
+    sim.apply(Command::PlaceMarket {
+        side: Side::Buy,
+        quantity: dec(1),
+        bracket: Bracket::none(),
+    });
+    sim.on_trade(&print(1, 100));
+    sim.apply(Command::SetBracket {
+        stop_loss: Some(dec(95)),
+        take_profit: None,
+    });
+    sim.halt();
+    let kill = vec![VenueEvent::Rejected(RejectReason::KillHalted)];
+    let bracketed = Command::PlaceMarket {
+        side: Side::Buy,
+        quantity: dec(1),
+        bracket: Bracket::whole(Some(dec(90)), Some(dec(110))),
+    };
+    assert_eq!(sim.apply(bracketed), kill);
+    let loosen = Command::SetBracket {
+        stop_loss: Some(dec(94)),
+        take_profit: None,
+    };
+    assert_eq!(sim.apply(loosen), kill);
+    // Cleared before the print: the close it queued is still its own.
+    sim.resume();
+    sim.on_trade(&print(2, 98));
+    let reasons: Vec<_> = sim
+        .closed_trades()
+        .iter()
+        .map(|trade| trade.exit_reason)
+        .collect();
+    assert_eq!(reasons, [ExitReason::KillSwitch]);
+}
+
+#[test]
+fn a_close_queued_by_hand_before_a_halt_stays_manual() {
+    use quantick_trading::{ExitReason, TradingVenue};
+    let mut sim = seeded(100);
+    sim.apply(Command::PlaceMarket {
+        side: Side::Buy,
+        quantity: dec(1),
+        bracket: Bracket::none(),
+    });
+    sim.on_trade(&print(1, 100));
+    sim.apply(Command::ClosePosition);
+    sim.halt();
+    sim.on_trade(&print(2, 98));
+    let reasons: Vec<_> = sim
+        .closed_trades()
+        .iter()
+        .map(|trade| trade.exit_reason)
+        .collect();
+    assert_eq!(reasons, [ExitReason::Manual]);
+}
+
+#[test]
+fn a_second_halt_before_the_print_keeps_every_queued_close_the_kill_switchs() {
+    use quantick_trading::{ExitReason, TradingVenue};
+    let mut sim = seeded(100);
+    sim.apply(Command::PlaceMarket {
+        side: Side::Buy,
+        quantity: dec(1),
+        bracket: Bracket::none(),
+    });
+    sim.on_trade(&print(1, 100));
+    sim.halt();
+    sim.halt();
+    let manual =
+        (sim.queue.iter()).any(|action| matches!(action, QueuedAction::Close(ExitReason::Manual)));
+    assert!(!manual, "{:?}", sim.queue);
+}

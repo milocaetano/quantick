@@ -36,11 +36,11 @@ use quantick_drawings::position_edit::{
 use quantick_ui_model::drawing_chrome::bar_state::{BarState, Popover};
 
 use super::geometry::{pos, px, px_rect};
-use super::{GlyphSize, MAX_DRAWING_FILL_ALPHA};
 use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use quantick_drawings::bar_placement as placement;
+use quantick_drawings::{GlyphSize, MAX_DRAWING_FILL_ALPHA};
 use quantick_ui_model::drawing_chrome::scene;
 
 /// Corner radius — one step rounder than the rail's flyout, because this
@@ -273,19 +273,12 @@ fn draw_slot(
             // Words, here and only here. The bar grows for the length of the
             // question, which is a visible, deliberate transition rather
             // than the silent no-op a locked object would otherwise give.
-            if ui
-                .button(egui::RichText::new("Delete locked drawing?").color(palette.warn()))
-                .clicked()
-            {
-                intent.press = Some(BarPress::ForceDelete);
-            }
-            if IconButton::new(icons::X, TOOLRAIL_ICON)
-                .hover_text("Keep it")
-                .show(ui)
-                .clicked()
-            {
-                intent.press = Some(BarPress::CancelDelete);
-            }
+            let question = "Delete locked drawing?";
+            intent.press = match crate::widgets::confirm_row(ui, question, "Delete anyway", "") {
+                Some(true) => Some(BarPress::ForceDelete),
+                Some(false) => Some(BarPress::CancelDelete),
+                None => intent.press,
+            };
         }
         Slot::Delete => {
             // The glyph earns its place through the tooltip that names the
@@ -562,16 +555,11 @@ fn draw_popover(
     {
         bar.probe.colors = probe;
     }
-    // Click anywhere else closes the popover and keeps the selection: the
-    // bar is never modal, and dismissing a colour list is not a reason to
-    // lose the object you were styling.
-    if ctx.input(|input| input.pointer.any_click())
-        && !response
-            .rect
-            .contains(ctx.pointer_latest_pos().unwrap_or_default())
-        && !(bar.state.last_rect())
-            .is_some_and(|rect| rect.contains(px(ctx.pointer_latest_pos().unwrap_or_default())))
-    {
+    // Dismissing a popover keeps the selection: the bar is never modal.
+    let inside = |at| {
+        response.rect.contains(at) || bar.state.last_rect().is_some_and(|r| r.contains(px(at)))
+    };
+    if crate::popup::dismissed(ctx, response.layer_id, inside) {
         bar.state.close_popover();
     }
 }

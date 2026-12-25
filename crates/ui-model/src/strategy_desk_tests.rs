@@ -7,7 +7,7 @@ fn row(id: u64, state: DeskState, link: DeskLink<DrawingId>) -> DeskRow<DrawingI
         tab_id: 7,
         pane_id: 1,
         id: InstanceRef::Script(id),
-        name: "renko_poc_flip.pine".to_owned(),
+        name: "renko_poc_flip.js".to_owned(),
         state,
         link,
         action: DeskAction::Alarm,
@@ -23,6 +23,10 @@ fn asset() -> Asset {
 }
 
 fn window(state: DeskState, code: Option<&str>, history: Vec<usize>) -> StrategyWindow {
+    window_on(state, code, DeskHistory::Fired(history))
+}
+
+fn window_on(state: DeskState, code: Option<&str>, history: DeskHistory) -> StrategyWindow {
     let row = row(3, state, DeskLink::Chart);
     let mut window = StrategyWindow::open(&row, "WINZ26 · Renko 10".to_owned(), Page::Summary);
     window.detail = Some(Ok(StrategyDetail {
@@ -114,7 +118,7 @@ fn a_page_word_opens_that_page_and_any_other_the_summary() {
 #[test]
 fn the_summary_lists_where_action_inputs_asset_and_fires_today() {
     let window = window(DeskState::Watching, Some("//@version=6"), vec![]);
-    assert_eq!(window.title(), "renko_poc_flip.pine");
+    assert_eq!(window.title(), "renko_poc_flip.js");
     assert!(window.readable());
     assert_eq!(window.description(), "flip");
     assert_eq!(window.code(), Some("//@version=6"));
@@ -168,27 +172,6 @@ fn only_an_ended_instance_arms_and_only_a_script_saves() {
     assert!(!forgotten.readable());
     assert_eq!(forgotten.description(), "gone");
     assert_eq!(forgotten.title(), "Strategy");
-}
-
-#[test]
-fn a_save_toasts_its_file_and_a_refusal_its_reason() {
-    let result = |saved_as: Option<&str>| CommandResult {
-        capability: "strategy.desk.save_as".to_owned(),
-        tab_id: None,
-        changed: 1,
-        created: None,
-        saved_as: saved_as.map(str::to_owned),
-    };
-    assert_eq!(
-        toast(Ok(result(Some("flip copy.pine")))),
-        Some("saved to the library as flip copy.pine".to_owned())
-    );
-    assert_eq!(toast(Ok(result(None))), None);
-    let refused = ControlError::invalid_request("the strategy has ended");
-    assert_eq!(
-        toast(Err(refused)),
-        Some("the strategy has ended".to_owned())
-    );
 }
 
 #[test]
@@ -299,4 +282,185 @@ fn the_action_chip_sends_one_set_action_or_says_what_is_missing() {
     draft.quantity = "two".to_owned();
     let refused = draft.sent().expect_err("not a number");
     assert!(refused.message().contains("`two`"), "{refused}");
+}
+
+#[test]
+fn the_tab_says_arming_does_not_survive_a_restart() {
+    let armed = DeskGroup {
+        asset: asset(),
+        paused: false,
+        rows: vec![row(1, DeskState::Watching, DeskLink::Chart)],
+    };
+    let armed = rail(&[armed], &Actions::new());
+    for (row, groups) in [("none armed", Vec::new()), ("one armed", armed)] {
+        let said = note(&groups);
+        assert!(
+            said.contains("until Quantick closes: arm again after a restart"),
+            "{row}: {said}"
+        );
+    }
+}
+
+mod replay {
+    use std::cell::{Cell, RefCell};
+
+    use quantick_engine::Bar;
+    use quantick_indicators::javascript::fake::{FAKE_RUNTIME, STEADY};
+    use quantick_indicators::script_runtime::{Script as Loaded, ScriptFault, ScriptLimits};
+    use quantick_session::script_strategies::ScriptRuntime;
+    use quantick_strategy::script::{
+        ArmSpec, HistoryBar, ReplayingHistory, ResolvedPlacement, Script,
+    };
+    use serde_json::Value;
+
+    use super::*;
+
+    thread_local! {
+        static HELD: RefCell<Vec<Box<dyn FnOnce() + Send>>> = RefCell::new(Vec::new());
+        static CALLS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The fake engine, holding each detached job until [`run_held`] and
+    /// counting the calls its scripts take.
+    struct Held;
+
+    static HELD_RUNTIME: Held = Held;
+
+    struct Counted(Box<dyn Loaded>);
+
+    impl Loaded for Counted {
+        fn call(&mut self, hook: &str, input: &Value, fuel: u64) -> Result<Value, ScriptFault> {
+            CALLS.with(|calls| calls.set(calls.get() + 1));
+            self.0.call(hook, input, fuel)
+        }
+    }
+
+    impl ScriptRuntime for Held {
+        fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Loaded>, ScriptFault> {
+            Ok(Box::new(Counted(FAKE_RUNTIME.load(source, limits)?)))
+        }
+
+        fn detach(&self, job: Box<dyn FnOnce() + Send>) {
+            HELD.with(|held| held.borrow_mut().push(job));
+        }
+    }
+
+    fn run_held() {
+        for job in HELD.with(|held| std::mem::take(&mut *held.borrow_mut())) {
+            job();
+        }
+    }
+
+    fn calls() -> usize {
+        CALLS.with(Cell::get)
+    }
+
+    /// `count` bars, up when `up(slot)`: `steady` fires on each up bar.
+    fn bars(count: i64, up: impl Fn(i64) -> bool) -> Vec<HistoryBar> {
+        (0..count)
+            .map(|slot| {
+                let (open, close) = if up(slot) { (100, 101) } else { (101, 100) };
+                let (open, close) = (Decimal::from(open), Decimal::from(close));
+                let t = 1_700_000_000_000 + slot * 1_000;
+                HistoryBar {
+                    bar: Bar {
+                        open_time: t,
+                        close_time: t + 999,
+                        open,
+                        high: open.max(close),
+                        low: open.min(close),
+                        close,
+                        buy_volume: Decimal::ONE,
+                        sell_volume: Decimal::ONE,
+                        trade_count: 2,
+                    },
+                    poc: None,
+                    placement: Some((ResolvedPlacement::Anywhere, true)),
+                }
+            })
+            .collect()
+    }
+
+    fn replaying(bars: Vec<HistoryBar>) -> DeskHistory {
+        let script = Script::open("steady.js", STEADY.source, Some(&HELD_RUNTIME)).unwrap();
+        let spec = ArmSpec::<DrawingId>::alarm(Side::Buy);
+        DeskHistory::Replaying(ReplayingHistory::start(&script, spec, bars))
+    }
+
+    fn listed(state: DeskState) -> [DeskGroup<DrawingId>; 1] {
+        [DeskGroup {
+            asset: asset(),
+            paused: false,
+            rows: vec![row(3, state, DeskLink::Chart)],
+        }]
+    }
+
+    fn no_reread(
+        _: u64,
+        _: InstanceRef<DrawingId>,
+    ) -> Result<StrategyDetail<DrawingId>, ControlError> {
+        panic!("the row did not move: no re-read")
+    }
+
+    #[test]
+    fn history_reads_loading_until_its_replay_lands() {
+        let mut window = window_on(DeskState::Watching, None, replaying(bars(4, |_| true)));
+        window.read(&listed(DeskState::Watching), no_reread);
+        assert!(window.loading());
+        assert_eq!(window.history(), (LOADING_HISTORY.to_owned(), Vec::new()));
+
+        run_held();
+        window.read(&listed(DeskState::Watching), no_reread);
+        assert!(!window.loading());
+        assert_eq!(window.history().1, [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0]);
+    }
+
+    #[test]
+    fn a_moving_row_keeps_the_running_replay_and_reads_again_once_it_lands() {
+        let mut window = window_on(DeskState::Watching, None, replaying(bars(4, |_| true)));
+        // The row moved: the re-read's own replay is dropped, the first kept.
+        let paused = listed(DeskState::Paused);
+        window.read(&paused, |_, _| {
+            Ok(
+                window_on(DeskState::Paused, None, replaying(bars(5, |_| true)))
+                    .detail
+                    .unwrap()
+                    .unwrap(),
+            )
+        });
+        run_held();
+        // The kept replay landed: the window reads again, its markers stay
+        // shown while that replay runs, and the newer one then lands.
+        let mut reads = 0;
+        window.read(&paused, |_, _| {
+            reads += 1;
+            Ok(
+                window_on(DeskState::Paused, None, replaying(bars(5, |_| true)))
+                    .detail
+                    .unwrap()
+                    .unwrap(),
+            )
+        });
+        assert_eq!(reads, 1, "owed once the kept replay landed");
+        assert!(window.loading());
+        assert_eq!(window.history().1.len(), 4, "the landed markers stay");
+        run_held();
+        window.read(&paused, no_reread);
+        assert_eq!(window.history().1.len(), 5);
+    }
+
+    #[test]
+    fn closing_the_window_stops_its_replay() {
+        let window = window_on(DeskState::Watching, None, replaying(bars(4, |_| true)));
+        let kept = window.clone();
+        drop(window);
+        drop(kept);
+        let before = calls();
+        run_held();
+        assert_eq!(
+            calls(),
+            before,
+            "the replay ran nothing once the window closed"
+        );
+    }
 }

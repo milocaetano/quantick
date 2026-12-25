@@ -3,6 +3,7 @@
 
 use super::{LayoutPreset, PaneKind};
 use crate::canvas::{CanvasState, Seats};
+use crate::invariant::Invariant;
 use crate::workspace_recipe::{DeclaredLayout, WorkspaceRecipe};
 
 /// How many charts a tab's canvas shows for its market (§11), and which.
@@ -40,7 +41,7 @@ impl CanvasLayout {
             CanvasLayout::TimeTimeAndFlow => "stack2+flow",
             CanvasLayout::Preset(preset) => return preset,
         };
-        super::preset(id).expect("every canvas layout names a registered preset")
+        super::preset(id).invariant("every canvas layout names a registered preset")
     }
 
     /// The layout a registry entry names. The inverse of [`Self::preset`]:

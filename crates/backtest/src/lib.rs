@@ -47,12 +47,7 @@
 //!
 //! # Where the rules live
 //!
-//! Trading rules are **Rust**, not Pine: the dialect rejects `strategy.*` on
-//! purpose. A script may *supply a signal* — the harness compiles it through
-//! `quantick_pine` and the strategy reads its plot column like any other
-//! indicator — but the order decision is code in [`strategy`]. See
-//! [`strategies::PlotSignal`], and [`script_orders::ScriptOrders`] for a
-//! script's `alertcondition`s trading as the chart's script instance does.
+//! Trading rules are **Rust** code behind [`strategy`]; see [`strategies`].
 
 // Panic hygiene, ahead of the workspace: crates/guards/src/panic_hygiene.rs.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -63,7 +58,6 @@ pub mod error;
 pub mod fills;
 pub mod report;
 pub mod run;
-pub mod script_orders;
 pub mod strategies;
 pub mod strategy;
 
@@ -74,4 +68,4 @@ pub use report::{render_aggregate, render_run, render_session};
 pub use run::{
     Anomalies, Distribution, RunOutcome, SessionRun, run_session, run_session_with_costs,
 };
-pub use strategy::{Account, BarView, Signals, SimPort, Strategy};
+pub use strategy::{Account, Signals, SimPort, Strategy};

@@ -3,6 +3,8 @@
 //! this holds the window's fonts and the scene painter to it. A tool sizes its
 //! labels with [`TextFonts`], and the scene painter must set them at that
 //! size and anchor them there, or plates and tags drift off their words.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 use crate::panel_test_support::TestPass as _;
 
 use eframe::egui;
@@ -11,7 +13,7 @@ use quantick_drawings::text::{TextAppearance, TextFormat};
 use quantick_drawings::{Align, Align2, FontSpec, MarkShape, Px, TextMetrics};
 
 use super::{TextFonts, paint_scene};
-use crate::drawings::MarkScene;
+use quantick_drawings::MarkScene;
 
 #[test]
 fn drawing_text_is_painted_at_the_size_text_fonts_measured() {

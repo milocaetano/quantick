@@ -1,20 +1,25 @@
 use super::*;
 
-fn scratch(name: &str) -> PathBuf {
-    crate::scratch::thread_dir("strategy-bank").join(format!("{name}.toml"))
+/// The presets of one bank file's text, migrated as the bank loads them.
+fn load(text: &str) -> BTreeMap<String, StoredPreset> {
+    #[derive(Deserialize)]
+    struct Bank {
+        presets: BTreeMap<String, StoredPreset>,
+    }
+    let mut presets = toml::from_str::<Bank>(text).expect("parses").presets;
+    adopt_vintage_floors(&mut presets);
+    presets
+}
+
+fn round_trip(preset: &StoredPreset) -> StoredPreset {
+    toml::from_str(&toml::to_string(preset).expect("serialises")).expect("parses")
 }
 
 #[test]
-fn presets_round_trip_through_the_versioned_file() {
-    let path = scratch("roundtrip");
-    let _ = std::fs::remove_file(&path);
-    let mut bank = StrategyBank::load_from(&path);
-    assert_eq!(bank.names().count(), 0);
-
-    bank.save("BF compra 1x1", StoredPreset::starting_point(Side::Buy));
-    let reloaded = StrategyBank::load_from(&path);
-    let preset = reloaded.get("BF compra 1x1").expect("saved preset");
-    let compiled = preset.to_kernel().expect("shipped defaults compile");
+fn the_starting_point_compiles_with_the_elephant_floor() {
+    let compiled = StoredPreset::starting_point(Side::Buy)
+        .to_kernel()
+        .expect("shipped defaults compile");
     let (params, force) = (compiled.params, compiled.force);
     assert_eq!(params.side, Side::Buy);
     assert_eq!(params.rearm, Rearm::OneShot);
@@ -24,30 +29,13 @@ fn presets_round_trip_through_the_versioned_file() {
         Decimal::from(100),
         "the form's starting point carries the elephant floor"
     );
-    std::fs::remove_file(&path).ok();
-}
-
-#[test]
-fn rows_list_every_preset_in_name_order() {
-    let path = scratch("rows");
-    let _ = std::fs::remove_file(&path);
-    let mut bank = StrategyBank::load_from(&path);
-    bank.save("sell", StoredPreset::starting_point(Side::Sell));
-    bank.save("buy", StoredPreset::starting_point(Side::Buy));
-    let rows = bank.rows();
-    let names: Vec<&str> = rows.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names, ["buy", "sell"]);
-    assert_eq!(Some(&rows[1].1), bank.get("sell"));
-    std::fs::remove_file(&path).ok();
 }
 
 /// A bank written before the body floor existed reads clean with the
 /// floor off — the optional-field contract that keeps the version at 1.
 #[test]
 fn a_pre_floor_bank_row_reads_with_the_floor_off() {
-    let path = scratch("prefloor");
-    std::fs::write(
-        &path,
+    let bank = load(
         "version = 1\n\
              [presets.\"BF antiga\"]\n\
              trigger = \"force_bar\"\n\
@@ -59,9 +47,7 @@ fn a_pre_floor_bank_row_reads_with_the_floor_off() {
              tp_mult = \"1.0\"\n\
              sl_mult = \"1.0\"\n\
              rearm = \"one_shot\"\n",
-    )
-    .unwrap();
-    let bank = StrategyBank::load_from(&path);
+    );
     let preset = bank.get("BF antiga").expect("old row reads");
     let compiled = preset.to_kernel().expect("and still compiles");
     let (params, force) = (compiled.params, compiled.force);
@@ -75,7 +61,6 @@ fn a_pre_floor_bank_row_reads_with_the_floor_off() {
         BreakPolicy::Ignore,
         "absent break policy means the old hold-fire behaviour"
     );
-    std::fs::remove_file(&path).ok();
 
     let mut negative = StoredPreset::starting_point(Side::Buy);
     negative.min_range = "-5".to_owned();
@@ -86,17 +71,7 @@ fn a_pre_floor_bank_row_reads_with_the_floor_off() {
 }
 
 #[test]
-fn a_future_version_or_a_broken_row_is_refused_whole() {
-    let path = scratch("future");
-    std::fs::write(
-        &path,
-        "version = 99\n[presets.x]\ntrigger = \"force_bar\"\n",
-    )
-    .unwrap();
-    let bank = StrategyBank::load_from(&path);
-    assert_eq!(bank.names().count(), 0, "a future file reads as empty");
-    std::fs::remove_file(&path).ok();
-
+fn a_trigger_this_build_cannot_execute_is_refused() {
     let mut unknown = StoredPreset::starting_point(Side::Sell);
     unknown.trigger = "bei".to_owned();
     assert!(
@@ -110,9 +85,7 @@ fn a_future_version_or_a_broken_row_is_refused_whole() {
 /// not start making noise because the app was updated.
 #[test]
 fn a_pre_alarm_bank_row_reads_with_the_alarm_off() {
-    let path = scratch("prealarm");
-    std::fs::write(
-        &path,
+    let bank = load(
         "version = 1\n\
              [presets.\"pre-alarm force bar\"]\n\
              trigger = \"force_bar\"\n\
@@ -124,9 +97,7 @@ fn a_pre_alarm_bank_row_reads_with_the_alarm_off() {
              tp_mult = \"1.0\"\n\
              sl_mult = \"1.0\"\n\
              rearm = \"one_shot\"\n",
-    )
-    .unwrap();
-    let bank = StrategyBank::load_from(&path);
+    );
     let preset = bank
         .get("pre-alarm force bar")
         .expect("the old row still reads");
@@ -138,7 +109,6 @@ fn a_pre_alarm_bank_row_reads_with_the_alarm_off() {
         Execution::Paper,
         "an old row still places its orders"
     );
-    std::fs::remove_file(&path).ok();
 }
 
 /// Every alarm setting survives the round trip to disk. A preset saved
@@ -146,8 +116,6 @@ fn a_pre_alarm_bank_row_reads_with_the_alarm_off() {
 /// is an alarm the trader cannot rely on.
 #[test]
 fn the_alarm_settings_round_trip_through_the_bank() {
-    let path = scratch("alarm-roundtrip");
-    let _ = std::fs::remove_file(&path);
     let mut saved = StoredPreset::starting_point(Side::Sell);
     saved.alarm = true;
     saved.alarm_when = "share".to_owned();
@@ -158,16 +126,10 @@ fn the_alarm_settings_round_trip_through_the_bank() {
     saved.alarm_play_secs = Some(5);
     saved.alarm_only = true;
 
-    let mut bank = StrategyBank::load_from(&path);
-    bank.save("force bar alarm", saved.clone());
-    let reloaded = StrategyBank::load_from(&path);
-    assert_eq!(reloaded.get("force bar alarm"), Some(&saved));
+    let reloaded = round_trip(&saved);
+    assert_eq!(reloaded, saved);
 
-    let compiled = reloaded
-        .get("force bar alarm")
-        .expect("saved preset")
-        .to_kernel()
-        .expect("the alarm row compiles");
+    let compiled = reloaded.to_kernel().expect("the alarm row compiles");
     let alarm = compiled.alarm.expect("the alarm is on");
     assert_eq!(
         alarm.params.when,
@@ -184,7 +146,6 @@ fn the_alarm_settings_round_trip_through_the_bank() {
     // cue is the whole beep.
     assert_eq!(alarm.cue, Cue::whole(AlertSound::Critical));
     assert_eq!(compiled.params.execution, Execution::AlarmOnly);
-    std::fs::remove_file(&path).ok();
 }
 
 /// A library clip is named in a preset by its file stem, and compiles
@@ -194,15 +155,11 @@ fn the_alarm_settings_round_trip_through_the_bank() {
 /// interpret.
 #[test]
 fn a_library_clip_is_a_preset_sound_like_any_other() {
-    let path = scratch("clip-roundtrip");
     let mut saved = StoredPreset::starting_point(Side::Sell);
     saved.alarm = true;
     saved.alarm_sound = "rainforest".to_owned();
     saved.alarm_play_secs = Some(8);
-    let mut bank = StrategyBank::load_from(&path);
-    bank.save("rainforest sell", saved.clone());
-    let reloaded = StrategyBank::load_from(&path);
-    assert_eq!(reloaded.get("rainforest sell"), Some(&saved));
+    assert_eq!(round_trip(&saved), saved);
     let alarm = saved.to_kernel().expect("compiles").alarm.expect("on");
     let expected = AlertSound::from_token("rainforest").expect("the clip is shipped");
     assert!(expected.can_be_cut());
@@ -216,7 +173,6 @@ fn a_library_clip_is_a_preset_sound_like_any_other() {
         !text.contains("alarm_play_secs"),
         "no cut, no field: {text}"
     );
-    let _ = std::fs::remove_file(path);
 }
 
 /// An instance that places no orders and sounds no alarm does nothing
@@ -273,10 +229,7 @@ fn the_forms_starting_point_is_a_silent_strategy() {
 /// small bars started firing.
 #[test]
 fn a_bank_written_under_the_old_body_key_keeps_its_floor() {
-    let path = scratch("vintage_floor");
-    let _ = std::fs::remove_file(&path);
-    std::fs::write(
-        &path,
+    let bank = load(
         "version = 1\n\
              [presets.SellGainAlarm]\n\
              trigger = \"force_bar\"\n\
@@ -289,9 +242,7 @@ fn a_bank_written_under_the_old_body_key_keeps_its_floor() {
              tp_mult = \"1.0\"\n\
              sl_mult = \"1.2\"\n\
              rearm = \"one_shot\"\n",
-    )
-    .unwrap();
-    let bank = StrategyBank::load_from(&path);
+    );
     let preset = bank
         .get("SellGainAlarm")
         .expect("a bank from before the rename still loads");
@@ -312,7 +263,6 @@ fn a_bank_written_under_the_old_body_key_keeps_its_floor() {
         Decimal::from(100),
         "carried all the way into the kernel's floor"
     );
-    std::fs::remove_file(&path).ok();
 }
 
 /// A bank carrying **both** keys resolves instead of destroying itself.
@@ -326,10 +276,7 @@ fn a_bank_written_under_the_old_body_key_keeps_its_floor() {
 /// optional fields make it a reconciliation rather than a loss.
 #[test]
 fn a_bank_carrying_both_floor_keys_resolves_instead_of_vanishing() {
-    let path = scratch("both_floor_keys");
-    let _ = std::fs::remove_file(&path);
-    std::fs::write(
-        &path,
+    let bank = load(
         "version = 1\n\
              [presets.Both]\n\
              trigger = \"force_bar\"\n\
@@ -343,9 +290,7 @@ fn a_bank_carrying_both_floor_keys_resolves_instead_of_vanishing() {
              tp_mult = \"1.0\"\n\
              sl_mult = \"1.2\"\n\
              rearm = \"one_shot\"\n",
-    )
-    .unwrap();
-    let bank = StrategyBank::load_from(&path);
+    );
     let preset = bank
         .get("Both")
         .expect("both keys in one row must not empty the bank");
@@ -357,103 +302,6 @@ fn a_bank_carrying_both_floor_keys_resolves_instead_of_vanishing() {
         preset.min_body.is_none(),
         "and dropped, so it cannot come back on the next save"
     );
-    std::fs::remove_file(&path).ok();
-}
-
-/// A bank *loaded* from the vintage key and saved again writes only the
-/// current one, and stops warning.
-///
-/// The case the previous test could not reach: it exercised
-/// `starting_point`, whose vintage field is already `None`, so nothing
-/// covered the row that actually carries one. Without the migration the
-/// whole bank is re-serialised on any save, the vintage key rides along,
-/// and the file ends up stating a floor of `0` while the app runs 100 —
-/// warning about it on every startup, forever.
-#[test]
-fn a_loaded_vintage_preset_saves_without_its_old_key() {
-    let path = scratch("vintage_resave");
-    let _ = std::fs::remove_file(&path);
-    std::fs::write(
-        &path,
-        "version = 1\n\
-             [presets.Vintage]\n\
-             trigger = \"force_bar\"\n\
-             side = \"sell\"\n\
-             quantity = \"1\"\n\
-             window = 20\n\
-             min_factor = \"2\"\n\
-             max_factor = \"4.5\"\n\
-             min_body = \"100\"\n\
-             tp_mult = \"1.0\"\n\
-             sl_mult = \"1.2\"\n\
-             rearm = \"one_shot\"\n",
-    )
-    .unwrap();
-    // Loading migrates in memory; the file changes on the next save.
-    // Writing it back at load time was tried and reverted: it turned a
-    // read into a non-atomic write that re-serialises every row through
-    // this build's `StoredPreset`, which would strip an optional field a
-    // newer build had added — a startup that silently edits the trader's
-    // bank to cure a repeated log line is a bad trade.
-    let mut bank = StrategyBank::load_from(&path);
-    bank.save("Other", StoredPreset::starting_point(Side::Buy));
-    let written = std::fs::read_to_string(&path).expect("the bank wrote it");
-    assert!(
-        !written.contains("min_body"),
-        "the vintage key must not survive a save: {written}"
-    );
-    assert!(
-        written.contains("min_range = \"100\""),
-        "and the number it carried is now stored under the key that is read: {written}"
-    );
-    // A second load has nothing left to reinterpret, so the warning is
-    // a one-time event rather than a line on every launch forever.
-    let reloaded = StrategyBank::load_from(&path);
-    let preset = reloaded.get("Vintage").expect("still there");
-    assert_eq!(preset.min_range, "100");
-    assert!(preset.min_body.is_none());
-    std::fs::remove_file(&path).ok();
-}
-
-/// A row carrying both keys is reported even though its number did not
-/// move.
-///
-/// The current key wins, so the vintage number is superseded and
-/// dropped — and an earlier version of this migration dropped it on a
-/// path that logged nothing, because it took the value before deciding
-/// what to do with it. A number leaving a trader's file silently is the
-/// failure the whole migration exists to avoid, so the loader names
-/// every row whose vintage key it consumed and separates the ones it
-/// carried forward from the ones it superseded.
-#[test]
-fn a_superseded_vintage_floor_is_dropped_but_not_silently() {
-    let path = scratch("superseded_floor");
-    let _ = std::fs::remove_file(&path);
-    std::fs::write(
-        &path,
-        "version = 1\n\
-             [presets.Both]\n\
-             trigger = \"force_bar\"\n\
-             side = \"sell\"\n\
-             quantity = \"1\"\n\
-             window = 20\n\
-             min_factor = \"2\"\n\
-             max_factor = \"4.5\"\n\
-             min_range = \"250\"\n\
-             min_body = \"100\"\n\
-             tp_mult = \"1.0\"\n\
-             sl_mult = \"1.2\"\n\
-             rearm = \"one_shot\"\n",
-    )
-    .unwrap();
-    let bank = StrategyBank::load_from(&path);
-    let preset = bank.get("Both").expect("the row survives");
-    assert_eq!(preset.min_range, "250", "the current key is the authority");
-    assert!(
-        preset.min_body.is_none(),
-        "the superseded one is gone, and the loader counted it as superseded"
-    );
-    std::fs::remove_file(&path).ok();
 }
 
 /// A preset whose current floor will not parse keeps its vintage number
@@ -465,10 +313,7 @@ fn a_superseded_vintage_floor_is_dropped_but_not_silently() {
 /// number that had been in it.
 #[test]
 fn an_unparsable_floor_does_not_take_the_vintage_number_with_it() {
-    let path = scratch("unparsable_floor");
-    let _ = std::fs::remove_file(&path);
-    std::fs::write(
-        &path,
+    let bank = load(
         "version = 1\n\
              [presets.Broken]\n\
              trigger = \"force_bar\"\n\
@@ -482,9 +327,7 @@ fn an_unparsable_floor_does_not_take_the_vintage_number_with_it() {
              tp_mult = \"1.0\"\n\
              sl_mult = \"1.2\"\n\
              rearm = \"one_shot\"\n",
-    )
-    .unwrap();
-    let bank = StrategyBank::load_from(&path);
+    );
     let preset = bank.get("Broken").expect("the row still loads");
     assert!(
         preset.to_kernel().is_none(),
@@ -495,22 +338,16 @@ fn an_unparsable_floor_does_not_take_the_vintage_number_with_it() {
         Some("100"),
         "and the number the trader would repair it with is still there —              asserting only that the preset is void proves nothing about that,              which is what an earlier version of this test did"
     );
-    std::fs::remove_file(&path).ok();
 }
 
 /// A preset this build wrote carries only the current key, so the
 /// vintage field never grows into the file it was added to read.
 #[test]
 fn a_freshly_saved_preset_writes_only_the_current_floor_key() {
-    let path = scratch("fresh_floor");
-    let _ = std::fs::remove_file(&path);
-    let mut bank = StrategyBank::load_from(&path);
-    bank.save("Fresh", StoredPreset::starting_point(Side::Sell));
-    let written = std::fs::read_to_string(&path).expect("the bank wrote it");
+    let written = toml::to_string(&StoredPreset::starting_point(Side::Sell)).expect("serialises");
     assert!(written.contains("min_range = \"100\""));
     assert!(
         !written.contains("min_body"),
         "the vintage key is read, never written: {written}"
     );
-    std::fs::remove_file(&path).ok();
 }

@@ -10,7 +10,8 @@ use quantick_paper::PaperAccount;
 use quantick_paper::desk::PositionActions;
 use quantick_paper::format::PositionSummary;
 use quantick_trading::{
-    ActionEntryKind, ActionSide, Bracket, EntryKind, OrderId, OrderIntent, VenueEvent,
+    ActionEntryKind, ActionSide, Bracket, EntryKind, OrderId, OrderIntent, POSITION_UNKNOWN,
+    VenueEvent,
 };
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
@@ -59,6 +60,10 @@ pub const LADDER_NAMES_BOTH: &str = "the position's exits are a ladder - name bo
 pub const BREAKEVEN_OR_STOP: &str =
     "breakeven is a stop at the entry - name it or a stop_loss, not both";
 
+/// Why an order with no quantity was refused: only the ticket sizes one, and
+/// only a market order with no levels of its own.
+pub const TICKET_SIZES_A_BARE_MARKET: &str = "name the quantity, or leave it out on a market order with no price, stop or target for the ticket to size";
+
 /// Prices arrive as strings, not as JSON numbers.
 ///
 /// A price is a decimal, and a decimal that has been through an IEEE double
@@ -89,8 +94,11 @@ fn bracket(stop_loss: Option<&str>, take_profit: Option<&str>) -> Result<Bracket
 pub struct PlaceInput {
     pub side: ActionSide,
     pub kind: ActionEntryKind,
-    /// Size, as a decimal string.
-    pub quantity: String,
+    /// Size, as a decimal string. Left out on a `market` order with no
+    /// price, stop or target, the ticket sizes it as BUY and SELL do: its
+    /// quantity under the risk per trade, and its offsets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<String>,
     /// Limit price or stop trigger, as a decimal string. Required for
     /// `limit` and `stop`; refused for `market`, which has no price of its
     /// own by definition.
@@ -111,8 +119,16 @@ impl TryFrom<PlaceInput> for TradeCommand {
     type Error = SessionError;
 
     fn try_from(input: PlaceInput) -> Result<Self, SessionError> {
-        let quantity = decimal("quantity", &input.quantity)?;
         let side = input.side.into_engine();
+        let Some(quantity) = input.quantity.as_deref() else {
+            let levels = [&input.price, &input.stop_loss, &input.take_profit];
+            let bare = matches!(input.kind.into_engine(), EntryKind::Market)
+                && levels.iter().all(|level| level.is_none());
+            return bare
+                .then_some(Self::Market { side })
+                .ok_or_else(|| SessionError::input(TICKET_SIZES_A_BARE_MARKET));
+        };
+        let quantity = decimal("quantity", quantity)?;
         let price = optional("price", input.price.as_deref())?;
         let intent = match (input.kind.into_engine(), price) {
             (EntryKind::Market, None) => OrderIntent::market(side, quantity),
@@ -294,7 +310,11 @@ impl TryFrom<(ProtectInput, &PaperAccount)> for TradeCommand {
 
     fn try_from((input, account): (ProtectInput, &PaperAccount)) -> Result<Self, SessionError> {
         let Some(position) = account.venue().position() else {
-            return Err(SessionError::input(NOTHING_TO_PROTECT));
+            return Err(SessionError::input(if account.venue().position_unknown() {
+                POSITION_UNKNOWN
+            } else {
+                NOTHING_TO_PROTECT
+            }));
         };
         let names_stop = input.stop_loss.is_some() || input.breakeven;
         if !names_stop && input.take_profit.is_none() {
@@ -375,6 +395,10 @@ pub struct TradeResult {
     /// flat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<PositionView>,
+    /// True when the broker lists a position that could not be read: then
+    /// `position` is absent and that does not mean flat.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub position_unknown: bool,
     /// A reminder in every result: these fills are simulated.
     pub simulated: bool,
 }
@@ -414,6 +438,10 @@ pub struct PositionView {
     /// position holds besides them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub laddered: bool,
+    /// True while the broker's account cannot be read: this is the position
+    /// as it was read last, not confirmed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub last_read: bool,
 }
 
 impl From<PositionSummary> for PositionView {
@@ -425,6 +453,7 @@ impl From<PositionSummary> for PositionView {
             stop_loss: summary.stop_loss.map(|level| level.to_string()),
             take_profit: summary.take_profit.map(|level| level.to_string()),
             laddered: summary.laddered,
+            last_read: summary.last_read,
         }
     }
 }
@@ -466,6 +495,7 @@ impl TradeResult {
                 .map(|strategy| strategy.name.clone()),
             ruler_ticks,
             position: account.position_summary().map(PositionView::from),
+            position_unknown: account.venue().position_unknown(),
             simulated: true,
         }
     }

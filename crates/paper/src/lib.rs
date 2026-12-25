@@ -1,7 +1,3 @@
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
 //! quantick-paper — the paper account, headless.
 //!
 //! The deciding half of paper trading: the account that places, fills, protects,
@@ -26,9 +22,15 @@ pub mod trading_lock;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_broker;
+#[cfg(any(test, feature = "test-support"))]
+pub mod two_charts;
 
 pub use account::PaperAccount;
 pub use error::PaperError;
+pub use quantick_trading::{
+    BracketTarget, ClosedTrade, EntryKind, ExitPart, InstrumentMoney, OrderRole, Position,
+    Positions,
+};
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

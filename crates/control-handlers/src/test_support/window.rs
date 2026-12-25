@@ -1,16 +1,20 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::{FAKE_DEFAULT_REACH, FakeIndicators, FakePane, FakeTab, fake_config};
 use crate::bubble_pane::BubbleTheme;
-use crate::drawing_magnet::{RailMagnetHost, RailMagnetPort};
-use crate::indicator_host::{IndicatorControlHost, IndicatorOwner};
+use crate::drawing_magnet::RailMagnet;
+use crate::indicator_host::{IndicatorOwner, Indicators};
+use crate::lend::Lend;
 use crate::market_tab::{LentTab, MarketTabHost};
-use crate::notify::{Attention, AttentionHost};
+use crate::notify::{Attention, Notify};
 use crate::tabs::{OpenTabs, TabDirectory};
-use crate::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
-use crate::wire::notify::AgentPopup;
 use quantick_chart::style::ChartStyle;
+use quantick_control::envelope::{ActorContext, ActorKind};
 use quantick_control::error::ControlError;
 use quantick_control::id::{ConnectionId, PrincipalId, RequestId};
-use quantick_control::wire::{ActorContext, ActorKind, WireU64};
+use quantick_control::wire::WireU64;
+use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
+use quantick_control_wire::drawing_magnet::RailMagnetPort;
+use quantick_control_wire::notify::AgentPopup;
 use quantick_sources::history_reach::HistoryReach;
 use quantick_stores::candle_presets::PresetError;
 use quantick_stores::config::AppConfig;
@@ -123,8 +127,8 @@ impl BubbleTheme<()> for FakeWindow {
     fn bubble_theme(&self) {}
 }
 
-impl IndicatorControlHost for FakeWindow {
-    fn indicators(&mut self) -> Box<dyn IndicatorOwner + '_> {
+impl Lend<Indicators> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn IndicatorOwner + '_> {
         Box::new(&mut self.indicators)
     }
 }
@@ -179,15 +183,15 @@ impl RailMagnetPort for &mut FakeWindow {
     }
 }
 
-impl RailMagnetHost for FakeWindow {
-    fn tool_rail(&mut self) -> Box<dyn RailMagnetPort + '_> {
+impl Lend<RailMagnet> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn RailMagnetPort + '_> {
         Box::new(self)
     }
 }
 
 /// The fake window's attention lanes are its own fields, lent for the call.
-impl AttentionHost for FakeWindow {
-    fn attention(&mut self) -> Box<dyn Attention + '_> {
+impl Lend<Notify> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn Attention + '_> {
         Box::new(self)
     }
 }

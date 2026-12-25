@@ -12,76 +12,77 @@
 //!
 //! Rate class: a human or an agent changing a preference. Never per trade.
 
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
+use crate::lend::Lend;
+use crate::trade::Paper;
 use crate::trade::no_chart_open;
-use crate::wire::pnl_display::{
+use quantick_control::{error::ControlError, registry::RegistryError};
+use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::pnl_display::{
     PNL_DISPLAY, PNL_DISPLAY_EVENT_KIND, PnlDisplayResult, SetPnlDisplayInput,
 };
-use crate::wire::session::MODULE_ID;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
-use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::session::MODULE_ID;
 use quantick_paper::account::PaperAccount;
 use quantick_paper::pnl::PnlPrimary;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::notify::NotifyAccess;
-use crate::trade::PaperHost;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_session::paper::SharedChange;
 
-/// Dock the capability. A display preference belongs to no tape, so a
-/// replay's control trace never re-runs it.
+/// Dock the capability.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: PaperHost + ?Sized,
-    A: NotifyAccess,
+    H: Lend<Paper> + ?Sized,
+    A: JournalAccess,
 {
-    registry.register_outside_replay(
-        spec_descriptor::<SetPnlDisplayInput, PnlDisplayResult>(&PNL_DISPLAY),
-        pnl_display,
-    )
+    dock_call::<SetPnlDisplayInput, H, A>(registry)
 }
 
-fn pnl_display<H: PaperHost + ?Sized, A: NotifyAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let mut owner = host.paper();
-    let paper = &mut *owner;
-    let input: SetPnlDisplayInput =
-        serde_json::from_value(value.clone()).map_err(|error| invalid_input(&error))?;
-    let account = paper
-        .active_desk_mut()
-        .ok_or_else(no_chart_open)?
-        .account_mut();
-    let Some(primary) = input.primary else {
-        return crate::call::answer(&describe(account, false));
-    };
-    if account.pnl_settings().chosen == Some(primary) {
-        // The same mode again: nothing moves, nothing is saved or journaled.
-        return crate::call::answer(&describe(account, false));
+/// `session.pnl_display.set`. A display preference belongs to no tape, so a
+/// replay's control trace never re-runs it. It journals itself: only a set
+/// that moved the choice leaves a row.
+impl<H: Lend<Paper> + ?Sized> Call<H> for SetPnlDisplayInput {
+    type Input = Self;
+    type Answer = PnlDisplayResult;
+    const SPEC: CallSpec = CallSpec::untraced(PNL_DISPLAY);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<PnlDisplayResult, ControlError> {
+        let mut paper = host.lend();
+        let account = paper
+            .active_desk_mut()
+            .ok_or_else(no_chart_open)?
+            .account_mut();
+        let moved = (input.primary).filter(|to| account.pnl_settings().chosen != Some(*to));
+        let Some(primary) = moved else {
+            // A read, or the same mode again: nothing is saved or journaled.
+            return Ok(describe(account, false));
+        };
+        account.set_pnl_primary(primary);
+        paper.persist(SharedChange::RiskSettings);
+        let desk = paper.active_desk().ok_or_else(no_chart_open)?;
+        let result = describe(desk.account(), true);
+        let payload = json!({ "asked": answer(&input)?, "pnl_display": answer(&result)? });
+        cx.access.record_event(NewEvent::by(
+            MODULE_ID,
+            PNL_DISPLAY_EVENT_KIND,
+            cx.actor,
+            payload,
+        ));
+        Ok(result)
     }
-    account.set_pnl_primary(primary);
-    paper.persist(SharedChange::RiskSettings);
-    let result = describe(
-        paper.active_desk().ok_or_else(no_chart_open)?.account(),
-        true,
-    );
-    let payload = json!({ "asked": value, "pnl_display": crate::call::answer(&result)? });
-    access.record_event(NewEvent::by(
-        MODULE_ID,
-        PNL_DISPLAY_EVENT_KIND,
-        actor,
-        payload,
-    ));
-    crate::call::answer(&result)
+
+    fn undecoded(refusal: ControlError) -> ControlError {
+        invalid_input(refusal)
+    }
 }
 
 /// A refusal a caller can branch on, listing the modes `primary` takes.
-fn invalid_input(error: &serde_json::Error) -> ControlError {
-    let mut refusal = ControlError::invalid_request(error.to_string());
+fn invalid_input(mut refusal: ControlError) -> ControlError {
     refusal.context.details = Some(json!({
         "code": "invalid_input",
         "allowed_primary": PnlPrimary::ALL.map(PnlPrimary::token),

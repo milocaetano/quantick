@@ -15,8 +15,9 @@ use tracing::{info, warn};
 use super::gap_fill::{self, FillStep, GapFill, RefillLimits, Release};
 use super::ledger::{LivePrint, LiveReplay};
 use super::{EventFlow, Mt5Feed};
-use crate::config::{BackfillState, BackfillStop};
-use crate::{FeedContinuity, FeedEvent, FeedNotice, ResumeSeam};
+use quantick_sources::config::{BackfillState, BackfillStop};
+use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedNotice};
+use quantick_sources::seams::ResumeSeam;
 
 /// Prints per [`FeedEvent::Refilled`]: the bound on what one channel message
 /// hands a frame, the opening slice's order of magnitude.

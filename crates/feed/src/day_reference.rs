@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::FeedEvent;
+use quantick_sources::feed_event::FeedEvent;
 
 /// How long after 00:00 UTC the next day's candle is asked for: the venue
 /// opens it on its first print, not on the stroke of midnight.

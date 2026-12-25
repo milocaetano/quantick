@@ -17,6 +17,7 @@ mod asset_modes;
 mod contract_rolls;
 mod costs;
 mod feed;
+mod heat_profiles;
 mod icons;
 mod loading;
 mod market_asset;
@@ -30,13 +31,13 @@ pub use feed::{
 };
 pub use icons::{AssetIcon, ICON_GLYPH_MAX_CHARS};
 pub use loading::{
-    ConfigError, ConfigSource, StartupSelectionError, apply_startup_selection, load_from,
-    parse_config_source, read_config_source,
+    ConfigError, ConfigSource, StartupSelectionError, apply_startup_selection, parse_config_source,
+    read_config_source,
 };
-pub use sections::parse_with_private_section;
+pub use sections::{load_with_private_section, parse_with_private_section};
 pub use widgets::{DEFAULT_BIG_TRADE_PRESETS, NotionalKind, WidgetSetup};
 
-use crate::symbols_file::AddedSymbols;
+use crate::symbols_file::{self, AddedSymbols};
 use quantick_sources::history_reach;
 
 // The feed-shaped config lives in `quantick-sources`; re-exported under its old
@@ -51,6 +52,20 @@ pub use quantick_sources::config::{
 pub const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/feeds.toml");
 
 pub const CONFIG_FILENAME: &str = "quantick.toml";
+
+/// [`EMBEDDED_DEFAULT`] parsed and validated, for a test that needs the
+/// shipped config as the app would accept it.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+#[allow(
+    clippy::expect_used,
+    reason = "a compiled-in file, in test builds only"
+)]
+pub fn embedded() -> AppConfig {
+    let source = ConfigSource::Embedded;
+    loading::parse(EMBEDDED_DEFAULT, source, &AddedSymbols::default())
+        .expect("the shipped config is valid")
+}
 
 /// The tick size a flow pane opens on when neither the saved workspace nor the
 /// feed's `default_bars` names a spec.
@@ -90,7 +105,10 @@ fn key_matches(key: &str, symbol: &str) -> bool {
 }
 
 /// The entry of a per-symbol table naming `symbol`: exact key, else longest family.
-fn declared<'a, V>(table: &'a BTreeMap<String, V>, symbol: &str) -> Option<(&'a String, &'a V)> {
+pub(crate) fn declared<'a, V>(
+    table: &'a BTreeMap<String, V>,
+    symbol: &str,
+) -> Option<(&'a String, &'a V)> {
     table.get_key_value(symbol).or_else(|| {
         table
             .iter()
@@ -219,9 +237,44 @@ pub struct AppConfig {
     pub deals: DealsSettings,
     #[serde(default)]
     pub history: HistorySettings,
+    /// Heat profiles this config defines (`[heat_profiles.<name>]`), beside
+    /// the built-in ones an asset may also name
+    /// ([`quantick_orderflow::HeatColours`]).
+    #[serde(default, deserialize_with = "heat_profiles::read_defined")]
+    pub heat_profiles: BTreeMap<String, quantick_orderflow::HeatProfile>,
+}
+
+/// `symbols` after the feed's own, without repeats.
+fn append_symbols(feed: &mut FeedConfig, symbols: &[String]) {
+    for symbol in symbols {
+        if !feed.symbols.contains(symbol) {
+            feed.symbols.push(symbol.clone());
+        }
+    }
 }
 
 impl AppConfig {
+    /// A config opening on `default_feed`/`default_symbol` over `feeds`, every
+    /// optional section at its default, as an absent TOML section reads.
+    #[must_use]
+    pub fn with_feeds(
+        default_feed: impl Into<String>,
+        default_symbol: impl Into<String>,
+        feeds: Vec<FeedConfig>,
+    ) -> Self {
+        Self {
+            default_feed: default_feed.into(),
+            default_symbol: default_symbol.into(),
+            feeds,
+            metatrader: MetaTraderSettings::default(),
+            broker: BrokerSettings::default(),
+            paper: PaperSettings::default(),
+            deals: DealsSettings::default(),
+            history: HistorySettings::default(),
+            heat_profiles: BTreeMap::new(),
+        }
+    }
+
     #[must_use]
     pub fn feed(&self, id: &str) -> Option<&FeedConfig> {
         self.feeds.iter().find(|f| f.id == id)
@@ -229,10 +282,13 @@ impl AppConfig {
 
     /// The asset `symbol` belongs to in a tab on `feed_id`. The tab's feed decides
     /// first (exact key, else longest pattern); a symbol it offers stops there, on the
-    /// feed-wide preset. Otherwise the key another feed declares (exact over pattern,
+    /// feed-wide preset, except an unstyled plugin reuses another feed's declaration.
+    /// Otherwise the key another feed declares (exact over pattern,
     /// longer over shorter), else the first offering feed's preset, else the tab
     /// feed's. A key declared on several feeds opens on the first one's preset. A
-    /// symbol with an [asset mode](AssetMode) is decided by its offering feed alone.
+    /// symbol with an [asset mode](AssetMode) is decided by its offering feed,
+    /// with the same plugin fallback; so is one that feed offers undeclared,
+    /// when all it declares share a look and have a mode.
     #[must_use]
     pub fn bubble_asset(&self, feed_id: &str, symbol: &str) -> BubbleAsset {
         self.mode_asset(feed_id, symbol)
@@ -244,7 +300,14 @@ impl AppConfig {
         let tab_feed = self.feed(feed_id);
         let offers = |feed: &FeedConfig| feed.symbols.iter().any(|offered| offered == symbol);
         let asset = match tab_feed {
-            Some(feed) if offers(feed) => feed.plain_asset(symbol),
+            Some(feed)
+                if offers(feed)
+                    && (feed.provider != ProviderKind::Plugin
+                        || feed.declared_asset(symbol).is_some()
+                        || feed.bubble_preset.is_some()) =>
+            {
+                feed.plain_asset(symbol)
+            }
             _ => tab_feed
                 .and_then(|feed| feed.declared_asset(symbol))
                 .or_else(|| {
@@ -277,13 +340,18 @@ impl AppConfig {
 
     #[must_use]
     pub fn opening_bubble_presets(&self) -> std::collections::BTreeSet<String> {
-        self.feeds
-            .iter()
-            .flat_map(|feed| {
-                feed.bubble_preset
-                    .iter()
-                    .chain(feed.symbol_bubble_presets.values())
-            })
+        let feeds = self.feeds.iter();
+        feeds
+            .flat_map(FeedConfig::bubble_presets)
+            .cloned()
+            .collect()
+    }
+
+    /// The looks feed `feed_id` declares for its own assets: its venue's.
+    #[must_use]
+    pub fn feed_bubble_presets(&self, feed_id: &str) -> std::collections::BTreeSet<String> {
+        let feed = self.feeds.iter().find(|feed| feed.id == feed_id);
+        (feed.into_iter().flat_map(FeedConfig::bubble_presets))
             .cloned()
             .collect()
     }
@@ -291,11 +359,22 @@ impl AppConfig {
     /// Fold the user's added symbols into the catalog, in place.
     ///
     /// Config order first, additions appended, no duplicates. Run *before*
-    /// [`Self::validate`] so added symbols pass the same checks. An entry for an
-    /// unknown feed is dropped with a log line.
+    /// [`Self::validate`] so added symbols pass the same checks. An entry for a
+    /// feed not here yet waits for [`Self::load_installed_plugins_from_home`].
     pub fn merge_added_symbols(&mut self, added: &AddedSymbols) {
         for (feed_id, symbols) in added.entries() {
-            let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) else {
+            if let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) {
+                append_symbols(feed, symbols);
+            }
+        }
+    }
+
+    /// Fold `added` into the feeds from index `declared` on, which the plugins
+    /// brought after the config was read. Symbols that do not validate cost
+    /// their own feed's additions and a log line, never the launch.
+    fn merge_plugin_additions(&mut self, declared: usize, added: &AddedSymbols) {
+        for (feed_id, symbols) in added.entries() {
+            let Some(at) = self.feeds.iter().position(|feed| feed.id == feed_id) else {
                 tracing::warn!(
                     target: "quantick::app",
                     schema_version = 1_u8,
@@ -307,10 +386,23 @@ impl AppConfig {
                 );
                 continue;
             };
-            for symbol in symbols {
-                if !feed.symbols.iter().any(|existing| existing == symbol) {
-                    feed.symbols.push(symbol.clone());
-                }
+            if at < declared {
+                continue;
+            }
+            let mut merged = self.clone();
+            append_symbols(&mut merged.feeds[at], symbols);
+            match merged.validate() {
+                Ok(()) => *self = merged,
+                Err(reason) => tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "SYMBOL_CATALOG_REJECTED",
+                    feed = %feed_id,
+                    entries = symbols.len(),
+                    %reason,
+                    action = "start_without_added_symbols",
+                    "the symbols added to a plugin's feed do not fit; ignoring them"
+                ),
             }
         }
     }
@@ -361,22 +453,6 @@ impl AppConfig {
         Ok(())
     }
 
-    /// `(id, label)` for every feed, for a picker; an unimplemented provider says "(soon)".
-    #[must_use]
-    pub fn feed_choices(&self) -> Vec<(String, String)> {
-        self.feeds
-            .iter()
-            .map(|feed| {
-                let label = if feed.provider.is_implemented() {
-                    feed.name.clone()
-                } else {
-                    format!("{} (soon)", feed.name)
-                };
-                (feed.id.clone(), label)
-            })
-            .collect()
-    }
-
     /// The display name of feed `id`, or its id when unknown.
     #[must_use]
     pub fn feed_name<'a>(&'a self, id: &'a str) -> &'a str {
@@ -417,7 +493,8 @@ impl AppConfig {
 
     /// Append a [`FeedConfig`] for every enabled installed plugin declaring
     /// [`quantick_sources::plugin::PluginCapabilityKind::MarketData`] that is
-    /// not already present in [`Self::feeds`].
+    /// not already present in [`Self::feeds`]. Every feed of the plugin that
+    /// declares no `asset_families` takes the manifest's.
     pub fn register_installed_plugins(&mut self, registry: &crate::plugins::PluginRegistry) {
         use quantick_sources::plugin::PluginCapabilityKind;
 
@@ -428,6 +505,11 @@ impl AppConfig {
                 .contains(&PluginCapabilityKind::MarketData)
             {
                 continue;
+            }
+            for feed in &mut self.feeds {
+                if feed.plugin_id.as_ref() == Some(&manifest.id) && feed.asset_families.is_empty() {
+                    feed.asset_families.clone_from(&manifest.asset_families);
+                }
             }
             if let Some(existing) = self.feeds.iter_mut().find(|feed| feed.id == manifest.id) {
                 if existing.provider == ProviderKind::Plugin {
@@ -447,13 +529,14 @@ impl AppConfig {
             feed.plugin_id = Some(manifest.id.clone());
             feed.plugin_chip = Some(manifest.chip);
             feed.plugin_bridged = Some(manifest.bridged);
+            feed.asset_families.clone_from(&manifest.asset_families);
             self.feeds.push(feed);
         }
     }
 
     /// Discover enabled plugins under `<home>/plugins`, register them into
-    /// [`Self::feeds`], and return their `(manifest, install_dir)` pairs for
-    /// the feed host.
+    /// [`Self::feeds`] with the symbols the user added to them, and return
+    /// their `(manifest, install_dir)` pairs for the feed host.
     #[must_use]
     pub fn load_installed_plugins_from_home(
         &mut self,
@@ -463,7 +546,10 @@ impl AppConfig {
             return Vec::new();
         };
         let registry = crate::plugins::PluginRegistry::discover(&home.join("plugins"));
+        let declared = self.feeds.len();
         self.register_installed_plugins(&registry);
+        let added = symbols_file::load(&home.join(symbols_file::SYMBOLS_FILE));
+        self.merge_plugin_additions(declared, &added);
         registry.enabled_manifests()
     }
 

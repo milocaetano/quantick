@@ -1,11 +1,11 @@
 //! The note editor and repeat-placement workflow on the control plane.
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_control::{
     annotation::ANNOTATE_MODULE_ID,
     registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Posture, Spec};
+use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

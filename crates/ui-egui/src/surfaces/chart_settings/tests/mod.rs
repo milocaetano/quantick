@@ -1,16 +1,19 @@
-use crate::panel_test_support::ShowInRoot as _;
-use crate::panel_test_support::TestPass as _;
+use crate::event_test_support::{key_press_with, pointer_button};
+use crate::panel_test_support::{ShowInRoot as _, TestPass as _};
+use crate::store_home::path;
 use crate::style::ChartStyle;
 use crate::surfaces::Surface;
 use crate::surfaces::chart_settings::*;
 use crate::surfaces::{SurfaceEnv, SurfaceResponse};
 use eframe::egui;
+use quantick_shell_runtime::chart_settings::initialize;
+use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::chart_settings::{Intent, Model};
 use std::time::Instant;
 type ChartSettingsSurface = crate::surfaces::Adapter<Model, View>;
 fn surface() -> ChartSettingsSurface {
     let mut surface = ChartSettingsSurface::new(View::default(), effects);
-    crate::app::chart_settings_wiring::initialize(&mut surface.model_state);
+    initialize(&mut surface.model_state, path);
     surface
 }
 fn open(surface: &mut ChartSettingsSurface, tab: ChartSettingsTab, style: ChartStyle) {
@@ -101,15 +104,7 @@ fn text_center(output: &egui::FullOutput, expected: &str) -> egui::Pos2 {
 }
 
 fn click_events(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-    vec![
-        egui::Event::PointerMoved(pos),
-        egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        },
-    ]
+    vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)]
 }
 
 #[test]
@@ -158,17 +153,14 @@ fn actual_preset_owners_accept_selection_save_duplicates_and_reject_disabled_inp
                     tab.as_mut(),
                     &ctx,
                     &env,
-                    vec![egui::Event::Key {
-                        key: egui::Key::A,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers {
+                    vec![key_press_with(
+                        egui::Key::A,
+                        egui::Modifiers {
                             ctrl: true,
                             command: true,
                             ..Default::default()
                         },
-                    }],
+                    )],
                     true,
                 );
                 let selection = egui::TextEdit::load_state(&ctx, id)
@@ -422,18 +414,18 @@ fn registered_settings_hooks_pin_before_first_paint_and_run_once() {
         ("QUANTICK_FOOTPRINT_PANEL", ChartSettingsTab::Footprint),
     ] {
         let mut registry = crate::surfaces::Surfaces::default();
-        crate::app::chart_settings_wiring::initialize(&mut registry.chart_settings.model_state);
+        initialize(&mut registry.chart_settings.model_state, path);
         let ctx = egui::Context::default();
         let env = SurfaceEnv {
             picker_pane_id: 123,
             active_tab: 7,
             ..SurfaceEnv::quiet(Instant::now())
         };
-        crate::hooks::captured::set_on_this_thread(Some(&[(hook, "1")]));
+        quantick_feed::hooks::captured::set_on_this_thread(Some(&[(hook, "1")]));
         let _ = ctx.test_pass(Default::default(), |ctx| {
             registry.draw_all(ctx, &env);
         });
-        crate::hooks::captured::set_on_this_thread(None);
+        quantick_feed::hooks::captured::set_on_this_thread(None);
         assert!(registry.chart_settings.model_state.is_open_on(tab));
         assert_eq!(
             registry.chart_settings.model_state.editor.target,

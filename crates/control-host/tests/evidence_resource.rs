@@ -3,6 +3,7 @@
 //! The producer supplies a fixed canonical JSON string, not application state.
 //! Expected hashes were computed independently with .NET SHA256, never with
 //! the implementation under test. This is a fixture, not a production host.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
 

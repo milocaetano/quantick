@@ -27,6 +27,9 @@ pub enum LogFormat {
 /// environment.
 #[derive(Debug, Default, Clone)]
 pub struct OperatorPaths {
+    /// `QUANTICK_DATA_DIR`: the folder that stands in for `Documents/Quantick`,
+    /// so a test instance reads and writes nothing of the trader's.
+    pub data_dir: Option<OsString>,
     /// `QUANTICK_REPLAY_DIR`: the folder the replay browser opens on.
     pub replay_dir: Option<String>,
     /// `QUANTICK_DEALS_DIR`: where deal recordings are written.
@@ -41,6 +44,21 @@ pub struct OperatorPaths {
     pub bubbles: Option<OsString>,
     /// `QUANTICK_THEME`: the appearance configuration file for this run.
     pub theme: Option<OsString>,
+    /// The sync client's own root, when it states one. The system's variable,
+    /// not a quantick input, so the composition root fills it itself.
+    pub synced_root: Option<OsString>,
+}
+
+/// `QUANTICK_CONTROL_ACCESS`: whether local agent access opens with the
+/// window, and with which grant. Exact values only; anything else is off.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ControlAccessLaunch {
+    #[default]
+    Off,
+    /// `1`: the observer, as the access panel's own button opens it.
+    Observer,
+    /// `screenshot`: the observer with evidence and screenshot ticked.
+    Screenshot,
 }
 
 /// Everything the executable reads before it builds anything.
@@ -54,6 +72,7 @@ pub struct LaunchEnv {
     symbol: Option<OsString>,
     /// `QUANTICK_BOOK_DEPTH`, raw; the feed crate parses and clamps it.
     pub book_depth: Option<String>,
+    pub control_access: ControlAccessLaunch,
     pub paths: OperatorPaths,
 }
 
@@ -69,6 +88,11 @@ impl LaunchEnv {
             LogFormat::Text
         };
         let book_depth = text("QUANTICK_BOOK_DEPTH");
+        let control_access = match text("QUANTICK_CONTROL_ACCESS").as_deref() {
+            Some("1") => ControlAccessLaunch::Observer,
+            Some("screenshot") => ControlAccessLaunch::Screenshot,
+            _ => ControlAccessLaunch::Off,
+        };
         let replay_dir = text("QUANTICK_REPLAY_DIR");
         let deals_dir = text("QUANTICK_DEALS_DIR");
         let indicators_dir = text("QUANTICK_INDICATORS_DIR");
@@ -79,7 +103,9 @@ impl LaunchEnv {
             feed: lookup("QUANTICK_DEFAULT_FEED"),
             symbol: lookup("QUANTICK_DEFAULT_SYMBOL"),
             book_depth,
+            control_access,
             paths: OperatorPaths {
+                data_dir: lookup("QUANTICK_DATA_DIR"),
                 replay_dir,
                 deals_dir,
                 indicators_dir,
@@ -87,6 +113,7 @@ impl LaunchEnv {
                 trades_dir: lookup("QUANTICK_TRADES_DIR"),
                 bubbles: lookup("QUANTICK_BUBBLES"),
                 theme: lookup("QUANTICK_THEME"),
+                synced_root: None,
             },
         }
     }

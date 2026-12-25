@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use quantick_paper::instruments::InstrumentCatalog;
 use quantick_paper::pnl::PnlSettings;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow, NoDesk, PaperDesk};
@@ -79,7 +79,8 @@ impl PaperOwner for FakeDesk {
 }
 
 fn call(desk: &mut FakeDesk, access: &mut FakeAccess, input: Value) -> Result<Value, ControlError> {
-    pnl_display(desk, access, &FakeWindow::assistant(), &input)
+    let run = crate::call::handler::<SetPnlDisplayInput, FakeDesk, FakeAccess>();
+    run(desk, access, &FakeWindow::assistant(), &input)
 }
 
 #[test]
@@ -116,9 +117,15 @@ fn a_set_reaches_the_account_persists_once_and_is_journaled() {
     assert_eq!(answer["secondary_unit"], "BRL");
     assert_eq!(answer["changed"], true);
     assert_eq!(desk.persisted, 1);
-    assert_eq!(access.events.len(), 1);
+    let [event] = access.events.as_slice() else {
+        panic!("one event, not {}", access.events.len());
+    };
     assert_eq!(
-        desk.desk.as_ref().map(|desk| desk.account.pnl_primary()),
+        event.payload,
+        json!({ "asked": { "primary": "points_times_qty" }, "pnl_display": answer })
+    );
+    assert_eq!(
+        desk.desk.as_ref().map(|desk| desk.account().pnl_primary()),
         Some(PnlPrimary::PointsTimesQty)
     );
 }
@@ -158,7 +165,7 @@ fn invalid_modes_are_refused_without_effects() {
         assert_eq!(desk.persisted, 0, "{primary}");
         assert!(access.events.is_empty(), "{primary}");
         assert_eq!(
-            desk.desk.as_ref().unwrap().account.pnl_settings().chosen,
+            desk.desk.as_ref().unwrap().account().pnl_settings().chosen,
             None,
             "{primary}"
         );
@@ -207,7 +214,7 @@ fn a_repeated_set_is_idempotent() {
             "{token}: repeat and read journal nothing"
         );
         assert_eq!(
-            desk.desk.as_ref().map(|desk| desk.account.pnl_primary()),
+            desk.desk.as_ref().map(|desk| desk.account().pnl_primary()),
             Some(primary),
             "{token}"
         );

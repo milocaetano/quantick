@@ -1,5 +1,5 @@
 use super::*;
-use color::{RgbaExt, WHITE};
+use color::WHITE;
 
 #[test]
 fn light_profile_source_reproduces_reference_fill_without_reapplying_its_alpha() {
@@ -125,7 +125,7 @@ fn flow_identity_dark_parity_and_partial_theme_fallback() {
             .unwrap();
     for (token, bytes) in [
         (Token::FlowSurface, [30, 36, 51, 255]),
-        (Token::FlowDivider, [58, 67, 87, 255]),
+        (Token::FlowDivider, [154, 166, 180, 255]),
         (Token::FlowKeyUpLip, [56, 56, 56, 56]),
         (Token::FlowKeyDownShade, [0, 0, 0, 179]),
         (Token::FlowKeyUpInk, [255, 255, 255, 255]),
@@ -535,8 +535,12 @@ fn role_hierarchy_uses_fixed_units_and_configuration_controls_all_sizes() {
         base,
         AxisMetrics {
             indicator_header: 18.0,
-            gutter: 64.0,
-            strip: 24.0
+            gutter: 9.0 * 0.6 * 11.0 + 9.0,
+            strip: 24.0,
+            fixed_gutter: None,
+            price_size: 11.0,
+            price_advance_em: 0.6,
+            price_clear: 14.0,
         }
     );
     let large = ResolvedTheme::parse(
@@ -547,8 +551,12 @@ fn role_hierarchy_uses_fixed_units_and_configuration_controls_all_sizes() {
         AxisMetrics::new(&large.typography),
         AxisMetrics {
             indicator_header: 36.0,
-            gutter: 128.0,
-            strip: 48.0
+            gutter: (9.0 * 0.6 * 11.0 + 9.0) * 2.0,
+            strip: 48.0,
+            fixed_gutter: None,
+            price_size: 22.0,
+            price_advance_em: 0.6,
+            price_clear: 28.0,
         }
     );
 }
@@ -795,11 +803,6 @@ fn every_bundled_drawing_colour_is_painted_as_authored_on_its_own_theme() {
         for color in tokens.map(|token| theme.color(token)) {
             assert_eq!(theme.legible_drawing(color), color);
         }
-    }
-    let dark = ResolvedTheme::default();
-    for swatch in palette::DRAWING_SWATCHES {
-        assert_eq!(dark.legible_drawing(swatch), swatch);
-        assert_eq!(dark.legible_readout(swatch), swatch);
     }
 }
 

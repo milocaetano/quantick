@@ -4,9 +4,7 @@ use super::*;
 
 const CAPABILITY: &str = "annotate.magnet.set";
 
-fn magnet_control(
-    app: &QuantickApp,
-) -> quantick_control_handlers::wire::scene::SceneControlSnapshot {
+fn magnet_control(app: &QuantickApp) -> quantick_control_wire::scene::SceneControlSnapshot {
     crate::control::scene_snapshot(app)
         .controls
         .into_iter()
@@ -33,7 +31,7 @@ fn read_drawings(app: &mut QuantickApp, client: &mut LocalClient) -> Value {
 /// `quantick-control-handlers`.
 #[test]
 fn the_magnet_and_scope_calls_reach_the_rail_and_the_addressed_drawing() {
-    let mut h = app_harness(app_with_history(20).0, TEST_WINDOW);
+    let mut h = app_harness(app_with_history(40).0, TEST_WINDOW);
     let control = magnet_control(h.state());
     assert!(!control.selected, "the magnet opens off");
     assert_eq!(control.capability_id.as_deref(), Some(CAPABILITY));
@@ -198,7 +196,7 @@ fn a_hand_flip_of_a_drawings_own_magnet_journals_like_the_call() {
     assert_eq!(event.payload["drawing_magnet"]["enabled"], true);
     assert_eq!(
         event.actor.as_ref().map(|actor| actor.kind),
-        Some(quantick_control::wire::ActorKind::HumanUi),
+        Some(quantick_control::envelope::ActorKind::HumanUi),
         "the trader's own hand"
     );
     assert!(

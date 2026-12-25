@@ -73,18 +73,9 @@ fn context<'a>(
     scale: &'a PriceScale,
 ) -> DrawContext<'a> {
     DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload,
-        anchors,
-        scale,
         px_per_bar: 10.0,
-        unit: super::super::ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
         selected: true,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
+        ..DrawContext::base(payload, anchors, scale)
     }
 }
 

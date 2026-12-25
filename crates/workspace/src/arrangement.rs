@@ -5,6 +5,7 @@
 //! decisions store no runtime, clock, worker or UI type; [`Arrangement`] owns
 //! the runtimes in physical order and applies the decided effects to them.
 
+use crate::invariant::Invariant;
 use crate::lifetime::WorkspaceId;
 
 mod host;
@@ -261,7 +262,7 @@ impl ArrangementLifecycle {
         self.generation = self
             .generation
             .checked_add(1)
-            .expect("arrangement transition generation exhausted");
+            .invariant("arrangement transition generation exhausted");
         Ok(())
     }
 

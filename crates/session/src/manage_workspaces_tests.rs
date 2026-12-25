@@ -145,18 +145,16 @@ fn the_arrows_choose_the_row_and_f2_del_and_c_act_on_it() {
     assert_eq!(dialog.focus, Some(0), "and at the first");
 }
 
-/// Enter confirms an armed row at the time told; Esc is the innermost
-/// close; Ctrl+Z undoes while an Undo row stands.
+/// Enter keeps an armed row, never deletes it; Esc is the innermost close;
+/// Ctrl+Z undoes while an Undo row stands.
 #[test]
-fn enter_confirms_the_armed_row_and_ctrl_z_undoes() {
+fn enter_keeps_the_armed_row_and_ctrl_z_undoes() {
     let mut dialog = ManageDialog::new(7);
     let rows = rows();
     assert_eq!(dialog.keys(pressed(&[ManageKey::Enter]), &rows, 5), None);
     dialog.local(&ManageIntent::Arm("Scalp".to_owned()));
-    assert_eq!(
-        dialog.keys(pressed(&[ManageKey::Enter]), &rows, 5),
-        Some(ManageIntent::Delete { now_ms: 5 })
-    );
+    assert_eq!(dialog.keys(pressed(&[ManageKey::Enter]), &rows, 5), None);
+    assert_eq!(dialog.armed, None, "Enter kept the workspace");
     assert_eq!(
         dialog.keys(pressed(&[ManageKey::Escape]), &rows, 5),
         Some(ManageIntent::Escape)

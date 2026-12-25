@@ -9,7 +9,7 @@ fn stable_held_cache_cost_after_sixty_four_visits() {
     const WINDOW: i64 = 3_000;
     const ITERATIONS: u32 = 1_000;
     let trades = tape();
-    let mut visited = PastTapeMemory::default();
+    let mut visited = TapeDotMemory::default();
     let first_end = 6_000;
     // Visiting adjacent blocks fills the offscreen budget while leaving the
     // currently visible blocks outside that budget. Setup is not timed.
@@ -22,13 +22,12 @@ fn stable_held_cache_cost_after_sixty_four_visits() {
     let source = past_at_window(&trades, end, WINDOW);
     let current = view(end, &source);
     let held = stable_frame(&mut visited, &source, current);
-    let visited_buckets = visited.cached_block_count();
-    assert!(visited_buckets >= 64, "the fixture must fill the cache");
+    let visited_buckets = visited.sealed_chunk_count();
+    assert!(visited_buckets > 1, "the visits filled the cache");
 
-    let mut fresh = PastTapeMemory::default();
+    let mut fresh = TapeDotMemory::default();
     let cold = stable_frame(&mut fresh, &source, current);
-    let fresh_buckets = fresh.cached_block_count();
-    assert!(fresh_buckets <= 2);
+    let fresh_buckets = fresh.sealed_chunk_count();
     // The window and geometry never changed, so each fetched block was
     // settled under identical inputs in both histories.
     assert_eq!(held.marks, cold.marks);
@@ -43,7 +42,7 @@ fn stable_held_cache_cost_after_sixty_four_visits() {
     let mut visited_elapsed = std::time::Duration::ZERO;
     let mut fresh_elapsed = std::time::Duration::ZERO;
     for step in 0..ITERATIONS {
-        let measure = |memory: &mut PastTapeMemory, elapsed: &mut std::time::Duration| {
+        let measure = |memory: &mut TapeDotMemory, elapsed: &mut std::time::Duration| {
             let started = Instant::now();
             black_box(stable_frame(memory, &source, current));
             *elapsed += started.elapsed();

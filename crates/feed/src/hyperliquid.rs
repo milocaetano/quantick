@@ -6,6 +6,7 @@
 //! `l2Book` connection publishes the visible 20-level book through the same
 //! neutral [`DepthEvent`] channel Binance and MetaTrader use.
 
+use crate::invariant::Invariant;
 use std::ops::ControlFlow;
 
 use tokio::{
@@ -22,12 +23,13 @@ use quantick_feed_hyperliquid::{
 };
 use quantick_sources::reconnect::Backoff;
 
-use super::{FeedCommand, FeedEvent, FeedHandle, FeedNotice, connection_notice};
-use crate::config::ProviderKind;
+use super::{FeedCommand, FeedHandle, connection_notice};
 use crate::venue_loop::{
     CommandPlan, Slot, answer_unsupported_interval, ohlcv_reply_frees_slot, plan_command,
     send_or_break,
 };
+use quantick_sources::config::ProviderKind;
+use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 
 const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
 const FEED_EVENT_CHANNEL_CAPACITY: usize = 4_096;
@@ -54,10 +56,10 @@ pub fn spawn(symbol: &str) -> FeedHandle {
                 .worker_threads(FEED_RUNTIME_WORKERS)
                 .enable_all()
                 .build()
-                .expect("build Hyperliquid feed runtime");
+                .invariant("build Hyperliquid feed runtime");
             runtime.block_on(feed_task(symbol, tx, book_tx, notice_tx, cmd_rx));
         })
-        .expect("spawn Hyperliquid feed thread");
+        .invariant("spawn Hyperliquid feed thread");
 
     FeedHandle {
         events: rx,
@@ -101,7 +103,10 @@ async fn feed_task(
     let day_open = crate::day_reference::spawn_daily_open(tx.clone(), move |day_start, now| {
         let coin = day_coin.clone();
         async move {
-            let (daily, url) = (crate::OHLCV_DAILY_INTERVAL_MS, HYPERLIQUID_WS_URL);
+            let (daily, url) = (
+                quantick_sources::ohlcv::OHLCV_DAILY_INTERVAL_MS,
+                HYPERLIQUID_WS_URL,
+            );
             fetch_candle_history(url, &coin, CANDLE_INTERVAL_1D, daily, day_start, now)
                 .await
                 .map(|day| day.bars)
@@ -159,7 +164,11 @@ async fn feed_task(
 /// One reply from a candle fetch: the bars of one window and where it sits.
 /// One candle reply: the interval it was served at, its bars, its place in
 /// the run.
-type OhlcvReply = (i64, Vec<quantick_engine::Bar>, crate::OhlcvSlice);
+type OhlcvReply = (
+    i64,
+    Vec<quantick_engine::Bar>,
+    quantick_sources::ohlcv::OhlcvSlice,
+);
 
 /// The streaming loop's driver: the side-task handles, whether the startup
 /// recovery batch is still owed, and the channels the plan's effects go out
@@ -183,7 +192,7 @@ impl HyperliquidLoop {
         &mut self,
         interval_ms: i64,
         bars: Vec<quantick_engine::Bar>,
-        slice: crate::OhlcvSlice,
+        slice: quantick_sources::ohlcv::OhlcvSlice,
     ) -> ControlFlow<()> {
         // Only the closing slice frees the slot: a run still walking backwards
         // through the span is one fetch, however many replies it makes.
@@ -259,7 +268,11 @@ impl HyperliquidLoop {
                 // `load_older` never returns silence either. `Refused` rather
                 // than a short answer: nothing was fetched because nobody
                 // looked, which is not a statement about the venue's record.
-                let refused = (interval_ms, Vec::new(), crate::OhlcvSlice::Refused);
+                let refused = (
+                    interval_ms,
+                    Vec::new(),
+                    quantick_sources::ohlcv::OhlcvSlice::Refused,
+                );
                 send_or_break(&self.ohlcv_tx, refused).await?; // UI gone
             }
             CommandPlan::StartOhlcv {
@@ -474,9 +487,9 @@ fn spawn_ohlcv(
                 }
             };
             let slice = if window.last {
-                crate::OhlcvSlice::Last { complete }
+                quantick_sources::ohlcv::OhlcvSlice::Last { complete }
             } else {
-                crate::OhlcvSlice::More
+                quantick_sources::ohlcv::OhlcvSlice::More
             };
             // A closed channel means the feed loop is gone, which is not this
             // task's problem to report: it is already being reported there.

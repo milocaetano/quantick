@@ -1,6 +1,19 @@
 //! The smallest temporary directory that removes itself, so these tests stay
 //! inside the no-dependency rule the whole crate is built on.
-//! [`run_token`] is a pid *and* the nanosecond the process started, which no later or concurrent run can reproduce, so two worktrees running the suite at once never share a fixture directory; `Drop` leaves nothing to inherit.
+//!
+//! It was three spellings before: `ratchet`'s own `ScratchDir`, `context`'s
+//! process-id-keyed `scratch`, and `size`'s folder named after the *test*
+//! rather than after anything unique at all. The last is the interesting one
+//! — its comment records why it was written that way, "a reused pid leaves a
+//! populated directory behind and the test then fails on the previous run's
+//! contents" — which trades one collision for a worse one: two worktrees
+//! running the suite at once, the workflow `CLAUDE.md` prescribes, then share
+//! a fixture directory and delete each other's files mid-test.
+//!
+//! [`run_token`] settles both. A pid *and* the nanosecond the process started
+//! cannot be reproduced by a later run or a concurrent one, so the name needs
+//! no help from the test's own name, and `Drop` means nothing is left to
+//! inherit.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -40,7 +53,8 @@ impl ScratchDir {
     }
 }
 
-/// Lets a `ScratchDir` stand where the `PathBuf` roots stood: `root.join(..)`, `check(&root)`.
+/// So a `ScratchDir` stands where the `PathBuf` roots these tests passed around
+/// stood: `root.join(..)`, `check(&root)`.
 impl std::ops::Deref for ScratchDir {
     type Target = Path;
 

@@ -26,3 +26,22 @@ fn any_other_id_is_unknown_with_the_gateway_wording() {
     assert!(!refusal.retryable);
     assert!(retired_capability("paper.order.place").is_none());
 }
+
+#[test]
+fn a_known_code_builds_the_plain_wire_shape() {
+    let refusal = ControlError::known(codes::BACKPRESSURE, "the queue is full", true);
+    assert_eq!(
+        serde_json::to_value(refusal).unwrap(),
+        serde_json::json!({
+            "code": "control.backpressure",
+            "message": "the queue is full",
+            "retryable": true,
+        })
+    );
+}
+
+#[test]
+#[should_panic(expected = "static identifier literal is valid")]
+fn a_code_that_is_no_identifier_fails_loudly() {
+    let _ = ControlError::known("Not a code", "never sent", false);
+}

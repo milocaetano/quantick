@@ -7,7 +7,9 @@
 //! [`state::ChartState`] is the chart's side of the one-engine boundary —
 //! trades in, bars out, for whichever bar spec the trader picked.
 //! None of it names a renderer, so every module is unit-tested without a display.
-//! [`work_meter`] is the counting allocator the test budgets here and in `app` use.
+//! [`work_meter`] is the counting allocator the test budgets here and in `ui-egui` use.
+//! Its heat (`footprint_projection/heat.rs`) shades footprint cells by traded
+//! volume; the order-flow book heat is `quantick-orderflow`'s `projection/heat_blocks`.
 
 pub mod axis_scene;
 pub mod bar_progress;
@@ -23,6 +25,7 @@ pub mod flow_band;
 pub mod flow_execution;
 pub mod flow_geometry;
 pub mod flow_scene;
+pub mod flow_words;
 pub mod footprint_legend;
 pub mod footprint_lod;
 pub mod footprint_projection;
@@ -47,12 +50,13 @@ pub mod pane_bands;
 pub mod pane_header;
 pub mod pane_scene;
 pub mod pane_split;
-pub mod pane_switch;
 pub mod paper_scene;
 pub mod price_axis_fit;
+mod price_follow;
 pub mod price_grid;
 pub mod price_tag;
 pub mod price_view;
+pub mod print_ranges;
 pub mod side_label;
 pub mod state;
 pub mod style;
@@ -63,6 +67,7 @@ pub mod venue_history;
 pub mod viewport;
 pub mod widgets;
 pub use quantick_engine::work_meter;
+pub use quantick_indicators::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
 
 #[cfg(test)]
 #[path = "tests/live_envelope/mod.rs"]

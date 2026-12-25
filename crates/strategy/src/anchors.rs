@@ -184,11 +184,7 @@ impl<K> AnchoredInstance<K> {
             .armed
             .preview_opportunity(bar, placement, region_active)
             .is_some();
-        let event = self
-            .alarm
-            .as_mut()
-            .expect("the alarm answered its own gate a moment ago")
-            .on_forming(qualifies, progress, now_ms);
+        let event = self.alarm.as_mut()?.on_forming(qualifies, progress, now_ms);
         self.apply(event)
     }
 

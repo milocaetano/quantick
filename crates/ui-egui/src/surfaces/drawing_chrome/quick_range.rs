@@ -2,12 +2,13 @@
 //! Only toolkit geometry, ruler appearance and feature-gated demo setup live here.
 
 use super::{DrawingChromeAsk, DrawingEnv};
-use crate::drawings::{self, ChartPoint, DrawingBand, NewDrawing};
+use crate::drawings;
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use core::PRICE_ONLY_REASON;
 use eframe::egui;
 pub(crate) use quantick_chart_interaction::quick_range::Action;
 use quantick_chart_interaction::quick_range::{self as core, Phase};
+use quantick_drawings::{ChartPoint, DrawingBand, NewDrawing};
 
 // Gated inside the file (`#![cfg]`), so the file itself says it is harness.
 mod launch;
@@ -128,7 +129,7 @@ impl QuickRange<'_> {
     }
 
     /// Why `action` cannot run on the current range, by the model's rule and
-    /// the tool's own [`drawings::DrawingTool::holds_band`].
+    /// the tool's own [`quantick_drawings::DrawingTool::holds_band`].
     fn unavailable_reason(&self, action: Action) -> Option<&'static str> {
         self.model().unavailable_reason(action.tool_id())
     }
@@ -197,7 +198,7 @@ pub(super) fn draw(
         quick.view.action_rects = [None; ACTION_COUNT];
         return DrawingChromeAsk::default();
     };
-    let tools = Action::ALL.map(|action| drawings::DrawingTool::by_id(action.tool_id()));
+    let tools = Action::ALL.map(|action| quantick_drawings::DrawingTool::by_id(action.tool_id()));
     if tools.iter().any(Option::is_none) {
         return DrawingChromeAsk::default();
     }
@@ -242,14 +243,8 @@ pub(super) fn draw(
             });
         });
     quick.view.action_rects = action_rects;
-    let dismiss = clicked.is_none()
-        && ctx.input(|input| {
-            input.pointer.primary_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|at| chart.contains(at) && !rect.contains(at))
-        });
+    let kept = |at| !chart.contains(at) || rect.contains(at);
+    let dismiss = ctx.input(|i| i.pointer.primary_pressed()) && crate::popup::press_outside(ctx, kept);
     if dismiss {
         quick.dismiss();
     }
@@ -274,9 +269,7 @@ impl std::ops::Deref for Read<'_> {
 impl Read<'_> {
     pub fn controls(&self, tab: u64) -> Option<[Control; ACTION_COUNT]> {
         let view = self.state.view()?;
-        if view.context.owner.tab != tab
-            || view.phase == Phase::Dragging
-        {
+        if view.context.owner.tab != tab || view.phase == Phase::Dragging {
             return None;
         }
         let controls = Action::ALL
@@ -384,4 +377,4 @@ impl QuickRange<'_> {
 }
 
 #[cfg(any(feature = "quick-range-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_QUICK_RANGE_DEMO"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_QUICK_RANGE_DEMO"];

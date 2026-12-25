@@ -76,7 +76,7 @@ error; nothing vanishes uncounted.
 | --- | --- | --- |
 | A pane's tape (`ChartState::trades`, `state.rs`) | none in code; `RETAINED_TRADES_PER_PANE` = 3,960,000 is the envelope | nothing is evicted. `retained_trades` on the health line reports the largest pane; `LIVE_ENVELOPE_EXCEEDED` warns once when a pane crosses the envelope (again if another pane becomes the one past it, or after the tape is back inside), with the excess. An evicting cap is a product decision (below) |
 | A pane's bars (`ChartState::bars`) | none in code; `RETAINED_BARS_PER_PANE` = 79,200 at tick:50 is the envelope | nothing is evicted; `LIVE_ENVELOPE_EXCEEDED` carries the pane's bars beside the envelope's |
-| Heatmap aggressions and liquidity runs (`crates/orderflow/src/history.rs`, `HeatmapConfig`) | existing caps: 30 min retention, 100,000 aggressions, 500,000 runs, 64 MiB | the oldest leave the canvas; counted, cumulative, as `APP_HEALTH_SUMMARY.heatmap_aggressions_evicted` / `heatmap_runs_evicted` (the active tab's book, like every `heatmap_*` field) |
+| Heatmap aggressions and liquidity runs (`crates/orderflow-core/src/history.rs`, `HeatmapConfig`) | existing caps: 30 min retention, 100,000 aggressions, 500,000 runs, 64 MiB | the oldest leave the canvas; counted, cumulative, as `APP_HEALTH_SUMMARY.heatmap_aggressions_evicted` / `heatmap_runs_evicted` (the active tab's book, like every `heatmap_*` field) |
 
 ### Other bounded state on the live path
 
@@ -85,12 +85,12 @@ caps predate this page and are listed so the inventory is whole:
 
 | State | Cap | Where |
 | --- | --- | --- |
-| The indicator lane's forming run | the forming bar's own prints plus one checkpoint bar per `CHECKPOINT_SPACING` = 64 prints; freed when the bar closes; the ladder walks at most `MAX_LANE_RUNGS` = 64 rungs, and a walk folds at most 63 prints per rung whatever the run's length ([session-length.md](session-length.md)) | `crates/engine/src/forming_run.rs`, held by `crates/chart/src/indicator_session/worker.rs` |
-| Indicator draw objects | `MAX_OBJECTS_PER_KIND` = 500 per kind; the oldest goes, as in Pine | `crates/indicators/src/objects.rs` |
-| Trade paint marks | `TRADE_PAINT_LIMIT` = 200 | `crates/ui-egui/src/trade_paint.rs` |
-| Drawing undo history | `UNDO_HISTORY_LIMIT` = 64 | `crates/ui-egui/src/drawings/store.rs` |
-| Footprint ladders | one per closed bar while the footprint is on: part of the pane's retained history above, measured below | `crates/ui-egui/src/state.rs` (`FootprintSeries`) |
-| Control plane queues, pages and journals | `crates/control/src/limits.rs` and the gateway capacities (`GATEWAY_COMMAND_CAPACITY` = 64, `GATEWAY_STATUS_CAPACITY` = 256, `CONTROL_UI_MAX_STATUS_UPDATES_PER_FRAME` = 32) | `crates/ui-egui/src/control/gateway.rs`; tested in `crates/ui-egui/src/app/tests/control_plane_tests.rs` |
+| The indicator lane's forming run | the forming bar's own prints plus one checkpoint bar per `CHECKPOINT_SPACING` = 64 prints; freed when the bar closes; the ladder walks at most `MAX_LANE_RUNGS` = 64 rungs, and a walk folds at most 63 prints per rung whatever the run's length | `crates/engine/src/forming_run.rs`, held by `crates/chart/src/indicator_session/worker.rs` |
+| Script drawings | `MAX_DRAWINGS_PER_KIND` = 500 per kind, `MAX_DRAW_CALLS_PER_BAR` = 64; past either a call is refused and counted; under `replace_oldest` a full kind drops its oldest drawing, counted apart as replaced; nothing is dropped quietly | `crates/indicators/src/objects.rs` |
+| Trade paint marks | `TRADE_PAINT_LIMIT` = 200 | `crates/session/src/trade_scene.rs` |
+| Drawing undo history | `UNDO_HISTORY_LIMIT` = 64 | `crates/drawings/src/collection.rs` |
+| Footprint ladders | one per closed bar while the footprint is on: part of the pane's retained history above, measured below | `crates/chart/src/footprint_series.rs` (`FootprintSeries`) |
+| Control plane queues, pages and journals | `crates/control/src/limits.rs` and the gateway capacities (`GATEWAY_COMMAND_CAPACITY` = 64, `GATEWAY_STATUS_CAPACITY` = 256, `CONTROL_UI_MAX_STATUS_UPDATES_PER_FRAME` = 32) | `crates/shell-runtime/src/control_hosting/gateway.rs`; tested in `crates/ui-egui/src/app/tests/control_plane_tests.rs` |
 
 No in-memory journal sits on the market-data path itself.
 
@@ -140,7 +140,7 @@ which evicts nothing and divides the memory by the pane count.
 
 ## Burst test
 
-`crates/ui-egui/src/tests/live_envelope/burst.rs`, a plain `cargo test` (about 8
+`crates/chart/src/tests/live_envelope/burst.rs`, a plain `cargo test` (about 8
 s), drives one pane's live path — `ChartState`, the lane cursor, the real
 `IndicatorWorker` hosting `native.cvd`, the real `BookWorker` recording
 aggressions and depth — frame by frame at 60 fps of wall time, exactly as the

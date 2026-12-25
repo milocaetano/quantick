@@ -1,13 +1,13 @@
 //! Every family's readback rows, selected by the shared control manifest.
 
-use crate::wire::readback::{Readback, flatten, total};
+use quantick_control_wire::readback::{Readback, flatten, total};
 
 macro_rules! family_readbacks {
     ($args:tt $($family:ident { wire: $wire:tt, handlers: $handlers:tt, actions: $actions:tt $(, ui: BEHAVIOURS)? })*) => {
         /// Order is irrelevant: the document is rendered in registry order.
         pub const FAMILIES: &[&[Readback]] = &[$(family_readbacks!(@family $family $wire),)*];
     };
-    (@family $family:ident [$(catalog,)? readbacks]) => { crate::wire::$family::READBACKS };
+    (@family $family:ident [$(catalog,)? readbacks]) => { quantick_control_wire::$family::READBACKS };
     (@family $family:ident [handler_readbacks: $($path:ident)::+]) => {
         crate::$($path)::+::READBACKS
     };
@@ -18,7 +18,7 @@ macro_rules! family_readbacks {
     (@family $family:ident [$(catalog)?]) => { &[] };
 }
 
-crate::control_families!(family_readbacks);
+quantick_control_wire::control_families!(family_readbacks);
 
 /// `flatten` seeds from the first family's first row, so the join starts at
 /// the first family declaring any.

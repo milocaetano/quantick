@@ -6,6 +6,7 @@
 //! were three files under `crates/ui-egui/tests/`. Nothing about the enforcement
 //! moved — only the four minutes of `quantick-ui-egui` that used to stand between
 //! an author and the answer.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use quantick_guards::{GUARDS, remedies, workspace_root};
 
@@ -17,25 +18,21 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 18] = [
+const TESTED: [&str; 14] = [
     "size",
     "language",
     "encoding",
-    "context",
     "cycle",
     "generated",
     "scratch",
     "graph",
     "headless",
     "extension-boundary",
-    "app-ui-free",
     "app-lines",
-    "type-size",
-    "window-reach",
     "durable-write",
-    "direct-paint",
     "panic-hygiene",
-    "test-modules",
+    "ui-tests",
+    "docking",
 ];
 
 /// Run one named guard and fail with everything it found.
@@ -44,12 +41,7 @@ fn assert_clean(name: &str) {
         .iter()
         .find(|guard| guard.name == name)
         .unwrap_or_else(|| panic!("`{name}` is a registered guard"));
-    let violations = match std::env::var_os("QUANTICK_GUARDS_BASE_ROOT") {
-        Some(base) => {
-            quantick_guards::delta::check(&workspace_root(), std::path::Path::new(&base), guard)
-        }
-        None => (guard.check)(&workspace_root()),
-    };
+    let violations = (guard.check)(&workspace_root());
     assert!(
         violations.is_empty(),
         "{name} guard: {} finding(s)\n{}\n\n{}",
@@ -96,26 +88,21 @@ fn every_guard_in_the_registry_has_a_test_here() {
     );
 }
 
-#[test]
-fn no_context_file_grows_past_its_recorded_ceiling() {
-    assert_clean(TESTED[3]);
-}
-
 /// The one this repository learned the hard way twice: a refactor that
 /// welds two modules into a cycle leaves fmt, clippy, the build and the
 /// whole suite green. This is the test that stops being green.
 #[test]
 fn no_crate_grows_a_module_cycle_past_its_recorded_ceiling() {
-    assert_clean(TESTED[4]);
+    assert_clean(TESTED[3]);
 }
 
 /// The generated indexes — the capability inventory and the hook registry —
 /// must still say what the code says. A hand edit to either, a capability
-/// registered without regenerating, or a hook read without being declared,
-/// fails here.
+/// registered without regenerating, a hook read without being declared, or a
+/// relative Markdown link to a missing file, fails here.
 #[test]
 fn the_generated_indexes_match_the_code_they_describe() {
-    assert_clean(TESTED[5]);
+    assert_clean(TESTED[4]);
 }
 
 /// The one that keeps a red honest: a test naming its own temporary folder
@@ -124,60 +111,32 @@ fn the_generated_indexes_match_the_code_they_describe() {
 /// half is visible to fmt, clippy, the build or the suite.
 #[test]
 fn no_test_mints_a_temporary_path_outside_its_scratch_module() {
-    assert_clean(TESTED[6]);
+    assert_clean(TESTED[5]);
 }
 
-/// UI-free code keeps out of the UI crate: the production lines in
-/// `crates/ui-egui` items that never name the UI library (whole files with no UI
-/// line, items of files under the density cut) may not grow past the recorded
-/// ceiling, and a ceiling left far above them asks for `--tighten`.
-#[test]
-fn app_ui_free_code_stays_within_its_ceiling() {
-    assert_clean(TESTED[10]);
-}
-
-/// The UI crate does not grow: its absolute production lines stay within the
-/// recorded ceiling, and a ceiling left far above them asks for `--tighten`.
+/// The UI crate's production lines stay under the recorded cap.
 #[test]
 fn the_ui_crate_stays_within_its_absolute_ceiling() {
+    assert_clean(TESTED[9]);
+}
+
+/// No production file returns a `Result<_, String>` or declares an inline
+/// `#[cfg(test)] mod x { .. }`.
+#[test]
+fn no_file_holds_a_string_error_or_an_inline_test_module() {
     assert_clean(TESTED[11]);
 }
 
-/// No struct gains a field past its recorded count, no type in a crate over
-/// 20,000 production lines spreads its inherent impls over more files than
-/// the signed ceiling, and a count or spread that fell has been tightened.
+/// The UI crate's test code stays under the recorded cap.
 #[test]
-fn no_type_grows_past_its_recorded_fields_or_impl_spread() {
+fn the_ui_crate_test_code_stays_within_its_ceilings() {
     assert_clean(TESTED[12]);
 }
 
-/// The window reaches no further into the UI crate than its signed ceiling,
-/// and a reach that fell has had the ceiling tightened.
+/// The old ways a capability docks do not grow.
 #[test]
-fn the_window_reaches_no_further_than_the_recorded_ceiling() {
+fn the_old_docking_tokens_do_not_grow() {
     assert_clean(TESTED[13]);
-}
-
-/// No file in the UI crate calls an egui painter more often than its signed
-/// count, a file with no entry calls none, and a count that fell has had its
-/// ceiling tightened.
-#[test]
-fn no_file_paints_through_egui_past_its_recorded_count() {
-    assert_clean(TESTED[15]);
-}
-
-/// No production file holds more panic sites or string errors than its signed
-/// count, a file with no entry holds none, and a fall has been tightened.
-#[test]
-fn no_file_gains_a_panic_site_or_string_error_past_its_recorded_count() {
-    assert_clean(TESTED[16]);
-}
-
-/// No production file declares an inline `#[cfg(test)] mod x { .. }` past its
-/// signed count, and a count that fell has had its ceiling tightened.
-#[test]
-fn no_file_gains_an_inline_test_module_past_its_recorded_count() {
-    assert_clean(TESTED[17]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
@@ -186,7 +145,6 @@ fn no_file_gains_an_inline_test_module_past_its_recorded_count() {
 // These ask whether the report describing it can be trusted to say the same
 // thing twice, and whether its hand-written counting rule — a site that
 // survives into production source — counts what the mission said it should.
-// A struct's fields are counted by `type_size::fields`, and tested there.
 
 use std::process::Command;
 
@@ -275,46 +233,17 @@ fn the_report_is_byte_identical_across_runs() {
     );
 }
 
-/// `ui-egui.lines.without_egui` is the number the `app-ui-free` ratchet rations,
-/// not a second count of the same idea: two definitions of "UI-free" would
-/// let the report and the guard disagree with nothing to fail.
-#[test]
-fn the_report_row_is_the_number_the_ui_free_ratchet_rations() {
-    let report = run_report();
-    let value = |label: &str| {
-        report
-            .lines()
-            .find_map(|line| line.strip_prefix(&format!("{label}\t")))
-            .unwrap_or_else(|| panic!("no `{label}` row in:\n{report}"))
-            .to_owned()
-    };
-    assert_eq!(
-        value("ui-egui.lines.without_egui"),
-        value("ratchet.app-ui-free.measured")
-    );
-}
-
-/// `crate.lines.ui-egui` is the number the `app-lines` ratchet rations: one
+/// `crate.lines.ui-egui` is the number the `app-lines` cap holds: one
 /// definition of the size of the UI crate, not two that can drift.
 #[test]
-fn the_report_row_is_the_number_the_app_lines_ratchet_rations() {
+fn the_report_row_is_the_number_the_app_lines_cap_holds() {
     let report = run_report();
-    let value = |label: &str| {
-        report
-            .lines()
-            .find_map(|line| line.strip_prefix(&format!("{label}	")))
-            .unwrap_or_else(|| {
-                panic!(
-                    "no `{label}` row in:
-{report}"
-                )
-            })
-            .to_owned()
-    };
-    assert_eq!(
-        value("crate.lines.ui-egui"),
-        value("ratchet.app-lines.measured")
-    );
+    let row = report
+        .lines()
+        .find_map(|line| line.strip_prefix("crate.lines.ui-egui\t"))
+        .expect("the row is printed");
+    let measured = quantick_guards::app_lines::measured(&workspace_root());
+    assert_eq!(Ok(row.to_owned()), measured.map(|lines| lines.to_string()));
 }
 
 /// The single-consumer list is printed, not only counted: every crate the
@@ -332,7 +261,7 @@ fn the_report_names_every_single_consumer_crate() {
         .expect("the count row is printed");
     assert_eq!(listed.len().to_string(), counted, "{listed:?}");
     assert!(
-        listed.contains(&"single_consumer.feed	ui-egui"),
+        listed.contains(&"single_consumer.shell-runtime	ui-egui"),
         "{listed:?}"
     );
 }
@@ -363,19 +292,11 @@ fn the_report_mode_refuses_extra_arguments() {
 }
 
 #[test]
-fn delta_and_fold_flags_reject_incomplete_or_mixed_modes() {
+fn the_fold_flag_rejects_incomplete_or_mixed_modes() {
     let root = scratch_dir::ScratchDir::new("ratchet-cli-arguments");
-    for args in [
-        vec!["--base-root"],
-        vec!["--base-root", ""],
-        vec!["--base-root", ".", "--report"],
-        vec!["--base-root", ".", "--tighten", "--fold"],
-        vec!["--fold"],
-        vec!["--tighten", "--fold", "unexpected"],
-    ] {
+    for args in [vec!["--fold"], vec!["--tighten", "--fold", "unexpected"]] {
         let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
             .env("QUANTICK_GUARDS_ROOT", root.path())
-            .env_remove("QUANTICK_GUARDS_BASE_ROOT")
             .args(&args)
             .output()
             .unwrap();
@@ -386,26 +307,6 @@ fn delta_and_fold_flags_reject_incomplete_or_mixed_modes() {
         );
     }
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
-}
-
-#[test]
-fn delta_validates_aggregates_even_for_an_unrelated_file() {
-    let root = workspace_root();
-    for explicit in [true, false] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_quantick-guards"));
-        command
-            .env("QUANTICK_GUARDS_ROOT", &root)
-            .env("QUANTICK_GUARDS_BASE_ROOT", &root);
-        if explicit {
-            command.arg("--base-root").arg(&root);
-        }
-        let output = command.args(["--file", "unrelated.txt"]).output().unwrap();
-        assert!(!output.status.success());
-        assert!(
-            String::from_utf8_lossy(&output.stderr)
-                .contains("base root must be a separate checkout")
-        );
-    }
 }
 
 #[path = "../src/scratch_dir.rs"]
@@ -442,7 +343,6 @@ fn every_ratchet_fails_to_measure_a_tree_it_cannot_scan() {
 fn the_report_says_failed_rather_than_zero_when_a_scan_fails() {
     let missing = scratch_dir::ScratchDir::new("report-failed-scan");
     let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .env_remove("QUANTICK_GUARDS_BASE_ROOT")
         .env("QUANTICK_GUARDS_ROOT", missing.path())
         .arg("--report")
         .output()
@@ -492,13 +392,12 @@ fn run_report() -> String {
     String::from_utf8(output.stdout).expect("the report is UTF-8")
 }
 
-/// The one-way crate graph. It lived under `crates/pine/tests/` until this
-/// guard replaced it, where it ran only when a session happened to be
-/// building `pine` — so the check that answers "did I just add a reverse
-/// edge?" was the most expensive question in the repository to ask.
+/// The one-way crate graph. It once lived in one crate's `tests/`,
+/// where it ran only when a session happened to be building that crate — so
+/// the check that answers "did I just add a reverse edge?" was the most expensive question in the repository to ask.
 #[test]
 fn the_crate_graph_runs_one_way() {
-    assert_clean(TESTED[7]);
+    assert_clean(TESTED[6]);
 }
 
 /// Everything below the shell layer stays headless. Enforced by nothing at all until
@@ -507,49 +406,16 @@ fn the_crate_graph_runs_one_way() {
 /// suite green.
 #[test]
 fn the_crates_below_app_stay_headless() {
-    assert_clean(TESTED[8]);
+    assert_clean(TESTED[7]);
 }
 
 /// The trader's files are replaced through `durable_file`, or signed for.
 #[test]
 fn the_traders_files_are_written_through_the_durable_helper() {
-    assert_clean(TESTED[14]);
+    assert_clean(TESTED[10]);
 }
 
 #[test]
 fn protected_root_shapes_and_implementation_caps_hold() {
-    assert_clean(TESTED[9]);
-}
-
-/// `--base-root` runs the delta check for every ratchet a guard carries,
-/// so a struct-width raise written into the baseline rather than signed in a
-/// fragment fails the merged `type-size` guard, though the absolute check
-/// alone would pass it.
-#[test]
-fn the_cli_delta_checks_the_type_size_ratchets() {
-    use quantick_guards::type_size::{fields, spread};
-    let tree = |name: &str, width: usize| {
-        let root = scratch_dir::ScratchDir::new(name);
-        std::fs::create_dir_all(root.join("crates/ui-egui/src")).unwrap();
-        std::fs::create_dir_all(root.join("crates/guards")).unwrap();
-        let body: String = (0..width).map(|i| format!("    f{i}: u8,\n")).collect();
-        let source = format!("pub struct Tab {{\n{body}}}\n");
-        std::fs::write(root.join("crates/ui-egui/src/tab.rs"), source).unwrap();
-        let baseline = format!("!budget {width}\nui-egui::Tab {width}\n");
-        std::fs::write(root.join(fields::BASELINE_FILE), baseline).unwrap();
-        std::fs::write(root.join(spread::BASELINE_FILE), "!budget 0\n").unwrap();
-        root
-    };
-    let (base, head) = (tree("delta-cli-base", 30), tree("delta-cli-head", 31));
-    let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .env_remove("QUANTICK_GUARDS_BASE_ROOT")
-        .env("QUANTICK_GUARDS_ROOT", head.path())
-        .arg("--base-root")
-        .arg(base.path())
-        .output()
-        .expect("the guards binary runs");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success());
-    let unsigned = "struct-width-baseline.txt: baseline changed outside a downward fold";
-    assert!(stderr.contains(unsigned), "{stderr}");
+    assert_clean(TESTED[8]);
 }

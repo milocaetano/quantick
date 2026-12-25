@@ -3,8 +3,7 @@
 //!
 //! Below the feed host because two sides speak it: the host that phrases a
 //! `FeedCommand::FetchOhlcv` to a venue and tags each reply, and the tab
-//! session that decides what to ask and folds what comes back. The host
-//! re-exports every name here at its old path.
+//! session that decides what to ask and folds what comes back.
 
 /// How far back a time pane asks for candle history in **one** request: seven
 /// days.
@@ -22,8 +21,8 @@
 /// seconds of fetching, and the intraday context already there.
 ///
 /// The quarter is not gone, it is asked for: each *load older* request reaches
-/// another span of this size further back and prepends it (see
-/// `Tab::request_older_ohlcv_history`), so the deep chart is thirteen clicks,
+/// another span of this size further back and prepends it
+/// (`feed.candles.load_older`), so the deep chart is thirteen clicks,
 /// paid by the trader who wants it rather than by everyone who does not.
 pub const TIME_HISTORY_SPAN_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 

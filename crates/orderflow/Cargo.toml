@@ -10,7 +10,7 @@ publish.workspace = true
 [features]
 # The book worker's barrier and test constructor, for the tests of a crate
 # that drives it. A dev-dependency asks for it; nothing shipping does.
-test-support = ["quantick-backpressure/test-support"]
+test-support = ["quantick-backpressure/test-support", "quantick-orderflow-core/test-support"]
 
 [dependencies]
 quantick-appearance = { path = "../appearance" }
@@ -21,6 +21,9 @@ quantick-engine = { path = "../engine" }
 # sequence status. `orderbook` is a leaf like `engine`, so this edge points
 # down, never sideways.
 quantick-orderbook = { path = "../orderbook" }
+# The capture core: history, grouping, interaction, flow read, timeline.
+# Re-exported under the old module paths, so dependents import nothing new.
+quantick-orderflow-core = { path = "../orderflow-core" }
 rust_decimal = { workspace = true }
 # `HeatmapConfig` and its parts are what the chart persists per pane, so the
 # derives live with the types, not with the file that writes them.
@@ -31,8 +34,11 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
 # The gate clock, the barrier and the test threads the worker tests run on.
 quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
+# The real books the heat colour tests paint.
+quantick-orderflow-core = { path = "../orderflow-core", features = ["test-support"] }
 # The worker progress tests print their observations as JSON.
 serde_json = { workspace = true }
 # The config round-trip tests parse and print the TOML the chart persists.

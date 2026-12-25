@@ -1,9 +1,6 @@
 use super::*;
+use quantick_engine::test_support::dec;
 use quantick_engine::{DEFAULT_LEVEL_CAP, FootprintBuilder, Trade};
-use std::str::FromStr as _;
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
 #[test]
 fn regrouping_by_integer_multiples_is_exact() {
     let mut builder = FootprintBuilder::new(dec("0.5"), DEFAULT_LEVEL_CAP);

@@ -13,7 +13,6 @@
 //! share a drag.
 
 mod axes_and_panes;
-mod bubbles;
 mod canvas_gestures;
 pub(crate) mod canvas_split;
 mod context_menu;
@@ -23,12 +22,9 @@ mod flow_drawing;
 mod frame;
 mod frame_layout;
 pub(crate) mod frame_stages;
-mod gesture_input;
+pub(crate) mod gesture_input;
 pub(crate) mod lane_rail;
-mod layers;
-mod orderflow_read;
 mod render_registry;
-mod tape;
 pub(crate) fn registered_layers() -> quantick_layers::LayerRegistry {
     render_registry::standard().layers()
 }
@@ -38,7 +34,6 @@ mod objects_menu;
 mod pointer_hit;
 mod primary_button;
 mod quick_range;
-mod series;
 
 /// Every sub-struct of a pane is `Pane*`, without exception: prefixing only
 /// where the bare noun clashes is how one ends up beside a `PaneFrame`.
@@ -49,7 +44,6 @@ pub use quantick_stores::footprint_presentation::PaneFootprint;
 /// The canvas split and the shared-mark contract keep their public paths
 /// here: the tab, the layouts and the control plane name them as `pane::`.
 pub use canvas_split::{CANVAS_DIVIDER_HANDLE_PX, PaneSide, clamp_pane_fraction};
-pub(crate) use orderflow_read::visit_orderflow_panes;
 pub(crate) use pointer_hit::PaneHitTest;
 pub(crate) use pointer_hit::{ControlDrawingHit, ControlPointerHit};
 pub(crate) use quantick_drawings::gesture::SharedSource;
@@ -72,14 +66,10 @@ use painting::{LANE_HANDLE_HALF_WIDTH_PX, draw_live_chip, lane_rungs};
 pub use painting::{background_color, grid_color};
 use price_axis::PriceAxisClaims;
 pub(crate) use price_axis::PriceAxisLevel;
-pub use quantick_drawings::gesture::DRAWING_ANCHOR_RADIUS_PX;
-use quantick_drawings::gesture::DrawPass;
-#[cfg(any(feature = "drawing-harness", test))]
-pub use quantick_drawings::gesture::ParkedHand;
-
 // The compass is painted by several of the leaves and by the axes registry,
 // which all reach it as `pane::PointerCompass`.
 use quantick_chart::pointer_compass::PointerCompass;
+use quantick_drawings::gesture::DrawPass;
 
 #[cfg(test)]
 mod tests;

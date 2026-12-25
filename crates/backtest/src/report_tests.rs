@@ -28,6 +28,9 @@ fn signs_and_rounding_are_stable() {
 
 /// A finished round trip with the given signed result.
 fn trade(points: i64) -> quantick_trading::ClosedTrade {
+    // Each call is its own position: closes sharing an opening time are one.
+    static OPENED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    let opened_ms = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     quantick_trading::ClosedTrade {
         entry_agg_id: Some(1),
         exit_agg_id: Some(2),
@@ -36,8 +39,8 @@ fn trade(points: i64) -> quantick_trading::ClosedTrade {
             Decimal::ONE,
             Decimal::from(100),
             Decimal::from(100 + points),
-            0,
-            60_000,
+            opened_ms,
+            opened_ms + 60_000,
         )
     }
 }

@@ -106,6 +106,10 @@ impl Mt5Connector {
 }
 
 impl BrokerConnector for Mt5Connector {
+    fn label(&self) -> &'static str {
+        "MetaTrader 5"
+    }
+
     fn connect(&mut self, symbol: &str) -> Option<Box<dyn BrokerVenue>> {
         if self.auth.is_none() {
             self.auth = ExecAuth::publish();
@@ -128,12 +132,7 @@ impl BrokerConnector for Mt5Connector {
             }
         };
         self.listening = true;
-        self.bridge = ExecBridge::launch(
-            &settings.exec_bridge_command,
-            settings.exec_port,
-            symbol,
-            auth.file.path(),
-        );
+        self.bridge = ExecBridge::launch(settings, symbol, auth.file.path());
         // Unique per run: the process and the moment it built the venue.
         let started_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -164,12 +163,7 @@ impl BrokerConnector for Mt5Connector {
         let Some(auth) = &self.auth else {
             return;
         };
-        self.bridge = ExecBridge::launch(
-            &self.settings.exec_bridge_command,
-            self.settings.exec_port,
-            symbol,
-            auth.file.path(),
-        );
+        self.bridge = ExecBridge::launch(&self.settings, symbol, auth.file.path());
     }
 }
 
@@ -180,14 +174,20 @@ pub struct ExecBridge {
 }
 
 impl ExecBridge {
-    /// Launch `command` (program plus arguments, the configured
-    /// `exec_bridge_command`) dialing `127.0.0.1:port`, watching `symbol`,
-    /// proving itself with the secret in `secret_file`.
+    /// Launch the configured `exec_bridge_command` (program plus arguments)
+    /// dialing `127.0.0.1:exec_port`, watching `symbol`, proving itself with
+    /// the secret in `secret_file`, told the magic, the slippage and the
+    /// kill-switch file its own latch acts on.
     /// `None` when the command is empty, the script cannot be found or no
     /// interpreter starts — each logged with its reason.
     #[must_use]
-    pub fn launch(command: &[String], port: u16, symbol: &str, secret_file: &Path) -> Option<Self> {
-        let Some((program, extra)) = command.split_first() else {
+    pub fn launch(
+        settings: &MetaTraderBrokerSettings,
+        symbol: &str,
+        secret_file: &Path,
+    ) -> Option<Self> {
+        let port = settings.exec_port;
+        let Some((program, extra)) = settings.exec_bridge_command.split_first() else {
             info!(
                 target: "quantick::app",
                 schema_version = 1_u8,
@@ -213,6 +213,14 @@ impl ExecBridge {
             };
             *first = found.to_string_lossy().into_owned();
         }
+        args.extend([
+            "--magic".to_owned(),
+            settings.magic.to_string(),
+            "--deviation".to_owned(),
+            settings.deviation_points.to_string(),
+        ]);
+        let halt_file = (settings.halt_file.iter())
+            .flat_map(|path| [std::ffi::OsStr::new("--halt-file"), path.as_os_str()]);
         for candidate in interpreter_candidates(program) {
             let spawned = Command::new(&candidate)
                 .args(&args)
@@ -224,6 +232,7 @@ impl ExecBridge {
                 .arg(symbol)
                 .arg("--secret-file")
                 .arg(secret_file)
+                .args(halt_file.clone())
                 .stdin(Stdio::null())
                 // Read rather than discarded: the bridge logs every answer
                 // the terminal gave (a refusal's retcode, its comment, the

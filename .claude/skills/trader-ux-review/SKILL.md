@@ -13,7 +13,7 @@ Review *flows* — entering a trade, adjusting a stop, switching timeframes — 
 
 - **Rafa — order-flow scalper** (WIN, tick/volume bars).
   Eyes on tape, book and bubbles; decides in under a second, acts by hotkey.
-  A popup stealing focus, a confirm on flatten, a layout jump on bar close is money lost.
+  A popup stealing focus or a layout jump on bar close is money lost.
   Asks "can I hit it without looking?" and "is it true *now*?".
 - **Marina — swing/context trader** (BTC, index futures, many timeframes).
   Tabs, split panes, drawings.
@@ -21,7 +21,6 @@ Review *flows* — entering a trade, adjusting a stop, switching timeframes — 
   Tolerates menus, not relearning.
 - **Duda — newcomer on paper trading.**
   Needs discoverability without the manual, safe defaults (no irreversible mis-click), and self-explaining states.
-  Duda misreading a label as financial fact — a simulated P&L that looks real, an inferred side shown as truth — is the worst finding here.
 
 ## Heuristics
 

@@ -1,7 +1,7 @@
 //! The canvas model decides what is drawn and who holds focus, in every
 //! layout and fold the canvas can take, with no window around it.
 use super::*;
-use quantick_workspace::canvas::seat_slot;
+use quantick_workspace::canvas::{CanvasRect, PRIMARY_MONITOR, seat_slot};
 
 const FLOW: PaneSide = PaneSide::Flow;
 const TOP: PaneSide = PaneSide::Time(0);
@@ -98,6 +98,24 @@ fn a_switch_reveals_focus_and_asks_only_for_missing_charts() {
     assert_eq!(model.folds(), (false, false), "the picked layout opens");
 }
 
+/// Each switch focuses the pane it reveals, so the first command after it
+/// lands on the chart that just appeared.
+#[test]
+fn each_switch_focuses_the_pane_it_reveals() {
+    use CanvasLayout::{Single, Time, TimeAndFlow};
+    let mut model = CanvasModel::default();
+    let mut focus = FLOW;
+    for (name, layout, focused) in [
+        ("single to the split reveals the chart", TimeAndFlow, TOP),
+        ("back to single", Single, FLOW),
+        ("single to time", Time, TOP),
+        ("time to the split reveals the flow pane", TimeAndFlow, FLOW),
+    ] {
+        focus = model.switch_layout(layout, 1, focus).expect(name);
+        assert_eq!(model.focused_side(1, focus), focused, "{name}");
+    }
+}
+
 #[test]
 fn nothing_built_falls_back_by_layout() {
     let mut model = CanvasModel::default();
@@ -161,4 +179,46 @@ fn collapsing_never_spends_the_remembered_width() {
         model.split_fraction, 0.42,
         "the column came back at a width the trader never chose"
     );
+}
+
+/// The flow pane stands in its own window only while popped out: not docked,
+/// folded or floating over the canvas, nor when a context chart is out.
+#[test]
+fn only_a_popped_out_flow_pane_is_in_its_own_window() {
+    let area = CanvasRect::new(0.0, 0.0, 640.0, 420.0);
+    let split = |folded| arranged(CanvasLayout::TimeAndFlow, folded, false, &[false]);
+    let slot = |model: &mut CanvasModel, seat| {
+        seat_slot(&model.state, &mut model.seats, seat).expect("the canvas holds it")
+    };
+    assert!(!split(true).flow_in_own_window(), "folded");
+    let mut model = split(false);
+    let time = slot(&mut model, Some(0));
+    model.state.pop_out(time, PRIMARY_MONITOR, area).unwrap();
+    assert!(!model.flow_in_own_window(), "the context chart left");
+
+    let mut model = split(false);
+    assert!(!model.flow_in_own_window(), "docked");
+    let flow = slot(&mut model, None);
+    model.state.pop_out(flow, PRIMARY_MONITOR, area).unwrap();
+    assert!(model.flow_in_own_window());
+    model.state.float(flow, area).unwrap();
+    assert!(!model.flow_in_own_window(), "over the canvas");
+}
+
+/// The toggle puts the charts away beside a docked flow pane and brings them
+/// back; with the flow pane in no split of the canvas it asks for nothing.
+#[test]
+fn the_context_toggle_asks_only_beside_a_docked_flow_pane() {
+    let mut model = CanvasModel::default();
+    assert_eq!(model.context_toggle(), None, "the flow pane alone");
+    model.switch_layout(CanvasLayout::TimeAndFlow, 0, FLOW);
+    assert_eq!(model.context_toggle(), Some(true));
+    model.fold(false, true);
+    assert_eq!(model.context_toggle(), Some(false));
+    model.fold(false, false);
+
+    let area = CanvasRect::new(0.0, 0.0, 400.0, 300.0);
+    let flow = seat_slot(&model.state, &mut model.seats, None).expect("the flow pane");
+    model.state.float(flow, area).unwrap();
+    assert_eq!(model.context_toggle(), None, "the flow pane floats");
 }

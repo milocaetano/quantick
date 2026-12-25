@@ -1,46 +1,48 @@
 //! A headless test double for the control port: one tab over silent feed
-//! channels, default chrome, and recorders for the assistant's lanes.
+//! channels and default chrome.
 //!
 //! It implements the families a handler can be driven through without the
-//! window — tabs, chrome, health, alerts, scripts and the deal-recording
-//! default — and deliberately not the layer or gateway families, which hand
+//! window — tabs, chrome, health, scripts and the deal-recording default —
+//! and deliberately not the layer or gateway families, which hand
 //! out the window's own owners. A handler whose
 //! signature names only the implemented families runs against it; one that
 //! names more does not compile against it, which is the port's point.
 
-use quantick_control::wire::{ActorContext, ActorKind};
+use quantick_control::envelope::{ActorContext, ActorKind};
+use quantick_control::error::ControlError;
+use quantick_control_handlers::lend::Lend;
+use quantick_control_handlers::strategy_describe::{DescribeOwner, StrategyDescribe};
+use quantick_control_wire::strategy_describe::Status;
 use quantick_feed as feed;
+use quantick_ui_model::strategy_describe::{Command, Intent};
 use tokio::sync::mpsc;
 
-use crate::config::{AppConfig, FeedConfig, ProviderKind};
 use crate::shell::Tab;
 use crate::style::ChartStyle;
-use crate::timezone::TzOffset;
 use crate::toolrail::{ToolRail, ToolRailExt as _};
+use quantick_engine::civil::TzOffset;
+use quantick_stores::config::{AppConfig, FeedConfig, ProviderKind};
 
 use super::super::super::arrangement_host::ArrangementHost;
 use super::super::{
-    Alerts, ChromeDrawn, ChromePort, ChromeReads, HealthPort, HealthReads, TabReads, TabsPort,
+    ChromeDrawn, ChromePort, ChromeReads, HealthPort, HealthReads, TabReads, TabsPort,
 };
 
 /// The feed and symbol the fake's one tab shows.
 pub(crate) const FAKE_FEED_ID: &str = "binance";
 pub(crate) const FAKE_SYMBOL: &str = "TESTUSDT";
 
-/// A window with one tab and nothing drawn, whose lanes record what the
-/// handler asked for.
+/// A window with one tab and nothing drawn.
 pub(crate) struct FakeWindow {
     tabs: ArrangementHost,
     config: AppConfig,
     style: ChartStyle,
     tool_rail: ToolRail,
     drawing_chrome: crate::surfaces::drawing_chrome::DrawingChromeSurface,
-    health: super::super::super::health::HealthCounters,
+    health: quantick_shell_runtime::health::HealthCounters,
     history: quantick_session::HistorySettings,
-    /// The assistant's popup lane, read back by the test.
-    /// The popup and the acknowledgement toast, read back by the test.
+    /// The surfaces the strategy conversation runs on.
     pub(crate) surfaces: crate::surfaces::Surfaces,
-    audio: super::super::super::replay_and_history::AlertState,
 }
 
 impl FakeWindow {
@@ -63,7 +65,7 @@ impl FakeWindow {
                 replay: None,
             },
             crate::scratch::thread_dir("fake-window"),
-            crate::metrics::test_now(),
+            quantick_shell_runtime::metrics::test_now(),
         );
         Self {
             tabs: ArrangementHost::new(
@@ -71,25 +73,20 @@ impl FakeWindow {
                 quantick_workspace::arrangement::TabId(1),
                 tab,
             ),
-            config: AppConfig {
-                default_feed: FAKE_FEED_ID.to_owned(),
-                default_symbol: FAKE_SYMBOL.to_owned(),
-                feeds: vec![FeedConfig::new(
+            config: AppConfig::with_feeds(
+                FAKE_FEED_ID,
+                FAKE_SYMBOL,
+                vec![FeedConfig::new(
                     FAKE_FEED_ID,
                     "Binance",
                     ProviderKind::Binance,
                     &[FAKE_SYMBOL],
                 )],
-                broker: Default::default(),
-                metatrader: Default::default(),
-                paper: Default::default(),
-                deals: Default::default(),
-                history: Default::default(),
-            },
+            ),
             style: ChartStyle::default(),
             tool_rail: ToolRail::new_rail(),
             drawing_chrome: crate::surfaces::drawing_chrome::new_owner(),
-            health: super::super::super::health::HealthCounters::new(),
+            health: Default::default(),
             history: quantick_session::HistorySettings {
                 progressive_history: true,
                 history_reach: Default::default(),
@@ -97,10 +94,6 @@ impl FakeWindow {
                 venue_lead_in: false,
             },
             surfaces: Default::default(),
-            audio: super::super::super::replay_and_history::AlertState {
-                alerts: Box::new(FakeSpeaker),
-                alert_failure: None,
-            },
         }
     }
 
@@ -129,25 +122,24 @@ impl TabsPort for FakeWindow {
     }
 }
 
-/// The window's port as `ControlWindow` lends it: one command through the
-/// conversation's dispatch.
-impl quantick_control_handlers::strategy_describe::StrategyDescribeHost for FakeWindow {
-    fn describe(
-        &mut self,
-        command: quantick_ui_model::strategy_describe::Command,
-    ) -> Result<
-        quantick_control_handlers::strategy_describe::Status,
-        quantick_control::error::ControlError,
-    > {
-        let intent = quantick_ui_model::strategy_describe::Intent::Command(command);
+/// The conversation as `ControlWindow` lends it: one command through its dispatch.
+impl DescribeOwner for &mut FakeWindow {
+    fn describe(&mut self, command: Command) -> Result<Status, ControlError> {
+        let intent = Intent::Command(command);
         let wiring = super::super::super::strategy_describe_wiring::dispatch;
-        wiring(&mut self.surfaces, &mut self.tabs, intent).map(Into::into)
+        wiring(&mut self.surfaces.strategy_describe, &mut self.tabs, intent).map(Into::into)
+    }
+}
+
+impl Lend<StrategyDescribe> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn DescribeOwner + '_> {
+        Box::new(self)
     }
 }
 
 impl quantick_control_handlers::market_windows::NativeWindowHost for FakeWindow {}
-impl quantick_control_handlers::market_palette::MarketPaletteHost for FakeWindow {
-    fn market_palette(
+impl Lend<quantick_control_handlers::market_palette::MarketPalette> for FakeWindow {
+    fn lend(
         &mut self,
     ) -> Option<Box<dyn quantick_control_handlers::market_palette::MarketPaletteOwner + '_>> {
         None
@@ -171,20 +163,5 @@ impl ChromePort for FakeWindow {
 impl HealthPort for FakeWindow {
     fn health_reads(&self) -> HealthReads<'_> {
         HealthReads::new(false, &self.health, &self.history)
-    }
-}
-
-impl quantick_control_handlers::notify::AttentionHost for FakeWindow {
-    fn attention(&mut self) -> Box<dyn quantick_control_handlers::notify::Attention + '_> {
-        Box::new(Alerts::new(&mut self.surfaces, &mut self.audio))
-    }
-}
-
-/// A speaker that always plays.
-struct FakeSpeaker;
-
-impl crate::audio::AlertSink for FakeSpeaker {
-    fn play(&mut self, _cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
-        Ok(())
     }
 }

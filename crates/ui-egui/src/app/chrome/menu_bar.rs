@@ -1,14 +1,16 @@
 //! Adapt domain snapshots and execute registered window-menu effects.
 use crate::app::{
     QuantickApp,
-    menu_bar::{MenuCall, MenuCommand, MenuDoor},
+    menu_bar::{MenuCommand, MenuDoor},
 };
 use eframe::egui;
-use quantick_control_handlers::strategy_describe::{Command, StrategyDescribeHost};
-use quantick_control_handlers::window_act::WindowAct;
-use quantick_control_handlers::wire::window_menu::{self as menu, RowId};
-use quantick_control_handlers::{desk::DeskAct, notify::AttentionHost};
+use quantick_control_wire::strategy_describe;
+use quantick_control_wire::window_menu::{self as menu, RowId};
+use quantick_control_wire::workspace;
+use quantick_control_wire::{orderflow_settings::open_section, settings_sections::DeskAct};
+use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
+use quantick_ui_model::command::window_act_of_row;
 use quantick_ui_model::strategy_describe::conversation::Provider as _;
 
 use crate::toolrail::ToolRailExt as _;
@@ -51,7 +53,7 @@ pub(in crate::app) fn draw(
                 app.chrome.window_menu.close();
             }
             for action in effect.actions {
-                settle(app as &mut crate::app::ControlWindow, action, commands);
+                settle(action, app.runtime.tabs.active_id(), commands);
             }
         }
     }
@@ -138,64 +140,46 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
             .files
             .recent_on_disk()
             .iter()
-            .map(|path| (path.clone(), crate::workspace_bundle::recent_label(path)))
+            .map(|path| (path.clone(), quantick_stores::bundle::recent_label(path)))
             .collect(),
     }
 }
-fn settle<W: StrategyDescribeHost + AttentionHost + ?Sized>(
-    app: &mut W,
-    action: Action,
-    commands: &mut Vec<MenuCommand>,
-) {
+fn settle(action: Action, tab: u64, commands: &mut Vec<MenuCommand>) {
     use crate::layout_strip::StripAction;
     let command = match action {
-        Action::DescribeStrategy => {
-            if let Err(error) = app.describe(Command::Open) {
-                app.attention().show_toast(error.message);
-            }
-            return;
-        }
-        Action::Row(id) => return settle_row(id, commands),
+        Action::DescribeStrategy => MenuCommand::Invoke(strategy_describe::open()),
+        Action::Row(id) => return settle_row(id, tab, commands),
         Action::Window(id) => MenuCommand::window(WindowAct::Open(id)),
         Action::Workspace(command) => MenuCommand::Workspace(command),
-        Action::SaveOnExit(on) => MenuCommand::Call(MenuCall::Desk(DeskAct::SetReopen(on))),
-        Action::SwitchLayout(id) => MenuCommand::Call(MenuCall::Strip(StripAction::Switch(id))),
-        Action::CreateLayout => MenuCommand::Call(MenuCall::Strip(StripAction::Create)),
-        Action::RenameLayout(id) => {
-            MenuCommand::Call(MenuCall::Strip(StripAction::BeginRename(id)))
-        }
-        Action::DeleteLayout(id) => MenuCommand::Call(MenuCall::Strip(StripAction::Delete(id))),
-        Action::Preset(id) => {
-            if let Some(preset) = quantick_workspace::canvas::preset(id) {
-                commands.push(MenuCommand::Call(MenuCall::ApplyLayoutPreset(preset)));
-            }
-            return;
-        }
-        Action::ContextCharts => MenuCommand::window(WindowAct::ToggleContextCharts),
-        Action::MoveChart { from, to } => {
-            MenuCommand::Call(MenuCall::MoveContextChart { from, to })
-        }
+        Action::SaveOnExit(on) => MenuCommand::Desk(DeskAct::SetReopen(on)),
+        Action::SwitchLayout(id) => MenuCommand::Strip(StripAction::Switch(id)),
+        Action::CreateLayout => MenuCommand::Strip(StripAction::Create),
+        Action::RenameLayout(id) => MenuCommand::Strip(StripAction::BeginRename(id)),
+        Action::DeleteLayout(id) => MenuCommand::Strip(StripAction::Delete(id)),
+        Action::Preset(id) => MenuCommand::Invoke(workspace::apply_preset(id)),
+        Action::ContextCharts => MenuCommand::ToggleContextCharts,
+        Action::MoveChart { from, to } => MenuCommand::Invoke(workspace::move_chart(from, to)),
         Action::Legend => MenuCommand::window(WindowAct::ToggleLegend),
         Action::Recent(path) => MenuCommand::window(WindowAct::OpenRecentDesk(path)),
     };
     commands.push(command);
 }
-fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
-    use quantick_control_handlers::wire::settings_sections::SettingsSection;
+fn settle_row(id: RowId, tab: u64, commands: &mut Vec<MenuCommand>) {
+    use quantick_control_wire::settings_sections::SettingsSection;
     if let Some(section) = menu::panel_section_of(id) {
-        commands.push(MenuCommand::Call(MenuCall::OpenOrderFlowPanel(section)));
+        commands.push(MenuCommand::Invoke(open_section(tab, section)));
         return;
     }
-    if let Some(act) = WindowAct::of_row(id) {
+    if let Some(act) = window_act_of_row(id) {
         commands.push(MenuCommand::window(act));
         return;
     }
     let command = match id {
-        RowId::SaveDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::Save("menu"))),
-        RowId::Alerts => MenuCommand::Call(MenuCall::OpenAlerts),
-        RowId::Settings => MenuCommand::OpenSettings(SettingsSection::Display),
-        RowId::ExportDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::PickExport)),
-        RowId::ImportDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::PickImport)),
+        RowId::SaveDesk => MenuCommand::Desk(DeskAct::Save("menu")),
+        RowId::Alerts => MenuCommand::Invoke(quantick_control_wire::alerts::open()),
+        RowId::Settings => MenuCommand::settings(SettingsSection::Display),
+        RowId::ExportDesk => MenuCommand::Desk(DeskAct::PickExport),
+        RowId::ImportDesk => MenuCommand::Desk(DeskAct::PickImport),
         _ => return,
     };
     commands.push(command);

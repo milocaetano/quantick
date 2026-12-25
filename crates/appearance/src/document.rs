@@ -10,11 +10,24 @@ pub use chart::{AXIS_RESERVATION_RANGE, CANDLE_OUTLINE_WIDTH_RANGE, ChartAxes};
 pub use lit_flow::{ChartSurface, DARK_GROUND_MAX_LUMINANCE, Ground, LitFlowOverride, PaneCanvas};
 pub use title_strip::TitleStripOverride;
 
+use crate::invariant::Invariant;
 use std::{collections::BTreeMap, sync::OnceLock};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{FontOverride, PremultipliedRgba, ThemeError, Token, Typography, color};
+
+/// Keys a theme stored by an older build may still hold, whose tokens are
+/// gone: the band, edge and marks a folded pane's rail wore. Read past, so the
+/// stored copy still opens.
+const RETIRED: [&str; 6] = [
+    "rail_band",
+    "rail_edge",
+    "rail_grip",
+    "rail_band_hover",
+    "rail_edge_hover",
+    "rail_grip_hover",
+];
 
 /// Hex colors are straight sRGB; the explicit table form carries historical
 /// renderer bytes without a second premultiplication or a lossy round trip.
@@ -48,8 +61,8 @@ impl ColorValue {
                 let mut rgba = [255; 4];
                 for (channel, pair) in rgba.iter_mut().zip(hex.as_bytes().as_chunks::<2>().0) {
                     // The ASCII check above makes conversion and byte boundaries infallible.
-                    let pair = std::str::from_utf8(pair).expect("ASCII hex");
-                    *channel = u8::from_str_radix(pair, 16).expect("validated hex");
+                    let pair = std::str::from_utf8(pair).invariant("ASCII hex");
+                    *channel = u8::from_str_radix(pair, 16).invariant("validated hex");
                 }
                 Ok(color::rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]))
             }
@@ -98,7 +111,7 @@ pub struct ThemeDocument {
     pub bookmap: Option<crate::BookmapOverride>,
     #[serde(default)]
     pub title_strip: Option<TitleStripOverride>,
-    /// The order-flow pane with its lights on; without it no bulb is offered.
+    /// The order-flow pane with its lights on; without it no white ground is offered.
     #[serde(default)]
     pub lit_flow: Option<LitFlowOverride>,
 }
@@ -195,6 +208,9 @@ impl ThemeDocument {
             };
         }
         for (key, value) in &self.colors {
+            if RETIRED.contains(&key.as_str()) {
+                continue;
+            }
             let field = format!("colors.{key}");
             let token = Token::from_key(key)
                 .ok_or_else(|| ThemeError::new(&field, "unknown semantic color"))?;
@@ -345,7 +361,7 @@ impl ResolvedTheme {
         DARK.get_or_init(|| {
             ThemeDocument::parse(crate::DARK)
                 .and_then(|document| document.resolve_complete())
-                .expect("bundled Dark theme must be complete and valid")
+                .invariant("bundled Dark theme must be complete and valid")
         })
     }
 
@@ -358,7 +374,7 @@ impl ResolvedTheme {
         }
         LIGHT.get_or_init(|| {
             // Light writes the three mode tokens, so this never asks itself.
-            ResolvedTheme::parse(crate::LIGHT).expect("bundled Light theme must be valid")
+            ResolvedTheme::parse(crate::LIGHT).invariant("bundled Light theme must be valid")
         })
     }
 

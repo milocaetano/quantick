@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
@@ -96,35 +97,28 @@ fn the_overlay_control_answers_a_real_press() {
         crate::theme::sync(&ctx, &appearance);
         let frame = |events: Vec<egui::Event>| {
             let mut answer = (None, false);
-            let _ = ctx.test_pass(
+            let _ = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     events,
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        answer = draw_overlay(
-                            ui,
-                            ui.max_rect(),
-                            "X",
-                            &words(true),
-                            RECONNECT_LABEL,
-                            (0, 1),
-                        );
-                    });
+                |ui| {
+                    answer = draw_overlay(
+                        ui,
+                        ui.max_rect(),
+                        "X",
+                        &words(true),
+                        RECONNECT_LABEL,
+                        (0, 1),
+                    );
                 },
             );
             answer
         };
         let control = frame(Vec::new()).0.expect("laid out");
         let at = at.unwrap_or(control.center());
-        let button = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
+        let button = |pressed| pointer_button(at, pressed);
         let _ = frame(vec![egui::Event::PointerMoved(at)]);
         let _ = frame(vec![button(true)]);
         let result = frame(vec![button(false)]);

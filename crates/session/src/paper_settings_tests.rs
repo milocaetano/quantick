@@ -31,6 +31,7 @@ fn stored() -> PaperState {
         cmd_entry_kind: Some(CmdEntryKind::Auto.as_str().to_owned()),
         risk_per_trade_basis: Some(RiskBasis::Amount.token().to_owned()),
         risk_per_trade_amount: Some("250".to_owned()),
+        risk_per_trade_currency: Some("BRL".to_owned()),
         selected_order_strategy: Some("gone".to_owned()),
         ruler_steps: [("WIN", "5"), ("BAD", "five")]
             .map(|(symbol, step)| (symbol.to_owned(), step.to_owned()))
@@ -62,6 +63,15 @@ fn a_restored_tab_records_what_the_sidecar_said() {
     assert_eq!(written.cmd_buy_modifier.as_deref(), Some("ctrl"));
     assert_eq!(written.risk_per_trade_basis, stored().risk_per_trade_basis);
     assert_eq!(written.risk_per_trade_amount.as_deref(), Some("250"));
+    assert_eq!(written.risk_per_trade_currency.as_deref(), Some("BRL"));
+    let mut restored = tab();
+    restored.restore_settings(&written);
+    let stamp = restored.account().risk_settings().amount_currency.clone();
+    assert_eq!(
+        stamp.as_ref().map(|code| code.code()),
+        Some("BRL"),
+        "a restart keeps the stamp"
+    );
     assert_eq!(written.selected_order_strategy, None);
     assert_eq!(
         written.ruler_steps.get("WIN").map(String::as_str),

@@ -1,10 +1,12 @@
 //! The scene walk over a fake window: what it lists, in which order, and why.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use std::cell::Cell;
 
 use super::*;
-use crate::wire::native_window::WINDOW_STATE_CAPABILITY_ID;
 use quantick_chart_interaction::tool_rail::RailControlKind;
+use quantick_control_wire::native_window::WINDOW_STATE_CAPABILITY_ID;
 
 const RECT: ScreenRect = ScreenRect {
     min_x: 10.0,
@@ -19,6 +21,8 @@ struct Fake {
     title: Option<TitleBar>,
     title_controls: Vec<&'static str>,
     panes: Vec<PaneRow>,
+    /// The context stack's dividers: upper pane, lower pane, rect.
+    dividers: Vec<(u64, u64, ScreenRect)>,
     /// Each tab, and where the strip drew it.
     strip: Vec<(u64, Option<ScreenRect>)>,
     /// How many strip rows the walk asked for.
@@ -26,7 +30,7 @@ struct Fake {
     rail: Vec<RailControl>,
     magnet: Option<bool>,
     dock_visible: bool,
-    settings: Option<SettingsSection>,
+    settings: SettingsShown,
 }
 
 impl SceneSource for Fake {
@@ -53,11 +57,15 @@ impl SceneSource for Fake {
     fn visit_panes(&self, visit: &mut dyn FnMut(PaneRow)) {
         self.panes.iter().copied().for_each(visit);
     }
-    fn visit_dividers(&self, _: &mut dyn FnMut(u64, u64, ScreenRect)) {}
+    fn visit_dividers(&self, visit: &mut dyn FnMut(u64, u64, ScreenRect)) {
+        for &(upper, lower, rect) in &self.dividers {
+            visit(upper, lower, rect);
+        }
+    }
     fn visit_quick_range(&self, _: &mut dyn FnMut(QuickRangeRow)) {}
     fn visit_pane_headers(&self, _: &mut dyn FnMut(HeaderRow<'_>)) {}
     fn visit_toolbar(&self, _: &mut dyn FnMut(DrawnRow<'_>)) {}
-    fn visit_cell_menu(&self, _: &mut dyn FnMut(&CellRow, ScreenRect)) {}
+    fn visit_cell_menu(&self, _: &mut dyn FnMut(SceneParts<'_>, ScreenRect)) {}
     fn visit_rail(&self, visit: &mut dyn FnMut(&RailControl)) {
         self.rail.iter().for_each(visit);
     }
@@ -71,7 +79,7 @@ impl SceneSource for Fake {
             route: None,
         })
     }
-    fn settings_section(&self) -> Option<SettingsSection> {
+    fn settings_shown(&self) -> SettingsShown {
         self.settings
     }
     fn feed_drawn(&self) -> FeedDrawn {
@@ -172,6 +180,24 @@ fn a_canvas_names_the_refusal_its_rectangle_earns() {
         (bounds.x_pt.as_str(), bounds.width_pt.as_str()),
         ("10", "30")
     );
+}
+
+/// A drawn context divider is an action named by the pair it sits between,
+/// operated by the pair resize the pointer's handle also takes.
+#[test]
+fn a_drawn_context_divider_is_a_control_named_by_its_pair() {
+    let fake = Fake {
+        dividers: vec![(11, 12, RECT)],
+        ..Fake::default()
+    };
+    let scene = scene_snapshot(&fake);
+    assert_eq!(ids(&scene), ["tab.7.context_divider.11.12"]);
+    let divider = control(&scene, "tab.7.context_divider.11.12");
+    assert_eq!(
+        divider.capability_id.as_deref(),
+        Some(crate::layout::RESIZE_PAIR_CAPABILITY_ID)
+    );
+    assert!(divider.bounds.is_some(), "the drawn rect is reported");
 }
 
 #[test]
@@ -283,26 +309,40 @@ fn a_maximized_window_offers_restore_and_both_state_buttons_name_their_call() {
 #[test]
 fn the_rail_lists_what_it_painted_under_its_registry_and_a_folded_one_nothing() {
     let painted = Fake {
-        rail: vec![RailControl {
-            kind: RailControlKind::Family,
-            id: "brush",
-            label: "Brushes",
-            armed: true,
-        }],
+        rail: vec![
+            RailControl {
+                kind: RailControlKind::Family,
+                id: "brush",
+                label: "Brushes",
+                armed: true,
+            },
+            // A starred tool is painted a second time in the pinned section,
+            // so it answers to a name of its own beside its run slot.
+            RailControl {
+                kind: RailControlKind::Favorite,
+                id: "measure",
+                label: "Measure",
+                armed: false,
+            },
+        ],
         magnet: Some(true),
         ..Fake::default()
     };
     let scene = scene_snapshot(&painted);
     assert_eq!(
         ids(&scene),
-        ["tool_rail.family.brush", "tool_rail.toggle.magnet"]
+        [
+            "tool_rail.family.brush",
+            "tool_rail.favorite.measure",
+            "tool_rail.toggle.magnet"
+        ]
     );
     assert!(control(&scene, "tool_rail.family.brush").selected);
     assert_eq!(
         control(&scene, "tool_rail.toggle.magnet")
             .capability_id
             .as_deref(),
-        Some(crate::wire::drawing_magnet::DRAWING_MAGNET_CAPABILITY_ID)
+        Some(quantick_control_wire::drawing_magnet::DRAWING_MAGNET_CAPABILITY_ID)
     );
     assert!(ids(&scene_snapshot(&Fake::default())).is_empty());
 }
@@ -318,14 +358,17 @@ fn a_hidden_dock_lists_nothing_and_a_shown_one_its_alerts_door_and_tabs() {
     assert_eq!(scene.controls.len(), 1 + DockTab::ALL.len());
     assert_eq!(
         scene.controls[0].capability_id.as_deref(),
-        Some(crate::wire::alerts::OPEN)
+        Some(quantick_control_wire::alerts::OPEN)
     );
 }
 
 #[test]
 fn settings_lists_every_section_and_agent_access_names_no_call() {
     let fake = Fake {
-        settings: Some(SettingsSection::AgentAccess),
+        settings: SettingsShown {
+            section: Some(SettingsSection::AgentAccess),
+            chart_tab: None,
+        },
         ..Fake::default()
     };
     let scene = scene_snapshot(&fake);
@@ -341,6 +384,28 @@ fn settings_lists_every_section_and_agent_access_names_no_call() {
             section.control_id()
         );
     }
+}
+
+#[test]
+fn the_chart_settings_window_lists_its_tabs_only_while_it_is_up() {
+    let fake = Fake {
+        settings: SettingsShown {
+            section: None,
+            chart_tab: Some(ChartSettingsTab::Footprint),
+        },
+        ..Fake::default()
+    };
+    let scene = scene_snapshot(&fake);
+    let listed: Vec<_> = (scene.controls.iter())
+        .map(|control| (control.control_id.as_str(), control.selected))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("chart_settings.tab.candles", false),
+            ("chart_settings.tab.footprint", true),
+        ]
+    );
 }
 
 #[test]

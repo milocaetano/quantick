@@ -28,10 +28,9 @@ pub const SECOND_SIDE_PAD_LEFT_PX: f32 = 14.0;
 pub const DOCKED_SLOT_HEIGHT_PX: f32 = 18.0;
 /// A capsule docked in a header: one row of slots and its 1 px border.
 pub const DOCKED_CAPSULE_HEIGHT_PX: f32 = DOCKED_SLOT_HEIGHT_PX + 2.0;
-pub const DIVIDER_WIDTH_PX: f32 = 4.0;
-/// The grip's three dots: their side, and the distance from one to the next.
-pub const GRIP_DOT_PX: f32 = 2.0;
-const GRIP_PITCH_PX: f32 = 5.0;
+/// The divider between the sides: one line in the flow divider's ink, as wide
+/// as the tape's edge; the hand grabs the wider `LANE_HANDLE_HALF_WIDTH_PX` band.
+pub const DIVIDER_WIDTH_PX: f32 = quantick_orderflow::config::painting::LANE_DIVIDER_WIDTH_PX;
 
 /// What the window selector's tooltip says it does.
 pub const WINDOW_SELECTOR_HINT: &str = "How much market time the tape shows";
@@ -301,13 +300,6 @@ pub fn docked_reserve_px(side: CapsuleSide) -> f32 {
 #[must_use]
 pub fn docked_slot_origin(corner: (f32, f32)) -> (f32, f32) {
     (corner.0 + CAPSULE_FRAME_X_PX, corner.1 + 1.0)
-}
-
-/// The top of each of the grip's dots on a divider spanning `top..bottom`.
-#[must_use]
-pub fn grip_dots(top: f32, bottom: f32) -> [f32; 3] {
-    let middle = f32::midpoint(top, bottom) - GRIP_DOT_PX / 2.0;
-    [middle - GRIP_PITCH_PX, middle, middle + GRIP_PITCH_PX]
 }
 
 /// One line of the window selector's list.

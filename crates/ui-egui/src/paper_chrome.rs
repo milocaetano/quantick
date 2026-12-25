@@ -34,11 +34,10 @@ use rust_decimal::Decimal;
 
 use crate::theme;
 
-// The spelling the account itself writes into its acknowledgements and its
-// journal moved into `quantick_paper::format`; re-exported so this module stays
-// the one vocabulary every paper surface imports.
+// Re-exported so this module stays the one vocabulary of every paper surface.
+pub(crate) use quantick_engine::display::display_decimal;
 pub(crate) use quantick_paper::format::{
-    fmt_decimal, fmt_exact, fmt_points, fmt_signed_points, position_word, signed_figure,
+    fmt_exact, fmt_signed_points, position_word, signed_figure,
 };
 
 /// Uppercase section caption — the ledger's group labels and column header.
@@ -59,9 +58,7 @@ pub(crate) fn pnl_mode_switch(
     let mut picked = None;
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         for (primary, label) in modes.into_iter().rev() {
-            let hover = format!(
-                "lead P&L with {label} - the other figure stays beside it (session.pnl_display.set)"
-            );
+            let hover = primary.explain();
             if ui
                 .selectable_label(primary == current, egui::RichText::new(label).small())
                 .on_hover_text(hover)

@@ -1,17 +1,14 @@
-//! The folded pane's rail in both bundled themes: the lit band of the
-//! designers' mock (option 1), its inks at rest and under the pointer, and a
-//! stored theme written before the rail tokens existed.
-use crate::rail::rail_inks;
+//! The folded chart's handle in both bundled themes, and stored themes
+//! written before its tokens existed or while the older rail's still did.
 use crate::surface_dump_tests::before_lights;
 use crate::{DARK, LIGHT, PremultipliedRgba, ResolvedTheme, ThemeDocument, Token};
 
-const TOKENS: [Token; 6] = [
-    Token::RailBand,
-    Token::RailEdge,
-    Token::RailGrip,
-    Token::RailBandHover,
-    Token::RailEdgeHover,
-    Token::RailGripHover,
+const TOKENS: [Token; 5] = [
+    Token::FoldHandle,
+    Token::FoldHandleHover,
+    Token::FoldHandleEdge,
+    Token::FoldCount,
+    Token::FoldCountInk,
 ];
 
 fn rgb(hex: u32) -> PremultipliedRgba {
@@ -19,41 +16,50 @@ fn rgb(hex: u32) -> PremultipliedRgba {
     PremultipliedRgba::from_rgb(r, g, b)
 }
 
-/// The trader's pick ("Option 2 · Band"): band, edge and marks, then the
-/// same three under the pointer, a clear step lighter in Dark and darker in
-/// Light.
+/// The trader's pick (option 2 of the mock): the handle at rest, under the
+/// pointer, and its outline; and the quieter pill that writes a count.
 #[test]
-fn both_bundled_themes_paint_the_rail_as_the_mock_draws_it() {
-    let dark = [0x38425C, 0x4A5573, 0xC8D0DC, 0x4A5A80, 0x63739C, 0xFFFFFF];
-    let light = [0xD0D0D0, 0x7C7C7C, 0x3A4049, 0xB0B5BC, 0x5F6670, 0x000000];
+fn both_bundled_themes_paint_the_handle_as_the_mock_draws_it() {
+    let dark = [0x9AA5B8, 0x5AA9FF, 0x10141D, 0x566074, 0xE1E6F0];
+    let light = [0x6B737E, 0x2F7FD6, 0xFFFFFF, 0x6B737E, 0xFFFFFF];
     for (source, hexes) in [(DARK, dark), (LIGHT, light)] {
         let theme = ResolvedTheme::parse(source).unwrap();
         for (token, hex) in TOKENS.into_iter().zip(hexes) {
-            assert_eq!(
-                theme.color(token),
-                rgb(hex),
-                "{}: {}",
-                theme.name,
-                token.key()
-            );
+            let key = token.key();
+            assert_eq!(theme.color(token), rgb(hex), "{}: {key}", theme.name);
         }
     }
 }
 
-/// In the workspace's mark order, band, edge and grip, each in its hover
-/// token while the pointer is on the rail's hit area.
+/// A theme saved with the older rail's colours still loads, those left out.
 #[test]
-fn the_rail_inks_are_band_edge_grip_at_rest_and_under_the_pointer() {
-    assert_eq!(rail_inks(false), TOKENS[..3]);
-    assert_eq!(rail_inks(true), TOKENS[3..]);
+fn a_stored_theme_with_the_old_rail_colours_still_loads() {
+    for source in [DARK, LIGHT] {
+        let old = [
+            "rail_band",
+            "rail_edge",
+            "rail_grip",
+            "rail_band_hover",
+            "rail_edge_hover",
+            "rail_grip_hover",
+        ];
+        let lines: String = old.map(|key| format!("{key} = \"#38425C\"\n")).concat();
+        let stored = source.replacen("[colors]\n", &format!("[colors]\n{lines}"), 1);
+        assert_ne!(stored, source);
+        let theme = ThemeDocument::parse(&stored).unwrap().resolve().unwrap();
+        let bundled = ResolvedTheme::parse(source).unwrap();
+        for token in TOKENS {
+            assert_eq!(theme.color(token), bundled.color(token), "{}", token.key());
+        }
+    }
 }
 
 /// A stored theme is a frozen copy of the bundled file it was picked from:
 /// one saved before the lights, lacking every token the frozen dump does not
-/// name, has no rail token and still paints the rail in its own mode's bundled
+/// name, has no handle token and still paints the handle in its own mode's bundled
 /// colours, never Dark's on a Light copy.
 #[test]
-fn a_frozen_copy_from_before_the_lights_takes_its_own_modes_rail() {
+fn a_frozen_copy_from_before_the_lights_takes_its_own_modes_handle() {
     let before = before_lights();
     for source in [DARK, LIGHT] {
         let frozen: String = source

@@ -43,8 +43,10 @@ pub(super) fn rebuild_pane_indicator(
     title: &str,
     values: Vec<f64>,
 ) {
-    app.active_tab_mut().flow_pane.indicators.apply(
-        crate::indicator_worker::event_fixture::rebuilt(
+    app.active_tab_mut()
+        .flow_pane
+        .indicators
+        .apply(crate::indicator_event_fixture::rebuilt(
             slot,
             quantick_indicators::IndicatorDescriptor {
                 title: title.to_owned(),
@@ -63,8 +65,7 @@ pub(super) fn rebuild_pane_indicator(
                 fills: Vec::new(),
             },
             vec![values],
-        ),
-    );
+        ));
 }
 
 /// The `(lo, hi)` a pane is drawing with right now: its manual range if the
@@ -101,8 +102,10 @@ pub(super) fn pane_gutter(app: &QuantickApp, index: usize) -> egui::Rect {
     let areas = plot_split(
         pane.frame.plot_area.expect("a frame has been drawn").egui(),
         pane.live_strip_width(app.active_tab().capabilities(&app.config)),
-        pane.indicators
-            .pane_sizing(&mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES]),
+        pane.indicators.pane_sizing(
+            &mut [quantick_chart::indicator_views::PaneSizing::Auto;
+                quantick_chart::indicator_views::MAX_PANES],
+        ),
     );
     areas.pane_gutters[index]
 }
@@ -114,8 +117,10 @@ pub(super) fn pane_body(app: &QuantickApp, index: usize) -> egui::Rect {
     let areas = plot_split(
         pane.frame.plot_area.expect("a frame has been drawn").egui(),
         pane.live_strip_width(app.active_tab().capabilities(&app.config)),
-        pane.indicators
-            .pane_sizing(&mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES]),
+        pane.indicators.pane_sizing(
+            &mut [quantick_chart::indicator_views::PaneSizing::Auto;
+                quantick_chart::indicator_views::MAX_PANES],
+        ),
     );
     areas.indicator_panes[index].rect
 }
@@ -126,8 +131,10 @@ pub(super) fn pane_slots(app: &QuantickApp) -> Vec<crate::indicators::PaneSlot> 
     plot_split(
         pane.frame.plot_area.expect("a frame has been drawn").egui(),
         pane.live_strip_width(app.active_tab().capabilities(&app.config)),
-        pane.indicators
-            .pane_sizing(&mut [crate::indicators::PaneSizing::Auto; crate::indicators::MAX_PANES]),
+        pane.indicators.pane_sizing(
+            &mut [quantick_chart::indicator_views::PaneSizing::Auto;
+                quantick_chart::indicator_views::MAX_PANES],
+        ),
     )
     .indicator_panes
 }
@@ -138,7 +145,7 @@ pub(super) fn app_with_full_pane_band(
     size: egui::Vec2,
 ) -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
     let (mut app, cmd_rx) = app_with_history(200);
-    for index in 0..crate::indicators::MAX_PANES {
+    for index in 0..quantick_chart::indicator_views::MAX_PANES {
         add_pane_indicator(
             &mut app,
             &format!("pane{index}"),
@@ -172,69 +179,4 @@ pub(in crate::app) fn pane_set(
         .expect("a seeded pane");
     let layouts = app.runtime.layout_state().layouts();
     &layouts.get(own).expect("the tab's copy").indicators
-}
-
-/// What is on the pane, by indicator kind — the shape a detach has to
-/// restore exactly.
-pub(super) fn indicator_kinds(app: &QuantickApp) -> Vec<String> {
-    app.active_tab()
-        .focused_pane()
-        .indicators
-        .all()
-        .iter()
-        .map(|view| view.kind.to_string())
-        .collect()
-}
-
-pub(super) fn attach_script_for_test(
-    app: &mut QuantickApp,
-    name: String,
-    text: String,
-    by_operator: bool,
-) -> (u64, crate::control::PaneSideDto, SlotId) {
-    let target = (
-        app.runtime.tabs.active_id(),
-        app.active_tab().focused_side(),
-    );
-    let attached = app.runtime.indicators.registry.attach_script(
-        app.runtime
-            .tabs
-            .runtime_mut(app.runtime.tabs.active_index())
-            .pane_mut(target.1),
-        target,
-        name,
-        text,
-        by_operator,
-    );
-    let owner = attached.target;
-    app.indicator_wiring().apply_indicator_edit(
-        crate::app::indicator_manager::IndicatorEdit::Attached(attached),
-    );
-    (
-        owner.tab,
-        quantick_control_handlers::tab_doors::pane_side_dto(owner.side),
-        owner.slot,
-    )
-}
-
-pub(super) fn add_library_for_test(app: &mut QuantickApp, index: usize) -> Option<SlotId> {
-    let target = (
-        app.runtime.tabs.active_id(),
-        app.active_tab().focused_side(),
-    );
-    let (slot, added) = app.runtime.indicators.add_library(
-        app.runtime
-            .tabs
-            .runtime_mut(app.runtime.tabs.active_index())
-            .pane_mut(target.1),
-        target,
-        index,
-    )?;
-    if let Some(attached) = added.attachment {
-        app.indicator_wiring().apply_indicator_edit(
-            crate::app::indicator_manager::IndicatorEdit::Attached(attached),
-        );
-    }
-    app.runtime.indicators.watch_attachment(added.watch);
-    Some(slot)
 }

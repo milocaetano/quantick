@@ -130,7 +130,7 @@ pub type MarketFace = (TabIcon, TabQuote);
 
 /// A tab's icon and quote: `symbol`'s icon on its `feed`, and its newest
 /// print `last` priced in the decimals
-/// [`price_decimals`](quantick_session::tab_quote::price_decimals) picks and
+/// [`market_decimals`](quantick_session::tab_quote::market_decimals) picks and
 /// read against the `venue`'s day reference whose window covers it. The chip
 /// and the scene both read a tab through this.
 #[must_use]
@@ -140,33 +140,29 @@ pub fn market_face(
     last: Option<&quantick_engine::Trade>,
     venue: &quantick_sources::day_reference::VenueQuote,
 ) -> MarketFace {
-    use quantick_session::tab_quote::{price_decimals, quote};
-    let tick = feed.and_then(|feed| feed.widget_tick(symbol));
+    use quantick_session::tab_quote::{market_decimals, quote};
     let icon = TabIcon::of(symbol, feed.and_then(|feed| feed.asset_icon(symbol)));
-    // A tab whose prints all came as history has folded none of them.
-    let seen = last.map_or(venue.tape_decimals, |last| {
-        venue.tape_decimals_with(last.price)
-    });
-    let decimals = price_decimals(tick, venue.decimals, seen);
+    let decimals = market_decimals(feed, symbol, venue);
     let day = last.and_then(|last| venue.day_at(last.timestamp_ms));
     (icon, quote(last, day, decimals))
 }
 
-/// How far the strip squeezes, and each chip's face and close target at that
-/// stage, the open chip (`open`) on one line. The count's stage over `room`
-/// first ([`Squeeze::of_strip`]); further while the faces, each taking its
-/// target's reserve and `gap` beside its own width, overrun `tabs_room`
-/// ([`Squeeze::fitting`]): the room beside the labelled Home tab, which the
-/// strip's fit measures against. `width` measures a text at a size, at
-/// `scale` pixels per point.
+/// How far the strip squeezes, each chip's face and close target at that
+/// stage, the open chip (`open`) on one line, and each chip's width on one
+/// line, the most room it can use. The loosest stage whose faces, each taking
+/// its target's reserve and `gap` beside its own width, fit `tabs_room`
+/// ([`Squeeze::fitting`] from [`Squeeze::OneLine`]): the room beside the
+/// labelled Home tab, which the strip's fit measures against. Measured, never
+/// guessed from the count, so short symbols keep one line on a wide strip.
+/// `width` measures a text at a size, at `scale` pixels per point.
 pub fn squeezed_faces(
     chips: &[Chip],
     open: Option<usize>,
-    (room, tabs_room, gap): (f32, f32, f32),
+    (tabs_room, gap): (f32, f32),
     scale: f32,
     cache: &mut FaceCache,
     width: impl Fn(&str, f32) -> f32,
-) -> (Squeeze, Vec<(FaceLayout, CloseTarget)>) {
+) -> (Squeeze, Vec<(FaceLayout, CloseTarget)>, Vec<f32>) {
     cache.keep(chips.iter().map(|chip| chip.id));
     let mut faces_at = |stage: Squeeze| -> Vec<(FaceLayout, CloseTarget)> {
         let face = |(i, chip): (usize, &Chip)| {
@@ -177,13 +173,11 @@ pub fn squeezed_faces(
         };
         chips.iter().enumerate().map(face).collect()
     };
-    let taken = |faces: &[(FaceLayout, CloseTarget)]| {
-        let tab = |(face, target): &(FaceLayout, CloseTarget)| face.width + target.reserve();
-        faces.iter().map(|face| tab(face) + gap).sum()
-    };
-    let count = Squeeze::of_strip(chips.len(), room);
-    let stage = count.fitting(tabs_room, |stage| taken(&faces_at(stage)));
-    (stage, faces_at(stage))
+    let tab = |(face, target): &(FaceLayout, CloseTarget)| face.width + target.reserve();
+    let taken = |faces: &[(FaceLayout, CloseTarget)]| faces.iter().map(|f| tab(f) + gap).sum();
+    let stage = Squeeze::OneLine.fitting(tabs_room, |stage| taken(&faces_at(stage)));
+    let roomy = faces_at(Squeeze::OneLine).iter().map(tab).collect();
+    (stage, faces_at(stage), roomy)
 }
 
 /// The workspace's feed state as the theme's mark.

@@ -1,28 +1,29 @@
 //! Who has the primary button this frame, decided in the order the frame
-//! hands it out: an armed drawing tool first (in `drawing_gestures.rs`), then
+//! hands it out: an armed drawing tool first, then
 //! the paper simulator's lines and aim, then the pointer tool over the
 //! drawings and the mirrored marks, and only then the pan.
 //!
-//! Paper arbitration takes the pointer the frame already read and answers
-//! whether paper consumed it. `PaneGestures` then updates local and mirrored
-//! drawings in `quantick_drawings::gesture`; navigation receives both answers
-//! before pan.
-//! The pane-chrome classifier is shared with placement and the gesture owner.
+//! Paper answers whether it took the pointer, `PaneGestures` then updates the
+//! drawings, and navigation hears both answers before the pan.
 
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
 
 use crate::bands::{self, Bands};
+use crate::chart::PriceScale;
 use crate::drawings::{Drawings, egui_rect, pos, px};
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
-use crate::paper_trading::ChartInput;
+use crate::paper_trading::{ChartInput, paint_ctx::point};
 use crate::plot_area::PlotAreas;
+use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::toolrail::Tool;
 
 use super::{PaneChrome, SharedPointer};
+use quantick_chart::price_tag::in_closed_grab;
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
+use quantick_session::{paper::order_tag_band, trade_scene};
 use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 /// What the paper arbitration reads off the pane: the projection its handles
@@ -31,19 +32,21 @@ use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 pub(super) struct PaperArbitration<'a> {
     pub(super) projection: &'a DrawingProjection<'a>,
     pub(super) drawings: &'a Drawings,
+    /// The scale of the side the hand orders on ([`super::PaneCore::order_side`]).
+    pub(super) scale: Option<PriceScale>,
+    pub(super) tape: bool,
     pub(super) layer_visible: bool,
     /// The lane divider's grip, or a folded side's rail: chrome, never an aim.
     pub(super) lane_handle: Option<egui::Rect>,
+    /// Where the last draw put the picked trade's marks.
+    pub(super) picked_trade: Option<[[f32; 2]; 2]>,
 }
 
 impl PaperArbitration<'_> {
     /// Who owns the primary button before the drawings are asked: the paper
     /// simulator's grabbed lines, its cancel targets and the cmd-trading aim.
     ///
-    /// One arm of [`super::ChartPane::handle_navigation`], called once per
-    /// frame with the pointer the frame already read. Returns whether paper
-    /// took the gesture, which is what keeps the chart from panning under a
-    /// held line.
+    /// Returns whether paper took the gesture: the chart then does not pan.
     pub(super) fn handle(
         &self,
         ui: &egui::Ui,
@@ -53,8 +56,6 @@ impl PaperArbitration<'_> {
         pointer: &SharedPointer,
         tool_armed: bool,
     ) -> bool {
-        // Orders are placed at a price, so the scale is the candles' own.
-        let drawing_scale = bands[0].scale;
         let &SharedPointer {
             position: pointer_position,
             area: drawing_area,
@@ -68,35 +69,33 @@ impl PaperArbitration<'_> {
         } = pointer;
         let (pointer_position, drawing_area) = (pointer_position.map(pos), egui_rect(drawing_area));
         // The aim, armed click and line grab live on the whole plot, tape lane
-        // included (one price axis); tags anchor in `tag_band`.
+        // included; tags anchor in `order_tag_band`, clear of a closed axis's tags.
         let aim_area = areas.chart;
+        let candles = flow_rect(drawing_area);
+        let tags = order_tag_band(candles, flow_rect(aim_area), self.scale.as_ref()).egui();
         // Order lines take the pointer before the drawings: they sit higher in
-        // the draw stack, and a grabbed stop is operational, not annotational.
-        // The flag keeps the chart from panning under a held line; the chrome
-        // gate applies at press time only. Escape lives in the app's single
-        // escape stack (`handle_drawing_keys`). Only the focused pane offers
-        // the gesture: the tab shares one simulator. Not while a drawing tool
-        // is armed: the button is handed out once, and a click meant to drop
-        // an anchor must not also cancel the order under it.
-        let modifiers = ui.input(|input| input.modifiers);
+        // the draw stack. Not while a drawing tool is armed: a click meant to
+        // drop an anchor must not also cancel the order under it.
+        let pressed = (chrome.paper.desk.gesture.entry_press).map(|press| [press.at.x, press.at.y]);
+        let hand = super::gesture_input::hand(ui, pressed);
+        // A press on chrome stays the chrome's, though the hand left within the frame.
+        let places = [pointer_position, hand.pressed_at.map(egui::Pos2::from)];
+        let on = |hit: &dyn Fn(egui::Pos2) -> bool| places.into_iter().flatten().any(hit);
         let press = PanePointer {
-            over_floating: over_chrome,
-            on_pane_chrome: pointer_position
-                .is_some_and(|position| pane_chrome_hit(areas, position)),
-            on_lane_handle: pointer_position
-                .zip(self.lane_handle)
-                .is_some_and(|(position, rect)| rect.x_range().contains(position.x)),
+            over_floating: on(&|at| super::gesture_input::over_chrome(ui, at)),
+            on_pane_chrome: on(&|at| pane_chrome_hit(areas, at)),
+            on_lane_handle: on(&|at| self.lane_handle.is_some_and(|r| r.x_range().contains(at.x))),
             pointer_tool: chrome.toolrail.tool() == Tool::Pointer,
-            shift: modifiers.shift,
-            command: modifiers.command,
-            alt: modifiers.alt,
+            shift: hand.keys.shift,
+            command: hand.keys.command,
+            alt: hand.keys.alt,
         };
         let on_chrome = press.on_chrome();
         // A live quick range (not a raw right button) owns the hand and Shift
         // levels it (`quick_range.rs`): the aim stands down, no press places.
         let range_held = chrome.drawing_chrome.quick_range_read().held();
         let canvas_claimed = press.handle_may_claim()
-            && pointer_position.is_some_and(|position| {
+            && on(&|position| {
                 bands::band_at(bands, px(position))
                     .filter(|band| band.drawable())
                     .is_some_and(|band| {
@@ -111,10 +110,13 @@ impl PaperArbitration<'_> {
                             .is_some()
                     })
             });
-        // The wheel over the plot, offered to the paper layer first: with an
-        // aim up it belongs to the ruler, and the chart's zoom is told in
-        // `handle_navigation` to leave that frame's travel alone. Floating
-        // controls own their wheel too, just as they own the primary press.
+        let click = quantick_paper::desk::ClickPass {
+            pass: ui.ctx().cumulative_pass_nr(),
+            pressed_at: hand.pressed_at.map(|at| point(at.into())),
+            lost: hand.broken || range_held || !ui.input(|input| input.focused),
+        };
+        // The wheel over the plot: with an aim up it belongs to the ruler, and the
+        // chart's zoom leaves it alone. Floating controls own their wheel too.
         let paper_scroll = pointer_position
             .filter(|position| !over_chrome && aim_area.contains(*position))
             .map_or(0.0, |_| {
@@ -123,14 +125,17 @@ impl PaperArbitration<'_> {
             });
         let paper_gesture = if chrome.paper_takes_input && !tool_armed {
             chrome.paper.handle_chart_input(&ChartInput {
-                chart: drawing_area,
+                pane: chrome.side.index(),
+                tape: self.tape,
+                chart: tags,
                 aim_area,
-                scale: drawing_scale.as_ref(),
+                scale: self.scale.as_ref(),
                 pointer: pointer_position,
                 primary_pressed: primary_pressed && !range_held,
                 primary_down,
                 primary_released,
-                modifiers,
+                click,
+                modifiers: hand.keys,
                 canvas_claimed: canvas_claimed || range_held,
                 on_chrome,
                 scroll_y: paper_scroll,
@@ -140,23 +145,21 @@ impl PaperArbitration<'_> {
             })
         } else {
             if chrome.paper_takes_input {
-                // A drawing tool owns the hand this frame; a stale cmd
-                // preview must not keep painting under it.
-                chrome.paper.clear_cmd_preview();
+                chrome.paper.stand_down();
             }
             false
         };
-        // The paper lines announce their grabbability (audit paper M3/M4):
-        // drawings get hover cursors in `handle_pointer_tool`, and a draggable stop must not
-        // feel deader than an annotation — nor may the entry line's blocked
-        // band refuse a pan with no explanation at all.
-        // The layer and chrome gates live inside `hover_cursor` itself, next
-        // to the frame's other decisions, so a caller cannot forget them.
-        let tags = crate::paper_trading::paint_ctx::tag_band(drawing_area, aim_area);
+        // A plain click off the pick that no paper line took drops it, as Escape does.
+        let aim = pointer_position.filter(|at| aim_area.contains(*at) && !paper_gesture);
+        let off = aim.is_some_and(|at| trade_scene::off_pick(self.picked_trade, [at.x, at.y]));
+        if off && !on_chrome && !tool_armed && ui.input(|input| input.pointer.primary_clicked()) {
+            chrome.paper.account_mut().report.clear_selected_trade();
+        }
+        // The layer and chrome gates live inside `hover_cursor` itself.
         if chrome.paper_takes_input
             && !tool_armed
             && let Some(position) = pointer_position.filter(|position| aim_area.contains(*position))
-            && let Some(scale) = drawing_scale.as_ref()
+            && let Some(scale) = self.scale.as_ref()
             && let Some(cursor) = chrome.paper.hover_cursor(position, tags, scale)
         {
             ui.ctx().set_cursor_icon(cursor);
@@ -172,8 +175,8 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 }
 
 /// Pixels inside a band that belong to the pane's own chrome rather than
-/// to its canvas: the collapse chevron, the divider grab band and the layer
-/// capsules.
+/// to its canvas: the collapse chevron, the divider grab band, the layer
+/// capsules and the part of the plot a closed price axis is scaled from.
 ///
 /// A drawing gesture never takes them. egui hands an overlapping rect to
 /// whoever registers last, and both of those register after the canvas —
@@ -182,6 +185,7 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 /// this, arming a tool silently kills the chevron and the pane resize.
 pub(super) fn pane_chrome_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsule_hit(areas, pos)
+        || (areas.chart.contains(pos) && in_closed_grab(flow_rect(areas.price_gutter), pos.x))
         || areas.indicator_panes.iter().any(|slot| {
             pane_disclosure_rect(slot.rect, slot.collapsed).contains(pos)
             // The header opens the pane's settings; like the chevron and

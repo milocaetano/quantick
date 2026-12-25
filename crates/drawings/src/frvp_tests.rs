@@ -5,15 +5,11 @@ use crate::anchored::FrvpEmpty;
 use crate::anchored::RangeProfile as FrvpCache;
 use crate::{ChartPoint, DRAWING_TOOLS};
 use quantick_chart::state::BarSpec;
+use quantick_engine::test_support::dec;
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
-use std::str::FromStr as _;
 
 type Drawings = crate::Drawings<DrawingTool>;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
 
 fn trade(agg_id: u64, price: &str, quantity: &str, side: Side) -> Trade {
     Trade {
@@ -861,4 +857,19 @@ fn a_range_over_a_whole_venue_history_never_folds_in_one_pass() {
         cache.output().empty.is_none(),
         "a fold still running is not an empty range"
     );
+}
+
+/// An override must be a positive whole number; anything else keeps the
+/// default rather than guessing.
+#[test]
+fn fold_budget_takes_only_a_positive_override() {
+    for (value, expected) in [
+        (None, DEFAULT_FOLD_BUDGET),
+        (Some("0"), DEFAULT_FOLD_BUDGET),
+        (Some("-1"), DEFAULT_FOLD_BUDGET),
+        (Some("abc"), DEFAULT_FOLD_BUDGET),
+        (Some(" 12 "), 12),
+    ] {
+        assert_eq!(fold_budget(value), expected, "{value:?}");
+    }
 }

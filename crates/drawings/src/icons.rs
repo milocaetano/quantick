@@ -1,5 +1,5 @@
 //! The tool rail's and the context bar's glyphs: Phosphor icon font
-//! codepoints, which `app` pins to the font crate's constants with a test.
+//! codepoints, which `ui-egui` pins to the font crate's constants with a test.
 
 pub const ANCHOR_SIMPLE: &str = "\u{E5D8}";
 pub const ARROWS_HORIZONTAL: &str = "\u{EB06}";

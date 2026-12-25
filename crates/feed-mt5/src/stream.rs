@@ -28,10 +28,15 @@ use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use tracing::{info, warn};
 
 use crate::map::SideMode;
 use crate::protocol::{self, BridgeMsg};
+
+/// How long a dial waits on the served session before it is refused: the
+/// time that session has to read an end already on its way.
+const REDIAL_GRACE: Duration = Duration::from_millis(250);
 
 mod blocks;
 mod connection;
@@ -166,6 +171,8 @@ pub async fn run_bridge_server(
     // The single refusal slot (see `refuse_busy`): one at a time, so an EA
     // that reconnects in a loop cannot grow this server's task count.
     let mut refusal: Option<JoinHandle<()>> = None;
+    // A dial that arrived as the served session ended: the next session.
+    let mut waiting: Option<(TcpStream, SocketAddr)> = None;
 
     loop {
         if tx
@@ -179,7 +186,11 @@ pub async fn run_bridge_server(
             return shut_down(refusal.take());
         }
 
-        let stream = match listener.accept().await {
+        let accepted = match waiting.take() {
+            Some(dial) => Ok(dial),
+            None => listener.accept().await,
+        };
+        let stream = match accepted {
             Ok((stream, peer)) => {
                 info!(
                     target: "quantick::feed",
@@ -205,16 +216,22 @@ pub async fn run_bridge_server(
         // Serve the session and keep accepting alongside it. Accepting is not
         // a second session — it is how anyone else who dials this port gets an
         // answer instead of a silence. Refusing runs on its own task, so the
-        // served connection never waits on a stranger's read; `select!` may
-        // pick the accept branch first on any given wakeup, and the served
-        // future is pinned, so it is simply polled again on the next pass
-        // rather than cancelled.
+        // served connection never waits on a stranger's read. A dial is not
+        // judged at once: a bridge that hung up and redialed can be heard
+        // before its old session has read its own end.
         let served = serve_connection(stream, &config, &tx, &mut generation_offset);
         tokio::pin!(served);
+        let grace = tokio::time::sleep(REDIAL_GRACE);
+        tokio::pin!(grace);
         let end = loop {
             tokio::select! {
+                biased;
                 end = &mut served => break end,
                 accepted = listener.accept() => match accepted {
+                    Ok(dial) if waiting.is_none() => {
+                        waiting = Some(dial);
+                        grace.as_mut().reset(Instant::now() + REDIAL_GRACE);
+                    }
                     Ok((extra, peer)) => refuse_busy(extra, peer, &config.symbol, &bound, &tx, &mut refusal),
                     Err(e) => warn!(
                         target: "quantick::feed",
@@ -224,6 +241,11 @@ pub async fn run_bridge_server(
                         "accept failed while serving a session; continuing to listen"
                     ),
                 },
+                () = &mut grace, if waiting.is_some() => {
+                    if let Some((extra, peer)) = waiting.take() {
+                        refuse_busy(extra, peer, &config.symbol, &bound, &tx, &mut refusal);
+                    }
+                }
             }
         };
 

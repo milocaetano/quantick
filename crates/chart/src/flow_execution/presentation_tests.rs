@@ -523,7 +523,7 @@ fn tick_spheres_stand_on_their_executions() {
     let at = |dot: &FlowTapeDot| Some(centers[dot.mark.agg_id as usize - 1]);
     let tick = quantick_orderflow::TickBubbleStyle {
         max_radius: 12.0,
-        ..quantick_orderflow::TickBubbleStyle::fixed(4500.0)
+        ..quantick_orderflow::TickBubbleStyle::at_least(4500.0)
     };
     let spheres = FlowPresentation::styled(&frame, HISTORY, Some(tick), at);
     let regional = FlowPresentation::new(&frame, HISTORY, at);
@@ -544,98 +544,10 @@ fn tick_spheres_stand_on_their_executions() {
     }
 }
 
-/// Peak spheres hold no mass back as context, however small against the
-/// largest, and label only the top fifth by rank, whatever fits.
+/// Labels are placed from the largest sphere down. One off screen, too large
+/// for its sphere or covering a label already placed is skipped alone.
 #[test]
-fn peak_spheres_promote_every_mass_and_label_the_top_fifth() {
-    let quantities = [4500_i64, 600, 90];
-    let trades: Vec<_> = quantities
-        .iter()
-        .enumerate()
-        .map(|(index, &quantity)| Trade {
-            agg_id: index as u64 + 1,
-            timestamp_ms: (index as i64 + 1) * 1000,
-            price: 100.into(),
-            quantity: quantity.into(),
-            side: Side::Buy,
-        })
-        .collect();
-    let frame = project_flow_tape(
-        trades
-            .iter()
-            .enumerate()
-            .map(|(ordinal, trade)| FlowExecution {
-                ordinal,
-                slot: ordinal,
-                accepted_ordinal: 0,
-                ticks_per_bar: 1.into(),
-                trade,
-                opening: false,
-            }),
-        1,
-        3,
-        3,
-        FlowTapeView {
-            radius_limit: 32.0,
-            region: quantick_orderflow::projection::flow_tape::FlowRegionSpan::Peaks(1),
-            ..FlowTapeView::window(
-                0..3,
-                PriceWindow::new(99.into(), 101.into()).unwrap(),
-                400.0,
-                300.0,
-            )
-        },
-    );
-    assert_eq!(frame.large_region_threshold(), None);
-    let style = quantick_orderflow::TickBubbleStyle {
-        reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
-        zoom_regions: true,
-        peak_spheres: Some(true),
-        ..quantick_orderflow::TickBubbleStyle::fixed(1.0)
-    };
-    let centers = [[60.0, 100.0], [200.0, 100.0], [340.0, 100.0]];
-    let plan = FlowPresentation::styled(&frame, HISTORY, Some(style), |dot| {
-        Some(centers[dot.mark.agg_id as usize - 1])
-    });
-    assert_eq!(plan.regions.len(), 3);
-    assert!(
-        plan.regions
-            .iter()
-            .all(|region| region.role == FlowRegionRole::Peak),
-        "{plan:?}"
-    );
-    let fits = plan
-        .regions
-        .iter()
-        .filter(|region| region.disc.radius >= style.label_min_radius)
-        .count();
-    assert_eq!(fits, 2, "the middle mass would fit its label");
-    let labels = plan.quantity_labels(&frame, Some(style));
-    assert_eq!(labels.len(), 1, "only the top fifth carries one");
-    let readable = quantick_orderflow::TickBubbleStyle {
-        label_min_radius: 64.0,
-        ..style
-    };
-    assert_eq!(
-        plan.quantity_labels(&frame, Some(readable)).len(),
-        1,
-        "test agent D2: the top fifth is offered whatever the readable radius"
-    );
-    assert_eq!(labels[0].center, centers[0]);
-    // The fill strength is part of each region's key, so a drawing kept
-    // from before the mode flipped is never reused at the wrong strength.
-    let mut off = frame.clone();
-    off.view.region = quantick_orderflow::projection::flow_tape::FlowRegionSpan::Candles(1);
-    assert_ne!(plan.region_keys(&frame, true), plan.region_keys(&off, true));
-}
-
-/// Under peak spheres the labels are placed from the largest sphere down:
-/// a sphere too small for its text ends the placement, so no larger sphere
-/// goes unlabelled for want of room beside a smaller labelled one. A label
-/// off screen, or one that would cover a label already placed, is skipped
-/// alone: that is the one documented exception to the order.
-#[test]
-fn peak_labels_stop_only_at_a_sphere_too_small_for_its_text() {
+fn a_label_that_does_not_fit_is_skipped_alone() {
     let label = |center: [f32; 2], radius: f32, text: &str| super::super::FlowQuantityLabel {
         center,
         radius,
@@ -650,8 +562,8 @@ fn peak_labels_stop_only_at_a_sphere_too_small_for_its_text() {
     };
     let fit = [2.0, 1.0];
     let place = |labels: Vec<super::super::FlowQuantityLabel>| {
-        texts(super::super::place_quantity_labels_until_miss(
-            labels, HISTORY, fit, measure, true,
+        texts(super::super::place_quantity_labels(
+            labels, HISTORY, fit, measure,
         ))
     };
     // Off screen and covered labels are skipped alone.
@@ -662,13 +574,13 @@ fn peak_labels_stop_only_at_a_sphere_too_small_for_its_text() {
         label([300.0, 100.0], 15.0, "10K"),
     ];
     assert_eq!(place(skipped), ["45K", "10K"]);
-    // A sphere too small for its text stops every smaller one.
+    // A sphere too small for its text leaves the others theirs.
     let small = vec![
         label([100.0, 100.0], 30.0, "45K"),
         label([200.0, 100.0], 8.0, "30K"),
         label([300.0, 100.0], 15.0, "10K"),
     ];
-    assert_eq!(place(small), ["45K"]);
+    assert_eq!(place(small), ["45K", "10K"]);
     // Counts at several radii: every sphere wide enough for its text.
     for (radius, placed) in [(30.0, 3), (12.0, 3), (10.0, 3), (9.0, 0)] {
         let labels = (0..3)

@@ -1,13 +1,14 @@
 use super::*;
-use crate::panel_test_support::ShowInRoot as _;
+use crate::event_test_support::pointer_button;
+use crate::paint_test_support::painted_texts_at;
 use crate::panel_test_support::TestPass as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
-use quantick_orderflow::{BubbleSizeReference, BubbleStyle, ConsumptionMark};
+use quantick_orderflow::{BubbleSizeReference, BubbleStyle};
 
-use crate::bubble_presets::{BubblePreset, PresetSource, embedded};
 use crate::chart::PriceScale;
 use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_stores::bubble_presets::{BubblePreset, PresetSource, embedded};
 
 impl OrderflowView {
     pub(crate) fn published_capture_grouping_for_test(&self) -> Decimal {
@@ -24,11 +25,9 @@ fn the_bubble_tab_lays_out_every_control() {
     let ctx = egui::Context::default();
     let mut view = OrderflowView::new("BTCUSDT");
     let frame = |view: &mut OrderflowView| {
-        ctx.test_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                view.draw_bubbles_tab(ui, true);
-                view.draw_l2_tab(ui);
-            });
+        ctx.panel_pass(egui::RawInput::default(), |ui| {
+            view.draw_bubbles_tab(ui, true);
+            view.draw_l2_tab(ui);
         })
     };
     // Two frames: the second one re-uses the ids the first allocated.
@@ -36,11 +35,8 @@ fn the_bubble_tab_lays_out_every_control() {
     frame(&mut view);
 
     // Now the conditional branches: fixed size reference (extra field),
-    // marks turned off, no trail, and a custom colour instead of the theme.
+    // and a custom colour instead of the theme.
     view.config.bubbles.size_reference = BubbleSizeReference::Fixed;
-    view.config.bubbles.consumption_mark = ConsumptionMark::Front;
-    view.config.bubbles.show_impact_ring = false;
-    view.config.bubbles.trail_length = 0.0;
     view.config.bubbles.buy_color = Some([1, 2, 3]);
     view.config.bubbles.min_quantity = 5.0;
     frame(&mut view);
@@ -59,27 +55,11 @@ fn the_bubble_tab_lays_out_every_control() {
 /// reads the window after the clustering section has drawn.
 #[test]
 fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
-    fn texts(output: &egui::FullOutput) -> Vec<(String, egui::Pos2)> {
-        fn walk(shape: &egui::Shape, found: &mut Vec<(String, egui::Pos2)>) {
-            match shape {
-                egui::Shape::Text(text) => found.push((
-                    text.galley.text().to_owned(),
-                    text.visual_bounding_rect().center(),
-                )),
-                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, found)),
-                _ => {}
-            }
-        }
-        let mut found = Vec::new();
-        for clipped in &output.shapes {
-            walk(&clipped.shape, &mut found);
-        }
-        found
-    }
     let ctx = egui::Context::default();
     // No open animation: the lane section's body paints the frame it opens.
     ctx.global_style_mut(|style| style.animation_time = 0.0);
     let mut view = OrderflowView::new("BTCUSDT");
+    assert!(view.edit_config(quantick_session::pane_flow::test_support::wear_prints));
     // The bubble controls are disabled while the layer is off.
     view.config.show_aggressions = true;
     view.config.bubble_cluster_ms = 200;
@@ -93,25 +73,18 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
             events,
             ..Default::default()
         };
-        ctx.test_pass(input, |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                view.draw_bubbles_tab(ui, true);
-            });
+        ctx.panel_pass(input, |ui| {
+            view.draw_bubbles_tab(ui, true);
         })
     };
-    let button = |position: egui::Pos2, pressed: bool| egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let button = |position: egui::Pos2, pressed: bool| pointer_button(position, pressed);
     let click = |view: &mut OrderflowView, at: egui::Pos2| {
         frame(view, vec![egui::Event::PointerMoved(at)]);
         frame(view, vec![egui::Event::PointerMoved(at), button(at, true)]);
         frame(view, vec![egui::Event::PointerMoved(at), button(at, false)])
     };
     let find = |output: &egui::FullOutput, wanted: &str| {
-        texts(output)
+        painted_texts_at(output)
             .into_iter()
             .filter(|(text, _)| text == wanted)
             .map(|(_, at)| at)
@@ -140,7 +113,7 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
     assert!(
         !find(&output, "Same as history · 2 s").is_empty(),
         "the click frame already labels the lane with the new window: {:?}",
-        texts(&output)
+        painted_texts_at(&output)
             .into_iter()
             .map(|(text, _)| text)
             .filter(|text| text.starts_with("Same as history"))
@@ -197,13 +170,17 @@ fn presets_apply_only_the_bubble_section() {
         (presets, PresetSource::Embedded, None),
         &mut HeatmapConfig::default(),
     );
-    assert!(view.apply_preset("wide", false), "a stored name applies");
+    assert!(view.apply_preset("wide"), "a stored name applies");
     assert_eq!(view.config.bubbles.max_radius, 42.0);
     assert_eq!(view.config.bubble_cluster_ms, 100);
     assert_eq!(view.config.bubble_dust_merge_ms, 3_000);
     assert!(view.config.bubble_candle_summary);
-    assert_eq!(view.config.live_lane.width_share, 0.5);
-    assert_eq!(view.config.live_lane.window, LaneWindow::Auto { zoom: 2.0 });
+    // The Tape's width and window are the trader's, never a look's.
+    let (kept, lane) = (&before.live_lane, &view.config.live_lane);
+    assert_eq!(
+        (lane.width_share, &lane.window),
+        (kept.width_share, &kept.window)
+    );
     assert_eq!(view.config.live_lane.cluster_ms, Some(50));
     assert_eq!(view.look.look_name(), "wide");
     assert_eq!(view.look.name_draft(), "wide");
@@ -216,7 +193,7 @@ fn presets_apply_only_the_bubble_section() {
 
     // An unknown name changes nothing at all, and says so.
     let after = view.config.clone();
-    assert!(!view.apply_preset("nope", false));
+    assert!(!view.apply_preset("nope"));
     assert_eq!(view.config, after);
     assert_eq!(view.look.look_name(), "wide");
 }
@@ -253,6 +230,19 @@ fn bar(open_time: i64, close_time: i64) -> Bar {
     }
 }
 
+/// Ask `view` for `bars` on the price window these tests read.
+fn project_bars(view: &mut OrderflowView, bars: &[Bar]) {
+    view.project_visible(
+        visible_timeline(bars),
+        true,
+        true,
+        None,
+        (98.0, 102.0),
+        None,
+        &mut (),
+    );
+}
+
 fn visible_timeline(bars: &[Bar]) -> VisibleBarTimeline<'_> {
     VisibleBarTimeline::new(0, 0, bars, None)
 }
@@ -274,23 +264,9 @@ fn semantic_pointer_resolves_the_same_heat_cell_the_renderer_projects() {
         ),
     });
     let bars = [bar(900, 1_100)];
-    view.project_visible(
-        visible_timeline(&bars),
-        true,
-        true,
-        None,
-        (98.0, 102.0),
-        None,
-    );
+    project_bars(&mut view, &bars);
     view.flush_for_test();
-    view.project_visible(
-        visible_timeline(&bars),
-        true,
-        true,
-        None,
-        (98.0, 102.0),
-        None,
-    );
+    project_bars(&mut view, &bars);
 
     let frame = view.published.frame.as_deref().expect("published frame");
     // The candles' band: the lane is zero pixels wide here, so its bands
@@ -355,23 +331,9 @@ fn forward_current_book_preview_pointer_keeps_exact_quantity_and_orientation() {
         view.handle_depth_event(snapshot_event(10));
         view.set_replay_clock_at(1_100, Some(1_100), None);
         let bars = [bar(900, 1_100)];
-        view.project_visible(
-            visible_timeline(&bars),
-            true,
-            true,
-            None,
-            (98.0, 102.0),
-            None,
-        );
+        project_bars(&mut view, &bars);
         view.flush_for_test();
-        view.project_visible(
-            visible_timeline(&bars),
-            true,
-            true,
-            None,
-            (98.0, 102.0),
-            None,
-        );
+        project_bars(&mut view, &bars);
         let frame = view.published.frame.as_ref().unwrap();
         let cell = frame
             .projection
@@ -418,10 +380,10 @@ fn forward_current_book_preview_pointer_keeps_exact_quantity_and_orientation() {
 }
 
 /// The cursor reads the strip the painter drew: once the pane's clock is
-/// past the current book's carry, neither the paint nor the readback
-/// shows the preview, before the worker republishes anything.
+/// past the current book's carry, the paint and the readback both keep the
+/// last known book's preview.
 #[test]
-fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
+fn the_pointer_and_the_paint_keep_the_last_known_book_through_a_lull() {
     for averaging in [false, true] {
         let mut view = OrderflowView::new("BTCUSDT");
         view.edit_config(|config| {
@@ -434,17 +396,16 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
         let bars = [bar(900, 1_100)];
         let project = |view: &mut OrderflowView| {
             let timeline = visible_timeline(&bars);
-            view.project_visible(timeline, true, true, None, (98.0, 102.0), None)
+            view.project_visible(timeline, true, true, None, (98.0, 102.0), None, &mut ())
         };
         project(&mut view);
         view.flush_for_test();
         let chart = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1_000.0, 600.0));
         let mut viewport = Viewport::new();
         viewport.pan_pixels(-160.0, 1);
-        // Whether the painter previewed the book in the strip, read from
-        // its caption (the fill and the caption follow the same verdict;
-        // this one-level book is too thin to tint), and whether the cursor
-        // over a current row's strip reads a preview.
+        // Whether the painter previewed the book in the strip, read from its
+        // caption (fill and caption share a verdict; this one-level book is
+        // too thin to tint), and whether the cursor over the strip reads one.
         let strip = |view: &OrderflowView, frame: &quantick_orderflow::engine::VisibleOrderflow| {
             let cell = frame
                 .projection
@@ -459,14 +420,23 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
                 frame.first_bar_index,
                 frame.slot_count,
                 300.0,
-            );
+            )
+            .on_frame(frame, Some((98.0, 102.0)));
             let preview = layout.current_book_preview_rect(cell.y0, cell.y1).egui();
             assert!(preview.is_positive());
             let output = egui::Context::default().test_pass(egui::RawInput::default(), |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::background());
                 let background = egui::Color32::BLACK;
                 view.draw_background(
-                    &painter, chart, &viewport, 1, frame, background, 300.0, false,
+                    &painter,
+                    chart,
+                    &viewport,
+                    1,
+                    frame,
+                    background,
+                    300.0,
+                    false,
+                    ((98.0, 102.0), false),
                 );
             });
             let painted = format!("{:?}", output.shapes).contains("Current book preview");
@@ -484,25 +454,15 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
         };
 
         let live = project(&mut view).expect("published frame");
-        assert!(live.current_book_live);
         assert_eq!(strip(&view, &live), (true, true), "averaging {averaging}");
 
-        let stale_ms = 1_100 + quantick_orderflow::projection::BOOK_CARRY_MAX_MS + 1_000;
-        view.set_replay_clock_at(stale_ms, Some(1_100), None);
-        let stale = project(&mut view).expect("the same publication, drawn stale");
-        assert!(!stale.current_book_live);
+        view.set_replay_clock_at(3_600_000, Some(1_100), None);
+        let quiet = project(&mut view).expect("the same publication, an hour on");
         assert_eq!(
-            strip(&view, &stale),
-            (false, false),
+            strip(&view, &quiet),
+            (true, true),
             "averaging {averaging}: the cursor reads the strip the painter drew"
         );
-    }
-}
-
-impl OrderflowView {
-    /// Open on `loaded`, as a launch does, without a process-global presets file.
-    pub(crate) fn open_look_for_test(&mut self, loaded: LoadedPresets) {
-        self.look = BubbleLook::open(loaded, &mut self.config);
     }
 }
 
@@ -547,7 +507,7 @@ fn the_lane_boundary_resolves_in_the_pane_surface_palette_not_the_axes() {
     appearance.apply(LIGHT).unwrap();
     crate::theme::sync(&ctx, &appearance);
     let (surface, axes) = (crate::theme::bookmap(&ctx), crate::theme::axes(&ctx));
-    let (pane, axis) = (surface.get(Token::Border), axes.get(Token::Border));
+    let [pane, axis] = [&surface, &axes].map(|palette| palette.get(Token::FlowDivider));
     assert_ne!(
         pane, axis,
         "the palettes must disagree for this test to tell them apart"
@@ -568,4 +528,29 @@ fn the_lane_boundary_resolves_in_the_pane_surface_palette_not_the_axes() {
         })
         .collect();
     assert_eq!(colors, [*pane]);
+}
+
+/// The shapes one aggression pass paints of `frame` over one bar filling
+/// `rect`, its lane the whole width, prices `prices` on a tick chart.
+pub(super) fn aggression_shapes(
+    view: &OrderflowView,
+    frame: &quantick_orderflow::engine::VisibleOrderflow,
+    rect: egui::Rect,
+    prices: (f64, f64),
+) -> Vec<egui::epaint::ClippedShape> {
+    let ctx = egui::Context::default();
+    let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
+        view.draw_aggressions(
+            &ctx.layer_painter(egui::LayerId::background()),
+            rect,
+            &Viewport::new(),
+            1,
+            frame,
+            egui::Color32::BLACK,
+            rect.width(),
+            false,
+            (prices, true),
+        );
+    });
+    output.shapes
 }

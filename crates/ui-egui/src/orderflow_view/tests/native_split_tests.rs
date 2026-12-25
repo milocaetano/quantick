@@ -20,7 +20,7 @@ const SPLIT_CHART_PX: f32 = 1_500.0;
 fn win_view(tape_only: bool) -> OrderflowView {
     let mut view = OrderflowView::new("WINV26");
     let before = view.config.clone();
-    assert!(view.apply_preset("mini index regions", false));
+    assert!(view.apply_preset("mini index regions"));
     view.config.live_lane.tape_only = tape_only;
     view.config.live_lane.native_tape = !tape_only;
     view.commit_config_changes(before);
@@ -101,6 +101,7 @@ fn frame_with_lane(
                 height_px: HEIGHT_PX,
                 lane_bars: lane_bars.clone(),
             }),
+            &mut (),
         )
     };
     let _ = ask(view);
@@ -158,8 +159,7 @@ fn drawn_on(
             egui::Color32::BLACK,
             lane_px,
             false,
-            PRICES,
-            tick_chart,
+            (PRICES, tick_chart),
         );
     });
     let lane_left = chart_px - lane_px;
@@ -269,7 +269,7 @@ fn panning_or_zooming_the_candles_leaves_the_native_tape_unchanged() {
 fn the_mini_index_preset_keeps_candles_beside_a_resizable_native_tape() {
     let mut view = OrderflowView::new("WINV26");
     let before = view.config.clone();
-    assert!(view.apply_preset("mini index regions", false));
+    assert!(view.apply_preset("mini index regions"));
     view.commit_config_changes(before);
     assert!(view.config.native_tape() && !view.config.tape_only());
     let share = view.config.live_lane.width_share;
@@ -304,7 +304,7 @@ fn with_the_tape_off_the_native_switch_leaves_the_tick_chart_as_it_was() {
         view.commit_config_changes(before);
         view.switch_layer(OrderflowSwitch::Bubbles, true);
         view.switch_layer(OrderflowSwitch::Tape, false);
-        assert!(!view.config.native_tape() && !view.lane_enabled());
+        assert!(!view.config.native_tape() && !view.cached_config().lane_enabled());
         view
     };
     let mut switched = tape_off(true);

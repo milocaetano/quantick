@@ -6,6 +6,7 @@
 //! directory is private to the current user on every platform; a descriptor
 //! that fails that check is an issue, never a candidate.
 
+use crate::invariant::Invariant;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -22,6 +23,9 @@ const PROCESS_START_TOLERANCE_MS: i64 = 1_000;
 #[cfg(windows)]
 const WINDOWS_MIN_SID_BYTES: usize = 8;
 
+#[cfg(windows)]
+mod sys;
+
 #[derive(Debug)]
 pub struct PublishedDescriptor {
     path: Option<PathBuf>,
@@ -31,14 +35,14 @@ impl PublishedDescriptor {
     pub fn path(&self) -> &Path {
         self.path
             .as_deref()
-            .expect("a live published descriptor retains its path")
+            .invariant("a live published descriptor retains its path")
     }
 
     pub fn remove(mut self) -> Result<(), DiscoveryError> {
         let path = self
             .path
             .take()
-            .expect("a live published descriptor retains its path");
+            .invariant("a live published descriptor retains its path");
         remove_owned_descriptor(&path)
     }
 }
@@ -355,60 +359,36 @@ fn prune_stale_descriptors(
     Ok(())
 }
 
-// Win32 OpenProcess/GetExitCodeProcess/GetProcessTimes FFI to verify process liveness.
-#[allow(unsafe_code)]
+// Liveness from the process's exit code and creation time (`sys`).
 #[cfg(windows)]
 fn system_process_is_live(descriptor: &InstanceDescriptor) -> bool {
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, STILL_ACTIVE},
-        System::Threading::{
-            GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-        },
-    };
+    use windows_sys::Win32::Foundation::{ERROR_INVALID_PARAMETER, STILL_ACTIVE};
 
-    let process =
-        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, descriptor.process_id) };
-    if process.is_null() {
-        return std::io::Error::last_os_error().raw_os_error()
-            != Some(ERROR_INVALID_PARAMETER as i32);
+    let process = match sys::Process::open(descriptor.process_id) {
+        Ok(process) => process,
+        Err(error) => return error.raw_os_error() != Some(ERROR_INVALID_PARAMETER as i32),
+    };
+    let Some(exit_code) = process.exit_code() else {
+        return true;
+    };
+    if exit_code != STILL_ACTIVE as u32 {
+        return false;
     }
-    let result = (|| {
-        let mut exit_code = 0;
-        if unsafe { GetExitCodeProcess(process, &mut exit_code) } == 0 {
-            return true;
-        }
-        if exit_code != STILL_ACTIVE as u32 {
-            return false;
-        }
-        let mut created = FILETIME {
-            dwLowDateTime: 0,
-            dwHighDateTime: 0,
-        };
-        let mut exited = created;
-        let mut kernel = created;
-        let mut user = created;
-        if unsafe { GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user) }
-            == 0
-        {
-            return true;
-        }
-        const WINDOWS_TO_UNIX_EPOCH_100NS: u64 = 116_444_736_000_000_000;
-        let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
-        let Some(unix_ticks) = ticks.checked_sub(WINDOWS_TO_UNIX_EPOCH_100NS) else {
-            return true;
-        };
-        let created_at_unix_ms = i64::try_from(unix_ticks / 10_000).unwrap_or(i64::MAX);
-        descriptor
-            .process_started_at_unix_ms
-            .saturating_add(PROCESS_START_TOLERANCE_MS)
-            >= created_at_unix_ms
-    })();
-    unsafe { CloseHandle(process) };
-    result
+    let Some(ticks) = process.created_at_filetime() else {
+        return true;
+    };
+    const WINDOWS_TO_UNIX_EPOCH_100NS: u64 = 116_444_736_000_000_000;
+    let Some(unix_ticks) = ticks.checked_sub(WINDOWS_TO_UNIX_EPOCH_100NS) else {
+        return true;
+    };
+    let created_at_unix_ms = i64::try_from(unix_ticks / 10_000).unwrap_or(i64::MAX);
+    descriptor
+        .process_started_at_unix_ms
+        .saturating_add(PROCESS_START_TOLERANCE_MS)
+        >= created_at_unix_ms
 }
 
-// libc::sysconf FFI to convert Linux boot-relative process start ticks.
-#[allow(unsafe_code)]
+// Converts Linux boot-relative process start ticks with the clock-tick rate.
 #[cfg(target_os = "linux")]
 fn system_process_is_live(descriptor: &InstanceDescriptor) -> bool {
     let stat = match fs::read_to_string(format!("/proc/{}/stat", descriptor.process_id)) {
@@ -435,10 +415,9 @@ fn system_process_is_live(descriptor: &InstanceDescriptor) -> bool {
         }),
         Err(_) => None,
     };
-    let ticks_per_second = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    let (Some(boot_seconds), Ok(ticks_per_second)) =
-        (boot_seconds, u64::try_from(ticks_per_second))
-    else {
+    // `sysconf(_SC_CLK_TCK)`, read safely; zero when the kernel reports none.
+    let ticks_per_second = rustix::param::clock_ticks_per_second();
+    let Some(boot_seconds) = boot_seconds else {
         return true;
     };
     if ticks_per_second == 0 {
@@ -456,15 +435,21 @@ fn system_process_is_live(descriptor: &InstanceDescriptor) -> bool {
         >= created_at_unix_ms
 }
 
-// libc::kill(pid, 0) FFI to probe Unix process liveness.
-#[allow(unsafe_code)]
+// `kill(pid, 0)` probes Unix process liveness without sending a signal.
 #[cfg(all(unix, not(target_os = "linux")))]
 fn system_process_is_live(descriptor: &InstanceDescriptor) -> bool {
     let Ok(process_id) = i32::try_from(descriptor.process_id) else {
         return false;
     };
-    let result = unsafe { libc::kill(process_id, 0) };
-    result == 0 || std::io::Error::last_os_error().kind() == std::io::ErrorKind::PermissionDenied
+    // `kill(0, 0)` probes the caller's own process group, which always
+    // answers; a validated descriptor never carries process id zero.
+    let Some(process_id) = rustix::process::Pid::from_raw(process_id) else {
+        return true;
+    };
+    match rustix::process::test_kill_process(process_id) {
+        Ok(()) => true,
+        Err(error) => std::io::Error::from(error).kind() == std::io::ErrorKind::PermissionDenied,
+    }
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -624,8 +609,6 @@ pub(crate) fn private_new_file(path: &Path) -> Result<File, DiscoveryError> {
     Ok(file)
 }
 
-// libc::geteuid FFI to verify the private instance directory belongs to the current user.
-#[allow(unsafe_code)]
 #[cfg(unix)]
 fn set_and_verify_private_directory(path: &Path) -> Result<(), DiscoveryError> {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
@@ -633,12 +616,18 @@ fn set_and_verify_private_directory(path: &Path) -> Result<(), DiscoveryError> {
         .map_err(|error| DiscoveryError::io("set private instance directory mode", error))?;
     let metadata = fs::metadata(path)
         .map_err(|error| DiscoveryError::io("inspect private instance directory", error))?;
-    if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o077 != 0 {
+    if metadata.uid() != effective_uid() || metadata.mode() & 0o077 != 0 {
         return Err(DiscoveryError::new(
             "instance directory is not private to the current Unix user",
         ));
     }
     Ok(())
+}
+
+/// The effective user id the descriptor directory must belong to.
+#[cfg(unix)]
+fn effective_uid() -> u32 {
+    rustix::process::geteuid().as_raw()
 }
 
 #[cfg(windows)]
@@ -653,14 +642,12 @@ fn verify_private_directory(path: &Path) -> Result<(), DiscoveryError> {
     verify_windows_acl(path)
 }
 
-// libc::geteuid FFI to verify the private instance directory belongs to the current user.
-#[allow(unsafe_code)]
 #[cfg(unix)]
 fn verify_private_directory(path: &Path) -> Result<(), DiscoveryError> {
     use std::os::unix::fs::MetadataExt as _;
     let metadata = fs::metadata(path)
         .map_err(|error| DiscoveryError::io("inspect private instance directory", error))?;
-    if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o077 != 0 {
+    if metadata.uid() != effective_uid() || metadata.mode() & 0o077 != 0 {
         return Err(DiscoveryError::new(
             "instance directory is not private to the current Unix user",
         ));
@@ -668,14 +655,12 @@ fn verify_private_directory(path: &Path) -> Result<(), DiscoveryError> {
     Ok(())
 }
 
-// libc::geteuid FFI to verify the descriptor file belongs to the current user.
-#[allow(unsafe_code)]
 #[cfg(unix)]
 pub(crate) fn verify_private_file(path: &Path) -> Result<(), DiscoveryError> {
     use std::os::unix::fs::MetadataExt as _;
     let metadata = fs::metadata(path)
         .map_err(|error| DiscoveryError::io("inspect private descriptor file", error))?;
-    if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o077 != 0 {
+    if metadata.uid() != effective_uid() || metadata.mode() & 0o077 != 0 {
         return Err(DiscoveryError::new(
             "instance descriptor is not private to the current Unix user",
         ));
@@ -688,14 +673,12 @@ pub(crate) fn verify_private_file(path: &Path) -> Result<(), DiscoveryError> {
     verify_windows_acl(path)
 }
 
-// libc::geteuid FFI to verify XDG_RUNTIME_DIR ownership.
-#[allow(unsafe_code)]
 #[cfg(target_os = "linux")]
 fn verify_unix_owner(path: &Path) -> Result<(), DiscoveryError> {
     use std::os::unix::fs::MetadataExt as _;
     let metadata =
         fs::metadata(path).map_err(|error| DiscoveryError::io("inspect XDG_RUNTIME_DIR", error))?;
-    if metadata.uid() != unsafe { libc::geteuid() } {
+    if metadata.uid() != effective_uid() {
         return Err(DiscoveryError::new(
             "XDG_RUNTIME_DIR is not owned by the current user",
         ));
@@ -703,54 +686,11 @@ fn verify_unix_owner(path: &Path) -> Result<(), DiscoveryError> {
     Ok(())
 }
 
-// Win32 GetNamedSecurityInfoW/LocalFree FFI to inspect file ownership SIDs.
-#[allow(unsafe_code)]
 #[cfg(windows)]
 fn verify_windows_owner(path: &Path) -> Result<(), DiscoveryError> {
-    use std::{os::windows::ffi::OsStrExt as _, ptr};
-    use windows_sys::Win32::{
-        Foundation::{ERROR_SUCCESS, LocalFree},
-        Security::{
-            Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT},
-            OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-        },
-    };
-
-    let wide = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect::<Vec<_>>();
-    let mut owner_sid: PSID = ptr::null_mut();
-    let mut security_descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: `wide` is NUL-terminated and every output pointer remains valid
-    // for the call. The returned descriptor is released on every later path.
-    let status = unsafe {
-        GetNamedSecurityInfoW(
-            wide.as_ptr(),
-            SE_FILE_OBJECT,
-            OWNER_SECURITY_INFORMATION,
-            &mut owner_sid,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut security_descriptor,
-        )
-    };
-    if status != ERROR_SUCCESS {
-        return Err(DiscoveryError::io(
-            "read descriptor owner",
-            std::io::Error::from_raw_os_error(status as i32),
-        ));
-    }
-    let result = verify_owner_sid(owner_sid);
-    // SAFETY: the pointer was returned by `GetNamedSecurityInfoW` above.
-    unsafe {
-        if !security_descriptor.is_null() {
-            LocalFree(security_descriptor);
-        }
-    }
-    result
+    let security = sys::file_security(path, false)
+        .map_err(|error| DiscoveryError::io("read descriptor owner", error))?;
+    verify_owner_sid(security.owner.as_ref())
 }
 
 /// Whether an object's owner SID is one this process itself creates objects
@@ -758,28 +698,19 @@ fn verify_windows_owner(path: &Path) -> Result<(), DiscoveryError> {
 /// elevated process creates objects owned by its token's default owner
 /// (`BUILTIN\Administrators`), not by the user SID, and a check that accepts
 /// that in one place and refuses it in the other leaves elevated Quantick
-/// unable to publish at all.
-// Win32 IsValidSid/EqualSid FFI to compare Windows security identifiers.
-#[allow(unsafe_code)]
+/// unable to publish at all. `None` is an owner that is absent or invalid.
 #[cfg(windows)]
-fn verify_owner_sid(owner_sid: windows_sys::Win32::Security::PSID) -> Result<(), DiscoveryError> {
-    use windows_sys::Win32::Security::{EqualSid, IsValidSid};
-
-    if owner_sid.is_null() || unsafe { IsValidSid(owner_sid) } == 0 {
+fn verify_owner_sid(owner: Option<&sys::Sid>) -> Result<(), DiscoveryError> {
+    let Some(owner) = owner else {
         return Err(DiscoveryError::new(
             "descriptor owner SID is unavailable or invalid",
         ));
-    }
-    let current_user = current_windows_user_sid()?;
-    // SAFETY: both SIDs were validated; `EqualSid` only reads them.
-    let owned_by_user =
-        unsafe { EqualSid(owner_sid, current_user.as_ptr().cast_mut().cast()) } != 0;
+    };
+    let owned_by_user = *owner == sys::Sid::current_user()?;
     // A token whose default owner cannot be read falls back to the user SID
     // alone.
-    let owned_by_token_owner = current_windows_token_owner_sid().is_ok_and(|default_owner| {
-        // SAFETY: as above.
-        (unsafe { EqualSid(owner_sid, default_owner.as_ptr().cast_mut().cast()) }) != 0
-    });
+    let owned_by_token_owner =
+        sys::Sid::token_owner().is_ok_and(|default_owner| *owner == default_owner);
     if !owned_by_user && !owned_by_token_owner {
         return Err(DiscoveryError::new(
             "descriptor path is not owned by the current Windows user",
@@ -788,416 +719,90 @@ fn verify_owner_sid(owner_sid: windows_sys::Win32::Security::PSID) -> Result<(),
     Ok(())
 }
 
-// Win32 SetEntriesInAclW/SetNamedSecurityInfoW/LocalFree FFI to restrict file ACLs.
-#[allow(unsafe_code)]
 #[cfg(windows)]
 fn set_private_windows_acl(path: &Path, is_directory: bool) -> Result<(), DiscoveryError> {
-    use std::{os::windows::ffi::OsStrExt as _, ptr};
-    use windows_sys::Win32::{
-        Foundation::{ERROR_SUCCESS, LocalFree},
-        Security::{
-            Authorization::{
-                EXPLICIT_ACCESS_W, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, SET_ACCESS,
-                SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_USER,
-                TRUSTEE_IS_WELL_KNOWN_GROUP, TRUSTEE_W,
-            },
-            CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE,
-            PROTECTED_DACL_SECURITY_INFORMATION, WinBuiltinAdministratorsSid, WinLocalSystemSid,
-        },
-        Storage::FileSystem::FILE_ALL_ACCESS,
+    use windows_sys::Win32::Security::{
+        Authorization::{TRUSTEE_IS_USER, TRUSTEE_IS_WELL_KNOWN_GROUP},
+        CONTAINER_INHERIT_ACE, OBJECT_INHERIT_ACE, WinBuiltinAdministratorsSid, WinLocalSystemSid,
     };
 
-    fn entry(
-        sid: &mut [u8],
-        trustee_type: windows_sys::Win32::Security::Authorization::TRUSTEE_TYPE,
-        inheritance: windows_sys::Win32::Security::ACE_FLAGS,
-    ) -> EXPLICIT_ACCESS_W {
-        EXPLICIT_ACCESS_W {
-            grfAccessPermissions: FILE_ALL_ACCESS,
-            grfAccessMode: SET_ACCESS,
-            grfInheritance: inheritance,
-            Trustee: TRUSTEE_W {
-                pMultipleTrustee: ptr::null_mut(),
-                MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
-                TrusteeForm: TRUSTEE_IS_SID,
-                TrusteeType: trustee_type,
-                ptstrName: sid.as_mut_ptr().cast(),
-            },
-        }
-    }
-
     verify_windows_owner(path)?;
-    let mut current_user = current_windows_user_sid()?;
-    let mut local_system = well_known_sid(WinLocalSystemSid)?;
-    let mut administrators = well_known_sid(WinBuiltinAdministratorsSid)?;
+    let current_user = sys::Sid::current_user()?;
+    let local_system = sys::Sid::well_known(WinLocalSystemSid)?;
+    let administrators = sys::Sid::well_known(WinBuiltinAdministratorsSid)?;
     let inheritance = if is_directory {
         OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
     } else {
         0
     };
-    let entries = [
-        entry(&mut current_user, TRUSTEE_IS_USER, inheritance),
-        entry(&mut local_system, TRUSTEE_IS_USER, inheritance),
-        entry(
-            &mut administrators,
-            TRUSTEE_IS_WELL_KNOWN_GROUP,
-            inheritance,
-        ),
-    ];
-    let mut acl = ptr::null_mut();
-    // SAFETY: each explicit entry points into a live, validated SID buffer;
-    // the output ACL pointer is valid and is released with `LocalFree` below.
-    let acl_status = unsafe {
-        SetEntriesInAclW(
-            u32::try_from(entries.len()).expect("the private ACL entry count fits u32"),
-            entries.as_ptr(),
-            ptr::null(),
-            &mut acl,
-        )
+    let grant = |sid, trustee_type| sys::Grant {
+        sid,
+        trustee_type,
+        inheritance,
     };
-    if acl_status != ERROR_SUCCESS || acl.is_null() {
-        if !acl.is_null() {
-            unsafe { LocalFree(acl.cast()) };
+    sys::set_protected_dacl(
+        path,
+        &[
+            grant(&current_user, TRUSTEE_IS_USER),
+            grant(&local_system, TRUSTEE_IS_USER),
+            grant(&administrators, TRUSTEE_IS_WELL_KNOWN_GROUP),
+        ],
+    )
+}
+
+#[cfg(windows)]
+fn verify_windows_acl(path: &Path) -> Result<(), DiscoveryError> {
+    use windows_sys::Win32::{
+        Foundation::{GENERIC_ALL, GENERIC_READ},
+        Security::{WinBuiltinAdministratorsSid, WinLocalSystemSid},
+        Storage::FileSystem::FILE_GENERIC_READ,
+    };
+
+    let security = sys::file_security(path, true)
+        .map_err(|error| DiscoveryError::io("read descriptor ACL", error))?;
+    // The same ownership rule the publisher applies, including the elevated
+    // case: a check that refused the token owner here would reject the
+    // directory this process had just created.
+    verify_owner_sid(security.owner.as_ref())?;
+    let current_user = sys::Sid::current_user()?;
+    let Some(dacl) = security.dacl else {
+        return Err(DiscoveryError::new(
+            "descriptor ACL grants implicit access to everyone",
+        ));
+    };
+    let local_system = sys::Sid::well_known(WinLocalSystemSid)?;
+    let administrators = sys::Sid::well_known(WinBuiltinAdministratorsSid)?;
+    let mut current_user_can_read = false;
+    for ace in dacl {
+        let ace = ace.map_err(|defect| DiscoveryError::new(ace_defect_message(defect)))?;
+        if ace.sid == current_user {
+            let read_mask = FILE_GENERIC_READ | GENERIC_READ | GENERIC_ALL;
+            current_user_can_read |= ace.mask & read_mask != 0;
+            continue;
         }
-        return Err(DiscoveryError::io(
-            "build private descriptor ACL",
-            std::io::Error::from_raw_os_error(acl_status as i32),
+        if ace.sid == local_system || ace.sid == administrators {
+            continue;
+        }
+        return Err(DiscoveryError::new(
+            "descriptor ACL grants access outside the current Windows user and trusted operating-system principals",
         ));
     }
-
-    let wide = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect::<Vec<_>>();
-    // SAFETY: `wide` is NUL-terminated and `acl` points to the live ACL built
-    // above. Protecting the DACL removes inherited access entries.
-    let set_status = unsafe {
-        SetNamedSecurityInfoW(
-            wide.as_ptr(),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            acl,
-            ptr::null(),
-        )
-    };
-    // SAFETY: `acl` was allocated by `SetEntriesInAclW`.
-    unsafe { LocalFree(acl.cast()) };
-    if set_status != ERROR_SUCCESS {
-        return Err(DiscoveryError::io(
-            "install private descriptor ACL",
-            std::io::Error::from_raw_os_error(set_status as i32),
+    if !current_user_can_read {
+        return Err(DiscoveryError::new(
+            "descriptor ACL does not grant read access to the current Windows user",
         ));
     }
     Ok(())
 }
 
-// Win32 GetNamedSecurityInfoW/GetAce/EqualSid/LocalFree FFI to audit descriptor ACLs.
-#[allow(unsafe_code)]
 #[cfg(windows)]
-fn verify_windows_acl(path: &Path) -> Result<(), DiscoveryError> {
-    use std::{ffi::c_void, os::windows::ffi::OsStrExt as _, ptr};
-    use windows_sys::Win32::{
-        Foundation::{ERROR_SUCCESS, GENERIC_ALL, GENERIC_READ, LocalFree},
-        Security::{
-            ACCESS_ALLOWED_ACE, ACL,
-            Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT},
-            DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetLengthSid, IsValidSid,
-            OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, WinBuiltinAdministratorsSid,
-            WinLocalSystemSid,
-        },
-        Storage::FileSystem::FILE_GENERIC_READ,
-        System::SystemServices::ACCESS_ALLOWED_ACE_TYPE,
-    };
-
-    let wide = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect::<Vec<_>>();
-    let mut owner_sid: windows_sys::Win32::Security::PSID = ptr::null_mut();
-    let mut dacl: *mut ACL = ptr::null_mut();
-    let mut security_descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: `wide` is NUL-terminated and every output pointer is valid for
-    // the duration of the call. Windows allocates `security_descriptor`, which
-    // is released with `LocalFree` below on every post-call path.
-    let status = unsafe {
-        GetNamedSecurityInfoW(
-            wide.as_ptr(),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION,
-            &mut owner_sid,
-            ptr::null_mut(),
-            &mut dacl,
-            ptr::null_mut(),
-            &mut security_descriptor,
-        )
-    };
-    if status != ERROR_SUCCESS {
-        return Err(DiscoveryError::io(
-            "read descriptor ACL",
-            std::io::Error::from_raw_os_error(status as i32),
-        ));
+const fn ace_defect_message(defect: sys::AceDefect) -> &'static str {
+    match defect {
+        sys::AceDefect::Unreadable => "descriptor ACL contains an unreadable ACE",
+        sys::AceDefect::UnsupportedType => "descriptor ACL contains an unsupported ACE type",
+        sys::AceDefect::TruncatedAce => "descriptor ACL contains a truncated allow ACE",
+        sys::AceDefect::InvalidSid => "descriptor ACL contains an invalid or truncated SID",
     }
-
-    let result = (|| {
-        // The same ownership rule the publisher applies, including the
-        // elevated case: a check that refused the token owner here would
-        // reject the directory this process had just created.
-        verify_owner_sid(owner_sid)?;
-        let current_user = current_windows_user_sid()?;
-        if dacl.is_null() {
-            return Err(DiscoveryError::new(
-                "descriptor ACL grants implicit access to everyone",
-            ));
-        }
-        let local_system = well_known_sid(WinLocalSystemSid)?;
-        let administrators = well_known_sid(WinBuiltinAdministratorsSid)?;
-        let mut current_user_can_read = false;
-        // SAFETY: `dacl` belongs to the live security descriptor. `AceCount`
-        // bounds every `GetAce` call. Only standard allow ACEs are accepted,
-        // and their SID length is checked against the ACE boundary.
-        unsafe {
-            for index in 0..u32::from((*dacl).AceCount) {
-                let mut raw_ace: *mut c_void = ptr::null_mut();
-                if GetAce(dacl, index, &mut raw_ace) == 0 || raw_ace.is_null() {
-                    return Err(DiscoveryError::new(
-                        "descriptor ACL contains an unreadable ACE",
-                    ));
-                }
-                let header = &*(raw_ace.cast::<windows_sys::Win32::Security::ACE_HEADER>());
-                if u32::from(header.AceType) != ACCESS_ALLOWED_ACE_TYPE {
-                    return Err(DiscoveryError::new(
-                        "descriptor ACL contains an unsupported ACE type",
-                    ));
-                }
-                let sid_offset = std::mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart);
-                let ace_size = usize::from(header.AceSize);
-                if ace_size < sid_offset + WINDOWS_MIN_SID_BYTES {
-                    return Err(DiscoveryError::new(
-                        "descriptor ACL contains a truncated allow ACE",
-                    ));
-                }
-                let ace = &*raw_ace.cast::<ACCESS_ALLOWED_ACE>();
-                let sid = ptr::addr_of!(ace.SidStart).cast_mut().cast::<c_void>();
-                if IsValidSid(sid) == 0 || sid_offset + GetLengthSid(sid) as usize > ace_size {
-                    return Err(DiscoveryError::new(
-                        "descriptor ACL contains an invalid or truncated SID",
-                    ));
-                }
-                if EqualSid(sid, current_user.as_ptr().cast_mut().cast()) != 0 {
-                    let read_mask = FILE_GENERIC_READ | GENERIC_READ | GENERIC_ALL;
-                    current_user_can_read |= ace.Mask & read_mask != 0;
-                    continue;
-                }
-                if EqualSid(sid, local_system.as_ptr().cast_mut().cast()) != 0
-                    || EqualSid(sid, administrators.as_ptr().cast_mut().cast()) != 0
-                {
-                    continue;
-                }
-                return Err(DiscoveryError::new(
-                    "descriptor ACL grants access outside the current Windows user and trusted operating-system principals",
-                ));
-            }
-        }
-        if !current_user_can_read {
-            return Err(DiscoveryError::new(
-                "descriptor ACL does not grant read access to the current Windows user",
-            ));
-        }
-        Ok(())
-    })();
-    // SAFETY: the pointer was returned by `GetNamedSecurityInfoW` above.
-    unsafe {
-        if !security_descriptor.is_null() {
-            LocalFree(security_descriptor);
-        }
-    }
-    result
-}
-
-// Win32 OpenProcessToken/GetTokenInformation/GetLengthSid FFI for the current user SID.
-#[allow(unsafe_code)]
-#[cfg(windows)]
-fn current_windows_user_sid() -> Result<Vec<u8>, DiscoveryError> {
-    use std::{ffi::c_void, mem, ptr, slice};
-    use windows_sys::Win32::{
-        Foundation::CloseHandle,
-        Security::{
-            GetLengthSid, GetTokenInformation, IsValidSid, TOKEN_QUERY, TOKEN_USER, TokenUser,
-        },
-        System::Threading::{GetCurrentProcess, OpenProcessToken},
-    };
-
-    let mut token = ptr::null_mut();
-    // SAFETY: `GetCurrentProcess` returns a process pseudo-handle and `token`
-    // is a valid output pointer. A successful token handle is closed below.
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-        return Err(DiscoveryError::io(
-            "open current Windows process token",
-            std::io::Error::last_os_error(),
-        ));
-    }
-    let result = (|| {
-        let mut required = 0u32;
-        // SAFETY: a null first buffer is the documented size query. The call
-        // is expected to fail with `required` set to the necessary byte count.
-        unsafe {
-            GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &mut required);
-        }
-        if required < u32::try_from(mem::size_of::<TOKEN_USER>()).unwrap_or(u32::MAX) {
-            return Err(DiscoveryError::new(
-                "current Windows user token did not report a valid SID size",
-            ));
-        }
-        let word_bytes = mem::size_of::<usize>();
-        let words = (required as usize).div_ceil(word_bytes);
-        let mut buffer = vec![0usize; words];
-        let mut written = required;
-        // SAFETY: the word buffer is aligned for `TOKEN_USER` and contains at
-        // least `required` writable bytes. `written` is a valid output pointer.
-        if unsafe {
-            GetTokenInformation(
-                token,
-                TokenUser,
-                buffer.as_mut_ptr().cast::<c_void>(),
-                required,
-                &mut written,
-            )
-        } == 0
-        {
-            return Err(DiscoveryError::io(
-                "read current Windows user SID",
-                std::io::Error::last_os_error(),
-            ));
-        }
-        // SAFETY: the successful call initialized a `TOKEN_USER` at the start
-        // of the aligned buffer and keeps its referenced SID live in `buffer`.
-        let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
-        if user.User.Sid.is_null() || unsafe { IsValidSid(user.User.Sid) } == 0 {
-            return Err(DiscoveryError::new(
-                "current Windows process token contains an invalid user SID",
-            ));
-        }
-        // SAFETY: `IsValidSid` succeeded and `GetLengthSid` reports the exact
-        // readable byte length of the SID stored in the live token buffer.
-        let sid_length = unsafe { GetLengthSid(user.User.Sid) } as usize;
-        let sid = unsafe { slice::from_raw_parts(user.User.Sid.cast::<u8>(), sid_length) };
-        Ok(sid.to_vec())
-    })();
-    // SAFETY: `token` is a real handle returned by `OpenProcessToken`.
-    unsafe {
-        CloseHandle(token);
-    }
-    result
-}
-
-/// The SID this process's token assigns as owner to the objects it creates
-/// (`TokenOwner`): the user for an ordinary process, `BUILTIN\Administrators`
-/// for an elevated one.
-// Win32 OpenProcessToken/GetTokenInformation/GetLengthSid FFI for the token owner SID.
-#[allow(unsafe_code)]
-#[cfg(windows)]
-fn current_windows_token_owner_sid() -> Result<Vec<u8>, DiscoveryError> {
-    use std::{ffi::c_void, mem, ptr, slice};
-    use windows_sys::Win32::{
-        Foundation::CloseHandle,
-        Security::{
-            GetLengthSid, GetTokenInformation, IsValidSid, TOKEN_OWNER, TOKEN_QUERY, TokenOwner,
-        },
-        System::Threading::{GetCurrentProcess, OpenProcessToken},
-    };
-
-    let mut token = ptr::null_mut();
-    // SAFETY: `GetCurrentProcess` returns a process pseudo-handle and `token`
-    // is a valid output pointer. A successful token handle is closed below.
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-        return Err(DiscoveryError::io(
-            "open current Windows process token",
-            std::io::Error::last_os_error(),
-        ));
-    }
-    let result = (|| {
-        let mut required = 0u32;
-        // SAFETY: a null first buffer is the documented size query.
-        unsafe {
-            GetTokenInformation(token, TokenOwner, ptr::null_mut(), 0, &mut required);
-        }
-        if required < u32::try_from(mem::size_of::<TOKEN_OWNER>()).unwrap_or(u32::MAX) {
-            return Err(DiscoveryError::new(
-                "current Windows token did not report a valid owner SID size",
-            ));
-        }
-        let word_bytes = mem::size_of::<usize>();
-        let words = (required as usize).div_ceil(word_bytes);
-        let mut buffer = vec![0usize; words];
-        let mut written = required;
-        // SAFETY: the word buffer is aligned for `TOKEN_OWNER` and contains
-        // at least `required` writable bytes; `written` is a valid output.
-        if unsafe {
-            GetTokenInformation(
-                token,
-                TokenOwner,
-                buffer.as_mut_ptr().cast::<c_void>(),
-                required,
-                &mut written,
-            )
-        } == 0
-        {
-            return Err(DiscoveryError::io(
-                "read current Windows token owner SID",
-                std::io::Error::last_os_error(),
-            ));
-        }
-        // SAFETY: the successful call initialized a `TOKEN_OWNER` at the
-        // start of the aligned buffer and keeps its SID live in `buffer`.
-        let owner = unsafe { &*buffer.as_ptr().cast::<TOKEN_OWNER>() };
-        if owner.Owner.is_null() || unsafe { IsValidSid(owner.Owner) } == 0 {
-            return Err(DiscoveryError::new(
-                "current Windows process token contains an invalid owner SID",
-            ));
-        }
-        // SAFETY: `IsValidSid` succeeded and `GetLengthSid` reports the exact
-        // readable byte length of the SID stored in the live token buffer.
-        let sid_length = unsafe { GetLengthSid(owner.Owner) } as usize;
-        let sid = unsafe { slice::from_raw_parts(owner.Owner.cast::<u8>(), sid_length) };
-        Ok(sid.to_vec())
-    })();
-    // SAFETY: `token` is a real handle returned by `OpenProcessToken`.
-    unsafe {
-        CloseHandle(token);
-    }
-    result
-}
-
-// Win32 CreateWellKnownSid FFI to construct trusted OS principal SIDs.
-#[allow(unsafe_code)]
-#[cfg(windows)]
-fn well_known_sid(kind: i32) -> Result<Vec<u8>, DiscoveryError> {
-    use std::ptr;
-    use windows_sys::Win32::Security::{CreateWellKnownSid, SECURITY_MAX_SID_SIZE};
-    let mut bytes = vec![0u8; SECURITY_MAX_SID_SIZE as usize];
-    let mut length = SECURITY_MAX_SID_SIZE;
-    // SAFETY: the buffer has `length` writable bytes, and a null domain SID is
-    // valid for the three absolute well-known identities used by the caller.
-    if unsafe {
-        CreateWellKnownSid(
-            kind,
-            ptr::null_mut(),
-            bytes.as_mut_ptr().cast(),
-            &mut length,
-        )
-    } == 0
-    {
-        return Err(DiscoveryError::io(
-            "construct well-known Windows SID",
-            std::io::Error::last_os_error(),
-        ));
-    }
-    bytes.truncate(length as usize);
-    Ok(bytes)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]

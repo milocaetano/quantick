@@ -59,18 +59,17 @@ const KEYS: [(Modifiers, Key, PaletteKey); 6] = [
     (Modifiers::NONE, Key::Delete, PaletteKey::Delete),
 ];
 
-/// Take this frame's keys and Escape before the field sees them, Delete only
+/// Take this frame's keys before the field sees them, Delete only
 /// when `removable`. Shift+Enter is reserved for "open in new window".
-fn read_keys(ctx: &egui::Context, removable: bool) -> (bool, Vec<PaletteKey>) {
+fn read_keys(ctx: &egui::Context, removable: bool) -> Vec<PaletteKey> {
     ctx.input_mut(|input| {
         let _reserved = input.consume_key(Modifiers::SHIFT, Key::Enter);
-        let keys = (KEYS.into_iter())
+        (KEYS.into_iter())
             .filter(|&(modifiers, key, asked)| {
                 (removable || asked != PaletteKey::Delete) && input.consume_key(modifiers, key)
             })
             .map(|(_, _, asked)| asked)
-            .collect();
-        (input.consume_key(Modifiers::NONE, Key::Escape), keys)
+            .collect()
     })
 }
 
@@ -207,7 +206,7 @@ impl super::View<Model> for View {
 
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
-        let query = crate::hooks::captured::var("QUANTICK_MARKET_PALETTE")?;
+        let query = quantick_feed::hooks::captured::var("QUANTICK_MARKET_PALETTE")?;
         Some(Intent::Open {
             query: if query == "1" { String::new() } else { query },
             switching: None,
@@ -234,14 +233,14 @@ impl super::View<Model> for View {
         let cursor = egui::TextEdit::load_state(ctx, query_id).and_then(|s| s.cursor.char_range());
         let cursor = cursor.map(|range| (range.primary.index.0, range.secondary.index.0));
         let at_end = list::delete_removes_row(session.state().palette().query(), cursor);
-        let (escape, keys) = read_keys(
+        let keys = read_keys(
             ctx,
             session.state().palette().focus() == PaletteFocus::Field && at_end,
         );
         let (screen, window) = (crate::popup::panel_room(ctx), ctx.content_rect());
-        // A click that only dismisses a footer dropdown leaves the palette up.
+        // A press that only dismisses a footer dropdown leaves the palette up.
         let dropdown_open = egui::Popup::is_any_open(ctx);
-        // Modal over the whole window, chrome included: a click on the scrim
+        // Modal over the whole window, chrome included: a press on the scrim
         // closes the palette as Escape does.
         let scrim = egui::Area::new(id.with("scrim")).order(egui::Order::Foreground);
         let scrim = scrim.fixed_pos(window.min).show(ctx, |ui| {
@@ -285,15 +284,15 @@ impl super::View<Model> for View {
         // Right above its scrim, whichever was pressed; dropdowns open above.
         ctx.set_sublayer(scrim.response.layer_id, shown.response.layer_id);
         session.update(Intent::Finish {
-            escape,
-            scrim_clicked: scrim.inner.clicked(),
+            escape: crate::popup::take_escape(ctx, id),
+            scrim_pressed: crate::popup::scrim_pressed(ctx, scrim.response.layer_id),
             dropdown_open,
         });
     }
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_MARKET_PALETTE"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_MARKET_PALETTE"];
 
 #[cfg(test)]
 #[path = "market_palette_tests.rs"]

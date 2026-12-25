@@ -10,14 +10,14 @@ use std::time::Instant;
 
 use crate::app::arrangement_host::ArrangementHost;
 use crate::app::chart_settings_wiring as settings;
-use crate::app::indicator_manager::IndicatorState;
 use crate::canvas_layout::MAX_CANVAS_PANES;
-use crate::footprint_config::FootprintConfig;
 use crate::pane::PaneSide;
 use crate::style::ChartStyle;
-use crate::surfaces::{StrategyPopupSurface, SurfaceEnv, Surfaces, indicator_picker};
+use crate::surfaces::{StrategyPopupSurface, SurfaceEnv, Surfaces};
 use quantick_chart::bar_progress::BarProgressReading;
+use quantick_stores::footprint_config::FootprintConfig;
 use quantick_strategy::presets::StoredPreset;
+use quantick_ui_model::indicator_manager::IndicatorManager;
 use quantick_ui_model::indicator_settings::State as SettingsState;
 use quantick_ui_model::late_effects::LateEffects;
 
@@ -51,9 +51,9 @@ pub(super) fn open_requested_strategy_popups(
 /// What the surfaces' environment is read from.
 pub(super) struct SurfaceOwners<'a> {
     pub display_offset_minutes: i32,
-    pub alerts: &'a super::super::alerts_runtime::Runtime,
-    pub indicators: &'a mut IndicatorState,
-    pub store: &'a crate::workspace_store::LayoutStore,
+    pub alerts: &'a quantick_shell_runtime::alerts_host::Runtime,
+    pub indicators: &'a mut IndicatorManager,
+    pub store: &'a mut quantick_workspace::layout_store::LayoutStore,
     pub alert_failure: Option<&'a str>,
     pub style: &'a ChartStyle,
     pub footprint_config: &'a FootprintConfig,
@@ -104,22 +104,26 @@ pub(super) fn draw_surfaces(
     // collapsed pane is focus on nothing.
     let focused_side = focused_tab.focused_side();
     let focused_pane = focused_tab.pane(focused_side);
-    indicator_picker::refresh(
-        registry,
+    let refresh = registry.indicator_picker.model_state.refresh(
         (tabs.active_id(), focused_pane.id),
         focused_pane.indicators.all(),
         indicators.script_library.entries(),
+        registry.hooks_pending(),
     );
+    registry.update(crate::surfaces::HostIntent::IndicatorPicker(Box::new(
+        refresh,
+    )));
     let (editor_pane, pinned) =
         settings::prepare(ctx, registry, tabs, focused_side, style, footprint_config);
     let alert_context = (staging || registry.alerts.is_open()).then(|| {
-        super::super::alerts_runtime::context(
+        quantick_shell_runtime::alerts_host::context(
             focused_tab,
             focused_pane,
             tabs.active_id(),
             display_offset_minutes,
         )
     });
+    super::super::strategy_describe_wiring::prepare(registry, tabs);
     let asks = registry.draw_all(
         ctx,
         &SurfaceEnv {
@@ -128,7 +132,6 @@ pub(super) fn draw_surfaces(
             alert_context: alert_context.as_ref(),
             #[cfg(any(feature = "scenario-harness", test))]
             picker_pane_id: focused_pane.id,
-            picker_scripts: indicators.script_library.entries(),
             now,
             indicator_preview_area: indicator_preview_area(
                 tabs,
@@ -147,7 +150,7 @@ pub(super) fn draw_surfaces(
     settings::complete(settings, pinned, tabs.active_id(), editor_pane);
     let mut late = LateEffects::fold(asks.model_effects);
     settings::persist(settings, std::mem::take(&mut late.persistence));
-    super::super::strategy_describe_wiring::frame(registry, tabs, late.strategy_describe.take());
+    super::super::strategy_describe_wiring::frame(registry, tabs);
     super::super::script_editor_wiring::frame(
         registry,
         indicators,
@@ -156,25 +159,7 @@ pub(super) fn draw_surfaces(
         std::mem::take(&mut late.script_editor_actions),
         now,
     );
-    if let Some(request) = late.bar_switch.take() {
-        apply_bar_switch(tabs, &mut registry.toast, request);
-    }
     late
-}
-
-/// Apply the quick bar switch's choice to the pane it opened over, through
-/// the path `layout.pane.set_bar_spec` takes. A rule this feed cannot build
-/// (volume bars on a venue without volume) is refused in the toast.
-fn apply_bar_switch(
-    tabs: &mut ArrangementHost,
-    toast: &mut crate::surfaces::ToastSurface,
-    request: crate::surfaces::BarSwitchRequest,
-) {
-    if let Some(tab) = tabs.by_id_mut(request.tab)
-        && let Err(error) = tab.set_pane_bar_spec(request.side.index(), request.config)
-    {
-        crate::surfaces::toast::note(toast, format!("Bars not changed: {error}"), Instant::now());
-    }
 }
 
 /// The chart rectangle a settings dialog is previewing an unapplied draft on,
@@ -196,6 +181,3 @@ fn indicator_preview_area(tabs: &ArrangementHost, settings: &SettingsState) -> O
         .and_then(|pane| pane.frame.chart_area)
         .map(EguiRect::egui)
 }
-
-#[cfg(test)]
-mod bar_switch_tests;

@@ -434,7 +434,7 @@ fn the_print_budget_ends_a_run_partial_and_clips_the_last_request() {
 fn copies_leaving(per_copy: usize) -> TapeFacts {
     TapeFacts {
         copies: MAX_HELD_PRINTS / per_copy,
-        outages: Vec::new(),
+        ..TapeFacts::default()
     }
 }
 

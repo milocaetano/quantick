@@ -19,7 +19,7 @@ fn on_bars(flow: &str, time: &str) -> WorkspaceRecipe {
          flow_bars = \"{flow}\"\ncontext_bars = [\"{time}\"]\n"
     ))
     .unwrap();
-    capture_recipe(&tab, &LayoutBook::starter(Vec::new()), &[], None)
+    capture_recipe(&tab, &LayoutBook::starter(Vec::new()), &[])
 }
 
 /// Tab 1 on `Scalp`, saved on Tick 500 and 1m, autosave off.
@@ -37,7 +37,7 @@ fn edited(saved: &WorkspaceRecipe) -> WorkspaceRecipe {
     let mut edit = on_bars("tick:2000", "time:120000");
     edit.panes[0].indicators = vec![ema()];
     edit.split_fraction = Some(0.7);
-    edit.footprint_style = Some("candle".to_owned());
+    edit.set_setting(0, "footprint_style", None, "candle".into());
     assert_ne!(&edit, saved);
     edit
 }

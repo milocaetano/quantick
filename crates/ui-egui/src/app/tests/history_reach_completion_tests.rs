@@ -1,5 +1,5 @@
 use super::*;
-use quantick_feed::history_reach::HistoryReach;
+use quantick_sources::history_reach::HistoryReach;
 
 const SESSION_PRINTS: u64 = 1_000_000;
 const SESSION_START_MS: i64 = 1_790_000_000_000;
@@ -123,7 +123,7 @@ fn metatrader_runs_ask_in_bounded_campaign_pages() {
     assert!(matches!(
         commands.try_recv(),
         Ok(FeedCommand::LoadOlder {
-            count: quantick_feed::history_reach::CAMPAIGN_PAGE_PRINTS
+            count: quantick_sources::history_reach::CAMPAIGN_PAGE_PRINTS
         })
     ));
 }

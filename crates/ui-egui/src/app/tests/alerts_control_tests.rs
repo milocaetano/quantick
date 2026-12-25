@@ -1,8 +1,11 @@
 //! Actual loopback admission, persistence and retry/readback proofs.
 use super::*;
-use quantick_control::error::codes;
-use quantick_control_handlers::wire::alerts as schema;
+use quantick_control::{
+    envelope::{ActorKind, ResponseOutcome},
+    error::codes,
+};
 use quantick_control_local::client::{LocalClient, discover_in};
+use quantick_control_wire::alerts as schema;
 use serde_json::{Value, json};
 
 fn connect_alerts(directory: &std::path::Path, cockpit: bool) -> LocalClient {
@@ -82,7 +85,7 @@ fn alert_socket_reads_report_storage_failure_and_recovery() {
 }
 
 fn draft(app: &QuantickApp) -> Value {
-    let context = super::super::alerts_runtime::context(
+    let context = quantick_shell_runtime::alerts_host::context(
         app.active_tab(),
         &app.active_tab().flow_pane,
         app.runtime.tabs.active_id(),
@@ -170,10 +173,7 @@ fn alert_socket_crud_retry_and_readback() {
         schema::CREATE,
         json!({"spec":spec}),
     );
-    assert!(matches!(
-        no_key.outcome,
-        quantick_control::wire::ResponseOutcome::Failure { .. }
-    ));
+    assert!(matches!(no_key.outcome, ResponseOutcome::Failure { .. }));
     let valid = remote_call(
         &mut app,
         &ctx,
@@ -253,7 +253,7 @@ fn alert_socket_crud_retry_and_readback() {
     app.runtime
         .alerts
         .core
-        .reload(crate::metrics::wall_clock_ms())
+        .reload(quantick_shell_runtime::metrics::wall_clock_ms())
         .unwrap();
     let read = remote_call(
         &mut app,
@@ -425,12 +425,14 @@ fn alert_socket_target_binding_and_reopen() {
         "drawing-create",
     );
     // Reopen both owners from their committed documents, never copying live drawings.
-    app.layout_adapter()
-        .reload_layouts(&["layouts", "market_settings"]);
+    app.layout_adapter().reload_layouts(
+        &["layouts", "market_settings"],
+        &crate::app::layout_wiring::legacy_indicator_state(),
+    );
     app.runtime
         .alerts
         .core
-        .reload(crate::metrics::wall_clock_ms())
+        .reload(quantick_shell_runtime::metrics::wall_clock_ms())
         .unwrap();
     run_frame(&mut app, &ctx);
     let matches = app
@@ -498,22 +500,20 @@ fn alerts_right_rail_entry() {
     }
 }
 
-/// The editor's hand call goes through the capability an agent's call takes
-/// and leaves the same `alerts.changed` record, signed by the trader's hand.
+/// The editor's alert command leaves the same `alerts.changed` record an
+/// agent's call does, signed by the trader's hand.
 #[test]
-fn a_hand_call_is_journaled_like_the_agents() {
+fn an_alert_command_by_hand_is_journaled_like_the_agents() {
     let (mut app, _commands) = app_with_history(20);
     let input = json!({"spec":draft(&app)});
-    let agent = app.run_agent_action(schema::CREATE, input.clone()).unwrap();
-    let call = quantick_ui_model::HandCall {
-        capability: schema::CREATE,
-        version: 1,
-        input,
-        reply: quantick_ui_model::CallReply::AlertEditor,
-    };
-    let calls = vec![call];
+    let agent = app.run_agent_action(schema::CREATE, input).unwrap();
+    let mut spec = app.runtime.alerts.core.book.views().unwrap()[0]
+        .spec
+        .clone();
+    spec.id = quantick_alerts::AlertId(0);
+    let create = quantick_alerts::AlertCommand::Create(spec);
     app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
-        calls,
+        alert_invokes: vec![quantick_control_handlers::alerts::invoke(create)],
         ..Default::default()
     });
     let journal = app.control.control_access.as_ref().unwrap().journal();
@@ -526,19 +526,16 @@ fn a_hand_call_is_journaled_like_the_agents() {
     assert_eq!(by_hand.payload["operation"], by_agent.payload["operation"]);
     let kind =
         |event: &quantick_control_host::journal::SemanticEvent| event.actor.as_ref().unwrap().kind;
-    assert_eq!(kind(by_hand), quantick_control::wire::ActorKind::HumanUi);
+    assert_eq!(kind(by_hand), ActorKind::HumanUi);
     assert_ne!(kind(by_agent), kind(by_hand));
     assert_eq!(app.runtime.alerts.core.book.views().unwrap().len(), 2);
     assert_eq!(app.surfaces.alerts.model_state.error(), None);
-    let call = quantick_ui_model::HandCall {
-        capability: schema::DELETE,
-        version: 1,
-        input: json!({"id":999,"expected_revision":0}),
-        reply: quantick_ui_model::CallReply::AlertEditor,
+    let delete = quantick_alerts::AlertCommand::Delete {
+        id: quantick_alerts::AlertId(999),
+        expected_revision: 0,
     };
-    let calls = vec![call];
     app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
-        calls,
+        alert_invokes: vec![quantick_control_handlers::alerts::invoke(delete)],
         ..Default::default()
     });
     let refused = app.surfaces.alerts.model_state.error();

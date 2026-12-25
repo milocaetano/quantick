@@ -9,8 +9,11 @@ use std::collections::{BTreeMap, VecDeque};
 
 use rust_decimal::Decimal;
 
-use crate::grouping::{EffectiveGrouping, GroupingWindow, VisualLiquidityRun, bucket_for_price};
-use crate::history::{LiquidityHistory, LiquidityRun, RestingSide};
+use crate::LiquidityHistory;
+use crate::grouping::{
+    EffectiveGrouping, GroupingWindow, Sizes, VisualLiquidityRun, bucket_for_price,
+};
+use crate::history::{LiquidityRun, RestingSide};
 
 #[cfg(test)]
 #[path = "lane_fold_tests.rs"]
@@ -46,6 +49,10 @@ struct Interval {
     start_ms: i64,
     end_ms: i64,
     quantity: Decimal,
+    /// [`VisualLiquidityRun::peak`].
+    peak: Decimal,
+    /// [`Row::dated_ms`] over it.
+    dated_ms: i64,
 }
 
 /// A row: its open interval, its closed ones, and their bins.
@@ -53,30 +60,79 @@ struct Interval {
 struct Row {
     /// Depth since `since_ms`; zero while the row holds none.
     quantity: Decimal,
+    /// Its largest base level since `since_ms`.
+    peak: Decimal,
+    /// Each base level's depth now and when its run began, and those as a
+    /// multiset; kept only when a row groups more than one level.
+    levels: BTreeMap<Decimal, (Decimal, i64)>,
+    sizes: Sizes,
     since_ms: i64,
+    /// When the depth since `since_ms` truly began
+    /// ([`VisualLiquidityRun::since_ms`]): `since_ms`, or earlier where the
+    /// fold's floor clipped the runs that set it; a row of several levels,
+    /// when its largest level's run began. What its colour is dated by, so
+    /// a fold rebuilt from a later floor cannot recolour it.
+    dated_ms: i64,
     /// The first nonzero observation: the row's means never start earlier.
     first_ms: Option<i64>,
     /// Where the newest closed interval with depth ends.
     last_end_ms: Option<i64>,
     closed: VecDeque<Interval>,
-    /// The closed intervals' quantity × milliseconds, per bin start.
-    bins: BTreeMap<i64, Decimal>,
+    /// The closed intervals' quantity × milliseconds and peak ×
+    /// milliseconds, per bin start.
+    bins: BTreeMap<i64, (Decimal, Decimal)>,
 }
 
 impl Row {
-    fn change(&mut self, at_ms: i64, delta: Decimal, width_ms: i64) {
+    /// Move one base level's depth by `delta`; a run beginning there
+    /// (`delta` positive) began at `began_ms`.
+    fn level(&mut self, base: Decimal, delta: Decimal, began_ms: i64) {
+        let (depth, began) = self.levels.entry(base).or_default();
+        if *depth > Decimal::ZERO {
+            self.sizes.remove(*depth, *began);
+        }
+        *depth += delta;
+        if delta > Decimal::ZERO {
+            *began = began_ms;
+        }
+        // A level may dip below zero between two changes at one instant.
+        if *depth > Decimal::ZERO {
+            self.sizes.add(*depth, *began);
+        } else if depth.is_zero() {
+            self.levels.remove(&base);
+        }
+    }
+
+    /// Move the row's depth by `delta`; its peak is its tracked levels'
+    /// largest (`levels`), else its depth.
+    /// `dated_ms` is when the change truly happened ([`Self::dated_ms`]).
+    fn change(
+        &mut self,
+        (at_ms, dated_ms): (i64, i64),
+        delta: Decimal,
+        width_ms: i64,
+        levels: bool,
+    ) {
         if self.quantity > Decimal::ZERO && at_ms > self.since_ms {
             let interval = Interval {
                 start_ms: self.since_ms,
                 end_ms: at_ms,
                 quantity: self.quantity,
+                peak: self.peak,
+                dated_ms: self.dated_ms,
             };
             fold_into(&mut self.bins, interval, width_ms);
             self.closed.push_back(interval);
             self.last_end_ms = Some(at_ms);
         }
         self.quantity += delta;
+        self.peak = if levels {
+            self.sizes.peak()
+        } else {
+            self.quantity
+        };
         self.since_ms = at_ms;
+        self.dated_ms = dated_ms;
         if self.quantity > Decimal::ZERO {
             self.first_ms.get_or_insert(at_ms);
         }
@@ -97,13 +153,15 @@ const fn bin_start(time_ms: i64, width_ms: i64) -> i64 {
     time_ms.div_euclid(width_ms) * width_ms
 }
 
-fn fold_into(bins: &mut BTreeMap<i64, Decimal>, interval: Interval, width_ms: i64) {
+fn fold_into(bins: &mut BTreeMap<i64, (Decimal, Decimal)>, interval: Interval, width_ms: i64) {
     let mut from_ms = interval.start_ms;
     while from_ms < interval.end_ms {
         let bin = bin_start(from_ms, width_ms);
         let until_ms = interval.end_ms.min(bin.saturating_add(width_ms));
-        *bins.entry(bin).or_insert(Decimal::ZERO) +=
-            interval.quantity * Decimal::from(until_ms - from_ms);
+        let weighted = bins.entry(bin).or_default();
+        let span = Decimal::from(until_ms - from_ms);
+        weighted.0 += interval.quantity * span;
+        weighted.1 += interval.peak * span;
         from_ms = until_ms;
     }
 }
@@ -111,13 +169,20 @@ fn fold_into(bins: &mut BTreeMap<i64, Decimal>, interval: Interval, width_ms: i6
 /// A change of one row's depth at one instant.
 struct Event {
     at_ms: i64,
+    /// When it truly happened: `at_ms`, or a run's start the fold's floor
+    /// clipped to `at_ms`.
+    began_ms: i64,
     row: RowKey,
+    /// The capture bucket that changed.
+    base: Decimal,
     delta: Decimal,
 }
 
 /// What a fold was built for: a change of any of it refolds the lane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FoldKey {
+    /// The history's epoch: a fold never continues across a reset.
+    history: u64,
     capture: Decimal,
     grouping: EffectiveGrouping,
     width_ms: i64,
@@ -174,13 +239,17 @@ impl Fold {
             let row = fold.row_of(run);
             events.push(Event {
                 at_ms: run.start_ms.max(floor_ms),
+                began_ms: run.start_ms,
                 row,
+                base: run.price_bucket,
                 delta: run.quantity,
             });
             match run.end_ms {
                 Some(end_ms) => events.push(Event {
                     at_ms: end_ms,
+                    began_ms: end_ms,
                     row,
+                    base: run.price_bucket,
                     delta: -run.quantity,
                 }),
                 None => {
@@ -211,14 +280,18 @@ impl Fold {
                 }
                 _ if run.start_ms >= self.frontier_ms => events.push(Event {
                     at_ms: run.start_ms.max(self.from_ms),
+                    began_ms: run.start_ms,
                     row,
+                    base: run.price_bucket,
                     delta: run.quantity,
                 }),
                 _ => return false,
             }
             events.push(Event {
                 at_ms: end_ms,
+                began_ms: end_ms,
                 row,
+                base: run.price_bucket,
                 delta: -run.quantity,
             });
         }
@@ -229,7 +302,9 @@ impl Fold {
                 Some(held) if held == (run.start_ms, run.quantity) => {}
                 None if run.start_ms >= self.frontier_ms => events.push(Event {
                     at_ms: run.start_ms.max(self.from_ms),
+                    began_ms: run.start_ms,
                     row: self.row_of(run),
+                    base: run.price_bucket,
                     delta: run.quantity,
                 }),
                 _ => return false,
@@ -251,20 +326,34 @@ impl Fold {
     /// instant: a change undone at the same instant splits nothing.
     fn apply(&mut self, mut events: Vec<Event>) {
         events.sort_by_key(|event| (event.at_ms, event.row));
+        let levels = self.key.grouping.multiple > 1;
         let mut events = events.into_iter().peekable();
         while let Some(event) = events.next() {
+            let row = self.rows.entry(event.row).or_default();
+            let peak = row.peak;
             let mut delta = event.delta;
+            // A run clipped at the floor stands as it began; one that truly
+            // changes the row then dates the change then.
+            let mut dated_ms = event.began_ms;
+            if levels {
+                row.level(event.base, event.delta, event.began_ms);
+            }
             while let Some(next) =
                 events.next_if(|next| next.at_ms == event.at_ms && next.row == event.row)
             {
                 delta += next.delta;
+                dated_ms = dated_ms.max(next.began_ms);
+                if levels {
+                    row.level(next.base, next.delta, next.began_ms);
+                }
             }
-            if !delta.is_zero() {
-                self.rows.entry(event.row).or_default().change(
-                    event.at_ms,
-                    delta,
-                    self.key.width_ms,
-                );
+            if let Some(began_ms) = row.sizes.peak_began_ms().filter(|_| levels) {
+                dated_ms = began_ms;
+            }
+            // Levels trading sizes date the row anew, as a sweep does.
+            let redated = levels && row.quantity > Decimal::ZERO && dated_ms != row.dated_ms;
+            if !delta.is_zero() || (levels && row.sizes.peak() != peak) || redated {
+                row.change((event.at_ms, dated_ms), delta, self.key.width_ms, levels);
             }
         }
     }
@@ -314,7 +403,10 @@ impl Fold {
         if until_ms <= from_ms {
             return lead;
         }
-        let mut push = |key: &RowKey, quantity: Decimal, low: i64, high: i64, averaged: bool| {
+        let mut push = |key: &RowKey,
+                        (quantity, peak),
+                        (low, high, since_ms): (i64, i64, i64),
+                        averaged: bool| {
             let (low, high) = (low.max(from_ms), high.min(until_ms).min(observed_end_ms));
             if high > low {
                 lead.push(DepthRun {
@@ -323,8 +415,10 @@ impl Fold {
                         side: key.1,
                         price_bucket: key.2,
                         quantity,
+                        peak,
                         start_ms: low,
                         end_ms: high,
+                        since_ms,
                     },
                     time_averaged: averaged,
                 });
@@ -332,15 +426,19 @@ impl Fold {
         };
         for (key, row) in self.rows.iter().filter(|(key, _)| visible(key)) {
             if row.quantity > Decimal::ZERO {
-                push(key, row.quantity, row.since_ms, until_ms, false);
+                push(
+                    key,
+                    (row.quantity, row.peak),
+                    (row.since_ms, until_ms, row.dated_ms),
+                    false,
+                );
             }
             if width_ms.is_none() {
                 for interval in &row.closed {
                     push(
                         key,
-                        interval.quantity,
-                        interval.start_ms,
-                        interval.end_ms,
+                        (interval.quantity, interval.peak),
+                        (interval.start_ms, interval.end_ms, interval.dated_ms),
                         false,
                     );
                 }
@@ -360,13 +458,18 @@ impl Fold {
             if bins.is_empty() {
                 continue;
             }
-            for (&bin, &weighted) in row.bins.range(bins) {
+            for (&bin, &(weighted, peaks)) in row.bins.range(bins) {
                 // The bin's mean over all of it, as the window reads the same
                 // bin where it crosses the opening; only the drawing is cut.
                 let (mean_low, mean_high) = (bin.max(low), bin.saturating_add(width_ms).min(high));
                 if mean_high > mean_low {
-                    let mean = weighted / Decimal::from(mean_high - mean_low);
-                    push(&key, mean, mean_low, mean_high, true);
+                    let span = Decimal::from(mean_high - mean_low);
+                    push(
+                        &key,
+                        (weighted / span, peaks / span),
+                        (mean_low, mean_high, mean_low),
+                        true,
+                    );
                 }
             }
         }
@@ -429,12 +532,23 @@ pub struct LaneFold {
     /// The current book's rows, kept apart from the fold: a lane that only
     /// previews the book reads them too.
     pub(super) current: super::CurrentRows,
+    /// The book's sealed chunks: the exact lane's, and a held tape's on any.
+    pub(crate) tiles: super::chunk_tiles::ChunkTiles,
+    /// What the last lane's book was merged in
+    /// ([`HeatmapProjection::heat_column_ms`](crate::projection::HeatmapProjection::heat_column_ms)).
+    pub(crate) column_ms: Option<i64>,
 }
 
 impl LaneFold {
     /// Forget the fold: the lane is not averaged. The current rows stay.
     pub(crate) fn clear(&mut self) {
         self.fold = None;
+    }
+
+    /// How many chunk tiles the exact lane keeps, and their approximate bytes.
+    #[cfg(test)]
+    pub(crate) fn tiles_held(&self) -> (usize, usize) {
+        self.tiles.held()
     }
 
     /// How many times the current rows were read from the book.
@@ -451,6 +565,7 @@ impl LaneFold {
         start_ms: i64,
     ) -> &mut Fold {
         let key = FoldKey {
+            history: history.epoch(),
             capture: history.config().price_grouping,
             grouping,
             width_ms,
@@ -506,13 +621,19 @@ impl LaneFold {
         let visible = |row: &RowKey| {
             row.2 < window.price_high && row.2 + grouping.bucket_width > window.price_low
         };
-        let run = |row: &RowKey, quantity: Decimal, from_ms: i64, to_ms: i64| VisualLiquidityRun {
-            generation: row.0,
-            side: row.1,
-            price_bucket: row.2,
-            quantity,
-            start_ms: from_ms,
-            end_ms: to_ms,
+        // A run the window's start clips keeps the date it began with
+        // (`since_ms`), so the sliding window cannot recolour it.
+        let run = |row: &RowKey, (quantity, peak), (from_ms, to_ms, since_ms): (i64, i64, i64)| {
+            VisualLiquidityRun {
+                generation: row.0,
+                side: row.1,
+                price_bucket: row.2,
+                quantity,
+                peak,
+                start_ms: from_ms,
+                end_ms: to_ms,
+                since_ms,
+            }
         };
         let width_ms = self
             .fold
@@ -529,7 +650,11 @@ impl LaneFold {
             let from_ms = row.since_ms.max(start_ms);
             if row.quantity > Decimal::ZERO && render_end_ms > from_ms {
                 current.push(DepthRun {
-                    run: run(key, row.quantity, from_ms, render_end_ms),
+                    run: run(
+                        key,
+                        (row.quantity, row.peak),
+                        (from_ms, render_end_ms, row.dated_ms),
+                    ),
                     time_averaged: false,
                 });
             }
@@ -544,9 +669,12 @@ impl LaneFold {
                     current.push(DepthRun {
                         run: run(
                             key,
-                            interval.quantity,
-                            interval.start_ms.max(start_ms),
-                            interval.end_ms,
+                            (interval.quantity, interval.peak),
+                            (
+                                interval.start_ms.max(start_ms),
+                                interval.end_ms,
+                                interval.dated_ms,
+                            ),
                         ),
                         time_averaged: false,
                     });
@@ -581,15 +709,17 @@ impl LaneFold {
             let Some(row) = fold.rows.get(&key) else {
                 continue;
             };
-            for (&bin, &weighted) in row.bins.range(bin_start(low.max(start_ms), width_ms)..high) {
+            for (&bin, &(weighted, peaks)) in
+                row.bins.range(bin_start(low.max(start_ms), width_ms)..high)
+            {
                 let (from_ms, to_ms) = (bin.max(low), bin.saturating_add(width_ms).min(high));
                 if to_ms > from_ms && to_ms > start_ms {
+                    let span = Decimal::from(to_ms - from_ms);
                     current.push(DepthRun {
                         run: run(
                             &key,
-                            weighted / Decimal::from(to_ms - from_ms),
-                            from_ms.max(start_ms),
-                            to_ms,
+                            (weighted / span, peaks / span),
+                            (from_ms.max(start_ms), to_ms, from_ms),
                         ),
                         time_averaged: true,
                     });

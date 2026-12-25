@@ -1,12 +1,9 @@
 # Reading the running app through the control plane
 
-Detail for `ui-harness` *Ask the app, then look*.
-Read it when you drive `quantick-mcp` by hand.
-
 ## The fixture
 
 Launch with local access and the scopes the read needs.
-The scope IDs are the `QUANTICK_CONTROL_ACCESS` / `QUANTICK_CONTROL_SCOPES` / `QUANTICK_CONTROL_EVIDENCE` rows of `hook-registry.md`:
+The scope IDs are the `QUANTICK_CONTROL_ACCESS` / `QUANTICK_CONTROL_SCOPES` / `QUANTICK_CONTROL_EVIDENCE` rows of `docs/ui-harness/hook-prose.md`:
 
 ```powershell
 $env:QUANTICK_CONTROL_ACCESS = "1"

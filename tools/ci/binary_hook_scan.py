@@ -32,9 +32,7 @@ PROSE_ONLY = frozenset({"QUANTICK_LOAD_OLDER"})
 
 DEFAULT_BINARY = pathlib.Path("target/debug/quantick-app")
 DEFAULT_LAUNCH = pathlib.Path("crates/ui-egui/src/launch.rs")
-DEFAULT_REGISTRY = pathlib.Path(
-    ".claude/skills/ui-harness/references/hook-registry.md"
-)
+DEFAULT_REGISTRY = pathlib.Path("docs/ui-harness/hook-prose.md")
 
 
 def boundary_names(binary):

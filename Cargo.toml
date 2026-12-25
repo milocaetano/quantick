@@ -20,11 +20,12 @@ members = [
     "crates/indicators",
     "crates/orderbook",
     "crates/orderflow",
-    "crates/pine",
+    "crates/orderflow-core",
     "crates/replay",
     "crates/sim",
     "crates/session",
     "crates/platform",
+    "crates/plugin-protocol",
     "crates/sources",
     "crates/stores",
     "crates/paper",
@@ -32,6 +33,8 @@ members = [
     "crates/workspace",
     "crates/trading",
     "crates/strategy",
+    "crates/script-js",
+    "crates/script-lint",
     "crates/feed",
     "crates/gateway",
     "crates/feed-binance",
@@ -42,6 +45,7 @@ members = [
     "crates/backtest",
     "crates/guards",
     "crates/test-support",
+    "crates/shell-runtime",
     "crates/ui-egui",
 ]
 exclude = ["fuzz"]
@@ -49,7 +53,7 @@ exclude = ["fuzz"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "AGPL-3.0-only"
 # None of these crates is published to crates.io — quantick is an
 # application, not a set of libraries — and saying so is what lets
 # `deny.toml` keep `wildcards = "deny"` with teeth. cargo-deny reads a
@@ -80,7 +84,7 @@ publish = false
 # the *most* features, and no crate manifest states the key at all.
 #
 # The `quantick-*` path dependencies are deliberately absent: they are not
-# third-party, and `crates/pine/tests/workspace_deps.rs` enforces the one-way
+# third-party, and `crates/guards/src/graph.rs` enforces the one-way
 # dependency direction by reading the `path = "../…"` lines out of the crate
 # manifests. Hoisting them here would blind that guard.
 [workspace.dependencies]
@@ -110,11 +114,23 @@ getrandom = "0.3"
 jsonschema = { version = "=0.49.9", default-features = false }
 libc = "0.2"
 libm = "0.2"
+# The JavaScript parser and name resolver behind `script-lint`. Pinned to one
+# exact 0.x release: they ship weekly and may break between any two.
+oxc_allocator = "=0.164.0"
+oxc_ast = "=0.164.0"
+oxc_ast_visit = "=0.164.0"
+oxc_diagnostics = "=0.164.0"
+oxc_parser = "=0.164.0"
+oxc_semantic = "=0.164.0"
+oxc_span = "=0.164.0"
 png = "0.18"
 # Property tests only. Without default features it drops the fork and
 # timeout runners and their process-spawning dependencies.
 proptest = { version = "1", default-features = false, features = ["std"] }
 raw-window-handle = "0.6"
+# Safe Unix calls (effective uid, process probe, clock ticks). Already in the
+# lock through the Linux window stack; only the features named here are added.
+rustix = { version = "1.1", default-features = false, features = ["std", "param", "process"] }
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",
 ] }
@@ -128,13 +144,16 @@ rodio = { version = "0.22", default-features = false, features = [
 ] }
 rust_decimal = "1"
 # Exact pin, and it earns the pin: this crate *generates* the wire contracts
-# committed under `schemas/control`, which `crates/ui-egui/src/app/tests/
-# control_plane_tests.rs` compares byte for byte. A patch release that changed
+# committed under `schemas/control`, which `quantick-control`'s and
+# `quantick-control-handlers`' snapshot tests compare against. A patch release that changed
 # one line of emitted JSON would fail that test on a branch that never touched
 # the control plane — precisely the failure this whole file exists to prevent.
-schemars = { version = "=1.2.2", features = ["derive"] }
+schemars = { version = "=1.2.2", features = ["derive", "rust_decimal1"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# QuickJS-NG, the JavaScript engine `script-js` runs scripts on. A C library:
+# never linked by a crate on the wasm32 list.
+rquickjs = "0.15"
 sha2 = "0.10"
 smallvec = "1"
 subtle = "2.6"
@@ -209,12 +228,19 @@ zeroize = "1.8"
 # such entries today.
 [workspace.lints.rust]
 warnings = "deny"
-# `unsafe` is forbidden across the workspace; only OS/FFI sites and test-only
-# `GlobalAlloc` budget counters carry a narrow, justified `#[allow(unsafe_code)]`.
+# `unsafe` is denied across the workspace, not forbidden: a file opts out with a
+# narrow `#[allow(unsafe_code)]` and a comment saying why. Today those are the OS
+# bindings in `platform`, the process and ownership probes in `control-local`'s
+# discovery, `engine`'s `work_meter`, `script-js`'s allocator, and test-only
+# `GlobalAlloc` budget counters.
 unsafe_code = "deny"
 
 # Additional zero-warning clippy lints (`warnings = "deny"` promotes each to an error).
 [workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"

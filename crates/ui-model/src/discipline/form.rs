@@ -12,6 +12,9 @@ use quantick_paper::trading_lock::{
 };
 use std::collections::BTreeMap;
 
+const DAY_NEGATIVE: &str = "cutoff.when_day_negative";
+const LAST_LOST: &str = "cutoff.when_last_trade_lost";
+
 /// A piece of a rule's sentence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -20,6 +23,8 @@ pub enum Part {
     Number(&'static str),
     /// The loss basis picker.
     Basis,
+    /// A condition's switch keyed so in [`RulesForm::flag_mut`], and its words.
+    Flag(&'static str, &'static str),
 }
 
 /// One rule as the window lays it out: its switch, its sentence and a hint.
@@ -35,6 +40,9 @@ pub struct RuleRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RulesForm {
     draft: LockRules,
+    /// Lock now was pressed: the window runs `trade.lock.lock_now` as the
+    /// trader's hand, then clears it.
+    pub lock_now: bool,
     /// Each of [`RULE_FIELDS`]' numbers as typed, by key.
     texts: BTreeMap<&'static str, String>,
     /// Why the last save was refused, until the next edit.
@@ -64,12 +72,18 @@ impl RulesForm {
                 .collect(),
             draft: wanted.clone(),
             error: None,
+            lock_now: false,
         }
     }
 
-    /// Replace the rules with `preset`'s, keeping the mode.
+    /// Replace the rules with `preset`'s, keeping the mode and the assets' own.
     pub fn apply(&mut self, preset: Preset) {
-        *self = Self::new(&preset.rules(self.draft.mode));
+        // The assets' own rule sets are not the preset's to change.
+        let assets = std::mem::take(&mut self.draft.assets);
+        *self = Self::new(&LockRules {
+            assets,
+            ..preset.rules(self.draft.mode)
+        });
     }
 
     /// The preset the draft is, `None` for a custom set (or a number that
@@ -81,8 +95,8 @@ impl RulesForm {
 
     /// The rules, in the window's order.
     #[must_use]
-    pub fn rows(&self) -> [RuleRow; 5] {
-        use Part::{Basis, Number, Words};
+    pub fn rows(&self) -> [RuleRow; 6] {
+        use Part::{Basis, Flag, Number, Words};
         let rules = &self.draft;
         [
             RuleRow {
@@ -149,6 +163,19 @@ impl RulesForm {
                 ],
                 hint: "Reversals wait too. Closing, reducing and cancelling never wait.",
             },
+            RuleRow {
+                rule: LockRule::Cutoff,
+                enabled: rules.is_on(LockRule::Cutoff),
+                parts: &[
+                    Words("From"),
+                    Number("cutoff.at"),
+                    Words("no entries while"),
+                    Flag(DAY_NEGATIVE, "the day is negative"),
+                    Flag(LAST_LOST, "or the last position lost"),
+                ],
+                hint: "Local time. Once it trips, entries stop until the next session, \
+                       whatever closes later; closing and reducing never wait.",
+            },
         ]
     }
 
@@ -163,6 +190,16 @@ impl RulesForm {
     /// reads.
     pub fn text_mut(&mut self, key: &'static str) -> &mut String {
         self.texts.entry(key).or_default()
+    }
+
+    /// The cutoff condition keyed `key` ([`Part::Flag`]); `None` for another.
+    pub fn flag_mut(&mut self, key: &str) -> Option<&mut bool> {
+        let cutoff = &mut self.draft.cutoff;
+        match key {
+            DAY_NEGATIVE => Some(&mut cutoff.when_day_negative),
+            LAST_LOST => Some(&mut cutoff.when_last_trade_lost),
+            _ => None,
+        }
     }
 
     #[must_use]

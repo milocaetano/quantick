@@ -19,7 +19,7 @@
 //! per consumer.
 //!
 //! Triggers are a port ([`Trigger`]): the shipped ruler is the force bar
-//! (the `force_bar.pine` band: body between `min_factor`× and `max_factor`×
+//! (the `force_bar.js` band: body between `min_factor`× and `max_factor`×
 //! the average body), and later rulers — the operational document's BEI is
 //! the expected next tenant — dock beside it without surgery on the state
 //! machine.
@@ -61,6 +61,10 @@
 //! the state machine. Both outputs are gated by one pair of functions over
 //! side, region and body geometry, so the alarm and the order can never
 //! come to disagree about the same bar.
+//!
+//! JavaScript alarms and strategies run behind [`script_runtime`], a port
+//! whose engine the shell injects, so this crate links none. The port lives
+//! in `quantick-indicators`, below `chart`, so JavaScript indicators share it.
 
 mod alarm;
 pub mod anchors;
@@ -72,11 +76,11 @@ mod placement_tests;
 pub mod presets;
 mod region;
 pub mod runner;
-#[cfg(test)]
-#[path = "lib_tests.rs"]
-mod scratch;
 pub mod script;
+pub use quantick_indicators::script_runtime;
 mod signal_action;
+#[cfg(test)]
+mod signal_action_tests;
 pub mod sound;
 mod trigger;
 
@@ -88,5 +92,5 @@ pub use armed::{
 pub use force::{BarVerdict, ForceBar, ForceParams, ForceWindow};
 pub use placement::{Anywhere, CrossDirection, FixedRange, LineCross, Placement, Reach};
 pub use region::{BodyCut, Region};
-pub use signal_action::{OrderQuantity, PriceBracket, SignalAction, SignalOrder};
+pub use signal_action::{OrderQuantity, OrderWordsError, PriceBracket, SignalAction, SignalOrder};
 pub use trigger::{ForceTrigger, Signal, Trigger, TriggerContext};

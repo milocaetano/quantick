@@ -15,26 +15,21 @@
 //! descriptor, and the answer is the whole reason the trader is offered a
 //! choice at all.
 
-use crate::call::parse;
-use crate::wire::recovery::{
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use quantick_control::{error::ControlError, registry::RegistryError};
+use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::recovery::{
     RECONNECT, RECONNECT_CAPABILITY_ID, RECOVERY_MODULE_ID, RELOAD, RELOAD_CAPABILITY_ID,
     RELOAD_EVENT_KIND, RecoveryInput, RecoveryResult,
 };
-use quantick_control::{
-    error::ControlError,
-    registry::RegistryError,
-    wire::{ActorContext, WireU64},
-};
-use quantick_control_host::journal::NewEvent;
 use quantick_sources::recovery::Recovery;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::market_tab::MarketTabHost;
-use crate::notify::NotifyAccess;
 use crate::tabs::{tab_closed, tab_index};
 use crate::workspace_book::Journal;
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 
 /// The capability a recovery control calls.
 ///
@@ -50,45 +45,50 @@ pub const fn capability_id(recovery: Recovery) -> &'static str {
     }
 }
 
-/// Dock both recovery capabilities. A reload that rebuilt a timeline
-/// journals through the access the notify handlers journal through.
+/// Dock both recovery capabilities.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: MarketTabHost + ?Sized,
-    A: NotifyAccess,
+    A: JournalAccess,
 {
-    registry.register(
-        spec_descriptor::<RecoveryInput, RecoveryResult>(&RECONNECT),
-        reconnect,
-    )?;
-    registry.register(
-        spec_descriptor::<RecoveryInput, RecoveryResult>(&RELOAD),
-        reload,
-    )?;
-    Ok(())
+    dock_call::<Reconnect, H, A>(registry)?;
+    dock_call::<Reload, H, A>(registry)
 }
 
-fn reconnect<H: MarketTabHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    encode(&recover(app, input, Recovery::Reconnect)?)
+/// `feed.reconnect`: restart the tab's feed and keep its timeline.
+pub struct Reconnect;
+impl<H: MarketTabHost + ?Sized> Call<H> for Reconnect {
+    type Input = RecoveryInput;
+    type Answer = RecoveryResult;
+    const SPEC: CallSpec = CallSpec::traced(RECONNECT);
+
+    fn run<A: JournalAccess>(
+        input: RecoveryInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<RecoveryResult, ControlError> {
+        recover(host, input, Recovery::Reconnect)
+    }
 }
 
-/// A reload that respawned threw the tab's timeline away, its paper position
-/// and armed strategies with it, so who did it goes on the record.
-fn reload<H: MarketTabHost + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let recovered = recover(app, input, Recovery::Reload)?;
-    let result = encode(&recovered)?;
-    journal_reload(Some((access, actor)), &recovered).for_each(drop);
-    Ok(result)
+/// `feed.reload`: rebuild the tab's timeline. A reload that respawned threw
+/// the tab's timeline away, its paper position and armed strategies with it,
+/// so who did it goes on the record.
+pub struct Reload;
+impl<H: MarketTabHost + ?Sized> Call<H> for Reload {
+    type Input = RecoveryInput;
+    type Answer = RecoveryResult;
+    const SPEC: CallSpec = CallSpec::traced(RELOAD);
+
+    fn run<A: JournalAccess>(
+        input: RecoveryInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<RecoveryResult, ControlError> {
+        let recovered = recover(host, input, Recovery::Reload)?;
+        journal_reload(Some((cx.access, cx.actor)), &recovered).for_each(drop);
+        Ok(recovered)
+    }
 }
 
 /// Journal one reload under the actor `journal` names (a window with no
@@ -96,7 +96,7 @@ fn reload<H: MarketTabHost + ?Sized, A: NotifyAccess>(
 /// nothing when it had nothing to respawn, since that changed nothing. The
 /// window's own Reload and the call leave the same record. Answers no toast,
 /// as the window's hand call expects notes.
-pub fn journal_reload<A: NotifyAccess>(
+pub fn journal_reload<A: JournalAccess>(
     journal: Journal<'_, A>,
     result: &RecoveryResult,
 ) -> std::iter::Empty<String> {
@@ -114,33 +114,14 @@ pub fn journal_reload<A: NotifyAccess>(
     std::iter::empty()
 }
 
-/// What a reload of tab `tab_id` showing `symbol` did: a respawn threw the
-/// timeline away, one with nothing to respawn kept it.
-#[must_use]
-pub fn reloaded(tab_id: u64, symbol: String, respawned: bool) -> RecoveryResult {
-    RecoveryResult {
-        tab_id: WireU64::new(tab_id),
-        symbol,
-        respawned,
-        timeline_kept: !respawned,
-    }
-}
-
-fn encode(result: &RecoveryResult) -> Result<Value, ControlError> {
-    serde_json::to_value(result).map_err(|error| {
-        ControlError::invalid_request(format!("the recovery result could not be encoded: {error}"))
-    })
-}
-
 /// The shared body. `recovery` picks which of the tab's two methods runs;
 /// nothing else differs, so the two capabilities can never drift apart in
 /// anything but the act they name.
 fn recover<H: MarketTabHost + ?Sized>(
     app: &mut H,
-    input: &Value,
+    input: RecoveryInput,
     recovery: Recovery,
 ) -> Result<RecoveryResult, ControlError> {
-    let input: RecoveryInput = parse(input)?;
     let index = tab_index(app, input.tab_id)?;
     let tab_id = app.tab_id_at(index);
     // Asked of the tab rather than inferred from one of its fields, and
@@ -150,7 +131,7 @@ fn recover<H: MarketTabHost + ?Sized>(
     // for.
     let lent = app.market_tab_mut(index).ok_or_else(tab_closed)?;
     let recovered = lent.tab.recover(lent.config, recovery);
-    let mut result = reloaded(tab_id, recovered.symbol, recovered.respawned);
+    let mut result = RecoveryResult::reloaded(tab_id, recovered.symbol, recovered.respawned);
     result.timeline_kept |= recovery == Recovery::Reconnect;
     Ok(result)
 }

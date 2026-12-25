@@ -5,7 +5,6 @@
 //! that tab after it drew: the one overlay over the panes with no bars, and the
 //! recovery popup the status word opens.
 
-use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use eframe::egui;
 use quantick_sources::recovery::Stall;
 
@@ -13,16 +12,21 @@ use crate::feed_notice;
 use crate::floating_panes::screen_rect;
 use crate::loading;
 use crate::shell::Tab;
+use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 
 /// Synchronize the existing canvas owners before painting or accepting input.
 pub(super) fn prepare(
     tabs: &mut crate::app::ArrangementHost,
     surfaces: &mut crate::surfaces::Surfaces,
-    config: &crate::config::AppConfig,
+    config: &quantick_stores::config::AppConfig,
     style: &crate::style::ChartStyle,
     background: Option<egui::Color32>,
-) -> (egui::Color32, crate::config::FeedCapabilities, bool) {
-    surfaces.drawing_chrome.sync_content_editing(tabs);
+) -> (
+    egui::Color32,
+    quantick_stores::config::FeedCapabilities,
+    bool,
+) {
+    surfaces.drawing_chrome.edit().sync_content_editing(tabs);
     surfaces.retain_slot_scopes(quantick_ui_model::Slot::PaneHeader, |scope| {
         tabs.iter()
             .any(|tab| tab.panes().any(|(pane, _)| pane.id == scope))
@@ -80,7 +84,7 @@ impl CanvasAnswers {
 
 /// What the overlay calls the source: one with no transport is not the feed the
 /// tab was opened on.
-fn source_name<'a>(tab: &'a Tab, config: &'a crate::config::AppConfig) -> &'a str {
+fn source_name<'a>(tab: &'a Tab, config: &'a quantick_stores::config::AppConfig) -> &'a str {
     if tab.capabilities(config).transport {
         tab.core.feed_display_name(config)
     } else {
@@ -95,7 +99,7 @@ fn source_name<'a>(tab: &'a Tab, config: &'a crate::config::AppConfig) -> &'a st
 pub(super) fn settle_overlay_control(
     ctx: &egui::Context,
     tab: &mut Tab,
-    config: &crate::config::AppConfig,
+    config: &quantick_stores::config::AppConfig,
     now: i64,
 ) {
     let fits = tab
@@ -119,7 +123,7 @@ pub(super) fn overlays(
     ui: &mut egui::Ui,
     area: egui::Rect,
     tab: &Tab,
-    config: &crate::config::AppConfig,
+    config: &quantick_stores::config::AppConfig,
     (stall, now): (Option<&Stall>, i64),
     answers: &mut CanvasAnswers,
 ) {

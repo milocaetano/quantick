@@ -3,7 +3,7 @@
 use crate::surfaces::replay_browser::BrowserPaint;
 use crate::theme;
 use eframe::egui;
-use quantick_feed::{ReplayControl, ReplayRequest};
+use quantick_feed::ReplayRequest;
 #[cfg(test)]
 use quantick_replay::format;
 #[cfg(test)]
@@ -16,7 +16,7 @@ pub struct MarketMenu<'a> {
 }
 pub enum ReplayAction {
     Open(Box<ReplayRequest>),
-    Control(ReplayControl),
+    Control(quantick_replay::clock::ReplayControl),
     Close,
 }
 /// A small speed button, e.g. `10×`.
@@ -105,7 +105,7 @@ pub(crate) fn seek_track(ui: &mut egui::Ui, progress: f32, scrub: &mut Option<f3
 pub(crate) use quantick_replay::deals::thousands;
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_REPLAY_GET_DATA"];
+quantick_feed::hooks::declare_hooks!["QUANTICK_REPLAY_GET_DATA"];
 
 #[cfg(test)]
 mod tests;

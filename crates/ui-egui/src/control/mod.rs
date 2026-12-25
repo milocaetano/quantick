@@ -5,74 +5,43 @@
 //! application-thread port; authentication, framing, and socket I/O stay in
 //! the local gateway workers.
 
-mod actions;
 mod addressed_pane;
-mod annotate;
 pub(crate) mod chart;
-mod contract;
-mod drawing_magnet;
-mod evidence;
-mod feed;
 mod gateway;
 mod health;
 mod interaction;
 pub(crate) mod inventory;
-// Moved to `quantick-control-host`; named here so `super::journal` resolves.
-use quantick_control_host::journal;
-mod flow_tabs;
 pub(crate) mod layout;
-mod notify;
 mod pane_bubbles;
-mod ports;
 mod tab_scopes;
 pub(crate) use interaction::drawing_band_name;
 #[cfg(test)]
 pub(crate) use interaction::flow_cell_snapshot;
-mod registry;
+pub(crate) mod registry;
 pub(crate) mod retry_matrix;
 mod scene;
 mod system;
-mod trace;
 mod types;
 mod workspace;
 
-pub(crate) use actions::{MARK_CAPABILITY_ID, MARK_CAPABILITY_VERSION};
-pub(crate) use drawing_magnet::{flip_rail_magnet, journal_own_magnet_flip};
 #[cfg(test)]
-pub(crate) use evidence::{RawScreenshot, ScreenshotPixels};
+pub(crate) use quantick_control::annotation::{PROFILE_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID};
 #[cfg(test)]
-pub(crate) use quantick_control::annotation::{
+pub(crate) use quantick_control_handlers::annotate::tools::{
     FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_ID,
-    PROFILE_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, TREND_LINE_CAPABILITY_ID,
+    TREND_LINE_CAPABILITY_ID,
 };
-pub(crate) use quantick_control_handlers::wire::indicator_guide::INDICATOR_GUIDE_CAPABILITY_ID;
 #[cfg(test)]
-pub(crate) use quantick_control_host::authority::{
-    DESCRIBE_CAPABILITY_ID, SNAPSHOT_CAPABILITY_ID, TRADER_PROFILE_ID,
-};
+pub(crate) use quantick_control_host::authority::SNAPSHOT_CAPABILITY_ID;
 #[cfg(test)]
 pub(crate) use scene::scene_snapshot;
 
-#[cfg(test)]
-pub(crate) use annotate::annotated_side;
-#[cfg(test)]
-pub(crate) use gateway::RecordedActor;
-#[cfg(test)]
-pub(crate) use gateway::ServedRequest;
-#[cfg(test)]
-pub(crate) use gateway::deliver_screenshot;
-pub(crate) use gateway::{ActionOrigin, ControlAccess, MARK_SHORTCUT};
-pub(crate) use notify::AgentPopup;
-pub(crate) use types::PaneSideDto;
+pub(crate) use gateway::{ControlAccess, repaint};
 
-/// Where the control trace sits beside a recording. Re-exported for the tests
-/// that check the file the session scope names is the file the gateway writes.
 #[cfg(test)]
-pub(crate) fn replay_trace_path_for(session_path: &std::path::Path) -> std::path::PathBuf {
-    trace::ReplayTraceFile::path_for(session_path)
-}
-
-use registry::{ProjectionRegistry, ProjectionRegistryError};
+use quantick_control_host::projection::ProjectionRegistryError;
+#[cfg(test)]
+use registry::ProjectionRegistry;
 
 /// Run the registered action `id` on `window`, as the gateway does once a
 /// call is admitted.
@@ -80,31 +49,49 @@ use registry::{ProjectionRegistry, ProjectionRegistryError};
 pub(crate) fn invoke_action(
     window: &mut crate::app::ControlWindow,
     access: &mut ControlAccess,
-    actor: &quantick_control::wire::ActorContext,
+    actor: &quantick_control::envelope::ActorContext,
     id: &str,
     input: serde_json::Value,
 ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-    let actions = actions::standard_actions(false).expect("built-in action registry must be valid");
-    let action = actions
-        .lookup(id, quantick_control_host::authority::CAPABILITY_VERSION)
-        .expect("the action is registered");
-    (action.handler)(window, access, actor, &input)
+    quantick_shell_runtime::control_hosting::docs::invoke_action(window, access, actor, id, input)
 }
 
 /// Every registered action as its id and version.
 #[cfg(test)]
 pub(crate) fn registered_action_versions() -> Vec<(String, u32)> {
-    actions::standard_actions(false)
-        .expect("built-in action registry must be valid")
-        .descriptors()
-        .map(|descriptor| (descriptor.id.as_str().to_owned(), descriptor.version))
-        .collect()
+    quantick_shell_runtime::control_hosting::docs::registered_action_versions::<
+        crate::app::ControlWindow,
+    >()
+    .expect("built-in action registry must be valid")
+}
+
+/// The control plane for a launch, or none when a built-in registry is
+/// invalid: the app then runs without it, and the log says why.
+pub(crate) fn launch_access(available: bool) -> Option<ControlAccess> {
+    standard_access(available)
+        .map_err(|error| {
+            tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "CONTROL_PLANE_UNAVAILABLE", %error, action = "run_without_control_plane", "a built-in control registry is invalid");
+        })
+        .ok()
+}
+
+/// The control plane over this window's registries; an error means a
+/// built-in registry is invalid.
+pub(crate) fn standard_access(
+    available: bool,
+) -> Result<ControlAccess, Box<dyn std::error::Error>> {
+    ControlAccess::standard::<registry::Lens>(available, system::BUILD)
+}
+
+/// The control plane a test drives, without the strategy provider.
+#[cfg(test)]
+pub(crate) fn new_access() -> ControlAccess {
+    standard_access(false).expect("built-in control registries are valid")
 }
 
 /// The standard snapshot modules over this window, read through its lens and
 /// stamped by the process clock.
+#[cfg(test)]
 pub(crate) fn standard_registry() -> Result<ProjectionRegistry, ProjectionRegistryError> {
-    quantick_control_handlers::standard::standard_projections::<_, registry::Lens>(
-        std::sync::Arc::new(registry::SystemClock),
-    )
+    quantick_shell_runtime::control_hosting::docs::standard_projections::<_, registry::Lens>()
 }

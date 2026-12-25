@@ -30,6 +30,7 @@ pub struct TabFit {
 }
 
 /// Fit the market tabs, `natural` points wide each and a gap after each,
+/// growing them toward their `roomy` widths into the room left ([`grow_to_fill`]),
 /// beside Home. A shown tab is never squeezed below its natural width: the
 /// longest run that fits whole from the first tab is shown, or, when `active`
 /// is past it, the longest that fits ending at `active`; the rest go to the
@@ -40,7 +41,7 @@ pub struct TabFit {
 /// and the label and the overflow come from one count, so they never show
 /// together.
 #[must_use]
-pub fn fit_tabs(natural: &[f32], strip: StripRoom, active: usize) -> TabFit {
+pub fn fit_tabs((natural, roomy): (&[f32], &[f32]), strip: StripRoom, active: usize) -> TabFit {
     let room = strip.room - strip.home.0;
     let span = |run: Range<usize>| natural[run].iter().map(|w| w + strip.gap).sum::<f32>();
     let fits = |run: Range<usize>| span(run) <= room;
@@ -57,10 +58,39 @@ pub fn fit_tabs(natural: &[f32], strip: StripRoom, active: usize) -> TabFit {
     let lone = visible.len() == 1 && !fits(visible.clone());
     let widest = (strip.room - strip.home.1 - strip.gap).max(strip.floor);
     let width = |natural: &f32| if lone { natural.min(widest) } else { *natural };
-    TabFit {
+    let mut fit = TabFit {
         widths: natural[visible.clone()].iter().map(width).collect(),
         home_labelled: whole == count,
         visible,
+    };
+    grow_to_fill(&mut fit, roomy, strip);
+    fit
+}
+
+/// Hand the room a fit leaves beside its tabs to the shown ones, evenly, each
+/// up to its `roomy` width (indexed like `natural`: the most it can use, its
+/// one-line face), so a squeezed tab gets room before the strip shows empty
+/// space. Nothing grows while tabs overflow: their room is the menu's.
+fn grow_to_fill(fit: &mut TabFit, roomy: &[f32], strip: StripRoom) {
+    if !fit.home_labelled {
+        return;
+    }
+    let taken: f32 = fit.widths.iter().map(|w| w + strip.gap).sum();
+    let mut slack = strip.room - strip.home.0 - taken;
+    let caps = &roomy[fit.visible.clone()];
+    while slack > 0.5 {
+        let short = (fit.widths.iter().zip(caps))
+            .filter(|(w, cap)| w < cap)
+            .count();
+        if short == 0 {
+            break;
+        }
+        let share = slack / short as f32;
+        for (width, cap) in fit.widths.iter_mut().zip(caps) {
+            let add = share.min(cap - *width).max(0.0);
+            *width += add;
+            slack -= add;
+        }
     }
 }
 

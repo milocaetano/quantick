@@ -14,21 +14,16 @@ fn a_recorded_symbol_is_in_the_catalog_on_the_next_load() {
     save(&path, &added).expect("the scratch file is writable");
 
     let reloaded = load(&path);
-    let mut config = crate::config::AppConfig {
-        default_feed: "binance".to_owned(),
-        default_symbol: "TESTUSDT".to_owned(),
-        feeds: vec![crate::config::FeedConfig::new(
+    let mut config = crate::config::AppConfig::with_feeds(
+        "binance",
+        "TESTUSDT",
+        vec![crate::config::FeedConfig::new(
             "binance",
             "Binance",
             crate::config::ProviderKind::Binance,
             &["TESTUSDT", "ETHUSDT"],
         )],
-        metatrader: Default::default(),
-        broker: Default::default(),
-        paper: Default::default(),
-        deals: Default::default(),
-        history: Default::default(),
-    };
+    );
     config.merge_added_symbols(&reloaded);
 
     assert!(

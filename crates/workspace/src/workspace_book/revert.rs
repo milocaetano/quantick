@@ -1,5 +1,6 @@
 //! Revert: put a tab back on its workspace as saved, and take that back.
 use super::{TabWorkspace, WorkspaceBook, WorkspaceRecipe, WorkspaceRefusal};
+use crate::invariant::Invariant;
 
 /// The edits a revert dropped, held for [`WorkspaceBook::undo_revert`] while
 /// the tab stays on `workspace` and `workspace` still reads `base`: a save
@@ -68,7 +69,7 @@ impl WorkspaceBook {
                 changed: false,
             });
         }
-        let held = self.reverted.remove(&tab).expect("held, checked above");
+        let held = self.reverted.remove(&tab).invariant("held, checked above");
         let changed = self.observe(tab, &held.copy)?;
         Ok(RevertOutcome { workspace, changed })
     }

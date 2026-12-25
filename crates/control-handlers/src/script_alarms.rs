@@ -1,20 +1,21 @@
 //! `alerts.script.history` and the `alerts.script.fired` journal event: the
-//! alarms indicator scripts raised, read from the alert runtime that keeps
+//! alarms armed scripts rang, read from the alert runtime that keeps
 //! them and journaled as the window delivers them.
-use crate::call::{answer, parse};
-use crate::ids::Invariant as _;
-use crate::wire::alerts::MODULE_ID;
-use crate::wire::script_alarms::{self as wire, FIRED_EVENT_KIND, History, Input, ScriptAlarm};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
-use quantick_control::wire::{ActorContext, WireU64};
-use quantick_control_host::authority::spec_descriptor;
+use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
+use quantick_control_wire::alerts::MODULE_ID;
+use quantick_control_wire::held::Invariant as _;
+use quantick_control_wire::script_alarms::{
+    self as wire, FIRED_EVENT_KIND, History, Input, ScriptAlarm,
+};
 use quantick_stores::script_alarms::{ScriptAlarmEntry, ScriptAlarmLog};
-use serde_json::Value;
 
 use crate::JournalAccess;
-use crate::alerts::AlertsHost;
+use crate::alerts::Alerts;
+use crate::lend::Lend;
 use crate::workspace_book::Journal;
 use quantick_control_host::actions::ActionRegistry;
 
@@ -22,22 +23,25 @@ use quantick_control_host::actions::ActionRegistry;
 /// The capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: AlertsHost + ?Sized,
+    H: Lend<Alerts> + ?Sized,
+    A: JournalAccess,
 {
-    registry.register(spec_descriptor::<Input, History>(&wire::HISTORY), request)
+    dock_call::<Input, H, A>(registry)
 }
 
-fn request<H: AlertsHost + ?Sized, A>(
-    host: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: wire::Input = parse(input)?;
-    answer(&history(
-        &host.alerts().alert_runtime().script_alarms,
-        &input,
-    ))
+/// `alerts.script.history`: the kept alarms, or only those after a sequence.
+impl<H: Lend<Alerts> + ?Sized> Call<H> for Input {
+    type Input = Self;
+    type Answer = History;
+    const SPEC: CallSpec = CallSpec::traced(wire::HISTORY);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<History, ControlError> {
+        Ok(history(&host.lend().alert_runtime().script_alarms, &input))
+    }
 }
 
 fn history(log: &ScriptAlarmLog, input: &wire::Input) -> History {

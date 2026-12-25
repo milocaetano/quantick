@@ -5,28 +5,11 @@ use crate::panel_test_support::TestPass as _;
 use crate::app::chrome::capsule::snapshot;
 use crate::canvas_layout::{LAYOUT_PRESETS, preset};
 
-fn frames(app: &mut QuantickApp, ctx: &egui::Context, count: usize) -> egui::FullOutput {
-    for _ in 1..count {
-        run_frame(app, ctx);
-    }
-    run_frame(app, ctx)
-}
-
 /// The centre of the first painted text starting with `wanted`.
 fn painted_starting(output: &egui::FullOutput, wanted: &str) -> Option<egui::Pos2> {
-    fn walk(shape: &egui::Shape, wanted: &str) -> Option<egui::Pos2> {
-        match shape {
-            egui::Shape::Text(text) if text.galley.text().starts_with(wanted) => {
-                Some(text.visual_bounding_rect().center())
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| walk(shape, wanted)),
-            _ => None,
-        }
-    }
-    output
-        .shapes
-        .iter()
-        .find_map(|clipped| walk(&clipped.shape, wanted))
+    (painted_texts_at(output).into_iter())
+        .find(|(text, _)| text.starts_with(wanted))
+        .map(|(_, center)| center)
 }
 
 fn control<'a>(app: &'a QuantickApp, id: &str) -> Option<&'a crate::toolbar::DrawnControl> {
@@ -233,7 +216,7 @@ fn a_pick_confirms_and_ctrl_z_restores_the_previous_layout() {
 /// pick and the `canvas.layout.picker` read all say the registry's label.
 #[test]
 fn one_display_name_per_layout_in_cell_header_scene_and_read() {
-    use quantick_control_handlers::canvas::CanvasHost as _;
+    use quantick_control_handlers::canvas::layout_picker;
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     frames(&mut app, &ctx, 2);
@@ -244,7 +227,7 @@ fn one_display_name_per_layout_in_cell_header_scene_and_read() {
         .cloned()
         .collect();
     assert_eq!(cells.len(), LAYOUT_PRESETS.len());
-    let read = app.as_window().layout_picker().unwrap();
+    let read = layout_picker(app.as_window()).unwrap();
     assert!(read.open);
     for (cell, preset) in cells.iter().zip(LAYOUT_PRESETS) {
         assert_eq!(cell.id, format!("toolbar.layout_popover.{}", preset.id));
@@ -266,7 +249,7 @@ fn one_display_name_per_layout_in_cell_header_scene_and_read() {
             .label
             .contains(&format!("Changed to {}", target.label))
     );
-    let read = app.as_window().layout_picker().unwrap();
+    let read = layout_picker(app.as_window()).unwrap();
     assert_eq!(read.current_id.as_deref(), Some(target.id));
     assert_eq!(read.undo_id.as_deref(), Some(current.id));
 }
@@ -400,7 +383,7 @@ fn a_tab_change_closes_the_picker_and_ctrl_z_spares_the_other_tab() {
 /// and the slot turns into the restore arrow, which brings the change back.
 #[test]
 fn the_revert_arrow_puts_the_saved_layout_back_and_its_restore_the_change() {
-    use quantick_control_handlers::workspace_book::{
+    use quantick_control_wire::workspace_calls::{
         WORKSPACE_REVERT_CAPABILITY_ID, WORKSPACE_REVERT_UNDO_CAPABILITY_ID,
     };
     let (mut app, _evt, _cmd, _book) = test_app();

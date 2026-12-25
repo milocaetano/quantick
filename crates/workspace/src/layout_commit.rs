@@ -64,6 +64,13 @@ impl LayoutCommitPolicy {
         self.last_change = Some(now);
     }
 
+    /// A write handed over at `since` never landed: its change is owed again,
+    /// behind any edit made meanwhile.
+    pub fn owe_since(&mut self, since: Instant) {
+        self.dirty = true;
+        self.last_change = Some(self.last_change.map_or(since, |last| last.max(since)));
+    }
+
     /// Whether an edit is waiting for the debounce.
     ///
     /// A diagnostic observation for consumers. Only [`Self::take_save`] and

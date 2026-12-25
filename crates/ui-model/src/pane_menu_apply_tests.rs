@@ -144,6 +144,7 @@ impl Pane {
             on_tape,
             lane_reference_ms: Some(20_000),
             drawings_key: self.drawings_key.as_ref(),
+            trades: self.price_view.trades(),
         };
         menu_read(
             pane,
@@ -414,6 +415,64 @@ fn pane_switch_intents_land_by_id_and_an_unknown_id_is_missed() {
         unknown.missed && pane.price_view.flips_on_drag(),
         "a named call refuses it"
     );
+    let word = MenuIntent::SetPaneChoice {
+        id: "flip_on_drag".into(),
+        value: "off".into(),
+    };
+    let refused = apply(&mut pane, &mut window, [word]);
+    assert!(
+        refused.missed && pane.price_view.flips_on_drag(),
+        "a choice lands through the same setter, which refuses a word on a switch"
+    );
+}
+
+/// "Show trades": the scope and a source land on the pane's view, and the
+/// menu read back offers what they set.
+#[test]
+fn trade_scope_and_source_land_on_the_pane_and_read_back() {
+    use quantick_chart_interaction::trade_display::TradeScope;
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    let source = MenuIntent::SetPaneSwitch {
+        id: "trades_broker".into(),
+        on: true,
+    };
+    let outcome = apply(
+        &mut pane,
+        &mut window,
+        [MenuIntent::SetTradeScope(TradeScope::Session), source],
+    );
+    let trades = pane.price_view.trades();
+    assert!(!outcome.missed);
+    assert_eq!((trades.scope(), trades.broker), (TradeScope::Session, true));
+    let market = MarketSettingsStore::new(MarketSettings::default(), PathBuf::new(), false);
+    let style = ChartStyle::default();
+    assert_eq!(
+        pane.read(false, &market, &style).trades,
+        trades,
+        "the menu reads it"
+    );
+}
+
+/// The scope's two switches move together, so only `SetTradeScope` writes
+/// them; a named switch call is refused before anything changes.
+#[test]
+fn the_scope_switches_are_not_set_one_at_a_time() {
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    let before = pane.price_view.trades();
+    for id in ["trades_shown", "trades_journaled"] {
+        let outcome = apply(
+            &mut pane,
+            &mut window,
+            [MenuIntent::SetPaneSwitch {
+                id: id.into(),
+                on: false,
+            }],
+        );
+        assert!(outcome.missed, "{id} has no switch call");
+    }
+    assert_eq!(pane.price_view.trades(), before, "nothing moved");
 }
 
 #[test]
@@ -492,13 +551,13 @@ fn lane_window_and_flow_opening_land_on_the_flow_door() {
 fn lock_mark_pick_reaches_the_tab_paper() {
     let mut pane = Pane::on("time:5m", None);
     let mut window = Window::new();
-    let before = window.paper.account.lock_mark().lock_dashed;
+    let before = window.paper.account().lock_mark().lock_dashed;
     apply(
         &mut pane,
         &mut window,
         [MenuIntent::LockMark(LockMarkPick::LockDashed(!before))],
     );
-    assert_eq!(window.paper.account.lock_mark().lock_dashed, !before);
+    assert_eq!(window.paper.account().lock_mark().lock_dashed, !before);
 }
 
 #[test]
@@ -706,7 +765,7 @@ fn menu_read_offers_flow_opening_only_on_a_tick_chart_with_active_flow_execution
     let flow = |active| {
         let mut flow = flow().expect("a pane");
         flow.edit_config_for_test(|config| {
-            config.volume_dots.tick_bubbles = Some(TickBubbleStyle::fixed(1.0));
+            config.volume_dots.tick_bubbles = Some(TickBubbleStyle::at_least(1.0));
             config.show_aggressions = active;
         });
         assert_eq!(flow.flow_execution_active(), active, "the fixture's FLOW");

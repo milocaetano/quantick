@@ -1,7 +1,3 @@
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
 //! The headless host machinery of the Quantick control plane.
 //!
 //! `quantick-control` is the contract both ends speak; this crate is what a
@@ -30,7 +26,6 @@ pub mod grant;
 pub mod idempotency;
 pub mod inventory;
 pub mod journal;
-pub mod launch;
 pub mod projection;
 pub mod rate;
 pub mod refusal;

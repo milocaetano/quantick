@@ -9,7 +9,6 @@ use crate::{
     scene_painter::{self, FontMeasure, flow_rect, premultiplied},
     style::ChartStyle,
     theme::{self, Palette},
-    timezone::TzOffset,
 };
 use eframe::egui;
 use quantick_appearance::FontRole;
@@ -18,6 +17,7 @@ use quantick_chart::axis_scene::{self as scene, AxisLevel, GridLook, PriceAxis};
 use quantick_chart::bar_progress::BarProgressReading;
 use quantick_chart::pointer_compass as compass_scene;
 use quantick_chart::time_marks::{self, BarAt, TimeMark};
+use quantick_engine::civil::TzOffset;
 pub(super) const PACKAGE: Package = Package {
     layers: &[
         quantick_layers::ChartLayer::Grid,
@@ -168,7 +168,7 @@ pub(in crate::pane) struct TimeStripPass<'a> {
     pub chip: Option<quantick_chart::price_tag::TimeChip>,
     pub style: &'a ChartStyle,
     pub tz: TzOffset,
-    pub candles_right: Option<f32>,
+    pub candles_right: f32,
     pub viewport: &'a crate::viewport::Viewport,
     pub series: quantick_drawings::gesture::PaneSeriesRead<'a>,
 }
@@ -187,13 +187,11 @@ impl TimeStripPass<'_> {
         let measure = FontMeasure(self.painter.ctx(), &palette);
         let size = scene::time_label_size(&palette.resolved);
         let width_of = |text: &str| measure.measure(text, FontRole::ChartAxis, size)[0];
-        let (history_strip, _) = split_time_strip(self.strip, self.candles_right);
+        let (history_strip, _) = split_time_strip(self.strip, Some(self.candles_right));
         let bars: Vec<BarAt> = (self.start..self.end)
             .filter_map(|slot| {
                 let bar = self.series.closed_bar(slot)?;
-                let x = self
-                    .viewport
-                    .x_center(slot, history_strip.right(), self.total);
+                let x = self.viewport.x_center(slot, self.candles_right, self.total);
                 Some(BarAt {
                     slot,
                     x,
@@ -238,7 +236,7 @@ pub(in crate::pane) struct LaneTimeAxisPass<'a> {
     /// and its axis labels the tape's own clock.
     pub clock: Option<(
         i64,
-        crate::timezone::TzOffset,
+        quantick_engine::civil::TzOffset,
         quantick_orderflow::projection::TapeHorizontalGeometry,
     )>,
 }

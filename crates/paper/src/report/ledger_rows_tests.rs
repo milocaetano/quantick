@@ -1,6 +1,7 @@
 use super::*;
 use crate::report::readout::LedgerTotals;
 use quantick_engine::Side;
+use quantick_sim::history::SessionSource;
 
 #[test]
 fn a_hook_scope_reads_chart_all_or_a_symbol_and_blank_is_none() {
@@ -21,20 +22,62 @@ fn trade_at(closed_ms: i64, pnl: i64) -> ClosedTrade {
         closed_ms,
     )
 }
+
+/// Everything a trader must be able to read off one ledger row: which
+/// market, when on the clock, how long, and why it ended — plus the
+/// date, which rides the row's right-hand stamp rather than the detail
+/// line so the two can only ever collide where the elision shows.
+#[test]
+fn a_ledger_row_names_its_market_its_clock_its_age_and_its_ending() {
+    let utc = TzOffset::new(0);
+    let mut trade = trade_at(1_773_666_068_000, -25);
+    trade.opened_ms = trade.closed_ms - 246_000;
+    trade.exit_reason = quantick_trading::ExitReason::TakeProfit;
+    // The detail line spends every character it has on the reason:
+    // the instrument rides the head line and the date the right-hand
+    // stamp, precisely so "take profit" is never cut to "take prof…".
+    assert_eq!(trade_detail(&trade, utc), "13:01:08 · 04:06 · take profit");
+    assert_eq!(
+        CivilDate::from_ms(trade.closed_ms, utc).short(),
+        "16 Mar",
+        "the stamp opposite the detail carries the date"
+    );
+    assert_eq!(
+        CivilDate::from_ms(trade.closed_ms, utc).long(),
+        "Mon 16 Mar 2026",
+        "and the day header above it carries the year"
+    );
+    // The display timezone moves the clock and the stamp together.
+    assert_eq!(
+        trade_detail(&trade, TzOffset::new(-180)),
+        "10:01:08 · 04:06 · take profit"
+    );
+    assert_eq!(
+        CivilDate::from_ms(trade.closed_ms, TzOffset::new(-180)).short(),
+        "16 Mar"
+    );
+}
+/// One saved close as a whole trade's row.
+fn item<'a>(symbol: &'a str, trade: &'a ClosedTrade, meta: TradeMeta<'a>) -> Item<'a> {
+    let exit = Exit {
+        trade,
+        live: None,
+        meta,
+    };
+    Item::new(symbol, vec![exit]).unwrap()
+}
 fn plain_items<'a>(items: &[(&'a str, &'a ClosedTrade)]) -> Vec<Item<'a>> {
     items
         .iter()
-        .map(|&(symbol, trade)| Item {
-            trade,
-            symbol,
-            live: None,
-            meta: TradeMeta {
+        .map(|&(symbol, trade)| {
+            let meta = TradeMeta {
                 session: None,
                 trade_ref: Default::default(),
                 source: None,
                 tags: &[],
                 pnl: PnlReader::plain().of(symbol),
-            },
+            };
+            item(symbol, trade, meta)
         })
         .collect()
 }
@@ -53,6 +96,7 @@ fn push_plain<'a>(
         editing: None,
         labels: &labels,
         live: &sessions,
+        expanded: &Default::default(),
         tz,
     };
     push_groups(rows, items, &view, &mut false);
@@ -136,7 +180,7 @@ fn ledger_rows_open_a_new_day_caption_when_the_day_changes() {
         }
         _ => panic!("the list opens on a day caption"),
     }
-    assert!(matches!(rows[1], LedgerRow::Earlier(..)));
+    assert!(matches!(rows[1], LedgerRow::Trade(_)));
     match &rows[2] {
         LedgerRow::Day(date, count, net, _, _) => {
             assert_eq!(*date, day);
@@ -145,8 +189,8 @@ fn ledger_rows_open_a_new_day_caption_when_the_day_changes() {
         }
         _ => panic!("the next day opens its own caption"),
     }
-    assert!(matches!(rows[3], LedgerRow::Earlier(..)));
-    assert!(matches!(rows[4], LedgerRow::Earlier(..)));
+    assert!(matches!(rows[3], LedgerRow::Trade(_)));
+    assert!(matches!(rows[4], LedgerRow::Trade(_)));
 
     // Folded, the 17th keeps its caption — with its count and its net
     // intact — and contributes no trade rows at all.
@@ -181,17 +225,18 @@ fn an_inline_edit_row_stands_once_however_many_days_its_session_spans() {
     let items: Vec<Item<'_>> = trades
         .iter()
         .zip([&a, &b, &a, &b])
-        .map(|(trade, key)| Item {
-            trade,
-            symbol: "X",
-            live: None,
-            meta: TradeMeta {
-                session: Some(key),
-                trade_ref: Default::default(),
-                source: None,
-                tags: &[],
-                pnl: PnlReader::plain().of("X"),
-            },
+        .map(|(trade, key)| {
+            item(
+                "X",
+                trade,
+                TradeMeta {
+                    session: Some(key),
+                    trade_ref: Default::default(),
+                    source: None,
+                    tags: &[],
+                    pnl: PnlReader::plain().of("X"),
+                },
+            )
         })
         .collect();
     let none = std::collections::BTreeSet::new();
@@ -203,6 +248,7 @@ fn an_inline_edit_row_stands_once_however_many_days_its_session_spans() {
         editing: Some(&a),
         labels: &labels,
         live: &std::collections::BTreeSet::new(),
+        expanded: &Default::default(),
         tz,
     };
     let mut rows = Vec::new();
@@ -240,25 +286,27 @@ fn two_sessions_nest_in_their_day_card_and_a_folded_day_closes_its_own() {
     let items: Vec<Item<'_>> = trades
         .iter()
         .zip(keys)
-        .map(|(trade, key)| Item {
-            trade,
-            symbol: "WINZ26",
-            live: None,
-            meta: TradeMeta {
-                session: Some(key),
-                trade_ref: Default::default(),
-                source: Some(SessionSource::Live),
-                tags: &[],
-                pnl: PnlReader::plain().of("WINZ26"),
-            },
+        .map(|(trade, key)| {
+            item(
+                "WINZ26",
+                trade,
+                TradeMeta {
+                    session: Some(key),
+                    trade_ref: Default::default(),
+                    source: Some(SessionSource::Live),
+                    tags: &[],
+                    pnl: PnlReader::plain().of("WINZ26"),
+                },
+            )
         })
         .collect();
     // The labels the cut builds: one per session, from its trades.
     let labels = crate::report::sessions::session_labels(
         None,
-        items
-            .iter()
-            .map(|item| (item.meta.session.unwrap(), item.meta.source, item.trade)),
+        items.iter().map(|item| {
+            let meta = item.pick().meta;
+            (meta.session.unwrap(), meta.source, &item.total)
+        }),
         tz,
     );
     let folded: std::collections::BTreeSet<i64> =
@@ -271,6 +319,7 @@ fn two_sessions_nest_in_their_day_card_and_a_folded_day_closes_its_own() {
         editing: None,
         labels: &labels,
         live: &none,
+        expanded: &Default::default(),
         tz,
     };
     let mut rows = vec![LedgerRow::Header("EARLIER SESSIONS", 4)];
@@ -352,21 +401,45 @@ fn a_trade_row_writes_its_figures_apart_and_leaves_the_date_to_its_card() {
         tags: &tags,
         pnl: PnlReader::plain().of("WINZ26"),
     };
-    let words = TradeWords::closed(&trade, meta, ("WINZ26", "WINZ26"), tz);
+    let row = item("WINZ26", &trade, meta);
+    let words = TradeWords::closed(&row, "WINZ26", tz, false);
     assert_eq!(words.head, "SHORT 2");
     assert_eq!(words.route, "100 → -177");
     assert_eq!(words.symbol, None);
-    assert_eq!(words.detail, ["13:17:43", "38m 34s", "manual · #fade"]);
+    assert_eq!(words.detail, ["13:17:43", "38:34", "#fade"]);
     assert_eq!(
         words.pnl,
-        ("-138.5 pts ×2".to_owned(), "— set pt value".to_owned()),
-        "the row's own form: the quantity tight against its sign"
+        ("-138.5 pts".to_owned(), "— set pt value".to_owned()),
+        "one figure per contract: the size is in the row's head"
     );
     assert_eq!(
         meta.pnl.closed(&trade),
         "-138.5 pts × 2 · — set pt value",
         "the one-line readout is cut from the same split"
     );
+}
+
+/// The account mode left the row for its hover; it must stay reachable.
+#[test]
+fn a_broker_trades_hover_states_its_account_mode() {
+    let trade = trade_at(1_773_666_068_000, -25);
+    for mode in ["demo", "real", "unknown"] {
+        let text = format!(
+            "{}# account={mode}\n{}",
+            quantick_sim::history::write_header("WINZ26", SessionSource::parse("broker").unwrap()),
+            quantick_sim::history::write_trade(&trade)
+        );
+        let meta = TradeMeta {
+            session: None,
+            trade_ref: Default::default(),
+            source: quantick_sim::history::parse(&text).unwrap().sources[0],
+            tags: &[],
+            pnl: PnlReader::plain().of("WINZ26"),
+        };
+        let row = item("WINZ26", &trade, meta);
+        let hover = TradeWords::closed(&row, "WINZ26", TzOffset::new(0), false).hover;
+        assert!(hover.contains(&mode.to_uppercase()), "{hover}");
+    }
 }
 
 /// A row names its market only where it is not the chart's, compared
@@ -397,29 +470,35 @@ fn the_open_row_names_its_source_and_splits_its_figures() {
             stop_loss: None,
             take_profit: None,
             laddered: false,
+            last_read: false,
         },
         mark_price: Some(Decimal::from(115)),
         held_ms: Some(90_000),
         source: SessionSource::Replay,
+        prices: crate::format::Prices { decimals: 4 },
     };
     let pnl = PnlReader::plain().of("WINZ26");
     let words = TradeWords::open(&open, pnl, "WINZ26");
     assert_eq!(words.source, Some(SessionSource::Replay));
     assert_eq!(words.symbol, None);
-    assert_eq!(words.route, "100 → 115");
+    assert_eq!(words.route, "100.0000 → 115.0000");
     assert_eq!(words.pnl, pnl.row_split(Decimal::from(30), Decimal::TWO));
-    assert_eq!(words.pnl.0, "+15 pts ×2");
+    assert_eq!(words.pnl.0, "+15 pts");
+
+    assert_eq!(words.head, "LONG 2");
 
     // Before a mark there is no figure to write.
     let unmarked = OpenRow {
         summary: PositionSummary {
             open_points: None,
+            last_read: true,
             ..open.summary
         },
         ..open
     };
     let words = TradeWords::open(&unmarked, pnl, "WDOZ26");
     assert_eq!(words.pnl, (String::new(), String::new()));
+    assert_eq!(words.head, "LONG 2 (last read)");
     assert_eq!(
         words.symbol,
         Some("WINZ26"),
@@ -496,4 +575,85 @@ fn the_ledger_lists_the_chart_a_named_market_or_all_of_them() {
         "WINV26"
     );
     assert_eq!(LedgerScope::All.label("BTCUSDT"), "All symbols");
+}
+
+/// A trade left by two exits is one row; opened, one line per exit saying
+/// how many contracts left.
+#[test]
+fn a_grouped_trade_is_one_row_that_opens_to_its_exits() {
+    let tz = TzOffset::new(0);
+    let short = |quantity: i64, exit: i64, closed_ms: i64| ClosedTrade {
+        opened_ms: 1_000,
+        closed_ms,
+        ..ClosedTrade::new(
+            Side::Sell,
+            Decimal::from(quantity),
+            Decimal::from(170_000),
+            Decimal::from(exit),
+            1_000,
+            closed_ms,
+        )
+    };
+    let closes = [short(2, 169_850, 2_000), short(1, 169_700, 3_000)];
+    let pnl = PnlReader::plain().of("WINZ26");
+    let meta = TradeMeta {
+        session: None,
+        trade_ref: Default::default(),
+        source: None,
+        tags: &[],
+        pnl,
+    };
+    let exits = closes
+        .iter()
+        .map(|trade| Exit {
+            trade,
+            live: None,
+            meta,
+        })
+        .collect();
+    let grouped = Item::new("WINZ26", exits).unwrap();
+    let words = TradeWords::closed(&grouped, "WINZ26", tz, false);
+    assert_eq!(words.head, "SHORT 3");
+    assert_eq!(words.route, "170000 → 169800");
+    assert_eq!(words.detail[2], "2 exits");
+    assert_eq!(words.caret, Some(false));
+    assert!(
+        words
+            .hover
+            .starts_with("One trade with 2 exits. Click to see each one"),
+        "{}",
+        words.hover
+    );
+    assert!(
+        grouped.exits[0]
+            .words(tz)
+            .text
+            .starts_with("out 2 → 169850 · "),
+        "{}",
+        grouped.exits[0].words(tz).text
+    );
+
+    let items = [grouped];
+    let none = std::collections::BTreeSet::new();
+    let labels = std::collections::BTreeMap::new();
+    let open = std::collections::BTreeSet::from([items[0].position()]);
+    for (expanded, lines) in [(&Default::default(), 0), (&open, 2)] {
+        let view = GroupView {
+            collapsed_days: &none,
+            collapsed_sessions: &Default::default(),
+            focused: None,
+            editing: None,
+            labels: &labels,
+            live: &Default::default(),
+            expanded,
+            tz,
+        };
+        let mut rows = Vec::new();
+        push_groups(&mut rows, &items, &view, &mut false);
+        let exits = rows
+            .iter()
+            .filter(|row| matches!(row, LedgerRow::Exit(..)))
+            .count();
+        assert_eq!(exits, lines);
+    }
 }

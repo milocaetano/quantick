@@ -1,325 +1,95 @@
-//! The layout strip and the delete confirmation it opens: reloading the
-//! book after an import, renaming from the strip, drawing the strip and
-//! applying what a click on it asked for.
+//! The layout strip and the delete confirmation it opens, painted: what a
+//! click on either asks for is applied by the layout adapter.
 
 use super::LayoutAdapter;
-use crate::canvas_layout::MAX_CANVAS_PANES;
-use crate::layouts::{self, LayoutBook, LayoutError, LayoutId};
+use crate::app::{GatewayPort as _, QuantickApp};
 use crate::pane::PaneSide;
-use crate::scene_painter::EguiRect;
-use quantick_control_handlers::layout::LayoutOwner as _;
-use quantick_stores::market_settings;
-use quantick_ui_model::layout_dialogs::{Effects, Intent};
-use quantick_ui_model::layout_ops::{LayoutPanes as _, panes_on_count};
-use smallvec::SmallVec;
-use std::time::Instant;
+use eframe::egui;
+use quantick_control_handlers::layout::OPEN_STRIP_CAPABILITY_ID;
+use quantick_ui_model::layout_dialogs::{Effects, Intent, StripAction, StripFrame, strip_rect};
+use quantick_ui_model::layout_strip::{StripModel, dialog_requests};
 
-impl LayoutAdapter<'_> {
-    /// See [`quantick_ui_model::layout_ops::LayoutOps::workspace_starter`].
-    pub(crate) fn workspace_starter(&mut self, tab: u64, apply: bool) -> Result<(), LayoutError> {
-        self.ops().workspace_starter(tab, apply)
-    }
-    // ------------------------------------------------------------------
-    // Reload, rename, strip
-    // ------------------------------------------------------------------
+/// Draw every docked chart's layout label or open strip and apply their addressed
+/// actions after the shared catalogue borrow is released, the calls among
+/// them as the trader's hand.
+pub(in crate::app) fn draw_layout_strips(window: &mut QuantickApp, ui: &mut eframe::egui::Ui) {
+    let app = &mut window.layout_adapter();
+    let (actions, effects) = pane_strip_actions(app, ui);
+    let calls = app.settle_strips(effects, actions);
+    quantick_shell_runtime::hand_calls::run_all(window.as_window(), calls);
+}
 
-    /// Read the layouts file again and put it on every pane — after a
-    /// workspace import replaced the file under the running app. Every pane
-    /// reopens on the layout the imported workspace named for it, else the
-    /// book's default.
-    ///
-    /// `imported` names the stores the import wrote. A bundle from before
-    /// layouts existed carries an `indicators` section and no `layouts`
-    /// section; reading the cockpit's own layouts file back would show the
-    /// cockpit's indicators under a toast saying the bundle's were restored,
-    /// so that case migrates the imported set into "Layout 1" instead —
-    /// the same migration a launch performs.
-    pub(in crate::app) fn reload_layouts(&mut self, imported: &[&str]) {
-        // An import that brings no market store lands on this one, edits included.
-        self.persist_changed_drawings(Instant::now());
-        self.indicator_layout().clear_all();
-        for tab in self.tabs.iter_mut() {
-            for pane in tab.panes_mut() {
-                pane.drawings.take_all();
-                pane.layout.drawings_key = None;
-                pane.layout.drawings_source = None;
-                pane.core.request_opening_layout(pane.core.layout_id());
-                pane.layout.view = quantick_workspace::session::LayoutView::default();
-            }
-        }
-        let legacy = crate::store_home::path(quantick_stores::indicator_state::STATE_FILE);
-        let migrate_imported_indicators =
-            imported.contains(&"indicators") && !imported.contains(&"layouts");
-        let (mut book, blocked) = if migrate_imported_indicators {
-            let set = quantick_stores::indicator_state::load(&legacy);
-            tracing::info!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "LAYOUTS_MIGRATED",
-                indicators = set.len(),
-                action = "imported_indicator_state_moved_into_layout_1",
-                "the imported bundle predates layouts; its indicator set became Layout 1"
-            );
-            (LayoutBook::starter(set), false)
-        } else {
-            layouts::load_or_starter(self.store.path(), &legacy)
-        };
-        let layouts_path = self.store.path().to_owned();
-        let market_kept_back = market_settings::reload(
-            self.store.market_mut(),
-            imported.contains(&"market_settings"),
-            &layouts_path,
-            &mut book,
-        );
-        self.store.set_book(book);
-        self.store.set_blocked(blocked || market_kept_back);
-        self.dialogs.update(Intent::Reload);
-        self.ops().seed_new();
-        // Last, after the seeding, and `LayoutStore::settle` says why.
-        self.store
-            .settle(migrate_imported_indicators, Instant::now());
-    }
-
-    /// Open the rename box on `id`, seeded with its current name.
-    #[cfg(any(feature = "scenario-harness", test))]
-    pub(crate) fn begin_layout_rename(&mut self, id: LayoutId) {
-        let (tab, pane) = self.focused_at();
-        self.begin_layout_rename_at(tab, pane, id);
-    }
-
-    /// Add a layout and put it on the pane whose footer asked for it.
-    pub(crate) fn create_layout_at(
-        &mut self,
-        tab: u64,
-        side: PaneSide,
-        name: Option<&str>,
-    ) -> Result<LayoutId, LayoutError> {
-        self.ops().create_at((tab, side), name)
-    }
-
-    /// Open one pane footer's rename box on `id`.
-    fn begin_layout_rename_at(&mut self, tab: u64, pane: PaneSide, id: LayoutId) {
-        if self.pane_is_real(tab, pane)
-            && let Some(layout) = self.layout_book().get(id)
-        {
-            self.dialogs.update(Intent::BeginRename {
-                tab,
-                pane,
-                layout: id,
-                name: layout.name.clone(),
-            });
-        }
-    }
-
-    /// Draw one strip in every visible pane footer and apply their addressed
-    /// actions after the shared catalogue borrow is released.
-    pub(in crate::app) fn draw_layout_strips(&mut self, ui: &mut eframe::egui::Ui) {
-        let (actions, effects) = pane_strip_actions(self, ui);
-        for effect in effects {
-            self.apply_dialog_effect(effect);
-        }
-        for (tab, pane, action) in actions {
-            self.apply_strip_action_at(tab, pane, action);
-        }
-    }
-
-    /// One door for the strip, the menu and the keyboard's rename box.
-    pub(crate) fn apply_strip_action(&mut self, action: crate::layout_strip::StripAction) {
-        let (tab, pane) = self.focused_at();
-        self.apply_strip_action_at(tab, pane, action);
-    }
-
-    /// Apply an action from the pane-local strip that produced it.
-    pub(in crate::app) fn apply_strip_action_at(
-        &mut self,
-        tab: u64,
-        pane: PaneSide,
-        action: crate::layout_strip::StripAction,
-    ) {
-        apply_addressed_strip_action(self, tab, pane, action);
-    }
-    /// The confirmation a delete waits on: the layout's name, what goes with
-    /// it, and the two buttons. Enter deletes and Escape cancels — both
-    /// consumed here, so neither reaches the chart's own key handling —
-    /// and nothing else on the window is touched while it is up.
-    pub(in crate::app) fn draw_layout_delete_confirm(&mut self, ctx: &eframe::egui::Context) {
-        let Some(id) = self.dialogs.model_state.pending_delete() else {
-            return;
-        };
-        let Some(layout) = self.layout_book().get(id) else {
-            self.dialogs.update(Intent::RequestDelete {
-                layout: id,
-                exists: false,
-            });
-            return;
-        };
-        let name = layout.name.clone();
-        // Counted, not collected: the window repaints continuously and only
-        // the number is read.
-        let showing = panes_on_count(self, id);
-        let prompt = quantick_session::prompt::Prompt::layout_delete(&name, showing);
-        let answer = self
-            .dialogs
-            .with_pass(
-                quantick_ui_model::Slot::Overlay,
-                |_| {},
-                |view, _| view.confirm(ctx, &prompt),
-            )
-            .flatten();
-        match answer {
-            Some(true) => self.confirm_layout_delete(),
-            Some(false) => {
-                self.dialogs.update(Intent::AnswerDelete(false));
-            }
-            None => {}
-        }
-    }
-
-    /// The confirmed half of a delete: what the dialog's Delete button does.
-    pub(crate) fn confirm_layout_delete(&mut self) {
-        let response = self.dialogs.update(Intent::AnswerDelete(true));
-        self.apply_dialog_response(response);
-    }
-    fn apply_dialog_response(&mut self, response: crate::surfaces::SurfaceResponse) {
-        for effect in response.model_effects {
-            if let quantick_ui_model::HostEffect::LayoutDialogs(effect) = effect {
-                self.apply_dialog_effect(effect);
-            }
-        }
-    }
-    fn apply_dialog_effect(&mut self, effect: Effects) {
-        let result = match effect {
-            Effects::None => return,
-            Effects::Focus { tab, pane } => {
-                if let Some(tab) = self.tabs.by_id_mut(tab) {
-                    tab.focus = pane;
-                }
-                return;
-            }
-            Effects::Rename {
-                layout,
-                name,
-                target,
-            } => {
-                if let Some((tab, pane)) = target {
-                    self.apply_dialog_effect(Effects::Focus { tab, pane });
-                }
-                match layouts::clean_name(&name) {
-                    Some(_) => self.rename_layout(layout, &name).map(|_| ()),
-                    None => Ok(()),
-                }
-            }
-            Effects::Delete(id) => self.delete_layout(id).map(|_| ()),
-        };
-        if let Err(error) = result {
-            self.note_workspace(error.to_string());
-        }
+/// The confirmation a delete waits on: the layout's name, what goes with
+/// it, and the two buttons. Enter and Escape both cancel — both
+/// consumed here, so neither reaches the chart's own key handling —
+/// and nothing else on the window is touched while it is up.
+pub(in crate::app) fn draw_layout_delete_confirm(
+    app: &mut LayoutAdapter<'_>,
+    ctx: &eframe::egui::Context,
+) {
+    let pending = app.chrome.dialogs.model_state.pending_delete();
+    let Some(prompt) = pending.and_then(|id| app.layout_delete_prompt(id)) else {
+        return;
+    };
+    let answer = (app.chrome.dialogs)
+        .with_pass(
+            quantick_ui_model::Slot::Overlay,
+            |_| {},
+            |view, _| view.confirm(ctx, &prompt),
+        )
+        .flatten();
+    if let Some(yes) = answer {
+        app.answer_layout_delete(yes);
     }
 }
 
-type AddressedStripAction = (u64, PaneSide, crate::layout_strip::StripAction);
-type PaneStripTarget = (u64, PaneSide, u64, eframe::egui::Rect, LayoutId);
-
-/// Compose the shared catalogue into each visible pane without making the
-/// root application implementation own the per-frame walk.
+/// One frame of the shared catalogue, composed into each visible pane.
 fn pane_strip_actions(
     app: &mut LayoutAdapter<'_>,
-    ui: &mut eframe::egui::Ui,
-) -> (Vec<AddressedStripAction>, Vec<Effects>) {
-    let targets: SmallVec<[PaneStripTarget; MAX_CANVAS_PANES]> = {
-        let (tab_id, reads) = (app.tabs.active_id(), app.reads());
-        let tab = &app.tabs[app.active];
-        tab.panes()
-            .filter_map(|(pane, side)| {
-                pane.frame
-                    .layout_strip
-                    .map(EguiRect::egui)
-                    .map(|rect| (tab_id, side, pane.id, rect, reads.pane_layout(tab_id, side)))
-            })
-            .collect()
-    };
-    let can_add = app.layout_book().layouts().len() < layouts::MAX_LAYOUTS;
-    let can_delete = app.layout_book().layouts().len() > 1;
-    let LayoutAdapter { dialogs, store, .. } = app;
-    let layouts = store.book().layouts();
-    let mut addressed = Vec::new();
-    let mut requests = Vec::new();
-    for (tab, pane, pane_id, rect, active) in targets {
-        let actions = dialogs.with_updates(
-            |response| {
-                for effect in response.model_effects {
-                    if let quantick_ui_model::HostEffect::LayoutDialogs(effect) = effect
-                        && effect != Effects::None
-                    {
-                        requests.push(effect);
-                    }
-                }
-            },
+    ui: &eframe::egui::Ui,
+) -> (Vec<(u64, PaneSide, StripAction)>, Vec<Effects>) {
+    let (ctx, tab_id) = (ui.ctx().clone(), app.tabs.active_id());
+    let tab = &app.tabs[app.active];
+    let docked = tab.panes().filter_map(|(pane, side)| {
+        // A chart that floats has no strip, and its info line no label to clear.
+        crate::layout_strip::note_label(&ctx, (tab_id, side), 0.0);
+        let chart = pane.frame.chart_rect.filter(|_| pane.frame.docked)?;
+        Some((side, pane.id, strip_rect(chart)))
+    });
+    let strips = app.reads().strips(docked);
+    let palettes = Vec::from_iter(strips.iter().map(|s| tab.pane(s.at.1).palette(&ctx)));
+    let (dialogs, book) = (&mut app.chrome.dialogs, app.store.book());
+    let frames = tab.panes().map(|(pane, _)| &pane.frame);
+    let axes = frames.flat_map(|f| [f.price_gutter, f.time_strip, f.lane_time_strip]);
+    let menu = egui::Popup::is_any_open(&ctx);
+    let frame = ctx.input(|input| StripFrame {
+        now: input.time,
+        strips: strips.iter().map(|s| (s.at, s.rect, s.active)).collect(),
+        axes: axes.flatten().collect(),
+        pointer: input.pointer.latest_pos().map(Into::into),
+        press: input.pointer.press_origin().map(Into::into),
+        held: input.pointer.any_down(),
+        pressed: input.pointer.any_pressed(),
+        menu,
+    });
+    dialogs.update(Intent::StripFrame(frame));
+    let menus = &mut app.tabs.runtime_mut(app.active).ui.menus;
+    let (mut addressed, mut requests) = (Vec::new(), Vec::new());
+    for (strip, palette) in strips.into_iter().zip(&palettes) {
+        let open = dialogs.model_state.strip_open(strip.at);
+        let name = (book.get(strip.active)).map_or("", |layout| layout.name.as_str());
+        let (actions, rect) = dialogs.with_updates(
+            |response| requests.extend(dialog_requests(response.model_effects)),
             |_, session| {
-                let rename = session
-                    .state()
-                    .rename()
-                    .filter(|rename| rename.tab == tab && rename.pane == pane)
-                    .map(|rename| (rename.layout, rename.draft.clone()));
-                crate::layout_strip::draw(
-                    ui,
-                    rect,
-                    pane_id,
-                    crate::layout_strip::StripModel {
-                        layouts,
-                        active,
-                        rename,
-                        can_add,
-                        can_delete,
-                    },
-                    session,
-                )
+                let model = StripModel::of(book, session.state(), &strip);
+                crate::layout_strip::draw_foot(ui, (&strip, name, open), palette, model, session)
             },
         );
-        addressed.extend(actions.into_iter().map(|action| (tab, pane, action)));
+        let id = format!("layout_strip.{}", strip.pane);
+        menus
+            .publish(id, name, rect, Some(OPEN_STRIP_CAPABILITY_ID))
+            .selected = open;
+        addressed.extend(dialogs.model_state.take_strip(strip.at, actions));
     }
     (addressed, requests)
-}
-
-/// Dispatch one pane-local strip action after the drawing borrow ends.
-fn apply_addressed_strip_action(
-    app: &mut LayoutAdapter<'_>,
-    tab: u64,
-    pane: PaneSide,
-    action: crate::layout_strip::StripAction,
-) {
-    use crate::layout_strip::StripAction;
-    if !app.pane_is_real(tab, pane) {
-        app.note_workspace(LayoutError::Unknown.to_string());
-        return;
-    }
-    if let Some(tab) = app.tabs.by_id_mut(tab) {
-        tab.focus = pane;
-    }
-    let outcome: Result<(), LayoutError> = match action {
-        StripAction::Switch(id) => app.switch_pane_layout(tab, pane, id).map(|_| ()),
-        StripAction::Create => app.create_layout_at(tab, pane, None).map(|_| ()),
-        StripAction::BeginRename(id) => {
-            app.begin_layout_rename_at(tab, pane, id);
-            Ok(())
-        }
-        StripAction::CommitRename(id, name) => {
-            let response = app.dialogs.update(Intent::Commit { layout: id, name });
-            app.apply_dialog_response(response);
-            Ok(())
-        }
-        StripAction::CancelRename => {
-            app.dialogs.update(Intent::CancelRename);
-            Ok(())
-        }
-        StripAction::Delete(id) => {
-            let exists = app.layout_book().get(id).is_some();
-            app.dialogs
-                .update(Intent::RequestDelete { layout: id, exists });
-            Ok(())
-        }
-    };
-    if let Err(error) = outcome {
-        app.note_workspace(error.to_string());
-    }
 }

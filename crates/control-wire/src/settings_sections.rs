@@ -3,6 +3,9 @@
 //! The app paints this
 //! table and carries out what a row asks; nothing here knows a pixel.
 
+use quantick_engine::civil::TzOffset;
+use quantick_stores::appearance::Builtin;
+use quantick_stores::candle_settings::ChartSettingsTab;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +117,70 @@ impl SettingRow {
             Self::ManageClients => "Who is connected, what each may do, and how to revoke it",
         }
     }
+}
+
+/// What a Settings row asks the window to do, for the rows a connection may
+/// settle too. The Agent access rows widen a connection's own authority, so
+/// they are not acts here: only the window's own draw carries them out. Nor
+/// is the theme, which `appearance.apply` sets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SettingsAct {
+    /// Bring the chart settings up on Candles, for the focused chart.
+    OpenAppearance,
+    Timezone(TzOffset),
+    PerfReadings(bool),
+    ProgressiveHistory(bool),
+    VenueLeadIn(bool),
+    RecordDeals(bool),
+}
+
+/// One desk-level act asked of the window (Settings window, startup desk,
+/// export/import dialogs, reopen-on-launch choice).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeskAct {
+    /// Bring Settings up on this section.
+    OpenSettings(SettingsSection),
+    /// Write the desk as what the app opens on; the reason is what the save
+    /// event records.
+    Save(&'static str),
+    /// Forget the saved desk.
+    Forget,
+    /// Raise the export dialog.
+    PickExport,
+    /// Raise the import dialog.
+    PickImport,
+    /// Say whether the next launch reopens the last tabs.
+    SetReopen(bool),
+}
+
+/// What the two settings windows show, each while it is up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SettingsShown {
+    pub section: Option<SettingsSection>,
+    /// The chart settings window's tab.
+    pub chart_tab: Option<ChartSettingsTab>,
+}
+
+impl SettingsShown {
+    #[must_use]
+    pub const fn new(
+        section: Option<SettingsSection>,
+        chart_tab: Option<ChartSettingsTab>,
+    ) -> Self {
+        Self { section, chart_tab }
+    }
+}
+
+/// The values the rows show, read from their owners.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SettingsReadings {
+    pub timezone: TzOffset,
+    /// The bundled theme in use; `None` when a custom one is.
+    pub theme: Option<Builtin>,
+    pub show_perf: bool,
+    pub progressive_history: bool,
+    pub venue_lead_in: bool,
+    pub record_deals: bool,
 }
 
 #[cfg(test)]

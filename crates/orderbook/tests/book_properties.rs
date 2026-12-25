@@ -3,6 +3,7 @@
 //! failed one leaves it untouched, an apply matches the obvious
 //! clone-apply-check model, and installing a snapshot equals replaying the
 //! deltas that reach it.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 

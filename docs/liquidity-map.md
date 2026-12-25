@@ -5,8 +5,9 @@ depth and render a Bookmap-inspired liquidity map. Capture starts with any feed 
 depth; the map itself is **hidden by default** and shown from the chart
 controls. The **⚙ L2** button docks a settings panel to
 the left of the chart — the chart keeps the remaining width instead of being
-covered — including a deterministic preview of every visual state, so themes
-and grouping can be tuned without waiting for a rare live-book event.
+covered. Its first page holds what changes most, the Tape's and the Trail's
+rows apart, with each bubble style as a picture drawn by the chart's own
+functions.
 
 The order flow splits into two independent layers, each with its own toolbar
 switch and its own docked panel:
@@ -36,7 +37,7 @@ The visualization follows a few data-honesty rules:
 - Heatmap quantities are resting bid/ask amounts from the snapshot plus absolute depth updates, limited to the source's declared coverage. Hyperliquid publishes complete visible images of at most 20 levels per side; Binance's requested depth is configurable. Liquidity outside either coverage is unknown.
 - A displayed band records the bucket total observed when its run opened; changes smaller than ~10% merge into the open run instead of cutting a new one. This churn-merge tolerance is a disclosed granularity choice — larger moves, appearances and full removals always cut a new run at their exact value.
 - Trade bubbles are confirmed market aggression (`aggTrade` on Binance and venue-side `trades` on Hyperliquid). Their area is quantity-proportional and nearby prints can be clustered without changing total volume.
-- A dark **bite** and impact ring mean an aggression and an L2 reduction were compatible in passive side, displayed price range, synchronized generation and time. This is an association, not a claim that one event caused the other.
+- A dark **bite** in the book and the bright crown on the bubble beside it mean an aggression and an L2 reduction were compatible in passive side, displayed price range, synchronized generation and time. This is an association, not a claim that one event caused the other. On the tape a bite covers at most 1.5 s of market time, so it narrows on a longer tape and is gone once under 1.5 points wide.
 - A violet dashed tail means displayed liquidity decreased without compatible aggression. It is deliberately called an **unattributed L2 reduction**, not a cancellation: a depth reduction can be an execution, cancellation, replacement or a combination of those events.
 - Window clipping, retention boundaries, snapshots and synchronization gaps never create fake reduction markers.
 - Captured history is bounded and kept in memory only. Restarting the application starts a new capture.
@@ -52,7 +53,7 @@ The chart exposes these settings:
 | Theme | Bookmap | Bookmap, High contrast or Color blind |
 | Brightness | `0.9` | `0.05`–`1.0` |
 | Quiet liquidity curve | `1.8` | `0.25`–`2.0`; above one sinks quiet liquidity into the dark canvas so only real walls glow |
-| Intensity scale | Visible P99 | Automatic visible-window P99 or a fixed full-intensity quantity |
+| Intensity scale | Automatic | Automatic (each level ranked in the book's own sizes as they stood when its band began, so drawn heat never changes colour) or a fixed full-intensity quantity |
 | Aggression bubbles | Off | Own toolbar switch and own panel; records and projects without L2 depth capture |
 | Bubble clustering | 200 ms | Raw, 50, 100, 200 or 500 ms |
 | Bubble opacity | `0.78` | `0.05`–`1.0` |

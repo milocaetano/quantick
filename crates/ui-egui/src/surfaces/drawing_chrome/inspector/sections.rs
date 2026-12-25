@@ -11,11 +11,12 @@ use super::super::{
     BAR_DRAG_SPEED, Chrome as DrawingChromeSurface, DrawingEnv, InspectorActions, InspectorTab,
     PRICE_DRAG_STEPS, RecordingPresetHost,
 };
-use crate::drawings::{
-    self, Drawing, DrawingTool, MAX_DRAWING_FILL_ALPHA, MAX_DRAWING_WIDTH_PX, MIN_DRAWING_WIDTH_PX,
-    PresetContext, PresetHost,
-};
+use crate::drawings::{self, Drawing};
 use crate::theme;
+use quantick_drawings::{
+    DrawingTool, MAX_DRAWING_FILL_ALPHA, MAX_DRAWING_WIDTH_PX, MIN_DRAWING_WIDTH_PX, PresetContext,
+    PresetHost,
+};
 use quantick_ui_model::drawing_chrome::RowKind;
 
 /// Everything the inspector shows for the selected object, shared by the
@@ -163,15 +164,10 @@ impl DeleteConfirm {
     fn show(self, ui: &mut egui::Ui) -> InspectorActions {
         let mut actions = InspectorActions::default();
         ui.separator();
-        ui.label("Delete locked drawing?");
-        ui.horizontal(|ui| {
-            if ui.button("Cancel").clicked() {
-                actions.cancel_delete = true;
-            }
-            if ui.button("Delete anyway").clicked() {
-                actions.force_delete = true;
-            }
-        });
+        let answer =
+            crate::widgets::confirm_row(ui, "Delete locked drawing?", "Delete anyway", "");
+        actions.cancel_delete = answer == Some(false);
+        actions.force_delete = answer == Some(true);
         actions
     }
 }

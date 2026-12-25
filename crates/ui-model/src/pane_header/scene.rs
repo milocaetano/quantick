@@ -1,15 +1,21 @@
 //! A pane header's chrome as scene prims, in window points: the strip rule,
 //! the indicators button, the flow pane's marked band (backdrop, mark, side
 //! segments, bare keys), side headers (plates, window selector, bars control),
-//! and docked capsule samples and hover patches.
-use quantick_appearance::scene::{Align, Ink, ScenePrim, Span, Spans, Stroke, TextMeasure, TextRun};
+//! and docked capsule glyphs and hover patches.
+use quantick_appearance::color::rgba_unmultiplied;
+use quantick_appearance::scene::{
+    Align, Ink, ScenePrim, Span, Spans, Stroke, TextMeasure, TextRun,
+};
 use quantick_appearance::{BOLD_STRIKE_PX, FontRole, Token};
 use quantick_chart::flow_band::plate_word;
+use quantick_chart::flow_scene::style_sample::LAMP_LIT;
+use quantick_chart::pane_header::HeaderIntent;
 use quantick_chart::pane_header::{
     CapsuleSide, GLYPH_SLOT_PX, INDICATORS_GLYPH, INDICATORS_LABEL, KEY_DOT_PX,
     MARK_RULE_HEIGHT_PX, MARK_RULE_PX, SEGMENT_GLYPH_PX, SEGMENT_WORD_GAP_PX, SegmentInk,
-    SideSegment, key_dot_inset, mark_px, sample_diameter_px,
+    SideSegment, key_dot_inset, mark_px,
 };
+use quantick_workspace::orderflow_panel::{LIGHTS_NAME, PanelControl};
 
 /// The mark: 11.5 pt monospace with .12 em of letter spacing.
 pub const MARK_SIZE: f32 = 11.5;
@@ -31,9 +37,6 @@ const INDICATORS_ICON_GAP_PX: f32 = 5.0;
 const INDICATORS_PADDING_X: f32 = 7.0;
 /// A control's hover patch's corner radius.
 pub const HOVER_ROUNDING: f32 = 4.0;
-/// The outlined sample of bubbles switched off by hand.
-const SAMPLE_OFF_DIAMETER_PX: f32 = 12.0;
-const SAMPLE_OFF_STROKE_PX: f32 = 1.2;
 /// A key's word, and the corners of the gear's well while its panel is open.
 pub const SEGMENT_WORD_SIZE: f32 = 11.5;
 const SEGMENT_ROUNDING: f32 = 3.0;
@@ -45,7 +48,7 @@ pub const DOT_GLOW_HOVERED: [(f32, f32); 2] = [(3.0, 0.2), (1.5, 0.45)];
 pub const KEY_PRESSED_OPACITY: f32 = 0.6;
 /// The rule after the mark, in the band's ink this strong.
 const MARK_RULE_OPACITY: f32 = 0.35;
-/// How high the sample's value floats over the chart below it.
+/// How high the size's value floats over the chart below it.
 const VALUE_GAP_PX: f32 = 4.0;
 /// Sample value pill text size in reference points.
 const VALUE_FONT_SIZE: f32 = 11.0;
@@ -196,14 +199,14 @@ pub fn plate_text_size(side: CapsuleSide, measure: &dyn TextMeasure) -> [f32; 2]
 #[must_use]
 pub fn side_plate(rect: [f32; 4], side: CapsuleSide) -> [ScenePrim; 2] {
     [
-        ScenePrim::OutlinedRect(
+        ScenePrim::Plate(
             rect,
-            PLATE_ROUNDING,
+            [PLATE_ROUNDING; 4],
             Token::Inset.into(),
-            Stroke {
+            Some(Stroke {
                 width: 1.0,
                 ink: Token::Border.into(),
-            },
+            }),
         ),
         ScenePrim::Spans(Spans {
             at: [rect[0] + PLATE_PADDING[0], rect[1] + PLATE_PADDING[1]],
@@ -231,7 +234,12 @@ pub fn caret_spans(words: &str, caret_glyph: &str, dark: bool) -> Vec<Span> {
 
 /// Measured `[width, height]` of a caret-labelled control's text.
 #[must_use]
-pub fn caret_size(words: &str, caret_glyph: &str, dark: bool, measure: &dyn TextMeasure) -> [f32; 2] {
+pub fn caret_size(
+    words: &str,
+    caret_glyph: &str,
+    dark: bool,
+    measure: &dyn TextMeasure,
+) -> [f32; 2] {
     measure.measure_spans(&caret_spans(words, caret_glyph, dark), false)
 }
 
@@ -310,25 +318,83 @@ pub fn bars_control(
     prims
 }
 
-/// A bare key on the flow band (settings gear or lights bulb): optional pressed
-/// well and top shade lip, optional glow rings when `lit`, and centred glyph.
+/// The icon font's gear, and its bulb unlit and lit.
+const GEAR_GLYPH: &str = "\u{E270}";
+const LAMP_GLYPHS: [&str; 2] = ["\u{E2DC}", "\u{E63C}"];
+/// The gear's name, on its tooltip.
+pub const GEAR_NAME: &str = "Order flow settings";
+
+/// One bare key at the flow band's right end: what it shows and what a press
+/// asks the pane for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BandKey {
+    pub control: PanelControl,
+    pub name: &'static str,
+    pub glyph: &'static str,
+    /// Sunk into a well: the gear while its panel is open.
+    pub sunk: bool,
+    pub lit: bool,
+    pub press: HeaderIntent,
+}
+
+impl BandKey {
+    /// The key's prims in `rect`; `pressed` is `sunk` or a held pointer.
+    #[must_use]
+    pub fn prims(
+        &self,
+        rect: [f32; 4],
+        pressed: bool,
+        hovered: bool,
+        scale: f32,
+    ) -> Vec<ScenePrim> {
+        bare_key(rect, self.glyph, pressed, hovered, self.lit, scale)
+    }
+}
+
+/// The band's bare keys, left to right, ending at its right edge: the gear,
+/// then the ground's lamp where the theme has two grounds (`lamp` says
+/// whether it is lit).
+pub fn band_keys(settings_open: bool, lamp: Option<bool>) -> impl Iterator<Item = BandKey> {
+    let lamp = lamp.map(|on| BandKey {
+        control: PanelControl::Lights,
+        name: LIGHTS_NAME,
+        glyph: LAMP_GLYPHS[usize::from(on)],
+        sunk: false,
+        lit: on,
+        press: HeaderIntent::SetLights(!on),
+    });
+    let gear = BandKey {
+        control: PanelControl::Gear,
+        name: GEAR_NAME,
+        glyph: GEAR_GLYPH,
+        sunk: settings_open,
+        lit: false,
+        press: HeaderIntent::ToggleSettings,
+    };
+    [gear].into_iter().chain(lamp)
+}
+
+/// A bare key on the flow band (the settings gear or the ground's lamp):
+/// optional pressed well and top shade lip, and centred glyph, in the lamp's
+/// yellow when `lit`. No glow: at this size it would hide the bulb's shape.
 #[must_use]
 pub fn bare_key(
     rect: [f32; 4],
     glyph: &str,
     pressed: bool,
     hovered: bool,
-    lit: Option<Token>,
+    lit: bool,
     font_scale: f32,
 ) -> Vec<ScenePrim> {
-    let mut prims = Vec::with_capacity(5);
-    let ink: Ink = lit
-        .unwrap_or(if pressed || hovered {
-            Token::FlowKeyUpInk
-        } else {
-            Token::FlowGearInk
-        })
-        .into();
+    let mut prims = Vec::with_capacity(3);
+    let [r, g, b] = LAMP_LIT;
+    let ink: Ink = if lit {
+        Ink::Rgba(rgba_unmultiplied(r, g, b, u8::MAX))
+    } else if pressed || hovered {
+        Token::FlowKeyUpInk.into()
+    } else {
+        Token::FlowGearInk.into()
+    };
     if pressed {
         prims.push(ScenePrim::Rect(
             rect,
@@ -347,15 +413,6 @@ pub fn bare_key(
         ));
     }
     let center = [(rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0];
-    if let Some(lit_token) = lit {
-        for (past, strength) in DOT_GLOW {
-            prims.push(ScenePrim::Circle(
-                center,
-                SEGMENT_GLYPH_PX / 2.0 + past,
-                Ink::Token(lit_token, strength),
-            ));
-        }
-    }
     prims.push(ScenePrim::Text(TextRun {
         at: center,
         text: glyph.to_owned(),
@@ -367,30 +424,7 @@ pub fn bare_key(
     prims
 }
 
-/// The outlined ring shown when a bubble sample is switched off.
-#[must_use]
-pub fn sample_off(center: [f32; 2]) -> ScenePrim {
-    ScenePrim::Ring(
-        center,
-        SAMPLE_OFF_DIAMETER_PX / 2.0,
-        Stroke {
-            width: SAMPLE_OFF_STROKE_PX,
-            ink: Token::Off.into(),
-        },
-    )
-}
-
-/// The filled bubble sample dot at its current scale.
-#[must_use]
-pub fn sample_dot(center: [f32; 2], scale: f32) -> ScenePrim {
-    ScenePrim::Circle(
-        center,
-        sample_diameter_px(scale) / 2.0,
-        Token::TextPrimary.into(),
-    )
-}
-
-/// The floating scale pill painted below a dragged bubble sample.
+/// The floating scale pill painted below a dragged bubbles glyph.
 #[must_use]
 pub fn sample_value(
     rect: [f32; 4],

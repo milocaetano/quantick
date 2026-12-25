@@ -2,10 +2,10 @@
 //!
 //! The state and every door are [`OrderflowPane`]'s, the headless core this
 //! view derefs to; the book itself lives on the worker
-//! [`crate::orderflow_worker::spawn`] starts on this window's threads. This
-//! layer keeps the egui passes: it paints the latest already-built frame, so a
-//! dense book never blocks the UI, draws the settings tabs and resolves the
-//! cursor's heat cell.
+//! [`quantick_shell_runtime::orderflow_worker::spawn`] starts on this window's
+//! threads. This layer keeps the egui passes: it paints the latest
+//! already-built frame, so a dense book never blocks the UI, draws the
+//! settings tabs and resolves the cursor's heat cell.
 
 use quantick_chart::geometry::PixelRect;
 pub(crate) use quantick_orderflow::FlowCellHit;
@@ -13,33 +13,32 @@ use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::book_worker::BookWorker;
 use quantick_session::pane_flow::OrderflowPane;
 pub(crate) use quantick_session::pane_flow::{LiveLane, VisibleBarTimeline};
+use quantick_shell_runtime::operator_home::operator_paths;
 use rust_decimal::Decimal;
 
-use crate::bubble_presets;
 use crate::scene_painter::EguiRect;
 use crate::viewport::Viewport;
-use crate::worker_progress::OsThreads;
 use quantick_chart::flow_scene::cell_hit::{CellProbe, flow_cell_at};
+use quantick_feed::worker_threads::OsThreads;
+use quantick_stores::bubble_presets;
 
 // What the controller tests below name through `use super::*`.
 #[cfg(test)]
 use {
     quantick_chart::state::ChartState,
     quantick_engine::{Bar, Trade},
-    quantick_feed::DepthEvent,
+    quantick_orderbook::DepthEvent,
     quantick_orderflow::LaneWindow,
-    quantick_stores::bubble_look::{BubbleLook, LoadedPresets},
+    quantick_stores::bubble_look::BubbleLook,
 };
 
 #[cfg(test)]
 #[path = "orderflow_view/tests/asset_look_tests.rs"]
 mod asset_look_tests;
-mod constants;
 #[cfg(test)]
 #[path = "orderflow_view/flow_execution/tests/view.rs"]
 mod flow_execution_tests;
 mod frame;
-pub(crate) mod layers;
 #[cfg(test)]
 #[path = "orderflow_view/tests/native_split_tests.rs"]
 mod native_split_tests;
@@ -72,11 +71,18 @@ impl OrderflowView {
     #[must_use]
     pub fn new(symbol: impl Into<String>) -> Self {
         let symbol = symbol.into();
-        Self::on_worker(&symbol, crate::orderflow_worker::spawn(&symbol))
+        Self::on_worker(
+            &symbol,
+            quantick_shell_runtime::orderflow_worker::spawn(&symbol),
+        )
     }
 
     fn on_worker(symbol: &str, worker: BookWorker) -> Self {
-        Self(OrderflowPane::new(symbol, worker, bubble_presets::load()))
+        Self(OrderflowPane::new(
+            symbol,
+            worker,
+            bubble_presets::load_operator(operator_paths().bubbles.as_deref()),
+        ))
     }
 
     /// Resolve the topmost displayed L2 heat cell under `position` from the frame the chart
@@ -99,6 +105,7 @@ impl OrderflowView {
         let probe = CellProbe {
             layout: layout.with_inverted(inverted),
             position: (position.x, position.y),
+            axis: self.painted_axis(),
         };
         flow_cell_at(probe, self.cached_config(), frame, || {
             self.held_heat(frame)
@@ -131,6 +138,9 @@ impl quantick_orderflow::ConfigDoor for OrderflowView {
         quantick_orderflow::ConfigDoor::edit_config(&mut self.0, edit)
     }
 }
+
+// `PaneCore` names this view as its flow; it hears what the pane it wraps hears.
+impl quantick_session::pane_core::FlowWrapper for OrderflowView {}
 
 #[cfg(test)]
 impl OrderflowView {

@@ -3,8 +3,9 @@
 //! [`Rig`] is one chart pane reduced to its live path: a [`ChartState`], the
 //! lane cursor, the production [`IndicatorWorker`] hosting `native.cvd`, and
 //! the production [`BookWorker`] recording aggressions and depth — fed per
-//! frame exactly as `pane/series.rs` and `orderflow_view.rs` feed them, with
-//! the per-frame reads that are the parked queue's retry points.
+//! frame exactly as `quantick_session::pane_core` and `orderflow_view.rs`
+//! feed them, with the per-frame reads that are the parked queue's retry
+//! points.
 //!
 //! "Every trade arrived" is checked three independent ways: the indicator's
 //! committed rows equal the closed bars and its last row equals the
@@ -113,6 +114,7 @@ impl Rig {
                 indicators,
                 INDICATOR_EVENT_QUEUE,
                 str::to_owned,
+                None,
             ),
             book: BookWorker::start::<TestThreads>(SYMBOL, book),
             next_update_id: GENERATION + 1,
@@ -170,7 +172,7 @@ impl Rig {
                 self.lane.reset();
                 let closed = self.state.bars().last().cloned().expect("a bar closed");
                 self.indicators
-                    .send(IndicatorCommand::BarClosed(closed.into(), 0));
+                    .send(IndicatorCommand::BarClosed(closed.into()));
             }
         }
         for _ in 0..depth {
@@ -197,9 +199,10 @@ impl Rig {
             self.state.trades(),
         );
         self.indicators.send(partial);
-        self.book.send(BookCommand::Project(ProjectionRequest {
+        let request = ProjectionRequest {
             timeline_revision: 1,
             first_bar_index: 0,
+            zoom_slots: 0,
             closed: Vec::new(),
             partial: None,
             lane: false,
@@ -209,7 +212,9 @@ impl Rig {
             lane_end_cap_ms: None,
             price_range: (90.0, 110.0),
             dot_zoom: None,
-        }));
+        };
+        self.book
+            .send(BookCommand::Project(Box::new(request.into())));
         self.read();
     }
 

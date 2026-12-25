@@ -1,33 +1,33 @@
 //! The Strategies dock tab and the strategy window before anything draws
 //! them: every word, ink and button state the app paints, and the command
 //! each button sends. What the desk lists and what a command changes is
-//! `quantick_session::strategy_desk`'s; the path a command takes is
-//! `quantick_control_handlers::strategy_desk::send`, which the
-//! `strategy.desk.*` calls share.
+//! `quantick_session::strategy_desk`'s; the window reads the desk and sends
+//! each command through the handlers the `strategy.desk.*` calls share, and
+//! hands this module what they read and answer.
 
 use crate::error::ModelError;
 use std::collections::BTreeMap;
 
 use quantick_control::error::ControlError;
-use quantick_control_handlers::notify::AttentionHost;
-use quantick_control_handlers::script_strategy::{FireAction, TICKET_QUANTITY, signal_action};
-use quantick_control_handlers::strategy_desk::{self as desk, CommandResult, StrategyDeskHost};
 use quantick_drawings::DrawingId;
 use quantick_engine::Side;
-use quantick_session::script_strategies::{OrderQuantity, ScriptPlacement, SignalAction};
+use quantick_indicators::script_runtime::script_stem;
+use quantick_session::script_strategies::{
+    OrderQuantity, ScriptPlacement, SignalAction, SignalOrder,
+};
 use quantick_session::strategy_desk::{
-    Asset, DeskAction, DeskGroup, DeskLink, DeskRow, DeskState, InstanceRef, StrategyDetail,
+    Asset, DeskAction, DeskGroup, DeskHistory, DeskLink, DeskRow, DeskSent as Sent, DeskState,
+    InstanceRef, StrategyDeskCommand as Command, StrategyDetail,
 };
 
-pub use quantick_control_handlers::strategy_desk::{Command, Sent};
+/// The History page's caption while the replay runs.
+pub const LOADING_HISTORY: &str = "Loading history…";
 
-/// The trader may start a drawn instance's paper orders again; an agent
-/// through `strategy.desk.*` may not.
-const TRADER_MAY_START_ORDERS: bool = true;
-
-/// What the tab says with no instance armed.
-pub const EMPTY: &str =
-    "No strategy is armed. Arm one from a drawing's menu or the script library.";
+/// What the tab says over its instances: arming is never saved.
+const SESSION_ONLY: &str = "Armed until Quantick closes: arm again after a restart";
+/// What the tab says with no instance armed, as after every restart.
+const EMPTY: &str = "No strategy is armed. Arm one from a drawing's menu or the script library. \
+     Arming lasts until Quantick closes: arm again after a restart.";
 /// What the Code page says for a drawn instance.
 pub const NO_CODE: &str = "A strategy on a drawing runs a preset; it has no script.";
 
@@ -87,17 +87,25 @@ pub struct Group {
     pub lines: Vec<Line>,
 }
 
-/// Every open tab's instances as the Strategies tab paints them.
-pub fn rail<H: StrategyDeskHost + ?Sized>(host: &mut H) -> Vec<Group> {
-    let actions = desk::script_actions(host);
-    desk::groups(host)
-        .iter()
-        .map(|each| group(each, &actions))
-        .collect()
+/// The line the Strategies tab opens with over `groups`.
+#[must_use]
+pub const fn note(groups: &[Group]) -> &'static str {
+    if groups.is_empty() {
+        EMPTY
+    } else {
+        SESSION_ONLY
+    }
 }
 
-/// Each script's action by tab and id, as [`desk::script_actions`] reads it.
-type Actions = BTreeMap<(u64, u64), SignalAction>;
+/// Every open tab's instances, as the desk lists them in `groups`, as the
+/// Strategies tab paints them.
+#[must_use]
+pub fn rail(groups: &[DeskGroup<DrawingId>], actions: &Actions) -> Vec<Group> {
+    groups.iter().map(|each| group(each, actions)).collect()
+}
+
+/// Each script's action by tab and id, as the desk reads them.
+pub type Actions = BTreeMap<(u64, u64), SignalAction>;
 
 fn group(group: &DeskGroup<DrawingId>, actions: &Actions) -> Group {
     let label = asset_label(&group.asset);
@@ -132,6 +140,7 @@ fn line(row: &DeskRow<DrawingId>, asset: &str, script: Option<(u64, SignalAction
     };
     let state = match row.state {
         DeskState::Watching => ("WATCHING", Ink::Buy),
+        DeskState::WarmingUp => ("WARMING UP", Ink::Muted),
         DeskState::Paused => ("PAUSED", Ink::Muted),
         DeskState::Ended { .. } => ("ENDED", Ink::Sell),
     };
@@ -141,7 +150,7 @@ fn line(row: &DeskRow<DrawingId>, asset: &str, script: Option<(u64, SignalAction
         |words| format!("{} · {words}", action.0),
     );
     let toggle = match row.state {
-        DeskState::Watching => Some((Toggle::Pause, Command::Pause(row.id))),
+        DeskState::Watching | DeskState::WarmingUp => Some((Toggle::Pause, Command::Pause(row.id))),
         DeskState::Paused => Some((Toggle::Resume, Command::Resume(row.id))),
         DeskState::Ended { .. } => None,
     };
@@ -255,17 +264,13 @@ impl ActionDraft {
     pub fn sent(&self) -> Result<Sent, ModelError> {
         let action = if self.order {
             let quantity = if self.ticket {
-                Some(TICKET_QUANTITY)
+                Some(OrderQuantity::TICKET_WORD)
             } else {
                 typed(&self.quantity)
             };
-            signal_action(
-                FireAction::Order,
-                quantity,
-                typed(&self.stop),
-                typed(&self.gain),
-            )
-            .map_err(|refused| ModelError::invalid(refused.message))?
+            SignalOrder::parse(quantity, typed(&self.stop), typed(&self.gain))
+                .map(SignalAction::Order)
+                .map_err(|refused| ModelError::invalid(refused.to_string()))?
         } else {
             SignalAction::Alarm
         };
@@ -305,24 +310,6 @@ pub fn link(link: &DeskLink<DrawingId>) -> String {
     }
 }
 
-/// Send `sent` as the trader sends it, and post what the trader must read:
-/// the session's refusal or the library file a save wrote.
-pub fn send<H: StrategyDeskHost + AttentionHost + ?Sized>(host: &mut H, (tab_id, command): Sent) {
-    let answer = desk::send(host, tab_id, command, TRADER_MAY_START_ORDERS);
-    if let Some(toast) = toast(answer) {
-        host.attention().show_toast(toast);
-    }
-}
-
-fn toast(answer: Result<CommandResult, ControlError>) -> Option<String> {
-    match answer {
-        Ok(result) => result
-            .saved_as
-            .map(|file| format!("saved to the library as {file}")),
-        Err(refused) => Some(refused.message),
-    }
-}
-
 /// A page of the strategy window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -355,7 +342,9 @@ impl Page {
 }
 
 /// The strategy window over one instance: which page shows, the name a
-/// save will use, and the instance's detail as last read.
+/// save will use, and the instance's detail as last read. Its history may
+/// still be replaying off the frame; closing the window, which drops it,
+/// cancels that replay.
 #[derive(Debug, Clone)]
 pub struct StrategyWindow {
     tab_id: u64,
@@ -364,6 +353,12 @@ pub struct StrategyWindow {
     pub page: Page,
     pub save_name: String,
     detail: Option<Result<StrategyDetail<DrawingId>, ModelError>>,
+    /// The markers the last replay that landed gave: shown while a newer
+    /// one runs, so a re-read never blanks the strip.
+    shown: Option<Vec<usize>>,
+    /// A re-read kept the running replay over a newer one: once it lands,
+    /// the window reads again so the markers catch up.
+    owed: bool,
 }
 
 impl StrategyWindow {
@@ -375,28 +370,68 @@ impl StrategyWindow {
             id: row.id,
             asset,
             page,
-            save_name: format!("{} copy", row.name.trim_end_matches(".pine")),
+            save_name: format!("{} copy", script_stem(&row.name).unwrap_or(&row.name)),
             detail: None,
+            shown: None,
+            owed: false,
         }
     }
 
-    /// The window over the first instance any tab lists, on `page`.
-    pub fn first<H: StrategyDeskHost + ?Sized>(host: &mut H, page: Page) -> Option<Self> {
-        let groups = desk::groups(host);
+    /// The window over the first instance any tab lists in `groups`, on
+    /// `page`.
+    #[must_use]
+    pub fn first(groups: &[DeskGroup<DrawingId>], page: Page) -> Option<Self> {
         let group = groups.iter().find(|group| !group.rows.is_empty())?;
         Some(Self::open(&group.rows[0], asset_label(&group.asset), page))
     }
 
-    /// Read the instance in full when the last read is gone, or when the
-    /// desk's row for it moved on: it fired, ended, or another caller
-    /// paused or removed it.
-    pub fn read<H: StrategyDeskHost + ?Sized>(&mut self, host: &mut H) {
-        let groups = desk::groups(host);
+    /// Read the instance in full through `detail` when the last read is
+    /// gone, or when the desk's row for it in `groups` moved on: it fired,
+    /// ended, or another caller paused or removed it. A replay still running
+    /// is kept over the one the re-read starts, so a row that keeps moving
+    /// cannot keep restarting it; one that finished is taken in.
+    pub fn read(
+        &mut self,
+        groups: &[DeskGroup<DrawingId>],
+        detail: impl FnOnce(
+            u64,
+            InstanceRef<DrawingId>,
+        ) -> Result<StrategyDetail<DrawingId>, ControlError>,
+    ) {
+        self.settle();
         let mut rows = groups.iter().flat_map(|group| &group.rows);
-        if self.stale(rows.find(|row| row.tab_id == self.tab_id && row.id == self.id)) {
-            let detail = desk::instance_detail(host, self.tab_id, self.id);
-            self.detail = Some(detail.map_err(|error| ModelError::host(error.message)));
+        let listed = rows.find(|row| row.tab_id == self.tab_id && row.id == self.id);
+        if self.stale(listed) || (self.owed && !self.loading()) {
+            self.owed = false;
+            let mut fresh = detail(self.tab_id, self.id);
+            if let (Some(Ok(old)), Ok(new)) = (self.detail.take(), &mut fresh)
+                && matches!(old.history, DeskHistory::Replaying(_))
+                && matches!(new.history, DeskHistory::Replaying(_))
+            {
+                new.history = old.history;
+                self.owed = true;
+            }
+            self.detail = Some(fresh.map_err(|error| ModelError::host(error.message)));
+            self.settle();
         }
+    }
+
+    /// Take a landed replay in. The window is the replay's only holder, so
+    /// the answer it takes here is never missed by another clone.
+    fn settle(&mut self) {
+        if let Some(Ok(detail)) = &mut self.detail {
+            detail.history.settle();
+            if let Some(fired) = detail.history.fired() {
+                self.shown = Some(fired.to_vec());
+            }
+        }
+    }
+
+    /// Whether the history is still replaying: the painter asks for another
+    /// frame until it lands.
+    #[must_use]
+    pub fn loading(&self) -> bool {
+        matches!(self.detail(), Some(Ok(detail)) if matches!(detail.history, DeskHistory::Replaying(_)))
     }
 
     /// Whether the last read no longer matches `listed`, the desk's row for
@@ -406,7 +441,8 @@ impl StrategyWindow {
         read != Some(listed)
     }
 
-    /// Drop the last read: a command may have changed the instance.
+    /// Drop the last read: a command may have changed the instance. The
+    /// last markers stay shown until the next replay lands.
     pub fn forget(&mut self) {
         self.detail = None;
     }
@@ -486,13 +522,18 @@ impl StrategyWindow {
     /// The History page: its caption, and each fire as a fraction of the way
     /// from the first loaded bar to the last fire. The detail carries no bar
     /// count, so the caption says where the strip ends rather than imply the
-    /// right edge is the latest bar.
+    /// right edge is the latest bar. While the first replay runs it says
+    /// so, and marks nothing; while a later one runs the last markers stay.
     #[must_use]
     pub fn history(&self) -> (String, Vec<f32>) {
         let Some(Ok(detail)) = self.detail() else {
             return (String::new(), Vec::new());
         };
-        let fired = &detail.history;
+        let fired = match (&detail.history, &self.shown) {
+            (DeskHistory::Fired(fired), _) | (DeskHistory::Replaying(_), Some(fired)) => fired,
+            (DeskHistory::Replaying(_), None) => return (LOADING_HISTORY.to_owned(), Vec::new()),
+            (DeskHistory::Failed(why), _) => return (format!("no history: {why}"), Vec::new()),
+        };
         let caption = format!(
             "{} fires on the loaded bars; the strip ends at the last fire",
             fired.len()

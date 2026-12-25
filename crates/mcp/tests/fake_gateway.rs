@@ -4,6 +4,7 @@
 //! and answers framed requests with canned observer documents. The real
 //! discovery, the real `LocalClient`, the real `LocalLink` and the real
 //! `McpServer` run over it — only the application is replaced.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod scratch {
     quantick_test_support::scratch!();
@@ -28,14 +29,15 @@ use quantick_control::{
         INSTANCE_DESCRIPTOR_HOST, INSTANCE_DESCRIPTOR_TRANSPORT, INSTANCE_DESCRIPTOR_VERSION,
         InstanceDescriptor,
     },
+    envelope::{RequestEnvelope, ResponseEnvelope, ResponseOutcome},
     error::{ControlError, codes},
     fake::reference_registry,
     handshake::{
         BearerToken, CURRENT_PROTOCOL_VERSION, HandshakeGrant, HandshakeReply, ProtocolLimits,
         ProtocolVersionRange, accept_handshake,
     },
-    id::{ConnectionId, ErrorCode, InstanceId, PermissionId, PrincipalId, ProcessNonce, ProfileId},
-    wire::{RequestEnvelope, ResponseEnvelope, ResponseOutcome, WireU64},
+    id::{ConnectionId, InstanceId, PermissionId, PrincipalId, ProcessNonce, ProfileId},
+    wire::WireU64,
 };
 use quantick_control_local::{
     client::ConnectOptions,
@@ -273,8 +275,8 @@ fn answer(instance_id: &InstanceId, request: &RequestEnvelope) -> ResponseOutcom
             }),
         },
         _ => ResponseOutcome::Failure {
-            error: ControlError::new(
-                ErrorCode::new(codes::CAPABILITY_UNKNOWN).unwrap(),
+            error: ControlError::known(
+                codes::CAPABILITY_UNKNOWN,
                 "capability ID or version is not registered",
                 false,
             ),

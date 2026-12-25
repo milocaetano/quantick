@@ -15,7 +15,7 @@ use rust_decimal::Decimal;
 use super::ReportView;
 use super::readout::{EquityWalk, EquityWalks};
 use crate::pnl::{PnlPrimary, PnlReader, fmt_amount};
-use crate::rates::{RateSource, USD};
+use crate::rates::{StoredRates, USD};
 
 /// The most rates or unconverted entries a readout names one by one; the
 /// counts say how many more there are.
@@ -183,7 +183,7 @@ impl ReportView {
         mut self,
         target: Option<Currency>,
         pnl: PnlReader<'_>,
-        rates: &dyn RateSource,
+        rates: &StoredRates<'_>,
     ) -> Self {
         let rules = pnl.settings.catalog.currencies();
         let walks = self.equity.walks();
@@ -241,7 +241,7 @@ impl ReportView {
         row: &super::HistoryRow,
         target: &Currency,
         pnl: PnlReader<'_>,
-        rates: &dyn RateSource,
+        rates: &StoredRates<'_>,
     ) -> Result<(Decimal, Option<RateUsed>), Unconvertible> {
         let money = pnl.book.money(&row.symbol);
         let amount = pnl.value(&row.symbol, &row.trade, PnlPrimary::Money);
@@ -269,14 +269,15 @@ impl ReportView {
         &self,
         target: &Currency,
         pnl: PnlReader<'_>,
-        rates: &dyn RateSource,
+        rates: &StoredRates<'_>,
     ) -> (MergeReadout, Vec<Decimal>) {
         let mut net = Decimal::ZERO;
         let mut values = Vec::with_capacity(self.rows.len());
         let mut assets: BTreeMap<String, Currency> = BTreeMap::new();
         let mut used: BTreeMap<(CivilDate, Currency), RateUsed> = BTreeMap::new();
-        let mut left: BTreeMap<(String, CivilDate, Unconvertible), usize> = BTreeMap::new();
-        for row in &self.rows {
+        let mut left: BTreeMap<(String, CivilDate, Unconvertible), BTreeSet<usize>> =
+            BTreeMap::new();
+        for (exit, row) in self.rows.iter().enumerate() {
             match self.converted(row, target, pnl, rates) {
                 Ok((amount, rate)) => {
                     net = net.saturating_add(amount);
@@ -291,7 +292,8 @@ impl ReportView {
                 Err(why) => {
                     values.push(Decimal::ZERO);
                     let day = CivilDate::from_ms(row.trade.closed_ms, self.tz);
-                    *left.entry((row.symbol.clone(), day, why)).or_default() += 1;
+                    let entry = left.entry((row.symbol.clone(), day, why)).or_default();
+                    entry.insert(self.positions.ordinal(exit));
                 }
             }
         }
@@ -305,7 +307,7 @@ impl ReportView {
                     symbol,
                     day,
                     why,
-                    trades,
+                    trades: trades.len(),
                 })
                 .collect(),
             net,

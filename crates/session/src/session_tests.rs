@@ -2,6 +2,7 @@
 //! it is judged against, and the effects carried out by a stub shell.
 
 use super::*;
+use quantick_engine::test_support::flat_bar;
 use quantick_engine::{Side, Trade};
 use quantick_sources::candles::OlderCandles;
 use quantick_sources::history_reach::{Outage, ReachBounds};
@@ -23,17 +24,7 @@ pub(crate) fn trade(ms: i64) -> Trade {
 }
 
 pub(crate) fn candle(open_time: i64) -> Bar {
-    Bar {
-        open_time,
-        close_time: open_time + MINUTE - 1,
-        open: Decimal::ONE,
-        high: Decimal::ONE,
-        low: Decimal::ONE,
-        close: Decimal::ONE,
-        buy_volume: Decimal::ONE,
-        sell_volume: Decimal::ZERO,
-        trade_count: 1,
-    }
+    flat_bar(open_time, open_time + MINUTE - 1)
 }
 
 /// A print a minute from 09:00 to 18:00 of `day`.
@@ -414,6 +405,111 @@ fn slices_of_a_superseded_answer_are_dropped_and_the_tab_asks_again() {
     );
 }
 
+/// MetaTrader narrows into serving candles after the bridge says hello, so a
+/// pane that polled early was told nothing was held. The rising edge asks
+/// once, and an empty answer ends the wait without a fabricated prefix.
+#[test]
+fn a_rising_candle_capability_asks_once_and_an_empty_answer_ends_the_wait() {
+    let mut session = TabSession::new();
+    let mut shell = Shell::new(&[None, Some(MINUTE)]);
+    shell.capabilities.ohlcv_history = false;
+    poll(&mut shell, &mut session);
+    assert!(
+        candle_asks(&shell).is_empty(),
+        "a feed that says it serves no candles is not asked"
+    );
+    assert!(shell.waits.is_empty(), "and no wait starts on it");
+
+    shell.capabilities.ohlcv_history = true;
+    poll(&mut shell, &mut session);
+    poll(&mut shell, &mut session);
+    assert_eq!(candle_asks(&shell).len(), 1, "the rising edge asks once");
+
+    let empty = OhlcvSlice::Last { complete: true };
+    answer(&mut shell, &mut session, MINUTE, Vec::new(), empty);
+    assert!(
+        !session.snapshot().candles_pending,
+        "an empty reply is a complete answer, and ends the wait"
+    );
+    assert_eq!(
+        shell.waits.last(),
+        Some(&(Wait::VenueCandles, WaitChange::End))
+    );
+    assert_eq!(
+        shell.prefixes,
+        [0, 0],
+        "no prefix rather than a fabricated one"
+    );
+    poll(&mut shell, &mut session);
+    poll(&mut shell, &mut session);
+    assert_eq!(candle_asks(&shell).len(), 1, "and the tab stops asking");
+}
+
+/// A push feed re-answers: an empty block, then a real one on a reconnect,
+/// then a longer one. The capability rose once and stays, so only the
+/// generation says the answer changed, and each new one replaces the block
+/// the tab holds.
+#[test]
+fn a_new_candle_generation_asks_again_and_replaces_the_held_block() {
+    let mut session = TabSession::new();
+    let mut shell = Shell::new(&[None, Some(MINUTE)]);
+    shell.capabilities.ohlcv_generation = 1;
+    poll(&mut shell, &mut session);
+    assert_eq!(candle_asks(&shell).len(), 1, "generation 1 is asked");
+
+    let complete = OhlcvSlice::Last { complete: true };
+    answer(&mut shell, &mut session, MINUTE, Vec::new(), complete);
+    poll(&mut shell, &mut session);
+    assert_eq!(shell.prefixes, [0, 0]);
+    assert_eq!(
+        candle_asks(&shell).len(),
+        1,
+        "an answered request is not repeated on its own"
+    );
+
+    shell.capabilities.ohlcv_generation = 2;
+    poll(&mut shell, &mut session);
+    assert_eq!(
+        candle_asks(&shell).len(),
+        2,
+        "a new generation is a new answer, and is asked for"
+    );
+    let short = OhlcvSlice::Last { complete: false };
+    answer(
+        &mut shell,
+        &mut session,
+        MINUTE,
+        minutes_before(20 * DAY, 30),
+        short,
+    );
+    assert_eq!(shell.prefixes, [0, 30], "the block it carried is installed");
+    assert!(
+        !session.snapshot().candles_pending,
+        "a short answer is still an answer, and ends the wait"
+    );
+
+    shell.capabilities.ohlcv_generation = 3;
+    poll(&mut shell, &mut session);
+    assert_eq!(
+        candle_asks(&shell).len(),
+        3,
+        "the tab asks again rather than keeping the block it has"
+    );
+    answer(
+        &mut shell,
+        &mut session,
+        MINUTE,
+        minutes_before(20 * DAY, 90),
+        complete,
+    );
+    assert_eq!(
+        shell.prefixes,
+        [0, 90],
+        "the longer block replaces the shorter"
+    );
+    assert_eq!(session.venue_candles_held(), 90);
+}
+
 #[test]
 fn load_older_candles_says_why_it_cannot_and_reaches_behind_the_oldest_when_it_can() {
     let mut session = TabSession::new();
@@ -719,9 +815,24 @@ fn progressive_slices_grow_the_prefix_and_the_wait_ends_on_the_last() {
     assert_eq!(shell.sent.len(), asked, "a finished run is not asked again");
 }
 
+/// A pane switched from ticks to time starts asking the venue: the tick pane
+/// asked for nothing, the time pane it becomes asks once.
+#[test]
+fn a_pane_switched_from_ticks_to_time_asks_the_venue() {
+    let mut session = TabSession::new();
+    let mut shell = Shell::new(&[None]);
+    poll(&mut shell, &mut session);
+    assert!(shell.sent.is_empty(), "a tick pane asks nothing");
+    shell.intervals[0] = Some(MINUTE);
+    shell.dispatch(&mut session, Act::Refold, Instant::now());
+    poll(&mut shell, &mut session);
+    assert_eq!(shell.sent.len(), 1, "the time pane it became asks once");
+}
+
 /// A timeframe change refolds the minutes already held without asking the
 /// venue; an interval no whole number of minutes makes takes the prefix away
-/// rather than approximating, and a foldable one brings it back.
+/// rather than approximating, a foldable one brings it back, and a pane that
+/// stops cutting by time carries none.
 #[test]
 fn an_interval_change_refolds_the_held_minutes_without_asking() {
     use quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS;
@@ -739,11 +850,17 @@ fn an_interval_change_refolds_the_held_minutes_without_asking() {
     );
     assert_eq!(shell.prefixes, [120]);
     let asked = shell.sent.len();
-    for (interval_ms, prefix) in [(5 * MINUTE, 24), (90_000, 0), (5 * MINUTE, 24)] {
-        shell.intervals[0] = Some(interval_ms);
+    let rows = [
+        (Some(5 * MINUTE), 24),
+        (Some(90_000), 0),
+        (Some(5 * MINUTE), 24),
+        (None, 0),
+    ];
+    for (interval_ms, prefix) in rows {
+        shell.intervals[0] = interval_ms;
         shell.dispatch(&mut session, Act::Refold, Instant::now());
         poll(&mut shell, &mut session);
-        assert_eq!(shell.prefixes, [prefix], "{interval_ms}");
+        assert_eq!(shell.prefixes, [prefix], "{interval_ms:?}");
     }
     assert_eq!(shell.sent.len(), asked, "the venue was not asked again");
 }

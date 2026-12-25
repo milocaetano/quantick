@@ -133,13 +133,28 @@ fn resolve_hosts(file_hosts: Vec<String>) -> Vec<String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    // The host discards the plugin's stderr; `CEDRO_PLUGIN_LOG` names a file
+    // that keeps the log instead.
+    let log_file = std::env::var_os("CEDRO_PLUGIN_LOG").and_then(|path| {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .ok()
+    });
+    match log_file {
+        Some(file) => tracing_subscriber::fmt()
+            .with_writer(std::sync::Mutex::new(file))
+            .with_ansi(false)
+            .with_env_filter(filter)
+            .init(),
+        None => tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .with_env_filter(filter)
+            .init(),
+    }
 
     let cli = match parse_args() {
         Ok(args) => args,
@@ -215,6 +230,7 @@ async fn main() -> ExitCode {
         cedro_config,
         missing_credentials_notice,
         reconnect_delay: Duration::from_millis(cfg_file.reconnect_delay_ms.unwrap_or(3_000)),
+        tape_dir: quantick_plugin_cedro::tape_journal::default_root(),
     };
 
     match run_bridge(opts).await {

@@ -1,6 +1,8 @@
 //! Alert control contracts. Definitions use the domain's serialized vocabulary.
+use crate::command::{CommandId, Invoke};
+use crate::held::Invariant as _;
 use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
-use quantick_control_host::authority::{self, DURABLE, Posture, Spec};
+use quantick_control_host::authority::{self, DURABLE, EmptyInput, Posture, Spec};
 use serde_json::{Value, json};
 pub const OPEN_CAPABILITY_ID: &str = "alerts.open";
 pub const OPEN: &str = OPEN_CAPABILITY_ID;
@@ -58,29 +60,29 @@ pub struct DrawingSelector {
 }
 pub use quantick_stores::market_settings::TargetResolveError;
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpecInput {
     pub spec: Value,
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditInput {
     pub spec: Value,
     pub expected_revision: u64,
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RevisionInput {
     pub id: u64,
     pub expected_revision: u64,
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadInput {
     pub id: u64,
 }
-#[derive(serde::Deserialize, Default)]
+#[derive(serde::Deserialize, schemars::JsonSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct PageInput {
     #[serde(default)]
@@ -173,66 +175,142 @@ const REMOVAL: Posture = Posture {
     ..MUTATION
 };
 
+pub const OPEN_SPEC: Spec = Spec {
+    id: OPEN_COMMAND.id,
+    module: MODULE_ID,
+    title: "Open Alerts",
+    description: "Open the local Alerts manager beside the chart.",
+    permissions: authority::LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
+        "Opening an open manager leaves it open; inspect dock.alerts selected state.",
+    ),
+    posture: authority::TRANSIENT,
+    pagination: None,
+};
+
+/// A bounded read of alert state: `alerts.list`, `.read`, `.validate`, `.history`.
+#[must_use]
+pub const fn read_spec(id: &'static str) -> Spec {
+    Spec {
+        id,
+        module: MODULE_ID,
+        title: id,
+        description: "Read or validate bounded local alert state. No notification or mutation.",
+        permissions: &[authority::OBSERVE_PERMISSION_ID],
+        stale_input_safety: None,
+        posture: authority::READ,
+        pagination: None,
+    }
+}
+
+pub const DELETE_DESCRIPTION: &str = "Permanently remove one alert definition. Recorded history remains. Requires cockpit.alert.delete; no command restores the definition.";
+pub const CLEAR_HISTORY_DESCRIPTION: &str = "Permanently clear all recorded alert history at execution time. Definitions remain. Requires cockpit.alert.delete; no command restores events.";
+
+/// A removal behind its own grant: `alerts.delete` and `.clear_history`.
+#[must_use]
+pub const fn removal_spec(id: &'static str, description: &'static str) -> Spec {
+    Spec {
+        id,
+        module: MODULE_ID,
+        title: id,
+        description,
+        permissions: &[
+            authority::COCKPIT_PERMISSION_ID,
+            authority::COCKPIT_ALERT_DELETE_PERMISSION_ID,
+        ],
+        stale_input_safety: Some(
+            "Required idempotency keys deduplicate only within the same connection and bounded retention window. After reconnect or unknown outcome, reconcile alerts.list/read/history and alerts.changed before retrying. Delete requires payload.expected_revision for the selected definition; this is distinct from unsupported envelope.expected_revisions. Clear history has no revision guard and removes all events present at execution, including events recorded after the last read.",
+        ),
+        posture: REMOVAL,
+        pagination: None,
+    }
+}
+
+/// A definition change or durable binding: every other alert call.
+#[must_use]
+pub const fn change_spec(id: &'static str) -> Spec {
+    Spec {
+        id,
+        module: MODULE_ID,
+        title: id,
+        description: "Persist local alert definitions or a durable drawing binding. Never places orders or sends a notification during this command.",
+        permissions: authority::COCKPIT_PERMISSIONS,
+        stale_input_safety: Some(
+            "Idempotency keys deduplicate within the same connection and bounded retention window only. After reconnect or unknown outcome, read back before retrying. Mutations require idempotency keys. Edits, deletion and lifecycle changes require the definition revision; target resolution persists the same identity before returning it.",
+        ),
+        posture: MUTATION,
+        pagination: None,
+    }
+}
+
 pub fn descriptor(id: &'static str) -> CapabilityDescriptor {
     let spec = match id {
-        OPEN => Spec {
-            id,
-            module: MODULE_ID,
-            title: "Open Alerts",
-            description: "Open the local Alerts manager beside the chart.",
-            permissions: authority::LAYOUT_PERMISSIONS,
-            stale_input_safety: Some(
-                "Opening an open manager leaves it open; inspect dock.alerts selected state.",
-            ),
-            posture: authority::TRANSIENT,
-            pagination: None,
-        },
-        LIST | READ | VALIDATE | HISTORY => Spec {
-            id,
-            module: MODULE_ID,
-            title: id,
-            description: "Read or validate bounded local alert state. No notification or mutation.",
-            permissions: &[authority::OBSERVE_PERMISSION_ID],
-            stale_input_safety: None,
-            posture: authority::READ,
-            pagination: None,
-        },
-        DELETE | CLEAR_HISTORY => Spec {
-            id,
-            module: MODULE_ID,
-            title: id,
-            description: if id == DELETE {
-                "Permanently remove one alert definition. Recorded history remains. Requires cockpit.alert.delete; no command restores the definition."
-            } else {
-                "Permanently clear all recorded alert history at execution time. Definitions remain. Requires cockpit.alert.delete; no command restores events."
-            },
-            permissions: &[
-                authority::COCKPIT_PERMISSION_ID,
-                authority::COCKPIT_ALERT_DELETE_PERMISSION_ID,
-            ],
-            stale_input_safety: Some(
-                "Required idempotency keys deduplicate only within the same connection and bounded retention window. After reconnect or unknown outcome, reconcile alerts.list/read/history and alerts.changed before retrying. Delete requires payload.expected_revision for the selected definition; this is distinct from unsupported envelope.expected_revisions. Clear history has no revision guard and removes all events present at execution, including events recorded after the last read.",
-            ),
-            posture: REMOVAL,
-            pagination: None,
-        },
-        _ => Spec {
-            id,
-            module: MODULE_ID,
-            title: id,
-            description: "Persist local alert definitions or a durable drawing binding. Never places orders or sends a notification during this command.",
-            permissions: authority::COCKPIT_PERMISSIONS,
-            stale_input_safety: Some(
-                "Idempotency keys deduplicate within the same connection and bounded retention window only. After reconnect or unknown outcome, read back before retrying. Mutations require idempotency keys. Edits, deletion and lifecycle changes require the definition revision; target resolution persists the same identity before returning it.",
-            ),
-            posture: MUTATION,
-            pagination: None,
-        },
+        OPEN => OPEN_SPEC,
+        LIST | READ | VALIDATE | HISTORY => read_spec(id),
+        DELETE => removal_spec(id, DELETE_DESCRIPTION),
+        CLEAR_HISTORY => removal_spec(id, CLEAR_HISTORY_DESCRIPTION),
+        _ => change_spec(id),
     };
     let mut descriptor = authority::spec_descriptor::<Value, Value>(&spec);
-    descriptor.input_schema = input_schema(id);
-    descriptor.output_schema = output_schema(id);
+    publish(&mut descriptor);
     descriptor
+}
+
+/// Replace a docked call's generated schemas with the published ones, which
+/// say more than the input types do: decimal prices, bounds and the spec.
+pub fn publish(descriptor: &mut CapabilityDescriptor) {
+    descriptor.input_schema = input_schema(descriptor.id.as_str());
+    descriptor.output_schema = output_schema(descriptor.id.as_str());
+}
+
+pub const OPEN_COMMAND: CommandId<EmptyInput> = CommandId::new(OPEN);
+pub const CREATE_COMMAND: CommandId<SpecInput> = CommandId::new(CREATE);
+pub const EDIT_COMMAND: CommandId<EditInput> = CommandId::new(EDIT);
+pub const PAUSE_COMMAND: CommandId<RevisionInput> = CommandId::new(PAUSE);
+pub const RESUME_COMMAND: CommandId<RevisionInput> = CommandId::new(RESUME);
+pub const REARM_COMMAND: CommandId<RevisionInput> = CommandId::new(REARM);
+pub const DELETE_COMMAND: CommandId<RevisionInput> = CommandId::new(DELETE);
+pub const CLEAR_HISTORY_COMMAND: CommandId<EmptyInput> = CommandId::new(CLEAR_HISTORY);
+
+/// Open the manager, as the menu row and the dock's bell ask.
+#[must_use]
+pub fn open() -> Invoke {
+    Invoke::new(OPEN_COMMAND, &EmptyInput {})
+}
+
+/// Clear every recorded event.
+#[must_use]
+pub fn clear_history() -> Invoke {
+    Invoke::new(CLEAR_HISTORY_COMMAND, &EmptyInput {})
+}
+
+/// A spec as the wire carries it: its serialized form with each condition's
+/// fixed price, given in order by the spec's owner, as a decimal string.
+#[must_use]
+pub fn wire_spec(spec: &impl serde::Serialize, prices: impl Iterator<Item = Option<f64>>) -> Value {
+    let mut value = json!(spec);
+    let wires = value["conditions"]
+        .as_array_mut()
+        .invariant("alert conditions serialize as an array");
+    for (wire, price) in wires.iter_mut().zip(prices) {
+        if let Some(price) = price {
+            let slot = wire["target"]
+                .get_mut("Value")
+                .invariant("a fixed-price target serializes under Value");
+            *slot = json!(wire_price(price));
+        }
+    }
+    value
+}
+
+/// A price as the decimal string the wire carries; negative zero is `0`.
+#[must_use]
+pub fn wire_price(price: f64) -> String {
+    if price == 0.0 {
+        "0".to_owned()
+    } else {
+        price.to_string()
+    }
 }
 
 #[must_use]

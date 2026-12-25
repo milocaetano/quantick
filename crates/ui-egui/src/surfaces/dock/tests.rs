@@ -1,3 +1,4 @@
+use crate::paper_report::ReportTestControls as _;
 #[cfg(test)]
 pub(crate) use cases::{
     dock_borrowed_pass_preserves_strip_body_and_host_effect_order,
@@ -8,6 +9,7 @@ mod cases {
     use crate::panel_test_support::ShowInRoot as _;
     use crate::panel_test_support::TestPass as _;
     use super::super::*;
+    use crate::event_test_support::pointer_button;
     use crate::dock::holds_pointer;
     use crate::paper_trading::PaperTrading;
     use crate::surfaces::Surfaces;
@@ -148,12 +150,7 @@ mod cases {
         ctx: &egui::Context,
         position: egui::Pos2,
     ) -> (SurfaceResponse, egui::FullOutput) {
-        let event = |pressed| egui::Event::PointerButton {
-            pos: position,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
+        let event = |pressed| pointer_button(position, pressed);
         panel_frame(
             registry,
             paper,
@@ -327,12 +324,7 @@ mod cases {
                 })
                 .expect("permanent bell painted");
             assert!(pos.x > width - TAB_STRIP_WIDTH);
-            let event = |pressed| egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
+            let event = |pressed| pointer_button(pos, pressed);
             frame(vec![egui::Event::PointerMoved(pos), event(true)]);
             assert!(
                 frame(vec![event(false)]).1,
@@ -374,6 +366,8 @@ mod cases {
         let scale = crate::chart::PriceScale::from_range(90.0, 110.0, 0.0, 400.0);
         for pressed in [true, false] {
             paper.handle_chart_input(&crate::paper_trading::ChartInput {
+                pane: 0,
+                tape: false,
                 chart,
                 aim_area: chart,
                 scale: Some(&scale),
@@ -381,6 +375,7 @@ mod cases {
                 primary_pressed: pressed,
                 primary_down: pressed,
                 primary_released: !pressed,
+                click: Default::default(),
                 modifiers: Default::default(),
                 canvas_claimed: false,
                 on_chrome: false,
@@ -425,6 +420,7 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
         dir.write(format!("{symbol}/saved.csv"), &text);
         let (report, env) = paper.report_parts();
         report.open(&env);
+        paper.land_report();
     }
     first
         .report_state_mut()

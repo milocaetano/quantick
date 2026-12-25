@@ -12,6 +12,7 @@
 //! (see [`crate::versioned_store`]).
 
 use crate::StoreError;
+use crate::error::report_unsaved;
 use std::path::Path;
 
 mod startup;
@@ -26,23 +27,15 @@ use crate::config::AppConfig;
 #[cfg(test)]
 use crate::config::DeclaredLayout;
 use crate::versioned_store::{self, Format, Unusable};
-pub use quantick_workspace::arrangement_document::{
-    SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab,
-};
-pub use quantick_workspace::orderflow_panel::{
-    AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
-};
+use quantick_workspace::arrangement_document::SavedTab;
+#[cfg(test)]
+use quantick_workspace::workspace_document::NamedArrangement;
+use quantick_workspace::workspace_document::{FORMAT_VERSION, Workspace};
+// `control-wire` names these and does not depend on `quantick-workspace`.
+pub use quantick_workspace::orderflow_panel::{AssetFolds, OrderFlowPanel, PanelSection};
 
 /// The file's name inside the durable cockpit home; see `crate::home`.
 pub const UI_STATE_FILE: &str = "ui-state.toml";
-pub use quantick_workspace::workspace_document::{
-    FORMAT_VERSION, MAX_WORKSPACE_NAME, NamedArrangement, Workspace, clean_workspace_name,
-};
-
-/// The [`SavedTab::context_layouts`] entry for a pane whose layout the file does
-/// not state. Zero names no layout (ids start at `1`), so the pane opens on the
-/// book's active one, as for an absent entry.
-pub use quantick_workspace::arrangement_document::LAYOUT_UNRECORDED;
 
 /// The keys in this file that describe *this installation* (recent files,
 /// bookmarks, replay folder, autosave) rather than the arrangement, and so never
@@ -300,9 +293,12 @@ fn parse(text: &str) -> Result<Workspace, Unusable> {
 /// overwrites it.
 #[must_use]
 pub fn load(path: &Path) -> Workspace {
-    versioned_store::open(path, "Workspace", parse)
+    let mut workspace: Workspace = versioned_store::open(path, "Workspace", parse)
         .loaded()
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // As in the workspaces file, which a tab's held copies are compared with.
+    workspace.rename_scripts(crate::script_library::twin_name);
+    workspace
 }
 
 /// The file as it stands, for an edit that changes one field and writes the rest
@@ -330,25 +326,18 @@ pub fn load_for_edit(path: &Path) -> Option<Workspace> {
     }
 }
 
-/// Write the workspace. `true` when it reached the disk, so the status line never
-/// says "saved" when nothing was written.
-pub fn save(path: &Path, workspace: &Workspace) -> bool {
+/// Write the workspace. The status line says "saved" only on `Ok`.
+pub fn save(path: &Path, workspace: &Workspace) -> Result<(), StoreError> {
     let workspace = workspace.clone().into_current_format();
     let written = toml::to_string_pretty(&workspace)
         .map_err(StoreError::parse)
         .and_then(|text| crate::atomic_write::atomic_write(path, text).map_err(StoreError::Io));
-    if let Err(error) = &written {
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "UI_STATE_WRITE_FAILED",
-            path = %path.display(),
-            %error,
-            action = "workspace_not_saved",
-            "could not save the workspace"
-        );
-    }
-    written.is_ok()
+    report_unsaved(
+        written,
+        path,
+        "UI_STATE_WRITE_FAILED",
+        "workspace_not_saved",
+    )
 }
 
 /// Save a captured desk together with the layout catalogue it references.
@@ -359,8 +348,8 @@ pub fn save_cockpit(
     document: &Workspace,
     layouts: &mut quantick_workspace::layout_store::LayoutStore,
     reason: &'static str,
-) -> bool {
-    let saved = match crate::market_settings::commit_layouts(layouts) {
+) -> Result<(), StoreError> {
+    let written = match crate::market_settings::commit_layouts(layouts) {
         Ok(_) => save(path, document),
         Err(error) => {
             tracing::warn!(
@@ -370,9 +359,10 @@ pub fn save_cockpit(
                 %error, action = "workspace_not_saved",
                 "could not save the workspace's layout catalogue"
             );
-            false
+            Err(error)
         }
     };
+    let saved = written.is_ok();
     tracing::info!(
         target: "quantick::app",
         schema_version = 1_u8,
@@ -384,7 +374,7 @@ pub fn save_cockpit(
         action = if saved { "workspace_written" } else { "workspace_not_written" },
         "workspace save"
     );
-    saved
+    written
 }
 
 /// Forget the saved workspace: the next launch opens on the configured defaults.
@@ -458,7 +448,7 @@ pub fn write_inspector_position(
     let Some(file) = session.prepare_inspector(load(path), position) else {
         return false;
     };
-    let saved = save(path, &file);
+    let saved = save(path, &file).is_ok();
     tracing::info!(
         target: "quantick::app", schema_version = 1_u8,
         event_code = "UI_STATE_POPUP_POSITION_SAVED", path = %path.display(),
@@ -479,7 +469,7 @@ pub fn edit_session_file(
     event_code: &'static str,
 ) -> Option<bool> {
     let file = session.prepare_edit(load_for_edit(path), edit)?;
-    let written = save(path, &file);
+    let written = save(path, &file).is_ok();
     tracing::info!(
         target: "quantick::app", schema_version = 1_u8,
         event_code, path = %path.display(), written,

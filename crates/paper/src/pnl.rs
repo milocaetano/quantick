@@ -9,11 +9,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
-use quantick_engine::display::round_for_display;
+use quantick_engine::display::{display_decimal, round_for_display};
 use quantick_trading::{ClosedTrade, Currency, InstrumentMoney, Money};
 use rust_decimal::Decimal;
 
-use crate::format::{fmt_decimal, fmt_exact};
+use crate::format::fmt_exact;
 pub use crate::instruments::PnlPrimary;
 use crate::instruments::{InstrumentBook, InstrumentCatalog, InstrumentSpec, PriceUnit};
 
@@ -141,6 +141,26 @@ impl PnlReader<'_> {
         PnlPrimary::ALL.map(|primary| (primary, primary.label(currency)))
     }
 
+    /// The result column's heading on `chart`'s chart: the unit in force, its
+    /// label, and the switch's choices. `named` is the one symbol the list
+    /// shows; a list of every symbol has none and names no currency.
+    #[must_use]
+    pub fn heading(
+        &self,
+        chart: &str,
+        named: Option<&str>,
+    ) -> (PnlPrimary, String, [(PnlPrimary, String); 3]) {
+        let current = self.primary(chart);
+        let modes = named.map_or_else(
+            || PnlPrimary::ALL.map(|primary| (primary, primary.label(None))),
+            |symbol| self.modes(symbol),
+        );
+        let label = (modes.iter())
+            .find(|(primary, _)| *primary == current)
+            .map_or_else(|| "P&L".to_owned(), |(_, label)| label.clone());
+        (current, label, modes)
+    }
+
     /// One stored figure of `symbol` (move × quantity) as a row reads it:
     /// the primary figure, then the one that keeps it honest.
     #[must_use]
@@ -228,7 +248,7 @@ impl PnlReader<'_> {
             .chosen
             .or_else(|| self.settings.catalog.default_primary())
             .map_or_else(
-                || "money where a point value is known, else pts/ct".to_owned(),
+                || "money where a point value is known, else Avg pts".to_owned(),
                 |primary| format!("{} first, as the P&L switch reads", primary.label(None)),
             );
         format!(
@@ -515,7 +535,7 @@ pub fn fmt_amount(value: Decimal, primary: PnlPrimary, unit: &str) -> String {
     match primary {
         PnlPrimary::Money => fmt_cents(value, unit),
         PnlPrimary::PointsPerContract | PnlPrimary::PointsTimesQty => {
-            format!("{} {unit}", signed(value, fmt_decimal(value)))
+            format!("{} {unit}", signed(value, display_decimal(value)))
         }
     }
 }
@@ -535,9 +555,9 @@ pub fn secondary_of(primary: PnlPrimary) -> PnlPrimary {
 pub fn fmt_per_unit(pnl: &TradePnl, units: &PnlUnits<'_>) -> String {
     format!(
         "{} {} × {}",
-        signed(pnl.per_unit, fmt_decimal(pnl.per_unit)),
+        signed(pnl.per_unit, display_decimal(pnl.per_unit)),
         units.unit_suffix(),
-        fmt_decimal(pnl.quantity)
+        display_decimal(pnl.quantity)
     )
 }
 
@@ -546,7 +566,7 @@ pub fn fmt_per_unit(pnl: &TradePnl, units: &PnlUnits<'_>) -> String {
 pub fn fmt_grouped(pnl: &TradePnl, units: &PnlUnits<'_>) -> String {
     format!(
         "{} {}",
-        signed(pnl.grouped, fmt_decimal(pnl.grouped)),
+        signed(pnl.grouped, display_decimal(pnl.grouped)),
         units.unit_suffix()
     )
 }
@@ -590,9 +610,8 @@ pub fn split_trade(
 }
 
 /// One figure as a trade row inside the ledger writes it: money without
-/// its currency, which the day and session totals above it carry, and the
-/// quantity tight against its sign - `-70.40`, `-58.67 pts ×6`. An unset
-/// point value still says so.
+/// its currency, which the day and session totals above it carry -
+/// `-70.40`, `-58.67 pts`. An unset point value still says so.
 #[must_use]
 pub fn fmt_row_figure(pnl: &TradePnl, units: &PnlUnits<'_>, primary: PnlPrimary) -> String {
     match primary {
@@ -600,11 +619,11 @@ pub fn fmt_row_figure(pnl: &TradePnl, units: &PnlUnits<'_>, primary: PnlPrimary)
             .money
             .as_ref()
             .map_or_else(|| UNSET_MONEY.to_owned(), |money| cents(money.amount)),
+        // The row already heads with the quantity.
         PnlPrimary::PointsPerContract => format!(
-            "{} {} ×{}",
-            signed(pnl.per_unit, fmt_decimal(pnl.per_unit)),
-            units.unit_suffix(),
-            fmt_decimal(pnl.quantity)
+            "{} {}",
+            signed(pnl.per_unit, display_decimal(pnl.per_unit)),
+            units.unit_suffix()
         ),
         PnlPrimary::PointsTimesQty => fmt_grouped(pnl, units),
     }
@@ -743,7 +762,7 @@ impl PnlTotal {
             }
             PnlPrimary::Money => match self.money() {
                 None => UNSET_MONEY.to_owned(),
-                Some(money) if money.is_empty() => fmt_decimal(Decimal::ZERO),
+                Some(money) if money.is_empty() => display_decimal(Decimal::ZERO),
                 Some(money) => money
                     .iter()
                     .map(|(currency, amount)| fmt_money(&Money::new(*amount, currency.clone())))
@@ -752,10 +771,13 @@ impl PnlTotal {
             },
             PnlPrimary::PointsPerContract => format!(
                 "{} {unit}/ct",
-                signed(self.per_unit, fmt_decimal(self.per_unit))
+                signed(self.per_unit, display_decimal(self.per_unit))
             ),
             PnlPrimary::PointsTimesQty => {
-                format!("{} {unit}", signed(self.grouped, fmt_decimal(self.grouped)))
+                format!(
+                    "{} {unit}",
+                    signed(self.grouped, display_decimal(self.grouped))
+                )
             }
         }
     }

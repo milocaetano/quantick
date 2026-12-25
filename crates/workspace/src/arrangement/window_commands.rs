@@ -4,6 +4,7 @@ use super::{
     tab_drag::Gesture,
     windows::{TransferTarget, WindowError, WindowId},
 };
+use crate::invariant::Invariant;
 
 pub enum WindowCommand {
     Reorder {
@@ -83,7 +84,7 @@ impl<R: TabRuntime> Arrangement<R> {
                     return Err(WindowCommandError::TabNotOwned);
                 }
                 result.changed = current.selected() != tab;
-                self.select(self.position(tab.0).expect("owned tab"));
+                self.select(self.position(tab.0).invariant("owned tab"));
                 result.tab = Some(tab);
                 result.window = Some(window);
             }
@@ -114,7 +115,7 @@ impl<R: TabRuntime> Arrangement<R> {
                         window,
                         position,
                     } => (tab, TransferTarget::Window(window), position),
-                    _ => unreachable!("non-transfer commands handled above"),
+                    _ => crate::invariant::broken("non-transfer commands handled above"),
                 };
                 let transfer = if let Some(token) = gesture.active() {
                     if token.tab() != tab {

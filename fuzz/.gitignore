@@ -1,3 +1,9 @@
 target
-corpus
+corpus/*
+# The valid frames the control request target starts from; what a run finds
+# is named by hash and stays out.
+!corpus/control_request_decode/
+corpus/control_request_decode/*
+!corpus/control_request_decode/request-*.bin
+!corpus/control_request_decode/handshake-*.bin
 artifacts

@@ -41,6 +41,7 @@ fn dual_collection_reference(
             tape_from_ms: timeline.lane_start_ms(),
             reach_ms: None,
             dots: Some(&mixed),
+            match_before_tape: false,
         },
         false,
     );
@@ -51,7 +52,7 @@ fn dual_collection_reference(
     let (refined, _) = refine_tier(
         collected,
         config,
-        dec("10"),
+        SizeScale::Fixed(dec("10")),
         timeline,
         grouping,
         false,
@@ -61,8 +62,7 @@ fn dual_collection_reference(
         refined,
         timeline,
         prices("90", "110"),
-        dec("10"),
-        dec("10"),
+        (SizeScale::Fixed(dec("10")), SizeScale::Fixed(dec("10"))),
         Some(dots),
     )
     .into_iter()
@@ -177,7 +177,14 @@ fn slot_omission_keeps_subfloor_pending_prefix_and_same_frame_handoff_exact() {
     let prefix = frame_at(&history, &timeline, prices("90", "110"), &dots);
     assert!(live_marks(&prefix).is_empty());
     assert_eq!(
-        prefix.tape_facts.as_ref().unwrap().clusters[0].quantity,
+        prefix
+            .tape_facts
+            .as_ref()
+            .unwrap()
+            .clusters
+            .first()
+            .unwrap()
+            .quantity,
         dec("6")
     );
     let suffix = Trade {

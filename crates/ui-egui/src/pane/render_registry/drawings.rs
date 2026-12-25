@@ -8,12 +8,13 @@ use super::super::DrawPass;
 use super::{Contribution, Package};
 use crate::{
     bands::{self, Band},
-    drawings::{ChartPoint, DrawingBand, Drawings, MarkScene, egui_rect},
+    drawings::{Drawings, egui_rect},
     scene_painter::{self, FontMeasure},
 };
 use eframe::egui;
 use quantick_appearance::scene::ScenePrim;
 use quantick_drawings::gesture::{DrawingProjection, SharedSource};
+use quantick_drawings::{ChartPoint, DrawingBand, MarkScene};
 use quantick_ui_model::pane_strategies::badge_scene;
 
 pub(in crate::pane) use crate::drawings::text::TextFonts;

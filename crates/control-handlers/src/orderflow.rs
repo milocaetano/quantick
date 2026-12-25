@@ -25,39 +25,41 @@
 //! those is here. The sixth, the settings panel's state, reads the tab and not
 //! a pane, painted or not.
 
+use crate::heatmap_look_set::{colours_choice, model_choice};
+use quantick_control_wire::heatmap_look_set::HeatModelChoice;
+use quantick_orderflow::HeatColours;
+
 mod constants;
 mod flow_execution;
 pub use flow_execution::FlowExecutionSnapshot;
 
 use quantick_control::{
+    annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
     limits::CONTROL_SNAPSHOT_MAX_BOOK_LEVELS_PER_SIDE,
     registry::ModuleDescriptor,
-    wire::{CanonicalDecimal, WireU64},
-};
-use quantick_control_host::authority::{ORDERFLOW_BUBBLES_SCOPE_ID, ORDERFLOW_MODULE_ID};
-use quantick_control_host::{
-    projection::{CaptureContext, ProjectionRegistryError},
     wire::{
-        AvailabilitySnapshot, PaneSideDto, available, canonical_decimal, canonical_f32,
-        unavailable, wire_usize,
+        AvailabilitySnapshot, CanonicalDecimal, WireU64, available, canonical_decimal,
+        canonical_f32, unavailable, wire_usize,
     },
 };
-use quantick_orderbook::BookLevel;
+use quantick_control_host::authority::{ORDERFLOW_BUBBLES_SCOPE_ID, ORDERFLOW_MODULE_ID};
+use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
 use quantick_orderflow::{
     DisplayGrouping, HeatmapConfig,
     engine::{BookLadder, CaptureStatus, OrderflowHealth},
 };
 use quantick_stores::footprint_config::{FootprintConfig, FootprintStyle};
-use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel};
+use quantick_workspace::orderflow_panel::{AssetFolds, OrderFlowPanel};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::orderflow_settings::{SETTINGS_SCOPE_ID, SettingsSnapshot, TabSettingsSnapshot};
+use crate::orderflow_settings::{SettingsSnapshot, TabSettingsSnapshot};
 use crate::tabs::OpenTabs;
-use crate::wire::bubble_preset::BubbleAssetSnapshot;
-use crate::wire::tape_view::{LaneWindowSnapshot, SETTING_DECIMAL_PLACES, lane_window};
 use quantick_control_host::projection::ProjectionRegistry;
+use quantick_control_wire::bubble_preset::BubbleAssetSnapshot;
+use quantick_control_wire::orderflow_settings::SETTINGS_SCOPE_ID;
+use quantick_control_wire::tape_view::{LaneWindowSnapshot, SETTING_DECIMAL_PLACES, lane_window};
 
 pub const TAPE_SCOPE_ID: &str = "orderflow.tape";
 
@@ -357,7 +359,7 @@ pub struct BubblesStateSnapshot {
     #[serde(default)]
     pub preset: String,
     #[serde(default)]
-    pub tick_bubbles: Option<crate::wire::tick_bubbles::TickBubblesSnapshot>,
+    pub tick_bubbles: Option<quantick_control_wire::tick_bubbles::TickBubblesSnapshot>,
     /// Chart-only presets available for this asset.
     #[serde(default)]
     pub tick_presets: Vec<String>,
@@ -417,7 +419,8 @@ pub struct BubblesStateSnapshot {
     pub tape_display_full_quantity: Option<CanonicalDecimal>,
     /// Visible-relative native Tape presentation, independent of grouping.
     #[serde(default)]
-    pub tape_viewport_scale: Option<crate::wire::tick_bubbles::ViewportBubbleScaleSnapshot>,
+    pub tape_viewport_scale:
+        Option<quantick_control_wire::tick_bubbles::ViewportBubbleScaleSnapshot>,
     /// The pane shows the tape alone, Bookmap style: the native tape takes
     /// the whole canvas, no candle or candle mark is drawn and time runs
     /// across the full width on the tape's own window. The lane setting
@@ -428,7 +431,7 @@ pub struct BubblesStateSnapshot {
     /// or `tape` (the candles alone). A reading of `tape_view`, the one state:
     /// dragging the divider to an edge and `orderflow.tape.fold.set` write that.
     #[serde(default)]
-    pub tape_fold: crate::wire::tape_fold::TapeFold,
+    pub tape_fold: quantick_control_wire::tape_fold::TapeFold,
     /// The tape goes away by itself while the market is closed: the asset's
     /// setting, set by `orderflow.tape.market_fold.set`. It never writes `tape_view`.
     #[serde(default = "market_fold_default")]
@@ -442,7 +445,7 @@ pub struct BubblesStateSnapshot {
     /// Ctrl+Shift+R, Ctrl+Shift+T or `orderflow.tape.view.set`, and by dragging the
     /// divider to an edge.
     #[serde(default)]
-    pub tape_view: crate::wire::tape_view_set::TapeView,
+    pub tape_view: quantick_control_wire::tape_view_set::TapeView,
     /// Exclude the first recorded 100 ms burst from automatic tape-only
     /// sizing; its factual volume is retained and its drawn radius capped.
     #[serde(default)]
@@ -662,6 +665,14 @@ pub struct HeatmapStateSnapshot {
     pub opacity: Option<CanonicalDecimal>,
     #[schemars(extend("x-unit" = "ratio"))]
     pub gamma: Option<CanonicalDecimal>,
+    /// The colours on screen; absent for a profile the app config defines.
+    #[serde(default)]
+    pub colours: Option<String>,
+    /// The colours chosen for the asset; `config` when none are.
+    #[serde(default)]
+    pub colours_choice: Option<String>,
+    #[serde(default)]
+    pub model: Option<HeatModelChoice>,
     pub show_aggressions: bool,
 }
 
@@ -677,6 +688,9 @@ impl HeatmapStateSnapshot {
             display_grouping: display_grouping_name(config.display_grouping),
             opacity: canonical_f32(config.opacity, SETTING_DECIMAL_PLACES),
             gamma: canonical_f32(config.gamma, SETTING_DECIMAL_PLACES),
+            colours: HeatColours::of(config.heat_profile).map(|colours| colours.name().to_owned()),
+            colours_choice: Some(colours_choice(config.heat_colours)),
+            model: Some(model_choice(config)),
             show_aggressions: config.show_aggressions,
         }
     }
@@ -732,10 +746,10 @@ pub struct BookLevelSnapshot {
     pub quantity: CanonicalDecimal,
 }
 
-pub fn level(value: BookLevel) -> BookLevelSnapshot {
+pub fn level(price: rust_decimal::Decimal, quantity: rust_decimal::Decimal) -> BookLevelSnapshot {
     BookLevelSnapshot {
-        price: canonical_decimal(value.price()),
-        quantity: canonical_decimal(value.quantity()),
+        price: canonical_decimal(price),
+        quantity: canonical_decimal(quantity),
     }
 }
 
@@ -768,8 +782,12 @@ impl BookSnapshot {
         ladder: Option<&quantick_orderflow::engine::BookLadder>,
         grouping: rust_decimal::Decimal,
     ) -> Self {
-        let best_bid = ladder.and_then(|ladder| ladder.best_bid).map(level);
-        let best_ask = ladder.and_then(|ladder| ladder.best_ask).map(level);
+        let best_bid = ladder
+            .and_then(|ladder| ladder.best_bid)
+            .map(|value| level(value.price(), value.quantity()));
+        let best_ask = ladder
+            .and_then(|ladder| ladder.best_ask)
+            .map(|value| level(value.price(), value.quantity()));
         let bids = ladder.map(|ladder| ladder.bids.as_slice()).unwrap_or(&[]);
         let asks = ladder.map(|ladder| ladder.asks.as_slice()).unwrap_or(&[]);
         BookSnapshot {
@@ -784,12 +802,12 @@ impl BookSnapshot {
             bids: bids
                 .iter()
                 .take(CONTROL_SNAPSHOT_MAX_BOOK_LEVELS_PER_SIDE)
-                .map(|value| level(*value))
+                .map(|value| level(value.price(), value.quantity()))
                 .collect(),
             asks: asks
                 .iter()
                 .take(CONTROL_SNAPSHOT_MAX_BOOK_LEVELS_PER_SIDE)
-                .map(|value| level(*value))
+                .map(|value| level(value.price(), value.quantity()))
                 .collect(),
             bids_truncated: bids.len() > CONTROL_SNAPSHOT_MAX_BOOK_LEVELS_PER_SIDE,
             asks_truncated: asks.len() > CONTROL_SNAPSHOT_MAX_BOOK_LEVELS_PER_SIDE,

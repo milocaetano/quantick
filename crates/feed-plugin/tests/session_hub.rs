@@ -1,15 +1,16 @@
 //! Integration tests for `quantick-feed-plugin` using an in-process fake
 //! plugin speaking NDJSON over loopback TCP (no real subprocesses).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::time::Duration;
 
 use quantick_engine::Side;
 use quantick_feed_plugin::{
-    HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
-    PluginCandleWire, PluginCapabilitiesWire, PluginDataMode, PluginHostPlaceholder, PluginNotice,
-    PluginNoticeLevel, PluginSessionHub, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
-    SubscriberCommand, connect_accepted_stream, encode_host_line, generate_secret_hex,
-    parse_plugin_line,
+    BOOK_EVENT_CHANNEL_CAPACITY, HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1,
+    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginHostPlaceholder,
+    PluginNotice, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg, PluginTradeSide,
+    PluginTradeWire, SubscriberCommand, connect_accepted_stream, encode_host_line,
+    generate_secret_hex, parse_plugin_line,
 };
 use quantick_orderbook::{DepthEvent, DepthStatus, OrderBook};
 use quantick_sources::feed_event::FeedEvent;
@@ -19,6 +20,9 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
+
+#[path = "support/hello.rs"]
+mod hello;
 
 struct FakePluginPeer {
     reader: BufReader<OwnedReadHalf>,
@@ -82,15 +86,8 @@ async fn start_authenticated_hub(
     let secret_clone = secret.clone();
     let peer_task = tokio::spawn(async move {
         let mut peer = FakePluginPeer::connect(port).await;
-        peer.send(&PluginToHostMsg::Hello {
-            protocol: PLUGIN_PROTOCOL_VERSION_V1,
-            plugin_id: plugin_id_owned,
-            version: "0.1.0".to_string(),
-            secret: secret_clone,
-            data_mode: PluginDataMode::Realtime,
-            capabilities: caps,
-        })
-        .await;
+        peer.send(&hello::hello(&plugin_id_owned, secret_clone, caps))
+            .await;
         peer
     });
 
@@ -155,15 +152,11 @@ async fn handshake_rejects_wrong_secret_and_wrong_protocol() {
         let sent_secret = sent_secret.to_string();
         let peer_task = tokio::spawn(async move {
             let mut peer = FakePluginPeer::connect(port).await;
-            peer.send(&PluginToHostMsg::Hello {
-                protocol,
-                plugin_id: sent_id,
-                version: "0.1.0".to_string(),
-                secret: sent_secret,
-                data_mode: PluginDataMode::Realtime,
-                capabilities: PluginCapabilitiesWire::default(),
-            })
-            .await;
+            let mut hello = hello::hello(&sent_id, sent_secret, PluginCapabilitiesWire::default());
+            if let PluginToHostMsg::Hello { protocol: sent, .. } = &mut hello {
+                *sent = protocol;
+            }
+            peer.send(&hello).await;
         });
 
         let (stream, _) = listener.accept().await.expect("accept");
@@ -377,6 +370,39 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
         other => panic!("expected DepthEvent::Update, got {other:?}"),
     }
 
+    // A second image (the plugin resubscribed) opens a new generation: the
+    // order-flow history drops a repeated snapshot and every delta after it.
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_700_000_003_000,
+        sequence: Some(12),
+        bids: vec![PluginBookLevelWire {
+            price: Decimal::new(131_490, 0),
+            quantity: Decimal::new(5, 0),
+        }],
+        asks: vec![PluginBookLevelWire {
+            price: Decimal::new(131_495, 0),
+            quantity: Decimal::new(6, 0),
+        }],
+    })
+    .await;
+    let resent = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("second snapshot")
+        .expect("open");
+    assert!(
+        matches!(resent, DepthEvent::Snapshot { generation: 4, .. }),
+        "expected a snapshot at generation 4, got {resent:?}"
+    );
+    let resynced = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("second synced")
+        .expect("open");
+    assert!(
+        matches!(resynced, DepthEvent::Status { generation: 4, .. }),
+        "expected a status at generation 4, got {resynced:?}"
+    );
+
     drop(sub);
     assert_eq!(
         peer.recv().await,
@@ -391,6 +417,252 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
         }
     );
     assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
+}
+
+#[tokio::test]
+async fn a_tab_that_stops_reading_is_told_its_gap_and_the_other_tab_misses_nothing() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut slow = hub.subscribe("WINZ26", None).expect("subscribe");
+    let mut quick = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    let room = slow.events.max_capacity() as i64;
+    let last = room + 12;
+    for timestamp_ms in 1..=last {
+        let trade = PluginTradeWire {
+            timestamp_ms,
+            price: Decimal::new(30, 0),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        };
+        let symbol = "WINZ26".to_string();
+        peer.send(&PluginToHostMsg::Trade { symbol, trade }).await;
+        let heard = timeout(Duration::from_secs(2), quick.events.recv()).await;
+        let Ok(Some(FeedEvent::Live(print))) = heard else {
+            panic!("the tab that reads hears print {timestamp_ms}");
+        };
+        assert_eq!(print.timestamp_ms, timestamp_ms);
+    }
+    // No print follows: the hub's own timer tells the gap.
+    for timestamp_ms in 1..=room {
+        let heard = slow.events.recv().await;
+        assert!(
+            matches!(heard, Some(FeedEvent::Live(print)) if print.timestamp_ms == timestamp_ms)
+        );
+    }
+    let told = timeout(Duration::from_secs(2), slow.events.recv()).await;
+    let Ok(Some(FeedEvent::Continuity(told))) = told else {
+        panic!("the gap is told");
+    };
+    let gap = told.gap.expect("bounds");
+    assert_eq!((gap.from_ms, gap.to_ms), (room, last));
+}
+
+#[tokio::test]
+async fn book_burst_resyncs_without_stalling_other_symbols() {
+    let (hub, mut peer) = start_authenticated_hub(
+        "cedro-crystal",
+        PluginCapabilitiesWire {
+            book_capture: true,
+            ..PluginCapabilitiesWire::default()
+        },
+    )
+    .await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    sub.commands
+        .send(SubscriberCommand::SetBookCapture {
+            enabled: true,
+            initial_generation: 1,
+        })
+        .await
+        .expect("enable book");
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeBook { .. }
+    ));
+    let _ = sub.book_events.recv().await;
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINZ26".to_string(),
+        timestamp_ms: 1,
+        sequence: Some(1),
+        bids: Vec::new(),
+        asks: Vec::new(),
+    })
+    .await;
+    let _ = sub.book_events.recv().await;
+    let _ = sub.book_events.recv().await;
+
+    // One more burst than the queue holds forces a resync image.
+    let last = BOOK_EVENT_CHANNEL_CAPACITY as u64 + 346;
+    for sequence in 2..=last {
+        peer.send(&PluginToHostMsg::BookDelta {
+            symbol: "WINZ26".to_string(),
+            timestamp_ms: sequence as i64,
+            sequence: Some(sequence),
+            bids: Vec::new(),
+            asks: Vec::new(),
+        })
+        .await;
+    }
+    timeout(Duration::from_secs(2), async {
+        while sub.book_events.len() < BOOK_EVENT_CHANNEL_CAPACITY {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("book queue filled");
+
+    let mut other = hub
+        .subscribe("PETR4", None)
+        .expect("other symbol subscribes");
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeTape { symbol, .. } if symbol == "PETR4"
+    ));
+    peer.send(&PluginToHostMsg::Trade {
+        symbol: "PETR4".to_string(),
+        trade: PluginTradeWire {
+            timestamp_ms: 603,
+            price: Decimal::new(30, 0),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        },
+    })
+    .await;
+    assert!(matches!(
+        timeout(Duration::from_secs(2), other.events.recv())
+            .await
+            .expect("other symbol keeps moving"),
+        Some(FeedEvent::Live(_))
+    ));
+
+    for sequence in 2..=(BOOK_EVENT_CHANNEL_CAPACITY as u64 + 1) {
+        let event = timeout(Duration::from_secs(2), sub.book_events.recv())
+            .await
+            .expect("book update")
+            .expect("book channel open");
+        let DepthEvent::Update { delta, .. } = event else {
+            panic!("expected book update, got {event:?}");
+        };
+        assert_eq!(delta.final_update_id(), sequence);
+        assert_eq!(delta.previous_update_id(), Some(sequence - 1));
+    }
+    let image = timeout(Duration::from_secs(2), sub.book_events.recv())
+        .await
+        .expect("resync image")
+        .expect("book channel open");
+    let DepthEvent::Snapshot { snapshot, .. } = image else {
+        panic!("expected resync snapshot, got {image:?}");
+    };
+    assert_eq!(snapshot.last_update_id(), last);
+    assert!(matches!(
+        timeout(Duration::from_secs(2), sub.book_events.recv())
+            .await
+            .expect("resync status"),
+        Some(DepthEvent::Status {
+            status: DepthStatus::Synchronized {
+                last_update_id,
+                ..
+            },
+            ..
+        }) if last_update_id == last
+    ));
+}
+
+#[tokio::test]
+async fn execution_messages_leave_a_market_data_session_as_it_was() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    let capabilities = *sub.capabilities.borrow_and_update();
+
+    for (deal, line) in (1_i64..).zip([
+        r#"{"type":"exec_account","login":1,"server":"s","company":"c","trade_mode":"demo","margin_mode":"netting","currency":"BRL"}"#,
+        r#"{"type":"exec_link","up":false,"sentence":"Broker link down."}"#,
+        r#"{"type":"exec_status","entries":"blocked"}"#,
+        r#"{"type":"order_report","id":"a","own":true,"symbol":"WINZ26","side":"buy","kind":"market","status":"filled","quantity":"2","filled":"2","avg_price":"9"}"#,
+        r#"{"type":"position_report","symbol":"WINZ26","net":"2","avg_price":"9","inferred":false}"#,
+        r#"{"type":"request_result","request":1,"ok":false}"#,
+        r#"{"type":"flatten_result","request":3,"sent":true,"orders":[]}"#,
+        r#"{"type":"exec_snapshot","request":2,"symbol":"WINZ26","orders":[],"position":{"symbol":"WINZ26","net":"2","inferred":false},"complete":true}"#,
+    ]) {
+        let message = parse_plugin_line(line).unwrap_or_else(|e| panic!("{line}: {e}"));
+        peer.send(&message).await;
+        peer.send(&PluginToHostMsg::Trade {
+            symbol: "WINZ26".to_string(),
+            trade: PluginTradeWire {
+                timestamp_ms: deal,
+                price: Decimal::from(deal),
+                quantity: Decimal::ONE,
+                side: PluginTradeSide::Buy,
+                trade_id: None,
+                deal_count: None,
+            },
+        })
+        .await;
+        // The hub reads in order, so the next event is the trade only if the
+        // execution message before it produced none.
+        let event = timeout(Duration::from_secs(2), sub.events.recv())
+            .await
+            .unwrap_or_else(|_| panic!("no trade after {line}"));
+        let Some(FeedEvent::Live(trade)) = event else {
+            panic!("expected only the trade after {line}");
+        };
+        assert_eq!(trade.price, Decimal::from(deal), "{line}");
+    }
+    assert!(sub.events.try_recv().is_err());
+    assert!(sub.book_events.try_recv().is_err());
+    assert!(sub.notices.try_recv().is_err());
+    assert_eq!(*sub.capabilities.borrow(), capabilities);
+
+    // The session is still up: it takes the unsubscribe and an orderly end.
+    drop(sub);
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::UnsubscribeTape { .. }
+    ));
+    assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
+}
+
+#[tokio::test]
+async fn unknown_flat_trade_carries_previous_aggressor_side() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    for (id, side) in [
+        ("sell", PluginTradeSide::Sell),
+        ("flat", PluginTradeSide::Unknown),
+    ] {
+        peer.send(&PluginToHostMsg::Trade {
+            symbol: "WINZ26".to_string(),
+            trade: PluginTradeWire {
+                timestamp_ms: 1,
+                price: Decimal::new(131_800, 0),
+                quantity: Decimal::ONE,
+                side,
+                trade_id: Some(id.to_string()),
+                deal_count: None,
+            },
+        })
+        .await;
+    }
+    for _ in 0..2 {
+        let event = timeout(Duration::from_secs(2), sub.events.recv())
+            .await
+            .expect("trade")
+            .expect("feed open");
+        let FeedEvent::Live(trade) = event else {
+            panic!("expected live trade")
+        };
+        assert_eq!(trade.side, Side::Sell);
+    }
 }
 
 #[tokio::test]
@@ -722,4 +994,306 @@ async fn second_book_subscriber_receives_replayed_snapshot_and_applies_subsequen
         }
     );
     assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
+}
+
+/// One tab restarts its book on a session two tabs share: it gets the kept book
+/// at once, the plugin hears nothing, and the other tab's book and both tapes
+/// go on.
+#[tokio::test]
+async fn a_book_restart_reaches_only_the_tab_that_asked() {
+    let (hub, mut peer) = start_authenticated_hub(
+        "cedro-crystal",
+        PluginCapabilitiesWire {
+            book_capture: true,
+            ..PluginCapabilitiesWire::default()
+        },
+    )
+    .await;
+    let mut tabs = [
+        hub.subscribe("WINFUT", None).expect("the restarting tab"),
+        hub.subscribe("WINFUT", None).expect("the other tab"),
+    ];
+    let _ = peer.recv().await; // SubscribeTape
+    for (tab, initial_generation) in tabs.iter().zip([1, 5]) {
+        let enable = SubscriberCommand::SetBookCapture {
+            enabled: true,
+            initial_generation,
+        };
+        tab.commands.send(enable).await.expect("enable book");
+    }
+    let _ = peer.recv().await; // SubscribeBook
+    let level = |price: i64| PluginBookLevelWire {
+        price: Decimal::from(price),
+        quantity: Decimal::ONE,
+    };
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_000,
+        sequence: Some(10),
+        bids: vec![level(100)],
+        asks: vec![level(105)],
+    })
+    .await;
+    // Connecting, snapshot, synchronized.
+    for tab in &mut tabs {
+        for _ in 0..3 {
+            next_book_event(&mut tab.book_events).await;
+        }
+    }
+
+    let restart = SubscriberCommand::RestartBookCapture {
+        initial_generation: 9,
+    };
+    tabs[0].commands.send(restart).await.expect("restart book");
+    let mut restarted = Vec::new();
+    for _ in 0..3 {
+        restarted.push(next_book_event(&mut tabs[0].book_events).await);
+    }
+    assert!(
+        matches!(
+            &restarted[..],
+            [
+                DepthEvent::Status { generation: 9, status: DepthStatus::Connecting, .. },
+                DepthEvent::Snapshot { generation: 9, snapshot, .. },
+                DepthEvent::Status { generation: 9, status: DepthStatus::Synchronized { .. }, .. },
+            ] if snapshot.last_update_id() == 10
+        ),
+        "{restarted:?}"
+    );
+    peer.assert_no_msg_within(Duration::from_millis(80)).await;
+
+    peer.send(&PluginToHostMsg::BookDelta {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_100,
+        sequence: Some(11),
+        bids: vec![level(95)],
+        asks: Vec::new(),
+    })
+    .await;
+    peer.send(&PluginToHostMsg::Trade {
+        symbol: "WINFUT".to_string(),
+        trade: PluginTradeWire {
+            timestamp_ms: 1_200,
+            price: Decimal::from(105),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        },
+    })
+    .await;
+    for (tab, expected) in tabs.iter_mut().zip([9, 5]) {
+        let next = next_book_event(&mut tab.book_events).await;
+        assert!(
+            matches!(&next, DepthEvent::Update { generation, .. } if *generation == expected),
+            "the next change is the next event: {next:?}"
+        );
+        let print = timeout(Duration::from_secs(2), async {
+            loop {
+                match tab.events.recv().await.expect("open") {
+                    FeedEvent::Live(trade) => break trade,
+                    FeedEvent::Continuity(gap) => panic!("a gap: {gap:?}"),
+                    _ => {}
+                }
+            }
+        });
+        assert_eq!(print.await.expect("a print").timestamp_ms, 1_200);
+    }
+}
+
+async fn next_book_event(events: &mut tokio::sync::mpsc::Receiver<DepthEvent>) -> DepthEvent {
+    timeout(Duration::from_secs(2), events.recv())
+        .await
+        .expect("a book event")
+        .expect("open")
+}
+
+#[tokio::test]
+async fn a_second_tab_on_a_streaming_symbol_gets_its_backfill_gaps_and_link() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut first = hub.subscribe("WINZ26", Some(1000)).expect("first tab");
+    let _ = peer.recv().await;
+    let print = |ts: i64| PluginTradeWire {
+        timestamp_ms: ts,
+        price: Decimal::new(131_500, 0),
+        quantity: Decimal::ONE,
+        side: PluginTradeSide::Buy,
+        trade_id: None,
+        deal_count: None,
+    };
+    for msg in [
+        PluginToHostMsg::TapeBackfill {
+            symbol: "WINZ26".to_string(),
+            trades: vec![print(1_000), print(9_000)],
+            complete: true,
+        },
+        PluginToHostMsg::TapeGap {
+            symbol: "WINZ26".to_string(),
+            from_ms: 1_000,
+            to_ms: 9_000,
+        },
+        PluginToHostMsg::Notice {
+            level: PluginNoticeLevel::Connected,
+            symbol: Some("WINZ26".to_string()),
+            headline: None,
+            next_step: None,
+            unlisted: None,
+        },
+        PluginToHostMsg::Trade {
+            symbol: "WINZ26".to_string(),
+            trade: print(10_000),
+        },
+    ] {
+        peer.send(&msg).await;
+    }
+    // The first tab heard the backfill, the gap and the live print before the second joins.
+    for _ in 0..3 {
+        timeout(Duration::from_secs(2), first.events.recv())
+            .await
+            .expect("first tab event")
+            .expect("open");
+    }
+
+    let mut second = hub.subscribe("WINZ26", Some(1000)).expect("second tab");
+    peer.assert_no_msg_within(Duration::from_millis(80)).await;
+    let mut next = async || {
+        timeout(Duration::from_secs(2), second.events.recv())
+            .await
+            .expect("second tab event")
+            .expect("open")
+    };
+    match next().await {
+        FeedEvent::Backfilled(trades) => assert_eq!(
+            trades.iter().map(|t| t.timestamp_ms).collect::<Vec<_>>(),
+            [1_000, 9_000, 10_000],
+            "the backfill and the live print since"
+        ),
+        _ => panic!("expected the cached backfill"),
+    }
+    match next().await {
+        FeedEvent::Continuity(c) => {
+            assert_eq!(c.gap.map(|g| (g.from_ms, g.to_ms)), Some((1_000, 9_000)));
+        }
+        _ => panic!("expected the marked gap"),
+    }
+    let notice = timeout(Duration::from_secs(2), second.notices.recv())
+        .await
+        .expect("second tab notice")
+        .expect("open");
+    assert_eq!(notice, PluginNotice::Connected);
+}
+
+#[tokio::test]
+async fn a_day_sent_as_many_backfill_frames_reaches_the_tab_whole_and_in_order() {
+    const PRINTS: usize = 200_000;
+    const PER_FRAME: usize = 5_000;
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut tab = hub.subscribe("WING27", Some(1000)).expect("tab");
+    let _ = peer.recv().await;
+    // Two prints a millisecond; frames close on a millisecond boundary, as the plugin's do.
+    let day: Vec<PluginTradeWire> = (0..PRINTS)
+        .map(|i| PluginTradeWire {
+            timestamp_ms: 1_766_000_000_000 + (i / 2) as i64,
+            price: Decimal::new(131_500, 0),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        })
+        .collect();
+    for (index, frame) in day.chunks(PER_FRAME).enumerate() {
+        peer.send(&PluginToHostMsg::TapeBackfill {
+            symbol: "WING27".to_string(),
+            trades: frame.to_vec(),
+            complete: index + 1 == PRINTS / PER_FRAME,
+        })
+        .await;
+    }
+
+    let mut heard = Vec::with_capacity(PRINTS);
+    while heard.len() < PRINTS {
+        match timeout(Duration::from_secs(10), tab.events.recv())
+            .await
+            .expect("backfill frame")
+            .expect("open")
+        {
+            FeedEvent::Backfilled(trades) => heard.extend(trades.iter().map(|t| t.timestamp_ms)),
+            _ => panic!("expected only backfill"),
+        }
+    }
+    let sent: Vec<i64> = day.iter().map(|t| t.timestamp_ms).collect();
+    assert_eq!(heard, sent, "every print, once, in order");
+
+    let mut late = hub.subscribe("WING27", Some(1000)).expect("late tab");
+    match timeout(Duration::from_secs(10), late.events.recv())
+        .await
+        .expect("late replay")
+        .expect("open")
+    {
+        FeedEvent::Backfilled(trades) => {
+            assert_eq!(trades.len(), PRINTS, "the cache holds the day")
+        }
+        _ => panic!("expected the cached backfill"),
+    }
+}
+
+#[tokio::test]
+async fn a_backfill_frame_landing_after_the_last_tab_closed_is_not_cached() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let print = |ts: i64| PluginTradeWire {
+        timestamp_ms: ts,
+        price: Decimal::new(131_500, 0),
+        quantity: Decimal::ONE,
+        side: PluginTradeSide::Buy,
+        trade_id: None,
+        deal_count: None,
+    };
+    let frame = |trades: Vec<PluginTradeWire>| PluginToHostMsg::TapeBackfill {
+        symbol: "WING27".to_string(),
+        trades,
+        complete: true,
+    };
+    // Another symbol's tab keeps the session open.
+    let mut keeper = hub.subscribe("WINZ26", Some(1000)).expect("other tab");
+    let _ = peer.recv().await;
+    drop(hub.subscribe("WING27", Some(1000)).expect("closed tab"));
+    let _ = peer.recv().await;
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::UnsubscribeTape { .. }
+    ));
+    // The tail of the first day was still on the wire when the tab closed.
+    peer.send(&frame(vec![print(9_000)])).await;
+    // The hub reads in order: once the other tab hears this, the stale frame was handled.
+    peer.send(&PluginToHostMsg::Notice {
+        level: PluginNoticeLevel::Connected,
+        symbol: Some("WINZ26".to_string()),
+        headline: None,
+        next_step: None,
+        unlisted: None,
+    })
+    .await;
+    let _ = timeout(Duration::from_secs(2), keeper.notices.recv()).await;
+
+    let mut tab = hub.subscribe("WING27", Some(1000)).expect("tab");
+    let _ = peer.recv().await;
+    peer.send(&frame(vec![print(1_000), print(9_000)])).await;
+    let _ = timeout(Duration::from_secs(2), tab.events.recv()).await;
+
+    let mut late = hub.subscribe("WING27", Some(1000)).expect("late tab");
+    match timeout(Duration::from_secs(2), late.events.recv())
+        .await
+        .expect("late replay")
+        .expect("open")
+    {
+        FeedEvent::Backfilled(trades) => assert_eq!(
+            trades.iter().map(|t| t.timestamp_ms).collect::<Vec<_>>(),
+            [1_000, 9_000],
+            "the morning survives"
+        ),
+        _ => panic!("expected the cached backfill"),
+    }
 }

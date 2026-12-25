@@ -1,4 +1,4 @@
-//! One bubble's dressing, its sectors and the settings preview that must draw
+//! One bubble's dressing, its sectors and the style picture that must draw
 //! it exactly as the chart does.
 
 use super::bubble::{
@@ -8,14 +8,11 @@ use super::bubble::{
 use super::bubble_support::bookmap_colors;
 use super::preview::{PreviewBubble, preview_bubble};
 use quantick_appearance::PremultipliedRgba;
-use quantick_appearance::color::RgbaExt as _;
 use quantick_appearance::scene::{Ink, Mesh, ScenePrim};
 use quantick_engine::Side;
 use quantick_orderflow::config::DEFAULT_READABLE_MIN_RADIUS;
-use quantick_orderflow::config::painting::{
-    PIE_START_ANGLE, PREVIEW_LARGE_PRINT_SIZE, PREVIEW_MATCHED_FRACTION,
-};
-use quantick_orderflow::{BubbleRenderMode, BubbleStyle, ConsumptionMark, side_offset_y};
+use quantick_orderflow::config::painting::{PIE_START_ANGLE, PREVIEW_MATCHED_FRACTION};
+use quantick_orderflow::{BubbleRenderMode, BubbleStyle, side_offset_y};
 
 fn luminance(color: PremultipliedRgba) -> f32 {
     0.2126 * f32::from(color.r()) + 0.7152 * f32::from(color.g()) + 0.0722 * f32::from(color.b())
@@ -72,41 +69,26 @@ fn buy_mark(center: [f32; 2], radius: f32, size: f32) -> BubbleMark {
     }
 }
 
-/// The shipped presets tune `detail_min_radius` down to buy sphere shading
-/// on small prints — "dense tape btc" (the default open) sets it *below*
-/// `min_radius`. Anchoring the readability floor there made both the dust
-/// merge and the hollow ring inert on exactly the look the project opens
-/// with, which is the regression this guards.
+/// The normalized size of the test's large sample print.
+const LARGE_PRINT_SIZE: f32 = 0.85;
+
+/// A look may tune `detail_min_radius` down to buy sphere shading on small
+/// prints, *below* `min_radius`. Anchoring the readability floor there made
+/// the dust merge inert on such a look, which is the regression this guards.
 #[test]
 fn a_low_detail_radius_does_not_disarm_the_readability_floor() {
-    let dense_tape_btc = BubbleStyle {
+    let sphere_heavy = BubbleStyle {
         min_radius: 2.2,
         max_radius: 14.0,
         detail_min_radius: 2.0,
-        // Opt in explicitly: the ring is off by default now, and this test
-        // is about the readability floor still arming it when the dressing
-        // radius is set below the minimum.
-        hollow_small_buys: true,
         ..BubbleStyle::default()
     };
-    assert!(dense_tape_btc.detail_min_radius < dense_tape_btc.min_radius);
+    assert!(sphere_heavy.detail_min_radius < sphere_heavy.min_radius);
     assert!(
-        dense_tape_btc
+        sphere_heavy
             .dust_quantity(rust_decimal::Decimal::from(400))
             .is_some(),
         "prints must still be foldable when the dressing radius is low"
-    );
-
-    let colors = bookmap_colors(&dense_tape_btc);
-    let mark = buy_mark([40.0, 40.0], dense_tape_btc.min_radius, 0.02);
-    let solid = BubbleStyle {
-        hollow_small_buys: false,
-        ..dense_tape_btc.clone()
-    };
-    assert_ne!(
-        drawn(mark, &dense_tape_btc, &colors),
-        drawn(mark, &solid, &colors),
-        "the ring must still fire when the dressing radius is below the minimum"
     );
 }
 
@@ -129,7 +111,6 @@ fn a_cheap_dot_stays_a_single_circle() {
     let bubbles = BubbleStyle {
         min_radius: 2.0,
         detail_min_radius: 6.0,
-        hollow_small_buys: false,
         ..BubbleStyle::default()
     };
     let colors = bookmap_colors(&bubbles);
@@ -148,29 +129,23 @@ fn a_cheap_dot_stays_a_single_circle() {
 }
 
 /// The preview is the instrument the user tunes the sliders against, so it
-/// must not render its own approximation. Both paths go through `bubble`;
-/// with the trail off (the one mark the chart batches separately) they must
-/// emit identical prims, flat and sphere alike.
+/// must not render its own approximation. Both paths go through `bubble`:
+/// they must emit identical prims, flat and sphere alike.
 #[test]
 fn the_preview_draws_a_bubble_exactly_the_way_the_chart_does() {
     for mode in [BubbleRenderMode::Flat, BubbleRenderMode::Sphere] {
         let bubbles = BubbleStyle {
             render_mode: mode,
-            trail_length: 0.0,
             ..BubbleStyle::default()
         };
         let colors = bookmap_colors(&bubbles);
         let at = [120.0, 80.0];
-        let radius = bubble_radius(
-            PREVIEW_LARGE_PRINT_SIZE,
-            bubbles.min_radius,
-            bubbles.max_radius,
-        );
+        let radius = bubble_radius(LARGE_PRINT_SIZE, bubbles.min_radius, bubbles.max_radius);
         let offset = side_offset_y(Side::Buy, bubbles.side_offset, false);
         let live = drawn(
             BubbleMark {
                 matched: Some(PREVIEW_MATCHED_FRACTION),
-                ..buy_mark([at[0], at[1] + offset], radius, PREVIEW_LARGE_PRINT_SIZE)
+                ..buy_mark([at[0], at[1] + offset], radius, LARGE_PRINT_SIZE)
             },
             &bubbles,
             &colors,
@@ -178,12 +153,12 @@ fn the_preview_draws_a_bubble_exactly_the_way_the_chart_does() {
         let mut preview = vec![];
         let print = PreviewBubble {
             center: at,
-            size: PREVIEW_LARGE_PRINT_SIZE,
+            size: LARGE_PRINT_SIZE,
             side: Side::Buy,
             linked_reduction: true,
             buy_share: 1.0,
         };
-        preview_bubble(&mut preview, print, f32::INFINITY, &bubbles, &colors);
+        preview_bubble(&mut preview, print, &bubbles, &colors);
         assert!(
             live.iter().any(is_circle),
             "the sample must actually draw a bubble: {live:?}"
@@ -339,25 +314,14 @@ fn centered_flow_pies_preserve_half_and_quarter_areas_at_every_orientation() {
 }
 
 #[test]
-fn the_crown_replaces_the_front_and_leaves_the_disc_alone() {
+fn the_crown_leaves_the_disc_alone() {
     let bubbles = BubbleStyle::default();
-    assert_eq!(bubbles.consumption_mark, ConsumptionMark::Crown);
     let colors = bookmap_colors(&bubbles);
     let mark = BubbleMark {
         matched: Some(0.7),
         ..buy_mark([60.0, 60.0], 10.0, 0.6)
     };
-    let marked = |consumption_mark| BubbleStyle {
-        consumption_mark,
-        ..bubbles.clone()
-    };
     let crowned = drawn(mark, &bubbles, &colors);
-    let fronted = drawn(mark, &marked(ConsumptionMark::Front), &colors);
-    assert_ne!(crowned, fronted, "the mark must change what is painted");
-    assert!(
-        fronted.iter().any(is_segment),
-        "the front is still the line it always was: {fronted:?}"
-    );
     assert!(
         !crowned.iter().any(is_segment),
         "the crown draws no line through the bubble: {crowned:?}"
@@ -373,16 +337,6 @@ fn the_crown_replaces_the_front_and_leaves_the_disc_alone() {
         &colors,
     );
     assert!(untouched.len() < crowned.len());
-
-    // The third variant is a port, not a placeholder: asking for no mark
-    // must paint exactly what a print that ate nothing paints, so the
-    // consumption signal can be switched off without also changing the
-    // disc. Without this the arm is only reachable through the panel.
-    let silent = drawn(mark, &marked(ConsumptionMark::None), &colors);
-    assert_eq!(
-        silent, untouched,
-        "ConsumptionMark::None must leave the bubble exactly as it was"
-    );
 }
 
 #[test]
@@ -419,42 +373,6 @@ fn sphere_mode_swaps_the_flat_fill_for_a_shaded_mesh() {
     );
 }
 
-#[test]
-fn hollow_small_buys_opens_the_dot_and_leaves_dressed_bubbles_alone() {
-    // The ring is off by default now; this test is about the knob still
-    // doing what it says for anyone who turns it back on.
-    let hollow = BubbleStyle {
-        trail_length: 0.0,
-        hollow_small_buys: true,
-        ..BubbleStyle::default()
-    };
-    let solid = BubbleStyle {
-        hollow_small_buys: false,
-        ..hollow.clone()
-    };
-    let colors = bookmap_colors(&hollow);
-    let mark = |radius| buy_mark([40.0, 40.0], radius, 0.05);
-
-    // Below the readability floor — where colour alone stops working —
-    // the setting must change what is painted.
-    let small = hollow.min_radius;
-    assert!(small < hollow.readable_min_radius);
-    assert_ne!(
-        drawn(mark(small), &hollow, &colors),
-        drawn(mark(small), &solid, &colors),
-        "a buy below the floor must not paint the same with the ring off"
-    );
-
-    // Above it the setting must change nothing: at that size the fill and
-    // its sphere shading already say which side the bubble is.
-    let big = hollow.readable_min_radius + 1.0;
-    assert_eq!(
-        drawn(mark(big), &hollow, &colors),
-        drawn(mark(big), &solid, &colors),
-        "a buy above the floor must be untouched by the ring setting"
-    );
-}
-
 /// A two-sided bubble is a pie: both side colours on one mark, and the
 /// proportion is what the sectors carry. Where a pie cannot be read the
 /// mark falls back to exactly the dot it has always been.
@@ -464,7 +382,6 @@ fn a_two_sided_bubble_draws_both_sides_and_a_small_one_falls_back() {
         min_radius: 2.0,
         max_radius: 20.0,
         detail_min_radius: 6.0,
-        hollow_small_buys: false,
         render_mode: BubbleRenderMode::Flat,
         ..BubbleStyle::default()
     };
@@ -507,42 +424,40 @@ fn a_two_sided_bubble_draws_both_sides_and_a_small_one_falls_back() {
     assert!(!fills(&dot).contains(&faded(colors.sell)));
 }
 
-/// The presets the user actually runs push the dressing radius *below* the
+/// Some looks push the dressing radius *below* the
 /// minimum to buy sphere shading on small bubbles, which makes every mark
 /// "dressed". The pie must not ride in on that: it needs the dedicated
 /// readability floor too, or a summarized bar turns into a rash of
 /// two-tone specks nobody can read a proportion from.
 #[test]
-fn a_pie_needs_the_readability_floor_on_the_shipped_presets() {
-    // "dense tape btc" — the project's default open — as shipped.
-    let dense_tape_btc = BubbleStyle {
+fn a_pie_needs_the_readability_floor() {
+    let sphere_heavy = BubbleStyle {
         min_radius: 2.2,
         max_radius: 14.0,
         detail_min_radius: 2.0,
         readable_min_radius: DEFAULT_READABLE_MIN_RADIUS,
-        hollow_small_buys: true,
         render_mode: BubbleRenderMode::Sphere,
         ..BubbleStyle::default()
     };
-    assert!(dense_tape_btc.detail_min_radius < dense_tape_btc.min_radius);
-    let colors = bookmap_colors(&dense_tape_btc);
+    assert!(sphere_heavy.detail_min_radius < sphere_heavy.min_radius);
+    let colors = bookmap_colors(&sphere_heavy);
     let mark = |radius: f32| BubbleMark {
         buy_share: 0.5,
         ..buy_mark([60.0, 60.0], radius, 0.5)
     };
-    let sell_ink = colors.sell.gamma_multiply(dense_tape_btc.opacity);
+    let sell_ink = colors.sell.gamma_multiply(sphere_heavy.opacity);
 
     // At the smallest drawn radius every bubble is "dressed" here, and the
     // mark must still be one speck of one colour.
-    let speck = drawn(mark(dense_tape_btc.min_radius), &dense_tape_btc, &colors);
+    let speck = drawn(mark(sphere_heavy.min_radius), &sphere_heavy, &colors);
     assert!(
         !fills(&speck).contains(&sell_ink),
         "a speck must not try to be a pie: {speck:?}"
     );
 
     // Past the readability floor the proportion is worth drawing.
-    let radius = dense_tape_btc.readable_min_radius + 1.0;
-    let readable = drawn(mark(radius), &dense_tape_btc, &colors);
+    let radius = sphere_heavy.readable_min_radius + 1.0;
+    let readable = drawn(mark(radius), &sphere_heavy, &colors);
     assert!(
         fills(&readable).contains(&sell_ink),
         "a readable pie: {readable:?}"

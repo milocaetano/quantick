@@ -1,11 +1,10 @@
 //! Provider-neutral display of stamp timing, without reading any clock.
-use crate::FeedLatency;
+use quantick_sources::timing::{FeedLatency, STAMP_OFFSET_TOOLTIP, stamp_offset_label};
 
 #[must_use]
 pub fn tape_arrival_ms(arrival_ms: Option<i64>, latency: Option<FeedLatency>) -> Option<i64> {
     latency.map(|split| split.arrival_lag_ms).or(arrival_ms)
 }
-pub use quantick_sources::timing::{STAMP_OFFSET_TOOLTIP, stamp_offset_label};
 
 /// Feed lag beyond this many milliseconds is flagged (exchange → screen).
 pub const HIGH_LAG_MS: i64 = 5_000;

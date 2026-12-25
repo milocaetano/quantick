@@ -21,6 +21,8 @@ quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
+# The journal writes an acknowledged broker mismatch as JSON.
+serde_json = { workspace = true }
 # The sidecar is a versioned TOML document.
 thiserror = { workspace = true }
 toml = { workspace = true }
@@ -29,7 +31,8 @@ tracing = { workspace = true }
 [dev-dependencies]
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
-serde_json = { workspace = true }
+# The order gate's properties: any sequence of orders and prints, one verdict.
+proptest = { workspace = true }
 
 [features]
 # The broker double (`fake_broker`) for crates that route an account.

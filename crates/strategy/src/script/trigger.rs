@@ -1,24 +1,24 @@
-//! [`ScriptTrigger`]: one compiled script judged on every closed bar.
+//! [`ScriptTrigger`]: one loaded script judged on every closed bar.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use quantick_engine::Side;
-use quantick_indicators::{Ctx, FootprintBar, Indicator, IndicatorBar};
-use quantick_pine::ScriptIndicator;
+use quantick_engine::{Bar, Side};
+use quantick_indicators::javascript::WarmingUp;
+use quantick_trading::Fill;
 use rust_decimal::Decimal;
 
 use super::compiled::{Script, ScriptFault};
+use super::js::{JsRun, fault_of};
 use crate::{Signal, Trigger, TriggerContext};
-
-/// How many closed bars re-warm a script at arm time: the deepest history a
-/// script may read through a dynamic offset (`MAX_BARS_BACK_CAP`), so its
-/// series and kernels stand where a chart that loaded those bars has them.
-pub const WARMUP_BARS: usize = quantick_pine::compile::MAX_BARS_BACK_CAP;
 
 /// The stable refusal name of a trigger whose script failed: it judges
 /// nothing more until the instance is armed again.
 pub const SCRIPT_FAULT: &str = "script error";
+
+/// The stable refusal name of a trigger still warming up: it judges no bar,
+/// so it rings nothing and places nothing, until its warm-up is in.
+pub const WARMING_UP: &str = "warming up";
 
 /// What the last judged bar left.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,18 +39,31 @@ enum Last {
 ///
 /// [`Bar`]: quantick_engine::Bar
 pub(crate) struct ScriptRun {
-    indicator: ScriptIndicator,
+    /// `None` when the script could not start, its fault kept here.
+    engine: Option<JsRun>,
     script: String,
-    sides: Vec<(String, Side)>,
-    /// The side the instance hunts: when alerts of both sides hold on one
-    /// bar, this one wins, so neither instance is silenced by the other.
+    /// The side the instance hunts: when alerts or intents of both sides hold
+    /// on one bar, this one wins, so neither instance is silenced by the
+    /// other.
     hunted: Side,
-    /// The host-maintained cumulative delta, one value per bar judged.
-    cvd: Vec<f64>,
     /// The footprint POC of the bar about to be judged, taken by it.
     pub(crate) poc: Option<Decimal>,
     pub(crate) fault: Option<ScriptFault>,
     last: Last,
+    /// The warm-up in flight, and the bars that closed meanwhile.
+    warming: Option<Warming>,
+    /// The close time of the last bar the warm-up holds or keeps, until a
+    /// later bar comes: a bar at or before it is in the warm-up already.
+    warmed_through: Option<i64>,
+    /// How many bars closed while it warmed up, and were warmed unjudged.
+    caught_up: usize,
+}
+
+/// A warm-up in flight.
+struct Warming {
+    job: WarmingUp,
+    /// The bars that closed since the arm, oldest first, with their POC.
+    queued: Vec<(Bar, Option<Decimal>)>,
 }
 
 /// The trigger the kernel owns; its run is shared with the instance.
@@ -62,16 +75,20 @@ impl ScriptTrigger {
     /// A fresh run of `script` for an instance hunting `hunted`, and the
     /// handle the instance keeps on it.
     pub(crate) fn new(script: &Script, hunted: Side) -> (Self, Rc<RefCell<ScriptRun>>) {
-        let indicator = ScriptIndicator::new(script.compiled().clone(), script.source());
+        let (engine, fault) = match JsRun::start(script.runtime, script.source()) {
+            Ok(run) => (Some(run), None),
+            Err(fault) => (None, Some(fault)),
+        };
         let run = Rc::new(RefCell::new(ScriptRun {
-            indicator,
+            engine,
             script: script.name().to_owned(),
-            sides: script.sides().to_vec(),
             hunted,
-            cvd: Vec::new(),
             poc: None,
-            fault: None,
+            fault,
             last: Last::Nothing,
+            warming: None,
+            warmed_through: None,
+            caught_up: 0,
         }));
         (
             Self {
@@ -88,46 +105,119 @@ impl ScriptRun {
         self.last = Last::Nothing;
     }
 
+    /// The `alert` text the last judged bar held, if one held.
+    pub(crate) fn fired(&self) -> Option<&str> {
+        match &self.last {
+            Last::Fired(text) => Some(text),
+            Last::Nothing | Last::Quiet => None,
+        }
+    }
+
+    /// One of the instance's own fills, which a JavaScript script reads as
+    /// its position and on the next closed bar in `fills`.
+    pub(crate) fn on_fill(&mut self, fill: &Fill) {
+        if let Some(run) = &mut self.engine {
+            run.on_fill(fill);
+        }
+    }
+
+    /// Start running `script` over `bars`, every bar closed before the arm,
+    /// off the frame; [`Self::settle`] takes it in. No bars start nothing.
+    pub(crate) fn start_warm_up(&mut self, script: &Script, bars: Vec<(Bar, Option<Decimal>)>) {
+        let Some(run) = &self.engine else {
+            return;
+        };
+        let Some((last, _)) = bars.last() else {
+            return;
+        };
+        self.warmed_through = Some(last.close_time);
+        let job = run.warm_up(script.runtime, script.source(), bars);
+        self.warming = Some(Warming {
+            job,
+            queued: Vec::new(),
+        });
+    }
+
+    /// The bars the warm-up has run and the bars it runs, while it runs.
+    pub(crate) fn warming(&self) -> Option<(usize, usize)> {
+        (self.warming.as_ref()).map(|warming| (warming.job.done(), warming.job.total()))
+    }
+
+    /// Whether `bar` is new to the script: a bar the warm-up holds is not.
+    pub(crate) fn fresh(&mut self, bar: &Bar) -> bool {
+        match self.warmed_through {
+            Some(through) if bar.close_time <= through => false,
+            Some(_) => {
+                self.warmed_through = None;
+                true
+            }
+            None => true,
+        }
+    }
+
+    /// Keep `bar`, closed while warming up, for after the warm-up; whether
+    /// it was kept.
+    pub(crate) fn queue(&mut self, bar: &Bar, poc: Option<Decimal>) -> bool {
+        let Some(warming) = &mut self.warming else {
+            return false;
+        };
+        warming.queued.push((bar.clone(), poc));
+        self.warmed_through = Some(bar.close_time);
+        true
+    }
+
+    /// Stop the warm-up; its job ends after the call it is in.
+    pub(crate) fn cancel_warm_up(&mut self) {
+        self.warming = None;
+        self.warmed_through = None;
+    }
+
+    /// Take a finished warm-up in, then warm the bars that closed meanwhile,
+    /// in order; a fault is kept. Answers whether it still warms up.
+    pub(crate) fn settle(&mut self) -> bool {
+        let Some(warming) = &self.warming else {
+            return false;
+        };
+        let Some(result) = warming.job.take() else {
+            return true;
+        };
+        let queued = self.warming.take().map(|warming| warming.queued);
+        let queued = queued.unwrap_or_default();
+        match (result, &mut self.engine) {
+            (Err(error), _) => self.fault = Some(fault_of(error)),
+            (Ok(warmth), Some(run)) => {
+                run.adopt(warmth);
+                if let Err(fault) = run.warm(&queued) {
+                    self.fault = Some(fault);
+                }
+            }
+            (Ok(_), None) => {}
+        }
+        self.caught_up = queued.len();
+        false
+    }
+
     /// Run the script over one closed bar, answering the side of the alert
-    /// that held, if any.
+    /// or intent that held, if any.
     fn judge(&mut self, cx: &TriggerContext<'_>) -> Option<Side> {
         let poc = self.poc.take();
+        self.caught_up = 0;
         if self.fault.is_some() {
             return None;
         }
-        let bar = IndicatorBar::from(&FootprintBar {
-            bar: cx.bar.clone(),
-            poc,
-        });
-        self.cvd
-            .push(self.cvd.last().copied().unwrap_or(0.0) + bar.delta());
-        let mut ctx = Ctx {
-            bar_index: self.cvd.len() - 1,
-            cvd: &self.cvd,
+        let held = match self.engine.as_mut()?.on_closed_bar(cx.bar, poc) {
+            Ok(held) => held,
+            Err(fault) => {
+                self.fault = Some(fault);
+                return None;
+            }
         };
-        if self.indicator.on_close(&bar, &mut ctx).is_err() {
-            // A failed commit run always leaves its fault behind.
-            self.fault = self.indicator.runtime_fault().map(ScriptFault::runtime);
-            return None;
-        }
-        let fired = self.indicator.take_fired_alerts();
-        let side_of = |title: &str| {
-            (self.sides.iter())
-                .find(|(known, _)| known == title)
-                .map(|(_, side)| *side)
-        };
-        let mut held = fired
-            .iter()
-            .filter_map(|alert| Some((side_of(&alert.title)?, &alert.title)));
-        let first = held.next();
-        let chosen = (first.into_iter().chain(held))
-            .find(|(side, _)| *side == self.hunted)
-            .or(first);
+        let chosen = (held.iter().find(|intent| intent.side == self.hunted)).or(held.first());
         self.last = match chosen {
-            Some((_, title)) => Last::Fired(title.clone()),
+            Some(intent) => Last::Fired(intent.text.clone()),
             None => Last::Quiet,
         };
-        chosen.map(|(side, _)| side)
+        chosen.map(|intent| intent.side)
     }
 }
 
@@ -148,10 +238,25 @@ impl Trigger for ScriptTrigger {
         if let Some(fault) = &run.fault {
             return format!("{}: {fault}", run.script);
         }
+        if let Some((done, total)) = run.warming() {
+            return format!(
+                "{}: warming up, {done} of {total} bars; it rings and places nothing until then",
+                run.script
+            );
+        }
         match &run.last {
+            Last::Nothing if run.caught_up == 1 => format!(
+                "{}: warmed up; 1 bar that closed meanwhile was run without being judged",
+                run.script
+            ),
+            Last::Nothing if run.caught_up > 1 => format!(
+                "{}: warmed up; {} bars that closed meanwhile were run without being judged",
+                run.script, run.caught_up
+            ),
             Last::Nothing => format!("{}: waiting for bars", run.script),
             Last::Quiet => format!("{}: no alert", run.script),
-            Last::Fired(title) => format!("{}: {title}", run.script),
+            Last::Fired(text) if text.is_empty() => format!("{}: fired", run.script),
+            Last::Fired(text) => format!("{}: {text}", run.script),
         }
     }
 
@@ -159,6 +264,9 @@ impl Trigger for ScriptTrigger {
         let run = self.run.borrow();
         if run.fault.is_some() {
             return Some(SCRIPT_FAULT);
+        }
+        if run.warming.is_some() {
+            return Some(WARMING_UP);
         }
         match run.last {
             Last::Nothing => Some("no bars judged yet"),
@@ -171,13 +279,12 @@ impl Trigger for ScriptTrigger {
     /// instance it disarmed is re-armed by a new arm, not by a reset.
     fn reset(&mut self) {
         let mut run = self.run.borrow_mut();
-        run.indicator.reset();
-        run.cvd.clear();
+        if let Some(js) = &mut run.engine {
+            js.reset();
+        }
         run.poc = None;
         run.last = Last::Nothing;
-    }
-
-    fn warmup_bars(&self) -> usize {
-        WARMUP_BARS
+        // What the warm-up ran is not on the rebuilt series.
+        run.cancel_warm_up();
     }
 }

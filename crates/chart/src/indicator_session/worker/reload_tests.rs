@@ -1,10 +1,9 @@
 use super::*;
 use crate::indicator_session::{IndicatorSource, SlotId};
 use crate::indicator_views::IndicatorViews;
+use quantick_indicators::javascript::fake::closes;
 
-const GOOD_V1: &str = "//@version=5\nindicator(\"r\")\nplot(close)\n";
-const GOOD_V2: &str = "//@version=5\nindicator(\"r2\")\nplot(close * 2)\n";
-const BROKEN: &str = "//@version=5\nindicator(\"r\")\nplot(request.security(close))\n";
+const BROKEN: &str = "indicator(\"r\");\nplot(;\n";
 
 fn drive() -> (
     IndicatorWorker,
@@ -18,8 +17,8 @@ fn drive() -> (
     worker.send(IndicatorCommand::Add {
         slot,
         source: IndicatorSource::Script {
-            name: "r.pine".to_owned(),
-            text: GOOD_V1.to_owned(),
+            name: "r.js".to_owned(),
+            text: closes("r", 1),
         },
     });
     let trades: Vec<quantick_engine::Trade> = (1..=8).map(tests::trade).collect();
@@ -44,8 +43,8 @@ fn a_good_reload_recompiles_and_replays() {
     worker.send(IndicatorCommand::Reload {
         slot,
         source: IndicatorSource::Script {
-            name: "r.pine".to_owned(),
-            text: GOOD_V2.to_owned(),
+            name: "r.js".to_owned(),
+            text: closes("r2", 2),
         },
     });
     worker.flush();
@@ -64,11 +63,11 @@ fn a_broken_reload_keeps_the_last_good_version_and_flags_stale() {
     worker.send(IndicatorCommand::Reload {
         slot,
         source: IndicatorSource::Script {
-            name: "r.pine".to_owned(),
+            name: "r.js".to_owned(),
             text: BROKEN.to_owned(),
         },
     });
-    worker.send(IndicatorCommand::BarClosed(bars[0].clone().into(), 0));
+    worker.send(IndicatorCommand::BarClosed(bars[0].clone().into()));
     worker.flush();
     for event in worker.drain_events() {
         views.apply(event);
@@ -77,7 +76,7 @@ fn a_broken_reload_keeps_the_last_good_version_and_flags_stale() {
     assert_eq!(view.descriptor.title, "r", "the old version keeps running");
     assert!(view.error.is_none(), "stale is not a runtime error");
     let stale = view.stale.as_ref().expect("flagged stale");
-    assert!(stale.contains("PINE_NO_SECURITY"), "{stale}");
+    assert!(stale.contains("JS_SYNTAX"), "{stale}");
     assert_eq!(
         view.rows,
         bars.len() + 1,
@@ -95,7 +94,7 @@ fn a_rebuild_does_not_clear_the_stale_flag() {
     worker.send(IndicatorCommand::Reload {
         slot,
         source: IndicatorSource::Script {
-            name: "r.pine".to_owned(),
+            name: "r.js".to_owned(),
             text: BROKEN.to_owned(),
         },
     });
@@ -137,7 +136,7 @@ fn a_slot_that_never_loaded_is_healed_by_a_good_reload() {
     worker.send(IndicatorCommand::Add {
         slot,
         source: IndicatorSource::Script {
-            name: "r.pine".to_owned(),
+            name: "r.js".to_owned(),
             text: BROKEN.to_owned(),
         },
     });
@@ -153,8 +152,8 @@ fn a_slot_that_never_loaded_is_healed_by_a_good_reload() {
     worker.send(IndicatorCommand::Reload {
         slot,
         source: IndicatorSource::Script {
-            name: "r.pine".to_owned(),
-            text: GOOD_V1.to_owned(),
+            name: "r.js".to_owned(),
+            text: closes("r", 1),
         },
     });
     worker.flush();
@@ -173,8 +172,8 @@ fn a_slot_that_never_loaded_is_healed_by_a_good_reload() {
 #[test]
 fn a_reload_carries_the_saved_inputs_only_when_there_are_some() {
     let source = || IndicatorSource::Script {
-        name: "r.pine".to_owned(),
-        text: GOOD_V1.to_owned(),
+        name: "r.js".to_owned(),
+        text: closes("r", 1),
     };
     let saved = vec![quantick_indicators::InputValue::Int(7)];
     assert!(

@@ -85,7 +85,7 @@ impl IndicatorPanes for Panes<'_> {
     }
     fn send(&mut self, at: PaneAt, command: IndicatorCommand) {
         let sent = match command {
-            IndicatorCommand::SetInputs { slot, values } => Sent::SetInputs(slot, values),
+            IndicatorCommand::SetInputs { slot, values, .. } => Sent::SetInputs(slot, values),
             _ => Sent::Other,
         };
         self.host(at).expect("sent to a known pane").sent.push(sent);
@@ -98,6 +98,7 @@ struct Desk {
     registry: IndicatorRegistry,
     store: LayoutStore,
     library: ScriptLibrary,
+    orders: crate::input_orders::InputOrders,
 }
 
 impl Desk {
@@ -123,6 +124,7 @@ impl Desk {
             registry: IndicatorRegistry::new(WORKSPACE),
             store,
             library: ScriptLibrary::default(),
+            orders: Default::default(),
         }
     }
 
@@ -132,6 +134,7 @@ impl Desk {
             registry: &mut self.registry,
             store: &mut self.store,
             library: &self.library,
+            orders: &mut self.orders,
             now: Instant::now(),
         }
     }
@@ -357,6 +360,63 @@ fn a_script_the_library_lacks_still_takes_a_registered_error_slot() {
     let view = desk.view(A, slot).expect("shown at once");
     assert!(view.error.is_some(), "the slot says why");
     assert!(desk.pane(A).sent.is_empty(), "nothing reaches the worker");
+}
+
+/// A chart saved when the built-ins were Pine names `ema.pine`: it loads the
+/// JavaScript twin and saves again under the twin's name.
+#[test]
+fn a_saved_pine_built_in_loads_and_saves_as_its_javascript_twin() {
+    let mut desk = Desk::new();
+    desk.library = ScriptLibrary::scan_reporting(std::path::Path::new("no-such-folder"), true).0;
+    let old = SavedKind::Script {
+        name: "ema.pine".into(),
+    };
+    let slot = desk.layout().add(A, &old).expect("loads");
+    assert_eq!(
+        desk.pane(A).sent,
+        [Sent::Add(slot)],
+        "the twin reaches the worker"
+    );
+    let owner = desk.owner(A, slot);
+    let twin = SavedKind::Script {
+        name: "ema.js".into(),
+    };
+    assert_eq!(desk.registry.kind(owner), Some(&twin));
+}
+
+/// A saved chart naming any other Pine file, listed or not, keeps its slot,
+/// its saved entry and a sentence saying what to do; nothing reaches the
+/// worker.
+#[test]
+fn a_saved_pine_script_is_an_error_slot_saying_what_to_do() {
+    let dir = crate::scratch::ScratchDir::new("saved-pine");
+    std::fs::write(dir.join("mine.pine"), "plot(close)\n").unwrap();
+    let rows = [
+        (
+            "mine.pine",
+            "mine.pine: Pine is no longer supported; convert the script to JavaScript (.js)",
+        ),
+        (
+            "gone.pine",
+            "gone.pine: Pine is no longer supported; convert the script to JavaScript (.js)",
+        ),
+        (
+            "zigzag.pine",
+            "zigzag.pine was a built-in indicator and has been removed from the library",
+        ),
+    ];
+    for (name, message) in rows {
+        let mut desk = Desk::new();
+        desk.library = ScriptLibrary::scan_dir(dir.path());
+        let saved = SavedKind::Script { name: name.into() };
+        let slot = desk.layout().add(A, &saved).expect("error slot");
+        let view = desk.view(A, slot).expect("shown at once");
+        let error = view.error.as_ref().map(|error| error.message.as_str());
+        assert_eq!(error, Some(message));
+        assert!(desk.pane(A).sent.is_empty(), "{name}: nothing is sent");
+        let owner = desk.owner(A, slot);
+        assert_eq!(desk.registry.kind(owner), Some(&saved), "{name}: kept");
+    }
 }
 
 #[test]

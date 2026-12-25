@@ -4,11 +4,13 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::desk::{DESK_FORGOTTEN_EVENT_KIND, DESK_SAVED_EVENT_KIND};
-use quantick_control_handlers::wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsSection};
+use quantick_stores::candle_settings::ChartSettingsTab::{Candles, Footprint};
+use quantick_ui_model::settings_window::Action;
 
 const DESK_SCOPES: &[&str] = &["cockpit", "cockpit.layout", "cockpit.desk"];
 
-fn failure(response: &quantick_control::wire::ResponseEnvelope) -> &ControlError {
+fn failure(response: &quantick_control::envelope::ResponseEnvelope) -> &ControlError {
     match &response.outcome {
         ResponseOutcome::Failure { error } => error,
         other => panic!("expected a failure, got {other:?}"),
@@ -31,19 +33,6 @@ fn granted(name: &str) -> (QuantickApp, egui::Context, std::path::PathBuf) {
     (app, ctx, directory)
 }
 
-fn journal_kinds(app: &QuantickApp) -> Vec<String> {
-    app.control
-        .control_access
-        .as_ref()
-        .unwrap()
-        .journal()
-        .read(1, 256, 1 << 20)
-        .events
-        .iter()
-        .map(|event| event.kind.as_str().to_owned())
-        .collect()
-}
-
 #[test]
 fn settings_open_needs_a_grant_shows_each_section_and_the_scene_says_which() {
     const CAPABILITY: &str = "settings.open";
@@ -60,15 +49,14 @@ fn settings_open_needs_a_grant_shows_each_section_and_the_scene_says_which() {
     let section = SettingsSection::Recording;
     let input = json!({ "section": "recording" });
     unkeyed_call(&mut app, &mut client, CAPABILITY, input);
-    assert_eq!(
-        app.surfaces.settings_window.model_state.shown(),
-        Some(section)
-    );
+    let shown = app.surfaces.settings_window.model_state.shown();
+    assert_eq!(shown, Some(section));
     let scene = observer_scene(&app);
-    assert_eq!(
-        scene_control(&scene, section.control_id())["selected"],
-        true
-    );
+    let control = scene_control(&scene, section.control_id());
+    assert_eq!(control["selected"], true);
+    let agent = json!({ "section": "agent_access" });
+    let (refused, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, agent);
+    assert_eq!(failure(&refused).code.as_str(), codes::PERMISSION_DENIED);
     disable_test_gateway(&mut app, &ctx);
 }
 
@@ -81,14 +69,10 @@ fn workspace_save_is_refused_by_a_code_naming_both_successors() {
         let (refused, _) = unkeyed_call(&mut app, &mut client, "workspace.save", json!({}));
         let error = failure(&refused);
         assert_eq!(error.code.as_str(), codes::CAPABILITY_RETIRED);
-        assert_eq!(
-            error.context.details.as_ref().unwrap()["successors"],
-            json!(["desk.save", "workspace.save_to"])
-        );
-        assert_eq!(
-            error.context.details.as_ref().unwrap()["planned"],
-            json!([])
-        );
+        let details = error.context.details.as_ref().unwrap();
+        let successors = json!(["desk.save", "workspace.save_to"]);
+        assert_eq!(details["successors"], successors);
+        assert_eq!(details["planned"], json!([]));
         assert!(error.message.contains("desk.save"));
         assert!(error.message.contains("workspace.save_to"));
         assert!(!error.message.contains("not built"));
@@ -169,8 +153,13 @@ fn desk_save_reports_a_layout_write_failure_and_retries() {
 fn immediate_drawing_preference_uses_the_just_selected_manual_configuration_policy() {
     let (mut app, ctx, _directory) = granted("drawing-policy-without-frame");
     let call = |app: &mut QuantickApp, capability: &str, input| {
-        app.control_action(capability, 1, crate::control::ActionOrigin::Human, input)
-            .unwrap()
+        app.control_action(
+            capability,
+            1,
+            quantick_control_wire::local_invoke::ActionOrigin::Human,
+            input,
+        )
+        .unwrap()
     };
     call(&mut app, "workspace.autosave.set", json!({ "on": true }));
     run_frame(&mut app, &ctx);
@@ -216,7 +205,7 @@ fn the_reopen_choice_leaves_the_saved_desk_alone() {
     let input = json!({ "reopen": !before });
     let (moved, _) = unkeyed_call(&mut app, &mut client, "desk.reopen_on_launch.set", input);
     assert_eq!(success_result(&moved)["written"], true);
-    let file = crate::ui_state::load(app.runtime.workspace.files.ui_state_path());
+    let file = quantick_stores::ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(file.save_on_exit, !before);
     assert!(
         file.tabs.is_empty(),
@@ -229,7 +218,7 @@ fn the_reopen_choice_leaves_the_saved_desk_alone() {
     let mut desk = connect(&directory, &options("cockpit", DESK_SCOPES));
     let (forget, _) = unkeyed_call(&mut app, &mut desk, "desk.forget", json!({}));
     assert_eq!(success_result(&forget)["written"], false);
-    let file = crate::ui_state::load(app.runtime.workspace.files.ui_state_path());
+    let file = quantick_stores::ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(file.save_on_exit, !before, "the choice survives");
     disable_test_gateway(&mut app, &ctx);
 }
@@ -238,7 +227,7 @@ fn the_reopen_choice_leaves_the_saved_desk_alone() {
 fn the_agent_on_pill_is_amber_and_opens_agent_access() {
     let (mut app, ctx, _directory) = granted("agent-pill");
     let output = run_frame(&mut app, &ctx);
-    let label = quantick_control_handlers::wire::window_menu::AGENT_PILL_LABEL;
+    let label = quantick_control_wire::window_menu::AGENT_PILL_LABEL;
     assert_eq!(label, "Agent on");
     assert!(painted_text_center(&output, label).is_some());
     assert!(painted_text_center(&output, "agent").is_none());
@@ -277,7 +266,7 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
         "progressive_history": progressive, "venue_lead_in": lead_in });
     let (set, _) = unkeyed_call(&mut app, &mut client, "settings.set", input);
     let answer = success_result(&set);
-    assert_eq!(app.runtime.tz, crate::timezone::TzOffset::new(60));
+    assert_eq!(app.runtime.tz, quantick_engine::civil::TzOffset::new(60));
     assert_eq!(app.health.show_perf, perf);
     assert_eq!(app.runtime.history.progressive_history, progressive);
     assert_eq!(app.runtime.history.venue_lead_in, lead_in);
@@ -299,32 +288,33 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
     disable_test_gateway(&mut app, &ctx);
 }
 
-/// The record row reaches its owner through the desk door; the Agent access
-/// rows only through the window's own settle.
+/// Agent access, the section no connection may open, opens by the trader's hand.
 #[test]
-fn the_desk_door_settles_the_record_row_and_the_window_the_agent_rows() {
-    use crate::app::chrome::settings::settle;
-    use quantick_control_handlers::desk::DeskHost as _;
-    use quantick_control_handlers::settings::SettingsAct;
-    use quantick_ui_model::settings_window::Action;
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    let record = !app.as_window().desk().unwrap().readings().record_deals;
-    let act = SettingsAct::RecordDeals(record);
-    app.as_window().desk().unwrap().settle(act).unwrap();
+fn the_agent_access_section_opens_by_hand_with_agent_access_off() {
+    let (mut app, _, _, _) = test_app();
+    assert_agent_access_off(&app);
+    let ask = crate::app::menu_bar::MenuCommand::settings(SettingsSection::AgentAccess);
+    crate::app::menu_bar::apply_menu_command_on(&mut app, &egui::Context::default(), ask);
+    let shown = app.surfaces.settings_window.model_state.shown();
+    assert_eq!(shown, Some(SettingsSection::AgentAccess));
+}
+
+#[test]
+fn record_deals_by_default_flips_by_hand_with_agent_access_off() {
+    let (mut app, _, _, _) = test_app();
+    assert_agent_access_off(&app);
+    let record = app.chrome.record_deals != Some(true);
+    press_settings(&mut app, Action::Row(SettingsAct::RecordDeals(record)));
     assert_eq!(app.chrome.record_deals, Some(record));
-    assert_eq!(
-        app.as_window().desk().unwrap().readings().record_deals,
-        record
-    );
-    app.control.control_access = None;
-    settle(&mut workspace_calls!(app), &ctx, Action::OpenAgentAccess);
-    assert!(
-        !app.surfaces.access_panel.model_state.open,
-        "no gateway, no panel"
-    );
-    app.control.control_access = Some(crate::control::ControlAccess::new());
-    settle(&mut workspace_calls!(app), &ctx, Action::OpenAgentAccess);
-    assert!(app.surfaces.access_panel.model_state.open);
+}
+
+#[test]
+fn the_appearance_row_opens_candles_by_hand_with_agent_access_off() {
+    let (mut app, _, _, _) = test_app();
+    assert_agent_access_off(&app);
+    let mut layers = app.layers();
+    layers.settings_host().open_target_settings(Footprint, None);
+    press_settings(&mut app, Action::Row(SettingsAct::OpenAppearance));
+    let shown = app.surfaces.chart_settings.model_state.shown();
+    assert_eq!(shown, Some(Candles));
 }

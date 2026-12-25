@@ -1,9 +1,9 @@
 use super::*;
+use quantick_orderflow::TickBubbleStyle;
 use quantick_orderflow::projection::{
     PriceWindow,
     flow_tape::{FlowReference, FlowTapeView, project_flow_tape},
 };
-use quantick_orderflow::{TickBubbleStyle, TickReferenceMode};
 
 fn source() -> Arc<FlowTapeFrame> {
     Arc::new(project_flow_tape(
@@ -12,7 +12,7 @@ fn source() -> Arc<FlowTapeFrame> {
         0,
         0,
         FlowTapeView {
-            reference: FlowReference::Typed(1.into()),
+            reference: FlowReference::VisibleRegionsAtLeast(1.into()),
             radius_limit: 32.0,
             ..FlowTapeView::window(
                 0..1,
@@ -29,12 +29,11 @@ fn display_readback_requires_the_same_source_and_look_and_clears_on_reset() {
     let source = source();
     let display = Arc::new(source.viewport_relative(5.0, |_| true));
     let tick = TickBubbleStyle {
-        reference_mode: TickReferenceMode::VisibleMax,
         viewport_scale: Some(ViewportBubbleScale {
             x_units_per_pixel: 1.0 / 22.0,
             price_units_per_pixel: 1.0,
         }),
-        ..TickBubbleStyle::fixed(1.0)
+        ..TickBubbleStyle::at_least(1.0)
     };
     let look = Some((
         tick,
@@ -55,7 +54,6 @@ fn display_readback_requires_the_same_source_and_look_and_clears_on_reset() {
     let changed = Some((
         TickBubbleStyle {
             zoom_regions: false,
-            peak_spheres: None,
             max_radius: 48.0,
             ..tick
         },
@@ -65,7 +63,6 @@ fn display_readback_requires_the_same_source_and_look_and_clears_on_reset() {
     let legacy = Some((
         TickBubbleStyle {
             zoom_regions: false,
-            peak_spheres: None,
             viewport_scale: None,
             ..tick
         },

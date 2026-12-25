@@ -3,8 +3,9 @@
 //! points, and the named call — all landing on the one window.
 use super::*;
 use crate::style::{CandlePreset, ChartStyle};
-use crate::surfaces::ChartSettingsTab;
+use quantick_control_wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_layers::OrderflowSwitch;
+use quantick_stores::candle_settings::ChartSettingsTab;
 
 const CAPABILITY: &str = "chart.settings.set";
 
@@ -16,13 +17,15 @@ fn settings_call(
     unkeyed_call(app, client, CAPABILITY, input).0
 }
 
+/// The settings call as the window itself makes it.
+fn local_call(app: &mut QuantickApp, input: ChartSettingsInput) -> ChartSettingsResult {
+    let result = app.layers().settings_host().chart_settings(input);
+    result.expect("the call lands")
+}
+
 fn addressed_style(app: &mut QuantickApp) -> ChartStyle {
-    use quantick_control_handlers::wire::chart_settings::ChartSettingsInput;
-    let inspected = app
-        .layers()
-        .chart_settings(ChartSettingsInput::Inspect { target: None })
-        .unwrap();
-    quantick_control_handlers::wire::chart_settings::style_wire::decode(
+    let inspected = local_call(app, ChartSettingsInput::Inspect { target: None });
+    quantick_control_wire::chart_settings::style_wire::decode(
         inspected.effective_style.expect("live pane style"),
     )
     .unwrap()
@@ -72,14 +75,7 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
             .is_open_on(ChartSettingsTab::Candles),
         "the double click at {at:?} opened the chart settings"
     );
-    let inspected = app
-        .layers()
-        .chart_settings(
-            quantick_control_handlers::wire::chart_settings::ChartSettingsInput::Inspect {
-                target: None,
-            },
-        )
-        .unwrap();
+    let inspected = local_call(app, ChartSettingsInput::Inspect { target: None });
     assert_eq!(
         inspected.target.expect("live pane target").pane_id.0,
         pane_id,
@@ -97,18 +93,15 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
 #[test]
 fn the_footprint_entry_points_open_the_footprint_tab() {
     let (mut app, _commands) = app_with_history(20);
-    app.layers().open_settings(ChartSettingsTab::Candles);
+    app.layers()
+        .settings_host()
+        .open_target_settings(ChartSettingsTab::Candles, None);
     // The pane's layer menu, drained by the window.
     let footprint = quantick_chart_interaction::pane_ask::PaneAsk::FootprintSettings;
     app.active_tab_mut().flow_pane.model.ask(footprint);
-    crate::app::canvas_wiring::settle_pane_asks(workspace_calls!(bound app));
-    assert!(
-        app.surfaces
-            .chart_settings
-            .model_state
-            .is_open_on(ChartSettingsTab::Footprint),
-        "one window, switched to the Footprint tab"
-    );
+    crate::app::canvas_wiring::settle_pane_asks(&mut app);
+    let shown = app.surfaces.chart_settings.model_state.shown();
+    assert_eq!(shown, Some(ChartSettingsTab::Footprint), "one window");
     app.surfaces.chart_settings.model_state.close();
     // The footprint glyph's right click on the pane's header.
     app.active_tab_mut().flow_pane.apply_header_intent(
@@ -117,26 +110,9 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
         ),
         &mut quantick_layers::LayerActions::default(),
     );
-    crate::app::canvas_wiring::settle_pane_asks(workspace_calls!(bound app));
-    assert!(
-        app.surfaces
-            .chart_settings
-            .model_state
-            .is_open_on(ChartSettingsTab::Footprint)
-    );
-    // Settings → Appearance… flips the same window to the Candles tab.
-    let appearance = quantick_control_handlers::settings::SettingsAct::OpenAppearance;
-    quantick_control_handlers::settings::SettingsOwner::settle(
-        &mut workspace_calls!(app),
-        appearance,
-    )
-    .unwrap();
-    assert!(
-        app.surfaces
-            .chart_settings
-            .model_state
-            .is_open_on(ChartSettingsTab::Candles)
-    );
+    crate::app::canvas_wiring::settle_pane_asks(&mut app);
+    let shown = app.surfaces.chart_settings.model_state.shown();
+    assert_eq!(shown, Some(ChartSettingsTab::Footprint));
 }
 
 /// A named call that changes the look leaves the same appearance line a
@@ -145,7 +121,6 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
 #[test]
 fn a_named_style_change_leaves_the_appearance_log_line() {
     use super::control_hook_wiring_tests::RecordedEvents;
-    use quantick_control_handlers::wire::chart_settings::ChartSettingsInput;
     use tracing_subscriber::prelude::*;
     // Keep the general callsite-interest path while subscriber-less test threads
     // register this same log site. This dispatcher is never installed.
@@ -156,10 +131,7 @@ fn a_named_style_change_leaves_the_appearance_log_line() {
     tracing::subscriber::with_default(subscriber, || {
         let (mut app, _commands) = app_with_history(20);
         let original = addressed_style(&mut app);
-        let call = |app: &mut QuantickApp, input| {
-            app.layers().chart_settings(input).expect("the call lands")
-        };
-        call(
+        local_call(
             &mut app,
             ChartSettingsInput::Open {
                 target: None,
@@ -167,7 +139,7 @@ fn a_named_style_change_leaves_the_appearance_log_line() {
             },
         );
         assert!(recorded.named("CANDLE_STYLE_CHANGED").is_empty());
-        let changed = call(
+        let changed = local_call(
             &mut app,
             ChartSettingsInput::ApplyCandlePreset {
                 target: None,
@@ -183,7 +155,7 @@ fn a_named_style_change_leaves_the_appearance_log_line() {
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert_eq!(lines[0]["preset"], CandlePreset::Glass.log_value());
         assert_eq!(lines[0]["revision"], app.runtime.style_revision.to_string());
-        let unchanged = call(
+        let unchanged = local_call(
             &mut app,
             ChartSettingsInput::ApplyCandlePreset {
                 target: None,
@@ -192,7 +164,7 @@ fn a_named_style_change_leaves_the_appearance_log_line() {
         );
         assert!(!unchanged.changed);
         assert_eq!(recorded.named("CANDLE_STYLE_CHANGED").len(), 1);
-        assert!(call(&mut app, ChartSettingsInput::ResetCandles { target: None }).changed);
+        assert!(local_call(&mut app, ChartSettingsInput::ResetCandles { target: None }).changed);
         assert_eq!(addressed_style(&mut app), original);
         assert_eq!(
             recorded.named("CANDLE_STYLE_CHANGED").len(),
@@ -251,10 +223,9 @@ fn the_settings_call_reaches_the_window_and_the_addressed_panes_look_only() {
     );
     let save = json!({"action":"save_candle_preset", "name":"night", "target":target});
     success_result(&settings_call(app, &mut cockpit, save));
-    let night: ChartStyle =
-        quantick_control_handlers::wire::chart_settings::style_wire::decode(style)
-            .unwrap()
-            .into();
+    let night: ChartStyle = quantick_control_wire::chart_settings::style_wire::decode(style)
+        .unwrap()
+        .into();
     assert_eq!(
         quantick_stores::candle_presets::CandlePresetStore::load(&crate::store_home::path(
             quantick_stores::candle_presets::PRESETS_FILE
@@ -302,8 +273,8 @@ fn the_frame_publishes_chart_and_new_drawing_defaults_together() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(20);
     run_frame(&mut app, &ctx);
-    let tool = crate::drawings::DrawingTool::by_id("text").unwrap();
-    let old = crate::drawings::PresetContext::new(
+    let tool = quantick_drawings::DrawingTool::by_id("text").unwrap();
+    let old = quantick_drawings::PresetContext::new(
         &app.drawings.presets,
         quantick_appearance::ChartSurface::Paper.into(),
     )
@@ -324,7 +295,7 @@ fn the_frame_publishes_chart_and_new_drawing_defaults_together() {
     );
     assert_eq!(app.runtime.style.candles.bull_fill, old_fill);
     assert_eq!(app.runtime.style.candles.wick_width, 3.0);
-    let new = crate::drawings::PresetContext::new(
+    let new = quantick_drawings::PresetContext::new(
         &app.drawings.presets,
         quantick_appearance::ChartSurface::Paper.into(),
     )

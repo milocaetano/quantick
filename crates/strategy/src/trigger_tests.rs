@@ -1,9 +1,5 @@
 use super::*;
-use core::str::FromStr;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
+use quantick_engine::test_support::dec;
 
 /// A bar with explicit wicks, for fixtures whose whole range is
 /// smaller than the point `bar` pads by.

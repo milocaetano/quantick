@@ -12,7 +12,7 @@ use std::time::Instant;
 use quantick_engine::Trade;
 use quantick_engine::civil::fmt_weekday_minute;
 use quantick_sources::history_reach::{HistoryReach, ReachOutcome, TapeFacts};
-use quantick_sources::history_run::{Cancelled, HistoryRun, Poll, Press, RunAction, RunStatus};
+use quantick_sources::history_run::{Cancelled, HistoryRun, Poll, Press, RunAction};
 
 use crate::{
     Delivery, Effect, FeedRequest, HISTORY_NOTE_LINGER, HistoryFrame, Refusal, Resume,
@@ -39,7 +39,7 @@ struct Note {
 #[derive(Debug, Default)]
 pub(crate) struct TradePaging {
     /// The run: last target, a queued press, the campaign.
-    run: HistoryRun,
+    pub(crate) run: HistoryRun,
     note: Option<Note>,
     /// What the window told this tab about its History button, last frame.
     pub(crate) frame: HistoryFrame,
@@ -62,22 +62,6 @@ impl TradePaging {
         self.run.main_reach(self.frame.default_reach)
     }
 
-    pub(crate) fn status(&self) -> RunStatus {
-        self.run.status()
-    }
-
-    pub(crate) const fn holds_pages(&self) -> bool {
-        self.run.holds_pages()
-    }
-
-    pub(crate) const fn awaiting_reply(&self) -> bool {
-        self.run.awaiting_reply()
-    }
-
-    pub(crate) fn tape_copies(&self) -> Option<usize> {
-        self.run.tape_copies()
-    }
-
     pub(crate) fn note(&self) -> Option<&str> {
         self.note.as_ref().map(|note| note.text.as_str())
     }
@@ -86,12 +70,6 @@ impl TradePaging {
     /// and the tab idle besides ([`crate::TabView::history_idle`]).
     fn idle(&self, step: &Step<'_>) -> bool {
         self.opening.is_none() && step.tab.history_idle()
-    }
-
-    /// A pane's copy of the tape counts against a running campaign's memory
-    /// ceiling.
-    pub(crate) fn count_copies(&mut self, copies: usize) {
-        self.run.set_tape_copies(copies);
     }
 
     /// The first half of a press: retry every failed rebuild, keeping every

@@ -5,6 +5,7 @@ use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
 use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
 use quantick_engine::{Bar, forming_run::FormingRun};
 use quantick_engine::{BarBuilder as _, Side, TickBarBuilder, Trade, golden as engine_golden};
+use quantick_indicators::javascript::fake::{FAKE_RUNTIME, closes};
 use quantick_indicators::{IndicatorHost, InputValue};
 use std::sync::mpsc::channel;
 
@@ -29,7 +30,7 @@ impl IndicatorWorker {
     }
 
     pub(super) fn spawn_bounded(progress: WorkerProgress, event_capacity: usize) -> Self {
-        Self::start::<TestThreads>(progress, event_capacity, str::to_owned)
+        Self::start::<TestThreads>(progress, event_capacity, str::to_owned, Some(&FAKE_RUNTIME))
     }
 }
 
@@ -77,7 +78,7 @@ fn delta_stream_replays_to_identical_columns() {
         bars[..split].iter().cloned().map(Into::into).collect(),
     ));
     for bar in &bars[split..] {
-        worker.send(IndicatorCommand::BarClosed(bar.clone().into(), 0));
+        worker.send(IndicatorCommand::BarClosed(bar.clone().into()));
     }
     worker.send(IndicatorCommand::PartialUpdated {
         partial: partial.clone().map(Into::into),
@@ -188,7 +189,7 @@ fn remove_isolates_the_survivor() {
 
     views.remove(doomed);
     worker.send(IndicatorCommand::Remove(doomed));
-    worker.send(IndicatorCommand::BarClosed(bars[2].clone().into(), 0));
+    worker.send(IndicatorCommand::BarClosed(bars[2].clone().into()));
     worker.flush();
     for event in worker.drain_events() {
         views.apply(event);
@@ -382,20 +383,24 @@ fn dropping_the_lane_clears_the_samples_already_published() {
     );
 }
 
-/// The host's catalog names a script: the worker rewrites both the title and
-/// the short title of every rebuilt descriptor through it.
+/// The host's catalog names a script: the worker rewrites the title of
+/// every rebuilt descriptor through it.
 #[test]
-fn the_host_catalog_rewrites_a_scripts_title_and_short_title() {
+fn the_host_catalog_rewrites_a_scripts_title() {
     fn bracketed(title: &str) -> String {
         format!("<{title}>")
     }
-    let worker =
-        IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, bracketed);
+    let worker = IndicatorWorker::start::<TestThreads>(
+        monotonic(),
+        INDICATOR_EVENT_QUEUE,
+        bracketed,
+        Some(&FAKE_RUNTIME),
+    );
     worker.send(IndicatorCommand::Add {
         slot: SlotId(0),
         source: IndicatorSource::Script {
-            name: "titled.pine".to_owned(),
-            text: "//@version=5\nindicator(\"Long Title\", \"LT\")\nplot(close)\n".to_owned(),
+            name: "titled.js".to_owned(),
+            text: closes("Long Title", 1),
         },
     });
     worker.flush();
@@ -408,5 +413,4 @@ fn the_host_catalog_rewrites_a_scripts_title_and_short_title() {
         })
         .expect("the script rebuilt");
     assert_eq!(descriptor.title, "<Long Title>");
-    assert_eq!(descriptor.short_title.as_deref(), Some("<LT>"));
 }

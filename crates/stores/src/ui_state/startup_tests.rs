@@ -1,7 +1,7 @@
 use super::*;
 
 fn config() -> AppConfig {
-    let mut config: AppConfig = toml::from_str(crate::config::EMBEDDED_DEFAULT).unwrap();
+    let mut config: AppConfig = crate::config::embedded();
     config.default_feed = "binance-futures".to_owned();
     config.default_symbol = "BTCUSDT.p".to_owned();
     config
@@ -22,7 +22,7 @@ fn explicit_matching_market_preserves_custom_panes_and_looks() {
         vec![spot.clone(), futures.clone()],
         None,
     );
-    let restored = reconcile_startup(workspace, &config(), true);
+    let restored = reconcile_startup(workspace, &config(), true).unwrap();
     assert_eq!(restored.tabs, vec![futures, spot]);
     assert_eq!(restored.active_tab, 0);
     assert!(!restored.save_on_exit);
@@ -34,10 +34,10 @@ fn explicit_new_market_keeps_other_tabs_and_implicit_startup_is_identical() {
     let spot = tab("binance", "BTCUSDT");
     let workspace = Workspace::new(true, None, 0, vec![spot.clone()], None);
     assert_eq!(
-        reconcile_startup(workspace.clone(), &config(), false),
+        reconcile_startup(workspace.clone(), &config(), false).unwrap(),
         workspace
     );
-    let restored = reconcile_startup(workspace, &config(), true);
+    let restored = reconcile_startup(workspace, &config(), true).unwrap();
     assert_eq!(
         restored.first_market(),
         Some(("binance-futures", "BTCUSDT.p"))
@@ -119,7 +119,7 @@ fn the_opening_follows_env_then_saved_then_feed_default_then_factory() {
             .into_iter()
             .collect();
         let saved = Workspace::new(true, None, 0, tabs, None);
-        let opening = plan_opening(saved, &mut config, explicit, |fraction| fraction);
+        let opening = plan_opening(saved, &mut config, explicit, |fraction| fraction).unwrap();
         let opened = (opening.feed.as_str(), opening.symbol.as_str());
         assert_eq!(opened, market, "{row}: market");
         let default = (config.default_feed.as_str(), config.default_symbol.as_str());
@@ -142,7 +142,7 @@ fn a_feed_without_default_bars_opens_on_the_factory_spec_boot_uses() {
         feed.default_bars = None;
     }
     let workspace = Workspace::new(true, None, 0, Vec::new(), None);
-    let restored = reconcile_startup(workspace, &config, true);
+    let restored = reconcile_startup(workspace, &config, true).unwrap();
     assert_eq!(
         restored.tabs[0].flow_bars,
         crate::config::factory_flow_spec().to_config_string()

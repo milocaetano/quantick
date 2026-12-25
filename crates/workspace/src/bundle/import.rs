@@ -1,4 +1,5 @@
 use super::{Bundle, BundleStore, FORMAT_VERSION, SectionError, merge_local_keys};
+use crate::invariant::Invariant;
 use std::collections::VecDeque;
 
 /// Private progress; only consuming typed replies can reach an install receipt.
@@ -200,7 +201,7 @@ impl<'bundle, 'stores, S: BundleStore> ImportTransaction<'bundle, 'stores, S> {
             ImportStep::Finished(Err(self
                 .failure
                 .take()
-                .expect("cleanup retains its terminal failure")))
+                .invariant("cleanup retains its terminal failure")))
         }
     }
 }

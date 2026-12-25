@@ -5,11 +5,14 @@
 //! which symbol and which trades the account holds. The report's borrowed view
 //! of the session ([`ReportEnv`]) is gathered here too, from the same getters.
 
+use crate::report::sessions::SessionKey;
+use quantick_engine::display::display_decimal;
 use quantick_trading::ClosedTrade;
+use quantick_trading::Positions;
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
-use crate::format::{fmt_decimal, position_word};
+use crate::format::position_word;
 use crate::pnl::{PnlPrimary, PnlReader, PnlTotal, SymbolPnl};
 use crate::report::snapshot::{OpenRow, ReportEnv};
 
@@ -68,13 +71,37 @@ impl PaperAccount {
         self.pnl_reader().of(&self.symbol)
     }
 
+    /// The shown venue's closes, each with the file session it is journaled
+    /// in: a rewound tape repeats opening times without repeating a position.
+    fn session_exits(&self) -> impl Iterator<Item = (Option<&SessionKey>, &ClosedTrade)> {
+        // The file slots follow the simulator's closes, not the broker's.
+        let slots: &[_] = if self.broker_shown() {
+            &[]
+        } else {
+            &self.session_trade_at
+        };
+        let closed = self.venue.closed_trades().iter().enumerate();
+        closed.map(|(index, trade)| {
+            let at = slots.get(index).and_then(Option::as_ref);
+            (at.map(|at| &at.session), trade)
+        })
+    }
+
+    /// How many positions this session's closes hold.
+    #[must_use]
+    pub fn session_position_count(&self) -> usize {
+        Positions::count_in_book(self.session_exits())
+    }
+
     fn realized_total(&self) -> PnlTotal {
         let symbol = self.symbol.as_str();
+        // One figure a position, as the ledger sums them.
+        let positions = Positions::group(self.session_exits());
         self.pnl_reader().sum(
-            self.venue
-                .closed_trades()
+            positions
+                .all()
                 .iter()
-                .map(|trade| (symbol, trade)),
+                .map(|position| (symbol, &position.total)),
         )
     }
 
@@ -128,7 +155,8 @@ impl PaperAccount {
 
     /// The status-bar cell: `SIM LONG 1 · +2 pts × 1 · — set pt value` (side,
     /// size, open profit) while a position is open, `SIM flat · +7 pts/ct · —
-    /// set pt value` (the session's realized total) otherwise; `None` while the
+    /// set pt value` (the session's realized total) otherwise, `REAL POSITION
+    /// UNKNOWN` while the broker's line does not read; `None` while the
     /// simulator has never been touched.
     #[must_use]
     pub fn status_cell(&self) -> Option<(String, std::cmp::Ordering)> {
@@ -147,15 +175,19 @@ impl PaperAccount {
                 .flatten()
                 .map(|facts| format!(" · {}", facts.short_name()))
                 .unwrap_or_default();
+            let old = if self.last_read() { " (last read)" } else { "" };
             return Some((
                 format!(
-                    "{} {} {}{account} · {text}",
+                    "{} {} {}{account}{old} · {text}",
                     self.route_kind().word(),
                     position_word(position.side),
-                    fmt_decimal(position.quantity),
+                    display_decimal(position.quantity),
                 ),
                 open.cmp(&Decimal::ZERO),
             ));
+        }
+        if let Some(chip) = self.position_chip() {
+            return Some((chip, std::cmp::Ordering::Equal));
         }
         let untouched = self.venue.closed_trades().is_empty()
             && self.venue.working_orders().is_empty()
@@ -208,6 +240,7 @@ impl PaperAccount {
             mark_price: venue.mark_price(),
             held_ms,
             source: self.execution_source(),
+            prices: self.prices(),
         })
     }
 }

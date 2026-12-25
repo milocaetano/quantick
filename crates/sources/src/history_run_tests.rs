@@ -226,7 +226,7 @@ fn a_press_on_a_chart_at_the_memory_ceiling_finishes_without_a_request() {
     let today = session(20);
     let full = TapeFacts {
         copies: MAX_HELD_PRINTS / (today.len() - 1),
-        outages: Vec::new(),
+        ..TapeFacts::default()
     };
     match run.begin(YESTERDAY, &today[..], &full, ReachBounds::default(), 1_000) {
         RunAction::Finished(outcome) => assert_eq!(outcome.end, CampaignEnd::MemoryCeiling),

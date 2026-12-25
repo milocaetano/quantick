@@ -1,0 +1,92 @@
+//! The paper desk and the replay transport over the workspace's tabs: the
+//! `trade.*`, journal and `replay.transport.set` calls land here. The one
+//! painted thing they reach, the flow pane a ledger pick centres, is the
+//! window's [`TradingChrome`].
+
+use std::path::PathBuf;
+
+use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
+use quantick_control_handlers::session_journal_export::ExportRefusal;
+use quantick_control_handlers::trade::{ChartPick, PaperOwner, PickRefusal, TradeDesk};
+use quantick_engine::civil::TzOffset;
+use quantick_paper::report::session_edit::{
+    JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
+};
+use quantick_paper::route::RouteCall;
+use quantick_session::pane_live_trade::PrintPaper;
+use quantick_session::paper::SharedChange;
+use quantick_session::tab::Tab;
+use quantick_session::tab_shell::TabShell;
+use quantick_ui_model::paper_report::LedgerAction;
+
+use super::WorkspaceOwners;
+use crate::paper_account::{PaperAccount, apply_journal_edit_across, journal_scope};
+
+/// What the trading owners need of the window's painted chrome.
+pub trait TradingChrome<S: TabShell> {
+    /// Centre `tab`'s flow pane on the round trip from `opened` to `closed`,
+    /// quietly: the ledger pick's jump, on the chart area the pane last painted.
+    fn centre_flow_on_trade(&mut self, tab: &mut Tab<S>, opened: i64, closed: i64);
+}
+
+/// The desk is the active tab's and not an addressed one: an order belongs to
+/// the symbol the trader is looking at. Fallible, though the active index
+/// should always hold a tab: a `trade.*` call answers "no chart open" rather
+/// than panic the trading application, and a call and its read-back resolve
+/// the same tab.
+impl<S: TabShell + 'static, C: TradingChrome<S>> PaperOwner for WorkspaceOwners<'_, S, C>
+where
+    S::Desk: TradeDesk + PrintPaper<Account = PaperAccount> + 'static,
+{
+    fn active_desk(&self) -> Option<&dyn TradeDesk> {
+        let tabs = &self.runtime.tabs;
+        Some(&tabs.get(tabs.active_index())?.paper)
+    }
+    fn active_desk_mut(&mut self) -> Option<&mut dyn TradeDesk> {
+        let tabs = &mut self.runtime.tabs;
+        Some(&mut tabs.get_mut(tabs.active_index())?.paper)
+    }
+    fn persist(&mut self, change: SharedChange) {
+        self.runtime.paper_settings().persist(change);
+    }
+    fn route_call(&mut self) -> Option<RouteCall<'_>> {
+        Some(self.runtime.route(self.config))
+    }
+    fn export_journal(&mut self) -> Result<(PathBuf, usize), ExportRefusal> {
+        let tabs = &mut self.runtime.tabs;
+        let tab = tabs
+            .get_mut(tabs.active_index())
+            .ok_or(ExportRefusal::NoChart)?;
+        Ok((*tab.paper).account_mut().export_now()?)
+    }
+    fn journal_scope(&self) -> JournalScope {
+        journal_scope(&self.runtime.tabs)
+    }
+    fn journal_timezone(&self) -> TzOffset {
+        self.runtime.tz
+    }
+    fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
+        apply_journal_edit_across(&mut self.runtime.tabs, edit)
+    }
+    fn pick_ledger_trade(&mut self, pick: Option<ChartPick<'_>>) -> Result<bool, PickRefusal> {
+        let tab = self.runtime.active_tab_mut();
+        let ledger = (*tab.paper).account_mut().pick_ledger_trade(pick)?;
+        if let Some(LedgerAction::Centre(from, to)) = ledger {
+            self.chrome.centre_flow_on_trade(tab, from, to);
+        }
+        Ok(ledger.is_some())
+    }
+}
+
+/// `replay.transport.set` reaches each tab's transport and the browser's folder.
+impl<S: TabShell + 'static, C> ReplayTransportPort for WorkspaceOwners<'_, S, C>
+where
+    S::Port: ReplayTransport,
+{
+    fn replay_transport(&mut self, index: usize) -> Option<&mut dyn ReplayTransport> {
+        Some(&mut self.runtime.tabs.get_mut(index)?.port)
+    }
+    fn replay_folder(&self) -> PathBuf {
+        self.replay.folder.trim().into()
+    }
+}

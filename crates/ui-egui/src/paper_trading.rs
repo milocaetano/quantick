@@ -28,17 +28,12 @@ use quantick_paper::format::{kind_word, side_word_upper};
 
 use crate::chart::PriceScale;
 // One date law for every trade surface - see `paper_calendar`.
-pub(crate) use crate::paper_account::{Leg, side_word};
+pub(crate) use quantick_paper::account::{Leg, side_word};
+use quantick_shell_runtime::paper_account::PaperAccount;
 // The desk's values, under the names the app's callers already use.
 pub(crate) use quantick_paper::desk::{
     ArmedPlacement, CmdEntryKind, CmdModifier, CmdTradingSettings,
 };
-
-// The report and the ledger moved to `paper_report`; these names did not.
-// The control plane, the dock and the harness hooks all reach them through
-// this module, and a type that changed address because its code did would
-// make every one of those callers pay for a move they did not ask for.
-pub(crate) use crate::paper_report::LedgerAction;
 
 pub(crate) mod account_route;
 mod cmd;
@@ -65,6 +60,8 @@ pub enum TradingTabAction {
 /// `ChartFrame` in the window's types, whose fields document each value,
 /// plus the price scale the desk reads through.
 pub struct ChartInput<'a> {
+    pub pane: usize,
+    pub tape: bool,
     pub chart: egui::Rect,
     pub aim_area: egui::Rect,
     pub scale: Option<&'a PriceScale>,
@@ -72,6 +69,7 @@ pub struct ChartInput<'a> {
     pub primary_pressed: bool,
     pub primary_down: bool,
     pub primary_released: bool,
+    pub click: quantick_paper::desk::ClickPass,
     pub modifiers: egui::Modifiers,
     pub canvas_claimed: bool,
     pub on_chrome: bool,
@@ -88,11 +86,14 @@ pub struct PaperTrading {
     /// the export threads beside it; everything the ticket, the dock and the
     /// control plane call by name — `market`, `flatten`, the ruler, the risk
     /// read — is the tab's, reached through `Deref`.
-    paper: TabPaper<crate::paper_account::PaperAccount>,
+    paper: TabPaper<PaperAccount>,
+    /// What the report window and the trades ledger keep between frames,
+    /// beside the account's report state they paint.
+    report_window: crate::paper_report::ReportWindow,
 }
 
 impl std::ops::Deref for PaperTrading {
-    type Target = TabPaper<crate::paper_account::PaperAccount>;
+    type Target = TabPaper<PaperAccount>;
 
     fn deref(&self) -> &Self::Target {
         &self.paper
@@ -137,11 +138,25 @@ impl PaperTrading {
             allow(clippy::let_and_return)
         )]
         let host = Self {
-            paper: TabPaper::new(crate::paper_account::PaperAccount::with_trades_dir(dir)),
+            paper: TabPaper::new(crate::paper_account::with_trades_dir(dir)),
+            report_window: crate::paper_report::ReportWindow::default(),
         };
         #[cfg(any(feature = "scenario-harness", test))]
         let host = host.with_launch_hooks();
         host
+    }
+
+    /// Arm the report window's wheel probe (`QUANTICK_REPORT_SCROLL`).
+    #[cfg(any(feature = "scenario-harness", test))]
+    pub(crate) fn arm_report_scroll_probe(&mut self, value: &str) {
+        self.report_window.arm_scroll_probe(value);
+    }
+
+    /// Feed the armed wheel probe's input for this frame.
+    #[cfg(any(feature = "scenario-harness", test))]
+    pub(crate) fn push_report_scroll_probe(&mut self, input: &mut eframe::egui::RawInput) {
+        self.report_window
+            .push_scroll_probe(&self.paper.account().report, input);
     }
 
     /// The ticket's capture hooks, applied over the defaults: the staged
@@ -150,7 +165,7 @@ impl PaperTrading {
     /// (or under test).
     #[cfg(any(feature = "scenario-harness", test))]
     fn with_launch_hooks(mut self) -> Self {
-        let var = crate::hooks::captured::var;
+        let var = quantick_feed::hooks::captured::var;
         let on = |name| var(name).is_some_and(|value| value == "1");
         let (preview, orders, ticks) = (
             var("QUANTICK_CMD_PREVIEW"),
@@ -172,12 +187,12 @@ impl PaperTrading {
     /// Feed one live print through the simulator and act on what it did.
     pub fn on_trade(&mut self, trade: &Trade) {
         self.paper.on_trade(trade);
-        self.paper.account.follow_journal();
+        self.paper.account_mut().follow_journal();
     }
 }
 
 impl quantick_session::pane_live_trade::PrintPaper for PaperTrading {
-    type Account = crate::paper_account::PaperAccount;
+    type Account = PaperAccount;
     fn on_print(&mut self, trade: &Trade) {
         self.on_trade(trade);
     }
@@ -194,7 +209,7 @@ impl quantick_session::tab_shell::TabDesk for PaperTrading {
         // page the new history cannot back, and resetting it retired the
         // `QUANTICK_LEDGER_PAGES` hook before its first row was painted.
         if self.paper.set_symbol(symbol) {
-            self.paper.account.report.symbol_changed();
+            self.paper.account_mut().report.symbol_changed();
         }
     }
 }
@@ -213,7 +228,7 @@ fn test_scratch_dir() -> PathBuf {
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks![
+quantick_feed::hooks::declare_hooks![
     "QUANTICK_CMD_PREVIEW",
     "QUANTICK_PAPER_ORDERS",
     "QUANTICK_PAPER_ORDER_BRACKET",

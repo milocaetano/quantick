@@ -12,9 +12,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use quantick_orderflow::{HeatmapConfig, LaneFold};
+use quantick_orderflow::{HeatColours, HeatmapConfig, LaneFold};
 
 use crate::bubble_presets::BubblePreset;
+use crate::removed_looks::{self, SavedLook};
 use crate::versioned_store::{self, Opened};
 
 pub const ASSETS_FILE: &str = "bubble-assets.toml";
@@ -28,7 +29,7 @@ const fn format_version() -> u32 {
 }
 
 /// The bubbles layer's default, also read when an entry lacks `bubbles`.
-/// Must equal `ChartLayer::Bubbles`'s in `quantick-layers`; the app pins it.
+/// Must equal `ChartLayer::Bubbles`'s in `quantick-layers`; the store's tests pin it.
 pub const BUBBLES_LAYER_DEFAULT: bool = true;
 
 const fn bubbles_layer_default() -> bool {
@@ -61,12 +62,33 @@ pub struct AssetBubbles {
         skip_serializing_if = "std::clone::Clone::clone"
     )]
     pub fold_market_closed: bool,
+    /// The heat colours the trader chose. Absent follows the app config; a
+    /// value this build does not know reads absent, and the file still loads.
+    #[serde(
+        default,
+        deserialize_with = "known_colours",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub heat_colours: Option<HeatColours>,
     /// Every panel value, named after the preset it started from.
     pub look: BubblePreset,
 }
 
 fn fold_market_closed_default() -> bool {
     true
+}
+
+fn known_colours<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<HeatColours>, D::Error> {
+    let value = toml::Value::deserialize(deserializer)?;
+    let known = HeatColours::deserialize(value.clone()).ok();
+    if known.is_none() {
+        tracing::warn!(target: "quantick::app", schema_version = 1_u8,
+            event_code = "HEAT_COLOURS_UNKNOWN", name = %value,
+            "no heat colours have this name; the asset follows the app config");
+    }
+    Ok(known)
 }
 
 impl AssetBubbles {
@@ -81,6 +103,7 @@ impl AssetBubbles {
             flow_ignore_opening: false,
             fold: LaneFold::Open,
             fold_market_closed: true,
+            heat_colours: None,
             look: BubblePreset::capture(&preset.name, &config),
         }
     }
@@ -216,12 +239,53 @@ pub fn render(file: &AssetBubblesFile) -> Result<String, StoreError> {
 /// store keeps its edits in memory rather than write over it.
 #[must_use]
 pub fn load(path: &Path) -> (AssetBubblesFile, Option<String>) {
-    let parse = |text: &str| versioned_store::parse_versioned(text, &FORMAT);
-    match versioned_store::open(path, "Bubble asset settings", parse) {
+    let (file, unreadable, _) = load_with_removed(path);
+    (file, unreadable)
+}
+
+/// What a store file holds that this build leaves out.
+#[derive(Debug, Default)]
+pub(crate) struct Removed {
+    /// What each asset's saved look says beside its values.
+    pub looks: BTreeMap<String, SavedLook>,
+    /// A save over the file would drop something of it.
+    pub drops: bool,
+}
+
+impl Removed {
+    fn of(text: &str) -> Self {
+        let mut removed = Self::default();
+        let document = text.parse::<toml::Table>().unwrap_or_default();
+        let assets = document.get("assets").and_then(toml::Value::as_table);
+        for (key, asset) in assets.into_iter().flatten() {
+            let Some(look) = asset.get("look") else {
+                continue;
+            };
+            removed.drops |= removed_looks::holds_removed(look);
+            removed.looks.insert(key.clone(), SavedLook::of(look));
+        }
+        removed
+    }
+}
+
+/// Whether saving over the store file `text` would drop something of it.
+pub(crate) fn holds_removed(text: &str) -> bool {
+    Removed::of(text).drops
+}
+
+/// [`load`], with what the file holds that this build leaves out.
+pub(crate) fn load_with_removed(path: &Path) -> (AssetBubblesFile, Option<String>, Removed) {
+    let mut removed = Removed::default();
+    let parse = |text: &str| {
+        removed = Removed::of(text);
+        versioned_store::parse_versioned(text, &FORMAT)
+    };
+    let (file, unreadable) = match versioned_store::open(path, "Bubble asset settings", parse) {
         Opened::Loaded(file) => (sanitized(file), None),
         Opened::Missing | Opened::SetAside(_) => (AssetBubblesFile::default(), None),
         Opened::Refused => (AssetBubblesFile::default(), versioned_store::notice(path)),
-    }
+    };
+    (file, unreadable, removed)
 }
 
 /// Write the store to `path` through a temporary sibling, creating its

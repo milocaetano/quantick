@@ -81,8 +81,8 @@ pub fn refresh_in_background(path: PathBuf, pairs: &[RatePair]) {
     }
 }
 
-/// Merge `fetched` into the store at `path`, written whole through a
-/// temporary file so a crash never leaves half a store.
+/// Merge `fetched` into the store at `path`, replaced durably; a session that
+/// writes no store leaves it alone.
 fn write(path: &Path, fetched: &[(RatePair, Vec<Bar>)], now_ms: i64) {
     let mut store = match std::fs::read_to_string(path) {
         Ok(text) => match RateStore::parse(&text) {
@@ -101,12 +101,10 @@ fn write(path: &Path, fetched: &[(RatePair, Vec<Bar>)], now_ms: i64) {
     if days == 0 {
         return;
     }
-    let temp = path.with_extension("csv.tmp");
     let written = path
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&temp, store.to_text()))
-        .and_then(|()| std::fs::rename(&temp, path));
+        .and_then(|()| quantick_workspace::durable_file::replace(path, store.to_text()));
     match written {
         Ok(()) => {
             tracing::info!(target: "quantick::feed", event_code = "RATES_FETCH", path = %path.display(), days, "rates store refreshed")

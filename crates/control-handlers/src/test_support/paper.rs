@@ -1,6 +1,6 @@
 use super::FakeWindow;
 use crate::lend::WorkspaceLender;
-use crate::trade::{DeskReport, PaperHost, PaperOwner, TradeDesk};
+use crate::trade::{DeskReport, PaperOwner, TradeDesk};
 use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
@@ -12,8 +12,8 @@ use rust_decimal::Decimal;
 
 /// The fake window keeps no paper desk: every trade action finds no
 /// chart open.
-impl PaperHost for FakeWindow {
-    fn paper(&mut self) -> Box<dyn PaperOwner + '_> {
+impl crate::lend::Lend<crate::trade::Paper> for FakeWindow {
+    fn lend(&mut self) -> Box<dyn PaperOwner + '_> {
         Box::new(NoDesk)
     }
 }
@@ -64,6 +64,12 @@ impl<T: PaperOwner + ?Sized> PaperOwner for &mut T {
     }
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
         (**self).edit_journal(edit)
+    }
+    fn pick_ledger_trade(
+        &mut self,
+        pick: Option<quantick_paper::report::chart_trades::ChartPick<'_>>,
+    ) -> Result<bool, quantick_paper::report::chart_trades::PickRefusal> {
+        (**self).pick_ledger_trade(pick)
     }
     fn route_call(&mut self) -> Option<quantick_paper::route::RouteCall<'_>> {
         (**self).route_call()

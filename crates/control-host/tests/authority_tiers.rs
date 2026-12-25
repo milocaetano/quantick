@@ -4,6 +4,7 @@
 //! ceilings and then naming the result, which only works while the profiles
 //! are a chain. These tests pin that chain, and pin what the `analyst` tier
 //! is for: the private reads, and nothing that writes.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
 

@@ -1,5 +1,7 @@
 //! The pane menus' facts over a fake pane: the drawing under the press, the
 //! places, the layer rows and the axis menus' order.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unreachable)]
 
 use super::*;
 use quantick_chart::state::ChartState;
@@ -70,6 +72,7 @@ impl Pane {
             flow_opening: None,
             flow_settings: false,
             tape: None,
+            trades: Default::default(),
         }
     }
     fn place(&mut self, tool_id: &str, band: DrawingBand) -> DrawingId {
@@ -173,6 +176,8 @@ fn layer_rows_list_the_candles_then_the_tape() {
     assert!(sides.is_sorted(), "every candle row before every tape row");
 }
 
+/// The order the trader sees is a product decision, so it is written out here
+/// and nowhere else: a new axis row edits this one test.
 #[test]
 fn each_axis_menu_lists_its_entries_in_painted_order() {
     let pane = Pane::new();
@@ -188,7 +193,13 @@ fn each_axis_menu_lists_its_entries_in_painted_order() {
         let view = quantick_chart::price_view::PriceView::new();
         price_axis_entries(&layers, capabilities(), &pane.style, true, &view, lock)
     };
-    let head = [BAR_PROGRESS_LABEL, "Inverted chart", "Flip on drag"].map(str::to_owned);
+    let head = [
+        BAR_PROGRESS_LABEL,
+        "Inverted chart",
+        "Price axis",
+        "Flip on drag",
+    ]
+    .map(str::to_owned);
     let tail = ["", ChartLayer::PointerPrice.label()].map(str::to_owned);
     let rows = [
         (
@@ -210,6 +221,47 @@ fn each_axis_menu_lists_its_entries_in_painted_order() {
     for (axis, entries, expected) in rows {
         assert_eq!(labels(&entries), expected, "{axis}");
     }
+}
+
+/// A registered choice reaches the menu as its radio submenu, a switch as
+/// its check.
+#[test]
+fn pane_settings_reach_the_menu_as_checks_and_radio_submenus() {
+    use quantick_stores::pane_setting::{FLIP_ON_DRAG, MenuChoice, MenuRow};
+    const SIDE: PaneSetting = PaneSetting {
+        id: "side",
+        menu: Some(MenuRow {
+            label: "Side",
+            hint: "a test choice",
+            choices: &[
+                MenuChoice {
+                    value: "a",
+                    label: "A",
+                },
+                MenuChoice {
+                    value: "b",
+                    label: "B",
+                },
+            ],
+        }),
+        default: |_| None,
+        read: |_| Some("b".into()),
+        write: |_, _| None,
+    };
+    let view = quantick_chart::price_view::PriceView::new();
+    let pane = PaneRead {
+        view: &view,
+        footprint: None,
+    };
+    let rows: Vec<_> = pane_setting_entries(pane, &[FLIP_ON_DRAG, SIDE]).collect();
+    assert!(matches!(rows[0].kind, Kind::Check { .. }), "{:?}", rows[0]);
+    let Kind::Submenu(picks) = &rows[1].kind else {
+        panic!("{:?}", rows[1])
+    };
+    assert_eq!(
+        (rows.len(), rows[1].label.as_str(), labels(picks)),
+        (2, "Side", vec!["A".to_owned(), "B".to_owned()])
+    );
 }
 
 /// One projection feeds the manager and the submenu: shown objects bottom to

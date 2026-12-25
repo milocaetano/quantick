@@ -79,6 +79,7 @@ fn a_wide_tape_rereads_in_about_linear_time() {
     let request = ProjectionRequest {
         timeline_revision: prints.len() as u64,
         first_bar_index: closed.len().saturating_sub(40),
+        zoom_slots: 0,
         closed: closed[closed.len().saturating_sub(40)..].to_vec(),
         partial: bars.partial().cloned(),
         lane: true,
@@ -97,7 +98,7 @@ fn a_wide_tape_rereads_in_about_linear_time() {
         }),
     };
     let frame = worker
-        .project_at(&request, std::time::Instant::now())
+        .project(&request, SettledAge::Due)
         .expect("the tape projected");
     let mut style = OrderflowRenderStyle::from_config(&config, [0, 0, 0, 255]);
     style.dot_sizing = Some(DotSizing {

@@ -11,6 +11,7 @@ pub mod protocol;
 #[path = "strategy_describe/settings.rs"]
 pub mod settings;
 use quantick_chart_interaction::drawing_model::DrawingId;
+use quantick_control_wire::held::Invariant as _;
 use quantick_drawings::{Drawings, DrawingTool, alert_geometry::check_arm};
 use quantick_session::script_strategies::ScriptPlacement;
 use std::sync::Arc;
@@ -218,6 +219,7 @@ pub fn update(state: &mut State, intent: Intent) -> Effects {
     let current = state.status.revision;
     match intent {
         Intent::Command(command) => state.command(command),
+        Intent::Send(command) => Effects::Dispatch(command),
         Intent::Opened(context) => {
             *state = State {
                 status: Status {
@@ -287,7 +289,7 @@ pub fn update(state: &mut State, intent: Intent) -> Effects {
                     let history = &state
                         .context
                         .as_ref()
-                        .expect("validation has a pinned chart")
+                        .invariant("validation has a pinned chart")
                         .history;
                     let range = history.first().zip(history.last()).map_or_else(
                         || "No loaded closed bars".into(),

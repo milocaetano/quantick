@@ -1,7 +1,8 @@
 use super::*;
-use crate::indicator_worker::IndicatorEvent;
-use crate::indicators::IndicatorViews;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::TestPass as _;
+use quantick_chart::indicator_session::IndicatorEvent;
+use quantick_chart::indicator_views::IndicatorViews;
 use quantick_indicators::{EvalError, IndicatorDescriptor, PlotId, PlotSpec, PlotStyle};
 
 fn descriptor(title: &str) -> IndicatorDescriptor {
@@ -82,7 +83,7 @@ fn the_predicted_stack_height_covers_what_the_legend_actually_draws() {
             let mut views = IndicatorViews::new();
             for row in 0..rows {
                 let slot = views.allocate_slot("test.indicator");
-                views.apply(crate::indicator_worker::event_fixture::rebuilt(
+                views.apply(crate::indicator_event_fixture::rebuilt(
                     slot,
                     descriptor(&format!("EMA({row}, close)")),
                     vec![vec![101.5, 1_234.0]],
@@ -131,21 +132,21 @@ fn the_predicted_stack_height_covers_what_the_legend_actually_draws() {
 fn a_folded_legend_still_states_a_broken_indicator() {
     let ctx = egui::Context::default();
     let views = views_with(|views, slot| {
-        views.apply(crate::indicator_worker::event_fixture::rebuilt(
+        views.apply(crate::indicator_event_fixture::rebuilt(
             slot,
-            descriptor("zigzag.pine"),
+            descriptor("zigzag.js"),
             vec![vec![1.0]],
         ));
         views.apply(IndicatorEvent::Error {
             slot,
             error: EvalError {
                 bar_index: 7,
-                message: "PINE_NO_SECURITY: security() is not supported".to_owned(),
+                message: "JS_THROWN line 3: security is not defined".to_owned(),
             },
         });
     });
     let text = painted_folded(&ctx, &views, true);
-    assert!(text.contains("zigzag.pine"), "folded: {text}");
+    assert!(text.contains("zigzag.js"), "folded: {text}");
     assert!(text.contains("error"), "folded: {text}");
 }
 
@@ -158,7 +159,7 @@ fn a_folded_legend_still_states_a_stale_indicator() {
     let views = views_with(|views, slot| {
         views.apply(IndicatorEvent::Rebuilt {
             slot,
-            descriptor: descriptor("cvd.pine"),
+            descriptor: descriptor("cvd.js"),
             columns: vec![vec![2.0]],
             bar_paint: Vec::new(),
             rows: 1,
@@ -167,7 +168,7 @@ fn a_folded_legend_still_states_a_stale_indicator() {
         });
     });
     let text = painted_folded(&ctx, &views, true);
-    assert!(text.contains("cvd.pine"), "folded: {text}");
+    assert!(text.contains("cvd.js"), "folded: {text}");
     assert!(text.contains("stale"), "folded: {text}");
 }
 
@@ -182,16 +183,16 @@ fn folding_hides_healthy_rows_and_counts_them() {
     let mut views = IndicatorViews::new();
     for name in ["EMA(9, close)", "ATR(14)"] {
         let slot = views.allocate_slot("test.indicator");
-        views.apply(crate::indicator_worker::event_fixture::rebuilt(
+        views.apply(crate::indicator_event_fixture::rebuilt(
             slot,
             descriptor(name),
             vec![vec![101.5, 1_234.0]],
         ));
     }
     let broken = views.allocate_slot("test.indicator");
-    views.apply(crate::indicator_worker::event_fixture::rebuilt(
+    views.apply(crate::indicator_event_fixture::rebuilt(
         broken,
-        descriptor("zigzag.pine"),
+        descriptor("zigzag.js"),
         vec![vec![1.0]],
     ));
     views.apply(IndicatorEvent::Error {
@@ -208,7 +209,7 @@ fn folding_hides_healthy_rows_and_counts_them() {
         "the healthy rows fold away: {folded}"
     );
     assert!(
-        folded.contains("zigzag.pine") && folded.contains("error"),
+        folded.contains("zigzag.js") && folded.contains("error"),
         "the broken one stays, and still says why: {folded}"
     );
 
@@ -253,7 +254,7 @@ fn preview_rides_the_puck_and_only_for_what_the_puck_hid() {
     let chart = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
 
     let healthy = views_with(|views, slot| {
-        views.apply(crate::indicator_worker::event_fixture::rebuilt(
+        views.apply(crate::indicator_event_fixture::rebuilt(
             slot,
             descriptor("EMA(9, close)"),
             vec![vec![101.5, 1_234.0]],
@@ -287,7 +288,7 @@ fn preview_rides_the_puck_and_only_for_what_the_puck_hid() {
     // Same indicator, now broken and previewing: it keeps its own row, so
     // the puck has nothing of its own to announce.
     let broken = views_with(|views, slot| {
-        views.apply(crate::indicator_worker::event_fixture::rebuilt(
+        views.apply(crate::indicator_event_fixture::rebuilt(
             slot,
             descriptor("EMA(9, close)"),
             vec![vec![101.5]],
@@ -319,7 +320,7 @@ fn preview_rides_the_puck_and_only_for_what_the_puck_hid() {
 fn the_chevron_asks_to_fold_and_to_unfold() {
     let ctx = egui::Context::default();
     let views = views_with(|views, slot| {
-        views.apply(crate::indicator_worker::event_fixture::rebuilt(
+        views.apply(crate::indicator_event_fixture::rebuilt(
             slot,
             descriptor("EMA(9, close)"),
             vec![vec![101.5, 1_234.0]],
@@ -355,12 +356,7 @@ fn the_chevron_asks_to_fold_and_to_unfold() {
         for pressed in [true, false] {
             let mut input = egui::RawInput::default();
             input.events.push(egui::Event::PointerMoved(target));
-            input.events.push(egui::Event::PointerButton {
-                pos: target,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::default(),
-            });
+            input.events.push(pointer_button(target, pressed));
             let _ = ctx.test_pass(input, |ctx| {
                 actions.extend(draw(ctx, 0, chart, views.all(), None, collapsed).0);
             });
@@ -384,7 +380,7 @@ fn the_chevron_asks_to_fold_and_to_unfold() {
 fn double_clicking_anywhere_on_a_row_opens_its_settings() {
     let ctx = egui::Context::default();
     let views = views_with(|views, slot| {
-        views.apply(crate::indicator_worker::event_fixture::rebuilt(
+        views.apply(crate::indicator_event_fixture::rebuilt(
             slot,
             descriptor("EMA(9, close)"),
             vec![vec![101.5, 1_234.0]],
@@ -413,12 +409,7 @@ fn double_clicking_anywhere_on_a_row_opens_its_settings() {
     for pressed in [true, false, true, false] {
         let mut input = egui::RawInput::default();
         input.events.push(egui::Event::PointerMoved(target));
-        input.events.push(egui::Event::PointerButton {
-            pos: target,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::default(),
-        });
+        input.events.push(pointer_button(target, pressed));
         let _ = ctx.test_pass(input, |ctx| {
             actions.extend(draw(ctx, 0, chart, views.all(), None, false).0);
         });
@@ -437,7 +428,7 @@ fn double_clicking_anywhere_on_a_row_opens_its_settings() {
 fn the_legend_names_the_indicator_and_its_last_value() {
     let ctx = egui::Context::default();
     let views = views_with(|views, slot| {
-        views.apply(crate::indicator_worker::event_fixture::rebuilt(
+        views.apply(crate::indicator_event_fixture::rebuilt(
             slot,
             descriptor("EMA(9, close)"),
             vec![vec![101.5, 1_234.0]],
@@ -454,21 +445,21 @@ fn the_legend_names_the_indicator_and_its_last_value() {
 fn an_errored_indicator_states_its_error_on_the_chart() {
     let ctx = egui::Context::default();
     let views = views_with(|views, slot| {
-        views.apply(crate::indicator_worker::event_fixture::rebuilt(
+        views.apply(crate::indicator_event_fixture::rebuilt(
             slot,
-            descriptor("zigzag.pine"),
+            descriptor("zigzag.js"),
             vec![vec![1.0]],
         ));
         views.apply(IndicatorEvent::Error {
             slot,
             error: EvalError {
                 bar_index: 7,
-                message: "PINE_NO_SECURITY: security() is not supported".to_owned(),
+                message: "JS_THROWN line 3: security is not defined".to_owned(),
             },
         });
     });
     let text = painted(&ctx, &views);
-    assert!(text.contains("zigzag.pine"), "painted: {text}");
+    assert!(text.contains("zigzag.js"), "painted: {text}");
     assert!(text.contains("error"), "painted: {text}");
 }
 
@@ -479,7 +470,7 @@ fn stale_rows_say_stale_and_an_empty_list_paints_nothing() {
     let views = views_with(|views, slot| {
         views.apply(IndicatorEvent::Rebuilt {
             slot,
-            descriptor: descriptor("cvd.pine"),
+            descriptor: descriptor("cvd.js"),
             columns: vec![vec![2.0]],
             bar_paint: Vec::new(),
             rows: 1,

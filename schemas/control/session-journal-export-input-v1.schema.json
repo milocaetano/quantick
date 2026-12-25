@@ -1,7 +1,0 @@
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
-  "description": "Takes nothing: the export covers what the ledger lists.",
-  "title": "JournalExportInput",
-  "type": "object"
-}

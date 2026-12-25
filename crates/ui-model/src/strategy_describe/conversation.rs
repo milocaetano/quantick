@@ -1,15 +1,18 @@
 //! One chart conversation driven against its provider and its chart: which
 //! intents are admitted, when the pinned chart has gone stale, and the order
 //! a preview and a save take. The host supplies the two ports and paints.
-use crate::error::ModelError;
 use super::{
     Command, Context, Draft, Effects, HistoricalClose, Intent, Phase, Reply, Request, State,
     Status, update,
 };
+use crate::error::ModelError;
 use quantick_chart_interaction::drawing_model::DrawingId;
 use quantick_control::error::ControlError;
+use quantick_control_wire::held::Invariant as _;
+use quantick_indicators::script_runtime::{ScriptRuntime, is_javascript};
 use quantick_session::{
-    script_draft::{self, DraftInput},
+    script_draft::{self, Diagnostic, DraftInput},
+    script_strategies::NOT_JAVASCRIPT,
     strategies::TabStrategies,
 };
 
@@ -31,8 +34,9 @@ pub trait Provider {
 
 /// The focused chart a conversation pins, and the tab it saves onto.
 pub trait Chart {
-    /// Capture the focused chart's pane, placement and closed history.
-    fn capture(&mut self) -> Context;
+    /// Capture the focused chart's pane, placement and closed history, or
+    /// `None` when no market window selects a live tab.
+    fn capture(&mut self) -> Option<Context>;
     /// Whether the focused chart is still the one `context` pinned.
     fn shows(&self, context: &Context) -> bool;
     /// The conversation window opened on the captured chart.
@@ -40,10 +44,24 @@ pub trait Chart {
     /// Whether the selected alarm region on the pinned tab can still arm.
     fn check_region(&self, context: &Context, drawing: DrawingId) -> Result<(), ModelError>;
     /// The pinned tab's closes since its live seam, which warm a saved alarm.
-    fn warm_history(&self, context: &Context) -> Vec<HistoricalClose>;
+    ///
+    /// # Errors
+    ///
+    /// The pinned tab is no longer open.
+    fn warm_history(&self, context: &Context) -> Result<Vec<HistoricalClose>, ModelError>;
+    /// The engine the pinned tab runs JavaScript on; `None` refuses a draft.
+    fn runtime(&self) -> Option<&'static dyn ScriptRuntime>;
     /// Publish the source to the script library under `id`.
     fn store(&mut self, id: &str, source: &str) -> Result<(), ModelError>;
-    fn strategies(&mut self, context: &Context) -> &mut TabStrategies<DrawingId>;
+    /// The pinned tab's strategies, which a save arms.
+    ///
+    /// # Errors
+    ///
+    /// The pinned tab is no longer open.
+    fn strategies(
+        &mut self,
+        context: &Context,
+    ) -> Result<&mut TabStrategies<DrawingId>, ModelError>;
 }
 
 fn retarget(state: &mut State, provider: &impl Provider, chart: &impl Chart) {
@@ -64,11 +82,13 @@ pub fn dispatch(
         if matches!(intent, Intent::Command(Command::Read)) {
             return Ok(state.status.clone());
         }
-        return Err(quantick_control_handlers::strategy_describe::unavailable_error());
+        return Err(quantick_control_wire::strategy_describe::unavailable_error());
     }
     let opened = match &intent {
         Intent::Command(Command::Open) => {
-            let context = chart.capture();
+            let context = chart
+                .capture()
+                .ok_or_else(|| ControlError::invalid_request("No chart is focused"))?;
             provider
                 .validate_chart(&context)
                 .map_err(ControlError::invalid_request)?;
@@ -119,16 +139,27 @@ pub fn dispatch(
                 source,
                 summary,
             } => {
-                let result = script_draft::preview(DraftInput {
-                    id: "preview.pine",
+                let result = script_draft::check(DraftInput {
+                    id: "preview.js",
                     source: &source,
                     placement: context.placement,
                     history: &context.history,
+                    runtime: chart.runtime(),
+                    repeat: quantick_session::script_strategies::RepeatPolicy::OncePerBar,
                 })
-                .map(|markers| Draft {
-                    source,
-                    summary,
-                    markers,
+                .and_then(|checked| {
+                    if checked.strategy {
+                        return Err(vec![Diagnostic {
+                            line: None,
+                            code: "JS_DECLARATION".into(),
+                            message: "an alarm opens with indicator(), not strategy()".into(),
+                        }]);
+                    }
+                    Ok(Draft {
+                        source,
+                        summary,
+                        markers: checked.markers,
+                    })
                 });
                 Intent::Previewed { revision, result }
             }
@@ -146,22 +177,27 @@ pub fn dispatch(
 /// Warm and admit the previewed source before the library is touched; arm it
 /// only once its file exists.
 fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, ModelError> {
-    let context = state.context().expect("save requires pinned context");
+    let context = state.context().invariant("save requires pinned context");
     let source = &state
         .status
         .draft
         .as_ref()
-        .expect("save requires preview")
+        .invariant("save requires preview")
         .source;
+    if !is_javascript(&id) {
+        return Err(ModelError::invalid(NOT_JAVASCRIPT));
+    }
     if let Some(drawing) = context.placement.drawing() {
         chart.check_region(context, drawing)?;
     }
-    let warm = chart.warm_history(context);
+    let warm = chart.warm_history(context)?;
     let prepared = script_draft::prepare(DraftInput {
         id: &id,
         source,
         placement: context.placement,
         history: &warm,
+        runtime: chart.runtime(),
+        repeat: quantick_session::script_strategies::RepeatPolicy::OncePerBar,
     })
     .map_err(|errors| {
         ModelError::invalid(errors.first().map_or_else(
@@ -170,31 +206,16 @@ fn save(state: &State, chart: &mut impl Chart, id: String) -> Result<String, Mod
         ))
     })?;
     chart.store(&id, source)?;
-    script_draft::commit(chart.strategies(context), context.pane, prepared);
+    script_draft::commit(chart.strategies(context)?, context.pane, prepared);
     Ok(id)
 }
 
-/// One presented frame: drop a stale chart, run the view's or the model's
-/// queued command, then deliver a finished reply. Returns the command's refusal.
-pub fn frame(
-    state: &mut State,
-    provider: &mut impl Provider,
-    chart: &mut impl Chart,
-    command: Option<Command>,
-    effect: Option<Effects>,
-) -> Result<(), ControlError> {
+/// One presented frame: drop a stale chart, then deliver a finished reply.
+pub fn frame(state: &mut State, provider: &mut impl Provider, chart: &mut impl Chart) {
     retarget(state, provider, chart);
-    let command = command.or(match effect {
-        Some(Effects::Dispatch(c)) => Some(c),
-        _ => None,
-    });
-    let refused = command
-        .map(|command| dispatch(state, provider, chart, Intent::Command(command)))
-        .and_then(Result::err);
     if let Some((revision, reply)) = provider.poll() {
         let _ = dispatch(state, provider, chart, Intent::Replied { revision, reply });
     }
-    refused.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

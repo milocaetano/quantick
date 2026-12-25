@@ -1,5 +1,7 @@
 //! Whole-config validation: ids, defaults, symbols, sections and the MetaTrader port map.
 
+use quantick_sources::plugin::validate_plugin_id;
+
 use super::{AppConfig, ProviderKind, key_matches};
 use crate::StoreError;
 
@@ -50,6 +52,11 @@ impl AppConfig {
     pub fn validate(&self) -> Result<(), StoreError> {
         self.metatrader.validate()?;
         self.broker.validate(&self.metatrader)?;
+        for plugin_id in self.broker.plugins.keys() {
+            validate_plugin_id(plugin_id).map_err(|reason| {
+                StoreError::invalid(format!("[broker.plugins] has an invalid key: {reason}"))
+            })?;
+        }
         self.paper.validate()?;
         self.history.validate()?;
         if self.feeds.is_empty() {
@@ -63,7 +70,7 @@ impl AppConfig {
             }
             match (feed.provider, feed.plugin_id.as_deref()) {
                 (ProviderKind::Plugin, Some(plugin_id)) => {
-                    quantick_sources::plugin::validate_plugin_id(plugin_id).map_err(|reason| {
+                    validate_plugin_id(plugin_id).map_err(|reason| {
                         StoreError::invalid(format!(
                             "feed '{}' has invalid plugin_id: {reason}",
                             feed.id
@@ -136,6 +143,7 @@ impl AppConfig {
             feed.validate_widgets()?;
             feed.validate_costs()?;
             feed.validate_icons()?;
+            self.validate_heat_profiles(feed)?;
             feed.sync.validate(&feed.id)?;
             let idle_range = 1..=quantick_sources::reconnect::MAX_IDLE_TIMEOUT_SECS;
             if !idle_range.contains(&feed.idle_timeout_secs) {

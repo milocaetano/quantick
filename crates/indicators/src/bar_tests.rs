@@ -1,9 +1,5 @@
 use super::*;
-use std::str::FromStr as _;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
+use quantick_engine::test_support::dec;
 
 fn sample() -> Bar {
     Bar {

@@ -987,7 +987,7 @@ fn paper_report_lifecycle_requests_reload_only_at_existing_boundaries() {
         Effects::default()
     );
     Model::update(&mut state, Intent::JournalEdited);
-    assert!(state.history_cache.is_none());
+    assert!(state.ledger_due, "read again at the next look");
     assert_eq!(state.ledger_pages, 4, "journal edits preserve pages");
     Model::update(&mut state, Intent::Ledger(LedgerIntent::Rescope));
     assert_eq!(state.ledger_pages, 1);
@@ -1021,7 +1021,7 @@ fn paper_ledger_folds_selection_and_session_edits_delegate_to_domain() {
     Model::update(
         &mut state,
         Intent::Ledger(LedgerIntent::View(LedgerViewChange {
-            source: Some(SourceFilter::Replay),
+            source: Some(SourceFilter::Replay.into()),
             ..Default::default()
         })),
     );
@@ -1175,4 +1175,123 @@ fn the_ledger_load_excludes_the_session_journal_paths() {
         0,
         "the session's own file is left out"
     );
+}
+
+/// The chart highlights whichever row the ledger selected, journaled or of
+/// this session, and a clear (a click on the chart, Escape) lets go of both.
+#[test]
+fn the_chart_pick_follows_either_row_and_a_clear_drops_both() {
+    let mut state = State::default();
+    let session = SessionKey::parse("X/a.csv").unwrap();
+    let reference = history::TradeRefs::default().next(&trade_at(1000, 5));
+    let select = |state: &mut State, input: RowInput| {
+        Model::update(state, Intent::Ledger(LedgerIntent::Rows(Box::new(input))));
+    };
+    select(
+        &mut state,
+        RowInput {
+            select_saved: Some(Some((session.clone(), reference))),
+            ..Default::default()
+        },
+    );
+    assert_eq!(
+        state.chart_pick(),
+        Some(ChartPick::Journaled(&session, reference))
+    );
+    Model::update(&mut state, Intent::Ledger(LedgerIntent::ClearSelection));
+    assert_eq!(state.chart_pick(), None, "a clear drops the journaled pick");
+    select(
+        &mut state,
+        RowInput {
+            select: Some(Some(2)),
+            ..Default::default()
+        },
+    );
+    assert_eq!(state.chart_pick(), Some(ChartPick::Session(2)));
+    Model::update(&mut state, Intent::Ledger(LedgerIntent::ClearSelection));
+    assert_eq!(state.chart_pick(), None, "and the session one");
+}
+
+#[test]
+fn a_named_pick_takes_the_click_path_and_refuses_a_row_the_ledger_lacks() {
+    let mine = SessionKey::parse("X/a.csv").unwrap();
+    let other = SessionKey::parse("Y/b.csv").unwrap();
+    let (here, there) = (trade_at(5_000, 5), trade_at(9_000, -2));
+    let mut rows = vec![row("X", None, here.clone()), row("Y", None, there.clone())];
+    rows[0].session = Some(mine.clone());
+    rows[1].session = Some(other.clone());
+    let (at_here, at_there) = (rows[0].trade_ref, rows[1].trade_ref);
+    let session = [trade_at(2_000, 1)];
+    let live = LiveCloses {
+        trades: &session,
+        ..LiveCloses::default()
+    };
+    let centre = |trade: &ClosedTrade| Some(LedgerAction::centre(trade));
+    // `None`: refused as unknown; `Some(navigate)`: picked, asking `navigate`.
+    let cases = [
+        (
+            "this session's row",
+            ChartPick::Session(0),
+            Some(centre(&session[0])),
+        ),
+        (
+            "a row past this session's closes",
+            ChartPick::Session(1),
+            None,
+        ),
+        (
+            "a journaled row of this market",
+            ChartPick::Journaled(&mine, at_here),
+            Some(centre(&here)),
+        ),
+        (
+            "another market's row moves no chart",
+            ChartPick::Journaled(&other, at_there),
+            Some(None),
+        ),
+        (
+            "a place its session does not hold",
+            ChartPick::Journaled(&mine, at_there),
+            None,
+        ),
+    ];
+    for (name, pick, expected) in cases {
+        let mut state = State {
+            history_cache: Some(history_rows(rows.clone())),
+            ..State::default()
+        };
+        let answer = state.pick(Some(pick), live, "X");
+        let Some(navigate) = expected else {
+            assert_eq!(answer.err(), Some(PickRefusal::UnknownTrade), "{name}");
+            assert_eq!(state.chart_pick(), None, "{name}: nothing picked");
+            continue;
+        };
+        let intent = answer.unwrap_or_else(|_| panic!("{name}: refused"));
+        let effects = Model::update(&mut state, intent);
+        assert_eq!(effects.ledger, navigate, "{name}");
+        assert_eq!(state.chart_pick(), Some(pick), "{name}: picked");
+        let cleared = state
+            .pick(None, live, "X")
+            .expect("a clear is never refused");
+        Model::update(&mut state, cleared);
+        assert_eq!(state.chart_pick(), None, "{name}: cleared");
+    }
+}
+
+/// Every journal change the report hears moves its journal generation; a
+/// market change does not.
+#[test]
+fn journal_changes_move_the_journal_generation() {
+    let mut state = State::default();
+    for (row, intent, moved) in [
+        ("write", Intent::JournalChanged, true),
+        ("import", Intent::HistoryImported, true),
+        ("edit", Intent::JournalEdited, true),
+        ("folder", Intent::DirectoryChanged, true),
+        ("market", Intent::SymbolChanged, false),
+    ] {
+        let before = state.journal_generation();
+        Model::update(&mut state, intent);
+        assert_eq!(state.journal_generation() != before, moved, "{row}");
+    }
 }

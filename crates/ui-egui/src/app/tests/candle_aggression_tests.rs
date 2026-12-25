@@ -56,26 +56,9 @@ fn assert_tick_four(app: &QuantickApp) {
     assert_eq!(state.tape_price_step(), Some(Decimal::from(5)));
 }
 
-pub(super) fn context_fixture(ctx: &egui::Context) -> Fixture<QuantickApp> {
-    let (mut app, events, commands) = context_app();
-    run_frame(&mut app, ctx);
-    run_frame(&mut app, ctx);
-    tick_four(&mut app);
-    run_frame(&mut app, ctx);
-    assert_tick_four(&app);
-    // The book worker adopts its auto-sized capture bucket off-thread; land
-    // that publication, on a pinned clock, before any test reads the tape's
-    // configuration.
-    pin_frame_clock(ctx);
-    for _ in 0..2 {
-        settle_workers(&mut app);
-        run_frame(&mut app, ctx);
-    }
-    (app, events, commands)
-}
-
-/// [`context_fixture`] under kittest.
-fn context_harness() -> Fixture<AppHarness> {
+/// Twenty one-lot buys on 4-tick context bars, split beside the flow pane,
+/// under kittest with the book worker's capture bucket landed.
+pub(super) fn context_harness() -> Fixture<AppHarness> {
     let (app, events, commands) = context_app();
     let mut h = app_harness(app, TEST_WINDOW);
     tick_four(h.state_mut());
@@ -246,8 +229,8 @@ fn candle_aggression_paints_after_co_enabled_footprint_plates() {
     let (mut h, _events, _commands) = context_harness();
     let left = &mut h.state_mut().active_tab_mut().time_panes[0];
     left.model.viewport.zoom(5.0);
-    left.set_footprint_override(Some(crate::footprint_config::FootprintConfig {
-        style: crate::footprint_config::FootprintStyle::Split,
+    left.set_footprint_override(Some(quantick_stores::footprint_config::FootprintConfig {
+        style: quantick_stores::footprint_config::FootprintStyle::Split,
         show_numbers: false,
         show_delta_totals: false,
         ..Default::default()

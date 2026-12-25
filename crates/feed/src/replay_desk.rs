@@ -10,20 +10,22 @@
 //! [`SessionLoader`] is the **My sessions** half's: it reads the picked
 //! recording off disk on its own thread and hands it over once.
 
+use crate::invariant::Invariant;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+use quantick_engine::civil::CivilDate;
 use quantick_replay::download_selection::{
     DayBeforeTarget, DownloadDays, parse_day, size_label, tape_bytes,
 };
 use quantick_replay::{Library, ParseOptions, Session, SessionError};
 
-use crate::config::ProviderKind;
 use crate::replay_download::{
     self, DEFAULT_CONTEXT_SESSIONS, DEFAULT_JOIN_DAY_BEFORE, DownloadError, DownloadEvent,
     DownloadJob, DownloadRequest, Mt5SessionSource, SessionSource,
 };
+use quantick_sources::config::ProviderKind;
 
 /// Context choices offered. A week is the default; the ends are there because
 /// "just yesterday" and "the whole fortnight" are both real ways to prepare.
@@ -51,7 +53,7 @@ pub const BROKER_CLOCKS: [(i32, &str); 7] = [
 /// the trader wanted to be. A placeholder rather than "today" because this
 /// panel owns no clock, and reading one here would be the only wall-clock read
 /// on the path.
-pub const PLACEHOLDER_MONTH: (i64, u32) = (1970, 1);
+pub const PLACEHOLDER_MONTH: CivilDate = CivilDate::from_day_number(0);
 
 /// What the panel asks the browser to do.
 pub enum GetDataAction {
@@ -118,8 +120,8 @@ pub enum Phase {
 /// State of the Get data tab.
 pub struct GetDataPanel {
     pub symbol: String,
-    /// The month the calendar is showing, as `(year, month)`.
-    pub month: (i64, u32),
+    /// The first day of the month the calendar is showing.
+    pub month: CivilDate,
     /// The days picked (exactly one is a single-day download), the days on
     /// disk, and the several-day download asked for last.
     pub days: DownloadDays,
@@ -426,8 +428,8 @@ impl GetDataPanel {
         }
         match event {
             DownloadEvent::DaysAvailable { symbol, days } => {
-                if let Some(newest) = days.last().and_then(|d| parse_day(d)) {
-                    self.month = (newest.0, newest.1);
+                if let Some((year, month, _)) = days.last().and_then(|d| parse_day(d)) {
+                    self.month = CivilDate::from_ymd(year, i64::from(month), 1);
                 }
                 self.available_for = symbol;
                 self.available = Some(days.into_iter().collect());
@@ -861,7 +863,7 @@ impl SessionLoader {
                 };
                 let _ = sender.send(loaded);
             })
-            .expect("spawn replay loader thread");
+            .invariant("spawn replay loader thread");
         self.wait_on(receiver);
     }
 

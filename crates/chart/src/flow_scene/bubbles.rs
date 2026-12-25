@@ -1,27 +1,21 @@
 //! The aggression layer as a scene: one bubble per clustered print, the
-//! consumption trails behind them, the factual tape's path and each bubble's
-//! label.
+//! factual tape's path and each bubble's label.
 //!
 //! A print that aligned with a resting-liquidity reduction is drawn eating the
-//! wall, at the exact price level, with a short glow leaking into the consumed
-//! (later) side. That keeps the "aggression consuming the book" legible even
-//! when price is going sideways and the prints stack into a horizontal band.
+//! wall, at the exact price level: a crown sits outside its rim on the side
+//! of the book it ate.
 
 use super::bubble::{
     BubbleColors, BubbleMark, bubble, bubble_radius, inside_right_edge, style_colors,
-    trail_half_height, trail_rect,
 };
 use super::context::RenderContext;
 use super::lane::tape_path;
 use super::layer;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
-use quantick_appearance::color::RgbaExt as _;
-use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextMeasure, TextRun};
+use quantick_appearance::scene::{Align, Ink, ScenePrim, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Token};
-use quantick_orderflow::config::painting::{
-    LABEL_FONT_SCALE, LABEL_MAX_FONT_PX, LABEL_MIN_FONT_PX,
-};
+use quantick_orderflow::config::painting::label_font_px;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, finite_unit};
 use quantick_orderflow::projection::{
     TapeBubbleDisplay, TapeDotFrame, TapeDotGeometry, TapeFrameInputs, TapeHorizontalGeometry,
@@ -29,6 +23,7 @@ use quantick_orderflow::projection::{
 use quantick_orderflow::{AggressionPrimitive, BubbleStyle, DotSizing};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
+use std::sync::Arc;
 
 /// How far a laid-out label may spill past the radius before it is dropped.
 /// Wider than tall: a bubble is a circle, and text is a horizontal band across
@@ -44,7 +39,48 @@ struct Resolved {
     style: OrderflowRenderStyle,
     factual_tape: bool,
     tape_geometry: TapeHorizontalGeometry,
-    merged: Option<TapeDotFrame>,
+    merged: Option<Arc<TapeDotFrame>>,
+}
+
+/// Where a bubble that ate liquidity is painted: the depth pass carves the
+/// re-stacked wall around it there, so the gap follows the dot on screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BubbleCut {
+    pub center: [f32; 2],
+    /// The painted radius, display gain included.
+    pub radius: f32,
+    /// The pane the bubble is clipped to.
+    pub pane: FlowRect,
+}
+
+/// The bubbles a frame paints, placed once ([`super::pane::painted_bubbles`])
+/// for the two passes that read them: the depth pass carves around them
+/// under the candles, the bubble pass draws them over.
+#[derive(Default)]
+pub struct PaintedBubbles {
+    tape: Option<Arc<TapeDotFrame>>,
+    /// Each painted bubble that ate liquidity, in paint order.
+    pub cuts: Vec<BubbleCut>,
+    /// The quantities a full dot stands for, on the lane then on the candles.
+    fulls: Option<(Decimal, Decimal)>,
+}
+
+impl PaintedBubbles {
+    /// The factual tape's dots, as placed for this frame.
+    #[must_use]
+    pub fn tape(&self) -> Option<&Arc<TapeDotFrame>> {
+        self.tape.as_ref()
+    }
+
+    /// No tape, and dots sized as this frame's: for the marks of bars this
+    /// frame was not built over, drawn beside it.
+    #[must_use]
+    pub(super) fn sizes_only(&self) -> Self {
+        Self {
+            fulls: self.fulls,
+            ..Self::default()
+        }
+    }
 }
 
 fn contains(rect: FlowRect, [x, y]: [f32; 2]) -> bool {
@@ -69,13 +105,16 @@ fn resolve_pass(context: &RenderContext<'_>) -> Resolved {
     }
     let merged = factual_tape
         .then(|| {
+            if let Some(painted) = context.painted {
+                return painted.tape.clone();
+            }
             let geometry = TapeDotGeometry {
                 left_x: 1.0 - 1.0 / context.layout.slot_count.max(1) as f64,
                 right_x: 1.0,
                 width_px: tape_geometry.span_px,
                 height_px: context.layout.chart_rect.height(),
             };
-            project_tape(context, &style, geometry)
+            project_tape(context, &style, geometry).map(Arc::new)
         })
         .flatten();
     if let Some(frame) = &merged {
@@ -90,13 +129,23 @@ fn resolve_pass(context: &RenderContext<'_>) -> Resolved {
     }
 }
 
-/// The factual tape's frame: from its rebuilds, its frozen past or the marks.
+/// The factual tape's frame: from its rebuilds, the groups kept of a held
+/// past or the marks.
 fn project_tape(
     context: &RenderContext<'_>,
     style: &OrderflowRenderStyle,
     geometry: TapeDotGeometry,
 ) -> Option<TapeDotFrame> {
     let (time, prices) = (context.tape_time, context.tape_prices);
+    if let (Some(carried), Some((edge, _)), Some(prices)) = (context.carried, time, prices) {
+        let marks: Vec<_> = context
+            .bubbles()
+            .filter(|mark| !mark.live)
+            .cloned()
+            .collect();
+        let clock = (edge.now_ms, edge.window_ms);
+        return Some(carried.onto(clock, prices, geometry.left_x, &marks));
+    }
     // The live tape, which carries its rebuilds: it chooses its own
     // marks, and reads none of them when its work runs elsewhere.
     if let (Some((rebuilds, projection)), Some(memory)) =
@@ -115,14 +164,8 @@ fn project_tape(
             },
         );
     }
-    let marks = if context.bubbles().count() == context.projection.aggressions.len() {
-        std::borrow::Cow::Borrowed(context.projection.aggressions.as_slice())
-    } else {
-        std::borrow::Cow::Owned(context.bubbles().cloned().collect::<Vec<_>>())
-    };
-    if let Some((memory, past)) = context.past_tape {
+    if let (Some(past), Some(memory)) = (context.past_tape, context.tape_memory) {
         return quantick_orderflow::projection::project_past_tape_frame(
-            &marks,
             &mut memory.borrow_mut(),
             past,
             style,
@@ -131,6 +174,11 @@ fn project_tape(
             prices,
         );
     }
+    let marks = if context.bubbles().count() == context.projection.aggressions.len() {
+        std::borrow::Cow::Borrowed(context.projection.aggressions.as_slice())
+    } else {
+        std::borrow::Cow::Owned(context.bubbles().cloned().collect::<Vec<_>>())
+    };
     let mut memory = context.tape_memory.map(std::cell::RefCell::borrow_mut);
     quantick_orderflow::projection::project_tape_frame_with_overlay(
         marks,
@@ -159,6 +207,9 @@ struct Placement<'a> {
     dots: bool,
     /// The factual-tape dots keep the native inset whatever the book shares.
     dot_layout: ProjectedLayout<'a>,
+    /// The projection's own marks onto the axis painted now, as its book is
+    /// ([`ProjectedLayout::on_frame`]); the tape's are placed there already.
+    mark_layout: ProjectedLayout<'a>,
     sizes: Option<DotSizes>,
     /// `(min, max)` radii of the lane, then of the candles.
     radii: [(f32, f32); 2],
@@ -178,10 +229,16 @@ impl<'a> Placement<'a> {
             tape_geometry: Some(resolved.tape_geometry),
             ..context.layout
         };
+        let time = context.layout.transform.time_only();
+        let mark_transform = context
+            .tape_prices
+            .and_then(|axis| Some((axis.low.to_f64()?, axis.high.to_f64()?)))
+            .map_or(time, |axis| time.onto_axis(context.projection, axis));
         let mut placement = Self {
             context,
             dots,
             dot_layout,
+            mark_layout: context.layout.with_transform(mark_transform),
             sizes: None,
             // The live lane has room the compressed history does not, which is
             // the whole reason it gets a radius range of its own (volume dots
@@ -220,7 +277,11 @@ impl<'a> Placement<'a> {
             } else {
                 layout.x(trade.x)
             },
-            layout.y_unclamped(trade.y),
+            if self.resolved.merged.is_none() {
+                self.mark_layout.y_unclamped(trade.y)
+            } else {
+                layout.y_unclamped(trade.y)
+            },
         ]
     }
 
@@ -240,7 +301,8 @@ impl<'a> Placement<'a> {
             .marks()
             .filter(|trade| contains(self.pane_at(trade), self.center_at(trade)))
             .collect();
-        let mut fulls = sizing.pane_fulls(&shown);
+        let painted = self.context.painted.and_then(|painted| painted.fulls);
+        let mut fulls = painted.unwrap_or_else(|| sizing.pane_fulls(&shown));
         if let Some(frame) = &self.resolved.merged {
             fulls.0 = frame.full_quantity;
         }
@@ -320,6 +382,37 @@ impl<'a> Placement<'a> {
     }
 }
 
+/// The bubbles `context` paints, placed: the tape's dot frame, and a cut
+/// centred on each painted bubble that ate liquidity, at its painted radius.
+/// A reduction whose bubble is not painted cuts nothing. A tape whose book
+/// is averaged over time keeps no instant's wall to cut.
+pub(super) fn painted_bubbles(context: &RenderContext<'_>) -> PaintedBubbles {
+    if !context.style.aggression_layer && !context.style.lane_aggression_layer {
+        return PaintedBubbles::default();
+    }
+    let placement = Placement::new(context);
+    let averaged = placement.resolved.style.live_lane.depth_time_averaging;
+    let on_tape =
+        |trade: &AggressionPrimitive| placement.live_tape(trade) || context.layout.in_lane(trade.x);
+    let cuts = placement
+        .marks()
+        .filter(|trade| trade.matched_fraction > 0.0 || !trade.liquidity_event_ids.is_empty())
+        .filter(|trade| !(averaged && on_tape(trade)))
+        .filter_map(|trade| {
+            Some(BubbleCut {
+                center: placement.center_of(trade)?,
+                radius: placement.drawn(trade).1,
+                pane: placement.pane_at(trade),
+            })
+        })
+        .collect();
+    PaintedBubbles {
+        tape: placement.resolved.merged.clone(),
+        cuts,
+        fulls: placement.sizes.as_ref().map(|sizes| sizes.fulls),
+    }
+}
+
 /// Clustered factual executions over the candle layer, as the layers to paint
 /// in order. `fold_glyph` marks a folded bubble's count in its label.
 #[must_use]
@@ -354,10 +447,8 @@ pub fn aggression_bubbles(
             .marks()
             .filter(|trade| trade.live)
             .map(|trade| placement.center_at(trade));
-        layers.push(layer(lane, tape_path(centers)));
-    }
-    if let Some(trail) = trails(&placement, &colors) {
-        layers.push(layer(context.layout.chart_rect, vec![trail]));
+        let gaps = super::lane::feed_gap_spans(context);
+        layers.push(layer(lane, tape_path(centers, &gaps)));
     }
     let clip_for = |trade: &AggressionPrimitive| {
         if placement.live_tape(trade) || context.layout.in_lane(trade.x) {
@@ -390,42 +481,6 @@ pub fn aggression_bubbles(
         }
     }
     layers
-}
-
-/// The consumption trails behind the bubbles, so a bubble's own fill never
-/// hides them; one mesh for every print that ate liquidity.
-fn trails(placement: &Placement<'_>, colors: &BubbleColors) -> Option<ScenePrim> {
-    let bubbles = &placement.resolved.style.bubbles;
-    if bubbles.trail_length <= 0.0 {
-        return None;
-    }
-    let mut quads = Quads::default();
-    let fade = colors.trail.gamma_multiply(bubbles.trail_opacity);
-    for trade in placement.marks() {
-        if trade.matched_fraction <= 0.0 && trade.liquidity_event_ids.is_empty() {
-            continue;
-        }
-        let Some(center) = placement.center_of(trade) else {
-            continue;
-        };
-        let pane = placement.pane_at(trade);
-        let half_height = trail_half_height(placement.drawn(trade).1);
-        let [x0, y0, x1, y1] = trail_rect(center, half_height, bubbles.trail_length, pane.right);
-        let cut = FlowRect {
-            left: x0,
-            top: y0,
-            right: x1,
-            bottom: y1,
-        }
-        .intersect(pane);
-        let rect = [cut.left, cut.top, cut.right, cut.bottom];
-        quads.gradient_rect(
-            rect,
-            fade,
-            quantick_appearance::PremultipliedRgba::from_premultiplied([0; 4]),
-        );
-    }
-    (!quads.0.is_empty()).then_some(ScenePrim::Quads(quads))
 }
 
 /// One aggression mark drawn `(size, radius)` at `center`.
@@ -467,7 +522,7 @@ fn label(
     if radius.is_nan() || radius < bubbles.label_min_radius {
         return;
     }
-    let Some(text) = quantick_orderflow::config::labels::bubble_label(
+    let Some(text) = crate::flow_words::labels::bubble_label(
         trade.quantity,
         trade.trade_count,
         trade.folded_marks,
@@ -477,7 +532,7 @@ fn label(
     ) else {
         return;
     };
-    let size = (radius * LABEL_FONT_SCALE).clamp(LABEL_MIN_FONT_PX, LABEL_MAX_FONT_PX);
+    let size = label_font_px(radius);
     let [width, height] = measure.measure(&text, FontRole::ChartLabel, size);
     if width > radius * LABEL_MAX_WIDTH_SCALE || height > radius * LABEL_MAX_HEIGHT_SCALE {
         return;

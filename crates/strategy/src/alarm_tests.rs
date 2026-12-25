@@ -200,3 +200,37 @@ fn a_reset_forgets_the_cooldown_and_the_outstanding_preview() {
         "the cooldown went with the series it was counted against"
     );
 }
+
+/// Each closed-bar repeat rule over six qualifying closes a second apart:
+/// which ones sound.
+#[test]
+fn each_repeat_rule_picks_the_closes_that_sound() {
+    let rows = [
+        ("once per bar", RepeatPolicy::OncePerBar, [true; 6]),
+        (
+            "quiet for 2 bars",
+            RepeatPolicy::QuietBars { bars: 2 },
+            [true, false, false, true, false, false],
+        ),
+        (
+            "quiet for 2 seconds",
+            RepeatPolicy::Cooldown { millis: 2_000 },
+            [true, false, true, false, true, false],
+        ),
+        (
+            "only once",
+            RepeatPolicy::Once,
+            [true, false, false, false, false, false],
+        ),
+    ];
+    for (name, repeat, expected) in rows {
+        let mut alarm = SignalAlarm::new(AlarmParams {
+            when: AlarmWhen::OnClose,
+            repeat,
+        });
+        let sounded: Vec<bool> = (0..6)
+            .map(|second| alarm.on_closed(true, second * 1_000) == Some(AlarmEvent::Confirmed))
+            .collect();
+        assert_eq!(sounded, expected, "{name}");
+    }
+}

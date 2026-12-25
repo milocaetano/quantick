@@ -42,6 +42,83 @@ impl PanePointer {
     }
 }
 
+/// One thing the hand did within a frame, in the order the window heard it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum HandEvent<K> {
+    Moved([f32; 2]),
+    /// The primary button went down (`true`) or up here, with these keys held.
+    Button([f32; 2], bool, K),
+    Keys(K),
+    /// The window lost the focus.
+    Blurred,
+}
+
+/// The hand a frame leaves behind. On the frame that lets the button go, place
+/// and keys are the release's own, not what the hand did next.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hand<K> {
+    pub at: Option<[f32; 2]>,
+    pub keys: K,
+    /// Where the button last went down within the frame.
+    pub pressed_at: Option<[f32; 2]>,
+    /// Within the frame, and with the button down, the hand travelled past a
+    /// click, changed its keys or lost the window: its press is no click.
+    pub broken: bool,
+}
+
+impl<K: Copy + PartialEq> Hand<K> {
+    /// Read `events`. `at`, `keys` and `down` are how the frame ends, `from` is
+    /// where a press still held from an earlier frame went down, and `travel`
+    /// is how far a click may stray.
+    #[must_use]
+    pub fn read(
+        events: impl IntoIterator<Item = HandEvent<K>>,
+        (at, keys, down): (Option<[f32; 2]>, K, bool),
+        from: Option<[f32; 2]>,
+        travel: f32,
+    ) -> Self {
+        let mut hand = Self {
+            at,
+            keys,
+            pressed_at: None,
+            broken: false,
+        };
+        let mut origin = from;
+        let mut held_keys = None;
+        for event in events {
+            match event {
+                HandEvent::Button(at, true, keys) => {
+                    (origin, held_keys) = (Some(at), Some(keys));
+                    (hand.pressed_at, hand.broken) = (Some(at), false);
+                }
+                HandEvent::Button(at, false, keys) => {
+                    if let Some(from) = origin.take() {
+                        hand.broken |= strays(from, at, travel);
+                        hand.broken |= held_keys.is_some_and(|held| held != keys);
+                    }
+                    if !down {
+                        (hand.at, hand.keys) = (Some(at), keys);
+                    }
+                }
+                HandEvent::Moved(at) => {
+                    hand.broken |= origin.is_some_and(|from| strays(from, at, travel));
+                }
+                HandEvent::Keys(keys) if origin.is_some() => {
+                    hand.broken |= held_keys.is_some_and(|held| held != keys);
+                    held_keys = Some(keys);
+                }
+                HandEvent::Blurred => hand.broken |= origin.is_some(),
+                HandEvent::Keys(_) => {}
+            }
+        }
+        hand
+    }
+}
+
+fn strays(from: [f32; 2], to: [f32; 2], travel: f32) -> bool {
+    (to[0] - from[0]).hypot(to[1] - from[1]) > travel
+}
+
 /// The wheel travel the paper ruler reads from a raw scroll delta.
 ///
 /// Windows turns a vertical wheel into horizontal scroll while a modifier is

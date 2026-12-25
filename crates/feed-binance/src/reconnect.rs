@@ -1,10 +1,9 @@
-//! Reconnecting live feed: exponential backoff + continuity tracking.
+//! Reconnecting live feed with exponential backoff.
 //!
 //! Wraps the single-connection [`run_agg_trade_stream`](crate::stream) in a loop
 //! that reconnects on drop or error, backing off exponentially (with jitter) so
-//! a persistent outage doesn't hammer Binance. A single [`ContinuityTracker`]
-//! lives across reconnects, so a gap that opens *during* a disconnect is
-//! detected when the stream resumes.
+//! a persistent outage doesn't hammer Binance. Sequence continuity is the
+//! consumer's to judge: it holds the backfill as well as these trades.
 
 use std::time::Duration;
 
@@ -14,12 +13,11 @@ use tracing::{info, warn};
 use quantick_engine::Trade;
 use quantick_sources::reconnect::Backoff;
 
-use crate::continuity::ContinuityTracker;
 use crate::stream::run_agg_trade_stream;
 
 /// Run the live aggTrade feed forever, reconnecting with backoff.
 ///
-/// Forwards trades to `tx`, tracking continuity across reconnects. A healthy
+/// Forwards trades to `tx`. A healthy
 /// connection (one that forwarded at least one trade) resets the backoff, so
 /// only sustained failure escalates the delay. A connection silent for
 /// `idle_timeout` ends with an error and reconnects like any other. Returns
@@ -31,9 +29,8 @@ pub async fn run_with_reconnect(
     mut backoff: Backoff,
     idle_timeout: Duration,
 ) {
-    let mut tracker = ContinuityTracker::new();
     loop {
-        match run_agg_trade_stream(url, tx, &mut tracker, connected, idle_timeout).await {
+        match run_agg_trade_stream(url, tx, connected, idle_timeout).await {
             Ok(forwarded) => {
                 if forwarded > 0 {
                     backoff.reset();
