@@ -668,7 +668,7 @@ fn a_gutter_waits_for_the_hand_to_leave_the_pane() {
     assert!(gutter.settled("1000005", (999_950.0, 1_000_050.0)) > six);
 }
 
-/// An average entry of 167612.5 on a symbol written in whole points.
+/// Tags two characters longer than the prices of their axis.
 #[test]
 fn a_gutter_holds_the_tags_longer_than_its_own_prices() {
     let near = (169_000.0, 170_500.0);
@@ -682,7 +682,7 @@ fn a_gutter_holds_the_tags_longer_than_its_own_prices() {
     let text = 8.0 * 0.6 * gutter.metrics.price_size + 14.0;
     assert!((eight - text).abs() < 1e-3, "{eight}");
     gutter.view.hold_tags(0);
-    assert_eq!(gutter.settled("169800", near), eight, "the position closed");
+    assert_eq!(gutter.settled("169800", near), eight, "the tags are gone");
 
     let mut opening = Gutter::of(0, light_axes());
     opening.view.hold_tags("167612.5".len());

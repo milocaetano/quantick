@@ -467,13 +467,13 @@ fn a_fitted_gutter_lasts_as_long_as_the_symbol() {
     }
 }
 
-/// Two fills half a tick apart average between them, one decimal past what a
-/// symbol in whole points writes: the gutter is cut for that chip.
+/// The axis is cut for the market's own prices: a fill, whatever average it
+/// leaves, a stop resting on that average and the close all leave it as wide.
 #[test]
-fn a_gutter_holds_the_average_price_of_the_position() {
+fn a_position_never_moves_the_gutter() {
     use quantick_engine::Side;
     let mut tab = tab();
-    let bare = gutter_after(&mut tab, 167_615);
+    let flat = gutter_after(&mut tab, 167_615);
     let print = |id, price| {
         let mut print = trade(id);
         print.price = Decimal::from(price);
@@ -481,15 +481,20 @@ fn a_gutter_holds_the_average_price_of_the_position() {
     };
     tab.paper.seed(&print(1, 167_610));
     tab.paper.desk.ticket.qty_text = "1".to_owned();
-    for (id, price) in [(2, 167_610), (3, 167_615)] {
+    for (id, price, words) in [(2, 167_610, "LONG 1"), (3, 167_615, "LONG 2 @ 167612.5")] {
         tab.paper.market(Side::Buy);
         tab.paper.on_trade(&print(id, price));
+        assert_eq!(gutter_after(&mut tab, 167_615), flat, "{words}");
+        let tag = tab.paper.account().position_tag();
+        assert_eq!(tag, Some(format!("SIM {words}")));
     }
-    let position = tab.paper.account().venue().position().cloned();
-    let average = position.expect("both filled").avg_price;
-    assert_eq!(average, Decimal::new(1_676_125, 1));
-    let glyphs = "167612.5".len();
-    let fitted = quantick_appearance::AxisMetrics::default().price_gutter(glyphs);
-    let held = gutter_after(&mut tab, 167_615);
-    assert!(held > bare && held == fitted, "{bare} -> {held}");
+    let stop = Some(Decimal::new(1_676_125, 1));
+    let account = tab.paper.account_mut();
+    account.set_position_bracket(stop, None).expect("it rests");
+    assert_eq!(gutter_after(&mut tab, 167_615), flat, "a break-even stop");
+    tab.paper.market(Side::Sell);
+    tab.paper.market(Side::Sell);
+    tab.paper.on_trade(&print(4, 167_620));
+    assert!(tab.paper.account().venue().position().is_none());
+    assert_eq!(gutter_after(&mut tab, 167_615), flat, "flat again");
 }
