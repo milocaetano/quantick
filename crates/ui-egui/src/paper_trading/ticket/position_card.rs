@@ -333,15 +333,7 @@ fn quiet_action<'a>(
     label: &'a str,
     width: f32,
 ) -> egui::Button<'a> {
-    egui::Button::new(
-        egui::RichText::new(label)
-            .color(palette.text_primary())
-            .small(),
-    )
-    .fill(palette.control())
-    .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-    .corner_radius(egui::CornerRadius::same(3))
-    .min_size(egui::vec2(width, 22.0))
+    crate::paper_chrome::quiet_button(palette, label).min_size(egui::vec2(width, 22.0))
 }
 
 #[cfg(test)]
