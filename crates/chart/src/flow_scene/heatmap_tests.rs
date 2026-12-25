@@ -972,3 +972,129 @@ fn a_frame_paints_in_the_colours_it_was_ranked_for() {
     drawn.heat_profile = Some(HeatColours::Bluish.profile());
     assert_eq!(before, paint(&drawn, HeatColours::Classic));
 }
+
+/// Rehearsal 2026-12-25: a venue that sends its book as whole images opened
+/// a generation with each, 16,600 gaps in 33 minutes; a trail on one-minute
+/// bars drew 4.6 million primitives a frame and fell to one frame a second.
+#[test]
+fn gaps_too_narrow_to_read_cost_the_pane_its_width_not_their_count() {
+    let chart = rect(0.0, 0.0, 1300.0, 1250.0);
+    let style = OrderflowRenderStyle::default();
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart, &viewport, 60, 0, 5, 300.0);
+    let fill = super::heatmap::palette_of(&style).gap_fill;
+    let count = 16_600;
+    let step = 0.75 / f64::from(count);
+    // Every stretch a gap, then every other one.
+    for (covered, name) in [(0.0, "end to end"), (0.5, "apart")] {
+        let mut projection = projection();
+        projection.gaps = Arc::new(
+            (0..count)
+                .map(|at| f64::from(at) * step)
+                .map(|x0| gap(x0, x0 + step * (1.0 - covered), "snapshot_replaced"))
+                .collect(),
+        );
+        let scene = heatmap_background(frame(&projection, layout, &style), None).expect("a layer");
+        let fills: Vec<[f32; 4]> = (scene.prims.iter())
+            .filter_map(|prim| match prim {
+                ScenePrim::Rect(corners, _, ink) if *ink == fill.into() => Some(*corners),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            scene.prims.len() as f32 <= 2.0 * chart.width(),
+            "{name}: {} primitives",
+            scene.prims.len()
+        );
+        let (first, last) = (
+            fills.first().expect("a fill"),
+            fills.last().expect("a fill"),
+        );
+        let end = layout.x(0.75 - step * covered);
+        assert!(
+            (first[0] - layout.x(0.0)).abs() < 0.01 && (last[2] - end).abs() < 0.01,
+            "{name}: the fills run from the first gap to the last: {first:?} {last:?}"
+        );
+    }
+}
+
+/// A gap wide enough to read keeps a dashed boundary each side, also beside
+/// narrow ones.
+#[test]
+fn a_gap_wide_enough_to_read_keeps_its_boundaries_beside_narrow_ones() {
+    let chart = rect(0.0, 0.0, 1300.0, 1250.0);
+    let style = OrderflowRenderStyle::default();
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart, &viewport, 60, 0, 5, 300.0);
+    let segments = |gaps: Vec<GapPrimitive>| {
+        let mut projection = projection();
+        projection.gaps = Arc::new(gaps);
+        let scene = heatmap_background(frame(&projection, layout, &style), None).expect("a layer");
+        (scene.prims.iter())
+            .filter(|prim| matches!(prim, ScenePrim::Segment(..)))
+            .count()
+    };
+    let wide = || gap(0.25, 0.55, "sequence_gap");
+    let narrow = || {
+        (0..40)
+            .map(|at| 0.05 + f64::from(at) * 0.0002)
+            .map(|x0| gap(x0, x0 + 0.0001, "snapshot_replaced"))
+    };
+    assert!(
+        layout.x(0.55) - layout.x(0.25) >= 3.0,
+        "the wide gap is wide"
+    );
+    assert!(
+        layout.x(0.0501) - layout.x(0.05) < 3.0,
+        "the narrow gaps are narrow"
+    );
+    let alone = segments(vec![wide()]);
+    assert!(alone > 200, "two dashed boundaries down the pane: {alone}");
+    assert_eq!(segments(narrow().chain([wide()]).collect()), 2 * alone);
+    assert_eq!(segments(narrow().collect()), alone, "one boundary each end");
+    let lone = vec![gap(0.05, 0.0501, "snapshot_replaced")];
+    assert_eq!(segments(lone), alone, "a narrow gap alone keeps both");
+}
+
+/// Each gap keeps its own fill: one a point away is not joined over covered
+/// book, and one given after a gap to its right is not swallowed by it.
+#[test]
+fn a_narrow_gap_keeps_its_fill_apart_from_or_left_of_another() {
+    let chart = rect(0.0, 0.0, 1300.0, 1250.0);
+    let style = OrderflowRenderStyle::default();
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart, &viewport, 60, 0, 5, 300.0);
+    let fill = super::heatmap::palette_of(&style).gap_fill;
+    let marks = |gaps: Vec<GapPrimitive>| {
+        let mut projection = projection();
+        projection.gaps = Arc::new(gaps);
+        let scene = heatmap_background(frame(&projection, layout, &style), None).expect("a layer");
+        let count =
+            |wanted: fn(&ScenePrim) -> bool| scene.prims.iter().filter(|prim| wanted(prim)).count();
+        let fills: Vec<[f32; 4]> = (scene.prims.iter())
+            .filter_map(|prim| match prim {
+                ScenePrim::Rect(corners, _, ink) if *ink == fill.into() => Some(*corners),
+                _ => None,
+            })
+            .collect();
+        (fills, count(|prim| matches!(prim, ScenePrim::Segment(..))))
+    };
+    let (left, right) = (
+        gap(0.0500, 0.0501, "snapshot_replaced"),
+        gap(0.0876, 0.0877, "snapshot_replaced"),
+    );
+    let apart = layout.x(0.0876) - layout.x(0.0501);
+    assert!(
+        (0.5..3.0).contains(&apart),
+        "a cluster, not one fill: {apart}"
+    );
+    let (alone, boundaries) = marks(vec![left.clone()]);
+    let (ordered, shared) = marks(vec![left.clone(), right.clone()]);
+    assert_eq!(ordered.len(), 2, "covered book between them stays unfilled");
+    assert_eq!(ordered[0], alone[0]);
+    assert_eq!(shared, boundaries, "one boundary each end of the cluster");
+    let (reversed, own) = marks(vec![right, left]);
+    assert_eq!(reversed.len(), 2, "the gap on the left keeps its fill");
+    assert_eq!(reversed[1], alone[0]);
+    assert_eq!(own, 2 * boundaries, "and its boundaries");
+}
