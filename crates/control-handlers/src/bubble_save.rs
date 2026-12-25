@@ -42,14 +42,11 @@ impl<H: AddressedPanePort<Pane: BubblePane> + ?Sized> Call<H> for SaveChanges {
     }
 }
 
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "orderflow.bubbles.save_changes.set",
     title: "Choose whether bubble changes are saved for the asset on screen",
-    keys: &[(
-        Source::Authored,
-        "the per-asset save switch is a checkbox, not a registry entry",
-    )],
+    keys: &[],
     mapping: Mapping::Capabilities(&["orderflow.bubbles.save_changes.set"]),
 }];
 
