@@ -6,7 +6,7 @@
 #                     checked out ("one goal, one worktree"), and any write to
 #                     the owner's private files.
 #   pr-gate           PreToolUse on Bash|PowerShell. Denies destructive
-#                     commands (see `deny_destructive`), an agent's write of
+#                     commands (see `deny_owner_harm` and `deny_git_harm`), an agent's write of
 #                     `code-review-ok`, a `gh api` merge or un-draft, and a
 #                     non-draft `gh pr create`, `gh pr ready` and `gh pr
 #                     merge` until a current `code-review-ok` matches the
@@ -124,12 +124,6 @@ deny() {
 
 # Neither a denial nor a silent pass: the gate could not determine something it
 # is supposed to check, and says so where a human will read it.
-#
-# The file's fail-open rule is kept — `ask` blocks nothing a human does not
-# block. What it refuses to do is fail open *silently*. An unreachable GitHub
-# is the difference between "this branch has no open findings" and "nobody
-# knows whether it has any", and a gate that prints the same nothing for both
-# has taught its reader that silence means clean.
 ask() {
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":%s}}\n' "$1"
     exit 0
@@ -191,9 +185,8 @@ json_command() {
 # assignment naming it. The name is compared unquoted, without braces and
 # case-insensitively, and a glob on the `code-review` stem counts.
 #
-# Beside the statements it prints what `deny_destructive` judges: `#cd <dir>`,
-# `#(` and `#)` to follow the working directory, `#assign <word>` for a
-# stripped assignment or redirect, and what `judge_git` finds.
+# Beside the statements it prints what `deny_git_harm` judges: `#cd <dir>`,
+# `#(` and `#)` to follow the working directory, and what `judge_git` finds.
 #
 # This is recognition, not proof: `pr_gate` asks rather than passes when a
 # gated spelling survives in text this did not recognise as a statement.
@@ -376,12 +369,11 @@ shell_statements() {
                 if (w ~ /^(\{|!|if|then|else|elif|do|while|until|coproc)$/) { k++; continue }
                 if (w == "function") { k += 2; continue }
                 if (is_redirect(words[k])) {
-                    print "#assign " words[k] " " words[k + 1]
                     if (names_marker(words[k]) || (words[k] ~ />$/ && names_marker(words[k + 1]))) assign = 1
                     k += (words[k] ~ /[<>&]$/) ? 2 : 1
                     continue
                 }
-                if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { print "#assign " words[k]; if (names_marker(w)) assign = 1; k++; continue }
+                if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { if (names_marker(w)) assign = 1; k++; continue }
                 if (b ~ /^(time|nohup|winpty|exec|command|builtin|sudo|env|timeout|nice|stdbuf|xargs)$/) {
                     if (b == "xargs") via_xargs = 1
                     k++
@@ -547,7 +539,7 @@ shell_statements() {
                     if (substr(s, i, 2) == "<<" && substr(s, i, 3) != "<<<" && cur ~ /\$\([^)]*$/) {
                         j = heredoc(s, i, n, depth, owner_of(cur)); cur = cur substr(s, i, j - i); i = j - 1; continue
                     }
-                    if (c == "\n" && hdn[depth] > 0) { i = skip_bodies(s, i, n, depth); cur = cur " "; continue }
+                    if (c == "\n" && hdn[depth] > 0) { i = skip_bodies(s, i, n, depth); cur = cur ";"; continue }
                     if (c == q) q = ""
                     # Inside an open `$(` a line break ends a statement.
                     cur = cur (c != "\n" ? c : cur ~ /\$\([^)]*$/ ? ";" : " "); continue
@@ -612,11 +604,6 @@ effective_dir() {
 # The command with its single leading `cd <dir> &&` removed, trimmed at both
 # ends. Everything else is left exactly as written.
 #
-# The merge and ready statements below are pinned by string equality, and the function
-# above says why every agent command carries that prefix: the payload's `cwd`
-# is the session's and resets between calls, so the bare form the pin asks for
-# would be judged against the main checkout and denied as a merge to main. The
-# pinned form was therefore unreachable from the Bash tool in both directions.
 # The prefix is read with the pattern `effective_dir` uses, so the directory
 # the gate judges and the directory it strips can never disagree.
 #
@@ -659,13 +646,8 @@ declared_tier() {
         tr '\t' ' ' |
         sed 's/^ *//; s/ *$//; s/  */ /g')
 
-    # Exactly two fields, and the code says so rather than approximating it.
-    # One field is the format this file used before it carried a branch, and
-    # reading it as a tier would restore the inheritance bug the format exists
-    # to close, so it is refused rather than migrated. Three fields is a typo,
-    # and it is refused here rather than incidentally by the branch compare
-    # below — a later edit that relaxes that compare must not quietly start
-    # accepting a shape this comment promises is rejected.
+    # Exactly two fields. One field is an older format that named no branch, so
+    # a reused worktree would inherit its tier.
     case "$tier_line" in
         *' '*' '*) return 1 ;;
         *' '*) ;;
@@ -675,14 +657,8 @@ declared_tier() {
     tier_for=${tier_line% *}
     tier=$(printf '%s' "${tier_line##* }" | tr 'A-Z' 'a-z')
 
-    # `rev-parse --abbrev-ref` prints the literal string `HEAD` when the head is
-    # detached, and the snippet that *writes* this file uses that same command -
-    # so a declaration made while detached records `HEAD`, and comparing it here
-    # would then match every future detached checkout in this worktree. That is
-    # the inheritance bug the branch field exists to close, wearing a different
-    # hat, and it was reproduced against the version of this function that
-    # merely claimed detached heads "grant nothing". A detached head names no
-    # branch, so it declares nothing.
+    # A detached head reads as `HEAD`, which names no branch and would match
+    # every later detached checkout.
     [ "$tier_branch" != "HEAD" ] || return 1
 
     # A declaration belongs to one branch.
@@ -697,18 +673,8 @@ declared_tier() {
 # Empty when it cannot be computed, and the caller then fails open exactly as it
 # did when a `rev-parse` failed.
 #
-# The change is strictly tightening one case while relaxing another that never
-# mattered:
-#
-#   rebase, amend, reword         same change -> holds  (it used to break)
-#   origin/main moves, no rebase  same change -> holds  (the merge base is put)
-#   any edit to a tracked file    new change  -> stales, as before
-#   upstream edits a file this    new change  -> stales, which the sha form
-#     branch also touches                        did NOT catch
-#
-# The last row is the point. A sha-keyed marker survives a rebase that lands the
-# branch on top of someone else's edits to the very files it changes, which is
-# the case most deserving of a second look. A diff-keyed one does not.
+# A rebase, an amend or `main` moving alone keeps it; an edit to a tracked file,
+# or an upstream edit to a file this branch touches, changes it.
 review_key() {
     # The preconditions are checked first, and the diff is then piped *raw*.
     # Capturing it in $( ) first would strip the trailing newline, so this
@@ -783,7 +749,8 @@ require_marker() {
 # --- worktree-guard ---------------------------------------------------------
 
 # The owner's private files in the repository root: his broker login and his
-# real trading setup. No edit tool and no shell command opens them.
+# real trading setup. Reading them is allowed, since a launch and a login need
+# it; no edit tool and no shell command changes them.
 PRIVATE_FILES='cedro[.]txt|quantick-real[.]toml'
 
 # True when directory `$1` is in the primary worktree of the repository this
@@ -865,7 +832,7 @@ powershell_text() {
                 if (length(q) == 2) { if (two == q) { q = ""; i++ } else out = out (c ~ /[;|&\n"\047]/ ? " " : c); continue }
                 if (q == "" && (c == "\047" || c == "\"")) { q = c; continue }
                 if (c == q) { q = ""; continue }
-                if (q == "" && c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;]/)) {
+                if (q == "" && c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;|&(){}]/)) {
                     while (i < n && substr(s, i + 1, 1) != "\n") i++
                     continue
                 }
@@ -896,75 +863,65 @@ powershell_gated() {
         END { exit !(hit || (commit && skip)) }'
 }
 
+# What changes a file, as an extended regular expression over lower-case text.
+FILE_WRITERS='(rm|del|erase|unlink|shred|truncate|tee|mv|move|ren|rename|ri|mi|rni|sc|ac|clc|ni|(remove|move|rename|new)-item|(set|add|clear)-content|out-file|tee-object)([.]exe)? '
+FILE_COPIERS='(cp|copy|copy-item|cpi|install|ln)([.]exe)? '
+
 # Reads statements, one per line, and prints `kill` when they stop a process
-# picked by the app's name or folder and `private` when they open one of the
-# owner's private files. Naming a private file is fine in a git or gh message,
-# a search exclusion, an existence test, or as QUANTICK_CONFIG for a launch.
+# picked by the app's name or folder and `private` when they write, move or
+# delete one of the owner's private files.
 owner_harm() {
-    awk -v private="$PRIVATE_FILES|(cedro|quantick-real)([.][a-z]*)?[*?[]" '
-        # `l` without its quoted spans that hold a space: message text.
-        function without_text(l,    out, w) {
-            gsub(/\\./, "", l); out = ""
-            while (match(l, /"[^"]*"|\047[^\047]*\047/)) {
-                w = substr(l, RSTART, RLENGTH)
-                out = out substr(l, 1, RSTART - 1) (w ~ / / ? "" : w)
-                l = substr(l, RSTART + RLENGTH)
-            }
-            return out l
-        }
+    # Named bare, or in a folder that is or may be the repository root: a copy
+    # under the same name elsewhere is not the owner's file.
+    awk -v private="([^ >]*(quantick|[.]|[$][^ /]*|[}])/)?($PRIVATE_FILES|(cedro|quantick-real)[.a-z]*[*?[])" -v writers="$FILE_WRITERS" -v copiers="$FILE_COPIERS" '
         {
             l = tolower($0); sub(/^#in /, "", l)
-            if (l ~ /^#data (cat|tee|git|gh|-)( |$)/ || (l ~ /^#/ && l !~ /^#(data|assign) /)) next
-            text = l ~ /^(git|gh)( |$)/
-            if (text) { l = without_text(l); gsub(/ (--grep=|-[sg])[^ ]+/, "", l) }
-            gsub(/["\047]/, "", l); gsub(/,/, " ", l)
+            if (l ~ /^#/) next
+            gsub(/["\047]/, "", l); gsub(/,/, " ", l); gsub(/\\/, "/", l)
+            text = l ~ /^ *((git|gh|echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/
+            if (l ~ ("> *" private) || l ~ ("^ *(cmd /c )?" writers "(.* )?" private) ||
+                l ~ ("^ *(cmd /c )?" copiers ".* " private "( +-[a-z]+)* *([0-9*]*>.*)?$") ||
+                (!text && l ~ ("(-o|--output|-outfile|-destination|of=) *" private)) ||
+                l ~ ("^ *(sed|perl) .*-[a-z]*i.* " private) || l ~ ("(^|[ (])" private " +(mode=)?[wa]b?( |\\)|$)")) print "private"
+            if (text) next
 
-            p = l
-            if (gsub(/quantick_config[ )]*[= ] *[^ ]*/, "", p) && l ~ private) config = 1
-            if (config && p ~ /\$[ {]*(env:)?quantick_config/) print "private"
-            gsub(/(--exclude[= ]|!)[^ ]*/, "", p)
-            if (p ~ /^ *(\$[a-z_]+ *= *)?(echo|printf|write-output|write-host|ls|dir|stat|test|\[\[?|test-path|get-childitem|gci|get-item)( |$)/) p = index(p, ">") ? substr(p, index(p, ">")) : ""
-            if (p ~ private) print "private"
-
-            if (text || l ~ /^ *(#|(echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/) next
             # grep and awk pick a process only out of a process list.
             filter = l ~ /^ *(grep|findstr|select-string|sls|awk)(\.exe)? /
-            lists = filter ? listed : carry || l ~ /(^|[ \/\\])(get-process|gps|ps|pgrep|pidof|tasklist)(\.exe)?( |$)|getprocess|win32_process|-(like|match|eq|name) |name=|\.(startswith|contains) *\(/
+            lists = filter ? listed : carry || l ~ /(^|[ \/])(get-process|gps|ps|pgrep|pidof|tasklist)(\.exe)?( |$)|getprocess|win32_process|-(like|match|eq|name) |name=|\.(startswith|contains) *\(/
             if (lists) listed = 1
             # PowerShell breaks after `(`: the argument is on the next line.
             carry = lists && l ~ /\( *$/
-            kills = !filter && (l ~ /(^|[ \/\\])(stop-process|spps|kill|taskkill|pkill|killall|tskill)(\.exe)?( |$)/ || l ~ /\.(kill|closemainwindow|terminate) *\(/ || l ~ /(wmic|cimmethod|ciminstance).*(terminate|delete)|remove-ciminstance/)
+            kills = !filter && (l ~ /(^|[ \/])(stop-process|spps|kill|taskkill|pkill|killall|tskill)(\.exe)?( |$)/ || l ~ /\.(kill|closemainwindow|terminate) *\(/ || l ~ /(wmic|cimmethod|ciminstance).*(terminate|delete)|remove-ciminstance/)
             # A path naming the project folder is the app only where processes
             # are picked by path; elsewhere it may hold a pid file.
-            if (!lists && l !~ /pkill/) gsub(/quantick[^ \/\\]*[\/\\]/, "", l)
+            if (!lists && l !~ /pkill/) gsub(/quantick[^ \/]*\//, "", l)
             app = l ~ /quantick/ || (kills && l ~ /(^| )(q|qu|qua|quan|quant|quanti|quantic)[*]?( |$)/)
             by_id = l ~ /(^| )[0-9][0-9]+( |$)/ && l !~ /\$/
             if (kills && (app || (picked && !by_id) || l ~ /(-name|\/im) +\$/)) print "kill"
-            if (kills && !by_id && l ~ /(\$|\(|(^|[ \/\\])kill( -[^ ]+)*) *$/) open = 1
+            if (kills && !by_id && l ~ /(\$|\(|(^|[ \/])kill( -[^ ]+)*) *$/) open = 1
             if (lists && app) { picked = 1; if (open) print "kill" }
         }'
 }
 
-# Deny a push that rewrites or writes `main`, a commit past its hooks, a
-# command that throws away the main checkout's changes, stopping the owner's
-# app by name, and opening his private files. `$1` is what `shell_statements`
-# or `powershell_text` read in the command.
-deny_destructive() {
-    judged=$1
-    # What PowerShell runs in brackets is a statement of its own here.
-    [ "$(json_string_field tool_name)" != PowerShell ] || judged=$(printf '%s\n' "$1" | sed 's/[(){}]/&\n/g')
-    case "$(printf '%s\n' "$judged" | owner_harm)" in
-        *private*) deny '"This names a private file of the owner, which no command opens. Search for the name with the Grep tool; ask him for anything the file holds."' ;;
+# Deny stopping the owner's app by name and changing his private files. `$1`
+# is what `shell_statements` or `powershell_text` read in the command.
+deny_owner_harm() {
+    case "$(printf '%s\n' "$1" | owner_harm)" in
+        *private*) deny '"This changes a private file of the owner. Read it if you must; ask him to change it himself."' ;;
         *kill*) deny '"This could stop the app the owner is trading in. Stop only a process you started, alone, by its number: `Stop-Process -Id <pid>` or `kill <pid>`."' ;;
     esac
-    [ "$(json_string_field tool_name)" != PowerShell ] || return 0
+}
 
+# Deny a push that rewrites or writes `main`, a commit past its hooks and a
+# command that throws away the main checkout's changes, in statements `$1`.
+deny_git_harm() {
     here=$(normalize_path "$(json_string_field cwd)")
     outer=
     while IFS= read -r line; do
         case "$line" in
             '#cd '* | '#push '* | '#discard '*)
-                to=$(normalize_path "${line#* }")
+                to=${line#* }
+                case "$to" in *\\*) to=$(normalize_path "$to") ;; esac
                 case "$to" in
                     /* | ?:/*) ;;
                     '~'*) to="$HOME${to#?}" ;;
@@ -1033,7 +990,7 @@ unknown_gated() {
     # `#unknown`: the splitter met a `gh` whose subcommand comes from stdin.
     printf '%s\n' "$1" | grep -qx '#unknown' && return 0
     printf '%s\n' "$1" |
-        grep -vE '^(git( |$)|#data (git|gh (pr|issue|release|gist)) |#(writes-marker$|assign |in )|gh pr (merge|ready|create)( |$)|gh api( |$))' |
+        grep -vE '^(git( |$)|#data (git|gh (pr|issue|release|gist)) |#(writes-marker$|in )|gh pr (merge|ready|create)( |$)|gh api( |$))' |
         tr -d "'\"\\\\\$\`{}," | tr 'A-Z\t' 'a-z ' |
         sed 's/[0-9]*>>* *\/dev\/null//g; s/[0-9]*>&[0-9]//g' |
         grep -qE 'gh +pr +(merge|ready|create|new)|gh +api.*(/merge|graphql|draft)|code-review-ok.*(>|(^| )(tee|cp|mv|install|ln|touch|dd|truncate|rsync|curl|wget|sort|tar|unzip|cpio|python3?|py|perl|ruby|node|pwsh|powershell|cmd|exec)( |$)|sed .*-i)|((>|(^| )(tee|cp|mv|install|ln|touch|dd|truncate|rsync|curl|wget|sort|tar|unzip|cpio|python3?|py|perl|ruby|node|pwsh|powershell|cmd|exec) ).*code-review-ok)'
@@ -1065,27 +1022,16 @@ api_ships_pr() {
 # The statement with its quoted spans blanked out, so a flag can be read from
 # what the command *does* rather than from what a title or a body says.
 #
-# This exists because the first version of the draft exemption globbed the
-# whole statement, and `gh pr create --title "Make --draft PRs ungated"` then
-# opened a real, un-reviewed PR. The file already carries that lesson one
-# function up: `runs_command` splits into statements precisely so a commit
-# message naming a gated command cannot trip the gate. Reading a *flag* needs
-# the same care, and more of it — there the mistake blocks something that
-# should pass, here it passes something that should be blocked.
-#
-# A title with a space in it has to be quoted, so blanking quoted spans covers
-# the reachable spellings. It is deliberately not a shell parser: what it
-# cannot understand it leaves in place, and anything left in place is read as
-# an argument, which errs towards gating.
+# Not a shell parser: what it cannot understand it leaves in place, and
+# anything left in place is read as an argument, which errs towards gating.
 unquoted_arguments() {
     printf '%s' "$1" | sed 's/"[^"]*"/ /g; s/'"'"'[^'"'"']*'"'"'/ /g'
 }
 
 # True when the statement asks for a draft PR, as a whole argument word.
 #
-# Every uncertainty here resolves to *not a draft*, because the two mistakes
-# are not the same size: reading a draft as a real PR costs a permission
-# prompt, while reading a real PR as a draft opens it with no review at all.
+# Every uncertainty resolves to *not a draft*: reading a draft as a real PR
+# costs a prompt, reading a real PR as a draft opens it unreviewed.
 draft_flag() {
     # An odd count of either quote character means a span this cannot pair
     # off, so `unquoted_arguments` cannot be trusted to have blanked the right
@@ -1097,13 +1043,8 @@ draft_flag() {
 
     draft_words=$(unquoted_arguments "$1")
 
-    # `--draft=<value>` is a draft only when gh would read the value as true.
-    # gh parses it with Go's ParseBool, whose true spellings are exactly these
-    # six — so `--draft=f`, `--draft=F` and `--draft=False` are all *false*,
-    # and a gate that reads them as a draft opens a real, un-reviewed PR. Only
-    # `false` and `0` were excluded before, which left the other four spellings
-    # of the same instruction wide open. `-d=<value>` is the same flag, and gh
-    # keeps the last value given, so `--draft -d=false` is not a draft.
+    # gh reads the value with Go's ParseBool, whose true spellings are these six,
+    # and keeps the last one given, so `--draft -d=false` is not a draft.
     printf '%s\n' "$draft_words" | tr -s ' \t' '\n\n' | awk '
         /^(--draft|-d)$/ { draft = 1; next }
         /^(--draft|-d)=/ { v = $0; sub(/^[^=]*=/, "", v); draft = (v ~ /^(1|t|T|true|TRUE|True)$/) }
@@ -1112,12 +1053,8 @@ draft_flag() {
 
 # The PR number the statement names, or nothing.
 #
-# A *whole word* of digits, never a digit run pulled out of one: splitting on
-# every non-digit read `--body-file notes2.md 42` as PR 2. And exactly one such
-# word, or none — two bare numbers mean the operand cannot be told from a
-# flag's value, and a gate that counts the wrong PR's threads is worse than one
-# that counts none, because it reports a clean number for a branch nobody
-# reviewed. The caller turns "none" into a question rather than a pass.
+# Exactly one whole word of digits, or none: with two, the operand cannot be
+# told from a flag's value, and the gate would check the wrong PR.
 pr_number() {
     number_words=$(unquoted_arguments "$1" | tr -s ' \t' '\n\n' | grep -E '^[0-9]+$')
     [ "$(printf '%s\n' "$number_words" | grep -c '[0-9]')" -eq 1 ] || return 0
@@ -1158,22 +1095,39 @@ pinned_auto_merge() {
 # from 1 to 50 s, always inside the harness timeout.
 GATE_DEADLINE_SECONDS=7
 
+# What the raw command `$1` may hold, by a pattern match that starts no process:
+# a spawn costs tens of milliseconds on Windows and every shell call comes here.
+# `has_gh`: `gh` (or `gh.exe`, or `gh` and a JSON `\t`) before `pr` or `api`, or
+# the review marker. `has_git`: a git command `deny_git_harm` judges.
+# `has_harm`: a way to stop a process, or a change to a private file.
+classify() {
+    has_gh= has_git= has_harm=
+    case "$1" in
+        *[gG][hH][[:space:].\\]*[pP][rR]* | *[gG][hH][[:space:].\\]*[aA][pP][iI]* | \
+            *[cC][oO][dD][eE]-[rR][eE][vV][iI][eE][wW]-[oO][kK]*) has_gh=1 ;;
+    esac
+    case "$1" in
+        *[gG][iI][tT]*push* | *[gG][iI][tT]*commit*--no-v* | *[gG][iI][tT]*commit*[[:space:]]-n* | \
+            *[gG][iI][tT]*commit*[[:space:]]-[a-zA-Z]n* | *[gG][iI][tT]*commit*[[:space:]]-[a-zA-Z][a-zA-Z]n* | \
+            *[gG][iI][tT]*commit*[[:space:]]-[a-zA-Z][a-zA-Z][a-zA-Z]n* | \
+            *[gG][iI][tT]*reset*--ha* | *[gG][iI][tT]*clean*-*f* | \
+            *[gG][iI][tT]*checkout*[[:space:]\"\'][.:*]* | *[gG][iI][tT]*restore*[[:space:]\"\'][.:*]*) has_git=1 ;;
+    esac
+    case "$1" in
+        *[kK][iI][lL][lL]* | *[sS][tT][oO][pP]-[pP]* | *[sS][pP][pP][sS]* | *[tT][eE][rR][mM][iI][nN][aA][tT][eE]* | \
+            *[cC][lL][oO][sS][eE][mM][aA][iI][nN]* | *[wW][mM][iI][cC]* | *[cC][iI][mM][iI][nN][sS][tT][aA][nN][cC][eE]*) has_harm=1 ;;
+        *[cC][eE][dD][rR][oO][.*?[]* | *[qQ][uU][aA][nN][tT][iI][cC][kK]-[rR][eE][aA][lL]*)
+            # A read or a launch ends here: nothing in it changes a file.
+            printf '%s' "$1" | grep -qiE "(>|of=|-o|(^|[^a-z])($FILE_WRITERS|$FILE_COPIERS)|-destination|sed|perl).*(cedro|quantick-real)|(cedro|quantick-real).*[wa]b?[^a-z]" && has_harm=1 ;;
+    esac
+}
+
 pr_gate() {
     gate_raw=$(json_string_field command)
-    # Every shell call passes here, and each spawn costs tens of milliseconds on
-    # Windows. Only a command naming `gh` (or `gh.exe`, or `gh` and a JSON
-    # `\t`) before `pr` or `api`, the review marker, or a word of a destructive
-    # command reaches the deep check.
-    case "$gate_raw" in
-        *[gG][hH][[:space:].\\]*[pP][rR]* | *[gG][hH][[:space:].\\]*[aA][pP][iI]* | \
-            *[cC][oO][dD][eE]-[rR][eE][vV][iI][eE][wW]-[oO][kK]* | \
-            *[gG][iI][tT]*push* | *[gG][iI][tT]*commit*-*n* | *[gG][iI][tT]*reset*--ha* | *[gG][iI][tT]*clean*-*f* | \
-            *[gG][iI][tT]*checkout*[.*/]* | *[gG][iI][tT]*restore*[.*/]* | \
-            *[kK][iI][lL][lL]* | *[sS][tT][oO][pP]-[pP]* | *[sS][pP][pP][sS]* | *[tT][eE][rR][mM][iI][nN][aA][tT][eE]* | \
-            *[cC][lL][oO][sS][eE][mM][aA][iI][nN]* | *[wW][mM][iI][cC]* | \
-            *[cC][eE][dD][rR][oO][.*?[]* | *[qQ][uU][aA][nN][tT][iI][cC][kK]-[rR][eE][aA][lL]*) ;;
-        *) exit 0 ;;
-    esac
+    classify "$gate_raw"
+    [ -n "$has_gh$has_git$has_harm" ] || exit 0
+    # Only what may ask GitHub needs the deadline, and the child it costs.
+    [ -n "$has_gh" ] || pr_gate_deep
     gate_deadline=$GATE_DEADLINE_SECONDS
     case "${QUANTICK_GATE_DEADLINE:-}" in [1-9] | [1-4][0-9] | 50) gate_deadline=$QUANTICK_GATE_DEADLINE ;; esac
     command -v timeout >/dev/null 2>&1 || pr_gate_deep
@@ -1191,16 +1145,25 @@ pr_gate() {
 }
 
 pr_gate_deep() {
-    command=$(json_command "$(json_string_field command)")
-    if [ "$(json_string_field tool_name)" = PowerShell ]; then
-        gate_lines=$(powershell_text "$command")
-        deny_destructive "$gate_lines"
-        powershell_gated "$gate_lines" &&
-            deny '"Guarded git and gh commands run through the Bash tool, where this gate can read them: `cd <worktree> && <command>`."'
-        exit 0
+    if [ -z "${gate_raw:-}" ]; then
+        gate_raw=$(json_string_field command)
+        classify "$gate_raw"
     fi
+    command=$(json_command "$gate_raw")
+    case "$input" in
+        *'"tool_name":"PowerShell"'* | *'"tool_name": "PowerShell"'*)
+            gate_lines=$(powershell_text "$command")
+            # What runs in brackets is a statement of its own to the first rule.
+            [ -z "$has_harm" ] || deny_owner_harm "$(printf '%s\n' "$gate_lines" | sed 's/[(){}]/&\n/g')"
+            [ -n "$has_gh$has_git" ] && powershell_gated "$gate_lines" &&
+                deny '"Guarded git and gh commands run through the Bash tool, where this gate can read them: `cd <worktree> && <command>`."'
+            exit 0
+            ;;
+    esac
     gate_lines=$(shell_statements "$command")
-    deny_destructive "$gate_lines"
+    [ -z "$has_harm" ] || deny_owner_harm "$gate_lines"
+    [ -z "$has_git" ] || deny_git_harm "$gate_lines"
+    [ -n "$has_gh" ] || exit 0
 
     # The review's record is written by the review-verdict hook, or under
     # Codex by the user; an agent writing it would be grading its own work.

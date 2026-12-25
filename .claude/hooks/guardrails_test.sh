@@ -344,7 +344,7 @@ mainco=$root/mainco
 judge Bash "$wt" deny "No force-push" \
     "git push --force" "git push -uf origin feat/x" "cd $wt && git push --force-with-lease origin feat/x" \
     "git -C $wt push origin +feat/x" "echo a; bash -c 'git push -f'" \
-    "echo \"\$(cd $wt<NL>git push --force)\"" "OUT=\"\$(cd \"$wt\" && git push --force 2>&1)\"; echo \"\$OUT\""
+    "echo \"\$(cat <<'E'<NL>x (y)<NL>E<NL>git push --force)\"" "echo \"\$(cd $wt<NL>git push --force)\"" "OUT=\"\$(cd \"$wt\" && git push --force 2>&1)\"; echo \"\$OUT\""
 judge Bash "$wt" deny "Nobody pushes to" \
     "git push origin main" "git push origin HEAD:main" "git push origin feat/x:refs/heads/main" "git push origin heads/main" "git push --all" \
     "git push origin :" "git -C $mainco push" "cd $mainco && git push -u origin HEAD"
@@ -368,13 +368,11 @@ judge Bash "$wt" silent "" \
     "kill 4242" "kill \$!" "taskkill //PID 4242 //F" "kill 4242; pgrep quantick" "cd /c/src/quantick && kill 4242" \
     "grep -rn 'Stop-Process -Name quantick' docs" "sleep 9 & P=\$!; grep quantick log.txt; kill \$P" "cargo test -p quantick-trading kill"
 judge Bash "$mainco" deny "private file" \
-    "cat cedro.txt" "cp $mainco/quantick-real.toml /tmp/x" "echo a >> cedro.txt" "< cedro.txt sort" "f=cedro.txt; cat \$f" "cat cedro*" \
-    "python -c \"open('cedro.txt')\"" "git add cedro.txt" "gh pr comment 1 --body \"\$(cat cedro.txt)\"" \
-    "echo \"\$(head -1 cedro.txt)\"" "gh pr comment 1 -F \"cedro.txt\" -t \"a b\"" "export QUANTICK_CONFIG=quantick-real.toml; cat \$QUANTICK_CONFIG"
+    "echo a >> cedro.txt" "rm -f cedro.txt" "mv C:/src/quantick/quantick-real.toml /tmp/x" "cp ../bak/cedro.txt ./cedro.txt" "sed -i s/a/b/ cedro.txt" \
+    "rm cedro*" "git show HEAD:a > cedro.txt" "echo \"\$(rm cedro.txt)\"" "python -c \"open('cedro.txt', 'w')\""
 judge Bash "$mainco" silent "" \
-    "ls -la cedro.txt" "QUANTICK_CONFIG=$mainco/quantick-real.toml target/release/quantick-app" \
-    "grep -rn --exclude=cedro.txt feed ." "git commit -m 'keep cedro.txt private'" \
-    "git commit -m \"say \\\"cedro.txt\\\" stays\"" "git log --grep=cedro.txt"
+    "cat cedro.txt" "cp quantick-real.toml ../bak/quantick-real.toml" "python -c \"open('cedro.txt').read()\" > /tmp/out" "grep -n user cedro.txt 2>/dev/null | head -1" \
+    "QUANTICK_CONFIG=$mainco/quantick-real.toml target/release/quantick-app > app.log 2>&1" "git commit -m 'rm cedro.txt is refused'"
 
 judge PowerShell "$wt" deny "through the Bash tool" \
     "Set-Location $wt; gh pr merge 42 --auto --squash --match-head-commit $head_sha" "GH.exe pr ready 42" \
@@ -390,13 +388,17 @@ judge PowerShell "$wt" deny "trading in" \
     "\$p = Get-Process | Where-Object { \$_.Name -like 'quantick*' }; \$p | Stop-Process" "Stop-Process -Id (Get-Process quantick-app).Id" \
     "taskkill /IM quantick-app.exe /F" "\$n = 'quantick-app'; Stop-Process -Name \$n" \
     "Get-Process | Where-Object { \$_.Path -like 'C:\\src\\quantick\\*' } | Stop-Process" \
+    "Get-CimInstance Win32_Process -Filter \"Name='quantick-app.exe'\" | Remove-CimInstance" "if (\$x) {# don't<NL>Stop-Process -Name quantick-app }" \
     "[System.Diagnostics.Process]::GetProcessesByName('quantick-app') | ForEach-Object { \$_.Kill() }"
 judge PowerShell "$wt" silent "" \
     "Stop-Process -Id 4242 -Force; Get-Process quantick*" "Stop-Process -Id (Get-Content C:\\src\\quantick-worktrees\\a\\pid.txt)" \
     "\$p = Start-Process C:\\src\\quantick\\target\\debug\\quantick-app.exe -PassThru; Stop-Process -Id \$p.Id"
-judge PowerShell "$mainco" deny "private file" "Get-Content .\\cedro.txt" "Write-Output (Get-Content cedro.txt)" "Write-Host \"a: \$(Get-Content cedro.txt)\"" "Copy-Item quantick-real.toml C:\\x"
+judge PowerShell "$mainco" deny "private file" \
+    "Set-Content .\\cedro.txt x" "Remove-Item quantick-real.toml" "Copy-Item C:\\x quantick-real.toml -Force" "'a' > cedro.txt" "Write-Host \"\$(Clear-Content cedro.txt)\""
 judge PowerShell "$mainco" silent "" \
-    "if (-not (Test-Path .\\cedro.txt)) { Write-Host 'missing' }" "\$ok = Test-Path cedro.txt" "\$env:QUANTICK_CONFIG = 'C:\\src\\quantick\\quantick-real.toml'; Start-Process target\\release\\quantick-app.exe"
+    "Get-Content .\\cedro.txt" "Copy-Item quantick-real.toml C:\\x" "if (-not (Test-Path .\\cedro.txt)) { Write-Host 'missing' }" \
+    "Stop-Process -Id 4242; \$env:QUANTICK_CONFIG = Join-Path \$root 'quantick-real.toml'; Start-Process target\\release\\quantick-app.exe" \
+    "git commit -m 'docs: describe cedro.txt'"
 GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 
 # --- pr-gate ----------------------------------------------------------------

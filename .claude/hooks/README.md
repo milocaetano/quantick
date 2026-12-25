@@ -2,7 +2,7 @@
 
 These hooks make the harness enforce three rules: work happens in a worktree,
 a code-review covers the exact change before a PR leaves draft, and no command
-destroys shared work, stops the owner's app or opens his private files.
+destroys shared work, stops the owner's app or changes his private files.
 
 Wired for Claude Code in `.claude/settings.json` and for Codex in
 `.codex/hooks.json`; both call `guardrails.sh` (POSIX sh, no `jq`). Codex's
@@ -52,13 +52,13 @@ is reported to the coordinator, never routed around.
 | `git commit --no-verify` or `-n` | the same words in the message |
 | `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .` in the main checkout | the same in a linked worktree or another repository |
 | Stopping a process picked by the name or folder `quantick*` | stopping one by its number |
-| A command naming `cedro.txt` or `quantick-real.toml` | `ls` or `Test-Path` on them, `QUANTICK_CONFIG=<path>`, a git or gh message in Bash, a search exclusion |
+| Writing, moving or deleting `cedro.txt` or `quantick-real.toml` | reading them, and launching with `QUANTICK_CONFIG=<path>` |
 
 The directory is the payload's `cwd`, followed through `cd`, `pushd`, `( )` and
 `git -C`; one held in a variable, or not there yet, counts as no move. Not
-seen: a search over a whole folder that never names a private file, a name
-built at run time, and other ways to drop changes (`git checkout -f`,
-`git stash`).
+covered: a name built at run time, other ways to drop changes (`git checkout
+-f`, `git switch -f`, `git stash`), `core.hooksPath`, and shell commands run
+through the Monitor tool.
 
 ## Full CI at the exact head
 
@@ -133,14 +133,14 @@ query. One exception: the harness lets a command through when a hook outlives
 its timeout, so `pr-gate` runs its deep check under its own 7 s deadline
 (`QUANTICK_GATE_DEADLINE` sets 1 to 50 s; the test suite uses 50) and denies with "Retry it" when the
 check is not done; the settings timeout is 60 s, so the gate decides. Only a
-command naming `gh` before `pr` or `api`, `code-review-ok`, or a word of a
-destructive command reaches the deep check.
+command naming `gh` before `pr` or `api`, or `code-review-ok`, runs under that
+deadline. The other rules ask GitHub nothing, so they run without it.
 
 ## Overrides
 
 - `QUANTICK_ALLOW_MAIN_WRITES=1` in the environment before launching disables
   `worktree-guard`, for the rare deliberate edit on the main checkout; the
-  private files stay closed.
+  private files stay protected.
 - `.claude/GOAL.md` is always allowed because it is untracked working state.
   It is never archived. Skills, settings, and hooks are tracked artifacts and
   receive the normal worktree protection.
