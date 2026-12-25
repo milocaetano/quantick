@@ -748,6 +748,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             return;
         }
         self.revive_worker();
+        if !self.config.any_layer_enabled() {
+            // Only a script reads it: recorded, never drawn.
+            self.worker.send(BookCommand::Trade(trade.clone()));
+            return;
+        }
         self.pane_tape
             .pending_mut()
             .observe_opening_burst(trade.timestamp_ms);

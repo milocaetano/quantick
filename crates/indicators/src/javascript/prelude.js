@@ -150,16 +150,23 @@ function __defineFlow(kinds) {
 
 // `book.sizeAt(when, price, width, side)`: the resting size in the buckets
 // whose lower edge lies in [price, price + width), or null when the book at
-// `when` is not known or the range leaves the buckets it kept.
+// `when` is not known, the range leaves the buckets it kept, or it splits a
+// bucket, whose size cannot be divided.
 const __BOOK = {
   sizeAt(when, price, width, side) {
     if (when !== "open" && when !== "close") __fail('book.sizeAt: when must be "open" or "close"');
     if (side !== "bid" && side !== "ask") __fail('book.sizeAt: side must be "bid" or "ask"');
-    if (typeof price !== "number" || typeof width !== "number" || !(width > 0)) {
+    if (!Number.isFinite(price) || !Number.isFinite(width) || !(width > 0)) {
       __fail("book.sizeAt: price must be a number and width a number above 0");
     }
     const at = this[when];
-    if (at === null || price < at.from || price + width > at.to) return null;
+    if (at === null || !Number.isFinite(at.from) || !Number.isFinite(at.to)) return null;
+    if (price < at.from || price + width > at.to) return null;
+    const onEdge = (x) => {
+      const steps = (x - at.from) / at.bucket;
+      return Math.abs(steps - Math.round(steps)) < 1e-6;
+    };
+    if (!(at.bucket > 0) || !onEdge(price) || !onEdge(price + width)) return null;
     let size = 0;
     for (const level of side === "bid" ? at.bids : at.asks) {
       if (level.price >= price && level.price < price + width) size += level.size;

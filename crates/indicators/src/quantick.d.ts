@@ -161,14 +161,16 @@ type BookState = "observed" | "held" | "gap" | "evicted" | "unrecorded" | "none"
 
 /**
  * The book in the bar's price range at one instant, as price buckets (each
- * `price` is a bucket's lower edge): bids best first, asks best first. Every
- * bucket whose lower edge lies in `[from, to)` is listed or holds nothing.
+ * `price` is a bucket's lower edge, `bucket` wide): bids best first, asks
+ * best first. Every bucket whose lower edge lies in `[from, to)` is listed or
+ * holds nothing.
  */
 type BookLevels = {
   readonly bids: readonly { readonly price: number; readonly size: number }[];
   readonly asks: readonly { readonly price: number; readonly size: number }[];
   readonly from: number;
   readonly to: number;
+  readonly bucket: number;
 };
 
 /**
@@ -183,14 +185,15 @@ type BookLevels = {
  * is `"with_trades"` or `"depth_only"` only where prints were recorded near
  * the drop, else `"unknown"`. `gaps` lists the holes touching the bar.
  * `sizeAt` sums the buckets in `[price, price + width)` and answers `null`
- * when the book is not known or the range leaves `[from, to)`.
+ * when the book is not known, the range leaves `[from, to)`, or either end
+ * splits a bucket.
  */
 declare const book: {
   readonly state: BookState;
   readonly final: boolean;
   readonly observedAt: number | null;
   readonly heldMs: number | null;
-  /** How far a size may be from the live book, as a fraction of the larger; `null` with no book. */
+  /** How far a size may be from the live book, as a fraction of the larger; `null` unless observed or held. */
   readonly precision: number | null;
   readonly open: BookLevels | null;
   readonly close: BookLevels | null;

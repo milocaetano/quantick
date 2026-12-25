@@ -14,7 +14,7 @@ impl<S: TabShell> Tab<S> {
     /// tab reads the book, its tape records prints with every layer off.
     pub(super) fn join_bar_books(&mut self, book_capture: bool) {
         let mut reads = false;
-        let mut asks = Vec::new();
+        let (mut asks, mut settle) = (Vec::new(), false);
         for pane in self.panes_mut() {
             let wants = pane.indicators.reads("book");
             reads |= wants;
@@ -29,11 +29,17 @@ impl<S: TabShell> Tab<S> {
                 pane.replay_indicators();
             }
             asks.extend(pane.indicator_worker.take_book_asks());
+            settle |= pane.indicator_worker.take_book_settle();
         }
         let tape = self.tape_mut();
         tape.set_script_demand(reads && book_capture);
         for ask in asks {
             tape.ask_bar_book(ask);
+        }
+        // After the asks: a trader's edit queued behind them never waits on
+        // the market.
+        if settle {
+            tape.settle_bar_books();
         }
     }
 }

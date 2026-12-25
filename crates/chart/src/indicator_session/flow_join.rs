@@ -56,6 +56,10 @@ pub struct FlowJoin {
     mode: BookJoin,
     held: VecDeque<Held>,
     asks: Vec<BarBookAsk>,
+    /// A command that is no bar or preview queued behind a held bar: the
+    /// trader's edit waits on a market that may stay quiet, so the held bars
+    /// are answered now, not final.
+    settle: bool,
     none: Arc<ScriptBook>,
 }
 
@@ -65,6 +69,7 @@ impl Default for FlowJoin {
             mode: BookJoin::Off,
             held: VecDeque::new(),
             asks: Vec::new(),
+            settle: false,
             none: Arc::new(ScriptBook::state_only(BookState::None, true)),
         }
     }
@@ -85,6 +90,12 @@ impl FlowJoin {
     /// The asks made since the last call, for the book worker.
     pub fn take_asks(&mut self) -> Vec<BarBookAsk> {
         std::mem::take(&mut self.asks)
+    }
+
+    /// Whether a command waits on held bars that must be answered now
+    /// ([`Self::settle`]); asking clears it.
+    pub fn take_settle(&mut self) -> bool {
+        std::mem::take(&mut self.settle)
     }
 
     /// How many commands wait.
@@ -124,6 +135,10 @@ impl FlowJoin {
         if self.held.is_empty() {
             return Some(command);
         }
+        self.settle |= !matches!(
+            command,
+            IndicatorCommand::PartialUpdated { .. } | IndicatorCommand::BarClosed(_)
+        );
         let newer = match self.held.back_mut() {
             Some(Held {
                 command: older,
@@ -153,8 +168,6 @@ impl FlowJoin {
             },
         };
         let mut command = self.held.pop_front()?.command;
-        let mode = self.mode;
-        let none = &self.none;
         let bars = closed_bars(&mut command);
         match answered {
             Answered::Nothing => {}
@@ -172,10 +185,7 @@ impl FlowJoin {
                     bar.flow.book = Book::Given(Arc::new(worker_down(bar)));
                 }
             }
-            Answered::Unasked if mode == BookJoin::NoBook => {
-                bars.iter_mut()
-                    .for_each(|bar| bar.flow.book = Book::Given(Arc::clone(none)));
-            }
+            // Asked of a book the feed no longer has: not known, never `none`.
             Answered::Unasked => {}
         }
         Some(command)
@@ -261,7 +271,8 @@ pub(crate) fn script_book(answer: &BarBookAnswer, span: &BarSpan) -> ScriptBook 
         is_final: book.is_final,
         observed_at_ms: book.observed_at_ms,
         held_ms: book.held_ms,
-        precision: Some(to_f64(book.precision)),
+        precision: matches!(state, BookState::Observed | BookState::Held)
+            .then(|| to_f64(book.precision)),
         open: snapshot(&book.open).filter(|_| open_known),
         close: snapshot(&book.close).filter(|_| close_known),
         drops,
@@ -307,6 +318,7 @@ fn snapshot(
         asks: side(&levels.asks),
         from: to_f64(from),
         to: to_f64(to),
+        bucket: to_f64(bucket),
     }
 }
 
@@ -314,8 +326,15 @@ fn snapshot(
 fn gap(gap: &core::BarGap) -> BookGap {
     let reason = match (gap.stream, gap.reason.as_str()) {
         (GapStream::Prints, _) => GapReason::PrintsOff,
-        (GapStream::Book, reason) if reason.starts_with("snapshot") => GapReason::Snapshot,
-        (GapStream::Book, "sequence_gap" | "delta_rejected" | "orderbook_apply_error") => {
+        (GapStream::Book, "snapshot_replaced") => GapReason::Snapshot,
+        // A resync or a failure: the book lost updates.
+        (GapStream::Book, reason)
+            if reason.starts_with("snapshot")
+                || matches!(
+                    reason,
+                    "sequence_gap" | "delta_rejected" | "orderbook_apply_error"
+                ) =>
+        {
             GapReason::LostEvent
         }
         // Capture stopped, the feed disconnected or restarted.

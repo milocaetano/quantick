@@ -198,7 +198,7 @@ fn the_stores_reasons_read_as_the_scripts_reason_set() {
     let book = GapStream::Book;
     assert_eq!(gap(GapStream::Prints, "prints_off"), GapReason::PrintsOff);
     assert_eq!(gap(book, "snapshot_replaced"), GapReason::Snapshot);
-    assert_eq!(gap(book, "snapshot_too_old"), GapReason::Snapshot);
+    assert_eq!(gap(book, "snapshot_too_old"), GapReason::LostEvent);
     assert_eq!(gap(book, "sequence_gap"), GapReason::LostEvent);
     assert_eq!(gap(book, "delta_rejected"), GapReason::LostEvent);
     assert_eq!(gap(book, "orderbook_apply_error"), GapReason::LostEvent);
@@ -338,4 +338,48 @@ fn a_worker_that_is_gone_releases_the_bar_at_once() {
     drop(run);
     let command = join.release().expect("released at once");
     assert_eq!(state_of(&command), BookState::Gap);
+}
+
+#[test]
+fn an_edit_queued_behind_a_held_bar_asks_to_settle_it_and_a_preview_does_not() {
+    let mut join = FlowJoin::default();
+    join.set_mode(BookJoin::Ask);
+    assert!(join.admit(closed(1_000)).is_none());
+    assert!(join.admit(partial()).is_none());
+    assert!(!join.take_settle(), "the market releases a preview's wait");
+    assert!(
+        join.admit(IndicatorCommand::Remove(crate::indicator_session::SlotId(
+            1
+        )))
+        .is_none()
+    );
+    assert!(
+        join.take_settle(),
+        "the trader's edit never waits on the market"
+    );
+    assert!(!join.take_settle(), "asked once");
+}
+
+#[test]
+fn a_bar_held_on_a_silent_market_is_answered_when_an_edit_settles_it() {
+    let (worker, run) = book_worker();
+    std::thread::spawn(run);
+    let mut join = FlowJoin::default();
+    join.set_mode(BookJoin::Ask);
+    assert!(join.admit(closed(1_000)).is_none());
+    for ask in join.take_asks() {
+        worker.send(BookCommand::BarBook(ask));
+    }
+    worker.flush();
+    assert!(
+        join.release().is_none(),
+        "both streams are silent: still held"
+    );
+    worker.send(BookCommand::SettleBarBooks);
+    worker.flush();
+    let command = join.release().expect("settled");
+    let Book::Given(book) = book_of(&command) else {
+        panic!("facts expected");
+    };
+    assert!(!book.is_final);
 }

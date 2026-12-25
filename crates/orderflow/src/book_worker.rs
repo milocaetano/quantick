@@ -80,6 +80,9 @@ pub enum BookCommand {
     /// The book facts of bars, answered on the ask's own channel
     /// ([`BarBookAsk`]); never folded, never through the mailbox.
     BarBook(BarBookAsk),
+    /// Answer every held [`Self::BarBook`] now, as its facts stand: a
+    /// trader's edit waits behind them on a market that may stay quiet.
+    SettleBarBooks,
     /// Test barrier: acknowledged only after every earlier command in the
     /// queue has been applied and its effects published.
     Flush(Sender<()>),
@@ -464,6 +467,7 @@ fn run(
                     incoming_request = Some(request);
                 }
                 BookCommand::BarBook(ask) => parked.take(&engine, ask),
+                BookCommand::SettleBarBooks => parked.answer_settled(&engine, true),
                 BookCommand::Flush(ack) => flushes.push(ack),
             }
         }

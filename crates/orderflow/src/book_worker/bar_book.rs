@@ -9,6 +9,8 @@
 //!   or until either stream has reached its close plus [`SETTLE_CAP_MS`],
 //!   then answers with `is_final` as it stands. The wait is in event time: a
 //!   cycle that brings no data cannot change the answer, so none is checked.
+//!   A quiet market releases nothing, so an asker whose own work waits on a
+//!   held bar settles it at once ([`BookCommand::SettleBarBooks`](super::BookCommand::SettleBarBooks)).
 //! - A worker that is gone drops the sender, which its asker reads as an
 //!   answer that will never come.
 

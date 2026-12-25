@@ -21,6 +21,10 @@ use std::sync::mpsc::{Receiver, Sender, SyncSender, sync_channel};
 pub type ScriptTitle = fn(&str) -> String;
 
 /// Transport markers stay outside the domain command vocabulary.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a domain command is the common case and moves once; boxing it allocates per bar"
+)]
 pub enum WorkerCommand {
     Domain(IndicatorCommand),
     Flush(Sender<()>),
@@ -163,6 +167,11 @@ impl IndicatorWorker {
     /// The book asks made since the last call, for the tab's book worker.
     pub fn take_book_asks(&self) -> Vec<BarBookAsk> {
         self.join.borrow_mut().take_asks()
+    }
+
+    /// Whether a command waits on held bars that must be answered now.
+    pub fn take_book_settle(&self) -> bool {
+        self.join.borrow_mut().take_settle()
     }
 
     /// How the pane's closed bars join their book facts now.

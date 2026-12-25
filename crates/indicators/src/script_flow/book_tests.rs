@@ -13,6 +13,7 @@ fn observed(drops: usize) -> ScriptBook {
         asks: vec![],
         from: 99.0,
         to: 103.0,
+        bucket: 1.0,
     };
     let drop = BookDrop {
         time_ms: 1_500,
@@ -58,8 +59,8 @@ fn a_bar_reads_its_facts_with_unknown_values_null() {
         json!({
             "state": "observed", "final": true, "observedAt": 1500.0, "heldMs": null,
             "precision": 0.1,
-            "open": { "bids": [{ "price": 100.0, "size": 3.0 }], "asks": [], "from": 99.0, "to": 103.0 },
-            "close": { "bids": [{ "price": 100.0, "size": 3.0 }], "asks": [], "from": 99.0, "to": 103.0 },
+            "open": { "bids": [{ "price": 100.0, "size": 3.0 }], "asks": [], "from": 99.0, "to": 103.0, "bucket": 1.0 },
+            "close": { "bids": [{ "price": 100.0, "size": 3.0 }], "asks": [], "from": 99.0, "to": 103.0, "bucket": 1.0 },
             "drops": [{ "time": 1500.0, "price": 100.0, "side": "bid", "before": 3.0, "after": 1.0,
                 "evidence": "with_trades" }],
             "gaps": [{ "from": 1900.0, "to": null, "reason": "prints_off" }],

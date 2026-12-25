@@ -21,6 +21,7 @@ plot(book.final ? 1 : 0, "final");
 plot(or(book.sizeAt("open", 100, 1, "bid")), "bid 100 at open");
 plot(or(book.sizeAt("close", 100, 2, "bid")), "bids 100-101 at close");
 plot(or(book.sizeAt("close", 98, 1, "bid")), "below the kept range");
+plot(or(book.sizeAt("open", 100.5, 1, "bid")), "splits a bucket");
 plot(book.drops === null ? -1 : book.drops.filter((d) => d.evidence === "with_trades").length, "drops with trades");
 plot(book.gaps.length === 0 ? -1 : ["prints_off", "worker_down"].indexOf(book.gaps[0].reason), "gap");
 "#;
@@ -37,6 +38,7 @@ fn levels(bids: &[(f64, f64)]) -> BookSnapshot {
         asks: Vec::new(),
         from: 99.0,
         to: 103.0,
+        bucket: 1.0,
     }
 }
 
@@ -93,10 +95,10 @@ fn a_script_reads_the_bars_book_and_null_where_it_is_not_known() {
     assert_eq!(
         rows,
         [
-            "0,0.0,1.0,3.0,3.0,-1.0,1.0,0.0",
+            "0,0.0,1.0,3.0,3.0,-1.0,-1.0,1.0,0.0",
             // Values the state cannot give are null, never 0.
-            "1,2.0,0.0,-1.0,-1.0,-1.0,-1.0,1.0",
-            "2,5.0,1.0,-1.0,-1.0,-1.0,-1.0,-1.0",
+            "1,2.0,0.0,-1.0,-1.0,-1.0,-1.0,-1.0,1.0",
+            "2,5.0,1.0,-1.0,-1.0,-1.0,-1.0,-1.0,-1.0",
         ]
     );
 }
@@ -109,5 +111,8 @@ fn the_forming_bar_reads_pending() {
     host.set_partial(Some(&forming));
     assert!(host.error(id).is_none(), "{:?}", host.error(id));
     let frame = host.preview(id).expect("a forming bar is previewed");
-    assert_eq!(frame.values, vec![6.0, 0.0, -1.0, -1.0, -1.0, -1.0, -1.0]);
+    assert_eq!(
+        frame.values,
+        vec![6.0, 0.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+    );
 }

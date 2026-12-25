@@ -147,6 +147,8 @@ pub struct BookSnapshot {
     /// nothing; outside it the size is not known.
     pub from: f64,
     pub to: f64,
+    /// The width of one bucket: a size is known only over whole buckets.
+    pub bucket: f64,
 }
 
 /// One fall in displayed depth inside the bar.
@@ -235,7 +237,7 @@ impl ScriptBook {
                         .map(|level| json!({ "price": level.price, "size": level.size }))
                         .collect::<Vec<_>>()
                 };
-                json!({ "bids": levels(&at.bids), "asks": levels(&at.asks), "from": at.from, "to": at.to })
+                json!({ "bids": levels(&at.bids), "asks": levels(&at.asks), "from": at.from, "to": at.to, "bucket": at.bucket })
             })
         };
         let drops = self.drops.as_ref().map_or(Value::Null, |drops| {

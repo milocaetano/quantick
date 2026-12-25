@@ -25,4 +25,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.revive_worker();
         self.worker.send(BookCommand::BarBook(ask));
     }
+
+    /// Answer every bar the book worker holds now, as its facts stand.
+    pub fn settle_bar_books(&mut self) {
+        self.worker.send(BookCommand::SettleBarBooks);
+    }
 }
