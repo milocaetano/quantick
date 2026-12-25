@@ -16,7 +16,7 @@
 thread_local! {
     /// A tick ran since the last beat; the first beat finds the window new.
     static TICKED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
-    /// The lost wake-up is logged once a run.
+    /// The first stall is logged, once a run.
     static REPORTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -155,12 +155,16 @@ unsafe extern "system" fn beat(
     _timer: usize,
     _time: u32,
 ) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_PAINT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SetTimer, WM_PAINT};
+    // A blocked thread leaves the next beat almost due; a full period from
+    // here gives a healthy app the time to tick first.
+    // SAFETY: this timer's own HWND, ID and callback, on its thread.
+    unsafe { SetTimer(hwnd, BEAT_ID, BEAT_MS, Some(beat)) };
     if TICKED.replace(false) {
         return;
     }
     if !REPORTED.replace(true) {
-        tracing::warn!(target: "quantick::app", schema_version = 1_u8, event_code = "UI_WAKEUP_LOST", beat_ms = BEAT_MS, action = "force_tick", "no tick ran between two beats");
+        tracing::warn!(target: "quantick::app", schema_version = 1_u8, event_code = "UI_TICK_STALLED", beat_ms = BEAT_MS, action = "force_tick", "no tick ran between two beats");
     }
     // SAFETY: as in `wake_hidden_root`. A refused post is made again by the
     // next beat, which finds no tick either.
