@@ -471,21 +471,15 @@ impl PaperTrading {
             None => return,
         };
         let (account, own) = (self.paper.account(), ctx.scale == ctx.hand);
-        let Some(row) = desk.aim_row(bounds(band), account.tick(), &Axis(ctx.scale), own) else {
-            return;
-        };
+        let row = desk.aim_row(bounds(band), account.tick(), &Axis(ctx.scale), own);
         let color = side_color(ctx, preview.side);
         let (start, end, label) = cmd_preview_layout(band, ctx.axis_x, pos(preview.pointer));
         let route = account.route_kind();
         let text = aim_label(route, preview.side, preview.kind, preview.quantity);
         let price = ctx.prices.axis(preview.price);
         let label = scene_painter::flow_rect(label);
-        ctx.scene.aim(
-            [[start.x, row], [end.x, row]],
-            (label, &text),
-            color,
-            (row, &price),
-        );
+        ctx.scene
+            .aim([start.x, end.x], (label, &text), color, (row, &price));
         self.draw_aim_bracket(ctx, &preview);
         // The wheel is an invisible affordance, and with no strategy armed
         // it is the only path to a stop. One faint line under the aim's own

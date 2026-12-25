@@ -578,17 +578,18 @@ impl<'a> PaperScene<'a> {
         self.text(centre(rect), label, Align::Centre, font, ink);
     }
 
-    /// The aim: a dashed line from `start` to `end` a step above a resting
-    /// order's, the price on the gutter at the pointer's row, and the label
-    /// plate saying what the click sends — full fill, since while it paints
-    /// the click is live; a light chart lays the paper plate, edged dashed
-    /// because the order is not sent yet.
+    /// The aim: a dashed line across `from..to` a step above a resting
+    /// order's and the price on the gutter, both on `row` and left out without
+    /// one (this side does not reach the price), and the label plate saying what
+    /// the click sends — full fill, since while it paints the click is live; a
+    /// light chart lays the paper plate, edged dashed because the order is not
+    /// sent yet.
     pub fn aim(
         &mut self,
-        line: [[f32; 2]; 2],
+        [from, to]: [f32; 2],
         (label, text): (FlowRect, &str),
         color: PremultipliedRgba,
-        (pointer_y, price): (f32, &str),
+        (row, price): (Option<f32>, &str),
     ) {
         let (stroke, ink) = self
             .plate(color)
@@ -598,8 +599,11 @@ impl<'a> PaperScene<'a> {
             width,
             ink: stroke.into(),
         };
-        self.dashed_run(line, line_stroke, ORDER_DASH_PX, ORDER_GAP_PX);
-        self.level_chip(pointer_y, color, price, LevelState::Aimed);
+        if let Some(row) = row {
+            let line = [[from, row], [to, row]];
+            self.dashed_run(line, line_stroke, ORDER_DASH_PX, ORDER_GAP_PX);
+            self.level_chip(row, color, price, LevelState::Aimed);
+        }
         let ink = match self.paper(color, LevelState::Aimed) {
             Some((fill, edge, ink, dashed)) => {
                 self.plate_body(label, fill, Some((edge, dashed)));

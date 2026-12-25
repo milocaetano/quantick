@@ -290,15 +290,33 @@ fn the_aim_fills_its_label_in_dark_and_lays_the_dashed_paper_plate_in_light() {
     ] {
         let prims = scene(&theme, Some([190.0, 100.0]), |scene, theme| {
             let buy = theme.color(Token::Buy);
-            scene.aim(
-                [[190.0, 100.0], [400.0, 100.0]],
-                (label, "BUY 1"),
-                buy,
-                (100.0, "90"),
-            );
+            scene.aim([190.0, 400.0], (label, "BUY 1"), buy, (Some(100.0), "90"));
             scene.wheel_hint(label);
         });
         assert_golden(&prims, expected);
+    }
+}
+
+/// On a side that does not reach the aimed price the label still stands, whole,
+/// and nothing else does.
+#[test]
+fn an_aim_without_a_row_keeps_its_label_alone() {
+    let label = FlowRect {
+        left: 200.0,
+        top: 80.0,
+        right: 260.0,
+        bottom: 96.0,
+    };
+    for theme in [dark(), light()] {
+        let draw = |row| {
+            describe(&scene(&theme, None, |scene, theme| {
+                let color = theme.color(Token::Buy);
+                scene.aim([190.0, 400.0], (label, "BUY 1"), color, (row, "90"));
+            }))
+        };
+        let (whole, bare) = (draw(Some(100.0)), draw(None));
+        assert!(!bare.is_empty() && bare.len() < whole.len());
+        assert!(whole.ends_with(&bare), "the label alone: {bare:?}");
     }
 }
 

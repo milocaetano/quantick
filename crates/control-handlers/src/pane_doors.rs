@@ -150,11 +150,15 @@ where
 {
     fn frame_price_range(&mut self, low: f64, high: f64) {
         self.sync_price_axis_mode();
-        self.core_mut().price_view.set_manual_range(low, high);
+        let core = self.core_mut();
+        let side = core.axis_side();
+        core.price_view_mut(side).set_manual_range(low, high);
     }
     fn fit_prices(&mut self) {
         self.sync_price_axis_mode();
-        self.core_mut().price_view.reset();
+        let core = self.core_mut();
+        let side = core.axis_side();
+        core.price_view_mut(side).reset();
     }
     fn reset_time_strip(&mut self, tape: bool) -> bool {
         self.reset_time_axis(tape)
