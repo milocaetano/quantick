@@ -27,6 +27,19 @@ Each case is a commit you can open with `git show`. A gate that stops serving a 
 | Warnings and `unsafe` denied | A lint ignored once becomes the norm; unchecked memory access in a trading app. | | `Cargo.toml` `[workspace.lints]` |
 | Fuzz targets | A malformed exchange message crashes a decoder. PRs type-check them; every target runs daily. | | `fuzz/fuzz_targets/`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
 
+## Who decides what
+
+- **A session decides alone:** architecture inside the written rules, tests, refactors, bug fixes, and process or CI changes that keep every check required.
+- **Also alone:** a safety change that only refuses more or sends less, while Close, Flatten and Cancel still work; its PR says what is newly refused.
+- **The owner decides** anything that can send a new kind of real order, and his trading-lock limits.
+- **The owner decides** a change to a look he has approved, and deleting or migrating his data.
+- **The owner decides** spending money, and removing any product feature; he has ruled that none is removed.
+- **The owner decides** loosening an agent safety hook or a permission.
+- **In doubt,** or when a change fits both lists, it is the owner's.
+- **A question for him** is an issue or PR labelled `needs-owner`: its first line is the recommendation, its second the safe default. The session then goes on with other work.
+- **Silence is not a yes:** it never enables real-order behaviour, loosens a hook or settles anything else on his list.
+- **What waits and what is stuck** is one pinned issue, labelled `owner-list`, which `.github/workflows/owner-list.yml` rewrites; nobody keeps it by hand.
+
 ## Why skills plus hooks
 
 An instruction in markdown is advice, and a long session drifts from advice by attention decay: forty tool calls deep, the rule it read an hour ago is gone. So the rules that matter most are walls the harness enforces, and everything else is a *skill*: a loadable procedure with its own acceptance criteria, invoked by name.
