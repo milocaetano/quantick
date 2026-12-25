@@ -113,6 +113,14 @@ impl HeatBlocks {
                 left[at].0 = to_ms;
             }
         }
+        // What a tape is handed is copied as it is read, not all at once.
+        if from_newest
+            && ask.timeline.lane_start_ms().is_some()
+            && ask.history.config().native_tape()
+            && let Some(open_ms) = self.growing.newest_from_ms()
+        {
+            self.log_read(ask, open_ms.saturating_sub(1));
+        }
         let read = |at: &usize| left[*at].0 >= left[*at].1;
         let drawn: Vec<usize> = order.iter().copied().take_while(|at| read(at)).collect();
         // A bar just opened holds no book to show alone.

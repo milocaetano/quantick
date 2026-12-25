@@ -132,6 +132,11 @@ impl GrowingBars {
         held
     }
 
+    /// Where the newest bar adding up is read from.
+    pub(super) fn newest_from_ms(&self) -> Option<i64> {
+        (self.bars.last_key_value()).map(|(_, bar)| bar.from_ms)
+    }
+
     /// The reductions the newest bar adding up holds after `after_ms`, and
     /// the instant it holds them through; `None` when it holds none from
     /// there on the rows `ask` draws.

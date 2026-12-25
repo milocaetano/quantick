@@ -88,18 +88,9 @@ impl Handed {
 }
 
 impl HeatBlocks {
-    /// The reductions in `(after_ms, through_ms]`: see the module contract.
-    pub(in crate::projection) fn hand_reductions(
-        &mut self,
-        ask: &HeatAsk<'_>,
-        after_ms: i64,
-        through_ms: i64,
-    ) -> Handed {
-        let floor = floor_ms(ask.history).unwrap_or(i64::MIN);
-        let after_ms = after_ms.max(floor);
-        if through_ms <= after_ms {
-            return Handed::default();
-        }
+    /// Log what the newest bar adding up has read after the log's end, or
+    /// from `after_ms` on when the log holds another ask's.
+    pub(super) fn log_read(&mut self, ask: &HeatAsk<'_>, after_ms: i64) {
         let key = Some(LogKey {
             colour: ColourKey::of(ask.history, ask.epoch),
             grouping: ask.grouping,
@@ -114,11 +105,27 @@ impl HeatBlocks {
                 through_ms: after_ms,
                 held: Handed::default(),
             };
-            if let Some((read, through_ms)) = self.growing.reductions_after(ask, after_ms) {
-                log.held.extend(ask, read);
-                log.through_ms = through_ms;
-            }
         }
+        if let Some((read, through_ms)) = self.growing.reductions_after(ask, log.through_ms) {
+            log.held.extend(ask, read);
+            log.through_ms = through_ms;
+        }
+    }
+
+    /// The reductions in `(after_ms, through_ms]`: see the module contract.
+    pub(in crate::projection) fn hand_reductions(
+        &mut self,
+        ask: &HeatAsk<'_>,
+        after_ms: i64,
+        through_ms: i64,
+    ) -> Handed {
+        let floor = floor_ms(ask.history).unwrap_or(i64::MIN);
+        let after_ms = after_ms.max(floor);
+        if through_ms <= after_ms {
+            return Handed::default();
+        }
+        self.log_read(ask, after_ms);
+        let log = &mut self.reductions;
         if floor > log.low_ms {
             log.held.drop_through(floor);
             log.low_ms = floor;
