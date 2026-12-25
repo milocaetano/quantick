@@ -140,32 +140,12 @@ fn preset_error(error: PresetError) -> ControlError {
     }
 }
 
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "appearance.dialog.toggle",
-        title: "Open the chart settings on the Candles tab — candles, canvas, grid",
-        keys: &[(Source::MenuEntry, "Appearance…")],
-        mapping: Mapping::Capabilities(&["settings.appearance.open", "chart.settings.set"]),
-    },
-    UiBehaviour {
-        id: "appearance.candle_presets",
-        title: "Apply, save, delete or reset a candle preset",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["chart.settings.set"]),
-    },
-    UiBehaviour {
-        id: "chart.drawings.autosave.set",
-        title: "Save drawing changes independently of workspace configuration",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["chart.drawings.autosave.set"]),
-    },
-    UiBehaviour {
-        id: "layer.footprint.settings.open",
-        title: "Open the footprint's settings window",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["chart.settings.set"]),
-    },
-];
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "appearance.dialog.toggle",
+    title: "Open the chart settings on the Candles tab — candles, canvas, grid",
+    keys: &[(Source::MenuEntry, "Appearance…")],
+    mapping: Mapping::Capabilities(&["settings.appearance.open", "chart.settings.set"]),
+}];
 
 #[cfg(test)]
 mod tests;

@@ -254,19 +254,3 @@ fn result(
         changed,
     })
 }
-
-use quantick_operability::{Mapping, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "drawing.text.properties",
-        title: "Edit a note's words, font, size, color, background, border and wrapping",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["annotate.text.set"]),
-    },
-    UiBehaviour {
-        id: "drawing.text.repeat",
-        title: "Place another independent note in the selected style",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["annotate.text.repeat"]),
-    },
-];

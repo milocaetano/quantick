@@ -1033,18 +1033,6 @@ pub const READBACKS: &[Readback] = &[
 /// The UI behaviours these calls perform, joined into the matrix by the manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
-        id: "trade.aim.bracket",
-        title: "Send an entry with its stop and target attached",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.order.bracket"]),
-    },
-    UiBehaviour {
-        id: "trade.instrument.money.set",
-        title: "Declare what one point of an instrument is worth",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.instrument.set_money"]),
-    },
-    UiBehaviour {
         id: "trade.market.buy",
         title: "Buy at market, simulated",
         keys: &[
@@ -1063,12 +1051,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["trade.order.place"]),
     },
     UiBehaviour {
-        id: "trade.order.place_at_price",
-        title: "Rest an order at the price under the pointer",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.order.place"]),
-    },
-    UiBehaviour {
         id: "trade.position.flatten",
         title: "Close the position and cancel every working order",
         keys: &[(Source::Hotkey, "PAPER_FLATTEN_SHORTCUT")],
@@ -1082,24 +1064,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             (Source::ToolbarAction, "PaperReverse"),
         ],
         mapping: Mapping::Capabilities(&["trade.position.reverse"]),
-    },
-    UiBehaviour {
-        id: "trade.ticket.risk.set",
-        title: "Say what one trade may lose",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.risk.set"]),
-    },
-    UiBehaviour {
-        id: "trade.ticket.ruler.set",
-        title: "Walk the projected stop and target out from the aim",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.ruler.set"]),
-    },
-    UiBehaviour {
-        id: "trade.ticket.strategy.select",
-        title: "Choose the ticket's exit ladder",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.strategy.select"]),
     },
 ];
 

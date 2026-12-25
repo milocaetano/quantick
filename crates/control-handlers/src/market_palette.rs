@@ -557,12 +557,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         keys: &[],
         mapping: Mapping::Capabilities(&["catalog.add", "market.open"]),
     },
-    UiBehaviour {
-        id: "market.palette.remove",
-        title: "Remove a market the trader added",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["catalog.remove"]),
-    },
 ];
 
 #[cfg(test)]
