@@ -180,3 +180,33 @@ fn the_open_bar_ends_with_every_reduction() {
     assert!(matched > 20, "{matched} matched with a print");
     assert_eq!(read, whole);
 }
+
+/// A native tape that starts in the bar before a young one is handed that
+/// bar's reductions from its own read: no build reads the bar again.
+#[test]
+fn a_tape_that_starts_in_a_bar_just_read_reads_it_once() {
+    let mut visual = config(false, 15_000);
+    visual.live_lane.enabled = true;
+    visual.live_lane.native_tape = true;
+    let mut book = Book::new(120_000, 83, visual);
+    book.advance(602_000, 100);
+    book.session.engine.piece_runs = 300;
+    let mut costs = Vec::new();
+    loop {
+        let ask = newest(&book, 4, true);
+        let before = book.session.engine.settled_cache.blocks.stats();
+        let _ = book.session.engine.project(&ask, SettledAge::Due);
+        let after = book.session.engine.settled_cache.blocks.stats();
+        costs.push(after.since(before).runs_swept);
+        if !book.session.engine.book_read_pending() {
+            break;
+        }
+        book.advance(50, 50);
+    }
+    // The first draws the tape, before any bar is read.
+    assert!(costs[1..].iter().all(|cost| *cost < 1_200), "{costs:?}");
+    let ask = newest(&book, 4, true);
+    let (read, whole) = settled_against_cold(&mut book.session, &ask);
+    assert_eq!(read.live_events, whole.live_events, "reductions handed");
+    assert_eq!(read.live_unmatched, whole.live_unmatched);
+}

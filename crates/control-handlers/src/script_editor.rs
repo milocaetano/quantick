@@ -13,7 +13,7 @@ use quantick_control_wire::script_editor::{
     EVENT_KIND, EditorInput, EditorOperation, EditorResult, MAX_PAGE, SCRIPT_EDITOR,
     ScriptDocument, by_hand,
 };
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 
 /// Dock the editor call; a replay never records or runs it.
 ///
@@ -129,10 +129,7 @@ pub fn save_by_hand(
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.source.edit",
     title: "Read, copy, edit and run script source",
-    keys: &[(
-        Source::Authored,
-        "buttons, a shortcut and a text editor, not registry entries",
-    )],
+    keys: &[],
     mapping: Mapping::Capabilities(&["indicator.library.edit", "script.save"]),
 }];
 

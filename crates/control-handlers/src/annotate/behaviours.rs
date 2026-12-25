@@ -20,10 +20,7 @@ const RAIL: &[UiBehaviour] = &[
     UiBehaviour {
         id: "toolrail.favorites.popup",
         title: "Pick a starred drawing tool from the popup Ctrl opens beside the pointer",
-        keys: &[(
-            Source::Authored,
-            "the Ctrl popup is a widget, not a registry entry",
-        )],
+        keys: &[],
         mapping: ARM_TOOL,
     },
     UiBehaviour {
@@ -45,19 +42,13 @@ const OBJECTS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "drawing.remove",
         title: "Delete a drawing",
-        keys: &[(
-            Source::Authored,
-            "buttons and menu rows resolved per click, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.remove"]),
     },
     UiBehaviour {
         id: "drawing.duplicate",
         title: "Copy a drawing: duplicate it in place, or copy it and paste it on any chart",
-        keys: &[(
-            Source::Authored,
-            "the Duplicate button, Ctrl+D and the native copy and paste events are read per frame, not entries in a hotkey registry",
-        )],
+        keys: &[],
         mapping: Mapping::Excluded {
             class: ExclusionClass::PendingCapability,
             reason: "no capability copies an object; `annotate.*` places four shapes afresh, so an \
@@ -67,89 +58,61 @@ const OBJECTS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "drawing.quick_range_profile",
         title: "Measure a range with a right-drag and turn it into a volume profile",
-        keys: &[(
-            Source::Authored,
-            "a secondary-button drag read per frame and its action bar; neither is an entry in a registry the drift guard walks",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.fixed_range_profile.create"]),
     },
     UiBehaviour {
         id: "drawing.quick_range_fib_retracement",
         title: "Measure a range with a right-drag and turn it into a Fibonacci retracement",
-        keys: &[(
-            Source::Authored,
-            "the quick-range action bar delegates to the registered Fibonacci retracement tool",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.fib_retracement.create"]),
     },
     UiBehaviour {
         id: "drawing.quick_range_fib_projection",
         title: "Measure a range with a right-drag and project it from the final point",
-        keys: &[(
-            Source::Authored,
-            "the quick-range action bar delegates to the registered Fibonacci projection tool",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.fib_projection.create"]),
     },
     UiBehaviour {
         id: "drawing.quick_range_rectangle",
         title: "Measure a range with a right-drag and turn its box into a rectangle",
-        keys: &[(
-            Source::Authored,
-            "the quick-range action bar delegates to the registered rectangle tool",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.rectangle.create"]),
     },
     UiBehaviour {
         id: "drawing.quick_range_trend_line",
         title: "Measure a range with a right-drag and turn its leg into a trend line",
-        keys: &[(
-            Source::Authored,
-            "the quick-range action bar delegates to the registered trend line tool",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.trend_line.create"]),
     },
     UiBehaviour {
         id: "drawing.quick_range_horizontal_levels",
         title: "Measure a range with a right-drag and mark its high and low with horizontal lines",
-        keys: &[(
-            Source::Authored,
-            "the quick-range action bar places one registered horizontal line per distinct price",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.horizontal_levels.create"]),
     },
     UiBehaviour {
         id: "drawing.quick_range_parallel_channel",
         title: "Measure a range with a right-drag and turn its leg into a parallel channel's base",
-        keys: &[(
-            Source::Authored,
-            "the quick-range action bar arms the registered parallel channel tool with the leg \
-             as its first two anchors; the third is the trader's click",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.parallel_channel.create"]),
     },
     UiBehaviour {
         id: "drawing.quick_range_long_position",
         title: "Measure a range with a right-drag and turn it into a long position plan",
-        keys: &[(
-            Source::Authored,
-            "the quick-range action bar places the registered long position tool on the leg's two anchors; the other leg follows the default risk/reward (risk 1 : reward N, 1:1 out of the box)",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.long_position.create"]),
     },
     UiBehaviour {
         id: "drawing.quick_range_short_position",
         title: "Measure a range with a right-drag and turn it into a short position plan",
-        keys: &[(
-            Source::Authored,
-            "the quick-range action bar places the registered short position tool on the leg's two anchors; the other leg follows the default risk/reward (risk 1 : reward N, 1:1 out of the box)",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.short_position.create"]),
     },
     UiBehaviour {
         id: "drawing.select_and_move",
         title: "Select a drawing and drag it, or one of its handles",
-        keys: &[(Source::Authored, "a primary click and drag on the canvas")],
+        keys: &[],
         mapping: Mapping::Excluded {
             class: ExclusionClass::PendingCapability,
             reason: "an object can be placed and removed by capability and not moved, so an operator \
@@ -159,10 +122,7 @@ const OBJECTS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "drawing.clear_all",
         title: "Delete every drawing on a chart, behind a count-bearing confirmation",
-        keys: &[(
-            Source::Authored,
-            "a menu entry and a button that ask the same question, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Excluded {
             class: ExclusionClass::PendingCapability,
             reason: "the annotate tier never discards work done by hand: `annotate.remove` refuses an \

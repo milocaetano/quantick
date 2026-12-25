@@ -14,7 +14,8 @@
 //! its open and the next bar's open, so it is never drawn as another's. One no
 //! frame ever held shows the nearest one's book, or once the bars are cut anew
 //! the book of its time, as faint as any carried band
-//! ([`CARRIED_BOOK_ALPHA`](crate::projection::CARRIED_BOOK_ALPHA)):
+//! ([`CARRIED_BOOK_ALPHA`](crate::projection::CARRIED_BOOK_ALPHA)), and keeps
+//! it while the bars beside it are read:
 //! a placeholder for a read on its way, never a claim about the bar. Owner:
 //! the pane that sends requests and receives frames.
 
@@ -225,6 +226,8 @@ pub struct KeptScreen {
     fades: BTreeMap<BarName, Fade>,
     /// The bars or the frames changed since the pictures were named.
     stale: bool,
+    /// The pictures named show a book since dropped: none is carried on.
+    dropped: bool,
     /// The newest frame, cut once to what this paint can show of it.
     cut: Option<(Arc<VisibleOrderflow>, Cut, Arc<VisibleOrderflow>)>,
 }
@@ -373,6 +376,12 @@ impl BarPicture {
     #[must_use]
     pub fn stands_now(&self) -> bool {
         self.carry == Some(Side::Newer) && self.forming
+    }
+
+    /// Whether the bands are a past book carried, which stays until the bar's
+    /// own is read.
+    fn stands_in(&self) -> bool {
+        self.carry.is_some() && !self.stands_now() && !self.bands().is_empty()
     }
 
     /// The price rows the bands' `y` were placed on.
@@ -668,6 +677,7 @@ impl KeptScreen {
         }
         if std::mem::take(&mut self.removed) {
             self.frames.clear();
+            self.dropped = true;
         }
         self.stale = true;
         let kept = Kept {
@@ -741,12 +751,14 @@ impl KeptScreen {
         if !std::mem::take(&mut self.stale) {
             return;
         }
-        let next: Vec<_> = self
-            .bar_names()
-            .into_iter()
-            .zip(self.name_pictures())
-            .collect();
         let before: BTreeMap<_, _> = std::mem::take(&mut self.pictures).into_iter().collect();
+        let dropped = std::mem::take(&mut self.dropped);
+        let names = self.bar_names();
+        let pictures = self.name_pictures(|at| {
+            let was = before.get(names.get(at)?)?.as_ref()?;
+            (!dropped && was.stands_in()).then_some(was)
+        });
+        let next: Vec<_> = names.iter().copied().zip(pictures).collect();
         let pairs = || {
             next.iter()
                 .filter_map(|(bar, now)| Some((bar, before.get(bar)?, now.as_ref()?)))
@@ -860,7 +872,11 @@ impl KeptScreen {
 
     /// Every requested bar's picture: a kept frame's, else the nearest bar's
     /// that has one, carried; the book of its time when none is a bar of these.
-    fn name_pictures(&self) -> Vec<Option<BarPicture>> {
+    /// `standing` is what stands in for a bar already.
+    fn name_pictures<'a>(
+        &self,
+        standing: impl Fn(usize) -> Option<&'a BarPicture>,
+    ) -> Vec<Option<BarPicture>> {
         let mut named: Vec<_> = (0..self.opens.len())
             .map(|at| self.held(self.first_slot + at))
             .collect();
@@ -874,6 +890,10 @@ impl KeptScreen {
         let held: Vec<usize> = (0..named.len()).filter(|&at| named[at].is_some()).collect();
         for at in 0..named.len() {
             if named[at].is_some() {
+                continue;
+            }
+            if let Some(standing) = standing(at) {
+                named[at] = Some(standing.clone());
                 continue;
             }
             let after = held.partition_point(|&held| held < at);

@@ -272,3 +272,40 @@ fn a_colour_switch_fades_each_bar_in_its_own_colours() {
         );
     }
 }
+
+/// While the bars beside it are read one by one, a bar keeps the book that
+/// first stood in for it, and changes once: to its own.
+#[test]
+fn a_bar_not_read_yet_changes_once() {
+    let bars = opens(0..9);
+    let wide = [0, 4_000, 8_000];
+    for before in [None, Some(&wide[..])] {
+        let mut screen = KeptScreen::default();
+        if let Some(cut) = before {
+            let mut built = VisibleOrderflow::clone(&frame(0..3, false));
+            built.opens = cut.into();
+            paint(&mut screen, (0, cut), Some(&Arc::new(built)));
+            paint(&mut screen, (0, &bars), None);
+        }
+        paint(&mut screen, (0, &bars), Some(&frame(7..8, true)));
+        for first in (0..7).rev() {
+            let stood: Vec<_> = (0..first as usize)
+                .map(|slot| stands(&screen, slot))
+                .collect();
+            assert!(stood.iter().all(Option::is_some), "{before:?}: a blank bar");
+            paint(&mut screen, (0, &bars), Some(&frame(first..8, true)));
+            for (slot, stood) in stood.into_iter().enumerate() {
+                assert_eq!(stands(&screen, slot), stood, "{before:?}: slot {slot}");
+            }
+            assert!(drawn(&screen, first as usize));
+        }
+    }
+}
+
+/// Which frame's book stands in for the bar on `slot`.
+fn stands(screen: &KeptScreen, slot: usize) -> Option<(*const VisibleOrderflow, usize)> {
+    match screen.shows(slot) {
+        Shows::Carried(picture) => Some((Arc::as_ptr(&picture.frame), picture.index)),
+        _ => None,
+    }
+}

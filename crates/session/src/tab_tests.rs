@@ -41,7 +41,7 @@ fn declaring(layout: Option<DeclaredLayout>, bars: Option<&str>) -> AppConfig {
 }
 
 /// Build what the last layout switch left pending, as the next frame does.
-fn build_pending(tab: &mut TestTab, config: &AppConfig) {
+pub(super) fn build_pending(tab: &mut TestTab, config: &AppConfig) {
     let style = quantick_chart::style::ChartStyle::default();
     tab.apply_pending_layout(0, config, &style, &mut PaneIdAllocator::new());
 }

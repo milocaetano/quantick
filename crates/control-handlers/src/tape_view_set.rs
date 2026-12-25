@@ -60,28 +60,19 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.tape.pan",
         title: "Drag the tape beside the candles through time and price",
-        keys: &[(
-            Source::Authored,
-            "a pointer drag over the tape the canvas handles directly; no registry names it",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["chart.tape_view.set", "chart.price_axis.set"]),
     },
     UiBehaviour {
         id: "chart.tape.zoom",
         title: "Zoom the tape's time window in or out",
-        keys: &[(
-            Source::Authored,
-            "a wheel over the tape and its time strip the canvas handles directly",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["chart.tape_view.set"]),
     },
     UiBehaviour {
         id: "chart.tape.window",
         title: "Choose how much market time the tape shows",
-        keys: &[(
-            Source::Authored,
-            "a selector the canvas handles directly; no key names it. A pick files the window as the asset's, which is `chart.tape_view.set` with `file`; without `file` the call navigates as the wheel does",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["chart.tape_view.set"]),
     },
 ];
