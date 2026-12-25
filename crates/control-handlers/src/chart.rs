@@ -14,8 +14,6 @@
 //! Rate class: a capture or a read. The summary's revision key is the
 //! summary itself, so it runs once per capture, never per frame.
 
-use std::collections::BTreeMap;
-
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
 use quantick_control::{
@@ -42,7 +40,7 @@ use crate::tabs::OpenTabs;
 use quantick_control_host::projection::ProjectionRegistry;
 use quantick_stores::config::AppConfig;
 use quantick_stores::footprint_config::FootprintConfig;
-use quantick_stores::pane_setting::PaneSettingValue;
+use quantick_stores::pane_setting::PaneSettingValues;
 
 pub mod tab_pane;
 
@@ -75,10 +73,7 @@ pub trait ChartPaneSource {
     }
     /// What each registered pane setting is on, the footprint's read over the
     /// `window`'s setup; `None` for a pane that keeps no settings.
-    fn settings(
-        &self,
-        _window: Option<&FootprintConfig>,
-    ) -> Option<BTreeMap<String, PaneSettingValue>> {
+    fn settings(&self, _window: Option<&FootprintConfig>) -> Option<PaneSettingValues> {
         None
     }
     /// The pane's registered layers in its menu's order, as the menu reads

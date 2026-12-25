@@ -1,9 +1,7 @@
 //! Chart summary and append-only paginated bar-window projections.
 
-use std::collections::BTreeMap;
-
 use quantick_control_host::wire::{BarSpecDto, DecimalRange};
-use quantick_stores::pane_setting::PaneSettingValue;
+use quantick_stores::pane_setting::PaneSettingValues;
 
 use quantick_control::{
     annotation::PaneSideDto,
@@ -104,7 +102,7 @@ pub struct ChartPaneSnapshot {
     /// where `orderflow.footprint` reports `bid_ask`. Optional on the wire,
     /// as `uncounted_prints` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settings: Option<BTreeMap<String, PaneSettingValue>>,
+    pub settings: Option<PaneSettingValues>,
     pub viewport: ViewportSnapshot,
     pub coverage: ChartCoverage,
 }

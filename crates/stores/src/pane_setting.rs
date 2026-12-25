@@ -11,6 +11,7 @@
 //! `settings` map `chart.summary` reports are generic over the registry, so a
 //! setting on a lent owner is a new row plus the behaviour it sets. Only on/off settings get a wire choice; a setting on an owner not lent here adds that owner to both lent
 //! views. Owner: this crate, beside the price view and footprint it writes.
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 
@@ -79,6 +80,9 @@ impl PaneSettingValue {
         }
     }
 }
+
+/// A pane's settings by id. The table lends the ids, so a read copies none.
+pub type PaneSettingValues = BTreeMap<Cow<'static, str>, PaneSettingValue>;
 
 /// One per-pane setting.
 #[derive(Debug)]
@@ -250,11 +254,11 @@ pub fn hash_into(pane: PaneRead<'_>, settings: &[PaneSetting], state: &mut impl 
 /// What `pane` has each setting on, by id: every setting whose owner the caller
 /// lent, so a new row is readable with no further edit.
 #[must_use]
-pub fn values(pane: PaneRead<'_>, settings: &[PaneSetting]) -> BTreeMap<String, PaneSettingValue> {
+pub fn values(pane: PaneRead<'_>, settings: &[PaneSetting]) -> PaneSettingValues {
     let value = |setting: &PaneSetting| PaneSettingValue::of((setting.read)(pane)?);
     settings
         .iter()
-        .filter_map(|setting| Some((setting.id.to_owned(), value(setting)?)))
+        .filter_map(|setting| Some((setting.id.into(), value(setting)?)))
         .collect()
 }
 

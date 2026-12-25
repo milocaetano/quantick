@@ -368,7 +368,7 @@ fn every_setting_reads_its_value_and_a_change_to_it() {
     for setting in PANE_SETTINGS {
         let mut pane = opened(CONTEXT);
         let mut expected = values(pane.read(), PANE_SETTINGS);
-        let ids: Vec<&str> = expected.keys().map(String::as_str).collect();
+        let ids: Vec<&str> = expected.keys().map(|id| &**id).collect();
         let mut registered: Vec<&str> = PANE_SETTINGS.iter().map(|row| row.id).collect();
         registered.sort_unstable();
         assert_eq!(ids, registered, "every row, once");
@@ -376,7 +376,7 @@ fn every_setting_reads_its_value_and_a_change_to_it() {
         let moved = (setting.write)(&mut pane.write(), &next);
         assert_eq!(moved, Some(true), "{}", setting.id);
         let next = PaneSettingValue::of(next).expect("a switch or a word");
-        expected.insert(setting.id.to_owned(), next);
+        expected.insert(setting.id.into(), next);
         assert_eq!(
             values(pane.read(), PANE_SETTINGS),
             expected,
