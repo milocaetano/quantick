@@ -41,6 +41,7 @@ Load only relevant `.agents/skills/` adapters.
 | `feed` | `FeedEvent`/`FeedCommand`, adapters. |
 | `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `feed-plugin` | Produce trades. |
 | `plugin-protocol` | The provider plugin wire: manifest, messages, execution types; links no sibling. |
+| `plugin-conformance` | The execution contract as tests: a fake core, a fake broker and plugin, scenarios for its rules; dev-only. |
 | `sources` | Feed config vocabulary and history reach. |
 | `orderflow` | Heatmaps over `orderflow-core`; told the time. |
 | `orderflow-core` | Liquidity history, grouping, flow read and bar timeline from L2 and prints; told the time. |

@@ -72,6 +72,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("feed-mt5", 1),
     ("indicators", 1),
     ("orderflow-core", 1),
+    ("plugin-conformance", 1),
     ("replay", 1),
     ("sources", 1),
     ("trading", 1),
@@ -91,7 +92,7 @@ pub const RANK: &[(&str, u8)] = &[
 
 /// The crates a manifest may name only in a `[dev-dependencies]` table, never
 /// in a plain, target or build one: test code no shipped binary may carry.
-const DEV_ONLY: &[&str] = &["test-support"];
+const DEV_ONLY: &[&str] = &["test-support", "plugin-conformance"];
 
 /// The features of a crate that only a test build may turn on, by crate.
 ///
