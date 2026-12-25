@@ -4,6 +4,7 @@
 //! `quantick_control_handlers::tab_doors`.
 
 use quantick_control_handlers::workspace::{WorkspaceScopePort, WorkspaceWindowReading};
+use quantick_control_wire::settings_sections::SettingSwitch;
 
 use crate::app::control_host::ControlPort;
 use crate::pane::PaneSide;
@@ -11,12 +12,12 @@ use crate::pane::PaneSide;
 impl WorkspaceScopePort for dyn ControlPort {
     fn workspace_window(&self) -> WorkspaceWindowReading<'_> {
         let health = self.health_reads();
-        let (save_on_exit, performance_readings_visible) = health.workspace_flags();
         WorkspaceWindowReading {
             windows: self.market_windows(),
             timezone: self.chrome_reads().timezone(),
-            save_on_exit,
-            performance_readings_visible,
+            save_on_exit: health.save_on_exit(),
+            performance_readings_visible: (self.workspace().switches)
+                .on(SettingSwitch::PerfReadings),
             history: health.history(),
             replay_day_before: self.chrome_reads().replay_day_before(),
             book: self.workspace().book(),

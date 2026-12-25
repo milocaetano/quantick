@@ -6,6 +6,7 @@ use eframe::egui;
 
 use crate::statusbar;
 use quantick_chart::health_summary::WindowGeometry;
+use quantick_control_wire::settings_sections::SettingSwitch;
 use quantick_platform::ClientProbe;
 use quantick_shell_runtime::health::HealthCounters;
 use quantick_shell_runtime::metrics;
@@ -80,7 +81,7 @@ pub(super) fn status_model(
         fps: health.frames.fps(),
         frame_avg_ms: health.frames.avg_ms(),
         frame_cpu_ms: health.cpu_frames.avg_ms(),
-        show_perf: health.show_perf,
+        show_perf: runtime.switches.on(SettingSwitch::PerfReadings),
         saves_off: quantick_workspace::write_refusal::writes_refused()
             .map(|refused| refused.to_string()),
     }
