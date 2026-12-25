@@ -652,7 +652,8 @@ fn a_fold_at_the_bottom_leaves_the_layout_tabs_their_clicks() {
             let Some(strip) = pane.frame.layout_strip else {
                 continue;
             };
-            let strip = crate::scene_painter::EguiRect::egui(strip);
+            let row = quantick_ui_model::layout_dialogs::handle_row(strip, pane.frame.time_strip);
+            let strip = crate::scene_painter::EguiRect::egui(row);
             let end = crate::layout_strip::tabs_end(&h.ctx, pane.id).expect("tabs drawn");
             let tabs = strip.with_max_x(end);
             assert!(

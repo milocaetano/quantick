@@ -37,7 +37,7 @@ use quantick_chart::pane_bands::{
 };
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
-use quantick_ui_model::canvas_chrome_scene;
+use quantick_ui_model::{canvas_chrome_scene, layout_dialogs::handle_row};
 
 pub(crate) mod tree;
 
@@ -606,20 +606,14 @@ fn draw_panes(
     // collapsed context column would otherwise keep the rect it last had,
     // and the overlay would paint off the visible canvas.
     let kept = |index: PaneIndex| rects.kept.contains(&index);
-    if !kept(0) {
-        flow_pane.frame.area = None;
-        flow_pane.frame.layout_strip = None;
-    }
-    if rects.flow_areas.is_none() && !kept(0) {
-        flow_pane.frame.clear_hidden();
-    }
-    for (slot, pane) in time_panes.iter_mut().enumerate() {
-        if kept(slot + 1) {
-            continue;
-        }
-        pane.frame.area = None;
-        pane.frame.layout_strip = None;
-        if rects.context_charts.get(slot).is_none_or(Option::is_none) {
+    let panes = std::iter::once(&mut *flow_pane).chain(time_panes.iter_mut());
+    for (index, pane) in panes.enumerate().filter(|(index, _)| !kept(*index)) {
+        (pane.frame.area, pane.frame.layout_strip) = (None, None);
+        let drawn = match index.checked_sub(1) {
+            None => rects.flow_areas.is_some(),
+            Some(slot) => rects.context_charts.get(slot).is_some_and(Option::is_some),
+        };
+        if !drawn {
             pane.frame.clear_hidden();
         }
     }
@@ -683,8 +677,6 @@ fn draw_panes(
     if !rects.solo {
         chrome.paper.clear_cmd_preview();
     }
-    // Context panes carry addresses `1..`, the flow pane `0` — the order
-    // `Tab::pane_at` uses, never the order they sit in.
     let pane_styles: SmallVec<[_; MAX_CANVAS_PANES]> = time_panes
         .iter()
         .chain(std::iter::once(&*flow_pane))
@@ -1015,7 +1007,8 @@ pub(crate) fn rail_stand(
         (beside.prices).extend(pane.frame.price_gutter.map(|at| model_rect(at.egui())));
         beside.strips.extend(pane.frame.layout_strip.map(|strip| {
             let end = crate::layout_strip::tabs_end(ctx, pane.id);
-            (model_rect(strip.egui()), end.unwrap_or(strip.left))
+            let row = handle_row(strip, pane.frame.time_strip);
+            (model_rect(row.egui()), end.unwrap_or(strip.left))
         }));
     }
     rail.stand(model_rect(canvas), &beside)
