@@ -15,7 +15,7 @@
 //! the trader does by hand: an exit [`STALE_AFTER_MS`] old by then is dropped
 //! aloud, never sent.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::Side;
 use quantick_trading::{
@@ -97,8 +97,8 @@ pub(super) struct Loose {
     /// yet, and when that has to be said.
     unticketed: Vec<(u64, Side, Decimal, i64)>,
     /// The requests of those accepted since the deals were last read, given up
-    /// on since or not.
-    pub(super) unread_closes: BTreeSet<u64>,
+    /// on since or not, and the net position shown then.
+    pub(super) unread_closes: BTreeMap<u64, Decimal>,
     /// Accepted and resting tickets the last state did not list, and since
     /// when: one may have filled with its deal still to come.
     absent: std::collections::BTreeMap<u64, Option<i64>>,
@@ -361,7 +361,7 @@ impl BrokerCore {
     }
 
     /// The request of this session that `deal` names.
-    fn named_by(&self, deal: &DealLine) -> Option<u64> {
+    pub(super) fn named_by(&self, deal: &DealLine) -> Option<u64> {
         self.request_number(deal.comment.as_deref()?)
     }
 
@@ -369,13 +369,14 @@ impl BrokerCore {
     pub(super) fn is_unread_close(&self, deal: &DealLine) -> bool {
         let named = self.named_by(deal);
         self.close_tickets.contains(&deal.order)
-            || named.is_some_and(|request| self.loose.unread_closes.contains(&request))
+            || named.is_some_and(|request| self.loose.unread_closes.contains_key(&request))
     }
 
     /// Whether the first read leaves a close without a ticket uncounted: its
     /// deals close a position whose price was never read, or it is named by
-    /// none and one without a name may be its or older.
-    pub(super) fn close_not_counted(&self, deals: &[DealLine]) -> bool {
+    /// none and one without a name may be its or older. Not while the position
+    /// is as it was: the close did not fill yet, and is counted when it does.
+    pub(super) fn close_not_counted(&self, deals: &[DealLine], net: Decimal) -> bool {
         let held = &self.recon.held;
         let priced = |deal: &DealLine| {
             self.book.position().is_some() || held.contains_key(&deal.position_id)
@@ -388,22 +389,32 @@ impl BrokerCore {
                 && !self.close_tickets.contains(&deal.order)
                 && (held.is_empty() || held.contains_key(&deal.position_id))
         });
-        self.loose.unread_closes.iter().any(|request| {
+        self.loose.unread_closes.iter().any(|(request, before)| {
             let mut own = (deals.iter())
                 .filter(|deal| self.named_by(deal) == Some(*request))
                 .peekable();
             if own.peek().is_some() {
                 !own.all(priced)
             } else {
-                nameless
+                nameless && (net.is_zero() || net != *before)
             }
         })
+    }
+
+    /// Whether leaving this asset or account loses a close accepted here: its
+    /// deals were never read, and are history on return.
+    pub(super) fn leaves_unread_close(&self) -> bool {
+        let kept = self
+            .view_key()
+            .is_some_and(|key| self.left.contains_key(&key));
+        !self.deals.baselined && !kept && self.close_accepted_since(&BTreeSet::new())
     }
 
     /// Follow a close whose answer named no ticket: if the exchange drops it,
     /// nothing else says so.
     pub(super) fn follow_unticketed(&mut self, request: u64, side: Side, volume: Decimal) {
-        self.loose.unread_closes.insert(request);
+        let net = self.shown_net();
+        self.loose.unread_closes.insert(request, net);
         if let Some(now) = self.silence.clock {
             let until = now.saturating_add(STALE_AFTER_MS);
             self.loose.unticketed.push((request, side, volume, until));

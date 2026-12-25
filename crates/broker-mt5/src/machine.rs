@@ -830,6 +830,7 @@ impl BrokerCore {
         }
         let mut events = vec![self.left_open()];
         self.drop_exit(&mut events);
+        events.extend(self.leaves_unread_close().then_some(apply::NOT_COUNTED));
         self.forget_symbol_view();
         self.config.symbol = symbol.to_owned();
         self.ask_view();

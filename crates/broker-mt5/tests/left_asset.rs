@@ -404,7 +404,7 @@ fn an_exit_without_a_ticket_is_booked_only_by_its_name() {
         for login in [LOGIN, LOGIN + 1] {
             let (_, _, _, close) = flattened_before_the_first_read(login);
             let old = || named(fill(850, 1), "s0-7");
-            let left = || position(501, "buy", 2, 125_000, MAGIC);
+            let left = |volume| position(501, "buy", volume, 125_000, MAGIC);
             for (case, deals, listed, booked, told) in [
                 (
                     "beside older deals",
@@ -456,7 +456,8 @@ fn an_exit_without_a_ticket_is_booked_only_by_its_name() {
                     0,
                     false,
                 ),
-                ("not filled", vec![], Some(left()), 0, false),
+                ("not filled", vec![old()], Some(left(2)), 0, false),
+                ("no name, half", vec![fill(903, 1)], Some(left(1)), 0, true),
             ] {
                 let case = format!("{case}, login {login}, {wait} ms");
                 let (mut venue, bridge, watches, id) = flattened_before_the_first_read(login);
@@ -476,6 +477,8 @@ fn an_exit_without_a_ticket_is_booked_only_by_its_name() {
                 let not_counted = VenueEvent::Notice(VenueNotice::CloseNotCounted);
                 let said = events.iter().filter(|said| **said == not_counted);
                 assert_eq!(said.count(), usize::from(told), "{case}: {events:?}");
+                let last = events.last() == Some(&not_counted);
+                assert_eq!(last, told, "{case}: shown last: {events:?}");
                 bridge.push(&read.line());
                 let again = venue.poll();
                 assert_eq!(points(&again), dec(0), "{case}: once");
@@ -504,6 +507,35 @@ fn an_exit_of_a_position_never_read_is_said_to_be_uncounted() {
         assert_eq!(points(&events), dec(0), "named: {has_name}");
         let told = VenueEvent::Notice(VenueNotice::CloseNotCounted);
         assert!(events.contains(&told), "named: {has_name}: {events:?}");
+    }
+}
+
+/// Left before its deals are read, they are history on return: that is said
+/// once, and only of a close accepted.
+#[test]
+fn an_exit_left_before_the_first_read_is_said_to_be_uncounted() {
+    let told = VenueEvent::Notice(VenueNotice::CloseNotCounted);
+    for ticket in [Some(0), Some(700), None] {
+        for symbol in [true, false] {
+            let case = format!("ticket {ticket:?}, symbol {symbol}");
+            let (mut venue, bridge, _, close) = flattened_before_the_first_read(LOGIN);
+            let retcode = if ticket.is_some() { 10009 } else { 10018 };
+            bridge.push(&reply(&close, retcode, "answer", ticket.unwrap_or(0)));
+            venue.poll();
+            let mut events = Vec::new();
+            for back in [false, true] {
+                if symbol {
+                    let shown = if back { SYMBOL } else { OTHER };
+                    events.extend(venue.set_symbol(shown));
+                    bridge.push(&on(shown).line());
+                } else {
+                    bridge.push(&by(LOGIN + u64::from(!back)).line());
+                }
+                events.extend(venue.poll());
+            }
+            let said = events.iter().filter(|said| **said == told).count();
+            assert_eq!(said, usize::from(ticket.is_some()), "{case}: {events:?}");
+        }
     }
 }
 
