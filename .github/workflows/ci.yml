@@ -84,7 +84,7 @@ jobs:
           fi
           echo "mode=$mode" | tee -a "$GITHUB_OUTPUT"
 
-  # Checks on every event: format, guards, generated-file drift, workflow policy, hooks, Python tests, cargo-deny, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check and the broker-mt5 tests.
+  # Checks on every event: format, guards, generated-file drift, workflow policy, hooks, Python tests, supply chain, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check and the broker-mt5 tests.
   gate:
     needs: classify
     if: >-
@@ -324,7 +324,7 @@ jobs:
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-control-local
 
-  # Windows tests for the feed, broker and chart crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
+  # Windows tests for the feed and chart crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
   windows-heavy-tests:
     needs: classify
     if: *full-ci
@@ -338,7 +338,7 @@ jobs:
           desktop-deps: "false"
           cache-key: windows
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-chart -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5 -p quantick-feed-plugin -p quantick-broker-mt5
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-chart -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5 -p quantick-feed-plugin
 
   # Windows tests for every crate the other three Windows jobs leave out.
   windows-tests:
@@ -355,7 +355,7 @@ jobs:
           cache-key: windows
           verbose-toolchain: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-chart --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5 --exclude quantick-feed-plugin --exclude quantick-broker-mt5 --exclude quantick-stores --exclude quantick-control-local --exclude quantick-control-handlers
+        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-chart --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5 --exclude quantick-feed-plugin --exclude quantick-stores --exclude quantick-control-local --exclude quantick-control-handlers
 
   # Windows tests for the app crate, control handlers and stores. The app's dependency tree holds nearly every
   # other crate's plus the GUI stack, so it writes the Windows cache.
