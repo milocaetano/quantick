@@ -304,7 +304,7 @@ impl Book {
         [market.symbol, market.other]
             .into_iter()
             .map(|symbol| PositionReport {
-                net: net(&symbol),
+                net: Some(net(&symbol)),
                 symbol,
                 avg_price: None,
                 inferred: false,
@@ -321,7 +321,7 @@ impl Book {
         };
         let flat = PositionReport {
             symbol: symbol.to_string(),
-            net: Decimal::ZERO,
+            net: Some(Decimal::ZERO),
             avg_price: None,
             inferred: false,
         };

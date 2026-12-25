@@ -295,8 +295,10 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
             }
             _ => None,
         };
-        self.newest(&format!("a position of {net}"), pick, |now| *now == net)
-            .map(drop)
+        self.newest(&format!("a position of {net}"), pick, |now| {
+            *now == Some(net)
+        })
+        .map(drop)
     }
 
     /// Wait until the newest position on the symbol of the stage is `net`.
@@ -368,7 +370,7 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
         self.order(id, OrderStatus::Filled)?;
         let (_, position, _) = self.snapshot()?;
         ensure(
-            position.net.is_zero() || position.inferred,
+            position.net.is_some_and(|net| net.is_zero()) || position.inferred,
             "a position without a reported fill is not inferred",
         )
     }
@@ -542,9 +544,12 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
         let (_, position) = self.complete_snapshot("after the flatten", |orders, _| {
             orders.iter().all(|order| order.status.is_final())
         })?;
+        let left = position
+            .net
+            .map_or("unknown".to_string(), |n| n.to_string());
         ensure(
-            position.net.is_zero(),
-            format!("the flatten left a position of {}", position.net),
+            position.net == Some(Decimal::ZERO),
+            format!("the flatten left a position of {left}"),
         )?;
         Ok(true)
     }

@@ -494,7 +494,7 @@ impl Plugin {
                     self.forward(&HostToPluginMsg::ExecSnapshotRequest { request, symbol });
                 } else {
                     let position = PositionReport {
-                        net: self.net(&symbol),
+                        net: self.shown.contains_key(&symbol).then(|| self.net(&symbol)),
                         symbol,
                         avg_price: None,
                         inferred: true,
@@ -622,10 +622,11 @@ impl Plugin {
 
     /// Note what the broker shows, and say what is open instead when that lags.
     fn correct(&mut self, position: &mut PositionReport) {
-        self.shown.insert(position.symbol.clone(), position.net);
+        let Some(shown) = position.net else { return };
+        self.shown.insert(position.symbol.clone(), shown);
         let net = self.net(&position.symbol);
-        if position.net != net && !self.fault("position_lag_is_hidden") {
-            position.net = net;
+        if shown != net && !self.fault("position_lag_is_hidden") {
+            position.net = Some(net);
             position.inferred = true;
         }
     }
@@ -739,6 +740,11 @@ impl Plugin {
                 || self.fault("flatten_waits_for_every_cancel");
             if patient && !flatten.cancels.is_empty() && !self.fault("flatten_does_not_wait") {
                 return false;
+            }
+            // Not stated since the start, so unknown: nothing is closed.
+            if !self.shown.contains_key(&flatten.symbol) {
+                self.answer(flatten, false);
+                return true;
             }
             let shown = self.shown(&flatten.symbol);
             let open = if self.fault("flatten_trusts_the_shown_position") {
