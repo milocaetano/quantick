@@ -2,8 +2,7 @@
 //! it names, what the header paints, and what the scene says of it. What each
 //! header shows and refuses is decided and tested in `quantick-chart`'s
 //! `pane_header` and `flow_band`, `quantick-ui-model`'s `pane_header`,
-//! `quantick-orderflow` and `quantick-workspace`'s `orderflow_panel`;
-//! `quantick-ui-model/src/pane_header/coverage.md` maps each case to its owner.
+//! `quantick-orderflow` and `quantick-workspace`'s `orderflow_panel`.
 use super::candle_aggression::context_harness;
 use super::*;
 use crate::state::BarSpec;
