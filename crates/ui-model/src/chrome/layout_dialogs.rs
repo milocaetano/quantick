@@ -42,14 +42,13 @@ pub fn label_rect(strip: PixelRect, width: f32) -> PixelRect {
     }
 }
 
-/// The band a folded chart's handle keeps clear of along the pane's foot
-/// `strip`: from a label's row above the `time` axis down, so it stands above
-/// that axis.
+/// The band a folded chart's handle keeps clear of along the foot of `pane`:
+/// from a label's row above the `time` axis down, so it stands above that axis.
 #[must_use]
-pub fn handle_row(strip: PixelRect, time: Option<PixelRect>) -> PixelRect {
+pub fn handle_row(pane: PixelRect, time: Option<PixelRect>) -> PixelRect {
     PixelRect {
-        top: time.map_or(strip.top, |time| time.top - LABEL_ROW_PX),
-        ..strip
+        top: time.map_or(pane.bottom, |time| time.top - LABEL_ROW_PX),
+        ..pane
     }
 }
 

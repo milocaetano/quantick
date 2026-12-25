@@ -14,8 +14,6 @@
 # fail. So after every merge they are all regenerated from the merged
 # sources, last, and staged into the merge commit. A conflict in one of them
 # is never resolved by hand: main's side is taken, then overwritten.
-#
-# The guard caps need nothing here: no branch edits them.
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"

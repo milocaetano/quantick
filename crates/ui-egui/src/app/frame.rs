@@ -416,9 +416,9 @@ impl QuantickApp {
                     panel_folds,
                 };
                 let lines = draw_canvas(tab, popup_tab, ui, area, &mut chrome);
-                // Each visible pane published its own reserved footer during
-                // the canvas split. Draw the shared catalogue into every one
-                // now, while their exact same-frame rectangles are available.
+                // Each docked chart published its rectangle during the canvas
+                // draw. Lay its layout label or open strip over it now, while
+                // those exact same-frame rectangles are available.
                 draw_layout_strips(self, ui);
                 super::canvas_wiring::finish_canvas(self, ui, lines);
                 // The grid, the indicator state and the price tag's progress

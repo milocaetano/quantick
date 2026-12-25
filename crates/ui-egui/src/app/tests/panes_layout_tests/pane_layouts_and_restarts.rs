@@ -249,11 +249,11 @@ fn a_stale_column_reopens_and_widens_from_the_floor_and_a_drag_stays_on_its_tab(
 /// - a footer's action is already addressed, so it lands on its pane while
 ///   the neighbour has focus;
 /// - the rename box and the delete prompt take their keys once;
-/// - a delete moves the pane on the layout's copy to the neighbour, and
+/// - a delete moves the pane on the layout to the neighbour, and
 ///   carries none of the retired layout's selection or marks.
 ///
 /// Order and precedence are `quantick_ui_model::layout_ops`'s tests, the
-/// dialogs' rules `layout_dialogs`', and what happens to a copy is
+/// dialogs' rules `layout_dialogs`', and what counts or happens to a copy is
 /// `quantick_workspace`'s `deleting_a_strip_layout_moves_the_panes_on_its_copies`.
 #[test]
 fn pane_layouts_create_switch_and_delete_on_the_addressed_pane() {
@@ -347,11 +347,11 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane() {
     };
 
     // The rename box: typed text reaches the draft, and Enter or Escape
-    // finishes, restores the footer it was opened from and is consumed.
+    // finishes and is consumed.
     let original = name(&h, third);
     let edited = format!("{original}Edited footer");
+    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
     for cancel in [true, false] {
-        h.state_mut().active_tab_mut().focus = PaneSide::Flow;
         h.state_mut().layout_adapter().begin_layout_rename(third);
         h.step();
         h.step();
@@ -362,37 +362,14 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane() {
                 .draft,
             edited
         );
-        h.state_mut().active_tab_mut().focus = time;
-        let mut events = vec![key_press(egui::Key::Enter)];
-        if cancel {
-            events.push(key_press(egui::Key::Escape));
-        }
-        step_with(&mut h, [events]);
+        let key = [egui::Key::Enter, egui::Key::Escape][usize::from(cancel)];
+        step_events(&mut h, vec![key_press(key)]);
         assert!((h.state().surfaces.layout_dialogs.model_state.rename()).is_none());
-        assert_eq!(
-            h.state().active_tab().focused_side(),
-            PaneSide::Flow,
-            "finish restores the original footer address"
-        );
         assert_eq!(&name(&h, third), if cancel { &original } else { &edited });
-        assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Escape)));
-        if !cancel {
-            assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Enter)));
-        }
+        assert!(!h.ctx.input(|input| input.key_pressed(key)));
     }
 
-    // The delete prompt counts the pane on the layout's copy; Escape wins
-    // Enter, and Enter wins a pointer Cancel.
-    let copy = (h.state().active_tab().pane(time).layout_id()).expect("a layout");
-    assert!(
-        h.state().runtime.layout_state().layouts().is_private(copy),
-        "a copy"
-    );
-    assert_eq!(
-        quantick_ui_model::layout_ops::panes_on_count(&h.state_mut().layout_adapter(), third),
-        1,
-        "counted"
-    );
+    // The delete prompt: Escape wins Enter, and Enter wins a pointer Cancel.
     place_level(h.state_mut(), time, 100.0);
     set_scope_on(h.state_mut(), time, DrawingScope::AllCharts);
     h.step();

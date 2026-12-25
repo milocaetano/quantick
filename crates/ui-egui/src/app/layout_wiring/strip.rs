@@ -50,13 +50,13 @@ fn pane_strip_actions(
 ) -> (Vec<(u64, PaneSide, StripAction)>, Vec<Effects>) {
     let (ctx, tab_id) = (ui.ctx().clone(), app.tabs.active_id());
     let tab = &app.tabs[app.active];
-    let footers = tab.panes().filter_map(|(pane, side)| {
+    let docked = tab.panes().filter_map(|(pane, side)| {
         // A chart that floats has no strip, and its info line no label to clear.
         crate::layout_strip::note_label(&ctx, (tab_id, side), 0.0);
-        pane.frame.layout_strip?;
-        Some((side, pane.id, strip_rect(pane.frame.chart_rect?)))
+        let chart = pane.frame.chart_rect.filter(|_| pane.frame.docked)?;
+        Some((side, pane.id, strip_rect(chart)))
     });
-    let strips = app.reads().strips(footers);
+    let strips = app.reads().strips(docked);
     let palettes = Vec::from_iter(strips.iter().map(|s| tab.pane(s.at.1).palette(&ctx)));
     let (dialogs, book) = (&mut app.chrome.dialogs, app.store.book());
     let frames = tab.panes().map(|(pane, _)| &pane.frame);

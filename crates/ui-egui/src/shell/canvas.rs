@@ -32,9 +32,7 @@ use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::surfaces::Surfaces;
 use crate::theme;
-use quantick_chart::pane_bands::{
-    PaneBodyBands, split_flow_pane, split_pane_header, split_pane_layout_strip,
-};
+use quantick_chart::pane_bands::{split_flow_pane, split_pane_header};
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
 use quantick_ui_model::{canvas_chrome_scene, layout_dialogs::handle_row};
@@ -119,12 +117,12 @@ pub(crate) struct CanvasLines {
 /// spent its header strips.
 #[derive(Default)]
 struct PaneRects {
-    /// Per context chart, top to bottom: the chart rect and its layout strip.
-    context_charts: SmallVec<[Option<(egui::Rect, egui::Rect)>; MAX_CONTEXT_PANES]>,
+    /// Per context chart, top to bottom: the chart rect.
+    context_charts: SmallVec<[Option<egui::Rect>; MAX_CONTEXT_PANES]>,
     context_dividers: SmallVec<[egui::Rect; MAX_CONTEXT_PANES]>,
-    flow_areas: Option<PaneBodyBands>,
-    /// Every drawn pane's whole band, header to layout strip: what the focus
-    /// frame goes around.
+    flow_chart: Option<egui::Rect>,
+    /// Every drawn pane's whole band, header included: what the focus frame
+    /// goes around.
     pane_bands: SmallVec<[(PaneSide, egui::Rect); MAX_CANVAS_PANES]>,
     /// The row of the flow pane's side headers, painted after its chart, and the
     /// bar inputs its bars control offers.
@@ -163,7 +161,7 @@ pub(crate) fn draw_canvas(
         let palette = theme::get(ui.ctx());
         let prim = canvas_chrome_scene::surface_fill(boxed(area), premultiplied(fill).into());
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-        tab.panes_mut().for_each(|p| p.frame.layout_strip = None);
+        tab.panes_mut().for_each(|p| p.frame.docked = false);
         return None;
     }
     let columns = tab.canvas.column_painted();
@@ -289,20 +287,13 @@ fn draw_context_column(
         }
     }
     if frame.show_flow {
-        draw_flow_band(
-            tab,
-            tab_id,
-            ui,
-            (frame.flow_band, false),
-            chrome,
-            &mut rects,
-        );
+        draw_flow_band(tab, tab_id, ui, frame.flow_band, chrome, &mut rects);
     }
     rects
 }
 
-/// One context chart's band: its header spent, its chart rect and layout
-/// strip handed back. Both painters lay a band out through here.
+/// One context chart's band: its header spent, its chart rect handed back.
+/// Both painters lay a band out through here.
 fn draw_time_band(
     tab: &mut Tab,
     ui: &mut egui::Ui,
@@ -310,14 +301,13 @@ fn draw_time_band(
     (bar_inputs, job_slot): (BarInputAvailability, Option<(String, bool)>),
     surfaces: (u64, &mut crate::surfaces::Surfaces),
     rects: &mut PaneRects,
-) -> (egui::Rect, egui::Rect) {
+) -> egui::Rect {
     rects.pane_bands.push((PaneSide::Time(slot), band));
-    let pane_areas = split_pane_layout_strip(flow_rect(band));
     let height = theme::get(ui.ctx()).layout(crate::time_header::HEIGHT_PX);
-    let areas = split_pane_header(pane_areas.body, height);
+    let areas = split_pane_header(flow_rect(band), height);
     let header = areas.header.egui();
     draw_time_header(tab, ui, slot, header, bar_inputs, job_slot, surfaces);
-    (areas.chart.egui(), pane_areas.layout_strip.egui())
+    areas.chart.egui()
 }
 
 /// Each time pane's capsule, docked in its header, and the tape's seam, after
@@ -608,9 +598,9 @@ fn draw_panes(
     let kept = |index: PaneIndex| rects.kept.contains(&index);
     let panes = std::iter::once(&mut *flow_pane).chain(time_panes.iter_mut());
     for (index, pane) in panes.enumerate().filter(|(index, _)| !kept(*index)) {
-        (pane.frame.area, pane.frame.layout_strip) = (None, None);
+        (pane.frame.area, pane.frame.docked) = (None, false);
         let drawn = match index.checked_sub(1) {
-            None => rects.flow_areas.is_some(),
+            None => rects.flow_chart.is_some(),
             Some(slot) => rects.context_charts.get(slot).is_some_and(Option::is_some),
         };
         if !drawn {
@@ -623,12 +613,8 @@ fn draw_panes(
         .context_charts
         .iter()
         .enumerate()
-        .filter_map(|(slot, areas)| areas.map(|(chart, _)| (slot + 1, chart)))
-        .chain(
-            rects
-                .flow_areas
-                .map(|areas| (0 as PaneIndex, areas.body.egui())),
-        )
+        .filter_map(|(slot, chart)| chart.map(|chart| (slot + 1, chart)))
+        .chain(rects.flow_chart.map(|chart| (0 as PaneIndex, chart)))
         .collect();
     let pointer = crate::pane::gesture_input::hand(ui, None)
         .at
@@ -686,21 +672,12 @@ fn draw_panes(
         .iter_mut()
         .zip(rects.context_charts.iter().copied())
         .enumerate()
-        .filter_map(|(slot, (pane, areas))| {
-            areas.map(|(chart, strip)| (pane, chart, strip, slot + 1))
-        });
-    let flow = rects.flow_areas.map(|areas| {
-        (
-            &mut *flow_pane,
-            areas.body.egui(),
-            areas.layout_strip.egui(),
-            0 as PaneIndex,
-        )
-    });
+        .filter_map(|(slot, (pane, chart))| chart.map(|chart| (pane, chart, slot + 1)));
+    let flow = (rects.flow_chart).map(|chart| (&mut *flow_pane, chart, 0 as PaneIndex));
     let mut walk: SmallVec<[_; MAX_CANVAS_PANES]> = context.chain(flow).collect();
     walk.sort_by_key(|&(.., side)| side != trading_pane);
-    for (pane, rect, strip, side) in walk {
-        pane.frame.layout_strip = Some(scene_painter::pixel_rect(strip));
+    for (pane, rect, side) in walk {
+        pane.frame.docked = !rects.solo;
         chrome.side = PaneSide::from_index(side);
         chrome.paper_takes_input = side == trading_pane;
         // The HUD is one card and follows focus, so it does not flicker
@@ -1005,11 +982,11 @@ pub(crate) fn rail_stand(
         let lane = crate::pane::lane_rail::painted_rail(pane);
         (beside.taken).extend(lane.map(|(_, at)| model_rect(at.expand2(egui::vec2(0.0, 12.0)))));
         (beside.prices).extend(pane.frame.price_gutter.map(|at| model_rect(at.egui())));
-        beside.strips.extend(pane.frame.layout_strip.map(|strip| {
+        if pane.frame.docked {
             let end = crate::layout_strip::tabs_end(ctx, pane.id);
-            let row = handle_row(strip, pane.frame.time_strip);
-            (model_rect(row.egui()), end.unwrap_or(strip.left))
-        }));
+            let row = handle_row(scene_painter::pixel_rect(*band), pane.frame.time_strip);
+            (beside.strips).push((model_rect(row.egui()), end.unwrap_or(band.left())));
+        }
     }
     rail.stand(model_rect(canvas), &beside)
 }
