@@ -506,6 +506,10 @@ fn run(
         if projected {
             engine.note_depth_projected(now());
         }
+        // Never looked at: nothing of the tape's past was on its screen.
+        if asked_at.is_none() {
+            engine.forget_past_tiles();
+        }
         if projected {
             tape_receipt = Some(TapeFrameReceipt {
                 epoch: tape_epoch,
