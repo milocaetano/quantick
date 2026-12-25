@@ -10,13 +10,16 @@ name: CI
 #               It waits on classify only to skip the drift tests when
 #               linux-tests runs them anyway.
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
-#   ci          Full Linux check: lint, build, wasm32 core and goldens, and a
-#               type-check of the fuzz targets (supply-chain.yml runs them daily).
-#   linux-tests Every workspace test on Linux, the CLI goldens among them.
+#   ci          Full Linux check: lint, build, wasm32 core and goldens, a
+#               type-check of the fuzz targets (supply-chain.yml runs them daily),
+#               and the orderflow and chart tests.
+#   linux-tests Every other workspace test on Linux, the CLI goldens among them.
 #   harness     The UI harness feature sets.
-#   windows     The local transport tests on Windows, with their output shown.
+#   windows     The local transport tests on Windows, with their output shown,
+#               and the orderflow and chart tests.
 #   windows-heavy-tests, windows-tests, windows-app-tests
-#               The split of the Windows workspace tests.
+#               The rest of the Windows workspace tests.
+#               tools/ci/windows_test_coverage.py checks both splits.
 #   ci-ok       The one required check. Always runs, waits on every job above
 #               and passes only if none failed and full CI is proven at this head.
 #
@@ -127,7 +130,7 @@ jobs:
       # -- Guards and generated files -------------------------------------
       - name: Guard tests
         run: cargo test -p quantick-guards
-      # linux-tests' `cargo test --workspace` runs these same tests, so this
+      # linux-tests' workspace run covers these same tests, so this
       # step runs only when linux-tests does not: a prose or reused head, or a
       # draft without the full-ci label. It is the negation of the full-job
       # predicate for the events this job runs on.
@@ -177,7 +180,7 @@ jobs:
             *) echo "Unknown mode: $MODE"; exit 1 ;;
           esac
 
-  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime and a fuzz target type-check.
+  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check, and the two slowest test suites.
   ci:
     needs: classify
     if: &full-ci >-
@@ -200,12 +203,12 @@ jobs:
         with:
           save-cache: "true"
           verbose-toolchain: "true"
-      - name: Windows test coverage
+      - name: Test coverage of the job split
         run: python3 tools/ci/windows_test_coverage.py
       - name: Lint
         run: cargo clippy --workspace --all-targets
       - name: Build
-        run: cargo build --workspace
+        run: cargo build --config tools/ci/test-profile.toml --workspace
       - name: Default binary names no harness hook
         run: python3 tools/ci/binary_hook_scan.py
       - name: Headless core wasm32 check
@@ -255,8 +258,10 @@ jobs:
       # daily under nightly.
       - name: Fuzz targets type-check
         run: cargo check --manifest-path fuzz/Cargo.toml
+      - name: Test
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-chart
 
-  # Every workspace test on Linux.
+  # Every workspace test on Linux but the two suites `ci` runs.
   linux-tests:
     needs: classify
     if: *full-ci
@@ -269,7 +274,7 @@ jobs:
       - name: Aggregate ratchet delta
         uses: ./.github/actions/ratchet-delta
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-chart
 
   # The UI harness feature sets: their tests, the capture binary and a check of each set.
   harness:
@@ -280,11 +285,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
       - name: Test all app harness families
-        run: cargo test -p quantick-ui-egui --features harness
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui --features harness
       - name: Build the capture binary
-        run: cargo build -p quantick-ui-egui --features harness
+        run: cargo build --config tools/ci/test-profile.toml -p quantick-ui-egui --features harness
       - name: Test the drawings harness
-        run: cargo test -p quantick-drawings --features drawing-harness
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-drawings --features drawing-harness
       - name: Check each app harness set
         run: |
           for set in \
@@ -304,9 +309,10 @@ jobs:
             echo "::endgroup::"
           done
 
-  # The local transport tests on Windows, with their output shown. Format,
+  # The local transport tests on Windows, with their output shown, then the two
+  # slowest test suites: this job has the room. Format,
   # clippy and the build run on Linux in gate and ci; this job builds only the
-  # tree these tests need.
+  # trees these tests need.
   windows:
     needs: classify
     if: *full-ci
@@ -320,7 +326,9 @@ jobs:
           desktop-deps: "false"
           cache-key: windows
       - name: Test Windows descriptor authority and local transport
-        run: cargo test -p quantick-control-local -- --nocapture
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-control-local -- --nocapture
+      - name: Test
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-chart
 
   # Windows tests for the network-stack feed crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
   windows-heavy-tests:
@@ -342,9 +350,9 @@ jobs:
       - name: Aggregate ratchet delta
         uses: ./.github/actions/ratchet-delta
       - name: Test
-        run: cargo test -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5
 
-  # Windows tests for every crate the other two Windows test jobs leave out.
+  # Windows tests for every crate the other three Windows jobs leave out.
   windows-tests:
     needs: classify
     if: *full-ci
@@ -359,7 +367,7 @@ jobs:
           cache-key: windows
           verbose-toolchain: "true"
       - name: Test
-        run: cargo test --workspace --exclude quantick-ui-egui --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5
+        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-chart --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5
 
   # Windows tests for the app crate. Its dependency tree holds nearly every
   # other crate's plus the GUI stack, so it writes the Windows cache.
@@ -377,7 +385,7 @@ jobs:
           cache-key: windows
           save-cache: "true"
       - name: Test
-        run: cargo test -p quantick-ui-egui
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui
 
   # The one required check: fails if any needed job failed, then verifies full CI at this head.
   ci-ok:
