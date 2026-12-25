@@ -202,15 +202,19 @@ pub fn bar_book(
         Some(_) => {}
     }
     // A drop's label reads the prints within the correlation window of it,
-    // so a bar whose window reaches below the floor has lost what labels it.
+    // so a bar whose window reaches below a floor retention moved has lost
+    // what labels it. Below the floor where recording began, those prints
+    // were never recorded: the bar is answered, such drops read unknown.
     let reach = meta.correlation_ms.max(0);
-    if [meta.retained_from_ms, meta.reductions_from_ms]
+    let began = meta.book_recorded_from_ms.unwrap_or(i64::MIN);
+    let floor = [meta.retained_from_ms, meta.reductions_from_ms]
         .into_iter()
         .flatten()
-        .any(|floor| open.saturating_sub(reach) < floor)
-    {
+        .max();
+    if floor.is_some_and(|floor| open < floor || (floor > began && open - reach < floor)) {
         return state_only(BookState::Evicted, true);
     }
+    let unrecorded_before = floor.unwrap_or(i64::MIN);
 
     let is_final = meta
         .complete_through_ms
@@ -242,12 +246,13 @@ pub fn bar_book(
         .map_or(open, |through| open.min(through.saturating_sub(1)));
     let resting = resting(read, from_ms..close, open, &span, caps.levels_per_side);
     let (drops, drops_truncated) = drops(read, open, close, &span, caps.drops, |time_ms| {
-        print_gaps.iter().any(|gap| {
-            gap.from_ms <= time_ms.saturating_add(reach)
-                && gap
-                    .to_ms
-                    .is_none_or(|to| to > time_ms.saturating_sub(reach))
-        })
+        time_ms.saturating_sub(reach) < unrecorded_before
+            || print_gaps.iter().any(|gap| {
+                gap.from_ms <= time_ms.saturating_add(reach)
+                    && gap
+                        .to_ms
+                        .is_none_or(|to| to > time_ms.saturating_sub(reach))
+            })
     });
     let changed_at = resting
         .changed_at

@@ -579,3 +579,35 @@ fn a_span_wider_than_one_page_is_read_whole() {
     );
     assert!(!book.levels_truncated);
 }
+
+#[test]
+fn a_drop_near_where_recording_began_has_unknown_evidence() {
+    let book = bar_book(&history(), 100..250, span(), BarBookCaps::default());
+    assert_eq!(book.state, BookState::Observed, "the book was recorded");
+    let evidence: Vec<_> = book
+        .drops
+        .unwrap()
+        .iter()
+        .map(|drop| drop.evidence)
+        .collect();
+    assert_eq!(
+        evidence,
+        [DropEvidence::WithTrades],
+        "200 is past the window"
+    );
+
+    let mut history = history_of(&depth()[..1]);
+    history
+        .apply_delta(
+            105,
+            &BookDelta::new(11, 11, vec![level("100", "1")], vec![]),
+        )
+        .unwrap();
+    history.record_aggression(&print(9, 900, "110", Side::Buy));
+    let book = bar_book(&history, 100..200, span(), BarBookCaps::default());
+    assert_eq!(
+        book.drops.unwrap()[0].evidence,
+        DropEvidence::Unknown,
+        "prints before 100 were never recorded"
+    );
+}
