@@ -23,13 +23,11 @@ pub trait BubblePane {
     fn tick_sphere_pane(&self) -> TickSpherePane;
     /// The pane's order-flow view, when it has one.
     fn bubble_look(&mut self) -> Option<&mut dyn BubbleLook<Self::Theme>>;
-    /// The same view's asset save switch, when it has one.
-    fn asset_save(&mut self) -> Option<&mut dyn AssetSave>;
 }
 
-/// An order-flow view's bubble look: what the look calls change and read.
-/// Its names differ from the view's own methods, so an implementation that
-/// forwards to one cannot fall back on itself.
+/// An order-flow view's bubble look: what the look calls change and read, and
+/// the asset it is saved for. Its names differ from the view's own methods, so
+/// an implementation that forwards to one cannot fall back on itself.
 pub trait BubbleLook<T> {
     /// Wear the whole preset `name`. Both sizes stay, and the Trail
     /// keeps its own style ([`Self::wear_tick`]), shown or hidden as it was.
@@ -42,10 +40,6 @@ pub trait BubbleLook<T> {
     fn wear_tick(&mut self, preset: Option<&str>, tuning: TickTuning) -> Result<bool, OwnerFault>;
     fn look_snapshot(&self) -> BubblesStateSnapshot;
     fn look_config(&self) -> &HeatmapConfig;
-}
-
-/// An order-flow view's asset binding, as the save switch reads it.
-pub trait AssetSave {
     /// The key of the asset the view's look belongs to, once a tab bound one.
     fn asset_key(&self) -> Option<&str>;
     /// Switch "Save changes for this asset"; `None` while bound to no asset.

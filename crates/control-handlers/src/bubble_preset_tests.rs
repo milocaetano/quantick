@@ -164,9 +164,6 @@ impl BubblePane for Shelf {
     fn bubble_look(&mut self) -> Option<&mut dyn BubbleLook<()>> {
         Some(self)
     }
-    fn asset_save(&mut self) -> Option<&mut dyn crate::bubble_pane::AssetSave> {
-        None
-    }
 }
 
 impl BubbleLook<()> for Shelf {
@@ -191,6 +188,15 @@ impl BubbleLook<()> for Shelf {
     }
     fn look_config(&self) -> &quantick_orderflow::HeatmapConfig {
         &self.config
+    }
+    fn asset_key(&self) -> Option<&str> {
+        None
+    }
+    fn switch_asset_save(
+        &mut self,
+        _: bool,
+    ) -> Option<quantick_stores::bubble_asset_store::SaveSwitch> {
+        None
     }
 }
 

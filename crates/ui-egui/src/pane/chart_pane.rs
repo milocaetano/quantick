@@ -11,7 +11,7 @@ use quantick_chart::pane_header::{
 };
 use quantick_chart::pane_split::side_at;
 use quantick_chart::side_label::SideLabel;
-use quantick_control_handlers::bubble_scale::BubbleScalePort as _;
+use quantick_control_handlers::bubble_scale::BubbleScalePane;
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_layers::{ChartLayer, LayerActions, LayerFacts};
 use quantick_orderflow::LaneSide;
@@ -979,7 +979,8 @@ impl ChartPane {
     /// size rule `orderflow.bubbles.size.set` judges by too.
     pub(crate) fn flow_header_state(&self) -> Option<FlowHeaderState> {
         let owner = self.orderflow.as_ref()?;
-        let facts = self.bubble_scale_pane().ok()?;
+        let tick_chart = self.series.state.tick_membership().is_some();
+        let facts = BubbleScalePane::of(owner.cached_config(), tick_chart);
         let scale = |sample: BubbleSample| {
             let target = sample.target();
             facts

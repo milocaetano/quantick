@@ -52,7 +52,7 @@ pub trait SemanticTab {
     /// Visit every pane in the order the analysis scopes publish them — the
     /// one walk shared with the scopes, so the journal's order and the wire's
     /// order cannot drift apart.
-    fn visit_panes(&self, visit: &mut dyn FnMut(PaneSideDto, &dyn AnalysisPane));
+    fn visit_panes(&self, visit: &mut dyn FnMut(AnalysisPane<'_>));
 }
 
 /// The window as the emitter reads it once a frame.
@@ -244,18 +244,13 @@ fn tab_key(tab: &dyn SemanticTab) -> TabKey {
 /// pane of `stored` reported stays reported.
 fn pane_analysis_keys(tab: &dyn SemanticTab, stored: &[PaneAnalysisKey]) -> Vec<PaneAnalysisKey> {
     let mut keys = Vec::new();
-    tab.visit_panes(&mut |side, pane| {
-        let was = stored.iter().find(|key| key.pane_id == pane.pane_id());
-        let drawings = pane.drawings();
+    tab.visit_panes(&mut |pane| {
+        let was = stored.iter().find(|key| key.pane_id == pane.pane_id);
+        let drawings = pane.drawings;
         keys.push(PaneAnalysisKey {
-            pane_id: pane.pane_id(),
-            side,
-            indicators: pane
-                .indicators()
-                .all()
-                .iter()
-                .map(IndicatorKey::of)
-                .collect(),
+            pane_id: pane.pane_id,
+            side: pane.side,
+            indicators: pane.indicators.all().iter().map(IndicatorKey::of).collect(),
             drawings: drawings
                 .items()
                 .iter()
@@ -279,7 +274,7 @@ fn pane_analysis_keys(tab: &dyn SemanticTab, stored: &[PaneAnalysisKey]) -> Vec<
 fn analysis_matches(tab: &dyn SemanticTab, stored: &[PaneAnalysisKey]) -> bool {
     let mut seen = 0;
     let mut matched = true;
-    tab.visit_panes(&mut |_side, pane| {
+    tab.visit_panes(&mut |pane| {
         if !matched {
             return;
         }
@@ -288,9 +283,9 @@ fn analysis_matches(tab: &dyn SemanticTab, stored: &[PaneAnalysisKey]) -> bool {
             return;
         };
         seen += 1;
-        let indicators = pane.indicators().all();
-        let drawings = pane.drawings();
-        matched = pane.pane_id() == key.pane_id
+        let indicators = pane.indicators.all();
+        let drawings = pane.drawings;
+        matched = pane.pane_id == key.pane_id
             && indicators.len() == key.indicators.len()
             && drawings.items().len() == key.drawings.len()
             && indicators
@@ -478,15 +473,16 @@ fn record_analysis_changes(
 ) {
     let tab_id = tab.tab_id().to_string();
     let mut open_panes = Vec::new();
-    tab.visit_panes(&mut |side, pane| {
-        open_panes.push(pane.pane_id());
-        let was = stored.iter().find(|key| key.pane_id == pane.pane_id());
+    tab.visit_panes(&mut |pane| {
+        let side = pane.side;
+        open_panes.push(pane.pane_id);
+        let was = stored.iter().find(|key| key.pane_id == pane.pane_id);
         let previous_indicators = was.map(|key| key.indicators.as_slice()).unwrap_or(&[]);
         let previous_drawings = was.map(|key| key.drawings.as_slice()).unwrap_or(&[]);
-        let pane_id = pane.pane_id().to_string();
+        let pane_id = pane.pane_id.to_string();
 
-        let indicators = pane.indicators().all();
-        let drawings = pane.drawings();
+        let indicators = pane.indicators.all();
+        let drawings = pane.drawings;
 
         for view in indicators {
             match previous_indicators

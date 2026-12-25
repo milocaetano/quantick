@@ -1,10 +1,15 @@
-//! The size rule and `orderflow.bubbles.size.set` through a fake pane: the
-//! rule decides before anything is set, and a refused call edits nothing.
+//! The size rule and `orderflow.bubbles.size.set` through a fake config door:
+//! the rule decides before anything is set, and a refused call edits nothing.
 
 use super::*;
+use crate::test_support::FakeDoor;
+use quantick_chart::state::BarSpec;
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::bubble_scale::BubbleScaleResult;
+use quantick_orderflow::{HeatmapConfig, LaneView};
+use quantick_session::pane_stack::TabPane;
+use quantick_session::tab::test_support::TestPane;
 use serde_json::Value;
 use serde_json::json;
 
@@ -68,17 +73,11 @@ fn candle_size_needs_a_tick_chart_drawing_candle_bubbles_and_tape_size_needs_tap
 /// so an agent branches on `violated_precondition`, never on the message.
 #[test]
 fn size_set_refusals_name_the_precondition_and_the_step_that_meets_it() {
-    let all = BubbleScalePane {
-        tick_chart: true,
-        candle_bubbles: true,
-        tape_only: false,
-        tape_bubbles: true,
-    };
     for (facts, target, precondition) in [
         (
             BubbleScalePane {
                 tick_chart: false,
-                ..all
+                ..ALL
             },
             "candle",
             TICK_CHART_PRECONDITION,
@@ -86,7 +85,7 @@ fn size_set_refusals_name_the_precondition_and_the_step_that_meets_it() {
         (
             BubbleScalePane {
                 candle_bubbles: false,
-                ..all
+                ..ALL
             },
             "candle",
             DISPLAY_ACTIVE_PRECONDITION,
@@ -94,14 +93,14 @@ fn size_set_refusals_name_the_precondition_and_the_step_that_meets_it() {
         (
             BubbleScalePane {
                 tape_bubbles: false,
-                ..all
+                ..ALL
             },
             "tape",
             DISPLAY_ACTIVE_PRECONDITION,
         ),
     ] {
-        let mut pane = Pane::with(facts);
-        let error = call(&mut pane, target, json!("2")).unwrap_err();
+        let mut door = drawing(facts);
+        let error = call(Some(&mut door), facts.tick_chart, target, json!("2")).unwrap_err();
         assert_eq!(
             error
                 .context
@@ -132,104 +131,98 @@ fn size_set_refusals_name_the_precondition_and_the_step_that_meets_it() {
     );
 }
 
-struct Pane {
-    facts: Result<BubbleScalePane, ControlError>,
-    scale: [f32; 2],
-    sets: usize,
+const ALL: BubbleScalePane = BubbleScalePane {
+    tick_chart: true,
+    candle_bubbles: true,
+    tape_only: false,
+    tape_bubbles: true,
+};
+
+/// Set on `config` what `facts` says it draws.
+fn draw(config: &mut HeatmapConfig, facts: BubbleScalePane) {
+    config.show_aggressions = facts.candle_bubbles;
+    config.live_lane.show_aggressions = facts.tape_bubbles;
+    config.live_lane.set_view(if facts.tape_only {
+        LaneView::TapeOnly
+    } else {
+        LaneView::Beside
+    });
 }
 
-impl Pane {
-    fn with(facts: BubbleScalePane) -> Self {
-        Self {
-            facts: Ok(facts),
-            scale: [1.0; 2],
-            sets: 0,
-        }
-    }
+/// A config door whose config gives a pane exactly `facts`.
+fn drawing(facts: BubbleScalePane) -> FakeDoor {
+    let mut door = FakeDoor::default();
+    draw(&mut door.config, facts);
+    let read = BubbleScalePane::of(&door.config, facts.tick_chart);
+    assert_eq!(
+        read, facts,
+        "the config reads back as the facts it was given"
+    );
+    door
 }
 
-impl BubbleScalePort for Pane {
-    fn bubble_scale_pane(&self) -> Result<BubbleScalePane, ControlError> {
-        self.facts.clone()
-    }
-    fn set_bubble_scale(
-        &mut self,
-        target: BubbleScaleTarget,
-        scale: f32,
-    ) -> Result<(bool, f32), ControlError> {
-        self.sets += 1;
-        let slot = &mut self.scale[usize::from(target == BubbleScaleTarget::Tape)];
-        let changed = *slot != scale;
-        *slot = scale;
-        Ok((changed, scale))
-    }
-}
-
-fn call(pane: &mut Pane, target: &str, scale: Value) -> Result<Value, ControlError> {
+fn call(
+    door: Option<&mut dyn ConfigDoor>,
+    tick_chart: bool,
+    target: &str,
+    scale: Value,
+) -> Result<Value, ControlError> {
     let input = json!({"tab_id": "1", "pane_id": "2", "target": target, "scale": scale});
     let input: BubbleScaleInput = serde_json::from_value(input).map_err(crate::invalid)?;
     let scale = input.validated_scale()?;
-    crate::call::answer(&apply_pane(pane, input, scale)?)
+    crate::call::answer(&apply(door, tick_chart, input, scale)?)
 }
 
 #[test]
 fn size_set_asks_the_rule_and_the_range_before_the_pane_sets_anything() {
-    let all = BubbleScalePane {
-        tick_chart: true,
-        candle_bubbles: true,
-        tape_only: false,
-        tape_bubbles: true,
-    };
-    let mut pane = Pane::with(all);
-    for scale in ["0.249", "3.001", "-1", "0"] {
-        assert!(call(&mut pane, "tape", json!(scale)).is_err(), "{scale}");
+    let mut door = drawing(ALL);
+    let texts = ["0.249", "3.001", "-1", "0", "NaN", "1.0"].map(|scale| json!(scale));
+    for scale in texts.into_iter().chain([json!(2), Value::Null]) {
+        assert!(
+            call(Some(&mut door), true, "tape", scale.clone()).is_err(),
+            "{scale}"
+        );
     }
-    for scale in [json!("NaN"), json!("1.0"), json!(2), Value::Null] {
-        assert!(call(&mut pane, "tape", scale).is_err());
+    assert_eq!(door.commits, 0);
+    #[rustfmt::skip]
+    let refused = [
+        (BubbleScalePane { tick_chart: false, ..ALL }, "candle"),
+        (BubbleScalePane { candle_bubbles: false, ..ALL }, "candle"),
+        (BubbleScalePane { tape_only: true, ..ALL }, "candle"),
+        (BubbleScalePane { tape_bubbles: false, ..ALL }, "tape"),
+    ];
+    for (facts, target) in refused {
+        let mut door = drawing(facts);
+        let set = call(Some(&mut door), facts.tick_chart, target, json!("2"));
+        assert!(set.is_err(), "{facts:?} {target}");
+        assert_eq!(
+            door.commits, 0,
+            "{facts:?} {target}: refused before any set"
+        );
     }
-    for facts in [
-        BubbleScalePane {
-            tick_chart: false,
-            ..all
-        },
-        BubbleScalePane {
-            candle_bubbles: false,
-            ..all
-        },
-        BubbleScalePane {
-            tape_only: true,
-            ..all
-        },
-    ] {
-        pane.facts = Ok(facts);
-        assert!(call(&mut pane, "candle", json!("2")).is_err(), "{facts:?}");
-    }
-    pane.facts = Ok(BubbleScalePane {
-        tape_bubbles: false,
-        ..all
-    });
-    assert!(call(&mut pane, "tape", json!("2")).is_err());
-    pane.facts = Err(ControlError::invalid_request("no order-flow view"));
-    assert!(call(&mut pane, "tape", json!("2")).is_err());
-    assert_eq!(pane.sets, 0, "every refusal came before any set");
+    let no_view = call(None, true, "tape", json!("2")).unwrap_err();
+    assert_eq!(no_view, flow_door::no_view());
 
-    pane.facts = Ok(all);
-    let first = call(&mut pane, "tape", json!("2")).unwrap();
+    let first = call(Some(&mut door), true, "tape", json!("2")).unwrap();
     assert_eq!(first["target"], "tape");
     assert_eq!(first["scale"], "2");
     assert_eq!(first["changed"], true);
-    let again = call(&mut pane, "tape", json!("2")).unwrap();
+    let again = call(Some(&mut door), true, "tape", json!("2")).unwrap();
     assert_eq!(again["changed"], false);
-    let candle = call(&mut pane, "candle", json!("0.5")).unwrap();
+    let candle = call(Some(&mut door), true, "candle", json!("0.5")).unwrap();
     assert_eq!(candle["scale"], "0.5");
-    assert_eq!(pane.scale, [0.5, 2.0], "each target keeps its own gain");
-    let tape_only = BubbleScalePane {
-        tape_only: true,
-        ..all
-    };
-    pane.facts = Ok(tape_only);
+    let kept = door.config.bubbles.display_scale;
     assert_eq!(
-        call(&mut pane, "tape", json!("3")).unwrap()["changed"],
+        [BubbleScaleTarget::Candle, BubbleScaleTarget::Tape].map(|target| kept.get(target.into())),
+        [0.5, 2.0],
+        "each target keeps its own gain"
+    );
+    let mut tape_only = drawing(BubbleScalePane {
+        tape_only: true,
+        ..ALL
+    });
+    assert_eq!(
+        call(Some(&mut tape_only), true, "tape", json!("3")).unwrap()["changed"],
         true,
         "Tape alone still sizes its bubbles"
     );
@@ -237,47 +230,58 @@ fn size_set_asks_the_rule_and_the_range_before_the_pane_sets_anything() {
 
 /// A window holding one pane, counting how often a call resolved it.
 struct Window {
-    pane: Pane,
+    pane: TestPane,
     lookups: usize,
 }
 
+impl Window {
+    /// The registered call on this window's pane.
+    fn set(&mut self, target: &str, scale: &str) -> Result<BubbleScaleResult, ControlError> {
+        let input = json!({"tab_id": "1", "pane_id": "2", "target": target, "scale": scale});
+        let actor = crate::test_support::FakeWindow::assistant();
+        let mut access = crate::test_support::FakeAccess::default();
+        let mut cx = CallCx {
+            actor: &actor,
+            access: &mut access,
+        };
+        BubbleScale::run(serde_json::from_value(input).unwrap(), self, &mut cx)
+    }
+}
+
 impl AddressedPanePort for Window {
-    type Pane = Pane;
-    fn addressed_pane(&mut self, _: WireU64, _: WireU64) -> Result<&mut Pane, ControlError> {
+    type Pane = TestPane;
+    fn addressed_pane(&mut self, _: WireU64, _: WireU64) -> Result<&mut TestPane, ControlError> {
         self.lookups += 1;
         Ok(&mut self.pane)
     }
 }
 
 /// The registered handler checks the range before it resolves the pane, so an
-/// out-of-range scale is refused whichever pane it names.
+/// out-of-range scale is refused whichever pane it names; then it asks the rule
+/// about that pane's own bars and config.
 #[test]
 fn the_range_is_checked_before_the_window_resolves_the_pane() {
-    let actor = crate::test_support::FakeWindow::assistant();
+    let flow = |spec: BarSpec| {
+        let mut pane = TestPane::flow(2, spec, "BTC".into());
+        let door = flow_door::of(&mut pane).unwrap();
+        door.edit_config(&mut |config| draw(config, ALL));
+        pane
+    };
     let mut window = Window {
-        pane: Pane::with(BubbleScalePane::default()),
+        pane: TestPane::time(2, 60_000),
         lookups: 0,
     };
-    let input =
-        |scale: &str| json!({"tab_id": "1", "pane_id": "2", "target": "tape", "scale": scale});
-    let run = |window: &mut Window, scale: &str| {
-        let mut access = crate::test_support::FakeAccess::default();
-        let mut cx = CallCx {
-            actor: &actor,
-            access: &mut access,
-        };
-        BubbleScale::run(
-            serde_json::from_value(input(scale)).unwrap(),
-            window,
-            &mut cx,
-        )
-    };
-    assert!(run(&mut window, "9").is_err());
+    assert!(window.set("tape", "9").is_err());
     assert_eq!(window.lookups, 0, "the range refused before any lookup");
-    assert!(run(&mut window, "2").is_err());
-    assert_eq!(
-        (window.lookups, window.pane.sets),
-        (1, 0),
-        "the rule refused after it"
-    );
+    assert_eq!(window.set("tape", "2").unwrap_err(), flow_door::no_view());
+    assert_eq!(window.lookups, 1, "the pane refused after it");
+
+    window.pane = flow(BarSpec::Time(60_000));
+    let refused = window.set("candle", "2").unwrap_err();
+    let precondition = refused.context.violated_precondition.unwrap();
+    assert_eq!(precondition.as_str(), TICK_CHART_PRECONDITION);
+
+    window.pane = flow(BarSpec::Tick(50));
+    let set = window.set("candle", "2").unwrap();
+    assert_eq!((set.scale.as_str(), set.changed), ("2", true));
 }

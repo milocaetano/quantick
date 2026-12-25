@@ -4,13 +4,17 @@
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::flow_door::{self, FlowConfigPane};
+use crate::flow_door;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::tape_fold::{TAPE_FOLD, TapeFoldInput, TapeFoldResult};
-use quantick_orderflow::LaneFold;
+use quantick_orderflow::{ConfigDoor, LaneFold};
+use quantick_session::pane_stack::StackPane;
 
-pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A: JournalAccess>(
+pub fn register<
+    H: AddressedPanePort<Pane: StackPane<Flow: ConfigDoor>> + ?Sized,
+    A: JournalAccess,
+>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_call::<TapeFold, H, A>(registry)?;
@@ -20,7 +24,7 @@ pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A: JournalA
 /// `orderflow.tape.fold.set`: the call, run on the addressed pane.
 pub struct TapeFold;
 
-impl<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized> Call<H> for TapeFold {
+impl<H: AddressedPanePort<Pane: StackPane<Flow: ConfigDoor>> + ?Sized> Call<H> for TapeFold {
     type Input = TapeFoldInput;
     type Answer = TapeFoldResult;
     const SPEC: CallSpec = CallSpec::traced(TAPE_FOLD);
@@ -31,16 +35,16 @@ impl<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized> Call<H> for TapeFold {
         _: &mut CallCx<'_, A>,
     ) -> Result<TapeFoldResult, ControlError> {
         let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-        apply_pane(pane, input)
+        apply(flow_door::of(pane), input)
     }
 }
 
-fn apply_pane<P: FlowConfigPane + ?Sized>(
-    pane: &mut P,
+fn apply(
+    door: Option<&mut dyn ConfigDoor>,
     input: TapeFoldInput,
 ) -> Result<TapeFoldResult, ControlError> {
     let fold = LaneFold::from(input.fold);
-    let changed = flow_door::edit(pane, |config| {
+    let changed = flow_door::edit(door, |config| {
         config.live_lane.set_fold(fold);
     })?;
     Ok(input.result(changed))
