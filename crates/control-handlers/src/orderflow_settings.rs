@@ -295,28 +295,19 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.close",
         title: "Close the order-flow panel",
-        keys: &[(
-            Source::Authored,
-            "the panel's close button is drawn by the panel, not a pane header entry",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["orderflow.settings.close"]),
     },
     UiBehaviour {
         id: "orderflow.settings.section.set",
         title: "Fold or open a section of the order-flow panel, for the asset on screen",
-        keys: &[(
-            Source::Authored,
-            "the panel's collapsible headers are drawn by the panel, not a pane header entry",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["orderflow.settings.section.set"]),
     },
     UiBehaviour {
         id: "orderflow.settings.lights.set",
         title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
-        keys: &[(
-            Source::Authored,
-            "the colour rows are widgets, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["orderflow.settings.lights.set"]),
     },
 ];

@@ -26,7 +26,7 @@ use quantick_control_host::authority::{READ, STRATEGY_MODULE_ID, Spec, TRADE_PER
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 use quantick_session::script_strategies::SignalAction;
 use quantick_session::strategy_desk::{
     self as desk, Asset, DeskAction, DeskCommand as Command, DeskLink, DeskOutcome,
@@ -1073,28 +1073,19 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "strategy.script.action.set",
         title: "Switch an armed script between ringing an alarm and placing paper orders",
-        keys: &[(
-            Source::Authored,
-            "the order switch is a widget, not a registry entry",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
     UiBehaviour {
         id: "strategy.script.order.protection",
         title: "Set how far a script order's stop and gain sit from its entry",
-        keys: &[(
-            Source::Authored,
-            "the stop and gain fields are widgets, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
     UiBehaviour {
         id: "strategy.script.order.quantity",
         title: "Size a script's orders: a fixed contract count or the ticket's quantity",
-        keys: &[(
-            Source::Authored,
-            "the quantity field is a widget, not a registry entry",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
 ];

@@ -997,10 +997,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.bars.set_spec",
         title: "Change what one bar is — kind and size",
-        keys: &[(
-            Source::Authored,
-            "the bar-kind and size controls are widgets, not entries in an action enum",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layout.pane.set_bar_spec", "layout.pane.set_interval"]),
     },
     UiBehaviour {
@@ -1012,19 +1009,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.flow.collapse",
         title: "Put the flow chart away, or bring it back",
-        keys: &[(
-            Source::Authored,
-            "painted marks read directly, not entries in an action enum",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layout.flow.collapse", "layout.flow.expand"]),
     },
     UiBehaviour {
         id: "layout.pane.focus",
         title: "Make another chart the focused one",
-        keys: &[(
-            Source::Authored,
-            "a click anywhere on a pane; the focus follows it without a named control",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layout.focus.set"]),
     },
     UiBehaviour {
@@ -1036,7 +1027,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.pane.resize",
         title: "Resize columns or adjacent context charts",
-        keys: &[(Source::Authored, "a drag on the divider between two panes")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layout.pane.resize", "layout.pane.resize_pair"]),
     },
     UiBehaviour {
