@@ -32,6 +32,7 @@ pub struct Script {
     pub on_tick: Vec<VenueEvent>,
     /// The terminal logged into another account of the same kind.
     pub login: Option<u64>,
+    pub server: Option<&'static str>,
     pub trade_mode: Option<TradeMode>,
     /// A fill print delivered by the broker poll instead of the chart tape.
     pub poll_print: Option<Trade>,
@@ -193,6 +194,9 @@ impl BrokerVenue for FakeBroker {
         let mut script = self.script.borrow_mut();
         if let Some(login) = script.login {
             self.facts.login = login;
+        }
+        if let Some(server) = script.server {
+            server.clone_into(&mut self.facts.server);
         }
         if let Some(mode) = script.trade_mode {
             self.facts.trade_mode = mode;

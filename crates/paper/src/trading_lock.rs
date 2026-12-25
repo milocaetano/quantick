@@ -55,12 +55,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use quantick_engine::civil::{CivilDate, TzOffset, civil_utc};
-use quantick_trading::ClosedTrade;
+use quantick_trading::{AccountFacts, ClosedTrade};
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::route::{Actor, Route};
+use crate::route::{AccountKey, Actor, Route};
 
 mod budget;
 mod day;
@@ -530,6 +530,18 @@ pub struct FollowedClose {
     pub waited_ms: i64,
 }
 
+/// Whose a broker route's due flatten is, until it is sent.
+#[derive(Debug, Clone, Default)]
+pub struct DueAccount {
+    /// The account the lock fired on: no other gets the close. `None` if none
+    /// was known, and then none gets it.
+    pub of: Option<AccountFacts>,
+    /// The accounts on which the trader was told that nothing is sent.
+    pub said_on: BTreeSet<Option<AccountKey>>,
+    /// The trader was told that it is not sent: its sending is said too.
+    pub told: bool,
+}
+
 /// The rules wanted, the day in force and the time told. See the module docs.
 #[derive(Debug, Default)]
 pub struct TradingLock {
@@ -564,6 +576,11 @@ pub struct TradingLock {
     /// Per broker route, the lock's close until the broker shows it done. The
     /// route's, as the venue may be at another tab when the answer comes.
     followed: BTreeMap<&'static str, FollowedClose>,
+    /// Per key in `due` of a broker route, whose the unsent flatten is.
+    due_accounts: BTreeMap<String, DueAccount>,
+    /// The broker's state count when its link was last down: at that count,
+    /// what it shows is from before.
+    unread_at: Option<u64>,
     /// Whether the rules file read (`rules_file.rs`).
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
@@ -590,6 +607,8 @@ impl TradingLock {
             due: BTreeMap::new(),
             sent: BTreeSet::new(),
             followed: BTreeMap::new(),
+            due_accounts: BTreeMap::new(),
+            unread_at: None,
             live: BTreeSet::new(),
             told: BTreeMap::new(),
             rules_file: LockRulesState::Read,
@@ -651,6 +670,7 @@ impl TradingLock {
         self.due.clear();
         self.sent.clear();
         self.followed.clear();
+        self.due_accounts.clear();
         self.wait = false;
         self.changed = true;
     }
@@ -783,6 +803,7 @@ impl TradingLock {
     /// account's; each simulator is its own account's and keeps its own.
     pub fn claim_flatten<'a>(&mut self, at: impl Into<RouteAsset<'a>>) -> bool {
         let key = at.into().key();
+        self.due_accounts.remove(&key);
         self.due.contains_key(&key) && self.sent.insert(key)
     }
 
@@ -1155,6 +1176,27 @@ impl LockHandle {
     /// [`TradingLock::claim_flatten`].
     pub fn claim_flatten<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
         self.0.borrow_mut().claim_flatten(at)
+    }
+
+    /// Whose `at`'s due flatten is; `None` once it was sent.
+    #[must_use]
+    pub fn due_account(&self, at: RouteAsset<'_>) -> Option<DueAccount> {
+        self.0.borrow().due_accounts.get(&at.key()).cloned()
+    }
+
+    /// Keep whose `at`'s due flatten is.
+    pub fn keep_due_account(&self, at: RouteAsset<'_>, due: DueAccount) {
+        self.0.borrow_mut().due_accounts.insert(at.key(), due);
+    }
+
+    /// Whether the broker, `reads` states in, sent none since its link was
+    /// last `down`.
+    pub fn unread(&self, reads: u64, down: bool) -> bool {
+        let mut lock = self.0.borrow_mut();
+        if down {
+            lock.unread_at = Some(reads);
+        }
+        lock.unread_at == Some(reads)
     }
 
     /// [`TradingLock::followed_close`].

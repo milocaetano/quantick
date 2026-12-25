@@ -667,3 +667,6 @@ fn an_edit_waits_while_the_account_holds_a_position_or_cannot_say() {
     );
     assert_eq!(quiet.report().rules, standard, "known flat: today");
 }
+
+#[path = "lock_due_account_tests.rs"]
+mod lock_due_account_tests;
