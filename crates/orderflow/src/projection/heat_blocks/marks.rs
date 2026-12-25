@@ -24,7 +24,6 @@ use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
-use super::near::late_from_ms;
 use super::{BarKey, ColourKey, HeatAsk, HeatBlock, HeatBlocks, drop_foreign, sweep};
 use crate::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
@@ -330,11 +329,24 @@ impl HeatBlocks {
         }
         marks.context_ms = context;
         // A print recorded behind a block's context changes it.
-        match late_from_ms(history, &mut marks.recorded) {
-            Some(i64::MAX) => {}
-            Some(late) => marks.drop_from(late),
-            None => marks.clear(),
+        let recorded = history.counters().aggressions_recorded;
+        let fresh = recorded
+            .checked_sub(marks.recorded)
+            .and_then(|fresh| usize::try_from(fresh).ok());
+        match fresh {
+            Some(fresh) if fresh <= history.aggression_count() => {
+                let late = history
+                    .aggressions()
+                    .skip(history.aggression_count() - fresh)
+                    .map(|print| print.timestamp_ms)
+                    .min();
+                if let Some(late) = late {
+                    marks.drop_from(late);
+                }
+            }
+            _ => marks.clear(),
         }
+        marks.recorded = recorded;
         let floor = mark_floor(heat, ask.reductions);
         if let Some(floor) = floor {
             marks

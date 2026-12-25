@@ -97,7 +97,7 @@ impl Book {
     }
 
     /// `after_ms` on, these levels change.
-    fn update(&mut self, after_ms: i64, bids: Vec<BookLevel>, asks: Vec<BookLevel>) {
+    pub(super) fn update(&mut self, after_ms: i64, bids: Vec<BookLevel>, asks: Vec<BookLevel>) {
         self.session.latest_ms += after_ms;
         let id = self.session.update_id;
         self.session.engine.handle_depth_event(DepthEvent::Update {
@@ -695,7 +695,8 @@ fn a_heat_profile_taken_again_colours_the_past_anew() {
 
 /// Without a print to match, the live half reads only the reductions drawn
 /// without one, and draws what reading every one of them does. Where a print
-/// can never match, it is handed no other.
+/// can never match, it is handed no other; where one can, only those the bar
+/// has not matched yet.
 #[test]
 fn a_live_half_without_prints_reads_only_what_it_draws() {
     for native_tape in [true, false] {
@@ -725,7 +726,7 @@ fn a_live_half_without_prints_reads_only_what_it_draws() {
             if native_tape {
                 hidden == 0
             } else {
-                hidden > 100
+                hidden < 100
             },
             "{name}"
         );

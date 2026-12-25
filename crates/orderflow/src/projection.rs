@@ -60,6 +60,9 @@ pub use dots::{
     dot_level_ticks, dot_radius_range, dot_window_ms, hold_rung, lane_bars, tape_price_range,
 };
 use heat_blocks::ReadyBars;
+#[cfg(test)]
+pub(crate) use heat_blocks::bar_dots::tests::matched_at_once;
+use heat_blocks::bar_dots::{DotPass, DrawnBar};
 pub(crate) use heat_blocks::{BookRead, PIECE_RUNS};
 pub use heat_blocks::{HeatBlockStats, HeatBlocks};
 pub use heat_tiles::HeatTile;
@@ -254,6 +257,11 @@ pub(crate) fn project_settled_piece(
     // a bar closing at the edge, keeps each bar's bands ([`HeatTile`]); only
     // a zoom across a power of two recaps them.
     let tile_cap = config.max_visible_cells / timeline.cap_slots().max(1).next_power_of_two();
+    // With the tape closed each bar keeps its dots, and its reductions with them.
+    let layers =
+        config.aggressions_visible_anywhere() || depth_enabled && config.liquidity_events_enabled();
+    let bar_dots =
+        dots.filter(|dots| layers && !dots.native_tape && timeline.lane_start_ms().is_none());
     let heat_ask = HeatAsk {
         history,
         timeline,
@@ -262,6 +270,7 @@ pub(crate) fn project_settled_piece(
         coverage: &coverage,
         events: config.liquidity_events_enabled(),
         unmatched_only: dots.is_some_and(|dots| dots.native_tape),
+        dots: bar_dots,
         start_ms: retained_start,
         end_ms: time_end,
         open_run_end_ms,
@@ -324,11 +333,29 @@ pub(crate) fn project_settled_piece(
         Vec::new()
     };
     let reductions = depth_enabled && config.liquidity_events_enabled();
-    let handed_through_ms = open_run_end_ms.min(time_end.saturating_sub(1));
+    let handed_through_ms = match bar_dots {
+        Some(_) => open_run_end_ms.saturating_sub(1),
+        None => open_run_end_ms.min(time_end.saturating_sub(1)),
+    };
     // In time order (`HeatBlocks::assemble`), so one cut ends them. The live
     // half's come from the log, which sweeps only the book that arrived
     // since the last build.
+    let (done, open_dots): (Vec<_>, Vec<_>) = match bar_dots {
+        Some(_) => blocks.bar_dots(&heat_ask),
+        None => Vec::new(),
+    }
+    .into_iter()
+    .partition(|bar| bar.is_done());
     let mut handed = match live_from_ms {
+        Some(_) if reductions && bar_dots.is_some() => {
+            // What the open bars have not matched yet.
+            match open_dots.iter().map(|bar| bar.through_ms()).min() {
+                Some(from) if read != BookRead::SoFar => {
+                    blocks.hand_reductions(&heat_ask, from.saturating_sub(1), handed_through_ms)
+                }
+                _ => Handed::default(),
+            }
+        }
         Some(from) if reductions => {
             let live = events.split_off(events.partition_point(|event| event.timestamp_ms < from));
             if read == BookRead::SoFar {
@@ -354,6 +381,7 @@ pub(crate) fn project_settled_piece(
     // arrive and the chart pans); the window ladder already bounds their count.
     let (chart_budget, _) = pane_budgets(config.max_aggression_primitives, &config.live_lane);
     let marks = live_from_ms
+        .filter(|_| bar_dots.is_none())
         .filter(|_| reductions || config.aggressions_visible_anywhere())
         .map_or_else(SettledMarks::default, move |live_from_ms| {
             blocks.assemble_marks(
@@ -369,9 +397,9 @@ pub(crate) fn project_settled_piece(
                 events,
             )
         });
-    let floored_quantity = marks.floored;
+    let mut floored_quantity = marks.floored;
     let mut liquidity_events = marks.events;
-    let dropped_liquidity_events =
+    let mut dropped_liquidity_events =
         cap_reductions(&mut liquidity_events, config.max_visible_cells, |event| {
             (
                 event.evidence,
@@ -396,6 +424,17 @@ pub(crate) fn project_settled_piece(
     };
 
     let mut aggressions = marks.aggressions;
+    if let Some(dots) = bar_dots {
+        let pass = DotPass::new(history, &coverage, effective_grouping, dots);
+        let drawn = done
+            .iter()
+            .map(|bar| bar.drawn(pass, std::iter::empty(), true));
+        let marks = bar_marks(pass, timeline, prices, drawn);
+        aggressions = marks.aggressions;
+        liquidity_events = marks.liquidity_events;
+        dropped_liquidity_events = marks.dropped_liquidity_events;
+        floored_quantity = marks.floored_quantity;
+    }
 
     // Coverage primitives describe the depth layer, so a bubbles-only frame emits no
     // gap marks. The gap switch also covers the leading span before capture: it is one
@@ -432,7 +471,50 @@ pub(crate) fn project_settled_piece(
         live_unmatched: handed.unmatched,
         live_events_through_ms: reductions.then_some(handed_through_ms),
         live_events_whole: read != BookRead::SoFar,
+        open_dots: bar_dots.map(|_| open_dots),
     })
+}
+
+/// The marks of the bars `drawn`, whose dots and reductions are matched and
+/// folded: the display floor, the safety cap and their place on the chart.
+fn bar_marks(
+    pass: DotPass<'_>,
+    timeline: &BarTimeline,
+    prices: PriceWindow,
+    drawn: impl Iterator<Item = DrawnBar>,
+) -> LiveMarks {
+    let config = pass.history.config();
+    let (dots, bars): (Vec<_>, Vec<_>) = drawn.unzip();
+    let mut slot: Vec<_> = dots.into_iter().flatten().collect();
+    let floor = config.bubbles.display_floor();
+    let floored_quantity = floor.floored(slot.iter().map(|dot| dot.quantity));
+    slot.retain(|dot| floor.shows(dot.quantity));
+    let mut events: Vec<&LiquidityEvent> = bars.iter().flat_map(|bar| bar.iter()).collect();
+    let limit = config.max_visible_cells;
+    let dropped_liquidity_events = cap_reductions(&mut events, limit, |event| cap_fields(event));
+    let tier = TierClusters {
+        tape: Vec::new(),
+        slot,
+        tape_facts: None,
+    };
+    LiveMarks {
+        aggressions: tier_primitives(
+            tier,
+            timeline,
+            prices,
+            SizeScale::of(pass.history, true),
+            Some(pass.dots),
+        ),
+        liquidity_events: event_primitives(
+            events.into_iter().cloned(),
+            timeline,
+            prices,
+            pass.slots,
+        ),
+        dropped_liquidity_events,
+        floored_quantity,
+        ..LiveMarks::default()
+    }
 }
 
 /// Build the marks of the part of the chart that is still moving: the prints
@@ -543,6 +625,30 @@ pub fn project_live_folded(
         Vec::new()
     };
     let lane_from_ms = timeline.lane_start_ms();
+    if let Some((dots, open_dots)) = dots.zip(settled.open_dots.as_ref()) {
+        let from_ms = open_dots.iter().map(|bar| bar.through_ms()).min();
+        let after_handed = from_ms.map_or_else(Vec::new, |from_ms| {
+            // A bar on the slice's edge still settles by what came after it.
+            let end_ms = history.latest_book_ms().map(|ms| ms.saturating_add(1));
+            let read = (history, end_ms);
+            tape_reuse::reductions_after_handed(read, prices, settled, &coverage, from_ms)
+        });
+        let pass = DotPass::new(history, &coverage, settled.effective_grouping, dots);
+        let drawn = open_dots.iter().map(|bar| {
+            let rest = settled.live_events.iter_since(bar.through_ms());
+            bar.drawn(pass, rest.chain(&after_handed), settled.live_events_whole)
+        });
+        let marks = LiveMarks {
+            live_now_x,
+            cells,
+            gaps,
+            dropped_cells,
+            heat_column_ms,
+            current_book,
+            ..bar_marks(pass, timeline, prices, drawn)
+        };
+        return (marks, None);
+    }
     let native =
         dots.filter(|dots| dots.native_tape)
             .zip(lane_from_ms)
@@ -592,13 +698,18 @@ pub fn project_live_folded(
     let (mut events, carry) = match &native {
         Some(native) => tape_reuse::match_native(&mut tier, native, continuation),
         None => {
+            // With no print to match, only what is drawn without one.
+            let handed = if tier.tape.is_empty() && tier.slot.is_empty() {
+                &settled.live_unmatched
+            } else {
+                &settled.live_events
+            };
             let mut events = tape_reuse::live_reductions(
                 (history, timeline),
                 prices,
-                settled,
+                (settled, handed),
                 &coverage,
                 live_from_ms,
-                &tier,
             );
             correlate_tier(&mut events, &mut tier, config, summarizing);
             (events, None)
@@ -606,14 +717,8 @@ pub fn project_live_folded(
     };
     let mut floor = ReductionFloor::new(history);
     events.retain(|event| floor.shows(event));
-    let dropped_liquidity_events = cap_reductions(&mut events, config.max_visible_cells, |event| {
-        (
-            event.evidence,
-            event.removed,
-            event.timestamp_ms,
-            event.event_id,
-        )
-    });
+    let dropped_liquidity_events =
+        cap_reductions(&mut events, config.max_visible_cells, cap_fields);
     let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (mut marks, floored) = refine_tier(
         tier,
@@ -865,9 +970,19 @@ fn cap_reductions<T>(
     dropped
 }
 
+/// What [`cap_reductions`] ranks a matched reduction by.
+fn cap_fields(event: &LiquidityEvent) -> (LiquidityEvidence, Decimal, i64, u64) {
+    (
+        event.evidence,
+        event.removed,
+        event.timestamp_ms,
+        event.event_id,
+    )
+}
+
 /// Place reductions on the chart.
 fn event_primitives(
-    events: Vec<LiquidityEvent>,
+    events: impl IntoIterator<Item = LiquidityEvent>,
     timeline: &BarTimeline,
     prices: PriceWindow,
     grouping: EffectiveGrouping,

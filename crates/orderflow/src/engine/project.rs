@@ -451,7 +451,7 @@ impl BookEngine {
     }
 
     /// The volume dots `request` asks for, on its own rungs.
-    fn dots(&self, request: &ProjectionRequest) -> Option<VolumeDots> {
+    pub(super) fn dots(&self, request: &ProjectionRequest) -> Option<VolumeDots> {
         (request.dot_zoom.as_ref())
             .filter(|_| self.config.volume_dots.enabled)
             .map(|zoom| VolumeDots::resolve(zoom, &request.closed, request.partial.as_ref()))
