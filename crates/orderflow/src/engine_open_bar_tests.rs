@@ -876,3 +876,33 @@ fn a_bar_that_lost_its_first_book_closes_with_what_it_drew() {
         assert!(closed > 0, "a closed bar outlived its first book");
     }
 }
+
+/// A reduction stamped with the instant the bar opened at is handed whether
+/// the view starts on that bar or before it.
+#[test]
+fn a_view_starting_on_the_open_bar_keeps_what_left_as_it_opened() {
+    let mut visual = config(false, 15_000);
+    visual.live_lane.enabled = true;
+    visual.live_lane.native_tape = true;
+    let mut book = Book::new(200_000, 51, visual);
+    book.advance(60_000, 250);
+    while book.session.bars.len() < 3 {
+        // Each print falls on its change's instant, the bar's first too.
+        book.update(250, vec![level(MID, 500)], Vec::new());
+        book.update(250, vec![level(MID, 5)], Vec::new());
+        book.print();
+    }
+    book.advance(100_000, 250);
+    let bars = book.session.bars.len();
+    let handed = [bars - 1, bars - 2].map(|from| {
+        let settled = book.build(&book.ask((from, bars), MID, 100));
+        assert_eq!(
+            settled.live_from_ms,
+            Some(book.session.bars[bars - 1].open_time)
+        );
+        settled.live_events.iter().cloned().collect::<Vec<_>>()
+    });
+    let open_ms = book.session.bars[bars - 1].open_time;
+    assert!(handed[1].iter().any(|event| event.timestamp_ms == open_ms));
+    assert_eq!(handed[0], handed[1]);
+}
