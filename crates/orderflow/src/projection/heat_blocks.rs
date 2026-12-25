@@ -435,18 +435,20 @@ impl HeatBlocks {
         // A closed slice's last bar is never stored from this window, whose
         // seal stops short of its end, but a block sealed from another one
         // still draws it, cut at the slot's end (a fact arriving later drops
-        // the block). A summary band fills its slot, so with a tape only an
-        // exact block does.
+        // the block). A summary band fills its slot, so with a tape only a
+        // block ending with it does.
         let serves = self.serves();
         let fits = |slot: &SlotSpan, block: &HeatBlock| {
             serves
                 && ((block.end_ms == slot.end_ms
                     && closed(slot)
                     && (stored(slot) || block.held_from_ms.is_some()))
-                    || (!lane_form
-                        && Some(slot.index) == last_slot
-                        && slot.end_ms == ask.end_ms
-                        && block.end_ms >= slot.end_ms
+                    || (Some(slot.index) == last_slot
+                        && if lane_form {
+                            block.end_ms == slot.end_ms
+                        } else {
+                            slot.end_ms == ask.end_ms && block.end_ms >= slot.end_ms
+                        }
                         && stored(slot)))
         };
         let kept = |blocks: &BTreeMap<BarKey, Arc<HeatBlock>>, slot: &SlotSpan| {

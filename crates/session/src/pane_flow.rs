@@ -55,6 +55,8 @@ pub struct VisibleBarTimeline<'a> {
     zoom_slots: usize,
     closed: &'a [Bar],
     partial: Option<&'a Bar>,
+    /// Where the bar after the last one opens, none past the newest.
+    next_open_ms: Option<i64>,
 }
 
 impl<'a> VisibleBarTimeline<'a> {
@@ -71,6 +73,7 @@ impl<'a> VisibleBarTimeline<'a> {
             zoom_slots: 0,
             closed,
             partial,
+            next_open_ms: None,
         }
     }
 
@@ -83,10 +86,26 @@ impl<'a> VisibleBarTimeline<'a> {
         series: (&'a [Bar], &'a [Bar], Option<&'a Bar>),
     ) -> Self {
         let (_, closed, partial) = window_slices(series, window.projected);
+        let end = window.projected.1;
+        let (_, after, forming) = window_slices(series, (end, end + 1));
         Self {
             zoom_slots: window.zoom_slots,
+            next_open_ms: after.first().or(forming).map(|bar| bar.open_time),
             ..Self::new(revision, window.first_state_slot, closed, partial)
         }
+    }
+
+    /// The closed bars, the last one up to the next one's open, as every bar
+    /// before it: a bar keeps its heat when the view's edge crosses it. A next
+    /// bar that opens no later, a late print's, leaves the last its own close.
+    fn closed_bars(&self) -> Vec<Bar> {
+        let mut closed = self.closed.to_vec();
+        if let (Some(last), Some(next_ms)) = (closed.last_mut(), self.next_open_ms)
+            && next_ms > last.open_time
+        {
+            last.close_time = next_ms;
+        }
+        closed
     }
 }
 
