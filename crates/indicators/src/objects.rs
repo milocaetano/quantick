@@ -1,15 +1,18 @@
 //! Script drawings: the lines, boxes, texts and circles a script keeps by
-//! key across bars (`draw.*`), and the count of what it was refused.
+//! key across bars (`draw.*`), and the counts of what it was refused and
+//! what was replaced to make room.
 //!
 //! A drawing sits at prices and at bars or instants, never at pixels. The
 //! store keeps them in the order each key was first created; drawing a key
 //! again updates it in place. Past [`MAX_DRAWINGS_PER_KIND`] of one kind a
 //! new key is refused and counted, or, when the script asked for
-//! [`AtLimit::ReplaceOldest`], the oldest of that kind goes and is counted.
-//! Nothing is dropped without a count. A preview's drawings reach the
-//! renderer as an [`ObjectSnapshot`].
+//! [`AtLimit::ReplaceOldest`], the oldest of that kind goes and is counted
+//! apart as replaced. Nothing is dropped without a count. A preview's
+//! drawings are a layer over the committed store, never a copy of it, and
+//! reach the renderer as an [`ObjectSnapshot`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::output::Rgba8;
 
@@ -125,7 +128,7 @@ pub enum AtLimit {
     /// The call is refused and counted.
     #[default]
     Refuse,
-    /// The oldest drawing of the kind goes, and is counted.
+    /// The oldest drawing of the kind goes, and is counted as replaced.
     ReplaceOldest,
 }
 
@@ -148,21 +151,74 @@ pub struct DrawStatus {
     pub kept: usize,
     /// The most of one kind.
     pub limit: usize,
-    /// Calls refused, and drawings replaced to make room, since the first bar.
+    /// Calls refused since the first bar.
     pub refused: u64,
+    /// Drawings removed to make room under [`AtLimit::ReplaceOldest`],
+    /// since the first bar.
+    pub replaced: u64,
+}
+
+/// Drawings by creation order, shared between the store and the snapshots
+/// it hands out: a change after a snapshot copies them once.
+type Shared = Arc<BTreeMap<u64, Drawing>>;
+
+/// The calls [`script_drawings`](crate::script_drawings) makes, on the
+/// committed store or on a preview's layer over it. [`Keep::put`] holds the
+/// limit rule once for both.
+pub(crate) trait Keep {
+    fn at_limit(&self) -> AtLimit;
+    /// The drawing named `key`, when it shows.
+    fn drawing(&self, key: &str) -> Option<&Drawing>;
+    /// How many of `kind` show.
+    fn count(&self, kind: &str) -> usize;
+    /// The key of the oldest drawing of `kind`.
+    fn oldest(&self, kind: &str) -> Option<String>;
+    /// Keep `drawing` under its key: in place when the key shows, last
+    /// otherwise, with no limit checked.
+    fn place(&mut self, drawing: Drawing);
+    /// Remove the drawing named `key`; an unknown key changes nothing.
+    fn remove(&mut self, key: &str);
+    /// Remove every drawing; the counts stay.
+    fn clear(&mut self);
+    /// Count `calls` refused calls.
+    fn refuse(&mut self, calls: u64);
+    /// Count one drawing removed to make room.
+    fn count_replaced(&mut self);
+
+    /// Keep `drawing` under its key: in place when the key exists, last
+    /// otherwise. `false` when its kind is full and the store refuses.
+    fn put(&mut self, drawing: Drawing) -> bool {
+        let was = self.drawing(&drawing.key);
+        if was == Some(&drawing) {
+            return true;
+        }
+        let same_kind = was.is_some_and(|was| was.kind == drawing.kind);
+        if !same_kind && self.count(drawing.kind) >= MAX_DRAWINGS_PER_KIND {
+            if self.at_limit() == AtLimit::Refuse {
+                self.refuse(1);
+                return false;
+            }
+            if let Some(key) = self.oldest(drawing.kind) {
+                self.remove(&key);
+                self.count_replaced();
+            }
+        }
+        self.place(drawing);
+        true
+    }
 }
 
 /// One script's drawings. Every change bumps `revision`, which tells the
 /// worker to publish the set again.
 #[derive(Debug, Clone, Default)]
 pub struct ObjectStore {
-    /// By creation order.
-    drawings: BTreeMap<u64, Drawing>,
+    drawings: Shared,
     /// Each key's creation order.
     keys: BTreeMap<String, u64>,
     kept: BTreeMap<&'static str, usize>,
     next: u64,
     refused: u64,
+    replaced: u64,
     at_limit: AtLimit,
     revision: u64,
 }
@@ -182,73 +238,13 @@ impl ObjectStore {
         self.revision
     }
 
-    /// Keep `drawing` under its key: in place when the key exists, last
-    /// otherwise. `false` when its kind is full and the store refuses.
-    pub fn put(&mut self, drawing: Drawing) -> bool {
-        let order = self.keys.get(&drawing.key).copied();
-        let was = order.and_then(|order| self.drawings.get(&order));
-        if was == Some(&drawing) {
-            return true;
-        }
-        let same_kind = was.is_some_and(|was| was.kind == drawing.kind);
-        if !same_kind && self.count(drawing.kind) >= MAX_DRAWINGS_PER_KIND {
-            if self.at_limit == AtLimit::Refuse {
-                self.refuse(1);
-                return false;
-            }
-            self.remove_oldest(drawing.kind);
-        }
-        self.revision += 1;
-        let order = order.unwrap_or_else(|| {
-            let order = self.next;
-            self.next += 1;
-            self.keys.insert(drawing.key.clone(), order);
-            order
-        });
-        *self.kept.entry(drawing.kind).or_default() += 1;
-        if let Some(old) = self.drawings.insert(order, drawing) {
-            self.uncount(old.kind);
-        }
-        true
-    }
-
-    /// Remove the drawing named `key`; an unknown key changes nothing.
-    pub fn remove(&mut self, key: &str) {
-        let Some(order) = self.keys.remove(key) else {
-            return;
-        };
-        if let Some(old) = self.drawings.remove(&order) {
-            self.uncount(old.kind);
-        }
-        self.revision += 1;
-    }
-
-    /// Remove every drawing; the refusal count stays.
-    pub fn clear(&mut self) {
-        if self.drawings.is_empty() {
-            return;
-        }
-        self.drawings.clear();
-        self.keys.clear();
-        self.kept.clear();
-        self.revision += 1;
-    }
-
-    /// Back to no bar: no drawing and nothing refused.
+    /// Back to no bar: no drawing and nothing counted.
     pub fn reset(&mut self) {
         *self = Self {
             at_limit: self.at_limit,
             revision: self.revision + 1,
             ..Self::default()
         };
-    }
-
-    /// Count `calls` refused calls.
-    pub fn refuse(&mut self, calls: u64) {
-        if calls > 0 {
-            self.refused = self.refused.saturating_add(calls);
-            self.revision += 1;
-        }
     }
 
     /// The counts `draw.status` reads.
@@ -258,6 +254,7 @@ impl ObjectStore {
             kept: self.drawings.len(),
             limit: MAX_DRAWINGS_PER_KIND,
             refused: self.refused,
+            replaced: self.replaced,
         }
     }
 
@@ -266,35 +263,238 @@ impl ObjectStore {
         self.drawings.values()
     }
 
-    /// What the renderer receives.
+    /// What the renderer receives; shares the drawings, copies none.
     #[must_use]
     pub fn snapshot(&self) -> ObjectSnapshot {
         ObjectSnapshot {
-            drawings: self.drawings.values().cloned().collect(),
+            committed: Arc::clone(&self.drawings),
+            layer: Layer::default(),
             status: self.status(),
         }
+    }
+
+    /// A preview's changes, as a layer over this store, which it leaves
+    /// untouched.
+    pub(crate) fn preview(&self) -> Preview<'_> {
+        Preview {
+            base: self,
+            layer: Layer {
+                first_new: self.next,
+                ..Layer::default()
+            },
+            keys: BTreeMap::new(),
+            kept: self.kept.clone(),
+            next: self.next,
+            refused: self.refused,
+            replaced: self.replaced,
+        }
+    }
+}
+
+impl Keep for ObjectStore {
+    fn at_limit(&self) -> AtLimit {
+        self.at_limit
+    }
+
+    fn drawing(&self, key: &str) -> Option<&Drawing> {
+        self.drawings.get(self.keys.get(key)?)
     }
 
     fn count(&self, kind: &str) -> usize {
         self.kept.get(kind).copied().unwrap_or(0)
     }
 
-    fn uncount(&mut self, kind: &'static str) {
-        if let Some(count) = self.kept.get_mut(kind) {
-            *count -= 1;
-            if *count == 0 {
-                self.kept.remove(kind);
-            }
+    fn oldest(&self, kind: &str) -> Option<String> {
+        oldest(self.drawings(), kind)
+    }
+
+    fn place(&mut self, drawing: Drawing) {
+        self.revision += 1;
+        let order = *self.keys.entry(drawing.key.clone()).or_insert_with(|| {
+            self.next += 1;
+            self.next - 1
+        });
+        *self.kept.entry(drawing.kind).or_default() += 1;
+        if let Some(old) = Arc::make_mut(&mut self.drawings).insert(order, drawing) {
+            uncount(&mut self.kept, old.kind);
         }
     }
 
-    fn remove_oldest(&mut self, kind: &str) {
-        let oldest = (self.drawings.values())
-            .find(|drawing| drawing.kind == kind)
-            .map(|drawing| drawing.key.clone());
-        if let Some(key) = oldest {
-            self.remove(&key);
-            self.refuse(1);
+    fn remove(&mut self, key: &str) {
+        let Some(order) = self.keys.remove(key) else {
+            return;
+        };
+        if let Some(old) = Arc::make_mut(&mut self.drawings).remove(&order) {
+            uncount(&mut self.kept, old.kind);
+        }
+        self.revision += 1;
+    }
+
+    fn clear(&mut self) {
+        if self.drawings.is_empty() {
+            return;
+        }
+        self.drawings = Shared::default();
+        self.keys.clear();
+        self.kept.clear();
+        self.revision += 1;
+    }
+
+    fn refuse(&mut self, calls: u64) {
+        if calls > 0 {
+            self.refused = self.refused.saturating_add(calls);
+            self.revision += 1;
+        }
+    }
+
+    fn count_replaced(&mut self) {
+        self.replaced = self.replaced.saturating_add(1);
+        self.revision += 1;
+    }
+}
+
+/// What a preview changed over the committed drawings.
+#[derive(Debug, Clone, Default)]
+struct Layer {
+    /// The preview cleared: no committed drawing shows.
+    cleared: bool,
+    /// Committed drawings the preview removed, by order.
+    removed: BTreeSet<u64>,
+    /// Drawings the preview put, by order: a committed one in place, a new
+    /// one from `first_new` on.
+    put: BTreeMap<u64, Drawing>,
+    /// The first order the committed store had not given.
+    first_new: u64,
+}
+
+impl Layer {
+    /// The drawings that show over `committed`, oldest key first.
+    fn over<'a>(
+        &'a self,
+        committed: &'a BTreeMap<u64, Drawing>,
+    ) -> impl Iterator<Item = &'a Drawing> {
+        let committed = (committed.iter())
+            .filter(move |(order, _)| !self.cleared && !self.removed.contains(order))
+            .map(move |(order, drawing)| self.put.get(order).unwrap_or(drawing));
+        committed.chain(self.put.range(self.first_new..).map(|(_, drawing)| drawing))
+    }
+}
+
+/// A preview's drawings: the committed store, read only, under the small
+/// [`Layer`] of what the forming bar changed.
+pub(crate) struct Preview<'a> {
+    base: &'a ObjectStore,
+    layer: Layer,
+    /// Keys the preview made or removed: a new key's order, or `None` once
+    /// removed.
+    keys: BTreeMap<String, Option<u64>>,
+    /// One entry per kind.
+    kept: BTreeMap<&'static str, usize>,
+    next: u64,
+    refused: u64,
+    replaced: u64,
+}
+
+impl Preview<'_> {
+    fn order(&self, key: &str) -> Option<u64> {
+        match self.keys.get(key) {
+            Some(order) => *order,
+            None if self.layer.cleared => None,
+            None => self.base.keys.get(key).copied(),
+        }
+    }
+
+    /// What the renderer receives: the committed drawings shared, the
+    /// layer moved.
+    #[must_use]
+    pub(crate) fn snapshot(self) -> ObjectSnapshot {
+        ObjectSnapshot {
+            committed: Arc::clone(&self.base.drawings),
+            status: DrawStatus {
+                kept: self.kept.values().sum(),
+                limit: MAX_DRAWINGS_PER_KIND,
+                refused: self.refused,
+                replaced: self.replaced,
+            },
+            layer: self.layer,
+        }
+    }
+}
+
+impl Keep for Preview<'_> {
+    fn at_limit(&self) -> AtLimit {
+        self.base.at_limit
+    }
+
+    fn drawing(&self, key: &str) -> Option<&Drawing> {
+        let order = self.order(key)?;
+        (self.layer.put.get(&order)).or_else(|| self.base.drawings.get(&order))
+    }
+
+    fn count(&self, kind: &str) -> usize {
+        self.kept.get(kind).copied().unwrap_or(0)
+    }
+
+    fn oldest(&self, kind: &str) -> Option<String> {
+        oldest(self.layer.over(&self.base.drawings), kind)
+    }
+
+    fn place(&mut self, drawing: Drawing) {
+        if let Some(old) = self.drawing(&drawing.key).map(|old| old.kind) {
+            uncount(&mut self.kept, old);
+        }
+        let order = self.order(&drawing.key).unwrap_or_else(|| {
+            self.next += 1;
+            self.keys.insert(drawing.key.clone(), Some(self.next - 1));
+            self.next - 1
+        });
+        *self.kept.entry(drawing.kind).or_default() += 1;
+        self.layer.put.insert(order, drawing);
+    }
+
+    fn remove(&mut self, key: &str) {
+        let Some(kind) = self.drawing(key).map(|old| old.kind) else {
+            return;
+        };
+        let Some(order) = self.order(key) else {
+            return;
+        };
+        uncount(&mut self.kept, kind);
+        self.keys.insert(key.to_owned(), None);
+        self.layer.put.remove(&order);
+        if order < self.layer.first_new {
+            self.layer.removed.insert(order);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.layer = Layer {
+            cleared: true,
+            first_new: self.layer.first_new,
+            ..Layer::default()
+        };
+        self.keys.clear();
+        self.kept.clear();
+    }
+
+    fn refuse(&mut self, calls: u64) {
+        self.refused = self.refused.saturating_add(calls);
+    }
+
+    fn count_replaced(&mut self) {
+        self.replaced = self.replaced.saturating_add(1);
+    }
+}
+
+fn oldest<'a>(mut drawings: impl Iterator<Item = &'a Drawing>, kind: &str) -> Option<String> {
+    (drawings.find(|drawing| drawing.kind == kind)).map(|drawing| drawing.key.clone())
+}
+
+fn uncount(kept: &mut BTreeMap<&'static str, usize>, kind: &'static str) {
+    if let Some(count) = kept.get_mut(kind) {
+        *count -= 1;
+        if *count == 0 {
+            kept.remove(kind);
         }
     }
 }
@@ -302,11 +502,38 @@ impl ObjectStore {
 /// What the renderer receives: the drawings, oldest key first, and the
 /// counts its badge shows. A preview's set rides its
 /// [`PreviewFrame`](crate::PreviewFrame) and replaces the committed one while
-/// the bar forms.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// the bar forms; it shares the committed drawings and carries only what
+/// the forming bar changed.
+#[derive(Debug, Clone, Default)]
 pub struct ObjectSnapshot {
-    pub drawings: Vec<Drawing>,
+    committed: Shared,
+    layer: Layer,
     pub status: DrawStatus,
+}
+
+impl ObjectSnapshot {
+    /// A set of `drawings`, oldest key first.
+    #[must_use]
+    pub fn new(drawings: Vec<Drawing>, status: DrawStatus) -> Self {
+        Self {
+            committed: Arc::new((0..).zip(drawings).collect()),
+            layer: Layer::default(),
+            status,
+        }
+    }
+
+    /// Every drawing, oldest key first.
+    pub fn drawings(&self) -> impl Iterator<Item = &Drawing> {
+        self.layer.over(&self.committed)
+    }
+}
+
+/// Two snapshots are equal when they show the same drawings and counts,
+/// however they hold them.
+impl PartialEq for ObjectSnapshot {
+    fn eq(&self, other: &Self) -> bool {
+        self.status == other.status && self.drawings().eq(other.drawings())
+    }
 }
 
 #[cfg(test)]

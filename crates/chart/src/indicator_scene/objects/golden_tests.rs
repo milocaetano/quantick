@@ -118,14 +118,26 @@ fn snapshot() -> ObjectSnapshot {
             },
         ),
     ];
-    ObjectSnapshot {
-        drawings,
-        status: DrawStatus {
-            kept: 7,
-            limit: 500,
-            refused: 3,
-        },
+    ObjectSnapshot::new(drawings, counted(3, 0))
+}
+
+fn counted(refused: u64, replaced: u64) -> DrawStatus {
+    DrawStatus {
+        kept: 7,
+        limit: 500,
+        refused,
+        replaced,
     }
+}
+
+/// The badge's text alone, for a set that drew nothing.
+fn badge(refused: u64, replaced: u64) -> Vec<String> {
+    let mut view = IndicatorView::fixture(Vec::new(), None);
+    view.objects = ObjectSnapshot::new(Vec::new(), counted(refused, replaced));
+    paint(&view)
+        .into_iter()
+        .filter(|line| line.starts_with("text"))
+        .collect()
 }
 
 fn paint(view: &IndicatorView) -> Vec<String> {
@@ -177,4 +189,14 @@ fn a_preview_drawing_replaces_the_committed_set_while_the_bar_forms() {
         paint(&view).is_empty(),
         "the preview drew nothing and refused nothing"
     );
+}
+
+#[test]
+fn the_badge_names_the_refused_and_the_replaced_apart() {
+    let text = |words: &str| format!("text \"test: {words}\" 9,180 TopLeft Body@11 Warn*1");
+    assert!(badge(0, 0).is_empty(), "nothing counted, no badge");
+    assert_eq!(badge(1, 0), [text("1 drawing refused")]);
+    assert_eq!(badge(0, 1), [text("1 drawing replaced")]);
+    assert_eq!(badge(0, 20), [text("20 drawings replaced")]);
+    assert_eq!(badge(7, 20), [text("7 drawings refused, 20 replaced")]);
 }
