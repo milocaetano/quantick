@@ -9,6 +9,9 @@ use super::*;
 fn each_layouts_headers_speak_once_and_the_time_header_recuts_only_its_pane() {
     use CanvasLayout::{Time, TimeAndFlow, TimeTimeAndFlow};
     let ctx = egui::Context::default();
+    // The opening load outranks the note once it has run a second, so the
+    // clock must not run with how slowly the host draws these frames.
+    pin_frame_clock(&ctx);
     let (mut app, _feed, _commands, _notices) = test_app();
     let sentence = "history reached its end";
     app.active_tab_mut().raise_history_note(sentence);
