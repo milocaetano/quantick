@@ -392,7 +392,15 @@ pub(in crate::projection) fn match_native(
             .filter(|event| !aligned.contains(&event.event_id))
             .cloned(),
     );
-    events.sort_by_key(|event| event.timestamp_ms);
+    // The order a sweep returns them in.
+    events.sort_unstable_by_key(|event| {
+        (
+            event.timestamp_ms,
+            event.generation,
+            event.side,
+            event.price_bucket,
+        )
+    });
     let carry = if evidence_on(config, inputs.coverage) {
         carried_evidence(inputs, next_through_ms.zip(sealed_share), carried).map(|evidence| {
             TapeCarry {
