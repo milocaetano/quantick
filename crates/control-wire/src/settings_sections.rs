@@ -5,6 +5,7 @@
 
 use quantick_engine::civil::TzOffset;
 use quantick_stores::appearance::Builtin;
+use quantick_stores::candle_settings::ChartSettingsTab;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -120,11 +121,12 @@ impl SettingRow {
 
 /// What a Settings row asks the window to do, for the rows a connection may
 /// settle too. The Agent access rows widen a connection's own authority, so
-/// they are not acts here: only the window's own draw carries them out.
+/// they are not acts here: only the window's own draw carries them out. Nor
+/// is the theme, which `appearance.apply` sets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SettingsAct {
+    /// Bring the chart settings up on Candles, for the focused chart.
     OpenAppearance,
-    Theme(Builtin),
     Timezone(TzOffset),
     PerfReadings(bool),
     ProgressiveHistory(bool),
@@ -147,10 +149,26 @@ pub enum DeskAct {
     PickExport,
     /// Raise the import dialog.
     PickImport,
-    /// Read whether the next launch reopens the last tabs.
-    ReadReopen,
-    /// Change that choice.
+    /// Say whether the next launch reopens the last tabs.
     SetReopen(bool),
+}
+
+/// What the two settings windows show, each while it is up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SettingsShown {
+    pub section: Option<SettingsSection>,
+    /// The chart settings window's tab.
+    pub chart_tab: Option<ChartSettingsTab>,
+}
+
+impl SettingsShown {
+    #[must_use]
+    pub const fn new(
+        section: Option<SettingsSection>,
+        chart_tab: Option<ChartSettingsTab>,
+    ) -> Self {
+        Self { section, chart_tab }
+    }
 }
 
 /// The values the rows show, read from their owners.

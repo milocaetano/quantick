@@ -28,6 +28,8 @@ pub trait Lend<F: Family> {
 }
 
 /// Every window that lends its calls lends each family its calls convert into.
+/// To find the owner behind a `Lend<X>` bound, search for `impl Family for X`: its `Lent` is
+/// what the call borrows.
 impl<H: WorkspaceLender + ?Sized, F: Family> Lend<F> for H
 where
     for<'a> H::Calls<'a>: Into<F::Lent<'a>>,

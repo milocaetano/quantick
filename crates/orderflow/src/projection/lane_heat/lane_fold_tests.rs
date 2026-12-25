@@ -239,7 +239,13 @@ fn the_kept_fold_draws_what_a_fresh_fold_draws() {
             &mut history,
             at_ms,
             vec![size(95), size(96), size(97)],
-            vec![size(101), size(102)],
+            // 104 and 105, one row, trade sizes every nine steps.
+            vec![
+                size(101),
+                size(102),
+                level(104, if step / 9 % 2 == 0 { 40 } else { 8 }),
+                level(105, if step / 9 % 2 == 0 { 8 } else { 40 }),
+            ],
         );
         if step % 7 != 0 {
             continue;
@@ -249,7 +255,7 @@ fn the_kept_fold_draws_what_a_fresh_fold_draws() {
             end_ms: at_ms + 20,
             open_run_end_ms: at_ms + 20,
             price_low: 94.into(),
-            price_high: 103.into(),
+            price_high: 106.into(),
         };
         let cap = if step % 2 == 0 { 12 } else { 40 };
         let incremental = kept.project(&history, grouping, window, at_ms, cap);

@@ -16,7 +16,7 @@ use quantick_control::envelope::ActorKind;
 use quantick_control_host::wire::CanvasLayoutDto;
 use quantick_drawings::DrawingId;
 use quantick_paper::report::chart_trades::ChartPick;
-use quantick_replay::recorder::{DealRecordingAction, RecordingView};
+use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecordingView};
 use quantick_session::pane_flow::OrderflowPane;
 use quantick_session::pane_layers::FlowLayers;
 use quantick_session::script_strategies::ScriptRuntime;
@@ -25,7 +25,8 @@ use quantick_session::tab::Tab;
 use quantick_session::tab::layout;
 use quantick_session::tab_core::source::SourceOutcome;
 use quantick_session::tab_shell::TabShell;
-use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
+use quantick_session::{Act, HistoryAct, HistoryOutcome, SessionSnapshot};
+use quantick_sources::candles::OlderCandles;
 use quantick_sources::recovery::Recovery;
 use quantick_sources::sync::Desync;
 use quantick_sources::timing::FeedLatency;
@@ -40,7 +41,7 @@ use crate::chart::tab_pane::PaneRead;
 use crate::chart::{ChartTab, ChartTabPane};
 use crate::chart_context::ArmedTab;
 use crate::contract_roll::AutoRoll;
-use crate::deal_recorder::{DealRecorder, DealRefusal};
+use crate::deal_recorder::DealRecorder;
 use crate::health::{HealthTab, PaneHealthRead};
 use crate::layout::{CanvasReading, LayoutTab};
 use crate::market_tab::{FeedSelection, MarketTab, RecoveredFeed};
@@ -127,6 +128,10 @@ impl<S: TabHooks> MarketTab for Tab<S> {
             HistoryAct::Cancel => HistoryOutcome::Cancelled(self.cancel_history()),
         }
     }
+    fn load_older_candles(&mut self, config: &AppConfig, tab_id: u64) -> (bool, OlderCandles) {
+        let run = self.run_session(Some(config), Act::LoadOlderCandles { tab_id });
+        (run.sent, self.older_candles(self.capabilities(config)))
+    }
     fn session(&self) -> SessionSnapshot {
         self.core.session.snapshot()
     }
@@ -187,11 +192,10 @@ impl<S: TabShell> DealRecorder for Tab<S> {
         &mut self,
         action: DealRecordingAction,
         now_ms: i64,
-    ) -> Result<(), DealRefusal> {
-        let focused = self.focused_side().index();
-        let caps = self.link.feed_capabilities;
-        let outcome = self.deals().try_execute(action, now_ms, focused, caps)?;
-        Ok(self.carry_out_deal(outcome)?)
+    ) -> Result<(), DealRecordingError> {
+        let outcome = self.deals().try_execute(action, now_ms)?;
+        self.carry_out_deal(outcome);
+        Ok(())
     }
 }
 
@@ -376,6 +380,7 @@ impl<S: TabShell> WorkspaceScopeTab for Tab<S> {
             focused_index: focused.index(),
             split_fraction: self.canvas.split_fraction,
             folds: self.canvas.folds(),
+            context_toggle: self.canvas.context_toggle(),
             canvas: crate::canvas::view(&self.canvas.state, self.canvas.drawn()),
         }
     }

@@ -25,7 +25,7 @@ use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::heatmap_look_set::{
     HEATMAP_LOOK_SET, HeatModelChoice, HeatmapLookSetInput,
 };
-use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
+use quantick_control_wire::layers::layer_call;
 use quantick_control_wire::orderflow_settings::{LIGHTS, SettingsLightsInput};
 use quantick_control_wire::tape_view_set::{TAPE_VIEW_SET, TapeViewSetInput};
 use quantick_control_wire::tick_bubbles::{TICK_BUBBLES, TickBubblesInput};
@@ -374,19 +374,11 @@ impl Act {
     }
 
     /// The one call of a press that sends one.
-    fn call(self, (tab_id, pane_id): (u64, u64), view: LaneView) -> Option<Invoke> {
-        let (tab_id, pane_id) = (WireU64::new(tab_id), WireU64::new(pane_id));
+    fn call(self, at: (u64, u64), view: LaneView) -> Option<Invoke> {
+        let (tab_id, pane_id) = (WireU64::new(at.0), WireU64::new(at.1));
         Some(match self {
             Self::Colours(..) | Self::Ground(_) | Self::Smooth(_) => return None,
-            Self::Layer(layer, visible) => Invoke::new(
-                CommandId::new(SET_VISIBILITY.id),
-                &SetVisibilityInput {
-                    tab_id,
-                    pane_id,
-                    layer_id: layer.id().to_owned(),
-                    visible,
-                },
-            ),
+            Self::Layer(layer, visible) => layer_call(at, layer, visible),
             Self::Size(side, scale) => Invoke::new(
                 CommandId::new(BUBBLE_SCALE.id),
                 &BubbleScaleInput {
@@ -598,7 +590,7 @@ fn colour_rows(heat: Heat) -> Vec<Row> {
             label,
             control: Control::Pictures {
                 pictures: pictures.collect(),
-                per_row: 4,
+                per_row: 3,
                 current: config.then(|| APP_CONFIG_COLOURS.to_owned()),
             },
             off: (white && heat.lights.is_none()).then_some(NO_WHITE_GROUND),

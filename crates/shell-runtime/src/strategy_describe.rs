@@ -281,10 +281,11 @@ fn history<S: TabShell>(
     pane: &S::Pane,
     placement: ScriptPlacement<DrawingId>,
     live_only: bool,
+    limit: usize,
 ) -> Vec<HistoricalClose> {
     let series = pane.series_read();
     let first_slot = if live_only { series.seam_slot() } else { 0 };
-    script_draft::read_history(&series, first_slot, MAX_BARS, |slot| {
+    script_draft::read_history(&series, first_slot, limit, |slot| {
         placement
             .drawing()
             .and_then(|id| drawing_region(&pane.drawings, id, slot))
@@ -307,7 +308,7 @@ impl<S: TabShell> Chart for Focused<'_, S> {
             closed_slots: pane.closed_slots(),
         };
         Some(Context::assemble(facts, |placement| {
-            history::<S>(pane, placement, false)
+            history::<S>(pane, placement, false, MAX_BARS)
         }))
     }
     fn shows(&self, context: &Context) -> bool {
@@ -333,7 +334,8 @@ impl<S: TabShell> Chart for Focused<'_, S> {
     }
     fn warm_history(&self, context: &Context) -> Result<Vec<HistoricalClose>, ModelError> {
         let pane = self.pinned(context)?;
-        Ok(history::<S>(pane, context.placement, true))
+        // Every bar the chart's copy ran over, so the armed one matches it.
+        Ok(history::<S>(pane, context.placement, false, usize::MAX))
     }
     fn runtime(&self) -> Option<&'static dyn quantick_strategy::script_runtime::ScriptRuntime> {
         Some(crate::scripts::script_runtime())

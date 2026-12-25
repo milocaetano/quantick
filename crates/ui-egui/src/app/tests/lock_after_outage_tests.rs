@@ -83,20 +83,20 @@ fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_with_the_li
     day.fill_the_one_close();
 }
 
-/// The link is read before the first state: the lock's one attempt is blocked
-/// in between, nothing is sent, and the popup says to close by hand.
+/// Nothing goes out before the first state; then one close, or none if it is gone.
 #[test]
-fn a_limit_crossed_in_a_long_outage_is_said_when_the_state_comes_after_the_link() {
-    let mut day = Day::after_an_outage(PAST_THE_LIMIT);
-    let _ = day.at(WIN).take_lock_close();
-    day.second(false);
-    let _ = day.at(WIN).take_lock_close();
-    for _ in 0..3 {
+fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_after_the_link() {
+    for gone in [false, true] {
+        let mut day = Day::after_an_outage(PAST_THE_LIMIT);
+        if gone {
+            day.exchange.stop();
+        }
+        day.second(false);
+        assert_eq!(day.closes(), 0, "nothing was read yet");
         day.second(true);
-        day.charts.print(WIN, PAST_THE_LIMIT);
+        if !gone {
+            day.fill_the_one_close();
+        }
+        assert_eq!(day.closes(), usize::from(!gone));
     }
-    assert_eq!(day.closes(), 0, "the attempt was spent");
-    let open = day.at(WIN).take_lock_close().expect("said");
-    assert_eq!(open.title, "REAL: WINZ26 is still open");
-    assert!(open.message.contains("close it by hand"), "{open:?}");
 }

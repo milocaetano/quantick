@@ -12,7 +12,7 @@ use quantick_appearance::chrome_scene::{FLOAT_OUTLINE_PX, float_frame};
 use quantick_ui_model::canvas_guides;
 use quantick_workspace::canvas::{
     CanvasPoint, CanvasRect, CanvasState, DropOutcome, DropTarget, FloatGesture, MIN_FLOAT_SIZE,
-    PaneSlot, RESIZE_GRIP_PX, ResizeEdges,
+    PaneSlot, RESIZE_GRIP_PX, ResizeEdges, SeenWindow,
 };
 
 use crate::scene_painter::{self, FontMeasure, bounds};
@@ -41,7 +41,7 @@ pub(crate) struct FloatingPanes {
     pub(crate) scale: f32,
     /// Each chart window's place when it opened, which its builder keeps so
     /// egui never moves it back, and where it was last seen.
-    pub(crate) placed: std::collections::BTreeMap<PaneSlot, (CanvasRect, CanvasRect)>,
+    pub(crate) placed: std::collections::BTreeMap<PaneSlot, (CanvasRect, SeenWindow)>,
     /// A pointer a capture holds the gesture at, in place of the hand's.
     #[cfg(any(feature = "scenario-harness", test))]
     pub(crate) pinned: Option<egui::Pos2>,
@@ -204,7 +204,7 @@ pub(crate) fn preview(
 pub(crate) fn os_window(
     ctx: &egui::Context,
     (tab, slot): (u64, PaneSlot),
-    (saved, (opened, seen)): (CanvasRect, &mut (CanvasRect, CanvasRect)),
+    (saved, (opened, seen)): (CanvasRect, &mut (CanvasRect, SeenWindow)),
     mut draw: impl FnMut(&mut egui::Ui),
 ) -> WindowEvents {
     let id = egui::ViewportId::from_hash_of(("canvas_pane", tab, slot));

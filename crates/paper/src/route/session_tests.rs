@@ -3,6 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::unreachable)]
 
+use quantick_trading::broker::HaltedAccount;
+
 use super::*;
 
 /// The tabs as a window hands them to the session: the config and chart
@@ -766,4 +768,140 @@ fn an_agents_broker_request_starts_nothing_and_the_traders_still_connects() {
         assert_eq!(session.request(&mut host, by(Actor::Agent)), refused);
         assert_eq!(wiring.borrow().revived, 0, "{route:?}: no revive");
     }
+}
+
+/// A halt file from an earlier run is not a press: the venue is told so, and
+/// the account that logs in is not taken for the one halted.
+#[test]
+fn a_venue_built_under_an_earlier_runs_halt_holds_it_and_a_press_is_a_press() {
+    for pressed in [false, true] {
+        let (session, wiring) = session(Some(TradeMode::Demo), None);
+        let mut session = session.tripped(!pressed);
+        let mut host = Host::new(LIVE);
+        if pressed {
+            session
+                .kill(&mut host, true, Actor::Trader)
+                .expect("tripped");
+        } else {
+            session.press(&mut host, RoutePress::OpenList);
+        }
+        session.frame(&mut host);
+        let script = wiring.borrow().script.clone().expect("built");
+        let kept = (!pressed).then(Vec::new);
+        assert_eq!(script.borrow().halt_kept, kept);
+        assert!(session.read(&host).kill.broker.expect("built").halted);
+    }
+}
+
+/// The press named its account. What holds it afterwards presses nothing: not
+/// a refused clear, nor a venue built again after its chart closed.
+#[test]
+fn a_standing_halt_is_never_pressed_again_by_the_session() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    let script = wiring.borrow().script.clone().expect("built");
+    let first = HaltedAccount {
+        login: 7,
+        server: "Broker-1".into(),
+    };
+    script.borrow_mut().halted_on = vec![first.clone()];
+    script.borrow_mut().refuses_resume = true;
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    assert_eq!(script.borrow().halts, 1);
+    let refused = session.kill(&mut host, false, Actor::Trader);
+    assert_eq!(refused, Err(Refusal::LinkDown));
+    session.frame(&mut host);
+    assert_eq!(script.borrow().halts, 1, "a refused clear is no press");
+    let kill = session.read(&host).kill;
+    assert!(kill.tripped && kill.simulators_halted);
+
+    host.tabs.accounts.remove(&1);
+    host.tabs.active = 2;
+    session.frame(&mut host);
+    session.press(&mut host, RoutePress::OpenList);
+    session.frame(&mut host);
+    assert_eq!(wiring.borrow().built, 2);
+    let script = wiring.borrow().script.clone().expect("built again");
+    assert_eq!(script.borrow().halts, 0, "nor is a new venue");
+    assert_eq!(script.borrow().halt_kept, Some(vec![first]));
+    assert!(session.read(&host).kill.broker.expect("built").halted);
+}
+
+/// The chart closed with the venue, and the switch is pressed again before
+/// another is built: the press waits for it.
+#[test]
+fn a_press_no_venue_took_reaches_the_next_one() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    let script = wiring.borrow().script.clone().expect("built");
+    script.borrow_mut().halted_on = vec![HaltedAccount {
+        login: 7,
+        server: "Broker-1".into(),
+    }];
+    for _ in 0..2 {
+        session
+            .kill(&mut host, true, Actor::Trader)
+            .expect("tripped");
+        host.tabs.accounts.remove(&1);
+        host.tabs.active = 2;
+    }
+    session.frame(&mut host);
+    session.press(&mut host, RoutePress::OpenList);
+    session.frame(&mut host);
+    assert_eq!(wiring.borrow().built, 2);
+    let script = wiring.borrow().script.clone().expect("built again");
+    assert_eq!(script.borrow().halts, 1, "pressed there, once");
+    assert_eq!(script.borrow().halt_kept.as_ref().map(Vec::len), Some(1));
+}
+
+/// A clear is on its way and a second one is refused: the first still counts.
+#[test]
+fn a_second_clear_refused_does_not_trip_it_again() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    session
+        .kill(&mut host, false, Actor::Trader)
+        .expect("cleared");
+    let script = wiring.borrow().script.clone().expect("built");
+    script.borrow_mut().refuses_resume = true;
+    let refused = session.kill(&mut host, false, Actor::Trader);
+    assert_eq!(refused, Err(Refusal::LinkDown));
+    session.frame(&mut host);
+    let kill = session.read(&host).kill;
+    assert!(!kill.tripped && !kill.simulators_halted);
+}
+
+/// On screen and in `trade.account.read` alike, for as long as it stands.
+#[test]
+fn a_halt_that_is_for_another_account_stays_on_screen_and_in_the_read() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    session.press(&mut host, RoutePress::OpenList);
+    let script = wiring.borrow().script.clone().expect("built");
+    let words = "The kill switch is on for 7 at Broker-1".to_owned();
+    script.borrow_mut().halt_note = Some(words.clone());
+    for _ in 0..3 {
+        session.frame(&mut host);
+        let sheet = session.sheet().expect("offered").clone();
+        assert_eq!(sheet.reconcile, Some((words.clone(), None)));
+        assert!(session.status_cell().is_some(), "with the panel closed");
+        let kill = session.read(&host).kill;
+        assert_eq!(
+            kill.broker.and_then(|broker| broker.note),
+            Some(words.clone())
+        );
+    }
+    script.borrow_mut().halt_note = None;
+    session.frame(&mut host);
+    assert_eq!(session.sheet().expect("offered").reconcile, None);
+    assert_eq!(session.status_cell(), None);
 }

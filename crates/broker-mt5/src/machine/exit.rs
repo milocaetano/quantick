@@ -163,7 +163,7 @@ impl BrokerCore {
     /// Whether a flatten pressed now must wait. While the kill switch is
     /// latched its sweep finishes the waiting exit, and a press goes through.
     pub(super) fn exit_must_wait(&self) -> bool {
-        (self.exit_waits() && !self.kill.latched) || self.torn || self.unsettled().next().is_some()
+        (self.exit_waits() && !self.sweeps_here()) || self.torn || self.unsettled().next().is_some()
     }
 
     /// Ask for the cancel of every own resting order, once each.
@@ -263,7 +263,7 @@ impl BrokerCore {
         });
         let in_reach = self.write_block().is_none();
         let quiet = in_reach && !watching && self.unsettled().next().is_none();
-        let reads = self.state_reads;
+        let (reads, swept) = (self.state_reads, self.sweeps_here());
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
@@ -284,7 +284,7 @@ impl BrokerCore {
             return Vec::new();
         }
         let open = self.book.position().is_some();
-        if open && self.kill.latched {
+        if open && swept {
             // The bridge's sweep closes it; if the latch is cleared first,
             // the exit is still here.
             exit.quiet_at = None;

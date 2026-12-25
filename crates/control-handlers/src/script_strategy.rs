@@ -143,6 +143,11 @@ pub struct ScriptStrategy {
     pub side: ActionSide,
     pub placement: Placement,
     pub state: ScriptStrategyState,
+    /// True while a `watching` instance still runs its warm-up off the
+    /// frame: it judges no bar, so it rings and places nothing yet; `status`
+    /// says how far it got.
+    #[serde(default)]
+    pub warming_up: bool,
     /// Why it stopped: `line N: <CODE> <message>` when its script failed at
     /// runtime, otherwise the disarm reason in the badge's words.
     pub disarm_reason: Option<String>,
@@ -394,7 +399,7 @@ pub(crate) fn arm_on<H: ScriptStrategyHost + ?Sized>(
             spec: *spec,
         };
         let reading = strategies
-            .arm_script(request, |depth| footprint_warmup(&pane.series, depth))
+            .arm_script(request, || chart_warmup(&pane.series))
             .map_err(invalid)?;
         readings.push(reading);
     }
@@ -443,6 +448,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
         let index = tab_index(host, input.tab_id)?;
         let tab_id = host.tab_id_at(index);
         let tab = host.script_tab(index).ok_or_else(tab_closed)?;
+        tab.strategies.catch_up_scripts();
         Ok(ListResult {
             tab_id: WireU64::new(tab_id),
             library: listing(tab.library),
@@ -538,9 +544,18 @@ fn listing(folder: Option<&str>) -> LibraryListing {
     }
 }
 
+/// Every closed bar the pane shows with its footprint POC, oldest first,
+/// venue candles included: what the chart's own copy of a script ran over, so
+/// an armed one carries the same `cvd` and `ta.*` values.
+pub(crate) fn chart_warmup(series: &PaneSeriesRead<'_>) -> Vec<(Bar, Option<Decimal>)> {
+    (series.closed_footprint_bars().into_iter())
+        .map(|closed| (closed.bar, closed.poc))
+        .collect()
+}
+
 /// The pane's last `depth` closed live bars with their footprint POC, oldest
-/// first: what the chart's own copy of a script read, so a strategy armed on
-/// it judges the next brick against the same history.
+/// first: what warms a drawn instance, whose ruler never measures a venue
+/// candle.
 pub(crate) fn footprint_warmup(
     series: &PaneSeriesRead<'_>,
     depth: usize,
@@ -656,6 +671,7 @@ pub(crate) fn strategy(reading: &ScriptReading<DrawingId>) -> ScriptStrategy {
         } else {
             ScriptStrategyState::Disarmed
         },
+        warming_up: reading.warming_up,
         disarm_reason: reading.disarm_reason.clone(),
         status: reading.status.clone(),
         alarm_only: action == FireAction::Alarm,
