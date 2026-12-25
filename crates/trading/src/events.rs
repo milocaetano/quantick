@@ -449,6 +449,9 @@ pub enum VenueNotice {
         reason: String,
         pnl_points: Option<Decimal>,
     },
+    /// A close the broker accepted before the account's deals were read, and
+    /// none of them is surely its: its result is on no round trip or day.
+    CloseNotCounted,
     /// Own exposure at the broker in the first state, taken as the baseline.
     AdoptedAtConnect { net: Decimal, orders: usize },
 }
@@ -538,6 +541,9 @@ impl std::fmt::Display for VenueNotice {
                 let deal = format!("{} {volume} @ {price} ({reason})", side.as_str());
                 write!(f, "unattributed broker close: {deal}, {pnl}")
             }
+            Self::CloseNotCounted => f.write_str(
+                "the result of a close was NOT counted, not in the day's loss either: its deal cannot be told from the account's older ones - check the terminal",
+            ),
             Self::AdoptedAtConnect { net, orders } => write!(
                 f,
                 "own exposure at the broker at connect, taken as the starting point: net {net}, {orders} working order(s)"

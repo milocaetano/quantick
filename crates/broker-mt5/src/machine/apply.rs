@@ -377,12 +377,16 @@ impl BrokerCore {
             self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
             // History, but for an exit sent before this read.
             let mut news: Vec<_> = state.deals.iter().collect();
-            news.retain(|deal| self.close_tickets.contains(&deal.order));
+            news.retain(|deal| self.is_unread_close(deal));
+            if self.close_not_counted(&state.deals) {
+                events.push(VenueEvent::Notice(VenueNotice::CloseNotCounted));
+            }
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
         if self.account.is_some() {
+            self.loose.unread_closes.clear();
             // Beside no account, a list says nothing: what was read last stays.
             self.foreign = ForeignExposure::default();
             self.apply_positions(&state.positions);
