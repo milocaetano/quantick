@@ -5,7 +5,8 @@ name: CI
 #
 #   classify    Every event. Decides the head's mode: build, prose (docs only) or
 #               reused (full CI already green at this head). Runs no Rust.
-#   gate        Every event. The checks that need few crates: format, guards,
+#   gate        Every event, drafts included. Format, then clippy over the whole
+#               workspace and its tests: the compile verdict. Then guards,
 #               generated-file drift, workflow policy, hooks, Python tests,
 #               cargo-deny, the wasm32 core and goldens, a type-check of the
 #               fuzz targets (supply-chain.yml runs them daily) and the
@@ -13,7 +14,7 @@ name: CI
 #               It waits on classify only to skip the drift tests when
 #               linux-tests runs them anyway.
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
-#   ci          Full Linux check: lint, build and the orderflow tests.
+#   ci          Python lint, the default Linux build and the orderflow tests.
 #   linux-tests Every other workspace test on Linux, the CLI goldens among them.
 #   harness     The UI harness feature sets.
 #   windows     The local transport tests on Windows, with their output shown,
@@ -86,7 +87,7 @@ jobs:
           fi
           echo "mode=$mode" | tee -a "$GITHUB_OUTPUT"
 
-  # Checks on every event: format, guards, generated-file drift, workflow policy, hooks, Python tests, supply chain, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check and the broker-mt5 tests.
+  # Checks on every event: format, clippy over the workspace, guards, generated-file drift, workflow policy, hooks, Python tests, supply chain, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check and the broker-mt5 tests.
   gate:
     needs: classify
     if: >-
@@ -103,6 +104,9 @@ jobs:
         with:
           desktop-deps: "false"
           cache-key: gate
+          cache-workspaces: |
+            .
+            fuzz
           save-cache: "true"
       # -- Formatting ------------------------------------------------------
       # Two checks, and both always run: the second runs rustfmt on every file
@@ -115,6 +119,11 @@ jobs:
           cargo fmt --all -- --check || status=1
           find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} + || status=1
           exit "$status"
+      # -- Compile verdict --------------------------------------------------
+      # The one clippy run, on every push: it type-checks the app and every
+      # test, so a draft learns here whether it compiles.
+      - name: Lint
+        run: cargo clippy --workspace --all-targets
       # -- Guards and generated files -------------------------------------
       # On a pull request this checkout is the PR merged into its target.
       - name: Guards over the workspace
@@ -222,7 +231,7 @@ jobs:
             *) echo "Unknown mode: $MODE"; exit 1 ;;
           esac
 
-  # Full Linux check: ruff, clippy, build and the orderflow tests.
+  # Ruff, the default Linux build and the orderflow tests.
   ci:
     needs: classify
     if: &full-ci >-
@@ -243,8 +252,6 @@ jobs:
           verbose-toolchain: "true"
       - name: Test coverage of the job split
         run: python3 tools/ci/windows_test_coverage.py
-      - name: Lint
-        run: cargo clippy --workspace --all-targets
       # The default profile, not the CI one: the next step scans the binary, and
       # unoptimised code still names the hooks the compiler otherwise drops.
       - name: Build
@@ -297,8 +304,8 @@ jobs:
           done
 
   # The local transport tests on Windows, with their output shown, then
-  # the slowest test suite. Format,
-  # clippy and the build run on Linux in gate and ci; this job builds only the
+  # the slowest test suite. Format
+  # and clippy run on Linux in gate, the build in ci; this job builds only the
   # trees these tests need.
   windows:
     needs: classify

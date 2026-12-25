@@ -28,6 +28,11 @@ inputs:
       must never overwrite a complete one.
     required: false
     default: "false"
+  cache-workspaces:
+    description: >-
+      The workspace roots whose `target` folders the cache holds, one per line.
+    required: false
+    default: "."
   verbose-toolchain:
     description: >-
       Whether to print the full toolchain summary. The job that owns its
@@ -81,6 +86,7 @@ runs:
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: ${{ inputs.cache-key }}
+        workspaces: ${{ inputs.cache-workspaces }}
         # Only a push to main writes a cache. A pull request restores main's
         # by key prefix and never saves: a PR that changed a manifest and went
         # red before its build once saved a 107 MB shell under its own key,

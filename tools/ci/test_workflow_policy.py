@@ -16,6 +16,7 @@ WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 FULL = (ROOT / ".claude/hooks/full_ci.sh").read_text(encoding="utf-8")
 JOBS = WORKFLOW.split("\njobs:\n", 1)[1]
 SUPPLY_CHAIN = (ROOT / ".github/workflows/supply-chain.yml").read_text(encoding="utf-8")
+MANIFEST = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
 FUZZ_MANIFEST = (ROOT / "fuzz/Cargo.toml").read_text(encoding="utf-8")
 
 
@@ -155,6 +156,7 @@ class WorkflowPolicy(unittest.TestCase):
                      "-exec rustfmt --edition 2024 --check {} + || status=1",
                      "        run: cargo run -q -p quantick-guards\n",
                      "cargo test -p quantick-guards",
+                     "        run: cargo clippy --workspace --all-targets\n",
                      f"cargo test {profile} -p quantick-control -p quantick-operability\n",
                      f"cargo test {profile} -p quantick-control-wire --lib",
                      f"cargo test {profile} -p quantick-control-handlers --lib -- ui_behaviour_matrix::",
@@ -167,6 +169,9 @@ class WorkflowPolicy(unittest.TestCase):
                      f"        run: cargo test {profile} -p quantick-broker-mt5\n"):
             with self.subTest(step=step):
                 self.assertTrue(step in gate, step)
+        # Format, then the compile verdict, come before everything else.
+        self.assertLess(gate.index("cargo fmt --all"), gate.index("cargo clippy"))
+        self.assertLess(gate.index("cargo clippy"), gate.index("cargo run -q -p quantick-guards"))
         # The guard and drift steps fail before the slower suites start.
         self.assertLess(gate.index("cargo test -p quantick-guards"), gate.index("guardrails_test.sh"))
 
@@ -206,6 +211,13 @@ class WorkflowPolicy(unittest.TestCase):
         linux_fmt = [name for name, body in JOB_BODIES.items()
                      if "cargo fmt --all -- --check" in body and "windows-latest" not in body]
         self.assertEqual(["gate"], linux_fmt)
+
+    def test_clippy_runs_once_in_the_gate_with_warnings_denied(self):
+        lint = [(name, line.strip()) for name, body in JOB_BODIES.items()
+                for line in body.splitlines() if re.match(r"\s*(?:- )?(?:run: )?cargo clippy\b", line)]
+        self.assertEqual([("gate", "run: cargo clippy --workspace --all-targets")], lint)
+        # The deny level is the workspace's own lint table, not a flag.
+        self.assertRegex(MANIFEST, r'(?m)^\[workspace\.lints\.rust\]\nwarnings = "deny"$')
 
     def test_full_jobs_preserve_event_coverage(self):
         fixtures = [(event(name="push"), True), (event(), True),
