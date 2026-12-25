@@ -248,7 +248,13 @@ fn script_editor_live_update() {
     replace(&mut app, &drawing("Third", "close[0] * 3"));
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     sender
-        .send((old_revision, document, None, Declared::default()))
+        .send((
+            old_revision,
+            document,
+            None,
+            Declared::default(),
+            Default::default(),
+        ))
         .unwrap();
     app.surfaces.script_editor.view.compilation = Some((old_revision, receiver));
     editor_frame(&mut app, 800);
@@ -354,7 +360,9 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         let revision = editor(&app).revision;
         let declared = declared(&source);
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        sender.send((revision, document, None, declared)).unwrap();
+        sender
+            .send((revision, document, None, declared, Default::default()))
+            .unwrap();
         app.surfaces.script_editor.view.compilation = Some((revision, receiver));
         editor_frame(&mut app, 500);
         // The reload may have finished on the worker, but publication has not
@@ -624,6 +632,7 @@ fn ask_to_switch(app: &mut QuantickApp) {
         workspace,
         target,
         changes: vec![],
+        saving: Default::default(),
         followers: vec![],
     };
     app.chrome.window_menu.tab_workspace.switch.ask(question);
@@ -636,6 +645,7 @@ fn ask_to_close(app: &mut QuantickApp) {
         symbol: "S".into(),
         workspace: "A".into(),
         changes: vec![],
+        saving: Default::default(),
         followers: vec![],
     };
     close.request(
@@ -646,15 +656,20 @@ fn ask_to_close(app: &mut QuantickApp) {
 }
 
 /// Each trading key is one command, the same with no prompt up, under the switch
-/// prompt and under a close that asks about a tab. None fires from a focused
-/// source, and none from the prompt's own Enter and Esc.
+/// prompt and under a close that asks about a tab. From a focused source only
+/// the kill switch fires, and no key edits it; none fires from the prompt's own
+/// Enter and Esc.
 #[test]
 fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
     let shift = egui::Modifiers::SHIFT;
+    // Shift+X cancels the queued buy; a print fills the sell, so Shift+R has
+    // a position to reverse.
     let keys = [
         (egui::Key::B, shift, "trade.order.placed buy"),
-        (egui::Key::F, shift, "trade.position.flattened "),
+        (egui::Key::X, shift, "trade.order.cancelled_all "),
         (egui::Key::S, shift, "trade.order.placed sell"),
+        (egui::Key::R, shift, "trade.position.reversed "),
+        (egui::Key::F, shift, "trade.position.flattened "),
         (
             egui::Key::K,
             shift | egui::Modifiers::CTRL | egui::Modifiers::COMMAND,
@@ -684,13 +699,18 @@ fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
             2 => ask_to_close(&mut app),
             _ => {}
         }
-        let mut expected = Vec::new();
+        let (mut expected, mut id, draft) = (Vec::new(), 1_000_000, editor(&app).text());
         for (key, held, command) in keys {
             assert_eq!(app.chrome.window_menu.tab_workspace.asking(), prompt > 0);
             run_frame_with_events(&mut app, &ctx, vec![key_press_with(key, held)]);
             run_frame(&mut app, &ctx);
-            expected.extend((!focused).then(|| command.to_owned()));
+            if key == egui::Key::S {
+                super::paper_trading_tests::print(&mut app, &mut id, "100");
+            }
+            let kill = key == egui::Key::K;
+            expected.extend((!focused || kill).then(|| command.to_owned()));
             assert_eq!(fired(&app), expected, "prompt {prompt}, focused {focused}");
+            assert_eq!(editor(&app).text(), draft, "{key:?} reached the source");
         }
         for key in [egui::Key::Escape, egui::Key::Enter] {
             run_frame_with_events(&mut app, &ctx, vec![key_press(key)]);

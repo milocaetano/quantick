@@ -157,6 +157,8 @@ fn the_shell_runtime_injects_a_working_engine() {
 /// A real tape, its renko bricks, and JavaScript alarms and strategies armed
 /// on them through the session's own path on the engine this crate injects.
 mod on_a_tape {
+    use std::time::{Duration, Instant};
+
     use quantick_chart::footprint_series::FootprintSeries;
     use quantick_engine::Bar;
     use quantick_engine::Side;
@@ -241,7 +243,7 @@ mod on_a_tape {
                 ..ArmSpec::alarm(side)
             },
         };
-        strategies.arm_script(request, |_| Vec::new())
+        strategies.arm_script(request, Vec::new)
     }
 
     /// Close each of `bars` on the pane in turn; the indexes that rang.
@@ -409,11 +411,32 @@ mod on_a_tape {
                 spec: ArmSpec::alarm(side),
             };
             let warmup = bricks[..split].to_vec();
-            (strategies.arm_script(request, |_| warmup)).expect("the example arms");
+            (strategies.arm_script(request, || warmup)).expect("the example arms");
             let mut account = account(&dir, LockRules::default());
             let mut port = TabPaper::new(&mut account);
+            warmed_up(&mut strategies, &mut port);
             let rang = run_with_poc(&mut strategies, &mut port, &bricks[split..]);
             assert_eq!(rang, expected, "{side:?}");
+        }
+    }
+
+    /// Evaluate until every armed script's warm-up, run on its own thread,
+    /// is in.
+    fn warmed_up<P: StrategyPort>(strategies: &mut TabStrategies<u32>, port: &mut P) {
+        let started = Instant::now();
+        while strategies
+            .script_readings()
+            .iter()
+            .any(|script| script.warming_up)
+        {
+            assert!(started.elapsed() < Duration::from_secs(30), "warms up");
+            std::thread::sleep(Duration::from_millis(2));
+            let print = Print {
+                events: &[],
+                now_ms: 0,
+            };
+            let _ =
+                strategies.evaluate(&[PANE], port, print, |_, _| true, |_, _, _| None, |_| None);
         }
     }
 
@@ -721,4 +744,17 @@ fn measure_a_small_hook_call_through_its_thread() {
         times[times.len() * 99 / 100],
         times[times.len() - 1]
     );
+}
+
+#[test]
+fn a_detached_job_runs_off_the_calling_thread() {
+    let (sent, ran) = std::sync::mpsc::channel();
+    let caller = std::thread::current().id();
+    script_runtime().detach(Box::new(move || {
+        let _ = sent.send(std::thread::current().id());
+    }));
+    let on = ran
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the job ran");
+    assert_ne!(on, caller, "the warm-up never holds the caller's frame");
 }

@@ -11,6 +11,7 @@ use quantick_ui_model::UpdateSession;
 use quantick_ui_model::code_edit::{EditKey, Selection, press_all, take_keys};
 use quantick_ui_model::script_editor::{Effect, Intent, Model, State, owns_keys};
 use quantick_ui_model::script_editor_host::CompileResult;
+use quantick_ui_model::script_problems::{Problems, Step};
 use quantick_ui_model::source_colours::SourceColours;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
@@ -25,6 +26,8 @@ pub(crate) struct View {
     colours: SourceColours,
     /// The source's layout, in its colours.
     coloured: LayoutJob,
+    /// The characters a clicked problem selects next frame.
+    goto: Option<std::ops::Range<usize>>,
     /// The keys taken this frame, for the panel to read.
     captured: Option<HeldKeys>,
     /// Keys left for the next frame, so that they act in the order typed.
@@ -50,6 +53,9 @@ impl super::View<Model> for View {
         let covered = top.is_some_and(|top| top != panel.layer_id);
         if owns_keys(on_screen, focused, over, covered) {
             let (typed, keys) = hold_keys(ctx);
+            // The kill switch fires while typing, and its Ctrl+K never edits.
+            let (kill, typed): (Vec<_>, Vec<_>) = typed.into_iter().partition(trips_kill);
+            ctx.input_mut(|input| input.events.extend(kill));
             events.extend(typed);
             self.captured = Some((events, keys));
         }
@@ -92,6 +98,15 @@ impl View {
         let mut intents = Vec::new();
         let run_key = owns
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        if owns
+            && ctx.memory(|memory| memory.has_focus(source_id))
+            && let Some(step) = problem_step(ctx)
+        {
+            let field = egui::TextEdit::load_state(ctx, source_id).unwrap_or_default();
+            let range = field.cursor.char_range().unwrap_or_default();
+            let at = range.primary.index.0.min(range.secondary.index.0);
+            self.goto = state.problems().jump(&self.source, at, step);
+        }
         let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
         // Each width mode keeps its own stored width.
         let frame = egui::Frame::NONE.fill(palette.chrome());
@@ -135,12 +150,13 @@ impl View {
                 intents.extend(new_id.map(|new_id| Intent::MakeCopy { new_id }));
             });
             ui.separator();
-            let footer = editor.diagnostics.as_ref().map_or(28.0, |_| 110.0);
+            let rows = state.problems().rows();
+            let footer = if rows.is_empty() { 28.0 } else { 110.0 };
             egui::ScrollArea::both()
                 .id_salt("script-editor-source")
                 .max_height((ui.available_height() - footer).max(40.0))
                 .show(ui, |ui| {
-                    if self.source_field(ui, document, source_id, changed) {
+                    if self.source_field(ui, document, (source_id, state.problems()), changed) {
                         // A refused edit restores the document's text.
                         self.source_revision = None;
                         let source = self.source.clone();
@@ -149,12 +165,20 @@ impl View {
                     }
                 });
             ui.separator();
-            if let Some(error) = &editor.diagnostics {
-                egui::ScrollArea::vertical()
-                    .id_salt("script-editor-diagnostics")
-                    .max_height(80.0)
-                    .show(ui, |ui| ui.colored_label(palette.sell(), error));
-            }
+            let tones = [palette.amber(), palette.sell()];
+            egui::ScrollArea::vertical()
+                .id_salt("script-editor-diagnostics")
+                .max_height(80.0)
+                .show(ui, |ui| {
+                    for (index, row) in rows.iter().enumerate() {
+                        let text =
+                            egui::RichText::new(&row.text).color(tones[usize::from(row.error)]);
+                        let label = egui::Label::new(text).sense(egui::Sense::click());
+                        if ui.add(label).clicked() {
+                            self.goto = state.problems().caret(index, &self.source);
+                        }
+                    }
+                });
             ui.label(state.footer(kept_old));
         });
         crate::dock::note_panel(ctx, id, shown.response.rect);
@@ -163,7 +187,7 @@ impl View {
         if owns {
             drop(hold_keys(ctx));
         }
-        if editor.validation_pending() || !self.later.is_empty() {
+        if editor.validation_pending() || !self.later.is_empty() || self.goto.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         for intent in intents {
@@ -196,25 +220,38 @@ impl View {
         changed
     }
 
-    /// The coloured source, `edited` by a key this frame; whether its text changed.
+    /// The coloured source with its problems underlined, `edited` by a key
+    /// this frame; whether its text changed.
     fn source_field(
         &mut self,
         ui: &mut egui::Ui,
         document: &ScriptDocument,
-        id: egui::Id,
+        (id, problems): (egui::Id, &Problems),
         edited: bool,
     ) -> bool {
+        let goto = self.goto.take();
+        let scroll = edited || goto.is_some();
+        if let Some(span) = goto {
+            let mut field = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            let range = CCursorRange::two(CCursor::new(span.start), CCursor::new(span.end));
+            field.cursor.set_char_range(Some(range));
+            field.store(ui.ctx(), id);
+            ui.memory_mut(|memory| memory.request_focus(id));
+        }
         let (colours, coloured) = (&mut self.colours, &mut self.coloured);
         let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
             let font = egui::TextStyle::Monospace.resolve(ui.style());
             let laid = coloured.sections.first();
             let same = coloured.wrap.max_width == width
                 && laid.is_some_and(|section| section.format.font_id == font);
-            if colours.follow(&document.id, text.as_str(), ui.visuals().dark_mode) || !same {
+            let (dark, marks) = (ui.visuals().dark_mode, problems.marks(text.as_str()));
+            if colours.follow(&document.id, text.as_str(), dark, marks) || !same {
                 *coloured = LayoutJob::default();
                 coloured.wrap.max_width = width;
-                for (range, [r, g, b]) in colours.pieces().iter().cloned() {
-                    let format = TextFormat::simple(font.clone(), egui::Color32::from_rgb(r, g, b));
+                let rgb = |[r, g, b]: [u8; 3]| egui::Color32::from_rgb(r, g, b);
+                for (range, colour, line) in colours.pieces().iter().cloned() {
+                    let mut format = TextFormat::simple(font.clone(), rgb(colour));
+                    format.underline = line.map_or_else(Default::default, |c| (1.5, rgb(c)).into());
                     coloured.append(&text.as_str()[range], 0.0, format);
                 }
             }
@@ -231,12 +268,42 @@ impl View {
             .desired_width(f32::INFINITY)
             .layouter(&mut layouter)
             .show(ui);
-        if edited && let Some(range) = shown.cursor_range {
+        if scroll && let Some(range) = shown.cursor_range {
             let cursor = shown.galley.pos_from_cursor(range.primary);
             ui.scroll_to_rect(cursor.translate(shown.galley_pos.to_vec2()), None);
         }
-        edited || shown.response.response.changed()
+        let (response, galley) = (&shown.response.response, &shown.galley);
+        // The character under the pointer: the one left of the nearest cursor
+        // when the pointer is left of that cursor.
+        let under = |p: egui::Pos2| {
+            let p = p - shown.galley_pos;
+            let at = galley.cursor_from_pos(p);
+            (at.index.0).checked_sub(usize::from(galley.pos_from_cursor(at).min.x > p.x))
+        };
+        let at = response.hover_pos().and_then(under);
+        if let Some(message) = at.and_then(|at| problems.hover(galley.text(), at)) {
+            response.clone().on_hover_text_at_pointer(message);
+        }
+        edited || response.changed()
     }
+}
+
+/// The jump F8 or Shift+F8 asks for, its key taken.
+fn problem_step(ctx: &egui::Context) -> Option<Step> {
+    ctx.input_mut(|input| {
+        if input.consume_key(egui::Modifiers::SHIFT, egui::Key::F8) {
+            Some(Step::Previous)
+        } else {
+            (input.consume_key(egui::Modifiers::NONE, egui::Key::F8)).then_some(Step::Next)
+        }
+    })
+}
+
+/// The kill switch key, which the source leaves to the app.
+fn trips_kill(event: &egui::Event) -> bool {
+    let kill = crate::app::PAPER_KILL_SHORTCUT;
+    matches!(event, egui::Event::Key { key, pressed: true, modifiers, .. }
+        if *key == kill.logical_key && modifiers.matches_logically(kill.modifiers))
 }
 
 /// The key the source answers itself; any other is its text field's.

@@ -5,6 +5,7 @@
 use crate::constants::{AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, PRICE_GUTTER_PX};
 use crate::style::CandleStyle;
 use quantick_appearance::{ResolvedTheme, Token};
+use rust_decimal::Decimal;
 
 /// The last-price chip's colour over a bar rising (`up`) or falling. Dark
 /// wears the candle's own outline colour; a light theme, whose contours are
@@ -62,18 +63,17 @@ pub fn claimed(at: f32, label: f32, chip: f32, claims: impl IntoIterator<Item = 
         .any(|claim| (claim - at).abs() < clearance)
 }
 
-/// How a price is written on the price axis, wherever it is written.
+/// How a price is written on the price axis, wherever it is written, in the
+/// `decimals` of the [`PriceScale`](crate::geometry::PriceScale) it stands on.
 ///
-/// One owner for every mark that shares this gutter — the round-number
-/// labels, the last-price chip, the crosshair's tag, the compass's, and the
-/// level a drawing declares. Five spellings of one price an inch apart is how
-/// a gutter starts disagreeing with itself, and it is also why the precision
-/// is a single edit away: this is two decimals because every instrument the
-/// app has shipped against quotes in halves or cents, and an instrument finer
-/// than that needs this function changed rather than five call sites found.
+/// One owner for every mark that shares a gutter — the round-number labels,
+/// the last-price chip, the crosshair's tag, the compass's, and the level a
+/// drawing declares — so one price is never spelled two ways an inch apart.
 #[must_use]
-pub fn price_text(price: f64) -> String {
-    format!("{price:.2}")
+pub fn price_text(price: f64, decimals: u32) -> String {
+    // A feed names the decimals; past what a price can hold they are padding.
+    let places = decimals.min(Decimal::MAX_SCALE) as usize;
+    format!("{price:.places$}")
 }
 
 /// The pointer's time chip on the time strip: where it is centred and how

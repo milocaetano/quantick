@@ -149,7 +149,7 @@ pub(super) fn paint_flow_divider(
         trace_bottom,
     );
     if !prims.is_empty() {
-        let palette = theme::get(ui.ctx());
+        let palette = pane.palette(ui.ctx());
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
 }

@@ -9,7 +9,7 @@
 //! the instance it belongs to.
 
 use quantick_engine::{Bar, Side};
-use quantick_indicators::javascript::{JsError, JsScript};
+use quantick_indicators::javascript::{JsError, JsScript, WarmingUp, Warmth};
 use quantick_indicators::{FootprintBar, IndicatorBar};
 use quantick_trading::{Fill, FillRole};
 use rust_decimal::Decimal;
@@ -90,6 +90,46 @@ impl JsRun {
             })
             .map_err(|(_, error)| fault_of(error))?;
         Ok(intents)
+    }
+
+    /// Run the body over `bars`, closed before the arm, in the host's own
+    /// batches: the window, `state`, `cvd` and the carried `ta.*` values then
+    /// stand where the chart's copy of the script has them. Alerts are
+    /// dropped: these closes ring and place nothing.
+    pub(crate) fn warm(&mut self, bars: &[(Bar, Option<Decimal>)]) -> Result<(), ScriptFault> {
+        let bars: Vec<IndicatorBar> = (bars.iter())
+            .map(|(bar, poc)| {
+                IndicatorBar::from(&FootprintBar {
+                    bar: bar.clone(),
+                    poc: *poc,
+                })
+            })
+            .collect();
+        let account = json!({ "position": self.position.json() });
+        (self.script)
+            .run(&bars, &account, |_| {})
+            .map_err(|(_, error)| fault_of(error))
+    }
+
+    /// Start [`Self::warm`]'s run over `bars` on a copy of `source`, off
+    /// the frame `runtime` detaches it from; [`Self::adopt`] takes what it
+    /// leaves.
+    pub(crate) fn warm_up(
+        &self,
+        runtime: &'static dyn ScriptRuntime,
+        source: &str,
+        bars: Vec<(Bar, Option<Decimal>)>,
+    ) -> WarmingUp {
+        let bars = (bars.into_iter())
+            .map(|(bar, poc)| FootprintBar { bar, poc })
+            .collect();
+        let account = json!({ "position": self.position.json() });
+        WarmingUp::start(runtime, source, bars, account)
+    }
+
+    /// Stand where a finished warm-up left the copy it ran.
+    pub(crate) fn adopt(&mut self, warmth: Warmth) {
+        self.script.adopt(warmth);
     }
 
     /// One of this instance's own fills: the position moves, and the next
