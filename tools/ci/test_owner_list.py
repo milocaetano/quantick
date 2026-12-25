@@ -35,7 +35,7 @@ def pull(number=7, title="t", draft=False, mergeable="MERGEABLE", armed=None, pu
 
 
 def repository(*prs, issues=(), asked=(), listed=()):
-    return {"list": {"nodes": [{"number": n} for n in listed]}, "issues": {"nodes": list(issues)},
+    return {"list": {"nodes": list(listed)}, "issues": {"nodes": list(issues)},
             "asked": {"nodes": list(asked)},
             "pullRequests": {"totalCount": len(prs), "nodes": list(prs)}}
 
@@ -61,6 +61,7 @@ class OwnerList(unittest.TestCase):
             ("armed and green but still open", pull(armed=5), "Blocked"),
             ("armed, check running", pull(armed=5, runs=[(None, 1)]), None),
             ("armed, no check at all", pull(armed=5, runs=[]), "Blocked"),
+            ("armed long ago, pushed just now", pull(armed=5, pushed=0, runs=[]), None),
             ("conflict not known yet", pull(mergeable="UNKNOWN"), None),
             ("old draft", pull(draft=True, pushed=25), "Idle"),
         ]
@@ -72,27 +73,37 @@ class OwnerList(unittest.TestCase):
 
     def test_waiting_is_oldest_first_and_never_called_ready(self):
         issue = {"number": 1, "title": "new", "createdAt": ago(1), "body": "Do A.\nDefault: B."}
-        asked = {"number": 7, "title": "old", "createdAt": ago(9), "headRefName": "fix/x",
+        asked = {"number": 7, "title": "old", "createdAt": ago(30), "headRefName": "fix/x",
                  "body": "<!-- hint -->\n## Goal\n\nDo C."}
-        parts = sections(owner_list.render(repository(pull(), issues=[issue], asked=[asked]), NOW))
+        parts = sections(owner_list.render(repository(pull(pushed=25), issues=[issue], asked=[asked]), NOW))
         self.assertLess(parts["Waiting"].index("`Do C.`"), parts["Waiting"].index("`Do A.`"))
         self.assertNotIn("Default", parts["Waiting"])
         self.assertIn("None.", parts["Ready"])
+        self.assertIn("None.", owner_list.render(
+            repository(pull(draft=True, pushed=25), asked=[asked]), NOW).split("## Idle")[1])
 
     def test_foreign_text_stays_inert(self):
         body = owner_list.render(repository(pull(title="a`b | @someone\n#12 <img>")), NOW)
         self.assertIn("| `a'b / @someone #12 <img>` |", body)
 
-    def test_publish_edits_the_one_issue_or_creates_and_pins_it(self):
-        cases = [("exists", [3], [("api", "-X", "PATCH", f"repos/{owner_list.REPO}/issues/3")]),
-                 ("missing", [], [("api", f"repos/{owner_list.REPO}/issues"), ("issue", "pin", "9")])]
-        for name, listed, expected in cases:
+    def test_publish_writes_only_the_bots_own_issue(self):
+        def listed(number, pinned, kind="Bot", login="github-actions"):
+            return {"number": number, "isPinned": pinned,
+                    "author": {"__typename": kind, "login": login}}
+
+        patch = ("api", "-X", "PATCH", f"repos/{owner_list.REPO}/issues/3")
+        create = ("api", f"repos/{owner_list.REPO}/issues")
+        cases = [("pinned", [listed(3, True)], [patch]),
+                 ("unpinned", [listed(3, False)], [patch, ("issue", "pin", "3")]),
+                 ("none", [], [create, ("issue", "pin", "9")]),
+                 ("a person's issue comes first", [listed(1, True, "User", "o"), listed(3, True)], [patch])]
+        for name, nodes, expected in cases:
             with self.subTest(name), mock.patch.object(
                     owner_list, "gh", return_value=json.dumps({"number": 9})) as gh:
-                owner_list.publish(repository(listed=listed), "text")
-                self.assertEqual(expected, [call.args[:len(want)] for call, want
-                                            in zip(gh.call_args_list, expected)])
-                self.assertEqual(len(expected), gh.call_count)
+                owner_list.publish(repository(listed=nodes), "text")
+                calls = [call.args for call in gh.call_args_list]
+                self.assertEqual(expected, [args[:len(want)] for args, want in zip(calls, expected)])
+                self.assertEqual(len(expected), len(calls))
 
 
 if __name__ == "__main__":

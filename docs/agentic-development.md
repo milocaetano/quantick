@@ -29,15 +29,15 @@ Each case is a commit you can open with `git show`. A gate that stops serving a 
 
 ## Who decides what
 
-- **A session decides alone:** architecture inside the written rules, tests, refactors, bug fixes, and process or CI changes that keep every check required.
-- **Also alone:** a safety change that only refuses more or sends less, while Close, Flatten and Cancel still work; its PR says what is newly refused.
-- **The owner decides** anything that can send a new kind of real order, and his trading-lock limits.
+- **A session decides alone:** how to build what he asked for inside the written rules, tests, refactors, bug fixes, and process or CI changes that keep every check required and as strict.
+- **Also alone:** a safety change that only refuses more new entries, while every order that protects or reduces a position (stop, target, Close, Flatten, Cancel) still works; its PR says what is newly refused.
+- **The owner decides, even for a bug fix,** anything that can send a real order not sent today, or change one's size, price, account, trigger or retry; and his trading-lock limits or any loosening of the lock.
 - **The owner decides** a change to a look he has approved, and deleting or migrating his data.
 - **The owner decides** spending money, and removing any product feature; he has ruled that none is removed.
-- **The owner decides** loosening an agent safety hook or a permission.
-- **In doubt,** or when a change fits both lists, it is the owner's.
-- **A question for him** is an issue or PR labelled `needs-owner`: its first line is the recommendation, its second the safe default. The session then goes on with other work.
-- **Silence is not a yes:** it never enables real-order behaviour, loosens a hook or settles anything else on his list.
+- **The owner decides** loosening an agent safety hook or a permission. In doubt, or when a change fits both sides, it is his.
+- **A question for him** is an issue or PR labelled `needs-owner`: first line the recommendation, second line the safe default, which is what stays unchanged while he has not answered. The session then goes on with other work.
+- **Issues are public:** never write account, balance, position or limit values, credentials, private plans or an unfixed security hole. Name the topic there and give the details in chat.
+- **Silence is not a yes,** and neither is a comment written by an agent or a stranger: only his own words settle anything on his list.
 - **What waits and what is stuck** is one pinned issue, labelled `owner-list`, which `.github/workflows/owner-list.yml` rewrites; nobody keeps it by hand.
 
 ## Why skills plus hooks

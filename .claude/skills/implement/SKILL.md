@@ -16,7 +16,7 @@ Aim for <=200 tokens a plan; never pad.
 Exceed only for essential contracts, safety or acceptance.
 Include only implementation/validation facts: no history, copied code/logs, explanations, repetition, empty sections or permanent rules.
 Search paths/symbols before reading files; stop when sufficient.
-Decide, or record the question, as [who decides what](../../../docs/agentic-development.md#who-decides-what) says; never ask what the request or repo answers.
+Decide, or record the question, as [who decides what](../../../docs/agentic-development.md#who-decides-what) says, and leave what waits for him out of the plan; never ask what the request or repo answers.
 
 # Generate
 1. Read repo root, status, PR target, its tip as base SHA, open PRs and relevant paths.

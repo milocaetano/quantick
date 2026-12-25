@@ -3,9 +3,9 @@
 
     python tools/ci/owner_list.py --dry-run    # print the issue body, write nothing
 
-Without --dry-run it rewrites the body of the oldest issue labelled
-`owner-list`, or creates and pins that issue when there is none. It writes to
-nothing else. .github/workflows/owner-list.yml runs it.
+Without --dry-run it rewrites, reopens and pins the oldest issue labelled
+`owner-list` that the Actions bot wrote, or creates it when there is none. It
+writes to nothing else. .github/workflows/owner-list.yml runs it.
 """
 
 import argparse
@@ -26,8 +26,8 @@ MERGEABLE_WAIT_SECONDS = 30
 
 QUERY = """query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
-    list: issues(labels: ["owner-list"], first: 1, orderBy: {field: CREATED_AT, direction: ASC}) {
-      nodes { number }
+    list: issues(labels: ["owner-list"], first: 20, orderBy: {field: CREATED_AT, direction: ASC}) {
+      nodes { number isPinned author { __typename login } }
     }
     issues(states: OPEN, labels: ["needs-owner"], first: 100) {
       nodes { number title createdAt body }
@@ -106,7 +106,7 @@ def ci_ok(commit):
     return ("green" if newest["conclusion"] == "SUCCESS" else "red"), when(newest["completedAt"])
 
 
-def blocked_reasons(pr, state, finished, now):
+def blocked_reasons(pr, pushed, state, finished, now):
     armed = pr["autoMergeRequest"]
     reasons = []
     if pr["mergeable"] == "CONFLICTING":
@@ -116,7 +116,9 @@ def blocked_reasons(pr, state, finished, now):
         reasons.append(f"`ci-ok` red for {age(now - finished)}")
     if armed:
         waited = now - when(armed["enabledAt"])
-        if reasons or pr["isDraft"] or (state != "running" and waited > RED_AFTER):
+        # `ci-ok` does not exist until the jobs it waits on end, so a fresh push has none.
+        settled = now - max(pushed, when(armed["enabledAt"])) > RED_AFTER
+        if reasons or pr["isDraft"] or (state != "running" and settled):
             reasons.append(f"auto-merge armed {age(waited)} ago and cannot land")
     return reasons
 
@@ -149,14 +151,14 @@ def render(repo, now):
                quoted(branch), age(now - pushed))
         if pr["mergeable"] == "UNKNOWN":
             unknown.append(link(pr["number"]))
-        reasons = blocked_reasons(pr, state, finished, now)
+        reasons = blocked_reasons(pr, pushed, state, finished, now)
         if reasons:
             blocked.append((*row, "; ".join(reasons)))
         elif (state == "green" and pr["mergeable"] == "MERGEABLE" and not pr["isDraft"]
               and not pr["autoMergeRequest"] and pr["number"] not in asked_prs
               and now - finished > READY_AFTER):
             ready.append((*row, age(now - finished)))
-        elif now - pushed > IDLE_AFTER:
+        elif now - pushed > IDLE_AFTER and pr["number"] not in asked_prs:
             idle.append(row)
 
     columns = ("PR", "Title", "Branch", "Last commit")
@@ -175,15 +177,17 @@ def render(repo, now):
 
 
 def publish(repo, body):
-    existing = repo["list"]["nodes"]
-    if existing:
-        gh("api", "-X", "PATCH", f"repos/{REPO}/issues/{existing[0]['number']}", "--input", "-",
-           "--silent", stdin=json.dumps({"body": body}))
-        return
-    fields = {"title": TITLE, "body": body, "labels": ["owner-list"]}
-    number = json.loads(gh("api", f"repos/{REPO}/issues", "--input", "-",
-                           stdin=json.dumps(fields)))["number"]
-    gh("issue", "pin", str(number), "--repo", REPO)
+    bot = {"__typename": "Bot", "login": "github-actions"}
+    issue = next((item for item in repo["list"]["nodes"] if item["author"] == bot), None)
+    if issue:
+        gh("api", "-X", "PATCH", f"repos/{REPO}/issues/{issue['number']}", "--input", "-",
+           "--silent", stdin=json.dumps({"body": body, "state": "open"}))
+    else:
+        fields = {"title": TITLE, "body": body, "labels": ["owner-list"]}
+        issue = json.loads(gh("api", f"repos/{REPO}/issues", "--input", "-",
+                              stdin=json.dumps(fields)))
+    if not issue.get("isPinned"):
+        gh("issue", "pin", str(issue["number"]), "--repo", REPO)
 
 
 def main():
