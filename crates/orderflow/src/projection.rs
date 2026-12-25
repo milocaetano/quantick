@@ -276,7 +276,12 @@ pub(crate) fn project_settled_piece(
         open_run_end_ms,
         key,
         tile_cap,
-        coarse: CoarseRows::of(prices, effective_grouping, timeline.cap_slots()),
+        coarse: CoarseRows::of(
+            prices,
+            effective_grouping,
+            visible_span,
+            timeline.cap_slots(),
+        ),
         epoch: CacheEpoch::of(history, &heat_blocks::settled_settings(config)),
         read,
     };

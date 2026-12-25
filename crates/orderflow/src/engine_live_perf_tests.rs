@@ -734,9 +734,9 @@ fn a_seal_beside_the_tape_builds_only_the_new_bars_tile() {
     );
 }
 
-/// Beside the tape a bar draws the same rows forming, closed and sealed: once
-/// the book has passed its end, no later frame may take a row away, recolour
-/// one or add one, and none it holds is left out, however far out the zoom.
+/// Beside the tape a bar never loses a row it drew, forming, closing or
+/// sealing, and once the book has passed its end no later frame recolours one
+/// or adds one either, however far out the zoom.
 #[test]
 fn a_closed_bar_beside_the_tape_keeps_every_row_when_it_seals() {
     let fine = rows_through_the_seals(264);
@@ -745,10 +745,11 @@ fn a_closed_bar_beside_the_tape_keeps_every_row_when_it_seals() {
 }
 
 /// Projects seconds of one-second bars at a zoom of `zoom_slots`, asserting
-/// that no closed bar changes. Returns the rows of the fullest bar.
+/// that no bar loses a row and no closed one changes. Returns the rows of the fullest bar.
 fn rows_through_the_seals(zoom_slots: usize) -> usize {
     let mut session = session(5, false, 15_000);
     let mut drawn: BTreeMap<i64, Vec<(Decimal, u64, u32)>> = BTreeMap::new();
+    let mut held: BTreeMap<i64, Vec<u64>> = BTreeMap::new();
     let (mut sealed_after, mut blinks, mut compared, mut fullest) = (0, 0, 0, 0);
     for _ in 0..(6_000 / DELTA_MS) {
         session.delta();
@@ -761,7 +762,7 @@ fn rows_through_the_seals(zoom_slots: usize) -> usize {
         let mut rows: BTreeMap<usize, Vec<(Decimal, u64, u32)>> = BTreeMap::new();
         for cell in frame.projection.heat_cells() {
             let slot = (cell.x0 * frame.slot_count as f64).round() as usize;
-            if slot < request.closed.len() && !cell.current_book {
+            if slot <= request.closed.len() && !cell.current_book {
                 let row = (
                     cell.price_bucket,
                     cell.y0.to_bits(),
@@ -772,8 +773,18 @@ fn rows_through_the_seals(zoom_slots: usize) -> usize {
         }
         let tiles = frame.projection.tiles.len();
         let book_ms = session.engine.history.latest_book_ms().expect("a book");
-        for (slot, bar) in request.closed.iter().enumerate() {
-            if bar.close_time >= book_ms {
+        for (slot, bar) in request.closed.iter().chain(&request.partial).enumerate() {
+            // A bar no update reached yet shows the last known book instead.
+            if bar.open_time < book_ms {
+                let now: Vec<u64> = (rows.get(&slot).into_iter().flatten())
+                    .map(|(_, y0, _)| *y0)
+                    .collect();
+                if let Some(before) = held.insert(bar.open_time, now.clone()) {
+                    let lost = before.iter().filter(|row| !now.contains(row)).count();
+                    assert_eq!(lost, 0, "rows lost by bar {slot} at {zoom_slots} slots");
+                }
+            }
+            if slot == request.closed.len() || bar.close_time >= book_ms {
                 continue;
             }
             let mut now = rows.remove(&slot).unwrap_or_default();

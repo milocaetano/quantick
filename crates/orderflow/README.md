@@ -64,8 +64,9 @@ reports that bar's slots.
 Beside a tape a bar draws one band a price row and side, and no share of the
 cap applies: a closed bar keeps every row it drew while it formed, so a close
 empties none. When a window holds too many bars for that, neighbouring rows
-merge, the largest band shown, by a power of two the zoom alone decides, alike
-in forming and closed bars (`heat_blocks/coarse_rows.rs`). The painter skips
+merge, the largest level shown, by a power of two read off the bars shown and
+the held price span, never the book nor a pan, alike in forming and closed bars
+(`heat_blocks/coarse_rows.rs`). The painter skips
 the bars and rows outside its clip.
 
 The engine's caches, and what each one is keyed on. A cache that must not

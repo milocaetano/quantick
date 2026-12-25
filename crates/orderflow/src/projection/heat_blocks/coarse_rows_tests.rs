@@ -4,30 +4,31 @@ use crate::history::RestingSide;
 use crate::projection::heat_cells::PriceRows;
 use rust_decimal::Decimal;
 
-fn rows(low: i64, span: i64, slots: usize) -> (PriceRows, CoarseRows) {
-    let prices = PriceWindow::new(low.into(), (low + span).into()).unwrap();
+/// The rows read over `read` prices from `low`, for a held span of `visible`.
+fn rows(low: i64, read: i64, visible: i64, slots: usize) -> (PriceRows, CoarseRows) {
+    let prices = PriceWindow::new(low.into(), (low + read).into()).unwrap();
     let grouping = EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, Decimal::ONE);
     (
         PriceRows::new(grouping, prices),
-        CoarseRows::of(prices, grouping, slots),
+        CoarseRows::of(prices, grouping, visible.into(), slots),
     )
 }
 
-/// The zoom alone decides how many rows merge, and the bars together hold
-/// no more than the bound however many there are.
+/// The bars and the held span decide how many rows merge. A pan that reads
+/// its rows again, somewhat wider after a small zoom, changes nothing.
 #[test]
-fn rows_merge_only_past_the_bound_and_by_the_zoom_alone() {
-    for (name, span, slots, merged) in [
-        ("the usual zoom", 512, 256, 1),
-        ("the last that keeps every row", 512, 512, 1),
-        ("a bar more", 512, 513, 2),
-        ("a pixel a bar", 512, 2_048, 4),
-        ("a fixed grouping finer than the screen", 40_000, 2_048, 512),
-        ("more bars than the bound", 4, 1 << 20, 4),
+fn rows_merge_only_past_the_bound_and_never_on_a_pan() {
+    for (name, visible, slots, merged) in [
+        ("the usual zoom", 128, 256, 1),
+        ("the last that keeps every row", 128, 512, 1),
+        ("a bar more", 128, 513, 2),
+        ("a pixel a bar", 128, 2_048, 4),
+        ("a fixed grouping finer than the screen", 10_000, 2_048, 512),
+        ("more bars than the bound", 1, 1 << 20, 1),
     ] {
-        for low in [0, 3, 49_810] {
-            let (_, coarse) = rows(low, span, slots);
-            assert_eq!(coarse.merged(), merged, "{name} from {low}");
+        for (low, read) in [(0, 4 * visible), (49_810, 5 * visible), (3, 2 * visible)] {
+            let (_, coarse) = rows(low, read, visible, slots);
+            assert_eq!(coarse.merged(), merged, "{name}: {read} read from {low}");
         }
     }
 }
@@ -36,7 +37,7 @@ fn rows_merge_only_past_the_bound_and_by_the_zoom_alone() {
 /// a merged row reads its largest.
 #[test]
 fn a_merged_row_shows_its_largest_band_and_leaves_none_empty() {
-    let (mut fine, coarse) = rows(3, 512, 2_048);
+    let (mut fine, coarse) = rows(3, 512, 128, 2_048);
     let mut drafts = Vec::new();
     for bar in [0.0, 0.5] {
         for price in 0..520_i64 {
@@ -52,7 +53,7 @@ fn a_merged_row_shows_its_largest_band_and_leaves_none_empty() {
                 },
                 price_bucket: price.into(),
                 quantity: (price * 7 % 11 + 1).into(),
-                peak: Decimal::ONE,
+                peak: (price * 5 % 13 + 1).into(),
                 x0: bar,
                 x1: bar + 0.5,
                 y0,
@@ -72,6 +73,6 @@ fn a_merged_row_shows_its_largest_band_and_leaves_none_empty() {
             .filter(|row| row.x0 == band.x0 && row.y0 <= band.y0 && row.y1 >= band.y1)
             .collect();
         assert_eq!(over.len(), 1, "rows over {}", band.price_bucket);
-        assert!(over[0].quantity >= band.quantity, "{}", band.price_bucket);
+        assert!(over[0].peak >= band.peak, "{}", band.price_bucket);
     }
 }

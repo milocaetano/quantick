@@ -891,6 +891,79 @@ fn a_tiled_band_paints_where_the_band_placed_on_the_window_does() {
     }
 }
 
+/// Skipping the bars and rows outside the pane skips nothing it shows:
+/// tiled bands paint in the pane what the same bands, placed on the window
+/// and never skipped, paint there.
+#[test]
+fn skipped_bands_never_show() {
+    const BARS: u32 = 40;
+    const ROWS: u32 = 100;
+    let chart = rect(50.0, 20.0, 350.0, 220.0);
+    let mut viewport = Viewport::new();
+    viewport.pan_pixels(-37.0, 60);
+    for (name, inverted, axis, least) in [
+        ("at rest", false, (100.0, 200.0), 0.5),
+        ("zoomed in", false, (120.3, 151.7), 0.5),
+        (
+            "zoomed in, the tallest least row",
+            false,
+            (120.3, 121.9),
+            12.0,
+        ),
+        ("panned, the tallest least row", false, (163.1, 230.0), 12.0),
+        ("inverted", true, (120.3, 151.7), 12.0),
+    ] {
+        let style = OrderflowRenderStyle {
+            depth_layer: true,
+            min_cell_height: least,
+            edge_glow: 1.0,
+            ..OrderflowRenderStyle::default()
+        };
+        let slot = |bar: u32| {
+            let at = |edge: u32| f64::from(edge) / f64::from(BARS);
+            (at(bar), at(bar + 1))
+        };
+        let row = |x, row: u32| {
+            let y = |edge: u32| f64::from(edge) / f64::from(ROWS);
+            cell(x, [y(row), y(row + 1)], false)
+        };
+        let mut tiled = projection();
+        tiled.price_window = PriceWindow::new(Decimal::from(100), Decimal::from(200));
+        let mut placed = tiled.clone();
+        let tiles = (0..BARS).map(|bar| quantick_orderflow::projection::HeatTile {
+            slot: slot(bar),
+            stretch: 1.0,
+            cells: Arc::new((0..ROWS).map(|at| row([0.0, 1.0], at)).collect()),
+        });
+        tiled.tiles = Arc::new(tiles.collect());
+        let bars = (0..BARS).map(slot);
+        let cells = bars.flat_map(|(x0, x1)| (0..ROWS).map(move |at| row([x0, x1], at)));
+        placed.cells = Arc::new(cells.collect());
+        let shown = |projection: &HeatmapProjection| {
+            let layout = ProjectedLayout::new(chart, &viewport, 60, 20, BARS as usize, 0.0)
+                .with_inverted(inverted);
+            let moved = MarketTransform::IDENTITY.onto_axis(projection, axis);
+            let layout = layout.with_transform(moved);
+            let scene = heatmap_background(frame(projection, layout, &style), None);
+            let mut quads = quad_rects(&scene.expect("a pane draws a layer"));
+            quads.retain(|[left, top, right, bottom]| {
+                *left < chart.right
+                    && *right > chart.left
+                    && *top < chart.bottom
+                    && *bottom > chart.top
+            });
+            quads
+        };
+        let (tiled, placed) = (shown(&tiled), shown(&placed));
+        assert!(!tiled.is_empty(), "{name}: the bands paint");
+        assert_eq!(tiled.len(), placed.len(), "{name}");
+        for (tiled, placed) in tiled.iter().zip(&placed) {
+            let near = tiled.iter().zip(placed).all(|(a, b)| (a - b).abs() < 1e-3);
+            assert!(near, "{name}: {tiled:?} != {placed:?}");
+        }
+    }
+}
+
 /// Device pixels whose centre a box covers, as a GPU samples an
 /// unsmoothed mesh: `(columns, rows)`.
 fn covered_pixels([x0, y0, x1, y1]: [f32; 4], pixels_per_point: f32) -> (i32, i32) {
