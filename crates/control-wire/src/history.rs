@@ -41,6 +41,50 @@ pub fn cancel() -> Invoke {
     Invoke::new(CANCEL_COMMAND, &HistoryCancelInput::default())
 }
 
+/// `feed.candles.load_older` on the active tab.
+#[must_use]
+pub fn load_older_candles() -> Invoke {
+    let command = CommandId::new(OLDER_CANDLES_CAPABILITY_ID);
+    Invoke::new(command, &OlderCandlesInput::default())
+}
+
+crate::define_capability! {
+    call;
+    pub const OLDER_CANDLES_CAPABILITY_ID: &str = "feed.candles.load_older";
+    input:
+    /// Which tab reaches one span further back.
+    #[derive(Copy, Default, Eq)]
+    struct OlderCandlesInput {
+        /// The tab's id, as `feed.status` reports it. Omitted means the tab
+        /// the trader is looking at.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub tab_id: Option<WireU64>,
+    },
+    result:
+    /// Whether the tab asked its feed for the span.
+    #[derive(Eq)]
+    struct OlderCandlesResult {
+        pub tab_id: WireU64,
+        /// Whether a request went out. `false` with `available` says the
+        /// feed did not take it: its queue was full, or the feed is gone.
+        pub sent: bool,
+        /// Right after the call: `fetching`, `available`, or why nothing
+        /// older can be asked for: `feed_serves_none`, `no_chart_cut_by_time`,
+        /// `not_arrived_yet` or `record_starts_here`.
+        pub state: String,
+    },
+    spec: OLDER_CANDLES = {
+        module: RECOVERY_MODULE_ID,
+        title: "Fetch another span of older venue candles",
+        description: "The History menu's older candles row: asks the venue for one more span of candles before the oldest one held. Answers at once; the candles land later: feed.status tabs[].older_candles leaves `fetching`. When nothing older can be asked for it sends nothing and names why.",
+        permissions: COCKPIT_PERMISSIONS,
+        stale_input_safety: Some(
+            "A stale caller can only load one more span of candles, which removes nothing; while one is out a repeat sends nothing.",
+        ),
+        posture: TRANSIENT,
+    },
+}
+
 /// Which tab, and how far back.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -157,6 +201,14 @@ pub const READBACKS: &[Readback] = &[
         crate::recovery::FEED_SCOPE_ID,
         "tabs[].history_load.state",
         "the tab's run reads `idle`: nothing pages and nothing is queued",
+        &[EVERY_OPTIONAL_TEST],
+    ).replays_stateful(),
+    snapshot(
+        OLDER_CANDLES_CAPABILITY_ID,
+        Optional,
+        crate::recovery::FEED_SCOPE_ID,
+        "tabs[].older_candles",
+        "the tab reads `fetching` while the span is out; `available` or `record_starts_here` once it landed",
         &[EVERY_OPTIONAL_TEST],
     ).replays_stateful(),
 ];

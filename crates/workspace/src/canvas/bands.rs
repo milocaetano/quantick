@@ -65,15 +65,21 @@ impl Seats {
 #[must_use]
 pub fn shown_seats(state: &CanvasState, seats: &Seats) -> Vec<usize> {
     let seats = seats.current(state);
+    (time_slots(state).iter())
+        .filter_map(|slot| (seats.held.iter()).find_map(|(on, seat)| (on == slot).then_some(*seat)))
+        .collect()
+}
+
+/// The slots of the time charts `state` shows, in [`shown_seats`]'s order,
+/// which is a recipe's context panes' order.
+#[must_use]
+pub fn time_slots(state: &CanvasState) -> Vec<PaneSlot> {
     let docked = state.tree().panes().into_iter();
     let floating = (state.floating().iter()).map(|pane| (pane.slot, pane.kind));
-    let time = docked
+    docked
         .chain(floating)
-        .filter(|(_, kind)| *kind == PaneKind::Time);
-    time.filter_map(|(slot, _)| {
-        (seats.held.iter()).find_map(|(on, seat)| (*on == slot).then_some(*seat))
-    })
-    .collect()
+        .filter_map(|(slot, kind)| (kind == PaneKind::Time).then_some(slot))
+        .collect()
 }
 
 /// One docked pane of the tree, ready to paint.

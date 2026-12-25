@@ -22,11 +22,13 @@ use quantick_session::close_queue::{
 };
 use quantick_session::prompt::Prompt;
 use quantick_session::workspace_menu::{NameDialogMode, WorkspaceCommand, WorkspaceMenuState};
+use quantick_stores::save_effects::SaveEffects;
 use quantick_stores::workspaces::{
     ColourOutcome, ColourTaken, CreateOutcome, DeleteOutcome, RenameOutcome, SaveOutcome,
     SetOutcome, UnsavedEdits, Unsynced, WorkspaceBook, WorkspaceBookStore, WorkspaceColour,
     WorkspaceRecipe, WorkspaceRefusal,
 };
+use quantick_workspace::workspace_book::DEFAULT_WORKSPACE;
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
@@ -127,6 +129,11 @@ pub trait WorkspaceOwner: TabDirectory {
     fn workspace_menu(&mut self) -> Option<(&mut WorkspaceMenuState, bool)> {
         None
     }
+    /// The script open in the script panel, when the panel holds edits its
+    /// file does not.
+    fn unsaved_script(&self) -> Option<String> {
+        None
+    }
     /// Close a market tab; `false` when it is its window's last. With `close`
     /// false nothing closes and the answer says whether it would: asked
     /// before anything is saved or flushed, so the refusal writes nothing.
@@ -166,7 +173,7 @@ pub fn colour_rows(book: &WorkspaceBook) -> Vec<WorkspaceColourRow> {
 pub type Journal<'a, A> = Option<(&'a mut A, &'a ActorContext)>;
 
 fn save_prompt_label(workspace: &str) -> String {
-    if workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE {
+    if workspace == DEFAULT_WORKSPACE {
         text::SAVE_AS_DIALOG_TITLE.to_owned()
     } else {
         text::save_to_short_label(workspace)
@@ -232,6 +239,10 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
         }
         WorkspaceCommand::AnswerClose(answer) => {
             menu.close.answer(answer);
+            return run_close(host, &mut to, &mut menu.close);
+        }
+        WorkspaceCommand::ScriptSaved(refusal) => {
+            menu.close.script_saved(refusal);
             return run_close(host, &mut to, &mut menu.close);
         }
         WorkspaceCommand::Colour(intent) => {
@@ -710,17 +721,18 @@ fn unsaved(asked: &CloseQuestion) -> ControlError {
     let CloseQuestion {
         workspace,
         changes,
+        saving,
         followers,
         ..
     } = asked;
-    let keep = if workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE {
+    let keep = if workspace == DEFAULT_WORKSPACE {
         "Call workspace.save_as first to keep the edits".to_owned()
     } else {
         format!("Pass save true to save to {workspace}")
     };
     let mut error = ControlError::invalid_request(format!(
         "{} {keep}, or save false to close without saving.",
-        text::close_prompt_body(workspace, changes, followers),
+        text::close_prompt_body(workspace, changes, saving, followers),
     ));
     error.context.details = Some(json!({ "code": UNSAVED_EDITS_CODE,
         "workspace": workspace, "followers": followers, "changes": changes }));
@@ -732,25 +744,60 @@ fn unsaved(asked: &CloseQuestion) -> ControlError {
 /// refuses with this same question, so the call and the window's prompt
 /// cannot disagree on when to ask.
 pub fn close_question<H: WorkspaceOwner + ?Sized>(app: &mut H, tab: u64) -> Option<CloseQuestion> {
+    let book = app.workspace_book()?;
     let UnsavedEdits {
         workspace,
         followers,
         changes,
-    } = app.workspace_book()?.unsaved_edits(tab)?;
+    } = book.unsaved_edits(tab)?;
+    let saving = save_effects(book, tab);
     Some(CloseQuestion {
         tab,
         symbol: app.tab_symbols(&[tab]).pop().unwrap_or_default(),
         followers: app.tab_symbols(&followers),
         workspace,
         changes,
+        saving,
     })
+}
+
+/// What a save of `tab` does to its workspace: nothing on `Default`, whose
+/// save makes a workspace of its own.
+fn save_effects(book: &WorkspaceBook, tab: u64) -> SaveEffects {
+    book.layout_edit(tab)
+        .filter(|_| book.tab_workspace(tab) != DEFAULT_WORKSPACE)
+        .map(|(held, saved)| SaveEffects::of(&held, saved))
+        .unwrap_or_default()
+}
+
+/// Enter's button: the save, last in the row, unless it takes something out
+/// of the workspace. Then Enter answers nothing.
+fn enter_saves(saving: &SaveEffects, buttons: usize) -> Option<usize> {
+    buttons.checked_sub(1).filter(|_| !saving.removes())
 }
 
 /// The window's words for the question up: `Close WINZ26`, what changed and
 /// who follows, then Cancel / Close without saving / Save to Scalp, with
-/// Enter on the save and Esc on Cancel.
+/// Enter on the save ([`enter_saves`]) and Esc on Cancel. An exit's question about the script
+/// panel's edits answers the same three ways.
 #[must_use]
 pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
+    if let Some(asked) = queue.script_question() {
+        let label = |answer| match answer {
+            CloseAnswer::Cancel => text::CLOSE_CANCEL.to_owned(),
+            CloseAnswer::CloseWithoutSaving => text::CLOSE_WITHOUT_SAVING.to_owned(),
+            CloseAnswer::Save => text::EXIT_SAVE_SCRIPT.to_owned(),
+        };
+        return Some(Prompt {
+            id: "exit_script_prompt".to_owned(),
+            title: text::EXIT_TITLE.to_owned(),
+            body: text::exit_script_body(&asked.name),
+            note: (asked.refusal.as_deref()).map(text::exit_script_refused),
+            buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
+            enter: Some(CloseAnswer::BUTTONS.len() - 1),
+            escape: 0,
+        });
+    }
     let asked = queue.question()?;
     let label = |answer| match answer {
         CloseAnswer::Cancel => text::CLOSE_CANCEL.to_owned(),
@@ -760,10 +807,15 @@ pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
     Some(Prompt {
         id: format!("workspace_close_prompt_{}", asked.tab),
         title: text::close_prompt_title(&asked.symbol),
-        body: text::close_prompt_body(&asked.workspace, &asked.changes, &asked.followers),
+        body: text::close_prompt_body(
+            &asked.workspace,
+            &asked.changes,
+            &asked.saving,
+            &asked.followers,
+        ),
         note: None,
         buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
-        enter: CloseAnswer::BUTTONS.len() - 1,
+        enter: enter_saves(&asked.saving, CloseAnswer::BUTTONS.len()),
         escape: 0,
     })
 }
@@ -788,7 +840,15 @@ fn run_close<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             close_question(app, tab)
         }
     };
-    while let CloseStep::Settle { tab, save, scope } = queue.next(|tab| ask(app, tab)) {
+    loop {
+        let (tab, save, scope) = match queue.next(|tab| ask(app, tab)) {
+            CloseStep::Settle { tab, save, scope } => (tab, save, scope),
+            CloseStep::ReadScript => {
+                queue.script_read(app.unsaved_script());
+                continue;
+            }
+            _ => return None,
+        };
         let settled = match scope {
             CloseScope::Tabs => close_tab(app, to, tab, save).map(drop),
             CloseScope::App => settle_in_place(app, to, tab, save),
@@ -798,7 +858,6 @@ fn run_close<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             return (code_of(&error) != Some(&json!(LAST_TAB_CODE))).then_some(error.message);
         }
     }
-    None
 }
 
 /// Exit's settle, once every tab is answered (the queue defers them, so a

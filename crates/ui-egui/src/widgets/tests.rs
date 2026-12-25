@@ -160,7 +160,7 @@ fn icon_geometries_match_the_model() {
 #[test]
 fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     let ctx = egui::Context::default();
-    let prompt = quantick_session::prompt::Prompt {
+    let mut prompt = quantick_session::prompt::Prompt {
         id: "close".to_owned(),
         title: "Close WINZ26".to_owned(),
         body: "This tab changed its layout since Scalp was last saved (RSI, CVD, 3 drawings)."
@@ -169,7 +169,7 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
         buttons: ["Cancel", "Close without saving", "Save to Scalp"]
             .map(str::to_owned)
             .to_vec(),
-        enter: 2,
+        enter: Some(2),
         escape: 0,
     };
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
@@ -228,6 +228,10 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
         egui::Id::unique("close"),
         "and the prompt stays on top"
     );
+    prompt.enter = None;
+    let mut input = egui::RawInput::default();
+    input.events.push(key_press(egui::Key::Enter));
+    let _ = ctx.test_pass(input, |ctx| assert_eq!(ask(ctx, &prompt), None));
 }
 
 /// egui 0.38's `lost_focus` holds for two passes; [`lost_focus`] reports the

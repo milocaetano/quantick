@@ -9,6 +9,7 @@
 
 use crate::held::Invariant as _;
 use crate::windows::MenuSection;
+use quantick_stores::save_effects::{OnPanes, SaveEffects};
 use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
 
 /// One command row of the window menu.
@@ -370,6 +371,9 @@ pub const AUTOSAVE_MENU_ROW: &str = "Auto save layout changes";
 /// The close prompt's buttons, Cancel first, the save last and default.
 pub const CLOSE_CANCEL: &str = "Cancel";
 pub const CLOSE_WITHOUT_SAVING: &str = "Close without saving";
+/// The exit prompt's title and save when the script panel holds edits.
+pub const EXIT_TITLE: &str = "Close quantick";
+pub const EXIT_SAVE_SCRIPT: &str = "Save and close";
 /// The switch prompt's middle button; Cancel and the save stand as the close's.
 pub const SWITCH_WITHOUT_SAVING: &str = "Switch without saving";
 /// The toast when a switch question was answered after its tab, its
@@ -397,19 +401,82 @@ pub fn switch_keeps_edits(workspace: &str, target: &str) -> String {
     )
 }
 
-/// The close prompt's body, naming what changed and who follows a save.
+/// The close prompt's body: what a save does to the workspace and who follows
+/// it, or `changes` by name where `saving` says nothing.
 #[must_use]
-pub fn close_prompt_body(workspace: &str, changes: &[String], followers: &[String]) -> String {
-    let what = if changes.is_empty() {
+pub fn close_prompt_body(
+    workspace: &str,
+    changes: &[String],
+    saving: &SaveEffects,
+    followers: &[String],
+) -> String {
+    let does = save_sentence(saving);
+    let what = if changes.is_empty() || !does.is_empty() {
         String::new()
     } else {
         format!(" ({})", named(changes))
     };
-    let mut body = format!("This tab changed its layout since {workspace} was last saved{what}.");
+    let mut body =
+        format!("This tab changed its layout since {workspace} was last saved{what}.{does}");
     if !followers.is_empty() {
         body.push_str(&format!(" Saving also changes {}.", named(followers)));
     }
     body
+}
+
+/// ` Saving removes CVD from 5 panes; changes timeframe.`, removals first;
+/// empty when `saving` is.
+fn save_sentence(saving: &SaveEffects) -> String {
+    let panes = |count: usize| match count {
+        1 => "1 pane".to_owned(),
+        count => format!("{count} panes"),
+    };
+    let on_panes = |word: &str, list: &[OnPanes]| -> Vec<String> {
+        let mut groups: Vec<(usize, Vec<&str>)> = Vec::new();
+        for (name, on) in list {
+            match groups.iter_mut().find(|(count, _)| *count == on.len()) {
+                Some((_, names)) => names.push(name),
+                None => groups.push((on.len(), vec![name])),
+            }
+        }
+        (groups.iter())
+            .map(|(count, names)| format!("{} {word} {}", names.join(" and "), panes(*count)))
+            .collect()
+    };
+    let mut changed = on_panes("on", &saving.changed);
+    changed.extend(saving.other.iter().cloned());
+    let whole = |count: usize| (count > 0).then(|| panes(count)).into_iter().collect();
+    let does: Vec<String> = [
+        ("closes", whole(saving.closed_panes)),
+        ("removes", on_panes("from", &saving.removed)),
+        ("opens", whole(saving.opened_panes)),
+        ("adds", on_panes("to", &saving.added)),
+        ("changes", changed),
+    ]
+    .into_iter()
+    .filter(|(_, what)| !what.is_empty())
+    .map(|(verb, what)| format!("{verb} {}", what.join(", ")))
+    .collect();
+    if does.is_empty() {
+        String::new()
+    } else {
+        format!(" Saving {}.", does.join("; "))
+    }
+}
+
+/// The exit prompt's body when script `name` holds edits.
+#[must_use]
+pub fn exit_script_body(name: &str) -> String {
+    format!(
+        "{name} has edits that are not saved. \
+         If saving them fails, quantick stays open and says why."
+    )
+}
+
+/// Why the exit prompt is up again: its save was refused.
+#[must_use]
+pub fn exit_script_refused(reason: &str) -> String {
+    format!("Not saved: {reason}")
 }
 
 /// The toast after autosave wrote a tab through: only when other tabs follow.

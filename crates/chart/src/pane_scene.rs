@@ -143,9 +143,10 @@ pub fn side_row_fill_prim(row: FlowRect) -> ScenePrim {
     )
 }
 
-/// The hairline between two open sides of a flow pane, from their headers to
-/// the chart's bottom, in the pane borders' ink, and its faint trace through
-/// any indicator panes below (`trace_bottom`).
+/// The line between two open sides of a flow pane, from their headers to the
+/// chart's bottom, in the flow divider's ink and as wide as the tape's edge
+/// under it, and its faint trace through any indicator panes below
+/// (`trace_bottom`).
 #[must_use]
 pub fn flow_divider_prims(
     shown: Option<LaneView>,
@@ -163,14 +164,14 @@ pub fn flow_divider_prims(
     let mut prims = vec![ScenePrim::Rect(
         [x - half, top, x + half, chart_bottom],
         0.0,
-        Ink::from(Token::Border),
+        Ink::from(Token::FlowDivider),
     )];
     if let Some(bottom) = trace_bottom {
         prims.push(ScenePrim::Segment(
             [[x, chart_bottom], [x, bottom]],
             Stroke {
                 width: 1.0,
-                ink: Ink::Token(Token::Border, FAINT_TRACE),
+                ink: Ink::Token(Token::FlowDivider, FAINT_TRACE),
             },
         ));
     }

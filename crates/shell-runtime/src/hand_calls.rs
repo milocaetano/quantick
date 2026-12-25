@@ -8,21 +8,26 @@
 //! Owner: `quantick-shell-runtime`.
 
 use quantick_control::error::ControlError;
-use quantick_control::wire::WireU64;
-use quantick_control_handlers::desk::{self, Desk};
+use quantick_control_handlers::OpenTabs;
+use quantick_control_handlers::desk;
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::market_palette::{self, MarketPalette};
 use quantick_control_handlers::market_tab::MarketTabHost;
+use quantick_control_handlers::market_windows::NativeWindowHost;
 use quantick_control_handlers::notify::{self, Notify};
 use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
 use quantick_control_handlers::window_act::Surfaces;
 use quantick_control_handlers::window_surface;
+use quantick_control_handlers::workspace::WorkspaceScopeTab;
 use quantick_control_handlers::workspace_book::Workspaces;
-use quantick_control_wire::command::{CommandId, Invoke};
-use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
-use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
+use quantick_control_wire::appearance::APPEARANCE_CAPABILITY_ID;
+use quantick_control_wire::command::Invoke;
+use quantick_control_wire::layers::layer_call;
+use quantick_control_wire::settings_sections::DeskAct;
+use quantick_control_wire::workspace::fold_context;
 use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
+use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_ui_model::error::ModelError;
 use quantick_workspace::market_list::PaletteIntent;
 
@@ -71,15 +76,35 @@ pub fn run_until_refused<H: Hand + Lend<Notify> + ?Sized>(
     });
 }
 
+/// Carry out a workspace row with `carry_out`, then the calls an exit owes the
+/// script panel, telling the exit how they went: it waits until told, so a save
+/// already made, which leaves no call, is told too. A refusal is toasted, and
+/// the exit stays and asks again.
+pub fn workspace_row<H: Hand + Lend<Notify> + ?Sized>(
+    host: &mut H,
+    row: WorkspaceCommand,
+    carry_out: impl Fn(&mut H, WorkspaceCommand) -> Option<Vec<Invoke>>,
+) {
+    let Some(owed) = carry_out(host, row) else {
+        return;
+    };
+    let refused = owed.into_iter().find_map(|call| host.invoke(call).err());
+    let refusal = refused.map(|refused| refused.message);
+    if let Some(reason) = &refusal {
+        notify::toast(host, reason.clone());
+    }
+    carry_out(host, WorkspaceCommand::ScriptSaved(refusal));
+}
+
 /// What the market palette asked: its calls as the trader's hand, or the
-/// owners for an act no call expresses. Answers the toast that closes it.
+/// owner for a roll, which no call expresses. Answers the toast that closes it.
 ///
 /// # Errors
 /// The refusal the palette shows under its field.
-pub fn market_palette<H: Hand + MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized>(
-    host: &mut H,
-    intent: PaletteIntent,
-) -> Result<Option<String>, ModelError> {
+pub fn market_palette<H>(host: &mut H, intent: PaletteIntent) -> Result<Option<String>, ModelError>
+where
+    H: Hand + MarketTabHost + NativeWindowHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized,
+{
     let run = &mut |host: &mut H, call: Invoke| host.invoke(call);
     market_palette::settle(host, intent, run)
         .map_err(|refusal| ModelError::host(refusal.to_string()))
@@ -102,17 +127,16 @@ pub fn window_act<H: Hand + Lend<Surfaces> + ?Sized>(
     }
 }
 
-/// The `layers.visibility.set` call that switches `layer` of pane `pane_id` on
-/// tab `tab_id` to `visible`, for a caller that runs it later.
-#[must_use]
-pub fn layer_call((tab_id, pane_id): (u64, u64), layer: ChartLayer, visible: bool) -> Invoke {
-    let input = SetVisibilityInput {
-        tab_id: WireU64::new(tab_id),
-        pane_id: WireU64::new(pane_id),
-        layer_id: layer.id().to_owned(),
-        visible,
-    };
-    Invoke::new(CommandId::new(SET_VISIBILITY.id), &input)
+/// Put the active tab's context charts away or bring them back, by how its
+/// canvas stands: the call's refusal, and `None` when it ran or, with no
+/// docked flow pane beside them, when there was nothing to ask.
+pub fn toggle_context_charts<H>(host: &mut H) -> Option<ControlError>
+where
+    H: Hand + OpenTabs<Tab: WorkspaceScopeTab> + ?Sized,
+{
+    let tab = host.open_tab(host.active_tab_index())?;
+    let collapse = tab.workspace_reading().context_toggle?;
+    host.invoke(fold_context(collapse)).err()
 }
 
 /// The calls for the layer rows a pane's menu chose, drained from `choices`.
@@ -125,32 +149,25 @@ pub fn layer_calls(
         .map(move |(layer, on)| layer_call(at, layer, on))
 }
 
-/// One desk act: its call when one is made, else the desk's owner.
+/// One desk act, through its call.
 ///
 /// # Errors
-/// The call's or the owner's own refusal.
-pub fn desk_act<H: Hand + Lend<Desk> + ?Sized>(
-    host: &mut H,
-    act: DeskAct,
-) -> Result<(), ControlError> {
-    match desk::by_hand(act) {
-        Ok(call) => host.invoke(call).map(drop),
-        Err(act) => desk::desk_act(host, act).map(drop),
-    }
+/// The call's own refusal.
+pub fn desk_act<H: Hand + ?Sized>(host: &mut H, act: DeskAct) -> Result<(), ControlError> {
+    host.invoke(desk::by_hand(act)).map(drop)
 }
 
-/// One Settings window row: its call when one is made, else the desk's owner.
-///
-/// # Errors
-/// The call's or the owner's own refusal.
-pub fn settings_row<H: Hand + Lend<Desk> + ?Sized>(
+/// One call a Settings row asked for, a refusal toasted. Answers the refusal's
+/// words when the theme was refused: its menu stays open on them.
+#[must_use]
+pub fn settings_call<H: Hand + Lend<Notify> + ?Sized>(
     host: &mut H,
-    act: SettingsAct,
-) -> Result<(), ControlError> {
-    match desk::row_by_hand(act) {
-        Ok(call) => host.invoke(call).map(drop),
-        Err(act) => desk::settle_row(host, act).map(drop),
-    }
+    call: Invoke,
+) -> Option<String> {
+    let theme = call.id == APPEARANCE_CAPABILITY_ID;
+    let refused = host.invoke(call).err()?.message;
+    notify::toast(host, refused.clone());
+    theme.then_some(refused)
 }
 
 /// A host the Strategies tab and window run against: they read it, and send

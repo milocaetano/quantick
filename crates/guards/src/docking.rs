@@ -137,6 +137,31 @@ pub const TOKENS: [Token; 5] = [
     },
 ];
 
+/// A line that matches a counted token but is already the target shape.
+pub struct TargetShape {
+    pub label: &'static str,
+    pub file: &'static str,
+    pub code: &'static str,
+}
+
+/// The lines not counted, each for the reason in `docs/architecture/docking-shape.md`.
+/// Each entry excuses one match of its exact code in its one file: a second
+/// copy, a changed line or the same line in another file is counted.
+pub const TARGET_SHAPE: [TargetShape; 2] = [
+    // Queues the trader's call for `Hand::invoke`: the guide's step 4.
+    TargetShape {
+        label: "host_effect_arm",
+        file: "crates/ui-model/src/late_effects.rs",
+        code: "HostEffect::Hand(call) => self.hand.push(call),",
+    },
+    // Names the bounds the whole registry needs, with no method of its own.
+    TargetShape {
+        label: "host_trait",
+        file: "crates/control-handlers/src/standard.rs",
+        code: "trait StandardHost: $($bounds)+ {}",
+    },
+];
+
 /// The counted ways no family may use again, by their token's label.
 pub const FINISHED: [&str; 3] = ["lent_host", "ui_command_variant", "handler_registration"];
 
@@ -363,6 +388,15 @@ fn host_effect_arms(text: &[u8]) -> usize {
         .count()
 }
 
+/// How many of `token`'s matches in one file are [`TARGET_SHAPE`] lines.
+fn excused(token: &Token, relative: &str, text: &[u8]) -> usize {
+    TARGET_SHAPE
+        .iter()
+        .filter(|shape| shape.label == token.label && shape.file == relative)
+        .filter(|shape| occurrences(text, shape.code).next().is_some())
+        .count()
+}
+
 /// Each token's count across the production tree today, in [`TOKENS`]
 /// order; an error naming every path that could not be read, never a
 /// smaller count.
@@ -394,7 +428,8 @@ pub fn inventory(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
         };
         let text = lex::production(&source);
         for token in applies {
-            *counts.get_mut(token.label).unwrap() += (token.count)(&text);
+            let old = (token.count)(&text) - excused(token, relative, &text);
+            *counts.get_mut(token.label).unwrap() += old;
         }
     }
     let counts: Vec<(String, usize)> = TOKENS

@@ -3,7 +3,7 @@
 use crate::HeatmapConfig;
 use crate::config::HeatmapTheme;
 use crate::config::theme::{self, OrderflowRenderStyle, PaletteChoice};
-use crate::heat_profile::{BLUISH_HEAT_PROFILE, COLOURFUL_HEAT_PROFILE, HeatProfile};
+use crate::heat_profile::{BLUISH_HEAT_PROFILE, HeatProfile, OWN_RAMP_HEAT_PROFILE};
 use quantick_appearance::ResolvedTheme;
 use quantick_orderbook::BookSide;
 
@@ -20,15 +20,15 @@ fn style(profile: HeatProfile, palette: PaletteChoice) -> OrderflowRenderStyle {
     )
 }
 
-/// The colourful profile paints the palette's own ramp, whichever the asset's
+/// A profile with no ramp of its own paints the palette's, whichever the asset's
 /// palette is: its colours are exactly what they were before profiles.
 #[test]
-fn the_colourful_profile_paints_the_palettes_own_ramp() {
+fn a_profile_without_a_ramp_paints_the_palettes_own() {
     let bundled = ResolvedTheme::bundled_dark().orderflow;
     for intensity in [0.0, 0.3, 0.6, 0.95, 1.0] {
-        let inherited = style(COLOURFUL_HEAT_PROFILE, PaletteChoice::Inherited);
+        let inherited = style(OWN_RAMP_HEAT_PROFILE, PaletteChoice::Inherited);
         let mut before = OrderflowRenderStyle {
-            heat_profile: COLOURFUL_HEAT_PROFILE,
+            heat_profile: OWN_RAMP_HEAT_PROFILE,
             ..Default::default()
         };
         before.resolve_palette(PaletteChoice::Inherited, &bundled);
@@ -36,7 +36,7 @@ fn the_colourful_profile_paints_the_palettes_own_ramp() {
             inherited.thermal_rgb(intensity),
             before.thermal_rgb(intensity)
         );
-        let bookmap = style(COLOURFUL_HEAT_PROFILE, PaletteChoice::legacy());
+        let bookmap = style(OWN_RAMP_HEAT_PROFILE, PaletteChoice::legacy());
         assert_eq!(
             bookmap.thermal_rgb(intensity),
             theme::thermal_rgb(HeatmapTheme::Bookmap, intensity)

@@ -2,10 +2,10 @@
 //! frame, and paint the panel after the dock.
 use super::arrangement_host::ArrangementHost;
 use crate::surfaces::Surfaces;
+use quantick_shell_runtime::indicator_ops::focused_editor_pane;
 use quantick_shell_runtime::workspace_owners::ScriptEditorHost;
 use quantick_stores::script_library::ScriptEditorAction;
 use quantick_ui_model::indicator_manager::IndicatorManager;
-use quantick_ui_model::script_editor_host as host;
 use quantick_workspace::layout_store::LayoutStore;
 use std::time::Instant;
 
@@ -18,7 +18,7 @@ pub(super) fn frame(
     now: Instant,
 ) {
     let editor = &mut surfaces.script_editor;
-    let epoch = editor.view.epoch;
+    let epoch = *editor.view.epoch.get_or_insert(now);
     let mut host = ScriptEditorHost {
         state: &mut editor.model_state,
         compilation: &mut editor.view.compilation,
@@ -26,15 +26,9 @@ pub(super) fn frame(
         tabs,
         store,
     };
-    for action in actions {
-        if let Err(error) = host::apply(&mut host, action) {
-            crate::surfaces::toast::note(&mut surfaces.toast, error.to_string(), now);
-        }
+    for error in host.frame(actions, epoch, now) {
+        crate::surfaces::toast::note(&mut surfaces.toast, error.to_string(), now);
     }
-    if let Some(intent) = host::completion(host.compilation) {
-        host::settle(&mut host, intent);
-    }
-    host::tick(&mut host, epoch, now);
 }
 
 /// Paint the script panel, settle the typing it sent and answer the calls it
@@ -45,8 +39,10 @@ pub(super) fn panel(
     ui: &mut eframe::egui::Ui,
 ) -> Vec<quantick_control_wire::command::Invoke> {
     let entries = runtime.indicators.script_library.entries();
-    let response =
-        crate::surfaces::script_editor::draw_panel(&mut surfaces.script_editor, ui, entries);
+    let editor = &mut surfaces.script_editor;
+    let open = editor.model_state.editor().document.as_ref();
+    let kept_old = open.map_or(0, |file| focused_editor_pane(runtime).kept_old(&file.id));
+    let response = crate::surfaces::script_editor::draw_panel(editor, ui, entries, kept_old);
     let mut late = quantick_ui_model::late_effects::LateEffects::fold(response.model_effects);
     let actions = std::mem::take(&mut late.script_editor_actions);
     if !actions.is_empty() {

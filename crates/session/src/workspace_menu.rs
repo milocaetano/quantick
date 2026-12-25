@@ -41,6 +41,8 @@ pub enum WorkspaceCommand {
     Close(CloseScope, Vec<u64>),
     /// The close prompt's answer.
     AnswerClose(CloseAnswer),
+    /// The save the exit owed the script panel was made, or why it was refused.
+    ScriptSaved(Option<String>),
     /// A press in the header swatch's palette popover.
     Colour(ColourIntent),
     /// A press or key in Manage workspaces.
@@ -119,7 +121,9 @@ impl WorkspaceMenuState {
     /// down for it, so Esc and Enter answer it alone.
     #[must_use]
     pub fn asking(&self) -> bool {
-        self.close.question().is_some() || self.switch.question().is_some()
+        self.close.question().is_some()
+            || self.close.script_question().is_some()
+            || self.switch.question().is_some()
     }
 
     /// The cell of `tab` was clicked, or its shortcut pressed: open the menu
