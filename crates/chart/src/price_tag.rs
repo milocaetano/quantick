@@ -4,6 +4,8 @@
 //! inside it. The host lays the text out and paints; nothing here measures a
 //! glyph.
 use crate::constants::{AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, FOLLOW_QUIET_SECONDS};
+use crate::flow_geometry::FlowRect;
+use crate::geometry::PriceScale;
 use crate::style::CandleStyle;
 use quantick_appearance::{AxisMetrics, ResolvedTheme, Token};
 use rust_decimal::Decimal;
@@ -50,6 +52,80 @@ pub const SECOND_LINE_PX: f32 = AXIS_LABEL_FONT_PX - SECOND_LINE_SMALLER_PT;
 /// the narrowest gutter [`AxisMetrics::price_gutter`] answers for a text.
 pub const SECOND_LINE_MIN_PX: f32 = 5.0;
 
+/// The width a closed price gutter is drawn at, whatever the font or theme.
+pub const CLOSED_GUTTER_PX: f32 = 5.0;
+
+/// How far in from the pane's right edge a closed gutter still takes the hand.
+pub const CLOSED_GRAB_PX: f32 = 12.0;
+
+/// How far into a closed gutter the ruler tick of a value reaches, in pixels.
+pub(crate) const RULER_TICK_PX: f32 = 3.0;
+
+/// Whether `gutter`, as drawn, is closed. Half a point of slack: its width is
+/// read back off two screen coordinates.
+#[must_use]
+pub fn is_closed(gutter: FlowRect) -> bool {
+    gutter.right - gutter.left < CLOSED_GUTTER_PX + 0.5
+}
+
+/// Where the band that scales the price axis starts: the gutter's own edge, or
+/// while it is closed [`CLOSED_GRAB_PX`] in from the pane's, inside the plot.
+#[must_use]
+pub fn grab_left(gutter: FlowRect) -> f32 {
+    if is_closed(gutter) {
+        gutter.right - CLOSED_GRAB_PX
+    } else {
+        gutter.left
+    }
+}
+
+/// Whether `x` lies in the part of the plot a closed `gutter` is scaled from.
+#[must_use]
+pub fn in_closed_grab(gutter: FlowRect, x: f32) -> bool {
+    is_closed(gutter) && x >= grab_left(gutter)
+}
+
+impl PriceScale {
+    /// The width the tags of this scale's gutter take inside the plot while the
+    /// gutter is closed; `None` while it is open and holds them itself.
+    #[must_use]
+    pub fn inside_tags(&self) -> Option<f32> {
+        let room = self.tag_room();
+        (room < 0.0).then_some(-room)
+    }
+
+    /// The width a tag's text has, in the gutter or inside the plot.
+    #[must_use]
+    pub(crate) fn text_room(&self) -> f32 {
+        self.inside_tags()
+            .map_or(self.tag_room(), |tags| tags - TAG_CLEAR_PX)
+    }
+
+    /// The right edge `plot` leaves to what is anchored there, the order tags:
+    /// its own, or while the gutter is closed clear of the price tags. A plot too
+    /// narrow for both keeps clear of the grab band. Paint and press both ask this.
+    #[must_use]
+    pub fn clear_right(&self, plot: FlowRect) -> f32 {
+        let Some(tags) = self.inside_tags() else {
+            return plot.right;
+        };
+        let taken = if plot.right - plot.left > 2.0 * tags {
+            tags
+        } else {
+            CLOSED_GRAB_PX - CLOSED_GUTTER_PX
+        };
+        plot.right - taken
+    }
+
+    /// The left and right edge of the column this scale's tags stand in: its
+    /// gutter from `left` to `right`, or while that is closed the plot beside it.
+    #[must_use]
+    pub fn tag_column(&self, left: f32, right: f32) -> (f32, f32) {
+        self.inside_tags()
+            .map_or((left, right), |tags| (left - tags, left))
+    }
+}
+
 /// How long a price text one gutter is cut for. It grows when a longer one is
 /// on the axis and starts over only with another market or other decimals, so
 /// neither a trade, a zoom nor a rebuild of the same market takes width back.
@@ -70,6 +146,10 @@ pub(crate) struct GutterFit {
     /// The width the host last drew the gutter at.
     drawn: Option<f32>,
     moves_in: Option<f64>,
+    /// Closed by the trader: a strip with no text, its tags inside the plot.
+    closed: bool,
+    /// The width the open gutter would have, which its tags take in the plot.
+    inside: Option<f32>,
 }
 
 impl GutterFit {
@@ -77,6 +157,13 @@ impl GutterFit {
     /// theme's column. Over indicator panes, whose value labels stand in the
     /// same column, never narrower than those need.
     pub(crate) fn width(&self, metrics: &AxisMetrics, over_panes: bool) -> f32 {
+        if self.closed {
+            return CLOSED_GUTTER_PX;
+        }
+        self.open_width(metrics, over_panes)
+    }
+
+    fn open_width(&self, metrics: &AxisMetrics, over_panes: bool) -> f32 {
         if let Some(fixed) = metrics.fixed_gutter {
             return fixed;
         }
@@ -135,11 +222,33 @@ impl GutterFit {
         self.drawn = Some(width);
     }
 
+    pub(crate) fn is_open(&self) -> bool {
+        !self.closed
+    }
+
+    /// Open or close the gutter; answers whether that moved it. The width it was
+    /// drawn at is no longer its own then.
+    pub(crate) fn set_open(&mut self, open: bool) -> bool {
+        let moved = self.closed == open;
+        if moved {
+            (self.closed, self.drawn) = (!open, None);
+        }
+        moved
+    }
+
+    /// Measure in `metrics` the width a closed gutter's tags take in the plot.
+    pub(crate) fn measure_inside(&mut self, metrics: &AxisMetrics) {
+        self.inside = Some(self.open_width(metrics, false));
+    }
+
     /// The width a tag's text has inside the gutter as drawn, unbounded
-    /// before it was.
+    /// before it was; closed, minus the width the tags take in the plot
+    /// ([`PriceScale::inside_tags`]).
     pub(crate) fn tag_room(&self) -> f32 {
-        self.drawn
-            .map_or(f32::INFINITY, |width| width - TAG_CLEAR_PX)
+        if self.closed {
+            return -(self.inside).unwrap_or_else(|| AxisMetrics::default().gutter);
+        }
+        (self.drawn).map_or(f32::INFINITY, |width| (width - TAG_CLEAR_PX).max(0.0))
     }
 
     /// Seconds until the host should draw the width the last prices asked

@@ -100,6 +100,9 @@ pub struct PaperFrame {
     pub tag_right: f32,
     /// Left edge of the price axis: lines run to it, chips sit past it.
     pub axis_x: f32,
+    /// The price gutter is closed: a chip ends at `axis_x`, inside the plot, and
+    /// is outlined, so the last price stays the one filled tag.
+    pub inside: bool,
     /// The last-price chip's row, which every gutter chip dodges.
     pub reserved_chip_y: Option<f32>,
     /// The pointer, `Some` only on the pane that owns paper input.
@@ -240,6 +243,9 @@ impl<'a> PaperScene<'a> {
     /// The gutter chip of a level that is `state`: a light chart fills one
     /// under the hand, or the aim, in its side's colour (`paper::level_chip`).
     pub fn level_chip(&mut self, y: f32, color: PremultipliedRgba, text: &str, state: LevelState) {
+        if self.frame.inside {
+            return self.hollow_gutter_chip(y, color, text);
+        }
         let (fill, ink) = paper::level_chip(self.theme, color, state).map_or_else(
             || (color, self.color(Token::ChipInk)),
             |plate| (self.color(plate.fill), self.color(plate.ink)),
@@ -268,7 +274,11 @@ impl<'a> PaperScene<'a> {
         let chart = self.frame.chart;
         let chip_y = (self.desk.chip_y)(y, self.frame.reserved_chip_y, chart.top, chart.bottom);
         let [width, height] = self.measure.measure(text, FontRole::Monospace, TAG_FONT_PT);
-        let text_x = self.frame.axis_x + 6.0;
+        let text_x = if self.frame.inside {
+            self.frame.axis_x - 3.0 - width
+        } else {
+            self.frame.axis_x + 6.0
+        };
         let (left, top) = (text_x - 3.0, chip_y - height / 2.0 - 1.0);
         let bg = [left, top, left + (width + 6.0), top + (height + 2.0)];
         self.prims.push(match border {
@@ -285,8 +295,10 @@ impl<'a> PaperScene<'a> {
         // A chip dodged away from its own line is a price with no arrow back
         // to it, and near a chart edge every chip is dodged. The notch is
         // drawn at the *line's* height, not the chip's, so the two are only
-        // ever read together.
-        self.gutter_notch(y, color);
+        // ever read together. Inside the plot the line runs under the chip.
+        if !self.frame.inside {
+            self.gutter_notch(y, color);
+        }
     }
 
     /// A small triangle on the axis edge, pointing into the plot at `y`: the

@@ -320,7 +320,10 @@ impl Mark {
     ) {
         let chart = frame.chart;
         let (y, pinned) = stand(self.price, frame.scale);
-        let tick_right = frame.gutter.max.x - TICK_INSET_PX;
+        // Beside a closed axis the marks stand inside the plot, where its tags do.
+        let gutter = frame.gutter;
+        let (axis_left, axis_right) = (frame.scale).tag_column(gutter.min.x, gutter.max.x);
+        let tick_right = axis_right - TICK_INSET_PX;
         let tick_left = tick_right - TICK_LEN_PX;
         if let Some(up) = pinned {
             self.tick(scene, tick_left, tick_right, y);
@@ -339,8 +342,8 @@ impl Mark {
         }
         let hovered = forced
             || frame.pointer.is_some_and(|pointer| {
-                pointer.x >= frame.gutter.min.x
-                    && pointer.x <= frame.gutter.max.x
+                pointer.x >= axis_left
+                    && pointer.x <= axis_right
                     && (pointer.y - y).abs() <= HOVER_BAND_PX
             });
         if self.dashed {
@@ -367,14 +370,33 @@ impl Mark {
             if hovered {
                 let font = FontSpec::proportional(LABEL_PX);
                 let size = fonts.size(&self.tag, font);
-                let left = chart.max.x - TAG_MARGIN_PX - size.x - 2.0 * PLATE_PAD_X_PX;
+                let right = chart.max.x.min(axis_left);
+                let left = right - TAG_MARGIN_PX - size.x - 2.0 * PLATE_PAD_X_PX;
                 self.plate(scene, left, y, &self.tag, font, fonts);
             }
         }
         if self.dashed || hovered {
             let price = display_decimal(self.price);
-            let left = frame.gutter.min.x + PLATE_PAD_X_PX;
-            self.plate(scene, left, y, &price, FontSpec::monospace(LABEL_PX), fonts);
+            let font = FontSpec::monospace(LABEL_PX);
+            if frame.scale.inside_tags().is_some() {
+                let left = axis_right - fonts.size(&price, font).x - 2.0 * PLATE_PAD_X_PX;
+                self.outlined().plate(scene, left, y, &price, font, fonts);
+            } else {
+                let left = axis_left + PLATE_PAD_X_PX;
+                self.plate(scene, left, y, &price, font, fonts);
+            }
+        }
+    }
+
+    /// This mark with its plate outlined on the axis's ground: beside a closed
+    /// axis the last price is the one filled price tag.
+    fn outlined(&self) -> Self {
+        Self {
+            tag: String::new(),
+            ink: self.ring_fill,
+            plate_ink: self.ink,
+            halo: Some(self.ink),
+            ..*self
         }
     }
 
