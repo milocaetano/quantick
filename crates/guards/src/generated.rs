@@ -44,13 +44,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The edit-time question: links only. Deleting or renaming a link target
-/// breaks the links into it from files the edit never touched, so they are
-/// rescanned on every edit; the hook comparison runs in the full check.
-pub fn check_file(root: &Path, _relative: &str) -> Vec<Finding> {
-    links::check(root)
-}
-
 const REMEDY_HOOKS: &str = "Every `QUANTICK_*` the application reads owes a \
      `declare_hooks!` entry beside the read and a row in \
      docs/ui-harness/hook-prose.md, and nothing else may claim to be a hook. \

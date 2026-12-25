@@ -322,29 +322,6 @@ fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
     findings
 }
 
-/// The same checks narrowed to one file, for the edit-time hook.
-///
-/// Only a manifest, `CLAUDE.md` or the exemptions can change an answer, so those are the paths in
-/// scope. The whole-repo checks run for any of them, so the hook and the scan cannot disagree.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) {
-        return Vec::new();
-    }
-    check(root)
-}
-
-/// Whether a workspace-relative path is one this guard reads.
-///
-/// The root `Cargo.toml` is in scope although no check reports on it: moving a version into
-/// `[workspace.dependencies]` is how a [`RULE_WORKSPACE_DEPENDENCIES`] finding is fixed, and the
-/// re-run shows that finding gone.
-fn in_scope(relative: &str) -> bool {
-    relative == "CLAUDE.md"
-        || relative == "Cargo.toml"
-        || relative == EXEMPTIONS_FILE
-        || (relative.starts_with("crates/") && relative.ends_with("/Cargo.toml"))
-}
-
 /// One crate's manifest: the directory name, the text and what it depends on.
 pub(crate) struct Manifest {
     /// The directory under `crates/`, which is how every rule names a crate.

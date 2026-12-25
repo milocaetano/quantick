@@ -27,7 +27,7 @@
 //!
 //! A remaining hit is legitimate only with a signed reason, in the `[headless]` section of
 //! `crates/guards/manifest.txt`: the file, the identifier, and the sentence saying why. A stale
-//! entry, one naming a hit that no longer exists, is itself a finding. There is no ratchet and no
+//! entry, one naming a hit that no longer exists, is itself a finding. There is no
 //! recorded count, because a number to negotiate with would let the rule drift.
 //!
 //! # The shell's runtime
@@ -340,7 +340,6 @@ pub(crate) fn rust_sources(
         if matches!(root.join(&src).try_exists(), Ok(false)) {
             continue;
         }
-        // Through `in_scope`, so the walk and `check_file` cannot disagree.
         let listing = walk::files(root, &src, Links::Follow, &|_| true, in_scope);
         found.files.extend(listing.files);
         found.missed.extend(listing.missed);
@@ -350,9 +349,6 @@ pub(crate) fn rust_sources(
 }
 
 /// Whether a workspace-relative path is one this guard reads.
-///
-/// The single owner of that question, called by the walk and by [`check_file`], so the whole-repo
-/// run and the edit-time hook cannot disagree about scope.
 ///
 /// Test files are out, by [`lex::is_test_file`]: [`size::production_source`] drops an *inline*
 /// `#[cfg(test)]` module, but a test module in a file of its own is one the slice cannot see into.
@@ -377,13 +373,6 @@ fn toolkit_free(relative: &str) -> bool {
     TOOLKIT_FREE_CRATES
         .iter()
         .any(|name| relative.starts_with(&format!("crates/{name}/")))
-}
-
-/// The manifest of each [`TOOLKIT_FREE_CRATES`] crate.
-fn toolkit_free_manifest(relative: &str) -> bool {
-    TOOLKIT_FREE_CRATES
-        .iter()
-        .any(|name| relative == format!("crates/{name}/Cargo.toml"))
 }
 
 /// Every dependency a toolkit-free manifest names that is the UI toolkit, in any table and any
@@ -634,40 +623,8 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The same scan for one file, for the edit-time hook.
-///
-/// Stale allowlist entries are the whole-repo run's to report: the file being edited says nothing
-/// about whether some *other* file still needs its exception.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if toolkit_free_manifest(relative) {
-        return toolkit_dependencies(root, relative);
-    }
-    if !in_scope(relative) {
-        return Vec::new();
-    }
-    let (allowed, mut findings) = allowlist(root);
-    findings.retain(|f| f.remedy != REMEDY_STALE);
-    let Ok(source) = fs::read_to_string(root.join(relative)) else {
-        findings.push(Finding::new(
-            format!("{relative}: could not be read — {RULE}"),
-            REMEDY,
-        ));
-        return findings;
-    };
-    for hit in hits(&source, relative) {
-        if toolkit_free(&hit.path)
-            || !allowed
-                .iter()
-                .any(|a| a.path == hit.path && a.identifier == hit.forbidden.name)
-        {
-            findings.push(finding(&hit));
-        }
-    }
-    findings
-}
-
 /// How many findings the repository carries today, for [`crate::report`]; expected to be zero, and
-/// not ratcheted.
+/// not capped.
 pub fn findings(root: &Path) -> usize {
     check(root).len()
 }

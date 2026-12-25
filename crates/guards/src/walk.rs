@@ -100,13 +100,6 @@ pub(crate) fn folders(root: &Path, dir: &str) -> (Vec<String>, Vec<Missed>) {
     (folders, missed)
 }
 
-/// Whether nothing is at `relative`: a deleted file holds nothing to check. A
-/// dangling link is still there, and still unread.
-pub(crate) fn absent(root: &Path, relative: &str) -> bool {
-    fs::symlink_metadata(root.join(relative))
-        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-}
-
 /// Every folder but build output, which is no one's writing.
 pub(crate) fn outside_target(dir: &str) -> bool {
     name(dir) != "target"

@@ -24,8 +24,7 @@ use crate::walk::{self, Links, Missed};
 /// mangled multi-byte character.
 const MOJIBAKE: &[&str] = &["Â", "Ã", "â€", "âœ", "â†", "Ð"];
 
-/// Extensions worth scanning. `.txt` covers the guard manifest and raise files under
-/// `crates/guards/`, which `--tighten` writes by machine.
+/// Extensions worth scanning. `.txt` covers `crates/guards/manifest.txt`.
 const SCANNED: &[&str] = &["rs", "txt"];
 
 /// The UTF-8 byte-order mark. Legal UTF-8, but nothing in this repo carries one.
@@ -41,9 +40,7 @@ const ALLOWED: &[&str] = &[
     "crates/guards/src/language_tests.rs",
 ];
 
-/// Whether a workspace-relative path is one this guard reads. The single owner of that question,
-/// called by the walker and by [`check_file`], so the suite and the edit-time hook cannot disagree
-/// about what is in scope.
+/// Whether a workspace-relative path is one this guard reads.
 fn in_scope(relative: &str) -> bool {
     relative.starts_with("crates/")
         && !relative.split('/').any(|part| part == "target")
@@ -52,8 +49,7 @@ fn in_scope(relative: &str) -> bool {
             .is_some_and(|(_, ext)| SCANNED.contains(&ext))
 }
 
-/// The per-file half of the scan, shared with [`check_file`] so the
-/// whole-repo run and the edit-time hook read the same file the same way.
+/// The per-file half of the scan.
 fn inspect(root: &Path, relative: &str) -> Vec<Finding> {
     let bytes = match fs::read(root.join(relative)) {
         Ok(bytes) => bytes,
@@ -137,15 +133,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
         findings.extend(inspect(root, relative));
     }
     findings
-}
-
-/// The same check for one file. A path outside `crates/`, or with an
-/// extension the guard does not read, reports nothing.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) || walk::absent(root, relative) {
-        return Vec::new();
-    }
-    inspect(root, relative)
 }
 
 #[cfg(test)]

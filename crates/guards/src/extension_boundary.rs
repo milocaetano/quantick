@@ -12,11 +12,11 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::caps::{Cap, Policy, SHAPE_DIRECTIVE, directive};
 use crate::error::GuardError;
-use crate::ratchet::{Policy, SHAPE_DIRECTIVE, directive};
 use crate::walk::{self, Links};
 
-/// The root caps with their `!budget`, written with a little room above
+/// The root caps, written with a little room above
 /// each root so a small fix edits nothing here, and one `!shape <target>\t<shape>`
 /// line per protected declaration with its amendment notes beside it.
 pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
@@ -25,22 +25,14 @@ pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 /// so a root keeps its cap and its shape wherever its declaration sits.
 const SOURCES: [&str; 2] = ["crates/ui-egui/src", "crates/chart/src"];
 const REMEDY: &str = "Keep focused operation code behind its existing port. Restore the protected \
-    shape or explicitly review a contract amendment. Root caps are separate, are not raised \
-    and take no raise file; do not transfer growth between roots. Unsupported scope must be diagnosed, not exempted.";
+    shape or explicitly review a contract amendment. Root caps are separate and are not raised; \
+    do not transfer growth between roots. Unsupported scope must be diagnosed, not exempted.";
 
 pub const POLICY: Policy = Policy {
-    baseline_file: BASELINE_FILE,
     section: "extension-boundary",
-    threshold: 0,
-    // A cap takes no raise file and is never lowered by `--tighten`.
-    raised: false,
-    slack: 0,
-    budget_slack: 0,
-    budget_headroom: 0,
     unit: "root production lines",
     remedy: REMEDY,
-    budget_remedy: REMEDY,
-    baseline_remedy: REMEDY,
+    section_remedy: REMEDY,
 };
 
 /// Source evidence, in deterministic path/target order. Lines are one-based.
@@ -149,27 +141,24 @@ fn shapes(root: &Path) -> Result<BTreeMap<String, String>, GuardError> {
     Ok(result)
 }
 
-fn baseline(root: &Path) -> Result<crate::ratchet::Baseline, GuardError> {
-    let baseline = POLICY.baseline(root)?;
-    if baseline.entries.len() != scan::ROOTS.len()
-        || scan::ROOTS
-            .iter()
-            .any(|name| baseline.entry(name).is_none())
-        || baseline.budget.is_none()
-    {
+/// The cap of each root type: exactly those, so none can go missing.
+fn caps(root: &Path) -> Result<Vec<Cap>, GuardError> {
+    let caps = POLICY.read(root)?;
+    let capped = |name: &&str| caps.iter().any(|cap| cap.name == *name);
+    if caps.len() != scan::ROOTS.len() || !scan::ROOTS.iter().all(capped) {
         return Err(GuardError::located(
             BASELINE_FILE,
-            "exactly two root entries and one budget are required",
+            "exactly one cap for each root type is required",
         ));
     }
-    Ok(baseline)
+    Ok(caps)
 }
 
 pub fn check(root: &Path) -> Vec<Finding> {
-    let (actual, expected, baseline) = match (inventory(root), shapes(root), baseline(root)) {
-        (Ok(actual), Ok(expected), Ok(baseline)) => (actual, expected, baseline),
-        (actual, expected, baseline) => {
-            return [actual.err(), expected.err(), baseline.err()]
+    let (actual, expected, caps) = match (inventory(root), shapes(root), caps(root)) {
+        (Ok(actual), Ok(expected), Ok(caps)) => (actual, expected, caps),
+        (actual, expected, caps) => {
+            return [actual.err(), expected.err(), caps.err()]
                 .into_iter()
                 .flatten()
                 .map(|error| Finding::new(error.to_string(), REMEDY))
@@ -189,7 +178,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
         }
     }
     for (name, count) in &actual.counts {
-        if let Some(mut finding) = POLICY.verdict(baseline.entry(name), name, *count) {
+        if let Some(mut finding) = POLICY.verdict(&caps, name, *count) {
             for (_, path, start, end, contribution) in actual
                 .contributions
                 .iter()
@@ -202,32 +191,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
             findings.push(finding);
         }
     }
-    findings.extend(POLICY.budget_verdict(&baseline, 0));
     findings
-}
-
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if SOURCES
-        .iter()
-        .any(|source| relative.starts_with(&format!("{source}/")))
-        || POLICY.owns(relative)
-    {
-        check(root)
-    } else {
-        Vec::new()
-    }
-}
-
-/// The root production lines today, or why the scan could not count them. Never `0` for a failed
-/// scan: zero is the best number a count can be.
-pub fn measured(root: &Path) -> Result<usize, crate::ratchet::Unmeasured> {
-    match inventory(root) {
-        Ok(inventory) => Ok(crate::ratchet::total(&inventory.counts)),
-        // The inventory stops at its first failure, so it names one path.
-        Err(reason) => Err(crate::ratchet::Unmeasured {
-            missed: vec![format!("  {reason}")],
-        }),
-    }
 }
 
 #[cfg(test)]

@@ -240,32 +240,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The same scan for one file, for the edit-time hook. Allowlist problems are the whole-repo run's
-/// to report, as in [`headless::check_file`].
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) {
-        return Vec::new();
-    }
-    let (allowed, mut findings) = allowlist(root);
-    findings.retain(|f| f.remedy != REMEDY_STALE);
-    let Ok(source) = fs::read_to_string(root.join(relative)) else {
-        findings.push(Finding::new(
-            format!("{relative}: could not be read"),
-            REMEDY,
-        ));
-        return findings;
-    };
-    for (line, raw) in hits(&source) {
-        if !allowed
-            .iter()
-            .any(|a| a.path == relative && a.call == raw.name)
-        {
-            findings.push(finding(relative, line, raw));
-        }
-    }
-    findings
-}
-
 #[cfg(test)]
 #[path = "durable_write_tests.rs"]
 mod durable_write_tests;

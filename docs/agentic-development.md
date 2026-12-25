@@ -75,4 +75,4 @@ No human reviews each PR: the maintainer delegated that to agents, and each PR r
 
 **Lint levels live in `[workspace.lints]` and the toolchain is pinned.** A command-line flag is in force only when somebody types it, so a session's narrow `cargo clippy -p <crate>` once checked at a laxer level than CI, and the red arrived late on code that was clean locally. In the manifest the level applies to every cargo invocation. `rust-toolchain.toml` does the same one layer down: an unpinned `stable` made a toolchain release look like a regression. Both buy one property: a red means the change is wrong.
 
-**`guards` has an empty manifest by design.** The guards read files and count lines; inside a large crate, the cheapest question waits for the biggest build, and a ratchet that is expensive to consult gets consulted late, when its finding costs most.
+**`guards` has an empty manifest by design.** The guards read files and count lines; inside a large crate, the cheapest question waits for the biggest build, and a guard that is expensive to consult gets consulted late, when its finding costs most.

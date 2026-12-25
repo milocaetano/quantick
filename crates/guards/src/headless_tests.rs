@@ -301,7 +301,7 @@ fn a_missing_allowlist_still_reports_the_hits() {
 }
 
 #[test]
-fn the_hook_reads_headless_sources_and_nothing_else() {
+fn the_scan_reads_headless_sources_and_nothing_else() {
     assert!(in_scope("crates/engine/src/lib.rs"));
     assert!(in_scope("crates/control-local/src/client.rs"));
     // A test module that moved out of its host is still test code, in
@@ -322,28 +322,6 @@ fn the_hook_reads_headless_sources_and_nothing_else() {
     assert!(!in_scope("crates/mcp/src/link.rs"));
     assert!(!in_scope("crates/engine/tests/golden.rs"));
     assert!(!in_scope("crates/engine/src/notes.md"));
-}
-
-/// The hook answers about the file in front of it and never accuses its
-/// author of an unrelated stale line elsewhere.
-#[test]
-fn the_hook_does_not_report_a_stale_entry_for_another_file() {
-    let root = workspace(
-        "headless-hook-stale",
-        "crates/sim/src/lib.rs",
-        "fn a() { let t = Instant::now(); }\n",
-    );
-    fs::create_dir_all(root.join("crates/guards")).expect("scratch dirs are creatable");
-    crate::guard_manifest::write_section(
-        root.path(),
-        ALLOWLIST_FILE,
-        ALLOWLIST_SECTION,
-        "crates/trading/src/gone.rs Instant::now a file that no longer exists\n",
-    )
-    .expect("the allowlist is writable");
-    let findings = check_file(root.path(), "crates/sim/src/lib.rs");
-    assert_eq!(findings.len(), 1, "{:#?}", lines(&findings));
-    assert!(findings[0].line.contains("crates/sim/src/lib.rs:1:"));
 }
 
 /// The crates named in `CLAUDE.md`'s headless sentence, from the list it
@@ -447,11 +425,6 @@ fn the_shell_runtime_may_own_threads_but_never_the_ui_toolkit() {
         "threads, clocks and maps are the runtime's to own: {:#?}",
         lines(&findings)
     );
-    assert_eq!(
-        check_file(root.path(), "crates/shell-runtime/src/lib.rs").len(),
-        1,
-        "the hook agrees, and the allowlist signs nothing here"
-    );
 }
 
 /// A toolkit crate in the runtime's manifest is a finding in any table and
@@ -476,18 +449,12 @@ fn the_shell_runtime_manifest_may_not_name_the_ui_toolkit() {
             "{name}: {names:#?}"
         );
     }
-    assert_eq!(
-        check_file(root.path(), "crates/shell-runtime/Cargo.toml").len(),
-        3
-    );
 }
 
 #[test]
-fn the_hook_reads_the_shell_runtime_too() {
+fn the_scan_reads_the_shell_runtime_too() {
     assert!(in_scope("crates/shell-runtime/src/audio/mod.rs"));
     assert!(!in_scope("crates/shell-runtime/src/metrics_tests.rs"));
-    assert!(toolkit_free_manifest("crates/shell-runtime/Cargo.toml"));
-    assert!(!toolkit_free_manifest("crates/ui-egui/Cargo.toml"));
 }
 
 /// The toolkit hides behind no manifest shape: a sub-table, a target's dev
@@ -534,10 +501,6 @@ fn the_shell_runtime_manifest_may_not_name_the_ui_toolkit_in_any_shape() {
         "the innocent `json` key and the crates it and `egui_free` rename are no toolkit: \
          {names:#?}"
     );
-    assert_eq!(
-        check_file(root.path(), "crates/shell-runtime/Cargo.toml").len(),
-        5
-    );
 }
 
 /// The window is told the time: in `ui-egui`'s production source a clock
@@ -571,11 +534,6 @@ async fn go() {}
              which is told the time — {RULE_TOLD_TIME}"
         )
     );
-    assert_eq!(
-        check_file(root.path(), "crates/ui-egui/src/app.rs").len(),
-        6,
-        "the hook agrees"
-    );
 }
 
 /// Tests may read the clock: a `*_tests.rs` file, a `tests/` directory and
@@ -602,7 +560,6 @@ fn the_window_s_tests_may_read_the_clock() {
     )
     .expect("the source is writable");
     assert_eq!(check(root.path()), Vec::new());
-    assert!(check_file(root.path(), "crates/ui-egui/src/app_tests.rs").is_empty());
 }
 
 /// A window site that cannot move is signed like any other: the entry
@@ -623,7 +580,6 @@ fn a_signed_window_site_is_silenced_and_then_goes_stale() {
     )
     .expect("the allowlist is writable");
     assert_eq!(check(root.path()), Vec::new());
-    assert!(check_file(root.path(), "crates/ui-egui/src/app.rs").is_empty());
 
     fs::write(root.join("crates/ui-egui/src/app.rs"), "fn u() {}\n")
         .expect("the source is writable");

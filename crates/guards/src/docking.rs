@@ -7,11 +7,10 @@
 //! settling a surface's ask. No family docks through the first three; the host traits and effect
 //! arms left are kept on purpose, for the reasons in `docs/architecture/docking-shape.md`.
 //!
-//! Three parts. The ratchet keeps one recorded count per [`TOKENS`] entry in
-//! the manifest's `[docking]` section, with a `!budget` over their sum:
-//! growth fails, a fall asks for nothing, and a raise is a signed file in
-//! `crates/guards/raises/`. The hold keeps each [`FINISHED`] way at
-//! zero in every file, and no raise lifts it.
+//! Three parts. The caps hold each [`TOKENS`] count under its number in the
+//! manifest's `[docking]` section: growth fails, and a fall asks for nothing.
+//! The hold keeps each [`FINISHED`] way at zero in every file, whatever the
+//! manifest says.
 //! The bans: a [`SCOPED`] token may not appear in its folder's production
 //! code outside the files that ban excepts.
 //!
@@ -23,26 +22,23 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
-use crate::error::GuardError;
+use crate::caps::Policy;
+use crate::error::Unmeasured;
 use crate::lex;
-use crate::ratchet::{self, Policy, Unmeasured};
 use crate::walk::{self, Links, Missed};
-
-/// The recorded counts and their budget.
-pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// What the guard asks for when a count grew.
 pub const REMEDY: &str = "An old docking token grew. Dock the capability as a `Call` bound \
     `H: Lend<F>` on its family, registered by the family's `register` fn, and have the UI invoke \
     it by its `CommandId` instead of adding a host trait, a `UiCommand` variant, a hand-written \
-    registration or a `HostEffect` arm. A deliberate raise is a \
-    file at crates/guards/raises/docking--<branch>.txt, `<token> +N` and `!budget +N` with a \
-    comment saying why.";
+    registration or a `HostEffect` arm. An architecture move that needs one more edits its number \
+    in the [docking] section of crates/guards/manifest.txt, in its own PR, with a comment saying \
+    why.";
 
 /// What the guard asks for when the section cannot be read as data.
-pub const BASELINE_REMEDY: &str = "The [docking] section of crates/guards/manifest.txt could not \
-    be read as data, so no count was checked. Every line is blank, a `#` comment, the one \
-    `!budget <count>` directive, or `<token> <count>`. Fix the line the finding names.";
+pub const SECTION_REMEDY: &str = "The [docking] section of crates/guards/manifest.txt could not \
+    be read as data, so no count was checked. Every line is blank, a `#` comment \
+    or `<token> <count>`. Fix the line the finding names.";
 
 /// What the guard asks for when the tree could not be scanned whole.
 pub const UNMEASURED_REMEDY: &str = "A path under crates/ could not be listed or read, so the \
@@ -55,25 +51,15 @@ pub const EXCEPTION_REMEDY: &str = "A ban in crates/guards/src/docking.rs except
 
 /// What the guard asks for when a finished way of docking is used again.
 pub const FINISHED_REMEDY: &str = "This way of docking is finished: no file may use it, and no \
-    raise allows one. Write the capability as a `Call` bound \
+    number in the manifest allows one. Write the capability as a `Call` bound \
     `H: Lend<F>`, dock it with `dock_call`, and have the UI invoke it by its `CommandId`.";
 
-/// This guard's ratchet: the shared mechanism, with this guard's wording.
+/// This guard's caps, one per counted token.
 pub const POLICY: Policy = Policy {
-    baseline_file: BASELINE_FILE,
     section: "docking",
-    // Zero: every counted token needs an entry, so a new one fails.
-    threshold: 0,
-    raised: true,
-    // Zero: `--tighten` lowers a count to exactly what the tree holds.
-    slack: 0,
-    budget_slack: 0,
-    // Zero: the budget sums signed permissions.
-    budget_headroom: 0,
     unit: "old docking tokens",
     remedy: REMEDY,
-    budget_remedy: REMEDY,
-    baseline_remedy: BASELINE_REMEDY,
+    section_remedy: SECTION_REMEDY,
 };
 
 /// One counted way of docking: its manifest label, the production tree it
@@ -357,13 +343,11 @@ pub fn inventory(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
         .iter()
         .map(|t| (t.label.to_owned(), counts[t.label]))
         .collect();
-    ratchet::complete_total(&counts, &missed).map(|_| counts)
-}
-
-/// The rationed total today. An error when the walk could not read every
-/// path, never a smaller number.
-pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
-    inventory(root).map(|counts| ratchet::total(&counts))
+    if missed.is_empty() {
+        Ok(counts)
+    } else {
+        Err(Unmeasured { missed })
+    }
 }
 
 /// The finished ways one file's production code uses past what it may hold.
@@ -442,48 +426,22 @@ pub fn banned(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The counts against their recorded ceilings and budget.
-fn rationed(root: &Path) -> Vec<Finding> {
-    match POLICY.baseline(root) {
-        Err(problem) => vec![POLICY.unparsed(&problem)],
-        Ok(recorded) => match inventory(root) {
-            Ok(counts) => POLICY.against(&recorded, &counts, 0, &|label| {
-                TOKENS.iter().any(|token| token.label == label)
-            }),
+/// The counts against their recorded caps.
+fn capped(root: &Path) -> Vec<Finding> {
+    match POLICY.read(root) {
+        Err(problem) => vec![POLICY.unread(&problem)],
+        Ok(caps) => match inventory(root) {
+            Ok(counts) => POLICY.against(&caps, &counts),
             Err(unmeasured) => vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)],
         },
     }
 }
 
-/// The counts against their recorded ceilings and budget, then every ban.
+/// The counts against their recorded caps, then every ban.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let mut findings = rationed(root);
+    let mut findings = capped(root);
     findings.extend(banned(root));
     findings
-}
-
-/// The edit-time question: a Rust file under `crates/` asks for the counts,
-/// which are sums over the tree, and for the bans in that file; this
-/// ratchet's data asks for the counts.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    let source = relative.starts_with("crates/") && relative.ends_with(".rs");
-    let mut findings = if source || POLICY.owns(relative) {
-        rationed(root)
-    } else {
-        Vec::new()
-    };
-    if source {
-        findings.extend(banned_in(root, relative));
-    }
-    findings
-}
-
-/// Lower each count that fell, and the budget with them, for `--tighten`.
-/// Nothing asks for it. Refused when the tree could not be scanned whole.
-pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    let counts =
-        inventory(root).map_err(|unmeasured| GuardError::unmeasured(POLICY.section, unmeasured))?;
-    POLICY.tighten(root, &counts, 0)
 }
 
 #[cfg(test)]
