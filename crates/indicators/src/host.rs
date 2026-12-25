@@ -7,7 +7,8 @@
 //! thread-free; chart worker, backtester and bot drive this same type.
 //!
 //! It retains the projected history (100k bars ≈ 10.4 MB, plus each bar's
-//! ladder as compact rows while footprints are on, for scripts that read them) so
+//! ladder as compact rows while footprints are on and its first 2,048 prints
+//! at about 25 bytes each, for scripts that read them) so
 //! [`add`](IndicatorHost::add) and [`replace`](IndicatorHost::replace) can
 //! replay it into a newcomer; an input change is a replace, never a mutation.
 
@@ -272,6 +273,14 @@ impl IndicatorHost {
             let replayed = instance.indicator.on_close_many(&self.bars, 0, &self.cvd);
             instance.error = replayed.err();
         }
+        let instances = &self.instances;
+        for bar in &mut self.bars {
+            crate::script_flow::kept(&mut bar.flow, |kind| {
+                instances
+                    .iter()
+                    .any(|instance| instance.indicator.reads(kind))
+            });
+        }
         self.set_partial(partial);
     }
 
@@ -279,7 +288,14 @@ impl IndicatorHost {
         let bar_index = self.bars.len();
         // The forming bar is now closed; nothing may preview against it.
         self.partial = None;
-        self.bars.push(bar.clone());
+        let mut kept = bar.clone();
+        let instances = &self.instances;
+        crate::script_flow::kept(&mut kept.flow, |kind| {
+            instances
+                .iter()
+                .any(|instance| instance.indicator.reads(kind))
+        });
+        self.bars.push(kept);
         let prev = self.cvd.last().copied().unwrap_or(0.0);
         self.cvd.push(prev + bar.delta());
         let cvd = &self.cvd;
@@ -319,6 +335,16 @@ impl IndicatorHost {
     #[must_use]
     pub fn indicator_count(&self) -> usize {
         self.instances.len()
+    }
+
+    /// The order-flow data kinds indicator `id` reads.
+    #[must_use]
+    pub fn reads(&self, id: InstanceId) -> Vec<&'static str> {
+        let Some(instance) = self.instance(id) else {
+            return Vec::new();
+        };
+        let reads = |kind: &&'static str| instance.indicator.reads(kind);
+        crate::script_flow::kind_names().filter(reads).collect()
     }
 
     #[must_use]
