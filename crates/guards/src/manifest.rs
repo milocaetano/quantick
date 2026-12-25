@@ -280,7 +280,7 @@ fn unquote(name: &str) -> &str {
 /// Whether every bracket a value opened has been closed.
 ///
 /// Counts characters, so it would miscount a bracket inside a quoted string. No dependency value in
-/// this workspace contains one, and the error over-reports, which fails loudly.
+/// this workspace contains one; an unmatched one would swallow the entries after it.
 fn brackets_balance(value: &str) -> bool {
     let opened = value.chars().filter(|c| *c == '{' || *c == '[').count();
     let closed = value.chars().filter(|c| *c == '}' || *c == ']').count();

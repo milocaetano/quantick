@@ -12,10 +12,10 @@
 //!   ([`consumers`]), so a test line cannot buy the exemption. A shell-layer crate
 //!   ([`SHELL_LAYER`]) signs one line saying its second consumer is the next shell.
 //!
-//! Every violation names the sentence it enforces: `CLAUDE.md`'s *Architecture* section for most;
-//! [`APP_DEPENDENCY_CEILING`] for the cap on `ui-egui`; ADR 0001's fence for the test-only
-//! features; and the root `Cargo.toml`'s `[workspace.dependencies]` and `[workspace.lints]` for
-//! manifest hygiene.
+//! Every direction and manifest-hygiene finding names the sentence it enforces: `CLAUDE.md`'s
+//! *Architecture* section for most; [`APP_DEPENDENCY_CEILING`] for the cap on `ui-egui`; ADR 0001's
+//! fence for the test-only features; and the root `Cargo.toml`'s `[workspace.dependencies]` and
+//! `[workspace.lints]` for manifest hygiene.
 //!
 //! Every check reads dependencies through `crate::manifest`, one parser for every shape cargo
 //! accepts, so no check can see an edge another misses.

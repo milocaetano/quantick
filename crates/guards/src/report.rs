@@ -51,8 +51,8 @@ pub fn site_counts(production: &[&str]) -> Vec<usize> {
 }
 
 /// The site counted over the *whole* file: `#[cfg(test)]` is exactly what
-/// [`size::production_source`] strips, and the row says how many production files still carry their
-/// tests inside them.
+/// [`size::production_source`] strips, and the row counts its occurrences across the production
+/// files.
 ///
 /// Spelled in halves for the reason [`SITES`] gives.
 const TEST_MODULE_SITE: &str = concat!("#[cfg(te", "st)]");

@@ -2,15 +2,15 @@
 //! clippy, build and the whole suite stay green.
 //!
 //! [`GUARDS`] is the registry, and the only list the binary and the tests read. *Rule* means a
-//! violation is a finding and there is no number to negotiate; a rule with a section takes
-//! exceptions signed there with a reason. *Cap* is a recorded number with room above the tree,
-//! never raised. *Ratchet* is a recorded count that `--tighten` can lower and a signed raise file
-//! can raise. Every section is in `crates/guards/manifest.txt`.
+//! violation is a finding and there is no number to negotiate; a rule's section holds its signed
+//! exceptions, or the declared shapes for [`extension_boundary`]. *Cap* is a recorded number with
+//! room above the tree, never raised. *Ratchet* is a recorded count that `--tighten` can lower and
+//! a signed raise file can raise. Every section is in `crates/guards/manifest.txt`.
 //!
 //! | Guard | What it enforces | Baseline | Kind |
 //! | --- | --- | --- | --- |
 //! | [`extension_boundary`] | the declared shapes of the window's roots and ports, and the lines of the two root types | `[extension-boundary]` | rule for shapes, cap for lines |
-//! | [`docking`] | the old ways a capability docks do not grow, and the finished ones stay gone | `[docking]` | ratchet, draining to the uses kept on purpose; rule for the finished ways and the per-folder bans |
+//! | [`docking`] | the old ways a capability docks do not grow, and the finished ones stay gone | `[docking]` | ratchet over the uses kept on purpose; rule for the finished ways and the per-folder bans |
 //! | [`size`] | no production file passes 1,500 lines | none | rule |
 //! | [`app_lines`] | the production lines of `ui-egui` | `[app-lines]` | cap |
 //! | [`ui_test_lines`] | the test lines of `ui-egui` | `[ui-test-lines]` | cap |
@@ -20,7 +20,7 @@
 //! | [`language`] | everything written into a tracked file is English | none | rule |
 //! | [`encoding`] | sources are UTF-8 with no BOM, no mojibake and no welded doc comments | none | rule |
 //! | [`graph`] | the crate graph runs one way, manifests inherit versions and lints, a crate with one consumer is signed for | `[single-consumer]` | rule |
-//! | [`headless`] | no UI, network, async or wall clock below the shell layer | `[headless]` | rule |
+//! | [`headless`] | no UI toolkit, async, thread, wall clock or hash map below the shell layer (network is not scanned), no toolkit in `shell-runtime`, no clock or thread in `ui-egui` | `[headless]` | rule |
 //! | [`durable_write`] | the trader's files are written through the one durable helper | `[durable-write]` | rule |
 //! | [`generated`] | the hook document matches the hooks the code reads, and Markdown links resolve | none | rule |
 //!

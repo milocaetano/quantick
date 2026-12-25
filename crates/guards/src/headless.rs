@@ -14,7 +14,8 @@
 //! Out of scope: `feed` and the `feed-*` venue crates, which own the runtimes, the threads and the
 //! clock, and stamp arrival; `gateway`, which owns the loopback control listener, its threads and
 //! its clock; `ui-egui`'s toolkit, which it owns (its clock and threads are scanned; see below);
-//! and `backtest` and `mcp`, whose exceptions `CLAUDE.md` documents by name.
+//! and `backtest` and `mcp`, where `CLAUDE.md` names `backtest`'s stderr stopwatch as the one
+//! exception. Network use is not scanned for in any crate.
 //!
 //! # Identifiers, not substrings
 //!
@@ -142,9 +143,10 @@ pub struct Forbidden {
 /// The `because` every [`FORBIDDEN`] entry naming the UI toolkit carries.
 pub const UI_TOOLKIT: &str = "the UI toolkit";
 
-/// Everything the scan looks for: the four clauses of the sentence, plus the determinism rule's
-/// `HashMap`, whose iteration order differs between runs and breaks "same trades in, same bars out"
-/// as a clock read does, in the same crates.
+/// Everything the scan looks for: the UI, async and wall-clock clauses of the sentence, threads,
+/// and the determinism rule's `HashMap` and `HashSet`, whose iteration order differs between runs
+/// and breaks "same trades in, same bars out" as a clock read does. The network clause is not
+/// scanned.
 pub const FORBIDDEN: &[Forbidden] = &[
     Forbidden {
         name: "tokio",
@@ -478,7 +480,8 @@ pub fn forbidden_on(line: &str) -> Vec<&'static Forbidden> {
 ///
 /// The quote state is tracked so that a `//` inside a string literal does not blind the scan to the
 /// rest of the line: an under-report is the one direction a guard may not be wrong in. Block
-/// comments are not tracked, which can only over-report; reword the comment or sign it.
+/// comments are not tracked: one naming a forbidden identifier over-reports, and a `//` inside one
+/// hides the code after it on that line. Reword the comment.
 pub(crate) fn without_comments(line: &str) -> &str {
     let bytes = line.as_bytes();
     let mut in_string = false;

@@ -46,8 +46,7 @@ pub fn foreign(line: &str) -> bool {
     directive(line, SHAPE_DIRECTIVE).is_some()
 }
 
-/// What a guard's own walk measured, summed; each guard's `measured` reaches it, so
-/// [`crate::report`] prints comparable totals.
+/// What a guard's own walk measured, summed.
 ///
 /// The *measurement*, not [`Baseline::recorded`]: the budget caps what the repository has signed
 /// for, this is what its files weigh, and the gap is the debt `--tighten` has yet to write off.
@@ -269,6 +268,8 @@ impl Policy {
                 line: None,
             });
         }
+        // A cut to zero is how a raise file drops an entry. Dropped only after the budget is read,
+        // so a lone entry cut to zero leaves a budget of zero rather than no budget at all.
         entries.retain(|entry| entry.ceiling > 0);
         Ok(Baseline {
             entries,
