@@ -415,6 +415,81 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
     }
 }
 
+/// A closed axis that ends at the split answers on every pixel of its strip: a
+/// drag off it and a double click open it, and the split stays where it is. The
+/// split still moves from its line and from its far margin. The two painters of
+/// a split agree, and none of it gives an armed ticket an order.
+#[test]
+fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves() {
+    for (preset, columns) in [("time+flow", true), ("charts-2", false)] {
+        let (mut app, _cmd_rx) = app_with_history(50);
+        let ctx = egui::Context::default();
+        let layout = (crate::canvas_layout::LAYOUT_PRESETS.iter()).find(|at| at.id == preset);
+        let layout = layout.expect("a registered preset");
+        _ = quantick_session::tab::layout::pick(app.active_tab_mut(), layout);
+        app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
+            side: quantick_engine::Side::Buy,
+            kind: quantick_trading::EntryKind::Limit,
+        });
+        for _ in 0..3 {
+            run_frame(&mut app, &ctx);
+        }
+        assert_eq!(
+            app.active_tab().canvas.column_painted(),
+            columns,
+            "{preset}"
+        );
+        let gutter = |app: &QuantickApp| {
+            let gutter = app.active_tab().time_panes[0].frame.price_gutter;
+            gutter.expect("the left chart drew").egui()
+        };
+        let is_open = |app: &QuantickApp| app.active_tab().time_panes[0].price_view.is_axis_open();
+        // Idle frames, so no press is read as the second of a double click.
+        let close = |app: &mut QuantickApp| {
+            let view = &mut app.active_tab_mut().time_panes[0].price_view;
+            view.set_axis_open(false);
+            for _ in 0..30 {
+                run_frame(app, &ctx);
+            }
+            gutter(app)
+        };
+        let strip = close(&mut app);
+        assert!((strip.width() - 5.0).abs() < 0.01, "{preset}: {strip:?}");
+        let y = strip.center().y;
+        for into in [0.5, 2.5, 4.5] {
+            let from = egui::pos2(strip.left() + into, y);
+            close(&mut app);
+            drag_chart(&mut app, &ctx, from, from - egui::vec2(80.0, 0.0));
+            assert!(is_open(&app), "{preset}: a drag from {into} opens it");
+            close(&mut app);
+            click_chart(&mut app, &ctx, from);
+            click_chart(&mut app, &ctx, from);
+            assert!(is_open(&app), "{preset}: a double click at {into} opens it");
+            assert_eq!(close(&mut app), strip, "{preset}: the split stood");
+        }
+        for past in [0.5, 6.0] {
+            let from = close(&mut app);
+            let press = egui::pos2(from.right() + past, y);
+            drag_chart(&mut app, &ctx, press, press - egui::vec2(80.0, 0.0));
+            let moved = from.right() - close(&mut app).right();
+            assert!(
+                (moved - 80.0).abs() < 1.5,
+                "{preset}: {past} past it, {moved}"
+            );
+            assert!(
+                !is_open(&app),
+                "{preset}: the split's drag is not the axis's"
+            );
+        }
+        let paper = &app.active_tab().paper;
+        let resting = paper.working_orders().len();
+        assert!(
+            resting == 0 && paper.desk.armed.is_some(),
+            "{preset}: {resting}"
+        );
+    }
+}
+
 /// A press egui routed to a floating window is not a click on the pane
 /// underneath it, and the press that focuses a pane is the press that acts.
 ///
