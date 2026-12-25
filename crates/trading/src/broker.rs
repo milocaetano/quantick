@@ -306,7 +306,8 @@ pub trait BrokerVenue: TradingVenue {
     fn is_read(&self) -> bool;
 
     /// What is known of `symbol`, watched or left. An adapter that lacks a read
-    /// says [`Fact::Unknown`], never [`Fact::No`].
+    /// says [`Fact::Unknown`]. Callers hold tabs and entries while
+    /// [`SymbolReadout::exit_unread`] may be: with no close sent it is `No`.
     fn readout(&self, symbol: &str) -> SymbolReadout;
 
     /// The broker's ticket for the open position.

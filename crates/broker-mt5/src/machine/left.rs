@@ -90,8 +90,7 @@ impl BrokerCore {
         self.recon.listed = own.iter().map(|line| line.symbol.clone()).collect();
     }
 
-    /// What is known of `symbol`. No account logged in yet leaves all of it
-    /// unknown.
+    /// What is known of `symbol`, watched or left.
     #[must_use]
     pub fn readout(&self, symbol: &str) -> SymbolReadout {
         SymbolReadout {
@@ -109,7 +108,7 @@ impl BrokerCore {
         }
         // The list leaves the watched symbol out.
         let unlisted = symbol == self.config.symbol;
-        if unlisted || self.account.is_none() || self.recon.elsewhere_unknown {
+        if unlisted || !self.is_read() || self.recon.elsewhere_unknown {
             Fact::Unknown
         } else {
             Fact::No
@@ -117,12 +116,13 @@ impl BrokerCore {
     }
 
     /// Whether a close on `symbol` is on its way, or its deals and its position
-    /// do not agree yet: its result is not counted. Two reads not made still
-    /// answer `No`, as callers hold entries on `Unknown`: a symbol not read yet
-    /// this run, and one left settled whose later list did not read.
+    /// do not agree yet: its result is not counted. `No` before an account is
+    /// known or a symbol is read, as no close was sent there. Settled when last
+    /// read, it stays `No` while a later read is missing (logged out, link lost,
+    /// a list that did not read): callers hold tabs and entries on `Unknown`.
     fn exit_unread(&self, symbol: &str) -> Fact {
         let Some(key) = self.key_of(symbol) else {
-            return Fact::Unknown;
+            return Fact::No;
         };
         let unanswered = (self.requests.values())
             .any(|r| matches!(&r.pending, Pending::Close { of, .. } if of.as_ref() == Some(&key)));

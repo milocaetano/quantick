@@ -413,17 +413,18 @@ fn a_fill_on_an_asset_left_is_noticed_once() {
     assert_eq!(read.fill_to_fetch, Fact::No, "but asked for");
 }
 
-/// No account named itself yet, so no close was sent on one: nothing is known.
+/// A venue built anew is attached before it logs in: with no close sent, it
+/// must hold no tab and no entry.
 #[test]
-fn before_any_account_is_known_every_fact_is_unknown() {
+fn before_any_account_is_known_no_exit_is_unread() {
     let (venue, _bridge) = venue();
     for symbol in [SYMBOL, OTHER] {
-        let nothing = SymbolReadout {
+        let read = SymbolReadout {
             own_open: Fact::Unknown,
-            exit_unread: Fact::Unknown,
+            exit_unread: Fact::No,
             fill_to_fetch: Fact::Unknown,
         };
-        assert_eq!(venue.readout(symbol), nothing, "{symbol}");
+        assert_eq!(venue.readout(symbol), read, "{symbol}");
     }
 }
 
