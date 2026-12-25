@@ -93,6 +93,10 @@ pub fn order_line_name(order: &quantick_trading::Order) -> String {
     }
 }
 
+/// More decimals than any market's tick has: a price that runs past them came
+/// out of a division.
+const LONGEST_TICK_DECIMALS: u32 = 12;
+
 /// How one market's prices are written, in the decimals of its price axis;
 /// none until the account hears them ([`crate::PaperAccount::prices`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -102,9 +106,18 @@ pub struct Prices {
 
 impl Prices {
     /// The price of an order, a stop or a target: no digit is cut, and it is
-    /// filled to the market's decimals.
+    /// filled to the market's decimals. A level set from a position's average
+    /// (a break-even stop) can repeat for ever, and is written as an average.
     #[must_use]
     pub fn order(self, price: Decimal) -> String {
+        let price = price.normalize();
+        if price.scale() > LONGEST_TICK_DECIMALS.max(self.decimals) {
+            return self.average(price);
+        }
+        self.filled(price)
+    }
+
+    fn filled(self, price: Decimal) -> String {
         let mut price = price.normalize();
         if price.scale() < self.decimals {
             price.rescale(self.decimals);
@@ -119,7 +132,7 @@ impl Prices {
     #[must_use]
     pub fn average(self, price: Decimal) -> String {
         let rounded = price.round_dp(self.decimals.max(DISPLAY_DECIMALS));
-        self.order(if rounded.is_zero() {
+        self.filled(if rounded.is_zero() {
             round_for_display(price)
         } else {
             rounded

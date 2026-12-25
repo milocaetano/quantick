@@ -169,6 +169,10 @@ fn an_order_price_is_written_in_full_and_an_average_on_the_market_decimals() {
         assert_eq!(prices.order(price), order, "{name}");
         assert_eq!(prices.average(price), average, "{name}");
     }
+    // A break-even stop rests on the average itself, repeating or not.
+    let break_even = Decimal::new(30_002, 2) / Decimal::from(3);
+    assert_eq!(Prices { decimals: 2 }.order(break_even), "100.01");
+    assert_eq!(Prices { decimals: 8 }.order(break_even), "100.00666667");
     let third = Decimal::ONE / Decimal::from(3);
     assert_eq!(Prices { decimals: 8 }.average(third), "0.33333333");
     assert_eq!(Prices::default().average(third), "0.33");

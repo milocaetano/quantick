@@ -356,6 +356,7 @@ impl PaperAccount {
         // ladders in a precision that market has never printed.
         self.tick_scale = 0;
         self.price_tick = None;
+        self.prices = crate::format::Prices::default();
         self.journal_path = None;
         if let Some(broker) = self.venue_broker_mut() {
             // Never closes anything: the broker's orders stay where they are.
