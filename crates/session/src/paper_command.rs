@@ -23,7 +23,9 @@ use quantick_paper::PaperAccount;
 use quantick_paper::account::EntryRefusal;
 use quantick_paper::trading_lock::LockRefusal;
 use quantick_sources::sync::Desync;
-use quantick_trading::{Bracket, Command, OrderId, OrderIntent, TradeOrigin, VenueEvent};
+use quantick_trading::{
+    Bracket, Command, OrderId, OrderIntent, POSITION_UNKNOWN, TradeOrigin, VenueEvent,
+};
 use rust_decimal::Decimal;
 
 use super::{ProtectInput, TabPaper};
@@ -299,6 +301,9 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// is refused without a toast: a press on nothing stays silent, and a
     /// named caller learns its read went stale.
     fn reverse(&mut self) -> TradeOutcome {
+        if self.core().venue().position_unknown() {
+            return self.refused_aloud(POSITION_UNKNOWN.to_owned());
+        }
         let Some((side, reference)) = self.core().reverse_aim() else {
             return TradeOutcome::refused(NOTHING_TO_REVERSE.to_owned());
         };

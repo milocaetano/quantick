@@ -155,7 +155,8 @@ impl PaperAccount {
 
     /// The status-bar cell: `SIM LONG 1 · +2 pts × 1 · — set pt value` (side,
     /// size, open profit) while a position is open, `SIM flat · +7 pts/ct · —
-    /// set pt value` (the session's realized total) otherwise; `None` while the
+    /// set pt value` (the session's realized total) otherwise, `REAL POSITION
+    /// UNKNOWN` while the broker's line does not read; `None` while the
     /// simulator has never been touched.
     #[must_use]
     pub fn status_cell(&self) -> Option<(String, std::cmp::Ordering)> {
@@ -184,6 +185,9 @@ impl PaperAccount {
                 ),
                 open.cmp(&Decimal::ZERO),
             ));
+        }
+        if let Some(chip) = self.position_chip() {
+            return Some((chip, std::cmp::Ordering::Equal));
         }
         let untouched = self.venue.closed_trades().is_empty()
             && self.venue.working_orders().is_empty()

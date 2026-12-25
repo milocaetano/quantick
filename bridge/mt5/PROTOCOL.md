@@ -694,6 +694,8 @@ production MT5 connector:
 Stops and targets are always the terminal's native SL/TP. A `close` for a
 position that is not open is refused by the bridge without calling
 `order_send`: on a netting account that deal would open a new position.
+Quantick asks for more than any position holds when it flattens a `positions`
+line whose side, volume, price, stop or target it could not read.
 
 **Every price is put on the tick grid before `order_send`.** Each positive
 `price`, `sl` and `tp` of the built request is moved to the nearest multiple
@@ -838,6 +840,8 @@ every reply, and at least every two seconds.
   read from the whole account: `net_volume` (bought positive), open
   `positions` and working `orders`, per symbol. When the terminal could not
   list the account it is `[]` and `"own_elsewhere_unknown":true` is added.
+- `lists_unread` — `true` when an account is logged in but its positions or
+  orders could not be listed: `account` is then `null` and the lists are empty.
 - `closed_orders` — orders that left the working list, once the terminal's
   history says how: `canceled`, `expired`, `rejected`, `partial`, `filled`,
   or `unknown` when no record of how it ended appeared in time (a record

@@ -664,6 +664,7 @@ def test_a_list_that_failed_is_never_sent_as_an_empty_one():
         setattr(broker, failed, lambda **_: None)
         state = s.build_state()
         check(f"{failed}: no account, so not read as flat", state["account"] is None and state["own_elsewhere_unknown"], state)
+        check(f"{failed}: and why", state["lists_unread"] is True, state)
         check(f"{failed}: nothing listed", (state["positions"], state["orders"], state["deals"], state["closed_orders"]) == ([], [], [], []), state)
         delattr(broker, failed)
         state = s.build_state()

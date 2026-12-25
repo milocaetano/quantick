@@ -596,9 +596,7 @@ impl PaperAccount {
     /// orders and nothing queued — the human's included.
     #[must_use]
     pub fn is_flat(&self) -> bool {
-        self.venue.position().is_none()
-            && self.venue.working_orders().is_empty()
-            && self.venue.in_flight() == 0
+        self.venue.is_idle()
     }
 
     /// The last price the venue was shown, or `None` before the first print.
@@ -684,6 +682,7 @@ impl PaperAccount {
             stop_loss: position.stop_loss.or(guard.stop_loss()),
             take_profit: position.take_profit.or(guard.take_profit()),
             laddered: guard.is_laddered(),
+            last_read: self.last_read(),
         })
     }
 
