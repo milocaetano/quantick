@@ -1,6 +1,6 @@
 ## Goal
 
-<!-- Outcome and changed contract. Done: the acceptance this PR meets. -->
+<!-- Outcome and changed contract, in plain words. Whole body: at most 250 tokens; no file lists, secrets, private prompts or local paths. -->
 
 Closes #
 
@@ -10,5 +10,4 @@ Closes #
 
 ## Evidence
 
-<!-- <SHA>: checks run at <tree> | reused from <tree>; final-head CI <green | link>; review <level>, <n> rounds; test agent <result | n/a>; Size vs plan, why if over.
-     Prose-only local checks follow [the delivery contract](../docs/workflow/delivery.md); fmt, clippy, build and test remain required in CI. -->
+<!-- <SHA>: local checks run, or none; review <level>, <n> rounds; test agent <result | n/a>; Size vs plan, why if over. -->

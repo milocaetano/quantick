@@ -92,6 +92,7 @@ Everything in the repository is English: code, comments, messages, UI text, docs
 | A bundled script | `cargo test -p quantick-shell-runtime -p quantick-stores` |
 | A feed decoder | its crate's tests; the [fuzz targets](fuzz/README.md) if you touched a parser |
 | MetaTrader files in `bridge/mt5` or `tools/mt5` | `python3 bridge/mt5/tests/test_*.py` and `python3 tools/mt5/test_export_session.py` |
+| Hooks or CI scripts | `sh .claude/hooks/guardrails_test.sh` and `python3 -m unittest discover tools/ci` |
 | Only prose | nothing local; CI checks it |
 
 ## A guard failed: what now
@@ -124,7 +125,7 @@ Lint levels live in `[workspace.lints]` in the root `Cargo.toml`. Fix a lint tha
 
 - **Real-broker settings.** `[broker.metatrader]` in the config stays `enabled = false`. Quantick trades paper by default, and a real account is armed by hand in the app. A change that routes a real order, or turns that setting on, is not a drive-by.
 - **Secrets.** Never commit a key, token or account number.
-- **Generated files and baselines.** Regenerate generated files with `tools/merge_main.sh`, and never edit a baseline file directly (see above).
+- **Generated files.** Regenerate them with `tools/merge_main.sh`.
 
 ## Why there are guards
 

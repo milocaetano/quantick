@@ -46,19 +46,9 @@ Each workflow is a directory under `.claude/skills/` with a `SKILL.md`, invoked 
 
 `ui-harness` is the *operable without a hand* rule applied to development: the control plane lets an agent operate the app, the harness hooks let it test it, and a mouse-only capability fails both.
 
-## The gates
-
-Three things stand between a change and `main`, and none of them is the agent's own judgement that it is finished:
-
-- **The checks** in [`CONTRIBUTING.md`](../CONTRIBUTING.md#what-ci-runs), run by CI on every PR and every push to `main`.
-- **One independent review sized by risk**, plus a test agent for anything user-visible or agent-facing ([`execute.md`](../.claude/skills/implement/references/execute.md)).
-- **The hooks** in [`.claude/hooks/README.md`](../.claude/hooks/README.md), which deny work outside a worktree and a PR without a recorded review.
+## The review marker
 
 `code-review-ok` is keyed on a hash of the change the review covered, not a timestamp or the head commit, and a hook writes it from the reviewer's verdict line, never the implementing agent. A rebase that leaves the change alone keeps the review; one that lands on upstream edits to the same files stales it. The key proves a review covered this change, not that the review was good.
-
-## The goal record
-
-A goal's plan stays outside Git (ignored `.claude/GOAL.md` or a file beside the worktrees). After delivery, the PR body keeps the outcome, the measured size and the review and CI evidence. `.gitignore` keeps goal files, evidence folders and `docs/` dossiers out of `git add`.
 
 ## What this does not claim
 
@@ -73,7 +63,3 @@ No human reviews each PR: the maintainer delegated that to agents, and each PR r
 **Lint levels live in `[workspace.lints]` and the toolchain is pinned.** A command-line flag is in force only when somebody types it, so a session's narrow `cargo clippy -p <crate>` once checked at a laxer level than CI, and the red arrived late on code that was clean locally. In the manifest the level applies to every cargo invocation. `rust-toolchain.toml` does the same one layer down: an unpinned `stable` made a toolchain release look like a regression. Both buy one property: a red means the change is wrong.
 
 **`guards` has an empty manifest by design.** The guards read files and count lines; inside a large crate, the cheapest question waits for the biggest build, and a ratchet that is expensive to consult gets consulted late, when its finding costs most.
-
-**The edit loop is `cargo check`, not the gate.** An agent with no name for the fast path runs the slow one on every edit. A one-package `cargo check` skips codegen and linking and answers in well under a minute, where a workspace build takes many.
-
-**Reviews diff against `origin/main`.** `git fetch` moves `origin/main` and leaves the local `main` behind, so `main...HEAD` credits other branches' merged work to the branch under review.
