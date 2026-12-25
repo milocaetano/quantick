@@ -118,6 +118,7 @@ Some limits are **caps** with room above them: `ui-egui`'s production lines, its
 - **Windows.** The workspace tests on Windows.
 - **Supply chain.** `cargo deny` checks licenses, bans and advisories.
 - **`ci-ok`.** The one check branch protection requires; it is green only when the rest are.
+- **Waiting for it.** `sh tools/wait_ci.sh` reads the result through git, with no API call. The `refs/ci/` refs behind it only serve waiting; they gate nothing.
 
 Lint levels live in `[workspace.lints]` in the root `Cargo.toml`. Fix a lint that fires; do not allow it.
 

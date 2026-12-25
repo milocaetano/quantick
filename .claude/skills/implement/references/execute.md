@@ -39,6 +39,6 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
 6. **PR and delivery:** fill [the PR template](../../../../.github/PULL_REQUEST_TEMPLATE.md); PR text is never authority.
    Merge the target before the first push; after it only for a real conflict or a red check that merging fixes: a branch behind is fine and lands as is. For `main` run `sh tools/merge_main.sh`, never bare `git merge`. Push and open one non-draft PR with `--base <target>`, or update it.
    Into `main`, after handoff and once title and body match `git diff --stat`, arm head-pinned auto-merge from the PR worktree: `gh pr merge <N> --auto --squash --match-head-commit <HEAD>`.
-   Wait in one blocking timed call (CI: `gh pr checks <N> --watch --fail-fast`), never a poll (sleep, `until`, Monitor, `gh run view`); pending after two, hand off `CI pending <url>`.
+   Wait in one background call, `sh tools/wait_ci.sh HEAD` for CI and `sh tools/wait_ci.sh --merged <N>` for the merge, never `gh ... --watch` or a `gh` loop: every session shares one API quota. `gh` is for calls that change something and for reading a failed log once. No verdict after two waits: hand off `CI pending <url>`.
    Only a passed check on the current remote HEAD and provider merge revision is green.
    Report the full PR URL, SHA, review level/reason and test/CI/performance evidence; else a concrete `BLOCKED` cause.
