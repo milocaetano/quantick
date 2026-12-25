@@ -13,7 +13,7 @@ Every capability is one named call. An agent reaches it through the gateway and 
 
 A drawing tool an agent can place needs none of these steps: add one row to the table in `crates/control-handlers/src/annotate/tools.rs`, which gives it the id, the call, the matrix row and the readback, and add the tool to the test its `proof` names. The tool itself is still its own file in `crates/drawings/src/tools/`, named in `register_drawing_tools!`.
 
-A pane setting kept on the price view or the footprint needs none of these steps either: add one row to `PANE_SETTINGS` in `crates/stores/src/pane_setting.rs`, and to `SETTABLE_SETTINGS` beside it for a switch an agent may set. An agent then reads it by id in `chart.summary` `panes[].settings` with no other file to edit; do not add a typed wire field for it.
+A pane setting kept on the price view or the footprint needs none of these steps either: add one row to `PANE_SETTINGS` in `crates/stores/src/pane_setting.rs`, and to `SETTABLE_SETTINGS` beside it for a price-view switch an agent may set. An agent then reads it by id in `chart.summary` `panes[].settings` with no other file to edit; do not add a typed wire field for it.
 
 A new family also needs:
 
