@@ -11,7 +11,7 @@ use quantick_engine::{Bar, BarFootprint};
 use rust_decimal::Decimal;
 
 use crate::bar::{IndicatorBar, to_f64};
-use crate::script_flow::{BarFlow, Footprint, FootprintMissing, Ladder};
+use crate::script_flow::{BarFlow, Footprint, FootprintMissing, FootprintRows};
 
 /// An engine bar with its footprint summary.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,7 +32,7 @@ impl FootprintBar {
         let poc = footprint.and_then(|ladder| ladder.poc().map(|row| ladder.bucket_price(row)));
         let footprint = footprint
             .map_or(Footprint::Missing(FootprintMissing::NoLadder), |ladder| {
-                Footprint::Ladder(Arc::new(Ladder::new(ladder.clone())))
+                Footprint::Rows(Arc::new(FootprintRows::of(ladder)))
             });
         Self {
             bar,

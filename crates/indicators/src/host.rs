@@ -6,8 +6,8 @@
 //! failures: a runtime error disables only that indicator. Pure and
 //! thread-free; chart worker, backtester and bot drive this same type.
 //!
-//! It retains the projected history (100k bars ≈ 10.4 MB, plus a copy of
-//! each bar's ladder when footprints are on, for the scripts that read them) so
+//! It retains the projected history (100k bars ≈ 10.4 MB, plus each bar's
+//! ladder as compact rows while footprints are on, for scripts that read them) so
 //! [`add`](IndicatorHost::add) and [`replace`](IndicatorHost::replace) can
 //! replay it into a newcomer; an input change is a replace, never a mutation.
 

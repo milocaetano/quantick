@@ -166,18 +166,6 @@ fn a_bar_handed_over_without_its_ladder_says_so() {
 }
 
 #[test]
-fn rows_are_built_only_when_read() {
-    let footprint = ladder(&fixture(), "0.5", DEFAULT_LEVEL_CAP);
-    let bar = FootprintBar::new(bar_of(&fixture()), Some(&footprint));
-    let Footprint::Ladder(ladder) = &bar.flow.footprint else {
-        panic!("the bar carries its ladder");
-    };
-    assert!(ladder.rows.get().is_none(), "nothing has read the rows yet");
-    bar_json(&[&KIND], &bar.flow);
-    assert!(ladder.rows.get().is_some());
-}
-
-#[test]
 fn an_approximated_ladder_reads_null_with_its_reason() {
     let bar = FootprintBar::approximated(bar_of(&fixture()));
     assert_eq!(bar.poc, None, "an inferred spread has no point of control");

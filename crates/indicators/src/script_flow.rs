@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 mod footprint;
 
-pub use footprint::{Footprint, FootprintMissing, FootprintRows, Ladder, MAX_FOOTPRINT_ROWS};
+pub use footprint::{Footprint, FootprintMissing, FootprintRows, MAX_FOOTPRINT_ROWS};
 
 /// The most order-flow JSON one call to the script carries. The host runs
 /// fewer bars per call to stay under it; the data itself is never cut. A
