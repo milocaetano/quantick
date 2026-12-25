@@ -107,6 +107,20 @@ def selected(command, members):
     return reached
 
 
+def refuse_narrowing(command):
+    """Raise unless a share's command only selects whole packages.
+
+    `--lib`, a test filter, `--no-run` or `|| true` would leave the package
+    claimed while some or all of its tests no longer run or count.
+    """
+    tokens = iter(command.split()[2:])
+    for token in tokens:
+        if token in ("--config", "--exclude", "-p", "--package"):
+            next(tokens, None)
+        elif token != "--workspace":
+            raise ValueError(f"a share may only select packages, not pass `{token}`: {command}")
+
+
 def covered(workflow_text, members, runner=WINDOWS):
     """The workspace members one platform's jobs run `cargo test` over."""
     reached = set()
@@ -123,6 +137,7 @@ def shares(workflow_text, members, runner=WINDOWS):
         for step_name, command in test_steps(body):
             if step_name != SHARE_STEP:
                 continue
+            refuse_narrowing(command)
             counts.update(selected(command, members))
     return counts
 

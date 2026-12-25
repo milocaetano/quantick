@@ -16,7 +16,7 @@ name: CI
 #   linux-tests Every other workspace test on Linux, the CLI goldens among them.
 #   harness     The UI harness feature sets, and the chart tests.
 #   windows     The local transport tests on Windows, with their output shown,
-#               and the orderflow and chart tests.
+#               and the orderflow, chart, stores and control-local tests.
 #   windows-heavy-tests, windows-tests, windows-app-tests
 #               The rest of the Windows workspace tests.
 #               tools/ci/windows_test_coverage.py checks both splits.
@@ -313,8 +313,8 @@ jobs:
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml -p quantick-chart
 
-  # The local transport tests on Windows, with their output shown, then the two
-  # slowest test suites: this job has the room. Format,
+  # The local transport tests on Windows, with their output shown, then
+  # the two slowest test suites and two smaller ones that share their build. Format,
   # clippy and the build run on Linux in gate and ci; this job builds only the
   # trees these tests need.
   windows:
@@ -332,9 +332,9 @@ jobs:
       - name: Test Windows descriptor authority and local transport
         run: cargo test --config tools/ci/test-profile.toml -p quantick-control-local -- --nocapture
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-chart
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-chart -p quantick-stores -p quantick-control-local
 
-  # Windows tests for the network-stack feed crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
+  # Windows tests for the feed and broker crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
   windows-heavy-tests:
     needs: classify
     if: *full-ci
@@ -354,7 +354,7 @@ jobs:
       - name: Aggregate ratchet delta
         uses: ./.github/actions/ratchet-delta
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5 -p quantick-feed-plugin -p quantick-broker-mt5
 
   # Windows tests for every crate the other three Windows jobs leave out.
   windows-tests:
@@ -371,9 +371,9 @@ jobs:
           cache-key: windows
           verbose-toolchain: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-chart --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5
+        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-chart --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5 --exclude quantick-feed-plugin --exclude quantick-broker-mt5 --exclude quantick-stores --exclude quantick-control-local --exclude quantick-control-handlers
 
-  # Windows tests for the app crate. Its dependency tree holds nearly every
+  # Windows tests for the app crate and the control handlers. The app's dependency tree holds nearly every
   # other crate's plus the GUI stack, so it writes the Windows cache.
   windows-app-tests:
     needs: classify
@@ -389,7 +389,7 @@ jobs:
           cache-key: windows
           save-cache: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui -p quantick-control-handlers
 
   # The one required check: fails if any needed job failed, then verifies full CI at this head.
   ci-ok:

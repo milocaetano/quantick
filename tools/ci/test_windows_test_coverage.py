@@ -155,6 +155,13 @@ class Shares(unittest.TestCase):
         self.assertEqual(1, guard.shares(diagnostic, MEMBERS)["quantick-chart"])
         self.assertEqual(MEMBERS, guard.covered(diagnostic, MEMBERS))
 
+    def test_a_share_that_narrows_its_packages_is_a_problem(self):
+        for extra in ("--lib", "--test x", "some_filter", "-- some_filter", "--no-run",
+                      "|| true", "--exclude=quantick-chart"):
+            with self.subTest(extra=extra):
+                narrowed = THREE_WAY.replace("-p quantick-engine", f"-p quantick-engine {extra}")
+                self.assertIn("may only select packages", guard.problems(narrowed, MEMBERS)[0])
+
     def test_a_missed_crate_fails_the_report(self):
         dropped = THREE_WAY.replace(
             "cargo test -p quantick-engine", "cargo test -p quantick-ui-egui"

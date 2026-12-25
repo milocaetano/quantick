@@ -108,6 +108,8 @@ class WorkflowPolicy(unittest.TestCase):
                 self.assertEqual("classify", scalar(body, "needs"))
                 self.assertNotRegex(body, r"(?:always|failure|cancelled)\s*\(")
                 self.assertNotIn("continue-on-error:", body)
+                # No step of a full job is conditional, so a green job ran them all.
+                self.assertNotRegex(body, r"(?m)^ {6,}(?:- )?if:")
         for name in set(REQUIRED) - {"gate", "ci"}:
             with self.subTest(job=name):
                 self.assertEqual("*full-ci", scalar(JOB_BODIES[name], "if"))
