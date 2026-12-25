@@ -23,6 +23,10 @@ fn asset() -> Asset {
 }
 
 fn window(state: DeskState, code: Option<&str>, history: Vec<usize>) -> StrategyWindow {
+    window_on(state, code, DeskHistory::Fired(history))
+}
+
+fn window_on(state: DeskState, code: Option<&str>, history: DeskHistory) -> StrategyWindow {
     let row = row(3, state, DeskLink::Chart);
     let mut window = StrategyWindow::open(&row, "WINZ26 · Renko 10".to_owned(), Page::Summary);
     window.detail = Some(Ok(StrategyDetail {
@@ -295,4 +299,31 @@ fn the_tab_says_arming_does_not_survive_a_restart() {
             "{row}: {said}"
         );
     }
+}
+
+#[test]
+fn history_reads_loading_until_its_replay_lands() {
+    use quantick_indicators::javascript::fake::{FAKE_RUNTIME, STEADY};
+    use quantick_strategy::script::{ArmSpec, ReplayingHistory, Script};
+
+    // The default engine runs the job at once; the window takes its answer
+    // in at its next read.
+    let script = Script::open("steady.js", STEADY.source, Some(&FAKE_RUNTIME)).unwrap();
+    let replaying =
+        ReplayingHistory::start(&script, ArmSpec::<DrawingId>::alarm(Side::Buy), vec![]);
+    let mut window = window_on(DeskState::Watching, None, DeskHistory::Replaying(replaying));
+    assert!(window.loading());
+    assert_eq!(window.history(), (LOADING_HISTORY.to_owned(), Vec::new()));
+
+    let listed = DeskGroup {
+        asset: asset(),
+        paused: false,
+        rows: vec![row(3, DeskState::Watching, DeskLink::Chart)],
+    };
+    window.read(&[listed], |_, _| panic!("the row did not move: no re-read"));
+    assert!(!window.loading());
+    assert_eq!(
+        window.history().0,
+        "0 fires on the loaded bars; the strip ends at the last fire"
+    );
 }

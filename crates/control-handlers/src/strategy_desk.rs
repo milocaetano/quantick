@@ -30,8 +30,8 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::script_strategies::SignalAction;
 use quantick_session::strategy_desk::{
     self as desk, Asset, DeskAction, DeskCommand as Command, DeskLink, DeskOutcome,
-    DeskSent as Sent, DeskTab, InstanceRef, StrategyDeskCommand, StrategyDeskView, StrategyDetail,
-    Warmup,
+    DeskSent as Sent, DeskTab, InstanceRef, Replay, StrategyDeskCommand, StrategyDeskView,
+    StrategyDetail, Warmup,
 };
 use quantick_stores::script_library::ScriptLibrary;
 use quantick_trading::ActionSide;
@@ -445,7 +445,8 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for Detail {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<DetailResult, ControlError> {
-        let detail = instance_detail(host, input.tab_id.get(), instance_ref(input.instance))?;
+        let id = instance_ref(input.instance);
+        let detail = instance_detail(host, input.tab_id.get(), id, Replay::InLine)?;
         let action = match input.instance {
             InstanceId::Script { id } => script_actions(host)
                 .get(&(input.tab_id.get(), id.get()))
@@ -469,15 +470,16 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for Detail {
             stop,
             gain,
             code: detail.code,
-            history_slots: (detail.history.into_iter())
-                .map(|slot| u64::try_from(slot).unwrap_or(u64::MAX))
+            history_slots: (detail.history.fired().unwrap_or_default().iter())
+                .map(|slot| u64::try_from(*slot).unwrap_or(u64::MAX))
                 .collect(),
         })
     }
 }
 
-/// Instance `id` on tab `tab_id` in full, history markers included: what
-/// `strategy.desk.detail` answers and the strategy window paints.
+/// Instance `id` on tab `tab_id` in full, its history markers replayed
+/// where `replay` says: what `strategy.desk.detail` answers, in line, and
+/// the strategy window paints, off the frame.
 ///
 /// # Errors
 /// No open tab has `tab_id`, or no instance on it has `id`.
@@ -485,6 +487,7 @@ pub fn instance_detail<H: StrategyDeskHost + ?Sized>(
     host: &mut H,
     tab_id: u64,
     id: InstanceRef<DrawingId>,
+    replay: Replay,
 ) -> Result<StrategyDetail<DrawingId>, ControlError> {
     let index = tab_index(host, Some(WireU64::new(tab_id)))?;
     let symbol = host.desk_symbol(index).ok_or_else(tab_closed)?;
@@ -505,6 +508,7 @@ pub fn instance_detail<H: StrategyDeskHost + ?Sized>(
             |pane_id, drawing| drawing_name(&panes, pane_id, drawing),
             |pane_id| pane(&panes, pane_id).map_or_else(Vec::new, |p| closed_bars(&p.series)),
             |pane_id, drawing, slot| region(pane(&panes, pane_id)?.drawings, drawing, slot),
+            replay,
         )
         .ok_or_else(|| invalid(NO_SUCH))
 }

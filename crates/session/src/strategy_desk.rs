@@ -33,13 +33,13 @@ use quantick_engine::{Bar, Side};
 use quantick_strategy::anchors::AnchoredInstance;
 use quantick_strategy::presets::CompiledPreset;
 use quantick_strategy::runner::placement_or_hold;
-use quantick_strategy::script::{ArmSpec, ScriptInstance, ScriptState};
+use quantick_strategy::script::{
+    HistoryBar, ReplayingHistory, ScriptInstance, ScriptState, fired_slots,
+};
 use quantick_strategy::{ArmedStrategy, ForceTrigger, Region};
 use rust_decimal::Decimal;
 
-use crate::script_strategies::{
-    NoAccount, ScriptPlacement, SignalAction, action_refusal, alarm_refusal,
-};
+use crate::script_strategies::{ScriptPlacement, SignalAction, action_refusal, alarm_refusal};
 use crate::strategies::{PaneStrategies, TabStrategies, rearm_instance};
 use crate::strategy_desk_book::drawn_ref;
 pub use crate::strategy_desk_book::{DAY_MS, InstanceRef};
@@ -229,8 +229,52 @@ pub struct StrategyDetail<D> {
     pub fires_today: u32,
     /// The script's source; a drawn instance has none.
     pub code: Option<String>,
+    /// The loaded slots a fresh copy fires on, or the replay still running.
+    pub history: DeskHistory,
+}
+
+/// Where a detail's history replays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replay {
+    /// Before the read returns: a caller that needs the slots now.
+    InLine,
+    /// A script's on the job its engine detaches, so the frame never waits
+    /// on it; a drawn instance's ruler is cheap and replays in line.
+    OffFrame,
+}
+
+/// A detail's history markers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeskHistory {
     /// The loaded slots a fresh copy fires on, oldest first.
-    pub history: Vec<usize>,
+    Fired(Vec<usize>),
+    /// The replay off the frame, until [`Self::settle`] takes its answer.
+    Replaying(ReplayingHistory),
+    /// The replay ended without an answer: why.
+    Failed(String),
+}
+
+impl DeskHistory {
+    /// Take a finished replay's answer in.
+    pub fn settle(&mut self) {
+        if let Self::Replaying(job) = self
+            && let Some(answer) = job.take()
+        {
+            *self = match answer {
+                Ok(fired) => Self::Fired(fired),
+                Err(fault) => Self::Failed(fault.to_string()),
+            };
+        }
+    }
+
+    /// The fired slots, once known.
+    #[must_use]
+    pub fn fired(&self) -> Option<&[usize]> {
+        match self {
+            Self::Fired(fired) => Some(fired),
+            Self::Replaying(_) | Self::Failed(_) => None,
+        }
+    }
 }
 
 const NO_SUCH: &str = "no armed strategy on this tab has that id; read strategy.desk.list again";
@@ -666,7 +710,8 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     /// Instance `id` in full, `None` when the tab has no such instance. Its
     /// history replays `bars(pane)` — the chart's loaded closed bars with
     /// their POC, slot zero first — against `region(pane, drawing, slot)`,
-    /// the band a drawing marks there and whether it covers the slot.
+    /// the band a drawing marks there and whether it covers the slot, where
+    /// `replay` says.
     pub fn detail(
         &self,
         tab: &DeskTab<'_>,
@@ -674,13 +719,17 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         name_of: impl Fn(u64, D) -> Option<String>,
         bars: impl FnOnce(u64) -> Vec<(Bar, Option<Decimal>)>,
         mut region: impl FnMut(u64, D, usize) -> Option<(Decimal, Decimal, bool)>,
+        replay: Replay,
     ) -> Option<StrategyDetail<D>> {
         let located = self.locate(id)?;
         let row = self.row(tab.tab_id, &located, &name_of);
         let pane_id = row.pane_id;
-        let history = self.history_markers(id, &bars(pane_id), |drawing, slot| {
-            region(pane_id, drawing, slot)
-        })?;
+        let history = self.history(
+            id,
+            bars(pane_id),
+            |drawing, slot| region(pane_id, drawing, slot),
+            replay,
+        )?;
         let fires_today = self.desk.fires_today(row.id);
         Some(match located {
             Located::Script { index, .. } => {
@@ -724,35 +773,33 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
 
     /// The slots of `bars` (slot zero first, each with its POC) a fresh copy
     /// of instance `id` fires on, armed on the first and judged against
-    /// `region(drawing, slot)`; `None` when the tab has no such instance.
-    pub fn history_markers(
+    /// `region(drawing, slot)`, replayed where `replay` says; `None` when the
+    /// tab has no such instance.
+    pub fn history(
         &self,
         id: InstanceRef<D>,
-        bars: &[(Bar, Option<Decimal>)],
+        bars: Vec<(Bar, Option<Decimal>)>,
         mut region: impl FnMut(D, usize) -> Option<(Decimal, Decimal, bool)>,
-    ) -> Option<Vec<usize>> {
+        replay: Replay,
+    ) -> Option<DeskHistory> {
         let mut band =
             |drawing, slot| region(drawing, slot).map(|(a, b, active)| (Region::new(a, b), active));
-        let mut fired = Vec::new();
-        match self.locate(id)? {
+        Some(match self.locate(id)? {
             Located::Script { pane_id, index } => {
                 let held = &self.pane(pane_id)?.scripts[index];
                 let script = self.desk.scripts.get(&held.id)?;
-                // Alarm-only whatever the instance does: a marker is where
-                // the signal fired, and a replay places nothing.
-                let spec = ArmSpec {
-                    action: SignalAction::Alarm,
-                    ..held.spec()
-                };
-                let mut copy = ScriptInstance::arm(0, script, spec, Vec::new());
-                for (slot, (bar, poc)) in bars.iter().enumerate() {
-                    let resolved = spec.placement.resolve(|drawing| band(drawing, slot));
-                    let now_ms = u64::try_from(bar.close_time).unwrap_or_default();
-                    if copy
-                        .on_closed_bar(bar, *poc, resolved.as_ref(), &mut NoAccount, now_ms)
-                        .is_some()
-                    {
-                        fired.push(slot);
+                let spec = held.spec();
+                let bars: Vec<HistoryBar> = (bars.into_iter().enumerate())
+                    .map(|(slot, (bar, poc))| HistoryBar {
+                        bar,
+                        poc,
+                        placement: spec.placement.resolve(|drawing| band(drawing, slot)),
+                    })
+                    .collect();
+                match replay {
+                    Replay::InLine => DeskHistory::Fired(fired_slots(script, spec, &bars)),
+                    Replay::OffFrame => {
+                        DeskHistory::Replaying(ReplayingHistory::start(script, spec, bars))
                     }
                 }
             }
@@ -760,6 +807,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 let held = &self.pane(pane_id)?.anchors.instances[index];
                 let CompiledPreset { params, force, .. } = held.spec.to_kernel()?;
                 let mut copy = ArmedStrategy::new(params, Box::new(ForceTrigger::new(force)));
+                let mut fired = Vec::new();
                 for (slot, (bar, _)) in bars.iter().enumerate() {
                     let resolved = band(held.drawing, slot);
                     let (placement, active) = placement_or_hold(resolved.as_ref());
@@ -768,9 +816,9 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                         fired.push(slot);
                     }
                 }
+                DeskHistory::Fired(fired)
             }
-        }
-        Some(fired)
+        })
     }
 }
 

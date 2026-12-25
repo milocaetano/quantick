@@ -13,8 +13,8 @@ use crate::script_strategies::{
 use crate::strategies::{Print, TabStrategies};
 use crate::strategies_tests::{DrawingId, RecordingPort, instance};
 use crate::strategy_desk::{
-    Asset, DAY_MS, DeskAction, DeskLink, DeskOutcome, DeskState, DeskTab, InstanceRef,
-    StrategyDeskCommand, StrategyDeskView,
+    Asset, DAY_MS, DeskAction, DeskHistory, DeskLink, DeskOutcome, DeskState, DeskTab, InstanceRef,
+    Replay, StrategyDeskCommand, StrategyDeskView,
 };
 
 const TICK: u64 = 1;
@@ -483,6 +483,7 @@ fn detail_reports_inputs_and_fires_today() {
             |_, _| None,
             |_| Vec::new(),
             |_, _, _| None,
+            Replay::InLine,
         )
         .expect("the instance exists");
 
@@ -514,12 +515,18 @@ fn history_markers_match_live_fires() {
     let fired = sweep(&mut live, TICK, &bars, 0, 0);
     assert_eq!(fired, [1, 5], "the fixture flips twice");
 
-    let markers = live.history_markers(id, &bars, |_, _| None);
-    assert_eq!(markers.as_deref(), Some(fired.as_slice()));
+    let in_line = live.history(id, bars.to_vec(), |_, _| None, Replay::InLine);
+    assert_eq!(in_line, Some(DeskHistory::Fired(fired.clone())));
     assert_eq!(
-        live.history_markers(id, &bars, |_, _| None),
-        markers,
+        live.history(id, bars.to_vec(), |_, _| None, Replay::InLine),
+        in_line,
         "deterministic"
+    );
+    let mut off_frame = live.history(id, bars.to_vec(), |_, _| None, Replay::OffFrame);
+    off_frame.as_mut().map(DeskHistory::settle);
+    assert_eq!(
+        off_frame, in_line,
+        "the default engine runs the job at once"
     );
 }
 
