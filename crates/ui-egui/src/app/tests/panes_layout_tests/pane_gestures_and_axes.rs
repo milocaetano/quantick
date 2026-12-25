@@ -97,9 +97,7 @@ fn a_pane_body_drag_pans_that_pane_and_time_once_and_a_double_click_refits() {
             panned_lo > lo,
             "the candles' direction: pull the content down and the window climbs ({lo} -> {panned_lo})"
         );
-        // Not the neighbour's resolved range: panning time legitimately
-        // refits every pane still on auto. What must not happen is the
-        // neighbour being taken off auto by a drag that was never over it.
+        // Not the neighbour's range: panning time refits every pane on auto.
         assert!(pane_is_auto(&app, other), "one pane, one scale");
         assert!(!pane_is_auto(&app, dragged), "the dragged one took control");
         assert!(
@@ -294,11 +292,14 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
 }
 
 /// A right click on the price gutter the draw published opens the axis's
-/// own menu. Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
+/// own menu, whose "Price axis" row closes the axis. The grid's numbers then
+/// show only while the pointer or the focus is on the pane. Beside the strip an
+/// armed click places nothing and its drag scales; a double click opens the axis.
+/// Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
 /// land on the published strips is `quantick_ui_model::harness`'s
 /// `the_axis_and_time_hooks_land_on_their_published_strips`.
 #[test]
-fn a_right_click_on_the_price_gutter_opens_the_axis_menu() {
+fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     let (mut app, _cmd_rx) = app_with_history(50);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
@@ -315,28 +316,69 @@ fn a_right_click_on_the_price_gutter_opens_the_axis_menu() {
     run_frame_with_events(&mut app, &ctx, vec![secondary_button(target, false)]);
     // The menu is an egui Area: it lays out on the frame after the click
     // that opened it, so the settled frame is the one to read.
-    let texts = painted_text(&run_frame(&mut app, &ctx));
-    assert!(
-        texts.iter().any(|text| text == "Inverted chart"),
-        "the axis menu is on screen: {texts:?}"
-    );
+    let menu = run_frame(&mut app, &ctx);
+    let row = crate::paint_test_support::painted_text_center(&menu, "Price axis");
+    let areas = |app: &QuantickApp| {
+        let frame = &app.active_tab().flow_pane.frame;
+        [frame.chart_area, frame.price_gutter].map(|at| at.expect("drawn").egui())
+    };
+    let [chart, open] = areas(&app);
+    click_chart(&mut app, &ctx, row.expect("the axis menu is on screen"));
+    run_frame(&mut app, &ctx);
+    run_frame(&mut app, &ctx);
+    let [wide, strip] = areas(&app);
+    assert!((strip.width() - 5.0).abs() < 0.01, "{strip:?}");
+    assert!((wide.width() - chart.width() - open.width() + 5.0).abs() < 0.01);
+
+    let prices = |out: egui::FullOutput| {
+        let texts = painted_text(&out).into_iter();
+        texts.filter(|text| text.parse::<f64>().is_ok()).count()
+    };
+    let nav = egui::Id::unique(("chart_nav", app.active_tab().flow_pane.id));
+    let onto = vec![egui::Event::PointerMoved(wide.center())];
+    let over = prices(run_frame_with_events(&mut app, &ctx, onto));
+    let gone = vec![egui::Event::PointerGone];
+    let gone = prices(run_frame_with_events(&mut app, &ctx, gone));
+    ctx.memory_mut(|memory| memory.request_focus(nav));
+    let focused = prices(run_frame(&mut app, &ctx));
+    ctx.memory_mut(|memory| memory.surrender_focus(nav));
+    let shown = over.min(focused);
+    assert!(shown >= gone + 3, "{over}, {focused} against {gone}");
+
+    app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
+        side: quantick_engine::Side::Buy,
+        kind: quantick_trading::EntryKind::Limit,
+    });
+    let edge = egui::pos2(wide.right() - 4.0, wide.bottom() - 40.0);
+    drag_chart(&mut app, &ctx, edge, edge - egui::vec2(0.0, 20.0));
+    let tab = app.active_tab();
+    assert!(!tab.flow_pane.price_view.is_auto(), "the drag scaled");
+    assert!(tab.paper.desk.armed.is_some() && tab.paper.working_orders().is_empty());
+    click_chart(&mut app, &ctx, edge - egui::vec2(100.0, 0.0));
+    let resting = app.active_tab().paper.working_orders().len();
+    assert_eq!(resting, 1, "the same row clear of the edge takes the click");
+
+    // Idle frames, so the double click is not read as a triple.
+    for _ in 0..30 {
+        run_frame(&mut app, &ctx);
+    }
+    click_chart(&mut app, &ctx, strip.center());
+    click_chart(&mut app, &ctx, strip.center());
+    let view = &app.active_tab().flow_pane.price_view;
+    assert!(view.is_axis_open() && !view.is_auto(), "opened, not refit");
 }
 
 /// A press egui routed to a floating window is not a click on the pane
 /// underneath it, and the press that focuses a pane is the press that acts.
 ///
-/// The toast, the object manager and the inspector all float over the
-/// canvas. Taking their presses as pane clicks made the focused pane follow
-/// whichever pane the *window* happened to overlap, so the toast's Undo
-/// undid an edit on the other chart.
+/// The toast, the object manager and the inspector all float over the canvas:
+/// their presses never move the focus, so the toast's Undo acts on the chart it
+/// was offered for.
 ///
-/// Delete removes the selection on the focused pane, never its opposite
-/// number beside it. Order entry is proven through the consequence, not the
-/// flag: with a fully bracketed position the entry line consumes a press
-/// without moving (it is history, not an order), so a vertical drag that
-/// starts on it pans nothing — on *either* pane, because the press itself
-/// moves the focus (and with it the simulator's pointer) to the pane it
-/// landed in.
+/// Delete removes the selection on the focused pane alone. Order entry is
+/// proven through its consequence: a fully bracketed position's entry line
+/// consumes a press without moving, so a vertical drag from it pans nothing on
+/// *either* pane, because the press moves the focus to the pane it landed in.
 #[test]
 fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_not_a_pane() {
     let (mut h, _commands) = split_harness(200);
@@ -373,10 +415,8 @@ fn the_press_that_focuses_a_pane_is_the_one_that_acts_and_a_floating_window_is_n
         "and leaves the pane beside it untouched"
     );
 
-    // The Delete raised the toast's Undo. A mark is still selected on the flow
-    // pane, which the toast's button floats over: Undo goes to the pane the
-    // Delete acted on.
-    // A fresh egui Area sizes itself on its first frame.
+    // The Delete raised the toast's Undo over the flow pane, which has its own
+    // selection. A fresh egui Area sizes itself on its first frame.
     h.step();
     h.step();
     let undo = (h.state().surfaces.toast.view.undo_rect()).expect("the toast offers Undo");

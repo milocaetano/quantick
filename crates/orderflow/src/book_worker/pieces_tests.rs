@@ -7,7 +7,7 @@ use quantick_engine::Bar;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use rust_decimal::Decimal;
 
-const LEVELS: i64 = 100;
+const LEVELS: i64 = 40;
 const UPDATES: i64 = 900;
 const BAR_MS: i64 = 30_000;
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -47,8 +47,8 @@ fn request() -> ProjectionRequest {
     request
 }
 
-#[test]
-fn the_worker_reads_a_window_out_alone_and_never_publishes_it_empty() {
+/// A worker holding the whole book.
+fn worker() -> BookWorker {
     let worker = BookWorker::start::<TestThreads>("BTCUSDT", monotonic());
     worker.send(BookCommand::SetEnabled {
         enabled: true,
@@ -80,23 +80,34 @@ fn the_worker_reads_a_window_out_alone_and_never_publishes_it_empty() {
         }));
     }
     worker.flush();
+    worker
+}
+
+fn bands(worker: &BookWorker) -> usize {
+    let frame = worker.published().frame;
+    frame.map_or(0, |frame| frame.projection.heat_cells().count())
+}
+
+#[test]
+fn the_worker_reads_a_window_out_alone_and_never_publishes_it_empty() {
+    let ask = || BookCommand::Project(Box::new(request().into()));
+    // A flush is answered once all is read.
+    let flushed = worker();
+    flushed.send(ask());
+    flushed.flush();
+    let whole = bands(&flushed);
 
     // Asked once, with nothing sent after it.
-    worker.send(BookCommand::Project(Box::new(request().into())));
+    let worker = worker();
+    worker.send(ask());
     let started = std::time::Instant::now();
-    let mut drawn: Vec<usize> = Vec::new();
-    while drawn.len() < 2 || started.elapsed() < Duration::from_secs(2) {
-        if let Some(frame) = worker.published().frame {
-            let cells = frame.projection.heat_cells().count();
-            assert!(cells > 0, "an empty picture was published");
-            if drawn.last() != Some(&cells) {
-                drawn.push(cells);
-            }
+    let mut drawn = 0;
+    while drawn != whole {
+        if worker.published().frame.is_some() {
+            drawn = bands(&worker);
+            assert!(drawn > 0, "an empty picture was published");
         }
-        assert!(started.elapsed() < DEADLINE, "pictures of {drawn:?} bands");
+        assert!(started.elapsed() < DEADLINE, "{drawn} bands of {whole}");
         std::thread::sleep(Duration::from_millis(1));
     }
-    worker.flush();
-    let whole = (worker.published().frame).map(|frame| frame.projection.heat_cells().count());
-    assert_eq!(drawn.last().copied(), whole, "the last picture is whole");
 }

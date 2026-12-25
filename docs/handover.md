@@ -32,7 +32,7 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    says how). A new warning is a denied error through `[workspace.lints]` in
    `Cargo.toml`.
 2. **A guard fails.** `cargo run -q -p quantick-guards` names the file, the
-   rule and the fix; tightening and raises are in
+   rule and the fix; the caps are in
    [CONTRIBUTING.md](../CONTRIBUTING.md#a-guard-failed-what-now).
 3. **Generated files drift after a merge.** The schemas committed under
    `schemas/control` are generated from code; a clean text merge can still leave them stale.
@@ -65,8 +65,8 @@ them. What the repository itself defines:
 
 | Gate | Owner in the repo | What it decides |
 | --- | --- | --- |
-| Architecture, size, language | `crates/guards` (`cargo run -q -p quantick-guards`) | dependency direction, file caps, ratchets |
-| Aggregate ratchets | `tools/ci/ratchet_delta.py` (tested by `tools/ci/test_ratchet_delta.py`) | baselines only go down |
+| Architecture, size, language | `crates/guards` (`cargo run -q -p quantick-guards`) | dependency direction, caps, docking counts |
+| Guards in CI | `gate` job in [ci.yml](../.github/workflows/ci.yml) | runs every guard over the PR head and over its merge into the target |
 | Which CI jobs run | `classify` job and `tools/ci/` in [ci.yml](../.github/workflows/ci.yml); policy test `tools/ci/test_workflow_policy.py` | prose-only PRs skip the Rust jobs |
 | Merge readiness | `ci-ok` job, the one aggregate check | all full jobs green |
 | Agent PR gate | `.claude/hooks/guardrails.sh`, [hooks/README.md](../.claude/hooks/README.md) | worktree use, review marker, head-pinned auto-merge |

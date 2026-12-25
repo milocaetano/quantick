@@ -175,12 +175,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {
-        id: "layer.candle_aggression.toggle",
-        title: "Show discreet aggression dots over tick candles",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
-    },
-    UiBehaviour {
         id: "layer.footprint.toggle",
         title: "Switch the candle footprint on or off",
         keys: &[(Source::LayerToggle, "Footprint")],
@@ -193,12 +187,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {
-        id: "layer.live_strip.toggle",
-        title: "Switch the live depth strip on or off",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
-    },
-    UiBehaviour {
         id: "layer.tape_bubbles.toggle",
         title: "Switch the bubbles on the tape on or off",
         keys: &[(Source::LayerToggle, "TapeBubbles")],
@@ -208,24 +196,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         id: "layer.tape_heatmap.toggle",
         title: "Switch the book on the tape on or off",
         keys: &[(Source::LayerToggle, "TapeHeatmap")],
-        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
-    },
-    UiBehaviour {
-        id: "layer.tape_only.toggle",
-        title: "Give the tape its own canvas without candles",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
-    },
-    UiBehaviour {
-        id: "layer.native_tape.toggle",
-        title: "Draw the tape at execution time and price beside the candles",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
-    },
-    UiBehaviour {
-        id: "layer.tape_bbo_lines.toggle",
-        title: "Draw the best bid and best ask as thin stepped lines on the tape",
-        keys: &[],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
 ];

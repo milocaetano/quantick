@@ -13,9 +13,9 @@ use crate::flow_geometry::FlowRect;
 use crate::geometry::{PriceScale, nice_ticks};
 use crate::price_tag::{self, claimed, price_text};
 use crate::style::{CandleStyle, ChartStyle};
-use quantick_appearance::color;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Inheritance, PremultipliedRgba, ResolvedTheme, Token};
+use quantick_appearance::{color, contrast};
 use rust_decimal::prelude::ToPrimitive as _;
 
 mod time;
@@ -65,7 +65,9 @@ pub struct GridLook<'a> {
 ///
 /// A label stands aside where one of `claims` (a chip's height) lands on
 /// it, and where it would be cut by the pane's edge; the line is drawn
-/// either way, since a gridline under a chip is still the grid.
+/// either way, since a gridline under a chip is still the grid. A closed
+/// gutter writes no label: each line ends in a short ruler tick on the strip,
+/// and [`strip_numbers`] writes the prices while the trader is on the pane.
 pub fn grid(
     axis: &PriceAxis<'_>,
     look: &GridLook<'_>,
@@ -92,11 +94,7 @@ pub fn grid(
     }
     let ink = axis_ink(theme);
     let (lo, hi) = scale.range();
-    let size = label_size(theme, AXIS_LABEL_FONT_PX, theme.chart_axes.price_label_size);
-    // Measured once per frame: every label on this axis is one line of the
-    // same font, and the chips on it are the same font and padding, so one
-    // extent answers for both.
-    let label_height = measure.measure("0", FontRole::ChartAxis, size)[1];
+    let (size, label_height) = price_label(theme, measure);
     let grid_ink = Ink::Rgba(grid_rgba(look.style));
     for tick in price_grid_ticks(theme, lo, hi, chart.bottom - chart.top) {
         let y = scale.y(tick);
@@ -110,13 +108,12 @@ pub fn grid(
             width,
             grid_ink,
         ));
-        if claimed(y, label_height, label_height, claims.clone()) {
+        if scale.inside_tags().is_some() {
+            let end = axis_x + price_tag::RULER_TICK_PX;
+            prims.push(segment([axis_x, line_y], [end, line_y], width, ink));
             continue;
         }
-        // A label half off the pane reads as clipped, not as a price:
-        // TradingView keeps only the labels whose whole text fits.
-        let half = label_height / 2.0;
-        if !(chart.top + half..=chart.bottom - half).contains(&y) {
+        if !has_label_room(chart, y, label_height, claims.clone()) {
             continue;
         }
         prims.push(text(
@@ -138,6 +135,85 @@ pub fn grid(
     prims
 }
 
+/// The grid's prices over the plot's right edge, ending at a closed gutter's
+/// strip: the numbers [`grid`] leaves out there, written while the trader is on
+/// the pane. They take no width and stand aside where a label of the grid does.
+/// Each stands on a plate of `ground`, the colour the plot is painted on, in the
+/// axis ink moved as far as it takes to read there: the order-flow plot is dark
+/// under a light theme too. Nothing beside an open gutter, which holds its own.
+pub fn strip_numbers(
+    axis: &PriceAxis<'_>,
+    ground: PremultipliedRgba,
+    theme: &ResolvedTheme,
+    claims: impl Iterator<Item = f32> + Clone,
+    measure: &dyn TextMeasure,
+) -> Vec<ScenePrim> {
+    let PriceAxis {
+        chart,
+        axis_x,
+        scale,
+    } = *axis;
+    if scale.inside_tags().is_none() {
+        return Vec::new();
+    }
+    let (lo, hi) = scale.range();
+    let (size, height) = price_label(theme, measure);
+    // A plot that paints no background shows the theme's canvas.
+    let ground = contrast::over(ground, theme.color(Token::Canvas));
+    let ink = contrast::legible_at(
+        theme.color(axis_token(theme)),
+        ground,
+        contrast::MIN_BARE_TEXT_CONTRAST,
+    );
+    let half = height / 2.0 + TAG_PAD_Y_PX;
+    let ticks = price_grid_ticks(theme, lo, hi, chart.bottom - chart.top).into_iter();
+    ticks
+        .map(|tick| (tick, scale.y(tick)))
+        .filter(|&(_, y)| has_label_room(chart, y, height, claims.clone()))
+        .flat_map(|(tick, y)| {
+            let price = price_text(tick, scale.decimals());
+            let right = axis_x - price_tag::TAG_PAD_X_PX;
+            let width = measure.measure(&price, FontRole::ChartAxis, size)[0];
+            let left = right - width - price_tag::TAG_PAD_X_PX;
+            let plate = [left, y - half, axis_x, y + half];
+            [
+                ScenePrim::Rect(plate, TAG_ROUNDING, Ink::Rgba(ground)),
+                text([right, y], price, Ink::Rgba(ink), Align::Right, size),
+            ]
+        })
+        .collect()
+}
+
+/// The size a grid price is written at and the height it takes. Measured once a
+/// frame: every label on this axis is one line of the same font, and the chips
+/// on it are the same font and padding, so one extent answers for both.
+fn price_label(theme: &ResolvedTheme, measure: &dyn TextMeasure) -> (f32, f32) {
+    let size = label_size(theme, AXIS_LABEL_FONT_PX, theme.chart_axes.price_label_size);
+    (size, measure.measure("0", FontRole::ChartAxis, size)[1])
+}
+
+/// Whether a grid price `height` tall is written at `y`: clear of every claimed
+/// chip, and whole on the pane. Half off it reads as clipped, not as a price:
+/// TradingView keeps only the labels whose whole text fits.
+fn has_label_room(chart: FlowRect, y: f32, height: f32, claims: impl Iterator<Item = f32>) -> bool {
+    let half = height / 2.0;
+    (chart.top + half..=chart.bottom - half).contains(&y) && !claimed(y, height, height, claims)
+}
+
+/// The last price of `bar` and the row its tag stands on, `None` off the chart.
+#[must_use]
+pub fn last_price_row(
+    chart: FlowRect,
+    scale: &PriceScale,
+    bar: &quantick_engine::Bar,
+) -> Option<(f64, f32)> {
+    let price = bar.close.to_f64()?;
+    let y = scale.y(price);
+    (chart.top..=chart.bottom)
+        .contains(&y)
+        .then_some((price, y))
+}
+
 /// The dashed last-price line across the chart and the chip it ends in,
 /// carrying the forming bar's `progress` under the price when that is on.
 /// Nothing when the close is off the pane.
@@ -156,13 +232,9 @@ pub fn last_price(
         axis_x,
         scale,
     } = *axis;
-    let Some(price) = bar.close.to_f64() else {
+    let Some((price, y)) = last_price_row(chart, scale, bar) else {
         return Vec::new();
     };
-    let y = scale.y(price);
-    if y < chart.top || y > chart.bottom {
-        return Vec::new();
-    }
     // Same predicate the candle uses, so the chip and the bar it reports can
     // never disagree about direction; the colours are the theme's choice.
     let up = crate::style::is_bullish(bar);
@@ -179,11 +251,14 @@ pub fn last_price(
         LAST_PRICE_DASH_PX,
         LAST_PRICE_GAP_PX,
     )];
+    let inside = scale.inside_tags().is_some();
     let tag = Tag {
         text: price_text(price, scale.decimals()),
-        second: progress.map(|reading| reading.tag_text()),
+        second: progress.map(|reading| (reading.tag_text(), scale.text_room())),
         fill: color,
         ink: surface.color(Token::ChipInk),
+        inside,
+        edge: None,
     };
     price_tag_into(&mut prims, axis_x, y, tag, measure);
     prims
@@ -221,7 +296,10 @@ pub fn crosshair(
         second: None,
         fill: axes.color(Token::TagBg),
         ink: axes.color(Token::CrosshairInk),
+        inside: false,
+        edge: None,
     };
+    let tag = tag.beside(scale, axes, axes.color(Token::TextPrimary));
     price_tag_into(&mut prims, axis_x, y, tag, measure);
     prims
 }
@@ -258,7 +336,10 @@ pub fn level_tags(
             second: None,
             fill,
             ink,
+            inside: false,
+            edge: None,
         };
+        let tag = tag.beside(axis.scale, surface, surface.legible_drawing(level.color));
         price_tag_into(&mut prims, axis.axis_x, level.y, tag, measure);
     }
     prims
@@ -268,16 +349,41 @@ pub fn level_tags(
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tag {
     pub text: String,
-    /// A second line under the price, one point smaller, on the same chip.
-    pub second: Option<String>,
+    /// A second line under the price, one point smaller, on the same chip,
+    /// and the width the gutter has for it.
+    pub second: Option<(String, f32)>,
     /// Transparent draws no chip, only the text.
     pub fill: PremultipliedRgba,
     pub ink: PremultipliedRgba,
+    /// Written inside the plot, ending at the axis, instead of in the gutter.
+    pub inside: bool,
+    /// A hairline round the chip.
+    pub edge: Option<PremultipliedRgba>,
+}
+
+impl Tag {
+    /// This tag as the gutter of `scale` takes it: as it is, or beside a closed
+    /// one inside the plot, outlined in `ink` on `theme`'s ground, since the
+    /// last price is the one filled tag there.
+    #[must_use]
+    pub fn beside(self, scale: &PriceScale, theme: &ResolvedTheme, ink: PremultipliedRgba) -> Self {
+        if scale.inside_tags().is_none() {
+            return self;
+        }
+        Self {
+            fill: theme.color(Token::Canvas),
+            ink,
+            inside: true,
+            edge: Some(ink),
+            ..self
+        }
+    }
 }
 
 /// Write one value onto the price axis at height `y`: a chip carrying the
 /// tag's text, the price centred on `y` and the chip growing down for a
-/// second line. A second line too wide for the gutter is set smaller.
+/// second line. A second line too wide for the gutter is set smaller. Beside a
+/// closed gutter the chip ends at the axis instead of starting there.
 ///
 /// The one owner of where a price sits on this axis: the last-price chip,
 /// the crosshair's tag, a drawing's and the pointer's all come through here.
@@ -295,9 +401,9 @@ fn price_tag_into(
     measure: &dyn TextMeasure,
 ) {
     let [width, height] = measure.measure(&tag.text, FontRole::ChartAxis, AXIS_LABEL_FONT_PX);
-    let under = tag.second.map(|line| {
+    let under = tag.second.map(|(line, room)| {
         let full = measure.measure(&line, FontRole::ChartAxis, price_tag::SECOND_LINE_PX);
-        match price_tag::second_line_font_px(full[0]) {
+        match price_tag::second_line_font_px(full[0], room) {
             size if size < price_tag::SECOND_LINE_PX => {
                 let fitted = measure.measure(&line, FontRole::ChartAxis, size);
                 (line, size, fitted)
@@ -305,10 +411,15 @@ fn price_tag_into(
             size => (line, size, full),
         }
     });
-    let at = [axis_x + AXIS_LABEL_GAP_PX, y - height / 2.0];
     let [under_w, under_h] = under.as_ref().map_or([0.0, 0.0], |(_, _, size)| *size);
     let size = [width.max(under_w), height + under_h];
     let pad = [price_tag::TAG_PAD_X_PX, TAG_PAD_Y_PX];
+    let left = if tag.inside {
+        axis_x - pad[0] - size[0]
+    } else {
+        axis_x + AXIS_LABEL_GAP_PX
+    };
+    let at = [left, y - height / 2.0];
     let min = [at[0] - pad[0], at[1] - pad[1]];
     let chip = [
         min[0],
@@ -317,7 +428,19 @@ fn price_tag_into(
         min[1] + (size[1] + pad[1] * 2.0),
     ];
     if tag.fill.a() > 0 {
-        prims.push(ScenePrim::Rect(chip, TAG_ROUNDING, Ink::Rgba(tag.fill)));
+        let fill = Ink::Rgba(tag.fill);
+        prims.push(match tag.edge {
+            Some(edge) => {
+                let ink = Ink::Rgba(edge);
+                ScenePrim::Plate(
+                    chip,
+                    [TAG_ROUNDING; 4],
+                    fill,
+                    Some(Stroke { width: 1.0, ink }),
+                )
+            }
+            None => ScenePrim::Rect(chip, TAG_ROUNDING, fill),
+        });
     }
     let ink = Ink::Rgba(tag.ink);
     let under_at = [at[0], at[1] + height];
@@ -358,11 +481,15 @@ fn label_size(theme: &ResolvedTheme, reference: f32, fixed: Option<f32>) -> f32 
 
 /// Light themes write axis labels in their own ink; Dark keeps `text_muted`.
 fn axis_ink(theme: &ResolvedTheme) -> Ink {
-    Ink::from(if theme.dark {
+    Ink::from(axis_token(theme))
+}
+
+fn axis_token(theme: &ResolvedTheme) -> Token {
+    if theme.dark {
         Token::TextMuted
     } else {
         Token::AxisInk
-    })
+    }
 }
 
 /// Light themes rule their axes in their own colours; Dark rules them in the

@@ -4,8 +4,7 @@
 //! and journals under `ANNOTATE_MODULE_ID`. The window only lends the
 //! addressed pane ([`AddressedPanePort::addressed_pane`]).
 //!
-//! The whole family is this file: wire shapes, specs, readbacks, the UI rows
-//! the manifest row's `ui: BEHAVIOURS` joins into the matrix, and handlers.
+//! The whole family is this file: wire shapes, specs, readbacks and handlers.
 
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
@@ -23,7 +22,6 @@ use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, jou
 use quantick_drawings::{
     DrawingAuthor, DrawingId, DrawingTool, Drawings, EditRefusal, ObjectEdit, PaneEdit,
 };
-use quantick_operability::{Mapping, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -219,47 +217,6 @@ pub const READBACKS: &[Readback] = &[
         Expect::Moves,
         r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "op": {"action": "unlock_all"}}"#,
     ),
-];
-
-/// The doors into both calls, joined into the UI behaviour matrix by this
-/// family's manifest row.
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "drawing.rename",
-        title: "Rename a drawing",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "drawing.hide",
-        title: "Hide or show one drawing without deleting it",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "drawing.lock",
-        title: "Lock or unlock one drawing so a drag cannot move it",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "drawing.bring_to_front",
-        title: "Bring one drawing in front of the others",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "drawing.show_all",
-        title: "Show every drawing on a chart again after hiding them all",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[PANE_DRAWINGS_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "drawing.unlock_all",
-        title: "Unlock every drawing a chart owns",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[PANE_DRAWINGS_CAPABILITY_ID]),
-    },
 ];
 
 /// Dock both calls.

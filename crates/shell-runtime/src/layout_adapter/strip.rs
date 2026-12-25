@@ -97,7 +97,7 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
         self.begin_layout_rename_at(tab, pane, id);
     }
 
-    /// Open one pane footer's rename box on `id`.
+    /// Open one pane's rename box on `id`.
     fn begin_layout_rename_at(&mut self, tab: u64, pane: PaneSide, id: LayoutId) {
         if self.pane_is_real(tab, pane)
             && let Some(layout) = self.layout_book().get(id)

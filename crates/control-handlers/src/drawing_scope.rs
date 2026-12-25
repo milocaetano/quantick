@@ -6,15 +6,6 @@ use quantick_control::error::ControlError;
 pub use quantick_control_wire::drawing_scope::*;
 use quantick_drawings::{DrawingId, DrawingScope, DrawingTool, Drawings};
 
-use quantick_operability::{Mapping, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "drawing.scope.toggle",
-    title: "Show one drawing on every timeframe of its layout, or keep it to its chart; \
-                and on every layout of its market",
-    keys: &[],
-    mapping: Mapping::Capabilities(&["annotate.drawing_scope.set"]),
-}];
-
 #[cfg(test)]
 #[path = "drawing_scope_tests.rs"]
 mod drawing_scope_tests;

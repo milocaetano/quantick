@@ -1,247 +1,312 @@
-//! Draw objects: lines, boxes and labels an indicator retains across bars.
+//! Script drawings: the lines, boxes, texts and circles a script keeps by
+//! key across bars (`draw.*`), and the count of what it was refused.
 //!
-//! Coordinates are **bar index + price** only (`xloc.bar_time` is outside
-//! the dialect); bar indices map 1:1 onto chart slots.
-//!
-//! Each indicator owns one [`ObjectStore`], capped at [`MAX_OBJECTS_PER_KIND`]
-//! per kind, so cloning it for a preview snapshot stays cheap. A preview's
-//! objects reach the renderer as an [`ObjectSnapshot`].
+//! A drawing sits at prices and at bars or instants, never at pixels. The
+//! store keeps them in the order each key was first created; drawing a key
+//! again updates it in place. Past [`MAX_DRAWINGS_PER_KIND`] of one kind a
+//! new key is refused and counted, or, when the script asked for
+//! [`AtLimit::ReplaceOldest`], the oldest of that kind goes and is counted.
+//! Nothing is dropped without a count. A preview's drawings reach the
+//! renderer as an [`ObjectSnapshot`].
+
+use std::collections::BTreeMap;
 
 use crate::output::Rgba8;
 
-/// Hard cap per object kind per indicator (Pine's rule); creating the 501st
-/// line garbage-collects the oldest.
-pub const MAX_OBJECTS_PER_KIND: usize = 500;
+/// The most drawings of one kind a script keeps.
+pub const MAX_DRAWINGS_PER_KIND: usize = 500;
+/// The most `draw.*` calls one bar makes; past it a call returns `false`.
+pub const MAX_DRAW_CALLS_PER_BAR: usize = 64;
+/// The longest text a drawing holds, in characters.
+pub const MAX_TEXT_CHARS: usize = 200;
+/// The longest key a script names a drawing by, in characters.
+pub const MAX_KEY_CHARS: usize = 64;
 
-/// The bar index of an object whose x coordinate is missing (`na`). Negative
-/// so renderers drop it instead of drawing at bar zero; the y side is NaN.
-pub const OFF_CHART_BAR: i64 = -1;
-
-/// A straight segment between two (bar index, price) anchors.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LineObj {
-    pub x1: i64,
-    pub y1: f64,
-    pub x2: i64,
-    pub y2: f64,
-    pub color: Rgba8,
-    /// Stroke width in points.
-    pub width: f32,
-}
-
-/// An axis-aligned rectangle between two (bar index, price) corners.
-#[derive(Debug, Clone, PartialEq)]
-pub struct BoxObj {
-    /// Bar index.
-    pub left: i64,
-    /// Price.
-    pub top: f64,
-    /// Bar index.
-    pub right: i64,
-    /// Price.
-    pub bottom: f64,
-    pub border_color: Rgba8,
-    /// Fill color (transparent = no fill).
-    pub bg_color: Rgba8,
-    /// Border width in points.
-    pub border_width: f32,
-}
-
-/// Where a label sits relative to its anchor price.
+/// Where a drawing shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LabelStyle {
-    /// Pointer below the anchor, text above (`label.style_label_up` — used
-    /// at lows).
-    Up,
-    /// Pointer above the anchor, text below (`label.style_label_down` —
-    /// used at highs).
-    Down,
-    /// Plain text centred on the anchor (`label.style_none`).
-    None,
+pub enum Area {
+    /// The candle side.
+    Trail,
+    /// The right-hand lane, at the instant of each point.
+    Tape,
+    Both,
 }
 
-/// A text marker at one (bar index, price) anchor.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LabelObj {
-    /// Anchor bar index.
-    pub x: i64,
-    /// Anchor price.
-    pub y: f64,
-    pub text: String,
-    /// Background color.
-    pub color: Rgba8,
-    pub text_color: Rgba8,
-    pub style: LabelStyle,
+impl Area {
+    /// The name a script gives in `area`.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "trail" => Some(Self::Trail),
+            "tape" => Some(Self::Tape),
+            "both" => Some(Self::Both),
+            _ => None,
+        }
+    }
+
+    /// Whether the candle side shows it.
+    #[must_use]
+    pub fn on_trail(self) -> bool {
+        matches!(self, Self::Trail | Self::Both)
+    }
 }
 
-/// Handle to one object in its indicator's store. Ids are never reused
-/// within a store's lifetime, so a stale handle misses instead of mutating
-/// a stranger.
+/// One point of a drawing: a price at a bar, fixed when the script drew it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Anchor {
+    /// The bar's index, as the chart's slots count them.
+    pub bar: i64,
+    /// The instant the script named, or the bar's open when it named a bar.
+    pub time: i64,
+    pub price: f64,
+}
+
+/// How large a text draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ObjectId(pub u32);
+pub enum TextSize {
+    Small,
+    Normal,
+    Large,
+}
 
-/// The retained draw objects of one indicator. Every mutation bumps
-/// `revision`, which tells the worker to re-publish the set.
+/// Where a text sits against its point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextAnchor {
+    Above,
+    Below,
+    Center,
+}
+
+/// What a drawing draws. Sizes are in points.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shape {
+    Line {
+        from: Anchor,
+        to: Anchor,
+        color: Rgba8,
+        width: f32,
+        dashed: bool,
+    },
+    Box {
+        from: Anchor,
+        to: Anchor,
+        border: Rgba8,
+        fill: Rgba8,
+    },
+    Text {
+        at: Anchor,
+        text: String,
+        color: Rgba8,
+        size: TextSize,
+        anchor: TextAnchor,
+    },
+    Circle {
+        at: Anchor,
+        radius: f32,
+        color: Rgba8,
+        filled: bool,
+    },
+}
+
+/// One kept drawing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawing {
+    /// The script's own name for it.
+    pub key: String,
+    /// The `draw.*` call that made it: what its limit counts.
+    pub kind: &'static str,
+    pub area: Area,
+    pub shape: Shape,
+}
+
+/// What a new key does when its kind is full.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AtLimit {
+    /// The call is refused and counted.
+    #[default]
+    Refuse,
+    /// The oldest drawing of the kind goes, and is counted.
+    ReplaceOldest,
+}
+
+impl AtLimit {
+    /// The name a script gives in `drawings`.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "refuse" => Some(Self::Refuse),
+            "replace_oldest" => Some(Self::ReplaceOldest),
+            _ => None,
+        }
+    }
+}
+
+/// The counts `draw.status` reads and the chart's badge shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DrawStatus {
+    /// Drawings kept, of every kind.
+    pub kept: usize,
+    /// The most of one kind.
+    pub limit: usize,
+    /// Calls refused, and drawings replaced to make room, since the first bar.
+    pub refused: u64,
+}
+
+/// One script's drawings. Every change bumps `revision`, which tells the
+/// worker to publish the set again.
 #[derive(Debug, Clone, Default)]
 pub struct ObjectStore {
-    lines: Vec<(u32, LineObj)>,
-    boxes: Vec<(u32, BoxObj)>,
-    labels: Vec<(u32, LabelObj)>,
-    next_id: u32,
+    /// By creation order.
+    drawings: BTreeMap<u64, Drawing>,
+    /// Each key's creation order.
+    keys: BTreeMap<String, u64>,
+    kept: BTreeMap<&'static str, usize>,
+    next: u64,
+    refused: u64,
+    at_limit: AtLimit,
     revision: u64,
 }
 
 impl ObjectStore {
-    /// Build an immutable output projection from an authoritative external store.
-    /// Records retain their creation order and identifiers; no mutation is replayed.
-    ///
-    /// # Panics
-    /// Panics when a kind exceeds the native cap or an identifier is not allocated.
     #[must_use]
-    pub fn from_records(
-        lines: Vec<(u32, LineObj)>,
-        boxes: Vec<(u32, BoxObj)>,
-        labels: Vec<(u32, LabelObj)>,
-        next_id: u32,
-        revision: u64,
-    ) -> Self {
-        assert!(lines.len() <= MAX_OBJECTS_PER_KIND);
-        assert!(boxes.len() <= MAX_OBJECTS_PER_KIND);
-        assert!(labels.len() <= MAX_OBJECTS_PER_KIND);
-        assert!(
-            lines
-                .iter()
-                .map(|(id, _)| id)
-                .chain(boxes.iter().map(|(id, _)| id))
-                .chain(labels.iter().map(|(id, _)| id))
-                .all(|id| *id < next_id)
-        );
+    pub fn new(at_limit: AtLimit) -> Self {
         Self {
-            lines,
-            boxes,
-            labels,
-            next_id,
-            revision,
+            at_limit,
+            ..Self::default()
         }
     }
 
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Monotone change counter (any create/set/delete bumps it).
+    /// Monotone change counter.
     #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision
     }
 
-    fn allocate(&mut self) -> u32 {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.revision += 1;
-        id
-    }
-
-    /// Create a line; the 501st collects the oldest.
-    pub fn new_line(&mut self, line: LineObj) -> ObjectId {
-        let id = self.allocate();
-        self.lines.push((id, line));
-        if self.lines.len() > MAX_OBJECTS_PER_KIND {
-            self.lines.remove(0);
+    /// Keep `drawing` under its key: in place when the key exists, last
+    /// otherwise. `false` when its kind is full and the store refuses.
+    pub fn put(&mut self, drawing: Drawing) -> bool {
+        let order = self.keys.get(&drawing.key).copied();
+        let was = order.and_then(|order| self.drawings.get(&order));
+        if was == Some(&drawing) {
+            return true;
         }
-        ObjectId(id)
-    }
-
-    /// Create a label; the 501st collects the oldest.
-    pub fn new_label(&mut self, label: LabelObj) -> ObjectId {
-        let id = self.allocate();
-        self.labels.push((id, label));
-        if self.labels.len() > MAX_OBJECTS_PER_KIND {
-            self.labels.remove(0);
-        }
-        ObjectId(id)
-    }
-
-    /// Mutable access for a `set_*` call; searches newest first. The revision
-    /// moves only on a hit, so a handle the cap already collected does not
-    /// make the worker republish the whole set every bar.
-    pub fn line_mut(&mut self, id: ObjectId) -> Option<&mut LineObj> {
-        let hit = self.lines.iter().rev().any(|(i, _)| *i == id.0);
-        if !hit {
-            return None;
+        let same_kind = was.is_some_and(|was| was.kind == drawing.kind);
+        if !same_kind && self.count(drawing.kind) >= MAX_DRAWINGS_PER_KIND {
+            if self.at_limit == AtLimit::Refuse {
+                self.refuse(1);
+                return false;
+            }
+            self.remove_oldest(drawing.kind);
         }
         self.revision += 1;
-        self.lines
-            .iter_mut()
-            .rev()
-            .find(|(i, _)| *i == id.0)
-            .map(|(_, line)| line)
+        let order = order.unwrap_or_else(|| {
+            let order = self.next;
+            self.next += 1;
+            self.keys.insert(drawing.key.clone(), order);
+            order
+        });
+        *self.kept.entry(drawing.kind).or_default() += 1;
+        if let Some(old) = self.drawings.insert(order, drawing) {
+            self.uncount(old.kind);
+        }
+        true
     }
 
-    /// See [`line_mut`](Self::line_mut).
-    pub fn label_mut(&mut self, id: ObjectId) -> Option<&mut LabelObj> {
-        let hit = self.labels.iter().rev().any(|(i, _)| *i == id.0);
-        if !hit {
-            return None;
+    /// Remove the drawing named `key`; an unknown key changes nothing.
+    pub fn remove(&mut self, key: &str) {
+        let Some(order) = self.keys.remove(key) else {
+            return;
+        };
+        if let Some(old) = self.drawings.remove(&order) {
+            self.uncount(old.kind);
         }
         self.revision += 1;
-        self.labels
-            .iter_mut()
-            .rev()
-            .find(|(i, _)| *i == id.0)
-            .map(|(_, label)| label)
     }
 
-    /// Delete a line (a stale id is a no-op, never a panic).
-    pub fn delete_line(&mut self, id: ObjectId) {
-        let before = self.lines.len();
-        self.lines.retain(|(i, _)| *i != id.0);
-        if self.lines.len() != before {
+    /// Remove every drawing; the refusal count stays.
+    pub fn clear(&mut self) {
+        if self.drawings.is_empty() {
+            return;
+        }
+        self.drawings.clear();
+        self.keys.clear();
+        self.kept.clear();
+        self.revision += 1;
+    }
+
+    /// Back to no bar: no drawing and nothing refused.
+    pub fn reset(&mut self) {
+        *self = Self {
+            at_limit: self.at_limit,
+            revision: self.revision + 1,
+            ..Self::default()
+        };
+    }
+
+    /// Count `calls` refused calls.
+    pub fn refuse(&mut self, calls: u64) {
+        if calls > 0 {
+            self.refused = self.refused.saturating_add(calls);
             self.revision += 1;
         }
     }
 
-    /// Drop everything (indicator reset).
-    pub fn clear(&mut self) {
-        self.lines.clear();
-        self.boxes.clear();
-        self.labels.clear();
-        self.revision += 1;
-    }
-
-    /// The renderable view of the store, creation order per kind.
+    /// The counts `draw.status` reads.
     #[must_use]
-    pub fn snapshot(&self) -> ObjectSnapshot {
-        ObjectSnapshot {
-            lines: self.lines.iter().map(|(_, l)| l.clone()).collect(),
-            boxes: self.boxes.iter().map(|(_, b)| b.clone()).collect(),
-            labels: self.labels.iter().map(|(_, l)| l.clone()).collect(),
+    pub fn status(&self) -> DrawStatus {
+        DrawStatus {
+            kept: self.drawings.len(),
+            limit: MAX_DRAWINGS_PER_KIND,
+            refused: self.refused,
         }
     }
 
-    /// Object counts per kind: (lines, boxes, labels).
+    /// Every drawing, oldest key first.
+    pub fn drawings(&self) -> impl Iterator<Item = &Drawing> {
+        self.drawings.values()
+    }
+
+    /// What the renderer receives.
     #[must_use]
-    pub fn counts(&self) -> (usize, usize, usize) {
-        (self.lines.len(), self.boxes.len(), self.labels.len())
+    pub fn snapshot(&self) -> ObjectSnapshot {
+        ObjectSnapshot {
+            drawings: self.drawings.values().cloned().collect(),
+            status: self.status(),
+        }
+    }
+
+    fn count(&self, kind: &str) -> usize {
+        self.kept.get(kind).copied().unwrap_or(0)
+    }
+
+    fn uncount(&mut self, kind: &'static str) {
+        if let Some(count) = self.kept.get_mut(kind) {
+            *count -= 1;
+            if *count == 0 {
+                self.kept.remove(kind);
+            }
+        }
+    }
+
+    fn remove_oldest(&mut self, kind: &str) {
+        let oldest = (self.drawings.values())
+            .find(|drawing| drawing.kind == kind)
+            .map(|drawing| drawing.key.clone());
+        if let Some(key) = oldest {
+            self.remove(&key);
+            self.refuse(1);
+        }
     }
 }
 
-/// What the renderer receives: plain object lists, no ids, oldest first.
-/// A preview's set rides its [`PreviewFrame`](crate::PreviewFrame) and
-/// replaces the committed view while the bar forms.
+/// What the renderer receives: the drawings, oldest key first, and the
+/// counts its badge shows. A preview's set rides its
+/// [`PreviewFrame`](crate::PreviewFrame) and replaces the committed one while
+/// the bar forms.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ObjectSnapshot {
-    pub lines: Vec<LineObj>,
-    pub boxes: Vec<BoxObj>,
-    pub labels: Vec<LabelObj>,
-}
-
-impl ObjectSnapshot {
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.lines.is_empty() && self.boxes.is_empty() && self.labels.is_empty()
-    }
+    pub drawings: Vec<Drawing>,
+    pub status: DrawStatus,
 }
 
 #[cfg(test)]

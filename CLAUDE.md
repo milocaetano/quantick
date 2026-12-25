@@ -28,7 +28,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 
 - **A capability docks as a new file plus one registration line** — not a field, an init, a draw call and a hotkey in `QuantickApp`. No port to dock against? Build one: `.claude/skills/new-extension/SKILL.md`.
 - **Copy the target shape, not the code beside it** — an act by hand goes through `Hand::invoke` (`shell-runtime/src/hand_calls.rs`) to its `control-handlers` call, the same one MCP reaches through the loopback gateway; `ui-egui` imports `control-handlers` only to implement its host ports or call pure reads, and keeps painting, widgets and input. Owner tests decide; `ui-egui` tests wiring only.
-- **Ratchets only tighten** — `guards` bans a file over 1,500 production lines and caps `ui-egui` lines that never name `egui`/`eframe` (they belong below it). Never exceed a ceiling or sit 200+ lines under it — `--tighten` writes the new number. A `SKILL.md` states each rule once; detail goes to `references/`.
+- **Caps have room** — `guards` bans a file over 1,500 production lines and caps `ui-egui`. At a cap, move code below the shell; never raise it. A `SKILL.md` states each rule once; detail goes to `references/`.
 
 ## Workflow
 

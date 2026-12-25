@@ -212,6 +212,59 @@ fn a_collapsed_pane_writes_its_name_and_value_but_no_curve() {
     );
 }
 
+/// A pane beside a closed price axis writes no value past its edge: a ruler
+/// tick on the strip for each, and the same gridlines.
+#[test]
+fn a_pane_beside_a_closed_axis_ticks_instead_of_labelling() {
+    let view = IndicatorView::fixture(vec![vec![1.0, 2.0]], None);
+    let viewport = Viewport::default();
+    let x = PlotX {
+        viewport: &viewport,
+        right: 400.0,
+        total: 2,
+    };
+    let rect = FlowRect {
+        left: 0.0,
+        top: 0.0,
+        right: 300.0,
+        bottom: 100.0,
+    };
+    let window = PlotWindow {
+        start: 0,
+        end: 2,
+        partial_slot: None,
+    };
+    let drawn = |width: f32| {
+        let frame = PaneFrame {
+            rect,
+            lane: None,
+            collapsed: false,
+            gutter: FlowRect {
+                left: 300.0,
+                right: 300.0 + width,
+                ..rect
+            },
+            background: PremultipliedRgba::from_rgb(0, 0, 0),
+            grid: PremultipliedRgba::from_rgb(9, 9, 9),
+            chevron: ">",
+        };
+        let layers = pane_scene(&frame, &view, &x, Some((0.0, 3.0)), window, &FixedMeasure);
+        let prims: Vec<_> = layers.into_iter().flat_map(|layer| layer.prims).collect();
+        let ticks = (prims.iter())
+            .filter(|prim| matches!(prim, ScenePrim::Segment([[300.0, _], [303.0, _]], _)));
+        (
+            quantick_appearance::scene::texts(&prims).count(),
+            ticks.count(),
+        )
+    };
+    let ((open, none), (closed, ticks)) = (drawn(60.0), drawn(5.0));
+    assert_eq!(none, 0);
+    assert!(
+        ticks > 0 && open == closed + ticks,
+        "{open} {closed} {ticks}"
+    );
+}
+
 /// One print's bar, closed at `ms`: the engine's own fold.
 fn bar_closing_at(ms: i64) -> quantick_engine::Bar {
     quantick_engine::Bar::opened_by(&quantick_engine::Trade {

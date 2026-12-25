@@ -189,9 +189,11 @@ fn last_price_dashes_to_the_axis_and_carries_the_progress_line() {
 fn a_progress_line_too_wide_for_the_gutter_is_set_smaller() {
     let tag = Tag {
         text: "104.00".to_owned(),
-        second: Some("999.9K/999.9K".to_owned()),
+        second: Some(("999.9K/999.9K".to_owned(), 55.0)),
         fill: PremultipliedRgba::from_rgb(1, 2, 3),
         ink: PremultipliedRgba::from_rgb(250, 250, 250),
+        inside: false,
+        edge: None,
     };
     assert_golden(
         &price_tag(500.0, 120.0, tag, &FixedMeasure),
@@ -510,5 +512,127 @@ fn light_grid_aligns_at_each_dpi_without_moving_prices_or_excluded_grids() {
             displaced,
             "{dpi}: the fixture must land between device pixels"
         );
+    }
+}
+
+/// Beside a closed gutter the grid writes no number, only a ruler tick on the
+/// strip, and every tag ends at the strip: the last price filled, the crosshair's
+/// and a level's outlined on the ground.
+#[test]
+fn a_closed_gutter_rules_its_strip_and_takes_its_tags_inside_the_plot() {
+    let scale = scale().with_tag_room(-60.0);
+    let axis = axis(&scale);
+    let theme = dark();
+    let mut style = ChartStyle::default();
+    style.canvas.time_grid_enabled = false;
+    let look = GridLook {
+        style: &style,
+        flow: false,
+        time_grid_xs: &[],
+        pixels_per_point: 1.0,
+    };
+    // A claim hides a number, never a tick.
+    let claims = [scale.y(106.0)].into_iter();
+    let prims = grid(&axis, &look, &theme, claims, &FixedMeasure);
+    assert!(quantick_appearance::scene::texts(&prims).next().is_none());
+    let ticks = (prims.iter()).filter(|prim| {
+        matches!(
+            prim,
+            ScenePrim::Segment([[503.0, _], _] | [_, [503.0, _]], _)
+        )
+    });
+    assert_eq!(ticks.count(), 11, "one for every grid price: {prims:?}");
+
+    // The numbers come back on their own, where the open grid writes them,
+    // ending where a tag's text ends; an open gutter holds its own.
+    let claims = || [scale.y(106.0)].into_iter();
+    let ground = theme.color(Token::Canvas);
+    let numbers = strip_numbers(&axis, ground, &theme, claims(), &FixedMeasure);
+    let open = PriceScale::from_range(100.0, 110.0, 0.0, 300.0).with_decimals(2);
+    let open = PriceAxis {
+        scale: &open,
+        ..axis
+    };
+    assert_eq!(
+        grid_rows(&numbers, CHART).1,
+        grid_rows(&grid(&open, &look, &theme, claims(), &FixedMeasure), CHART).1
+    );
+    assert_golden(
+        &numbers[..2],
+        &[
+            "rect 461,263.5 500,276.5 r2 #131722ff",
+            "text \"101.00\" 497,270 Right ChartAxis@11 #96a0afff",
+        ],
+    );
+    assert!(strip_numbers(&open, ground, &theme, claims(), &FixedMeasure).is_empty());
+
+    let candles = CandlePreset::OrderFlow.style();
+    assert_golden(
+        &last_price(&axis, &bar(104, 105), None, &candles, &theme, &FixedMeasure),
+        &[
+            "dashed 0,150 500,150 w1 #397b6f8c 4/4",
+            "rect 461,143.5 500,156.5 r2 #68e0c9ff",
+            "text \"105.00\" 464,144.5 TopLeft ChartAxis@11 #0e121aff",
+        ],
+    );
+    let level = AxisLevel {
+        y: 150.0,
+        price: 105.0,
+        color: PremultipliedRgba::from_rgb(240, 180, 60),
+    };
+    assert_golden(
+        &level_tags(&axis, [level], &theme, &FixedMeasure),
+        &[
+            "plate 461,143.5 500,156.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1 #f0b43cff",
+            "text \"105.00\" 464,144.5 TopLeft ChartAxis@11 #f0b43cff",
+        ],
+    );
+    let cross = crosshair(&axis, [250.0, 75.0], &theme, &theme, &FixedMeasure);
+    assert_golden(
+        &cross[2..],
+        &[
+            "plate 461,68.5 500,81.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1 #d2dae2ff",
+            "text \"107.50\" 464,69.5 TopLeft ChartAxis@11 #d2dae2ff",
+        ],
+    );
+}
+
+/// A closed axis's numbers read over candles and heatmap alike: whatever the
+/// window's theme, each has an opaque plate of the plot's own ground under all of
+/// it, and an ink that stands off that ground, the dark order-flow plot included.
+#[test]
+fn a_closed_axis_number_reads_on_the_ground_it_stands_on() {
+    let scale = scale().with_tag_room(-60.0);
+    let axis = axis(&scale);
+    for theme in [dark(), light()] {
+        let grounds = [
+            theme.color(Token::ChartCanvas),
+            theme.bookmap().color(Token::Canvas),
+            color::TRANSPARENT,
+        ];
+        for ground in grounds {
+            let prims = strip_numbers(&axis, ground, &theme, [].into_iter(), &FixedMeasure);
+            assert!(prims.len() > 4, "{prims:?}");
+            for pair in prims.chunks(2) {
+                let [
+                    ScenePrim::Rect(plate, _, Ink::Rgba(under)),
+                    ScenePrim::Text(run),
+                ] = pair
+                else {
+                    panic!("a plate, then its number: {pair:?}");
+                };
+                let Ink::Rgba(ink) = run.ink else {
+                    panic!("an ink fitted to its ground: {run:?}");
+                };
+                let ratio = contrast::contrast_ratio(ink, *under);
+                assert!(under.a() == u8::MAX && ratio >= 4.5, "{ground:?}: {ratio}");
+                if ground.a() > 0 {
+                    assert_eq!(*under, ground);
+                }
+                let [width, height] = FixedMeasure.measure(&run.text, run.font, run.size);
+                assert!(plate[0] < run.at[0] - width && run.at[0] < plate[2]);
+                assert!(plate[3] - plate[1] > height);
+            }
+        }
     }
 }

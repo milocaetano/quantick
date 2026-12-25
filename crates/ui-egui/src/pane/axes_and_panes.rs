@@ -10,6 +10,7 @@ use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::PlotAreas;
+use crate::scene_painter::flow_rect;
 use quantick_chart::indicator_views::MIN_PANE_HEIGHT_PX;
 use quantick_chart_interaction::pane_menu::Entry;
 use quantick_ui_model::pane_menu::{price_axis_entries, time_axis_entries};
@@ -273,8 +274,7 @@ pub(super) fn handle_axis_gestures(
         false,
     );
     // The time axis's own menu, the price gutter's twin: what an axis
-    // writes is switched from that axis. This one had no menu at all until
-    // the compass gave it something to say.
+    // writes is switched from that axis.
     crate::menus::context_menu(&time, |ui| {
         let entries = time_axis_entries(&pane.layer_read(), chrome.capabilities, chrome.style);
         axis_menu(pane, ui, &entries, chrome);
@@ -293,25 +293,30 @@ pub(super) fn handle_axis_gestures(
     // The tape's way back after its strip, as the candles' above: its double click's path.
     live_chip(pane, ui, super::lane_rail::tape_live_chip(pane), true);
 
-    // Right price gutter: the candles' own axis gesture. It spans their
-    // height only — the bands below belong to the panes.
+    // The candles' own axis gesture, their height only: the bands below are the panes'.
     let side = pane.axis_side();
     let gutter_view = pane.price_view_of(side);
     let tape = side == LaneSide::Tape;
+    let mut left = quantick_chart::price_tag::grab_left(flow_rect(areas.price_gutter));
+    let rail = super::lane_rail::painted_rail(pane);
+    if rail.is_some_and(|(_, handle)| ui.rect_contains_pointer(handle)) {
+        left = areas.price_gutter.left(); // A folded tape's handle keeps its press.
+    }
     let (price_gutter, intent) = axis_zoom_gesture(
         ui,
         pane.interaction_id("price_nav"),
-        areas.price_gutter,
+        areas.price_gutter.with_min_x(left),
         ScaleTarget::Price { tape },
         auto,
         gutter_view.is_inverted(),
         gutter_view.drag_flip_span(auto, pane.frame.flip_span),
     );
-    pane.core.navigate(intent);
-    // The axis's own menu: about the scale and what is written on it, not the canvas (the layer
-    // menu stays the canvas's right-click). The compass's price half is offered here because
-    // this is where a trader looks for something about *this* axis, and where the mark it
-    // switches appears.
+    // A double click opens a closed axis; on an open one it fits the prices.
+    if !(price_gutter.double_clicked() && pane.core.price_view_mut(side).set_axis_open(true)) {
+        pane.core.navigate(intent);
+    }
+    // The axis's own menu: about the scale and what is written on it, the compass's price half
+    // included, not the canvas (the layer menu stays the canvas's right-click).
     crate::menus::context_menu(&price_gutter, |ui| {
         let entries = price_axis_entries(
             &pane.layer_read(),

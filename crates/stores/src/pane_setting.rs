@@ -103,6 +103,21 @@ pub const FLIP_ON_DRAG: PaneSetting = PaneSetting {
     write: |pane, value| Some(pane.view.set_flip_on_drag(value.as_bool()?)),
 };
 
+/// Whether the pane's price axis is open, or closed to a ruler strip whose tags
+/// stand inside the plot. The id names the pane's one axis; a second axis takes
+/// a row and an id of its own.
+pub const PRICE_AXIS: PaneSetting = PaneSetting {
+    id: "price_axis",
+    menu: Some(MenuRow {
+        label: "Price axis",
+        hint: "Off: the axis closes to a thin ruler strip, the chart takes its width and the price tags move inside the chart. Drag the chart's right edge to scale it; double-click the edge to open the axis again.",
+        choices: &[],
+    }),
+    default: |_| Some(true.into()),
+    read: |pane| Some(pane.view.is_axis_open().into()),
+    write: |pane, value| Some(pane.view.set_axis_open(value.as_bool()?)),
+};
+
 /// The footprint style the pane draws, by [`FootprintStyle::id`]. A workspace
 /// pins only the style: every other knob keeps following the window.
 pub const FOOTPRINT_STYLE: PaneSetting = PaneSetting {
@@ -145,6 +160,7 @@ const TRADES_BROKER_SETTING: PaneSetting = trade_setting!(TRADES_BROKER, broker)
 /// Every pane setting, in menu order: the axis menu's, then the "Show
 /// trades" values.
 pub static PANE_SETTINGS: &[PaneSetting] = &[
+    PRICE_AXIS,
     FLIP_ON_DRAG,
     FOOTPRINT_STYLE,
     TRADES_SHOWN_SETTING,
@@ -158,6 +174,7 @@ pub static PANE_SETTINGS: &[PaneSetting] = &[
 /// together, so only `SetTradeScope` writes `trades_shown` and
 /// `trades_journaled`.
 pub static SETTABLE_SETTINGS: &[PaneSetting] = &[
+    PRICE_AXIS,
     FLIP_ON_DRAG,
     FOOTPRINT_STYLE,
     TRADES_LIVE_SETTING,

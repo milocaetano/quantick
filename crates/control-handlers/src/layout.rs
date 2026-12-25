@@ -27,11 +27,13 @@ use quantick_control::{
     envelope::ActorKind, error::ControlError, registry::RegistryError, wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec};
+use quantick_control_host::authority::{
+    DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec, TRANSIENT,
+};
 use quantick_control_wire::canvas::REARRANGE_STALE;
 use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::readback::{
-    EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot,
+    EVERY_OPTIONAL_TEST, Expect, Readback, UNKNOWN_OUTCOME_TEST, snapshot,
 };
 use quantick_control_wire::{chart, workspace};
 use quantick_operability::{Mapping, Source, UiBehaviour};
@@ -58,6 +60,7 @@ pub const FLOW_EXPAND_CAPABILITY_ID: &str = "layout.flow.expand";
 pub const FOCUS_CAPABILITY_ID: &str = "layout.focus.set";
 pub const INTERVAL_CAPABILITY_ID: &str = "layout.pane.set_interval";
 pub const TAB_RENAME_CAPABILITY_ID: &str = "layout.tab.rename";
+pub const OPEN_STRIP_CAPABILITY_ID: &str = "layout.strip.open";
 pub const RESIZE_PAIR_CAPABILITY_ID: &str = "layout.pane.resize_pair";
 
 /// Set the context column's share of the canvas.
@@ -117,6 +120,20 @@ pub struct RenameLayoutTabInput {
     pub target: LayoutTabTarget,
     /// The new name.
     pub new_name: String,
+}
+
+/// Open the layout strip over the focused chart.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OpenLayoutStripInput {}
+
+/// The strip that stands open, and the layouts it lists.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct OpenLayoutStripResult {
+    pub tab_id: WireU64,
+    /// The pane it lies over (`0` is the flow pane).
+    pub pane: WireU64,
+    pub layouts: Vec<LayoutTabSnapshot>,
 }
 
 /// What every layout-tab call answers with: the strip as it now stands.
@@ -264,6 +281,9 @@ pub trait LayoutOwner: TabDirectory {
     fn create_layout(&mut self, name: Option<&str>) -> Result<LayoutId, LayoutError>;
     /// The strip's rename.
     fn rename_layout(&mut self, layout: LayoutId, name: &str) -> Result<bool, LayoutError>;
+    /// Open the strip over the focused pane's chart; `false` when that chart has
+    /// none on screen or the hand is busy.
+    fn open_layout_strip(&mut self) -> bool;
     /// The window menu's reposition, which moves the slot bookkeeping and
     /// the drawing keys with the pane.
     fn move_context_pane(&mut self, tab_id: u64, from: usize, to: usize) -> bool;
@@ -317,6 +337,7 @@ pub fn register<H: Lend<Layouts> + ?Sized, A: JournalAccess>(
     dock_call::<SwitchLayoutTabInput, _, _>(registry)?;
     dock_call::<CreateLayoutTabInput, _, _>(registry)?;
     dock_call::<RenameLayoutTabInput, _, _>(registry)?;
+    dock_call::<OpenLayoutStripInput, _, _>(registry)?;
     // `layout.tab.delete` is deliberately not registered: it destroys an
     // indicator set, and no effect policy allows a destructive capability yet
     // (`contract.rs`, `allows_destructive: false`); the strip and menu delete.
@@ -486,6 +507,42 @@ impl<H: Lend<Layouts> + ?Sized> Call<H> for RenameLayoutTabInput {
             .rename_layout(id, &input.new_name)
             .map_err(layout_error)?;
         Ok(tab_result(app, changed, None))
+    }
+}
+
+impl<H: Lend<Layouts> + ?Sized> Call<H> for OpenLayoutStripInput {
+    type Input = Self;
+    type Answer = OpenLayoutStripResult;
+    const SPEC: CallSpec = CallSpec::traced(Spec {
+        posture: TRANSIENT,
+        ..layout(
+            OPEN_STRIP_CAPABILITY_ID,
+            "Open the layout strip",
+            "Opens the layout strip over the foot of the focused chart, as a click on the chart's layout label and Alt+0 do, and answers the layouts it lists. It closes on Escape, on a pick, or shortly after the pointer leaves it; nothing is saved. While Home covers the chart nothing shows: the call is refused, or the strip opens for when Home leaves, so leave Home first. Refused while the focused chart has no label (it floats or is folded), while a mouse button is down and just after an axis drag. Pick with layout.tab.switch.",
+            Some("Opening the strip changes no layout and no chart."),
+        )
+        .spec
+    });
+
+    fn run<A: JournalAccess>(
+        _: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<OpenLayoutStripResult, ControlError> {
+        let app = &mut *host.lend();
+        if !app.open_layout_strip() {
+            return Err(ControlError::invalid_request(
+                "the focused chart shows no layout label, a mouse button is down, or an axis was just dragged",
+            ));
+        }
+        let index = app.active_tab_index();
+        let pane = tab_at(app, index)?.focused_side().index();
+        let layouts = tab_result(app, true, None).layouts;
+        Ok(OpenLayoutStripResult {
+            tab_id: WireU64::new(app.tab_id_at(index)),
+            pane: WireU64::new(pane as u64),
+            layouts,
+        })
     }
 }
 
@@ -990,6 +1047,14 @@ pub const READBACKS: &[Readback] = &[
         "the pane the call named (the active tab's focused pane unless `tab_id`/`pane` say otherwise) carries the layout asked for",
         LAYOUT_TAB_PROOF,
     ).replays_stateful(),
+    snapshot(
+        OPEN_STRIP_CAPABILITY_ID,
+        Optional,
+        quantick_control_wire::scene::CONTROLS_SCOPE_ID,
+        "controls[].selected",
+        "the focused pane's layout_strip control is listed and selected",
+        LAYOUT_TAB_PROOF,
+    ).replays(1, Expect::Moves, "{}"),
 ];
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
@@ -1011,12 +1076,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Put the flow chart away, or bring it back",
         keys: &[],
         mapping: Mapping::Capabilities(&["layout.flow.collapse", "layout.flow.expand"]),
-    },
-    UiBehaviour {
-        id: "layout.pane.focus",
-        title: "Make another chart the focused one",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["layout.focus.set"]),
     },
     UiBehaviour {
         id: "layout.pane.move",
@@ -1060,6 +1119,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             "canvas.layout.pick",
             "canvas.layout.picker",
         ]),
+    },
+    UiBehaviour {
+        id: "layout.strip.open",
+        title: "Open the layout strip over a chart",
+        keys: &[(Source::Hotkey, "LAYOUT_STRIP_SHORTCUT")],
+        mapping: Mapping::Capabilities(&[OPEN_STRIP_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "layout.tab.create",

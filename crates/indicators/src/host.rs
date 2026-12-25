@@ -6,7 +6,8 @@
 //! failures: a runtime error disables only that indicator. Pure and
 //! thread-free; chart worker, backtester and bot drive this same type.
 //!
-//! It retains the projected history (100k bars ≈ 8.8 MB) so
+//! It retains the projected history (100k bars ≈ 10.4 MB, plus each bar's
+//! ladder as compact rows while footprints are on, for scripts that read them) so
 //! [`add`](IndicatorHost::add) and [`replace`](IndicatorHost::replace) can
 //! replay it into a newcomer; an input change is a replace, never a mutation.
 
@@ -156,14 +157,13 @@ impl IndicatorHost {
             }
             return;
         };
-        let bar = bar.project();
-        self.partial = Some(bar);
+        let bar = self.partial.insert(bar.project());
         let bar_index = self.bars.len();
         let staged_cvd = self.cvd.last().copied().unwrap_or(0.0) + bar.delta();
         self.cvd.push(staged_cvd);
         let cvd = &self.cvd;
         for instance in &mut self.instances {
-            Self::preview_instance(instance, &bar, bar_index, cvd);
+            Self::preview_instance(instance, bar, bar_index, cvd);
         }
         self.cvd.pop();
     }
@@ -185,7 +185,7 @@ impl IndicatorHost {
             return;
         }
         // Every rung overwrites the retained forming bar; keep the real one.
-        let retained = self.partial;
+        let retained = self.partial.take();
         for prefix in prefixes {
             self.set_partial(Some(prefix));
             visit(
@@ -202,7 +202,7 @@ impl IndicatorHost {
 
     /// Re-run the retained forming bar's previews (or clear them when none).
     fn restore_retained_previews(&mut self) {
-        let Some(bar) = self.partial else {
+        let Some(bar) = &self.partial else {
             for instance in &mut self.instances {
                 instance.preview = None;
             }
@@ -213,20 +213,20 @@ impl IndicatorHost {
         self.cvd.push(staged_cvd);
         let cvd = &self.cvd;
         for instance in &mut self.instances {
-            Self::preview_instance(instance, &bar, bar_index, cvd);
+            Self::preview_instance(instance, bar, bar_index, cvd);
         }
         self.cvd.pop();
     }
 
     /// Preview the retained forming bar into one fresh instance.
     fn preview_retained(&mut self, instance: &mut Instance) {
-        let Some(bar) = self.partial else {
+        let Some(bar) = &self.partial else {
             return;
         };
         let bar_index = self.bars.len();
         let staged_cvd = self.cvd.last().copied().unwrap_or(0.0) + bar.delta();
         self.cvd.push(staged_cvd);
-        Self::preview_instance(instance, &bar, bar_index, &self.cvd);
+        Self::preview_instance(instance, bar, bar_index, &self.cvd);
         self.cvd.pop();
     }
 
@@ -279,7 +279,7 @@ impl IndicatorHost {
         let bar_index = self.bars.len();
         // The forming bar is now closed; nothing may preview against it.
         self.partial = None;
-        self.bars.push(*bar);
+        self.bars.push(bar.clone());
         let prev = self.cvd.last().copied().unwrap_or(0.0);
         self.cvd.push(prev + bar.delta());
         let cvd = &self.cvd;
@@ -387,7 +387,7 @@ impl IndicatorHost {
         &self.cvd
     }
 
-    /// Change counter of one instance's draw objects (`None`: draws none).
+    /// Change counter of one instance's script drawings (`None`: draws none).
     /// Cheap; the worker polls it to decide when to re-publish.
     #[must_use]
     pub fn objects_revision(&self, id: InstanceId) -> Option<u64> {

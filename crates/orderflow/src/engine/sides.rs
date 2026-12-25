@@ -89,6 +89,7 @@ impl BookEngine {
     pub(super) fn drop_frames(&mut self) {
         self.last_frame = None;
         self.trail = None;
+        (self.settled_cache.half, self.settled_cache.outgoing) = (None, None);
     }
 
     /// Whether the trail, standing apart, has book to read.

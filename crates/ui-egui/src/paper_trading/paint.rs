@@ -44,6 +44,7 @@ impl PaperTrading {
     /// press. `pointer` is `Some` only on the pane that owns paper input,
     /// so hover affordances paint nowhere else; `aimed_here` says that pane
     /// ran this frame's input even when an overlay hides the pointer.
+    /// Returns the rows its price chips took.
     #[expect(
         clippy::too_many_arguments,
         reason = "the pane hands over its frame geometry; bundling it here would rename, not simplify"
@@ -58,13 +59,14 @@ impl PaperTrading {
         reserved_chip_y: Option<f32>,
         pointer: Option<egui::Pos2>,
         aimed_here: bool,
-    ) {
+    ) -> Vec<f32> {
         let palette = theme::get(painter.ctx());
         let measure = scene_painter::FontMeasure(painter.ctx(), &palette);
         let frame = PaperFrame {
             chart: scene_painter::flow_rect(chart_rect),
             tag_right,
             axis_x,
+            inside: scale.inside_tags().is_some(),
             reserved_chip_y,
             pointer: pointer.map(Into::into),
         };
@@ -204,8 +206,10 @@ impl PaperTrading {
         // On top of every order line: the live aim, on the axis it was priced on.
         ctx.scale = aim_scale;
         self.draw_cmd_preview(&mut ctx, aimed_here);
+        let rows = ctx.scene.chip_rows().to_vec();
         let prims = ctx.scene.finish();
         scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
+        rows
     }
 
     /// The protection the aim is carrying, drawn beside it.

@@ -26,7 +26,7 @@ use quantick_drawings::{
 };
 use quantick_engine::display::display_decimal;
 use quantick_paper::PaperAccount;
-use quantick_paper::trading_lock::{LockMarks, MarkDisplay};
+use quantick_paper::trading_lock::{LockMarks, MarkDisplay, SideMarks};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -127,6 +127,15 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         scene
     }
 
+    /// The heights the marks take on the price axis of `scale`: a round number
+    /// there gives way, as it does under a price tag.
+    pub fn lock_mark_rows(&self, scale: PriceScale) -> impl Iterator<Item = f32> + use<A> {
+        let display = self.core().lock_mark();
+        let sides = self.lock_marks().into_iter().flat_map(|marks| marks.sides);
+        let prices = sides.flat_map(move |side| shown(side, display));
+        prices.map(move |(_, price, _)| stand(price, &scale).0)
+    }
+
     /// The price axis menu's day-lock section; empty while no mark stands.
     #[must_use]
     pub fn lock_mark_menu(&self) -> Vec<Entry> {
@@ -200,6 +209,31 @@ fn price_of(side: &quantick_paper::trading_lock::SideMarks, kind: Kind) -> Optio
     }
 }
 
+/// The marks of one side `display` shows, in painting order: which, its price
+/// and whether it is dashed.
+fn shown(side: SideMarks, display: MarkDisplay) -> impl Iterator<Item = (Kind, Decimal, bool)> {
+    let break_even = side.break_even.filter(|_| display.break_even);
+    let marks = [
+        (Kind::BreakEven, break_even, display.break_even_dashed),
+        (Kind::Lock, side.lock, display.lock_dashed),
+    ];
+    (marks.into_iter()).filter_map(|(kind, price, dashed)| Some((kind, price?, dashed)))
+}
+
+/// The height a mark at `price` stands at, and whether it is pinned to the pane
+/// edge it lies beyond: `true` to the top one.
+fn stand(price: Decimal, scale: &PriceScale) -> (f32, Option<bool>) {
+    let (top, bottom) = scale.rows();
+    let y = scale.y(price.to_f64().unwrap_or_default());
+    if y < top {
+        (top + PIN_INSET_PX, Some(true))
+    } else if y > bottom {
+        (bottom - PIN_INSET_PX, Some(false))
+    } else {
+        (y, None)
+    }
+}
+
 fn paint(
     scene: &mut MarkScene,
     marks: &LockMarks,
@@ -210,18 +244,7 @@ fn paint(
 ) {
     let theme = usize::from(frame.dark);
     for side in &marks.sides {
-        let kinds = [
-            (
-                Kind::BreakEven,
-                display.break_even,
-                display.break_even_dashed,
-            ),
-            (Kind::Lock, true, display.lock_dashed),
-        ];
-        for (kind, shown, dashed) in kinds {
-            let Some(price) = price_of(side, kind).filter(|_| shown) else {
-                continue;
-            };
+        for (kind, price, dashed) in shown(*side, display) {
             let mark = Mark {
                 kind,
                 price,
@@ -296,20 +319,13 @@ impl Mark {
         forced: bool,
     ) {
         let chart = frame.chart;
-        let wanted = frame.scale.y(self.price.to_f64().unwrap_or_default());
-        let (top, bottom) = (chart.min.y + PIN_INSET_PX, chart.max.y - PIN_INSET_PX);
-        // Off screen, the mark pins to the edge it lies beyond.
-        let pinned = if wanted < chart.min.y {
-            Some((top, true))
-        } else if wanted > chart.max.y {
-            Some((bottom, false))
-        } else {
-            None
-        };
-        let y = pinned.map_or(wanted, |(y, _)| y);
-        let tick_right = frame.gutter.max.x - TICK_INSET_PX;
+        let (y, pinned) = stand(self.price, frame.scale);
+        // Beside a closed axis the marks stand inside the plot, where its tags do.
+        let gutter = frame.gutter;
+        let (axis_left, axis_right) = (frame.scale).tag_column(gutter.min.x, gutter.max.x);
+        let tick_right = axis_right - TICK_INSET_PX;
         let tick_left = tick_right - TICK_LEN_PX;
-        if let Some((_, up)) = pinned {
+        if let Some(up) = pinned {
             self.tick(scene, tick_left, tick_right, y);
             let tip = if up { y - ARROW_H_PX } else { y + ARROW_H_PX };
             let x = tick_left - 2.0 - ARROW_W_PX / 2.0;
@@ -326,8 +342,8 @@ impl Mark {
         }
         let hovered = forced
             || frame.pointer.is_some_and(|pointer| {
-                pointer.x >= frame.gutter.min.x
-                    && pointer.x <= frame.gutter.max.x
+                pointer.x >= axis_left
+                    && pointer.x <= axis_right
                     && (pointer.y - y).abs() <= HOVER_BAND_PX
             });
         if self.dashed {
@@ -354,14 +370,33 @@ impl Mark {
             if hovered {
                 let font = FontSpec::proportional(LABEL_PX);
                 let size = fonts.size(&self.tag, font);
-                let left = chart.max.x - TAG_MARGIN_PX - size.x - 2.0 * PLATE_PAD_X_PX;
+                let right = chart.max.x.min(axis_left);
+                let left = right - TAG_MARGIN_PX - size.x - 2.0 * PLATE_PAD_X_PX;
                 self.plate(scene, left, y, &self.tag, font, fonts);
             }
         }
         if self.dashed || hovered {
             let price = display_decimal(self.price);
-            let left = frame.gutter.min.x + PLATE_PAD_X_PX;
-            self.plate(scene, left, y, &price, FontSpec::monospace(LABEL_PX), fonts);
+            let font = FontSpec::monospace(LABEL_PX);
+            if frame.scale.inside_tags().is_some() {
+                let left = axis_right - fonts.size(&price, font).x - 2.0 * PLATE_PAD_X_PX;
+                self.outlined().plate(scene, left, y, &price, font, fonts);
+            } else {
+                let left = axis_left + PLATE_PAD_X_PX;
+                self.plate(scene, left, y, &price, font, fonts);
+            }
+        }
+    }
+
+    /// This mark with its plate outlined on the axis's ground: beside a closed
+    /// axis the last price is the one filled price tag.
+    fn outlined(&self) -> Self {
+        Self {
+            tag: String::new(),
+            ink: self.ring_fill,
+            plate_ink: self.ink,
+            halo: Some(self.ink),
+            ..*self
         }
     }
 

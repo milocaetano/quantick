@@ -126,6 +126,7 @@ where
         price_auto_fit: core.price_view.is_auto(),
         price_axis_inverted: core.price_view.is_inverted(),
         price_axis_flip_on_drag: Some(core.price_view.flips_on_drag()),
+        price_axis_open: Some(core.price_view.is_axis_open()),
         trades: Some(crate::pane_menu::trade_display_snapshot(
             core.price_view.trades(),
         )),
