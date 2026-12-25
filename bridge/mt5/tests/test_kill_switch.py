@@ -932,6 +932,110 @@ def test_closes_that_are_not_listed_wait_longer_each_time_until_one_is_refused()
         check(f"the wait counts from when the {name} changed", [at for at, _ in sent] == [0, 3, *after], sent)
 
 
+class Dropping(FakeBroker):
+    """Takes every close and drops the first `drops`, each `after` seconds,
+    `filled` of it done; the history shows it `lag` seconds later. The next
+    ones fill at once. `edit` changes what the history says."""
+
+    def __init__(self, drops=1, filled=0.0, state=2, after=0, lag=0, edit=None):
+        super().__init__()
+        self.drops, self.filled, self.state = drops, filled, state
+        self.after, self.lag, self.edit = after, lag, edit
+        self.second, self.later, self.positions = 0, [], [held(77)]
+
+    def tell(self, second):
+        self.second = second
+        for at, act in [x for x in self.later if x[0] <= second]:
+            self.later.remove((at, act))
+            act()
+
+    def order_send(self, request):
+        self.sent.append(dict(request))
+        ticket, volume = 500 + len(self.sent), request["volume"]
+        dropped = len(self.sent) <= self.drops
+        filled = min(self.filled, volume) if dropped else volume
+
+        def ends():
+            rest = self.positions[0].volume - filled
+            self.positions = [held(77, volume=rest)] if rest else []
+
+        def shows():
+            line = ns(ticket=ticket, state=self.state if dropped else 4, volume_initial=volume, volume_current=volume - filled)
+            self.history_orders[ticket] = self.edit(line) if self.edit else line
+
+        self.later += [(self.second + self.after, ends), (self.second + self.after + self.lag, shows)]
+        self.tell(self.second)
+        return ns(retcode=10009, comment="", order=ticket, deal=0, volume=volume, price=0.0)
+
+
+def at_seconds(broker, seconds=40):
+    return [(at, t["volume"]) for at, t in swept_for(seconds, broker, broker.tell)]
+
+
+def test_a_close_the_history_shows_dropped_is_sent_again_at_the_next_look():
+    for name, state in (("cancelled", 2), ("rejected", 5), ("expired", 6)):
+        for drops in (1, 2, 4):
+            sent = at_seconds(Dropping(drops, state=state))
+            check(f"{name} {drops} times", sent == [(at, 2.0) for at in range(drops + 1)], sent)
+    sent = at_seconds(Dropping(filled=0.5, after=1))
+    check("only what it did not fill is sent again", sent == [(0, 2.0), (1, 1.5)], sent)
+    broker = Dropping(3, edit=lambda line: None if line.ticket == 503 else line)
+    check("the waits do not grow by it", at_seconds(broker) == [(0, 2.0), (1, 2.0), (2, 2.0), (5, 2.0)], broker.sent)
+
+
+def test_a_history_that_proves_no_end_leaves_the_wait_as_it_is():
+    def without(name):
+        return lambda line: ns(**{k: v for k, v in vars(line).items() if k != name})
+
+    def saying(**said):
+        return lambda line: ns(**{**vars(line), **said})
+
+    for name, edit in {
+        "nothing": lambda line: None,
+        "started": saying(state=0),
+        "placed": saying(state=1),
+        "partly filled": saying(state=3),
+        "filled": saying(state=4),
+        "being cancelled": saying(state=9),
+        "another order": saying(ticket=1),
+        "no state": without("state"),
+        "no volume": without("volume_current"),
+        "a volume of nothing": saying(volume_initial=0.0, volume_current=0.0),
+        "more left than asked": saying(volume_current=3.0),
+        "a fill the position does not show": saying(volume_current=1.0),
+        "no number": saying(volume_current=float("nan")),
+    }.items():
+        sent = at_seconds(Dropping(edit=edit))
+        check(name, sent == [(0, 2.0), (3, 2.0)], sent)
+    broker = Dropping()
+    broker.history_orders_get = lambda ticket=None: None
+    check("a failed read", at_seconds(broker) == [(0, 2.0), (3, 2.0)], broker.sent)
+
+
+def test_a_dropped_close_says_nothing_of_an_earlier_one():
+    # The first is not known to be over: it may fill beside the third.
+    broker = Dropping(2, edit=lambda line: None if line.ticket == 501 else line)
+    check("the second's wait stays long", at_seconds(broker) == [(0, 2.0), (3, 2.0), (9, 2.0)], broker.sent)
+    # Listed and gone, a close is over too; one before it may not be.
+    for name, unproven, sends in (("over", None, [0, 3, 4]), ("in doubt", 501, [0, 3, 6, 9])):
+        broker = Dropping(len(sends) - 1, edit=lambda line: None if line.ticket == unproven else line)
+        seen = 501 if unproven is None else 502
+
+        def lists(second):
+            broker.tell(second)
+            at = second - (0 if seen == 501 else 3)
+            broker.orders = [order(seen, kind=1)] if at == 1 else []
+
+        sent = [at for at, _ in swept_for(20, broker, lists)]
+        check(f"the one before is {name}", sent == sends, sent)
+    # Quantick's two parts: the first still on its way when the second drops.
+    broker = Dropping(0)
+    s = latched_session(broker, None)
+    s.kill.asked(((1,), (0, 2.0)), 10009, 501)
+    s.kill.asked(((1,), (0, 2.0)), 10009, 502)
+    check("no proof from the second", s.kill.closing[(1,)].whole is None, s.kill.closing)
+
+
 def test_a_position_that_changed_while_earlier_sends_blocked_is_read_again():
     for name, now, closes in (
         ("gone", [], [77]),

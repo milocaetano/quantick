@@ -34,6 +34,9 @@ UNSEEN_REST_S = 12.0
 TAKEN = (10008, 10009, 10010)
 #: Its codes for a request whose fate is not known yet.
 UNCLEAR = (10011, 10012, 10023, 10028, 10031)
+#: The states of an order in the history that will fill no more: cancelled,
+#: rejected, expired.
+ENDED = (2, 5, 6)
 #: What the sweep's own closes say, and with the magic nothing else does: a
 #: request of quantick says its id, and an order placed by hand has no magic.
 COMMENT = "quantick kill switch"
@@ -50,11 +53,16 @@ class Close:
     shape: tuple[int, float]
     #: From when its wait is counted.
     since: float
+    #: The volume of the position when it was sent; `None` while an earlier
+    #: close may still fill, which this one's end says nothing of.
+    whole: float | None
     #: How many were sent in a row for the same position without a trace.
     tries: int = 1
     #: It was listed, and for how many passes it is gone from the list.
     seen: bool = False
     gone: int = 0
+    #: The history says that it fills no more.
+    ended: bool = False
     #: The sweep sends no other beside it.
     held: bool = True
     #: Quantick asked for it; else it is the sweep's.
@@ -207,8 +215,9 @@ class KillSwitch:
         its own."""
         if named and (order or retcode is None or retcode in TAKEN + UNCLEAR):
             key, shape = named
-            tries = self.closing[key].tries if key in self.closing else 1
-            self.closing[key] = Close(order, shape, time.monotonic(), tries, asked=True)
+            before = self.closing.get(key)
+            tries = before.tries if before else 1
+            self.closing[key] = Close(order, shape, time.monotonic(), whole_of(before, shape), tries, asked=True)
 
     def sweep(self, terminal) -> None:
         """While latched, once a second: cancel own working orders (a close
@@ -242,7 +251,7 @@ class KillSwitch:
         book = book_of(terminal)
         if book is None or book[:2] != (here["login"], here["server"]):
             return
-        self.follow_closes(all_orders, all_positions, book)
+        self.follow_closes(terminal, all_orders, all_positions, book)
         own = [p for p in all_positions if int(p.magic) == self.magic]
         open_now = {close_key(book, p) for p in own}
         # With nothing left to close, a close still listed would open.
@@ -290,8 +299,8 @@ class KillSwitch:
             key, shape = close_key(book, position), shape_of(now[0])
             before = self.closing.pop(key, None)
             if order or retcode is None or retcode in TAKEN + UNCLEAR:
-                again = before is not None and not before.seen and before.shape == shape
-                self.closing[key] = Close(order, shape, time.monotonic(), before.tries + 1 if again else 1)
+                again = before is not None and not before.seen and not before.ended and before.shape == shape
+                self.closing[key] = Close(order, shape, time.monotonic(), whole_of(before, shape), before.tries + 1 if again else 1)
 
     def is_closing(self, book: tuple, position, orders: list) -> bool:
         """Whether a close of `position` may still fill: one held, or one listed
@@ -302,7 +311,7 @@ class KillSwitch:
         known = close.order if close is not None else 0
         return any(int(o.ticket) == known or self.closes(o, position) for o in orders)
 
-    def follow_closes(self, orders, positions, book: tuple) -> None:
+    def follow_closes(self, terminal, orders, positions, book: tuple) -> None:
         """What the lists say of each close sent. It holds the next one until it
         is known to be over or its wait ran out."""
         now, listed = time.monotonic(), {int(o.ticket) for o in orders}
@@ -333,7 +342,8 @@ class KillSwitch:
                 close.gone += 1
                 close.held = close.gone < 2
             else:
-                close.held = now - close.since < min(CLOSE_RESTING_S * 2 ** min(close.tries - 1, 9), UNSEEN_REST_S)
+                close.ended = close.ended or position is not None and has_ended(terminal, close, position)
+                close.held = not close.ended and now - close.since < min(CLOSE_RESTING_S * 2 ** min(close.tries - 1, 9), UNSEEN_REST_S)
             if position is None and not close.held:
                 del self.closing[key]
 
@@ -406,6 +416,27 @@ def close_key(book: tuple, position) -> tuple:
 
 def shape_of(position) -> tuple[int, float]:
     return int(position.type), float(position.volume)
+
+
+def whole_of(before: Close | None, shape: tuple[int, float]) -> float | None:
+    """`Close.whole` of a close sent after `before`."""
+    over = before is None or before.whole is not None and (before.ended or before.gone > 1)
+    return shape[1] if over else None
+
+
+def has_ended(terminal, close: Close, position) -> bool:
+    """Whether the history proves that `close` fills no more, and `position`
+    shows all it filled. MetaTrader does not say how soon an order gets there:
+    one that is missing or does not read proves nothing."""
+    if not close.order or close.whole is None:
+        return False
+    try:
+        order = terminal.history_orders_get(ticket=close.order)[0]
+        asked, left = float(order.volume_initial), float(order.volume_current)
+        ended = int(order.ticket) == close.order and int(order.state) in ENDED
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return False
+    return ended and 0 < asked and abs(close.whole - (asked - left) - float(position.volume)) < 1e-6
 
 
 def account_of(terminal) -> dict | None:
