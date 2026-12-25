@@ -13,7 +13,7 @@ use crate::account::facts_from_line;
 use crate::wire::{Request, State};
 
 /// How long the bridge's sweep may take before the trader is sent to the
-/// terminal: its longest wait between two closes (`UNCLEAR_REST_S` in
+/// terminal: its longest wait between two closes (`UNSEEN_REST_S` in
 /// `bridge/mt5/quantick_bridge_kill.py`).
 const SWEEP_LATE_MS: i64 = 12_000;
 
