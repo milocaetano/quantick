@@ -16,7 +16,7 @@ pub mod book_worker;
 mod cache_epoch;
 pub use capture::{CaptureConfig, CaptureSettings};
 pub use quantick_orderflow_core::{
-    capture, flow_read, grouping, heat_profile, history, interaction, lane_window, scale,
+    bar_book, capture, flow_read, grouping, heat_profile, history, interaction, lane_window, scale,
     tape_clock, timeline,
 };
 pub mod config;

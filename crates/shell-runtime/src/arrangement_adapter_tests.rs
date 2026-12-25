@@ -54,7 +54,7 @@ pub(crate) struct Chrome {
     /// The flow band was off screen when last painted.
     pub(crate) flow_band_hidden: bool,
     candle_width: Option<f32>,
-    dialogs: layout_dialogs::State,
+    pub(crate) dialogs: layout_dialogs::State,
     pub(crate) rail_state: quantick_ui_model::tool_rail::State,
     dock_state: quantick_ui_model::dock::State,
     inspector_state: quantick_ui_model::drawing_chrome::inspector::State,

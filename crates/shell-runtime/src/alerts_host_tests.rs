@@ -205,7 +205,7 @@ fn an_armed_script_ring_reaches_the_history_the_journal_and_a_toast() {
         spec: ArmSpec::alarm(Side::Buy),
     };
     let strategies = &mut desk.tab.core.market.strategies;
-    (strategies.arm_script(request, |_| Vec::new())).expect("the alarm arms");
+    (strategies.arm_script(request, Vec::new)).expect("the alarm arms");
     desk.feed(FeedEvent::Live(trade(2)));
     let Desk {
         _dir,

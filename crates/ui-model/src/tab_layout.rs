@@ -116,13 +116,13 @@ impl<'a, S: TabShell + 'static> LayoutRead<'a, S> {
         indicator_layout::strip_layout(&Tabs(self.tabs), self.store, (tab, side))
     }
     /// The strips of the active tab's drawn panes, from each one's side, id and
-    /// reserved footer.
+    /// where its strip opens.
     pub fn strips(
         &self,
-        footers: impl Iterator<Item = (PaneSide, u64, PixelRect)>,
+        drawn: impl Iterator<Item = (PaneSide, u64, PixelRect)>,
     ) -> SmallVec<[PaneStrip; MAX_CANVAS_PANES]> {
         let tab = self.tabs.active_id();
-        footers
+        drawn
             .map(|(side, pane, rect)| PaneStrip {
                 at: (tab, side),
                 pane,

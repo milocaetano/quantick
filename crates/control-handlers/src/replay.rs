@@ -317,43 +317,6 @@ pub fn listing(library: &Library) -> LibraryListResult {
     }
 }
 
-use quantick_operability::{Mapping, Source, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "replay.transport.play_pause",
-        title: "Play, pause or restart a replay",
-        keys: &[(
-            Source::Authored,
-            "buttons and the Space key read directly, not entries in an action enum",
-        )],
-        mapping: Mapping::Capabilities(&["replay.transport.set"]),
-    },
-    UiBehaviour {
-        id: "replay.transport.speed",
-        title: "Change how fast a replay plays",
-        keys: &[(
-            Source::Authored,
-            "speed chips drawn from the clock's speed list",
-        )],
-        mapping: Mapping::Capabilities(&["replay.transport.set"]),
-    },
-    UiBehaviour {
-        id: "replay.transport.seek",
-        title: "Jump to a point of the replayed session",
-        keys: &[(Source::Authored, "a seek gesture handled directly")],
-        mapping: Mapping::Capabilities(&["replay.transport.set"]),
-    },
-    UiBehaviour {
-        id: "replay.library.list",
-        title: "See which sessions the replay folder holds",
-        keys: &[(
-            Source::Authored,
-            "browser rows, not entries in an action enum",
-        )],
-        mapping: Mapping::Capabilities(&["replay.library.list"]),
-    },
-];
-
 #[cfg(test)]
 #[path = "replay_tests.rs"]
 mod replay_tests;

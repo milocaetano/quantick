@@ -109,6 +109,7 @@ fn zero_volume_bars_read_na_without_dividing() {
         sell_volume: 0.0,
         trade_count: 0.0,
         poc: None,
+        flow: Default::default(),
     };
     let mut indicator = fixture_indicator();
     let cvd = [0.0];

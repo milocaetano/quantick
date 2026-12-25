@@ -8,6 +8,7 @@
 
 use eframe::egui;
 use quantick_paper::route::RoutePress;
+use quantick_shell_runtime::deal_recording::show_as_trades;
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
 
@@ -157,7 +158,7 @@ impl QuantickApp {
             return;
         }
         match action {
-            ToolbarAction::DealRecording(action) => deal_recording(self, action),
+            ToolbarAction::DealRecording(_) | ToolbarAction::ShowAsTrades => rec_act(self, action),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);
                 self.runtime.route(&self.config).press(RoutePress::OpenList);
@@ -189,10 +190,15 @@ impl QuantickApp {
     }
 }
 
-/// The recording's Start and Stop run their call; the rest stays on the owner.
-fn deal_recording(app: &mut QuantickApp, action: quantick_replay::recorder::DealRecordingAction) {
-    match recording_by_hand(app.runtime.tabs.active_id(), action) {
+/// The REC popover's press: Start, Stop and Show as trades run their call; a
+/// day and the folder stay on the owner.
+fn rec_act(app: &mut QuantickApp, action: ToolbarAction) {
+    let act = match action {
+        ToolbarAction::DealRecording(act) => recording_by_hand(app.runtime.tabs.active_id(), act),
+        _ => Ok(show_as_trades(&app.runtime.tabs)),
+    };
+    match act {
         Ok(call) => hand_calls::run_all(app.as_window(), [call]),
-        Err(action) => app.workspace_calls().bound().apply_deal_recording(action),
+        Err(action) => app.runtime.active_tab_mut().apply_deal_recording(action),
     }
 }

@@ -26,11 +26,12 @@ use quantick_control_host::authority::{READ, STRATEGY_MODULE_ID, Spec, TRADE_PER
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 use quantick_session::script_strategies::SignalAction;
 use quantick_session::strategy_desk::{
     self as desk, Asset, DeskAction, DeskCommand as Command, DeskLink, DeskOutcome,
-    DeskSent as Sent, DeskTab, InstanceRef, StrategyDeskCommand, StrategyDeskView, StrategyDetail,
+    DeskSent as Sent, DeskTab, InstanceRef, Replay, StrategyDeskCommand, StrategyDeskView,
+    StrategyDetail, Warmup,
 };
 use quantick_stores::script_library::ScriptLibrary;
 use quantick_trading::ActionSide;
@@ -49,7 +50,8 @@ use crate::market_tab::MarketTabHost;
 use crate::notify::{Notify, toast};
 use crate::script_strategy::{
     DEFAULT_LIBRARY, FireAction, Placement, READ_PERMISSIONS, SCRIPT_ACTION, ScriptPane,
-    ScriptStrategyHost, ScriptTab, action_words, footprint_warmup, placement, signal_action,
+    ScriptStrategyHost, ScriptTab, action_words, chart_warmup, footprint_warmup, placement,
+    signal_action,
 };
 use crate::session::SessionTab;
 use crate::tabs::{tab_closed, tab_index};
@@ -191,6 +193,11 @@ pub struct DeskRow {
     /// The script's file name, or the drawn instance's preset.
     pub name: String,
     pub state: DeskState,
+    /// True while a `watching` script still runs its warm-up off the frame:
+    /// it judges no bar, so it rings and places nothing yet; `status` says
+    /// how far it got.
+    #[serde(default)]
+    pub warming_up: bool,
     pub ended_reason: Option<String>,
     pub link: Link,
     pub action: FireAction,
@@ -384,6 +391,7 @@ pub fn groups<H: StrategyDeskHost + ?Sized>(host: &mut H) -> Vec<desk::DeskGroup
         else {
             continue;
         };
+        strategies.catch_up_scripts();
         let bar_types = bar_types(&panes);
         let tab = DeskTab {
             tab_id,
@@ -437,7 +445,8 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for Detail {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<DetailResult, ControlError> {
-        let detail = instance_detail(host, input.tab_id.get(), instance_ref(input.instance))?;
+        let id = instance_ref(input.instance);
+        let detail = instance_detail(host, input.tab_id.get(), id, Replay::InLine)?;
         let action = match input.instance {
             InstanceId::Script { id } => script_actions(host)
                 .get(&(input.tab_id.get(), id.get()))
@@ -461,15 +470,16 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for Detail {
             stop,
             gain,
             code: detail.code,
-            history_slots: (detail.history.into_iter())
-                .map(|slot| u64::try_from(slot).unwrap_or(u64::MAX))
+            history_slots: (detail.history.fired().unwrap_or_default().iter())
+                .map(|slot| u64::try_from(*slot).unwrap_or(u64::MAX))
                 .collect(),
         })
     }
 }
 
-/// Instance `id` on tab `tab_id` in full, history markers included: what
-/// `strategy.desk.detail` answers and the strategy window paints.
+/// Instance `id` on tab `tab_id` in full, its history markers replayed
+/// where `replay` says: what `strategy.desk.detail` answers, in line, and
+/// the strategy window paints, off the frame.
 ///
 /// # Errors
 /// No open tab has `tab_id`, or no instance on it has `id`.
@@ -477,12 +487,14 @@ pub fn instance_detail<H: StrategyDeskHost + ?Sized>(
     host: &mut H,
     tab_id: u64,
     id: InstanceRef<DrawingId>,
+    replay: Replay,
 ) -> Result<StrategyDetail<DrawingId>, ControlError> {
     let index = tab_index(host, Some(WireU64::new(tab_id)))?;
     let symbol = host.desk_symbol(index).ok_or_else(tab_closed)?;
     let ScriptTab {
         strategies, panes, ..
     } = host.script_tab(index).ok_or_else(tab_closed)?;
+    strategies.catch_up_scripts();
     let bar_types = bar_types(&panes);
     let tab = DeskTab {
         tab_id,
@@ -496,6 +508,7 @@ pub fn instance_detail<H: StrategyDeskHost + ?Sized>(
             |pane_id, drawing| drawing_name(&panes, pane_id, drawing),
             |pane_id| pane(&panes, pane_id).map_or_else(Vec::new, |p| closed_bars(&p.series)),
             |pane_id, drawing, slot| region(pane(&panes, pane_id)?.drawings, drawing, slot),
+            replay,
         )
         .ok_or_else(|| invalid(NO_SUCH))
 }
@@ -847,8 +860,11 @@ pub fn send<H: StrategyDeskHost + ?Sized>(
         symbol: &symbol,
         panes: &bar_types,
     };
-    let warmup = |pane_id: u64, depth: usize| {
-        pane(&panes, pane_id).map_or_else(Vec::new, |p| footprint_warmup(&p.series, depth))
+    let warmup = |pane_id: u64, which: Warmup| {
+        pane(&panes, pane_id).map_or_else(Vec::new, |p| match which {
+            Warmup::Drawn(depth) => footprint_warmup(&p.series, depth),
+            Warmup::Chart => chart_warmup(&p.series),
+        })
     };
     let check = |pane_id: u64, drawing: DrawingId| {
         let held = pane(&panes, pane_id).ok_or("the chart closed while the call ran")?;
@@ -974,6 +990,7 @@ fn group(group: &desk::DeskGroup<DrawingId>) -> DeskGroup {
 fn row(row: &desk::DeskRow<DrawingId>) -> DeskRow {
     let (state, ended_reason) = match &row.state {
         desk::DeskState::Watching => (DeskState::Watching, None),
+        desk::DeskState::WarmingUp => (DeskState::Watching, None),
         desk::DeskState::Paused => (DeskState::Paused, None),
         desk::DeskState::Ended { reason } => (DeskState::Ended, Some(reason.clone())),
     };
@@ -983,6 +1000,7 @@ fn row(row: &desk::DeskRow<DrawingId>) -> DeskRow {
         instance: instance_id(row.id),
         name: row.name.clone(),
         state,
+        warming_up: row.state == desk::DeskState::WarmingUp,
         ended_reason,
         link: match &row.link {
             DeskLink::Drawing { drawing, name } => Link::Drawing {
@@ -1055,28 +1073,19 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "strategy.script.action.set",
         title: "Switch an armed script between ringing an alarm and placing paper orders",
-        keys: &[(
-            Source::Authored,
-            "the order switch is a widget, not a registry entry",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
     UiBehaviour {
         id: "strategy.script.order.protection",
         title: "Set how far a script order's stop and gain sit from its entry",
-        keys: &[(
-            Source::Authored,
-            "the stop and gain fields are widgets, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
     UiBehaviour {
         id: "strategy.script.order.quantity",
         title: "Size a script's orders: a fixed contract count or the ticket's quantity",
-        keys: &[(
-            Source::Authored,
-            "the quantity field is a widget, not a registry entry",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
 ];

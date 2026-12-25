@@ -414,6 +414,7 @@ impl<S: TabShell> Tab<S> {
                     self.paper.follow_feed(self.core.declared_sync(config));
                 }
                 TabDrainStage::ApplyIndicatorResults => {
+                    self.join_bar_books(self.capabilities(config).book_capture);
                     for pane in self.panes_mut() {
                         pane.apply_indicator_events();
                     }

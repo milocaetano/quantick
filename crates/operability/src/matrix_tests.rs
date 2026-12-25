@@ -4,8 +4,7 @@ use super::super::{Drift, ExclusionClass, Registered, drift};
 use super::*;
 
 /// A hygiene check the drift function performs and nothing else would:
-/// two rows may not claim the same registry entry, and a row may not claim
-/// an `authored` key.
+/// two rows may not claim the same registry entry.
 #[test]
 fn the_guard_catches_a_contested_claim() {
     let capabilities: BTreeSet<String> = BTreeSet::new();

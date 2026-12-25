@@ -11,7 +11,6 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
-use quantick_operability::{Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -129,17 +128,6 @@ pub const READBACKS: &[Readback] = &[journal(
     &[EVERY_OPTIONAL_TEST],
 )
 .replays(1, Expect::Stays, "{}")];
-
-/// The UI behaviour this call performs, joined into the matrix by the manifest row.
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "trade.journal.export",
-    title: "Export the trade journal to a CSV file",
-    keys: &[(
-        Source::Authored,
-        "the Export button is a widget, not a registry entry",
-    )],
-    mapping: Mapping::Capabilities(&[EXPORT_CAPABILITY_ID]),
-}];
 
 #[cfg(test)]
 #[path = "session_journal_export_tests.rs"]

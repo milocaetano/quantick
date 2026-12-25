@@ -740,24 +740,7 @@ pub fn correlate_carried(
         cluster.liquidity_event_ids.clear();
     }
 
-    let mut compatible: BTreeMap<MatchKey, Vec<usize>> = BTreeMap::new();
-    for (index, cluster) in clusters.iter().enumerate() {
-        let Some(generation) = cluster.generation else {
-            continue;
-        };
-        compatible
-            .entry(MatchKey {
-                generation,
-                passive_side: side_key(cluster.consumed_side),
-                price_bucket: cluster.price_bucket,
-            })
-            .or_default()
-            .push(index);
-    }
-    let compatible: BTreeMap<MatchKey, Candidates> = compatible
-        .into_iter()
-        .map(|(key, indices)| (key, Candidates::new(indices, clusters)))
-        .collect();
+    let compatible = compatible(clusters);
 
     let mut event_order: Vec<usize> = (0..events.len()).collect();
     event_order.sort_by(|&a, &b| {
@@ -837,6 +820,48 @@ pub fn correlate_carried(
         }
     }
     before_cut
+}
+
+/// `clusters` by what a reduction must share with one to be matched with it.
+fn compatible(clusters: &[AggressionCluster]) -> BTreeMap<MatchKey, Candidates> {
+    let mut compatible: BTreeMap<MatchKey, Vec<usize>> = BTreeMap::new();
+    for (index, cluster) in clusters.iter().enumerate() {
+        let Some(generation) = cluster.generation else {
+            continue;
+        };
+        compatible
+            .entry(MatchKey {
+                generation,
+                passive_side: side_key(cluster.consumed_side),
+                price_bucket: cluster.price_bucket,
+            })
+            .or_default()
+            .push(index);
+    }
+    compatible
+        .into_iter()
+        .map(|(key, indices)| (key, Candidates::new(indices, clusters)))
+        .collect()
+}
+
+/// Whether a reduction has any cluster of `clusters` within reach: one that
+/// has none takes nothing from them, so a match of all reductions and a match
+/// of those with one allocate alike.
+pub fn matchable(
+    clusters: &[AggressionCluster],
+    correlation_ms: i64,
+) -> impl Fn(&LiquidityEvent) -> bool + use<> {
+    let compatible = compatible(clusters);
+    let correlation_ms = correlation_ms.max(0);
+    move |event| {
+        let key = MatchKey {
+            generation: event.generation,
+            passive_side: side_key(event.side),
+            price_bucket: event.price_bucket,
+        };
+        (compatible.get(&key))
+            .is_some_and(|at| !at.reach(event.timestamp_ms, correlation_ms).is_empty())
+    }
 }
 
 /// The clusters one match key offers, ordered by first print, so an event

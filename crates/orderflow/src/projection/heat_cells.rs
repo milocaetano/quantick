@@ -10,8 +10,8 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use super::model::{
-    BEFORE_CAPTURE, GapPrimitive, HISTORY_EVICTED, HeatmapCell, PriceWindow, exact_keys,
-    keep_ranked,
+    BEFORE_CAPTURE, DecimalKey, GapPrimitive, HISTORY_EVICTED, HeatmapCell, PriceWindow,
+    exact_keys, keep_ranked,
 };
 use crate::LiquidityHistory;
 use crate::config::HeatmapConfig;
@@ -217,9 +217,31 @@ pub(super) fn finish_coloured(cells: &mut Vec<HeatmapCell>, config: &HeatmapConf
 /// and carried/observed provenance. With `current_first` the current book's
 /// rows lead, then the newest bands; exact rows lead averaged ones.
 fn keep_strongest<T: Ranked>(drafts: &mut Vec<T>, limit: usize, current_first: bool) {
+    let strength = strength(drafts, current_first);
+    keep_ranked(drafts, limit, strength);
+}
+
+/// The positions of the `limit` drafts the cap ranks first, in its order.
+pub(super) fn strongest_first(drafts: &[DraftCell], limit: usize) -> Vec<usize> {
+    let strength = strength(drafts, false);
+    let ranks = drafts.iter().enumerate();
+    let mut ranks: Vec<_> = ranks.map(|(at, band)| (strength(at, band), at)).collect();
+    if limit < ranks.len() {
+        ranks.select_nth_unstable(limit);
+        ranks.truncate(limit);
+    }
+    ranks.sort_unstable();
+    ranks.into_iter().map(|(_, at)| at).collect()
+}
+
+/// The cap's key of each of `drafts` by its position.
+fn strength<T: Ranked>(
+    drafts: &[T],
+    current_first: bool,
+) -> impl Fn(usize, &T) -> Strength + use<T> {
     let quantities = exact_keys(drafts.iter().map(|band| band.ranked().quantity));
     let buckets = exact_keys(drafts.iter().map(|band| band.ranked().price_bucket));
-    keep_ranked(drafts, limit, |index, band| {
+    move |index, band| {
         let band = band.ranked();
         (
             current_first && !band.current_book,
@@ -230,8 +252,18 @@ fn keep_strongest<T: Ranked>(drafts: &mut Vec<T>, limit: usize, current_first: b
             buckets[index],
             total_key(band.x0),
         )
-    });
+    }
 }
+
+type Strength = (
+    bool,
+    bool,
+    Reverse<i64>,
+    Reverse<DecimalKey>,
+    u64,
+    DecimalKey,
+    i64,
+);
 
 /// What the cell cap reads of a band, drafted or coloured.
 struct Rank {

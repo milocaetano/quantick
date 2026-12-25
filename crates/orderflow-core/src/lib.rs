@@ -11,6 +11,7 @@
 //! tells it the time. Owner: `quantick-orderflow` builds the chart's view on
 //! it and re-exports every module here under its old path.
 
+pub mod bar_book;
 pub mod capture;
 pub mod constants;
 pub mod flow_read;

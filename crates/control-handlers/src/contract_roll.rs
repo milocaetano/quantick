@@ -300,13 +300,7 @@ fn journal<A: JournalAccess>(access: &mut A, actor: &ActorContext, payload: Valu
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "tab.market.roll",
     title: "Roll the active tab to its next configured contract",
-    keys: &[
-        (
-            Source::Authored,
-            "the roll row is drawn from the headless market list, not an action enum",
-        ),
-        (Source::NoticeAction, "Roll"),
-    ],
+    keys: &[(Source::NoticeAction, "Roll")],
     mapping: Mapping::Capabilities(&["feed.contract.roll"]),
 }];
 

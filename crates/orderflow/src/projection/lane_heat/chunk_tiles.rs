@@ -832,6 +832,11 @@ impl ChunkTiles {
         }
     }
 
+    /// Keep the tiles the last read placed, and no other.
+    pub(crate) fn keep_last_read(&mut self) {
+        self.evict(0);
+    }
+
     /// Drop the tiles least recently read until at most `max_bands` bands
     /// are kept; never one the newest read placed.
     fn evict(&mut self, max_bands: usize) {

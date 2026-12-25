@@ -47,8 +47,6 @@ legacy environment and read explicit model snapshots. Snapshot equality may serv
 as the revision when the domain has no revision token, retaining projections across
 identical refreshes. The pane pilot caches identity, segments and window options.
 
-Pane-header test disposition is recorded in [coverage](src/pane_header/coverage.md).
-
 Rustfmt does not discover modules declared by the catalog macro. In addition to
 `cargo fmt --all -- --check`, run `rustfmt --edition 2024 --check` on each changed
 catalog-loaded model/view source (and its nested tests). Successor migrations must

@@ -57,3 +57,57 @@ fn book_depth_defaults_and_clamps_the_environment_value() {
     assert_eq!(parse_book_depth(Some("2500")), 2_500);
     assert_eq!(parse_book_depth(Some("999999")), MAX_DEPTH_LIMIT);
 }
+
+/// A book restart replaces the book's own task. The trade stream, its link and
+/// a running candle fetch are not touched.
+#[tokio::test]
+async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
+    let (tx, mut rx) = mpsc::channel(4);
+    let (book_tx, _book_rx) = mpsc::channel(4);
+    let (notice_tx, mut notices) = mpsc::channel(4);
+    let (ohlcv_tx, _ohlcv_rx) = mpsc::channel(1);
+    let (capabilities, _caps) = watch::channel(ProviderKind::BinanceFutures.capabilities());
+    let mut feed = BinanceLoop {
+        symbol: "BTCUSDT.p".to_owned(),
+        tx,
+        book_tx,
+        notice_tx,
+        book_capture: Some(BookCaptureTask {
+            initial_generation: 1,
+            handle: tokio::spawn(std::future::pending()),
+        }),
+        ohlcv_tx,
+        ohlcv_task: Some(tokio::spawn(std::future::pending())),
+        ever_connected: true,
+        capabilities,
+        http: BinanceHttp::with_market_base(BinanceMarket::UsdM, "http://127.0.0.1:1"),
+        klines: BinanceKlineHttp::for_market(BinanceMarket::UsdM),
+        earliest_id: Some(1),
+        history_retention_limited: false,
+        snapshot_limit: 100,
+        continuity: Default::default(),
+        admission: RecentTradeIds::default(),
+    };
+    let restart = FeedCommand::RestartBookCapture {
+        initial_generation: 2,
+    };
+    assert!(feed.on_command(Some(restart)).await.is_continue());
+    let book = feed.book_capture.take().expect("a new book task");
+    // Before its first poll: a test dials no venue.
+    book.handle.abort();
+    assert_eq!(book.initial_generation, 2);
+    assert!(notices.try_recv().is_err(), "the link did not drop");
+    assert!(rx.try_recv().is_err(), "no refill and no gap");
+    let candles = feed.ohlcv_task.take().expect("the candle fetch");
+    assert!(!candles.is_finished());
+    candles.abort();
+    let trade = Trade {
+        agg_id: 2,
+        timestamp_ms: 2,
+        price: rust_decimal::Decimal::ONE,
+        quantity: rust_decimal::Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    assert!(feed.on_trade(trade).await.is_continue());
+    assert!(matches!(rx.try_recv(), Ok(FeedEvent::Live(print)) if print.agg_id == 2));
+}

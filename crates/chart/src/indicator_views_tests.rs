@@ -499,3 +499,19 @@ fn an_unloaded_script_takes_a_titled_error_slot_of_its_script_kind() {
         Some("gone")
     );
 }
+
+#[test]
+fn the_pane_reads_a_kind_only_while_a_slot_that_names_it_stays() {
+    let mut views = IndicatorViews::new();
+    let slot = views.allocate_slot("test.indicator");
+    views.apply(rebuilt(slot, descriptor(true, 1), vec![vec![]]));
+    assert!(!views.reads("prints"), "nothing said yet");
+    views.apply(IndicatorEvent::Reads {
+        slot,
+        kinds: vec!["prints"],
+    });
+    assert!(views.reads("prints"));
+    assert!(!views.reads("footprint"));
+    views.remove(slot);
+    assert!(!views.reads("prints"), "a removed slot reads nothing");
+}

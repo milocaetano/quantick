@@ -15,7 +15,7 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
 2. **Build:** first find the owning module, its types, contracts and tests; reuse what the dependency graph lets you import, never mirror it, and delete what the change replaces.
    Owner command and result types are the wire types; a DTO only where the wire must differ.
    New state and decisions go in a headless crate outside `ui-egui`, with their tests; in `ui-egui` a feature adds only an owner field holding that state, one-line calls into it, and egui painting and input.
-   When app-lines fires, move UI-free code out; raise only for code touching app-only state.
+   When app-lines fires, move UI-free code out; the cap is not raised.
    Keep APIs narrow: no enum for a bool, no struct or parser beside an existing one.
    Functions <=200 lines; no unrelated restructuring or dependencies.
    Constants for policy, configuration for varying values; no secrets.
@@ -34,7 +34,7 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    For any user-visible or agent-facing change, an independent test agent then uses it as a human would (the app via `ui-harness`, else CLI/MCP) on a stable snapshot without chat context, covering applicable authorization, effects and retries; a failure blocks.
 
    The reviewer tags each finding `blocker` (failed acceptance or check, wrong or unsafe behavior, data loss, a broken `CLAUDE.md` rule) or `follow-up`.
-   Code only blockers and deletions it names; every other finding is one Decisions line, and an architecture one (boundary, mirror, misplaced test, missing call, ratchet raise) also links an issue.
+   Code only blockers and deletions it names; every other finding is one Decisions line, and an architecture one (boundary, mirror, misplaced test, missing call, docking raise) also links an issue.
    At most two review rounds, counted in the PR; after the second, confirm fixes with one `low` delta review outside the budget.
    Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A hook records `code-review-ok` from it; never write it (Codex: the user runs pr-gate's command).
    If pr-gate still denies, stop at once with `BLOCKED` and the denial.

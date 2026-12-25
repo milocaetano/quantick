@@ -54,7 +54,7 @@ fn arm_side(
             ..ArmSpec::alarm(side)
         },
     };
-    strategies.arm_script(request, |_| warmup)
+    strategies.arm_script(request, || warmup)
 }
 
 fn arm(
@@ -319,7 +319,7 @@ fn script_order_quantity_follows_its_setting() {
                 ..ArmSpec::alarm(Side::Buy)
             },
         };
-        let reading = strategies.arm_script(request, |_| Vec::new());
+        let reading = strategies.arm_script(request, Vec::new);
         assert_eq!(
             reading.map(|reading| reading.action),
             Ok(SignalAction::Order(order))
@@ -375,9 +375,7 @@ fn a_ticket_order_holds_while_the_ticket_says_nothing() {
             ..ArmSpec::alarm(Side::Buy)
         },
     };
-    strategies
-        .arm_script(request, |_| Vec::new())
-        .expect("arms");
+    strategies.arm_script(request, Vec::new).expect("arms");
     let up = close(0, "100", "101", None);
     strategies.queue_closed(PANE, &up.bar, up.poc, up.slot, true);
     let mut account = Ticketed {
@@ -464,9 +462,7 @@ fn every_way_an_order_script_ends_sweeps_its_pending_entry() {
                 ..ArmSpec::alarm(Side::Buy)
             },
         };
-        strategies
-            .arm_script(request, |_| Vec::new())
-            .expect("arms");
+        strategies.arm_script(request, Vec::new).expect("arms");
     }
     let up = close(0, "100", "101", None);
     strategies.queue_closed(PANE, &up.bar, up.poc, up.slot, true);
@@ -533,7 +529,7 @@ fn an_order_with_no_size_or_a_negative_distance_is_refused() {
                 ..ArmSpec::alarm(Side::Buy)
             },
         };
-        let refused = strategies.arm_script(request, |_| Vec::new());
+        let refused = strategies.arm_script(request, Vec::new);
         assert!(refused.is_err(), "{quantity} / {stop}");
     }
     assert!(strategies.script_readings().is_empty());

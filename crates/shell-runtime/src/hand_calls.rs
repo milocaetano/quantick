@@ -8,12 +8,12 @@
 //! Owner: `quantick-shell-runtime`.
 
 use quantick_control::error::ControlError;
-use quantick_control::wire::WireU64;
 use quantick_control_handlers::OpenTabs;
 use quantick_control_handlers::desk;
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::market_palette::{self, MarketPalette};
 use quantick_control_handlers::market_tab::MarketTabHost;
+use quantick_control_handlers::market_windows::NativeWindowHost;
 use quantick_control_handlers::notify::{self, Notify};
 use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
 use quantick_control_handlers::window_act::Surfaces;
@@ -21,12 +21,13 @@ use quantick_control_handlers::window_surface;
 use quantick_control_handlers::workspace::WorkspaceScopeTab;
 use quantick_control_handlers::workspace_book::Workspaces;
 use quantick_control_wire::appearance::APPEARANCE_CAPABILITY_ID;
-use quantick_control_wire::command::{CommandId, Invoke};
-use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
+use quantick_control_wire::command::Invoke;
+use quantick_control_wire::layers::layer_call;
 use quantick_control_wire::settings_sections::DeskAct;
 use quantick_control_wire::workspace::fold_context;
 use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
+use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_ui_model::error::ModelError;
 use quantick_workspace::market_list::PaletteIntent;
 
@@ -75,15 +76,35 @@ pub fn run_until_refused<H: Hand + Lend<Notify> + ?Sized>(
     });
 }
 
+/// Carry out a workspace row with `carry_out`, then the calls an exit owes the
+/// script panel, telling the exit how they went: it waits until told, so a save
+/// already made, which leaves no call, is told too. A refusal is toasted, and
+/// the exit stays and asks again.
+pub fn workspace_row<H: Hand + Lend<Notify> + ?Sized>(
+    host: &mut H,
+    row: WorkspaceCommand,
+    carry_out: impl Fn(&mut H, WorkspaceCommand) -> Option<Vec<Invoke>>,
+) {
+    let Some(owed) = carry_out(host, row) else {
+        return;
+    };
+    let refused = owed.into_iter().find_map(|call| host.invoke(call).err());
+    let refusal = refused.map(|refused| refused.message);
+    if let Some(reason) = &refusal {
+        notify::toast(host, reason.clone());
+    }
+    carry_out(host, WorkspaceCommand::ScriptSaved(refusal));
+}
+
 /// What the market palette asked: its calls as the trader's hand, or the
-/// owners for an act no call expresses. Answers the toast that closes it.
+/// owner for a roll, which no call expresses. Answers the toast that closes it.
 ///
 /// # Errors
 /// The refusal the palette shows under its field.
-pub fn market_palette<H: Hand + MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized>(
-    host: &mut H,
-    intent: PaletteIntent,
-) -> Result<Option<String>, ModelError> {
+pub fn market_palette<H>(host: &mut H, intent: PaletteIntent) -> Result<Option<String>, ModelError>
+where
+    H: Hand + MarketTabHost + NativeWindowHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized,
+{
     let run = &mut |host: &mut H, call: Invoke| host.invoke(call);
     market_palette::settle(host, intent, run)
         .map_err(|refusal| ModelError::host(refusal.to_string()))
@@ -116,19 +137,6 @@ where
     let tab = host.open_tab(host.active_tab_index())?;
     let collapse = tab.workspace_reading().context_toggle?;
     host.invoke(fold_context(collapse)).err()
-}
-
-/// The `layers.visibility.set` call that switches `layer` of pane `pane_id` on
-/// tab `tab_id` to `visible`, for a caller that runs it later.
-#[must_use]
-pub fn layer_call((tab_id, pane_id): (u64, u64), layer: ChartLayer, visible: bool) -> Invoke {
-    let input = SetVisibilityInput {
-        tab_id: WireU64::new(tab_id),
-        pane_id: WireU64::new(pane_id),
-        layer_id: layer.id().to_owned(),
-        visible,
-    };
-    Invoke::new(CommandId::new(SET_VISIBILITY.id), &input)
 }
 
 /// The calls for the layer rows a pane's menu chose, drained from `choices`.

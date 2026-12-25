@@ -60,25 +60,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         // Zoom, retention and the live edge all move under a held end.
         self.clamp_tape_end(self.tape_end);
         self.advance_outgoing(lane);
-        let request = ProjectionRequest {
-            timeline_revision: timeline.revision,
-            first_bar_index: timeline.first_bar_index,
-            zoom_slots: timeline.zoom_slots,
-            closed: timeline.closed.to_vec(),
-            partial: timeline.partial.cloned(),
-            lane,
-            on_newest_bar,
-            lane_reference_ms,
-            lane_now_ms: self.lane_now_ms(),
-            lane_end_cap_ms: self.pane_tape.window_cap_ms(),
-            price_range,
-            // The tape's level follows its own prints, never the candle axis.
-            dot_zoom: pane_geometry.map(|geometry| {
-                let tape_span = self.tape_price_range().map(|(low, high)| high - low);
-                self.dot_rungs
-                    .choose(geometry, &self.config, price_range, tape_span)
-            }),
-        };
+        let edge = (lane, on_newest_bar, lane_reference_ms);
+        let request = self.request(timeline, edge, price_range, pane_geometry);
         // Every frame, with no gate of its own. The worker coalesces requests
         // latest-wins and decides for itself what is worth rebuilding, so the
         // only thing a gate here could add is a bar snapshot older than the
@@ -91,11 +74,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             bucket: self.published.base_price_grouping,
             axis: price_range,
         };
-        // A pane with no lane to draw is the trail's, whatever its switches say.
-        let shown = self.config.live_lane.shown_view();
-        let tape = lane && shown.shows(LaneSide::Tape);
-        let trail = !tape || shown.shows(LaneSide::Trail);
-        let side = if trail {
+        let side = if self.sides_shown(lane).0 {
             LaneSide::Trail
         } else {
             LaneSide::Tape
@@ -111,15 +90,59 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.tape_motion.get_mut().open_frame(key);
         self.past_heat.get_mut().advance_frame();
         marks.ended(FrameStage::PendingTape, None);
-        self.worker
-            .send(BookCommand::Project(Box::new(SideRequests {
-                trail: trail.then(|| request.clone()),
-                tape: tape.then_some(request),
-            })));
+        let sides = self.for_sides(request);
+        self.worker.send(BookCommand::Project(sides));
         let live = self.tape_end.is_live();
         frame.map(|frame| {
             let edge = self.tape_edge(&frame).filter(|_| live);
             frame.on_clock(edge)
+        })
+    }
+
+    /// What the worker is asked for over `timeline`: with a `lane` or without
+    /// one, whether the newest bar is in it, and the lane's automatic window.
+    pub(super) fn request(
+        &mut self,
+        timeline: VisibleBarTimeline<'_>,
+        (lane, on_newest_bar, lane_reference_ms): (bool, bool, Option<i64>),
+        price_range: (f64, f64),
+        pane_geometry: Option<PaneGeometry>,
+    ) -> ProjectionRequest {
+        ProjectionRequest {
+            timeline_revision: timeline.revision,
+            first_bar_index: timeline.first_bar_index,
+            zoom_slots: timeline.zoom_slots,
+            closed: timeline.closed_bars(),
+            partial: timeline.partial.cloned(),
+            lane,
+            on_newest_bar,
+            lane_reference_ms,
+            lane_now_ms: self.lane_now_ms(),
+            lane_end_cap_ms: self.pane_tape.window_cap_ms(),
+            price_range,
+            // The tape's level follows its own prints, never the candle axis.
+            dot_zoom: pane_geometry.map(|geometry| {
+                let tape_span = self.tape_price_range().map(|(low, high)| high - low);
+                self.dot_rungs
+                    .choose(geometry, &self.config, price_range, tape_span)
+            }),
+        }
+    }
+
+    /// Whether a pane with a `lane` or without one shows the trail and the
+    /// tape: with none to draw it is the trail's, whatever its switches say.
+    fn sides_shown(&self, lane: bool) -> (bool, bool) {
+        let shown = self.config.live_lane.shown_view();
+        let tape = lane && shown.shows(LaneSide::Tape);
+        (!tape || shown.shows(LaneSide::Trail), tape)
+    }
+
+    /// `request` for each side shown.
+    pub(super) fn for_sides(&self, request: ProjectionRequest) -> Box<SideRequests> {
+        let (trail, tape) = self.sides_shown(request.lane);
+        Box::new(SideRequests {
+            trail: trail.then(|| request.clone()),
+            tape: tape.then_some(request),
         })
     }
 
