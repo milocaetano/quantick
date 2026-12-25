@@ -94,6 +94,8 @@ pub(super) struct Loose {
     /// Closes accepted without a ticket, by request: what no deal accounts for
     /// yet, and when that has to be said.
     unticketed: Vec<(u64, Side, Decimal, i64)>,
+    /// One was, given up on since or not.
+    took_unticketed: bool,
     /// Accepted and resting tickets the last state did not list, and since
     /// when: one may have filled with its deal still to come.
     absent: std::collections::BTreeMap<u64, Option<i64>>,
@@ -348,9 +350,16 @@ impl BrokerCore {
         events
     }
 
+    /// Whether a close was accepted here, with a ticket or without. Its end
+    /// does not matter: part of it may have filled.
+    pub(super) fn close_accepted(&self) -> bool {
+        !self.close_tickets.is_empty() || self.loose.took_unticketed
+    }
+
     /// Follow a close whose answer named no ticket: if the exchange drops it,
     /// nothing else says so.
     pub(super) fn follow_unticketed(&mut self, request: u64, side: Side, volume: Decimal) {
+        self.loose.took_unticketed = true;
         if let Some(now) = self.silence.clock {
             let until = now.saturating_add(STALE_AFTER_MS);
             self.loose.unticketed.push((request, side, volume, until));
