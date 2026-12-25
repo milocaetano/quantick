@@ -153,14 +153,9 @@ pub(super) fn draw_tree_seams(
     area: egui::Rect,
     surfaces: &mut crate::surfaces::Surfaces,
 ) {
-    let palette = theme::get(ui.ctx());
     let canvas = floating_panes::model_rect(area);
     let rect = floating_panes::screen_rect;
-    let line = |at, shown| {
-        if let Some(prim) = canvas_chrome_scene::divider(boxed(rect(at)), shown) {
-            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-        }
-    };
+    let line = |at, shown| super::paint_divider(ui, rect(at), shown);
     // Every step the pointer took since the press, as the column divider adds
     // them up: an off-centre grab never jumps the seam, and travel past a
     // floor still reaches the fold.
@@ -170,6 +165,7 @@ pub(super) fn draw_tree_seams(
     };
     let id = |seam: &SeamAddress| egui::Id::unique(("tree_seam", tab_id, seam));
     let rails = tree_rails(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX);
+    let strips = super::closed_axes(tab);
     for seam in tree_seams(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX) {
         if !seam.is_line() {
             continue;
@@ -179,7 +175,7 @@ pub(super) fn draw_tree_seams(
             continue;
         }
         let row = seam.axis == SplitAxis::Row;
-        let grab = rect(seam.grab(CANVAS_DIVIDER_HANDLE_PX));
+        let grab = rect(seam.grab(CANVAS_DIVIDER_HANDLE_PX, &strips));
         let handle = ui.interact(grab, id(&seam.address), egui::Sense::drag());
         if handle.hovered() || handle.dragged() {
             ui.ctx().set_cursor_icon(CURSORS[usize::from(row)]);
