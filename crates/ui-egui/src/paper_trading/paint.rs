@@ -122,7 +122,7 @@ impl PaperTrading {
             let color = role_color(&ctx, order.role);
             let scene = &mut ctx.scene;
             scene.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
-            scene.gutter_chip(y, color, &ctx.prices.order(shown.level));
+            scene.gutter_chip(y, color, &ctx.prices.axis(shown.level));
             let plate = account.plate_id(order.id);
             let text = order_tag_text(order, plate, shown.level, expanded, ctx.prices);
             // The ✕ is painted exactly when the press-side offers it —
@@ -160,8 +160,8 @@ impl PaperTrading {
                 let line_hovered = ctx.hovers_line(entry_y);
                 let scene = &mut ctx.scene;
                 scene.level_line(entry_y, color, false, POSITION_LINE_WIDTH_PX, false, false);
-                scene.gutter_chip(entry_y, color, &ctx.prices.average(position.avg_price));
-                let side_text = self.paper.account().position_chip().unwrap_or_default();
+                scene.gutter_chip(entry_y, color, &ctx.prices.axis(position.avg_price));
+                let side_text = self.paper.account().position_tag().unwrap_or_default();
                 let points = (account.venue().mark_price())
                     .map(|mark| position.open_points(mark))
                     .map(|open| {
@@ -237,7 +237,7 @@ impl PaperTrading {
                 }
                 let scene = &mut ctx.scene;
                 scene.level_line(y, color, true, LINE_WIDTH_PX, false, false);
-                scene.level_chip(y, color, &ctx.prices.order(level), LevelState::Moving);
+                scene.level_chip(y, color, &ctx.prices.axis(level), LevelState::Moving);
                 // A ladder labels each rung with the slice it closes: "TP" on
                 // three lines at three prices says nothing about which part
                 // each one belongs to.
@@ -302,7 +302,7 @@ impl PaperTrading {
                 let hovered = ctx.hovers_line(y);
                 let scene = &mut ctx.scene;
                 scene.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
-                scene.gutter_chip(y, color, &ctx.prices.order(shown.level));
+                scene.gutter_chip(y, color, &ctx.prices.axis(shown.level));
                 let share = part.quantity.unwrap_or(Decimal::ZERO);
                 let text = rung_tag_text(leg, side, reference, shown.level, share, pnl, ctx.prices);
                 // The cross only where a press would take it: a rung of a
@@ -433,10 +433,10 @@ impl PaperTrading {
             dragging,
         );
         // A leg under the hand wears the paper plate on a light chart.
-        scene.level_chip(y, color, &ctx.prices.order(shown), state_of(dragging));
+        scene.level_chip(y, color, &ctx.prices.axis(shown), state_of(dragging));
         let open = gesture.open_tag(TagKey::Leg(paint.owner, paint.leg));
         let pnl = self.paper.account().symbol_pnl();
-        let text = leg_tag_text(paint, shown, dragging || open.is_some(), dragging, pnl);
+        let text = leg_tag_text(paint, shown, open.is_some(), dragging, pnl, ctx.prices);
         let close = open.is_some_and(|tag| tag.cancel);
         scene.chip_tag(y, color, &text, close, paint.pending || outlined);
     }
@@ -462,7 +462,7 @@ impl PaperTrading {
             Some(AimPaint::Echo { side, y, price }) => {
                 let color = side_color(ctx, side);
                 let band = scene_painter::flow_rect(band);
-                let price = ctx.prices.order(price);
+                let price = ctx.prices.axis(price);
                 return ctx.scene.aim_echo(band, y, color, &price);
             }
             None => return,
@@ -471,7 +471,7 @@ impl PaperTrading {
         let (start, end, label) = cmd_preview_layout(band, ctx.axis_x, pos(preview.pointer));
         let route = self.paper.account().route_kind();
         let text = aim_label(route, preview.side, preview.kind, preview.quantity);
-        let price = ctx.prices.order(preview.price);
+        let price = ctx.prices.axis(preview.price);
         let label = scene_painter::flow_rect(label);
         ctx.scene.aim(
             [start.into(), end.into()],

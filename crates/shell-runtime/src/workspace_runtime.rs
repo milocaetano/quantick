@@ -54,6 +54,7 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub appearance: quantick_stores::appearance::AppearanceStore,
     pub lifetime: WorkspaceLifetime,
     pub tabs: Arrangement<Tab<S>>,
+    pub hidden: crate::hidden_tabs::HiddenTabs,
     pub indicators: IndicatorManager,
     pub footprint_config: FootprintConfig,
     pub style: quantick_chart::style::ChartStyle,
@@ -99,6 +100,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             appearance: appearance::AppearanceStore::open(path(appearance::THEME_FILE)),
             lifetime: WorkspaceLifetime::new(WORKSPACE_ID),
             tabs: Arrangement::new(WORKSPACE_ID, TabId(FIRST_TAB_ID), tab),
+            hidden: Default::default(),
             indicators: IndicatorManager::new(
                 WORKSPACE_ID,
                 quantick_stores::script_library::ScriptLibrary::open(&library),
@@ -167,6 +169,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             tab.link.end_drain(wall_clock_ms());
             trades += tab.link.live_trades - before;
         }
+        self.hidden.prepare(&mut self.tabs, now);
         self.alerts.end_frame();
         self.paper_settings().share_pending();
         self.route(config).frame();

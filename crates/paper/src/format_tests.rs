@@ -173,6 +173,16 @@ fn an_order_price_is_written_in_full_and_an_average_on_the_market_decimals() {
     let break_even = Decimal::new(30_002, 2) / Decimal::from(3);
     assert_eq!(Prices { decimals: 2 }.order(break_even), "100.01");
     assert_eq!(Prices { decimals: 8 }.order(break_even), "100.00666667");
+    // The axis writes every price in the market's decimals, no more, no fewer.
+    for (decimals, price, text) in [
+        (0, Decimal::new(17_980_643, 2), "179806"),
+        (0, Decimal::new(179_805, 0), "179805"),
+        (2, break_even, "100.01"),
+        (4, Decimal::new(101, 3), "0.1010"),
+        (8, Decimal::new(180_026, 8), "0.00180026"),
+    ] {
+        assert_eq!(Prices { decimals }.axis(price), text);
+    }
     let third = Decimal::ONE / Decimal::from(3);
     assert_eq!(Prices { decimals: 8 }.average(third), "0.33333333");
     assert_eq!(Prices::default().average(third), "0.33");
