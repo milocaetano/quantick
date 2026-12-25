@@ -757,7 +757,9 @@ fn joined_events(
     let mut floor = ReductionFloor::new(ask.history);
     let mut shown =
         |event: &&LiquidityEvent| (!ask.unmatched_only || floor.shows(event)) && ask.draws(event);
-    let mut events = Vec::new();
+    let all = stretches.iter().map(|(_, part)| part.len()).sum();
+    // Few are shown without a match, nearly all with one.
+    let mut events = Vec::with_capacity(if ask.unmatched_only { 0 } else { all });
     for (_, stretch) in stretches {
         let from = stretch.partition_point(|event| event.timestamp_ms <= start_ms);
         events.extend(stretch[from..].iter().filter(&mut shown).cloned());

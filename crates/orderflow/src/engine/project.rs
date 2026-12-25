@@ -321,7 +321,7 @@ impl BookEngine {
                     timeline_revision: request.timeline_revision,
                 };
                 let invalidated = self.rebuilds.take_invalidation();
-                let cache = self.settled_cache.half.as_ref();
+                let cache = (self.settled_cache.half.as_ref()).filter(|cache| !cache.dropped);
                 let cause = ProjectionCache::settled_cause(cache, invalidated, &ask);
                 let blocks_before = self.settled_cache.blocks.stats();
                 let projection_started = clock.start();

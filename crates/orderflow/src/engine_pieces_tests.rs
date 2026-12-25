@@ -7,7 +7,7 @@ use super::settled_tiles_tests::rounded;
 use super::*;
 use crate::LiquidityEvidence;
 use crate::projection::LiquidityEventPrimitive;
-use crate::rebuild_cause::SettledCause;
+use crate::rebuild_cause::{Invalidation, SettledCause};
 
 /// Ten minutes of book in 40 s bars, read 300 runs a build.
 fn book(seed: u64) -> Book {
@@ -172,7 +172,8 @@ fn a_dropped_half_answers_no_request() {
     read_out(&mut book, |_| ask.clone(), |_| ());
     equals_one_read(&mut book, &ask, "after an empty request");
     let mut causes = book.session.engine.rebuilds.recent_settled.iter();
-    let named = |cause: &SettledCause| matches!(cause, SettledCause::Invalidated(_));
+    let named =
+        |cause: &SettledCause| matches!(cause, SettledCause::Invalidated(Invalidation::Config(_)));
     assert!(causes.any(named), "the setting is named by what it rebuilt");
 
     let mut book = self::book(89);
