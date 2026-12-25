@@ -5,10 +5,9 @@ disable-model-invocation: true
 ---
 
 Write plans and `/goal` instructions in English; preserve exact paths and identifiers.
-Ask questions in the user's language.
 
 # Plan only
-Allow targeted reads, essential questions and one plan MD.
+Allow targeted reads, `needs-owner` issues and one plan MD.
 Do not change code/config/Git, create worktrees, run tests/agents/reviews, open PRs or execute `/goal`.
 Target: `main`; for another, stop without a plan or `/goal` line.
 
@@ -17,7 +16,7 @@ Aim for <=200 tokens a plan; never pad.
 Exceed only for essential contracts, safety or acceptance.
 Include only implementation/validation facts: no history, copied code/logs, explanations, repetition, empty sections or permanent rules.
 Search paths/symbols before reading files; stop when sufficient.
-Ask only blocking decisions, at most three short questions a round; never ask what the request or repo answers.
+Decide, or record the question, as [who decides what](../../../docs/agentic-development.md#who-decides-what) says, and leave what waits for him out of the plan; never ask what the request or repo answers.
 
 # Generate
 1. Read repo root, status, PR target, its tip as base SHA, open PRs and relevant paths.
@@ -45,7 +44,7 @@ No: <essential exclusion; optional>.
 Never invent commands.
 
 # Output
-Ask if a blocking decision remains; otherwise output only:
+Output only:
 ```text
 /goal Implement "<absolute-plan-path>" under its Rules; done only when its PR is open non-draft, its Evidence giving measured vs planned Size, tested by an independent agent, reviewed, CI green at the current remote HEAD, not hand-merged; end by printing the PR's full URL.
 ```

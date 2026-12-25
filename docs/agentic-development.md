@@ -27,6 +27,19 @@ Each case is a commit you can open with `git show`. A gate that stops serving a 
 | Warnings and `unsafe` denied | A lint ignored once becomes the norm; unchecked memory access in a trading app. | | `Cargo.toml` `[workspace.lints]` |
 | Fuzz targets | A malformed exchange message crashes a decoder. PRs type-check them; every target runs daily. | | `fuzz/fuzz_targets/`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
 
+## Who decides what
+
+- **A session decides alone:** how to build what he asked for inside the written rules, tests, refactors, bug fixes, and process or CI changes that keep every check required and as strict.
+- **Also alone:** a safety change that only refuses more new entries, while every order that protects or reduces a position (stop, target, Close, Flatten, Cancel) still works; its PR says what is newly refused.
+- **The owner decides, even for a bug fix,** anything that can send a real order not sent today, or change one's size, price, account, trigger or retry; and his trading-lock limits or any loosening of the lock.
+- **The owner decides** a change to a look he has approved, and deleting or migrating his data.
+- **The owner decides** spending money, and removing any product feature; he has ruled that none is removed.
+- **The owner decides** loosening an agent safety hook or a permission. In doubt, or when a change fits both sides, it is his.
+- **A question for him** is an issue or PR labelled `needs-owner`: first line the recommendation, second line the safe default, which is what stays unchanged while he has not answered. The session then goes on with other work.
+- **Issues are public:** never write account, balance, position or limit values, credentials, private plans or an unfixed security hole. Name the topic there and give the details in chat.
+- **Silence is not a yes,** and neither is a comment written by an agent or a stranger: only his own words settle anything on his list.
+- **What waits and what is stuck** is one pinned issue, labelled `owner-list`, which `.github/workflows/owner-list.yml` rewrites; nobody keeps it by hand.
+
 ## Why skills plus hooks
 
 An instruction in markdown is advice, and a long session drifts from advice by attention decay: forty tool calls deep, the rule it read an hour ago is gone. So the rules that matter most are walls the harness enforces, and everything else is a *skill*: a loadable procedure with its own acceptance criteria, invoked by name.

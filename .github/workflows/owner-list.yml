@@ -1,0 +1,54 @@
+name: Owner list
+
+# Rewrites one pinned issue with what waits for the owner and which pull
+# requests are stuck. Reads everything else, writes only that issue.
+# A pull request that changes this file or its script gets a dry run, which
+# prints the list and writes nothing.
+
+on:
+  schedule:
+    # 07:23, 11:23, 15:23 and 19:23 in Sao Paulo.
+    - cron: "23 10-22/4 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/owner-list.yml, tools/ci/owner_list.py]
+
+permissions: {}
+
+concurrency:
+  group: owner-list-${{ github.event_name == 'pull_request' && 'dry-run' || 'write' }}
+
+jobs:
+  dry-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Print the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/owner_list.py --dry-run
+
+  write:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rewrite the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/owner_list.py

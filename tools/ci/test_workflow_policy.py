@@ -78,7 +78,15 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertFalse(expression(cancel, unrelated))
         self.assertNotEqual(evaluated(event()), evaluated(unrelated))
         self.assertTrue(expression(cancel, event(action="labeled", label="full-ci")))
-        for name in ("push", "workflow_dispatch", "schedule"):
+        # Pushes to main share one group and never cancel: the run in progress
+        # finishes and GitHub keeps only the newest one waiting.
+        push = event(name="push", action="", run=100)
+        self.assertFalse(expression(cancel, push))
+        self.assertEqual(evaluated(push), evaluated(event(name="push", action="", run=101)))
+        self.assertNotEqual(evaluated(push), evaluated(event()))
+        self.assertNotEqual(evaluated(push), evaluated(unrelated))
+        self.assertIn("\n  push:\n    branches: [main]\n", WORKFLOW)
+        for name in ("workflow_dispatch", "schedule"):
             with self.subTest(event=name):
                 self.assertFalse(expression(cancel, event(name=name)))
                 self.assertNotEqual(evaluated(event(name=name, run=100)),
