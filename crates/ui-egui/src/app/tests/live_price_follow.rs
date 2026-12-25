@@ -136,6 +136,27 @@ fn work_elsewhere_leaves_the_price_followed() {
     run_price(&mut h, 101, Decimal::ONE, |h| assert_shown(h, "elsewhere"));
 }
 
+/// The pointer resting on the layout label, or on the strip it opens, is no
+/// hand on the chart either: the price never leaves the pane under it.
+#[test]
+fn a_pointer_resting_on_the_layout_label_or_strip_leaves_the_price_followed() {
+    for open in [false, true] {
+        let (mut h, _, _) = framed(LAYOUTS[0], (95.0, 107.0));
+        let foot = |h: &AppHarness| layout_foot(h, PaneSide::Flow).rect;
+        let label = foot(&h);
+        if open {
+            click_at(&mut h, label.center());
+        } else {
+            step_with(&mut h, [vec![egui::Event::PointerMoved(label.center())]]);
+        }
+        rest(&mut h);
+        run_price(&mut h, 101, Decimal::ONE, |h| {
+            assert_eq!(foot(h).width() > label.width(), open);
+            assert_shown(h, &format!("open {open}"));
+        });
+    }
+}
+
 /// The live tape's double click centres the price as the candles'. A held tape's is
 /// `double_click_then_vertical_pan_works_on_both_sides_and_orientations`.
 #[test]

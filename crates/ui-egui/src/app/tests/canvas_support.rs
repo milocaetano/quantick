@@ -158,6 +158,14 @@ pub(super) fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
         .map(|control| control.rect)
 }
 
+/// The layout label or the open strip of `side`'s pane, as the scene lists it.
+pub(super) fn layout_foot(h: &AppHarness, side: PaneSide) -> crate::toolbar::DrawnControl {
+    let tab = h.state().active_tab();
+    let id = format!("layout_strip.{}", tab.pane(side).id);
+    let mut rows = tab.ui.menus.drawn.iter();
+    rows.find(|row| row.id == id).expect("a label").clone()
+}
+
 pub(super) fn run_frame(app: &mut QuantickApp, ctx: &egui::Context) -> egui::FullOutput {
     run_frame_with_events(app, ctx, Vec::new())
 }

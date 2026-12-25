@@ -46,6 +46,11 @@ fn two_bars() -> Vec<BarFootprint> {
 
 /// The paint list of the fixed scene at `style` and `candle_width`.
 fn paint(style: FootprintStyle, candle_width: f32) -> Vec<ScenePrim> {
+    paint_beside(0.0, style, candle_width)
+}
+
+/// [`paint`] beside a layout label `legend_inset` wide.
+fn paint_beside(legend_inset: f32, style: FootprintStyle, candle_width: f32) -> Vec<ScenePrim> {
     let theme = ResolvedTheme::default();
     let bars = two_bars();
     let scale = PriceScale::from_range(100.0, 110.0, 0.0, 300.0);
@@ -63,6 +68,7 @@ fn paint(style: FootprintStyle, candle_width: f32) -> Vec<ScenePrim> {
             right: 500.0,
             bottom: 300.0,
         },
+        legend_inset,
         scale: &scale,
         footprints: &bars,
         first_state_slot: 0,
@@ -131,6 +137,16 @@ fn a_low_detail_scene_paints_the_poc_lines_and_the_legend() {
             "text [6.0, 283.5] TopLeft \"footprint \u{b7} marks \u{b7} numbers at 6.4\u{d7} this width \u{b7} rows 1 \u{b7} min qty 1\"",
         ]
     );
+}
+
+/// The legend line starts after the pane's layout label; nothing else moves.
+#[test]
+fn the_legend_starts_after_the_layout_label() {
+    let mut beside = dump(&paint_beside(80.0, FootprintStyle::Split, 6.0));
+    let mut alone = dump(&paint(FootprintStyle::Split, 6.0));
+    let (moved, legend) = (beside.pop().unwrap(), alone.pop().unwrap());
+    assert_eq!(moved, legend.replace("[6.0,", "[86.0,"));
+    assert_eq!(beside, alone);
 }
 
 /// The sell|buy ladder at 90 px: per bar a plate and spine, then each row's two
