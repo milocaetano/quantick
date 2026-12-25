@@ -149,7 +149,8 @@ pub struct FlowReadMeta {
     /// totals may be from the live book, as a fraction of the larger.
     pub depth_precision: Decimal,
     /// The first instant any stream was recorded whose record is still
-    /// kept; `None` before any stream arrived. The book may begin later:
+    /// kept, from the earliest event of either stream, so it never hangs on
+    /// arrival order; `None` before any stream arrived. The book may begin later:
     /// see [`Self::book_recorded_from_ms`].
     pub retained_from_ms: Option<i64>,
     /// The first instant whose reductions are all known, inclusive: at or
@@ -507,7 +508,7 @@ fn resting_items<C: CaptureSettings>(
 /// [`FlowReadMeta::retained_from_ms`].
 fn retained_from<C: CaptureSettings>(history: &LiquidityHistory<C>) -> Option<i64> {
     [
-        history.recorded_from_ms(),
+        history.earliest_recorded_ms(),
         history.retention_start_ms(),
         history
             .book_eviction()

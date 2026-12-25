@@ -15,13 +15,14 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         Ok(())
     }
 
-    /// Note an event of either stream at `timestamp_ms`: recording began at
-    /// the earliest instant any stream reached, whichever arrived first, so
-    /// the floor never hangs on arrival order.
+    /// Note an event of either stream at `timestamp_ms`: the first to
+    /// arrive fixes [`Self::recorded_from_ms`], a floor drawn pictures keep;
+    /// the earliest instant fixes [`Self::earliest_recorded_ms`].
     pub(super) fn note_stream(&mut self, timestamp_ms: i64) {
-        self.first_stream_ms = Some(
-            self.first_stream_ms
-                .map_or(timestamp_ms, |first| first.min(timestamp_ms)),
+        self.first_stream_ms.get_or_insert(timestamp_ms);
+        self.earliest_stream_ms = Some(
+            self.earliest_stream_ms
+                .map_or(timestamp_ms, |earliest| earliest.min(timestamp_ms)),
         );
     }
 

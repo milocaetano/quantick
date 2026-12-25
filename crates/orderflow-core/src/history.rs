@@ -281,6 +281,8 @@ pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
     /// First instant any stream reached this history — the zero an
     /// observation window is measured from when the tape has no print of its own.
     first_stream_ms: Option<i64>,
+    /// [`Self::earliest_recorded_ms`].
+    earliest_stream_ms: Option<i64>,
     opening_bursts: RecordedOpenings,
     /// The newest timestamp among the prints retention or a cap has evicted:
     /// every print at or before it may be gone, none after it is.
@@ -344,6 +346,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             latest_book_ms: None,
             latest_print_ms: None,
             first_stream_ms: None,
+            earliest_stream_ms: None,
             opening_bursts: RecordedOpenings::default(),
             evicted_through_ms: None,
             runs_evicted_through_ms: None,

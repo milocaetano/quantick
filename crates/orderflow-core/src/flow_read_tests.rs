@@ -824,12 +824,32 @@ fn the_meta_names_where_the_book_began_and_the_correlation_window() {
 }
 
 #[test]
-fn recording_begins_at_the_earliest_stream_whichever_arrived_first() {
+fn the_flow_read_floor_begins_at_the_earliest_stream_whichever_arrived_first() {
     let mut history = LiquidityHistory::new(config());
     history.record_aggression(&print(1, 150, "100", Side::Sell));
     let snapshot = BookSnapshot::new(10, vec![level("100", "3")], vec![], BookCoverage::Full);
     history.install_snapshot(100, 1, snapshot).unwrap();
     assert_eq!(history.meta().retained_from_ms, Some(100));
+    assert_eq!(
+        history.recorded_from_ms(),
+        Some(150),
+        "the painter keeps the first arrival"
+    );
+}
+
+#[test]
+fn a_late_print_older_than_the_first_event_keeps_the_drawn_floor() {
+    let mut history = LiquidityHistory::new(config());
+    let snapshot = BookSnapshot::new(10, vec![level("100", "3")], vec![], BookCoverage::Full);
+    history.install_snapshot(100, 1, snapshot).unwrap();
+    history.record_aggression(&print(1, 40, "100", Side::Sell));
+    assert_eq!(
+        history.recorded_from_ms(),
+        Some(100),
+        "the painter's floor is the first arrival"
+    );
+    assert_eq!(history.earliest_recorded_ms(), Some(40));
+    assert_eq!(history.meta().retained_from_ms, Some(40));
 }
 
 #[test]
