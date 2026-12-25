@@ -313,10 +313,15 @@ fn pane_indicators(pane: &dyn AnalysisPane, side: PaneSideDto) -> PaneIndicators
     }
 }
 
+/// Whether a script made `view`: every view a native kernel did not.
+pub(crate) fn is_script(view: &IndicatorView) -> bool {
+    !view.kind.starts_with("native.")
+}
+
 fn indicator_snapshot(view: &IndicatorView) -> IndicatorSnapshot {
     // A script's diagnostics are the trader's own words; a native kernel's are
     // ours. The distinction decides every redaction below.
-    let script = !view.kind.starts_with("native.");
+    let script = is_script(view);
     IndicatorSnapshot {
         slot_id: WireU64::new(view.slot.0),
         kind: view.kind.to_string(),
