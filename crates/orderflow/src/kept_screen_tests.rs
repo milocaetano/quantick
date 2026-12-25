@@ -298,6 +298,22 @@ fn a_bar_older_than_the_book_shows_none_carried() {
     assert_eq!(shown, "dd--cccdd");
 }
 
+/// Bars cut anew take the book of their time, and none before it begins.
+#[test]
+fn bars_cut_anew_before_the_book_show_none_carried() {
+    let wide = [0, 4_000, 8_000];
+    let mut built = VisibleOrderflow::clone(&frame(0..3, false));
+    built.opens = wide.into();
+    built.book_from_ms = Some(2_000);
+    let mut screen = KeptScreen::default();
+    paint(&mut screen, (0, &wide), Some(&Arc::new(built)));
+    paint(&mut screen, (0, &opens(0..9)), None);
+    for slot in 0..2 {
+        assert!(matches!(screen.shows(slot), Shows::NoBook), "slot {slot}");
+    }
+    assert!(matches!(screen.shows(2), Shows::Carried(_)));
+}
+
 /// While the bars beside it are read one by one, a bar keeps the book that
 /// first stood in for it, and changes once: to its own.
 #[test]

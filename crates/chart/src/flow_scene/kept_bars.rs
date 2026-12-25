@@ -66,6 +66,10 @@ pub(super) fn paint_bars(
         let from = slot;
         slot += 1;
         let picture = match kept.shows(from) {
+            Shows::Drawn(picture) if picture.bands().is_empty() && kept.before_book(from) => {
+                leave(from..slot, false);
+                continue;
+            }
             Shows::Drawn(picture) => picture,
             Shows::Carried(picture) => {
                 let on = |slot| matches!(kept.shows(slot), Shows::Carried(next) if next.carried_with(picture));

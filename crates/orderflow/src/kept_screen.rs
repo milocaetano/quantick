@@ -630,9 +630,7 @@ impl KeptScreen {
         match self.pictured(slot) {
             Some((_, Some(picture))) if picture.carry.is_some() => Shows::Carried(picture),
             Some((_, Some(picture))) => Shows::Drawn(picture),
-            _ if (slot.checked_sub(self.first_slot)).is_some_and(|at| self.before_book(at)) => {
-                Shows::NoBook
-            }
+            _ if self.before_book(slot) => Shows::NoBook,
             _ => Shows::NotYetRead,
         }
     }
@@ -876,10 +874,14 @@ impl KeptScreen {
         })
     }
 
-    /// Whether the requested bar `at` ended before the book kept begins.
-    fn before_book(&self, at: usize) -> bool {
+    /// Whether the bar the global slot `slot` draws ended before the book kept
+    /// begins.
+    #[must_use]
+    pub fn before_book(&self, slot: usize) -> bool {
         let from = self.frames.first().and_then(|kept| kept.frame.book_from_ms);
-        from.is_some_and(|from| self.opens.get(at + 1).is_some_and(|&end| end <= from))
+        let next = (slot + 1).checked_sub(self.first_slot);
+        let end = next.and_then(|next| self.opens.get(next));
+        from.zip(end).is_some_and(|(from, end)| *end <= from)
     }
 
     /// Every requested bar's picture: a kept frame's, else the nearest bar's
@@ -897,11 +899,15 @@ impl KeptScreen {
                 Some(next) => next - 1,
                 None => self.opens[at],
             });
-            named = ends.map(|end| self.at_time(end)).collect();
+            let ends = ends.enumerate();
+            let booked = |at| !self.before_book(self.first_slot + at);
+            named = ends
+                .map(|(at, end)| booked(at).then(|| self.at_time(end)).flatten())
+                .collect();
         }
         let held: Vec<usize> = (0..named.len()).filter(|&at| named[at].is_some()).collect();
         for at in 0..named.len() {
-            if named[at].is_some() || self.before_book(at) {
+            if named[at].is_some() || self.before_book(self.first_slot + at) {
                 continue;
             }
             if let Some(standing) = standing(at) {

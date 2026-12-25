@@ -97,13 +97,20 @@ fn hidden_tabs_take_turns_and_wait_for_a_still_hand() {
     assert_eq!(pictured(&mut tabs), [false, true, true]);
 }
 
-/// The first frame that shows a tab has its heat, on the axis it draws.
+/// The first frame that shows a tab has its heat, on its bars and its tape.
 #[test]
 fn a_tab_never_shown_has_heat_on_its_first_frame() {
     let dir = ScratchDir::new("hidden-first");
-    let heat = |frame: &VisibleOrderflow| frame.projection.heat_cells().count() > 0;
+    let heat = |frame: &VisibleOrderflow| {
+        let lane = frame.bar_slots() as f64 / frame.slot_count as f64;
+        let mut cells = frame.projection.heat_cells();
+        let on_bars = cells.any(|cell| cell.x0 < lane - 1e-9);
+        let mut cells = frame.projection.heat_cells();
+        (on_bars, cells.any(|cell| cell.x1 > lane + 1e-9))
+    };
     for prepared in [false, true] {
         let (mut tabs, mut hidden) = (tabs(&dir, 2), HiddenTabs::default());
+        pictured(&mut tabs);
         if prepared {
             hidden.prepare(&mut tabs, 10_000);
         }
@@ -121,6 +128,7 @@ fn a_tab_never_shown_has_heat_on_its_first_frame() {
             None,
             &mut (),
         );
-        assert_eq!(shown.is_some_and(|frame| heat(&frame)), prepared);
+        let heat = shown.map_or((false, false), |frame| heat(&frame));
+        assert_eq!(heat, (prepared, prepared), "on its bars, on its tape");
     }
 }
