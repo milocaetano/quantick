@@ -12,6 +12,11 @@ use super::{BrokerCore, LinkState, Pending};
 use crate::account::facts_from_line;
 use crate::wire::{Request, State};
 
+/// How long the bridge's sweep may take before the trader is sent to the
+/// terminal: its longest wait between two closes (`UNSEEN_REST_S` in
+/// `bridge/mt5/quantick_bridge_kill.py`).
+const SWEEP_LATE_MS: i64 = 12_000;
+
 pub(super) fn name_of(facts: &AccountFacts) -> HaltedAccount {
     HaltedAccount {
         login: facts.login,
@@ -95,26 +100,52 @@ impl BrokerCore {
         }
     }
 
-    /// What to say while the halt is for another account, or for none known.
+    /// At each told time: whether what the sweep closes is still open.
+    /// Counted for one account; a state that names none leaves the count.
+    pub(super) fn note_unclosed(&mut self, now_ms: i64) {
+        let Some(here) = self.account.as_ref().map(name_of) else {
+            return;
+        };
+        let open = self.may_be_open() || self.recon.elsewhere.iter().any(|line| line.positions > 0);
+        let left = open && self.kill.bridge && self.sweeps_here();
+        let counted = self.kill.open_since.take().filter(|(of, _)| *of == here);
+        let since = counted.map_or(now_ms, |(_, since)| since);
+        self.kill.open_since = left.then_some((here, since));
+    }
+
+    /// What to say while the halt is for another account, or for none known,
+    /// or a position it closes stays open.
     pub(super) fn halt_note(&self) -> Option<String> {
         let here = self.account.as_ref().map(name_of);
         let others: Vec<String> = (self.kill.accounts.iter())
             .filter(|account| Some(*account) != here.as_ref())
             .map(|account| format!("{} at {}", account.login, account.server))
             .collect();
-        if !self.kill.latched || (others.is_empty() && self.halted_here()) {
+        if !self.kill.latched {
             return None;
         }
-        let whose = if self.kill.first_login {
-            "the first account that logs in, as none was seen yet".to_owned()
-        } else if others.is_empty() {
-            "an account that is not known. Press it again on the account to close, or clear it"
-                .into()
-        } else {
-            format!(
-                "{}, not confirmed flat. Clearing it clears it for every account",
-                others.join(" and ")
-            )
+        let late = (self.kill.open_since.as_ref().zip(self.silence.clock))
+            .filter(|((of, since), now)| {
+                Some(of) == here.as_ref() && now.saturating_sub(*since) >= SWEEP_LATE_MS
+            })
+            .map(|_| " A position on this account is not closed yet, check the terminal.");
+        if others.is_empty() && self.halted_here() {
+            return late.map(|late| format!("The kill switch is on.{late}"));
+        }
+        let late = late.unwrap_or_default();
+        let first = "the first account that logs in, as none was seen yet";
+        let named = format!(
+            "{}, not confirmed flat. Clearing it clears it for every account",
+            others.join(" and ")
+        );
+        let whose = match (self.kill.first_login, others.is_empty()) {
+            (true, true) => first.to_owned(),
+            (true, false) => format!("{first}, and for {named}"),
+            (false, true) => {
+                "an account that is not known. Press it again on the account to close, or clear it"
+                    .to_owned()
+            }
+            (false, false) => named,
         };
         let closes = match (
             self.kill.bridge && !self.kill.by_account,
@@ -125,7 +156,7 @@ impl BrokerCore {
             (false, false) => "It closes nothing on this account.",
         };
         Some(format!(
-            "The kill switch is on for {whose}. Entries are refused. {closes}"
+            "The kill switch is on for {whose}. Entries are refused. {closes}{late}"
         ))
     }
 }

@@ -2,9 +2,9 @@
 
 use quantick_paper::route::Route;
 
+use super::venue_stays_independent_tests::exchange::Answer;
 use super::venue_stays_independent_tests::{Day, WIN};
 
-const OPENED: i64 = 10_000;
 /// Two contracts 550 points down: past the limit of 1000 and the 100 over it.
 const PAST: i64 = 9_450;
 
@@ -27,16 +27,13 @@ impl Day {
 
     /// One frame a second later, after a state arrived or not.
     fn second(&mut self, state: bool) {
-        if state {
-            self.exchange.state();
-        }
+        let _ = state.then(|| self.exchange.state());
         self.charts.frame_after(1_000);
     }
 
     /// The one close fills and the venue is let go; the simulator never had any of it.
     fn fill_the_one_close(&mut self) {
-        assert_eq!(self.exchange.closes(), 1, "to the broker");
-        assert_eq!(self.exchange.log, ["close -2"]);
+        assert_eq!(self.exchange.accepted(), ["close -2"], "to the broker");
         self.second(true);
         self.exchange.fill_all();
         for _ in 0..5 {
@@ -53,7 +50,7 @@ impl Day {
 
 #[test]
 fn a_limit_crossed_in_a_long_outage_or_after_it_closes_once_when_a_state_is_read() {
-    for (price, late, net) in [(OPENED, 1, 2), (PAST, 0, 2), (PAST, 3, 2), (PAST, 1, 0)] {
+    for (price, late, net) in [(10_000, 1, 2), (PAST, 0, 2), (PAST, 3, 2), (PAST, 1, 0)] {
         let mut day = Day::after_an_outage(price);
         let said = day.at(WIN).take_lock_close().is_some();
         assert_eq!(said, price == PAST);
@@ -68,13 +65,17 @@ fn a_limit_crossed_in_a_long_outage_or_after_it_closes_once_when_a_state_is_read
             assert_eq!(day.exchange.closes(), 0, "it went meanwhile");
             continue;
         }
+        day.exchange.answers.extend(vec![Answer::Unread; late]);
         day.second(true);
         day.charts.print(WIN, PAST);
+        for _ in 0..2 * late {
+            assert_eq!(day.exchange.closes(), 0, "account unread: sent again");
+            day.second(true);
+        }
         day.fill_the_one_close();
     }
 }
 
-/// Another login gets nothing, and the first one its close, halted or not.
 #[test]
 fn a_close_due_on_one_login_waits_while_another_is_in() {
     for (at_once, halted) in [(true, false), (false, false), (true, true), (false, true)] {

@@ -51,5 +51,21 @@ fn an_unclear_or_unsent_request_is_never_worded_as_refused() {
         let not_sent = VenueNotice::NotSent { request }.to_string();
         assert!(not_sent.starts_with("nothing was sent: "));
         assert!(!unknown.contains("refused") && !not_sent.contains("may"));
+        for (logged_in, end) in [
+            (Some("7 at B"), "account 1 at A, and 7 at B is logged in"),
+            (None, "the terminal did not say which account is logged in"),
+        ] {
+            let other = VenueNotice::OtherAccount {
+                request,
+                made_for: Some("1 at A".into()),
+                logged_in: logged_in.map(str::to_owned),
+                exit: true,
+            }
+            .to_string();
+            assert!(
+                other.starts_with(&not_sent) && other.ends_with(end),
+                "{other}"
+            );
+        }
     }
 }

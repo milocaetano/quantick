@@ -19,6 +19,10 @@ import time
 import types
 from pathlib import Path
 
+# The real package may be installed on this machine beside a live terminal. Every
+# suite imports this file before the bridge, so none can ever load it.
+sys.modules["MetaTrader5"] = None
+
 BRIDGE_DIR = Path(__file__).resolve().parent.parent
 
 # Bars the fake terminal will serve, newest last.

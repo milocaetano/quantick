@@ -12,8 +12,12 @@
 //! claimed at the lock, since its one venue moves between tabs; a
 //! simulator's is marked on its own account. A broker shown with no link or
 //! reconnecting gets it once it can take a write and sent a state, since
-//! nothing reached it. It goes only to the account it fired on: another, or
-//! any if none was known, gets nothing, and that is said.
+//! nothing reached it; refused because another account is logged in or none
+//! could be read, it is due again (`other_account.rs`) until that account
+//! shows nothing open and nothing working for [`RESULT_WAIT_MS`]: a terminal
+//! that just logged in may list nothing yet. It goes only to the
+//! account it fired on: another, or any if none was known, gets nothing, and
+//! that is said.
 //! Warn mode only says so. Nothing but prints and polls reaches it; no
 //! control-plane call can fire it.
 
@@ -22,11 +26,12 @@ use quantick_trading::{
 };
 
 use super::PaperAccount;
+use super::other_account::NOT_AFTER_A_RESTART;
 use crate::route::{AccountKey, Route};
 use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
 
 /// What the lock's notice adds on a broker route.
-const SENT_ONCE: &str = " - the broker is asked once: if it refuses, close the position by hand";
+const IF_REFUSED: &str = " - if the broker refuses it, close the position by hand";
 
 /// What a refused close adds while the position is shown open.
 const NOT_RESENT: &str =
@@ -40,8 +45,8 @@ pub(super) const RESULT_WAIT_MS: i64 = 10_000;
 /// the time jumps before the broker's lines are in; the jump is no wait.
 pub(super) const LONGEST_STEP_MS: i64 = 1_000;
 
-/// The trading lock's close did not go through: what the window keeps in
-/// front of the trader until it is dismissed.
+/// The trading lock's close did not go through, or an exit was not sent: what
+/// the window keeps in front of the trader until it is dismissed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockCloseNotice {
     pub title: String,
@@ -56,6 +61,11 @@ impl PaperAccount {
     /// nothing: a refusal does not name its close, so
     /// [`Self::check_lock_close`] judges by the position.
     pub(super) fn note_lock_close(&mut self, event: &VenueEvent, route: Route) {
+        if let VenueEvent::Notice(notice) = event
+            && self.note_unsent_exit(notice, route)
+        {
+            return;
+        }
         let why = match event {
             VenueEvent::Rejected(
                 reason @ (RejectReason::Venue {
@@ -65,7 +75,8 @@ impl PaperAccount {
                 | RejectReason::Unclear {
                     request: VenueRequest::Close,
                     ..
-                }),
+                }
+                | RejectReason::KillCloses),
             ) => reason.to_string(),
             VenueEvent::Notice(
                 notice @ (VenueNotice::OutcomeUnknown {
@@ -74,6 +85,10 @@ impl PaperAccount {
                 }
                 | VenueNotice::NotSent {
                     request: VenueRequest::Close,
+                }
+                | VenueNotice::OtherAccount {
+                    request: VenueRequest::Close,
+                    ..
                 }
                 | VenueNotice::ExitDropped
                 | VenueNotice::ExitCut { .. }),
@@ -163,7 +178,9 @@ impl PaperAccount {
         };
         let route =
             (broker.account()).map_or(self.route_kind(), |of| Route::of_mode(of.trade_mode));
-        let Some((lock, mut close)) = self.followed_close(route) else {
+        let waits = self.drop_due(route, now_ms);
+        let (Some((lock, mut close)), Some(broker)) = (self.followed_close(route), self.broker())
+        else {
             return;
         };
         let quiet = close.symbol == self.symbol
@@ -180,7 +197,7 @@ impl PaperAccount {
             None
         };
         let symbol = close.symbol.clone();
-        if read_since && !open {
+        if read_since && !open && (close.on_its_way || !waits) {
             lock.follow_close(route, None);
             if close.said {
                 self.say_lock_close(
@@ -197,10 +214,15 @@ impl PaperAccount {
             close.told_ms = Some(now_ms);
             let why = (close.why.as_deref()).unwrap_or("the broker gave no reason");
             if read_since {
+                let then = if why == RejectReason::KillCloses.to_string() {
+                    "If it stays open, check it in the terminal."
+                } else {
+                    "The lock does not try again: close it by hand in the terminal."
+                };
                 self.say_lock_close(
                     format!("{}: {symbol} is still open", route.word()),
                     format!(
-                        "The trading lock tried to close {symbol} and it is still open: {why}. The lock does not try again: close it by hand in the terminal."
+                        "The trading lock tried to close {symbol} and it is still open: {why}. {then}"
                     ),
                     false,
                 );
@@ -220,7 +242,7 @@ impl PaperAccount {
     }
 
     /// The lock's close on `route`, while it is followed.
-    fn followed_close(&self, route: Route) -> Option<(LockHandle, FollowedClose)> {
+    pub(super) fn followed_close(&self, route: Route) -> Option<(LockHandle, FollowedClose)> {
         let lock = self.trading_lock().filter(|_| route.is_broker())?;
         let close = lock.followed_close(route)?;
         Some((lock.clone(), close))
@@ -228,7 +250,7 @@ impl PaperAccount {
 
     /// The one notice slot: the newest replaces the one waiting, and an
     /// update of one the window has not taken yet is shown in its place.
-    fn say_lock_close(&mut self, title: String, message: String, update: bool) {
+    pub(super) fn say_lock_close(&mut self, title: String, message: String, update: bool) {
         let unseen = (self.outbox.lock_close.as_ref()).is_some_and(|waiting| !waiting.update);
         self.outbox.lock_close = Some(LockCloseNotice {
             title,
@@ -250,7 +272,7 @@ impl PaperAccount {
                 ..
             }
         );
-        if close && self.may_be_open() {
+        if close && self.may_be_open() && !self.lock_waits(self.route_kind()) {
             NOT_RESENT
         } else {
             ""
@@ -291,23 +313,24 @@ impl PaperAccount {
             if route.is_broker() && lock.flatten_due(at).is_some() {
                 let due = DueAccount {
                     of: self.broker().and_then(BrokerVenue::account).cloned(),
+                    symbol: (!self.is_flat()).then(|| self.symbol.clone()),
                     ..DueAccount::default()
                 };
                 lock.keep_due_account(at, due);
             }
-            let sent_once =
+            let if_refused =
                 if route.is_broker() && !self.is_flat() && lock.flatten_due(at).is_some() {
-                    SENT_ONCE
+                    IF_REFUSED
                 } else {
                     ""
                 };
-            self.set_toast(format!("{}: {sentence}{sent_once}", route.word()));
+            self.set_toast(format!("{}: {sentence}{if_refused}", route.word()));
             if held && lock.flatten_due(at).is_some() && waits {
                 let symbol = self.symbol.clone();
                 self.say_lock_close(
                     format!("{}: {symbol} is open, nothing was sent", route.word()),
                     format!(
-                        "The trading lock fired on {symbol}, but the broker link is down or only just back: nothing was sent. The lock tries once when the link is back, and that may not work. Check the position in the terminal and close it by hand."
+                        "The trading lock fired on {symbol}, but the broker link is down or only just back: nothing was sent. The lock tries once when the link is back, and that may not work. Check the position in the terminal and close it by hand.{NOT_AFTER_A_RESTART}"
                     ),
                     false,
                 );
@@ -323,19 +346,20 @@ impl PaperAccount {
             return;
         };
         let told = (lock.due_account(at)).is_some_and(|due| due.told);
-        if !self.due_here(&lock, at) || self.flattened_for == Some(fired) || self.is_flat() || waits
+        if !self.due_here(&lock, at)
+            || (!route.is_broker() && self.flattened_for == Some(fired))
+            || waits
         {
             return;
         }
-        if route.is_broker() && !lock.claim_flatten(at) {
+        if self.is_flat() || (route.is_broker() && !lock.claim_flatten(at)) {
             return;
         }
         self.flattened_for = Some(fired);
         if held {
             let symbol = self.symbol.clone();
-            let said = told
-                || (lock.followed_close(route))
-                    .is_some_and(|waits| waits.said && waits.symbol == symbol);
+            let waited = (lock.followed_close(route)).filter(|waits| waits.symbol == symbol);
+            let said = told || waited.as_ref().is_some_and(|waits| waits.said);
             if said {
                 self.say_lock_close(
                     format!("{}: the lock tried to close {symbol}", route.word()),
@@ -349,6 +373,7 @@ impl PaperAccount {
                 symbol,
                 on_its_way: true,
                 said,
+                uncancelled: waited.map_or_else(Vec::new, |waits| waits.uncancelled),
                 ..FollowedClose::default()
             };
             lock.follow_close(route, Some(sent));
@@ -407,7 +432,7 @@ impl PaperAccount {
 
     /// Whether what the broker shows is from before its link was last down;
     /// `lost` says that it just was.
-    fn unread(&self, lost: bool) -> bool {
+    pub(super) fn unread(&self, lost: bool) -> bool {
         let (Some(lock), Some(broker)) = (self.trading_lock(), self.broker()) else {
             return false;
         };

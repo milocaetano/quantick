@@ -214,6 +214,9 @@ pub enum RejectReason {
     /// The kill switch is latched: no new entry, no price move and no stop
     /// moved away from the price until it is cleared.
     KillHalted,
+    /// The kill switch's own close of this position is on its way: this one,
+    /// which was not sent, would turn it.
+    KillCloses,
 }
 
 impl RejectReason {
@@ -337,6 +340,9 @@ impl std::fmt::Display for RejectReason {
                 f,
                 "the kill switch is latched - no new entries, price moves or loosened stops until it is cleared; closes and cancels still go"
             ),
+            Self::KillCloses => f.write_str(
+                "the kill switch is already closing this position - wait for it, this close was not sent",
+            ),
         }
     }
 }
@@ -412,6 +418,18 @@ pub enum VenueNotice {
     },
     /// An action never reached the venue, and never will.
     NotSent { request: VenueRequest },
+    /// The same, because the venue is not on the account the request was made
+    /// for, or could not say which it is on. An `exit` leaves a position the
+    /// trader may believe closed or protected.
+    OtherAccount {
+        request: VenueRequest,
+        made_for: Option<String>,
+        logged_in: Option<String>,
+        exit: bool,
+    },
+    /// The cancel of `order` was not sent over the account: it still waited for
+    /// its ticket when the login changed, or the venue is not on `made_for`.
+    CancelNotSent { order: String, made_for: String },
     /// An exit was pressed while an order was still on its way: the rest of it
     /// waits for that order.
     ExitWaits,
@@ -470,6 +488,29 @@ impl std::fmt::Display for VenueNotice {
             ),
             Self::OutcomeUnknown { request, .. } => f.write_str(request.unclear()),
             Self::NotSent { request } => f.write_str(request.not_sent()),
+            Self::OtherAccount {
+                request,
+                made_for,
+                logged_in,
+                ..
+            } => {
+                let made_for = made_for.as_deref().unwrap_or("no known account");
+                let sent = request.not_sent();
+                match logged_in {
+                    Some(here) => write!(
+                        f,
+                        "{sent} - it was for account {made_for}, and {here} is logged in"
+                    ),
+                    None => write!(
+                        f,
+                        "{sent} - it was for account {made_for}, and the terminal did not say which account is logged in"
+                    ),
+                }
+            }
+            Self::CancelNotSent { order, made_for } => write!(
+                f,
+                "nothing was sent: the cancel of {order} never reached the broker - it was for account {made_for}, where the order may still be resting"
+            ),
             Self::ExitWaits => write!(
                 f,
                 "an order is still on its way - the exit closes what is left as soon as it is answered"

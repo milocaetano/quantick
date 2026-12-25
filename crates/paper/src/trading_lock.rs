@@ -528,6 +528,8 @@ pub struct FollowedClose {
     /// The time told last, and how long the result was waited for.
     pub told_ms: Option<i64>,
     pub waited_ms: i64,
+    /// What the trader was told of the cancels that never reached the broker.
+    pub uncancelled: Vec<String>,
 }
 
 /// Whose a broker route's due flatten is, until it is sent.
@@ -536,10 +538,15 @@ pub struct DueAccount {
     /// The account the lock fired on: no other gets the close. `None` if none
     /// was known, and then none gets it.
     pub of: Option<AccountFacts>,
+    /// Where something was open or working when it fired.
+    pub symbol: Option<String>,
     /// The accounts on which the trader was told that nothing is sent.
     pub said_on: BTreeSet<Option<AccountKey>>,
     /// The trader was told that it is not sent: its sending is said too.
     pub told: bool,
+    /// How long, in told time, that account has read as holding nothing there
+    /// without a break, and the time told last.
+    pub flat: Option<(i64, i64)>,
 }
 
 /// The rules wanted, the day in force and the time told. See the module docs.
@@ -571,8 +578,9 @@ pub struct TradingLock {
     /// when: what the accounts on them still have to flatten. Never saved,
     /// so a restart sends nothing again.
     due: BTreeMap<String, i64>,
-    /// Broker routes whose due flatten was sent ([`Self::claim_flatten`]).
-    sent: BTreeSet<String>,
+    /// Broker routes whose due flatten was sent ([`Self::claim_flatten`]), and
+    /// whose it is.
+    sent: BTreeMap<String, Option<DueAccount>>,
     /// Per broker route, the lock's close until the broker shows it done. The
     /// route's, as the venue may be at another tab when the answer comes.
     followed: BTreeMap<&'static str, FollowedClose>,
@@ -605,7 +613,7 @@ impl TradingLock {
             open: BTreeMap::new(),
             seats: 0,
             due: BTreeMap::new(),
-            sent: BTreeSet::new(),
+            sent: BTreeMap::new(),
             followed: BTreeMap::new(),
             due_accounts: BTreeMap::new(),
             unread_at: None,
@@ -803,8 +811,24 @@ impl TradingLock {
     /// account's; each simulator is its own account's and keeps its own.
     pub fn claim_flatten<'a>(&mut self, at: impl Into<RouteAsset<'a>>) -> bool {
         let key = at.into().key();
-        self.due_accounts.remove(&key);
-        self.due.contains_key(&key) && self.sent.insert(key)
+        if !self.due.contains_key(&key) || self.sent.contains_key(&key) {
+            return false;
+        }
+        let due = self.due_accounts.remove(&key);
+        self.sent.insert(key, due);
+        true
+    }
+
+    /// Nothing of `at`'s claimed flatten was sent: it is due again, on the
+    /// account it fired on alone. `false` if that is not known.
+    pub fn unclaim_flatten(&mut self, at: RouteAsset<'_>) -> bool {
+        let key = at.key();
+        let due = self.sent.get(&key).cloned().flatten();
+        due.is_some_and(|due| {
+            self.sent.remove(&key);
+            self.due_accounts.insert(key, due);
+            true
+        })
     }
 
     /// The close of `route` the lock follows, if there is one.
@@ -1176,6 +1200,11 @@ impl LockHandle {
     /// [`TradingLock::claim_flatten`].
     pub fn claim_flatten<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
         self.0.borrow_mut().claim_flatten(at)
+    }
+
+    /// [`TradingLock::unclaim_flatten`].
+    pub fn unclaim_flatten(&self, at: RouteAsset<'_>) -> bool {
+        self.0.borrow_mut().unclaim_flatten(at)
     }
 
     /// Whose `at`'s due flatten is; `None` once it was sent.

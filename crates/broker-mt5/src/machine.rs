@@ -118,6 +118,7 @@ pub struct BrokerConfig {
     pub session_tag: String,
 }
 
+use quantick_trading::broker::HaltedAccount;
 /// Whether the execution channel is up: the venue-neutral state.
 pub use quantick_trading::broker::LinkState;
 
@@ -217,6 +218,9 @@ struct Unanswered {
     sent: Option<i64>,
     /// Asked about again on a new connection: a state may answer it first.
     asked_again: bool,
+    /// The account it was made for, and whether it takes risk off.
+    made_for: Option<HaltedAccount>,
+    exit: bool,
 }
 
 /// The broker venue's state machine. See the module doc.
@@ -331,6 +335,8 @@ struct KillSwitch {
     halted_from: u64,
     /// The bridge's answer to the last halt: whether it wrote its halt file.
     durable: Option<bool>,
+    /// The account the bridge sweeps with something still open, and since when.
+    open_since: Option<(quantick_trading::broker::HaltedAccount, i64)>,
 }
 
 /// How long the bridge has said nothing, counted only from times handed in.
@@ -768,7 +774,11 @@ impl BrokerCore {
     /// side; a link that is down is asked when it is back.
     pub fn halt(&mut self) -> Vec<VenueEvent> {
         self.kill.latched = true;
-        self.kill.resume_answered = false;
+        if std::mem::take(&mut self.kill.resume_answered) {
+            // Cleared, only no state said so yet: those accounts are not meant.
+            self.kill.accounts.clear();
+            self.kill.first_login = false;
+        }
         self.kill.halted_from = self.next_request;
         match self.known_account.as_ref().map(kill::name_of) {
             Some(on_screen) => self.halt_covers(on_screen),
@@ -871,6 +881,7 @@ impl BrokerCore {
     /// expired (see [`Self::expiry`]).
     pub fn on_clock(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         self.silence.clock = Some(now_ms);
+        self.note_unclosed(now_ms);
         if self.link != LinkState::Up {
             self.silence.alive_at = None;
             return Vec::new();
@@ -933,7 +944,32 @@ impl BrokerCore {
         number.strip_prefix('-')?.parse().ok()
     }
 
+    /// Whether a refusal of `request` leaves a position the trader believes
+    /// closed or protected. A new or changed order does when it is against what
+    /// is open, and when that cannot be told: the position not read, or an order
+    /// on its way that this one would be against.
+    fn is_exit(&self, pending: &Pending, request: &Request) -> bool {
+        let side = match (pending, request) {
+            // Its stop protects what it filled.
+            (Pending::Modify { previous, .. }, Request::Modify { order, sl, .. })
+                if *sl != previous.bracket.stop_loss() && self.recon.filled.contains_key(order) =>
+            {
+                return true;
+            }
+            (Pending::Modify { previous, .. }, _) => previous.side,
+            (_, Request::Submit { side, .. }) => *side,
+            _ => return true,
+        };
+        let against = |of: Side| of != side;
+        self.torn
+            || self.position_unknown()
+            || (self.book.position()).is_some_and(|open| against(open.side))
+            || (self.unsettled()).any(|sent| !sent.close && against(sent.side))
+    }
+
     fn queue(&mut self, pending: Pending, request: &Request) {
+        let made_for = self.known_account.as_ref().map(kill::name_of);
+        let exit = self.is_exit(&pending, request);
         let number = self.next_request;
         self.next_request = self.next_request.saturating_add(1);
         let id = self.request_id(number);
@@ -943,6 +979,8 @@ impl BrokerCore {
                 magic: self.config.magic,
                 deviation_points: self.config.deviation_points,
                 expires_ms: self.expiry(),
+                account: made_for.as_ref(),
+                exit,
             },
         );
         self.outbox.push(line.clone());
@@ -952,6 +990,8 @@ impl BrokerCore {
             line,
             sent,
             asked_again: false,
+            made_for,
+            exit,
         };
         self.requests.insert(number, request);
     }

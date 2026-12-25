@@ -88,8 +88,10 @@ def test_the_halt_file_cancels_then_closes_own_exposure_on_every_symbol():
         sent = len(broker.sent)
         again(s)
         check("a working close is neither cancelled nor sent again", len(broker.sent) == sent, broker.sent[sent:])
-        # Gone without closing the position: sent again.
+        # Gone without closing the position: sent again, one pass later.
         broker.orders = [order(603, magic=FOREIGN)]
+        again(s)
+        check("the position may still read as before", len(broker.sent) == sent, broker.sent[sent:])
         again(s)
         check("a close gone with the position still open is sent again", [t["position"] for t in broker.sent[sent:]] == [77, 78], broker.sent[sent:])
     finally:
@@ -161,10 +163,12 @@ def test_a_close_resting_too_long_is_cancelled_and_its_remainder_closed():
     broker.positions = [held(77, volume=1.0)]
     again(s)
     check("left alone while young", len(broker.sent) == 1, broker.sent)
-    s.kill.closing[77] = (501, s.kill.closing[77][1] - kill_module.CLOSE_RESTING_S - 1)
+    for close in s.kill.closing.values():
+        close.since -= kill_module.CLOSE_RESTING_S + 1
     again(s)
     check("cancelled once it rested too long", [(t["action"], t.get("order")) for t in broker.sent[1:]] == [(8, 501)], broker.sent)
     broker.orders = []
+    again(s)
     again(s)
     check("the remainder closed", [(t.get("position"), t.get("volume")) for t in broker.sent[2:]] == [(77, 1.0)], broker.sent)
 
@@ -485,8 +489,9 @@ def test_a_halt_pressed_in_any_app_closes_on_the_account_logged_in():
                 check(f"closed: {case}", closed(broker) == [77], broker.sent)
                 check(f"and said to be halted: {case}", s.lines[-1]["halted"] is True, s.lines[-1])
                 s.kill.app_left()
+                broker.positions = [held(78, OTHER)]
                 again(s)
-                check(f"and with the app gone: {case}", closed(broker) == [77, 77], broker.sent)
+                check(f"and with the app gone: {case}", closed(broker) == [77, 78], broker.sent)
             finally:
                 shutil.rmtree(folder, ignore_errors=True)
 
@@ -535,8 +540,9 @@ def test_an_older_app_on_another_account_gets_no_sweep_and_waits_for_none_until_
         check("told and closed on the first account", s.lines[-1]["halted"] is True and closed(broker) == [77], broker.sent)
         s.answer({"type": "halt", "id": "h-2"})
         another(broker)
+        broker.positions = [held(78)]
         again(s)
-        check("once it halted, any account is swept, as before", closed(broker) == [77, 77], broker.sent)
+        check("once it halted, any account is swept, as before", closed(broker) == [77, 78], broker.sent)
         check("and told", s.lines[-1]["halted"] is True, s.lines[-1])
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -695,9 +701,257 @@ def test_a_close_sent_just_before_a_pause_is_not_sent_twice():
         again(s)
         check(f"77 once: {name}", what(broker) == [77, 78], broker.sent)
         if name == "no answer" or "not listed" in name:
-            s.kill.closing = {p: (t, at - kill_module.CLOSE_RESTING_S - 1, unclear) for p, (t, at, unclear) in s.kill.closing.items()}
+            for close in s.kill.closing.values():
+                close.since -= kill_module.CLOSE_RESTING_S + 1
             again(s)
             check("again once it is known to be open still", what(broker)[2:] == [77, 78], broker.sent)
+
+
+def swept_for(seconds, broker, each=lambda second: None):
+    """A halt swept once a second for `seconds`, `each` told the second first:
+    what was sent, each with its second."""
+    real, clock = kill_module.time, [1_000.0]
+    kill_module.time = ns(monotonic=lambda: clock[0])
+    try:
+        s = latched_session(broker, None)
+        s.answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+        out = []
+        for second in range(seconds):
+            clock[0], before = 1_000.0 + 1.01 * second, len(broker.sent)
+            each(second)
+            s.kill.sweep(broker)
+            out += [(second, sent) for sent in broker.sent[before:]]
+        return out
+    finally:
+        kill_module.time = real
+
+
+def unticketed(retcode=10009):
+    return ns(retcode=retcode, comment="", order=0, deal=0, volume=0.0, price=0.0)
+
+
+def test_the_sweeps_own_listed_close_without_a_ticket_is_left_to_fill():
+    named = {"position_id": 77, "comment": ""}
+    identified = {"position_id": 9077, "comment": ""}
+    in_words = {"position_id": 0, "comment": "quantick kill switch"}
+    for name, marks in (("by the position", named), ("by its identifier", identified), ("by its words", in_words)):
+        broker = FakeBroker()
+        broker.result = unticketed()
+        broker.positions = [ns(**vars(held(77)), identifier=9077)]
+
+        def fills_late(second):
+            broker.orders = [ns(**{**vars(order(900, kind=1)), **marks})] if second in (1, 2) else []
+            if second == 3:
+                broker.positions = []
+
+        sent = swept_for(10, broker, fills_late)
+        check(f"one close and no cancel: {name}", [(at, t["action"]) for at, t in sent] == [(0, 1)], sent)
+
+
+def test_an_order_that_is_not_the_sweeps_close_is_still_cancelled():
+    ours = {"position_id": 0, "comment": "quantick kill switch"}
+    for name, other in {
+        "an entry": ns(**vars(order(900, kind=2)), **ours),
+        "a market order the position's way": ns(**vars(order(900, kind=0)), **ours),
+        "of another position": ns(**vars(order(900, kind=1)), position_id=5, comment=""),
+        "of another symbol": ns(**vars(order(900, OTHER, kind=1)), **ours),
+        "unnamed": order(900, kind=1),
+    }.items():
+        broker = FakeBroker()
+        broker.result = unticketed()
+        broker.positions = [held(77)]
+
+        def listed(second):
+            broker.orders = [other] if second == 1 else []
+
+        sent = swept_for(2, broker, listed)
+        check(f"cancelled: {name}", [(t["action"], t.get("order")) for _, t in sent] == [(1, None), (8, 900)], sent)
+
+
+def test_an_order_placed_by_hand_is_never_the_sweeps_close_whatever_it_says():
+    broker = FakeBroker()
+    broker.result = unticketed()
+    broker.positions = [held(77)]
+    broker.orders = [ns(**vars(order(900, magic=0, kind=1)), position_id=77, comment="quantick kill switch")]
+    s = latched_session(broker, None)
+    s.answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+    s.kill.sweep(broker)
+    again(s)
+    check("not taken for it", [c.order for c in s.kill.closing.values()] == [0], s.kill.closing)
+    check("nor touched", [t["action"] for t in broker.sent] == [1], broker.sent)
+
+
+class SlowNetting(FakeBroker):
+    """An account of one position per symbol whose closes are never listed and
+    fill `delay` seconds after they were sent, whatever is open by then."""
+
+    def __init__(self, delay):
+        super().__init__()
+        self.delay, self.second, self.net, self.due = delay, 0, 2.0, []
+        self.show()
+
+    def show(self):
+        ticket, side = (77, 0) if self.net > 0 else (78, 1)
+        self.positions = [held(ticket, side=side, volume=abs(self.net))] if self.net else []
+
+    def tell(self, second):
+        self.second = second
+        for at, volume in [d for d in self.due if d[0] <= second]:
+            self.due.remove((at, volume))
+            self.net += volume
+        self.show()
+
+    def order_send(self, request):
+        volume = request["volume"] if request["type"] == 0 else -request["volume"]
+        self.due.append((self.second + self.delay, volume))
+        return super().order_send(request)
+
+
+def test_a_position_turned_by_a_late_fill_is_not_closed_again_at_once():
+    for delay, sends in ((1, [(0, 77)]), (4, [(0, 77), (3, 77), (13, 78)]), (6, [(0, 77), (3, 77), (15, 78)])):
+        broker = SlowNetting(delay)
+        sent = swept_for(60, broker, broker.tell)
+        check(f"filled after {delay} s: what was sent", [(at, t["position"]) for at, t in sent] == sends, sent)
+        check(f"filled after {delay} s: in all, and flat", sum(t["volume"] for _, t in sent) == 2.0 * len(sends) and broker.net == 0, (sent, broker.net))
+
+
+def pressed(broker, presses, seconds=40):
+    """Half a second at a time: `presses` are requests by the half second they
+    arrive in, each pass answers them, then sweeps. The replies by request id."""
+    real, clock = kill_module.time, [1_000.0]
+    kill_module.time = ns(monotonic=lambda: clock[0])
+    try:
+        s = latched_session(broker, None)
+        replies = {}
+        for half in range(seconds * 2):
+            clock[0] = 1_000.0 + 0.5 * half
+            broker.tell(half / 2)
+            for request in presses.get(half, []):
+                replies[request["id"]] = s.answer(request)
+            s.kill.sweep(broker)
+        return replies
+    finally:
+        kill_module.time = real
+
+
+HALT = {"type": "halt", "id": "h", "accounts": [HERE]}
+
+
+def a_close(name="c", volume="2"):
+    return {"type": "close", "id": name, "position": 77, "volume": volume, "deviation": 10, "magic": MAGIC, "account": HERE, "exit": True}
+
+
+def test_quantick_and_the_sweep_never_close_the_same_position_twice():
+    for name, presses in (
+        ("the halt, then the close", {0: [HALT], 1: [a_close()]}),
+        ("the close, then the halt, in one pass", {0: [a_close(), HALT]}),
+        ("the close, then the halt", {0: [a_close()], 1: [HALT]}),
+        ("the halt, a close, and the lock's", {0: [HALT], 1: [a_close()], 2: [a_close("d")]}),
+    ):
+        for delay in (0.5, 1, 1.5, 2, 2.5):
+            broker = SlowNetting(delay)
+            replies = pressed(broker, presses)
+            sent = [t["volume"] for t in broker.sent]
+            check(f"{name}, filled after {delay} s: closed once", sent == [2.0] and broker.net == 0, (sent, broker.net))
+            if broker.sent[0]["comment"] == kill_module.COMMENT and delay > 1:
+                check("the refusal says so", replies["c"].get("code") == "kill.halted" and "not executed" in replies["c"]["error"], replies["c"])
+
+
+def test_a_close_quantick_asked_for_holds_back_only_the_sweep_and_not_for_long():
+    broker = SlowNetting(1)
+    replies = pressed(broker, {0: [a_close("c", "1"), HALT, a_close("d", "1")]})
+    check("two parts of quantick's both go", [t["volume"] for t in broker.sent] == [1.0, 1.0] and broker.net == 0, (broker.sent, replies))
+    for name, answer in (("refused", ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)), ("lost", None)):
+        broker = FakeBroker()
+        broker.positions, broker.result, at = [held(77)], answer, []
+        broker.tell = lambda second: at.extend([second] * (len(broker.sent) - len(at)))
+        replies = pressed(broker, {0: [a_close(), HALT]}, 4)
+        check(f"{name}: the sweep's follows", at[:2] == ([0.5, 0.5] if name == "refused" else [0.5, 3.5]), at)
+        broker.sent.clear()
+    broker = SlowNetting(0.5)
+    broker.net = 3.0
+    pressed(broker, {0: [a_close("c", "1")], 8: [HALT]}, 5)
+    check("one long over delays no halt", [t["volume"] for t in broker.sent] == [1.0, 2.0] and broker.net == 0, (broker.sent, broker.net))
+    broker = FakeBroker()
+    broker.positions, refused = [held(77)], ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
+    broker.result, broker.tell = refused, lambda second: None
+    replies = pressed(broker, {1: [HALT], 2: [a_close()]}, 2)
+    check("the sweep's refused by the broker, quantick's still goes", replies["c"]["retcode"] == 10018, replies)
+
+
+def test_on_a_hedging_account_each_position_waits_for_its_own_close():
+    broker = FakeBroker()
+    broker.account.margin_mode = 2
+    broker.positions = [held(77), held(78, side=1)]
+    broker.result = None
+    sent = swept_for(5, broker)
+    check("each has its own wait", [(at, t["position"]) for at, t in sent] == [(0, 77), (0, 78), (3, 77), (3, 78)], sent)
+
+
+def test_a_close_whose_cancel_keeps_failing_is_never_doubled():
+    broker = FakeBroker()
+    broker.positions = [held(77)]
+    done, busy = broker.result, ns(retcode=10029, comment="frozen", order=0, deal=0, volume=0.0, price=0.0)
+
+    def frozen(second):
+        broker.result = busy if second else done
+        broker.orders = [order(501, kind=1)] if second else []
+
+    sent = swept_for(30, broker, frozen)
+    check("one close", [at for at, t in sent if t["action"] == 1] == [0], sent)
+    check("its cancel is tried", len(sent) > 5, sent)
+
+
+def test_closes_that_are_not_listed_wait_longer_each_time_until_one_is_refused():
+    for name, answer in (("taken with a ticket", FakeBroker().result), ("no answer", None), ("timed out", unticketed(10012)), ("no ticket", unticketed())):
+        broker = FakeBroker()
+        broker.result = answer
+        broker.positions = [held(77, volume=2.0)]
+        sent = swept_for(60, broker)
+        check(f"{name}: 2 contracts, each at least as long as the last", [(at, t["volume"]) for at, t in sent] == [(at, 2.0) for at in (0, 3, 9, 21, 33, 45, 57)], sent)
+    clear = FakeBroker().result
+    refused = ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
+    for name, answer, after in (("taken", clear, [9]), ("refused", refused, [4, 7, 13])):
+        broker = FakeBroker()
+        broker.positions = [held(77)]
+
+        def answers(second):
+            broker.result = answer if second == 3 else None
+
+        sent = swept_for(16, broker, answers)
+        check(f"the wait after it was {name}", [at for at, _ in sent] == [0, 3, *after], sent)
+    for name, changed in (("side", held(77, side=1)), ("size", held(77, volume=1.0)), ("neither", held(77))):
+        broker = FakeBroker()
+        broker.result = None
+
+        def changes(second):
+            broker.positions = [held(77) if second < 5 else changed]
+
+        sent = swept_for(12, broker, changes)
+        after = {"side": [11], "size": [8], "neither": [9]}[name]
+        check(f"the wait counts from when the {name} changed", [at for at, _ in sent] == [0, 3, *after], sent)
+
+
+def test_a_position_that_changed_while_earlier_sends_blocked_is_read_again():
+    for name, now, closes in (
+        ("gone", [], [77]),
+        ("smaller", [held(78, OTHER, volume=1.0)], [77, 78]),
+        ("larger", [held(78, OTHER, volume=3.0)], [77, 78]),
+        ("the other way", [held(78, OTHER, side=1)], [77]),
+        ("not read", None, [77]),
+    ):
+        broker, s = a_halted_book(0)
+        real = broker.order_send
+
+        def blocks(request):
+            broker.positions_get = lambda symbol=None, ticket=None: now
+            return real(request)
+
+        broker.order_send = blocks
+        s.kill.sweep(broker)
+        check(f"{name}: what is closed", closed(broker) == closes, broker.sent)
+        volume = 1.0 if name == "smaller" else 2.0
+        check(f"{name}: never more than is open", all(t["volume"] == volume for t in broker.sent[1:]), broker.sent)
 
 
 def test_a_file_that_cannot_be_replaced_keeps_the_halt_it_had():

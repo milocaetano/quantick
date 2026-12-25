@@ -2,7 +2,7 @@
 //! Here because only this crate may link the real venue and the paper account.
 
 #[path = "../../../../broker-mt5/tests/support/exchange.rs"]
-mod exchange;
+pub(super) mod exchange;
 
 use exchange::{Exchange, MAGIC, OTHER, SYMBOL};
 use quantick_broker_mt5::fake::FakeBridge;

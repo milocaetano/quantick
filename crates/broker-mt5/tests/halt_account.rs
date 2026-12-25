@@ -9,7 +9,9 @@ use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_broker_mt5::machine::NO_ACCOUNT;
 use quantick_broker_mt5::wire::EXEC_SCHEMA_VERSION;
 use quantick_trading::broker::HaltedAccount;
-use quantick_trading::{BrokerVenue, ExitReason, OrderIntent, TradingVenue, VenueEvent};
+use quantick_trading::{
+    BrokerVenue, ExitReason, OrderIntent, RejectReason, TradingVenue, VenueEvent,
+};
 use serde_json::{Value, json};
 use support::{LOGIN, MAGIC, Snapshot, account, deal, dec, only, order, position, venue};
 
@@ -299,6 +301,22 @@ fn a_flatten_goes_out_at_once_whichever_account_is_halted() {
     }
 }
 
+/// "Close it by hand" beside the sweep's own close would turn the position.
+#[test]
+fn a_close_refused_beside_the_sweeps_own_says_that_it_is_being_closed() {
+    let (mut venue, bridge) = read_on(LOGIN, true);
+    bridge.push(&state(LOGIN, Some(&[LOGIN])));
+    venue.poll();
+    venue.flatten();
+    let close = only(&bridge.take_sent(), "close");
+    let words =
+        "kill.halted: the kill switch is already closing this position, wait for it - not executed";
+    bridge.push(&json!({"type": "reply", "id": close["id"], "retcode": null, "error": words, "code": "kill.halted"}));
+    let refused = [VenueEvent::Rejected(RejectReason::KillCloses)];
+    assert_eq!(venue.poll(), refused);
+    assert_eq!(venue.closes_in_flight(), 0, "nothing of it is waited for");
+}
+
 /// A close this side never sent is the sweep's only where one comes.
 #[test]
 fn a_close_is_booked_as_the_kill_switchs_only_on_an_account_it_is_for() {
@@ -350,4 +368,121 @@ fn login_zero_is_no_account_anywhere() {
     let accounts = venue.kill_bridge().accounts;
     assert_eq!(accounts.len(), 1);
     assert_eq!(accounts[0].login, LOGIN);
+}
+
+/// The bridge closes every few seconds at most, but the terminal may answer
+/// nothing clear: then the trader has to look there.
+#[test]
+fn a_position_the_sweep_leaves_open_is_said_after_its_longest_wait() {
+    let elsewhere = |mut line: Value| {
+        line["positions"] = json!([]);
+        line["own_elsewhere"] =
+            json!([{"symbol": "WDOZ26", "net_volume": "1", "positions": 1, "orders": 0}]);
+        line
+    };
+    let here = |line: Value| line;
+    let unreadable = |mut line: Value| {
+        line["positions"][0]["volume"] = json!("?");
+        line
+    };
+    let shapes: [&dyn Fn(Value) -> Value; 3] = [&here, &elsewhere, &unreadable];
+    for shape in shapes {
+        for (on, late) in [(LOGIN, true), (OTHER, false)] {
+            let (mut venue, bridge) = read_on(LOGIN, true);
+            for second in 1..=20 {
+                bridge.push(&shape(state(LOGIN, Some(&[on]))));
+                venue.poll();
+                venue.tick(second * 1_000);
+                let said = note(&venue).contains("not closed yet, check the terminal");
+                assert_eq!(said, late && second >= 13, "{on} at {second} s");
+            }
+            let mut flat = state(LOGIN, Some(&[on]));
+            flat["positions"] = json!([]);
+            bridge.push(&flat);
+            venue.poll();
+            venue.tick(21_000);
+            assert!(!note(&venue).contains("not closed yet"), "closed");
+        }
+    }
+}
+
+/// Each account has its own wait, and a state that names none ends none.
+#[test]
+fn the_wait_of_a_position_left_open_belongs_to_its_account() {
+    let (mut venue, bridge) = read_on(LOGIN, true);
+    for second in 1..=30 {
+        let login = if second <= 10 { LOGIN } else { OTHER };
+        let mut line = state(login, Some(&[LOGIN, OTHER]));
+        if second == 15 {
+            line["account"] = Value::Null;
+        }
+        bridge.push(&line);
+        venue.poll();
+        venue.tick(second * 1_000);
+        let said = note(&venue).contains("not closed yet");
+        // The other account's position is read a second after its log-in.
+        assert_eq!(said, second >= 24, "at {second} s");
+    }
+}
+
+/// Pressed after the bridge cleared the halt and before a state says so.
+#[test]
+fn a_press_right_after_a_clear_is_not_for_the_account_cleared() {
+    let (mut venue, bridge) = read_on(OTHER, true);
+    bridge.push(&state(OTHER, Some(&[LOGIN])));
+    venue.poll();
+    venue.resume();
+    let resume = only(&bridge.take_sent(), "resume");
+    bridge.push(&json!({"type": "reply", "id": resume["id"], "retcode": null, "halted": false}));
+    venue.poll();
+    venue.halt();
+    let halt = only(&bridge.take_sent(), "halt");
+    assert_eq!(halt["accounts"], named(&[OTHER]));
+    // Sent before the bridge read the press: it does not undo it.
+    bridge.push(&state(OTHER, None));
+    venue.poll();
+    assert!(venue.halted(), "the press is not lost");
+    assert_eq!(venue.kill_bridge().accounts.len(), 1);
+}
+
+/// Restarted beside a halt that stands, nobody logged in, and pressed.
+#[test]
+fn a_press_before_a_log_in_still_names_the_account_already_halted() {
+    let (mut venue, bridge) = venue();
+    bridge.connect("b");
+    venue.poll();
+    hello(&bridge, true);
+    let mut out = state(0, Some(&[LOGIN]));
+    out["positions"] = json!([]);
+    bridge.push(&out);
+    venue.poll();
+    venue.tick(0);
+    venue.halt();
+    let said = note(&venue);
+    for part in ["the first account that logs in", "1234567 at Broker-DEMO"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    bridge.push(&state(OTHER, Some(&[LOGIN])));
+    venue.poll();
+    let halted: Vec<_> = (venue.kill_bridge().accounts.iter())
+        .map(|account| account.login)
+        .collect();
+    assert_eq!(halted, [LOGIN, OTHER], "taken for the next one read");
+}
+
+/// Beside no account the lists say nothing, however often they come.
+#[test]
+fn another_programs_order_is_not_counted_again_while_nobody_is_logged_in() {
+    let (mut venue, bridge) = read_on(LOGIN, true);
+    let mut line = state(LOGIN, None);
+    line["orders"] = json!([order(650, "buy", "limit", 1, 124_000, 0)]);
+    bridge.push(&line);
+    venue.poll();
+    assert_eq!(venue.foreign_counts(), (0, 1));
+    line["account"] = Value::Null;
+    for _ in 0..3 {
+        bridge.push(&line);
+        venue.poll();
+        assert_eq!(venue.foreign_counts(), (0, 1));
+    }
 }

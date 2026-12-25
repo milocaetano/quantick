@@ -2,6 +2,7 @@
 //! reply, each pushed state and the deals inside it.
 
 use quantick_engine::Side;
+use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::{self, Expected, Observed, Persisting, SymbolSummary};
 use quantick_trading::{
     Bracket, CancelReason, EntryKind, ExitReason, Fill, FillRole, Order, OrderId, OrderRole,
@@ -11,8 +12,9 @@ use rust_decimal::Decimal;
 
 use super::{
     BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING,
-    OwnElsewhere, Pending, accepted,
+    OwnElsewhere, Pending, Unanswered, accepted,
     exit::{Closing, is_whole, unsure},
+    kill::name_of,
     signed,
 };
 use crate::account::facts_from_line;
@@ -218,13 +220,15 @@ impl BrokerCore {
         // The bridge's latch refused it: this side is latched too.
         self.kill.latched |= reply.code.as_deref() == Some(wire::KILL_HALTED);
         let refusal = refusal(reply, request.pending.request());
+        // First, so that the lock knows its close was not sent before it hears
+        // of a refusal.
+        let mut events: Vec<_> = (self.refused_over_account(reply, &request).into_iter()).collect();
         let ok = accepted(reply.retcode);
         let unticketed = ok && reply.order == 0;
         let unsure = unsure(reply);
         if unsure || (unticketed && matches!(request.pending, Pending::Close { .. })) {
             self.doubt_answer(&request.pending);
         }
-        let mut events = Vec::new();
         match request.pending {
             Pending::Watch => {}
             Pending::Halt => {
@@ -248,7 +252,7 @@ impl BrokerCore {
                 } else {
                     // Still waited for, and given up on like the unanswered.
                     // No line: there is nothing left to ask again.
-                    let waiting = super::Unanswered {
+                    let waiting = Unanswered {
                         line: String::new(),
                         ..request
                     };
@@ -389,8 +393,8 @@ impl BrokerCore {
                 (self.closing)
                     .retain(|ticket, close| !(is_whole(close.left) && filled.contains_key(ticket)));
             }
+            self.apply_orders(&state.orders, &state.deals);
         }
-        self.apply_orders(&state.orders, &state.deals);
         if baseline {
             self.ids.adopted.clear();
         } else if back {
@@ -548,6 +552,7 @@ impl BrokerCore {
             .is_some_and(|known| !known.same_account(&facts));
         if changed {
             self.drop_exit(events);
+            events.extend(self.cancels_not_sent());
             self.forget_symbol_view();
             self.deals.baselined = false;
             self.recon.listed.clear();
@@ -563,6 +568,50 @@ impl BrokerCore {
         self.known_account = Some(facts.clone());
         self.account = Some(facts);
         changed
+    }
+
+    /// The cancels that still wait for a ticket, about to be forgotten with the
+    /// account they were asked on.
+    fn cancels_not_sent(&self) -> Vec<VenueEvent> {
+        let made_for = self.known_account.as_ref().map(name_of);
+        (self.working.iter())
+            .filter(|order| self.cancel_on_ack.contains_key(&order.id))
+            .map(|order| self.cancel_not_sent(order, made_for.as_ref()))
+            .collect()
+    }
+
+    fn cancel_not_sent(&self, order: &Order, made_for: Option<&HaltedAccount>) -> VenueEvent {
+        let (id, side, volume) = (order.id, order.side.as_str(), order.quantity);
+        let price = (order.price).map_or(String::new(), |price| format!(" @ {price}"));
+        let symbol = &self.config.symbol;
+        VenueEvent::Notice(VenueNotice::CancelNotSent {
+            order: format!("order {id} ({side} {volume} {symbol}{price})"),
+            made_for: made_for.map_or("no known account".to_owned(), account_text),
+        })
+    }
+
+    /// The bridge refused `request` over the account. An exit it was part of
+    /// waits no more: it is not finished later without the trader.
+    fn refused_over_account(&mut self, reply: &Reply, request: &Unanswered) -> Option<VenueEvent> {
+        let code = reply.code.as_deref()?;
+        let what = (request.pending.request()).filter(|_| wire::ACCOUNT_REFUSED.contains(&code))?;
+        let made_for = request.made_for.as_ref();
+        if matches!(what, VenueRequest::Cancel | VenueRequest::Close)
+            && made_for == self.known_account.as_ref().map(name_of).as_ref()
+        {
+            self.exit = None;
+        }
+        if let Pending::Cancel { id, .. } = request.pending
+            && let Some(order) = self.working.iter().find(|order| order.id == id)
+        {
+            return Some(self.cancel_not_sent(order, made_for));
+        }
+        Some(VenueEvent::Notice(VenueNotice::OtherAccount {
+            request: what,
+            made_for: made_for.map(account_text),
+            logged_in: reply.logged_in.as_ref().map(account_text),
+            exit: request.exit,
+        }))
     }
 
     pub(super) fn apply_positions(&mut self, lines: &[PositionLine]) {
@@ -1059,6 +1108,10 @@ fn unattributed(
 /// or that its answer does not say ([`unsure`]).
 pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectReason {
     if reply.code.as_deref() == Some(wire::KILL_HALTED) {
+        // A close is refused only beside the sweep's own.
+        if request == Some(VenueRequest::Close) {
+            return RejectReason::KillCloses;
+        }
         return RejectReason::KillHalted;
     }
     let words = reply.comment.as_deref().or(reply.error.as_deref());
@@ -1075,6 +1128,10 @@ pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectRea
             request,
         },
     }
+}
+
+fn account_text(account: &HaltedAccount) -> String {
+    format!("{} at {}", account.login, account.server)
 }
 
 fn broker_order(
