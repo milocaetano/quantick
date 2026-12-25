@@ -2,7 +2,8 @@
 //! The session owns source binding, batch reduction and publication; the
 //! host starts the thread ([`WorkerThreads`]).
 use super::{
-    IndicatorCommand, IndicatorEvent, IndicatorSession, InputsRebound, SessionEffects, fold_parked,
+    BookJoin, FlowJoin, IndicatorCommand, IndicatorEvent, IndicatorSession, InputsRebound,
+    SessionEffects, fold_parked,
 };
 use quantick_backpressure::envelope::{INDICATOR_COMMAND_QUEUE, INDICATOR_EVENT_QUEUE};
 use quantick_backpressure::progress::{
@@ -10,6 +11,8 @@ use quantick_backpressure::progress::{
 };
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_indicators::script_runtime::ScriptRuntime;
+use quantick_orderflow::book_worker::BarBookAsk;
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, sync_channel};
 
@@ -72,6 +75,8 @@ pub use test_support::LaneProbe;
 pub struct IndicatorWorker {
     commands: ObservedSender<WorkerCommand>,
     events: Receiver<IndicatorEvent>,
+    /// Closed bars waiting for their book facts ([`FlowJoin`]).
+    join: RefCell<FlowJoin>,
     /// Forming-bar updates sent, so a test can hold the UI to one per drain.
     #[cfg(any(test, feature = "test-support"))]
     partial_updates: std::cell::Cell<usize>,
@@ -126,6 +131,7 @@ impl IndicatorWorker {
         let worker = Self {
             commands: progress.bind_merging(cmd_tx, fold_commands),
             events: evt_rx,
+            join: RefCell::default(),
             #[cfg(any(test, feature = "test-support"))]
             partial_updates: std::cell::Cell::new(0),
             #[cfg(any(test, feature = "test-support"))]
@@ -139,7 +145,39 @@ impl IndicatorWorker {
     /// way it reaches the worker and the caller never waits. A send failure
     /// means the worker died — worth a log line.
     pub fn send(&self, command: impl Into<WorkerCommand>) {
-        let command = command.into();
+        let command = match command.into() {
+            WorkerCommand::Domain(command) => match self.join.borrow_mut().admit(command) {
+                Some(command) => WorkerCommand::Domain(command),
+                None => return,
+            },
+            command => command,
+        };
+        self.send_now(command);
+    }
+
+    /// Join the pane's closed bars under `mode` from now on ([`FlowJoin`]).
+    pub fn set_book_join(&self, mode: BookJoin) {
+        self.join.borrow_mut().set_mode(mode);
+    }
+
+    /// The book asks made since the last call, for the tab's book worker.
+    pub fn take_book_asks(&self) -> Vec<BarBookAsk> {
+        self.join.borrow_mut().take_asks()
+    }
+
+    /// How the pane's closed bars join their book facts now.
+    #[must_use]
+    pub fn book_join(&self) -> BookJoin {
+        self.join.borrow().mode()
+    }
+
+    /// How many commands wait for book facts.
+    #[must_use]
+    pub fn held_for_books(&self) -> usize {
+        self.join.borrow().held()
+    }
+
+    fn send_now(&self, command: WorkerCommand) {
         #[cfg(any(test, feature = "test-support"))]
         if let WorkerCommand::Domain(IndicatorCommand::PartialUpdated { run, .. }) = &command {
             self.partial_updates.set(self.partial_updates.get() + 1);
@@ -165,6 +203,10 @@ impl IndicatorWorker {
     /// Also the per-frame retry point for commands parked behind a full
     /// queue: one length read when nothing is parked.
     pub fn drain_events(&self) -> Vec<IndicatorEvent> {
+        let released = || self.join.borrow_mut().release();
+        while let Some(command) = released() {
+            self.send_now(WorkerCommand::Domain(command));
+        }
         self.commands.pump();
         let mut events = Vec::new();
         while let Ok(event) = self.events.try_recv() {

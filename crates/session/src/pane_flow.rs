@@ -33,6 +33,7 @@ use quantick_stores::bubble_look::{BubbleLook, LoadedPresets};
 use quantick_stores::bubble_presets::BubblePresetFile;
 use rust_decimal::Decimal;
 
+mod bar_book;
 mod doors;
 mod frame;
 mod outgoing;
@@ -729,7 +730,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// worker publishes them on its next rebuild, so a day of history never sits in the
     /// same-frame overlay the live prints use.
     pub fn record_history(&mut self, trades: &[Trade]) {
-        if !self.config.any_layer_enabled() || trades.is_empty() {
+        if !self.config.records_prints() || trades.is_empty() {
             return;
         }
         self.revive_worker();
@@ -743,7 +744,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// Record a factual aggregate trade for the aggression overlay.
     pub fn record_trade(&mut self, trade: &Trade) {
-        if !self.config.any_layer_enabled() || self.starved_at(trade.timestamp_ms) {
+        if !self.config.records_prints() || self.starved_at(trade.timestamp_ms) {
             return;
         }
         self.revive_worker();

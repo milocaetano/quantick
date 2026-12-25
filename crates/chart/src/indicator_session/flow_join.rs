@@ -1,0 +1,333 @@
+//! The join of a pane's closed bars with their book facts, for scripts that
+//! read `book`.
+//!
+//! Contract:
+//! - The host runs every slot over the same bars in lockstep, so the join
+//!   holds the whole pane: a command carrying closed bars waits for their
+//!   facts, and every command after it waits behind it, in order (the
+//!   protocol's own [`fold_parked`] folds what queues). Only while some slot
+//!   reads `book` ([`BookJoin::Ask`]); otherwise nothing waits.
+//! - Each held command asks once ([`BarBookAsk`]) on a channel of its own,
+//!   which the tab hands to the book worker; the answer comes back on it,
+//!   never through the worker's latest-wins mailbox.
+//! - A feed with no book ([`BookJoin::NoBook`]) reads `none` at once,
+//!   without asking. A channel that closes unanswered, as when the book
+//!   worker is gone, releases its bars at once as a `worker_down` gap.
+//! - The forming bar never waits: it reads `pending`.
+
+use std::collections::VecDeque;
+use std::ops::RangeInclusive;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
+use quantick_indicators::FootprintBar;
+use quantick_indicators::script_flow::{
+    Book, BookDrop, BookGap, BookLevel, BookSnapshot, BookState, DropEvidence, GapReason,
+    ScriptBook,
+};
+use quantick_orderflow::bar_book::{self as core, GapStream, MAX_BAR_LEVELS};
+use quantick_orderflow::book_worker::{BarBookAnswer, BarBookAsk, BarSpan};
+use quantick_orderflow::history::RestingSide;
+use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive as _;
+
+use super::{IndicatorCommand, fold_parked};
+
+/// Whether a pane's closed bars wait for their book facts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BookJoin {
+    /// No slot reads `book`: nothing waits, nothing is given.
+    #[default]
+    Off,
+    /// The feed has no book: every bar reads `none`, at once.
+    NoBook,
+    /// Ask the book worker and hold the pane until it answers.
+    Ask,
+}
+
+/// A command and, when it carries closed bars, their answer to come.
+struct Held {
+    command: IndicatorCommand,
+    answer: Option<Receiver<Vec<BarBookAnswer>>>,
+}
+
+/// One pane's join: what it holds, and the asks not yet sent.
+pub struct FlowJoin {
+    mode: BookJoin,
+    held: VecDeque<Held>,
+    asks: Vec<BarBookAsk>,
+    none: Arc<ScriptBook>,
+}
+
+impl Default for FlowJoin {
+    fn default() -> Self {
+        Self {
+            mode: BookJoin::Off,
+            held: VecDeque::new(),
+            asks: Vec::new(),
+            none: Arc::new(ScriptBook::state_only(BookState::None, true)),
+        }
+    }
+}
+
+impl FlowJoin {
+    #[must_use]
+    pub fn mode(&self) -> BookJoin {
+        self.mode
+    }
+
+    /// Join under `mode` from now on; a hold it no longer needs is released
+    /// at the next [`Self::release`].
+    pub fn set_mode(&mut self, mode: BookJoin) {
+        self.mode = mode;
+    }
+
+    /// The asks made since the last call, for the book worker.
+    pub fn take_asks(&mut self) -> Vec<BarBookAsk> {
+        std::mem::take(&mut self.asks)
+    }
+
+    /// How many commands wait.
+    #[must_use]
+    pub fn held(&self) -> usize {
+        self.held.len()
+    }
+
+    /// `command` as it may go now, or `None` while it waits.
+    pub fn admit(&mut self, mut command: IndicatorCommand) -> Option<IndicatorCommand> {
+        match self.mode {
+            BookJoin::Off => {}
+            BookJoin::NoBook => {
+                let none = &self.none;
+                closed_bars(&mut command)
+                    .iter_mut()
+                    .for_each(|bar| bar.flow.book = Book::Given(Arc::clone(none)));
+            }
+            BookJoin::Ask => {
+                let spans: Vec<BarSpan> = closed_bars(&mut command).iter().map(span).collect();
+                if !spans.is_empty() {
+                    let (reply, answer) = channel();
+                    let settle = matches!(command, IndicatorCommand::BarClosed(_));
+                    self.asks.push(BarBookAsk {
+                        spans,
+                        settle,
+                        reply,
+                    });
+                    self.held.push_back(Held {
+                        command,
+                        answer: Some(answer),
+                    });
+                    return None;
+                }
+            }
+        }
+        if self.held.is_empty() {
+            return Some(command);
+        }
+        let newer = match self.held.back_mut() {
+            Some(Held {
+                command: older,
+                answer: None,
+            }) => fold_parked(older, command),
+            _ => Some(command),
+        };
+        if let Some(command) = newer {
+            self.held.push_back(Held {
+                command,
+                answer: None,
+            });
+        }
+        None
+    }
+
+    /// The next held command that may go now, its bars given their facts.
+    pub fn release(&mut self) -> Option<IndicatorCommand> {
+        let front = self.held.front()?;
+        let answered = match &front.answer {
+            None => Answered::Nothing,
+            Some(answer) => match answer.try_recv() {
+                Ok(answers) => Answered::Facts(answers),
+                Err(TryRecvError::Disconnected) => Answered::Gone,
+                Err(TryRecvError::Empty) if self.mode == BookJoin::Ask => return None,
+                Err(TryRecvError::Empty) => Answered::Unasked,
+            },
+        };
+        let mut command = self.held.pop_front()?.command;
+        let mode = self.mode;
+        let none = &self.none;
+        let bars = closed_bars(&mut command);
+        match answered {
+            Answered::Nothing => {}
+            Answered::Facts(answers) => {
+                let mut answers = answers.into_iter();
+                for bar in bars {
+                    bar.flow.book = Book::Given(Arc::new(match answers.next() {
+                        Some(answer) => script_book(&answer, &span(bar)),
+                        None => worker_down(bar),
+                    }));
+                }
+            }
+            Answered::Gone => {
+                for bar in bars {
+                    bar.flow.book = Book::Given(Arc::new(worker_down(bar)));
+                }
+            }
+            Answered::Unasked if mode == BookJoin::NoBook => {
+                bars.iter_mut()
+                    .for_each(|bar| bar.flow.book = Book::Given(Arc::clone(none)));
+            }
+            Answered::Unasked => {}
+        }
+        Some(command)
+    }
+}
+
+enum Answered {
+    /// The command carries no closed bar.
+    Nothing,
+    Facts(Vec<BarBookAnswer>),
+    /// The channel closed unanswered.
+    Gone,
+    /// No answer, and no slot waits for one any more.
+    Unasked,
+}
+
+/// The closed bars `command` carries, oldest first.
+fn closed_bars(command: &mut IndicatorCommand) -> &mut [FootprintBar] {
+    match command {
+        IndicatorCommand::BarClosed(bar) => std::slice::from_mut(bar),
+        IndicatorCommand::Backfilled(bars) | IndicatorCommand::Rebuild(bars, _) => bars,
+        _ => &mut [],
+    }
+}
+
+/// A bar's span: its own prints' time, inclusive of the last, and its range.
+fn span(bar: &FootprintBar) -> BarSpan {
+    let bar = &bar.bar;
+    BarSpan {
+        time: bar.open_time..bar.close_time.saturating_add(1),
+        prices: bar.low..=bar.high,
+    }
+}
+
+fn worker_down(bar: &FootprintBar) -> ScriptBook {
+    ScriptBook::worker_down(bar.bar.open_time, bar.bar.close_time.saturating_add(1))
+}
+
+fn to_f64(value: Decimal) -> f64 {
+    value.to_f64().unwrap_or(f64::NAN)
+}
+
+/// The script's facts from the worker's answer for the bar `span`. The book
+/// at an instant its clock has not reached is not known: `null`, never the
+/// empty book the read finds there.
+pub(crate) fn script_book(answer: &BarBookAnswer, span: &BarSpan) -> ScriptBook {
+    let prices = &span.prices;
+    let reached = |at: i64| answer.book_clock_ms.is_some_and(|clock| clock >= at);
+    let (open_known, close_known) = (reached(span.time.start), reached(span.time.end - 1));
+    let book = &answer.book;
+    let state = match book.state {
+        core::BookState::Observed => BookState::Observed,
+        core::BookState::Held => BookState::Held,
+        core::BookState::Gap => BookState::Gap,
+        core::BookState::Evicted => BookState::Evicted,
+        core::BookState::Unrecorded => BookState::Unrecorded,
+        core::BookState::None => BookState::None,
+        core::BookState::Pending => BookState::Pending,
+    };
+    let snapshot = |levels: &Option<core::BookLevels>| {
+        levels
+            .as_ref()
+            .map(|levels| snapshot(levels, book.levels_truncated, answer.bucket, prices))
+    };
+    let drops = book.drops.as_ref().map(|drops| {
+        (drops.iter())
+            .map(|drop| BookDrop {
+                time_ms: drop.time_ms,
+                price: to_f64(drop.price),
+                bid: drop.side == RestingSide::Bid,
+                before: to_f64(drop.before),
+                after: to_f64(drop.after),
+                evidence: match drop.evidence {
+                    core::DropEvidence::DepthOnly => DropEvidence::DepthOnly,
+                    core::DropEvidence::WithTrades => DropEvidence::WithTrades,
+                    core::DropEvidence::Unknown => DropEvidence::Unknown,
+                },
+            })
+            .collect()
+    });
+    ScriptBook {
+        state,
+        is_final: book.is_final,
+        observed_at_ms: book.observed_at_ms,
+        held_ms: book.held_ms,
+        precision: Some(to_f64(book.precision)),
+        open: snapshot(&book.open).filter(|_| open_known),
+        close: snapshot(&book.close).filter(|_| close_known),
+        drops,
+        gaps: (book.gaps.iter()).map(gap).collect(),
+        levels_truncated: book.levels_truncated,
+        drops_truncated: book.drops_truncated,
+    }
+}
+
+/// One instant's levels, and the buckets they answer for: those of the
+/// bar's range, narrowed past a side's farthest kept level when it was cut.
+fn snapshot(
+    levels: &core::BookLevels,
+    truncated: bool,
+    bucket: Decimal,
+    prices: &RangeInclusive<Decimal>,
+) -> BookSnapshot {
+    let edge = |price: Decimal| {
+        if bucket > Decimal::ZERO {
+            (price / bucket).floor() * bucket
+        } else {
+            price
+        }
+    };
+    let mut from = edge(*prices.start());
+    let mut to = edge(*prices.end()) + bucket.max(Decimal::ZERO);
+    if truncated && levels.bids.len() >= MAX_BAR_LEVELS {
+        from = from.max(levels.bids.last().map_or(from, |level| level.price));
+    }
+    if truncated && levels.asks.len() >= MAX_BAR_LEVELS {
+        to = to.min(levels.asks.last().map_or(to, |level| level.price + bucket));
+    }
+    let side = |levels: &[core::RestingLevel]| {
+        (levels.iter())
+            .map(|level| BookLevel {
+                price: to_f64(level.price),
+                size: to_f64(level.quantity),
+            })
+            .collect()
+    };
+    BookSnapshot {
+        bids: side(&levels.bids),
+        asks: side(&levels.asks),
+        from: to_f64(from),
+        to: to_f64(to),
+    }
+}
+
+/// A store gap with its raw reason read into the script's reason set.
+fn gap(gap: &core::BarGap) -> BookGap {
+    let reason = match (gap.stream, gap.reason.as_str()) {
+        (GapStream::Prints, _) => GapReason::PrintsOff,
+        (GapStream::Book, reason) if reason.starts_with("snapshot") => GapReason::Snapshot,
+        (GapStream::Book, "sequence_gap" | "delta_rejected" | "orderbook_apply_error") => {
+            GapReason::LostEvent
+        }
+        // Capture stopped, the feed disconnected or restarted.
+        (GapStream::Book, _) => GapReason::Disconnect,
+    };
+    BookGap {
+        from_ms: gap.from_ms,
+        to_ms: gap.to_ms,
+        reason,
+    }
+}
+
+#[cfg(test)]
+#[path = "flow_join_tests.rs"]
+mod tests;

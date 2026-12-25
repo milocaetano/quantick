@@ -10,7 +10,7 @@ use quantick_engine::Bar;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use crate::script_flow::BarFlow;
+use crate::script_flow::{BarFlow, Book};
 
 /// The f64 projection of an engine [`Bar`] plus the fields scripts read.
 ///
@@ -70,6 +70,12 @@ impl From<&Bar> for IndicatorBar {
             poc: None,
             flow: BarFlow::default(),
         }
+    }
+}
+
+impl AsMut<Book> for IndicatorBar {
+    fn as_mut(&mut self) -> &mut Book {
+        &mut self.flow.book
     }
 }
 

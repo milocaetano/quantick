@@ -70,6 +70,8 @@ pub struct IndicatorHost {
     /// The forming bar, retained so an instance added or replaced mid-bar is
     /// previewed at once (a paused replay sends no further partial update).
     partial: Option<IndicatorBar>,
+    /// The book facts kept in `bars`, under their byte cap.
+    books: crate::script_flow::book::KeptBooks,
 }
 
 impl IndicatorHost {
@@ -281,6 +283,7 @@ impl IndicatorHost {
                     .any(|instance| instance.indicator.reads(kind))
             });
         }
+        self.books.keep_all(&mut self.bars);
         self.set_partial(partial);
     }
 
@@ -296,6 +299,7 @@ impl IndicatorHost {
                 .any(|instance| instance.indicator.reads(kind))
         });
         self.bars.push(kept);
+        self.books.keep_newest(&mut self.bars);
         let prev = self.cvd.last().copied().unwrap_or(0.0);
         self.cvd.push(prev + bar.delta());
         let cvd = &self.cvd;
