@@ -12,9 +12,9 @@ name: CI
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
 #   ci          Full Linux check: lint, build, wasm32 core and goldens, a
 #               type-check of the fuzz targets (supply-chain.yml runs them daily),
-#               and the orderflow and chart tests.
+#               and the orderflow tests.
 #   linux-tests Every other workspace test on Linux, the CLI goldens among them.
-#   harness     The UI harness feature sets.
+#   harness     The UI harness feature sets, and the chart tests.
 #   windows     The local transport tests on Windows, with their output shown,
 #               and the orderflow and chart tests.
 #   windows-heavy-tests, windows-tests, windows-app-tests
@@ -180,7 +180,7 @@ jobs:
             *) echo "Unknown mode: $MODE"; exit 1 ;;
           esac
 
-  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check, and the two slowest test suites.
+  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check, and the orderflow tests.
   ci:
     needs: classify
     if: &full-ci >-
@@ -207,8 +207,10 @@ jobs:
         run: python3 tools/ci/windows_test_coverage.py
       - name: Lint
         run: cargo clippy --workspace --all-targets
+      # The default profile, not the CI one: the next step scans the binary, and
+      # unoptimised code still names the hooks the compiler otherwise drops.
       - name: Build
-        run: cargo build --config tools/ci/test-profile.toml --workspace
+        run: cargo build --workspace
       - name: Default binary names no harness hook
         run: python3 tools/ci/binary_hook_scan.py
       - name: Headless core wasm32 check
@@ -259,9 +261,9 @@ jobs:
       - name: Fuzz targets type-check
         run: cargo check --manifest-path fuzz/Cargo.toml
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-chart
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow
 
-  # Every workspace test on Linux but the two suites `ci` runs.
+  # Every workspace test on Linux but orderflow's (in ci) and chart's (in harness).
   linux-tests:
     needs: classify
     if: *full-ci
@@ -276,7 +278,7 @@ jobs:
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-chart
 
-  # The UI harness feature sets: their tests, the capture binary and a check of each set.
+  # The UI harness feature sets: their tests, the capture binary and a check of each set; then the chart tests.
   harness:
     needs: classify
     if: *full-ci
@@ -308,6 +310,8 @@ jobs:
             cargo check -p quantick-ui-egui --all-targets --features "$set"
             echo "::endgroup::"
           done
+      - name: Test
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-chart
 
   # The local transport tests on Windows, with their output shown, then the two
   # slowest test suites: this job has the room. Format,

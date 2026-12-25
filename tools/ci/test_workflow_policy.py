@@ -250,7 +250,7 @@ class WorkflowPolicy(unittest.TestCase):
                     self.assertTrue(expression(folded_if(gate), fixture))
                     self.assertEqual(not expression(FULL_PREDICATE, fixture),
                                      expression(drift, fixture))
-        # None of the crates it leaves to `ci` is one the drift step tests.
+        # None of the crates it leaves to other jobs is one the drift step tests.
         command = scalar(JOB_BODIES["linux-tests"], "run")
         self.assertIn(" --workspace ", command)
         for crate in ("control", "operability", "control-wire", "control-handlers"):
@@ -260,6 +260,8 @@ class WorkflowPolicy(unittest.TestCase):
         # A job without it compiles for minutes longer and stays green.
         for name in RUST_JOBS:
             for command in re.findall(r"run: (cargo (?:test|build) .*)", JOB_BODIES[name]):
+                if command == "cargo build --workspace":
+                    continue  # binary_hook_scan.py reads what the default profile builds.
                 with self.subTest(job=name, command=command):
                     self.assertIn(" --config tools/ci/test-profile.toml ", command)
 
