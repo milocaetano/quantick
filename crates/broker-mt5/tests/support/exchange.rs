@@ -54,6 +54,12 @@ pub struct Exchange {
     pub logged_out: bool,
     /// Another login, flat and without history, is in.
     pub other_login: bool,
+    /// What that login holds, bought at 10000.
+    pub theirs: i64,
+    /// The own position line does not read.
+    pub garbled: bool,
+    /// It just logged in and lists nothing yet.
+    pub hidden: bool,
     /// The newest deals are not in the terminal's list yet.
     pub withhold: bool,
     /// What the account holds on the other asset, never traded here.
@@ -92,6 +98,9 @@ impl Exchange {
             mute: false,
             logged_out: false,
             other_login: false,
+            theirs: 0,
+            garbled: false,
+            hidden: false,
             withhold: false,
             other_net: 0,
             average: Decimal::from(10_000),
@@ -175,6 +184,23 @@ impl Exchange {
         })
     }
 
+    /// The bridge's own look at the account a request names.
+    fn over_account(&mut self, kind: &str, request: &Value) -> Option<Value> {
+        let meant = request.get("account")?;
+        let login = if self.other_login { 7 } else { 1_234_567 };
+        let here = json!({"login": login, "server": "Broker-1"});
+        if !self.logged_out && *meant == here {
+            return None;
+        }
+        self.log.push(format!("{kind} refused over the account"));
+        let (code, here) = if self.logged_out {
+            ("account.unread", Value::Null)
+        } else {
+            ("account.other", here)
+        };
+        Some(json!({"retcode": null, "code": code, "error": "not executed", "logged_in": here}))
+    }
+
     fn execute(&mut self, request: &Value) -> Value {
         let kind = request["type"].as_str().unwrap().to_owned();
         match kind.as_str() {
@@ -198,8 +224,17 @@ impl Exchange {
             "submit" | "close" | "cancel" => {}
             _ => return Self::done(0),
         }
+        if let Some(refused) = self.over_account(&kind, request) {
+            return refused;
+        }
         if self.other_login {
-            self.log.push(format!("{kind} on another login"));
+            let theirs = kind != "close" || request["position"] == 55;
+            let whose = if theirs {
+                "on another login"
+            } else {
+                "came too late"
+            };
+            self.log.push(format!("{kind} {whose}"));
             return json!({"retcode": 10006, "comment": "Request rejected", "order": 0});
         }
         if kind == "submit" && request["symbol"] != SYMBOL {
@@ -216,7 +251,8 @@ impl Exchange {
         if kind == "cancel" {
             return self.cancel(request["order"].as_u64().unwrap());
         }
-        let volume: i64 = request["volume"].as_str().unwrap().parse().unwrap();
+        let volume: i128 = request["volume"].as_str().unwrap().parse().unwrap();
+        let volume = i64::try_from(volume).unwrap_or(i64::MAX);
         let close = kind == "close";
         let signed = if close {
             if self.net == 0 || request["position"] != self.position {
@@ -440,6 +476,12 @@ impl Exchange {
                     "volume": self.other_net.abs().to_string(), "price_open": "5000",
                     "sl": null, "tp": null, "magic": MAGIC, "time_msc": 0,
                 })]
+            } else if self.other_login && symbol == SYMBOL && self.theirs != 0 {
+                vec![json!({
+                    "ticket": 55, "side": "buy",
+                    "volume": if self.garbled { "two".to_owned() } else { self.theirs.to_string() },
+                    "price_open": "10000", "sl": null, "tp": null, "magic": MAGIC, "time_msc": 0,
+                })]
             } else {
                 vec![]
             };
@@ -455,12 +497,13 @@ impl Exchange {
             }));
             return;
         }
-        let positions = if net == 0 {
+        let positions = if net == 0 || self.hidden {
             Vec::new()
         } else {
             vec![json!({
                 "ticket": position, "side": if net > 0 { "buy" } else { "sell" },
-                "volume": net.abs().to_string(), "price_open": average.to_string(),
+                "volume": if self.garbled { "two".to_owned() } else { net.abs().to_string() },
+                "price_open": average.to_string(),
                 "sl": null, "tp": null, "magic": MAGIC, "time_msc": 0,
             })]
         };

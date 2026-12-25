@@ -668,6 +668,55 @@ fn an_edit_waits_while_the_account_holds_a_position_or_cannot_say() {
     assert_eq!(quiet.report().rules, standard, "known flat: today");
 }
 
+/// The day passed its limit, and then the account cannot be read while the
+/// price comes back: the day stays closed, away and after.
+#[test]
+fn a_day_past_its_limit_stays_closed_through_an_absence() {
+    let dir = ScratchDir::new("account-lock-stays-closed");
+    let (mut account, lock, script) = long_on_demo(&dir);
+    let _ = frame(&mut account, 0);
+    script.borrow_mut().loses_flattens = true;
+    account.on_trade(&print(3, 8900));
+    let _ = frame(&mut account, 100);
+    assert_eq!(script.borrow().flattens, 1);
+    let closed = |account: &PaperAccount| !matches!(account.lock_standing(), Verdict::Pass);
+    assert!(closed(&account));
+    script.borrow_mut().logged_out = true;
+    script.borrow_mut().remembers = true;
+    for tick in 2..60 {
+        let _ = frame(&mut account, tick * 100);
+        account.on_trade(&print(tick as u64 + 2, 10_000));
+        assert!(closed(&account), "away, {tick}");
+    }
+    script.borrow_mut().logged_out = false;
+    for tick in 60..70 {
+        let _ = frame(&mut account, tick * 100);
+        assert!(closed(&account), "back, {tick}");
+    }
+    assert!(lock.flatten_due(Route::Demo).is_some());
+    assert_eq!(script.borrow().flattens, 1, "asked once");
+}
+
+/// The loss grows while the account cannot be read: the lock closes with the
+/// first frame that finds it read, no new price needed.
+#[test]
+fn a_loss_grown_while_away_is_closed_with_the_first_read() {
+    let dir = ScratchDir::new("account-lock-grown");
+    let (mut account, _lock, script) = long_on_demo(&dir);
+    let _ = frame(&mut account, 0);
+    script.borrow_mut().logged_out = true;
+    script.borrow_mut().remembers = true;
+    let _ = frame(&mut account, 100);
+    for (id, price) in [(3, 9500), (4, 9000), (5, 8800)] {
+        account.on_trade(&print(id, price));
+        let _ = frame(&mut account, 100 * id as i64);
+    }
+    assert_eq!(script.borrow().flattens, 0);
+    script.borrow_mut().logged_out = false;
+    let _ = frame(&mut account, 1_000);
+    assert_eq!(script.borrow().flattens, 1);
+}
+
 #[path = "lock_due_account_tests.rs"]
 mod lock_due_account_tests;
 
@@ -676,3 +725,6 @@ mod other_account_tests;
 
 #[path = "position_unknown_tests.rs"]
 mod position_unknown_tests;
+
+#[path = "zz_lock_sequence_tests.rs"]
+mod zz_lock_sequence_tests;

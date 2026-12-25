@@ -612,6 +612,59 @@ def test_an_account_that_changes_while_the_lists_are_read_is_not_swept():
     check("the next look closes", closed(broker) == [77], broker.sent)
 
 
+def test_a_login_that_changes_while_a_sweep_sends_gets_nothing():
+    for kind in ("a cancel", "a close"):
+        broker = FakeBroker()
+        s = newer_app(broker, None)
+        s.answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+        if kind == "a cancel":
+            broker.orders = [order(601), order(602, OTHER)]
+        else:
+            broker.positions = [held(77), held(78, OTHER)]
+        real, on = broker.order_send, []
+
+        def sends(request):
+            on.append(broker.account.login)
+            another(broker)
+            return real(request)
+
+        broker.order_send = sends
+        s.kill.next_sweep_at = 0.0
+        s.kill.sweep(broker)
+        check(f"after {kind}: only its own account is sent to", on == [1234567], on)
+
+
+def test_a_new_bridge_goes_on_with_a_sweep_cut_in_the_middle():
+    folder = a_folder()
+    try:
+        broker = FakeBroker()
+        s = newer_app(broker, folder)
+        s.answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+        broker.positions = [held(77), held(78, OTHER)]
+        real = broker.order_send
+
+        def dies(request):
+            real(request)
+            raise KeyboardInterrupt
+
+        broker.order_send = dies
+        s.kill.next_sweep_at = 0.0
+        try:
+            s.kill.sweep(broker)
+        except KeyboardInterrupt:
+            pass
+        broker.order_send, broker.positions = real, [held(78, OTHER)]
+        next_bridge = latched_session(broker, folder)
+        next_bridge.kill.refresh()
+        next_bridge.kill.sweep(broker)
+        check("the rest is closed with no app", closed(broker) == [77, 78], broker.sent)
+        another(broker)
+        broker.positions = [held(79)]
+        next_bridge.kill.next_sweep_at = 0.0
+        next_bridge.kill.sweep(broker)
+        check("and nothing on another account", closed(broker) == [77, 78], broker.sent)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 def after_sends(broker, count, account):
     """The terminal answers `account` once `count` more requests were sent."""
     real, first, sent = broker.order_send, broker.account, len(broker.sent)

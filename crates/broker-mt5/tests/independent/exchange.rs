@@ -76,6 +76,10 @@ pub struct Exchange {
     /// The session is broken: what the bridge says reaches nobody.
     pub mute: bool,
     pub logged_out: bool,
+    /// It is logged in all the same: only its lists failed, and that is said.
+    pub lists_fail: bool,
+    /// What the own position line holds in place of a good field.
+    pub garbled: Option<(&'static str, Value)>,
     /// Another login, flat and without history, is in.
     pub other_login: bool,
     /// The newest deals are not in the terminal's list yet.
@@ -92,7 +96,12 @@ pub struct Exchange {
     pub excused: bool,
     /// What the broker answers to every cancel, in place of doing it.
     pub cancel_code: Option<i64>,
-    halted: bool,
+    pub halted: bool,
+    /// The bridge keeps a halt to the accounts it names.
+    pub by_account: bool,
+    /// A bridge that reads the account in a request and knows every close.
+    pub names: bool,
+    halted_on: Vec<Value>,
     processes: u32,
     /// The kill switch's own closes, and when it sweeps next.
     swept: Vec<u64>,
@@ -127,6 +136,8 @@ impl Exchange {
             queue: Vec::new(),
             mute: false,
             logged_out: false,
+            lists_fail: false,
+            garbled: None,
             other_login: false,
             withhold: false,
             other_net: 0,
@@ -137,6 +148,9 @@ impl Exchange {
             excused: false,
             cancel_code: None,
             halted: false,
+            by_account: false,
+            names: true,
+            halted_on: Vec::new(),
             processes: 1,
             swept: Vec::new(),
             sweeps_at: 0,
@@ -226,6 +240,23 @@ impl Exchange {
         })
     }
 
+    /// The bridge's own look at the account a request names.
+    fn over_account(&mut self, kind: &str, request: &Value) -> Option<Value> {
+        let meant = request.get("account").filter(|_| self.names)?;
+        let login = if self.other_login { 7 } else { 1_234_567 };
+        let here = json!({"login": login, "server": "Broker-1"});
+        if !self.logged_out && *meant == here {
+            return None;
+        }
+        self.log.push(format!("{kind} refused over the account"));
+        let (code, here) = if self.logged_out {
+            ("account.unread", Value::Null)
+        } else {
+            ("account.other", here)
+        };
+        Some(json!({"retcode": null, "code": code, "error": "not executed", "logged_in": here}))
+    }
+
     fn execute(&mut self, request: &Value) -> Value {
         let kind = request["type"].as_str().unwrap().to_owned();
         match kind.as_str() {
@@ -240,6 +271,7 @@ impl Exchange {
             }
             "halt" => {
                 self.halted = true;
+                self.halted_on = request["accounts"].as_array().cloned().unwrap_or_default();
                 self.sweeps_at = 0;
                 return json!({"retcode": null, "durable": true, "halted": true});
             }
@@ -250,6 +282,9 @@ impl Exchange {
             }
             "submit" | "close" | "cancel" => {}
             _ => return Self::done(0),
+        }
+        if let Some(refused) = self.over_account(&kind, request) {
+            return refused;
         }
         if self.other_login {
             self.log.push(format!("{kind} on another login"));
@@ -273,7 +308,13 @@ impl Exchange {
         if kind == "cancel" {
             return self.cancel(request["order"].as_u64().unwrap());
         }
-        let volume: i64 = request["volume"].as_str().unwrap().parse().unwrap();
+        let sweeps = |order: &Queued| self.swept.contains(&order.ticket);
+        if kind == "close" && self.names && self.halted && self.queue.iter().any(sweeps) {
+            self.log.push("close beside the sweep refused".to_owned());
+            return json!({"retcode": null, "code": "kill.halted", "error": "kill.halted: not executed"});
+        }
+        let volume: i128 = request["volume"].as_str().unwrap().parse().unwrap();
+        let volume = i64::try_from(volume).unwrap_or(i64::MAX);
         let close = kind == "close";
         let signed = if close {
             if self.net == 0 || request["position"] != self.position {
@@ -348,17 +389,24 @@ impl Exchange {
     /// The kill switch's sweep, once a second while it is latched: cancel
     /// every order but its own closes, and once none is left close.
     fn sweep(&mut self) {
-        if !self.halted || self.now < self.sweeps_at || self.logged_out {
+        if !self.halted || self.now < self.sweeps_at || self.logged_out || self.other_login {
+            return;
+        }
+        let here = json!({"login": 1_234_567, "server": "Broker-1"});
+        if self.by_account && !self.halted_on.contains(&here) {
             return;
         }
         self.sweeps_at = self.now + 1_000;
-        let theirs: Vec<u64> = (self.queue.iter().map(|order| order.ticket))
+        let theirs: Vec<u64> = (self.queue.iter())
+            .filter(|order| !(self.names && order.close))
+            .map(|order| order.ticket)
             .filter(|ticket| !self.swept.contains(ticket))
             .collect();
         for ticket in &theirs {
             self.cancel(*ticket);
         }
-        let closing = (self.queue.iter()).any(|order| self.swept.contains(&order.ticket));
+        let closing = (self.queue.iter())
+            .any(|order| self.swept.contains(&order.ticket) || (self.names && order.close));
         if theirs.is_empty() && !closing && self.net != 0 {
             self.log.push(format!("sweep {}", -self.net));
             self.tag = "quantick kill switch".to_owned();
@@ -585,7 +633,8 @@ impl Exchange {
         }
         if self.logged_out {
             self.bridge.push(&json!({
-                "type": "state", "symbol": symbol, "account": null, "halted": self.halted,
+                "type": "state", "symbol": symbol, "account": null, "halted": self.halted, "halted_on": self.halted_on,
+                "lists_unread": self.lists_fail,
                 "positions": [], "orders": [], "deals": [], "closed_orders": [],
             }));
             return;
@@ -619,13 +668,13 @@ impl Exchange {
                 vec![]
             };
             self.bridge.push(&json!({
-                "type": "state", "symbol": symbol, "halted": self.halted, "account": account,
+                "type": "state", "symbol": symbol, "halted": self.halted, "halted_on": self.halted_on, "account": account,
                 "positions": held, "orders": [], "deals": [], "closed_orders": [],
                 "own_elsewhere": own,
             }));
             return;
         }
-        let positions = if net == 0 {
+        let mut positions = if net == 0 {
             Vec::new()
         } else {
             vec![json!({
@@ -634,6 +683,9 @@ impl Exchange {
                 "sl": null, "tp": null, "magic": MAGIC, "time_msc": 0,
             })]
         };
+        if let (Some(line), Some((field, value))) = (positions.first_mut(), &self.garbled) {
+            line[*field] = value.clone();
+        }
         let listed: Vec<Value> = (orders.iter())
             .map(|order| {
                 json!({
@@ -662,7 +714,7 @@ impl Exchange {
             self.deals_sent = self.deals.len();
         }
         self.bridge.push(&json!({
-            "type": "state", "symbol": SYMBOL, "halted": self.halted,
+            "type": "state", "symbol": SYMBOL, "halted": self.halted, "halted_on": self.halted_on,
             "account": account,
             "positions": positions, "orders": listed, "deals": deals,
             "closed_orders": ended, "own_elsewhere": elsewhere(OTHER, self.other_net),
