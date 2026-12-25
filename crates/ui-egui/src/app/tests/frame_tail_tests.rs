@@ -583,7 +583,7 @@ fn feed_notice_settles_only_for_the_presented_view() {
 
 const OFF_TAPE_TRADE: (i64, i64) = (-20_000, -10_000);
 
-/// Dock a second shipped row, the drawing rail, on the paper report's slot and
+/// Dock another shipped row, the drawing rail, beside the dock on the paper report's slot and
 /// have its next paint there ask for `effects`. The rail answers one scroll
 /// request with one update, so the request is what arms it.
 pub(super) fn arm_rail_on_report_tail(

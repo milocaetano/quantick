@@ -400,7 +400,7 @@ fn a_view_is_painted_by_its_own_slots_only_and_its_intent_runs_once() {
     let _ = ctx.test_pass(Default::default(), |ctx| {
         assert_eq!(registry.draw_all(ctx, &env), SurfaceResponse::default());
         in_root(ctx, |target| {
-            for slot in [Slot::PaneHeader, Slot::HomeCanvas, Slot::StatusLine] {
+            for slot in [Slot::PinnedInspector, Slot::DrawingChrome, Slot::StatusLine] {
                 let response = registry.draw_slot(slot, target, &env);
                 assert_eq!(response, SurfaceResponse::default(), "{slot:?}");
             }

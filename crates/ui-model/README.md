@@ -9,14 +9,14 @@ model can retain its projection when the source has not changed.
 `src/catalog.rs` is the only registration list. Register each surface in
 `models { name: Name => model_module = "model_module.rs",
 view_module = "view_module.rs", view_module::effects, Overlay, Host; }`.
-Every row ships. Tests of the registry itself use the test-only list in
-`ui-egui/src/surfaces/tests/probe_catalog.rs`, which runs the same macro.
 This declares `src/model_module.rs` here and `ui-egui/src/surfaces/view_module.rs`
 in the app, creates the stored adapter, and routes its slot and effects.
 Neither crate root needs another module declaration. The model module exports
 `Model`; the view module exports a default-constructible `View` implementing
 `surfaces::View<Model>`. Model state must implement `Default`; effects implement `Debug` and `PartialEq`
 for the catalog-generated, non-exhaustive headless effect enum.
+Every row ships. Tests of the registry itself use the test-only list in
+`ui-egui/src/surfaces/tests/probe_catalog.rs`, which runs the same macro.
 
 The view borrows state and returns `Option<Intent>`; `None` paints without
 updating. Batch related changes in one intent when needed. A view owns only

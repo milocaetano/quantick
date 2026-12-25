@@ -107,7 +107,7 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
     );
     assert_eq!(
         response.model_effects,
-        vec![asked(FIRST, 3), asked(SECOND, 4),]
+        vec![asked(FIRST, 3), asked(SECOND, 4)]
     );
     registry.phase_trace.as_mut().unwrap().clear();
     let _ = ctx.test_pass(Default::default(), |ctx| {
