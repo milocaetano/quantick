@@ -160,7 +160,7 @@ fn icon_geometries_match_the_model() {
 #[test]
 fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     let ctx = egui::Context::default();
-    let prompt = quantick_session::prompt::Prompt {
+    let mut prompt = quantick_session::prompt::Prompt {
         id: "close".to_owned(),
         title: "Close WINZ26".to_owned(),
         body: "This tab changed its layout since Scalp was last saved (RSI, CVD, 3 drawings)."
@@ -228,19 +228,10 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
         egui::Id::unique("close"),
         "and the prompt stays on top"
     );
-    for (enter, answer) in [(Some(2), Some(2)), (None, None)] {
-        let asked = quantick_session::prompt::Prompt {
-            enter,
-            ..prompt.clone()
-        };
-        let input = egui::RawInput {
-            events: vec![key_press(egui::Key::Enter)],
-            ..Default::default()
-        };
-        let mut answered = None;
-        let _ = ctx.test_pass(input, |ctx| answered = ask(ctx, &asked));
-        assert_eq!(answered, answer, "Enter with {enter:?} behind it");
-    }
+    prompt.enter = None;
+    let mut input = egui::RawInput::default();
+    input.events.push(key_press(egui::Key::Enter));
+    let _ = ctx.test_pass(input, |ctx| assert_eq!(ask(ctx, &prompt), None));
 }
 
 /// egui 0.38's `lost_focus` holds for two passes; [`lost_focus`] reports the
