@@ -44,7 +44,9 @@ use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;
 
+mod detached;
 mod warm_up;
+pub use detached::{Detached, Progress};
 pub use warm_up::{WarmingUp, Warmth};
 
 /// The work one bar may spend. QuickJS polls its fuel once every ten
