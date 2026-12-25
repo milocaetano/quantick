@@ -34,6 +34,7 @@
 pub mod broker;
 mod command;
 mod costs;
+pub mod doubt;
 mod drawdown;
 mod events;
 mod fill;

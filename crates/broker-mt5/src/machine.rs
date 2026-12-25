@@ -25,6 +25,7 @@ mod reread;
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::{Side, Trade};
+use quantick_trading::doubt::DoubtLedger;
 use quantick_trading::reconcile::{
     ACCOUNT_UNREAD, Mismatch, ORDER_IN_DOUBT, Persisting, ReconcileReport, UNRECONCILED,
 };
@@ -261,8 +262,8 @@ pub struct BrokerCore {
     /// An exit not finished yet ([`exit`]).
     exit: Option<exit::WaitingExit>,
     loose: exit::Loose,
-    /// New orders nobody knows the fate of ([`doubt`]).
-    doubts: doubt::Doubts,
+    /// New orders nobody knows the fate of.
+    doubts: DoubtLedger,
     /// The last state carried a deal and the position from before it: the
     /// bridge reads the position first. The next state is whole.
     torn: bool,
@@ -425,7 +426,7 @@ impl BrokerCore {
             close_tickets: BTreeSet::new(),
             exit: None,
             loose: exit::Loose::default(),
-            doubts: doubt::Doubts::default(),
+            doubts: DoubtLedger::default(),
             torn: false,
             torn_since: None,
             unbooked: Decimal::ZERO,
