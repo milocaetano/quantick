@@ -1,44 +1,32 @@
-//! The UI crate's test code, rationed in total.
+//! The UI crate's test code, capped in total.
 //!
-//! An agent copies the shape it sees. `ui-egui` held 87,570 physical test
-//! lines (81,794 as the total below counts them) when this guard was written,
-//! mostly tests of behaviour that a
-//! headless crate owns, driven through a whole app because the app is where
-//! the precedent was. Every such test teaches the next session to write one
-//! more, and nothing measured it: the [`size`] ban counts production lines
-//! only and leaves test files out on purpose, and [`app_lines`](crate::app_lines) rations the
-//! same production half. So this guard rations the other half.
+//! Behaviour is tested in the crate that owns it, and `ui-egui` tests wiring only. The [`size`] ban
+//! leaves test files out on purpose and [`app_lines`](crate::app_lines) caps the production half,
+//! so this guard caps the other half.
 //!
 //! # What is counted
 //!
-//! The test lines of every `.rs` file under `crates/ui-egui/` (`target/`
-//! excluded), by exactly the split [`size`] and [`app_lines`](crate::app_lines) already use, so
-//! the two numbers partition the crate:
+//! The test lines of every `.rs` file under `crates/ui-egui/` (`target/` excluded), by exactly the
+//! split [`size`] and [`app_lines`](crate::app_lines) use:
 //!
-//! - a file [`size::tracked`] rejects — `tests.rs`, `*_tests.rs`, anything
-//!   under a `tests/` directory — is test code whole;
-//! - any other file's test lines are its lines minus [`size::production_lines`],
-//!   which are the column-0 `#[cfg(test)]` items: inline `mod` bodies, the
-//!   `#[cfg(test)] #[path = ..] mod x;` declarations, test-only `fn`, `use`
-//!   and `impl` blocks.
+//! - a file [`size::tracked`] rejects — `tests.rs`, `*_tests.rs`, anything under a `tests/`
+//!   directory — is test code whole;
+//! - any other file's test lines are its lines minus [`size::production_lines`], which are the
+//!   column-0 `#[cfg(test)]` items: inline `mod` bodies, the `#[cfg(test)] #[path = ..] mod x;`
+//!   declarations, test-only `fn`, `use` and `impl` blocks.
 //!
-//! A line is a line of [`str::lines`], as [`app_lines`](crate::app_lines) counts it. The
-//! total leaves out the lines a split by behaviour has to add, so that moving
-//! tests into more files never grows it: blank lines, `use` statements (every
-//! line of a multi-line use tree), `mod x;` declarations, and the
-//! `#[path = ..]` and `#[cfg(test)]` attribute lines that sit on them.
-//! Comments still count. So the total is not literally the physical
-//! complement of [`app_lines`](crate::app_lines); the *set* of test lines it draws from is.
+//! A line is a line of [`str::lines`], as [`app_lines`](crate::app_lines) counts it. The total
+//! leaves out the lines a split by behaviour has to add, so that moving tests into more files never
+//! grows it: blank lines, `use` statements (every line of a multi-line use tree), `mod x;`
+//! declarations, and the `#[path = ..]` and `#[cfg(test)]` attribute lines that sit on them.
+//! Comments still count.
 //!
 //! # The cap
 //!
-//! **`ui-test-lines`** caps the counted sum, as the `crates/ui-egui` number in
-//! [`LINES_BASELINE`], the way [`app_lines`](crate::app_lines) caps the production half. The
-//! number is written with room above the crate, so the wiring tests of an
-//! ordinary change pass and edit nothing here. Over it fails, and the answer
-//! is to move or delete a test the owner crate covers: no raise file is read.
-//! A pure split leaves the sum unchanged or lower, because the header lines
-//! it adds to each new file (`use super::*;`, a `mod` line) are not counted.
+//! **`ui-test-lines`** caps the counted sum, as the `crates/ui-egui` number in [`LINES_BASELINE`].
+//! The number is written with room above the crate, so the wiring tests of an ordinary change pass
+//! and edit nothing here. Over it fails, and the answer is to move or delete a test the owner crate
+//! covers: no raise file is read.
 
 use std::fs;
 use std::path::Path;
@@ -136,7 +124,7 @@ fn unscoped(code: &str) -> &str {
     code.strip_prefix("pub ").map_or(code, str::trim_start)
 }
 
-/// Counted test lines of every `.rs` file under [`SOURCE`], sorted by path,
+/// Counted test lines of every `.rs` file under `SOURCE`, sorted by path,
 /// files with none included. An error naming everything the walk could not
 /// measure, never a shorter list.
 pub fn measure_lines(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
@@ -166,7 +154,7 @@ pub fn measure_lines(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     Ok(counts)
 }
 
-/// The capped total: the counted test lines under [`SOURCE`].
+/// The capped total: the counted test lines under `SOURCE`.
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
     measure_lines(root).map(|files| files.iter().map(|(_, lines)| lines).sum())
 }

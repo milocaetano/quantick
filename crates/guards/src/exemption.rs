@@ -1,10 +1,8 @@
 //! Signed exemption lists: one `<key> <reason>` per line.
 //!
-//! Several guards let a reviewed line in a data file stand a rule down for one
-//! file or one crate, and every one of them has to refuse the same three
-//! mistakes the same way: an exemption with no reason, a key the guard cannot
-//! exempt, and a key listed twice. One reader, so a typo can never widen one
-//! list while it would be refused in another.
+//! One reader for every guard that lets a reviewed line stand a rule down, so all of them refuse
+//! the same three mistakes: an exemption with no reason, a key the guard cannot exempt, and a key
+//! listed twice.
 
 use std::path::Path;
 
