@@ -470,10 +470,12 @@ fn a_closed_axis_beside_a_split_opens_from_its_strip_and_the_split_still_moves()
         for past in [0.5, 6.0] {
             let from = close(&mut app);
             let press = egui::pos2(from.right() + past, y);
+            // The hand gets there before it presses.
+            run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(press)]);
             drag_chart(&mut app, &ctx, press, press - egui::vec2(80.0, 0.0));
             let moved = from.right() - close(&mut app).right();
             assert!(
-                (moved - 80.0).abs() < 1.5,
+                (moved - 80.0).abs() < 1.0,
                 "{preset}: {past} past it, {moved}"
             );
             assert!(
