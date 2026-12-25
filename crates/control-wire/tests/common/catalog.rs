@@ -92,7 +92,7 @@ const ROUND_TRIPS: &[WireType] = entries! {
         PaperSnapshot TabPaperSnapshot PaperPositionSnapshot PaperOrderSnapshot
         PaperClosedTradeSnapshot ClosedTradeOriginRow ClosedTradeOrigin;
     session_reports: ReportInput RateUsedWire UnconvertedWire MergedWire ReportOrigin ReportResult;
-    settings_sections: SettingsSection;
+    settings_sections: SettingsSection SettingsSetInput SettingsResult;
     strategy_describe: Empty Revision Submit Save;
     tape_fold: TapeFold;
     tape_view: LaneWindowSnapshot TapeEndInput TapeWindowInput TapeViewSnapshot;

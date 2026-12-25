@@ -33,8 +33,11 @@ use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::WorkspaceId;
 
+use quantick_control_wire::settings_sections::{SettingSwitch, SwitchValues};
+
 use super::{ArrangementAdapter, ArrangementChrome, ChromeCapture, show_home};
 use crate::layout_adapter::LayoutChrome;
+use crate::workspace_owners::ThemeChrome;
 use crate::workspace_store::WorkspaceStore;
 
 quantick_test_support::scratch!();
@@ -69,6 +72,10 @@ impl LayoutChrome<TestShell> for Chrome {
     fn layout_dialog(&mut self, intent: Intent) -> Effects {
         <Model as quantick_ui_model::Model>::update(&mut self.dialogs, intent)
     }
+}
+
+impl ThemeChrome for Chrome {
+    fn publish_theme(&mut self, _: &quantick_appearance::Appearance) {}
 }
 
 impl ArrangementChrome<TestShell> for Chrome {
@@ -120,7 +127,7 @@ pub(crate) struct Desk {
     pub(crate) workspace: WorkspaceStore,
     indicators: IndicatorManager,
     pub(crate) tz: TzOffset,
-    show_perf: bool,
+    switches: SwitchValues,
     record_deals: Option<bool>,
     history: HistorySettings,
     surface: StripSurface,
@@ -179,7 +186,7 @@ impl Desk {
             workspace,
             indicators,
             tz: TzOffset::default(),
-            show_perf: false,
+            switches: SwitchValues::of(|_| false),
             record_deals: None,
             history: HistorySettings {
                 progressive_history: true,
@@ -201,7 +208,7 @@ impl Desk {
             workspace: &mut self.workspace,
             indicators: &mut self.indicators,
             tz: &mut self.tz,
-            show_perf: &mut self.show_perf,
+            switches: &mut self.switches,
             record_deals: &mut self.record_deals,
             history: &mut self.history,
             surface: &mut self.surface,
@@ -390,7 +397,7 @@ fn restoring_the_chrome_reaches_every_owner() {
     chrome.progressive_history = false;
     desk.adapter().restore_chrome(&chrome);
     assert_eq!(desk.tz, TzOffset::new(-180));
-    assert!(desk.show_perf);
+    assert!(desk.switches.on(SettingSwitch::PerfReadings));
     assert_eq!(desk.record_deals, Some(true));
     assert!(!desk.history.progressive_history);
     assert_eq!(desk.chrome.dock, Some((true, None)));

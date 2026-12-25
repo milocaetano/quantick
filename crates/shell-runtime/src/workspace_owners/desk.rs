@@ -7,11 +7,12 @@ use quantick_control_handlers::deal_recorder::{DealRecorder, DealRecordingPort};
 use quantick_control_handlers::desk::DeskOwner;
 use quantick_control_handlers::settings::SettingsOwner;
 use quantick_control_wire::settings_sections::{
-    DeskAct, SettingsAct, SettingsReadings, SettingsSection,
+    DeskAct, SettingSwitch, SettingsAct, SettingsReadings, SettingsSection,
 };
 use quantick_orderflow::ConfigDoor;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::candle_settings::ChartSettingsTab;
+use quantick_ui_model::settings_window::shown_switches;
 use quantick_workspace::workspace_commit::DeskWrite;
 
 use super::{ThemeChrome, WorkspaceOwners};
@@ -37,9 +38,7 @@ where
         SettingsReadings {
             timezone: self.runtime.tz,
             theme: self.runtime.appearance.builtin(),
-            show_perf: *self.show_perf,
-            progressive_history: self.runtime.history.progressive_history,
-            venue_lead_in: self.runtime.history.venue_lead_in,
+            switches: shown_switches(&self.runtime.switches, &self.runtime.history),
             record_deals: (self.config).records_by_default(*self.record_deals, feed),
         }
     }
@@ -52,9 +51,13 @@ where
                     .open_target_settings(ChartSettingsTab::Candles, None);
             }
             SettingsAct::Timezone(tz) => self.runtime.tz = tz,
-            SettingsAct::PerfReadings(on) => *self.show_perf = on,
-            SettingsAct::ProgressiveHistory(on) => self.runtime.history.progressive_history = on,
-            SettingsAct::VenueLeadIn(on) => self.runtime.history.venue_lead_in = on,
+            SettingsAct::Switch(SettingSwitch::ProgressiveHistory, on) => {
+                self.runtime.history.progressive_history = on;
+            }
+            SettingsAct::Switch(SettingSwitch::VenueLeadIn, on) => {
+                self.runtime.history.venue_lead_in = on;
+            }
+            SettingsAct::Switch(switch, on) => self.runtime.switches.set(switch, on),
             SettingsAct::RecordDeals(on) => {
                 deal_recording::set_default(self.record_deals, &mut self.runtime.tabs, on);
             }

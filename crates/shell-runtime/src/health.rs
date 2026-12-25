@@ -50,15 +50,12 @@ pub struct HealthCounters {
     /// speak once per event.
     pub envelope: LiveEnvelope,
     pub last_summary: Instant,
-    /// Whether the status bar shows the perf readings (View → perf readings).
-    pub show_perf: bool,
 }
 
 impl Default for HealthCounters {
-    /// A window that has measured nothing yet, perf readings shown.
+    /// A window that has measured nothing yet.
     fn default() -> Self {
         Self {
-            show_perf: true,
             frames: FrameStats::new(120),
             cpu_frames: FrameStats::new(120),
             watch: FrameWatch::new(REPAINT_INTERVAL),
@@ -271,9 +268,8 @@ impl<'a> HealthReads<'a> {
         }
     }
 
-    /// Save-on-exit and the performance overlay.
-    pub fn workspace_flags(self) -> (bool, bool) {
-        (self.save_on_exit, self.health.show_perf)
+    pub fn save_on_exit(self) -> bool {
+        self.save_on_exit
     }
 
     /// The window's history choices, which an operator without a mouse has

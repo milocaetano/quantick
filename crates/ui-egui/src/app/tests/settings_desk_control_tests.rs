@@ -4,7 +4,7 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::desk::{DESK_FORGOTTEN_EVENT_KIND, DESK_SAVED_EVENT_KIND};
-use quantick_control_wire::settings_sections::{SettingsAct, SettingsSection};
+use quantick_control_wire::settings_sections::{SettingSwitch, SettingsAct, SettingsSection};
 use quantick_stores::candle_settings::ChartSettingsTab::{Candles, Footprint};
 use quantick_ui_model::settings_window::Action;
 
@@ -286,7 +286,7 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
     let (mut app, ctx, directory) = granted("settings-set");
     let mut client = cockpit_client(&directory);
     let (perf, progressive) = (
-        !app.health.show_perf,
+        !app.runtime.switches.on(SettingSwitch::PerfReadings),
         !app.runtime.history.progressive_history,
     );
     let lead_in = !app.runtime.history.venue_lead_in;
@@ -295,7 +295,8 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
     let (set, _) = unkeyed_call(&mut app, &mut client, "settings.set", input);
     let answer = success_result(&set);
     assert_eq!(app.runtime.tz, quantick_engine::civil::TzOffset::new(60));
-    assert_eq!(app.health.show_perf, perf);
+    let shown = app.runtime.switches.on(SettingSwitch::PerfReadings);
+    assert_eq!(shown, perf);
     assert_eq!(app.runtime.history.progressive_history, progressive);
     assert_eq!(app.runtime.history.venue_lead_in, lead_in);
     let mut registry = crate::control::standard_registry().unwrap();

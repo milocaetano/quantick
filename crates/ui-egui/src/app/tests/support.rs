@@ -48,7 +48,7 @@ impl QuantickApp {
             toolrail: &self.surfaces.toolrail.model_state,
             tz: &self.runtime.tz,
             dock: &self.surfaces.dock.model_state,
-            show_perf: self.health.show_perf,
+            switches: &self.runtime.switches,
             record_deals: self.chrome.record_deals,
             history: &self.runtime.history,
             inspector: &self.surfaces.drawing_chrome.model_state.inspector,
