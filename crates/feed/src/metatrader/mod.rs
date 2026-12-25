@@ -352,9 +352,9 @@ enum Input {
     RefillDeadline,
 }
 
-/// Wait for the loop's next input. A waiting command goes first: the seam of
-/// a respawned feed is sent before a bridge connects, and has to be known
-/// before that session's prints are read, or they are charted twice.
+/// Wait for the loop's next input. A waiting command goes first: a respawned
+/// feed is told the chart's seam right after it starts, and prints read before
+/// that seam are charted twice.
 async fn next_input(
     cmd_rx: &mut mpsc::Receiver<FeedCommand>,
     mt5_rx: &mut mpsc::Receiver<Mt5Event>,
