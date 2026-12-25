@@ -360,10 +360,22 @@ its `hello`, and again when the link changes.
 
 ### Conformance
 
-`crates/plugin-conformance` checks these rules against a running plugin, one
-scenario per rule. A plugin's own tests implement its `Broker` trait over a fake
-broker and run every scenario with the default limits, which are the ones above;
-`fake-exec-plugin` in that crate passes them all.
+`crates/plugin-conformance` checks a running plugin against these rules. A plugin's
+own tests implement its `Broker` trait over a fake broker and run every scenario with
+the default limits, which are the ones above; `fake-exec-plugin` in that crate passes
+them all.
+
+Passing is not proof of every rule. No scenario covers:
+
+- a position without `net`, or one already open when the session starts;
+- a closing order of a flatten that the broker rejects;
+- an exit not sent within 6 s of its arrival while the link is up (rule 10);
+- `stop_limit` in an amend at a plugin with `stops: "market"`;
+- the cancels and closing orders inside a venue's own flatten call;
+- an order missing from a snapshot after the link returns, a lagging position that is
+  inferred but not corrected, or a repeated `flatten_result` whose content changed.
+
+A limit of 6 s is judged with 2 s to spare.
 
 ### Examples
 

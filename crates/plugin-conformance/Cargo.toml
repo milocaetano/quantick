@@ -1,6 +1,6 @@
 [package]
 name = "quantick-plugin-conformance"
-description = "The execution contract as tests: a fake core, a fake broker, a fake plugin and one scenario per rule"
+description = "The execution contract as tests: a fake core, a fake broker, a fake plugin and scenarios for its rules"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
