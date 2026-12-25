@@ -1,5 +1,7 @@
 use quantick_engine::test_support::dec;
 
+use quantick_engine::Trade;
+
 use super::*;
 use crate::capture::CaptureConfig;
 
@@ -35,10 +37,29 @@ fn a_stop_opens_one_gap_and_a_resume_closes_it() {
 
     history.resume_print_recording(90);
     assert!(history.is_recording_prints());
+    assert!(gaps(&history).is_empty(), "an empty gap is dropped");
+}
+
+#[test]
+fn a_stop_opens_just_past_the_newest_print_and_after_the_last_gap() {
+    let mut history = history();
+    history.record_aggression(&Trade {
+        agg_id: 1,
+        timestamp_ms: 350,
+        price: dec("100"),
+        quantity: dec("1"),
+        side: quantick_engine::Side::Buy,
+    });
+    history.stop_print_recording(360, PRINTS_OFF);
+    history.resume_print_recording(400);
+    history.stop_print_recording(380, PRINTS_OFF);
     assert_eq!(
         gaps(&history),
-        [(100, Some(100), PRINTS_OFF.to_owned())],
-        "a gap never ends before it began"
+        [
+            (351, Some(400), PRINTS_OFF.to_owned()),
+            (400, None, PRINTS_OFF.to_owned()),
+        ],
+        "prints 351..359 were owed; gaps never overlap"
     );
 }
 

@@ -201,15 +201,17 @@ pub fn bar_book(
         None => return state_only(BookState::Unrecorded, false),
         Some(_) => {}
     }
+    // A drop's label reads the prints within the correlation window of it,
+    // so a bar whose window reaches below the floor has lost what labels it.
+    let reach = meta.correlation_ms.max(0);
     if [meta.retained_from_ms, meta.reductions_from_ms]
         .into_iter()
         .flatten()
-        .any(|floor| open < floor)
+        .any(|floor| open.saturating_sub(reach) < floor)
     {
         return state_only(BookState::Evicted, true);
     }
 
-    let reach = meta.correlation_ms.max(0);
     let is_final = meta
         .complete_through_ms
         .is_some_and(|through| through >= close.saturating_add(reach));
@@ -253,7 +255,13 @@ pub fn bar_book(
     let (state, observed_at_ms, held_ms) = match changed_at {
         Some(at) => (BookState::Observed, Some(at), None),
         None => {
-            let held_at = resting.held_at.max(top_start_at(read, open));
+            // Retention moves a standing run's start up to its floor: a start
+            // at or before the floor says only "at or before", so none.
+            let held_at = resting.held_at.max(top_start_at(read, open)).filter(|at| {
+                meta.retained_from_ms
+                    .zip(meta.book_recorded_from_ms)
+                    .is_none_or(|(floor, began)| floor <= began || *at > floor)
+            });
             (BookState::Held, held_at, held_at.map(|at| close - at))
         }
     };

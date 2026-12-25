@@ -855,12 +855,12 @@ fn print_gaps_are_read_by_window_and_stopped_prints_leave_the_book_clock() {
     assert_eq!(end, FlowReadEnd::Complete);
     assert_eq!(
         gaps.iter().map(span).collect::<Vec<_>>(),
-        [(360, Some(450)), (500, None)]
+        [(351, Some(450)), (450, None)]
     );
     let (gaps, end) = read(|visit| history.print_gaps(window(100, 1_000, 1), visit));
     assert_eq!(
         gaps.iter().map(span).collect::<Vec<_>>(),
-        [(360, Some(450))]
+        [(351, Some(450))]
     );
     let FlowReadEnd::Truncated {
         resume_from_ms,
@@ -880,10 +880,7 @@ fn print_gaps_are_read_by_window_and_stopped_prints_leave_the_book_clock() {
             visit,
         )
     });
-    assert_eq!(rest.iter().map(span).collect::<Vec<_>>(), [(500, None)]);
-    let (none, _) = read(|visit| history.print_gaps(window(450, 500, 10), visit));
-    assert!(
-        none.is_empty(),
-        "both gaps end or begin at the window's edges"
-    );
+    assert_eq!(rest.iter().map(span).collect::<Vec<_>>(), [(450, None)]);
+    let (none, _) = read(|visit| history.print_gaps(window(300, 351, 10), visit));
+    assert!(none.is_empty(), "the first gap begins at the window's end");
 }

@@ -148,8 +148,9 @@ pub struct FlowReadMeta {
     /// [`DEPTH_PRECISION`]: how far a resting quantity or a reduction's
     /// totals may be from the live book, as a fraction of the larger.
     pub depth_precision: Decimal,
-    /// The first instant whose book and prints were all recorded and are
-    /// still kept; `None` before any stream arrived.
+    /// The first instant any stream was recorded whose record is still
+    /// kept; `None` before any stream arrived. The book may begin later:
+    /// see [`Self::book_recorded_from_ms`].
     pub retained_from_ms: Option<i64>,
     /// The first instant whose reductions are all known, inclusive: at or
     /// after [`Self::retained_from_ms`], later where retention or a cap

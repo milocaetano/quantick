@@ -409,12 +409,12 @@ fn a_drop_near_unrecorded_prints_has_unknown_evidence() {
     assert_eq!(
         evidence,
         [DropEvidence::Unknown, DropEvidence::DepthOnly],
-        "the fall at 200 lies in the gap; the one at 300 is 40 ms past it"
+        "the gap opens past the print at 150 and holds the fall at 200; the one at 300 is 40 ms past it"
     );
     assert_eq!(
         book.gaps,
         [BarGap {
-            from_ms: 190,
+            from_ms: 151,
             to_ms: Some(260),
             stream: GapStream::Prints,
             reason: PRINTS_OFF.to_owned(),
@@ -498,4 +498,84 @@ fn the_span_bounds_levels_and_drops() {
     assert_eq!(close.bids, levels(&[("100", "1")]));
     assert!(close.asks.is_empty());
     assert_eq!(book.drops.unwrap().len(), 1, "only bid 100's fall");
+}
+
+/// `depth()` under a 1 s retention, then ask 111 at 1,205: the book is kept
+/// from 205, and its reductions from 206.
+fn retained_from_205() -> LiquidityHistory {
+    let mut history = LiquidityHistory::new(CaptureConfig {
+        retention_ms: 1_000,
+        ..config()
+    });
+    for event in depth() {
+        apply(&mut history, &event);
+    }
+    let delta = BookDelta::new(15, 15, vec![], vec![level("111", "1")]);
+    history.apply_delta(1_205, &delta).unwrap();
+    history
+}
+
+#[test]
+fn a_bar_whose_correlation_window_reaches_below_the_floor_reads_evicted() {
+    let history = retained_from_205();
+    let reaching = bar_book(&history, 210..350, span(), BarBookCaps::default());
+    assert_eq!(
+        reaching.state,
+        BookState::Evicted,
+        "prints that labelled its drops may be gone"
+    );
+    let inside = bar_book(&history, 216..350, span(), BarBookCaps::default());
+    assert_eq!(inside.state, BookState::Observed);
+}
+
+#[test]
+fn a_hold_since_before_the_floor_has_no_observed_time() {
+    let history = retained_from_205();
+    let book = bar_book(
+        &history,
+        1_100..1_150,
+        dec("102")..=dec("102"),
+        BarBookCaps::default(),
+    );
+    assert_eq!(book.state, BookState::Held);
+    assert_eq!(
+        (book.observed_at_ms, book.held_ms),
+        (None, None),
+        "ask 102 rested since 100; retention moved its start to the floor"
+    );
+}
+
+#[test]
+fn a_gap_that_ended_at_the_open_leaves_the_bar_synced() {
+    let mut history = history_of(&depth()[..2]);
+    history.mark_gap(250, "sequence_gap").unwrap();
+    history.install_snapshot(320, 2, snapshot()).unwrap();
+    let book = bar_book(&history, 320..400, span(), BarBookCaps::default());
+    assert_ne!(book.state, BookState::Gap);
+    assert!(book.gaps.is_empty());
+}
+
+#[test]
+fn a_span_wider_than_one_page_is_read_whole() {
+    let mut history = LiquidityHistory::new(config());
+    let bids = (1..=5_000)
+        .map(|price: i64| BookLevel::new(price.into(), Decimal::ONE).unwrap())
+        .collect();
+    let deep = BookSnapshot::new(1, bids, vec![], BookCoverage::Full);
+    history.install_snapshot(100, 1, deep).unwrap();
+    let far = BookDelta::new(2, 2, vec![], vec![level("9000", "1")]);
+    history.apply_delta(150, &far).unwrap();
+    let caps = BarBookCaps {
+        levels_per_side: 10_000,
+        ..BarBookCaps::default()
+    };
+    let book = bar_book(&history, 300..400, dec("0")..=dec("6000"), caps);
+    let bids = book.open.unwrap().bids;
+    let expected: Vec<_> = (1..=5_000).rev().map(Decimal::from).collect();
+    assert_eq!(
+        bids.iter().map(|level| level.price).collect::<Vec<_>>(),
+        expected,
+        "every page read once, none repeated"
+    );
+    assert!(!book.levels_truncated);
 }

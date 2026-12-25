@@ -5,11 +5,17 @@ use super::*;
 
 impl<C: CaptureSettings> LiquidityHistory<C> {
     /// Stop recording prints from `timestamp_ms` on, an event time: a print
-    /// gap opens there unless one is already open.
+    /// gap opens unless one is already open. It opens no later than just
+    /// past the newest print, since prints before `timestamp_ms` may still be
+    /// owed, and never before the previous gap's end.
     pub fn stop_print_recording(&mut self, timestamp_ms: i64, reason: impl Into<String>) {
         if self.is_recording_prints() {
+            let owed_from = self.latest_print_ms.map_or(timestamp_ms, |latest| {
+                timestamp_ms.min(latest.saturating_add(1))
+            });
+            let previous_end = self.print_gaps.back().and_then(|gap| gap.end_ms);
             self.print_gaps.push_back(PrintGap {
-                start_ms: timestamp_ms,
+                start_ms: owed_from.max(previous_end.unwrap_or(i64::MIN)),
                 end_ms: None,
                 reason: reason.into(),
             });
@@ -17,12 +23,16 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
     }
 
     /// Record prints again from `timestamp_ms` on: the open print gap ends
-    /// there, never before it began.
+    /// there; one that would end at or before its start is dropped.
     pub fn resume_print_recording(&mut self, timestamp_ms: i64) {
         if let Some(gap) = self.print_gaps.back_mut()
             && gap.end_ms.is_none()
         {
-            gap.end_ms = Some(timestamp_ms.max(gap.start_ms));
+            if timestamp_ms > gap.start_ms {
+                gap.end_ms = Some(timestamp_ms);
+            } else {
+                self.print_gaps.pop_back();
+            }
         }
     }
 
