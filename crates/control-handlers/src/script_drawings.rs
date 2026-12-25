@@ -3,7 +3,7 @@
 //! chart's composer paints, through the tab's [`AnalysisTab`] panes. Nothing
 //! is asked of the window beyond the tabs it already lends.
 
-use crate::analysis::{AnalysisPane, AnalysisTab};
+use crate::analysis::{AnalysisPane, AnalysisTab, is_script};
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::tabs::{OpenTabs, tab_index};
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
@@ -83,22 +83,16 @@ fn document(pane: &dyn AnalysisPane, input: &Input) -> Result<Document, ControlE
     })
 }
 
-/// A view is a script's unless a native kernel made it; the analysis scope
-/// draws the same line.
-fn is_script(view: &IndicatorView) -> bool {
-    !view.kind.starts_with("native.")
-}
-
 fn script(views: &IndicatorViews, view: &IndicatorView, offset: usize, room: &mut usize) -> Script {
     let objects = view.render_objects();
     let [kept, limit, refused, replaced] = wire::counts(&objects.status);
-    let drawings: Vec<_> = (objects.drawings().skip(offset).take(*room))
-        .map(wire::drawing)
-        .collect();
-    *room -= drawings.len();
     let slot = view.slot;
     let painted = views.visible_overlays().any(|shown| shown.slot == slot)
         || views.visible_panes().any(|shown| shown.slot == slot);
+    let drawings: Vec<_> = (objects.drawings().skip(offset).take(*room))
+        .map(|drawing| wire::drawing(drawing, painted))
+        .collect();
+    *room -= drawings.len();
     Script {
         slot_id: WireU64::new(slot.0),
         kind: view.kind.to_string(),

@@ -75,6 +75,10 @@ pub struct Drawing {
     pub key: String,
     /// `trail` (the candle side), `tape` (the right-hand lane) or `both`.
     pub area: String,
+    /// Whether the chart paints it now: its script is painted and its area
+    /// includes the candle side. A `tape` drawing is kept but not painted
+    /// until the lane draws script marks.
+    pub painted: bool,
     pub shape: Shape,
 }
 
@@ -126,7 +130,7 @@ pub const DRAWINGS: Spec = Spec {
     id: DRAWINGS_CAPABILITY_ID,
     module: SCRIPT_MODULE_ID,
     title: "Read one pane's script drawings",
-    description: "Reads the drawings each script on one exact pane keeps (draw.line, draw.box, draw.text, draw.circle), as the chart paints them: the forming bar's transient set while one is live (`preview`), else the committed set. Each script reports slot, kind, title, whether the chart paints it now, and its counts: kept, the per-kind limit, calls refused and drawings replaced to make room, the same counts the chart's badge shows. Drawings list oldest key first with key, area (trail, tape or both) and shape: anchors as bar, Unix-millisecond time and price, colours as #rrggbbaa, sizes in points. At most 512 drawings per answer, shared across scripts in pane order; each script reports its total, and `slot_id` with `offset` pages one script. A pane holding no script, or a `slot_id` that is not a script on it, is refused with control.invalid_request and `details.reason` no_script; an unknown tab or pane is refused too. Changes nothing.",
+    description: "Reads the drawings each script on one exact pane keeps (draw.line, draw.box, draw.text, draw.circle), as the chart paints them: the forming bar's transient set while one is live (`preview`), else the committed set. Each script reports slot, kind, title, whether the chart paints it now, and its counts: kept, the per-kind limit, calls refused and drawings replaced to make room, the same counts the chart's badge shows. Drawings list oldest key first with key, area (trail, tape or both), whether the chart paints it now (a tape-only drawing is kept but not painted yet) and shape: anchors as bar, Unix-millisecond time and price, colours as #rrggbbaa, sizes in points. At most 512 drawings per answer, shared across scripts in pane order; each script reports its total, and `slot_id` with `offset` pages one script. A pane holding no script, or a `slot_id` that is not a script on it, is refused with control.invalid_request and `details.reason` no_script; an unknown tab or pane is refused too. Changes nothing.",
     permissions: &["observe", "observe.indicators", "observe.user_text"],
     stale_input_safety: None,
     posture: READ,
@@ -165,11 +169,13 @@ pub fn counts(status: &DrawStatus) -> [WireU64; 4] {
     ]
 }
 
-/// One kept drawing on the wire.
-pub fn drawing(drawing: &indicators::Drawing) -> Drawing {
+/// One kept drawing on the wire, of a script the chart paints when
+/// `script_painted`.
+pub fn drawing(drawing: &indicators::Drawing, script_painted: bool) -> Drawing {
     Drawing {
         key: drawing.key.clone(),
         area: area(drawing.area).to_owned(),
+        painted: script_painted && drawing.area.on_trail(),
         shape: shape(&drawing.shape),
     }
 }

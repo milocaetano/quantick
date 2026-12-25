@@ -173,13 +173,14 @@ fn views(window: &mut TabsWindow<Tab>) -> &mut IndicatorViews {
     &mut window.tabs[0].1.0[0].indicators
 }
 
-/// What the chart's composer paints for `slot`, as the read spells it.
+/// The set the chart's composer reads for `slot`, as the read spells it:
+/// marked painted where [`objects_scene`] draws it, on the candle side.
+///
+/// [`objects_scene`]: quantick_chart::indicator_scene::objects_scene
 fn painted(views: &IndicatorViews, slot: SlotId) -> Vec<wire::Drawing> {
     let view = views.all().iter().find(|view| view.slot == slot).unwrap();
-    view.render_objects()
-        .drawings()
-        .map(wire::drawing)
-        .collect()
+    let drawn = |drawing: &Drawing| wire::drawing(drawing, drawing.area.on_trail());
+    view.render_objects().drawings().map(drawn).collect()
 }
 
 #[test]
@@ -212,7 +213,7 @@ fn the_read_lists_the_drawings_and_counts_the_chart_paints() {
     let wire = serde_json::to_value(&script.drawings).unwrap();
     assert_eq!(
         wire[0],
-        json!({"key": "level", "area": "trail", "shape": {"kind": "line",
+        json!({"key": "level", "area": "trail", "painted": true, "shape": {"kind": "line",
             "from": {"bar": 3, "time_unix_ms": 180_000, "price": "101.25"},
             "to": {"bar": 5, "time_unix_ms": 300_000, "price": "101.25"},
             "color": "#ff0000ff", "width": "1.5", "dashed": true}})
@@ -223,6 +224,12 @@ fn the_read_lists_the_drawings_and_counts_the_chart_paints() {
         (Some("tape"), Some("large"))
     );
     assert_eq!(wire[3]["shape"]["radius"], "5");
+    let painted: Vec<bool> = script.drawings.iter().map(|d| d.painted).collect();
+    assert_eq!(
+        painted,
+        [true, true, false, true],
+        "the tape-only text is kept but not painted"
+    );
 }
 
 /// While a bar forms the chart paints the preview's set in place of the
@@ -254,6 +261,7 @@ fn the_read_follows_the_forming_set_and_says_when_nothing_is_painted() {
     views(&mut window).toggle_hidden(slot);
     let read = request(&window, &input).unwrap();
     assert_eq!(read["scripts"][0]["painted"], false);
+    assert_eq!(read["scripts"][0]["drawings"][0]["painted"], false);
     assert_eq!(read["scripts"][0]["drawings_total"], "1");
 }
 
