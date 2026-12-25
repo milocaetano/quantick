@@ -23,6 +23,12 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScriptState {
     Watching,
+    /// Armed, running its warm-up off the frame: `done` of `total` bars. It
+    /// judges no bar until then, so it rings nothing and places nothing.
+    WarmingUp {
+        done: usize,
+        total: usize,
+    },
     /// Stopped for good: `line N: <CODE> <message>` when its script failed,
     /// the reason it was halted, or the kernel's disarm label.
     Disarmed {
@@ -92,7 +98,12 @@ impl<D: Copy> ScriptInstance<D> {
     /// Arm `script` as `spec` asks, its run warmed on `warmup` — every closed
     /// bar the chart's copy of it has run over, with its footprint POC, oldest
     /// first; they ring and place nothing. A script that fails while warming
-    /// is armed already disarmed, with the reason.
+    /// is disarmed, with the reason.
+    ///
+    /// The warm-up runs on the job the script's engine detaches, so the arm
+    /// returns at once, warming up unless the engine ran it in line. Bars
+    /// that close meanwhile are kept and warmed after it, unjudged; the
+    /// instance judges from the first bar after them.
     ///
     /// An order sized by the ticket places nothing until
     /// [`Self::refresh_ticket`] tells it the ticket's quantity.
@@ -101,7 +112,7 @@ impl<D: Copy> ScriptInstance<D> {
         id: u64,
         script: &Script,
         spec: ArmSpec<D>,
-        warmup: &[(Bar, Option<Decimal>)],
+        warmup: Vec<(Bar, Option<Decimal>)>,
     ) -> Self {
         let (trigger, run) = ScriptTrigger::new(script, spec.side);
         let (execution, quantity, bracket) = kernel_terms(spec.action, None);
@@ -118,8 +129,8 @@ impl<D: Copy> ScriptInstance<D> {
             execution,
         };
         let armed = ArmedStrategy::new(params, Box::new(trigger));
-        run.borrow_mut().warm(warmup);
-        Self {
+        run.borrow_mut().start_warm_up(script, warmup);
+        let mut instance = Self {
             id,
             script: script.name().to_owned(),
             spec,
@@ -132,7 +143,28 @@ impl<D: Copy> ScriptInstance<D> {
             close_ms: 0,
             cue: Cue::default(),
             halted: None,
+        };
+        instance.catch_up();
+        instance
+    }
+
+    /// Take a finished warm-up in, and the bars that closed meanwhile. The
+    /// consumer calls it before each pane's bars; a closed bar calls it too.
+    pub fn catch_up(&mut self) {
+        let mut run = self.run.borrow_mut();
+        if self.halted.is_some() || matches!(self.armed.state(), ArmedState::Disarmed { .. }) {
+            run.cancel_warm_up();
+        } else {
+            run.settle();
         }
+    }
+
+    /// Whether `bar` is the instance's to hear now: `false` for a bar its
+    /// warm-up holds, or one kept for after it.
+    fn hears(&mut self, bar: &Bar, poc: Option<Decimal>) -> bool {
+        self.catch_up();
+        let mut run = self.run.borrow_mut();
+        run.fresh(bar) && !run.queue(bar, poc)
     }
 
     /// What it was armed with, its action as it stands now: arming it again
@@ -230,16 +262,19 @@ impl<D: Copy> ScriptInstance<D> {
                 reason: reason.to_owned(),
             };
         }
-        match self.armed.state() {
-            ArmedState::Disarmed { reason } => ScriptState::Disarmed {
+        if let ArmedState::Disarmed { reason } = self.armed.state() {
+            return ScriptState::Disarmed {
                 reason: reason.label().to_owned(),
-            },
-            _ => ScriptState::Watching,
+            };
+        }
+        match self.run.borrow().warming() {
+            Some((done, total)) => ScriptState::WarmingUp { done, total },
+            None => ScriptState::Watching,
         }
     }
 
-    /// Whether the instance still judges bars. Asked per print, so it
-    /// formats nothing.
+    /// Whether the instance still judges bars, or will once warmed up.
+    /// Asked per print, so it formats nothing.
     #[must_use]
     pub fn watching(&self) -> bool {
         self.halted.is_none()
@@ -251,7 +286,7 @@ impl<D: Copy> ScriptInstance<D> {
     /// only: it rings nothing and judges no gate, so the script's history
     /// stays the one the chart's copy of it computed.
     pub fn warm(&mut self, bar: &Bar, poc: Option<Decimal>) {
-        if !self.watching() {
+        if !self.watching() || !self.hears(bar, poc) {
             return;
         }
         self.run.borrow_mut().poc = poc;
@@ -263,6 +298,7 @@ impl<D: Copy> ScriptInstance<D> {
     /// cancel of an entry still pending. A live position stays the trader's.
     #[must_use = "apply the returned cleanup commands to the account"]
     pub fn disarm(&mut self, reason: DisarmReason) -> Vec<Command> {
+        self.run.borrow_mut().cancel_warm_up();
         self.alarm.reset();
         self.armed.disarm(reason)
     }
@@ -275,6 +311,7 @@ impl<D: Copy> ScriptInstance<D> {
             return Vec::new();
         }
         self.halted = Some(reason);
+        self.run.borrow_mut().cancel_warm_up();
         self.alarm.reset();
         self.armed.disarm(DisarmReason::User)
     }
@@ -284,7 +321,8 @@ impl<D: Copy> ScriptInstance<D> {
     /// read: the gates shut and the script still runs), through the runner
     /// every armed instance steps by: an order goes out through `port`, and
     /// its events come back to this instance. Answers the sound to play when
-    /// the alarm rang.
+    /// the alarm rang. While it warms up the bar is kept for after the
+    /// warm-up, and nothing is judged.
     pub fn on_closed_bar<P: StrategyPort + ?Sized>(
         &mut self,
         bar: &Bar,
@@ -293,7 +331,7 @@ impl<D: Copy> ScriptInstance<D> {
         port: &mut P,
         now_ms: u64,
     ) -> Option<Cue> {
-        if !self.watching() {
+        if !self.watching() || !self.hears(bar, poc) {
             return None;
         }
         self.run.borrow_mut().poc = poc;

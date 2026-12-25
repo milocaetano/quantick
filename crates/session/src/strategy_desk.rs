@@ -137,6 +137,8 @@ pub enum DeskAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeskState {
     Watching,
+    /// Armed, still running its warm-up: it judges no bar yet.
+    WarmingUp,
     Paused,
     /// Stopped until armed again, with why in the badge's words.
     Ended {
@@ -200,7 +202,8 @@ impl<D: Copy + PartialEq> StrategyDeskView<D> {
         let groups = self.groups.into_iter();
         groups
             .map(|(asset, rows)| {
-                let paused = !rows.iter().any(|row| row.state == DeskState::Watching)
+                let paused = !(rows.iter())
+                    .any(|row| matches!(row.state, DeskState::Watching | DeskState::WarmingUp))
                     && rows.iter().any(|row| row.state == DeskState::Paused);
                 DeskGroup {
                     asset,
@@ -366,7 +369,10 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 let paused = self.desk.script_paused(script.id);
                 let state = match script.state() {
                     ScriptState::Disarmed { reason } => DeskState::Ended { reason },
-                    ScriptState::Watching if paused => DeskState::Paused,
+                    ScriptState::Watching | ScriptState::WarmingUp { .. } if paused => {
+                        DeskState::Paused
+                    }
+                    ScriptState::WarmingUp { .. } => DeskState::WarmingUp,
                     ScriptState::Watching => DeskState::Watching,
                 };
                 let status = if state == DeskState::Paused {
@@ -604,7 +610,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 let (script, spec) = (held.id, held.spec());
                 let source = self.desk.scripts.get(&script).ok_or(NO_SUCH)?;
                 let warm = warmup(pane_id, Warmup::Chart);
-                let armed = ScriptInstance::arm(script, source, spec, &warm);
+                let armed = ScriptInstance::arm(script, source, spec, warm);
                 self.pane_at(pane_id).scripts[index] = armed;
                 self.desk.paused_scripts.remove(&script);
             }
@@ -637,7 +643,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 let copy = self.next_script_id;
                 self.next_script_id += 1;
                 let warm = warmup(pane_id, Warmup::Chart);
-                let armed = ScriptInstance::arm(copy, &source, spec, &warm);
+                let armed = ScriptInstance::arm(copy, &source, spec, warm);
                 self.pane_at(pane_id).scripts.push(armed);
                 self.desk.record_script(copy, source);
                 self.desk.paused_scripts.insert(copy);
@@ -738,7 +744,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                     action: SignalAction::Alarm,
                     ..held.spec()
                 };
-                let mut copy = ScriptInstance::arm(0, script, spec, &[]);
+                let mut copy = ScriptInstance::arm(0, script, spec, Vec::new());
                 for (slot, (bar, poc)) in bars.iter().enumerate() {
                     let resolved = spec.placement.resolve(|drawing| band(drawing, slot));
                     let now_ms = u64::try_from(bar.close_time).unwrap_or_default();

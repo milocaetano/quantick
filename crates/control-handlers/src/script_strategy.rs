@@ -143,6 +143,11 @@ pub struct ScriptStrategy {
     pub side: ActionSide,
     pub placement: Placement,
     pub state: ScriptStrategyState,
+    /// True while a `watching` instance still runs its warm-up off the
+    /// frame: it judges no bar, so it rings and places nothing yet; `status`
+    /// says how far it got.
+    #[serde(default)]
+    pub warming_up: bool,
     /// Why it stopped: `line N: <CODE> <message>` when its script failed at
     /// runtime, otherwise the disarm reason in the badge's words.
     pub disarm_reason: Option<String>,
@@ -443,6 +448,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
         let index = tab_index(host, input.tab_id)?;
         let tab_id = host.tab_id_at(index);
         let tab = host.script_tab(index).ok_or_else(tab_closed)?;
+        tab.strategies.catch_up_scripts();
         Ok(ListResult {
             tab_id: WireU64::new(tab_id),
             library: listing(tab.library),
@@ -665,6 +671,7 @@ pub(crate) fn strategy(reading: &ScriptReading<DrawingId>) -> ScriptStrategy {
         } else {
             ScriptStrategyState::Disarmed
         },
+        warming_up: reading.warming_up,
         disarm_reason: reading.disarm_reason.clone(),
         status: reading.status.clone(),
         alarm_only: action == FireAction::Alarm,
