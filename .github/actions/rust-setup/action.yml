@@ -16,22 +16,22 @@ inputs:
     default: "true"
   cache-key:
     description: >-
-      The `shared-key` the Rust cache uses. One key per platform: the jobs on a
-      platform compile the same dependency graph with the same toolchain, so a
-      second key would buy nothing but a second cold build.
+      The `shared-key` the Rust cache uses. A cached library fits only a job
+      whose crates ask it for the same features, so a job that tests another
+      set of crates needs its own key or it rebuilds dozens of libraries.
     required: false
     default: linux
   save-cache:
     description: >-
-      Whether this job writes its platform's cache. Exactly one job per key
+      Whether this job writes the cache under its key. Exactly one job per key
       may: the rest restore what it saved, and a job holding a partial build
       must never overwrite a complete one.
     required: false
     default: "false"
   verbose-toolchain:
     description: >-
-      Whether to print the full toolchain summary. The job that owns its
-      platform's cache prints everything, because its log is where a future
+      Whether to print the full toolchain summary. The job that owns a
+      cache prints everything, because its log is where a future
       reader checks which toolchain a given run actually used, and because a
       missing component should fail here, by name, rather than four steps later
       inside `cargo fmt`. The other jobs print the versions alone.
