@@ -1,13 +1,11 @@
 //! One docking shape: the old ways a capability docks, counted down.
 //!
-//! A family docks its commands as `Call`s over a host bound `H: Lend<F>`,
-//! registered by its free `register` fn and invoked by the UI through the
-//! same registry an agent reaches. The older mechanisms were a hand-written
-//! host trait per family (`lent_host!`), a `UiCommand` variant with its
-//! `execute` arm, a hand-written handler registered outside `call.rs`, and a
-//! `HostEffect` arm settling a surface's ask. No family docks through the
-//! first three; the host traits and effect arms left are kept on purpose,
-//! for the reasons in `docs/architecture/docking-shape.md`.
+//! A family docks its commands as `Call`s over a host bound `H: Lend<F>`, registered by its free
+//! `register` fn and invoked by the UI through the same registry an agent reaches. The older
+//! mechanisms are a hand-written host trait per family (`lent_host!`), a `UiCommand` variant with
+//! its `execute` arm, a hand-written handler registered outside `call.rs`, and a `HostEffect` arm
+//! settling a surface's ask. No family docks through the first three; the host traits and effect
+//! arms left are kept on purpose, for the reasons in `docs/architecture/docking-shape.md`.
 //!
 //! Three parts. The ratchet keeps one recorded count per [`TOKENS`] entry in
 //! the manifest's `[docking]` section, with a `!budget` over their sum:
