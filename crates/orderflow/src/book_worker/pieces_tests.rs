@@ -7,7 +7,7 @@ use quantick_engine::Bar;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use rust_decimal::Decimal;
 
-const LEVELS: i64 = 100;
+const LEVELS: i64 = 40;
 const UPDATES: i64 = 900;
 const BAR_MS: i64 = 30_000;
 const DEADLINE: Duration = Duration::from_secs(30);

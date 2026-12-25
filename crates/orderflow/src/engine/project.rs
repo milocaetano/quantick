@@ -344,6 +344,10 @@ impl BookEngine {
                 let settled = match settled {
                     Ok(settled) => Arc::new(settled),
                     Err(ready) => {
+                        // The build that draws names what dropped the last half.
+                        if let Some(invalidated) = invalidated {
+                            self.rebuilds.note_invalidation(invalidated);
+                        }
                         let mut reading = resumed.unwrap_or_default();
                         let drawing = std::mem::take(&mut reading.draws);
                         if !drawing {
