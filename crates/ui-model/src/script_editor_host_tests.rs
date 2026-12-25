@@ -221,17 +221,29 @@ fn validation_reports_the_declared_inputs_or_the_error() {
         read_only: false,
     };
     let good = document("v.js", closes("V", 9));
-    let (revision, _, error, declared, _) = validation(3, good, &FAKE_RUNTIME);
-    assert_eq!((revision, error, declared.inputs.len()), (3, None, 1));
-    assert!(!declared.strategy);
+    let checked = validation(3, good, &FAKE_RUNTIME);
+    assert_eq!(
+        (
+            checked.revision,
+            checked.error,
+            checked.declared.inputs.len()
+        ),
+        (3, None, 1)
+    );
+    assert!(!checked.declared.strategy);
     let steady = document("v.js", STEADY.source.to_owned());
-    assert!(validation(3, steady, &FAKE_RUNTIME).3.strategy);
+    assert!(validation(3, steady, &FAKE_RUNTIME).declared.strategy);
     let rows = [
         ("v.js", "plot(;".to_owned(), "JS_SYNTAX"),
         ("v.pine", closes("V", 9), "Pine is no longer supported"),
     ];
     for (id, source, expected) in rows {
-        let (_, _, error, declared, found) = validation(4, document(id, source), &FAKE_RUNTIME);
+        let CompileResult {
+            error,
+            declared,
+            found,
+            ..
+        } = validation(4, document(id, source), &FAKE_RUNTIME);
         assert!(error.is_some_and(|error| error.contains(expected)), "{id}");
         assert_eq!(declared, Declared::default(), "{id}");
         assert_eq!(
@@ -289,6 +301,6 @@ fn a_script_longer_than_the_lint_reads_is_not_linted() {
         source,
         read_only: false,
     };
-    let (_, _, _, _, found) = validation(5, long, &FAKE_RUNTIME);
-    assert!(found.lint.is_empty());
+    let checked = validation(5, long, &FAKE_RUNTIME);
+    assert!(checked.found.lint.is_empty());
 }

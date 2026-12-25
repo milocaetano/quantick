@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 use quantick_engine::{Bar, DEFAULT_LEVEL_CAP, FootprintBuilder, Side, Trade};
@@ -10,7 +11,8 @@ use super::{BATCH_BARS, JsScript};
 use crate::bar::IndicatorBar;
 use crate::footprint_bar::FootprintBar;
 use crate::script_flow::{
-    Footprint, FootprintMissing, MAX_CALL_BYTES, MAX_FOOTPRINT_ROWS, json_bytes,
+    BarFlow, Footprint, FootprintMissing, KINDS, MAX_CALL_BYTES, MAX_FOOTPRINT_ROWS, bar_json,
+    json_bytes, kind_names,
 };
 use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 
@@ -34,22 +36,44 @@ impl ScriptRuntime for Recording {
     }
 }
 
+/// The declaring run learns every registered kind, each at its globals for a
+/// bar with no data; the ones scripts already read are spelled out.
+fn assert_learns_every_kind(data: &Value) {
+    let data = data.as_object().expect("the kinds by name");
+    let told: BTreeSet<&str> = data.keys().map(String::as_str).collect();
+    let registered: BTreeSet<&str> = kind_names().collect();
+    assert_eq!(told, registered);
+    for kind in KINDS {
+        let no_data = bar_json(&[kind], &BarFlow::default());
+        assert_eq!(data[kind.name], no_data, "{}", kind.name);
+    }
+    let published = [
+        (
+            "footprint",
+            json!({ "footprint": null, "footprintMissing": "not_given" }),
+        ),
+        (
+            "prints",
+            json!({ "prints": null, "printsMissing": "not_given", "gap": null }),
+        ),
+        (
+            "book",
+            json!({ "book": {
+                "state": "pending", "final": false, "observedAt": null, "heldMs": null,
+                "precision": null, "open": null, "close": null, "drops": null, "gaps": [],
+                "levelsTruncated": false, "dropsTruncated": false, "events": null,
+            } }),
+        ),
+    ];
+    for (name, globals) in published {
+        assert_eq!(data[name], globals, "{name}");
+    }
+}
+
 impl Script for Loaded {
     fn call(&mut self, hook: &str, input: &Value, _: u64) -> Result<Value, ScriptFault> {
         if hook == super::DECLARE {
-            assert_eq!(
-                input["data"],
-                json!({
-                    "footprint": { "footprint": null, "footprintMissing": "not_given" },
-                    "prints": { "prints": null, "printsMissing": "not_given", "gap": null },
-                    "book": { "book": {
-                        "state": "pending", "final": false, "observedAt": null, "heldMs": null,
-                        "precision": null, "open": null, "close": null, "drops": null, "gaps": [],
-                        "levelsTruncated": false, "dropsTruncated": false, "events": null,
-                    } },
-                }),
-                "the declaring run learns every kind and its empty globals"
-            );
+            assert_learns_every_kind(&input["data"]);
             return Ok(json!({
                 "declared": { "kind": "indicator", "title": "probe", "overlay": false, "data": self.0 },
                 "inputs": [],

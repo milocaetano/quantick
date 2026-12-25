@@ -6,6 +6,7 @@ use quantick_stores::script_library::{
     ScriptEditorAction as Action, ScriptLibrary, ScriptLibraryPort,
 };
 use quantick_ui_model::script_editor::Declared;
+use quantick_ui_model::script_editor_host::CompileResult;
 use std::time::Duration;
 
 fn editor(app: &QuantickApp) -> &quantick_stores::script_editor::ScriptEditor {
@@ -248,13 +249,13 @@ fn script_editor_live_update() {
     replace(&mut app, &drawing("Third", "close[0] * 3"));
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     sender
-        .send((
-            old_revision,
+        .send(CompileResult {
+            revision: old_revision,
             document,
-            None,
-            Declared::default(),
-            Default::default(),
-        ))
+            error: None,
+            declared: Declared::default(),
+            found: Default::default(),
+        })
         .unwrap();
     app.surfaces.script_editor.view.compilation = Some((old_revision, receiver));
     editor_frame(&mut app, 800);
@@ -361,7 +362,13 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         let declared = declared(&source);
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         sender
-            .send((revision, document, None, declared, Default::default()))
+            .send(CompileResult {
+                revision,
+                document,
+                error: None,
+                declared,
+                found: Default::default(),
+            })
             .unwrap();
         app.surfaces.script_editor.view.compilation = Some((revision, receiver));
         editor_frame(&mut app, 500);
