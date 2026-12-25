@@ -273,6 +273,14 @@ impl IndicatorHost {
             let replayed = instance.indicator.on_close_many(&self.bars, 0, &self.cvd);
             instance.error = replayed.err();
         }
+        let instances = &self.instances;
+        for bar in &mut self.bars {
+            crate::script_flow::kept(&mut bar.flow, |kind| {
+                instances
+                    .iter()
+                    .any(|instance| instance.indicator.reads(kind))
+            });
+        }
         self.set_partial(partial);
     }
 
@@ -280,7 +288,14 @@ impl IndicatorHost {
         let bar_index = self.bars.len();
         // The forming bar is now closed; nothing may preview against it.
         self.partial = None;
-        self.bars.push(bar.clone());
+        let mut kept = bar.clone();
+        let instances = &self.instances;
+        crate::script_flow::kept(&mut kept.flow, |kind| {
+            instances
+                .iter()
+                .any(|instance| instance.indicator.reads(kind))
+        });
+        self.bars.push(kept);
         let prev = self.cvd.last().copied().unwrap_or(0.0);
         self.cvd.push(prev + bar.delta());
         let cvd = &self.cvd;

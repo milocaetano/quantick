@@ -12,7 +12,7 @@ use quantick_engine::test_support::flat_bar;
 use quantick_engine::{Side, Trade, fixture};
 use quantick_indicators::javascript::{JsIndicator, JsScript};
 use quantick_indicators::script_flow::MAX_PRINTS;
-use quantick_indicators::{FootprintBar, IndicatorBar, IndicatorHost, golden};
+use quantick_indicators::{FootprintBar, Indicator, IndicatorBar, IndicatorHost, golden};
 use rust_decimal::Decimal;
 
 const TRADES: &str = include_str!("../../tests/fixtures/poc/trades.csv");
@@ -156,4 +156,41 @@ fn reading_prints_without_naming_them_stops_with_the_fix() {
         "{}",
         error.message
     );
+}
+
+/// The host keeps past prints only while a script reads them: a script
+/// added later reads them as not given, never as an empty bar, and a rebuild
+/// gives them back.
+#[test]
+fn past_prints_are_kept_only_while_a_script_reads_them() {
+    let (closed, _) = bars();
+    let column = script().descriptor().plots[7].id;
+    let missing = |host: &IndicatorHost, id| {
+        let plots = host.plots(id).expect("hosted");
+        plots.column(column).to_vec()
+    };
+    let mut host = IndicatorHost::new();
+    let reader = host.add(Box::new(script()));
+    for bar in &closed {
+        host.push_closed_bar(bar);
+    }
+    let late = host.add(Box::new(script()));
+    assert_eq!(
+        missing(&host, late),
+        missing(&host, reader),
+        "kept for a reader"
+    );
+
+    let mut bare = IndicatorHost::new();
+    for bar in &closed {
+        bare.push_closed_bar(bar);
+    }
+    let late = bare.add(Box::new(script()));
+    assert_eq!(
+        missing(&bare, late),
+        [1.0, 2.0, 2.0, 2.0],
+        "not given, never empty"
+    );
+    bare.rebuild(&closed, None);
+    assert_eq!(missing(&bare, late), [1.0, 0.0, 0.0, 0.0]);
 }

@@ -112,6 +112,8 @@ declare const footprintMissing: null | "no_ladder" | "approximated" | "not_given
  * `state`. Reading it without naming it in `data` stops the script.
  *
  * `null` when the bar has no prints to give; `printsMissing` says why.
+ * The chart keeps past prints only while a script reads them, so a script
+ * added later reads `"not_given"` on older bars until the chart rebuilds.
  */
 declare const prints: null | {
   readonly time: readonly number[];

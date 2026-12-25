@@ -44,10 +44,25 @@ pub(crate) struct Kind {
     pub empty: fn(&mut Map<String, Value>),
     /// This kind's globals for one bar.
     pub write: fn(&BarFlow, &mut Map<String, Value>),
+    /// Drop this kind's data from a bar the host keeps while no script
+    /// reads it; `None` for a kind that costs nothing to keep.
+    pub forget: Option<fn(&mut BarFlow)>,
 }
 
 /// Every kind a script may name.
 pub(crate) const KINDS: [&Kind; 2] = [&footprint::KIND, &prints::KIND];
+
+/// `flow` as the host keeps it: without the data of a kind no script
+/// `reads`. A script added later reads that kind as not given on those bars.
+pub(crate) fn kept(flow: &mut BarFlow, reads: impl Fn(&str) -> bool) {
+    for kind in KINDS {
+        if let Some(forget) = kind.forget
+            && !reads(kind.name)
+        {
+            forget(flow);
+        }
+    }
+}
 
 /// The kind named `name`.
 pub(crate) fn kind(name: &str) -> Option<&'static Kind> {

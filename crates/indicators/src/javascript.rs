@@ -256,6 +256,12 @@ impl JsScript {
         Ok(script)
     }
 
+    /// Whether the script named the order-flow data `kind`.
+    #[must_use]
+    pub fn reads(&self, kind: &str) -> bool {
+        self.flow.iter().any(|named| named.name == kind)
+    }
+
     #[must_use]
     pub fn declaration(&self) -> &Declaration {
         &self.declaration
@@ -753,6 +759,10 @@ impl JsIndicator {
 impl Indicator for JsIndicator {
     fn descriptor(&self) -> &IndicatorDescriptor {
         &self.descriptor
+    }
+
+    fn reads(&self, kind: &str) -> bool {
+        self.script.reads(kind)
     }
 
     fn plots(&self) -> &PlotBuffer {

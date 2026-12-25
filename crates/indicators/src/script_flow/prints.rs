@@ -22,6 +22,13 @@ pub(super) const KIND: Kind = Kind {
     name: "prints",
     empty: |globals| write(&BarFlow::default(), globals),
     write,
+    // Kept for every bar, prints would copy the chart's tape.
+    // A reason a bar has none stays.
+    forget: Some(|flow| {
+        if let Prints::Given(_) = flow.prints {
+            flow.prints = Prints::default();
+        }
+    }),
 };
 
 fn write(flow: &BarFlow, globals: &mut Map<String, Value>) {
