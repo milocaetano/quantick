@@ -382,14 +382,29 @@ fn ingest_resumed<O: DrainOwners>(owners: &mut O, trades: &[Trade]) -> bool {
 }
 
 /// Hand every pane's chart the gaps the seams remember, so the bars it cuts
-/// for scripts say whether a gap touches them.
+/// for scripts say whether a gap touches them. A gap can arrive after the
+/// bars it touches, as a backfill's does, so a change replays the
+/// indicators; gaps change only at a reconnect or a loss.
 fn share_gaps<O: DrainOwners>(owners: &mut O) {
     let DrainParts { seams, stack, .. } = owners.parts();
-    let gaps: Vec<(i64, i64)> = (seams.gaps().iter())
-        .map(|gap| (gap.from_ms, gap.to_ms))
-        .collect();
+    let gaps = || (seams.gaps().iter()).map(|gap| (gap.from_ms, gap.to_ms));
     for pane in stack.panes_mut() {
-        pane.core_mut().series.state.note_feed_gaps(&gaps);
+        let core = pane.core_mut();
+        if core
+            .series
+            .state
+            .print_ranges()
+            .gaps()
+            .iter()
+            .copied()
+            .eq(gaps())
+        {
+            continue;
+        }
+        core.series
+            .state
+            .note_feed_gaps(&gaps().collect::<Vec<_>>());
+        core.apply_series_effects([crate::series::SeriesEffect::ReplayIndicators]);
     }
 }
 

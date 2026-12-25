@@ -722,3 +722,24 @@ fn the_panes_chart_holds_the_gaps_the_seams_mark() {
         .any(|bar| bar.flow.gap == Some(true));
     assert!(touched, "the bar the fresh print lands in reads the gap");
 }
+
+/// A plugin replays a backfill before its gaps: the bars already cut read
+/// the gap once it lands, on the minute chart that cut them.
+#[test]
+fn a_gap_that_lands_after_its_backfill_still_reaches_its_bars() {
+    use quantick_sources::feed_event::FeedContinuity;
+    let mut owners = Owners::holding(&[]);
+    let history = prints(&[1_000, 61_000, 121_000, 300_000, 361_000]);
+    let loss = FeedContinuity {
+        gap: Some(FeedGap {
+            from_ms: 121_000,
+            to_ms: 300_000,
+        }),
+        missing_messages: None,
+        non_monotonic: false,
+    };
+    owners.receive([FeedEvent::Backfilled(history), FeedEvent::Continuity(loss)]);
+    let bars = owners.context[0].series_read().closed_footprint_bars();
+    let gaps: Vec<_> = (bars.iter()).map(|bar| bar.flow.gap).collect();
+    assert_eq!(gaps, [Some(false), Some(false), Some(true), Some(false)]);
+}

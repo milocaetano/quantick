@@ -495,9 +495,10 @@ impl ChartState {
         &self.footprints.print_ranges
     }
 
-    /// Hold the feed gaps the tab remembers ([`PrintRanges::note_gaps`](crate::print_ranges::PrintRanges::note_gaps)).
-    pub fn note_feed_gaps(&mut self, gaps: &[(i64, i64)]) {
-        self.footprints.print_ranges.note_gaps(gaps);
+    /// Hold the feed gaps the tab remembers; whether they changed
+    /// ([`PrintRanges::note_gaps`](crate::print_ranges::PrintRanges::note_gaps)).
+    pub fn note_feed_gaps(&mut self, gaps: &[(i64, i64)]) -> bool {
+        self.footprints.print_ranges.note_gaps(gaps)
     }
 
     /// Every trade this chart still holds, oldest first — what a rebuild

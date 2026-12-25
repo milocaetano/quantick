@@ -128,8 +128,8 @@ fn a_bar_reads_its_prints_and_whether_a_gap_touches_it() {
     let trades = tape();
     let mut state = ChartState::new(BarSpec::Tick(10));
     state.ingest_backfill(&trades);
-    // A silence from bar 1's last print to bar 2's first.
-    let (gap_from, gap_to) = (trades[19].timestamp_ms, trades[20].timestamp_ms);
+    // A silence between two prints of bar 1.
+    let (gap_from, gap_to) = (trades[15].timestamp_ms, trades[16].timestamp_ms);
     state.note_feed_gaps(&[(gap_from, gap_to)]);
     let spec = SpecSelector::new(BarSpec::Tick(10));
     let prefix = [quantick_engine::test_support::flat_bar(0, 1)];
@@ -142,7 +142,7 @@ fn a_bar_reads_its_prints_and_whether_a_gap_touches_it() {
     let gaps: Vec<_> = bars.iter().map(|bar| bar.flow.gap).collect();
     assert_eq!(
         gaps,
-        [None, Some(false), Some(true), Some(true), Some(false)]
+        [None, Some(false), Some(true), Some(false), Some(false)]
     );
     assert_eq!(bars[0].flow.prints, Prints::Missing(PrintsMissing::Candle));
     let Prints::Given(prints) = &bars[1].flow.prints else {
@@ -158,13 +158,16 @@ fn a_bar_reads_its_prints_and_whether_a_gap_touches_it() {
 }
 
 #[test]
-fn a_history_recut_keeps_the_gaps_and_recuts_the_ranges() {
+fn a_history_recut_takes_the_gaps_held_at_install_and_recuts_the_ranges() {
     let trades = tape();
     let mut state = ChartState::new(BarSpec::Tick(3));
     state.ingest_backfill(&trades[20..]);
-    state.note_feed_gaps(&[(1, 2)]);
     let older = std::sync::Arc::new(trades[..20].to_vec());
-    let recut = (state.history_rebuild(vec![older]).run(|| false)).expect("not cancelled");
+    let rebuild = state.history_rebuild(vec![older]);
+    // A gap marked while the recut runs.
+    state.note_feed_gaps(&[(1, 2)]);
+    let mut recut = rebuild.run(|| false).expect("not cancelled");
+    recut.advance_history_revision(&state);
     let mut whole = ChartState::new(BarSpec::Tick(3));
     whole.ingest_backfill(&trades);
     whole.note_feed_gaps(&[(1, 2)]);

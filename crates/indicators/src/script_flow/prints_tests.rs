@@ -110,13 +110,30 @@ fn a_venue_candle_reads_null_prints_and_says_why() {
 #[test]
 fn a_gap_touches_a_bar_at_either_edge_and_never_beside_it() {
     let gaps = [(2_000, 8_000)];
-    assert!(
-        touches_gap(1_000, 2_000, &gaps),
-        "the bar the silence began in"
-    );
-    assert!(touches_gap(8_000, 9_000, &gaps), "the bar that resumed it");
+    assert!(touches_gap(1_000, 2_500, &gaps), "the silence began inside");
+    assert!(touches_gap(7_000, 9_000, &gaps), "the silence ended inside");
     assert!(touches_gap(3_000, 4_000, &gaps), "a bar inside the silence");
-    assert!(!touches_gap(0, 1_999, &gaps));
-    assert!(!touches_gap(8_001, 9_000, &gaps));
+    assert!(
+        touches_gap(2_000, 9_000, &gaps),
+        "after the last print heard"
+    );
+    assert!(
+        !touches_gap(1_000, 2_000, &gaps),
+        "closed on the last print heard"
+    );
+    assert!(
+        !touches_gap(8_000, 9_000, &gaps),
+        "opened after the first print back"
+    );
     assert!(!touches_gap(0, 9_000, &[]));
+    let lost_at = [(5_000, 5_000)];
+    assert!(
+        touches_gap(4_000, 6_000, &lost_at),
+        "messages lost at one instant"
+    );
+    assert!(
+        !touches_gap(4_000, 5_000, &lost_at),
+        "the next bar holds the instant"
+    );
+    assert!(touches_gap(5_000, 6_000, &lost_at));
 }

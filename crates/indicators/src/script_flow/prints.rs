@@ -51,7 +51,8 @@ impl Default for Prints {
 /// Why a bar reads `prints` as `null`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrintsMissing {
-    /// A venue's history candle: it summarises prints the chart never held.
+    /// A venue's history candle, or a bar merged with one: it summarises
+    /// prints the chart never held.
     Candle,
     /// The bar reached the script without its prints, as the steps of a
     /// forming bar's preview and an armed alarm's bars do.
@@ -131,11 +132,13 @@ impl BarPrints {
     }
 }
 
-/// Whether the stretch `[from_ms, to_ms]` touches one of `gaps`, each the
-/// last instant heard before a silence and the first after it.
+/// Whether one of `gaps` lost data in the stretch a bar answers for, after
+/// `after_ms` through `through_ms`. A gap is the last instant heard before a
+/// silence and the first after it; what was lost lies between the two, or
+/// at the instant itself when both are equal.
 #[must_use]
-pub fn touches_gap(from_ms: i64, to_ms: i64, gaps: &[(i64, i64)]) -> bool {
-    (gaps.iter()).any(|&(gap_from, gap_to)| gap_from <= to_ms && gap_to >= from_ms)
+pub fn touches_gap(after_ms: i64, through_ms: i64, gaps: &[(i64, i64)]) -> bool {
+    (gaps.iter()).any(|&(from, to)| from < through_ms && to.max(from.saturating_add(1)) > after_ms)
 }
 
 /// `Decimal` to `f64`, as the series convert it: an unrepresentable value

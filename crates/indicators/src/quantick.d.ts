@@ -124,17 +124,20 @@ declare const prints: null | {
 
 /**
  * Why `prints` is `null`, else `null`:
- * - `"candle"`: the bar is a venue's history candle, with no prints of its own;
+ * - `"candle"`: the bar is a venue's history candle, or merged with one, so
+ *   it holds prints the chart never saw;
  * - `"not_given"`: the bar's prints did not reach this run, as in the steps a
  *   preview walks through the forming bar and in an armed alarm or strategy.
  */
 declare const printsMissing: null | "candle" | "not_given";
 
 /**
- * With `data: ["prints"]`: `true` when the feed lost data inside the bar,
- * from its first print to the next bar's first, so its prints and volume
- * are incomplete. `null` where that is not known, together with `prints`;
- * never `false` for an unknown bar.
+ * With `data: ["prints"]`: `true` when the feed lost data in the time the
+ * bar answers for, after the print that closed the bar before it through
+ * the print that closed this one (a time bar's is the next bar's first), so
+ * its prints and volume are incomplete. A gap the feed reports late re-runs
+ * the bars it touches. `null` where that is not known, together with
+ * `prints`; never `false` for an unknown bar.
  */
 declare const gap: boolean | null;
 

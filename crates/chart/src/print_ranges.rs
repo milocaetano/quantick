@@ -29,6 +29,8 @@ pub struct PrintRanges {
 struct BarPrints {
     span: Range<usize>,
     skipped: Box<[usize]>,
+    /// The print that closed the bar: its last, or the next bar's first.
+    closer: usize,
 }
 
 impl PrintRanges {
@@ -39,13 +41,15 @@ impl PrintRanges {
         self.skipped.clear();
     }
 
-    /// Hold `gaps`, the feed gaps the tab remembers now, unless they are
-    /// already held.
-    pub fn note_gaps(&mut self, gaps: &[(i64, i64)]) {
-        if self.gaps != gaps {
+    /// Hold `gaps`, the feed gaps the tab remembers now; whether they
+    /// differ from those held.
+    pub fn note_gaps(&mut self, gaps: &[(i64, i64)]) -> bool {
+        let changed = self.gaps != gaps;
+        if changed {
             self.gaps.clear();
             self.gaps.extend_from_slice(gaps);
         }
+        changed
     }
 
     /// The feed gaps last noted.
@@ -70,6 +74,7 @@ impl PrintRanges {
             self.closed.push(BarPrints {
                 span: self.start..end,
                 skipped,
+                closer: index,
             });
             self.start = end;
         }
@@ -87,6 +92,14 @@ impl PrintRanges {
     #[must_use]
     pub fn closed(&self, bar: usize) -> Option<(Range<usize>, &[usize])> {
         (self.closed.get(bar)).map(|prints| (prints.span.clone(), &*prints.skipped))
+    }
+
+    /// The position of the print that closed bar `bar`. Known when the bar
+    /// closes, live and in a rebuild alike, so it bounds the stretch of
+    /// time a bar answers for.
+    #[must_use]
+    pub fn closer(&self, bar: usize) -> Option<usize> {
+        self.closed.get(bar).map(|prints| prints.closer)
     }
 
     /// The forming bar's prints on a tape of `len` prints.

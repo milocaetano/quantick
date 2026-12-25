@@ -111,11 +111,10 @@ impl<'a> PaneSeriesRead<'a> {
         let bars = self.state.bars();
         let mut bar = FootprintBar::new(bars[index].clone(), ladder);
         if let Some(prints) = self.state.print_ranges().closed(index) {
-            // Up to the next bar's first print: a silence between two bars
-            // interrupted the older one.
-            let next = bars.get(index + 1).or(self.state.partial());
-            let end = next.map_or(bar.bar.close_time, |next| next.open_time);
-            self.attach_prints(&mut bar, prints, end);
+            let after = index.checked_sub(1).and_then(|prev| self.closer_ms(prev));
+            let through = self.closer_ms(index).unwrap_or(bar.bar.close_time);
+            let through = through.max(bar.bar.close_time);
+            self.attach_prints(&mut bar, prints, after, through);
         }
         bar
     }
@@ -124,16 +123,24 @@ impl<'a> PaneSeriesRead<'a> {
         let partial = self.state.partial()?;
         let mut bar = FootprintBar::new(partial.clone(), ladder);
         let prints = self.state.print_ranges().forming(self.state.trades().len());
-        self.attach_prints(&mut bar, prints, partial.close_time);
+        let after = (self.state.bars().len().checked_sub(1)).and_then(|last| self.closer_ms(last));
+        self.attach_prints(&mut bar, prints, after, partial.close_time);
         Some(bar)
     }
+    /// When the print that closed bar `index` was stamped.
+    fn closer_ms(&self, index: usize) -> Option<i64> {
+        let at = self.state.print_ranges().closer(index)?;
+        self.state.trades().get(at).map(|trade| trade.timestamp_ms)
+    }
     /// Give `bar` the tape's prints at `positions` and whether a feed gap
-    /// touches it between its open and `end_ms`.
+    /// touches the time it answers for: after the previous bar's closing
+    /// print (`after_ms`, else from its open) through `through_ms`.
     fn attach_prints(
         &self,
         bar: &mut FootprintBar,
         positions: (Range<usize>, &[usize]),
-        end_ms: i64,
+        after_ms: Option<i64>,
+        through_ms: i64,
     ) {
         let (span, skipped) = positions;
         let tape = self.state.trades();
@@ -142,9 +149,16 @@ impl<'a> PaneSeriesRead<'a> {
         let trades = (tape.range(span).enumerate())
             .filter(|(at, _)| skipped.binary_search(&(first + at)).is_err())
             .map(|(_, trade)| trade);
-        bar.flow.prints = Prints::Given(Arc::new(BarPrints::of(trades)));
-        let (open, close) = (bar.bar.open_time, bar.bar.close_time.max(end_ms));
-        bar.flow.gap = Some(touches_gap(open, close, self.state.print_ranges().gaps()));
+        let prints = BarPrints::of(trades);
+        // A bar merged with a venue candle holds more than its prints.
+        bar.flow.prints = if u64::try_from(prints.total) == Ok(bar.bar.trade_count) {
+            Prints::Given(Arc::new(prints))
+        } else {
+            Prints::Missing(PrintsMissing::Candle)
+        };
+        let after = after_ms.unwrap_or(bar.bar.open_time);
+        let gaps = self.state.print_ranges().gaps();
+        bar.flow.gap = Some(touches_gap(after, through_ms, gaps));
     }
     pub fn history_view_anchor(
         &self,
