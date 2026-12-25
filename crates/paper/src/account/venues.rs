@@ -794,8 +794,8 @@ impl PaperAccount {
         ))
     }
 
-    /// The position's words on the chart: its chip, and the average entry when
-    /// the axis cannot write it whole (`SIM LONG 2 @ 167612.5`).
+    /// The position's words on the chart: its chip, and the average entry
+    /// when it stands between two ticks of the axis (`SIM LONG 2 @ 167612.5`).
     #[must_use]
     pub fn position_tag(&self) -> Option<String> {
         let chip = self.position_chip()?;

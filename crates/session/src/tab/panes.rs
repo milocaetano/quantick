@@ -622,7 +622,7 @@ impl<S: TabShell> Tab<S> {
 
     /// The longest price the orders and their legs write in a price gutter, in
     /// characters. Counted on screen or off, so a scroll to one never moves the
-    /// plot; the position's average is not, so a fill never does.
+    /// plot; the position's average is not, so averaging in never does.
     fn longest_order_price(&self) -> usize {
         let account: &PaperAccount = self.paper.account().borrow();
         let prices = account.prices();

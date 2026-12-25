@@ -436,7 +436,7 @@ impl PaperTrading {
         scene.level_chip(y, color, &ctx.prices.axis(shown), state_of(dragging));
         let open = gesture.open_tag(TagKey::Leg(paint.owner, paint.leg));
         let pnl = self.paper.account().symbol_pnl();
-        let text = leg_tag_text(paint, shown, dragging || open.is_some(), dragging, pnl);
+        let text = leg_tag_text(paint, shown, open.is_some(), dragging, pnl, ctx.prices);
         let close = open.is_some_and(|tag| tag.cancel);
         scene.chip_tag(y, color, &text, close, paint.pending || outlined);
     }
