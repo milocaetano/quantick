@@ -294,11 +294,13 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
 }
 
 /// A right click on the price gutter the draw published opens the axis's
-/// own menu. Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
+/// own menu, whose "Price axis" row closes the axis. Beside the strip an armed
+/// click places nothing and its drag scales; a double click opens the axis.
+/// Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
 /// land on the published strips is `quantick_ui_model::harness`'s
 /// `the_axis_and_time_hooks_land_on_their_published_strips`.
 #[test]
-fn a_right_click_on_the_price_gutter_opens_the_axis_menu() {
+fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     let (mut app, _cmd_rx) = app_with_history(50);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
@@ -315,11 +317,41 @@ fn a_right_click_on_the_price_gutter_opens_the_axis_menu() {
     run_frame_with_events(&mut app, &ctx, vec![secondary_button(target, false)]);
     // The menu is an egui Area: it lays out on the frame after the click
     // that opened it, so the settled frame is the one to read.
-    let texts = painted_text(&run_frame(&mut app, &ctx));
-    assert!(
-        texts.iter().any(|text| text == "Inverted chart"),
-        "the axis menu is on screen: {texts:?}"
-    );
+    let menu = run_frame(&mut app, &ctx);
+    let row = crate::paint_test_support::painted_text_center(&menu, "Price axis");
+    let areas = |app: &QuantickApp| {
+        let frame = &app.active_tab().flow_pane.frame;
+        [frame.chart_area, frame.price_gutter].map(|at| at.expect("drawn").egui())
+    };
+    let [chart, open] = areas(&app);
+    click_chart(&mut app, &ctx, row.expect("the axis menu is on screen"));
+    run_frame(&mut app, &ctx);
+    run_frame(&mut app, &ctx);
+    let [wide, strip] = areas(&app);
+    assert!((strip.width() - 5.0).abs() < 0.01, "{strip:?}");
+    assert!((wide.width() - chart.width() - open.width() + 5.0).abs() < 0.01);
+
+    app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
+        side: quantick_engine::Side::Buy,
+        kind: quantick_trading::EntryKind::Limit,
+    });
+    let edge = egui::pos2(wide.right() - 4.0, wide.bottom() - 40.0);
+    drag_chart(&mut app, &ctx, edge, edge - egui::vec2(0.0, 20.0));
+    let tab = app.active_tab();
+    assert!(!tab.flow_pane.price_view.is_auto(), "the drag scaled");
+    assert!(tab.paper.desk.armed.is_some() && tab.paper.working_orders().is_empty());
+    click_chart(&mut app, &ctx, edge - egui::vec2(100.0, 0.0));
+    let resting = app.active_tab().paper.working_orders().len();
+    assert_eq!(resting, 1, "the same row clear of the edge takes the click");
+
+    // Idle frames, so the double click is not read as a triple.
+    for _ in 0..30 {
+        run_frame(&mut app, &ctx);
+    }
+    click_chart(&mut app, &ctx, strip.center());
+    click_chart(&mut app, &ctx, strip.center());
+    let view = &app.active_tab().flow_pane.price_view;
+    assert!(view.is_axis_open() && !view.is_auto(), "opened, not refit");
 }
 
 /// A press egui routed to a floating window is not a click on the pane

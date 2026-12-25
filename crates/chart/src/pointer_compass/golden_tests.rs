@@ -145,6 +145,16 @@ fn the_price_mark_ticks_out_of_the_gutter_into_its_tag() {
             "text \"175.00\" 406,44.5 TopLeft ChartAxis@11 #202020ff",
         ],
     );
+    // Beside a closed gutter: the chip alone, ending at the strip.
+    let closed = scale().with_tag_room(-60.0);
+    let hit = readout(Some([120.0, 50.0]), CHART, &closed, None).expect("over the chart");
+    assert_golden(
+        &price_mark(400.0, &hit, &dark, &FixedMeasure),
+        &[
+            "plate 361,43.5 400,56.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1 #d2dae2ff",
+            "text \"175.00\" 364,44.5 TopLeft ChartAxis@11 #d2dae2ff",
+        ],
+    );
 }
 
 /// The time mark: a tick down from the strip's rule, the chip centred on

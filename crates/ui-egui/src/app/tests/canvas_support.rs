@@ -342,11 +342,8 @@ pub(super) fn frame_with_modifiers(
 
 /// [`click_at`] with `modifiers` held.
 pub(super) fn click_with(harness: &mut AppHarness, at: egui::Pos2, modifiers: egui::Modifiers) {
-    step_with_modifiers(
-        harness,
-        [press_at(at, true), press_at(at, false)],
-        modifiers,
-    );
+    let frames = [press_at(at, true), press_at(at, false)];
+    step_with_modifiers(harness, frames, modifiers);
 }
 
 /// The pointer moved to `at` with `modifiers` held, and what that painted.
@@ -384,10 +381,8 @@ pub(in crate::app) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
 /// A press at `start`, a move to `end` and the release there, a frame each.
 pub(super) fn drag_on(harness: &mut AppHarness, start: egui::Pos2, end: egui::Pos2) {
     let moved = vec![egui::Event::PointerMoved(end)];
-    step_with(
-        harness,
-        [press_at(start, true), moved, press_at(end, false)],
-    );
+    let frames = [press_at(start, true), moved, press_at(end, false)];
+    step_with(harness, frames);
 }
 
 /// A press-drag-release in a window of `size`.
@@ -398,11 +393,8 @@ pub(super) fn drag_sized(
     start: egui::Pos2,
     end: egui::Pos2,
 ) {
-    for events in [
-        press_at(start, true),
-        vec![egui::Event::PointerMoved(end)],
-        press_at(end, false),
-    ] {
+    let moved = vec![egui::Event::PointerMoved(end)];
+    for events in [press_at(start, true), moved, press_at(end, false)] {
         run_frame_sized(app, ctx, size, events, egui::Modifiers::NONE);
     }
 }
@@ -430,24 +422,11 @@ pub(super) fn drag_chart(
 
 /// The time pane's chart rect and price scale, as it last drew them.
 pub(super) fn time_pane_projection(app: &QuantickApp) -> (egui::Rect, PriceScale) {
-    let time_pane = app
-        .active_tab()
-        .time_pane()
-        .expect("the split built a time pane");
-    let chart = time_pane
-        .frame
-        .chart_area
-        .expect("the time pane drew")
-        .egui();
-    let (lo, hi) = time_pane
-        .price_view
-        .resolve(time_pane.frame.auto_range.expect("the pane has a range"));
-    let scale = PriceScale::from_range(
-        lo,
-        hi,
-        time_pane.frame.chart_top,
-        time_pane.frame.chart_top + time_pane.frame.chart_height,
-    );
+    let pane = (app.active_tab().time_pane()).expect("the split built a time pane");
+    let chart = pane.frame.chart_area.expect("the time pane drew").egui();
+    let auto = pane.frame.auto_range.expect("the pane has a range");
+    let ((lo, hi), top) = (pane.price_view.resolve(auto), pane.frame.chart_top);
+    let scale = PriceScale::from_range(lo, hi, top, top + pane.frame.chart_height);
     (chart, scale)
 }
 
@@ -552,24 +531,16 @@ pub(super) fn open_second_tab_on(h: &mut AppHarness, symbol: &str) -> TabEnds {
 
 /// A point inside the pane on `side`, for a click that focuses it.
 pub(in crate::app) fn pane_point(app: &QuantickApp, side: PaneSide) -> egui::Pos2 {
-    app.active_tab()
-        .pane(side)
-        .frame
-        .chart_area
-        .expect("the pane reported its rect")
-        .egui()
-        .center()
+    let area = app.active_tab().pane(side).frame.chart_area;
+    area.expect("the pane reported its rect").egui().center()
 }
 
 /// Where `price` sits on `side`'s axis, computed the way that pane's own
 /// frame computes it.
 pub(super) fn price_y(app: &QuantickApp, side: PaneSide, price: f64) -> f32 {
     let pane = app.active_tab().pane(side);
-    let chart = pane
-        .frame
-        .chart_area
-        .expect("the pane reported its rect")
-        .egui();
+    let chart = (pane.frame.chart_area).expect("the pane reported its rect");
+    let chart = chart.egui();
     let auto = pane.frame.auto_range.expect("the pane fitted a range");
     let (lo, hi) = pane.price_view.resolve(auto);
     PriceScale::from_range(lo, hi, chart.top(), chart.bottom()).y(price)
