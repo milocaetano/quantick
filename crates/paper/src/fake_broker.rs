@@ -10,7 +10,7 @@ use std::rc::Rc;
 use quantick_engine::Trade;
 use quantick_sim::Simulator;
 pub use quantick_trading::TradeMode;
-use quantick_trading::broker::HaltedAccount;
+use quantick_trading::broker::{Fact, HaltedAccount, SymbolReadout};
 use quantick_trading::reconcile::{Mismatch, ORDER_IN_DOUBT};
 use quantick_trading::{
     AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
@@ -72,6 +72,8 @@ pub struct Script {
     /// that filled since.
     pub unread_on: Vec<String>,
     pub filled_on: Vec<String>,
+    /// What it answers about a symbol in place of the three lists above.
+    pub readouts: BTreeMap<String, SymbolReadout>,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
@@ -269,14 +271,21 @@ impl BrokerVenue for FakeBroker {
     fn is_read(&self) -> bool {
         self.account().is_some() && !self.script.borrow().unread
     }
-    fn own_open_on(&self, symbol: &str) -> bool {
-        self.script.borrow().open_on.iter().any(|own| own == symbol)
-    }
-    fn exit_unread_on(&self, symbol: &str) -> bool {
-        (self.script.borrow().unread_on.iter()).any(|left| left == symbol)
-    }
-    fn unread_fill_on(&self, symbol: &str) -> bool {
-        (self.script.borrow().filled_on.iter()).any(|left| left == symbol)
+    fn readout(&self, symbol: &str) -> SymbolReadout {
+        let script = self.script.borrow();
+        let listed = |on: &[String]| {
+            if on.iter().any(|listed| listed == symbol) {
+                Fact::Yes
+            } else {
+                Fact::No
+            }
+        };
+        let told = script.readouts.get(symbol).copied();
+        told.unwrap_or_else(|| SymbolReadout {
+            own_open: listed(&script.open_on),
+            exit_unread: listed(&script.unread_on),
+            fill_to_fetch: listed(&script.filled_on),
+        })
     }
     fn position_ref(&self) -> Option<u64> {
         Some(88_412_094)
