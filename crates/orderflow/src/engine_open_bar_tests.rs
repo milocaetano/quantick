@@ -583,6 +583,36 @@ fn a_view_back_in_the_past_sweeps_no_book_again() {
     }
 }
 
+/// Beside a tape too, a drag back over bars already read sweeps none again,
+/// only the two seconds after the last, which its marks read: the last bar
+/// of a view ends where the next one opens, as its block does.
+#[test]
+fn a_drag_back_beside_a_tape_sweeps_no_bar_again() {
+    let mut book = Book::new(20_000, 89, config(false, 15_000));
+    book.advance(400_000, 100);
+    let ask = |book: &Book, to: usize| {
+        let mut ask = book.ask((to - 3, to), MID, 100);
+        ask.closed[2].close_time = book.session.bars[to].open_time;
+        ask
+    };
+    let bars = book.session.bars.len();
+    let newest = book.newest();
+    book.build(&newest);
+    let once = book.work(&ask(&book, bars - 8)).runs_swept;
+    for to in 4..bars - 1 {
+        let ask = ask(&book, to);
+        book.build(&ask);
+    }
+    for to in [bars - 2, bars - 3, 4, bars - 6, 5, 6] {
+        let ask = ask(&book, to);
+        let swept = book.work(&ask).runs_swept;
+        let (settled, cold) = settled_against_cold(&mut book.session, &ask);
+        assert_eq!(rounded(&settled), rounded(&cold), "bars to {to}");
+        assert_eq!(settled.live_events, cold.live_events, "bars to {to}");
+        assert!(swept < once / 5, "bars to {to}: {swept} runs of {once}");
+    }
+}
+
 /// A first jump far back reads the bars it shows, and no book between them
 /// and the newest.
 #[test]
