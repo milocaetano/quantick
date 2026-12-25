@@ -1,6 +1,6 @@
 # ADR 0004: process weight, what to keep, merge or drop
 
-Status: accepted in part, 2026-12-13; measured at `5d2dda253`.
+Status: accepted in part, 2026-12-13, amended 2026-12-20; both implemented (#1761, #1765, #2058); measured at `5d2dda253`.
 
 An inventory of the guards and CI meta-jobs priced the friction each adds to a feature PR against what it catches. The trader accepted two steps. **Drop the telemetry:** delete `blast_radius`, `evidence` (replaced by `.gitignore` lines), the `read-cost` and `read-cost-ledger` jobs, the `edit-loop` workflow, and the code, baselines and docs only they use. **Merge the duplicates:** `single_consumer` into `graph`, `instruction_links` into `context`, `impl_spread` with `struct_width`, the two `extension_boundary` baselines, and `ui-free-exemptions.txt` into the `ui-free` baseline; each merged guard still fails every case either old guard failed. Not adopted: dropping `app_lines`, which stays with its baseline, job and docs; turning `size`, `test_modules` and `direct_paint` into baseline-free rules; weakening any other guard or raising any ratchet. Rejected: replacing the guards with clippy, which has none of the dependency, headless, size, cycle, language or generated-file rules, and dropping the migration ratchets (`window_reach`, `extension_boundary`, `ui_free`).
 

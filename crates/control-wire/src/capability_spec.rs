@@ -7,6 +7,11 @@
 //! descriptions; they follow the derives, so `#[serde]`, `#[schemars]` and an
 //! extra `#[derive]` all apply.
 //!
+//! Each block also emits the wire tests of the structs it declares, in a test
+//! module named after the `Spec`: the serde round trip against the type's own
+//! schema, and how that schema may grow. No list names these types, so the
+//! macro is for this crate only.
+//!
 //! # Complete example
 //!
 //! ```ignore
@@ -108,6 +113,23 @@ macro_rules! define_capability {
                 posture: $posture,
                 pagination: None,
             };
+
+        #[cfg(test)]
+        #[allow(non_snake_case, clippy::items_after_test_module)]
+        pub(crate) mod $spec_const {
+            $(
+                #[test]
+                pub(crate) fn input() {
+                    $crate::wire_checks::declared::<super::$input>();
+                }
+            )?
+            $(
+                #[test]
+                pub(crate) fn result() {
+                    $crate::wire_checks::declared::<super::$result>();
+                }
+            )?
+        }
     };
     (
         pub const $id_const:ident: &str = $id_str:expr;

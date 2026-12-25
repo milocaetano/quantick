@@ -1,5 +1,4 @@
-//! The guards as a command: every guard over the repository, or the
-//! repository's numbers.
+//! The guards as a command: every guard over the repository, or the repository's numbers.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -12,6 +11,7 @@ use std::process::ExitCode;
 
 use quantick_guards::{GUARDS, remedies, report, workspace_root};
 
+// The modes are alternatives, not composable flags, and the usage says so.
 const USAGE: &str = "\
 usage: quantick-guards [--report]
 
@@ -19,17 +19,14 @@ usage: quantick-guards [--report]
   --report         print the repository's health numbers as a label<TAB>value
                    table; deterministic, so a diff between two runs is the
                    report of what changed between them
-
 Exit code 1 means a guard found something. --report exits 0:
 it measures and does not judge. The one exception is a --report measurement
 that could not be taken: its row reads `failed`, the reason goes to stderr,
 and the exit code is 1.";
 
 fn main() -> ExitCode {
-    // A set-but-empty variable is not a root. `var_os` hands back
-    // `Some("")` for it, which resolves every later `join` against the
-    // process working directory instead — the manifest read then fails while
-    // the other guards report clean.
+    // A set-but-empty variable is not a root: it would resolve every later `join` against the
+    // process working directory.
     let root = std::env::var_os("QUANTICK_GUARDS_ROOT")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)

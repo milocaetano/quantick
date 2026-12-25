@@ -13,7 +13,7 @@ use eframe::egui;
 use crate::bands::{self, Bands};
 use crate::chart::PriceScale;
 use crate::drawings::{Drawings, egui_rect, pos, px};
-use crate::indicators::{pane_disclosure_rect, pane_header_rect};
+use crate::indicators::{pane_disclosure_rect, pane_divider_rect, pane_header_rect};
 use crate::paper_trading::{ChartInput, paint_ctx::point};
 use crate::plot_area::PlotAreas;
 use crate::scene_painter::{EguiRect as _, flow_rect};
@@ -24,7 +24,6 @@ use quantick_chart::price_tag::in_closed_grab;
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
 use quantick_session::{paper::order_tag_band, trade_scene};
-use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 /// What the paper arbitration reads off the pane: the projection its handles
 /// are picked through, the drawings under the pointer, and whether the paper
@@ -191,6 +190,7 @@ pub(super) fn pane_chrome_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
             // The header opens the pane's settings; like the chevron and
             // the divider, arming a drawing tool must not silently kill it.
             || pane_header_rect(slot.rect, slot.collapsed, slot.header_height).contains(pos)
-            || (pos.y - slot.rect.top()).abs() <= PANE_DIVIDER_HANDLE_PX
+            // At any x, the tape included: no order starts beside the edge.
+            || pane_divider_rect(areas.chart, slot.rect.top()).y_range().contains(pos.y)
         })
 }

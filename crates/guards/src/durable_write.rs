@@ -1,26 +1,20 @@
 //! The trader's files are written through one durable helper, or signed for.
 //!
-//! `crates/workspace/src/durable_file.rs` owns the only safe way to replace a
-//! user-state file: the session write gate, a temp sibling synced to the disk,
-//! then a rename over the file. `crates/stores/src/atomic_write.rs` puts the
-//! store's own refusal in front of it. A raw `std::fs::write` truncates before
-//! it writes, so a crash mid-write leaves half a file; a hand-rolled
-//! temp-then-rename that skips the sync can leave an empty one after a power
-//! loss; and both skip the gate that keeps a saves-off session from touching
-//! the trader's files. None of that fails a test: the suite never crashes
-//! mid-write.
+//! `crates/workspace/src/durable_file.rs` owns the only safe way to replace a user-state file: the
+//! session write gate, a temp sibling synced to the disk, then a rename over the file.
+//! `crates/stores/src/atomic_write.rs` puts the store's own refusal in front of it. A raw
+//! `std::fs::write` can leave half a file after a crash, a temp-then-rename that skips the sync can
+//! leave an empty one after a power loss, and both skip the gate that keeps a saves-off session
+//! from touching the trader's files.
 //!
-//! So production source in the crates that write the trader's state —
-//! [`SCANNED_CRATES`] — may not name a raw write call ([`RAW_WRITES`]) unless
-//! [`ALLOWLIST_FILE`] signs for that call in that file with a reason. The
-//! deliberate exceptions are writes that are not a document replaced in place:
-//! an append-only journal, a marker that signals by existing, an exclusive
-//! `create_new` staging file, an export the trader asked for, and the helper
-//! itself.
+//! So production source in [`SCANNED_CRATES`] may not name a raw write call ([`RAW_WRITES`]) unless
+//! [`ALLOWLIST_FILE`] signs for that call in that file with a reason. The deliberate exceptions are
+//! writes that are not a document replaced in place: an append-only journal, a marker that signals
+//! by existing, an exclusive `create_new` staging file, an export the trader asked for, and the
+//! helper itself.
 //!
-//! The scan is [`crate::headless`]'s: production source only, comments
-//! stripped, needles matched as whole identifier sequences, and a stale or
-//! unsigned allowlist entry is itself a finding.
+//! The scan is [`crate::headless`]'s: production source only, comments stripped, needles matched as
+//! whole identifier sequences, and a stale or unsigned allowlist entry is itself a finding.
 
 use std::fs;
 use std::path::Path;
@@ -55,9 +49,9 @@ pub struct RawWrite {
 
 /// Every call the scan looks for.
 ///
-/// `OpenOptions` and `File::options` are matched whole rather than only with
-/// a `.write(true)` after them: the builder spans lines and statements, and
-/// every use in these crates opens a file to write it.
+/// `OpenOptions` and `File::options` are matched whole rather than only with a `.write(true)` after
+/// them, because the builder spans lines and statements, and every use in these crates opens a file
+/// to write it.
 pub const RAW_WRITES: &[RawWrite] = &[
     RawWrite {
         name: "fs::write",

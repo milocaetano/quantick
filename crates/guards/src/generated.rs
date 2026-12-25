@@ -1,22 +1,16 @@
-//! The guard that keeps the hook document and the code that reads hooks equal.
-//!
-//! The capability inventory and the UI behaviour and retry matrices are no
-//! longer committed: `quantick-app --dump-*` renders them on demand from the
-//! live registry, and the owners' tests check the properties they stated.
+//! The guard that keeps the hook document and the code that reads hooks equal, and Markdown links
+//! resolving.
 //!
 //! # Hooks: one hand-written document, checked against the code
 //!
-//! `docs/ui-harness/hook-prose.md` is written by hand and nothing is generated
-//! from it; this guard keeps its names and the `declare_hooks!` lists equal.
-//! Hooks are checked in three directions, not two, and the third is the one
-//! that matters: a `QUANTICK_*` the application **reads** must be declared.
-//! Comparing declarations against prose alone left the worst case invisible —
-//! a brand-new read declares nothing and is described nowhere, so both sets
-//! agreed and the guard passed a hook that existed and could not be found.
+//! `docs/ui-harness/hook-prose.md` is written by hand and nothing is generated from it; this guard
+//! keeps its names and the `declare_hooks!` lists equal. Hooks are checked in three directions, not
+//! two: a `QUANTICK_*` the application **reads** must also be declared, because a new read that
+//! declares nothing and is described nowhere would leave both sets agreeing.
 //!
 //! # Links
 //!
-//! [`links`] fails a relative Markdown link, in the entrypoints, `.claude/skills/`,
+//! The `links` module fails a relative Markdown link, in the entrypoints, `.claude/skills/`,
 //! `.agents/` and `docs/`, whose target file is missing.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,12 +50,9 @@ const REMEDY_HOOKS: &str = "Every `QUANTICK_*` the application reads owes a \
      Fix whichever half is wrong. A variable under the prefix that is genuinely not a launch hook goes on `NOT_HOOKS` in \
      crates/ui-egui/src/hooks.rs, with the reason.";
 
-/// The source reads, the declarations and the hand-written document must
-/// name the same set.
-///
-/// This is the check that would have caught `QUANTICK_DRAWING_MANAGER`: a row
-/// naming a variable nothing reads, which made a capture run look like a
-/// broken surface rather than a typo.
+/// The source reads, the declarations and the hand-written document must name the same set. A row
+/// naming a variable nothing reads makes a capture run look like a broken surface rather than a
+/// typo.
 fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
     let Ok(prose) = std::fs::read_to_string(root.join(PROSE_PATH)) else {
         findings.push(Finding::new(
@@ -95,10 +86,8 @@ fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
             ));
         }
     }
-    // The direction that closes the loop. Without it a *new* read declares
-    // nothing, is described nowhere, and both comparisons above stay silent —
-    // which is precisely the hook that exists and cannot be found, the defect
-    // this whole guard was written against.
+    // The direction that closes the loop: without it a *new* read declares nothing, is described
+    // nowhere, and both comparisons above stay silent.
     for (name, site) in read_hooks(&sources) {
         if !declared.contains_key(&name) && !allowed.contains(&name) {
             findings.push(Finding::new(
@@ -151,9 +140,8 @@ fn hook_sources(root: &Path) -> (Vec<(String, String)>, Vec<Missed>) {
 /// a `const FOO_ENV: &str = "QUANTICK_X"` that several modules prefer. A name
 /// appearing only in a comment is not a read and is not collected.
 ///
-/// Test files and `#[cfg(test)]` items are skipped whole. The variables in them
-/// are fixtures, not launch hooks; without this they would demand harness rows
-/// describing hooks a release build never reads.
+/// Test files and `#[cfg(test)]` items are skipped whole: the variables in them are fixtures, not
+/// launch hooks.
 fn read_hooks(sources: &[(String, String)]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for (relative, source) in sources {
@@ -199,11 +187,8 @@ fn literal_hook_names(line: &str) -> BTreeSet<String> {
 
 /// The `QUANTICK_*` names the application itself declares as not-a-hook.
 ///
-/// Parsed out of `crates/ui-egui/src/hooks.rs` rather than copied here. The table
-/// is read at runtime by the startup diagnostic, so it has to live in the
-/// application; this crate has no dependencies and cannot link it, and a
-/// second copy kept in step by hand is the failure this guard exists to catch.
-/// `crates/guards/tests/session_gap_agreement.rs` is the same pattern.
+/// Parsed out of `crates/ui-egui/src/hooks.rs`, where the startup diagnostic reads the table at
+/// runtime: this crate cannot link the application, and a second copy could drift.
 fn not_hooks(root: &Path) -> BTreeSet<String> {
     let Ok(source) = std::fs::read_to_string(root.join(HOOKS_MODULE)) else {
         return BTreeSet::new();
@@ -233,9 +218,8 @@ fn declared_hooks(sources: &[(String, String)]) -> BTreeMap<String, String> {
         // file and attributes each name to the line its literal sits on.
         let mut inside = false;
         for (index, line) in source.lines().enumerate() {
-            // `hooks.rs` documents the macro with a worked example. A name in a
-            // doc comment is an illustration, not a declaration, and counting
-            // it would let a prose row for a hook nothing declares pass.
+            // `hooks.rs` documents the macro with a worked example. A name in a doc comment is an
+            // illustration, not a declaration.
             if line.trim_start().starts_with("///") || line.trim_start().starts_with("//!") {
                 continue;
             }

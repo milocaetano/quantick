@@ -70,16 +70,7 @@ fn replay_format_paragraphs_and_csv_selection_survive_real_browser_scrolling() {
             let mut copied = false;
             for index in 0..220 {
                 let events = if index > 5 && index % 8 == 0 {
-                    vec![
-                        egui::Event::PointerMoved(pointer),
-                        egui::Event::MouseWheel {
-                            phase: egui::TouchPhase::Move,
-                            source: egui::MouseWheelSource::Unknown,
-                            unit: egui::MouseWheelUnit::Point,
-                            delta: egui::vec2(0.0, -70.0),
-                            modifiers: egui::Modifiers::NONE,
-                        },
-                    ]
+                    crate::event_test_support::wheel_at(pointer, -70.0)
                 } else {
                     vec![]
                 };

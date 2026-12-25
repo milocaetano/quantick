@@ -136,15 +136,8 @@ fn the_tape_price_gutter_accepts_drag_and_wheel_without_changing_its_time_window
     );
     let dragged = pane.price_view.resolve(auto);
     assert!(dragged.1 - dragged.0 > auto.1 - auto.0);
-    let wheel = egui::Event::MouseWheel {
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Unknown,
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, 80.0),
-        modifiers: egui::Modifiers::NONE,
-    };
-    let at = egui::Event::PointerMoved(gutter.center());
-    step_events(&mut h, vec![at, wheel]);
+    let wheel = crate::event_test_support::wheel_at(gutter.center(), 80.0);
+    step_events(&mut h, wheel);
     h.step();
     let pane = &h.state().active_tab().flow_pane;
     let wheeled = pane.price_view.resolve(auto);

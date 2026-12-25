@@ -167,7 +167,7 @@ impl IndicatorWiring<'_> {
             let position_open = visible
                 && pane.frame.chart_area.is_some()
                 && pane.paper_hud_anchor().is_some()
-                && tab.paper.position_summary().is_some();
+                && tab.paper.account().position_chip().is_some();
             let tabs = &mut self.runtime.tabs;
             let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(side);
             for action in draw_legend(

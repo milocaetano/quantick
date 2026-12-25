@@ -18,14 +18,14 @@ use crate::scene_painter::{flow_rect, premultiplied};
 use eframe::egui;
 use quantick_chart::flow_geometry::{FlowWindow, FlowWindowInputs};
 use quantick_chart::flow_scene::legend::legend_tick_regions;
-use quantick_chart::indicator_scene::{LaneWindow, PaneFrame, PlotX};
+use quantick_chart::indicator_scene::{PaneFrame, PlotX};
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
 use quantick_orderflow::reserved_span_ms;
 use quantick_shell_runtime::metrics::StageClock;
 
 use crate::drawings::Drawings;
-use crate::orderflow_view::{LiveLane, OrderflowView, VisibleBarTimeline};
+use crate::orderflow_view::{OrderflowView, VisibleBarTimeline};
 use crate::style::CandleStyle;
 use crate::viewport::Viewport;
 use quantick_chart::footprint_scene::{LayerFrame, Sink};
@@ -399,24 +399,6 @@ pub(super) fn refresh_drawing_folds(
     );
 }
 
-/// The frame's [`LaneWindow`], resolved only when a lane is drawn and a tape
-/// is there to ask for its window.
-#[derive(Clone, Copy)]
-pub(super) struct PaneLane(LaneWindow);
-
-impl PaneLane {
-    pub(super) fn resolve(
-        divider: Option<f32>,
-        live_lane: Option<LiveLane>,
-        orderflow: Option<&OrderflowView>,
-        frame: &DrawFrame<'_>,
-    ) -> Option<Self> {
-        let (divider, lane) = divider.zip(live_lane)?;
-        let window = orderflow?.live_lane_window_ms(frame.visible_state);
-        Some(Self(LaneWindow::new(divider, lane.end_ms, window)))
-    }
-}
-
 /// The candle pane's share of one frame: the clipped painter, the viewport
 /// and the candles' dress, for the passes that paint the bars themselves and
 /// what rides on them.
@@ -551,42 +533,31 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
         });
     }
 
-    /// Pane indicators stack in the band carved off the chart, sharing the
-    /// candles' x-mapping so bars and their flow read as one chart. Each
+    /// Pane indicators stack in the band carved off the chart, under the
+    /// candles and never under the `tape`, whose bottom edge the first one
+    /// closes, sharing the candles' x-mapping so bars and their flow read as one chart. Each
     /// pane records the range it auto-fitted to, so the gesture over its
     /// axis zooms the very range this frame drew.
     pub(super) fn indicator_panes(
         &self,
         indicators: &mut IndicatorViews,
-        lane: Option<PaneLane>,
         guide_x: Option<f32>,
         grid: egui::Color32,
+        mut tape: Option<[f32; 2]>,
     ) {
         let frame = self.frame;
         let plot_x = self.plot_x();
-        let lane_steps = lane.map_or_else(Vec::new, |lane| {
-            lane.0.steps(frame.closed, frame.prefix.len())
-        });
         for ((view, pane), gutter) in indicators
             .visible_panes_mut()
             .zip(&frame.areas.indicator_panes)
             .zip(&frame.areas.pane_gutters)
         {
-            let pane_rect = egui::Rect::from_min_max(
-                egui::pos2(frame.history_rect.left(), pane.rect.top()),
-                egui::pos2(frame.history_rect.right(), pane.rect.bottom()),
-            );
+            let candles = frame.history_rect.x_range();
+            let pane_rect = egui::Rect::from_x_y_ranges(candles, pane.rect.y_range());
             let pane_frame = PaneFrame {
                 rect: flow_rect(pane_rect),
-                lane: lane.map(|lane| {
-                    lane.0.frame(
-                        pane.rect.top(),
-                        pane.rect.bottom(),
-                        frame.chart_rect.right(),
-                        &lane_steps,
-                    )
-                }),
                 gutter: flow_rect(*gutter),
+                tape: tape.take(),
                 background: premultiplied(frame.canvas_background),
                 grid: premultiplied(grid),
                 collapsed: pane.collapsed,

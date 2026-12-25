@@ -19,8 +19,8 @@ red line.
 So the shares are read back out of `ci.yml` and compared with the member list
 `cargo metadata` reports. A share is a step named exactly `Test`: that is a
 job's slice of the workspace run. A step with any other name is a deliberate
-extra — `windows` runs one crate again under `--nocapture` for its Windows
-descriptor diagnostics — and counts as coverage without counting as a share.
+extra, such as `gate`'s drift step, and counts as coverage without counting as
+a share.
 Each platform is checked on its own: a crate only Linux tests is still missing
 on Windows.
 """
@@ -112,13 +112,15 @@ def refuse_narrowing(command):
 
     `--lib`, a test filter, `--no-run` or `|| true` would leave the package
     claimed while some or all of its tests no longer run or count.
+    `--features` is allowed: the app's harness features hide no test, which
+    test_workflow_policy.py checks.
     """
     tokens = iter(command.split()[2:])
     for token in tokens:
-        if token in ("--config", "--exclude", "-p", "--package"):
+        if token in ("--config", "--exclude", "--features", "-p", "--package"):
             next(tokens, None)
         elif token != "--workspace":
-            raise ValueError(f"a share may only select packages, not pass `{token}`: {command}")
+            raise ValueError(f"a share may only select packages and features, not pass `{token}`: {command}")
 
 
 def covered(workflow_text, members, runner=WINDOWS):

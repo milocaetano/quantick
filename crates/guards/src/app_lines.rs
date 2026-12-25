@@ -1,27 +1,17 @@
-//! The UI crate's absolute size, rationed.
+//! The UI crate's absolute size, capped, so `ui-egui` stays a shell.
 //!
-//! The number the refactor sprints were graded on was `ui-egui`'s *share* of the
-//! workspace, `crate.lines.ui-egui_percent`. A share is a proxy that can be moved
-//! without touching the trunk: it falls when any other crate grows, so a
-//! branch that adds 5,000 lines to `chart` and none anywhere else reads as an
-//! architectural improvement. The file-size ban cannot see it either —
-//! splitting a file lowers every per-file number while the crate stays the
-//! size it was.
+//! The count is the production lines of every tracked file under `crates/ui-egui/`, as [`size`]
+//! counts them, against the one `crates/ui-egui` number in the manifest. It is absolute, not a
+//! share of the workspace, which would fall whenever another crate grew, and it covers the whole
+//! crate, because splitting a file lowers every per-file number and moves nothing out. A line that
+//! never names `egui` counts like any other.
 //!
-//! What the goal actually asks is that `ui-egui` stay a shell. So this guard caps
-//! the absolute count: the production lines of every tracked file under
-//! `crates/ui-egui/`, as [`size`] counts them, against the one `crates/ui-egui`
-//! number in the manifest's `[app-lines]` section. The number is written with room above the
-//! crate, so an ordinary change passes and edits nothing here. Over it
-//! fails, and the answer is to move code below the shell; nothing asks for
-//! the number to follow the crate down.
+//! The number is written with room above the crate, so an ordinary change passes and edits nothing
+//! here. Over it fails, and the answer is to move code below the shell;
+//! nothing asks for the number to follow the crate down.
 //!
-//! The measurement is the one `--report` prints as `crate.lines.ui-egui`, and a
-//! test in `tests/guards.rs` holds the two equal, so the report and the
-//! cap cannot drift into two definitions of "the size of `ui-egui`".
-//!
-//! A line that never names `egui` counts like any other, so UI-free code
-//! piling up in `ui-egui` reaches the cap.
+//! The measurement is the one `--report` prints as `crate.lines.ui-egui`; a test in
+//! `tests/guards.rs` holds the two equal.
 
 use std::path::Path;
 
@@ -30,7 +20,7 @@ use crate::caps::Policy;
 use crate::error::Unmeasured;
 use crate::size;
 
-/// The one cap: the UI crate.
+/// The one baseline entry: the UI crate.
 pub const ENTRY: &str = "crates/ui-egui";
 
 /// The tree the total is taken over. The trailing slash keeps a sibling such
@@ -53,7 +43,7 @@ pub const UNMEASURED_REMEDY: &str = "The size of crates/ui-egui could not be tak
     finding names. Until then the guard is not reporting a clean tree; it is reporting that it \
     could not look.";
 
-/// This guard's cap.
+/// This guard's cap, read through the shared ceiling parser.
 pub const POLICY: Policy = Policy {
     section: "app-lines",
     unit: "production lines",
@@ -61,7 +51,7 @@ pub const POLICY: Policy = Policy {
     section_remedy: SECTION_REMEDY,
 };
 
-/// The capped total today: production lines under [`SOURCE`]. An error
+/// The capped total today: production lines under `SOURCE`. An error
 /// when the walk could not measure every path there, never a smaller number.
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
     size::measure_under(root, SOURCE).map(|counts| counts.iter().map(|(_, lines)| lines).sum())

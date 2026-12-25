@@ -1,34 +1,26 @@
-//! Stringly errors and inline test modules in production code, banned, in
-//! one lexical pass.
+//! Stringly errors and inline test modules in production code, banned, in one lexical pass.
 //!
-//! A `Result<_, String>` hands its caller prose to branch on; the target shape
-//! is a typed error the caller can match. Clippy has no lint for it, so this
-//! guard refuses every one; the files drained to zero, so no exception list
-//! remains. Panics are no
-//! longer counted here: `unwrap_used`, `expect_used`, `panic` and `unreachable`
-//! deny in `[workspace.lints.clippy]`, with `clippy.toml` letting tests use
-//! them. A true invariant keeps one under `#[expect(.., reason = "..")]`.
+//! A `Result<_, String>` hands its caller prose to branch on; the target shape is a typed error the
+//! caller can match. Clippy has no lint for it, so this guard refuses every one, with no exception
+//! list. Panics are clippy's: `unwrap_used`, `expect_used`, `panic` and `unreachable` deny in
+//! `[workspace.lints.clippy]`, with `clippy.toml` letting tests use them. A true invariant keeps
+//! one under `#[expect(.., reason = "..")]`.
 //!
-//! In every `crates/<crate>/src` production file, except the dev-only
-//! [`EXEMPT_CRATES`] and a `test_support` module its parent gates behind
-//! [`DEV_ONLY_GATE`] (see [`dev_only`]), it counts one unit for each
-//! `Result<T, String>`: a `Result` whose second type argument is `String`.
+//! In every `crates/<crate>/src` production file, except the dev-only [`EXEMPT_CRATES`] and a
+//! `test_support` module its parent gates behind [`DEV_ONLY_GATE`] (see `dev_only`), it counts one
+//! unit for each `Result<T, String>`: a `Result` whose second type argument is `String`.
 //!
-//! Production code is [`lex::production`]: comments and literal
-//! contents blanked, test files skipped, items under a bare `#[cfg(test)]`
-//! blanked. The scan is lexical, so the count is a floor: an alias
-//! (`type Fallible<T> = Result<T, String>`) counts once where it is written,
-//! not where it is used.
+//! Production code is `lex::production`: comments and literal contents blanked, test files skipped,
+//! items under a bare `#[cfg(test)]` blanked. The scan is lexical, so the count is a floor: an
+//! alias (`type Fallible<T> = Result<T, String>`) counts once where it is written, not where it is
+//! used.
 //!
-//! The same pass bans inline test modules in every `crates/<crate>/src` file
-//! that is not a test file, the exempt crates and dev-only modules included.
-//! Tests live in a sibling `<module>_tests.rs` declared `#[cfg(test)] mod
-//! <module>_tests;`, so the production file stays the size of its behaviour
-//! and a test edit never touches it. A `#[cfg(test)] mod x { .. }` body is the
-//! nearest precedent an agent copies; none is left, so none may come back.
-//! `mod x;` and `#[cfg(test)]` on a function, `use` or `impl` do not count; a
-//! file with two bodies counts one. That scan is over [`lex::mask`], since
-//! [`lex::production`] blanks the very modules it looks for.
+//! The same pass bans inline test modules in every `crates/<crate>/src` file that is not a test
+//! file, the exempt crates and dev-only modules included. Tests live in a sibling
+//! `<module>_tests.rs` declared `#[cfg(test)] mod <module>_tests;`, so the production file stays
+//! the size of its behaviour and a test edit never touches it. `mod x;` and `#[cfg(test)]` on a
+//! function, `use` or `impl` do not count; a file with two bodies counts one. That scan is over
+//! `lex::mask`, since `lex::production` blanks the very modules it looks for.
 
 use std::fs;
 use std::path::Path;
@@ -49,7 +41,7 @@ pub const EXEMPT_CRATES: [&str; 1] = ["test-support"];
 /// The module that holds a crate's test helpers for other crates' tests.
 const DEV_ONLY_MODULE: &str = "test_support";
 
-/// The gate, whitespace removed, that keeps a [`DEV_ONLY_MODULE`] out of every
+/// The gate, whitespace removed, that keeps a `test_support` module out of every
 /// production build: the crate's own tests and the `test-support` feature that
 /// only `[dev-dependencies]` turn on. A panic there fails a test, like `assert!`.
 pub const DEV_ONLY_GATE: &str = "#[cfg(any(test,feature=\"test-support\"))]";

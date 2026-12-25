@@ -6,9 +6,8 @@
 //! helpers only they call.
 
 use eframe::egui;
-use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
-use crate::indicators::{pane_disclosure_rect, pane_header_rect};
+use crate::indicators::{pane_disclosure_rect, pane_divider_rect, pane_header_rect};
 use crate::plot_area::PlotAreas;
 use crate::scene_painter::{FontMeasure, flow_rect};
 use quantick_chart::price_view::{AxisDragStep, AxisHand, PriceView};
@@ -25,7 +24,8 @@ use quantick_session::pane_stack::TabPane as _;
 /// The divider along a pane's top edge, as a resize handle. The band it opens is the pane *below*
 /// it: drag up and that pane grows into the chart, drag down and it gives the room back. Double
 /// click hands the pane back to the automatic layout, the same escape the price axis and every
-/// pane's own scale offer.
+/// pane's own scale offer. The band crosses the whole `chart`, but past the candles it is dead:
+/// it takes the press from the chart and resizes nothing.
 ///
 /// Returns the divider intent for pane `index`, or `None` if the divider was untouched this frame.
 fn pane_divider_gesture(
@@ -33,17 +33,12 @@ fn pane_divider_gesture(
     id: egui::Id,
     index: u64,
     slot: &crate::indicators::PaneSlot,
-    plot: egui::Rect,
+    chart: egui::Rect,
 ) -> Option<Intent> {
-    let edge = slot.rect.top();
-    let handle = ui.interact(
-        egui::Rect::from_min_max(
-            egui::pos2(plot.left(), edge - PANE_DIVIDER_HANDLE_PX),
-            egui::pos2(plot.right(), edge + PANE_DIVIDER_HANDLE_PX),
-        ),
-        id,
-        egui::Sense::click_and_drag(),
-    );
+    let band = pane_divider_rect(chart, slot.rect.top());
+    let handle = ui.interact(band, id, egui::Sense::click_and_drag());
+    let hand = ui.input(|input| input.pointer.press_origin().or(input.pointer.latest_pos()));
+    hand.filter(|at| slot.rect.x_range().contains(at.x))?;
     let handle = handle.on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
     let reset = handle.double_clicked();
     // Dragging the top edge upwards makes the band below it taller. The floor is not applied
@@ -460,7 +455,6 @@ pub(super) fn handle_indicator_pane_gestures(
     // The dividers last of all: registered after every pane body so the grab band takes the
     // drag that would otherwise pan the pane behind it, as the canvas split's divider is
     // registered after both its panes.
-    let plot = areas.chart;
     for (view, slot) in pane
         .core
         .indicators
@@ -468,7 +462,7 @@ pub(super) fn handle_indicator_pane_gestures(
         .zip(&areas.indicator_panes)
     {
         let id = egui::Id::unique(("pane_divider", pane_id, view.slot));
-        intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, plot));
+        intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, areas.chart));
     }
     (intents.into_iter()).for_each(|intent| pane.core.navigate(intent));
 }

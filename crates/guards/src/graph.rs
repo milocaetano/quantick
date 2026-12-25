@@ -1,48 +1,24 @@
 //! What the crate manifests are required to say, checked against them.
 //!
-//! Four rules live here, and all guard against drift nobody notices.
+//! - **Direction.** Every edge points to a crate of a lower [`RANK`]; a feed links the domain only,
+//!   a restricted crate only its named consumers, and `guards` nothing at all. Test code and
+//!   test-only features stay in dev tables. Every crate has a rank and is named in `CLAUDE.md`'s
+//!   architecture section, and the shell layer's links stay at [`APP_DEPENDENCY_CEILING`].
+//! - **Versions and lints.** A third-party version and its features are stated once, in the root
+//!   manifest's `[workspace.dependencies]`, and inherited; so are the workspace lints.
+//! - **Single consumers.** A crate exactly one other crate links is signed for: it fails unless
+//!   [`EXEMPTIONS_FILE`] carries a `<crate> <reason>` line, and an exemption for a crate that no
+//!   longer has exactly one consumer is itself a finding. A consumer is a shipped dependency
+//!   ([`consumers`]), so a test line cannot buy the exemption. A shell-layer crate
+//!   ([`SHELL_LAYER`]) signs one line saying its second consumer is the next shell.
 //!
-//! The dependency direction `CLAUDE.md` states. That line is the contract a
-//! reviewer cites to call a reverse edge a blocker, so the guard fails when
-//! the line stops matching the workspace.
+//! Every direction and manifest-hygiene finding names the sentence it enforces: `CLAUDE.md`'s
+//! *Architecture* section for most; [`APP_DEPENDENCY_CEILING`] for the cap on `ui-egui`; ADR 0001's
+//! fence for the test-only features; and the root `Cargo.toml`'s `[workspace.dependencies]` and
+//! `[workspace.lints]` for manifest hygiene.
 //!
-//! And where a third-party version may be written down — in
-//! `[workspace.dependencies]` in the root manifest, inherited from there, so
-//! that a version and its feature set are stated once and a reader opens one
-//! place to learn them.
-//!
-//! And a crate exactly one other crate links is signed for: a crate whose
-//! one consumer is `ui-egui` is `ui-egui` with a manifest, and backtest and
-//! the bot stay as far from it as before. It fails unless [`EXEMPTIONS_FILE`]
-//! carries a `<crate> <reason>` line, and an exemption for a crate that no
-//! longer has exactly one consumer is itself a finding. A consumer is a
-//! shipped dependency ([`consumers`]), so a test line cannot buy the
-//! exemption. A shell-layer crate ([`SHELL_LAYER`]) signs one line saying its
-//! second consumer is the next shell.
-//!
-//! # Why this is a guard and not an integration test
-//!
-//! It reads manifests and compares strings. An integration test in a crate's
-//! `tests/` directory makes cargo build that crate and its whole dependency
-//! tree first, so "did I just add a reverse edge?" would be asked only by a
-//! session building that crate. Here it costs what every other guard costs,
-//! which is the whole argument of [`crate`]'s own doc comment: a check nobody
-//! can afford to ask is a check that runs late, and late is exactly when its
-//! finding costs the most.
-//!
-//! # Where each finding's rule is written
-//!
-//! Every violation names the sentence it enforces, so the agent that trips one
-//! reads that sentence rather than the whole of `CLAUDE.md`. Seven of the
-//! eleven checks cite `CLAUDE.md`'s *Architecture* section. The rest cite where
-//! their rule is honestly written: the cap on `ui-egui` is
-//! [`APP_DEPENDENCY_CEILING`], the test-only features are ADR 0001's fence,
-//! and the two manifest-hygiene checks cite the root `Cargo.toml`, whose
-//! `[workspace.dependencies]` and `[workspace.lints]` are the statement, and
-//! no prose restates them.
-//!
-//! Every check reads dependencies through [`crate::manifest`], one parser
-//! for every shape cargo accepts, so no check can see an edge another misses.
+//! Every check reads dependencies through `crate::manifest`, one parser for every shape cargo
+//! accepts, so no check can see an edge another misses.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,14 +34,11 @@ use crate::walk::{self, Missed};
 /// (dev, build and target ones included), only on a crate of a strictly lower
 /// rank, so no edge can point up or sideways and no cycle can form.
 ///
-/// Each rank is the longest chain of edges below the crate today, so the top
-/// rank is the graph's depth. Rank 0 links no sibling at all: `guards` has to
-/// answer before anything is built, and `platform` keeps domain types and the
-/// UI toolkit out of the OS-window calls.
+/// Each rank is the longest chain of edges below the crate today, so the top rank is the graph's
+/// depth. Rank 0 links no sibling at all: `guards` has to answer before anything is built, and
+/// `platform` keeps domain types and the UI toolkit out of the OS-window calls.
 ///
-/// This table is the single source of the graph. `AGENTS.md`'s map lists crates
-/// and what they own and points here for ranks; this is the copy a review
-/// cites, because it is the copy that can fail.
+/// This table is the single source of the graph; `AGENTS.md`'s map points here for ranks.
 pub const RANK: &[(&str, u8)] = &[
     ("ui-egui", 9),
     ("shell-runtime", 8),
@@ -122,13 +95,11 @@ const DEV_ONLY: &[&str] = &["test-support"];
 
 /// The features of a crate that only a test build may turn on, by crate.
 ///
-/// A workspace build unifies features, so a test-only feature named from a
-/// plain, target or build table — or from any crate's `[features]` table —
-/// would compile test seams into the shipped binary. A manifest names these
-/// from a `[dev-dependencies]` table alone. ADR 0001's safety fences ask it of
-/// `shell-runtime`, whose `test-support` carries the recording alert sink and
-/// the wall-clock pin, and of `session`, whose `test-support` carries the test
-/// tab shell.
+/// A workspace build unifies features, so a test-only feature named from a plain, target or build
+/// table, or from any crate's `[features]` table, would compile test seams into the shipped binary.
+/// ADR 0001's safety fences ask it of `shell-runtime`, whose `test-support` carries the recording
+/// alert sink and the wall-clock pin, and of `session`, whose `test-support` carries the test tab
+/// shell.
 const DEV_ONLY_FEATURES: &[(&str, &[&str])] = &[
     ("shell-runtime", &["test-support"]),
     ("session", &["test-support"]),
@@ -140,16 +111,13 @@ const TOP_OF_THE_GRAPH: &str = "ui-egui";
 /// How many sibling crates `ui-egui` may ship with: non-optional path entries of
 /// its plain and target tables, never dev or build ones.
 ///
-/// Shrink-only: going over is a finding, and so is
-/// sitting under it, which asks for the lower number. A crate only a test
-/// needs goes to `[dev-dependencies]`; one only a harness needs is optional.
+/// Shrink-only: going over is a finding, and so is sitting under it, which asks for the lower
+/// number. A crate only a test needs goes to `[dev-dependencies]`; one only a harness needs is
+/// optional.
 ///
-/// What is counted is the whole [`SHELL_LAYER`]'s reach outside itself: every
-/// sibling any shell-layer crate ships with, once, less the layer's own
-/// crates. So moving wiring from `ui-egui` into a shell-layer crate moves its
-/// links with it and changes no number: the `ui-egui` → shell-layer edge is not
-/// counted, and a sibling both still link counts once. While the layer is
-/// `ui-egui` alone, that is exactly `ui-egui`'s own count.
+/// What is counted is the whole [`SHELL_LAYER`]'s reach outside itself: every sibling any
+/// shell-layer crate ships with, once, less the layer's own crates. So moving wiring from `ui-egui`
+/// into a shell-layer crate moves its links with it and changes no number.
 pub const APP_DEPENDENCY_CEILING: usize = 24;
 
 /// The shell layer: the crates that may link what owns threads, sockets and OS
@@ -401,12 +369,8 @@ fn read_manifests(root: &Path) -> (Vec<Manifest>, Vec<Missed>) {
 
 /// The sibling crates a manifest depends on, by directory name.
 ///
-/// Read through [`manifest`] rather than by scanning raw lines for the
-/// literal `path = "../`: a valid `path="../engine"` has no spaces around its
-/// `=` and would yield no dependency at all — a reverse edge passing green,
-/// the silent pass [`REMEDY_COVERAGE`] itself warns about. The one parser also
-/// sees a sub-table, a rename and an edge inherited from the workspace, so
-/// every rule here reads the same edges.
+/// Read through [`manifest`], so spacing, a sub-table, a rename or an edge inherited from the
+/// workspace cannot hide one, and every rule here reads the same edges.
 ///
 /// Sorted and deduplicated: a crate a manifest names in two tables (a plain
 /// entry and a dev entry asking for a feature) is one edge.
@@ -654,8 +618,8 @@ fn the_guards_depend_on_nothing(manifests: &[Manifest]) -> Vec<Finding> {
         .collect()
 }
 
-/// A crate without a rank is not a failure in the checks above — it is simply
-/// unguarded, which looks green and is worse. This is the reminder.
+/// A crate without a rank is simply unguarded by the checks above, which looks green. This is the
+/// reminder.
 fn every_crate_is_ranked(manifests: &[Manifest]) -> Vec<Finding> {
     manifests
         .iter()
@@ -739,10 +703,8 @@ pub(crate) fn covers(name: &str, krate: &str) -> bool {
             .is_some_and(|prefix| prefix.ends_with('-') && krate.starts_with(prefix))
 }
 
-/// The keys by which a dependency pins its own source, rather than inheriting
-/// one. `version` is the common case; the others are how a dependency escapes
-/// the registry entirely, and a third-party crate pinned to a git revision
-/// outside the root manifest is the same drift wearing different clothes.
+/// The keys by which a dependency pins its own source, rather than inheriting one: `version`, and
+/// the ones that escape the registry entirely.
 const SOURCE_PINNING_KEYS: &[&str] = &["version", "git", "tag", "rev", "branch", "path"];
 
 /// A third-party source is stated in the root manifest and inherited here.
@@ -750,12 +712,10 @@ fn versions_live_in_the_root_manifest(manifests: &[Manifest]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for manifest in manifests {
         for dependency in &manifest.dependencies {
-            // The `quantick-*` crates depend on each other by path and state
-            // no version, which is the point: the checks above read exactly
-            // those lines to enforce the one-way direction. Key and crate
-            // both decide, so a key cannot pass a third-party pin off as a
-            // sibling. A sibling renamed to another key may state its path,
-            // into `crates/`, and nothing else.
+            // The `quantick-*` crates depend on each other by path and state no version; the
+            // direction checks read those lines. Key and crate both decide, so a key cannot pass a
+            // third-party pin off as a sibling. A sibling renamed to another key may state its
+            // path, into `crates/`, and nothing else.
             let internal = dependency.package.starts_with("quantick-");
             if internal && dependency.key.starts_with("quantick-") {
                 continue;
@@ -765,9 +725,7 @@ fn versions_live_in_the_root_manifest(manifests: &[Manifest]) -> Vec<Finding> {
                 .as_deref()
                 .is_some_and(|sibling| !sibling.starts_with("../"));
             let (name, value) = (&dependency.key, &dependency.value);
-            // A bare `foo = "1"`, or an inline table carrying any key by which
-            // a dependency pins its own source, states outside the root what
-            // only the root may state.
+            // A bare `foo = "1"`, or an inline table carrying any key that pins a source.
             let pins_its_own_source = value.starts_with('"')
                 || SOURCE_PINNING_KEYS
                     .iter()
@@ -818,10 +776,9 @@ fn every_crate_inherits_the_lints(manifests: &[Manifest]) -> Vec<Finding> {
 /// Every crate under `crates/`, by directory name, with the other crates
 /// whose shipped dependencies name it by path — sorted both ways.
 ///
-/// Read from the manifests rather than from [`RANK`]: the table says what a
-/// crate *may* reach, and a crate with one consumer is a fact about what the
-/// workspace actually links. Dev and build dependencies are not consumers
-/// (see [`Dependency::is_production`]), and a crate never consumes itself.
+/// Read from the manifests rather than from [`RANK`], which says what a crate *may* reach, not what
+/// it links. Dev and build dependencies are not consumers (`Dependency::is_production`), and a
+/// crate never consumes itself.
 pub fn consumers(root: &Path) -> Vec<(String, Vec<String>)> {
     let manifests = crate_manifests(root);
     manifests
@@ -843,10 +800,8 @@ pub fn consumers(root: &Path) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-/// Every crate with exactly one shipped consumer, with that consumer, sorted.
-/// [`crate::report`] prints it row by row: the list is the finding, and a
-/// crate signed for in the change that added it is named there, not only in
-/// the exemption file's diff.
+/// Every crate with exactly one shipped consumer, with that consumer, sorted. [`crate::report`]
+/// prints it row by row.
 pub fn single_consumers(root: &Path) -> Vec<(String, String)> {
     consumers(root)
         .into_iter()

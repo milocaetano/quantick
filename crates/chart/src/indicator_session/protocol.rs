@@ -1,23 +1,8 @@
 use crate::indicator_session::IndicatorSource;
-use quantick_engine::Trade;
 use quantick_indicators::{
     EvalError, FootprintBar, IndicatorDescriptor, InputSpec, InputValue, ObjectSnapshot,
     PreviewFrame, Rgba8,
 };
-
-/// One rung of the lane ladder as the UI receives it: the instant on the
-/// tape, and what one slot's plots showed there.
-///
-/// The forming bar only — see [`quantick_indicators::IndicatorHost::walk_partial_prefixes`] for
-/// why the ladder cannot reach back past its open.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LaneSample {
-    /// Exchange timestamp of the last print in this rung's prefix.
-    pub close_time: i64,
-    /// One value per declared plot, in descriptor order; NaN = nothing to
-    /// draw, exactly as in a committed row.
-    pub values: Vec<f64>,
-}
 
 /// UI-side handle for one indicator slot. The UI allocates these (so it can
 /// track an indicator it just requested without waiting for the worker); the
@@ -32,17 +17,8 @@ pub enum IndicatorCommand {
     Backfilled(Vec<FootprintBar>),
     /// One live bar closed.
     BarClosed(FootprintBar),
-    /// Latest forming bar and ordered new trades; only the preview is latest-wins.
-    PartialUpdated {
-        partial: Option<FootprintBar>,
-        /// Unsent forming trades, in occurrence order. A reset/enable seeds
-        /// the current run once; later updates append only new prints.
-        run: Vec<Trade>,
-        /// How many rungs the chart's live lane can show. `0` means there is
-        /// no lane on screen and no ladder is walked at all: a chart without
-        /// a tape must not pay for one.
-        rungs: usize,
-    },
+    /// Latest forming bar; the newest of a batch wins.
+    PartialUpdated { partial: Option<FootprintBar> },
     /// Spec switch / prepended history / source reset: replay from scratch.
     Rebuild(Vec<FootprintBar>, Option<FootprintBar>),
     /// Instantiate `source` behind `slot` and catch it up over history.
@@ -135,13 +111,6 @@ pub enum IndicatorEvent {
         slot: SlotId,
         frame: Option<PreviewFrame>,
     },
-    /// The forming bar sampled across the live lane's window for one slot,
-    /// oldest rung first. Empty when there is no lane or nothing is forming —
-    /// which is how a vanished lane clears the curve it was drawing.
-    Lane {
-        slot: SlotId,
-        samples: Vec<LaneSample>,
-    },
     /// The slot's indicator failed and is disabled until rebuilt/replaced.
     Error { slot: SlotId, error: EvalError },
     /// The full retained draw-object set of one slot (bounded by the
@@ -168,12 +137,8 @@ pub enum IndicatorEvent {
 /// have produced the same result from the pair. Anything else keeps its
 /// place (`Some(newer)`).
 ///
-/// - Forming-bar updates carry the unsent prints of the forming run. When the
-///   older one extends the run (a partial and a lane), the newer's prints are
-///   appended to it and its partial and budget win — the batch loop's own
-///   rule. When the newer one clears the run, it replaces the older outright.
-///   An older one that clears followed by a newer one that extends cannot be
-///   expressed as one command, so both stay.
+/// - Forming-bar updates: the newer replaces the older, the batch loop's own
+///   rule.
 /// - Input sets for the same slot: the newer replaces the older, which the
 ///   batch loop would have skipped during batch preparation.
 /// - A replay from scratch (`Backfilled`, `Rebuild`) followed by another: the
@@ -184,36 +149,11 @@ pub fn fold_parked(
 ) -> Option<IndicatorCommand> {
     match (&mut *older, newer) {
         (
-            IndicatorCommand::PartialUpdated {
-                partial,
-                run,
-                rungs,
-            },
-            IndicatorCommand::PartialUpdated {
-                partial: next_partial,
-                run: next_run,
-                rungs: next_rungs,
-            },
+            older @ IndicatorCommand::PartialUpdated { .. },
+            newer @ IndicatorCommand::PartialUpdated { .. },
         ) => {
-            let newer_clears = next_partial.is_none() || next_rungs == 0;
-            let older_extends = partial.is_some() && *rungs > 0;
-            if newer_clears {
-                *partial = next_partial;
-                *run = next_run;
-                *rungs = next_rungs;
-                None
-            } else if older_extends {
-                run.extend(next_run);
-                *partial = next_partial;
-                *rungs = next_rungs;
-                None
-            } else {
-                Some(IndicatorCommand::PartialUpdated {
-                    partial: next_partial,
-                    run: next_run,
-                    rungs: next_rungs,
-                })
-            }
+            *older = newer;
+            None
         }
         (
             IndicatorCommand::SetInputs {

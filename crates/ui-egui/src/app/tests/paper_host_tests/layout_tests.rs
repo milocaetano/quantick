@@ -187,16 +187,7 @@ fn paper_values_and_actions_fit_narrow_panels_report_action_scrolls_into_view() 
                 ..Default::default()
             };
             if (5..35).contains(&frame) {
-                input.events = vec![
-                    egui::Event::PointerMoved(egui::pos2(100.0, 200.0)),
-                    egui::Event::MouseWheel {
-                        phase: egui::TouchPhase::Move,
-                        source: egui::MouseWheelSource::Unknown,
-                        unit: egui::MouseWheelUnit::Point,
-                        delta: egui::vec2(0.0, -80.0),
-                        modifiers: egui::Modifiers::NONE,
-                    },
-                ];
+                input.events = crate::event_test_support::wheel_at(egui::pos2(100.0, 200.0), -80.0);
             }
             let output = ctx.test_pass(input, |ctx| {
                 egui::CentralPanel::default().show_in_root(ctx, |ui| {

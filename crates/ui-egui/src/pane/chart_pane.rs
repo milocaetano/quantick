@@ -328,7 +328,7 @@ impl ChartPane {
     /// the renderer can never disagree about a boundary; `lay_out` puts the strip on the trail.
     pub(super) fn plot_areas(&self, area: egui::Rect, capabilities: FeedCapabilities) -> PlotAreas {
         let mut sizing = [PaneSizing::Auto; quantick_chart::indicator_views::MAX_PANES];
-        let panes = self.indicators.pane_sizing(&mut sizing);
+        let panes = self.pane_sizing(&mut sizing);
         let axis = self.price_view_of(self.axis_side());
         let mut areas = plot_split_with_metrics(
             area,
@@ -337,6 +337,11 @@ impl ChartPane {
             axis.axis_metrics(self.frame.axis_metrics, !panes.is_empty()),
         );
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
+        // A sub-pane ends with the candles: nothing under the tape takes the pointer.
+        let candles = bands::drawing_area(areas.chart, self.frame.candles_right);
+        for slot in &mut areas.indicator_panes {
+            slot.rect = slot.rect.with_max_x(candles.right());
+        }
         areas
     }
 

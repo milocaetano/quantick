@@ -1,6 +1,4 @@
-use crate::indicator_session::{
-    IndicatorEvent, LaneSample, SessionEffects, SlotId, session::SlotMirror,
-};
+use crate::indicator_session::{IndicatorEvent, SessionEffects, SlotId, session::SlotMirror};
 use quantick_indicators::{IndicatorHost, Rgba8};
 use std::collections::BTreeMap;
 
@@ -12,7 +10,6 @@ pub(crate) fn publish_deltas(
     slots: &mut BTreeMap<SlotId, SlotMirror>,
     effects: &mut impl SessionEffects,
     rebuilt: bool,
-    lane: &mut BTreeMap<SlotId, Vec<LaneSample>>,
 ) {
     for (&slot, mirror) in slots.iter_mut() {
         let Some(host_id) = mirror.host_id else {
@@ -87,16 +84,6 @@ pub(crate) fn publish_deltas(
         effects.event(IndicatorEvent::Preview {
             slot,
             frame: host.preview(host_id).cloned(),
-        });
-
-        // Sent on the same cadence as the preview, empty vector included: the
-        // lane's curve is as transient as the forming bar it describes, and a
-        // slot that has stopped producing rungs must stop drawing them.
-        // Taken, not cloned: each slot is visited once, and the rungs are
-        // already a fresh allocation from this batch's walk.
-        effects.event(IndicatorEvent::Lane {
-            slot,
-            samples: lane.remove(&slot).unwrap_or_default(),
         });
 
         if let Some(revision) = host.objects_revision(host_id)

@@ -33,7 +33,7 @@ WDOU26 session recorded on this host ([tape-rates.txt](live-envelope/tape-rates.
 | `RETAINED_SESSIONS` | 2 | derived | the day on screen plus the day before, which the replay browser and the MetaTrader session recovery join in front of the live tape |
 | `RETAINED_TRADES_PER_PANE` | 3,960,000 | derived | `MEAN_TRADES_PER_S × 3,600 × SESSION_HOURS × RETAINED_SESSIONS` |
 | `INDICATOR_COMMAND_QUEUE` | 1,024 | derived | a tick:1 pane sends one closed bar per print plus one forming-bar update: 513 at the peak frame; twice the burst frame |
-| `INDICATOR_EVENT_QUEUE` | 4,096 | derived | a peak frame on a tick:1 pane appends up to 512 rows per hosted indicator plus a preview, a lane and an objects event: 515 per indicator, so one peak frame of seven indicators; kept small because the array channel preallocates every slot |
+| `INDICATOR_EVENT_QUEUE` | 4,096 | derived | a peak frame on a tick:1 pane appends up to 512 rows per hosted indicator plus a preview and an objects event: 514 per indicator, so one peak frame of seven indicators; kept small because the array channel preallocates every slot |
 | `REFERENCE_TICKS_PER_BAR` | 50 | derived | the spec the retained-bars figure is stated at: tick:50, the trader's footprint chart and the spec every measurement here runs |
 | `RETAINED_BARS_PER_PANE` | 79,200 | derived | `RETAINED_TRADES_PER_PANE / REFERENCE_TICKS_PER_BAR`; a tick:N pane holds `RETAINED_TRADES_PER_PANE / N`, a time pane far fewer |
 | `BOOK_COMMAND_QUEUE` | 4,096 | derived | one command per depth event (≤ 2,048) and per print (≤ 512) plus one layout request: 2,561; next power of two, and the trade channel every venue feed already sizes itself to |
@@ -49,7 +49,7 @@ line describes. A replay played fast is `above` by design.
 
 | Queue | Cap (code) | When full | Observed by |
 | --- | --- | --- | --- |
-| Indicator worker commands (`chart` `indicator_session/worker.rs`) | `INDICATOR_COMMAND_QUEUE` = 1,024, `sync_channel` | the sender parks the command on the UI side, in order, and retries on every later send and every frame's `drain_events`; a forming-bar update folds into a parked forming-bar update (its prints appended, its partial and lane budget winning), an input set into a parked set for the same slot, a replay-from-scratch into a parked replay (`fold_parked`); a closed bar never folds. Nothing blocks, nothing is dropped | `ProgressSnapshot.counts.{queued, parked, deferred, coalesced_parked}`; `APP_HEALTH_SUMMARY.worker_{backlog, parked, deferred, coalesced}`; `LIVE_QUEUE_DEFERRED` warning |
+| Indicator worker commands (`chart` `indicator_session/worker.rs`) | `INDICATOR_COMMAND_QUEUE` = 1,024, `sync_channel` | the sender parks the command on the UI side, in order, and retries on every later send and every frame's `drain_events`; a forming-bar update folds into a parked forming-bar update (the newer wins), an input set into a parked set for the same slot, a replay-from-scratch into a parked replay (`fold_parked`); a closed bar never folds. Nothing blocks, nothing is dropped | `ProgressSnapshot.counts.{queued, parked, deferred, coalesced_parked}`; `APP_HEALTH_SUMMARY.worker_{backlog, parked, deferred, coalesced}`; `LIVE_QUEUE_DEFERRED` warning |
 | Book worker commands (`orderflow` `book_worker.rs`) | `BOOK_COMMAND_QUEUE` = 4,096, `sync_channel` | parked in order the same way, retried on every send and every frame's `published` / `published_base_grouping`; only a layout request folds into a parked layout request. Prints and depth events keep their order — the parked prints *are* the kept batch the next frame retries — and configuration changes keep theirs, because applying one can prune history the next would not have | same fields |
 | Parked commands (UI side) | bounded by the envelope, not by a number: a hard cap would drop prints | above | `worker_parked`, zero inside the envelope |
 | Indicator worker events back to the UI (`chart` `indicator_session/worker.rs`) | `INDICATOR_EVENT_QUEUE` = 4,096, `sync_channel`, drained whole every frame | the *worker* waits for the UI to drain (the UI never waits on it); nothing is dropped, and the command queue above parks behind the paused worker | `counts.output_blocked`; `APP_HEALTH_SUMMARY.worker_output_blocked`; `LIVE_QUEUE_DEFERRED` (`output_blocked_since_summary`) |
@@ -85,7 +85,6 @@ caps predate this page and are listed so the inventory is whole:
 
 | State | Cap | Where |
 | --- | --- | --- |
-| The indicator lane's forming run | the forming bar's own prints plus one checkpoint bar per `CHECKPOINT_SPACING` = 64 prints; freed when the bar closes; the ladder walks at most `MAX_LANE_RUNGS` = 64 rungs, and a walk folds at most 63 prints per rung whatever the run's length | `crates/engine/src/forming_run.rs`, held by `crates/chart/src/indicator_session/worker.rs` |
 | Script drawings | `MAX_DRAWINGS_PER_KIND` = 500 per kind, `MAX_DRAW_CALLS_PER_BAR` = 64; past either a call is refused and counted; under `replace_oldest` a full kind drops its oldest drawing, counted apart as replaced; nothing is dropped quietly | `crates/indicators/src/objects.rs` |
 | Trade paint marks | `TRADE_PAINT_LIMIT` = 200 | `crates/session/src/trade_scene.rs` |
 | Drawing undo history | `UNDO_HISTORY_LIMIT` = 64 | `crates/drawings/src/collection.rs` |
@@ -141,7 +140,7 @@ which evicts nothing and divides the memory by the pane count.
 ## Burst test
 
 `crates/chart/src/tests/live_envelope/burst.rs`, a plain `cargo test` (about 8
-s), drives one pane's live path — `ChartState`, the lane cursor, the real
+s), drives one pane's live path — `ChartState`, the real
 `IndicatorWorker` hosting `native.cvd`, the real `BookWorker` recording
 aggressions and depth — frame by frame at 60 fps of wall time, exactly as the
 pane feeds them. Output: [burst-test.txt](live-envelope/burst-test.txt).
@@ -164,8 +163,8 @@ pane feeds them. Output: [burst-test.txt](live-envelope/burst-test.txt).
   port while 40 s of burst-rate frames arrive. Both channels fill to exactly
   their cap, commands park and fold (`deferred` > `parked` > 0,
   `coalesced_parked` > 0), nothing is refused; released, the parked commands
-  drain frame by frame and every count above holds again, including the lane's
-  forming run, which proves the folded forming-bar updates lost no print.
+  drain frame by frame and every count above holds again, including the
+  forming bar's CVD, which proves the newest forming-bar update arrived.
 
 ### Queue depth and keep-up
 

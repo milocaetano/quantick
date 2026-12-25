@@ -4,32 +4,9 @@ use quantick_appearance::scene::{Mesh, ScenePrim};
 use quantick_chart_interaction::viewport::Viewport;
 use quantick_indicators::PlotStyle;
 
-use super::pane::{LaneFrame, LaneWindow};
 use super::*;
 use crate::flow_geometry::FlowRect;
-use crate::indicator_session::LaneSample;
 use crate::indicator_views::IndicatorView;
-
-fn lane_of(steps: &[(i64, usize)]) -> LaneFrame<'_> {
-    let rect = FlowRect {
-        left: 100.0,
-        top: 0.0,
-        right: 200.0,
-        bottom: 50.0,
-    };
-    LaneFrame {
-        rect,
-        start_ms: 1_000,
-        end_ms: 2_000,
-        steps,
-    }
-}
-
-fn lane_prims(view: &IndicatorView, steps: &[(i64, usize)]) -> Vec<ScenePrim> {
-    let mut prims = Vec::new();
-    pane::lane_plots(&mut prims, view, &lane_of(steps), &|v| 100.0 - v as f32);
-    prims
-}
 
 fn line_points(prims: &[ScenePrim]) -> Vec<Vec<[f32; 2]>> {
     let lines = prims.iter().filter_map(|prim| match prim {
@@ -37,74 +14,6 @@ fn line_points(prims: &[ScenePrim]) -> Vec<Vec<[f32; 2]>> {
         _ => None,
     });
     lines.collect()
-}
-
-/// The lane is a linear map of tape time onto its band, the tape's own
-/// mapping, which is why a pane's curve sits under the prints it was computed
-/// from. Instants outside the window clamp to the edges; a zero-width window
-/// (a stalled feed) must not divide by zero.
-#[test]
-fn a_lane_maps_tape_time_linearly_and_clamps_outside_its_window() {
-    let lane = lane_of(&[]);
-    let rows = [
-        (1_000, 100.0, "the window's start"),
-        (2_000, 200.0, "the live edge"),
-        (1_500, 150.0, "halfway is halfway"),
-        (0, 100.0, "older than the window"),
-        (9_999, 200.0, "past the live edge"),
-    ];
-    for (ms, x, row) in rows {
-        assert!((lane.x(ms) - x).abs() < 1e-3, "{row}");
-    }
-    let stalled = LaneFrame {
-        start_ms: 5_000,
-        end_ms: 5_000,
-        ..lane_of(&[])
-    };
-    assert!(stalled.x(5_000).is_finite() && stalled.x(1).is_finite());
-}
-
-/// The rungs are a line across the band at their own instants: 1_200, 1_600
-/// and 2_000 ms across a 1_000 ms window on a 100 px band.
-#[test]
-fn the_rungs_are_drawn_across_the_lane_band() {
-    let mut with_lane = IndicatorView::fixture(vec![vec![1.0, 2.0]], Some(vec![3.0]));
-    let sample = |close_time, value| LaneSample {
-        close_time,
-        values: vec![value],
-    };
-    with_lane.lane = vec![sample(1_200, 2.2), sample(1_600, 2.8), sample(2_000, 3.0)];
-    let lines = line_points(&lane_prims(&with_lane, &[]));
-    let xs: Vec<f32> = lines.iter().flatten().map(|point| point[0]).collect();
-    assert_eq!(xs, [120.0, 160.0, 200.0], "each rung at its own instant");
-
-    let bare = IndicatorView::fixture(vec![vec![1.0, 2.0]], Some(vec![3.0]));
-    assert!(lane_prims(&bare, &[]).is_empty(), "no rungs, no curve");
-}
-
-/// A committed value holds until the next close and then steps: a slanted
-/// line between two closes would claim an intra-bar path nobody recorded.
-#[test]
-fn committed_values_step_across_the_lane_instead_of_interpolating() {
-    let pane = IndicatorView::fixture(vec![vec![10.0, 20.0]], None);
-    let lines = line_points(&lane_prims(&pane, &[(1_200, 0), (1_600, 1)]));
-    // Rows 0 and 1 sit at y 90 and 80; the hold puts y 90 at the second
-    // close's x before the step up to 80.
-    let expected = [[120.0, 90.0], [160.0, 90.0], [160.0, 80.0], [200.0, 80.0]];
-    assert_eq!(lines, [expected.to_vec()]);
-}
-
-/// Histograms and markers keep to the history pane: a column is a statement
-/// about one bar at that bar's width, and the lane has none to honour.
-#[test]
-fn bar_shaped_plots_stay_out_of_the_lane() {
-    let mut pane = IndicatorView::fixture(vec![vec![1.0, 2.0]], None);
-    pane.descriptor.plots[0].style = PlotStyle::Histogram;
-    pane.lane = vec![LaneSample {
-        close_time: 1_500,
-        values: vec![2.5],
-    }];
-    assert!(lane_prims(&pane, &[(1_200, 0)]).is_empty());
 }
 
 fn scene_of(view: &IndicatorView, preview_slot: Option<usize>) -> Vec<ScenePrim> {
@@ -165,28 +74,34 @@ fn a_histogram_is_one_mesh() {
     let _: PremultipliedRgba = meshes[0].vertices[0].1;
 }
 
-#[test]
-fn a_collapsed_pane_writes_its_name_and_value_but_no_curve() {
-    let view = IndicatorView::fixture(vec![vec![1.0, 2.0]], None);
+/// Where the gutter starts in these fixtures: past the tape beside the pane.
+const GUTTER_LEFT: f32 = 500.0;
+/// Where the tape above the pane starts, past the candles' edge.
+const TAPE_LEFT: f32 = 340.0;
+
+/// The layers of one pane whose candles end at `right`, the tape filling the
+/// rest up to the gutter.
+fn pane_layers(right: f32, collapsed: bool, range: Option<(f64, f64)>) -> Vec<SceneLayer> {
+    let view = IndicatorView::fixture(vec![vec![-1.0, 2.0]], Some(vec![3.0]));
     let viewport = Viewport::default();
     let x = PlotX {
         viewport: &viewport,
-        right: 400.0,
-        total: 2,
+        right,
+        total: 3,
     };
     let rect = FlowRect {
         left: 0.0,
         top: 0.0,
-        right: 300.0,
-        bottom: 20.0,
+        right,
+        bottom: 80.0,
     };
     let frame = PaneFrame {
         rect,
-        lane: None,
-        collapsed: true,
+        collapsed,
+        tape: Some([TAPE_LEFT, GUTTER_LEFT]),
         gutter: FlowRect {
-            left: 300.0,
-            right: 360.0,
+            left: GUTTER_LEFT,
+            right: GUTTER_LEFT + 60.0,
             ..rect
         },
         background: PremultipliedRgba::from_rgb(0, 0, 0),
@@ -195,21 +110,17 @@ fn a_collapsed_pane_writes_its_name_and_value_but_no_curve() {
     };
     let window = PlotWindow {
         start: 0,
-        end: 2,
-        partial_slot: None,
+        end: 3,
+        partial_slot: Some(2),
     };
-    let layers = pane_scene(&frame, &view, &x, Some((0.0, 3.0)), window, &FixedMeasure);
-    let texts: Vec<&str> = layers
-        .iter()
-        .flat_map(|layer| quantick_appearance::scene::texts(&layer.prims))
-        .collect();
-    assert_eq!(texts, ["> test", "2"]);
-    let lines = layers.iter().flat_map(|layer| &layer.prims);
-    assert!(
-        lines
-            .clone()
-            .all(|prim| !matches!(prim, ScenePrim::Line(..)))
-    );
+    pane_scene(&frame, &view, &x, range, window, &FixedMeasure)
+}
+
+fn texts_of(layers: &[SceneLayer]) -> Vec<&str> {
+    let prims = layers.iter().map(|layer| &layer.prims);
+    prims
+        .flat_map(|prims| quantick_appearance::scene::texts(prims))
+        .collect()
 }
 
 /// A pane beside a closed price axis writes no value past its edge: a ruler
@@ -237,7 +148,7 @@ fn a_pane_beside_a_closed_axis_ticks_instead_of_labelling() {
     let drawn = |width: f32| {
         let frame = PaneFrame {
             rect,
-            lane: None,
+            tape: None,
             collapsed: false,
             gutter: FlowRect {
                 left: 300.0,
@@ -265,74 +176,44 @@ fn a_pane_beside_a_closed_axis_ticks_instead_of_labelling() {
     );
 }
 
-/// One print's bar, closed at `ms`: the engine's own fold.
-fn bar_closing_at(ms: i64) -> quantick_engine::Bar {
-    quantick_engine::Bar::opened_by(&quantick_engine::Trade {
-        agg_id: ms as u64,
-        timestamp_ms: ms,
-        price: rust_decimal::Decimal::ONE,
-        quantity: rust_decimal::Decimal::ONE,
-        side: quantick_engine::Side::Buy,
-    })
+#[test]
+fn a_collapsed_pane_writes_its_name_and_value_but_no_curve() {
+    let layers = pane_layers(300.0, true, Some((-2.0, 3.0)));
+    assert_eq!(texts_of(&layers), ["> test", "3"]);
+    let mut prims = layers.iter().flat_map(|layer| &layer.prims);
+    assert!(prims.all(|prim| !matches!(prim, ScenePrim::Line(..))));
 }
 
-/// A stalled or unreported window still spans a millisecond, so the lane's
-/// time mapping always has a width to divide by.
+/// A pane ends with the candles: open, collapsed or warming up, everything it
+/// draws is clipped at their right edge or stands in the gutter, and the strip
+/// under the tape between the two stays empty below the one line that closes
+/// the tape's bottom edge.
 #[test]
-fn lane_window_never_spans_less_than_a_millisecond() {
-    for (window_ms, row) in [(0, "an empty window"), (-5, "a negative window")] {
-        let lane = LaneWindow::new(150.0, 2_000, window_ms);
-        assert_eq!((lane.start_ms, lane.end_ms), (1_999, 2_000), "{row}");
+fn a_pane_paints_nothing_under_the_tape() {
+    let right = 300.0;
+    let range = Some((-2.0, 4.0));
+    for (collapsed, range) in [(false, range), (true, range), (false, None)] {
+        for layer in pane_layers(right, collapsed, range) {
+            if let Some(clip) = layer.clip {
+                assert!(clip.right <= right, "a clip reaches the tape's side");
+                continue;
+            }
+            let closing = [[TAPE_LEFT, 0.0], [GUTTER_LEFT, 0.0]];
+            let (edge, prims): (Vec<_>, Vec<_>) = (layer.prims.iter())
+                .partition(|prim| matches!(prim, ScenePrim::Segment(ends, _) if *ends == closing));
+            assert_eq!(edge.len(), usize::from(!layer.axes), "one closing line");
+            for prim in prims {
+                let xs = match prim {
+                    ScenePrim::Rect([left, _, right, _], ..) => vec![*left, *right],
+                    ScenePrim::Segment(ends, _) => ends.iter().map(|end| end[0]).collect(),
+                    ScenePrim::Text(run) => vec![run.at[0]],
+                    other => panic!("unclipped: {other:?}"),
+                };
+                assert!(
+                    xs.iter().all(|x| *x <= right) || xs.iter().all(|x| *x >= GUTTER_LEFT),
+                    "{prim:?} stands under the tape"
+                );
+            }
+        }
     }
-    assert_eq!(LaneWindow::new(150.0, 2_000, 500).start_ms, 1_500);
-}
-
-#[test]
-fn lane_window_start_saturates_instead_of_wrapping() {
-    let lane = LaneWindow::new(150.0, i64::MIN + 10, 1_000);
-    assert_eq!(lane.start_ms, i64::MIN);
-}
-
-/// Steps are global slots: the closed bars start after a two-bar prefix.
-#[test]
-fn lane_steps_are_the_closes_inside_the_window_oldest_first_offset_by_the_prefix() {
-    let closed: Vec<_> = [500, 1_000, 1_400, 1_800]
-        .into_iter()
-        .map(bar_closing_at)
-        .collect();
-    type Row = (i64, &'static [(i64, usize)], &'static str);
-    let rows: [Row; 3] = [
-        (
-            1_100,
-            &[(1_400, 4), (1_800, 5)],
-            "the closes inside the window",
-        ),
-        (
-            1_000,
-            &[(1_000, 3), (1_400, 4), (1_800, 5)],
-            "a close exactly on the start",
-        ),
-        (1_900, &[], "no bar closed inside the window"),
-    ];
-    for (start_ms, steps, row) in rows {
-        let lane = LaneWindow::new(150.0, 2_000, 2_000 - start_ms);
-        assert_eq!(lane.steps(&closed, 2), steps, "{row}");
-    }
-}
-
-#[test]
-fn lane_frame_spans_the_divider_to_the_chart_right_at_the_pane_height() {
-    let steps = [(1_400, 4)];
-    let frame = LaneWindow::new(150.0, 2_000, 1_000).frame(10.0, 60.0, 400.0, &steps);
-    assert_eq!(
-        frame.rect,
-        FlowRect {
-            left: 150.0,
-            top: 10.0,
-            right: 400.0,
-            bottom: 60.0,
-        },
-    );
-    assert_eq!((frame.start_ms, frame.end_ms), (1_000, 2_000));
-    assert_eq!(frame.steps, &steps);
 }

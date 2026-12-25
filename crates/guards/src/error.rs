@@ -1,8 +1,7 @@
 //! The one error every fallible guard step returns, by cause.
 //!
-//! Display reproduces the message a developer or CI reads, so a caller that
-//! prints it needs no translation. The crate has no dependencies, so this is a
-//! plain enum rather than a derive.
+//! Display reproduces the message a developer or CI reads, so a caller that prints it needs no
+//! translation.
 
 use std::fmt;
 

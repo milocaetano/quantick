@@ -1,4 +1,5 @@
 use super::*;
+use quantick_chart::indicator_views::{MAX_PANES, PaneSizing};
 
 pub(crate) fn update_indicator_settings(
     app: &mut QuantickApp,
@@ -68,75 +69,51 @@ pub(super) fn rebuild_pane_indicator(
         ));
 }
 
+fn view_of(app: &QuantickApp, slot: SlotId) -> &quantick_chart::indicator_views::IndicatorView {
+    let views = app.active_tab().flow_pane.indicators.all();
+    let view = views.iter().find(|view| view.slot == slot);
+    view.expect("the pane is still there")
+}
+
 /// The `(lo, hi)` a pane is drawing with right now: its manual range if the
 /// user has taken control of the axis, else the fit the last frame made.
 pub(super) fn pane_range(app: &QuantickApp, slot: SlotId) -> (f64, f64) {
-    let view = app
-        .active_tab()
-        .flow_pane
-        .indicators
-        .all()
-        .iter()
-        .find(|view| view.slot == slot)
-        .expect("the pane is still there");
+    let view = view_of(app, slot);
     let auto = view.last_auto.expect("a frame fitted this pane");
     view.scale.resolve(auto)
 }
 
 /// Whether a pane is still auto-fitting its values.
 pub(super) fn pane_is_auto(app: &QuantickApp, slot: SlotId) -> bool {
-    app.active_tab()
-        .flow_pane
-        .indicators
-        .all()
-        .iter()
-        .find(|view| view.slot == slot)
-        .expect("the pane is still there")
-        .scale
-        .is_auto()
+    view_of(app, slot).scale.is_auto()
 }
 
-/// The gutter band beside pane `index`, computed the way the frame does.
-pub(super) fn pane_gutter(app: &QuantickApp, index: usize) -> egui::Rect {
+/// The flow pane's plot split with every visible sub-pane open to its own
+/// height and across the whole chart, even where the frame ends them at the
+/// candles or, with the tape alone, gives them no room.
+fn plot_of(app: &QuantickApp) -> crate::plot_area::PlotAreas {
     let pane = &app.active_tab().flow_pane;
-    let areas = plot_split(
+    plot_split(
         pane.frame.plot_area.expect("a frame has been drawn").egui(),
         pane.live_strip_width(app.active_tab().capabilities(&app.config)),
-        pane.indicators.pane_sizing(
-            &mut [quantick_chart::indicator_views::PaneSizing::Auto;
-                quantick_chart::indicator_views::MAX_PANES],
-        ),
-    );
-    areas.pane_gutters[index]
+        (pane.indicators).pane_sizing(&mut [PaneSizing::Auto; MAX_PANES]),
+    )
+}
+
+/// The gutter band beside pane `index`.
+pub(super) fn pane_gutter(app: &QuantickApp, index: usize) -> egui::Rect {
+    plot_of(app).pane_gutters[index]
 }
 
 /// The plot band of pane `index` — where its curve is drawn, as opposed to
 /// the gutter where its numbers are.
 pub(super) fn pane_body(app: &QuantickApp, index: usize) -> egui::Rect {
-    let pane = &app.active_tab().flow_pane;
-    let areas = plot_split(
-        pane.frame.plot_area.expect("a frame has been drawn").egui(),
-        pane.live_strip_width(app.active_tab().capabilities(&app.config)),
-        pane.indicators.pane_sizing(
-            &mut [quantick_chart::indicator_views::PaneSizing::Auto;
-                quantick_chart::indicator_views::MAX_PANES],
-        ),
-    );
-    areas.indicator_panes[index].rect
+    plot_of(app).indicator_panes[index].rect
 }
 
-/// The pane band as the last drawn frame carved it.
+/// The pane band of every visible pane, top to bottom.
 pub(super) fn pane_slots(app: &QuantickApp) -> Vec<crate::indicators::PaneSlot> {
-    let pane = &app.active_tab().flow_pane;
-    plot_split(
-        pane.frame.plot_area.expect("a frame has been drawn").egui(),
-        pane.live_strip_width(app.active_tab().capabilities(&app.config)),
-        pane.indicators.pane_sizing(
-            &mut [quantick_chart::indicator_views::PaneSizing::Auto;
-                quantick_chart::indicator_views::MAX_PANES],
-        ),
-    )
-    .indicator_panes
+    plot_of(app).indicator_panes
 }
 
 /// An app showing every pane it allows, drawn once at `size`.
@@ -145,7 +122,7 @@ pub(super) fn app_with_full_pane_band(
     size: egui::Vec2,
 ) -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
     let (mut app, cmd_rx) = app_with_history(200);
-    for index in 0..quantick_chart::indicator_views::MAX_PANES {
+    for index in 0..MAX_PANES {
         add_pane_indicator(
             &mut app,
             &format!("pane{index}"),
