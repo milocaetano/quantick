@@ -765,12 +765,12 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    every own position at market. Its own closes still working are left
    alone, known by their ticket, by the position they name or by their
    comment. One is sent again only once it was listed, is gone for two reads in
-   a row and the position remains, or after 3 seconds. A close that the
-   terminal's history has as cancelled, rejected or expired is not waited for,
-   once the position shows what it filled and every other close of the last 12
-   seconds is known to have ended so too, or was listed and is gone. The wait doubles, up to
+   a row and the position remains, or after 3 seconds. That wait doubles, up to
    12 seconds, with each close in a row that is never listed while the position
-   stays the same. On a netting account it is kept for the symbol, so a
+   stays the same. It stays at 3 seconds while each close sent in the last
+   12 seconds is known to be over: the terminal's history has it as cancelled,
+   rejected or expired with nothing filled, or it was listed and is gone.
+   On a netting account it is kept for the symbol, so a
    position turned by a late fill waits too; on a hedging account for each
    position. While a close is listed no other goes out beside it, also when its
    cancel is refused. Right before each close the position is read again: gone,

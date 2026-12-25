@@ -53,15 +53,11 @@ class Close:
     shape: tuple[int, float]
     #: From when its wait is counted.
     since: float
-    #: The volume of the position when it was sent.
-    whole: float
     #: How many were sent in a row for the same position without a trace.
     tries: int = 1
     #: It was listed, and for how many passes it is gone from the list.
     seen: bool = False
     gone: int = 0
-    #: The history says that it fills no more.
-    ended: bool = False
     #: The sweep sends no other beside it.
     held: bool = True
     #: Quantick asked for it; else it is the sweep's.
@@ -218,16 +214,16 @@ class KillSwitch:
         if named and (order or retcode is None or retcode in TAKEN + UNCLEAR):
             key, shape = named
             tries = self.closing[key].tries if key in self.closing else 1
-            self.remember(key, Close(order, shape, time.monotonic(), shape[1], tries, asked=True))
+            self.remember(key, Close(order, shape, time.monotonic(), tries, asked=True))
 
     def remember(self, key: tuple, close: Close) -> None:
         oldest = time.monotonic() - UNSEEN_REST_S
         self.closing[key] = close
         self.recent = [(k, c) for k, c in self.recent if c.since > oldest] + [(key, close)]
 
-    def alone(self, key: tuple, close: Close) -> bool:
-        """Whether no other close sent of late for `key` may still fill."""
-        return all(c.ended or c.gone > 1 for k, c in self.recent if k == key and c is not close)
+    def none_fills(self, terminal, key: tuple) -> bool:
+        """Whether every close sent of late for `key` is known to be over."""
+        return all(c.gone > 1 or was_dropped(terminal, c) for k, c in self.recent if k == key)
 
     def sweep(self, terminal) -> None:
         """While latched, once a second: cancel own working orders (a close
@@ -310,7 +306,7 @@ class KillSwitch:
             before = self.closing.pop(key, None)
             if order or retcode is None or retcode in TAKEN + UNCLEAR:
                 again = before is not None and not before.seen and before.shape == shape
-                self.remember(key, Close(order, shape, time.monotonic(), shape[1], before.tries + 1 if again else 1))
+                self.remember(key, Close(order, shape, time.monotonic(), before.tries + 1 if again else 1))
 
     def is_closing(self, book: tuple, position, orders: list) -> bool:
         """Whether a close of `position` may still fill: one held, or one listed
@@ -352,8 +348,12 @@ class KillSwitch:
                 close.gone += 1
                 close.held = close.gone < 2
             else:
-                close.ended = position is not None and self.alone(key, close) and has_ended(terminal, close, position)
-                close.held = not close.ended and now - close.since < min(CLOSE_RESTING_S * 2 ** min(close.tries - 1, 9), UNSEEN_REST_S)
+                # The first wait stands even when all are over: a stop or an order
+                # placed by hand may be filling, and no list need show it.
+                waited, rest = now - close.since, CLOSE_RESTING_S * 2 ** min(close.tries - 1, 9)
+                close.held = waited < CLOSE_RESTING_S or (
+                    waited < min(rest, UNSEEN_REST_S) and not self.none_fills(terminal, key)
+                )
             if position is None and not close.held:
                 del self.closing[key]
 
@@ -428,19 +428,18 @@ def shape_of(position) -> tuple[int, float]:
     return int(position.type), float(position.volume)
 
 
-def has_ended(terminal, close: Close, position) -> bool:
-    """Whether the history proves that `close` fills no more, and `position`
-    shows all it filled. MetaTrader does not say how soon an order gets there:
-    one that is missing or does not read proves nothing."""
+def was_dropped(terminal, close: Close) -> bool:
+    """Whether the history proves that `close` ended with nothing filled.
+    MetaTrader does not say how soon an order gets there: one that is missing
+    or does not read proves nothing."""
     if not close.order:
         return False
     try:
         order = terminal.history_orders_get(ticket=close.order)[0]
-        asked, left = float(order.volume_initial), float(order.volume_current)
         ended = int(order.ticket) == close.order and int(order.state) in ENDED
+        return ended and 0 < float(order.volume_initial) == float(order.volume_current)
     except Exception:  # whatever it is, the sweep goes on
         return False
-    return ended and 0 < asked and abs(close.whole - (asked - left) - float(position.volume)) < 1e-6
 
 
 def account_of(terminal) -> dict | None:

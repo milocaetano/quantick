@@ -972,15 +972,14 @@ def at_seconds(broker, seconds=40):
     return [(at, t["volume"]) for at, t in swept_for(seconds, broker, broker.tell)]
 
 
-def test_a_close_the_history_shows_dropped_is_sent_again_at_the_next_look():
+def test_the_wait_does_not_grow_after_a_close_the_history_shows_dropped():
     for name, state in (("cancelled", 2), ("rejected", 5), ("expired", 6)):
-        for drops in (1, 2, 4):
-            sent = at_seconds(Dropping(drops, state=state))
-            check(f"{name} {drops} times", sent == [(at, 2.0) for at in range(drops + 1)], sent)
-    sent = at_seconds(Dropping(filled=0.5, after=1))
-    check("only what it did not fill is sent again", sent == [(0, 2.0), (1, 1.5)], sent)
+        sent = at_seconds(Dropping(4, state=state))
+        check(name, sent == [(at, 2.0) for at in (0, 3, 6, 9, 12)], sent)
+    sent = at_seconds(Dropping(2, filled=0.5))
+    check("only what it did not fill is sent again", [v for _, v in sent] == [2.0, 1.5, 1.0], sent)
     broker = Dropping(3, edit=lambda line: None if line.ticket == 503 else line)
-    check("the wait of one that is not shown is as long as ever", at_seconds(broker) == [(0, 2.0), (1, 2.0), (2, 2.0), (14, 2.0)], broker.sent)
+    check("it grows after one that is not shown", at_seconds(broker) == [(0, 2.0), (3, 2.0), (6, 2.0), (18, 2.0)], broker.sent)
 
 
 def test_a_history_that_proves_no_end_leaves_the_wait_as_it_is():
@@ -1002,75 +1001,80 @@ def test_a_history_that_proves_no_end_leaves_the_wait_as_it_is():
         "no volume": without("volume_current"),
         "a volume of nothing": saying(volume_initial=0.0, volume_current=0.0),
         "more left than asked": saying(volume_current=3.0),
-        "a fill the position does not show": saying(volume_current=1.0),
+        "a part filled": saying(volume_current=1.0),
         "no number": saying(volume_current=float("nan")),
         "no finite state": saying(state=float("inf")),
     }.items():
-        sent = at_seconds(Dropping(edit=edit))
-        check(name, sent == [(0, 2.0), (3, 2.0)], sent)
+        sent = at_seconds(Dropping(2, edit=edit))
+        check(name, sent == [(0, 2.0), (3, 2.0), (9, 2.0)], sent)
 
     def raises(ticket=None):
         raise RuntimeError("no terminal")
 
     for name, reads in (("a failed read", lambda ticket=None: None), ("a read that raises", raises)):
-        broker = Dropping()
+        broker = Dropping(2)
         broker.history_orders_get = reads
-        check(name, at_seconds(broker) == [(0, 2.0), (3, 2.0)], broker.sent)
+        check(name, at_seconds(broker) == [(0, 2.0), (3, 2.0), (9, 2.0)], broker.sent)
 
 
 def test_a_dropped_close_says_nothing_of_an_earlier_one():
     # The first is not known to be over: it may fill beside the third.
     broker = Dropping(2, edit=lambda line: None if line.ticket == 501 else line)
     check("the second's wait stays long", at_seconds(broker) == [(0, 2.0), (3, 2.0), (9, 2.0)], broker.sent)
-    # Listed and gone, a close is over too; one before it may not be.
-    for name, unproven, sends in (("over", None, [0, 3, 4]), ("in doubt", 501, [0, 3, 6, 9])):
-        broker = Dropping(len(sends) - 1, edit=lambda line: None if line.ticket == unproven else line)
-        seen = 501 if unproven is None else 502
+    # Listed and gone, the first is over too, whatever the history lacks.
+    broker = Dropping(3, edit=lambda line: None if line.ticket == 501 else line)
 
-        def lists(second):
-            broker.tell(second)
-            at = second - (0 if seen == 501 else 3)
-            broker.orders = [order(seen, kind=1)] if at == 1 else []
+    def lists(second):
+        broker.tell(second)
+        broker.orders = [order(501, kind=1)] if second == 1 else []
 
-        sent = [at for at, _ in swept_for(20, broker, lists)]
-        check(f"the one before is {name}", sent == sends, sent)
+    sent = [at for at, _ in swept_for(20, broker, lists)]
+    check("one that was listed leaves no doubt", sent == [0, 3, 6, 9], sent)
 
 
-def test_what_a_dropped_close_proves():
+def test_which_closes_may_still_fill():
     key, other = ("here", SYMBOL), ("here", OTHER)
 
-    def of(order=501, **said):
-        return kill_module.Close(order, (0, 2.0), 1_000.0, 2.0, **said)
+    def of(order=501, since=1_000.0, **said):
+        return kill_module.Close(order, (0, 2.0), since, **said)
 
     for name, before, alone in (
         ("one on its way", (key, of(400)), False),
-        ("one that ended", (key, of(400, ended=True)), True),
+        ("one dropped", (key, of(502)), True),
         ("one gone from the list for one look", (key, of(400, seen=True, gone=1)), False),
         ("one gone for two", (key, of(400, seen=True, gone=2)), True),
         ("one of another symbol", (other, of(400)), True),
     ):
-        kill, close = kill_module.KillSwitch(), of()
-        kill.recent = [before, (key, close)]
-        check(f"beside {name}", kill.alone(key, close) is alone, kill.recent)
+        kill, broker = kill_module.KillSwitch(), FakeBroker()
+        broker.history_orders = {t: ns(ticket=t, state=2, volume_initial=2.0, volume_current=2.0) for t in (501, 502)}
+        kill.recent = [before, (key, of())]
+        check(f"beside {name}", kill.none_fills(broker, key) is alone, kill.recent)
     kill = kill_module.KillSwitch()
     for age in (12.5, 11.5, 0.0):
-        kill.remember(key, kill_module.Close(400, (0, 2.0), kill_module.time.monotonic() - age, 2.0))
+        kill.remember(key, of(since=kill_module.time.monotonic() - age))
     check("one older than the longest wait is forgotten", len(kill.recent) == 2, kill.recent)
     broker = FakeBroker()
-    for ticket, asked, left, now, over in ((501, 0.4, 0.1, 0.1, True), (501, 0.4, 0.1, 0.4, False), (0, 0.4, 0.4, 0.4, False)):
-        broker.history_orders = {ticket: ns(ticket=ticket, state=2, volume_initial=asked, volume_current=left)}
-        close = kill_module.Close(ticket, (0, 0.4), 1_000.0, 0.4)
-        check(f"{ticket}: {left} of {asked} left, {now} open", kill_module.has_ended(broker, close, held(77, volume=now)) is over, close)
+    broker.history_orders = {0: ns(ticket=0, state=2, volume_initial=2.0, volume_current=2.0)}
+    check("one without a ticket is not looked up", not kill_module.was_dropped(broker, of(0)), "")
 
 
-def test_a_dropped_close_of_a_position_that_is_gone_is_let_go():
-    broker = Dropping()
+def test_nothing_goes_out_beside_an_order_no_list_shows():
+    # The sweep's first close is dropped while the trader's own order fills.
+    # A second close beside it would turn the position.
+    for name, left in (
+        ("his stop, triggered and not filled yet", 0),
+        ("a sell made by hand in the terminal", 0),
+        ("a sell by hand of a part", 1),
+    ):
+        for fills_at in (1, 2, 3):
+            broker = Dropping()
 
-    def stopped(second):
-        broker.tell(second)
-        broker.positions = [] if second else broker.positions
+            def fills():
+                broker.positions = [held(77, volume=float(left))] if left else []
 
-    check("nothing more is sent", [at for at, _ in swept_for(10, broker, stopped)] == [0], broker.sent)
+            broker.later.append((fills_at, fills))
+            sent = [v for _, v in at_seconds(broker)]
+            check(f"{name}, filled at {fills_at} s", sent == [2.0] + [1.0] * left, sent)
 
 
 def test_a_close_still_on_its_way_is_remembered_whatever_came_after_it():
@@ -1084,17 +1088,17 @@ def test_a_close_still_on_its_way_is_remembered_whatever_came_after_it():
         real, clock = kill_module.time, [1_000.0]
         kill_module.time = ns(monotonic=lambda: clock[0])
         try:
-            broker = Dropping(1)
+            broker = Dropping(2)
             s = latched_session(broker, None)
             s.kill.asked((key, shape), 10009, 400)
             between(s, clock)
             s.answer({"type": "halt", "id": "h", "accounts": [HERE]})
             sent = []
-            while clock[0] < 1_020 and len(broker.sent) < 2:
+            while clock[0] < 1_040 and len(broker.sent) < 3:
                 s.kill.sweep(broker)
                 sent += [clock[0]] * (len(broker.sent) - len(sent))
                 clock[0] += 1.01
-            check(f"{name}: the next two keep their wait", sent[1] - sent[0] >= 3, sent)
+            check(f"{name}: the wait after the second grows", sent[1] - sent[0] < 6 <= sent[2] - sent[1], sent)
         finally:
             kill_module.time = real
 
