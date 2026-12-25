@@ -616,12 +616,11 @@ pub enum DisabledLabelWrap {
 /// The 3 px side rail down the position HUD card's left edge, inside the
 /// border and rounded with the card.
 #[must_use]
-pub fn hud_side_rail([left, top, _, bottom]: [f32; 4], buy: bool) -> Vec<ScenePrim> {
-    let token = if buy { Token::Buy } else { Token::Sell };
+pub fn hud_side_rail([left, top, _, bottom]: [f32; 4], side: Token) -> Vec<ScenePrim> {
     vec![ScenePrim::Plate(
         [left + 1.0, top + 1.0, left + 4.0, bottom - 1.0],
         [3.0, 0.0, 3.0, 0.0],
-        token.into(),
+        side.into(),
         None,
     )]
 }

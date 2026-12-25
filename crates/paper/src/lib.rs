@@ -28,8 +28,8 @@ pub mod two_charts;
 pub use account::PaperAccount;
 pub use error::PaperError;
 pub use quantick_trading::{
-    BracketTarget, ClosedTrade, EntryKind, ExitPart, InstrumentMoney, OrderRole, Position,
-    Positions,
+    BracketTarget, ClosedTrade, EntryKind, ExitPart, InstrumentMoney, OrderRole, POSITION_UNKNOWN,
+    Position, Positions,
 };
 
 #[cfg(test)]

@@ -669,7 +669,7 @@ impl ChartPane {
     /// after the paper layer), so the condition is restated here rather than
     /// read back.
     fn legend_inset(&self, chrome: &PaneChrome<'_>) -> f32 {
-        let hud_here = chrome.paper_hud_here && chrome.paper.position_summary().is_some();
+        let hud_here = chrome.paper_hud_here && chrome.paper.account().position_chip().is_some();
         quantick_orderflow::config::theme::LEGEND_HEADER_CLEARANCE_PX
             + crate::indicator_legend::hud_offset_px(hud_here)
             + crate::indicator_legend::stack_height_px(self.indicators.all(), self.legend_collapsed)
