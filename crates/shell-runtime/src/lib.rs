@@ -28,6 +28,7 @@ pub mod drawing_presets;
 pub mod frame_upkeep;
 pub mod hand_calls;
 pub mod health;
+mod hidden_tabs;
 pub mod indicator_ops;
 pub mod indicator_worker;
 mod latest_read;

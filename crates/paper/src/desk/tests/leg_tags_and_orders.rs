@@ -18,25 +18,31 @@ fn a_leg_tag_says_what_it_is_and_what_it_is_worth() {
     let stop = Decimal::from(95);
     let pnl = PnlReader::plain().of("WIN$N");
     assert_eq!(
-        leg_tag_text(&paint, stop, false, false, pnl),
+        leg_tag_text(&paint, stop, false, false, pnl, Prices::default()),
         "SL -5 pts × 1"
     );
     assert_eq!(
-        leg_tag_text(&paint, stop, true, false, pnl),
+        leg_tag_text(&paint, stop, true, false, pnl, Prices::default()),
         "SL -5 pts × 1"
     );
+    // Between two ticks the axis chip rounds, so the tag says the price.
+    let between = Decimal::new(975, 1);
     assert_eq!(
-        leg_tag_text(&paint, stop, true, true, pnl),
+        leg_tag_text(&paint, between, false, false, pnl, Prices::default()),
+        "SL @ 97.5 -2.5 pts × 1"
+    );
+    assert_eq!(
+        leg_tag_text(&paint, stop, true, true, pnl, Prices::default()),
         "SL -5 pts × 1 · R:R 2"
     );
     paint.owner = BracketTarget::Order(OrderId(3));
     paint.pending = true;
     assert_eq!(
-        leg_tag_text(&paint, stop, false, false, pnl),
+        leg_tag_text(&paint, stop, false, false, pnl, Prices::default()),
         "#3 SL -5 pts × 1"
     );
     assert_eq!(
-        leg_tag_text(&paint, stop, true, false, pnl),
+        leg_tag_text(&paint, stop, true, false, pnl, Prices::default()),
         "#3 SL -5 pts × 1 · on fill"
     );
 }

@@ -48,8 +48,9 @@ pub enum Uncovered {
     /// book the frame last saw, which is still current.
     CarriedBook,
     /// Recorded bars the worker has not projected for this view yet: the heat
-    /// an earlier frame drew for them, the nearest bar's book carried, or a
-    /// light veil before any bar has one ([`KeptScreen`]).
+    /// an earlier frame drew for them, the nearest bar's book carried, a
+    /// light veil before any bar has one, or no book where they ended before
+    /// the one kept begins ([`KeptScreen`]).
     Pending,
     /// No book exists here; the label says why.
     NoBook(&'static str),
@@ -213,7 +214,8 @@ pub fn uncovered_depth(
                 // Not computed yet is a light veil.
                 let fill = with_opacity(palette.muted_text, PENDING_VEIL_OPACITY);
                 let slots = layout.slots_within(0..layout.total_bars, rect);
-                for bare in paint_bars(&mut mesh, screen, slots, (layout, axis), &style) {
+                let bare = paint_bars(&mut mesh, screen, slots, (layout, axis), &style);
+                for (bare, coming) in bare {
                     let left = layout.slot_edge_x(bare.start).max(rect.left);
                     let right = layout.slot_edge_x(bare.end).min(rect.right);
                     let bare = FlowRect {
@@ -221,7 +223,11 @@ pub fn uncovered_depth(
                         right,
                         ..rect
                     };
-                    prims.push(ScenePrim::Rect(corners(bare), 0.0, fill.into()));
+                    if coming {
+                        prims.push(ScenePrim::Rect(corners(bare), 0.0, fill.into()));
+                    } else if style.show_gaps {
+                        no_book(&mut prims, bare, layout, &palette);
+                    }
                 }
             }
             Uncovered::CarriedBook if previewed => {}
@@ -246,20 +252,7 @@ pub fn uncovered_depth(
                 fill_unread(&mut mesh, rows, &style, booked);
             }
             Uncovered::NoBook(label) => {
-                prims.push(ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into()));
-                let boundary = stroke(1.0, palette.gap_boundary);
-                for x in [rect.left, rect.right] {
-                    let inner = x > layout.chart_rect.left && x < layout.history_rect().right;
-                    if inner {
-                        dashed_vertical(
-                            &mut prims,
-                            x,
-                            [rect.top, rect.bottom],
-                            GAP_DASH_PX,
-                            boundary,
-                        );
-                    }
-                }
+                no_book(&mut prims, rect, layout, &palette);
                 if rect.width() >= CAPTION_MIN_PX {
                     let at = [
                         rect.left + DEPTH_CAPTION_OFFSET[0],
@@ -277,6 +270,23 @@ pub fn uncovered_depth(
         prims.insert(0, ScenePrim::Quads(mesh));
     }
     Some(layer(layout.history_rect(), prims))
+}
+
+/// `rect` as a stretch with no book: a fill, and a dashed boundary at each
+/// side the pane does not end on.
+fn no_book(
+    prims: &mut Vec<ScenePrim>,
+    rect: FlowRect,
+    layout: ProjectedLayout<'_>,
+    palette: &Palette<PremultipliedRgba>,
+) {
+    prims.push(ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into()));
+    let boundary = stroke(1.0, palette.gap_boundary);
+    for x in [rect.left, rect.right] {
+        if x > layout.chart_rect.left && x < layout.history_rect().right {
+            dashed_vertical(prims, x, [rect.top, rect.bottom], GAP_DASH_PX, boundary);
+        }
+    }
 }
 
 /// A dashed edge where a frame built on the newest bar stops short of it, and

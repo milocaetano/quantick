@@ -36,6 +36,7 @@ use rust_decimal::Decimal;
 mod bar_book;
 mod doors;
 mod frame;
+mod hidden;
 mod outgoing;
 mod panel;
 mod revive;

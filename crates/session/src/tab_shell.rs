@@ -20,6 +20,7 @@ use quantick_sources::link_port::LinkPort;
 use crate::feed_state::{FeedHooks, FeedReading};
 use crate::pane_core::{PaneCore, PaneFlow};
 use crate::pane_flow::OrderflowPane;
+use crate::pane_layers::FlowLayers;
 use crate::pane_live_trade::PrintPaper;
 use crate::pane_stack::TabPane;
 use crate::paper::TabPaper;
@@ -30,7 +31,7 @@ pub trait TabShell {
     /// The threads a pane's workers run on.
     type Threads: WorkerThreads + 'static;
     /// The order-flow view a pane hears its prints through.
-    type Flow: PaneFlow + DerefMut<Target = OrderflowPane<Self::Threads>> + 'static;
+    type Flow: PaneFlow + FlowLayers + DerefMut<Target = OrderflowPane<Self::Threads>> + 'static;
     /// The pane a tab holds, flow and context alike.
     type Pane: TabPane<Threads = Self::Threads, Flow = Self::Flow>
         + DerefMut<Target = PaneCore<Self::Threads, Self::Flow>>;
