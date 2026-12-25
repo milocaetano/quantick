@@ -46,6 +46,10 @@ fn a_pick_switches_the_pane_and_leaves_the_chart_no_click() {
     let side = h.state().active_tab().focused_side();
     let first = foot(&h, side).label;
     (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("a second layout");
+    // It marks the paper venue and teaches it a cent tick: a buy at the foot can rest.
+    let mut live = trade(201);
+    live.price = Decimal::new(10005, 2);
+    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&live, live.timestamp_ms);
     h.run_steps(2);
     let label = foot(&h, side);
     assert_eq!(label.label, "levels", "the label follows the switch");

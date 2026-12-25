@@ -182,11 +182,11 @@ impl Door {
             open.picked |= switched && !open.created;
             open.created = false;
             open.picked &= !renaming;
-            let kept = over || frame.menu || frame.held || renaming || !open.entered;
-            // A press on a picked strip restarts its time: the next click of
-            // the same hand must not find the chart, where it could trade.
-            let pressed = over && (frame.held || frame.pressed);
-            if pressed || kept && !open.picked {
+            let kept = over || frame.held || renaming || !open.entered;
+            // A press on a picked strip, or its menu, restarts its time: the next
+            // click of the same hand must not find the chart, where it could trade.
+            let used = frame.menu || over && (frame.held || frame.pressed);
+            if used || kept && !open.picked {
                 open.closes_at = None;
             } else {
                 open.closes_at.get_or_insert(frame.now + LINGER_S);

@@ -400,6 +400,17 @@ fn a_press_on_a_picked_strip_restarts_its_time() {
         show(&mut state, press(2.3, OFF));
         assert!(!show(&mut state, switched(2.5, OFF)), "pressed elsewhere");
     }
+
+    let mut state = opened();
+    show(&mut state, switched(2.0, ON));
+    let menu = |now| StripFrame {
+        menu: true,
+        ..switched(now, OFF)
+    };
+    show(&mut state, menu(2.3));
+    assert!(show(&mut state, menu(5.0)), "under its own menu");
+    assert!(show(&mut state, switched(5.1, OFF)));
+    assert!(!show(&mut state, switched(5.6, OFF)), "the menu closed");
 }
 
 /// A pick by key or by call closes the strip no pointer ever visited.
