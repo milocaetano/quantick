@@ -1,2 +1,0 @@
-# F8 and Shift+F8 in the script editor: take the key, read the caret, select the span ui-model's Problems::jump gives.
-crates/ui-egui +21

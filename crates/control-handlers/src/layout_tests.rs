@@ -38,6 +38,7 @@ struct FakeCanvas {
 struct FakeLayout {
     tab: FakeCanvas,
     book: LayoutBook,
+    strip_opens: bool,
 }
 
 impl FakeLayout {
@@ -56,6 +57,7 @@ impl FakeLayout {
                 bars: SpecSelector::new(BarSpec::Tick(1)),
             },
             book: LayoutBook::default(),
+            strip_opens: true,
         }
     }
 }
@@ -146,6 +148,9 @@ impl LayoutOwner for Lent<'_> {
     }
     fn rename_layout(&mut self, _: LayoutId, _: &str) -> Result<bool, LayoutError> {
         unreachable!("no test here renames a layout")
+    }
+    fn open_layout_strip(&mut self) -> bool {
+        self.0.strip_opens
     }
     fn move_context_pane(&mut self, _: u64, from: usize, to: usize) -> bool {
         from != to
@@ -318,6 +323,29 @@ fn a_known_preset_is_picked_and_an_unknown_one_refused_by_name() {
     let unknown = json!({ "preset_id": "no_such_preset" });
     let error = call(&mut layout, APPLY_PRESET_CAPABILITY_ID, 1, unknown).unwrap_err();
     assert!(error.message.contains("no_such_preset"), "{error:?}");
+}
+
+/// The strip's call answers which chart it lies over and what it lists, and
+/// says why when it may not open.
+#[test]
+fn opening_the_layout_strip_answers_its_layouts_or_says_why_not() {
+    let mut layout = FakeLayout::drawn();
+    let answer = call(&mut layout, OPEN_STRIP_CAPABILITY_ID, 1, json!({})).unwrap();
+    assert_eq!(
+        (&answer["tab_id"], &answer["pane"]),
+        (&json!("1"), &json!("0"))
+    );
+    let listed = answer["layouts"].as_array().unwrap();
+    assert_eq!(listed.len(), layout.book.layouts().len());
+
+    layout.strip_opens = false;
+    let refused = call(&mut layout, OPEN_STRIP_CAPABILITY_ID, 1, json!({})).unwrap_err();
+    assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST);
+    assert!(
+        refused.message.contains("no layout label"),
+        "{}",
+        refused.message
+    );
 }
 
 /// The menu's row and Ctrl+0 fold by hand: only an agent's fold joins a replay's trace.

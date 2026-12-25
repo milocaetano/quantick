@@ -179,21 +179,37 @@ impl Typography {
     }
 }
 
-/// Glyphs in the widest price the axis writes, `999999.99`.
-const PRICE_LABEL_GLYPHS: f32 = 9.0;
+/// Glyphs in the widest value label the gutter's column reserves room for.
+const VALUE_LABEL_GLYPHS: f32 = 9.0;
+/// The shortest price text a gutter is cut for: six glyphs also hold the
+/// widest progress line the last-price chip writes, at its smallest size.
+const LEAST_PRICE_GLYPHS: usize = 6;
 /// A monospace glyph's advance, in em.
 const MONO_ADVANCE_EM: f32 = 0.6;
 /// What the gutter keeps clear beside a label at reference size: the gap from
 /// the axis rule (`quantick_chart`'s `AXIS_LABEL_GAP_PX`, 6) and the price
-/// chip's right padding (`TAG_PAD_X_PX`, 3), so the chip ends at the pane edge.
+/// chip's right padding (`TAG_PAD_X_PX`, 3).
 const PRICE_LABEL_CLEAR_PX: f32 = 9.0;
+/// What a price gutter leaves blank past its widest chip, so the chip never
+/// touches the pane's edge: `quantick_chart`'s `TAG_EDGE_PX`.
+const PRICE_TAG_EDGE_PX: f32 = 5.0;
 
 /// Text-dependent reservations shared by chart input and painting.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AxisMetrics {
     pub indicator_header: f32,
+    /// The column the axes stand in: what value labels need, until a price
+    /// view resolves its own.
     pub gutter: f32,
     pub strip: f32,
+    /// The width a theme fixes its price gutters at, over any price text.
+    pub fixed_gutter: Option<f32>,
+    /// The largest size the price axis writes a price at, and its glyphs'
+    /// advance in em.
+    pub price_size: f32,
+    pub price_advance_em: f32,
+    /// What a price gutter keeps clear beside its text.
+    pub price_clear: f32,
 }
 impl Default for AxisMetrics {
     fn default() -> Self {
@@ -205,23 +221,41 @@ impl AxisMetrics {
     #[must_use]
     pub fn with_axes(self, axes: crate::ChartAxes) -> Self {
         Self {
-            gutter: axes.price_gutter.unwrap_or(self.gutter),
+            fixed_gutter: axes.price_gutter,
+            // The chips keep the axis font's size, so a smaller label saves nothing.
+            price_size: (self.price_size).max(axes.price_label_size.unwrap_or(0.0)),
             strip: axes.time_strip.unwrap_or(self.strip),
             ..self
         }
     }
+
+    /// The width that fits a price text `glyphs` long and its chip, on a theme
+    /// that fixes none.
+    #[must_use]
+    pub fn price_gutter(&self, glyphs: usize) -> f32 {
+        let glyphs = glyphs.max(LEAST_PRICE_GLYPHS) as f32;
+        let fitted = glyphs * self.price_size * self.price_advance_em + self.price_clear;
+        fitted.min(*crate::AXIS_RESERVATION_RANGE.end())
+    }
+
     pub fn new(typography: &Typography) -> Self {
         let scale = typography.scale(FontRole::ChartAxis);
-        let width = match typography.get(FontRole::ChartAxis).family {
-            FontFamily::Monospace => 1.0,
-            FontFamily::Proportional => 1.0 / 0.6,
+        let advance_em = match typography.get(FontRole::ChartAxis).family {
+            FontFamily::Monospace => MONO_ADVANCE_EM,
+            FontFamily::Proportional => 1.0,
         };
-        let label = PRICE_LABEL_GLYPHS * MONO_ADVANCE_EM * FontRole::ChartAxis.reference_size();
+        let size = FontRole::ChartAxis.reference_size();
+        let label = VALUE_LABEL_GLYPHS * advance_em * size;
         Self {
             indicator_header: 18.0 * scale.max(typography.scale(FontRole::ChartLabel)).max(1.0),
             // The widest label and its chip, flush to the pane's right edge.
-            gutter: (label * width + PRICE_LABEL_CLEAR_PX) * scale,
+            gutter: (label + PRICE_LABEL_CLEAR_PX) * scale,
             strip: 24.0 * scale,
+            fixed_gutter: None,
+            price_size: size * scale,
+            price_advance_em: advance_em,
+            // The gap and the padding are painted at one size under any font.
+            price_clear: (PRICE_LABEL_CLEAR_PX + PRICE_TAG_EDGE_PX) * scale.max(1.0),
         }
     }
 }
