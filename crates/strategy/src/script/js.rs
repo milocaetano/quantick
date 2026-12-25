@@ -72,10 +72,7 @@ impl JsRun {
         bar: &Bar,
         poc: Option<Decimal>,
     ) -> Result<Vec<Intent>, ScriptFault> {
-        let bar = IndicatorBar::from(&FootprintBar {
-            bar: bar.clone(),
-            poc,
-        });
+        let bar = IndicatorBar::from(&FootprintBar::with_poc(bar.clone(), poc));
         let account = json!({
             "position": self.position.json(),
             "fills": std::mem::take(&mut self.fills),
@@ -98,12 +95,7 @@ impl JsRun {
     /// dropped: these closes ring and place nothing.
     pub(crate) fn warm(&mut self, bars: &[(Bar, Option<Decimal>)]) -> Result<(), ScriptFault> {
         let bars: Vec<IndicatorBar> = (bars.iter())
-            .map(|(bar, poc)| {
-                IndicatorBar::from(&FootprintBar {
-                    bar: bar.clone(),
-                    poc: *poc,
-                })
-            })
+            .map(|(bar, poc)| IndicatorBar::from(&FootprintBar::with_poc(bar.clone(), *poc)))
             .collect();
         let account = json!({ "position": self.position.json() });
         (self.script)
@@ -121,7 +113,7 @@ impl JsRun {
         bars: Vec<(Bar, Option<Decimal>)>,
     ) -> WarmingUp {
         let bars = (bars.into_iter())
-            .map(|(bar, poc)| FootprintBar { bar, poc })
+            .map(|(bar, poc)| FootprintBar::with_poc(bar, poc))
             .collect();
         let account = json!({ "position": self.position.json() });
         WarmingUp::start(runtime, source, bars, account)
