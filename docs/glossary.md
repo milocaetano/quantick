@@ -13,9 +13,8 @@ The project's terms, defined once. Contributors start at [CONTRIBUTING.md](../CO
   rule breaks, such as the dependency direction or a file-size cap.
 - **Cap**: a guard's limit, written in `crates/guards/manifest.txt` with
   room above the measurement. It is not raised, and nothing asks for it to
-  be lowered.
-- **Raise file**: a small file in `crates/guards/raises/` that records one
-  branch's change to a docking count, the only numbers that still take one.
+  be lowered. A docking count is the exception: an architecture move may edit
+  it, saying why.
 - **Docking**: adding a feature through an existing port and its registration;
   [what each addition costs](architecture/docking-shape.md#what-each-addition-costs).
 - **Golden test**: a test that compares output for fixed input with a stored

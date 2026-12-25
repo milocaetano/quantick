@@ -152,23 +152,21 @@ pub enum HeaderIntent {
     OpenLayerSettings(LayerToggle),
     SetView(LaneView),
     SetSample(BubbleSample, f32),
-    ToggleSettings,
     /// The selector's pick, the same write as the tape menu's.
     SetLaneWindow(LaneWindow),
-    /// The lamp's click: the flow pane on its white ground, or its dark one.
-    SetLights(bool),
+    /// A click on one of the band's bare keys, and the state it asks for. The
+    /// key's row in `quantick_ui_model`'s `BAND_KEYS` says what carries it out.
+    SetKey(PanelControl, bool),
 }
 
 impl HeaderIntent {
     /// The ask a press stands for when all it does is open something: the
-    /// footprint glyph's settings window, another glyph's panel section, the
-    /// gear's panel.
+    /// footprint glyph's settings window, another glyph's panel section.
     #[must_use]
     pub fn ask(self) -> Option<PaneAsk> {
         match self {
             Self::OpenLayerSettings(LayerToggle::Footprint) => Some(PaneAsk::FootprintSettings),
             Self::OpenLayerSettings(toggle) => Some(PaneAsk::LayerTab(toggle.layer())),
-            Self::ToggleSettings => Some(PaneAsk::ToggleFlowSettings),
             _ => None,
         }
     }
@@ -540,14 +538,18 @@ pub struct HeaderFit {
 /// What the band always keeps at its barest: the two keys without their words,
 /// then the gear's end.
 pub const FLOW_CONTROLS_PX: f32 = 2.0 * SEGMENT_BARE_PX + SEGMENT_GAP_PX + GEAR_END_PX;
-/// The lamp's key, as bare as the gear's, standing right of it.
-pub const LAMP_KEY_PX: f32 = GEAR_KEY_PX;
-pub const LAMP_END_PX: f32 = SEGMENT_GAP_PX + LAMP_KEY_PX;
 
-/// The band's bare controls, the lamp's included where the theme offers it.
+/// What a band offering this many bare keys adds right of the gear, the first
+/// of them: each other key, as bare as the gear, and the gap before it.
 #[must_use]
-pub fn flow_controls_px(lamp: bool) -> f32 {
-    FLOW_CONTROLS_PX + if lamp { LAMP_END_PX } else { 0.0 }
+pub fn keys_after_gear_px(keys: usize) -> f32 {
+    keys.saturating_sub(1) as f32 * (SEGMENT_GAP_PX + GEAR_KEY_PX)
+}
+
+/// The band's bare controls, this many bare keys at its right end.
+#[must_use]
+pub fn flow_controls_px(keys: usize) -> f32 {
+    FLOW_CONTROLS_PX + keys_after_gear_px(keys)
 }
 
 impl HeaderControl {

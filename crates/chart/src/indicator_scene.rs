@@ -19,7 +19,7 @@ use quantick_chart_interaction::viewport::Viewport;
 
 pub use guide::{GUIDE_DASH_PX, GUIDE_GAP_PX, guide_scene};
 pub use objects::{ObjectFrame, objects_scene};
-pub use pane::{LaneFrame, LaneWindow, PaneFrame, pane_scene};
+pub use pane::{PaneFrame, pane_scene};
 pub use plots::overlays_scene;
 
 use crate::flow_geometry::FlowRect;

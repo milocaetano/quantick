@@ -11,8 +11,8 @@ fn lines(count: usize) -> String {
 
 /// A scratch workspace whose `crates/ui-egui` holds `total` production lines
 /// split over a source file and a build script, a test module that must
-/// not count, and a baseline recording `ceiling`.
-fn tree(total: usize, ceiling: usize) -> ScratchDir {
+/// not count, and a manifest recording `cap`.
+fn tree(total: usize, cap: usize) -> ScratchDir {
     let root = ScratchDir::new("app-lines");
     fs::create_dir_all(root.join("crates/ui-egui/src")).expect("app source is creatable");
     fs::create_dir_all(root.join("crates/ui-egui-core/src")).expect("sibling is creatable");
@@ -34,11 +34,11 @@ fn tree(total: usize, ceiling: usize) -> ScratchDir {
         .expect("sibling is writable");
     crate::guard_manifest::write_section(
         root.path(),
-        BASELINE_FILE,
+        crate::guard_manifest::MANIFEST_FILE,
         POLICY.section,
-        &format!("!budget {ceiling}\n{ENTRY} {ceiling}\n"),
+        &format!("{ENTRY} {cap}\n"),
     )
-    .expect("baseline is writable");
+    .expect("manifest is writable");
     root
 }
 
@@ -50,13 +50,13 @@ fn the_total_is_every_production_line_of_the_crate_and_nothing_beside_it() {
 }
 
 #[test]
-fn growth_past_the_ceiling_fails() {
+fn growth_past_the_cap_fails() {
     let root = tree(301, 300);
     let findings = check(root.path());
     assert!(
         findings
             .iter()
-            .any(|f| f.line.contains("301 production lines, ceiling 300 (+1)")),
+            .any(|f| f.line.contains("301 production lines, cap 300 (+1)")),
         "{findings:?}"
     );
 }
@@ -68,26 +68,15 @@ fn a_crate_far_under_the_cap_asks_for_nothing() {
 }
 
 #[test]
-fn a_raise_file_does_not_lift_the_cap() {
-    let root = tree(301, 300);
-    let raises = root.join(POLICY.raises_dir());
-    fs::create_dir_all(&raises).expect("raises dir is creatable");
-    fs::write(raises.join("app-lines--feat-x.txt"), "crates/ui-egui +50\n")
-        .expect("raise file is writable");
-    assert!(!check(root.path()).is_empty());
-    assert!(!REMEDY.contains("raises/"), "{REMEDY}");
-}
-
-#[test]
 fn a_missing_entry_is_a_finding_not_a_free_pass() {
     let root = tree(10, 10);
     crate::guard_manifest::write_section(
         root.path(),
-        BASELINE_FILE,
+        crate::guard_manifest::MANIFEST_FILE,
         POLICY.section,
-        "!budget 10\n",
+        "",
     )
-    .expect("baseline is writable");
+    .expect("manifest is writable");
     assert!(!check(root.path()).is_empty());
 }
 
@@ -100,13 +89,4 @@ fn a_missing_crate_is_unmeasured_rather_than_zero() {
         findings.iter().all(|f| f.remedy == UNMEASURED_REMEDY) && !findings.is_empty(),
         "{findings:?}"
     );
-}
-
-#[test]
-fn only_the_crate_and_its_baseline_are_in_scope_at_edit_time() {
-    let root = tree(301, 300);
-    assert!(!check_file(root.path(), "crates/ui-egui/src/lib.rs").is_empty());
-    assert!(!check_file(root.path(), BASELINE_FILE).is_empty());
-    assert!(check_file(root.path(), "crates/ui-egui-core/src/lib.rs").is_empty());
-    assert!(check_file(root.path(), "crates/ui-egui/tests/it.rs").is_empty());
 }

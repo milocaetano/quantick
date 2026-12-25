@@ -13,8 +13,6 @@ use crate::theme;
 /// so.
 pub const LANE_HANDLE_HALF_WIDTH_PX: f32 = 5.0;
 
-pub use quantick_session::pane_core::lane_rungs;
-
 /// Paint the jump-to-live chip: solid accent, dark ink — the chip language
 /// of the price gutter, because this too is a statement about the axis.
 /// Accent, not amber: it is a control, not a provenance statement.

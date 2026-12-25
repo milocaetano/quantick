@@ -2,8 +2,7 @@
 //!
 //! All caps (`[app-lines]`, `[ui-test-lines]`, ...) and signed exception
 //! lists (`[durable-write]`, `[headless]`, `[single-consumer]`) live in
-//! [`MANIFEST_FILE`] under `[section]` headers. Only the docking counts take
-//! raise files, flat `docking--<branch>.txt` files in `crates/guards/raises`.
+//! [`MANIFEST_FILE`] under `[section]` headers.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -79,43 +78,6 @@ pub fn read_section(
         return Err(GuardError::located(file, missing(section)));
     }
     Ok(out)
-}
-
-/// Rewrite the bodies of the named `[section]` blocks in `file` under `root`,
-/// preserving all other sections and file-level header comments verbatim.
-pub fn rewrite_sections(
-    root: &Path,
-    file: &str,
-    updates: &BTreeMap<String, String>,
-) -> Result<(), GuardError> {
-    let path = root.join(file);
-    let text = fs::read_to_string(&path).map_err(|e| GuardError::unreadable(path.display(), e))?;
-    let mut out = String::with_capacity(text.len());
-    let mut current: Option<String> = None;
-    let mut skipping = false;
-    for raw in text.lines() {
-        if let Some(name) = section_header(raw) {
-            out.push_str(raw);
-            out.push('\n');
-            current = Some(name.to_owned());
-            if let Some(body) = updates.get(name) {
-                out.push_str(body);
-                if !body.ends_with('\n') && !body.is_empty() {
-                    out.push('\n');
-                }
-                skipping = true;
-            } else {
-                skipping = false;
-            }
-            continue;
-        }
-        if skipping && current.is_some() {
-            continue;
-        }
-        out.push_str(raw);
-        out.push('\n');
-    }
-    fs::write(&path, out).map_err(|e| GuardError::unwritable(path.display(), e))
 }
 
 /// Create or replace a single `[section]` in `file` under `root` (preserving

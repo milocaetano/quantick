@@ -13,9 +13,9 @@ mod history_worker;
 use quantick_backpressure::progress::ProgressSnapshot;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::indicator_session::{
-    IndicatorCommand, IndicatorSource, IndicatorWorker, LaneTransport, MAX_LANE_RUNGS, SlotId,
+    IndicatorCommand, IndicatorSource, IndicatorWorker, SlotId,
 };
-use quantick_chart::indicator_views::IndicatorViews;
+use quantick_chart::indicator_views::{IndicatorViews, MAX_PANES, PaneSizing};
 use quantick_chart::live_strip::LIVE_STRIP_WIDTH_PX;
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::price_view::PriceView;
@@ -90,26 +90,6 @@ impl<W: FlowWrapper> PaneFlow for W {
     }
 }
 
-/// Pixels of lane the ladder spends one rung on.
-///
-/// A rung is a full evaluation of every hosted indicator, so this is the knob
-/// that trades cost against smoothness. Six pixels draws a curve that reads as
-/// continuous at the sizes the lane is ever given, and keeps a wide lane well
-/// under [`MAX_LANE_RUNGS`].
-pub const LANE_RUNG_PX: f32 = 6.0;
-
-/// How many rungs a lane this wide is worth sampling at.
-///
-/// Zero for a chart with no lane — the signal that no ladder is walked at all.
-pub fn lane_rungs(lane_width_px: f32) -> usize {
-    if !lane_width_px.is_finite() || lane_width_px <= 0.0 {
-        return 0;
-    }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let rungs = (lane_width_px / LANE_RUNG_PX) as usize;
-    rungs.clamp(1, MAX_LANE_RUNGS)
-}
-
 /// What a recut keeps from the series it replaced: see
 /// [`PaneCore::begin_recut`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,10 +134,6 @@ pub struct PaneCore<T: WorkerThreads, F> {
     // the live lane is a band of screen to its right that answers to nothing
     // it does.
     pub model: Model,
-    // How many rungs the lane was wide enough for at the last draw, so how finely the next publish
-    // samples the forming bar across it. `0` with no lane: the worker walks no ladder and the panes
-    // draw nothing on the tape.
-    pub lane: LaneTransport,
     /// User drawings live entirely in the overlay layer, never in market
     /// state, so chart/backtest/bot determinism stays untouched.
     pub drawings: Drawings,
@@ -239,7 +215,6 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             // Defaults for every kind, with the initial spec's parameter applied.
             spec: SpecSelector::new(spec),
             model,
-            lane: LaneTransport::default(),
             drawings,
             gestures: PaneGestures::default(),
             layout: PaneLayout::default(),
@@ -427,7 +402,6 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// Replay the bars into the indicators alone: a ladder refold's need,
     /// and a script's that starts reading the book.
     pub(crate) fn replay_indicators(&mut self) {
-        self.lane.reset();
         self.indicator_worker.send(IndicatorCommand::Rebuild(
             self.series_read().closed_footprint_bars(),
             self.series_read().partial_footprint_bar(),
@@ -472,7 +446,6 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
                 }
                 SeriesEffect::ReanchorDrawings(old_slots) => self.reanchor_drawings(old_slots),
                 SeriesEffect::BackfillIndicators(slots) => {
-                    self.lane.reset();
                     let mut history = self.series_read().closed_footprint_bars();
                     history.truncate(slots);
                     self.indicator_worker
@@ -690,7 +663,6 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         }
         self.series
             .reset(&mut self.model.history, &self.spec, keep_readings);
-        self.lane.reset();
         self.publish_partial();
         self.model.reset_series_view();
     }
@@ -755,7 +727,6 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
                 closed.poc,
                 self.series.history_prefix.len() + index,
             );
-            self.lane.reset();
             self.indicator_worker
                 .send(IndicatorCommand::BarClosed(closed));
         }
@@ -766,15 +737,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// Sent once per drain that took in live trades — see
     /// [`Self::ingest_live_trade_observed`] for why it is not sent per trade.
     pub fn publish_partial(&mut self) {
-        let command = self.partial_command();
-        self.indicator_worker.send(command);
-    }
-
-    /// Publish only the forming run's unsent suffix; the worker retains it.
-    /// Rebuilds and lane enable cold-seed the current run once.
-    fn partial_command(&mut self) -> IndicatorCommand {
         let partial = self.series_read().partial_footprint_bar();
-        self.lane.command(partial, self.series.state.trades())
+        self.indicator_worker
+            .send(IndicatorCommand::PartialUpdated { partial });
     }
 }
 
@@ -837,6 +802,15 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
             let config = view.config();
             (config.shows_tape_alone(), config.native_tape())
         })
+    }
+
+    /// What each sub-pane asks of the pane's height, top to bottom: nothing beside no
+    /// candles, so the tape alone takes it all. Each keeps its own size for their return.
+    pub fn pane_sizing<'a>(&self, buffer: &'a mut [PaneSizing; MAX_PANES]) -> &'a [PaneSizing] {
+        if self.tape_modes().0 {
+            return &[];
+        }
+        self.indicators.pane_sizing(buffer)
     }
 
     /// The price view of `side`; both share one for now. A pointer reads the side

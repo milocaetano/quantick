@@ -1,7 +1,7 @@
 //! The envelope's rates, driven through the real workers.
 //!
 //! [`Rig`] is one chart pane reduced to its live path: a [`ChartState`], the
-//! lane cursor, the production [`IndicatorWorker`] hosting `native.cvd`, and
+//! production [`IndicatorWorker`] hosting `native.cvd`, and
 //! the production [`BookWorker`] recording aggressions and depth — fed per
 //! frame exactly as `quantick_session::pane_core` and `orderflow_view.rs`
 //! feed them, with the per-frame reads that are the parked queue's retry
@@ -14,7 +14,7 @@
 //! and applied every depth update sent.
 
 use crate::indicator_session::{
-    IndicatorCommand, IndicatorEvent, IndicatorSource, IndicatorWorker, LaneTransport, SlotId,
+    IndicatorCommand, IndicatorEvent, IndicatorSource, IndicatorWorker, SlotId,
 };
 use crate::state::{BarSpec, ChartState};
 use quantick_backpressure::envelope::*;
@@ -39,9 +39,6 @@ pub(super) const SUSTAINED_SECONDS: u64 = 5;
 pub(super) const BURST_SECONDS: u64 = 3;
 /// Seconds of burst-rate frames the stalled workers are sent.
 pub(super) const ABOVE_SECONDS: u64 = 40;
-/// Lane rungs the rig asks for: a lane on screen, so forming runs travel.
-const RUNGS: usize = 16;
-
 fn level(price: i64, quantity: i64) -> BookLevel {
     BookLevel::new(Decimal::from(price), Decimal::from(quantity)).expect("a valid level")
 }
@@ -92,7 +89,6 @@ pub(super) struct Depths {
 
 pub(super) struct Rig {
     pub state: ChartState,
-    lane: LaneTransport,
     pub indicators: IndicatorWorker,
     pub book: BookWorker,
     next_update_id: u64,
@@ -109,7 +105,6 @@ impl Rig {
     pub(super) fn new(spec: BarSpec, indicators: WorkerProgress, book: WorkerProgress) -> Self {
         let rig = Self {
             state: ChartState::new(spec),
-            lane: LaneTransport::default(),
             indicators: IndicatorWorker::start::<TestThreads>(
                 indicators,
                 INDICATOR_EVENT_QUEUE,
@@ -162,14 +157,12 @@ impl Rig {
     /// One UI frame: `trades` new prints at `rate`, `depth` book updates, the
     /// forming-bar update and a layout request — then the frame's reads.
     pub(super) fn frame(&mut self, tape: &mut Tape, trades: usize, rate: u64, depth: usize) {
-        self.lane.set_rungs(RUNGS);
         for _ in 0..trades {
             let trade = tape.next(rate);
             self.book.send(BookCommand::Trade(trade.clone()));
             let before = self.state.bars().len();
             self.state.ingest_live(&trade);
             if self.state.bars().len() > before {
-                self.lane.reset();
                 let closed = self.state.bars().last().cloned().expect("a bar closed");
                 self.indicators
                     .send(IndicatorCommand::BarClosed(closed.into()));
@@ -194,11 +187,9 @@ impl Rig {
                 received_at_ms: at,
             });
         }
-        let partial = self.lane.command(
-            self.state.partial().cloned().map(Into::into),
-            self.state.trades(),
-        );
-        self.indicators.send(partial);
+        self.indicators.send(IndicatorCommand::PartialUpdated {
+            partial: self.state.partial().cloned().map(Into::into),
+        });
         let request = ProjectionRequest {
             timeline_revision: 1,
             first_bar_index: 0,
@@ -344,11 +335,6 @@ impl Rig {
                 counts.accepted, counts.retired,
                 "every accepted command retired"
             );
-        }
-        // Last: the inspection is itself a command, accepted before retired.
-        if forming > 0 {
-            let (run, _capacity) = self.indicators.retained_lane_for_test();
-            assert_eq!(run as u64, forming, "the lane run holds the forming prints");
         }
     }
 }

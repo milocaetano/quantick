@@ -19,8 +19,7 @@ fn flow() -> Snapshot {
         )),
         chip: None,
         slot: None,
-        settings_open: false,
-        lights_on: false,
+        keys: Default::default(),
     }
 }
 
@@ -93,7 +92,7 @@ fn header_intents_preserve_behavior() {
         );
     }
     for request in [
-        HeaderIntent::ToggleSettings,
+        HeaderIntent::SetKey(PanelControl::Gear, true),
         HeaderIntent::SetLaneWindow(Default::default()),
     ] {
         assert_eq!(

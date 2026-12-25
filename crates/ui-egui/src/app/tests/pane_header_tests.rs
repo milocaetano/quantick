@@ -138,14 +138,7 @@ fn slow_drag(h: &mut AppHarness, from: egui::Pos2, to: egui::Pos2) {
 }
 
 fn wheel(h: &mut AppHarness, at: egui::Pos2, dy: f32) {
-    let wheel = egui::Event::MouseWheel {
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Unknown,
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, dy),
-        modifiers: egui::Modifiers::NONE,
-    };
-    step_with(h, [vec![egui::Event::PointerMoved(at), wheel], vec![]]);
+    step_with(h, [crate::event_test_support::wheel_at(at, dy), vec![]]);
 }
 
 /// `key` under `mods` as egui-winit delivers it: the modifiers change, the

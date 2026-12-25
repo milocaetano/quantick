@@ -63,9 +63,9 @@ fn take(effect: HostEffect) {
 }
 ";
 
-/// A scratch workspace holding the fixture sources and `baseline` as the
+/// A scratch workspace holding the fixture sources and `caps` as the
 /// `[docking]` section.
-fn tree(baseline: &str) -> ScratchDir {
+fn tree(caps: &str) -> ScratchDir {
     let root = ScratchDir::new("docking");
     let files = [
         ("crates/control-handlers/src/lib.rs", HANDLERS),
@@ -84,13 +84,18 @@ fn tree(baseline: &str) -> ScratchDir {
         fs::write(path, source).expect("source is writable");
     }
     fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
-    crate::guard_manifest::write_section(root.path(), BASELINE_FILE, POLICY.section, baseline)
-        .expect("baseline is writable");
+    crate::guard_manifest::write_section(
+        root.path(),
+        crate::guard_manifest::MANIFEST_FILE,
+        POLICY.section,
+        caps,
+    )
+    .expect("the manifest is writable");
     root
 }
 
-/// The counts the fixture holds, as a baseline.
-const EXACT: &str = "!budget 10\nlent_host 1\nhost_trait 1\nui_command_variant 3\n\
+/// The counts the fixture holds, as caps.
+const EXACT: &str = "lent_host 1\nhost_trait 1\nui_command_variant 3\n\
     handler_registration 3\nhost_effect_arm 2\n";
 
 #[test]
@@ -109,8 +114,7 @@ fn each_token_is_counted_in_its_tree_and_nowhere_else() {
         .map(|(label, count)| ((*label).to_owned(), *count))
         .collect();
     assert_eq!(counts, expected);
-    assert_eq!(measured(root.path()), Ok(10));
-    let findings = rationed(root.path());
+    let findings = capped(root.path());
     assert!(findings.is_empty(), "{findings:?}");
 }
 
@@ -149,45 +153,41 @@ fn a_target_shape_line_is_free_once_and_only_in_its_file() {
 }
 
 #[test]
-fn a_count_past_its_ceiling_fails() {
+fn a_count_past_its_cap_fails() {
     let root = tree(EXACT);
     let grown = format!("{HANDLERS}pub trait ReplayHost {{}}\n");
     fs::write(root.join("crates/control-handlers/src/lib.rs"), grown).unwrap();
     let found = crate::lines(&check(root.path()));
     assert!(
-        found.contains("host_trait: 2 old docking tokens, ceiling 1 (+1)"),
+        found.contains("host_trait: 2 old docking tokens, cap 1 (+1)"),
         "{found}"
     );
 }
 
 #[test]
-fn a_count_that_fell_asks_for_nothing_and_tighten_lowers_it() {
+fn a_count_that_fell_asks_for_nothing() {
     let root = tree(EXACT);
     fs::write(
         root.join("crates/ui-model/src/late_effects.rs"),
         "fn take() {}\n",
     )
     .unwrap();
-    let findings = rationed(root.path());
-    assert!(findings.is_empty(), "{findings:?}");
-    let applied = tighten(root.path()).expect("tighten runs");
-    assert!(!applied.is_empty(), "{applied:?}");
-    let findings = rationed(root.path());
+    let findings = capped(root.path());
     assert!(findings.is_empty(), "{findings:?}");
 }
 
 #[test]
 fn a_token_without_an_entry_and_an_entry_without_a_token_are_findings() {
     let root = tree(
-        "!budget 10\nlent_host 1\nhost_trait 1\nui_command_variant 3\nhandler_registration 3\nretired_thing 2\n",
+        "lent_host 1\nhost_trait 1\nui_command_variant 3\nhandler_registration 3\nretired_thing 2\n",
     );
     let found = crate::lines(&check(root.path()));
     assert!(
-        found.contains("host_effect_arm: 2 old docking tokens, over the 0 threshold"),
+        found.contains("host_effect_arm: 2 old docking tokens, and no cap"),
         "{found}"
     );
     assert!(
-        found.contains("retired_thing: in the baseline but no longer scanned"),
+        found.contains("retired_thing: a cap in [docking]"),
         "{found}"
     );
 }
@@ -242,7 +242,7 @@ fn a_scoped_ban_holds_in_production_code_under_its_folder() {
         let held = format!("fn f() {{ x {} y) }}\n", ban.token);
         let fresh = format!("{}fresh.rs", ban.under);
         plant(&root, &fresh, &held);
-        let findings = check_file(root.path(), &fresh);
+        let findings = banned(root.path());
         let line = format!("  {fresh}: 1 `{}`, refused under {}", ban.token, ban.under);
         assert!(
             (findings.iter()).any(|found| found.line == line && found.remedy == ban.remedy),
@@ -280,7 +280,7 @@ fn an_exception_covers_its_file_and_does_not_outlive_it() {
 /// A finished way is refused in every file, trade's included, whatever is
 /// recorded.
 #[test]
-fn a_finished_way_is_refused_in_every_file_whatever_the_ceiling() {
+fn a_finished_way_is_refused_in_every_file_whatever_the_cap() {
     let root = clean();
     let write = |path: &str, source: &str| plant(&root, path, source);
 
@@ -301,18 +301,13 @@ fn a_finished_way_is_refused_in_every_file_whatever_the_ceiling() {
         !found.contains("control-handlers/src/call.rs"),
         "the one erasure every call docks through registers: {found}"
     );
-    let asked = crate::lines(&check_file(
-        root.path(),
-        "crates/control-handlers/src/lib.rs",
-    ));
-    assert!(asked.contains("a finished way of docking"), "{asked}");
 }
 
 /// Every registration door is refused in a handler file, the resolved ones
 /// among them, and a bare import of one is not a call.
 #[test]
 fn every_registration_door_is_refused_in_a_handler_file() {
-    let root = tree(EXACT);
+    let root = clean();
     let handler = "crates/control-handlers/src/lib.rs";
     for door in [
         "registry.register(",
@@ -322,13 +317,13 @@ fn every_registration_door_is_refused_in_a_handler_file() {
     ] {
         let source = format!("pub fn add() {{\n    {door}spec, run);\n}}\n");
         fs::write(root.join(handler), source).unwrap();
-        let found = crate::lines(&check_file(root.path(), handler));
+        let found = crate::lines(&banned(root.path()));
         let refused = "1 handler_registration, a finished way of docking";
         assert!(found.contains(refused), "{door} passed: {found}");
     }
     let import = "use crate::call::register_resolved;\n";
     fs::write(root.join(handler), import).unwrap();
-    let found = crate::lines(&check_file(root.path(), handler));
+    let found = crate::lines(&banned(root.path()));
     assert!(!found.contains("a finished way of docking"), "{found}");
 }
 
@@ -341,39 +336,17 @@ fn every_finished_way_is_a_counted_token() {
 }
 
 #[test]
-fn the_edit_time_check_names_the_bans_of_the_file_it_was_asked_about() {
-    let root = tree(EXACT);
-    let relapsed = format!("{ALERTS}lent_host! {{ pub trait AlertsHost {{}} }}\n");
-    fs::write(root.join("crates/control-handlers/src/alerts.rs"), relapsed).unwrap();
-    let asked = crate::lines(&check_file(
-        root.path(),
-        "crates/control-handlers/src/alerts.rs",
-    ));
-    assert!(
-        asked.contains("alerts.rs: 1 lent_host, a finished way of docking"),
-        "{asked}"
-    );
-    assert!(
-        asked.contains("lent_host: 2 old docking tokens, ceiling 1"),
-        "{asked}"
-    );
-    let elsewhere = crate::lines(&check_file(root.path(), "crates/ui-model/src/command.rs"));
-    assert!(!elsewhere.contains("alerts.rs"), "{elsewhere}");
-    assert!(check_file(root.path(), "docs/README.md").is_empty());
-}
-
-#[test]
 fn an_unreadable_tree_is_unmeasured_not_zero() {
     let root = ScratchDir::new("docking-missing");
-    assert!(measured(root.path()).is_err());
+    assert!(inventory(root.path()).is_err());
 }
 
 #[test]
-fn a_baseline_line_that_is_not_data_is_named() {
-    let root = tree("!budget 9\nlent_host many\n");
+fn a_section_line_that_is_not_data_is_named() {
+    let root = tree("lent_host many\n");
     let findings = check(root.path());
     assert!(
-        findings.iter().any(|f| f.remedy == BASELINE_REMEDY),
+        findings.iter().any(|f| f.remedy == SECTION_REMEDY),
         "{findings:?}"
     );
 }

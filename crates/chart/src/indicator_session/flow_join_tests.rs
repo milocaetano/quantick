@@ -24,8 +24,6 @@ fn closed(open_ms: i64) -> IndicatorCommand {
 fn partial() -> IndicatorCommand {
     IndicatorCommand::PartialUpdated {
         partial: Some(bar(9_000, 9_000)),
-        run: Vec::new(),
-        rungs: 0,
     }
 }
 

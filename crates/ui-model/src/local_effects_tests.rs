@@ -166,18 +166,17 @@ fn nested_local_handlers_are_rejected_instead_of_silently_replacing_the_owner() 
 }
 #[test]
 fn declared_passes_share_state_and_local_receipts_use_the_converter() {
-    let mut adapter =
-        Adapter::<crate::first::Model, bool, (i64, u64)>::new(false, |(v, t)| (v, t + 1000))
-            .in_slots(&[Slot::PinnedInspector, Slot::DrawingChrome]);
+    let mut adapter = Adapter::<crate::probe::Model, bool, i64>::new(false, |v| v + 1000)
+        .in_slots(&[Slot::PinnedInspector, Slot::DrawingChrome]);
     let mut effects = vec![];
     let mut pass = |adapter: &mut Adapter<_, bool, _>, slot, delta| {
         adapter.with_pass(
             slot,
             |effect| effects.push(effect),
-            |view: &mut bool, session: &mut UpdateSession<'_, crate::first::Model>| {
+            |view: &mut bool, session: &mut UpdateSession<'_, crate::probe::Model>| {
                 let seen = (*view, *session.state());
                 *view = true;
-                session.update((delta, 17));
+                session.update(delta);
                 seen
             },
         )
@@ -191,15 +190,13 @@ fn declared_passes_share_state_and_local_receipts_use_the_converter() {
     adapter.with_updates(
         |effect| effects.push(effect),
         |_, session| {
-            session.with_local_effects(&mut |effect| (effect, Some((1, 99))), |session| {
-                session.update((2, 20))
-            })
+            session.with_local_effects(&mut |effect| (effect, Some(1)), |session| session.update(2))
         },
     );
     assert_eq!(adapter.model_state, 13);
     assert_eq!(
         effects,
-        [(3, 1017), (10, 1017), (12, 1020), (13, 1099)],
+        [1003, 1010, 1012, 1013],
         "each pass and receipt folds once, through the converter, in order"
     );
 }

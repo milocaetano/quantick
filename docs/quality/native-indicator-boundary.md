@@ -5,7 +5,7 @@ The `extension_boundary` guard (`crates/guards/src/extension_boundary.rs`) holds
 - **Shapes.** One `!shape` line each for `QuantickApp`, `ChartState`, `IndicatorRegistry` and `IndicatorHost`: visibility, field names and types in order, and the exact method signatures of the trait.
 - **Caps.** The declaration and implementation lines of `QuantickApp` and `ChartState`, each on its own: one shrinking does not make room for the other. Lines are counted once per root and file, so nested spans are not charged twice and moving a block to another file keeps its charge.
 
-The first measurement, file by file, is in this page's history: `git show 3cbb9af2f:docs/quality/native-indicator-boundary.md`. Tests: `crates/guards/tests/extension_boundary.rs`.
+The origin contributions, file by file, are in this page's history: `git show 3cbb9af2f:docs/quality/native-indicator-boundary.md`. Tests: `crates/guards/tests/extension_boundary.rs`.
 
 ## Supported formatted-source grammar
 
@@ -21,7 +21,7 @@ Direct root-renaming `use` aliases (including grouped imports) and type aliases 
 
 Macro token trees containing a protected identifier receive an unsupported protected-scope diagnostic, rather than being counted as if already expanded. Unrelated declaration macros and protected names inside literal data remain allowed. Production `include!` and explicit path-attributed modules receive unsupported-source-layout diagnostics because the canonical directory walk cannot certify the imported scope. Explicit out-of-line production `mod tests;` and `mod target;` declarations (including raw identifiers and visibility modifiers) also receive a diagnostic because they may import a skipped directory. Top-level `#[cfg(test)]` declarations retain the existing exclusion; inline modules remain scanned, including root implementations inside them. Source symlinks are unsupported. This is intentionally a canonical source-layout scanner, not a macro expander or filesystem module resolver.
 
-Unreadable directories/files, invalid UTF-8, missing/duplicate baseline records, malformed counts and unsupported source forms are findings. The budget parser reuses `ratchet::Policy`. Each root cap is written with a little room, takes no raise file, and nothing asks for it to follow the source down. The GUARDS entry drives whole checks, app-source/baseline `check_file`, CLI checks and ordinary workspace tests. Existing size, cycle, context, graph, language and other guard policies/baselines are unchanged.
+Unreadable directories/files, invalid UTF-8, missing/duplicate baseline records, malformed counts and unsupported source forms are findings. The caps are read through `caps::Policy`. Each root cap is written with a little room, and nothing asks for it to follow the source down. The GUARDS entry drives whole checks, CLI checks and ordinary workspace tests. Existing size, cycle, context, graph, language and other guard policies/baselines are unchanged.
 
 ## Known limits
 

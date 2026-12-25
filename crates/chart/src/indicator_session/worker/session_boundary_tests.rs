@@ -31,7 +31,7 @@ fn an_applying_error_blocks_later_markers_and_keeps_raw_event_order() {
     let (ack_tx, ack) = channel();
     for command in [
         native(0, "fixture.missing").into(),
-        WorkerCommand::InspectLane(probe_tx),
+        WorkerCommand::InspectHeap(probe_tx),
         native(1, "native.cvd").into(),
         WorkerCommand::Flush(ack_tx),
     ] {
@@ -56,7 +56,7 @@ fn an_applying_error_blocks_later_markers_and_keeps_raw_event_order() {
         Err(std::sync::mpsc::TryRecvError::Empty)
     ));
     let mut raw = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..4 {
         raw.push(
             events
                 .recv_timeout(Duration::from_secs(10))
@@ -92,14 +92,9 @@ fn an_applying_error_blocks_later_markers_and_keeps_raw_event_order() {
             ..
         }
     ));
-    assert!(matches!(
-        raw[4],
-        IndicatorEvent::Lane {
-            slot: SlotId(1),
-            ..
-        }
-    ));
-    assert_eq!(probe.recv_timeout(Duration::from_secs(10)).unwrap().len, 0);
+    probe
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the probe answers once the blocked send moves on");
     ack.recv_timeout(Duration::from_secs(10))
         .expect("whole batch completed");
     assert_eq!(commands.snapshot().counts.retired, 4);
@@ -108,7 +103,7 @@ fn an_applying_error_blocks_later_markers_and_keeps_raw_event_order() {
 }
 
 #[test]
-fn a_middle_flush_waits_for_later_inputs_while_a_probe_sees_its_position() {
+fn a_middle_flush_waits_for_later_inputs_while_a_probe_answers_before_publication() {
     let clock = Gate::new();
     let publication = clock.hold(Phase::Publishing);
     let progress = WorkerProgress::with_clock(clock);
@@ -145,15 +140,11 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_sees_its_position() {
         .into(),
         IndicatorCommand::PartialUpdated {
             partial: Some(one.into()),
-            run: vec![first],
-            rungs: 2,
         }
         .into(),
-        WorkerCommand::InspectLane(probe_tx),
+        WorkerCommand::InspectHeap(probe_tx),
         IndicatorCommand::PartialUpdated {
             partial: Some(partial.into()),
-            run: vec![second],
-            rungs: 2,
         }
         .into(),
     ] {
@@ -161,9 +152,9 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_sees_its_position() {
     }
     let thread = std::thread::spawn(run);
     publication.reached();
-    let at_marker = probe.recv_timeout(Duration::from_secs(10)).unwrap();
-    assert_eq!(at_marker.len, 1, "probe precedes the second run extension");
-    assert_eq!(at_marker.folds, 1, "probe precedes the final lane walk");
+    probe
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the probe answers before publication");
     assert!(matches!(
         ack.try_recv(),
         Err(std::sync::mpsc::TryRecvError::Empty)
@@ -178,7 +169,12 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_sees_its_position() {
     assert!(
         matches!(&events[0], IndicatorEvent::Rebuilt { inputs, .. } if inputs == &[InputValue::Int(3)])
     );
-    assert!(matches!(&events[2], IndicatorEvent::Lane { samples, .. } if samples.len() == 2));
+    assert!(matches!(
+        &events[1],
+        IndicatorEvent::Preview { frame: Some(_), .. }
+    ));
+    assert!(matches!(&events[2], IndicatorEvent::Objects { .. }));
+    assert_eq!(events.len(), 3);
     assert_eq!(worker.progress().counts.retired, 8);
     drop(worker);
     thread.join().expect("worker closes normally");
@@ -217,13 +213,9 @@ fn applying_effect_unwind_keeps_the_reached_subsets_in_the_actual_runtime_guard(
         },
         IndicatorCommand::PartialUpdated {
             partial: Some(partial.clone().into()),
-            run: vec![one],
-            rungs: 1,
         },
         IndicatorCommand::PartialUpdated {
             partial: Some(partial.into()),
-            run: vec![],
-            rungs: 1,
         },
         native(0, "fixture.missing"),
     ];

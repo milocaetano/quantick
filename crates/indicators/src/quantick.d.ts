@@ -97,9 +97,8 @@ declare const footprint: null | {
  *   a venue's history candles;
  * - `"approximated"`: its only ladder is spread from its summary, which is
  *   never given;
- * - `"not_given"`: the bar has a ladder that did not reach this run, as in
- *   the steps a preview walks through the forming bar and in an armed alarm or
- *   strategy.
+ * - `"not_given"`: the bar has a ladder that did not reach this run, as in an
+ *   armed alarm or strategy.
  */
 declare const footprintMissing: null | "no_ladder" | "approximated" | "not_given";
 
@@ -128,8 +127,8 @@ declare const prints: null | {
  * Why `prints` is `null`, else `null`:
  * - `"candle"`: the bar is a venue's history candle, or merged with one, so
  *   it holds prints the chart never saw;
- * - `"not_given"`: the bar's prints did not reach this run, as in the steps a
- *   preview walks through the forming bar and in an armed alarm or strategy.
+ * - `"not_given"`: the bar's prints did not reach this run, as in an armed
+ *   alarm or strategy.
  */
 declare const printsMissing: null | "candle" | "not_given";
 
@@ -138,9 +137,9 @@ declare const printsMissing: null | "candle" | "not_given";
  * bar answers for, after the print that closed the bar before it through
  * the print that closed this one (a time bar's is the next bar's first), so
  * its prints and volume are incomplete. A gap the feed reports late re-runs
- * the bars it touches. `null` where that is not known: a venue candle, a
- * step a preview walks through the forming bar, or a bar older than the
- * gaps the chart still remembers (the newest 32) that none of them touches.
+ * the bars it touches. `null` where that is not known: a venue candle, or a
+ * bar older than the gaps the chart still remembers (the newest 32) that none
+ * of them touches.
  * Never `false` for an unknown bar.
  */
 declare const gap: boolean | null;
