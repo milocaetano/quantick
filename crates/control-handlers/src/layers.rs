@@ -187,6 +187,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {
+        id: "layer.live_strip.toggle",
+        title: "Switch the live depth strip on or off",
+        keys: &[(Source::LayerToggle, "LiveStrip")],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
         id: "layer.tape_bubbles.toggle",
         title: "Switch the bubbles on the tape on or off",
         keys: &[(Source::LayerToggle, "TapeBubbles")],

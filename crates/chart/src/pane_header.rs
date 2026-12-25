@@ -43,8 +43,8 @@ pub const CAPSULE_SLOT_HEIGHT_PX: f32 = 20.0;
 /// A floating capsule's height, which the tape's seam plates keep.
 pub const CAPSULE_HEIGHT_PX: f32 = CAPSULE_SLOT_HEIGHT_PX + 2.0 * CAPSULE_FRAME_Y_PX;
 /// The most a capsule holds: a side's bubbles and its L2, and the trail's
-/// footprint.
-const CAPSULE_MAX_ITEMS: usize = 3;
+/// footprint and strip.
+const CAPSULE_MAX_ITEMS: usize = 4;
 
 /// The sample's diameter at the smallest scale, in points.
 const SAMPLE_MIN_DIAMETER_PX: f32 = 6.0;
@@ -64,16 +64,18 @@ pub enum LayerToggle {
     Bubbles,
     Heatmap,
     Footprint,
+    LiveStrip,
     TapeBubbles,
     TapeHeatmap,
 }
 
 impl LayerToggle {
     /// Every toggle, left to right.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Bubbles,
         Self::Heatmap,
         Self::Footprint,
+        Self::LiveStrip,
         Self::TapeBubbles,
         Self::TapeHeatmap,
     ];
@@ -86,6 +88,7 @@ impl LayerToggle {
             Self::Bubbles => ChartLayer::Bubbles,
             Self::Heatmap => ChartLayer::Heatmap,
             Self::Footprint => ChartLayer::Footprint,
+            Self::LiveStrip => ChartLayer::LiveStrip,
             Self::TapeBubbles => ChartLayer::TapeBubbles,
             Self::TapeHeatmap => ChartLayer::TapeHeatmap,
         }
@@ -98,6 +101,7 @@ impl LayerToggle {
             Self::Bubbles => "Bubbles",
             Self::Heatmap => "L2",
             Self::Footprint => "Footprint",
+            Self::LiveStrip => "Strip",
             Self::TapeBubbles => "Tape bubbles",
             Self::TapeHeatmap => "Tape L2",
         }
@@ -688,8 +692,8 @@ pub enum CapsuleSide {
 
 impl CapsuleSide {
     /// The layers this side's capsule switches, left to right: a flow side's
-    /// bubbles then its L2, then the trail's footprint. The pane's layer menu
-    /// holds the rest.
+    /// bubbles then its L2. The trail's goes on to its footprint and ends with
+    /// the strip, against the divider the strip stands beside.
     #[must_use]
     pub fn toggles(self) -> &'static [LayerToggle] {
         match self {
@@ -697,6 +701,7 @@ impl CapsuleSide {
                 LayerToggle::Bubbles,
                 LayerToggle::Heatmap,
                 LayerToggle::Footprint,
+                LayerToggle::LiveStrip,
             ],
             Self::Tape => &[LayerToggle::TapeBubbles, LayerToggle::TapeHeatmap],
             Self::Time => &[LayerToggle::Footprint],

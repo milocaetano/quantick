@@ -99,6 +99,12 @@ pub fn prims(toggle: LayerToggle, ink: GlyphInk, size: Option<f32>) -> Vec<Scene
                 pen.line([9.0, y], [10.5, y]);
             }
         }
+        // Four narrow columns: the strip beside the price axis.
+        LayerToggle::LiveStrip => {
+            for x in [3.0, 6.0, 9.0, 12.0] {
+                pen.line([x, 2.0], [x, 14.0]);
+            }
+        }
     }
     if !lit {
         let slash = ScenePrim::Segment([[2.0, 14.0], [14.0, 2.0]], pen.stroke(SLASH_PX));

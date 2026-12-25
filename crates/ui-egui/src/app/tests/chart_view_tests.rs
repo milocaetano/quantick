@@ -215,7 +215,7 @@ fn the_overlay_stands_down_while_the_popup_is_open() {
 /// overlay goes down.
 #[test]
 fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
-    const CHROME: [&str; 4] = ["ORDER FLOW", "\u{192}x", "Layout 1", "TRAIL"];
+    const CHROME: [&str; 4] = ["ORDER FLOW", "\u{192}xIndicators", "Layout 1", "TRAIL"];
     let (mut app, _notices, _channels) = test_app_with_notices();
     let ctx = egui::Context::default();
     app.active_tab_mut().link.notice =

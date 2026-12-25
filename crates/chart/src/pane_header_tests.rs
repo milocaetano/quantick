@@ -53,7 +53,14 @@ fn every_glyph_is_named_in_a_word_or_two() {
     let words = LayerToggle::ALL.map(LayerToggle::name);
     assert_eq!(
         words,
-        ["Bubbles", "L2", "Footprint", "Tape bubbles", "Tape L2"]
+        [
+            "Bubbles",
+            "L2",
+            "Footprint",
+            "Strip",
+            "Tape bubbles",
+            "Tape L2"
+        ]
     );
     for view in [LaneView::Beside, LaneView::CandlesOnly, LaneView::TapeOnly] {
         assert!(view_name(view).split(' ').count() <= 3, "{view:?}");
@@ -383,8 +390,8 @@ fn ids(capsule: &Capsule) -> Vec<String> {
 }
 
 /// Each flow side lists bubbles then L2, with its sample right of its bubbles,
-/// which carry its size too; the trail's ends with the footprint. A timeframe
-/// pane lists its footprint.
+/// which carry its size too; the trail's ends with the strip, next to the
+/// divider. A timeframe pane lists its footprint.
 #[test]
 fn each_side_holds_its_own_controls() {
     let on = |toggle| glyph(toggle, true, None);
@@ -395,7 +402,8 @@ fn each_side_holds_its_own_controls() {
             "layer.bubbles",
             "sample.candle",
             "layer.heatmap",
-            "layer.footprint"
+            "layer.footprint",
+            "layer.live_strip"
         ]
     );
     let tape = Capsule::of(CapsuleSide::Tape, on, Some(1.5));
@@ -421,7 +429,12 @@ fn what_the_data_blocks_is_left_out() {
     };
     assert_eq!(
         ids(&Capsule::of(CapsuleSide::Candles, no_book, Some(1.0))),
-        ["layer.bubbles", "sample.candle", "layer.footprint"]
+        [
+            "layer.bubbles",
+            "sample.candle",
+            "layer.footprint",
+            "layer.live_strip"
+        ]
     );
     let no_volume = |toggle| {
         let l2 = matches!(toggle, LayerToggle::Heatmap | LayerToggle::TapeHeatmap);
@@ -460,16 +473,16 @@ fn a_size_follows_its_bubbles() {
     );
 }
 
-/// The trail's capsule holds three glyphs and the sample with clear air between
+/// The trail's capsule holds four glyphs and the sample with clear air between
 /// them, and a lead-in as wide at either end: 20 px glyph slots on a 26 px pitch.
 #[test]
 fn a_capsule_measures_its_slots() {
     let on = |toggle| glyph(toggle, true, None);
     let capsule = Capsule::of(CapsuleSide::Candles, on, Some(1.0));
-    let width = 3.0 * GLYPH_SLOT_PX + SAMPLE_SLOT_PX + 5.0 * SLOT_GAP_PX;
+    let width = 4.0 * GLYPH_SLOT_PX + SAMPLE_SLOT_PX + 6.0 * SLOT_GAP_PX;
     assert_eq!(capsule.width_px(), width);
     assert_eq!(GLYPH_SLOT_PX + SLOT_GAP_PX, 26.0, "the pitch");
-    assert_eq!(capsule.width_px(), 114.0);
+    assert_eq!(capsule.width_px(), 140.0);
     let tape = Capsule::of(CapsuleSide::Tape, on, Some(1.0));
     assert_eq!(tape.width_px(), 88.0);
 }

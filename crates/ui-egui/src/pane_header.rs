@@ -239,9 +239,7 @@ pub fn draw_side_header(
         w + 2.0 * header_scene::WINDOW_PADDING_X
     });
     let has_bars = header.bars.is_some();
-    // A flow side's indicators button is its icon alone; its name is the hover's.
-    let worded = header.which == CapsuleSide::Time;
-    let indicators = |words| f32::from(u8::from(has_bars)) * indicators_width(ui, words && worded);
+    let indicators = |words| f32::from(u8::from(has_bars)) * indicators_width(ui, words);
     let fit = side_fit(&SideWidths {
         side: side.width(),
         pad_left: header.pad_left,
@@ -268,8 +266,7 @@ pub fn draw_side_header(
         side.right() - SIDE_PAD_RIGHT_PX - capsule.map_or(0.0, |c| c.width_px() + SIDE_GAP_PX);
     let mut clicked = false;
     if let Some(bars) = header.bars {
-        let words = fit.indicators_words && worded;
-        let button_px = indicators(words);
+        let button_px = indicators(fit.indicators_words);
         let limit = (end - button_px).max(left);
         let room = egui::Rect::from_x_y_ranges(left..=limit, side.y_range());
         let mut content = ui.new_child(
@@ -289,7 +286,7 @@ pub fn draw_side_header(
             bars.rebuilding,
         );
         let button_left = (content.cursor().left() + SIDE_GAP_PX).min(limit);
-        clicked = indicators_button(ui, button_left, side, salt, words);
+        clicked = indicators_button(ui, button_left, side, salt, fit.indicators_words);
     }
     if let Some(words) = window {
         let size = egui::vec2(window_w, palette.layout(INDICATORS_HEIGHT));

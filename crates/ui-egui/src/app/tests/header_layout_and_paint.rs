@@ -157,6 +157,7 @@ fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
         (HeaderControl::Sample(BubbleSample::Candle), false),
         (layer(LayerToggle::Heatmap), false),
         (layer(LayerToggle::Footprint), false),
+        (layer(LayerToggle::LiveStrip), false),
         (HeaderControl::TapeWindow, true),
         (layer(LayerToggle::TapeBubbles), true),
         (HeaderControl::Sample(BubbleSample::Tape), true),
@@ -310,6 +311,7 @@ fn the_header_band_paints_bare_glyphs_in_both_themes() {
             LayerToggle::Bubbles,
             LayerToggle::Heatmap,
             LayerToggle::Footprint,
+            LayerToggle::LiveStrip,
         ];
         let tape_glyphs = [LayerToggle::TapeBubbles, LayerToggle::TapeHeatmap];
         let capsules: [(PaneSide, &[LayerToggle]); 3] = [
