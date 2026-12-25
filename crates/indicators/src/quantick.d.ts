@@ -25,7 +25,7 @@ type Side = "buy" | "sell";
 type Decimal = string;
 
 /** Order-flow data a script reads only once it names it in `data`. */
-type DataKind = "footprint" | "prints";
+type DataKind = "footprint" | "prints" | "book";
 
 /** What a new drawing does when its kind already holds 500: see `draw`. */
 type AtLimit = "refuse" | "replace_oldest";
@@ -144,6 +144,78 @@ declare const printsMissing: null | "candle" | "not_given";
  * Never `false` for an unknown bar.
  */
 declare const gap: boolean | null;
+
+/**
+ * What book data there is for the bar; `book.final` says separately whether
+ * it can still change:
+ * - `"observed"`: synced, the book changed inside the bar, no gap;
+ * - `"held"`: synced, but no change inside the bar: the values are the book
+ *   as of `observedAt`, before the open, `heldMs` before the close;
+ * - `"gap"`: the book lost data inside the bar (`gaps` says why): no values;
+ * - `"evicted"`: recorded once, but retention or a memory cap removed it;
+ * - `"unrecorded"`: before the book began, as every bar before a restart;
+ * - `"none"`: this feed has no book, as a replay;
+ * - `"pending"`: the forming bar, or a bar whose facts did not reach this run.
+ */
+type BookState = "observed" | "held" | "gap" | "evicted" | "unrecorded" | "none" | "pending";
+
+/**
+ * The book in the bar's price range at one instant, as price buckets (each
+ * `price` is a bucket's lower edge, `bucket` wide): bids best first, asks
+ * best first. Every bucket whose lower edge lies in `[from, to)` is listed or
+ * holds nothing.
+ */
+type BookLevels = {
+  readonly bids: readonly { readonly price: number; readonly size: number }[];
+  readonly asks: readonly { readonly price: number; readonly size: number }[];
+  readonly from: number;
+  readonly to: number;
+  readonly bucket: number;
+};
+
+/**
+ * The book facts of the current bar's time span, with `data: ["book"]`, read
+ * from the book's own history by event time. Never `null`: values the state
+ * cannot give are `null`, never 0. A closed bar waits for its facts to be
+ * final, at most about a second of market time; `final: false` then says a
+ * rebuild may read them differently. At most 32 levels a side and 512 drops,
+ * each cut flagged.
+ *
+ * `drops` are falls in displayed depth, never "cancel" or "fill": `evidence`
+ * is `"with_trades"` or `"depth_only"` only where prints were recorded near
+ * the drop, else `"unknown"`. `gaps` lists the holes touching the bar.
+ * `sizeAt` sums the buckets in `[price, price + width)` and answers `null`
+ * when the book is not known, the range leaves `[from, to)`, or either end
+ * splits a bucket.
+ */
+declare const book: {
+  readonly state: BookState;
+  readonly final: boolean;
+  readonly observedAt: number | null;
+  readonly heldMs: number | null;
+  /** How far a size may be from the live book, as a fraction of the larger; `null` unless observed or held. */
+  readonly precision: number | null;
+  readonly open: BookLevels | null;
+  readonly close: BookLevels | null;
+  readonly gaps: readonly {
+    readonly from: number;
+    readonly to: number | null;
+    readonly reason: "lost_event" | "disconnect" | "snapshot" | "worker_down" | "prints_off";
+  }[];
+  readonly drops: null | readonly {
+    readonly time: number;
+    readonly price: number;
+    readonly side: "bid" | "ask";
+    readonly before: number;
+    readonly after: number;
+    readonly evidence: "depth_only" | "with_trades" | "unknown";
+  }[];
+  readonly levelsTruncated: boolean;
+  readonly dropsTruncated: boolean;
+  /** The bar's prints and depth updates by time; not given yet. */
+  readonly events: null;
+  sizeAt(when: "open" | "close", price: number, width: number, side: "bid" | "ask"): number | null;
+};
 
 /** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
 type Color = string;

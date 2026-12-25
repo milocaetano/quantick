@@ -11,9 +11,14 @@
 
 use serde_json::{Map, Value};
 
+pub(crate) mod book;
 mod footprint;
 mod prints;
 
+pub use book::{
+    Book, BookDrop, BookGap, BookLevel, BookSnapshot, BookState, DropEvidence, GapReason,
+    MAX_KEPT_BOOK_BYTES, ScriptBook,
+};
 pub use footprint::{Footprint, FootprintMissing, FootprintRows, MAX_FOOTPRINT_ROWS};
 pub use prints::{BarPrints, MAX_PRINTS, Prints, PrintsMissing, touches_gap};
 
@@ -34,6 +39,8 @@ pub struct BarFlow {
     /// Whether the trade timeline has a feed gap inside the bar; `None`
     /// where the timeline is not known.
     pub gap: Option<bool>,
+    /// The book facts of the bar's time span, or why it has none.
+    pub book: Book,
 }
 
 /// One kind of order-flow data a script may name.
@@ -50,7 +57,7 @@ pub(crate) struct Kind {
 }
 
 /// Every kind a script may name.
-pub(crate) const KINDS: [&Kind; 2] = [&footprint::KIND, &prints::KIND];
+pub(crate) const KINDS: [&Kind; 3] = [&footprint::KIND, &prints::KIND, &book::KIND];
 
 /// `flow` as the host keeps it: without the data of a kind no script
 /// `reads`. A script added later reads that kind as not given on those bars.

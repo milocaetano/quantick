@@ -131,6 +131,7 @@ function __declare(kind, title, options) {
 // Each kind's globals read the current bar's value once the script names
 // the kind in `data`, and stop the script with the fix otherwise.
 function __defineFlow(kinds) {
+  for (const kind of Object.keys(kinds)) __frozen(__flowGlobals(kinds[kind]));
   __flowKinds = kinds;
   for (const kind of Object.keys(kinds)) {
     for (const name of Object.keys(kinds[kind])) {
@@ -145,6 +146,39 @@ function __defineFlow(kinds) {
       });
     }
   }
+}
+
+// `book.sizeAt(when, price, width, side)`: the resting size in the buckets
+// whose lower edge lies in [price, price + width), or null when the book at
+// `when` is not known, the range leaves the buckets it kept, or it splits a
+// bucket, whose size cannot be divided.
+const __BOOK = {
+  sizeAt(when, price, width, side) {
+    if (when !== "open" && when !== "close") __fail('book.sizeAt: when must be "open" or "close"');
+    if (side !== "bid" && side !== "ask") __fail('book.sizeAt: side must be "bid" or "ask"');
+    if (!Number.isFinite(price) || !Number.isFinite(width) || !(width > 0)) {
+      __fail("book.sizeAt: price must be a number and width a number above 0");
+    }
+    const at = this[when];
+    if (at === null || !Number.isFinite(at.from) || !Number.isFinite(at.to)) return null;
+    if (price < at.from || price + width > at.to) return null;
+    const onEdge = (x) => {
+      const steps = (x - at.from) / at.bucket;
+      return Math.abs(steps - Math.round(steps)) < 1e-6;
+    };
+    if (!(at.bucket > 0) || !onEdge(price) || !onEdge(price + width)) return null;
+    let size = 0;
+    for (const level of side === "bid" ? at.bids : at.asks) {
+      if (level.price >= price && level.price < price + width) size += level.size;
+    }
+    return size;
+  },
+};
+
+// A kind's globals for one bar, with the methods JSON cannot carry.
+function __flowGlobals(globals) {
+  if (globals.book !== undefined && globals.book !== null) Object.setPrototypeOf(globals.book, __BOOK);
+  return globals;
 }
 
 // `value` and everything in it, read-only. A list of numbers is frozen
@@ -651,7 +685,7 @@ function __quantickRun(input) {
   const results = [];
   for (let at = 0; at < input.bars.length; at++) {
     const dropped = __push(input.bars[at]);
-    __flowNow = input.flow === undefined ? {} : __frozen(input.flow[at]);
+    __flowNow = input.flow === undefined ? {} : __frozen(__flowGlobals(input.flow[at]));
     fills = pending;
     pending = Object.freeze([]);
     const [kept, slots] = text === null ? [{}, []] : JSON.parse(text);
