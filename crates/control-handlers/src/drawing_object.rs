@@ -23,7 +23,7 @@ use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, jou
 use quantick_drawings::{
     DrawingAuthor, DrawingId, DrawingTool, Drawings, EditRefusal, ObjectEdit, PaneEdit,
 };
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -227,55 +227,37 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "drawing.rename",
         title: "Rename a drawing",
-        keys: &[(
-            Source::Authored,
-            "the rename box is a widget, not a registry entry",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "drawing.hide",
         title: "Hide or show one drawing without deleting it",
-        keys: &[(
-            Source::Authored,
-            "Alt+H is read per frame by `app/drawing_controller/input.rs`; the Hide and Show buttons are widgets, not hotkey registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "drawing.lock",
         title: "Lock or unlock one drawing so a drag cannot move it",
-        keys: &[(
-            Source::Authored,
-            "Alt+L (`KeyAct::ToggleLock`) is read per frame by `app/drawing_controller/input.rs`; the Lock buttons are widgets, not hotkey registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "drawing.bring_to_front",
         title: "Bring one drawing in front of the others",
-        keys: &[(
-            Source::Authored,
-            "the Front buttons are widgets, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "drawing.show_all",
         title: "Show every drawing on a chart again after hiding them all",
-        keys: &[(
-            Source::Authored,
-            "two buttons that lift the same hide-all, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[PANE_DRAWINGS_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "drawing.unlock_all",
         title: "Unlock every drawing a chart owns",
-        keys: &[(
-            Source::Authored,
-            "two buttons that clear the same locks, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[PANE_DRAWINGS_CAPABILITY_ID]),
     },
 ];

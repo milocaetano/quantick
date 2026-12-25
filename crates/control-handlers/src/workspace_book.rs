@@ -1133,14 +1133,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "workspace.save_as",
         title: "Save a tab as a new workspace",
-        keys: &[
-            (Source::MenuEntry, "Save as new\u{2026}"),
-            (
-                Source::Authored,
-                "the dialog's name field, palette and Save are marks the dialog paints: listed \
-                 in the scene as toolbar.name_dialog.colour.<key>",
-            ),
-        ],
+        keys: &[(Source::MenuEntry, "Save as new\u{2026}")],
         mapping: Mapping::Capabilities(&["workspace.dialog.open", "workspace.save_as"]),
     },
     UiBehaviour {
@@ -1164,10 +1157,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "workspace.colour.set",
         title: "Give a workspace a colour, swapping with its holder only when asked",
-        keys: &[(
-            Source::Authored,
-            "the popover is painted marks: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key>",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.colour.set"]),
     },
     UiBehaviour {
@@ -1186,57 +1176,37 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "workspace.manage.colour",
         title: "Recolour any workspace from its Manage row, swapping with the holder when asked",
-        keys: &[(
-            Source::Authored,
-            "the chip and the palette are marks the dialog paints: listed in the scene as toolbar.manage_workspaces.<workspace>.chip and toolbar.manage_workspaces.<workspace>.colour.<key>",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.colour.set", "workspace.colour.palette"]),
     },
     UiBehaviour {
         id: "workspace.manage.rename",
         title: "Rename a workspace in its Manage row: Enter saves, Esc cancels",
-        keys: &[(
-            Source::Authored,
-            "the pencil and the field are marks the dialog paints: \
-             toolbar.manage_workspaces.<workspace>.rename and .name",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.rename"]),
     },
     UiBehaviour {
         id: "workspace.manage.delete",
         title: "Delete a workspace, confirmed in its row naming the tabs that go back to Default",
-        keys: &[(
-            Source::Authored,
-            "the trash, Delete and Keep are marks the dialog paints: \
-             toolbar.manage_workspaces.<workspace>.delete, .confirm and .keep",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.delete"]),
     },
     UiBehaviour {
         id: "workspace.manage.undo",
         title: "Undo a workspace delete for 10 seconds: the workspace, its colour and its tabs",
-        keys: &[(
-            Source::Authored,
-            "the Undo row is marks the dialog paints: toolbar.manage_workspaces.<workspace>.undo",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.delete.undo"]),
     },
     UiBehaviour {
         id: "workspace.colour.palette",
         title: "Read a workspace's palette: the presets, who holds each, the last custom colour",
-        keys: &[(
-            Source::Authored,
-            "the popover is drawn from this model; its swatches are scene entries toolbar.workspace_menu.colour.<key>",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.colour.palette"]),
     },
     UiBehaviour {
         id: "workspace.colour.popover",
         title: "Open the colour popover, pick a swatch, type a Custom colour and answer the swap question",
-        keys: &[(
-            Source::Authored,
-            "presses on painted marks, and arrows, Enter and Esc read by the popover",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.colour.popover"]),
     },
 ];

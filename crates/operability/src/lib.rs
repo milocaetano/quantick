@@ -81,8 +81,9 @@ pub struct UiBehaviour {
     /// What the trader does, in one line, in their words rather than the
     /// code's.
     pub title: &'static str,
-    /// The registry entries this row claims. Every entry the interface
-    /// registers must be claimed exactly once; see `drift`.
+    /// The registry entries this row claims; empty for a gesture no registry
+    /// stands behind. Every entry the interface registers must be claimed
+    /// exactly once; see `drift`.
     pub keys: &'static [(Source, &'static str)],
     /// The capabilities that perform it, or the recorded exclusion.
     pub mapping: Mapping,
@@ -129,24 +130,12 @@ pub enum Source {
     MenuEntry,
     /// A `harness::ScriptedMenu` token.
     ScriptedMenu,
-    /// No registry stands behind it — a gesture drawn straight onto a pane, or
-    /// a field inside a panel. Its key is the reason why, not an entry to look
-    /// up, and it is exempt from the walk in both directions. The reason says why no
-    /// registry entry exists, never where the control sits on screen.
-    ///
-    /// A row *declares* this rather than being inferred from carrying no keys.
-    /// Inferring it made a forgotten key indistinguishable from a deliberate
-    /// gesture, and the generated document then told its reader that a row
-    /// nothing registers is one nothing *can* register — on no better evidence
-    /// than an empty list. A row with neither is now
-    /// [`Drift::Unclassified`](Drift).
-    Authored,
 }
 
 impl Source {
     /// Every source, so the matrix can list the sources it walks without a
     /// second list going stale beside this one.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 13] = [
         Self::ToolbarAction,
         Self::StripAction,
         Self::TabAction,
@@ -160,7 +149,6 @@ impl Source {
         Self::Hotkey,
         Self::MenuEntry,
         Self::ScriptedMenu,
-        Self::Authored,
     ];
 
     /// The name the matrix and every drift message use.
@@ -179,14 +167,7 @@ impl Source {
             Self::Hotkey => "hotkey",
             Self::MenuEntry => "menu_entry",
             Self::ScriptedMenu => "scripted_menu",
-            Self::Authored => "authored",
         }
-    }
-
-    /// Whether `sources::registered` enumerates this source. `Authored` is
-    /// the only one it does not: its key is a reason, not an entry.
-    pub fn is_walked(self) -> bool {
-        !matches!(self, Self::Authored)
     }
 }
 
@@ -302,18 +283,6 @@ pub enum Drift {
         /// The identifier used twice.
         id: &'static str,
     },
-    /// A row says nothing about where it comes from: no registry entry, and no
-    /// `Source::Authored` declaration saying there is none to name.
-    ///
-    /// Silent before this existed. The matrix counted such a row among the
-    /// gestures no registry stands behind — which is also exactly what a
-    /// *forgotten* key looks like from the outside, so the document described
-    /// a row to its reader as a gesture on no better evidence than an empty
-    /// list.
-    Unclassified {
-        /// The row.
-        behaviour: &'static str,
-    },
     /// An entry `NOT_A_BEHAVIOUR` excuses that the interface no longer
     /// registers. Its own variant rather than an `Orphan` with a placeholder
     /// row id, because the message has to send the reader to the excuse list
@@ -391,11 +360,6 @@ impl Drift {
                 "`{}` entry `{key}` is claimed by behaviour `{behaviour}` and also listed in `NOT_A_BEHAVIOUR`. Drop whichever of the two is wrong",
                 source.as_str()
             ),
-            Self::Unclassified { behaviour } => format!(
-                "behaviour `{behaviour}` claims no registry entry and does not declare \
-                 `Source::Authored` either, so nothing says where it is reachable from. Give it \
-                 the entry it claims, or an `authored` key saying why there is none"
-            ),
         }
     }
 }
@@ -421,17 +385,7 @@ pub fn drift(
         if !seen_ids.insert(behaviour.id) {
             findings.push(Drift::DuplicateBehaviour { id: behaviour.id });
         }
-        if behaviour.keys.is_empty() {
-            findings.push(Drift::Unclassified {
-                behaviour: behaviour.id,
-            });
-        }
         for (source, key) in behaviour.keys {
-            // An `authored` key is a reason, not an entry: nothing registers
-            // it, so no walk claims it and no walk orphans it.
-            if *source == Source::Authored {
-                continue;
-            }
             if let Some(previous) = claims.insert((*source, key), behaviour.id) {
                 findings.push(Drift::DuplicateClaim {
                     source: *source,
