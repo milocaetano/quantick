@@ -20,6 +20,7 @@ pub(in crate::pane) struct PaperPass<'a> {
     pub takes_input: bool,
     pub hud_here: bool,
     pub hud_anchor: &'a mut Option<(egui::Rect, PriceScale)>,
+    pub chip_rows: &'a mut Vec<f32>,
 }
 pub(in crate::pane) struct TradesPass<'a> {
     pub painter: &'a egui::Painter,
@@ -35,7 +36,7 @@ fn paper(p: &mut PaperPass<'_>) {
     } else {
         None
     };
-    p.paper.draw_layer(
+    *p.chip_rows = p.paper.draw_layer(
         p.painter,
         p.rect,
         p.tag_right,

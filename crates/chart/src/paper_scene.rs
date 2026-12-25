@@ -126,6 +126,7 @@ pub struct PaperScene<'a> {
     desk: Desk,
     frame: PaperFrame,
     prims: Vec<ScenePrim>,
+    chip_rows: Vec<f32>,
 }
 
 impl<'a> PaperScene<'a> {
@@ -142,7 +143,15 @@ impl<'a> PaperScene<'a> {
             desk,
             frame,
             prims: Vec::new(),
+            chip_rows: Vec::new(),
         }
+    }
+
+    /// Where the price chips drawn so far stand: a round number there gives way,
+    /// as it does under a price tag.
+    #[must_use]
+    pub fn chip_rows(&self) -> &[f32] {
+        &self.chip_rows
     }
 
     /// The list, in paint order.
@@ -273,6 +282,7 @@ impl<'a> PaperScene<'a> {
     ) {
         let chart = self.frame.chart;
         let chip_y = (self.desk.chip_y)(y, self.frame.reserved_chip_y, chart.top, chart.bottom);
+        self.chip_rows.push(chip_y);
         let [width, height] = self.measure.measure(text, FontRole::Monospace, TAG_FONT_PT);
         let text_x = if self.frame.inside {
             self.frame.axis_x - 3.0 - width
