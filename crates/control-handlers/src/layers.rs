@@ -177,10 +177,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layer.candle_aggression.toggle",
         title: "Show discreet aggression dots over tick candles",
-        keys: &[(
-            Source::Authored,
-            "the per-pane candle aggression layer is opt-in and has no `LayerToggle` glyph",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {
@@ -198,7 +195,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layer.live_strip.toggle",
         title: "Switch the live depth strip on or off",
-        keys: &[(Source::Authored, "the strip has no `LayerToggle` glyph")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {
@@ -216,28 +213,19 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layer.tape_only.toggle",
         title: "Give the tape its own canvas without candles",
-        keys: &[(
-            Source::Authored,
-            "its menu row and switch are not `LayerToggle` entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {
         id: "layer.native_tape.toggle",
         title: "Draw the tape at execution time and price beside the candles",
-        keys: &[(
-            Source::Authored,
-            "its menu row and checkbox are not `LayerToggle` entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {
         id: "layer.tape_bbo_lines.toggle",
         title: "Draw the best bid and best ask as thin stepped lines on the tape",
-        keys: &[(
-            Source::Authored,
-            "its menu row and checkbox are not `LayerToggle` entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
 ];

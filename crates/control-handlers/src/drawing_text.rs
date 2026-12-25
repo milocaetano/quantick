@@ -255,21 +255,18 @@ fn result(
     })
 }
 
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "drawing.text.properties",
         title: "Edit a note's words, font, size, color, background, border and wrapping",
-        keys: &[(Source::Authored, "the text properties widgets")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.text.set"]),
     },
     UiBehaviour {
         id: "drawing.text.repeat",
         title: "Place another independent note in the selected style",
-        keys: &[(
-            Source::Authored,
-            "the repeat button is a widget, not a registry entry",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["annotate.text.repeat"]),
     },
 ];
