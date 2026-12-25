@@ -1,7 +1,8 @@
 # Agent guardrails
 
-These hooks make the harness enforce two rules: work happens in a worktree,
-and a code-review covers the exact change before a PR leaves draft.
+These hooks make the harness enforce three rules: work happens in a worktree,
+a code-review covers the exact change before a PR leaves draft, and no command
+destroys shared work, stops the owner's app or opens his private files.
 
 Wired for Claude Code in `.claude/settings.json` and for Codex in
 `.codex/hooks.json`; both call `guardrails.sh` (POSIX sh, no `jq`). Codex's
@@ -12,9 +13,8 @@ trust in its `/hooks` screen
 
 | Mode | Event | Acts on | Effect |
 | --- | --- | --- | --- |
-| `worktree-guard` | `PreToolUse` | `Edit`, `Write`, `NotebookEdit`, `apply_patch` | Denies the write when it lands in the main checkout while that checkout is on `main`. |
-| `pr-gate` | `PreToolUse` | `Bash`, `exec_command` | Denies a non-draft `gh pr create`, `gh pr ready` and `gh pr merge` until a current `code-review-ok` matches the exact change; draft creation is ungated, except on an `implement` branch. Merge is only head-pinned auto-merge into `main`; ready also names the PR number and wants full CI at the exact head. Fails closed at a 7 s deadline. |
-| `guard-watch` | `PostToolUse` | `Edit`, `Write`, `apply_patch` | Cannot block. Runs the already-built `target/debug/quantick-guards --file` over each file just written, never cargo, and reports what the repository guards found. Silent when nothing was found, when the binary has not been built, or when the file is outside a repository. |
+| `worktree-guard` | `PreToolUse` | `Edit`, `Write`, `NotebookEdit`, `apply_patch` | Denies a write to tracked source, or a new file beside it, in the main checkout, whatever it has checked out. Untracked files, ignored files and folders git tracks nothing of stay writable. Always denies `cedro.txt` and `quantick-real.toml`. |
+| `pr-gate` | `PreToolUse` | `Bash`, `PowerShell`, `exec_command` | Denies destructive commands (see *Destructive commands*). Denies a non-draft `gh pr create`, `gh pr ready` and `gh pr merge` until a current `code-review-ok` matches the exact change; draft creation is ungated, except on an `implement` branch. Merge is only head-pinned auto-merge into `main`; ready also names the PR number and wants full CI at the exact head. Fails closed at a 7 s deadline. |
 | `review-verdict` | `PostToolUse`, `SubagentStop` | `SubagentHandback` | Cannot block. Records `code-review-ok` from a review subagent's `REVIEW-VERDICT` line; see the `implement` tier. Claude Code only. |
 
 ## Where the gate sits
@@ -29,17 +29,34 @@ head*). No agent merges by hand: after handoff it may run
 on its own open non-draft PR into `main`, and the ruleset's required `ci-ok`
 holds the merge until CI is green. Any other merge form (immediate,
 unpinned, `--admin`, `--no-verify`, `--rebase`, another repository, a `$( )`
-sha, compound) is refused, as are `gh api` merges; force-push and direct
-pushes are GitHub's to refuse. No other review gates a PR.
+sha, compound) is refused, as are `gh api` merges. No other review gates a PR.
 
 The pinned merge is read after stripping **one** leading `cd <dir> &&` (a
 directory without spaces), the directory the gate judges, and a trailing
 `2>&1` or `| tail [-n] [-N]`; its flags may come in any order and the sha may
 be quoted. A second `cd`, `;`, `||`, `$`, another pipe or any other word is
-refused. Running
-`gh pr merge` or `gh pr ready` through the PowerShell tool, which the `Bash`
-matcher does not cover, is prohibited: a denial is reported to the
-coordinator, never routed around.
+refused.
+
+The PowerShell tool's text is matched, not parsed: `gh pr merge|ready|create`,
+a writing `gh api`, `git push` and the git commands below are denied there in
+any form and belong in the Bash tool, `cd <worktree> && <command>`. A denial
+is reported to the coordinator, never routed around.
+
+## Destructive commands
+
+`pr-gate` denies these in both shells; each denial says what to do instead.
+
+| Denied | Still allowed |
+| --- | --- |
+| `git push` with force in any form, or to `main` | a push to a task branch |
+| `git commit --no-verify` or `-n` | the same words in the message |
+| `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .` in the main checkout | the same in a linked worktree or another repository |
+| Stopping a process picked by the name `quantick*` | stopping one by its number |
+| A command naming `cedro.txt` or `quantick-real.toml` | `ls` or `Test-Path` on them, `QUANTICK_CONFIG=<path>`, message text, a search exclusion |
+
+The directory is the payload's `cwd`, followed through `cd`, `pushd`, `( )` and
+`git -C`; one held in a variable cannot be read and counts as no move. A
+search over a whole folder that never names a private file is not seen.
 
 ## Full CI at the exact head
 
@@ -50,15 +67,16 @@ One full CI run is the jobs in `FULL_CI_CHECKS` (`.claude/hooks/full_ci.sh`):
 paths that no crate names, into the default branch) or `reused` (a `full-ci` draft
 flipped to ready whose full jobs are already green at this head). Anything
 but `build` skips the Rust jobs and runs `rust-skip`. `gate` is the fast
-part: fmt, guards, generated-file drift, this hook suite and the cargo-free
-Python suites.
+part: fmt, guards, generated-file drift, this hook suite, the cargo-free
+Python suites, cargo-deny, the wasm32 check and engine goldens, the fuzz
+type-check and the `broker-mt5` tests.
 
 | Event | Runs |
 | --- | --- |
 | Push to a draft PR | `gate` |
-| Push to a draft labelled `full-ci`, or adding that label | `gate`, then the nine full jobs |
-| Draft flipped to ready | `gate`, then the nine full jobs, unless `gate` finds them already green at this head |
-| Push to a ready PR, push to `main` | `gate`, then the nine full jobs |
+| Push to a draft labelled `full-ci`, or adding that label | `gate`, then the seven full jobs |
+| Draft flipped to ready | `gate`, then the seven full jobs, unless `gate` finds them already green at this head |
+| Push to a ready PR, push to `main` | `gate`, then the seven full jobs |
 | Any of these on a prose-only pull request | `gate`, then `rust-skip` |
 
 **The verdict.** `full_ci.sh verify <worktree> [<sha>]` is the one definition.
@@ -98,8 +116,8 @@ draft and ref writes are refused outright. Not detected, by design: `gh`, `pr`, 
 the marker name spelled with quotes, `$`, escapes, globs or a path (only a
 command naming `gh` before `pr` or `api`, or `code-review-ok`, is read), a program
 read from a file, a command word or marker name built at run time, aliases and
-functions defined earlier in the session, a misread inside a `git` statement's
-own text, and anything run through the PowerShell tool; text piped into a
+functions defined earlier in the session (`git -c alias.*` too), and a misread
+inside a `git` statement's own text; text piped into a
 shell or interpreter (`echo … | sh`, `python -c`) is caught only by the
 flattened scan. The markers are workflow evidence, not a security boundary; GitHub's
 protections own enforcement. `worktree-guard` likewise does not see writes
@@ -113,13 +131,14 @@ query. One exception: the harness lets a command through when a hook outlives
 its timeout, so `pr-gate` runs its deep check under its own 7 s deadline
 (`QUANTICK_GATE_DEADLINE` sets 1 to 50 s; the test suite uses 50) and denies with "Retry it" when the
 check is not done; the settings timeout is 60 s, so the gate decides. Only a
-command naming `gh` before `pr` or `api`, or `code-review-ok`, reaches the
-deep check.
+command naming `gh` before `pr` or `api`, `code-review-ok`, or a word of a
+destructive command reaches the deep check.
 
 ## Overrides
 
 - `QUANTICK_ALLOW_MAIN_WRITES=1` in the environment before launching disables
-  `worktree-guard`, for the rare deliberate edit on the main checkout.
+  `worktree-guard`, for the rare deliberate edit on the main checkout; the
+  private files stay closed.
 - `.claude/GOAL.md` is always allowed because it is untracked working state.
   It is never archived. Skills, settings, and hooks are tracked artifacts and
   receive the normal worktree protection.

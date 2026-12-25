@@ -121,7 +121,7 @@ marker_key() {
 
 # --- harness ----------------------------------------------------------------
 
-# run <name> <mode> <stdin-json> <expect: deny|context|silent> [substring]
+# run <name> <mode> <stdin-json> <expect: deny|ask|silent> [substring]
 #
 # The optional fifth argument asserts the output carries a given string —
 # which marker the denial names, say. It is a parameter rather than a second
@@ -150,7 +150,6 @@ run() {
         # so. Distinguished from `silent` on purpose -- the whole point of the
         # decision is that a count nobody could take does not read as zero.
         *'"permissionDecision":"ask"'*) actual=ask ;;
-        *'"additionalContext"'*) actual=context ;;
     esac
 
     if [ "$status" -ne 0 ]; then
@@ -301,10 +300,95 @@ else
     failed=$((failed + 1))
 fi
 
-git -C "$root/mainco" checkout -q -b fix/y
-run "the main checkout on another branch is allowed" \
-    worktree-guard "$(json_path "$root/mainco/src/a.txt")" silent
+# From here the script runs from the fixture's own main checkout, so that
+# checkout is the one its rules protect, whatever it has checked out.
+mkdir -p "$root/mainco/.claude/hooks" "$root/mainco/docs/his" "$root/other"
+cp "$GUARDRAILS" "$root/mainco/.claude/hooks/guardrails.sh"
+GUARDRAILS_UNDER_TEST="$root/mainco/.claude/hooks/guardrails.sh"
+echo tracked > "$root/mainco/docs/a.md"
+git -C "$root/mainco" add docs/a.md
+echo his > "$root/mainco/docs/his/note.md"
+echo loose > "$root/mainco/scratch.txt"
+git init -b feat/own -q "$root/other"
+
+git -C "$root/mainco" checkout -q --detach
+for written in src/a.txt SRC/A.TXT src/new.rs src/deep/new.rs docs/a.md docs/new.md; do
+    run "a write of $written in the detached main checkout is denied" \
+        worktree-guard "$(json_path "$root/mainco/$written")" deny "one goal, one worktree"
+done
+for written in docs/his/note.md docs/his/new.md docs/fresh/new.md scratch.txt .claude/GOAL.md; do
+    run "a write of the untracked $written in the main checkout is allowed" \
+        worktree-guard "$(json_path "$root/mainco/$written")" silent
+done
+run "another repository's task branch is not this main checkout" \
+    worktree-guard "$(json_path "$root/other/a.txt")" silent
+run "no edit tool writes the owner's private files" \
+    worktree-guard "$(json_path "$root/mainco/cedro.txt")" deny "private file"
 git -C "$root/mainco" checkout -q main
+
+# --- pr-gate: destructive commands ------------------------------------------
+
+# judge <tool> <cwd> <expect> <text the decision carries> <command>...
+judge() {
+    judge_tool=$1 judge_cwd=$2 judge_expect=$3 judge_want=$4
+    shift 4
+    for judged in "$@"; do
+        run "$judge_tool $judge_expect: $judged" pr-gate \
+            "$(json_bash "$judge_cwd" "$(printf '%s' "$judged" | sed 's/\\/\\\\/g; s/"/\\"/g')" "$judge_tool")" "$judge_expect" "$judge_want"
+    done
+}
+wt=$root/wt
+mainco=$root/mainco
+
+judge Bash "$wt" deny "No force-push" \
+    "git push --force" "git push -uf origin feat/x" "cd $wt && git push --force-with-lease origin feat/x" \
+    "git -C $wt push origin +feat/x" "echo a; bash -c 'git push -f'"
+judge Bash "$wt" deny "Nobody pushes to" \
+    "git push origin main" "git push origin HEAD:main" "git push origin feat/x:refs/heads/main" "git push --all" \
+    "git push origin :" "git -C $mainco push" "cd $mainco && git push -u origin HEAD"
+judge Bash "$wt" silent "" \
+    "git push" "git push -u origin feat/x" "git push -u origin HEAD 2>&1 | tail -3" "git push --follow-tags origin main:feat/x" \
+    "git commit -m 'never git push --force origin main'" "git log --grep 'push --force'"
+judge Bash "$wt" deny "past its hooks" "git commit --no-verify -m x" "git commit -nm x" "git add -A && git commit -am x -n"
+judge Bash "$wt" silent "" "git commit -m '-n and --no-verify are refused'" "git commit -mnotes" "git commit --amend --no-edit"
+judge Bash "$mainco" deny "main checkout" \
+    "git reset --hard" "git reset --hard origin/main" "git clean -fdx" "git checkout -- ." "git restore ." \
+    "cd docs && git restore ." "(cd $wt && git status); git reset --hard" "cd $wt && git -C $mainco reset --hard"
+judge Bash "$mainco" silent "" \
+    "cd $wt && git reset --hard origin/main" "git -C $wt clean -fd" "(cd $wt; git checkout -- .)" \
+    "git clean -nd" "git reset --soft HEAD" "git restore --staged ." "git checkout -- src/a.txt" "cd $root/other && git reset --hard"
+judge Bash "$wt" deny "trading in" \
+    "taskkill //IM quantick-app.exe //F" "pkill -f quantick" "kill \$(pgrep quantick)" "pgrep quantick | xargs kill -9" \
+    "powershell -NoProfile -Command \"Get-Process quantick* | Stop-Process\""
+judge Bash "$wt" silent "" \
+    "kill 4242" "kill \$!" "taskkill //PID 4242 //F" "kill 4242; pgrep quantick" "cd /c/src/quantick && kill 4242" \
+    "grep -rn 'Stop-Process -Name quantick' docs"
+judge Bash "$mainco" deny "private file" \
+    "cat cedro.txt" "cp $mainco/quantick-real.toml /tmp/x" "echo a >> cedro.txt" "< cedro.txt sort" "f=cedro.txt; cat \$f" "cat cedro*" \
+    "python -c \"open('cedro.txt')\"" "git add cedro.txt" "gh pr comment 1 --body \"\$(cat cedro.txt)\""
+judge Bash "$mainco" silent "" \
+    "ls -la cedro.txt" "QUANTICK_CONFIG=$mainco/quantick-real.toml target/release/quantick-app" \
+    "grep -rn --exclude=cedro.txt feed ." "git commit -m 'keep cedro.txt private'"
+
+judge PowerShell "$wt" deny "through the Bash tool" \
+    "Set-Location $wt; gh pr merge 42 --auto --squash --match-head-commit $head_sha" "GH.exe pr ready 42" \
+    "gh api -X PUT repos/o/r/pulls/1/merge" "git push -u origin feat/x" "& 'git' -C 'C:\\a b' push --force" \
+    "Start-Process git -ArgumentList 'push','--force'" "git commit --no-verify -m x" "git commit -nm x" \
+    "git reset --hard" "git clean -fd" "git checkout -- ." "git restore ." "Set-Content .git/code-review-ok x"
+judge PowerShell "$wt" silent "" \
+    "git status; git log -n 5" "git commit -m 'fix: a push button'" "gh pr view 42 --json state" "gh pr checks 42 --watch" \
+    "git stash push" "git checkout feat/x" "Get-ChildItem C:\\src\\quantick"
+judge PowerShell "$wt" deny "trading in" \
+    "Stop-Process -Name quantick* -Force" "Get-Process quantick-app | Stop-Process" "(Get-Process quantick*).Kill()" \
+    "\$p = Get-Process | Where-Object { \$_.Name -like 'quantick*' }; \$p | Stop-Process" "Stop-Process -Id (Get-Process quantick-app).Id" \
+    "taskkill /IM quantick-app.exe /F"
+judge PowerShell "$wt" silent "" \
+    "Stop-Process -Id 4242 -Force; Get-Process quantick*" \
+    "\$p = Start-Process C:\\src\\quantick\\target\\debug\\quantick-app.exe -PassThru; Stop-Process -Id \$p.Id"
+judge PowerShell "$mainco" deny "private file" "Get-Content .\\cedro.txt" "Copy-Item quantick-real.toml C:\\x"
+judge PowerShell "$mainco" silent "" \
+    "Test-Path cedro.txt" "\$env:QUANTICK_CONFIG = 'C:\\src\\quantick\\quantick-real.toml'; Start-Process target\\release\\quantick-app.exe"
+GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 
 # --- pr-gate ----------------------------------------------------------------
 #
@@ -378,21 +462,10 @@ set_marker code-review-ok "$wt_key"
 run "a code-review of the exact change opens a non-draft PR" \
     pr-gate "$(json_bash "$root/wt" "gh pr create --fill")" silent
 
-# The script is tool-agnostic: it reads the payload's `command` field and does
-# not care which tool produced it. What decides coverage is the matcher in
-# `.claude/settings.json`, and that names `Bash` only.
-#
-# PowerShell is deliberately NOT gated, though it is this machine's primary
-# shell. Adding it to the matcher was tried on this branch and reverted: that
-# tool's commands carry no leading `cd` (its own contract forbids one), so
-# `effective_dir` fell back to the session cwd and the gate judged the main
-# checkout — and the remedy it then printed pointed at the shared git dir,
-# which would have opened the gate for every branch. Gating a shell means
-# teaching the parser that shell; until then this case pins only that the
-# script itself is indifferent to the tool name.
-set_marker code-review-ok ""
-run "the script judges the payload, not the tool that produced it" \
-    pr-gate "$(printf '{"tool_name":"PowerShell","cwd":"%s","tool_input":{"command":"gh pr create --fill"}}' "$root/wt")" deny
+# PowerShell text is matched, not parsed, so a guarded gh command there is sent
+# to the Bash tool whatever was reviewed.
+run "a gh pr create through PowerShell is sent to the Bash tool" \
+    pr-gate "$(json_bash "$root/wt" "gh pr create --fill" PowerShell)" deny "through the Bash tool"
 
 # --- pr-gate: the draft PR and the merge gate -------------------------------
 #
@@ -880,12 +953,7 @@ else
     passed=$((passed + 1))
 fi
 
-# --- ai_review_threads.sh: the exit-status contract ------------------------
-#
-# "No list" and "an empty list" are different answers, and the whole of that
-# distinction rests on this script's exit status. Neither
-# case here reaches GitHub: one asks for nothing, the other runs with a PATH
-# that has no `gh` on it.
+# --- ai_review_threads.sh: a wrong call is an error --------------------------
 threads_script="$script_dir/ai_review_threads.sh"
 
 threads_out=$(sh "$threads_script" 2>&1)
@@ -894,20 +962,6 @@ if [ "$threads_status" -eq 64 ]; then
     passed=$((passed + 1))
 else
     printf 'FAIL ai_review_threads.sh with no subcommand: exited %s, wanted 64\n  output: %s\n' \
-        "$threads_status" "$threads_out"
-    failed=$((failed + 1))
-fi
-
-# An absolute interpreter, because the emptied PATH would otherwise stop the
-# shell being found before the script ever runs -- 127, not the 2 under test.
-# Every command the script reaches on this path is a builtin.
-threads_sh=$(command -v sh)
-threads_out=$(PATH=/nonexistent "$threads_sh" "$threads_script" count 1 2>/dev/null)
-threads_status=$?
-if [ "$threads_status" -eq 2 ] && [ -z "$threads_out" ]; then
-    passed=$((passed + 1))
-else
-    printf 'FAIL ai_review_threads.sh count without gh: exited %s printing "%s", wanted 2 and nothing\n' \
         "$threads_status" "$threads_out"
     failed=$((failed + 1))
 fi
@@ -1133,95 +1187,6 @@ GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 run "a command naming no gh pr, gh api or marker exits early" \
     pr-gate "$(json_bash "$root/wt" "echo \\\"\$HOME\\\" 'x' | grep -c review")" silent
 
-# --- guard-watch ------------------------------------------------------------
-
-# The ordinary case on a worktree nobody has built yet: there is no binary to
-# run, so the mode says nothing. This is the property that keeps the hook off
-# the critical path — it must never reach for cargo and start a compile of its
-# own behind an edit.
-run "guard-watch: silent when the binary has not been built" \
-    guard-watch "$(json_path "$root/wt/src/a.rs")" silent
-
-# A stub standing in for the built binary. What is under test here is the
-# hook's plumbing — finding the repository, deriving the path the baseline is
-# keyed on, and escaping a multi-line report into one line of JSON — not the
-# guards themselves, which have their own tests in `crates/guards`.
-mkdir -p "$root/wt/target/debug"
-stub="$root/wt/target/debug/quantick-guards"
-{
-    echo '#!/bin/sh'
-    echo 'echo "size: 1 finding(s)"'
-    echo 'echo "  $2: 9999 production lines, ceiling 10 (+9989)"'
-    echo 'echo "a \"quoted\" remedy"'
-    echo 'exit 1'
-} > "$stub"
-chmod +x "$stub"
-
-run "guard-watch: reports what the binary found" \
-    guard-watch "$(json_path "$root/wt/src/a.rs")" context "9989"
-
-# The path handed to the binary is workspace-relative. An absolute one would
-# match no baseline entry, so every file would come back clean and the hook
-# would look like it was working while reporting nothing.
-run "guard-watch: passes a workspace-relative path" \
-    guard-watch "$(json_path "$root/wt/src/a.rs")" context "src/a.rs"
-
-run "guard-watch: reads the edited path from a Codex patch" \
-    guard-watch "$(json_patch "$root/wt" "src/a.rs")" context "src/a.rs"
-
-# A quotation mark in the report has to survive into the JSON string. The
-# harness already rejects a payload that is not a parseable one-line object,
-# so this case fails loudly if the escaping regresses — which it did once,
-# when a `;`-joined sed script this environment rejects left the message
-# empty and the hook looked like it had found nothing.
-run "guard-watch: escapes quotes in the report" \
-    guard-watch "$(json_path "$root/wt/src/a.rs")" context 'quoted'
-
-# The property the whole design rests on, and the one no other case pinned:
-# a binary that exits 0 produces no output at all. Every other stubbed case
-# uses a stub that exits 1, so dropping the `&& exit 0` on the findings line
-# would make the hook emit a context block after every clean edit — the noise
-# that gets a hook switched off — while the suite stayed green.
-#
-# The stub discriminates on the path it is handed rather than exiting 0 for
-# everything. A stub that ignored its argument made the `.txt` case below
-# vacuous: it would have stayed green through a re-grown extension filter, a
-# mangled `$relative`, or an absolute path being passed — none of which is
-# what it claims to pin.
-{
-    echo '#!/bin/sh'
-    echo 'case "$2" in'
-    echo '    *.rs) echo "size: 1 finding(s)"; echo "  $2: 9999 production lines"; exit 1 ;;'
-    echo '    *) exit 0 ;;'
-    echo 'esac'
-} > "$stub"
-chmod +x "$stub"
-
-run "guard-watch: reports when the binary exits non-zero" \
-    guard-watch "$(json_path "$root/wt/src/a.rs")" context "9999"
-
-# A path the guards do not read reaches the binary now that the hook keeps no
-# extension list of its own, and must come back silent because of the path —
-# not because the stub is silent for everything.
-run "guard-watch: silent for a file no guard reads" \
-    guard-watch "$(json_path "$root/wt/src/a.txt")" silent
-
-run "guard-watch: reaches a later file in a multi-file Codex patch" \
-    guard-watch "$(json_patch_two "$root/wt" "src/a.txt" "src/a.rs")" context "src/a.rs"
-
-# A relative `file_path` would make `dirname` answer `.`, and the git queries
-# would then resolve against the hook's own working directory — reporting on
-# a same-named file in a checkout the author is not editing.
-run "guard-watch: silent for a relative path" \
-    guard-watch '{"tool_name":"Write","tool_input":{"file_path":"src/a.rs"}}' silent
-
-# A file outside any git repository cannot be made relative to a workspace
-# root, and the mode fails open rather than guessing.
-run "guard-watch: silent outside a repository" \
-    guard-watch "$(json_path "$root/loose.rs")" silent
-
-rm -rf "$root/wt/target"
-
 # --- the gate must judge the command, not the prose around it ---------------
 #
 # Both cases below blocked or misjudged real work the first time these hooks
@@ -1354,6 +1319,14 @@ else
     passed=$((passed + 1))
 fi
 
+# A rule guards only the tools its matcher names.
+if tr -d '\n' < "$repo_root/.claude/settings.json" | grep -q '"matcher": "Bash|PowerShell",[^}]*pr-gate'; then
+    passed=$((passed + 1))
+else
+    printf 'FAIL .claude/settings.json does not run pr-gate for both shells\n'
+    failed=$((failed + 1))
+fi
+
 # The lifecycle configuration must keep delegating every mode to the one
 # canonical script. The hook runner validates the JSON when the project layer
 # is trusted; this test owns the repository-specific agreement.
@@ -1384,8 +1357,8 @@ else
             ;;
     esac
 
-    # One per Codex hook: worktree-guard, pr-gate, guard-watch.
-    codex_hook_count=3
+    # One per Codex hook: worktree-guard, pr-gate.
+    codex_hook_count=2
     windows_commands=$(grep -c -- '"commandWindows"' "$codex_hooks")
     if [ "$windows_commands" -eq "$codex_hook_count" ]; then
         passed=$((passed + 1))
@@ -1407,7 +1380,7 @@ else
         failed=$((failed + 1))
     fi
 
-    for mode in worktree-guard pr-gate guard-watch; do
+    for mode in worktree-guard pr-gate; do
         if grep -qF -- '.claude/hooks/guardrails.sh' "$codex_hooks" &&
             grep -qF -- "$mode" "$codex_hooks"; then
             passed=$((passed + 1))

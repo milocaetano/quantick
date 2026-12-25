@@ -1,13 +1,12 @@
 #!/bin/sh
 # Agent guardrails for quantick. See .claude/hooks/README.md.
 #
-# Two CLAUDE.md rules were enforceable only by an agent remembering them; the
-# first two modes make the harness enforce them. The others block nothing.
-#
 #   worktree-guard    PreToolUse on Edit|Write|NotebookEdit. Denies a write
-#                     that lands in the main checkout while it sits on the
-#                     main branch ("one goal, one worktree").
-#   pr-gate           PreToolUse on Bash. Denies an agent's write of
+#                     to tracked source in the main checkout, whatever it has
+#                     checked out ("one goal, one worktree"), and any write to
+#                     the owner's private files.
+#   pr-gate           PreToolUse on Bash|PowerShell. Denies destructive
+#                     commands (see `deny_destructive`), an agent's write of
 #                     `code-review-ok`, a `gh api` merge or un-draft, and a
 #                     non-draft `gh pr create`, `gh pr ready` and `gh pr
 #                     merge` until a current `code-review-ok` matches the
@@ -17,11 +16,6 @@
 #                     green. Ready also wants full CI (every job in
 #                     FULL_CI_CHECKS) green at the exact HEAD, read by the
 #                     sibling `full_ci.sh`. Fails closed at its own deadline.
-#   guard-watch       PostToolUse on Edit|Write. Not a gate: runs the
-#                     repository guards over the file just written, using
-#                     the already-built binary, and reports. It never
-#                     denies and never blocks; `cargo test --workspace`
-#                     remains the thing that enforces those guards.
 #   review-verdict    PostToolUse on SubagentHandback, and SubagentStop.
 #                     Records `code-review-ok` from a review subagent's
 #                     verdict line, so the agent never writes it.
@@ -128,11 +122,6 @@ deny() {
     exit 0
 }
 
-context() {
-    printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":%s}}\n' "$1"
-    exit 0
-}
-
 # Neither a denial nor a silent pass: the gate could not determine something it
 # is supposed to check, and says so where a human will read it.
 #
@@ -201,6 +190,10 @@ json_command() {
 # redirect to it, a file-writing tool or interpreter naming it, or an
 # assignment naming it. The name is compared unquoted, without braces and
 # case-insensitively, and a glob on the `code-review` stem counts.
+#
+# Beside the statements it prints what `deny_destructive` judges: `#cd <dir>`,
+# `#(` and `#)` to follow the working directory, `#assign <word>` for a
+# stripped assignment or redirect, and what `judge_git` finds.
 #
 # This is recognition, not proof: `pr_gate` asks rather than passes when a
 # gated spelling survives in text this did not recognise as a statement.
@@ -301,6 +294,45 @@ shell_statements() {
                     (unquote(words[j]) !~ /^-/ && unquote(words[j - 1]) ~ /^-[^=]*$/ && !msg_opt(words[j - 1])))) return 1
             return 0
         }
+        # Print what the git call whose arguments start at words[j] destroys:
+        # `#force`, `#push-main` and `#no-verify` outright, `#push <dir>` when
+        # the branch checked out there names the target, `#discard <dir>` when
+        # it throws away the changes of the checkout there.
+        function judge_git(j, nw,    w, dir, verb, pos, n, staged, tree) {
+            dir = "."; w = ""
+            for (; j <= nw && (w = unquote(words[j])) ~ /^-/; j++) {
+                if (w == "-C" || w == "--work-tree") dir = unquote(words[++j])
+                else if (w ~ /^--work-tree=/) dir = substr(w, 13)
+                else if (w ~ /^(-c|--git-dir|--namespace|--config-env)$/) j++
+            }
+            verb = w; pos = 0; n = 0; staged = 0; tree = 0
+            for (j++; j <= nw; j++) {
+                if (is_redirect(words[j])) { if (words[j] ~ /[<>&]$/) j++; continue }
+                w = unquote(words[j])
+                if (verb == "push") {
+                    if (w ~ /^--for/ || w ~ /^-[a-zA-Z]*f/) print "#force"
+                    else if (w ~ /^--(all|branches|mirror)$/) print "#push-main"
+                    else if (w ~ /^(-o|--push-option|--receive-pack|--exec|--repo)$/) j++
+                    else if (w !~ /^-/ && ++pos > 1) {
+                        if (sub(/^\+/, "", w)) print "#force"
+                        if (w == "HEAD" || w == "@") { print "#push " dir; continue }
+                        sub(/^.*:/, "", w); sub(/^refs\/heads\//, "", w)
+                        if (w == "main" || w == "" || w == "*") print "#push-main"
+                    }
+                } else if (verb == "commit") {
+                    if (w ~ /^--no-veri/ || w ~ /^-[^-mFCctSu]*n/) print "#no-verify"
+                    else if (w ~ /^-[^-mFCctSu]*[mFCct]$/ || w ~ /^--(message|file|author|date|trailer)$/) j++
+                } else if (verb == "reset") { if (w ~ /^--ha/) n = 1 }
+                else if (verb == "clean") { if (w ~ /^--f/ || w ~ /^-[^-e]*f/) n = 1 }
+                else if (verb == "checkout" || verb == "restore") {
+                    if (w ~ /^(\.\/?|:\/|\*)$/) n = 1
+                    if (w ~ /^(--staged|-S)$/) staged = 1
+                    if (w ~ /^(--worktree|-W|-SW|-WS)$/) tree = 1
+                }
+            }
+            if (verb == "push" && pos < 2) print "#push " dir
+            if (n && !(verb == "restore" && staged && !tree)) print "#discard " dir
+        }
         # The words after words[j] as one script, for an unwrapped wrapper.
         function tail_from(j, nw,    rest) {
             rest = ""
@@ -318,11 +350,12 @@ shell_statements() {
                 if (w ~ /^(\{|!|if|then|else|elif|do|while|until|coproc)$/) { k++; continue }
                 if (w == "function") { k += 2; continue }
                 if (is_redirect(words[k])) {
+                    print "#assign " words[k] " " words[k + 1]
                     if (names_marker(words[k]) || (words[k] ~ />$/ && names_marker(words[k + 1]))) assign = 1
                     k += (words[k] ~ /[<>&]$/) ? 2 : 1
                     continue
                 }
-                if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { if (names_marker(w)) assign = 1; k++; continue }
+                if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { print "#assign " words[k]; if (names_marker(w)) assign = 1; k++; continue }
                 if (b ~ /^(time|nohup|winpty|exec|command|builtin|sudo|env|timeout|nice|stdbuf|xargs)$/) {
                     if (b == "xargs") via_xargs = 1
                     k++
@@ -351,6 +384,8 @@ shell_statements() {
             if (k > nw) { print t; return }
             if (writes_marker(k, nw)) print "#writes-marker"
             cmd = base(unquote(words[k]))
+            if (cmd == "git") judge_git(k + 1, nw)
+            if (cmd == "cd" || cmd == "pushd") print "#cd " unquote(words[k + (words[k + 1] == "--") + 1])
             if (depth < 8 && is_shell(cmd)) {
                 for (j = k + 1; j <= nw; j++) {
                     if (words[j] ~ /^-[A-Za-z]*c[A-Za-z]*$/) {
@@ -515,6 +550,7 @@ shell_statements() {
                 if (c ~ /[;|&()`\n]/) {
                     if (uq ~ /(^|[ \/\\])(sh|bash|dash|zsh|ksh|ash|source|\.)(\.exe)?([ \t]|$)/) line_shell = 1
                     emit(cur, depth); cur = ""; uq = ""
+                    if (c == "(" || c == ")") print "#" c
                     if (c == "\n") {
                         # A body a shell may read is commands; any other is data.
                         if (hdn[depth] > 0 && !line_shell) i = skip_bodies(s, i, n, depth)
@@ -719,15 +755,42 @@ require_marker() {
 
 # --- worktree-guard ---------------------------------------------------------
 
-worktree_guard() {
-    # An explicit opt-out for the rare deliberate edit on the main checkout: a
-    # hotfix, a repo-hygiene sweep. Set it in the shell before launching.
-    if [ "${QUANTICK_ALLOW_MAIN_WRITES:-}" = "1" ]; then
-        exit 0
-    fi
+# The owner's private files in the repository root: his broker login and his
+# real trading setup. No edit tool and no shell command opens them.
+PRIVATE_FILES='cedro[.]txt|quantick-real[.]toml'
 
+# True when directory `$1` is in the primary worktree of the repository this
+# script belongs to, whatever that has checked out. Every linked worktree has
+# a git dir of its own.
+in_main_checkout() {
+    main_git_dir=$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    dir_git_dir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+    [ "$dir_git_dir" -ef "$main_git_dir" ]
+}
+
+# True when `$1`, whose nearest existing directory is `$2`, is the owner's own
+# material rather than source: ignored, there but untracked, or new in a
+# folder git tracks nothing of (a new folder of `docs/` included).
+untracked_path() {
+    if [ -e "$1" ]; then
+        [ -z "$(git -C "$2" ls-files -- ":(icase)$(basename "$1")")" ]
+        return
+    fi
+    git -C "$2" check-ignore -q -- "$1" && return 0
+    [ -n "$(git -C "$2" ls-files -- . | head -n 1)" ] || return 0
+    [ "$(git -C "$2" rev-parse --show-prefix)" = docs/ ] && [ ! -d "$(dirname "$1")" ]
+}
+
+worktree_guard() {
     paths=$(edit_paths)
     [ -n "$paths" ] || exit 0
+    printf '%s\n' "$paths" | grep -qiE "(^|[\\/])($PRIVATE_FILES)[. ]*\$" &&
+        deny '"This is a private file of the owner. Ask him to change it himself."'
+
+    # An explicit opt-out for the rare deliberate edit on the main checkout: a
+    # hotfix, a repo-hygiene sweep. Set it in the shell before launching.
+    [ "${QUANTICK_ALLOW_MAIN_WRITES:-}" != 1 ] || exit 0
+
     old_ifs=$IFS
     IFS='
 '
@@ -742,21 +805,140 @@ worktree_guard() {
         esac
 
         dir=$(nearest_existing_dir "$path") || continue
+        if in_main_checkout "$dir"; then
+            untracked_path "$path" "$dir" && continue
+        else
+            # Another repository's primary worktree is guarded on `main` only.
+            git_dir=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) || continue
+            common_dir=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
+            [ "$git_dir" = "$common_dir" ] || continue
+            [ "$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$MAIN_BRANCH" ] || continue
+        fi
 
-        git_dir=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) || continue
-        common_dir=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue
-
-        # In a linked worktree these differ (<common>/worktrees/<name> vs
-        # <common>). Equal means the write lands in the main checkout.
-        [ "$git_dir" = "$common_dir" ] || continue
-
-        branch=$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null) || continue
-        [ "$branch" = "$MAIN_BRANCH" ] || continue
-
-        deny "\"CLAUDE.md: one goal, one worktree. This write lands in the main checkout while it is on \`$MAIN_BRANCH\`. Create the worktree first:\n\n  git fetch origin\n  git worktree add -b <prefix>/<slug> ../quantick-worktrees/<prefix>-<slug> origin/$MAIN_BRANCH\n\nthen work inside that directory. Set QUANTICK_ALLOW_MAIN_WRITES=1 to override deliberately.\""
+        deny "\"CLAUDE.md: one goal, one worktree. This write lands in the main checkout. Create the worktree first:\n\n  git fetch origin\n  git worktree add -b <prefix>/<slug> ../quantick-worktrees/<prefix>-<slug> origin/$MAIN_BRANCH\n\nthen work inside that directory. Set QUANTICK_ALLOW_MAIN_WRITES=1 to override deliberately.\""
     done
     IFS=$old_ifs
     exit 0
+}
+
+# --- destructive commands ---------------------------------------------------
+
+# PowerShell command `$1` as lower-case text, one line per rough statement:
+# quotes and backticks dropped, a line continuation joined, a `(` kept at the
+# end of its line. Not a parser: the rules that read it deny when unsure.
+powershell_text() {
+    printf '%s\n' "$1" | awk '
+        { s = s $0 "\n" }
+        END {
+            s = tolower(s)
+            gsub(/`\n/, " ", s); gsub(/["\047`]/, "", s); gsub(/,/, " ", s)
+            gsub(/\(/, "(\n", s); gsub(/[;|&{})]/, "\n", s)
+            printf "%s", s
+        }'
+}
+
+# True when PowerShell text `$1` spells a git or gh command some rule of this
+# gate judges. Only the Bash reader can tell the allowed forms apart, so the
+# caller sends every one of them there.
+powershell_gated() {
+    printf '%s\n' "$1" | awk '
+        BEGIN { opts = "(\\.exe)?( +-[^ ]+( +[^- ][^ ]*)*)* +" }
+        /code-review-ok/ { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])git" opts "push( |$)" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])git" opts "commit( |$)" { commit = 1; if (/ -[a-z]*n[a-z]*( |$)/) hit = 1 }
+        /--no-veri/ || /^@ .*-[a-z]*n( |$)/ { skip = 1 }
+        $0 ~ "(^|[^a-z0-9_-])git" opts "reset .*--ha" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])git" opts "clean .*-[a-z-]*f" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])git" opts "(checkout|restore)( .*)? (\\./?|:/|\\*)( |$)" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])gh" opts "pr" opts "(merge|ready|create|new)( |$)" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])gh" opts "api .*(merge|graphql|draft| -x| -f|--method|--field|--raw-field|--input)" { hit = 1 }
+        END { exit !(hit || (commit && skip)) }'
+}
+
+# Reads statements, one per line, and prints `kill` when they stop a process
+# picked by the app's name and `private` when they open one of the owner's
+# private files. Naming a private file is fine in message text, a search
+# exclusion, an existence test, or as QUANTICK_CONFIG for a launch.
+owner_harm() {
+    awk -v private="$PRIVATE_FILES|(cedro|quantick-real)([.][a-z]*)?[*?[]" '
+        {
+            l = tolower($0)
+            if (l ~ /^#data (cat|tee|git|gh|-)( |$)/ || (l ~ /^#/ && l !~ /^#(data|assign) /)) next
+            if (l ~ /^(git|gh)( |$)/) {
+                gsub(/\047[^\047]* [^\047]*\047/, "", l)
+                while (match(l, /"[^"$`]* [^"$`]*"/)) l = substr(l, 1, RSTART - 1) substr(l, RSTART + RLENGTH)
+                text = 1
+            } else text = 0
+            gsub(/["\047]/, "", l); gsub(/,/, " ", l)
+
+            p = l
+            gsub(/quantick_config[ )]*[= ] *[^ ]*/, "", p); gsub(/(--exclude[= ]|!)[^ ]*/, "", p)
+            if (p ~ /^ *(echo|printf|write-output|write-host|ls|dir|stat|test|\[\[?|test-path)( |$)/) p = index(p, ">") ? substr(p, index(p, ">")) : ""
+            if (p ~ private) print "private"
+
+            if (text || l ~ /^ *(#|(echo|printf|rg|sed|cat|head|tail|write-output|write-host)( |$))/) next
+            # A folder named after the project is not the app.
+            gsub(/quantick[^ \/\\]*[\/\\]/, "", l)
+            app = l ~ /quantick/
+            kills = l !~ /^ *(grep|findstr|select-string)(\.exe)? / && (l ~ /(^|[ \/\\])(stop-process|spps|kill|taskkill|pkill|killall|tskill)(\.exe)?( |\(|$)/ || l ~ /\.(kill|closemainwindow|terminate)\(/ || l ~ /(wmic|invoke-cimmethod).*(terminate|delete)/)
+            lists = app && l ~ /(^|[ \/\\])(get-process|gps|ps|pgrep|pidof|tasklist|grep|findstr|select-string|awk)(\.exe)?( |$)|win32_process|-(like|match|eq|name) |name=/
+            by_id = l ~ /(^| )[0-9][0-9]+( |$)/ && l !~ /\$/
+            if (kills && (app || (picked && !by_id))) print "kill"
+            if (kills && !by_id && l ~ /(\(|\$|(^|[ \/\\])kill( -[^ ]+)*) *$/) open = 1
+            if (lists) { picked = 1; if (open) print "kill" }
+        }'
+}
+
+# Deny a push that rewrites or writes `main`, a commit past its hooks, a
+# command that throws away the main checkout's changes, stopping the owner's
+# app by name, and opening his private files. `$1` is what `shell_statements`
+# or `powershell_text` read in the command.
+deny_destructive() {
+    case "$(printf '%s\n' "$1" | owner_harm)" in
+        *private*) deny '"This names a private file of the owner, which no command opens. Search for the name with the Grep tool; ask him for anything the file holds."' ;;
+        *kill*) deny '"This could stop the app the owner is trading in. Stop only a process you started, alone, by its number: `Stop-Process -Id <pid>` or `kill <pid>`."' ;;
+    esac
+    [ "$(json_string_field tool_name)" != PowerShell ] || return 0
+
+    here=$(normalize_path "$(json_string_field cwd)")
+    outer=
+    while IFS= read -r line; do
+        case "$line" in
+            '#cd '* | '#push '* | '#discard '*)
+                to=$(normalize_path "${line#* }")
+                case "$to" in
+                    /* | ?:/*) ;;
+                    '~'*) to="$HOME${to#?}" ;;
+                    *) to="$here/$to" ;;
+                esac
+                # A directory this cannot read is judged as the one before it.
+                [ -d "$to" ] || to=$here
+                ;;
+        esac
+        case "$line" in
+            '#cd '*) here=$to ;;
+            '#(') outer="$here
+$outer" ;;
+            '#)') [ -z "$outer" ] || { here=${outer%%"
+"*}; outer=${outer#*"
+"}; } ;;
+            '#force') deny '"No force-push: add a new commit on top, or push the work to a new branch."' ;;
+            '#push '*)
+                case "$(git -C "$to" symbolic-ref --quiet --short HEAD 2>/dev/null) $(git -C "$to" rev-parse --abbrev-ref '@{push}' 2>/dev/null)" in
+                    "$MAIN_BRANCH "* | *"/$MAIN_BRANCH") line='#push-main' ;;
+                esac
+                ;;
+            '#no-verify') deny '"No commit past its hooks: run it without `--no-verify` or `-n` and fix what the hook reports."' ;;
+            '#discard '*)
+                in_main_checkout "$to" &&
+                    deny '"This throws away changes in the main checkout, where the owner keeps his files. Run it in your own worktree, as `git -C <worktree path> ...` with the path written out."'
+                ;;
+        esac
+        [ "$line" != '#push-main' ] ||
+            deny "\"Nobody pushes to \`$MAIN_BRANCH\`: push your task branch by name, \`git push -u origin <prefix>/<slug>\`, and open a PR.\""
+    done <<EOF
+$1
+EOF
 }
 
 # --- pr-gate ----------------------------------------------------------------
@@ -792,7 +974,7 @@ unknown_gated() {
     # `#unknown`: the splitter met a `gh` whose subcommand comes from stdin.
     printf '%s\n' "$1" | grep -qx '#unknown' && return 0
     printf '%s\n' "$1" |
-        grep -vE '^(git( |$)|#data (git|gh (pr|issue|release|gist)) |#writes-marker$|gh pr (merge|ready|create)( |$)|gh api( |$))' |
+        grep -vE '^(git( |$)|#data (git|gh (pr|issue|release|gist)) |#(writes-marker$|assign )|gh pr (merge|ready|create)( |$)|gh api( |$))' |
         tr -d "'\"\\\\\$\`{}," | tr 'A-Z\t' 'a-z ' |
         sed 's/[0-9]*>>* *\/dev\/null//g; s/[0-9]*>&[0-9]//g' |
         grep -qE 'gh +pr +(merge|ready|create|new)|gh +api.*(/merge|graphql|draft)|code-review-ok.*(>|(^| )(tee|cp|mv|install|ln|touch|dd|truncate|rsync|curl|wget|sort|tar|unzip|cpio|python3?|py|perl|ruby|node|pwsh|powershell|cmd|exec)( |$)|sed .*-i)|((>|(^| )(tee|cp|mv|install|ln|touch|dd|truncate|rsync|curl|wget|sort|tar|unzip|cpio|python3?|py|perl|ruby|node|pwsh|powershell|cmd|exec) ).*code-review-ok)'
@@ -919,12 +1101,18 @@ GATE_DEADLINE_SECONDS=7
 
 pr_gate() {
     gate_raw=$(json_string_field command)
-    # Every Bash call passes here, and each spawn costs tens of milliseconds on
+    # Every shell call passes here, and each spawn costs tens of milliseconds on
     # Windows. Only a command naming `gh` (or `gh.exe`, or `gh` and a JSON
-    # `\t`) before `pr` or `api`, or the review marker, reaches the deep check.
+    # `\t`) before `pr` or `api`, the review marker, or a word of a destructive
+    # command reaches the deep check.
     case "$gate_raw" in
         *[gG][hH][[:space:].\\]*[pP][rR]* | *[gG][hH][[:space:].\\]*[aA][pP][iI]* | \
-            *[cC][oO][dD][eE]-[rR][eE][vV][iI][eE][wW]-[oO][kK]*) ;;
+            *[cC][oO][dD][eE]-[rR][eE][vV][iI][eE][wW]-[oO][kK]* | \
+            *[gG][iI][tT]*push* | *[gG][iI][tT]*commit*-*n* | *[gG][iI][tT]*reset*--ha* | *[gG][iI][tT]*clean*-*f* | \
+            *[gG][iI][tT]*checkout*[.*/]* | *[gG][iI][tT]*restore*[.*/]* | \
+            *[kK][iI][lL][lL]* | *[sS][tT][oO][pP]-[pP]* | *[sS][pP][pP][sS]* | *[tT][eE][rR][mM][iI][nN][aA][tT][eE]* | \
+            *[cC][lL][oO][sS][eE][mM][aA][iI][nN]* | *[wW][mM][iI][cC]* | \
+            *[cC][eE][dD][rR][oO][.*?[]* | *[qQ][uU][aA][nN][tT][iI][cC][kK]-[rR][eE][aA][lL]*) ;;
         *) exit 0 ;;
     esac
     gate_deadline=$GATE_DEADLINE_SECONDS
@@ -945,7 +1133,15 @@ pr_gate() {
 
 pr_gate_deep() {
     command=$(json_command "$(json_string_field command)")
+    if [ "$(json_string_field tool_name)" = PowerShell ]; then
+        gate_lines=$(powershell_text "$command")
+        deny_destructive "$gate_lines"
+        powershell_gated "$gate_lines" &&
+            deny '"Guarded git and gh commands run through the Bash tool, where this gate can read them: `cd <worktree> && <command>`."'
+        exit 0
+    fi
     gate_lines=$(shell_statements "$command")
+    deny_destructive "$gate_lines"
 
     # The review's record is written by the review-verdict hook, or under
     # Codex by the user; an agent writing it would be grading its own work.
@@ -1047,109 +1243,6 @@ pr_gate_deep() {
     exit 0
 }
 
-# PostToolUse on Edit|Write. Runs the repository guards over the file that was
-# just written and reports what they found, so a crossed size ceiling, a
-# non-English word or a codepage round-trip surfaces at the edit that caused
-# it rather than at the end of a `cargo test --workspace` run minutes later.
-#
-# Three properties make this safe to run on every write:
-#
-#   It never blocks. PostToolUse cannot deny — the edit has already landed —
-#   and that is the right shape here. The gate stays `cargo test --workspace`;
-#   this only moves the *news* earlier.
-#
-#   It never invokes cargo. It runs the already-built binary straight out of
-#   `target/`, so it cannot contend for the build lock with a `cargo build`
-#   the agent is running, and cannot silently trigger a four-minute compile of
-#   its own. No binary means no output: the guards still run in the suite.
-#
-#   It reads one file. `--file` checks that path against the baseline instead
-#   of walking the repo, which is milliseconds rather than the seconds a full
-#   scan costs.
-guard_watch_one() {
-    file=$(absolute_edit_path "$1")
-    # No extension filter here on purpose. One lived here and was a third
-    # hand-kept copy of a list the two Rust guards already own; adding an
-    # extension there while forgetting it here would have left the suite
-    # seeing a file the edit-time hook silently did not — an all-clear that
-    # reads exactly like a clean file. Each guard's `check_file` already
-    # returns nothing for a path it does not read, so the filter bought a
-    # process spawn and cost a drift.
-    # An absolute path or nothing. A relative `file_path` would make `dirname`
-    # answer `.`, and both git queries below would then resolve against this
-    # hook process's own working directory — the main checkout — so the guards
-    # would run over a same-named file in a tree the author is not editing
-    # while the file they did edit went unchecked.
-    case "$file" in
-        /* | ?:/*) ;;
-        *) return 0 ;;
-    esac
-
-    dir=$(dirname "$file")
-    [ -d "$dir" ] || return 0
-
-    # Both answers from one process. `--show-toplevel` and `--show-prefix`
-    # were two spawns for what one call prints on two lines, and on Windows a
-    # spawn costs tens of milliseconds — against a binary that answers in 27.
-    # This mode fires on every write in the session, so the shell plumbing had
-    # become the dominant cost of the thing built to be cheap.
-    location=$(git -C "$dir" rev-parse --show-toplevel --show-prefix 2>/dev/null) || return 0
-    root=$(normalize_path "$(printf '%s\n' "$location" | sed -n '1p')")
-    prefix=$(printf '%s\n' "$location" | sed -n '2p')
-
-    # The binary the branch already built, under either name this platform
-    # gives it. Absent is the ordinary case on a fresh worktree, and silence
-    # is the correct answer to it.
-    binary="$root/target/debug/quantick-guards"
-    [ -x "$binary" ] || binary="$binary.exe"
-    [ -x "$binary" ] || return 0
-
-    # Workspace-relative, forward slashes: the spelling the baseline uses.
-    # `$prefix` above comes from git rather than from subtracting the root out
-    # of the absolute path, because the two are not spelled alike here — the
-    # payload carries the path the way the host writes it and
-    # `--show-toplevel` answers the way git does, so under Git Bash
-    # `/tmp/x/src/a.rs` and `C:/Users/.../Temp/x` describe the same tree and
-    # share no prefix. The subtraction silently produced no match, which reads
-    # exactly like a clean file.
-    relative="$prefix$(basename "$file")"
-
-    # The binary is told which root to read, because the one compiled into it
-    # is whichever worktree happened to build it.
-    findings=$(QUANTICK_GUARDS_ROOT="$root" "$binary" --file "$relative" 2>&1) && return 0
-    [ -n "$findings" ] || return 0
-
-    # JSON-escape by hand, because there is no jq here. Separate `-e` scripts
-    # and a `|` delimiter: a `;`-joined script with a `/` delimiter is what
-    # this environment's sed rejects, and it rejects it to stderr while the
-    # pipeline still exits 0 — which produced an empty message that read as a
-    # clean file.
-    escaped=$(printf '%s' "$findings" |
-        sed -e 's|\\|\\\\|g' -e 's|"|\\"|g' |
-        awk 'BEGIN { ORS = "" } { if (NR > 1) printf "\\n"; print }')
-    # `$relative` gets the same treatment. It is derived from a filename, so a
-    # quote in it would close the JSON string early and the harness would drop
-    # the whole payload — leaving the author with the silence that reads as a
-    # clean file. Escaping the findings and interpolating the path raw was the
-    # same defect `require_marker` goes to some length to avoid on the deny
-    # path.
-    escaped_path=$(printf '%s' "$relative" | sed -e 's|\\|\\\\|g' -e 's|"|\\"|g')
-    context "\"Repository guards on \`$escaped_path\`:\n$escaped\n\nThis is advisory and blocks nothing; \`cargo test --workspace\` is still the gate. Fix it now while the edit is in hand, or run \`cargo run -p quantick-guards -- --tighten\` if a baseline entry only needs lowering.\""
-}
-
-guard_watch() {
-    paths=$(edit_paths)
-    [ -n "$paths" ] || exit 0
-    old_ifs=$IFS
-    IFS='
-'
-    for file in $paths; do
-        guard_watch_one "$file"
-    done
-    IFS=$old_ifs
-    exit 0
-}
-
 # --- review-verdict ---------------------------------------------------------
 
 # A background code-review hands its report back through SubagentHandback; a
@@ -1205,7 +1298,6 @@ case "$mode" in
     worktree-guard) worktree_guard ;;
     pr-gate) pr_gate ;;
     pr-gate-deep) pr_gate_deep ;;
-    guard-watch) guard_watch ;;
     review-verdict) review_verdict ;;
     *) exit 0 ;;
 esac
