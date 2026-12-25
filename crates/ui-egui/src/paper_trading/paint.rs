@@ -65,6 +65,7 @@ impl PaperTrading {
             chart: scene_painter::flow_rect(chart_rect),
             tag_right,
             axis_x,
+            inside: scale.inside_tags().is_some(),
             reserved_chip_y,
             pointer: pointer.map(Into::into),
         };

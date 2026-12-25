@@ -496,3 +496,45 @@ fn the_context_menu_entries_rest_only_on_their_side_of_the_market() {
     let no_size = context_entries(None, Decimal::from(95), mark);
     assert_eq!(no_size[3].label, "SELL ? stop @ 95", "no size reads `?`");
 }
+
+/// A closed price axis hands the desk a plot that ends short of the price tags
+/// inside it. The ✕ is found where the tag moved to and nowhere else; with the
+/// axis open the band is the candles' own, to the pixel.
+#[test]
+fn a_shortened_plot_moves_the_tags_and_their_cancel_with_it() {
+    let candles = beside_tape(Point::default(), false, false).chart;
+    assert_eq!(tag_band(candles, chart()), candles, "open, beside the tape");
+    assert_eq!(tag_band(chart(), chart()), chart(), "open, no tape");
+    let band = Bounds::from_min_max(Point::new(0.0, 0.0), Point::new(740.0, 400.0));
+    assert_eq!(
+        tag_band(band, chart()),
+        band,
+        "the desk keeps the host's band"
+    );
+
+    let dir = ScratchDir::new("desk-shortened-plot");
+    let mut account = marked_account(&dir);
+    let mut desk = Desk::default();
+    let (first, _) = rest_two_limits(&mut desk, &mut account);
+    let y = clamp_tag_center(LinearAxis.y(95.0), 0.0, 400.0);
+    let mut press = |right: f32, on_chrome: bool| {
+        let at = close_button_rect(right, y).center();
+        let pressed = ChartFrame {
+            chart: band,
+            on_chrome,
+            ..frame(at, false, true)
+        };
+        let command = (desk.handle_input(&account, &pressed, Some(&LinearAxis))).command;
+        let off = ChartFrame {
+            chart: band,
+            primary_released: true,
+            ..frame(Point::new(at.x, 390.0), false, false)
+        };
+        desk.handle_input(&account, &off, Some(&LinearAxis));
+        command
+    };
+    assert_eq!(press(740.0, false), Some(ChartCommand::CancelOrder(first)));
+    assert_eq!(press(800.0, false), None, "where the price tags stand now");
+    // The scaling band of a closed axis is the pane's chrome.
+    assert_eq!(press(740.0, true), None, "and chrome cancels nothing");
+}
