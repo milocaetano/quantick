@@ -12,11 +12,11 @@ name: CI
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
 #   ci          Full Linux check: lint, build, wasm32 core and goldens, a
 #               type-check of the fuzz targets (supply-chain.yml runs them daily),
-#               and the orderflow tests.
+#               and the orderflow and broker-mt5 tests.
 #   linux-tests Every other workspace test on Linux, the CLI goldens among them.
 #   harness     The UI harness feature sets, and the chart tests.
 #   windows     The local transport tests on Windows, with their output shown,
-#               and the orderflow, chart, stores and control-local tests.
+#               and the orderflow and chart tests.
 #   windows-heavy-tests, windows-tests, windows-app-tests
 #               The rest of the Windows workspace tests.
 #               tools/ci/windows_test_coverage.py checks both splits.
@@ -180,7 +180,7 @@ jobs:
             *) echo "Unknown mode: $MODE"; exit 1 ;;
           esac
 
-  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check, and the orderflow tests.
+  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check, and the orderflow and broker-mt5 tests.
   ci:
     needs: classify
     if: &full-ci >-
@@ -261,9 +261,9 @@ jobs:
       - name: Fuzz targets type-check
         run: cargo check --manifest-path fuzz/Cargo.toml
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-broker-mt5
 
-  # Every workspace test on Linux but orderflow's (in ci) and chart's (in harness).
+  # Every workspace test on Linux but those `ci` and `harness` take.
   linux-tests:
     needs: classify
     if: *full-ci
@@ -276,7 +276,7 @@ jobs:
       - name: Aggregate ratchet delta
         uses: ./.github/actions/ratchet-delta
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-chart
+        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-broker-mt5 --exclude quantick-chart
 
   # The UI harness feature sets: their tests, the capture binary and a check of each set; then the chart tests.
   harness:
@@ -314,7 +314,7 @@ jobs:
         run: cargo test --config tools/ci/test-profile.toml -p quantick-chart
 
   # The local transport tests on Windows, with their output shown, then
-  # the two slowest test suites and two smaller ones that share their build. Format,
+  # the two slowest test suites. Format,
   # clippy and the build run on Linux in gate and ci; this job builds only the
   # trees these tests need.
   windows:
@@ -332,7 +332,7 @@ jobs:
       - name: Test Windows descriptor authority and local transport
         run: cargo test --config tools/ci/test-profile.toml -p quantick-control-local -- --nocapture
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-chart -p quantick-stores -p quantick-control-local
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-chart -p quantick-control-local
 
   # Windows tests for the feed and broker crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
   windows-heavy-tests:
@@ -373,7 +373,7 @@ jobs:
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-chart --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5 --exclude quantick-feed-plugin --exclude quantick-broker-mt5 --exclude quantick-stores --exclude quantick-control-local --exclude quantick-control-handlers
 
-  # Windows tests for the app crate and the control handlers. The app's dependency tree holds nearly every
+  # Windows tests for the app crate, control handlers and stores. The app's dependency tree holds nearly every
   # other crate's plus the GUI stack, so it writes the Windows cache.
   windows-app-tests:
     needs: classify
@@ -389,7 +389,7 @@ jobs:
           cache-key: windows
           save-cache: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui -p quantick-control-handlers
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui -p quantick-control-handlers -p quantick-stores
 
   # The one required check: fails if any needed job failed, then verifies full CI at this head.
   ci-ok:
