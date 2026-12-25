@@ -1006,6 +1006,118 @@ async fn second_book_subscriber_receives_replayed_snapshot_and_applies_subsequen
     assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
 }
 
+/// One tab restarts its book on a session two tabs share: it gets the kept book
+/// at once, the plugin hears nothing, and the other tab's book and both tapes
+/// go on.
+#[tokio::test]
+async fn a_book_restart_reaches_only_the_tab_that_asked() {
+    let (hub, mut peer) = start_authenticated_hub(
+        "cedro-crystal",
+        PluginCapabilitiesWire {
+            book_capture: true,
+            ..PluginCapabilitiesWire::default()
+        },
+    )
+    .await;
+    let mut tabs = [
+        hub.subscribe("WINFUT", None).expect("the restarting tab"),
+        hub.subscribe("WINFUT", None).expect("the other tab"),
+    ];
+    let _ = peer.recv().await; // SubscribeTape
+    for (tab, initial_generation) in tabs.iter().zip([1, 5]) {
+        let enable = SubscriberCommand::SetBookCapture {
+            enabled: true,
+            initial_generation,
+        };
+        tab.commands.send(enable).await.expect("enable book");
+    }
+    let _ = peer.recv().await; // SubscribeBook
+    let level = |price: i64| PluginBookLevelWire {
+        price: Decimal::from(price),
+        quantity: Decimal::ONE,
+    };
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_000,
+        sequence: Some(10),
+        bids: vec![level(100)],
+        asks: vec![level(105)],
+    })
+    .await;
+    // Connecting, snapshot, synchronized.
+    for tab in &mut tabs {
+        for _ in 0..3 {
+            next_book_event(&mut tab.book_events).await;
+        }
+    }
+
+    let restart = SubscriberCommand::RestartBookCapture {
+        initial_generation: 9,
+    };
+    tabs[0].commands.send(restart).await.expect("restart book");
+    let mut restarted = Vec::new();
+    for _ in 0..3 {
+        restarted.push(next_book_event(&mut tabs[0].book_events).await);
+    }
+    assert!(
+        matches!(
+            &restarted[..],
+            [
+                DepthEvent::Status { generation: 9, status: DepthStatus::Connecting, .. },
+                DepthEvent::Snapshot { generation: 9, snapshot, .. },
+                DepthEvent::Status { generation: 9, status: DepthStatus::Synchronized { .. }, .. },
+            ] if snapshot.last_update_id() == 10
+        ),
+        "{restarted:?}"
+    );
+    peer.assert_no_msg_within(Duration::from_millis(80)).await;
+
+    peer.send(&PluginToHostMsg::BookDelta {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_100,
+        sequence: Some(11),
+        bids: vec![level(95)],
+        asks: Vec::new(),
+    })
+    .await;
+    peer.send(&PluginToHostMsg::Trade {
+        symbol: "WINFUT".to_string(),
+        trade: PluginTradeWire {
+            timestamp_ms: 1_200,
+            price: Decimal::from(105),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        },
+    })
+    .await;
+    for (tab, expected) in tabs.iter_mut().zip([9, 5]) {
+        let next = next_book_event(&mut tab.book_events).await;
+        assert!(
+            matches!(&next, DepthEvent::Update { generation, .. } if *generation == expected),
+            "the next change is the next event: {next:?}"
+        );
+        let print = timeout(Duration::from_secs(2), async {
+            loop {
+                match tab.events.recv().await.expect("open") {
+                    FeedEvent::Live(trade) => break trade,
+                    FeedEvent::Continuity(gap) => panic!("a gap: {gap:?}"),
+                    _ => {}
+                }
+            }
+        });
+        assert_eq!(print.await.expect("a print").timestamp_ms, 1_200);
+    }
+}
+
+async fn next_book_event(events: &mut tokio::sync::mpsc::Receiver<DepthEvent>) -> DepthEvent {
+    timeout(Duration::from_secs(2), events.recv())
+        .await
+        .expect("a book event")
+        .expect("open")
+}
+
 #[tokio::test]
 async fn a_second_tab_on_a_streaming_symbol_gets_its_backfill_gaps_and_link() {
     let (hub, mut peer) =

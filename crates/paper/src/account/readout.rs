@@ -240,6 +240,7 @@ impl PaperAccount {
             mark_price: venue.mark_price(),
             held_ms,
             source: self.execution_source(),
+            prices: self.prices(),
         })
     }
 }

@@ -247,7 +247,8 @@ fn book_unwind_failed_send_and_existing_constructor_recovery_are_attributable() 
     let first = clock.hold(Phase::Applying);
     let terminal = clock.hold(Phase::Unwound);
     let progress = WorkerProgress::with_clock(clock);
-    let worker = BookWorker::spawn_with_progress("BTCUSDT", progress);
+    let mut worker = BookWorker::spawn_with_progress("BTCUSDT", progress);
+    worker.expect_fall();
     worker.send(setup());
     first.reached();
     let ack = replay(&worker);

@@ -59,6 +59,7 @@ fn make_bar(index: usize, open: f64, close: f64, high: f64, low: f64) -> Indicat
         sell_volume: 1.0,
         trade_count: 3.0,
         poc: None,
+        flow: Default::default(),
     }
 }
 

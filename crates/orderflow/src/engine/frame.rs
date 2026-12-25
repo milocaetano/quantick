@@ -1,5 +1,6 @@
 //! The projection request a chart frame sends, its cache layout key and the visible frame it gets back.
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::Arc;
 
 use quantick_engine::Bar;
@@ -29,6 +30,9 @@ pub struct VisibleOrderflow {
     /// The rungs and size scales this frame's volume dots were built on;
     /// `None` when the frame holds no dots.
     pub volume_dots: Option<DotScale>,
+    /// The first instant whose book is still kept, none before any is: no
+    /// bar that ended by it has a book to read.
+    pub book_from_ms: Option<i64>,
     /// Accepted prints `projection` does not hold yet, beside it.
     pub tape_overlay: Option<Arc<crate::projection::TapeOverlay>>,
 }
@@ -47,6 +51,7 @@ impl VisibleOrderflow {
             live_edge: None,
             on_newest_bar: true,
             volume_dots: None,
+            book_from_ms: None,
             tape_overlay: None,
         }
     }
@@ -246,12 +251,36 @@ impl ProjectionRequest {
         bars.map(|bar| bar.open_time).collect()
     }
 
+    /// This request over its bars `ready`, positions among them. The last
+    /// keeps its end, the next one's open.
+    #[must_use]
+    pub(super) fn over(&self, ready: Range<usize>) -> Self {
+        let bars = self.closed.len();
+        let mut closed = self.closed[ready.start.min(bars)..ready.end.min(bars)].to_vec();
+        let next = self.closed.get(ready.end).or(self.partial.as_ref());
+        if let (Some(last), Some(next)) = (closed.last_mut(), next.filter(|_| ready.end <= bars)) {
+            last.close_time = next.open_time;
+        }
+        Self {
+            first_bar_index: self.first_bar_index + ready.start,
+            closed,
+            partial: self.partial.clone().filter(|_| ready.end > bars),
+            on_newest_bar: self.on_newest_bar && ready.end >= self.slots(),
+            ..self.clone()
+        }
+    }
+
+    /// How many bars it asks for.
+    fn slots(&self) -> usize {
+        self.closed.len() + usize::from(self.partial.is_some())
+    }
+
     /// This request's layout over `rows`, the price rows it is built on.
     #[must_use]
     pub(super) fn layout(&self, rows: &PriceRows) -> ProjectionLayout {
         ProjectionLayout {
             first_bar_index: self.first_bar_index,
-            slot_count: self.closed.len() + usize::from(self.partial.is_some()),
+            slot_count: self.slots(),
             zoom_slots: self.zoom_slots,
             lane: self.lane,
             on_newest_bar: self.on_newest_bar,

@@ -36,7 +36,7 @@ fn large_targets_print_in_the_targets_unit() {
     assert_eq!(count_text(dec("700000000"), dec("1500000000")), "0.7B/1.5B");
 }
 
-/// A five-figure target compacts, so the line fits the 64 px price gutter:
+/// A five-figure target compacts, so the line fits the price gutter:
 /// whole figures would print `4999.99/10000` and `12345/20000`.
 #[test]
 fn a_five_figure_target_prints_compact() {

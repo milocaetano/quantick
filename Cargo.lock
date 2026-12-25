@@ -4117,6 +4117,7 @@ dependencies = [
  "quantick-orderflow",
  "quantick-paper",
  "quantick-replay",
+ "quantick-script-lint",
  "quantick-session",
  "quantick-sim",
  "quantick-sources",

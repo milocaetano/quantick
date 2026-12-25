@@ -351,10 +351,10 @@ fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
     assert_eq!(bars(&refilled), bars(&continuous), "the bars too");
 }
 
-/// The seen decimals belong to the market: a feed respawned on the same one
-/// keeps them, another symbol, venue or a recording's end starts them over.
+/// The decimals belong to the market, said or seen: a feed respawned on the
+/// same one keeps them, another symbol, venue or a recording's end starts them over.
 #[test]
-fn the_seen_decimals_last_as_long_as_the_market() {
+fn the_decimals_last_as_long_as_the_market() {
     use quantick_paper::report::SessionSource;
     type Replace = fn(&mut TestTab);
     let rows: [(&str, Replace, u32); 5] = [
@@ -399,7 +399,102 @@ fn the_seen_decimals_last_as_long_as_the_market() {
         tab.port.events.push_back(FeedEvent::Backfilled(vec![half]));
         tab.drain_feed(0);
         assert_eq!(tab.link.quote.tape_decimals, 1, "{row}: before");
+        tab.link.quote.decimals = Some(2);
         replace(&mut tab);
         assert_eq!(tab.link.quote.tape_decimals, kept, "{row}");
+        let said = (kept > 0).then_some(2);
+        assert_eq!(tab.link.quote.decimals, said, "{row}: the venue's");
     }
+}
+
+/// The frame's settling step, which tells the price axes what they show.
+fn settle_axes(tab: &mut TestTab) {
+    let style = ChartStyle::default();
+    tab.apply_pending_layout(0, &test_config(), &style, &mut PaneIdAllocator::new());
+}
+
+/// The flow pane's gutter after a frame whose newest bar closed at `price`.
+fn gutter_after(tab: &mut TestTab, price: i64) -> f32 {
+    settle_axes(tab);
+    let bar = quantick_engine::Bar {
+        close: Decimal::from(price),
+        ..venue_candle(0, 0)
+    };
+    let near = (price as f64 - 1.0, price as f64 + 1.0);
+    let view = &mut tab.flow_pane.price_view;
+    view.reset();
+    view.follow(Some(&bar), near, Default::default());
+    view.axis_metrics(Default::default(), false).gutter
+}
+
+/// A gutter fitted to a market keeps its width while the same one is rebuilt;
+/// another symbol's prices fit it afresh.
+#[test]
+fn a_fitted_gutter_lasts_as_long_as_the_symbol() {
+    type Rebuild = fn(&mut TestTab);
+    let rows: [(&str, Rebuild, bool); 3] = [
+        (
+            "a replay seek",
+            |tab| {
+                tab.port.events.push_back(FeedEvent::Reset);
+                tab.drain_feed(0);
+            },
+            true,
+        ),
+        (
+            "a reload",
+            |tab| {
+                let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| FakePort::default();
+                assert!(tab.reload_feed_with_spawn(&test_config(), &mut spawn));
+            },
+            true,
+        ),
+        (
+            "another symbol",
+            |tab| {
+                tab.core.symbol = "ETHUSDT".to_owned();
+                tab.reset_market_state(false);
+            },
+            false,
+        ),
+    ];
+    for (row, rebuild, kept) in rows {
+        let mut tab = tab();
+        let wide = gutter_after(&mut tab, 10_000_000);
+        rebuild(&mut tab);
+        let after = gutter_after(&mut tab, 100_000);
+        assert_eq!(after == wide, kept, "{row}: {wide} -> {after}");
+    }
+}
+
+/// The axis is cut for the market's own prices: a fill, whatever average it
+/// leaves, a stop resting on that average and the close all leave it as wide.
+#[test]
+fn a_position_never_moves_the_gutter() {
+    use quantick_engine::Side;
+    let mut tab = tab();
+    let flat = gutter_after(&mut tab, 167_615);
+    let print = |id, price| {
+        let mut print = trade(id);
+        print.price = Decimal::from(price);
+        print
+    };
+    tab.paper.seed(&print(1, 167_610));
+    tab.paper.desk.ticket.qty_text = "1".to_owned();
+    for (id, price, words) in [(2, 167_610, "LONG 1"), (3, 167_615, "LONG 2 @ 167612.5")] {
+        tab.paper.market(Side::Buy);
+        tab.paper.on_trade(&print(id, price));
+        assert_eq!(gutter_after(&mut tab, 167_615), flat, "{words}");
+        let tag = tab.paper.account().position_tag();
+        assert_eq!(tag, Some(format!("SIM {words}")));
+    }
+    let stop = Some(Decimal::new(1_676_125, 1));
+    let account = tab.paper.account_mut();
+    account.set_position_bracket(stop, None).expect("it rests");
+    assert_eq!(gutter_after(&mut tab, 167_615), flat, "a break-even stop");
+    tab.paper.market(Side::Sell);
+    tab.paper.market(Side::Sell);
+    tab.paper.on_trade(&print(4, 167_620));
+    assert!(tab.paper.account().venue().position().is_none());
+    assert_eq!(gutter_after(&mut tab, 167_615), flat, "flat again");
 }

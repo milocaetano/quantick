@@ -11,9 +11,7 @@ pub use contract::{
 use quantick_engine::Side;
 use quantick_indicators::javascript::{JsScript, ScriptKind};
 use quantick_indicators::{FootprintBar, IndicatorBar};
-use quantick_strategy::script::{
-    ArmRefusal, ArmSpec, Script, ScriptFault, ScriptInstance, WARMUP_BARS,
-};
+use quantick_strategy::script::{ArmRefusal, ArmSpec, Script, ScriptFault, ScriptInstance};
 pub use save_check::{SaveCheck, check_save};
 
 fn diagnostic(fault: ScriptFault) -> Diagnostic {
@@ -45,7 +43,7 @@ fn instances<D: Copy>(
                 repeat: input.repeat,
                 ..ArmSpec::alarm(side)
             };
-            ScriptInstance::arm(0, &script, spec, &[])
+            ScriptInstance::arm(0, &script, spec, Vec::new())
         })
         .collect();
     Ok((script, alarms))
@@ -87,10 +85,10 @@ pub fn preview<D: Copy>(input: DraftInput<'_, D>) -> Result<Vec<Marker>, Vec<Dia
 fn indicator_bars(history: &[HistoricalClose]) -> Vec<IndicatorBar> {
     (history.iter())
         .map(|sample| {
-            IndicatorBar::from(&FootprintBar {
-                bar: sample.close.bar.clone(),
-                poc: sample.close.poc,
-            })
+            IndicatorBar::from(&FootprintBar::with_poc(
+                sample.close.bar.clone(),
+                sample.close.poc,
+            ))
         })
         .collect()
 }
@@ -149,7 +147,7 @@ pub fn check<D: Copy>(input: DraftInput<'_, D>) -> Result<Checked, Vec<Diagnosti
 pub fn prepare<D: Copy>(input: DraftInput<'_, D>) -> Result<PreparedAlarm<D>, Vec<Diagnostic>> {
     let (script, mut alarms) = instances(&input)?;
     for alarm in &mut alarms {
-        for sample in &input.history[input.history.len().saturating_sub(WARMUP_BARS)..] {
+        for sample in input.history {
             alarm.warm(&sample.close.bar, sample.close.poc);
             if let Some(fault) = alarm.fault() {
                 return Err(vec![diagnostic(fault)]);

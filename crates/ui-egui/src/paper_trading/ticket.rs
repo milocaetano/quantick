@@ -55,7 +55,7 @@ impl PaperTrading {
         };
         let quantity = self.paper.desk.ticket.quantity_preview();
         let price = self.paper.account().snap(raw_price);
-        for entry in context_entries(quantity, price, mark) {
+        for entry in context_entries(quantity, price, mark, self.paper.account().prices()) {
             let response = ui
                 .add_enabled(entry.refusal.is_none(), egui::Button::new(entry.label))
                 .on_disabled_hover_text(entry.refusal.unwrap_or_default());
@@ -118,6 +118,7 @@ impl PaperTrading {
         let card = PositionCard {
             chip: self.paper.account().position_chip().unwrap_or_default(),
             position: position.as_ref(),
+            prices: self.paper.account().prices(),
             mark: venue.mark_price(),
             realized: self.paper.account().realized_pnl_tint(),
             realized_text: self.paper.account().realized_pnl_text(),
@@ -344,6 +345,7 @@ impl PaperTrading {
             );
             return;
         }
+        let prices = self.paper.account().prices();
         for order in orders {
             let response = ui.horizontal_wrapped(|ui| {
                 // A short accent dash, echoing the dashed chart line.
@@ -364,7 +366,7 @@ impl PaperTrading {
                         .color(palette.side_color(order.side)),
                 );
                 ui.label(
-                    egui::RichText::new(order_row_text(&order))
+                    egui::RichText::new(order_row_text(&order, prices))
                         .monospace()
                         .color(palette.text_primary()),
                 );

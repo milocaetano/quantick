@@ -87,7 +87,7 @@ fn arm_steady(window: &mut Window, pane_id: u64) {
         runtime: Some(&quantick_indicators::javascript::fake::FAKE_RUNTIME),
         spec: ArmSpec::alarm(Side::Buy),
     };
-    let armed = window.strategies.arm_script(request, |_| Vec::new());
+    let armed = window.strategies.arm_script(request, Vec::new);
     armed.expect("the fixture arms");
 }
 

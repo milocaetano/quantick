@@ -9,7 +9,7 @@ use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
 
 pub use crate::constants::{
-    AUTO_PAD_FRAC, AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, PRICE_GUTTER_PX, TIME_LABEL_FONT_PX,
+    AUTO_PAD_FRAC, AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, TIME_LABEL_FONT_PX,
 };
 use crate::constants::{
     AXIS_LABEL_MIN_GAP_PX, AXIS_LABEL_SPACING_PX, AXIS_MAX_DECIMALS, AXIS_MAX_TICKS,
@@ -40,6 +40,8 @@ pub struct PriceScale {
     top: f32,
     bottom: f32,
     inverted: bool,
+    decimals: u32,
+    tag_room: f32,
 }
 
 impl PriceScale {
@@ -91,6 +93,8 @@ impl PriceScale {
             top,
             bottom,
             inverted: false,
+            decimals: 0,
+            tag_room: f32::INFINITY,
         })
     }
 
@@ -110,6 +114,8 @@ impl PriceScale {
             top,
             bottom,
             inverted: false,
+            decimals: 0,
+            tag_room: f32::INFINITY,
         }
     }
 
@@ -124,6 +130,33 @@ impl PriceScale {
     #[must_use]
     pub fn is_inverted(&self) -> bool {
         self.inverted
+    }
+
+    /// The same scale, writing its prices in `decimals`; whole numbers until told.
+    #[must_use]
+    pub fn with_decimals(mut self, decimals: u32) -> Self {
+        self.decimals = decimals;
+        self
+    }
+
+    /// The decimals a price is written in on this scale's axis.
+    #[must_use]
+    pub fn decimals(&self) -> u32 {
+        self.decimals
+    }
+
+    /// The same scale, beside a gutter whose tags have `room` for their text;
+    /// any width fits until told.
+    #[must_use]
+    pub(crate) fn with_tag_room(mut self, room: f32) -> Self {
+        self.tag_room = room;
+        self
+    }
+
+    /// The width a tag's text has inside this scale's gutter.
+    #[must_use]
+    pub(crate) fn tag_room(&self) -> f32 {
+        self.tag_room
     }
 
     /// Pixels per unit of price, positive either way up. Never derive it from two
@@ -182,6 +215,12 @@ impl PriceScale {
     #[must_use]
     pub fn range(&self) -> (f64, f64) {
         (self.lo, self.hi)
+    }
+
+    /// The pixel rows it maps prices over, top then bottom.
+    #[must_use]
+    pub fn rows(&self) -> (f32, f32) {
+        (self.top, self.bottom)
     }
 }
 

@@ -1,4 +1,4 @@
-//! The layout strip's model: the footer each drawn pane reserved, the tabs it
+//! The layout strip's model: where it opens over each drawn pane, the tabs it
 //! draws in catalogue order, and what a click on one asks for.
 //!
 //! Contract: read from the layout book and the open rename alone; the window
@@ -22,7 +22,7 @@ pub const RENAME_WIDTH_PX: f32 = 150.0;
 /// Size of the `+` glyph, a touch larger than the labels so it reads as a
 /// button rather than a tab called "+".
 pub const ADD_ICON_SIZE_PX: f32 = 12.0;
-/// Thin floating scrollbar fits below the footer labels without shrinking them.
+/// Thin floating scrollbar fits below the tab labels without shrinking them.
 pub const SCROLLBAR_WIDTH_PX: f32 = 3.0;
 
 /// One visible pane's strip: whose it is, where, and the layout it lights.

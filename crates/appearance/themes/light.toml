@@ -221,11 +221,9 @@ fold_handle_edge = "#FFFFFF"
 fold_count = "#6B737E"
 fold_count_ink = "#FFFFFF"
 
-# TradingView's axis widths and label sizes, in logical pixels; the gutter
-# holds a 999999.99 label at its size and its chip, and the strip counts its
-# top rule.
+# TradingView's strip height and label sizes, in logical pixels; the strip
+# counts its top rule. The price gutter fits its symbol's own prices.
 [chart_axes]
-price_gutter = 72.0
 time_strip = 30.0
 price_label_size = 11.5
 time_label_size = 11.5
@@ -281,7 +279,7 @@ drawing_sell = "#EF5350"
 drawing_vwap = "#8AB4F8"
 drawing_profile = "#7A8EC2"
 flow_surface = "#1e2433"
-flow_divider = "#3a4357"
+flow_divider = "#9AA6B4"
 flow_ink = "#e8ecf2"
 flow_key_down = "#141924"
 flow_key_down_shade = { premultiplied = [0, 0, 0, 179] }
@@ -412,7 +410,7 @@ candle_casing_px = 1.5
 
 [lit_flow.colors]
 flow_surface = "#FFFFFF"
-flow_divider = "#9AA1AC"
+flow_divider = "#7C8591"
 tape_path = "#2828348C"
 buy = "#3DAE6F"
 sell = "#20242B"

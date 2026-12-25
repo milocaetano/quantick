@@ -13,8 +13,8 @@ pub struct Prompt {
     pub note: Option<String>,
     /// The answers, left to right.
     pub buttons: Vec<String>,
-    /// The button Enter presses.
-    pub enter: usize,
+    /// The button Enter presses; `None` when no answer is safe unread.
+    pub enter: Option<usize>,
     /// The button Esc presses.
     pub escape: usize,
 }
@@ -36,7 +36,7 @@ impl Prompt {
             body: format!("Delete \"{name}\"?"),
             note: Some(what),
             buttons: vec!["Delete".to_owned(), "Cancel".to_owned()],
-            enter: 1,
+            enter: Some(1),
             escape: 1,
         }
     }

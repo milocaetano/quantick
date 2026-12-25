@@ -133,6 +133,7 @@ mod input_ui_tests;
 mod journal_payload_pin_tests;
 mod launch_phase_tests;
 mod layers_tests;
+mod layout_label_tests;
 mod layout_readability_tests;
 mod live_trade_tests;
 mod lock_after_outage_tests;

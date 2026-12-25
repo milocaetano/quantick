@@ -153,6 +153,11 @@ pub struct ViewportSnapshot {
     /// Optional on the wire, as `price_tag_progress` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_axis_flip_on_drag: Option<bool>,
+    /// Whether the price axis is open, or closed to a ruler strip with its
+    /// tags inside the chart (`chart.price_axis.open.set`). Optional on the
+    /// wire, as `price_axis_flip_on_drag` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_axis_open: Option<bool>,
     /// Which closed trades the pane marks: the "Show trades" choice
     /// `chart.pane_menu.invoke` sets (`set_trade_scope` and the switches
     /// `trades_live`, `trades_replay`, `trades_broker`). Optional on the wire,

@@ -24,6 +24,29 @@ let __preview = false;
 let __slotKinds = [];
 let __slots = [];
 let __slotAt = 0;
+// The order-flow data a script may name in `data`: each kind's globals at
+// their empty values, from the host, and the current bar's.
+let __flowKinds = {};
+let __flowNow = {};
+// Drawings by key (`draw.*`): the host's kinds and limits, and a mirror of
+// the keys the host keeps, so a call answers at once whether it was kept.
+// The host applies the same rules to the calls each bar returns.
+var draw;
+let __drawKinds = {};
+let __drawLimits = { calls: 0, kept: 0, text: 0, key: 0 };
+let __drawReplace = false;
+let __drawn = new Map();
+let __drawKept = {};
+let __drawRefused = 0;
+let __drawReplaced = 0;
+// This bar's calls, how many it made, and the refusals no call carries.
+let __drawCalls = [];
+let __drawMade = 0;
+let __drawDropped = 0;
+// The committed mirror while a preview draws on a copy.
+let __drawSaved = null;
+const __AREAS = ["trail", "tape", "both"];
+const __AT_LIMIT = ["refuse", "replace_oldest"];
 
 function __fail(message) {
   throw new TypeError(message);
@@ -92,9 +115,245 @@ function __declare(kind, title, options) {
   if (!__declaring) return;
   if (__declared !== null) __fail(kind + "(): a script declares itself once");
   if (typeof title !== "string" || title === "") __fail(kind + '("Title"): the title must be a non-empty string');
-  const { overlay = false } = __options(kind + "()", options, ["overlay"]);
+  const { overlay = false, data = [], drawings = "refuse" } = __options(kind + "()", options, ["overlay", "data", "drawings"]);
   if (typeof overlay !== "boolean") __fail(kind + "(): overlay must be true or false");
-  __declared = { kind, title, overlay };
+  if (!__AT_LIMIT.includes(drawings)) __fail(kind + "(): drawings must be " + __AT_LIMIT.join(" or "));
+  __drawReplace = drawings === "replace_oldest";
+  const known = Object.keys(__flowKinds);
+  if (!Array.isArray(data)) __fail(kind + "(): data must be a list such as [\"" + known[0] + "\"]");
+  for (const name of data) {
+    if (!known.includes(name)) __fail(kind + '(): "' + name + '" is not data a script can read; use ' + known.join(", "));
+  }
+  if (new Set(data).size !== data.length) __fail(kind + "(): data names each kind once");
+  __declared = { kind, title, overlay, data, drawings };
+}
+
+// Each kind's globals read the current bar's value once the script names
+// the kind in `data`, and stop the script with the fix otherwise.
+function __defineFlow(kinds) {
+  for (const kind of Object.keys(kinds)) __frozen(__flowGlobals(kinds[kind]));
+  __flowKinds = kinds;
+  for (const kind of Object.keys(kinds)) {
+    for (const name of Object.keys(kinds[kind])) {
+      Object.defineProperty(globalThis, name, {
+        configurable: true,
+        get() {
+          if (__declared === null || !__declared.data.includes(kind)) {
+            __fail(name + ' is order-flow data: name it in indicator(title, { data: ["' + kind + '"] })');
+          }
+          return name in __flowNow ? __flowNow[name] : kinds[kind][name];
+        },
+      });
+    }
+  }
+}
+
+// `book.sizeAt(when, price, width, side)`: the resting size in the buckets
+// whose lower edge lies in [price, price + width), or null when the book at
+// `when` is not known, the range leaves the buckets it kept, or it splits a
+// bucket, whose size cannot be divided.
+const __BOOK = {
+  sizeAt(when, price, width, side) {
+    if (when !== "open" && when !== "close") __fail('book.sizeAt: when must be "open" or "close"');
+    if (side !== "bid" && side !== "ask") __fail('book.sizeAt: side must be "bid" or "ask"');
+    if (!Number.isFinite(price) || !Number.isFinite(width) || !(width > 0)) {
+      __fail("book.sizeAt: price must be a number and width a number above 0");
+    }
+    const at = this[when];
+    if (at === null || !Number.isFinite(at.from) || !Number.isFinite(at.to)) return null;
+    if (price < at.from || price + width > at.to) return null;
+    const onEdge = (x) => {
+      const steps = (x - at.from) / at.bucket;
+      return Math.abs(steps - Math.round(steps)) < 1e-6;
+    };
+    if (!(at.bucket > 0) || !onEdge(price) || !onEdge(price + width)) return null;
+    let size = 0;
+    for (const level of side === "bid" ? at.bids : at.asks) {
+      if (level.price >= price && level.price < price + width) size += level.size;
+    }
+    return size;
+  },
+};
+
+// A kind's globals for one bar, with the methods JSON cannot carry.
+function __flowGlobals(globals) {
+  if (globals.book !== undefined && globals.book !== null) Object.setPrototypeOf(globals.book, __BOOK);
+  return globals;
+}
+
+// `value` and everything in it, read-only. A list of numbers is frozen
+// whole, without a visit per number.
+function __frozen(value) {
+  if (value === null || typeof value !== "object") return value;
+  if (!Array.isArray(value) || (value.length > 0 && typeof value[0] === "object")) {
+    for (const inner of Object.values(value)) __frozen(inner);
+  }
+  return Object.freeze(value);
+}
+
+// The mirror of the host's keys, from what it sends after a fresh load.
+function __drawRestore(drawn) {
+  __drawn = new Map(drawn.keys);
+  __drawKept = {};
+  for (const kind of __drawn.values()) __drawKept[kind] = (__drawKept[kind] ?? 0) + 1;
+  __drawRefused = drawn.refused;
+  __drawReplaced = drawn.replaced;
+}
+
+function __drawRefuse() {
+  __drawRefused++;
+  __drawDropped++;
+  return false;
+}
+
+// Whether this bar may make one more call; a call past the limit is refused.
+function __drawBudget() {
+  if (__drawMade >= __drawLimits.calls) return false;
+  __drawMade++;
+  return true;
+}
+
+// A preview changes a copy of the mirror, dropped when the preview ends.
+function __drawWrite() {
+  if (__preview && __drawSaved === null) {
+    __drawSaved = [__drawn, __drawKept];
+    __drawn = new Map(__drawn);
+    __drawKept = Object.assign({}, __drawKept);
+  }
+}
+
+function __drawKey(call, key) {
+  if (typeof key !== "string" || key === "" || key.length > __drawLimits.key) {
+    __fail(call + ": the key must be a string of 1 to " + __drawLimits.key + " characters");
+  }
+}
+
+// `[barsAgo, time, price]` of a point, or null when it is NaN or lies
+// before the bars the script sees.
+function __drawPoint(where, point) {
+  const shape = where + " must be { time, price } or { barsAgo, price }";
+  if (point === null || typeof point !== "object" || Array.isArray(point)) __fail(shape);
+  for (const key of Object.keys(point)) if (!["time", "barsAgo", "price"].includes(key)) __fail(shape);
+  if (("time" in point) === ("barsAgo" in point)) __fail(shape);
+  if (typeof point.price !== "number") __fail(where + ".price must be a number");
+  if (!Number.isFinite(point.price)) return null;
+  if ("barsAgo" in point) {
+    const back = point.barsAgo;
+    if (!Number.isInteger(back) || back < 0 || back >= __WINDOW) __fail(where + ".barsAgo must be a whole number from 0 to " + (__WINDOW - 1));
+    return Number.isNaN(time[back]) ? null : [back, time[back], point.price];
+  }
+  if (typeof point.time !== "number") __fail(where + ".time must be a time in milliseconds");
+  if (!Number.isFinite(point.time)) return null;
+  if (!Number.isSafeInteger(point.time)) __fail(where + ".time must be a whole number of milliseconds");
+  const back = time.findIndex((open) => open <= point.time);
+  return back < 0 ? null : [back, point.time, point.price];
+}
+
+// The spec checked against the kind's fields, every optional field filled;
+// null when a point or a text is past what the host keeps.
+function __drawSpec(call, fields, spec) {
+  const names = Object.keys(fields);
+  __options(call, spec ?? {}, ["area"].concat(names));
+  const given = spec ?? {};
+  const area = given.area ?? "trail";
+  if (!__AREAS.includes(area)) __fail(call + ": area must be " + __AREAS.join(", "));
+  const values = {};
+  let kept = true;
+  for (const name of names) {
+    const field = fields[name];
+    const where = call + ": " + name;
+    let value = given[name];
+    if (value === undefined) {
+      if (!("default" in field)) __fail(where + " is required");
+      value = field.default;
+    }
+    if (field.type === "point") {
+      value = __drawPoint(where, value);
+      kept = kept && value !== null;
+    } else if (field.type === "color") {
+      value = __color(where, value);
+    } else if (field.type === "number") {
+      if (typeof value !== "number" || !(value >= field.min && value <= field.max)) {
+        __fail(where + " must be a number from " + field.min + " to " + field.max);
+      }
+    } else if (field.type === "bool") {
+      if (typeof value !== "boolean") __fail(where + " must be true or false");
+    } else if (field.type === "text") {
+      if (typeof value !== "string") __fail(where + " must be a string");
+      kept = kept && value.length <= __drawLimits.text;
+    } else if (!field.options.includes(value)) {
+      __fail(where + " must be " + field.options.join(", "));
+    }
+    values[name] = value;
+  }
+  return kept ? [area, values] : null;
+}
+
+// The declaring run reads no bar: a call there only answers true.
+function __drawPut(kind, key, spec) {
+  if (__declaring) return true;
+  __drawKey("draw." + kind + "(key, spec)", key);
+  const checked = __drawSpec("draw." + kind + '("' + key + '")', __drawKinds[kind], spec);
+  if (!__drawBudget() || checked === null) return __drawRefuse();
+  const was = __drawn.get(key);
+  if (was !== kind && (__drawKept[kind] ?? 0) >= __drawLimits.kept) {
+    if (!__drawReplace) return __drawRefuse();
+    __drawWrite();
+    for (const [oldest, oldKind] of __drawn) {
+      if (oldKind !== kind) continue;
+      __drawn.delete(oldest);
+      __drawKept[kind]--;
+      __drawReplaced++;
+      break;
+    }
+  }
+  __drawWrite();
+  if (was !== undefined && was !== kind) __drawKept[was]--;
+  if (was !== kind) __drawKept[kind] = (__drawKept[kind] ?? 0) + 1;
+  __drawn.set(key, kind);
+  __drawCalls.push([kind, key, checked[0], checked[1]]);
+  return true;
+}
+
+// `draw`, from the host's kinds: one call per kind, plus remove, clear and
+// status.
+function __defineDraw(catalogue) {
+  __drawKinds = catalogue.kinds;
+  __drawLimits = catalogue.limits;
+  const calls = {};
+  for (const kind of Object.keys(__drawKinds)) calls[kind] = (key, spec) => __drawPut(kind, key, spec);
+  calls.remove = (key) => {
+    if (__declaring) return;
+    __drawKey("draw.remove(key)", key);
+    if (!__drawBudget()) {
+      __drawRefuse();
+      return;
+    }
+    const was = __drawn.get(key);
+    if (was === undefined) return;
+    __drawWrite();
+    __drawn.delete(key);
+    __drawKept[was]--;
+    __drawCalls.push(["remove", key]);
+  };
+  calls.clear = () => {
+    if (__declaring) return;
+    if (!__drawBudget()) {
+      __drawRefuse();
+      return;
+    }
+    if (__drawn.size === 0) return;
+    __drawWrite();
+    __drawn = new Map();
+    __drawKept = {};
+    __drawCalls.push(["clear"]);
+  };
+  Object.defineProperty(calls, "status", {
+    get() {
+      return Object.freeze({ kept: __drawn.size, limit: __drawLimits.kept, refused: __drawRefused, replaced: __drawReplaced });
+    },
+  });
+  draw = Object.freeze(calls);
 }
 
 function indicator(title, options) {
@@ -390,7 +649,10 @@ const ta = Object.freeze({
   },
 });
 
-function __quantickDeclare() {
+function __quantickDeclare(input) {
+  __defineFlow(input.data);
+  __defineDraw(input.draw);
+  __flowNow = {};
   __clearSeries();
   state = {};
   __declaring = true;
@@ -419,9 +681,11 @@ function __quantickRun(input) {
   position = Object.freeze(input.position ?? { side: "flat", quantity: "0", entry: null });
   let pending = Object.freeze(input.fills ?? []);
   let text = input.state;
+  if (input.drawn !== undefined) __drawRestore(input.drawn);
   const results = [];
-  for (const row of input.bars) {
-    const dropped = __push(row);
+  for (let at = 0; at < input.bars.length; at++) {
+    const dropped = __push(input.bars[at]);
+    __flowNow = input.flow === undefined ? {} : __frozen(__flowGlobals(input.flow[at]));
     fills = pending;
     pending = Object.freeze([]);
     const [kept, slots] = text === null ? [{}, []] : JSON.parse(text);
@@ -431,19 +695,29 @@ function __quantickRun(input) {
     __row = new Array(__plots.length);
     __alerts = [];
     __paint = null;
+    __drawCalls = [];
+    __drawMade = 0;
+    __drawDropped = 0;
+    const refusedBefore = __drawRefused;
+    const replacedBefore = __drawReplaced;
     __quantickBody();
     if (__slotAt !== __slotKinds.length) {
       __fail("this bar called ta.ema, ta.rsi, ta.atr or ta.macd fewer times than the first run: call them on every bar, outside any if");
     }
     if (input.preview) {
       __unpush(dropped);
+      if (__drawSaved !== null) [__drawn, __drawKept] = __drawSaved;
+      __drawSaved = null;
+      __drawRefused = refusedBefore;
+      __drawReplaced = replacedBefore;
     } else {
       const json = JSON.stringify(state);
       if (json === undefined) __fail("state must stay JSON: an object, array, number, string or boolean");
       text = "[" + json + "," + JSON.stringify(__slots) + "]";
     }
     const plots = Array.from(__row, (value) => (value === undefined ? "NaN" : String(value)));
-    results.push([plots, __alerts, __paint]);
+    const drawn = __drawCalls.length > 0 || __drawDropped > 0 ? [__drawCalls, __drawDropped] : null;
+    results.push([plots, __alerts, __paint, drawn]);
   }
   // A preview before the first closed bar has no state yet; its text is not kept.
   return { state: text ?? "", results };

@@ -811,6 +811,20 @@ impl PaperAccount {
         ))
     }
 
+    /// The position's words on the chart: its chip, and the average entry
+    /// when it stands between two ticks of the axis (`SIM LONG 2 @ 167612.5`).
+    #[must_use]
+    pub fn position_tag(&self) -> Option<String> {
+        let chip = self.position_chip()?;
+        let price = self.venue().position()?.avg_price;
+        let average = self.prices().average(price);
+        Some(if average == self.prices().axis(price) {
+            chip
+        } else {
+            format!("{chip} @ {average}")
+        })
+    }
+
     /// The tone the chart's broker marks wear: the route's colour while a
     /// broker venue is shown, lost while its link is down or no account can
     /// be read.

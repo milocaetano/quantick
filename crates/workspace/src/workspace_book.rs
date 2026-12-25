@@ -1022,24 +1022,11 @@ impl WorkspaceBook {
         }
     }
 
-    /// What the tab's copy changed since its workspace was saved, in the
-    /// close prompt's words, its drawings aside: what a switch drops.
-    #[must_use]
-    pub fn layout_changes(&self, tab: u64) -> Vec<String> {
-        let Some(state) = self.tabs.get(&tab) else {
-            return Vec::new();
-        };
-        (self
-            .baseline(state)
-            .filter(|_| self.is_modified(tab, state)))
-        .map(|base| {
-            let mut shown = bar_rules::read(state, base, &state.copy);
-            if self.held_capture(tab) {
-                shown.take_inherited_bars(&state.copy);
-            }
-            shown.changes_from(base)
-        })
-        .unwrap_or_default()
+    /// [`WorkspaceRecipe::rename_scripts`] on every saved recipe.
+    pub fn rename_scripts(&mut self, current: impl Fn(&str) -> &str) {
+        for recipe in self.recipes.values_mut() {
+            recipe.rename_scripts(&current);
+        }
     }
 
     /// The arrangement the tab holds now.

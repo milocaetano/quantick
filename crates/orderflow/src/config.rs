@@ -267,6 +267,11 @@ pub struct HeatmapConfig {
     /// The colours the trader chose for this asset; `None` follows the app
     /// config, which reads bluish unless it picks another.
     pub heat_colours: Option<HeatColours>,
+    /// Whether a script on the tab reads the book's facts, so prints are
+    /// recorded with every layer off ([`Self::records_prints`]). Not a user
+    /// setting and never persisted: the tab states it every frame. Never read
+    /// by a projection or a painter.
+    pub script_demand: bool,
 }
 
 impl Default for HeatmapConfig {
@@ -309,6 +314,7 @@ impl Default for HeatmapConfig {
             intensity_mode: capture.intensity_mode,
             heat_profile: capture.heat_profile,
             heat_colours: None,
+            script_demand: false,
         }
     }
 }
@@ -514,6 +520,14 @@ impl HeatmapConfig {
             || self.aggressions_visible_anywhere()
             || self.projection_demand
             || (self.lane_enabled() && self.live_lane.bbo_lines)
+    }
+
+    /// Whether prints reach the history: some layer asks for a projection, or
+    /// a script reads the book, whose drops a print labels. Only recording
+    /// follows the script: it builds no frame and paints nothing.
+    #[must_use]
+    pub fn records_prints(&self) -> bool {
+        self.any_layer_enabled() || self.script_demand
     }
 
     /// Whether displayed-liquidity reductions need to be computed at all.

@@ -86,7 +86,7 @@ caps predate this page and are listed so the inventory is whole:
 | State | Cap | Where |
 | --- | --- | --- |
 | The indicator lane's forming run | the forming bar's own prints plus one checkpoint bar per `CHECKPOINT_SPACING` = 64 prints; freed when the bar closes; the ladder walks at most `MAX_LANE_RUNGS` = 64 rungs, and a walk folds at most 63 prints per rung whatever the run's length | `crates/engine/src/forming_run.rs`, held by `crates/chart/src/indicator_session/worker.rs` |
-| Indicator draw objects | `MAX_OBJECTS_PER_KIND` = 500 per kind; the oldest goes, as in Pine | `crates/indicators/src/objects.rs` |
+| Script drawings | `MAX_DRAWINGS_PER_KIND` = 500 per kind, `MAX_DRAW_CALLS_PER_BAR` = 64; past either a call is refused and counted; under `replace_oldest` a full kind drops its oldest drawing, counted apart as replaced; nothing is dropped quietly | `crates/indicators/src/objects.rs` |
 | Trade paint marks | `TRADE_PAINT_LIMIT` = 200 | `crates/session/src/trade_scene.rs` |
 | Drawing undo history | `UNDO_HISTORY_LIMIT` = 64 | `crates/drawings/src/collection.rs` |
 | Footprint ladders | one per closed bar while the footprint is on: part of the pane's retained history above, measured below | `crates/chart/src/footprint_series.rs` (`FootprintSeries`) |

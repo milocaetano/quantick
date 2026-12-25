@@ -1,5 +1,5 @@
-//! The layout strip: one tab per layout in the footer of every visible chart
-//! pane — the door to [`quantick_workspace::layout_document`] a trader reaches with the mouse.
+//! The layout strip: one tab per layout, opened over a chart's foot from the label
+//! naming its layout — the door to [`quantick_workspace::layout_document`] by mouse.
 //!
 //! Drawn from the book and nothing else: a tab per layout in strip order,
 //! the active one lit, a `+` after the last. Click switches; double-click
@@ -13,16 +13,88 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_appearance::chrome_widgets;
 
-use crate::scene_painter::{self, FontMeasure, boxed};
+use crate::scene_painter::{self, EguiRect as _, FontMeasure, boxed};
 use crate::theme;
 use quantick_ui_model::layout_strip::{
-    ADD_ICON_SIZE_PX, RENAME_WIDTH_PX, SCROLLBAR_WIDTH_PX, StripModel, StripTab, TAB_GAP_PX,
+    ADD_ICON_SIZE_PX, PaneStrip, RENAME_WIDTH_PX, SCROLLBAR_WIDTH_PX, StripModel, StripTab,
+    TAB_GAP_PX,
 };
 use quantick_workspace::layout_document::{LayoutId, MAX_LAYOUT_NAME};
 
 pub use quantick_ui_model::layout_dialogs::StripAction;
+use quantick_ui_model::layout_dialogs::{self, Intent, LABEL_PAD_PX, LABEL_SIZE_PX, label_rect};
+use quantick_ui_model::layout_ops::PaneAt;
 
-/// Where the last draw of pane `salt`'s strip ended its tabs.
+/// The width the label of the pane `chrome` paints took last, `0` with none.
+pub fn label_width(painter: &egui::Painter, chrome: &crate::pane::PaneChrome<'_>) -> f32 {
+    let id = label_id((chrome.tab, chrome.side));
+    (painter.ctx().data(|data| data.get_temp(id))).unwrap_or(0.0)
+}
+
+/// Note the width [`label_width`] answers.
+pub fn note_label(ctx: &egui::Context, at: PaneAt, width: f32) {
+    ctx.data_mut(|data| data.insert_temp(label_id(at), width));
+}
+
+fn label_id((tab, side): PaneAt) -> egui::Id {
+    egui::Id::unique(("layout_label", tab, side.index()))
+}
+
+/// Draw `strip` at its chart's foot, on a layer under every floating chart, so no press on it
+/// reaches this one: the label `name` in the pane's `palette`, or while `open` the tabs.
+pub fn draw_foot(
+    ui: &egui::Ui,
+    (strip, name, open): (&PaneStrip, &str, bool),
+    palette: &theme::Palette,
+    model: StripModel<'_>,
+    session: &mut quantick_ui_model::UpdateSession<'_, quantick_ui_model::layout_dialogs::Model>,
+) -> (Vec<StripAction>, egui::Rect) {
+    let ctx = ui.ctx();
+    let text = ui.painter().layout_no_wrap(
+        format!("{} {name}", icons::LAYOUT),
+        egui::FontId::proportional(LABEL_SIZE_PX),
+        egui::Color32::PLACEHOLDER,
+    );
+    let width = text.size().x + LABEL_PAD_PX;
+    note_label(ctx, strip.at, width);
+    let rect = if open {
+        strip.rect.egui()
+    } else {
+        label_rect(strip.rect, width + LABEL_PAD_PX).egui()
+    };
+    let id = egui::Id::unique(("layout_foot", strip.pane));
+    let layer = egui::Area::new(id)
+        .order(egui::Order::Background)
+        .fixed_pos(rect.min)
+        .constrain(false)
+        .fade_in(false);
+    let shown = layer.show(ctx, |ui| {
+        let hand = ui.allocate_rect(rect, egui::Sense::click());
+        if open {
+            ctx.request_repaint_after(layout_dialogs::DOOR_TICK);
+            return draw(ui, rect, strip.pane, model, session);
+        }
+        let hand = hand.on_hover_text("Layouts · Alt+0");
+        let ink = if hand.hovered() {
+            palette.text_primary()
+        } else {
+            palette.text_muted()
+        };
+        let at = rect.left_bottom() + egui::vec2(LABEL_PAD_PX, -LABEL_PAD_PX - text.size().y);
+        ui.painter().with_clip_rect(rect).galley(at, text, ink);
+        ctx.data_mut(|data| data.insert_temp(tabs_end_id(strip.pane), rect.right()));
+        if hand.clicked() {
+            session.update(Intent::OpenStrip(strip.at));
+        }
+        Vec::new()
+    });
+    if open && crate::popup::take_escape(ctx, id) {
+        session.update(Intent::CloseStrip);
+    }
+    (shown.inner, rect)
+}
+
+/// Where the last draw of pane `salt`'s strip or label ended.
 pub fn tabs_end(ctx: &egui::Context, salt: u64) -> Option<f32> {
     ctx.data(|data| data.get_temp(tabs_end_id(salt)))
 }
@@ -35,7 +107,7 @@ fn tabs_end_id(salt: u64) -> egui::Id {
 ///
 /// `salt` is the pane's stable id. Each replica needs independent egui scroll
 /// and interaction memory even though every one reads the same catalogue.
-pub fn draw(
+fn draw(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     salt: u64,
@@ -156,7 +228,6 @@ fn draw_rename_box(
     let escape = ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     let enter =
         !escape && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-    use quantick_ui_model::layout_dialogs::Intent;
     if response.changed() {
         session.update(Intent::Edit(draft));
     }

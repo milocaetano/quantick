@@ -10,12 +10,14 @@ use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::PlotAreas;
-use quantick_chart::indicator_views::MIN_PANE_HEIGHT_PX;
+use crate::scene_painter::{FontMeasure, flow_rect};
+use quantick_chart::price_view::{AxisDragStep, AxisHand, PriceView};
+use quantick_chart::{flow_geometry::FlowRect, indicator_views::MIN_PANE_HEIGHT_PX};
 use quantick_chart_interaction::pane_menu::Entry;
 use quantick_ui_model::pane_menu::{price_axis_entries, time_axis_entries};
 
 use super::{ChartPane, PaneChrome};
-use quantick_chart_interaction::pane::Intent;
+use quantick_chart_interaction::pane::{Intent, MenuIntent};
 use quantick_chart_interaction::pane_axis::{AxisGesture, IndicatorGesture, ScaleTarget};
 use quantick_orderflow::LaneSide;
 use quantick_session::pane_stack::TabPane as _;
@@ -42,18 +44,12 @@ fn pane_divider_gesture(
         id,
         egui::Sense::click_and_drag(),
     );
-    if handle.hovered() || handle.dragged() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
-    }
+    let handle = handle.on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
     let reset = handle.double_clicked();
     // Dragging the top edge upwards makes the band below it taller. The floor is not applied
     // here: `PaneSizing::desired` owns it, so a drag and the automatic layout cannot disagree
     // about how short a pane may be.
-    let delta = if handle.dragged() {
-        handle.drag_delta().y
-    } else {
-        0.0
-    };
+    let delta = handle.drag_delta().y;
     (reset || delta != 0.0).then_some(Intent::Indicator(IndicatorGesture::Divider {
         slot: index,
         reset,
@@ -72,6 +68,10 @@ fn pane_divider_gesture(
 /// belongs to something else (a drawing tool placing an object, or a drawing being dragged); the
 /// wheel and the axis still answer, since an armed tool takes the *button*, not the pane (audit
 /// S2).
+///
+/// First of what it answers is what the drag (x) and the wheel (y) owe the *chart*: a pane is a
+/// band of the candles' time axis. The caller sums it, since each stacked pane would otherwise
+/// move the shared viewport by its own copy of the same drag.
 fn pane_pan_gesture(
     ui: &egui::Ui,
     id: egui::Id,
@@ -79,57 +79,36 @@ fn pane_pan_gesture(
     slot: u64,
     auto: Option<(f64, f64)>,
     primary_free: bool,
-) -> (PaneGesture, egui::Response, Intent) {
+) -> (egui::Vec2, egui::Response, Intent) {
     let response = ui.interact(body, id, egui::Sense::click_and_drag());
     // The secondary drag is the quick range's (`pane/quick_range.rs`), here
     // as on the candles: it measures the pane, it does not pan it.
     let dragged = response.dragged() && !response.dragged_by(egui::PointerButton::Secondary);
-    let measuring = ui.input(|input| input.pointer.secondary_down());
-    if primary_free && !measuring {
+    if primary_free && !ui.input(|input| input.pointer.secondary_down()) {
         if dragged {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
     }
-    let mut gesture = PaneGesture::default();
-    if primary_free && dragged {
-        gesture.pan_x = response.drag_delta().x;
-    }
-    if response.hovered() {
-        gesture.scroll_y = ui.input(|input| crate::widgets::raw_scroll_delta(input).y);
-    }
+    let pan_x = f32::from(primary_free && dragged) * response.drag_delta().x;
+    let time = egui::vec2(pan_x, wheel_over(ui, &response));
     let intent = Intent::Axis(AxisGesture::PaneBody {
         slot,
         reset: response.double_clicked(),
         primary_free,
-        drag: [
-            0.0,
-            if dragged {
-                response.drag_delta().y
-            } else {
-                0.0
-            },
-        ],
+        drag: [0.0, f32::from(dragged) * response.drag_delta().y],
         height: body.height(),
         auto,
         total: 0,
         scroll: 0.0,
     });
-    (gesture, response, intent)
+    (time, response, intent)
 }
 
-/// What a drag or scroll over a pane body owes the *chart*, beside the intent that moves the
-/// pane's own axis. A pane is a band of the same time axis the candles draw, so
-/// a sideways drag pans it and scroll zooms it. Collected rather than applied on the spot because
-/// the viewport belongs to the pane's owner, and every stacked pane would otherwise apply its own
-/// copy of the same drag.
-#[derive(Default)]
-struct PaneGesture {
-    /// Horizontal drag, in pixels.
-    pan_x: f32,
-    /// Wheel travel while hovering, in egui's scroll units.
-    scroll_y: f32,
+/// The wheel's vertical travel while the pointer rests on `band`, in egui's scroll units.
+fn wheel_over(ui: &egui::Ui, band: &egui::Response) -> f32 {
+    f32::from(band.hovered()) * ui.input(|input| crate::widgets::raw_scroll_delta(input).y)
 }
 
 /// The gesture that scales a vertical axis, wherever its numbers live: drag up to compress the
@@ -156,28 +135,60 @@ fn axis_zoom_gesture(
     inverted: bool,
     flip_span: Option<f64>,
 ) -> (egui::Response, Intent) {
-    let response = ui.interact(band, id, egui::Sense::click_and_drag());
-    if response.hovered() || response.dragged() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
-    }
+    let response = (ui.interact(band, id, egui::Sense::click_and_drag()))
+        .on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
     let intent = Intent::Axis(AxisGesture::Scale {
         target,
         reset: response.double_clicked(),
-        drag: if response.dragged_by(egui::PointerButton::Primary) {
-            response.drag_delta().y
-        } else {
-            0.0
-        },
-        scroll: if response.hovered() {
-            ui.input(|input| crate::widgets::raw_scroll_delta(input).y)
-        } else {
-            0.0
-        },
+        drag: f32::from(response.dragged_by(egui::PointerButton::Primary))
+            * response.drag_delta().y,
+        scroll: wheel_over(ui, &response),
         auto,
         flip_span,
         inverted,
     });
     (response, intent)
+}
+
+/// The price axis's sideways drag, decided by [`PriceView::drag_axis`]: the pointer read off its
+/// `band`, the cursor, and the painted answer a release would give. The pane ends at `wall`;
+/// `taken` is a press an order tag or a paper line claimed first.
+fn price_axis_drag(
+    view: &mut PriceView,
+    ui: &egui::Ui,
+    band: &egui::Response,
+    (gutter, wall): (FlowRect, f32),
+    taken: bool,
+) -> AxisDragStep {
+    // Held, the drag has Esc before any armed order or selection hears it.
+    let escape = view.is_axis_held() && crate::popup::take_escape(ui.ctx(), band.id);
+    let (down, double_clicked) = (band.is_pointer_button_down_on(), band.double_clicked());
+    let hand = ui.input(|input| {
+        let pointer = &input.pointer;
+        let press = (pointer.press_origin()).filter(|_| down && pointer.primary_pressed());
+        AxisHand {
+            press: press.map(Into::into),
+            taken,
+            at: pointer.latest_pos().map(Into::into),
+            over: band.hovered(),
+            down,
+            released: pointer.primary_released(),
+            double_clicked,
+            escape,
+        }
+    });
+    let step = view.drag_axis(hand, gutter, wall);
+    if step.sideways {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    if let Some(y) = step.armed_at {
+        let (ctx, palette) = (ui.ctx(), crate::theme::axes(ui.ctx()));
+        let prims = view.axis_drag_preview(gutter, y, &FontMeasure(ctx, &palette));
+        // Over the chart, which paints after its gestures.
+        let layer = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, band.id));
+        crate::scene_painter::paint(&layer, egui::Pos2::ZERO, &prims, &palette);
+    }
+    step
 }
 
 /// A shown jump-to-live chip's click, the candles' or the `tape`'s: the hand alone over it,
@@ -194,15 +205,13 @@ fn live_chip(pane: &mut ChartPane, ui: &egui::Ui, chip: Option<egui::Rect>, tape
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     if chip.clicked() {
-        let (tape_live, overlay, canvas, repeat) = (false, None, None, None);
-        let back = Intent::ReturnToLive {
+        pane.core.navigate(Intent::ReturnToLive {
             tape,
-            tape_live,
-            overlay,
-            canvas,
-            repeat,
-        };
-        pane.core.navigate(back);
+            tape_live: false,
+            overlay: None,
+            canvas: None,
+            repeat: None,
+        });
     }
 }
 
@@ -230,16 +239,7 @@ fn time_strip(
     if over {
         pane.hover_pos = None;
     }
-    let drag = if strip.dragged() {
-        strip.drag_delta().x
-    } else {
-        0.0
-    };
-    let scroll = if strip.hovered() {
-        ui.input(|i| crate::widgets::raw_scroll_delta(i).y)
-    } else {
-        0.0
-    };
+    let (drag, scroll) = (strip.drag_delta().x, wheel_over(ui, &strip));
     if strip.double_clicked() {
         pane.reset_time_axis(tape);
     }
@@ -257,6 +257,7 @@ pub(super) fn handle_axis_gestures(
     ui: &egui::Ui,
     areas: &PlotAreas,
     chrome: &mut PaneChrome<'_>,
+    paper_held: bool,
 ) {
     let auto = pane.frame.auto_range;
     super::lane_rail::handle_lane_divider(pane, ui, areas.chart);
@@ -273,8 +274,7 @@ pub(super) fn handle_axis_gestures(
         false,
     );
     // The time axis's own menu, the price gutter's twin: what an axis
-    // writes is switched from that axis. This one had no menu at all until
-    // the compass gave it something to say.
+    // writes is switched from that axis.
     crate::menus::context_menu(&time, |ui| {
         let entries = time_axis_entries(&pane.layer_read(), chrome.capabilities, chrome.style);
         axis_menu(pane, ui, &entries, chrome);
@@ -293,25 +293,38 @@ pub(super) fn handle_axis_gestures(
     // The tape's way back after its strip, as the candles' above: its double click's path.
     live_chip(pane, ui, super::lane_rail::tape_live_chip(pane), true);
 
-    // Right price gutter: the candles' own axis gesture. It spans their
-    // height only — the bands below belong to the panes.
+    // The candles' own axis gesture, their height only: the bands below are the panes'.
     let side = pane.axis_side();
     let gutter_view = pane.price_view_of(side);
     let tape = side == LaneSide::Tape;
+    let mut left = quantick_chart::price_tag::grab_left(flow_rect(areas.price_gutter));
+    let rail = super::lane_rail::painted_rail(pane);
+    if rail.is_some_and(|(_, handle)| ui.rect_contains_pointer(handle)) {
+        left = areas.price_gutter.left(); // A folded tape's handle keeps its press.
+    }
     let (price_gutter, intent) = axis_zoom_gesture(
         ui,
         pane.interaction_id("price_nav"),
-        areas.price_gutter,
+        areas.price_gutter.with_min_x(left),
         ScaleTarget::Price { tape },
         auto,
         gutter_view.is_inverted(),
         gutter_view.drag_flip_span(auto, pane.frame.flip_span),
     );
-    pane.core.navigate(intent);
-    // The axis's own menu: about the scale and what is written on it, not the canvas (the layer
-    // menu stays the canvas's right-click). The compass's price half is offered here because
-    // this is where a trader looks for something about *this* axis, and where the mark it
-    // switches appears.
+    let wall = pane.frame.plot_area.map_or(f32::NAN, |area| area.right);
+    let at = (flow_rect(areas.price_gutter), wall);
+    let view = pane.core.price_view_mut(side);
+    let step = price_axis_drag(view, ui, &price_gutter, at, paper_held);
+    if step.scales {
+        pane.core.navigate(intent);
+    }
+    // The menu row's own command, so the drag and the double click write as it does.
+    if let Some(on) = step.set_open {
+        let id = quantick_stores::pane_setting::PRICE_AXIS.id.to_owned();
+        pane.apply_menu_intent(MenuIntent::SetPaneSwitch { id, on }, chrome);
+    }
+    // The axis's own menu: about the scale and what is written on it, the compass's price half
+    // included, not the canvas (the layer menu stays the canvas's right-click).
     crate::menus::context_menu(&price_gutter, |ui| {
         let entries = price_axis_entries(
             &pane.layer_read(),
@@ -360,7 +373,7 @@ pub(super) fn handle_indicator_pane_gestures(
     // and a slot-only id would make one pane's axis answer for the other's. Every handle's
     // intent is collected in registration order and sent through the one navigate sink below.
     let pane_id = pane.core.id;
-    let mut pane_time_gesture = PaneGesture::default();
+    let mut time = egui::Vec2::ZERO;
     let mut intents = Vec::new();
     for ((view, gutter), body) in pane
         .core
@@ -393,8 +406,7 @@ pub(super) fn handle_indicator_pane_gestures(
                 primary_free,
             );
             intents.push(pan);
-            pane_time_gesture.pan_x += gesture.pan_x;
-            pane_time_gesture.scroll_y += gesture.scroll_y;
+            time += gesture;
             if let Some(enabled) = crate::indicator_guide::menu(&response, view.mouse_vertical_line)
             {
                 intents.push(Intent::Indicator(IndicatorGesture::Guide { slot, enabled }));
@@ -408,9 +420,7 @@ pub(super) fn handle_indicator_pane_gestures(
             egui::Id::unique(("pane_disclosure", pane_id, view.slot)),
             egui::Sense::click(),
         );
-        if disclosure.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
+        let disclosure = disclosure.on_hover_cursor(egui::CursorIcon::PointingHand);
         // The pane's own handle into its settings when open: the header row. Registered after
         // the pan so it takes the double click the body would spend resetting the scale.
         if !body.collapsed {
@@ -419,9 +429,7 @@ pub(super) fn handle_indicator_pane_gestures(
                 egui::Id::unique(("pane_header", pane_id, view.slot)),
                 egui::Sense::click(),
             );
-            if header.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
+            let header = header.on_hover_cursor(egui::CursorIcon::PointingHand);
             if header.double_clicked() {
                 intents.push(Intent::Indicator(IndicatorGesture::Settings(slot)));
             }
@@ -442,15 +450,11 @@ pub(super) fn handle_indicator_pane_gestures(
             slot: 0,
             reset: false,
             primary_free: true,
-            drag: [pane_time_gesture.pan_x, 0.0],
+            drag: [time.x, 0.0],
             height: 0.0,
             auto: None,
             total,
-            scroll: if chrome.paper.consumed_scroll() {
-                0.0
-            } else {
-                pane_time_gesture.scroll_y
-            },
+            scroll: f32::from(!chrome.paper.consumed_scroll()) * time.y,
         }));
     }
     // The dividers last of all: registered after every pane body so the grab band takes the
@@ -466,7 +470,5 @@ pub(super) fn handle_indicator_pane_gestures(
         let id = egui::Id::unique(("pane_divider", pane_id, view.slot));
         intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, plot));
     }
-    for intent in intents {
-        pane.core.navigate(intent);
-    }
+    (intents.into_iter()).for_each(|intent| pane.core.navigate(intent));
 }

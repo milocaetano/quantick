@@ -7,13 +7,13 @@ const POLICY: Policy = Policy {
     baseline_file: "baseline.txt",
     section: "app-lines",
     threshold: 100,
+    raised: true,
     slack: 10,
     budget_slack: 50,
     budget_headroom: 0,
     unit: "widgets",
     remedy: "over",
     budget_remedy: "budget",
-    budget_slack_remedy: "budget slack",
     baseline_remedy: "syntax",
 };
 
@@ -93,21 +93,15 @@ fn a_file_under_the_threshold_needs_no_entry() {
 }
 
 #[test]
-fn a_file_that_shrank_past_the_slack_asks_for_a_tighter_entry() {
+fn a_file_under_its_ceiling_asks_for_nothing() {
     let entry = Entry {
         path: "a".into(),
         ceiling: 50,
         line: Some(0),
     };
-    assert!(POLICY.verdict(Some(&entry), "a", 40).is_none());
-    let finding = POLICY
-        .verdict(Some(&entry), "a", 39)
-        .expect("more than slack below");
-    assert!(
-        finding.line.contains("tighten the entry to 39"),
-        "{}",
-        finding.line
-    );
+    assert!(POLICY.verdict(Some(&entry), "a", 50).is_none());
+    assert!(POLICY.verdict(Some(&entry), "a", 1).is_none());
+    assert!(POLICY.verdict(Some(&entry), "a", 51).is_some());
 }
 
 #[test]
@@ -167,11 +161,29 @@ fn a_raise_that_was_not_paid_for_is_over_budget() {
 }
 
 #[test]
-fn a_total_far_under_budget_asks_for_the_cap_to_follow_it_down() {
+fn a_total_far_under_budget_asks_for_nothing() {
     let dir = workspace("!budget 200\nsrc/a.md 40\n");
     let recorded = POLICY.baseline(dir.path()).expect("baseline parses");
-    let finding = POLICY.budget_verdict(&recorded, 0).expect("under budget");
-    assert_eq!(finding.remedy, POLICY.budget_slack_remedy);
+    assert!(POLICY.budget_verdict(&recorded, 0).is_none());
+}
+
+/// A cap that takes no raises leaves every raise file unread, its own and
+/// any other policy's, so a file an older branch still carries breaks nothing.
+#[test]
+fn a_policy_that_takes_no_raises_leaves_raise_files_unread() {
+    const CAP: Policy = Policy {
+        raised: false,
+        ..POLICY
+    };
+    let dir = workspace("src/a.md 90\n");
+    raise(&dir, "feat-x.txt", "src/a.md +20\n");
+    let other = dir.path().join("raises/retired-policy--feat-x.txt");
+    fs::write(other, "not a raise\n").expect("raise file is writable");
+    let recorded = CAP.baseline(dir.path()).expect("baseline parses");
+    assert_eq!(recorded.entry("src/a.md").expect("entry").ceiling, 90);
+    assert!(recorded.raise_files.is_empty());
+    let recorded = POLICY.baseline(dir.path()).expect("others are skipped");
+    assert_eq!(recorded.entry("src/a.md").expect("entry").ceiling, 110);
 }
 
 #[test]

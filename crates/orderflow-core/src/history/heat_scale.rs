@@ -281,6 +281,9 @@ pub(super) struct HeatScaleLog {
     /// Bumped whenever a step is added or dropped, so a reader that
     /// coloured bands on these steps knows whether it may keep them.
     revision: u64,
+    /// How often every step was dropped: past instants then read another
+    /// scale, which a step added at the newest end never does.
+    restarts: u64,
 }
 
 impl HeatScaleLog {
@@ -316,6 +319,11 @@ impl HeatScaleLog {
         self.revision
     }
 
+    /// Changes whenever a past instant may read another scale.
+    pub(super) fn restarts(&self) -> u64 {
+        self.restarts
+    }
+
     /// Drop the steps no instant at or after `cutoff_ms` reads.
     pub(super) fn prune(&mut self, cutoff_ms: i64) {
         let held = self.steps.len();
@@ -326,6 +334,7 @@ impl HeatScaleLog {
     pub(super) fn clear(&mut self) {
         *self = Self {
             revision: self.revision + 1,
+            restarts: self.restarts + 1,
             ..Self::default()
         };
     }

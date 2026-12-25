@@ -11,7 +11,7 @@ use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, Depth
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
 use quantick_orderflow::kept_screen::{KeptScreen, PaintAsk, Shows};
-use quantick_orderflow::projection::{BEFORE_CAPTURE, gap_label};
+use quantick_orderflow::projection::{BEFORE_CAPTURE, HeatmapProjection, gap_label};
 use rust_decimal::Decimal;
 
 use super::bubble_support::{kept_only, rect};
@@ -318,6 +318,72 @@ fn a_held_frame_reads_as_loading_on_both_edges() {
             .expect("a band");
             assert_eq!(texts(&layer.prims).count(), 0, "dx {dx}: no caption");
         }
+    }
+}
+
+/// Bars still being read carry the nearest book only back to where the book
+/// kept begins; the older ones are marked as having none, with no words, and
+/// show bare canvas where the marks are switched off. Bars an earlier frame
+/// found no book for are marked the same.
+#[test]
+fn bars_older_than_the_book_show_no_book_carried() {
+    let asset = btc();
+    let bars = asset.bars();
+    let viewport = viewport();
+    let (start, end) = visible(&viewport, BARS);
+    let (first, book) = (end - 2, end - 4);
+    let held = VisibleOrderflow {
+        book_from_ms: Some(bars[book].open_time),
+        ..frame(&mut asset.engine(), asset, (first, end))
+    };
+    let mut found_none = frame(&mut asset.engine(), asset, (start, book - 3));
+    let slots = found_none.slot_count;
+    let grouping = found_none.projection.effective_grouping;
+    let mut empty = HeatmapProjection::empty(true, grouping);
+    empty.price_window = found_none.projection.price_window;
+    found_none.projection = Arc::new(empty);
+    assert!(slots > 1, "bars to go back to");
+    let mut screen = KeptScreen::default();
+    let paint = |screen: &mut KeptScreen, published| {
+        let ask = PaintAsk {
+            first_slot: start,
+            opens: bars[start..end].iter().map(|bar| bar.open_time),
+            bucket: Decimal::ONE,
+            axis: asset.price_range(),
+        };
+        screen
+            .open_paint(ask, Some(&Arc::new(published)))
+            .expect("a frame")
+    };
+    for (show_gaps, earlier) in [(true, false), (false, false), (true, true)] {
+        if earlier {
+            screen = KeptScreen::default();
+            paint(&mut screen, found_none.clone());
+        }
+        let shown = paint(&mut screen, held.clone());
+        assert_eq!(matches!(screen.shows(start), Shows::Drawn(_)), earlier);
+        let layout = layout(&viewport, BARS, &shown);
+        let left = |slot| layout.slot_edge_x(slot);
+        let style = OrderflowRenderStyle {
+            show_gaps,
+            ..OrderflowRenderStyle::default()
+        };
+        let kept = nothing_kept(&screen, asset);
+        let layer = uncovered_depth(layout, &shown, &style, kept).expect("bars unread");
+        let ScenePrim::Quads(heat) = &layer.prims[0] else {
+            panic!("the carried book is a mesh");
+        };
+        let from = (heat.0.iter()).map(|quad| quad.rect[0]);
+        assert!((from.fold(f32::INFINITY, f32::min) - left(book)).abs() < 0.5);
+        let fills: Vec<_> = (layer.prims.iter())
+            .filter_map(|prim| match prim {
+                ScenePrim::Rect(rect, ..) => Some((rect[0], rect[2])),
+                _ => None,
+            })
+            .collect();
+        let marked = [(left(start).max(0.0), left(book))];
+        assert_eq!(fills, if show_gaps { &marked[..] } else { &[] });
+        assert_eq!(texts(&layer.prims).count(), 0, "no caption");
     }
 }
 

@@ -35,7 +35,7 @@ pub mod widgets;
 
 pub use bands::{
     LayoutMarks, Seats, Signal, TreeBand, inset_seams, same_layout, seat_drawn, seat_mode,
-    seat_slot, shown_seats, signal, slot_seat, tree_bands,
+    seat_slot, shown_seats, signal, slot_seat, time_slots, tree_bands,
 };
 pub use columns::{ColumnDrag, ColumnHold, column_drag, revealed};
 pub use command::{
@@ -65,7 +65,9 @@ pub use rail_look::{
     Beside, HANDLE_COUNT_PX, HANDLE_LIT_PX, HANDLE_PX, HANDLE_SHORT_PX, Rail, RailHandle,
     RailHolds, RailStand, rail_lit,
 };
-pub use seams::{MIN_TREE_PANE_PX, SeamAddress, SeamRail, TreeSeam, tree_rails, tree_seams};
+pub use seams::{
+    MIN_TREE_PANE_PX, SeamAddress, SeamRail, TreeSeam, tree_rails, tree_seams, upright_grab,
+};
 pub use state::{
     CanvasRefusal, CanvasState, FloatHost, FloatingPane, MINIMIZED_STRIP_PX, PaneMode,
     remove_needs_confirm,

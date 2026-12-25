@@ -13,7 +13,7 @@ use quantick_control_wire::script_editor::{
     EVENT_KIND, EditorInput, EditorOperation, EditorResult, MAX_PAGE, SCRIPT_EDITOR,
     ScriptDocument, by_hand,
 };
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 
 /// Dock the editor call; a replay never records or runs it.
 ///
@@ -80,36 +80,56 @@ pub fn run(
 }
 
 /// The calls the script panel's Run makes for `document`, its draft now
-/// `source`. A built-in, or a draft its file already holds (`on_file`), is
-/// only added to the focused chart: nothing is written. Any other draft is
-/// saved over its file with `script.save`, which adds it to the focused chart,
-/// and the editor is then told the file holds it.
+/// `source`, each only once the one before it was accepted. A built-in is only
+/// added to the focused chart. An indicator is saved over its file with
+/// `script.save`, on file already or not: that call checks it over recent
+/// bars, refuses one that throws, reloads the charts running it and adds it to
+/// the focused one. `script.save` keeps a `strategy` in the strategy library,
+/// not in this file, so one is saved by the editor itself, then added.
 #[must_use]
-pub fn run_by_hand(document: &ScriptDocument, source: &str, on_file: bool) -> Vec<Invoke> {
+pub fn run_by_hand(document: &ScriptDocument, source: &str, strategy: bool) -> Vec<Invoke> {
     let id = document.id.clone();
-    if document.read_only || on_file {
-        return vec![by_hand(EditorOperation::AddToChart { id })];
+    let add = by_hand(EditorOperation::AddToChart { id });
+    if document.read_only {
+        return vec![add];
+    }
+    let mut calls = save_by_hand(document, source, strategy, true);
+    if strategy {
+        calls.push(add);
+    }
+    calls
+}
+
+/// The calls that save `document`'s draft, now `source`, over its file, as
+/// Run does; an indicator also joins the focused chart when `attach`.
+#[must_use]
+pub fn save_by_hand(
+    document: &ScriptDocument,
+    source: &str,
+    strategy: bool,
+    attach: bool,
+) -> Vec<Invoke> {
+    let source = source.to_owned();
+    if strategy {
+        let edit = EditorOperation::ReplaceSource { source };
+        return vec![by_hand(edit), by_hand(EditorOperation::Save)];
     }
     let save = SaveInput {
-        name: id,
-        source: source.to_owned(),
+        name: document.id.clone(),
+        source,
         role: ScriptRole::Indicator,
         replace: true,
-        attach: true,
+        attach,
         tab_id: None,
     };
-    let command = CommandId::new(SAVE_CAPABILITY_ID);
-    vec![Invoke::new(command, &save), by_hand(EditorOperation::Save)]
+    vec![Invoke::new(CommandId::new(SAVE_CAPABILITY_ID), &save)]
 }
 
 /// The UI behaviours these calls perform, joined into the matrix by the manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.source.edit",
     title: "Read, copy, edit and run script source",
-    keys: &[(
-        Source::Authored,
-        "buttons, a shortcut and a text editor, not registry entries",
-    )],
+    keys: &[],
     mapping: Mapping::Capabilities(&["indicator.library.edit", "script.save"]),
 }];
 
