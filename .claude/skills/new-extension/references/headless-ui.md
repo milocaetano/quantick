@@ -12,7 +12,6 @@ Zero `QuantickApp` edits.
 3. **Catalog** — one entry in `crates/ui-model/src/catalog.rs` naming the model module, the view module, the effect conversion, the frame `Slot` and whether effects stay `Local` or route to the `Host`.
    The catalog generates the module declarations, storage, intent/effect variants and slot drawing.
 
-Each entry opens with two attribute groups, model module first, view module second: `[] []` for a shipped surface; a test-only fixture takes `[cfg(any(test, feature = "test-support"))] [cfg(test)]`.
-`second` (`crates/ui-model/src/second.rs`, `crates/ui-egui/src/surfaces/tests/fixtures/second.rs`) is the minimal copy, and `new_surface_uses_only_catalog_registration` drives it through a real app frame.
+Every row ships. Tests of the registry itself use the test-only list in `crates/ui-egui/src/surfaces/tests/probe_catalog.rs`.
 
 `toast` (`crates/ui-model/src/toast.rs`, `crates/ui-egui/src/surfaces/toast.rs`) is the shipped example.
