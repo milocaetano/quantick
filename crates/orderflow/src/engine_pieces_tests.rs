@@ -5,6 +5,8 @@ use super::open_bar_tests::Book;
 use super::settled_blocks_tests::settled_against_cold;
 use super::settled_tiles_tests::rounded;
 use super::*;
+use crate::LiquidityEvidence;
+use crate::projection::LiquidityEventPrimitive;
 
 /// Ten minutes of book in 40 s bars, read 300 runs a build.
 fn book(seed: u64) -> Book {
@@ -143,4 +145,38 @@ fn a_view_that_comes_back_drops_the_read_under_way() {
     assert_eq!(read_out(&mut book, |_| near.clone(), |_| ()), 1);
     let rest = read_out(&mut book, |_| far.clone(), |_| ());
     assert!(rest < whole, "{rest} of {whole} passes");
+}
+
+/// The open bar's reductions are all there once it is read, those beside the
+/// tape too: a live half matched while they were missing is matched again.
+#[test]
+fn the_open_bar_ends_with_every_reduction() {
+    let mut book = Book::new(400_000, 83, config(false, 15_000));
+    let trade = |book: &mut Book, span_ms: i64| {
+        for _ in 0..span_ms / 50 {
+            book.advance(50, 50);
+            // At the best ask, which it can have taken from.
+            book.print_at(MID + TICK, 0);
+        }
+    };
+    trade(&mut book, 300_000);
+    book.session.engine.piece_runs = 300;
+    let ask = |book: &Book| newest(book, 1, true);
+    assert!(read_out(&mut book, ask, |book| trade(book, 50)) > 3);
+    trade(&mut book, 50);
+    let ask = ask(&book);
+    let reductions = |book: &mut Book| {
+        let frame = book.session.engine.project(&ask, SettledAge::Due);
+        frame.expect("a frame").projection.liquidity_events.clone()
+    };
+    let read = reductions(&mut book);
+    book.session.engine.settled_cache = SettledCache::default();
+    book.session.engine.last_frame = None;
+    book.session.engine.piece_runs = usize::MAX;
+    let whole = reductions(&mut book);
+    let aligned =
+        |event: &&LiquidityEventPrimitive| event.evidence == LiquidityEvidence::AggressionAligned;
+    let matched = whole.iter().filter(aligned).count();
+    assert!(matched > 20, "{matched} matched with a print");
+    assert_eq!(read, whole);
 }

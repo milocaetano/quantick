@@ -574,6 +574,10 @@ pub struct SettledProjection {
     /// including this instant; the live half sweeps the book after it itself,
     /// so a reduction never waits for this half's cadence.
     pub live_events_through_ms: Option<i64>,
+    /// Whether [`live_events`](Self::live_events) starts at
+    /// [`live_from_ms`](Self::live_from_ms): not while the open bar's book is
+    /// still being read.
+    pub live_events_whole: bool,
 }
 
 /// Reductions a [`HandedReductions`] chunk holds at most.
@@ -615,22 +619,31 @@ impl HandedReductions {
     /// The reductions at or after `from_ms`.
     #[must_use]
     pub(crate) fn since(&self, from_ms: i64) -> Vec<LiquidityEvent> {
+        self.iter_since(from_ms).cloned().collect()
+    }
+
+    /// [`Self::since`], copying none.
+    pub(crate) fn iter_since(&self, from_ms: i64) -> impl Iterator<Item = &LiquidityEvent> {
         let first = self.chunks_while(|time_ms| time_ms < from_ms);
-        let mut events = Vec::new();
-        for chunk in &self.chunks[first..] {
+        self.chunks[first..].iter().flat_map(move |chunk| {
             let skip = chunk.partition_point(|event| event.timestamp_ms < from_ms);
-            events.extend_from_slice(&chunk[skip..]);
-        }
-        events
+            chunk[skip..].iter()
+        })
     }
 
     /// Add `events`, which follow every reduction held, in time order.
     pub(crate) fn extend(&mut self, events: Vec<LiquidityEvent>) {
-        for event in events {
-            match self.chunks.last_mut() {
-                Some(last) if last.len() < HANDED_CHUNK => Arc::make_mut(last).push(event),
-                _ => self.chunks.push(Arc::new(vec![event])),
-            }
+        let mut events = events.into_iter();
+        if let Some(last) = self.chunks.last_mut()
+            && last.len() < HANDED_CHUNK
+            && events.len() > 0
+        {
+            let room = HANDED_CHUNK - last.len();
+            Arc::make_mut(last).extend(events.by_ref().take(room));
+        }
+        while events.len() > 0 {
+            let chunk = events.by_ref().take(HANDED_CHUNK).collect();
+            self.chunks.push(Arc::new(chunk));
         }
     }
 
@@ -735,6 +748,7 @@ impl SettledProjection {
             live_events: HandedReductions::default(),
             live_unmatched: HandedReductions::default(),
             live_events_through_ms: None,
+            live_events_whole: true,
         }
     }
 

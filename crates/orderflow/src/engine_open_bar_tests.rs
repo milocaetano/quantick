@@ -114,7 +114,7 @@ impl Book {
     }
 
     /// A print `ahead_ms` past the newest book.
-    fn print_at(&mut self, price: i64, ahead_ms: i64) {
+    pub(super) fn print_at(&mut self, price: i64, ahead_ms: i64) {
         let trade = Trade {
             agg_id: self.session.agg_id,
             timestamp_ms: self.session.latest_ms + ahead_ms,
