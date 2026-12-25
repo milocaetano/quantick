@@ -56,24 +56,16 @@ impl<H: AddressedPanePort<Pane: AxisPane> + ?Sized> Call<H> for TimeAxisReset {
 }
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "chart.time_axis.reset",
-        title: "Reset a time axis to where it opened, or the candles or tape to live with the last price centred",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["chart.time_axis.reset"]),
-    },
-    UiBehaviour {
-        id: "chart.zoom",
-        title: "Zoom the chart's time window in or out",
-        keys: &[],
-        mapping: Mapping::Excluded {
-            class: quantick_operability::ExclusionClass::PendingCapability,
-            reason: "`chart.window.read` reports the time window; no capability changes its zoom. \
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "chart.zoom",
+    title: "Zoom the chart's time window in or out",
+    keys: &[],
+    mapping: Mapping::Excluded {
+        class: quantick_operability::ExclusionClass::PendingCapability,
+        reason: "`chart.window.read` reports the time window; no capability changes its zoom. \
              Price-axis zoom has its own capability above. Tracked in issue 401",
-        },
     },
-];
+}];
 
 #[cfg(test)]
 #[path = "time_axis_tests.rs"]

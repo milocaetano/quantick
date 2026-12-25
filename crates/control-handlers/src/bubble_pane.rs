@@ -162,14 +162,6 @@ impl From<SphereRefusal> for ControlError {
     }
 }
 
-use quantick_operability::{Mapping, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "orderflow.bubbles.tick.set",
-    title: "Select tick-chart spheres for a config-mode asset independently of the tape",
-    keys: &[],
-    mapping: Mapping::Capabilities(&["orderflow.bubbles.tick.set"]),
-}];
-
 #[cfg(test)]
 #[path = "bubble_pane_tests.rs"]
 mod tests;

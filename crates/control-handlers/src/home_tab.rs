@@ -107,24 +107,16 @@ impl<H: Lend<Home> + ?Sized> Call<H> for HomeLeaveInput {
 }
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "home.show",
-        title: "Show the Home tab",
-        keys: &[
-            (Source::TabAction, "Home"),
-            (Source::Hotkey, "HOME_SHORTCUT"),
-            (Source::Hotkey, "HOME_ALT_SHORTCUT"),
-        ],
-        mapping: Mapping::Capabilities(&["home.show"]),
-    },
-    UiBehaviour {
-        id: "home.leave",
-        title: "Leave the Home tab",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["home.leave"]),
-    },
-];
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "home.show",
+    title: "Show the Home tab",
+    keys: &[
+        (Source::TabAction, "Home"),
+        (Source::Hotkey, "HOME_SHORTCUT"),
+        (Source::Hotkey, "HOME_ALT_SHORTCUT"),
+    ],
+    mapping: Mapping::Capabilities(&["home.show"]),
+}];
 
 #[cfg(test)]
 #[path = "home_tab_tests.rs"]
