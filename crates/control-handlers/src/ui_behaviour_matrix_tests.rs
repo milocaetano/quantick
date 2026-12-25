@@ -33,7 +33,7 @@ fn every_row_carries_an_identifier_a_title_and_a_reason() {
 /// them, each once.
 #[test]
 fn docked_rows_join_once() {
-    for docked in crate::drawing_object::BEHAVIOURS {
+    for docked in crate::desk::BEHAVIOURS {
         let n = UI_BEHAVIOURS
             .iter()
             .filter(|row| row.id == docked.id)

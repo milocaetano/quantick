@@ -1078,12 +1078,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["layout.flow.collapse", "layout.flow.expand"]),
     },
     UiBehaviour {
-        id: "layout.pane.focus",
-        title: "Make another chart the focused one",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["layout.focus.set"]),
-    },
-    UiBehaviour {
         id: "layout.pane.move",
         title: "Move a context chart up or down the column",
         keys: &[(Source::MenuEntry, "Move chart")],

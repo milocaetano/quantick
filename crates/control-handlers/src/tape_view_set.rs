@@ -64,12 +64,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["chart.tape_view.set", "chart.price_axis.set"]),
     },
     UiBehaviour {
-        id: "chart.tape.zoom",
-        title: "Zoom the tape's time window in or out",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["chart.tape_view.set"]),
-    },
-    UiBehaviour {
         id: "chart.tape.window",
         title: "Choose how much market time the tape shows",
         keys: &[],
