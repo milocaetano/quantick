@@ -641,6 +641,11 @@ def test_every_refusal_before_order_send_reads_as_quantick_knows_it():
             s = session(broker)
             # An app that is not told of the halt gets no code beside the text.
             s.kill.latched = case["terminal"].get("halted") is True
+            if case["terminal"].get("closing"):
+                s.kill.accounts = [HOME]
+                s.kill.sweep(broker)
+                broker.sent.clear()
+                s.kill.accounts = []
             reply = s.answer(case["request"])
             check("no code of the kill switch", reply.get("code") != "kill.halted", reply)
             check(case["error"], reply["retcode"] is None and reply.get("error") == case["error"], reply)
@@ -734,7 +739,7 @@ def test_only_an_exit_looks_again_for_an_account_that_cannot_be_read():
 
 
 def test_a_close_that_waited_for_the_account_is_sized_again():
-    """A stop fills while the second look waits: the close may not open."""
+    """A stop fills while the look before the send waits: the close may not open."""
     for left, volumes in ((0.0, []), (1.0, [1.0]), (2.0, [2.0])):
         broker = FakeBroker()
         broker.positions = [position(volume=2.0)]
@@ -742,7 +747,7 @@ def test_a_close_that_waited_for_the_account_is_sized_again():
 
         def account_info():
             looks.append(1)
-            if len(looks) != 2:
+            if len(looks) != 3:
                 return logged_in(HOME)
             broker.positions = [position(volume=left)] if left else []
             return None
@@ -767,7 +772,7 @@ def test_an_exit_that_expired_while_it_looked_is_not_sent():
         def account_info():
             looks.append(1)
             exe.now_ms = lambda: 1_000 + 100 * len(looks)
-            return logged_in(HOME if len(looks) != 2 else None)
+            return logged_in(HOME if len(looks) != 3 else None)
 
         broker.account_info = account_info
         wait, exe.ACCOUNT_LOOK_S = exe.ACCOUNT_LOOK_S, 0.0
@@ -785,7 +790,8 @@ def test_an_app_that_names_no_account_is_served_as_before_and_a_null_one_is_refu
         old = {key: value for key, value in request.items() if key != "account"}
         for here in (HOME, AWAY, None):
             broker, _, looks = ask(old, [here])
-            check(f"{old['type']}: sent as before", len(broker.sent) == 1 and looks == 0, broker.sent)
+            # A close is remembered for the kill switch: that look refuses nothing.
+            check(f"{old['type']}: sent as before", len(broker.sent) == 1 and looks == (old["type"] == "close"), broker.sent)
         for account in (None, {}, "1234567", dict(HOME, login="1234567")):
             broker, reply, _ = ask(dict(request, account=account), [HOME])
             refused(f"{request['type']} for {account}", broker, reply, "account.other", HOME)

@@ -1,7 +1,7 @@
 // An exit refused because another account is logged in stays in front of the
 // trader; an entry is a toast.
 
-use quantick_trading::{VenueNotice, VenueRequest};
+use quantick_trading::{LinkState, VenueNotice, VenueRequest};
 
 use super::*;
 
@@ -299,7 +299,7 @@ fn a_position_closed_by_hand_before_the_second_try_leaves_nothing_due() {
     let popup = frame(&mut account, 0).expect("said");
     assert!(popup.message.contains("If Quantick is closed"), "{popup:?}");
     script.borrow_mut().flat = true;
-    let said: Vec<_> = (1..5)
+    let said: Vec<_> = (1..15)
         .filter_map(|at| frame(&mut account, at * 1_000))
         .collect();
     let titles: Vec<_> = said.iter().map(|said| said.title.as_str()).collect();
@@ -309,10 +309,51 @@ fn a_position_closed_by_hand_before_the_second_try_leaves_nothing_due() {
         "the popup is brought up to date"
     );
     script.borrow_mut().flat = false;
-    for at in 5..20 {
+    for at in 15..30 {
         assert_eq!(frame(&mut account, at * 1_000), None);
     }
     assert_eq!(script.borrow().flattens, 1, "a later position is not its");
+}
+
+/// A terminal that just logged in may list nothing yet: neither that nor one
+/// seen before a break in what is read ends the close.
+#[test]
+fn a_position_that_shows_late_after_a_log_in_is_still_closed_once() {
+    for breaks in ["none", "link", "login", "unread", "away"] {
+        let dir = ScratchDir::new("account-lock-late-list");
+        let (mut account, _lock, script) = lock_sent_its_close(&dir);
+        script.borrow_mut().said = refused_unread();
+        assert!(frame(&mut account, 0).is_some(), "said");
+        script.borrow_mut().flat = true;
+        let flat = |account: &mut PaperAccount, seconds: std::ops::Range<i64>| {
+            for at in seconds {
+                let said = frame(account, at * 1_000);
+                assert_eq!(said, None, "{breaks}: not called closed");
+            }
+        };
+        flat(&mut account, 1..10);
+        if breaks != "none" {
+            let broken = |on: bool| {
+                let mut script = script.borrow_mut();
+                match breaks {
+                    "link" => script.link = on.then_some(LinkState::Lost),
+                    "login" => script.login = Some(if on { 7 } else { 51_234_567 }),
+                    _ => script.unread = on,
+                }
+            };
+            if breaks != "away" {
+                broken(true);
+                flat(&mut account, 10..11);
+                broken(false);
+            }
+            flat(&mut account, 15..24);
+        }
+        script.borrow_mut().flat = false;
+        for later in 0..20 {
+            let _ = frame(&mut account, 100_000 + later * 1_000);
+        }
+        assert_eq!(script.borrow().flattens, 2, "{breaks}: once");
+    }
 }
 
 /// An order that still rests, or a state from before the refusal, ends nothing.

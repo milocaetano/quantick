@@ -544,6 +544,9 @@ pub struct DueAccount {
     pub said_on: BTreeSet<Option<AccountKey>>,
     /// The trader was told that it is not sent: its sending is said too.
     pub told: bool,
+    /// How long, in told time, that account has read as holding nothing there
+    /// without a break, and the time told last.
+    pub flat: Option<(i64, i64)>,
 }
 
 /// The rules wanted, the day in force and the time told. See the module docs.

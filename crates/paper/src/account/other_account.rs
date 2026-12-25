@@ -2,8 +2,9 @@
 //! believes the position closed or protected, and the toast of the account
 //! change follows at once: it goes to the popup the lock's close uses.
 
-use quantick_trading::{VenueNotice, VenueRequest};
+use quantick_trading::{LinkState, VenueNotice, VenueRequest};
 
+use super::auto_flatten::{LONGEST_STEP_MS, RESULT_WAIT_MS};
 use super::{LockCloseNotice, PaperAccount};
 use crate::route::Route;
 use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
@@ -50,22 +51,52 @@ impl PaperAccount {
         (self.followed_close(route)).filter(|(_, close)| close.symbol == self.symbol)
     }
 
-    /// The account the lock fired on has nothing open and nothing working any
-    /// more: its close is not due, so that a later position is not taken for it.
-    pub(super) fn drop_due(&mut self, lock: &LockHandle, at: RouteAsset<'_>) {
-        let here = |due: &DueAccount| due.symbol.as_ref() == Some(&self.symbol);
-        let Some(due) = lock.due_account(at).filter(here) else {
-            return;
+    /// Once a poll: whether a close here is still due to a known account. Once
+    /// that account has read as holding nothing, open or working, for
+    /// [`RESULT_WAIT_MS`], it is not, so that a later position is not taken for it.
+    pub(super) fn drop_due(&mut self, route: Route, now_ms: i64) -> bool {
+        let Some(lock) = self.trading_lock().filter(|_| route.is_broker()).cloned() else {
+            return false;
         };
+        let asset = self.lock_at().asset.to_owned();
+        let at = RouteAsset {
+            route,
+            asset: &asset,
+        };
+        let here = |due: &DueAccount| due.symbol.as_ref() == Some(&self.symbol);
+        let Some(mut due) = lock.due_account(at).filter(here) else {
+            return false;
+        };
+        let Some(of) = &due.of else {
+            return false;
+        };
+        let unread = self.unread(false);
+        let flat = !unread
+            && self.broker().is_some_and(|broker| {
+                broker.link_state() == LinkState::Up
+                    && broker.is_read()
+                    && broker.account().is_some_and(|here| of.same_account(here))
+                    && broker.is_idle()
+            });
+        // Time in which nothing was read here starts the count again.
+        let steady = |(_, told): &(i64, i64)| now_ms.saturating_sub(*told) <= LONGEST_STEP_MS;
+        let (waited, told) = due.flat.filter(steady).unwrap_or((0, now_ms));
+        let waited = waited + now_ms.saturating_sub(told).max(0);
+        if !flat || waited < RESULT_WAIT_MS {
+            due.flat = flat.then_some((waited, now_ms));
+            lock.keep_due_account(at, due);
+            return true;
+        }
         lock.claim_flatten(at);
-        if due.told && lock.followed_close(at.route).is_none() {
+        if due.told && lock.followed_close(route).is_none() {
             let symbol = self.symbol.clone();
             self.say_lock_close(
-                format!("{}: {symbol} is closed", at.route.word()),
+                format!("{}: {symbol} is closed", route.word()),
                 format!("The broker reports nothing open in {symbol}: the lock has nothing left to close."),
                 true,
             );
         }
+        false
     }
 
     /// Whether the lock still has to close what is open here.

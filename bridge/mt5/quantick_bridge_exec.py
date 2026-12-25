@@ -18,7 +18,7 @@ that secret.
 The wire contract is the "Execution channel" section of PROTOCOL.md, and
 ``crates/broker-mt5`` is its executable counterpart.
 
-Four promises shape this file:
+Five promises shape this file:
 
 - **quantick listens and this bridge dials.** A local process that connects to
   quantick's port can at worst show it a false account; a bridge that listened
@@ -355,17 +355,21 @@ class ExecSession(TransportMixin):
                 "refusing rather than guessing its price digits"
             )
         while True:
+            # Read first: the last looks before the send are for size and account.
+            closes = self.kill.names(self.terminal, request) if kind == "close" else None
             trade_request = getattr(self, f"build_{kind}")(request)
             long = self.long_side(kind, request)
             self.snap_to_tick(trade_request, symbol, long)
-            refused = self.kill.refusal(self.terminal, kind, trade_request, long)
+            refused = self.kill.refusal(self.terminal, kind, trade_request, long, closes)
             if refused:
                 raise RequestError(refused)
             waited = self.refuse_other_account(request)
             refuse_if_expired(request)
             # A stop may have filled meanwhile: a close is sized and checked anew.
             if not waited:
-                return self.send_order(request["id"], trade_request)
+                reply = self.send_order(request["id"], trade_request)
+                self.kill.asked(closes, reply["retcode"], reply.get("order", 0))
+                return reply
 
     def refuse_other_account(self, request: dict) -> bool:
         """Refuse a request made for another account than the one logged in, or

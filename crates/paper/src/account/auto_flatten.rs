@@ -14,7 +14,8 @@
 //! reconnecting gets it once it can take a write and sent a state, since
 //! nothing reached it; refused because another account is logged in or none
 //! could be read, it is due again (`other_account.rs`) until that account
-//! shows nothing open and nothing working. It goes only to the
+//! shows nothing open and nothing working for [`RESULT_WAIT_MS`]: a terminal
+//! that just logged in may list nothing yet. It goes only to the
 //! account it fired on: another, or any if none was known, gets nothing, and
 //! that is said.
 //! Warn mode only says so. Nothing but prints and polls reaches it; no
@@ -176,7 +177,9 @@ impl PaperAccount {
         };
         let route =
             (broker.account()).map_or(self.route_kind(), |of| Route::of_mode(of.trade_mode));
-        let Some((lock, mut close)) = self.followed_close(route) else {
+        let waits = self.drop_due(route, now_ms);
+        let (Some((lock, mut close)), Some(broker)) = (self.followed_close(route), self.broker())
+        else {
             return;
         };
         let quiet = close.symbol == self.symbol
@@ -193,7 +196,7 @@ impl PaperAccount {
             None
         };
         let symbol = close.symbol.clone();
-        if read_since && !open {
+        if read_since && !open && (close.on_its_way || !waits) {
             lock.follow_close(route, None);
             if close.said {
                 self.say_lock_close(
@@ -343,10 +346,7 @@ impl PaperAccount {
         {
             return;
         }
-        if self.is_flat() {
-            return self.drop_due(&lock, at);
-        }
-        if route.is_broker() && !lock.claim_flatten(at) {
+        if self.is_flat() || (route.is_broker() && !lock.claim_flatten(at)) {
             return;
         }
         self.flattened_for = Some(fired);

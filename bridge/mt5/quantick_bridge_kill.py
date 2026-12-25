@@ -42,7 +42,7 @@ HALTED = "kill.halted"
 
 @dataclass
 class Close:
-    """A close the sweep sent, and what the lists showed of it since."""
+    """A close this bridge sent, and what the lists showed of it since."""
 
     #: Its ticket, 0 while neither the answer nor a list named one.
     order: int
@@ -55,8 +55,10 @@ class Close:
     #: It was listed, and for how many passes it is gone from the list.
     seen: bool = False
     gone: int = 0
-    #: No other close goes out beside it.
+    #: The sweep sends no other beside it.
     held: bool = True
+    #: Quantick asked for it; else it is the sweep's.
+    asked: bool = False
 
 
 class KillSwitch:
@@ -79,7 +81,8 @@ class KillSwitch:
         # The file lacks something held here: written again until it does not.
         self.unread = self.unsaved = False
         self.next_sweep_at = 0.0
-        # The sweep's own closes, by `close_key`.
+        # The closes sent, the sweep's and quantick's, by `close_key`: a halt
+        # must know what was on its way before it.
         self.closing: dict[tuple, Close] = {}
         self.cancel_fails: dict[str, int] = {}
 
@@ -158,10 +161,14 @@ class KillSwitch:
         log("EXEC_KILL_SWITCH_RESUMED", halt_file=self.path)
         return None
 
-    def refusal(self, terminal, kind: str, trade: dict | None = None, long: bool | None = None) -> str | None:
+    def refusal(
+        self, terminal, kind: str, trade: dict | None = None, long: bool | None = None, closes: tuple | None = None
+    ) -> str | None:
         """Why a request may not run while latched, or `None` when it may:
         no entry, no order price move, no held stop loosened, removed or
-        moved on a side it cannot name."""
+        moved on a side it cannot name, no close beside the sweep's own."""
+        if self.latched and self.sweep_closes(closes):
+            return f"{HALTED}: the kill switch's own close of this position is on its way - not executed"
         if not self.latched or kind not in ("submit", "modify", "sltp"):
             return None
         if kind == "submit":
@@ -182,13 +189,39 @@ class KillSwitch:
             return f"{HALTED}: the kill switch is latched; a stop may only move toward the price - not executed"
         return None
 
+    @staticmethod
+    def names(terminal, request: dict) -> tuple | None:
+        """The `close_key` and shape of the position a `close` is for."""
+        ticket = request.get("position")
+        book, found = book_of(terminal), terminal.positions_get(ticket=ticket) if type(ticket) is int else None
+        return (close_key(book, found[0]), shape_of(found[0])) if book and found else None
+
+    def sweep_closes(self, named: tuple | None) -> bool:
+        """Whether a close of the sweep's own may still fill. Never longer than
+        its longest wait: the passes that end it may have stopped."""
+        close = self.closing.get(named[0]) if named else None
+        return close is not None and close.held and not close.asked and time.monotonic() - close.since < UNSEEN_REST_S
+
+    def asked(self, named: tuple | None, retcode: int | None, order: int) -> None:
+        """Remember a close quantick asked for: the sweep waits for it as for
+        its own."""
+        if named and (order or retcode is None or retcode in TAKEN + UNCLEAR):
+            key, shape = named
+            tries = self.closing[key].tries if key in self.closing else 1
+            self.closing[key] = Close(order, shape, time.monotonic(), tries, asked=True)
+
     def sweep(self, terminal) -> None:
         """While latched, once a second: cancel own working orders (a close
         resting too long among them), and on a symbol with none left, or
         whose cancels keep failing, close own positions not already closing.
         Only on an account the halt is for: looked at again before each send.
         What is left then waits for the next pass, which reads it afresh."""
-        if not self.latched or time.monotonic() < self.next_sweep_at:
+        if not self.latched:
+            # Old enough to be over: no halt from here on waits for it.
+            fresh = time.monotonic() - CLOSE_RESTING_S
+            self.closing = {key: close for key, close in self.closing.items() if close.since > fresh}
+            return
+        if time.monotonic() < self.next_sweep_at:
             return
         self.next_sweep_at = time.monotonic() + HALT_RETRY_S
         if self.unsaved:
@@ -206,11 +239,9 @@ class KillSwitch:
             self.save()
         if not self.covers(here):
             return
-        info = terminal.account_info()
-        if info is None:
+        book = book_of(terminal)
+        if book is None or book[:2] != (here["login"], here["server"]):
             return
-        hedging = int(getattr(info, "margin_mode", 0)) == const(terminal, "ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", 2)
-        book = (here["login"], here["server"], hedging)
         self.follow_closes(all_orders, all_positions, book)
         own = [p for p in all_positions if int(p.magic) == self.magic]
         open_now = {close_key(book, p) for p in own}
@@ -355,6 +386,15 @@ class KillSwitch:
             {"symbol": symbol, "net_volume": format(net.normalize(), "f"), "positions": count, "orders": pending}
             for symbol, (net, count, pending) in sorted(by_symbol.items())
         ]
+
+
+def book_of(terminal) -> tuple | None:
+    """The account logged in, and whether it hedges."""
+    info = terminal.account_info()
+    if info is None or not int(info.login):
+        return None
+    hedging = int(getattr(info, "margin_mode", 0)) == const(terminal, "ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", 2)
+    return int(info.login), str(info.server), hedging
 
 
 def close_key(book: tuple, position) -> tuple:

@@ -815,6 +815,70 @@ def test_a_position_turned_by_a_late_fill_is_not_closed_again_at_once():
         check(f"filled after {delay} s: in all, and flat", sum(t["volume"] for _, t in sent) == 2.0 * len(sends) and broker.net == 0, (sent, broker.net))
 
 
+def pressed(broker, presses, seconds=40):
+    """Half a second at a time: `presses` are requests by the half second they
+    arrive in, each pass answers them, then sweeps. The replies by request id."""
+    real, clock = kill_module.time, [1_000.0]
+    kill_module.time = ns(monotonic=lambda: clock[0])
+    try:
+        s = latched_session(broker, None)
+        replies = {}
+        for half in range(seconds * 2):
+            clock[0] = 1_000.0 + 0.5 * half
+            broker.tell(half / 2)
+            for request in presses.get(half, []):
+                replies[request["id"]] = s.answer(request)
+            s.kill.sweep(broker)
+        return replies
+    finally:
+        kill_module.time = real
+
+
+HALT = {"type": "halt", "id": "h", "accounts": [HERE]}
+
+
+def a_close(name="c", volume="2"):
+    return {"type": "close", "id": name, "position": 77, "volume": volume, "deviation": 10, "magic": MAGIC, "account": HERE, "exit": True}
+
+
+def test_quantick_and_the_sweep_never_close_the_same_position_twice():
+    for name, presses in (
+        ("the halt, then the close", {0: [HALT], 1: [a_close()]}),
+        ("the close, then the halt, in one pass", {0: [a_close(), HALT]}),
+        ("the close, then the halt", {0: [a_close()], 1: [HALT]}),
+        ("the halt, a close, and the lock's", {0: [HALT], 1: [a_close()], 2: [a_close("d")]}),
+    ):
+        for delay in (0.5, 1, 1.5, 2, 2.5):
+            broker = SlowNetting(delay)
+            replies = pressed(broker, presses)
+            sent = [t["volume"] for t in broker.sent]
+            check(f"{name}, filled after {delay} s: closed once", sent == [2.0] and broker.net == 0, (sent, broker.net))
+            if broker.sent[0]["comment"] == kill_module.COMMENT and delay > 1:
+                check("the refusal says so", replies["c"].get("code") == "kill.halted" and "not executed" in replies["c"]["error"], replies["c"])
+
+
+def test_a_close_quantick_asked_for_holds_back_only_the_sweep_and_not_for_long():
+    broker = SlowNetting(1)
+    replies = pressed(broker, {0: [a_close("c", "1"), HALT, a_close("d", "1")]})
+    check("two parts of quantick's both go", [t["volume"] for t in broker.sent] == [1.0, 1.0] and broker.net == 0, (broker.sent, replies))
+    for name, answer in (("refused", ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)), ("lost", None)):
+        broker = FakeBroker()
+        broker.positions, broker.result, at = [held(77)], answer, []
+        broker.tell = lambda second: at.extend([second] * (len(broker.sent) - len(at)))
+        replies = pressed(broker, {0: [a_close(), HALT]}, 4)
+        check(f"{name}: the sweep's follows", at[:2] == ([0.5, 0.5] if name == "refused" else [0.5, 3.5]), at)
+        broker.sent.clear()
+    broker = SlowNetting(0.5)
+    broker.net = 3.0
+    pressed(broker, {0: [a_close("c", "1")], 8: [HALT]}, 5)
+    check("one long over delays no halt", [t["volume"] for t in broker.sent] == [1.0, 2.0] and broker.net == 0, (broker.sent, broker.net))
+    broker = FakeBroker()
+    broker.positions, refused = [held(77)], ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
+    broker.result, broker.tell = refused, lambda second: None
+    replies = pressed(broker, {1: [HALT], 2: [a_close()]}, 2)
+    check("the sweep's refused by the broker, quantick's still goes", replies["c"]["retcode"] == 10018, replies)
+
+
 def test_on_a_hedging_account_each_position_waits_for_its_own_close():
     broker = FakeBroker()
     broker.account.margin_mode = 2
