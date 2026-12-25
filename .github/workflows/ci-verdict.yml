@@ -1,0 +1,57 @@
+name: CI verdict refs
+# Publishes each CI result as a git ref, `refs/ci/<ok|fail|cancelled>/<sha>`,
+# so an agent waits with `git ls-remote` (tools/wait_ci.sh) and spends no API
+# quota. A convenience for waiting: nothing that merges or releases reads
+# these refs, and `ci-ok` stays the only gate.
+#
+# Security: this holds a write token, so it runs only the default branch's
+# code, never a pull request's. The event is read as data from its file;
+# no `${{ }}` value reaches a script.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    # `requested` clears an older verdict when a new run starts at the same
+    # commit. GitHub does not send it for a re-run.
+    types: [requested, completed]
+  schedule:
+    - cron: "43 4 * * 1"
+
+permissions: {}
+
+# One writer per commit: a waiting one is replaced by the newest, which
+# reads the commit's current state. The repository id keeps a fork's run from
+# replacing ours.
+concurrency:
+  group: ci-verdict-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_sha || 'sweep' }}
+
+jobs:
+  publish:
+    # A fork controls its own ci.yml, so its runs publish nothing.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Publish the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci/ci_verdict.py publish
+
+  sweep:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Delete verdicts older than 14 days
+        run: python3 tools/ci/ci_verdict.py sweep

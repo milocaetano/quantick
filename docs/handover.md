@@ -55,7 +55,8 @@ finishes, but only the newest waiting one is kept. To find the culprit, rerun
 the replaced runs of the skipped commits (`gh run list --workflow ci.yml
 --branch main`, then `gh run rerun <run-id>`), one at a time and only while no
 `main` run is waiting: whatever queues last replaces the waiting run, even that
-of a newer commit.
+of a newer commit. Wait for each with `sh tools/wait_ci.sh <sha>`; it reads git,
+not the API, and prints how to clear the old result after a rerun.
 
 Two lookalikes that are not breakage. A `ci-ok` failure next to a success on
 the same head is the cancelled duplicate of a superseded run: read the newest
