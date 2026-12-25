@@ -780,7 +780,9 @@ impl ChartPane {
         let lane_strip = lane_strip.filter(|_| !closed);
         let clock = clock.map(|(end_ms, tz)| {
             let geometry = quantick_orderflow::projection::TapeHorizontalGeometry::resolve(
-                lane_strip.map_or(0.0, |strip| strip.width()),
+                // The tape's own width: beside a narrow axis its strip ends sooner,
+                // at the pane's free corner.
+                lane_strip.map_or(0.0, |strip| frame.chart_rect.right() - strip.left()),
                 frame.chart_rect.height(),
                 &orderflow.cached_config().bubbles,
             );
