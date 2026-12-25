@@ -18,7 +18,11 @@ use quantick_engine::{
     BarBuilder, DEFAULT_LEVEL_CAP, FootprintBuilder, Side, TickBarBuilder, Trade,
 };
 use quantick_feed::worker_threads::OsThreads;
-use quantick_indicators::{FootprintBar, MAX_DRAWINGS_PER_KIND, ObjectSnapshot, Shape};
+use quantick_indicators::javascript::JsIndicator;
+use quantick_indicators::{
+    FootprintBar, Indicator, IndicatorBar, InputValue, MAX_DRAWINGS_PER_KIND, ObjectSnapshot,
+    Shape, golden,
+};
 use quantick_orderbook::{
     BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent, DepthStatus,
 };
@@ -37,6 +41,7 @@ const PROBE: &str = r#"indicator("book probe", { data: ["book"] });
 plot(["observed", "held", "gap", "evicted", "unrecorded", "none", "pending"].indexOf(book.state), "state");
 "#;
 const OBSERVED: f64 = 0.0;
+const HELD: f64 = 1.0;
 const GAP: f64 = 2.0;
 const NONE: f64 = 5.0;
 
@@ -74,8 +79,13 @@ fn bar_prints() -> Vec<Trade> {
 
 /// The bar of `prints`, with its one-point ladder.
 fn footprint_bar(prints: &[Trade]) -> FootprintBar {
+    footprint_bar_on(Decimal::ONE, prints)
+}
+
+/// The bar of `prints`, with a ladder of `row`-wide rows.
+fn footprint_bar_on(row: Decimal, prints: &[Trade]) -> FootprintBar {
     let mut bars = TickBarBuilder::new(prints.len() as u64);
-    let mut ladders = FootprintBuilder::new(Decimal::ONE, DEFAULT_LEVEL_CAP);
+    let mut ladders = FootprintBuilder::new(row, DEFAULT_LEVEL_CAP);
     let mut closed = None;
     for print in prints {
         ladders.push(print);
@@ -89,7 +99,8 @@ fn level(price: i64, quantity: i64) -> BookLevel {
     BookLevel::new(Decimal::from(price), Decimal::from(quantity)).expect("a valid level")
 }
 
-fn snapshot(generation: u64, at_ms: i64, bid_100: i64) -> BookCommand {
+/// The book at `at_ms`, with bid 100 resting `bid_100` or absent.
+fn snapshot(generation: u64, at_ms: i64, bid_100: Option<i64>) -> BookCommand {
     BookCommand::Depth {
         event: DepthEvent::Snapshot {
             symbol: SYMBOL.into(),
@@ -99,7 +110,9 @@ fn snapshot(generation: u64, at_ms: i64, bid_100: i64) -> BookCommand {
             price_step: Some(Decimal::ONE),
             snapshot: BookSnapshot::new(
                 generation * 10,
-                vec![level(99, 6), level(100, bid_100)],
+                std::iter::once(level(99, 6))
+                    .chain(bid_100.map(|size| level(100, size)))
+                    .collect(),
                 vec![level(101, 8), level(102, 6)],
                 BookCoverage::Full,
             ),
@@ -127,21 +140,26 @@ fn update(
 }
 
 /// The depth stream after the snapshot: bid 100 dips under each hit and
-/// refills, 10 at the open and `close_bid` at the close; then two changes far
-/// from the bar carry the book's clock past it.
-fn depth(close_bid: i64) -> Vec<BookCommand> {
+/// refills, 10 at the open and `close_bid` at the close, or never changes
+/// without one; then two changes far from the bar carry the book's clock
+/// past it.
+fn depth(close_bid: Option<i64>) -> Vec<BookCommand> {
     let bid = |id, at_ms, size| update(1, id, at_ms, vec![level(100, size)], vec![]);
     let far = |id, at_ms, size| update(1, id, at_ms, vec![], vec![level(110, size)]);
-    vec![
-        bid(11, 1_010, 7),
-        bid(12, 1_050, 10),
-        bid(13, 1_210, 6),
-        bid(14, 1_250, 10),
-        bid(15, 1_410, 5),
-        bid(16, 1_450, close_bid),
-        far(17, 2_500, 1),
-        far(18, 3_100, 2),
-    ]
+    let mut events = match close_bid {
+        Some(close_bid) => vec![
+            bid(11, 1_010, 7),
+            bid(12, 1_050, 10),
+            bid(13, 1_210, 6),
+            bid(14, 1_250, 10),
+            bid(15, 1_410, 5),
+            bid(16, 1_450, close_bid),
+        ],
+        None => Vec::new(),
+    };
+    let id = 11 + events.len() as u64;
+    events.extend([far(id, 2_500, 1), far(id + 1, 3_100, 2)]);
+    events
 }
 
 /// The bar's prints, then two far from it that carry the tape's clock.
@@ -155,7 +173,7 @@ fn prints() -> Vec<BookCommand> {
 /// Both streams, each in its own order, merged by `pattern`: true takes the
 /// next depth change, false the next print, the rest after.
 fn interleave(pattern: &[bool]) -> Vec<BookCommand> {
-    let (mut depth, mut prints) = (depth(9).into_iter(), prints().into_iter());
+    let (mut depth, mut prints) = (depth(Some(9)).into_iter(), prints().into_iter());
     let mut events: Vec<BookCommand> = (pattern.iter())
         .filter_map(|take_depth| {
             if *take_depth {
@@ -170,8 +188,13 @@ fn interleave(pattern: &[bool]) -> Vec<BookCommand> {
     events
 }
 
-/// A running book worker recording prints for a script, synced at 999.
+/// A running book worker recording prints for a script, synced at 999 with
+/// bid 100 resting 10.
 fn book_worker() -> BookWorker {
+    book_worker_with(Some(10))
+}
+
+fn book_worker_with(bid_100: Option<i64>) -> BookWorker {
     let worker = BookWorker::start_live::<OsThreads>(SYMBOL);
     worker.send(BookCommand::SetEnabled {
         enabled: true,
@@ -181,7 +204,7 @@ fn book_worker() -> BookWorker {
         script_demand: true,
         ..HeatmapConfig::default()
     })));
-    worker.send(snapshot(1, 999, 10));
+    worker.send(snapshot(1, 999, bid_100));
     worker
 }
 
@@ -372,7 +395,7 @@ fn a_gap_inside_the_bar_reads_gap_and_draws_no_full_mark() {
         BookJoin::Ask,
         &[("absorption.js", absorption()), ("probe.js", PROBE)],
     );
-    let mut events: Vec<BookCommand> = depth(9).into_iter().take(4).collect();
+    let mut events: Vec<BookCommand> = depth(Some(9)).into_iter().take(4).collect();
     events.push(BookCommand::Depth {
         event: DepthEvent::Status {
             symbol: SYMBOL.into(),
@@ -383,7 +406,7 @@ fn a_gap_inside_the_bar_reads_gap_and_draws_no_full_mark() {
         },
         received_at_ms: 1_300,
     });
-    events.push(snapshot(2, 1_600, 9));
+    events.push(snapshot(2, 1_600, Some(9)));
     events.push(update(2, 21, 2_500, vec![], vec![level(110, 1)]));
     events.push(update(2, 22, 3_100, vec![], vec![level(110, 2)]));
     events.extend(prints());
@@ -400,24 +423,53 @@ fn a_gap_inside_the_bar_reads_gap_and_draws_no_full_mark() {
 }
 
 #[test]
-fn a_bid_whose_depth_gave_way_draws_nothing() {
-    let book = book_worker();
-    let mut chart = Chart::open(
-        BookJoin::Ask,
-        &[("absorption.js", absorption()), ("probe.js", PROBE)],
-    );
-    // 4 left of the 10 at the open: under half, so the level did not hold.
-    depth(4).into_iter().for_each(|event| book.send(event));
-    prints().into_iter().for_each(|event| book.send(event));
-    chart
-        .worker
-        .send(IndicatorCommand::BarClosed(footprint_bar(&bar_prints())));
-    chart.settle(Some(&book));
-    assert_eq!(chart.states(), [OBSERVED]);
-    assert!(
-        marks(chart.objects()).is_empty(),
-        "no mark where the depth gave way"
-    );
+fn the_recorded_book_decides_each_mark() {
+    let half = Decimal::new(5, 1);
+    // (case, bid 100 at the open, at the close, ladder row, state, marks)
+    let cases = [
+        (
+            "the depth gave way: 4 of 10",
+            Some(10),
+            Some(4),
+            Decimal::ONE,
+            OBSERVED,
+            vec![],
+        ),
+        (
+            "no depth at the open",
+            None,
+            None,
+            Decimal::ONE,
+            HELD,
+            vec![],
+        ),
+        (
+            "a half-point row splits the book's one-point bucket",
+            Some(10),
+            Some(9),
+            half,
+            OBSERVED,
+            vec![(false, "depth unknown at this level".to_owned())],
+        ),
+    ];
+    for (name, open, close, row, state, expected) in cases {
+        let book = book_worker_with(open);
+        let mut chart = Chart::open(
+            BookJoin::Ask,
+            &[("absorption.js", absorption()), ("probe.js", PROBE)],
+        );
+        depth(close).into_iter().for_each(|event| book.send(event));
+        prints().into_iter().for_each(|event| book.send(event));
+        chart
+            .worker
+            .send(IndicatorCommand::BarClosed(footprint_bar_on(
+                row,
+                &bar_prints(),
+            )));
+        chart.settle(Some(&book));
+        assert_eq!(chart.states(), [state], "{name}");
+        assert_eq!(marks(chart.objects()), expected, "{name}");
+    }
 }
 
 /// Buyers lift ask 101 or sellers hit bid 100 for 14 at 1,000, while price
@@ -466,6 +518,29 @@ fn a_level_holds_only_with_at_most_two_rows_of_progress_past_it() {
             .collect();
         assert_eq!(circles, Vec::from_iter(expected), "{name}");
     }
+}
+
+#[test]
+fn a_saved_input_out_of_its_range_reads_as_the_nearest_bound() {
+    let bar = IndicatorBar::from(&footprint_bar(&bar_prints()));
+    let mut indicator = JsIndicator::load(crate::scripts::script_runtime(), absorption())
+        .expect("absorption.js loads")
+        .with_inputs(vec![
+            InputValue::Float(-5.0),
+            InputValue::Int(2),
+            InputValue::Float(0.5),
+        ]);
+    golden::run_indicator(&mut indicator, &[bar]).expect("the script runs");
+    let objects = indicator
+        .objects()
+        .expect("a script keeps drawings")
+        .snapshot();
+    let circles: Vec<&str> = (objects.drawings())
+        .filter(|drawing| matches!(drawing.shape, Shape::Circle { .. }))
+        .map(|drawing| drawing.key.as_str())
+        .collect();
+    // A factor of 1, not -5: only the rows with at least the median row of 2.
+    assert_eq!(circles, ["abs:1000:bid:100", "abs:1000:ask:101"]);
 }
 
 /// Measures every text 6 points a character, 10 high.
