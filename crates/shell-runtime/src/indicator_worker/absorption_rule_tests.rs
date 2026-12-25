@@ -32,10 +32,11 @@ use super::spawn;
 const SYMBOL: &str = "BTCUSDT";
 const GOLDEN: &str = include_str!("../../tests/fixtures/absorption/golden.txt");
 
-/// Plots the bar's book state as an index into `STATES`.
+/// Plots the bar's book state as an index into the list it names.
 const PROBE: &str = r#"indicator("book probe", { data: ["book"] });
 plot(["observed", "held", "gap", "evicted", "unrecorded", "none", "pending"].indexOf(book.state), "state");
 "#;
+const OBSERVED: f64 = 0.0;
 const GAP: f64 = 2.0;
 const NONE: f64 = 5.0;
 
@@ -126,9 +127,9 @@ fn update(
 }
 
 /// The depth stream after the snapshot: bid 100 dips under each hit and
-/// refills, 10 at the open and 9 at the close; then two changes far from the
-/// bar carry the book's clock past it.
-fn depth() -> Vec<BookCommand> {
+/// refills, 10 at the open and `close_bid` at the close; then two changes far
+/// from the bar carry the book's clock past it.
+fn depth(close_bid: i64) -> Vec<BookCommand> {
     let bid = |id, at_ms, size| update(1, id, at_ms, vec![level(100, size)], vec![]);
     let far = |id, at_ms, size| update(1, id, at_ms, vec![], vec![level(110, size)]);
     vec![
@@ -137,7 +138,7 @@ fn depth() -> Vec<BookCommand> {
         bid(13, 1_210, 6),
         bid(14, 1_250, 10),
         bid(15, 1_410, 5),
-        bid(16, 1_450, 9),
+        bid(16, 1_450, close_bid),
         far(17, 2_500, 1),
         far(18, 3_100, 2),
     ]
@@ -154,7 +155,7 @@ fn prints() -> Vec<BookCommand> {
 /// Both streams, each in its own order, merged by `pattern`: true takes the
 /// next depth change, false the next print, the rest after.
 fn interleave(pattern: &[bool]) -> Vec<BookCommand> {
-    let (mut depth, mut prints) = (depth().into_iter(), prints().into_iter());
+    let (mut depth, mut prints) = (depth(9).into_iter(), prints().into_iter());
     let mut events: Vec<BookCommand> = (pattern.iter())
         .filter_map(|take_depth| {
             if *take_depth {
@@ -371,7 +372,7 @@ fn a_gap_inside_the_bar_reads_gap_and_draws_no_full_mark() {
         BookJoin::Ask,
         &[("absorption.js", absorption()), ("probe.js", PROBE)],
     );
-    let mut events: Vec<BookCommand> = depth().into_iter().take(4).collect();
+    let mut events: Vec<BookCommand> = depth(9).into_iter().take(4).collect();
     events.push(BookCommand::Depth {
         event: DepthEvent::Status {
             symbol: SYMBOL.into(),
@@ -396,6 +397,75 @@ fn a_gap_inside_the_bar_reads_gap_and_draws_no_full_mark() {
         marks(chart.objects()),
         [(false, "book not recorded".to_owned())]
     );
+}
+
+#[test]
+fn a_bid_whose_depth_gave_way_draws_nothing() {
+    let book = book_worker();
+    let mut chart = Chart::open(
+        BookJoin::Ask,
+        &[("absorption.js", absorption()), ("probe.js", PROBE)],
+    );
+    // 4 left of the 10 at the open: under half, so the level did not hold.
+    depth(4).into_iter().for_each(|event| book.send(event));
+    prints().into_iter().for_each(|event| book.send(event));
+    chart
+        .worker
+        .send(IndicatorCommand::BarClosed(footprint_bar(&bar_prints())));
+    chart.settle(Some(&book));
+    assert_eq!(chart.states(), [OBSERVED]);
+    assert!(
+        marks(chart.objects()).is_empty(),
+        "no mark where the depth gave way"
+    );
+}
+
+/// Buyers lift ask 101 or sellers hit bid 100 for 14 at 1,000, while price
+/// reaches `extreme` on the far side of the level.
+fn one_sided(side: Side, extreme: i64) -> Vec<Trade> {
+    let (level, other) = match side {
+        Side::Sell => (100, 101),
+        Side::Buy => (101, 100),
+    };
+    vec![
+        trade(1, 1_000, level, 14, side),
+        trade(2, 1_100, extreme, 1, side),
+        trade(3, 1_200, other, 1, side.opposite()),
+    ]
+}
+
+#[test]
+fn a_level_holds_only_with_at_most_two_rows_of_progress_past_it() {
+    let cases = [
+        (
+            "bid, low two rows under",
+            Side::Sell,
+            98,
+            Some("abs:1000:bid:100"),
+        ),
+        ("bid, low three rows under", Side::Sell, 97, None),
+        (
+            "ask, high two rows over",
+            Side::Buy,
+            103,
+            Some("abs:1000:ask:101"),
+        ),
+        ("ask, high three rows over", Side::Buy, 104, None),
+    ];
+    for (name, side, extreme, expected) in cases {
+        let mut chart = Chart::open(BookJoin::NoBook, &[("absorption.js", absorption())]);
+        chart
+            .worker
+            .send(IndicatorCommand::BarClosed(footprint_bar(&one_sided(
+                side, extreme,
+            ))));
+        chart.settle(None);
+        let circles: Vec<&str> = (chart.objects().drawings())
+            .filter(|drawing| matches!(drawing.shape, Shape::Circle { .. }))
+            .map(|drawing| drawing.key.as_str())
+            .collect();
+        assert_eq!(circles, Vec::from_iter(expected), "{name}");
+    }
 }
 
 /// Measures every text 6 points a character, 10 high.

@@ -13,6 +13,7 @@
 // "book not final" while its facts may still change, "book not recorded"
 // when the book has no answer (no book on this feed, a gap, before the
 // book began). An unknown book is never read as a level that gave way.
+// The forming bar's marks are hollow and may change until it closes.
 indicator("Absorption", { overlay: true, data: ["footprint", "book"] });
 
 const factor = input.float("Large volume (x median row)", 3, { min: 1, step: 0.5 });
@@ -29,7 +30,7 @@ if (fp !== null && fp.price.length > 0) {
     for (const side of ["bid", "ask"]) {
       const hit = side === "bid" ? fp.sell[i] : fp.buy[i];
       const stuck = side === "bid" ? low[0] >= p - maxRows * fp.row
-                                   : high[0] <= p + (maxRows + 1) * fp.row;
+                                   : high[0] < p + (maxRows + 1) * fp.row;
       if (!(hit > 0) || hit < factor * median || !stuck) continue;
       const before = known ? book.sizeAt("open", p, fp.row, side) : null;
       const after = known ? book.sizeAt("close", p, fp.row, side) : null;
