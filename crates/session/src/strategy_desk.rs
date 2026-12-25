@@ -255,7 +255,8 @@ pub enum DeskHistory {
 }
 
 impl DeskHistory {
-    /// Take a finished replay's answer in.
+    /// Take a finished replay's answer in. The answer is given once: of two
+    /// clones of one replay, only the first to settle sees it.
     pub fn settle(&mut self) {
         if let Self::Replaying(job) = self
             && let Some(answer) = job.take()
