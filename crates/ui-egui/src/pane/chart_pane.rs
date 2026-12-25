@@ -378,10 +378,8 @@ impl ChartPane {
         // For inspector placement and manager centring: no axes, no live lane.
         self.frame.axis_metrics = crate::theme::get(ui.ctx()).resolved.axis_metrics();
         self.frame.plot_area = Some(pixel_rect(area));
-        let last = self.core.closed_slots().saturating_sub(1);
-        let newest = (self.series.state.partial().or(self.closed_bar(last))).cloned();
+        self.core.open_gutter();
         let side = self.axis_side();
-        (self.core.price_view_mut(side)).open_gutter(newest.as_ref());
         let areas = self.plot_areas(area, chrome.capabilities);
         (self.core.price_view_mut(side)).set_gutter_width(areas.price_gutter.width());
         self.frame.chart_area = Some(pixel_rect(areas.chart));

@@ -38,19 +38,8 @@ pub fn tape(value: &str, tab_id: u64, pane_id: u64) -> Option<Invoke> {
         "off" => false,
         _ => return None,
     };
-    Some(layer(ChartLayer::TapeChart, visible, tab_id, pane_id))
-}
-
-/// One layer switch on one pane, as its menu row moves it.
-#[must_use]
-pub fn layer(layer: ChartLayer, visible: bool, tab_id: u64, pane_id: u64) -> Invoke {
-    let input = layers::SetVisibilityInput {
-        tab_id: WireU64::new(tab_id),
-        pane_id: WireU64::new(pane_id),
-        layer_id: layer.id().to_owned(),
-        visible,
-    };
-    Invoke::new(layers::SET_VISIBILITY_COMMAND, &input)
+    let at = (tab_id, pane_id);
+    Some(layers::layer_call(at, ChartLayer::TapeChart, visible))
 }
 
 /// A layout by name: switch to it, or create it when the book has none.

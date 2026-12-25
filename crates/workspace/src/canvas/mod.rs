@@ -35,12 +35,13 @@ pub mod widgets;
 
 pub use bands::{
     LayoutMarks, Seats, Signal, TreeBand, inset_seams, same_layout, seat_drawn, seat_mode,
-    seat_slot, shown_seats, signal, slot_seat, tree_bands,
+    seat_slot, shown_seats, signal, slot_seat, time_slots, tree_bands,
 };
 pub use columns::{ColumnDrag, ColumnHold, column_drag, revealed};
 pub use command::{
-    CanvasCommand, Drawn, PRIMARY_MONITOR, confirmed, drop_act, drop_targets, held_by_hook, lifted,
-    menu_step, moved, pick_on, placed_pop_out, settled, surface_widget, window_act,
+    CanvasCommand, Drawn, PRIMARY_MONITOR, SeenWindow, confirmed, drop_act, drop_targets,
+    held_by_hook, lifted, menu_step, moved, pick_on, placed_pop_out, settled, surface_widget,
+    window_act,
 };
 pub use drag::{
     DOCK_HINT, DropOutcome, FloatGesture, LIFT_PX, MIN_FLOAT_SIZE, RESIZE_GRIP_PX, ResizeEdges,

@@ -1,6 +1,6 @@
 [dark]
 flow_surface [30, 36, 51, 255]
-flow_divider [58, 67, 87, 255]
+flow_divider [154, 166, 180, 255]
 flow_ink [232, 236, 242, 255]
 flow_key_down [20, 25, 36, 255]
 flow_key_down_shade [0, 0, 0, 179]
@@ -161,7 +161,7 @@ ramp = [[0, 0, 0], [4, 10, 40], [10, 46, 120], [0, 120, 196], [0, 194, 196], [60
 
 [dark.bookmap]
 flow_surface [30, 36, 51, 255]
-flow_divider [58, 67, 87, 255]
+flow_divider [154, 166, 180, 255]
 flow_ink [232, 236, 242, 255]
 flow_key_down [20, 25, 36, 255]
 flow_key_down_shade [0, 0, 0, 179]
@@ -483,7 +483,7 @@ ramp = [[0, 0, 0], [4, 10, 40], [10, 46, 120], [0, 120, 196], [0, 194, 196], [60
 
 [light.bookmap]
 flow_surface [30, 36, 51, 255]
-flow_divider [58, 67, 87, 255]
+flow_divider [154, 166, 180, 255]
 flow_ink [232, 236, 242, 255]
 flow_key_down [20, 25, 36, 255]
 flow_key_down_shade [0, 0, 0, 179]

@@ -1,0 +1,2 @@
+# The strategy window asks for another frame while its history replays off the frame, so the markers show when the replay lands.
+crates/ui-egui +3

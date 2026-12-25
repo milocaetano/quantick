@@ -6,6 +6,8 @@
 //! the switch itself drops by), and carrying out the answer is the caller's.
 //! A switch that drops nothing never asks.
 
+use quantick_stores::save_effects::SaveEffects;
+
 /// The trader's answer to the question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwitchAnswer {
@@ -33,6 +35,8 @@ pub struct SwitchQuestion {
     pub target: String,
     /// What changed since the workspace was saved.
     pub changes: Vec<String>,
+    /// What the save does to the workspace.
+    pub saving: SaveEffects,
     /// The clean tabs on the same workspace a save would also change.
     pub followers: Vec<String>,
 }

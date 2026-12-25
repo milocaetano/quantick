@@ -125,15 +125,14 @@ fn a_save_the_file_already_holds_writes_nothing_and_reloads_nothing() {
     state.dispatch(&mut library, edit("plot(open)")).unwrap();
     // `script.save` wrote the file the editor still calls unsaved.
     state.dispatch(&mut library, edit("plot(close)")).unwrap();
-    assert!(state.dirty);
     state
         .dispatch(&mut library, ScriptEditorAction::Save)
         .unwrap();
     assert_eq!(library.saves, 0);
     assert!(!state.dirty);
     assert!(
-        !state.source_edit_pending(),
-        "its completion publishes nothing"
+        !state.dirty && state.validation_pending(),
+        "back on the file's source"
     );
     assert!(state.validation_pending(), "the source is still checked");
 }
@@ -200,4 +199,96 @@ fn a_run_after_a_failed_autosave_checks_the_source_again() {
         .unwrap();
     assert_eq!(state.diagnostics, None);
     assert!(state.validation_pending());
+}
+
+#[test]
+fn an_outside_save_reaches_a_clean_draft_and_drops_its_old_check() {
+    let mut state = ScriptEditor::default();
+    state.reset(Some(document()));
+    assert!(state.due(0).is_none());
+    let (revision, _) = state.due(DEBOUNCE_MS).unwrap();
+    state.follow("plot(high)".into());
+    assert_eq!(state.text(), "plot(high)");
+    assert_eq!(state.on_file(), "plot(high)");
+    assert!(!state.dirty && !state.saved_elsewhere());
+    let late = state.complete(revision, Some("old error".into()), vec![]);
+    assert!(!late && state.diagnostics.is_none());
+}
+#[test]
+fn an_outside_save_never_replaces_or_is_replaced_by_unsaved_edits() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    for by_call in [false, true] {
+        let mut state = ScriptEditor::default();
+        state.reset(Some(document()));
+        let source = "plot(open)".to_owned();
+        let edit = if by_call {
+            ScriptEditorAction::ReplaceSource { source }
+        } else {
+            ScriptEditorAction::Type { source }
+        };
+        state.dispatch(&mut library, edit).unwrap();
+        state.follow("plot(high)".into());
+        assert_eq!(state.text(), "plot(open)", "by call {by_call}");
+        assert!(state.dirty && state.saved_elsewhere(), "by call {by_call}");
+        assert!(state.due(0).is_none());
+        assert!(state.due(DEBOUNCE_MS).is_some());
+        assert!(!state.saves_when_idle(), "by call {by_call}");
+        // The file's own source is the way back.
+        let source = state.on_file().to_owned();
+        let discard = ScriptEditorAction::ReplaceSource { source };
+        state.dispatch(&mut library, discard).unwrap();
+        assert!(!state.dirty && !state.saved_elsewhere());
+        assert_eq!(state.text(), "plot(high)");
+    }
+}
+/// A version the idle save wrote is still owed to the charts when typing
+/// starts before its check ends; the typed text itself never reaches them.
+#[test]
+fn typing_over_an_idle_save_applies_only_what_is_on_file() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    let mut state = ScriptEditor::default();
+    state.reset(Some(document()));
+    let source = "plot(open)".to_owned();
+    let edit = ScriptEditorAction::ReplaceSource { source };
+    state.dispatch(&mut library, edit).unwrap();
+    assert!(state.due(0).is_none() && state.due(DEBOUNCE_MS).is_some());
+    state.wrote("plot(open)".into());
+    let typed = |source: &str| ScriptEditorAction::Type {
+        source: source.into(),
+    };
+    state.dispatch(&mut library, typed("plot(low)")).unwrap();
+    assert!(!state.publishes());
+    assert!(state.complete(state.revision, None, vec![]));
+    assert!(state.dirty && state.source_edit_pending());
+    state.dispatch(&mut library, typed("plot(open)")).unwrap();
+    assert!(!state.dirty && state.publishes());
+}
+#[test]
+fn a_crlf_file_is_typed_in_lf_and_keeps_its_line_ends() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    let mut state = ScriptEditor::default();
+    let source = "a\r\nb\r\n".to_owned();
+    state.reset(Some(ScriptDocument {
+        source,
+        ..document()
+    }));
+    assert_eq!(state.text(), "a\nb\n");
+    for (typed, held, dirty) in [
+        ("a\nbc\n", "a\r\nbc\r\n", true),
+        ("a\nb\n", "a\r\nb\r\n", false),
+    ] {
+        let source = typed.to_owned();
+        let edit = ScriptEditorAction::Type { source };
+        let document = state.dispatch(&mut library, edit).unwrap().unwrap();
+        assert_eq!((document.source.as_str(), state.dirty), (held, dirty));
+    }
 }

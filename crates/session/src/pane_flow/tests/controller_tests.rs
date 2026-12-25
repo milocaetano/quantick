@@ -347,6 +347,67 @@ fn visible_timeline(bars: &[Bar]) -> VisibleBarTimeline<'_> {
     VisibleBarTimeline::new(0, 0, bars, None)
 }
 
+/// The last bar of a view panned back ends where the next one opens, as it
+/// does inside a view; the newest closed bar at the forming one's open.
+#[test]
+fn a_view_panned_back_ends_where_its_next_bar_opens() {
+    use quantick_chart::flow_geometry::{FlowRect, FlowWindowInputs};
+    let closed: Vec<Bar> = (0..300)
+        .map(|at| bar(at * 1_000, at * 1_000 + 700))
+        .collect();
+    let forming = bar(300_000, 300_100);
+    let canvas = FlowRect {
+        left: 0.0,
+        top: 0.0,
+        right: 100.0,
+        bottom: 100.0,
+    };
+    let viewport = quantick_chart::viewport::Viewport::new();
+    for prefix_len in [0, 20] {
+        let window = FlowWindow::new(FlowWindowInputs {
+            viewport: &viewport,
+            total: 301,
+            prefix_len,
+            start: 100,
+            end: 110,
+            closed_total: 300,
+            chart: canvas,
+            history: canvas,
+            lane_width_px: 0.0,
+        });
+        let (prefix, own) = closed.split_at(prefix_len);
+        for end in [window.projected.1, 300, 301] {
+            let mut window = window.clone();
+            window.projected.1 = end;
+            let series = (prefix, own, Some(&forming));
+            let view = VisibleBarTimeline::of_window(1, &window, series);
+            let last = view.closed_bars().pop().expect("a bar");
+            let ends = if end > 300 {
+                299_700
+            } else {
+                end as i64 * 1_000
+            };
+            assert_eq!(last.close_time, ends, "prefix {prefix_len}, to {end}");
+        }
+    }
+    let late = bar(299_000, 300_100);
+    let mut window = FlowWindow::new(FlowWindowInputs {
+        viewport: &viewport,
+        total: 301,
+        prefix_len: 0,
+        start: 290,
+        end: 300,
+        closed_total: 300,
+        chart: canvas,
+        history: canvas,
+        lane_width_px: 0.0,
+    });
+    window.projected.1 = 300;
+    let view = VisibleBarTimeline::of_window(1, &window, (&[], &closed, Some(&late)));
+    let last = view.closed_bars().pop().expect("a bar");
+    assert_eq!(last.close_time, 299_700, "the next bar opens no later");
+}
+
 #[test]
 fn capture_reads_as_syncing_only_while_enabled_and_settling() {
     let mut view = pane_on("BTCUSDT");
@@ -1345,25 +1406,25 @@ fn the_bubble_and_book_switches_leave_capture_and_each_other_alone() {
 #[test]
 fn the_chosen_colours_outrank_the_profile_the_tab_states() {
     use quantick_orderflow::HeatColours;
-    use quantick_orderflow::heat_profile::{BLUISH_HEAT_PROFILE, COLOURFUL_HEAT_PROFILE};
+    use quantick_orderflow::heat_profile::{BLUISH_HEAT_PROFILE, OWN_RAMP_HEAT_PROFILE};
     let mut view = pane_on("BTCUSDT");
     assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE, "the default");
-    view.set_heat_profile(COLOURFUL_HEAT_PROFILE);
-    assert_eq!(view.config.heat_profile, COLOURFUL_HEAT_PROFILE);
+    view.set_heat_profile(OWN_RAMP_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, OWN_RAMP_HEAT_PROFILE);
     view.edit_config_for_test(|config| {
         config.show_depth = !config.show_depth;
         config.heat_profile = BLUISH_HEAT_PROFILE;
     });
-    assert_eq!(view.config.heat_profile, COLOURFUL_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, OWN_RAMP_HEAT_PROFILE);
 
     assert!(view.edit_config(|config| config.heat_colours = Some(HeatColours::Bluish)));
     assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE);
-    view.set_heat_profile(COLOURFUL_HEAT_PROFILE);
+    view.set_heat_profile(OWN_RAMP_HEAT_PROFILE);
     assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE, "his choice");
 
     view.edit_panel(|panel| panel.reset_l2_visuals());
     assert_eq!(view.config.heat_colours, None);
-    assert_eq!(view.config.heat_profile, COLOURFUL_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, OWN_RAMP_HEAT_PROFILE);
 }
 
 /// One pick in, one pick out: Black and white and back to the colours before

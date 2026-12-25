@@ -220,3 +220,34 @@ fn only_an_agent_is_refused_on_a_feed_that_cannot_page() {
         assert_eq!(window.tabs[0].last_history.is_some(), reaches_the_tab);
     }
 }
+
+/// The span is asked of the tab named, or the active one; a tab with nothing
+/// older answers why and is no error.
+#[test]
+fn older_candles_are_asked_of_the_named_tab_and_the_answer_names_the_state() {
+    use quantick_sources::candles::OlderCandles;
+    let mut window = FakeWindow::new(vec![FakeTab::new(3, "WIN"), FakeTab::new(5, "WDO")]);
+    let sent = call::<OlderCandlesInput>(&mut window, json!({})).expect("asked");
+    assert_eq!(
+        sent,
+        json!({ "tab_id": "3", "sent": true, "state": "fetching" })
+    );
+    window.tabs[1].older_candles = (false, OlderCandles::RecordStartsHere);
+    let ended = call::<OlderCandlesInput>(&mut window, json!({ "tab_id": "5" })).expect("asked");
+    assert_eq!(
+        ended,
+        json!({ "tab_id": "5", "sent": false, "state": "record_starts_here" })
+    );
+    assert_eq!(window.tabs[0].older_candle_asks, [3]);
+    assert_eq!(window.tabs[1].older_candle_asks, [5]);
+    let gone = call::<OlderCandlesInput>(&mut window, json!({ "tab_id": "9" }));
+    assert!(gone.is_err(), "no such tab");
+}
+
+/// The toolbar's row asks by hand: only an agent's request joins a replay's trace.
+#[test]
+fn older_candles_by_hand_stay_off_a_replays_trace() {
+    use quantick_control_host::actions::ReplayTrace;
+    let spec = <OlderCandlesInput as Call<FakeWindow>>::SPEC;
+    assert_eq!(spec.replay, ReplayTrace::AgentsOnly);
+}

@@ -103,8 +103,15 @@ pub enum LinkState {
     Lost,
 }
 
+/// An account a kill switch is for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HaltedAccount {
+    pub login: u64,
+    pub server: String,
+}
+
 /// A broker venue's kill switch: its latch and what its bridge said.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct KillBridge {
     /// Latched as this side holds it.
     pub halted: bool,
@@ -115,6 +122,13 @@ pub struct KillBridge {
     pub durable: Option<bool>,
     /// The bridge could not say what own exposure is open on other symbols.
     pub own_elsewhere_unknown: bool,
+    /// The accounts it is for, by which alone it closes; none while not known.
+    #[serde(default)]
+    pub accounts: Vec<HaltedAccount>,
+    /// What the trader is told for as long as it stands for another account
+    /// than the one logged in, or for none known.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// A [`TradingVenue`] backed by a broker account: the order port plus the
@@ -208,6 +222,12 @@ pub trait BrokerVenue: TradingVenue {
             halted: self.halted(),
             ..KillBridge::default()
         }
+    }
+
+    /// Hold a kill switch already tripped: latched for `accounts` and those
+    /// the bridge names, and for no other. The default halts.
+    fn hold_halt(&mut self, _accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
+        self.halt()
     }
 
     /// The book against the broker's state; the default compares nothing.

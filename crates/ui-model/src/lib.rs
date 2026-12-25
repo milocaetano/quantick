@@ -6,6 +6,7 @@ pub mod canvas_chrome_scene;
 pub mod canvas_guides;
 mod catalog;
 pub mod cell_menu;
+pub mod code_edit;
 pub mod colour_palette;
 pub mod command;
 pub mod confirm;
@@ -38,7 +39,9 @@ pub mod plugins;
 #[path = "scratch_tests.rs"]
 mod scratch;
 pub mod script_editor_host;
+pub mod script_problems;
 pub mod script_reload;
+pub mod source_colours;
 pub mod store_home;
 pub mod strategy_describe_contract;
 pub mod strategy_desk;
