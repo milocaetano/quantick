@@ -75,7 +75,8 @@ impl PaperAccount {
                 | RejectReason::Unclear {
                     request: VenueRequest::Close,
                     ..
-                }),
+                }
+                | RejectReason::KillCloses),
             ) => reason.to_string(),
             VenueEvent::Notice(
                 notice @ (VenueNotice::OutcomeUnknown {
@@ -213,10 +214,15 @@ impl PaperAccount {
             close.told_ms = Some(now_ms);
             let why = (close.why.as_deref()).unwrap_or("the broker gave no reason");
             if read_since {
+                let then = if why == RejectReason::KillCloses.to_string() {
+                    "If it stays open, check it in the terminal."
+                } else {
+                    "The lock does not try again: close it by hand in the terminal."
+                };
                 self.say_lock_close(
                     format!("{}: {symbol} is still open", route.word()),
                     format!(
-                        "The trading lock tried to close {symbol} and it is still open: {why}. The lock does not try again: close it by hand in the terminal."
+                        "The trading lock tried to close {symbol} and it is still open: {why}. {then}"
                     ),
                     false,
                 );

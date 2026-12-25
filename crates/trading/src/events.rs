@@ -214,6 +214,9 @@ pub enum RejectReason {
     /// The kill switch is latched: no new entry, no price move and no stop
     /// moved away from the price until it is cleared.
     KillHalted,
+    /// The kill switch's own close of this position is on its way: this one,
+    /// which was not sent, would turn it.
+    KillCloses,
 }
 
 impl RejectReason {
@@ -336,6 +339,9 @@ impl std::fmt::Display for RejectReason {
             Self::KillHalted => write!(
                 f,
                 "the kill switch is latched - no new entries, price moves or loosened stops until it is cleared; closes and cancels still go"
+            ),
+            Self::KillCloses => f.write_str(
+                "the kill switch is already closing this position - wait for it, this close was not sent",
             ),
         }
     }

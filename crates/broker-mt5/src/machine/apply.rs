@@ -1107,8 +1107,11 @@ fn unattributed(
 /// Why the terminal, or the bridge before it, refused `request`, in its words,
 /// or that its answer does not say ([`unsure`]).
 pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectReason {
-    // A close is refused only beside the sweep's own: the bridge says so.
-    if reply.code.as_deref() == Some(wire::KILL_HALTED) && request != Some(VenueRequest::Close) {
+    if reply.code.as_deref() == Some(wire::KILL_HALTED) {
+        // A close is refused only beside the sweep's own.
+        if request == Some(VenueRequest::Close) {
+            return RejectReason::KillCloses;
+        }
         return RejectReason::KillHalted;
     }
     let words = reply.comment.as_deref().or(reply.error.as_deref());

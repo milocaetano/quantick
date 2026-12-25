@@ -10,7 +10,7 @@ use quantick_broker_mt5::machine::NO_ACCOUNT;
 use quantick_broker_mt5::wire::EXEC_SCHEMA_VERSION;
 use quantick_trading::broker::HaltedAccount;
 use quantick_trading::{
-    BrokerVenue, ExitReason, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueRequest,
+    BrokerVenue, ExitReason, OrderIntent, RejectReason, TradingVenue, VenueEvent,
 };
 use serde_json::{Value, json};
 use support::{LOGIN, MAGIC, Snapshot, account, deal, dec, only, order, position, venue};
@@ -312,13 +312,8 @@ fn a_close_refused_beside_the_sweeps_own_says_that_it_is_being_closed() {
     let words =
         "kill.halted: the kill switch is already closing this position, wait for it - not executed";
     bridge.push(&json!({"type": "reply", "id": close["id"], "retcode": null, "error": words, "code": "kill.halted"}));
-    let said = venue.poll();
-    assert!(
-        said.iter().any(|event| matches!(event,
-            VenueEvent::Rejected(why @ RejectReason::Venue { request: Some(VenueRequest::Close), .. })
-                if why.to_string().contains("already closing this position"))),
-        "{said:?}"
-    );
+    let refused = [VenueEvent::Rejected(RejectReason::KillCloses)];
+    assert_eq!(venue.poll(), refused);
     assert_eq!(venue.closes_in_flight(), 0, "nothing of it is waited for");
 }
 

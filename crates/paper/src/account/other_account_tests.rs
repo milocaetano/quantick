@@ -358,6 +358,25 @@ fn a_position_that_shows_late_after_a_log_in_is_still_closed_once() {
     }
 }
 
+/// The sweep's close is on its way: one by hand beside it would turn the position.
+#[test]
+fn a_close_refused_beside_the_kill_switchs_own_never_says_to_close_by_hand() {
+    let dir = ScratchDir::new("account-lock-kill-closes");
+    let (mut account, _lock, script) = lock_sent_its_close(&dir);
+    let _ = account.take_toast();
+    script.borrow_mut().said = vec![VenueEvent::Rejected(RejectReason::KillCloses)];
+    let said: Vec<_> = (0..4)
+        .filter_map(|at| frame(&mut account, at * 1_000))
+        .collect();
+    let toast = account.take_toast().expect("said");
+    let popup = said.first().expect("still open").message.clone();
+    for text in [toast, popup] {
+        assert!(text.contains("already closing this position"), "{text}");
+        assert!(!text.contains("by hand"), "{text}");
+    }
+    assert_eq!(script.borrow().flattens, 1);
+}
+
 /// An order that still rests, or a state from before the refusal, ends nothing.
 #[test]
 fn a_close_stays_due_until_a_fresh_state_shows_nothing_open_or_working() {
