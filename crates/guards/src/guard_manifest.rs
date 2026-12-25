@@ -1,9 +1,9 @@
 //! Single hand-parsed manifest for all guard baselines, allowlists and exemptions.
 //!
-//! All ratchet ceilings (`[app-lines]`, `[context]`, ...) and signed exception
+//! All caps (`[app-lines]`, `[ui-test-lines]`, ...) and signed exception
 //! lists (`[durable-write]`, `[headless]`, `[single-consumer]`) live in
-//! [`MANIFEST_FILE`] under `[section]` headers. Branch-local ratchet deltas
-//! live in `crates/guards/raises` as flat `<policy>--<branch>.txt` files.
+//! [`MANIFEST_FILE`] under `[section]` headers. Only the docking counts take
+//! raise files, flat `docking--<branch>.txt` files in `crates/guards/raises`.
 
 use std::collections::BTreeMap;
 use std::fs;

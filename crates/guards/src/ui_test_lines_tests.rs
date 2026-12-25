@@ -134,39 +134,23 @@ fn a_new_file_that_moves_lines_keeps_the_total_and_one_that_adds_them_fails() {
 }
 
 #[test]
-fn a_shrunk_total_is_tightened_by_a_cut_fragment() {
-    let root = tree(500, total(500) + SLACK + 1);
-    let findings = check(root.path());
-    assert!(
-        findings.iter().all(|f| f.cleanup) && text(&findings).contains("tighten the entry"),
-        "{}",
-        text(&findings)
-    );
-    let applied = tighten_lines(root.path()).expect("tighten runs");
-    assert!(!applied.is_empty());
-    assert!(root.join(LINES_POLICY.raises_dir()).is_dir());
+fn a_total_far_under_the_cap_asks_for_nothing() {
+    let root = tree(500, total(500) + 5000);
     assert!(
         check(root.path()).is_empty(),
         "{}",
         text(&check(root.path()))
     );
-    assert_eq!(
-        LINES_POLICY
-            .baseline(root.path())
-            .unwrap()
-            .entry(ENTRY)
-            .unwrap()
-            .ceiling,
-        total(500)
-    );
-    // Within the slack there is nothing to cut, and nothing is written.
-    assert!(tighten_lines(root.path()).unwrap().is_empty());
 }
 
 #[test]
-fn tighten_never_raises_the_total() {
+fn a_raise_file_does_not_lift_the_cap() {
     let root = tree(500, total(500) - 1);
-    assert!(tighten_lines(root.path()).unwrap().is_empty());
+    put(
+        &root,
+        &format!("{}/ui-test-lines--b.txt", LINES_POLICY.raises_dir()),
+        &format!("{ENTRY} +5\n"),
+    );
     assert!(!check(root.path()).is_empty());
 }
 
@@ -193,7 +177,6 @@ fn a_missing_entry_or_crate_is_a_finding_not_a_free_pass() {
         "{}",
         text(&findings)
     );
-    assert!(tighten_lines(root.path()).is_err());
 }
 
 #[test]
@@ -282,7 +265,7 @@ fn a_moves_only_split_keeps_the_total_without_a_fragment() {
 
 #[test]
 fn no_failure_message_asks_for_a_raise() {
-    for remedy in [LINES_REMEDY, BUDGET_SLACK_REMEDY, BASELINE_REMEDY] {
+    for remedy in [LINES_REMEDY, BASELINE_REMEDY] {
         assert!(!remedy.contains("raise"), "{remedy}");
     }
 }
@@ -295,37 +278,4 @@ fn the_crate_and_its_baseline_are_in_scope_at_edit_time() {
     assert!(!check_file(root.path(), LINES_BASELINE).is_empty());
     assert!(check_file(root.path(), "crates/ui-egui-core/src/lib_tests.rs").is_empty());
     assert!(check_file(root.path(), "crates/ui-egui/target/debug/gen_tests.rs").is_empty());
-}
-
-// --- against the merge base -------------------------------------------------
-
-fn guard() -> &'static crate::Guard {
-    crate::GUARDS
-        .iter()
-        .find(|guard| guard.name == "ui-tests")
-        .expect("the guard is registered")
-}
-
-#[test]
-fn growth_against_the_merge_base_needs_a_signed_fragment() {
-    let base = tree(500, total(500));
-    let head = tree(500, total(500));
-    put(&head, "crates/ui-egui/src/new_tests.rs", &lines(5));
-    // A fragment is the only way the number moves, and it is a file a
-    // reviewer sees; the baseline itself stays as the base recorded it.
-    put(
-        &head,
-        &format!("{}/ui-test-lines--b.txt", LINES_POLICY.raises_dir()),
-        &format!("{ENTRY} +5\n!budget +5\n"),
-    );
-    assert!(
-        check(head.path()).is_empty(),
-        "{}",
-        text(&check(head.path()))
-    );
-    let findings = crate::delta::check(head.path(), base.path(), guard());
-    assert!(findings.is_empty(), "{}", text(&findings));
-    // Unsigned, the same growth fails.
-    fs::remove_dir_all(head.join(LINES_POLICY.raises_dir())).unwrap();
-    assert!(!crate::delta::check(head.path(), base.path(), guard()).is_empty());
 }

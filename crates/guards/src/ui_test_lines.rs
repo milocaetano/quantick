@@ -30,28 +30,24 @@
 //! Comments still count. So the total is not literally the physical
 //! complement of [`app_lines`]; the *set* of test lines it draws from is.
 //!
-//! # The ratchet
+//! # The cap
 //!
-//! **`ui-test-lines`** caps the counted sum, as the `crates/ui-egui` entry of
-//! [`LINES_BASELINE`], the way [`app_lines`] caps the production half: over the
-//! ceiling fails, more than [`SLACK`] below it asks for `--tighten`, which
-//! writes a cut fragment for the branch and never raises anything. A pure
-//! split leaves it unchanged or lower, because the header lines it adds to
-//! each new file (`use super::*;`, a `mod` line) are not counted; new tests
-//! are growth, paid by moving or deleting a ui-egui test the owner crate
-//! already covers. The delta check in [`crate::delta`] holds a branch to
-//! the same number against its merge base, so a signed fragment that lifts it
-//! is flagged in CI like every other raise.
+//! **`ui-test-lines`** caps the counted sum, as the `crates/ui-egui` number in
+//! [`LINES_BASELINE`], the way [`app_lines`] caps the production half. The
+//! number is written with room above the crate, so the wiring tests of an
+//! ordinary change pass and edit nothing here. Over it fails, and the answer
+//! is to move or delete a test the owner crate covers: no raise file is read.
+//! A pure split leaves the sum unchanged or lower, because the header lines
+//! it adds to each new file (`use super::*;`, a `mod` line) are not counted.
 
 use std::fs;
 use std::path::Path;
 
-use crate::error::GuardError;
 use crate::ratchet::{Baseline, Policy, Unmeasured};
 use crate::walk::{self, Links, Missed};
-use crate::{Finding, app_lines, size};
+use crate::{Finding, size};
 
-/// The recorded total and its budget.
+/// The recorded cap.
 pub const LINES_BASELINE: &str = crate::guard_manifest::MANIFEST_FILE;
 
 /// The one entry of [`LINES_BASELINE`]: the UI crate.
@@ -61,28 +57,17 @@ pub const ENTRY: &str = "crates/ui-egui";
 /// `crates/ui-egui-core` out of the count.
 const SOURCE: &str = "crates/ui-egui/";
 
-/// How far below a ceiling a measurement may sit before `--tighten` is asked
-/// for: the [`app_lines`] number, for its reason.
-pub const SLACK: usize = app_lines::SLACK;
-
-/// What the guard asks for when the total grew.
-pub const LINES_REMEDY: &str = "ui-egui's test code grew past its recorded ceiling. A test of \
+/// What the guard asks for when the total is over the cap.
+pub const LINES_REMEDY: &str = "ui-egui's test code is over its cap. The cap is not lifted. A test of \
     behaviour belongs in the headless crate that owns the behaviour (session, workspace, paper, \
     shell-runtime, ui-model, ...), where it needs no window: move it there, or delete a ui-egui \
-    test the owner crate already covers, until the total is back under the ceiling. Splitting a \
-    file by behaviour moves lines without removing any. A total that fell needs no argument: \
-    `cargo run -p quantick-guards -- --tighten` writes the new number.";
-
-/// What the guard asks for when a budget sits far above what it caps.
-pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceilings fell and the !budget has not caught \
-    up. Nothing has to be argued: `cargo run -p quantick-guards -- --tighten` writes the new \
-    total, and only ever downward.";
+    test the owner crate already covers, until the total is back under the cap. Splitting a \
+    file by behaviour moves lines without removing any.";
 
 /// What the guard asks for when a baseline cannot be read as data.
 pub const BASELINE_REMEDY: &str = "The ui-egui test baseline (the [ui-test-lines] section of \
-    crates/guards/manifest.txt) could not be read as data, so no ceiling was \
-    checked. Every line is blank, a `#` comment, the one `!budget <count>` directive, or \
-    `<path> <count>`; the lines baseline holds the one `crates/ui-egui` entry. Fix the line the \
+    crates/guards/manifest.txt) could not be read as data, so no cap was \
+    checked. Every line is blank, a `#` comment or the one `crates/ui-egui <count>`. Fix the line the \
     finding names.";
 
 /// What the guard asks for when the crate could not be measured whole.
@@ -90,20 +75,20 @@ pub const UNMEASURED_REMEDY: &str = "The test lines of crates/ui-egui could not 
     path under it could not be listed, read or decoded. Fix the path the finding names. Until \
     then the guard is not reporting a clean tree; it is reporting that it could not look.";
 
-/// The total's ratchet.
+/// The total's cap, read through the shared ceiling parser.
 pub const LINES_POLICY: Policy = Policy {
     baseline_file: LINES_BASELINE,
     section: "ui-test-lines",
     // Zero: the one entry is always required.
     threshold: 0,
-    slack: SLACK,
-    // One entry, so the budget moves exactly when the entry does.
-    budget_slack: SLACK,
+    // A cap takes no raise file and is never lowered by `--tighten`.
+    raised: false,
+    slack: 0,
+    budget_slack: 0,
     budget_headroom: 0,
     unit: "test lines",
     remedy: LINES_REMEDY,
     budget_remedy: LINES_REMEDY,
-    budget_slack_remedy: BUDGET_SLACK_REMEDY,
     baseline_remedy: BASELINE_REMEDY,
 };
 
@@ -181,12 +166,12 @@ pub fn measure_lines(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     Ok(counts)
 }
 
-/// The rationed total: the counted test lines under [`SOURCE`].
+/// The capped total: the counted test lines under [`SOURCE`].
 pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
     measure_lines(root).map(|files| files.iter().map(|(_, lines)| lines).sum())
 }
 
-/// The ratchet against the tree.
+/// The total against the recorded cap.
 pub fn check(root: &Path) -> Vec<Finding> {
     let total = match measured(root) {
         Ok(total) => total,
@@ -212,19 +197,13 @@ fn lines_findings(recorded: &Baseline, total: usize) -> Vec<Finding> {
 }
 
 /// The edit-time question: a write to any `.rs` file under the crate, or to
-/// the baseline or its fragments, asks the whole question.
+/// the baseline, asks the whole question.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     let in_scope = (relative.starts_with(SOURCE)
         && relative.ends_with(".rs")
         && !relative.split('/').any(|part| part == "target"))
         || LINES_POLICY.owns(relative);
     if in_scope { check(root) } else { Vec::new() }
-}
-
-/// Lower the total's entry, and its budget, once the total has fallen more
-/// than [`SLACK`] below. Refused when the crate could not be measured whole.
-pub fn tighten_lines(root: &Path) -> Result<Vec<String>, GuardError> {
-    LINES_POLICY.tighten_scalar(root, ENTRY, measured(root))
 }
 
 #[cfg(test)]
