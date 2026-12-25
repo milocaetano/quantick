@@ -44,6 +44,9 @@ use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;
 
+mod warm_up;
+pub use warm_up::{WarmingUp, Warmth};
+
 /// The work one bar may spend. QuickJS polls its fuel once every ten
 /// thousand branches and calls, so this is about 80,000: room for a body that
 /// walks its 500 bars a few times. On a release build the slowest interpreted

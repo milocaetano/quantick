@@ -659,10 +659,14 @@ fn ask_to_close(app: &mut QuantickApp) {
 #[test]
 fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
     let shift = egui::Modifiers::SHIFT;
+    // Shift+X cancels the queued buy; a print fills the sell, so Shift+R has
+    // a position to reverse.
     let keys = [
         (egui::Key::B, shift, "trade.order.placed buy"),
-        (egui::Key::F, shift, "trade.position.flattened "),
+        (egui::Key::X, shift, "trade.order.cancelled_all "),
         (egui::Key::S, shift, "trade.order.placed sell"),
+        (egui::Key::R, shift, "trade.position.reversed "),
+        (egui::Key::F, shift, "trade.position.flattened "),
         (
             egui::Key::K,
             shift | egui::Modifiers::CTRL | egui::Modifiers::COMMAND,
@@ -692,13 +696,20 @@ fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
             2 => ask_to_close(&mut app),
             _ => {}
         }
-        let mut expected = Vec::new();
+        let (mut expected, mut id, draft) = (Vec::new(), 1_000_000, editor(&app).text());
         for (key, held, command) in keys {
             assert_eq!(app.chrome.window_menu.tab_workspace.asking(), prompt > 0);
             run_frame_with_events(&mut app, &ctx, vec![key_press_with(key, held)]);
             run_frame(&mut app, &ctx);
+            if key == egui::Key::S {
+                super::paper_trading_tests::print(&mut app, &mut id, "100");
+            }
             expected.extend((!focused).then(|| command.to_owned()));
             assert_eq!(fired(&app), expected, "prompt {prompt}, focused {focused}");
+            // A focused source deletes to its line end on egui's Ctrl+K.
+            if held == shift {
+                assert_eq!(editor(&app).text(), draft, "{key:?} reached the source");
+            }
         }
         for key in [egui::Key::Escape, egui::Key::Enter] {
             run_frame_with_events(&mut app, &ctx, vec![key_press(key)]);

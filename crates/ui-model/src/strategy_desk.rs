@@ -137,6 +137,7 @@ fn line(row: &DeskRow<DrawingId>, asset: &str, script: Option<(u64, SignalAction
     };
     let state = match row.state {
         DeskState::Watching => ("WATCHING", Ink::Buy),
+        DeskState::WarmingUp => ("WARMING UP", Ink::Muted),
         DeskState::Paused => ("PAUSED", Ink::Muted),
         DeskState::Ended { .. } => ("ENDED", Ink::Sell),
     };
@@ -146,7 +147,7 @@ fn line(row: &DeskRow<DrawingId>, asset: &str, script: Option<(u64, SignalAction
         |words| format!("{} · {words}", action.0),
     );
     let toggle = match row.state {
-        DeskState::Watching => Some((Toggle::Pause, Command::Pause(row.id))),
+        DeskState::Watching | DeskState::WarmingUp => Some((Toggle::Pause, Command::Pause(row.id))),
         DeskState::Paused => Some((Toggle::Resume, Command::Resume(row.id))),
         DeskState::Ended { .. } => None,
     };

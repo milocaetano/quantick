@@ -11,6 +11,7 @@ pub fn status_token(status: &CaptureStatus) -> Token {
         CaptureStatus::Disabled => Token::TextMuted,
         CaptureStatus::Resyncing { .. }
         | CaptureStatus::Disconnected { .. }
-        | CaptureStatus::Error => Token::Warn,
+        | CaptureStatus::Error
+        | CaptureStatus::WorkerDown => Token::Warn,
     }
 }

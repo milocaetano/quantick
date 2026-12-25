@@ -2,9 +2,10 @@
 //! ([`crate::projection::HeatTile`]): it places none, keeps the same bands
 //! in every bar however far it moves, and draws what one sweep of the
 //! window draws, but for the bands each bar's own cap leaves out.
+use super::settled_blocks_tests::settled_against_cold;
 use super::*;
 use crate::projection::{HeatBlocks, HeatmapCell, project_settled_grouped};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{SettledProjection, VolumeDots};
 
@@ -128,6 +129,36 @@ fn a_pan_across_window_widths_builds_no_tile() {
             "zoom slots {zoom_slots}: {built} tiles built again"
         );
     }
+}
+
+/// A zoom shares the cap over more or fewer bars: each keeps the bands a
+/// first look at that zoom draws.
+#[test]
+fn a_bar_capped_again_draws_what_a_first_look_does() {
+    let mut session = dragged_session(160);
+    let mut left_out = BTreeSet::new();
+    for zoom_slots in [3, 9, 30, 3, 200, 9] {
+        let ask = ProjectionRequest {
+            zoom_slots,
+            ..request(&session, 1, 1 + SLICE, 1)
+        };
+        let (settled, cold) = settled_against_cold(&mut session, &ask);
+        let bands = |half: &SettledProjection| -> Vec<Vec<HeatmapCell>> {
+            half.tiles.iter().map(|tile| tile.cells.to_vec()).collect()
+        };
+        // The cold look has no block yet of the slice's last bar.
+        let (kept, first) = (bands(&settled), bands(&cold));
+        assert!(!first.is_empty(), "zoom slots {zoom_slots}");
+        assert_eq!(kept[..first.len()], first[..], "zoom slots {zoom_slots}");
+        left_out.insert(settled.dropped_cells);
+    }
+    assert!(left_out.len() > 2, "the cap binds at each: {left_out:?}");
+    let mut config = session.engine.config.clone();
+    config.show_liquidity = false;
+    session.engine.apply_visual_config(config);
+    let ask = request(&session, 1, 1 + SLICE, 1);
+    let (settled, _) = settled_against_cold(&mut session, &ask);
+    assert_eq!(settled.dropped_cells, 0, "hidden heat leaves nothing out");
 }
 
 #[test]
