@@ -549,7 +549,8 @@ shell_statements() {
                     }
                     if (c == "\n" && hdn[depth] > 0) { i = skip_bodies(s, i, n, depth); cur = cur " "; continue }
                     if (c == q) q = ""
-                    cur = cur (c == "\n" ? " " : c); continue
+                    # Inside an open `$(` a line break ends a statement.
+                    cur = cur (c != "\n" ? c : cur ~ /\$\([^)]*$/ ? ";" : " "); continue
                 }
                 if (c == "\\" && i < n) {
                     if (substr(s, i + 1, 1) == "\n") { i++; continue }
@@ -851,19 +852,23 @@ worktree_guard() {
 
 # PowerShell command `$1` as lower-case text, one line per rough statement:
 # split on `;`, `|`, `&` and line breaks outside quotes and here-strings, with
-# quotes and backticks then dropped. Not a parser: the rules that read it look
+# comments, quotes and backticks dropped. Not a parser: the rules that read it look
 # anywhere in a line and deny when unsure.
 powershell_text() {
     printf '%s\n' "$1" | awk '
         { s = s $0 "\n" }
         END {
-            s = tolower(s); gsub(/`\n/, " ", s); gsub(/`./, "", s); n = length(s); q = ""
+            s = tolower(s); gsub(/`\n/, " ", s); gsub(/`["\047]?/, "", s); n = length(s); q = ""
             for (i = 1; i <= n; i++) {
                 c = substr(s, i, 1); two = substr(s, i, 2)
                 if (q == "" && (two == "@\047" || two == "@\"")) { q = substr(s, ++i, 1) "@"; continue }
                 if (length(q) == 2) { if (two == q) { q = ""; i++ } else out = out (c ~ /[;|&\n"\047]/ ? " " : c); continue }
                 if (q == "" && (c == "\047" || c == "\"")) { q = c; continue }
                 if (c == q) { q = ""; continue }
+                if (q == "" && c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;]/)) {
+                    while (i < n && substr(s, i + 1, 1) != "\n") i++
+                    continue
+                }
                 if (c ~ /[;|&\n]/) c = q == "" ? "\n" : " "
                 else if (c ~ /[(){}]/) c = " " c " "
                 else if (c == ",") c = " "
@@ -881,7 +886,7 @@ powershell_gated() {
         BEGIN { opts = "(\\.exe)?( +-[^ ]+( +[^- ][^ ]*)*)* +" }
         /code-review-ok/ { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "push( |$)" { hit = 1 }
-        $0 ~ "(^|[^a-z0-9_-])git" opts "commit( |$)" { commit = 1; if (/ -[aemqsv]*n[aemqsv]*( |$)/) hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])git" opts "commit( |$)" { commit = 1; if (/ -[acefmqsv]*n[acefmqsv]*( |$)/) hit = 1 }
         /--no-veri/ { skip = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "reset .*--ha" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "clean .*-[a-z-]*f" { hit = 1 }
@@ -918,14 +923,16 @@ owner_harm() {
             if (gsub(/quantick_config[ )]*[= ] *[^ ]*/, "", p) && l ~ private) config = 1
             if (config && p ~ /\$[ {]*(env:)?quantick_config/) print "private"
             gsub(/(--exclude[= ]|!)[^ ]*/, "", p)
-            if (p ~ /^ *(echo|printf|write-output|write-host|ls|dir|stat|test|\[\[?|test-path|get-childitem|gci|get-item)( |$)/) p = index(p, ">") ? substr(p, index(p, ">")) : ""
+            if (p ~ /^ *(\$[a-z_]+ *= *)?(echo|printf|write-output|write-host|ls|dir|stat|test|\[\[?|test-path|get-childitem|gci|get-item)( |$)/) p = index(p, ">") ? substr(p, index(p, ">")) : ""
             if (p ~ private) print "private"
 
             if (text || l ~ /^ *(#|(echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/) next
             # grep and awk pick a process only out of a process list.
             filter = l ~ /^ *(grep|findstr|select-string|sls|awk)(\.exe)? /
-            lists = filter ? listed : l ~ /(^|[ \/\\])(get-process|gps|ps|pgrep|pidof|tasklist)(\.exe)?( |$)|getprocess|win32_process|-(like|match|eq|name) |name=/
-            listed = lists
+            lists = filter ? listed : carry || l ~ /(^|[ \/\\])(get-process|gps|ps|pgrep|pidof|tasklist)(\.exe)?( |$)|getprocess|win32_process|-(like|match|eq|name) |name=|\.(startswith|contains) *\(/
+            if (lists) listed = 1
+            # PowerShell breaks after `(`: the argument is on the next line.
+            carry = lists && l ~ /\( *$/
             kills = !filter && (l ~ /(^|[ \/\\])(stop-process|spps|kill|taskkill|pkill|killall|tskill)(\.exe)?( |$)/ || l ~ /\.(kill|closemainwindow|terminate) *\(/ || l ~ /(wmic|cimmethod|ciminstance).*(terminate|delete)|remove-ciminstance/)
             # A path naming the project folder is the app only where processes
             # are picked by path; elsewhere it may hold a pid file.
@@ -933,7 +940,7 @@ owner_harm() {
             app = l ~ /quantick/ || (kills && l ~ /(^| )(q|qu|qua|quan|quant|quanti|quantic)[*]?( |$)/)
             by_id = l ~ /(^| )[0-9][0-9]+( |$)/ && l !~ /\$/
             if (kills && (app || (picked && !by_id) || l ~ /(-name|\/im) +\$/)) print "kill"
-            if (kills && !by_id && l ~ /(\$|(^|[ \/\\])kill( -[^ ]+)*) *$/) open = 1
+            if (kills && !by_id && l ~ /(\$|\(|(^|[ \/\\])kill( -[^ ]+)*) *$/) open = 1
             if (lists && app) { picked = 1; if (open) print "kill" }
         }'
 }
@@ -943,7 +950,10 @@ owner_harm() {
 # app by name, and opening his private files. `$1` is what `shell_statements`
 # or `powershell_text` read in the command.
 deny_destructive() {
-    case "$(printf '%s\n' "$1" | owner_harm)" in
+    judged=$1
+    # What PowerShell runs in brackets is a statement of its own here.
+    [ "$(json_string_field tool_name)" != PowerShell ] || judged=$(printf '%s\n' "$1" | sed 's/[(){}]/&\n/g')
+    case "$(printf '%s\n' "$judged" | owner_harm)" in
         *private*) deny '"This names a private file of the owner, which no command opens. Search for the name with the Grep tool; ask him for anything the file holds."' ;;
         *kill*) deny '"This could stop the app the owner is trading in. Stop only a process you started, alone, by its number: `Stop-Process -Id <pid>` or `kill <pid>`."' ;;
     esac

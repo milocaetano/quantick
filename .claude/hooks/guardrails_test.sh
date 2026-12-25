@@ -329,12 +329,13 @@ git -C "$root/mainco" checkout -q main
 # --- pr-gate: destructive commands ------------------------------------------
 
 # judge <tool> <cwd> <expect> <text the decision carries> <command>...
+# `<NL>` in a command stands for a line break.
 judge() {
     judge_tool=$1 judge_cwd=$2 judge_expect=$3 judge_want=$4
     shift 4
     for judged in "$@"; do
         run "$judge_tool $judge_expect: $judged" pr-gate \
-            "$(json_bash "$judge_cwd" "$(printf '%s' "$judged" | sed 's/\\/\\\\/g; s/"/\\"/g')" "$judge_tool")" "$judge_expect" "$judge_want"
+            "$(json_bash "$judge_cwd" "$(printf '%s' "$judged" | sed 's/\\/\\\\/g; s/"/\\"/g; s/<NL>/\\n/g')" "$judge_tool")" "$judge_expect" "$judge_want"
     done
 }
 wt=$root/wt
@@ -343,7 +344,7 @@ mainco=$root/mainco
 judge Bash "$wt" deny "No force-push" \
     "git push --force" "git push -uf origin feat/x" "cd $wt && git push --force-with-lease origin feat/x" \
     "git -C $wt push origin +feat/x" "echo a; bash -c 'git push -f'" \
-    "OUT=\"\$(cd \"$wt\" && git push --force 2>&1)\"; echo \"\$OUT\""
+    "echo \"\$(cd $wt<NL>git push --force)\"" "OUT=\"\$(cd \"$wt\" && git push --force 2>&1)\"; echo \"\$OUT\""
 judge Bash "$wt" deny "Nobody pushes to" \
     "git push origin main" "git push origin HEAD:main" "git push origin feat/x:refs/heads/main" "git push origin heads/main" "git push --all" \
     "git push origin :" "git -C $mainco push" "cd $mainco && git push -u origin HEAD"
@@ -361,7 +362,7 @@ judge Bash "$mainco" silent "" \
     "git clean -nd" "git reset --soft HEAD" "git restore --staged ." "git checkout -- src/a.txt" "cd $root/other && git reset --hard"
 judge Bash "$wt" deny "trading in" \
     "taskkill //IM quantick-app.exe //F" "pkill -f quantick" "kill \$(pgrep quantick)" "pgrep quantick | xargs kill -9" \
-    "ps -ef | grep src/quantick/target | xargs kill" "PID=\"\$(pgrep quantick)\"; kill \"\$PID\"" \
+    "tasklist | tr -s ' ' | grep src/quantick/target | cut -d' ' -f2 | xargs kill" "PID=\"\$(pgrep quantick)\"; kill \"\$PID\"" \
     "powershell -NoProfile -Command \"Get-Process quantick* | Stop-Process\""
 judge Bash "$wt" silent "" \
     "kill 4242" "kill \$!" "taskkill //PID 4242 //F" "kill 4242; pgrep quantick" "cd /c/src/quantick && kill 4242" \
@@ -378,14 +379,14 @@ judge Bash "$mainco" silent "" \
 judge PowerShell "$wt" deny "through the Bash tool" \
     "Set-Location $wt; gh pr merge 42 --auto --squash --match-head-commit $head_sha" "GH.exe pr ready 42" \
     "gh api -X PUT repos/o/r/pulls/1/merge" "git push -u origin feat/x" "& 'git' -C 'C:\\a b' push --force" \
-    "Start-Process git -ArgumentList 'push','--force'" "git commit --no-verify -m x" "git commit -nm x" \
+    "Start-Process git -ArgumentList 'push','--force'" "git commit --no-verify -m x" "git commit -nF msg.txt" \
     "git commit -am \"fix(engine): a; b\" -n" "git -C \"\$(git rev-parse --show-toplevel)\" push --force" "git -C (Get-Location) push" \
     "git -C \${wt} push" "git reset --hard" "git clean -fd" "git checkout -- ." "git restore ." "Set-Content .git/code-review-ok x"
 judge PowerShell "$wt" silent "" \
     "git status; git log -n 5" "git commit -m 'fix(ui): a push button'; git log -n 3" "gh pr view 42 --json state" "gh pr checks 42 --watch" \
     "git stash push" "git checkout feat/x" "Get-ChildItem C:\\src\\quantick"
 judge PowerShell "$wt" deny "trading in" \
-    "Stop-Process -Name quantick* -Force" "Get-Process quantick-app | Stop-Process" "(Get-Process quantick*).Kill()" \
+    "# it's frozen<NL>Stop-Process -Name quantick* -Force" "Write-Host \"\$(Stop-Process -Name quantick-app)\"" "Stop-Process -Name quantick* -Force" "Get-Process quantick-app | Stop-Process" "(Get-Process quantick*).Kill()" \
     "\$p = Get-Process | Where-Object { \$_.Name -like 'quantick*' }; \$p | Stop-Process" "Stop-Process -Id (Get-Process quantick-app).Id" \
     "taskkill /IM quantick-app.exe /F" "\$n = 'quantick-app'; Stop-Process -Name \$n" \
     "Get-Process | Where-Object { \$_.Path -like 'C:\\src\\quantick\\*' } | Stop-Process" \
@@ -393,9 +394,9 @@ judge PowerShell "$wt" deny "trading in" \
 judge PowerShell "$wt" silent "" \
     "Stop-Process -Id 4242 -Force; Get-Process quantick*" "Stop-Process -Id (Get-Content C:\\src\\quantick-worktrees\\a\\pid.txt)" \
     "\$p = Start-Process C:\\src\\quantick\\target\\debug\\quantick-app.exe -PassThru; Stop-Process -Id \$p.Id"
-judge PowerShell "$mainco" deny "private file" "Get-Content .\\cedro.txt" "Copy-Item quantick-real.toml C:\\x"
+judge PowerShell "$mainco" deny "private file" "Get-Content .\\cedro.txt" "Write-Output (Get-Content cedro.txt)" "Write-Host \"a: \$(Get-Content cedro.txt)\"" "Copy-Item quantick-real.toml C:\\x"
 judge PowerShell "$mainco" silent "" \
-    "Test-Path cedro.txt" "\$env:QUANTICK_CONFIG = 'C:\\src\\quantick\\quantick-real.toml'; Start-Process target\\release\\quantick-app.exe"
+    "if (-not (Test-Path .\\cedro.txt)) { Write-Host 'missing' }" "\$ok = Test-Path cedro.txt" "\$env:QUANTICK_CONFIG = 'C:\\src\\quantick\\quantick-real.toml'; Start-Process target\\release\\quantick-app.exe"
 GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 
 # --- pr-gate ----------------------------------------------------------------
