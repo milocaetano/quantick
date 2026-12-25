@@ -13,6 +13,8 @@
 # `ci-ok` check decides what merges.
 set -u
 export GIT_TERMINAL_PROMPT=0
+# git gives up on a server that stops answering, so the timeout below holds.
+export GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-30}"
 
 interval=${WAIT_CI_INTERVAL:-30}
 timeout=${WAIT_CI_TIMEOUT:-1500}
@@ -37,21 +39,22 @@ if [ "${1:-}" = --merged ]; then
     '' | *[!0-9]*) say 2 "usage: sh tools/wait_ci.sh --merged <N>" ;;
     esac
     while :; do
-        git fetch --quiet origin main 2>/dev/null
+        problem=""
+        git fetch --quiet origin main 2>/dev/null || problem="; the last git fetch failed"
         # First parents only: a branch's own commits may cite a number too.
         merged=$(git log origin/main --first-parent -500 --format='%h %s' |
             grep -E "\(#$pr\)\$|^[0-9a-f]+ Merge pull request #$pr from " | head -n 1)
         [ -z "$merged" ] || say 0 "merged: $merged"
-        pause "$interval" "timeout: #$pr is not on origin/main after ${timeout}s"
+        pause "$interval" "timeout: #$pr is not on origin/main after ${timeout}s$problem"
     done
 fi
 
 case "${1:-HEAD}" in
 -*) say 2 "usage: sh tools/wait_ci.sh [<sha>|HEAD] | --merged <N>" ;;
 esac
+pushed=yes
 if sha=$(git rev-parse --quiet --verify "${1:-HEAD}^{commit}"); then
-    [ -n "$(git for-each-ref --count=1 --contains "$sha" refs/remotes/origin)" ] ||
-        say 2 "not pushed: $sha is on no branch of origin; push it first"
+    [ -n "$(git for-each-ref --count=1 --contains "$sha" refs/remotes/origin)" ] || pushed=no
 else
     # A full sha this clone has not fetched can still have a verdict.
     sha=${1:-}
@@ -60,10 +63,13 @@ fi
 
 confirmed=no
 while :; do
-    problem="no verdict ref appeared (is ci-verdict.yml on main, and did CI start?)"
+    problem="no verdict ref appeared (did CI start? it needs an open pull request without conflicts, and ci-verdict.yml on main)"
     if refs=$(git ls-remote origin "refs/ci/*/$sha" 2>/dev/null); then
         case "$refs" in
-        '') confirmed=yes ;;
+        '')
+            [ "$pushed" = yes ] || say 2 "not pushed: $sha is on no branch of origin; push it first"
+            confirmed=yes
+            ;;
         *refs/ci/fail/* | *refs/ci/cancelled/*)
             # A red verdict on the first look may belong to a run that a new
             # one is replacing, so it is read twice.
@@ -71,7 +77,7 @@ while :; do
                 ref=$(printf '%s\n' "$refs" | awk 'NR == 1 { print $2 }')
                 git fetch --quiet --no-tags --no-write-fetch-head origin "$ref" 2>/dev/null
                 run=$(git log -1 --format=%s "${refs%%[!0-9a-f]*}" 2>/dev/null)
-                clear="after a re-run, first: git push origin --delete $ref"
+                clear="if a newer run is going, clear this first: git push origin --delete $ref"
                 case "$ref" in
                 refs/ci/fail/*) say 1 "fail: $sha; once: gh run view ${run##*/} --log-failed; $clear" ;;
                 *) say 2 "cancelled: $sha has no verdict; $run; $clear" ;;

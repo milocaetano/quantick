@@ -16,7 +16,7 @@
 # runs only when the local stages pass. Full logs stay in a
 # temporary directory whose path is printed first; the verdict names every failing test, so the
 # caller never reads a log to learn what failed. Exits non-zero on any
-# failure. VERIFY_CI_TIMEOUT (seconds, default 3600) bounds the CI watch,
+# failure. VERIFY_CI_TIMEOUT (seconds, default 1500) bounds the CI watch,
 # because a hung CI job has no timeout of its own.
 set -u
 
@@ -103,7 +103,7 @@ if [ "$local_stages" = 1 ]; then
 fi
 
 if [ "$ci_stage" = 1 ] && [ "$failed" = 0 ]; then
-    if ci=$(WAIT_CI_TIMEOUT="${VERIFY_CI_TIMEOUT:-3600}" sh tools/wait_ci.sh HEAD); then
+    if ci=$(WAIT_CI_TIMEOUT="${VERIFY_CI_TIMEOUT:-1500}" sh tools/wait_ci.sh HEAD); then
         report "ci: pass ($ci)"
     else
         failed=1

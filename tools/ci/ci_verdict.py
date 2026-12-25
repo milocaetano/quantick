@@ -4,7 +4,7 @@
     ci_verdict.py publish   write the verdict of the commit the event names
     ci_verdict.py sweep     delete verdicts older than 14 days
 
-`refs/ci/<state>/<sha>` says how CI ended at <sha>; the state is in STATES.
+`refs/ci/<ok|fail|cancelled>/<sha>` says how CI ended at <sha>.
 The ref points at an empty commit made here, not at <sha>: its subject is the
 run's URL and its date is what `sweep` reads. It also keeps the push free of
 workflow files, which this token may not push.
@@ -17,7 +17,6 @@ import subprocess
 import sys
 import time
 
-STATES = ("ok", "fail", "cancelled")
 CI_PATH = ".github/workflows/ci.yml"
 MAX_AGE_DAYS = 14
 # Ended without judging the commit.

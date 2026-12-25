@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -158,7 +159,18 @@ class Refs(unittest.TestCase):
         code, line = self.wait("HEAD")
         self.assertEqual(code, 2)
         self.assertIn("push it first", line)
+        self.git("push", "-q", "origin", f"HEAD:refs/ci/ok/{self.git('rev-parse', 'HEAD')}")
+        self.assertEqual(self.wait("HEAD")[0], 0, "a verdict counts once its branch is gone")
         self.assertEqual(self.wait("no-such-commit")[0], 2)
+
+    def test_a_server_that_never_answers_ends_the_wait(self):
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            self.git("remote", "set-url", "origin", f"http://127.0.0.1:{silent.getsockname()[1]}/x.git")
+            for args in ((self.sha,), ("--merged", "99")):
+                with self.subTest(args):
+                    code, line = self.wait(*args, WAIT_CI_TIMEOUT="0", GIT_HTTP_LOW_SPEED_TIME="1")
+                    self.assertEqual(code, 2)
+                    self.assertRegex(line, "did not answer|git fetch failed")
 
     def test_a_merge_is_read_from_main(self):
         for message in ("Merge pull request #8 from owner/branch", "fix: follow #9 (#10)"):
