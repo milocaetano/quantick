@@ -1,4 +1,0 @@
-# The layout label and the strip it opens are painting, input and wiring, which
-# can live nowhere else. #2296 took 95 lines out first, so the pair leaves ui-egui
-# smaller; removing the unused strip height (refactor/strip-reserves-nothing) cuts this back.
-crates/ui-egui +78
