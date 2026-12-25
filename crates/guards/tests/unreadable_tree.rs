@@ -156,13 +156,15 @@ fn an_entry_that_cannot_be_read_is_a_finding_in_every_guard() {
     assert!(silent.is_empty(), "reported nothing: {silent:#?}");
 }
 
-/// The two guards that read files outside the encoding guard's reach, or that
-/// draw a conclusion from the names a file holds.
+/// The guards that read files outside the encoding guard's reach, or that draw
+/// a conclusion from the names a file holds, and the text files two guards read.
 #[test]
 fn a_file_that_does_not_decode_is_a_finding_where_its_words_are_read() {
     let readable = tree(None);
     for (guard, file) in [
         ("language", "docs/page.md"),
+        ("language", "crates/engine/page.txt"),
+        ("encoding", "crates/engine/page.txt"),
         ("generated", "crates/ui-model/src/page.rs"),
     ] {
         let root = tree(None);

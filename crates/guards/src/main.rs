@@ -21,7 +21,7 @@ usage: quantick-guards [--report]
                    report of what changed between them
 
 Exit code 1 means a guard found something. --report exits 0:
-it measures, they do not judge. The one exception is a --report measurement
+it measures and does not judge. The one exception is a --report measurement
 that could not be taken: its row reads `failed`, the reason goes to stderr,
 and the exit code is 1.";
 
