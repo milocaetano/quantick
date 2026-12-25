@@ -229,7 +229,7 @@ fn a_pane_lists_each_indicator_with_its_inputs_and_latest_reading() {
     let columns = vec![vec![1.5, 2.25, 3.125]];
     (pane.indicators).apply(crate::test_support::rebuilt(slot, descriptor, columns));
 
-    let read = pane_indicators(&pane, PaneSideDto::Flow);
+    let read = pane_indicators(&pane.on(PaneSideDto::Flow));
     let wire = serde_json::to_value(&read).expect("the pane serializes");
     assert_eq!(wire["indicator_count"], "1");
     assert_eq!(wire["indicators_truncated"], false);
@@ -291,7 +291,7 @@ fn the_listing_says_a_mark_was_named_without_its_text_and_reads_hide_all() {
     text.expect("a note carries text").text = WORDS.to_owned();
 
     let mut shown = pane(drawings);
-    let listed = pane_drawings(&shown, PaneSideDto::Flow);
+    let listed = pane_drawings(&shown.on(PaneSideDto::Flow));
     assert_eq!(
         listed
             .drawings
@@ -315,7 +315,7 @@ fn the_listing_says_a_mark_was_named_without_its_text_and_reads_hide_all() {
     assert!(!listed.layer_hidden && !mark.hidden, "drawn");
 
     shown.drawings.set_all_hidden(true);
-    let hidden = pane_drawings(&shown, PaneSideDto::Flow);
+    let hidden = pane_drawings(&shown.on(PaneSideDto::Flow));
     assert!(hidden.layer_hidden, "the pane says its whole layer is off");
     assert!(
         !hidden.drawings[0].hidden,
