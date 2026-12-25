@@ -10,8 +10,8 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use super::model::{
-    BEFORE_CAPTURE, GapPrimitive, HISTORY_EVICTED, HeatmapCell, PriceWindow, exact_keys,
-    keep_ranked,
+    BEFORE_CAPTURE, DecimalKey, GapPrimitive, HISTORY_EVICTED, HeatmapCell, PriceWindow,
+    exact_keys, keep_ranked,
 };
 use crate::LiquidityHistory;
 use crate::config::HeatmapConfig;
@@ -217,9 +217,31 @@ pub(super) fn finish_coloured(cells: &mut Vec<HeatmapCell>, config: &HeatmapConf
 /// and carried/observed provenance. With `current_first` the current book's
 /// rows lead, then the newest bands; exact rows lead averaged ones.
 fn keep_strongest<T: Ranked>(drafts: &mut Vec<T>, limit: usize, current_first: bool) {
+    let strength = strength(drafts, current_first);
+    keep_ranked(drafts, limit, strength);
+}
+
+/// The positions of the `limit` drafts the cap ranks first, in its order.
+pub(super) fn strongest_first(drafts: &[DraftCell], limit: usize) -> Vec<usize> {
+    let strength = strength(drafts, false);
+    let ranks = drafts.iter().enumerate();
+    let mut ranks: Vec<_> = ranks.map(|(at, band)| (strength(at, band), at)).collect();
+    if limit < ranks.len() {
+        ranks.select_nth_unstable(limit);
+        ranks.truncate(limit);
+    }
+    ranks.sort_unstable();
+    ranks.into_iter().map(|(_, at)| at).collect()
+}
+
+/// The cap's key of each of `drafts` by its position.
+fn strength<T: Ranked>(
+    drafts: &[T],
+    current_first: bool,
+) -> impl Fn(usize, &T) -> Strength + use<T> {
     let quantities = exact_keys(drafts.iter().map(|band| band.ranked().quantity));
     let buckets = exact_keys(drafts.iter().map(|band| band.ranked().price_bucket));
-    keep_ranked(drafts, limit, |index, band| {
+    move |index, band| {
         let band = band.ranked();
         (
             current_first && !band.current_book,
@@ -230,8 +252,18 @@ fn keep_strongest<T: Ranked>(drafts: &mut Vec<T>, limit: usize, current_first: b
             buckets[index],
             total_key(band.x0),
         )
-    });
+    }
 }
+
+type Strength = (
+    bool,
+    bool,
+    Reverse<i64>,
+    Reverse<DecimalKey>,
+    u64,
+    DecimalKey,
+    i64,
+);
 
 /// What the cell cap reads of a band, drafted or coloured.
 struct Rank {
@@ -276,11 +308,13 @@ fn total_key(value: f64) -> i64 {
 
 /// Where the book is missing over `[start_ms, end_ms)`, located by `locate`:
 /// the coverage gaps inside it, and the stretch before the first book this
-/// session captured — all of it when none was. Sorted left to right.
+/// session captured — all of it when none was. Sorted left to right. Heat kept
+/// from `held_from_ms` on, book evicted since, is not marked as evicted.
 pub(super) fn book_gaps(
     history: &LiquidityHistory,
     start_ms: i64,
     end_ms: i64,
+    held_from_ms: Option<i64>,
     locate: impl Fn(i64) -> Option<f64>,
 ) -> Vec<GapPrimitive> {
     let mut gaps: Vec<GapPrimitive> = history
@@ -315,9 +349,10 @@ pub(super) fn book_gaps(
             .book_eviction()
             .filter(|eviction| to_generation.is_none() || eviction.retained_from_ms >= kept_from)
             .map_or(kept_from, |eviction| eviction.captured_from_ms);
+        let evicted_to = held_from_ms.map_or(kept_from, |held| held.min(kept_from));
         for (from, to, reason) in [
             (start_ms, evicted_from, BEFORE_CAPTURE),
-            (evicted_from.max(start_ms), kept_from, HISTORY_EVICTED),
+            (evicted_from.max(start_ms), evicted_to, HISTORY_EVICTED),
         ] {
             let (from, to) = (from.max(start_ms), to.min(end_ms));
             if to <= from {

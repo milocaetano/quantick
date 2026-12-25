@@ -647,12 +647,14 @@ fn a_fold_at_the_bottom_leaves_the_layout_tabs_their_clicks() {
         let (rail, area) = fold(&h);
         let tab = h.state().active_tab();
         let press = screen_rect(rail.press(area));
-        for (side, _) in &tab.ui.drawn_bands {
+        for (side, band) in &tab.ui.drawn_bands {
             let pane = tab.pane(*side);
-            let Some(strip) = pane.frame.layout_strip else {
+            if !pane.frame.docked {
                 continue;
-            };
-            let strip = crate::scene_painter::EguiRect::egui(strip);
+            }
+            let band = crate::scene_painter::pixel_rect(*band);
+            let row = quantick_ui_model::layout_dialogs::handle_row(band, pane.frame.time_strip);
+            let strip = crate::scene_painter::EguiRect::egui(row);
             let end = crate::layout_strip::tabs_end(&h.ctx, pane.id).expect("tabs drawn");
             let tabs = strip.with_max_x(end);
             assert!(

@@ -16,12 +16,14 @@ use crate::drawings::{Drawings, egui_rect, pos, px};
 use crate::indicators::{pane_disclosure_rect, pane_divider_rect, pane_header_rect};
 use crate::paper_trading::{ChartInput, paint_ctx::point};
 use crate::plot_area::PlotAreas;
+use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::toolrail::Tool;
 
 use super::{PaneChrome, SharedPointer};
+use quantick_chart::price_tag::in_closed_grab;
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
-use quantick_session::trade_scene;
+use quantick_session::{paper::order_tag_band, trade_scene};
 
 /// What the paper arbitration reads off the pane: the projection its handles
 /// are picked through, the drawings under the pointer, and whether the paper
@@ -65,7 +67,11 @@ impl PaperArbitration<'_> {
             ..
         } = pointer;
         let (pointer_position, drawing_area) = (pointer_position.map(pos), egui_rect(drawing_area));
-        let aim_area = areas.chart; // Tape lane included; tags anchor in `tag_band`.
+        // The aim, armed click and line grab live on the whole plot, tape lane
+        // included; tags anchor in `order_tag_band`, clear of a closed axis's tags.
+        let aim_area = areas.chart;
+        let candles = flow_rect(drawing_area);
+        let tags = order_tag_band(candles, flow_rect(aim_area), self.scale.as_ref()).egui();
         // Order lines take the pointer before the drawings: they sit higher in
         // the draw stack. Not while a drawing tool is armed: a click meant to
         // drop an anchor must not also cancel the order under it.
@@ -120,7 +126,7 @@ impl PaperArbitration<'_> {
             chrome.paper.handle_chart_input(&ChartInput {
                 pane: chrome.side.index(),
                 tape: self.tape,
-                chart: drawing_area,
+                chart: tags,
                 aim_area,
                 scale: self.scale.as_ref(),
                 pointer: pointer_position,
@@ -149,7 +155,6 @@ impl PaperArbitration<'_> {
             chrome.paper.account_mut().report.clear_selected_trade();
         }
         // The layer and chrome gates live inside `hover_cursor` itself.
-        let tags = crate::paper_trading::paint_ctx::tag_band(drawing_area, aim_area);
         if chrome.paper_takes_input
             && !tool_armed
             && let Some(position) = pointer_position.filter(|position| aim_area.contains(*position))
@@ -169,8 +174,8 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 }
 
 /// Pixels inside a band that belong to the pane's own chrome rather than
-/// to its canvas: the collapse chevron, the divider grab band and the layer
-/// capsules.
+/// to its canvas: the collapse chevron, the divider grab band, the layer
+/// capsules and the part of the plot a closed price axis is scaled from.
 ///
 /// A drawing gesture never takes them. egui hands an overlapping rect to
 /// whoever registers last, and both of those register after the canvas —
@@ -179,6 +184,7 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 /// this, arming a tool silently kills the chevron and the pane resize.
 pub(super) fn pane_chrome_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsule_hit(areas, pos)
+        || (areas.chart.contains(pos) && in_closed_grab(flow_rect(areas.price_gutter), pos.x))
         || areas.indicator_panes.iter().any(|slot| {
             pane_disclosure_rect(slot.rect, slot.collapsed).contains(pos)
             // The header opens the pane's settings; like the chevron and

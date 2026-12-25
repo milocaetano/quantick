@@ -21,6 +21,10 @@ mod live_reuse_tests;
 mod live_strip_paced_tests;
 #[path = "engine_mark_blocks_tests.rs"]
 mod mark_blocks_tests;
+#[path = "engine_open_bar_tests.rs"]
+mod open_bar_tests;
+#[path = "engine_pieces_tests.rs"]
+mod pieces_tests;
 #[path = "engine_price_pan_tests.rs"]
 mod price_pan_tests;
 #[path = "engine_reduction_hold_tests.rs"]
@@ -112,6 +116,8 @@ fn session_churning(
     resting_bid: Option<i64>,
 ) -> Session {
     let mut engine = BookEngine::new("WINZ26");
+    // One build reads a window whole; `pieces_tests` reads in pieces.
+    engine.piece_runs = usize::MAX;
     engine.set_enabled(true, GENERATION);
     engine.apply_visual_config(config);
     let mut random = Lcg(7);

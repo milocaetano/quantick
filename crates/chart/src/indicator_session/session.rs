@@ -36,6 +36,8 @@ pub(crate) struct SlotMirror {
     pub(crate) stale: Option<String>,
     /// Store revision last published to the UI (0 = nothing yet).
     pub(crate) objects_revision: u64,
+    /// The order-flow data kinds last told to the UI (none at first).
+    pub(crate) reads: Vec<&'static str>,
 }
 
 impl IndicatorSession {
@@ -80,6 +82,7 @@ impl IndicatorSession {
                         error_reported: false,
                         stale: None,
                         objects_revision: 0,
+                        reads: Vec::new(),
                     },
                 );
             }
@@ -104,6 +107,7 @@ impl IndicatorSession {
                         error_reported: true,
                         stale: None,
                         objects_revision: 0,
+                        reads: Vec::new(),
                     },
                 );
             }

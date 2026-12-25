@@ -8,7 +8,6 @@ use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::indicator_guide::{
     INDICATOR_GUIDE, INDICATOR_GUIDE_EVENT_KIND, IndicatorGuideInput, IndicatorGuideResult,
 };
-use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
 /// Dock the guide call, the one the pane menu invokes.
@@ -49,16 +48,6 @@ impl<H: Lend<Indicators> + ?Sized> Call<H> for Set {
         json!({ "indicator_guide": answer })
     }
 }
-
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "indicator.mouse_vertical_line.toggle",
-    title: "Mirror price hover into one non-price indicator pane",
-    keys: &[(
-        Source::Authored,
-        "the Mouse vertical line checkbox is a widget, not a registry entry",
-    )],
-    mapping: Mapping::Capabilities(&["indicator.mouse_vertical_line.set"]),
-}];
 
 #[cfg(test)]
 #[path = "indicator_guide_tests.rs"]

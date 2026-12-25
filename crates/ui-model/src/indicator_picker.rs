@@ -1,4 +1,5 @@
 //! Indicator library interaction policy over the authoritative stores picker.
+use quantick_chart::indicator_views::IndicatorView;
 use quantick_stores::{
     indicator_picker::{Category, Choice, Entry, Picker, Request},
     script_library::ScriptEntry,
@@ -20,6 +21,15 @@ pub enum Status {
     Running,
 }
 impl ActiveEntry {
+    fn of(view: &IndicatorView) -> Self {
+        Self {
+            slot: view.slot.0,
+            label: view.label().to_owned(),
+            hidden: view.hidden,
+            errored: view.error.is_some(),
+            stale: view.stale.is_some(),
+        }
+    }
     pub fn status(&self) -> Status {
         if self.errored {
             Status::Errored
@@ -47,6 +57,23 @@ pub struct State {
     projected: Option<Picker>,
 }
 impl State {
+    /// The refresh before a draw: `target`'s indicators are listed only while
+    /// the dialog is open, or when this draw `may_open` it.
+    pub fn refresh(
+        &self,
+        target: (u64, u64),
+        views: &[IndicatorView],
+        scripts: &[ScriptEntry],
+        may_open: bool,
+    ) -> Intent {
+        let open = may_open || self.picker.target.is_some();
+        let views = if open { views } else { &[] };
+        Intent::Refresh {
+            target,
+            scripts: scripts.to_vec(),
+            active: views.iter().map(ActiveEntry::of).collect(),
+        }
+    }
     pub fn empty_message(&self) -> Option<&'static str> {
         if self.picker.category == Category::Active {
             self.active

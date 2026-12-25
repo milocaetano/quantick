@@ -126,7 +126,7 @@ fn buttons_timezone_and_theme_ask_their_owners() {
     assert_eq!(state.theme_error(), Some("disk full"));
     assert_eq!(
         action(&mut state, Intent::PickTheme(choice)),
-        Some(Action::Row(SettingsAct::Theme(choice)))
+        Some(Action::Theme(choice))
     );
     assert_eq!(
         state.theme_error(),
@@ -147,6 +147,25 @@ fn buttons_timezone_and_theme_ask_their_owners() {
         None,
         "reopening forgets an old failure"
     );
+}
+
+#[test]
+fn every_action_but_the_agent_rows_names_its_call() {
+    for (action, call) in [
+        (
+            Action::Row(SettingsAct::RecordDeals(true)),
+            Some("settings.set"),
+        ),
+        (
+            Action::Row(SettingsAct::OpenAppearance),
+            Some("settings.appearance.open"),
+        ),
+        (Action::Theme(Builtin::ALL[0]), Some("appearance.apply")),
+        (Action::OpenAgentAccess, None),
+        (Action::AgentSwitch(true), None),
+    ] {
+        assert_eq!(action.invoke().map(|call| call.id), call, "{action:?}");
+    }
 }
 
 #[test]

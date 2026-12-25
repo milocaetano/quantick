@@ -147,13 +147,13 @@ fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
             tall,
             false,
             &[OPEN, shut, OPEN],
-            [10177, 10139, 10086, 10033, 9991],
+            [10176, 10138, 10086, 10034, 9992],
         ),
-        (short, false, &[OPEN], [10211, 10159, 10088, 10017, 9959]),
+        (short, false, &[OPEN], [10199, 10152, 10087, 10022, 9970]),
         (tall, true, &[], whole),
         (tall, true, &[OPEN], whole),
         (tall, true, &[OPEN, shut, OPEN], whole),
-        (short, true, &[OPEN], [10202, 10154, 10088, 10021, 9968]),
+        (short, true, &[OPEN], [10194, 10149, 10087, 10025, 9975]),
     ];
     let clicked = rows.map(|(height, alone, cvds, _)| {
         let mut h = tape_pane(height, alone, cvds, true);
@@ -183,7 +183,7 @@ fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
 #[test]
 fn an_order_click_as_the_candles_come_or_go_rests_nothing() {
     use quantick_engine::Side::Buy;
-    for (alone, cents, shown) in [(false, 10115, "101.15"), (true, 10071, "100.71")] {
+    for (alone, cents, shown) in [(false, 10114, "101.14"), (true, 10072, "100.72")] {
         for one_frame in [true, false] {
             let mut h = tape_pane(TEST_WINDOW.y, alone, &[OPEN], true);
             let at = chart_of(&h).center() + egui::vec2(300.0, 0.0);
@@ -246,7 +246,15 @@ fn shapes_in(h: &AppHarness, area: egui::Rect) -> Vec<(egui::Rect, String)> {
 #[test]
 fn the_tape_paints_the_same_with_and_without_indicators() {
     let tape_side = |height, cvds| {
-        let h = tape_pane(height, false, &[OPEN; 2][..cvds], false);
+        let mut h = tape_pane(height, false, &[OPEN; 2][..cvds], false);
+        // A CVD's numbers widen an open axis; closed, it is as wide without one.
+        let pane = &mut h.state_mut().active_tab_mut().flow_pane;
+        pane.price_view.set_axis_open(false);
+        h.run_steps(2);
+        let pane = &mut h.state_mut().active_tab_mut().flow_pane;
+        pane.price_view.reset();
+        pane.frame.auto_range = None;
+        h.run_steps(2);
         let (frame, chart) = (&h.state().active_tab().flow_pane.frame, chart_of(&h));
         let left = frame.lane_divider_x.unwrap() + 2.0;
         let side = egui::Rect::from_x_y_ranges(left..=chart.right() - 2.0, chart.top()..=height);

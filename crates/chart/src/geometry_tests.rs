@@ -428,6 +428,8 @@ fn non_finite_dimensions_and_scale_produce_finite_safe_geometry() {
         top: f32::NAN,
         bottom: f32::INFINITY,
         inverted: false,
+        decimals: 0,
+        tag_room: f32::NAN,
     };
     let geometry = candle_geometry(
         &invalid_scale,

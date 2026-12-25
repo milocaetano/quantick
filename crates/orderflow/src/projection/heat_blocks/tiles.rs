@@ -9,10 +9,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::{BarKey, HeatAsk, HeatBlock, HeatBlockStats, HeatTile, Piece, PriceRows, run_draft};
+use super::{BarKey, HeatAsk, HeatBlock, HeatBlockStats, HeatTile, PriceRows, run_draft};
 use crate::cache_epoch::CacheEpoch;
 use crate::history::HeatScale;
-use crate::projection::heat_cells::{DraftCell, finish_capped};
+use crate::projection::heat_cells::{DraftCell, finish_capped, strongest_first};
 use crate::projection::model::HeatmapCell;
 use crate::timeline::SlotSpan;
 use crate::{LiquidityHistory, VisualLiquidityRun};
@@ -29,6 +29,9 @@ use crate::{LiquidityHistory, VisualLiquidityRun};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::projection) struct ColourKey {
     measured: bool,
+    /// A heat profile left and taken again leaves equal settings on new
+    /// scales.
+    restarts: u64,
     epoch: CacheEpoch,
 }
 
@@ -36,6 +39,7 @@ impl ColourKey {
     pub(in crate::projection) fn of(history: &LiquidityHistory, epoch: CacheEpoch) -> Self {
         Self {
             measured: history.heat_scale_at(i64::MIN).is_some(),
+            restarts: history.heat_scale_restarts(),
             epoch,
         }
     }
@@ -73,6 +77,20 @@ struct Tile {
     restarted: Option<Option<HeatScale>>,
     cells: Arc<Vec<HeatmapCell>>,
     dropped: usize,
+    /// The block's strongest runs, once a cap ranked them: a smaller cap, or
+    /// one a zoom or two larger, takes its bands from them.
+    ranked: Option<Arc<Ranked>>,
+}
+
+/// How many times a cap's bands are ranked for the caps after it.
+const RANKED_CAPS: usize = 4;
+
+/// The strongest drawable runs of a block, strongest first, as positions in
+/// [`HeatBlock::runs`], of `drawable`.
+#[derive(Debug)]
+struct Ranked {
+    first: Vec<usize>,
+    drawable: usize,
 }
 
 /// The tiles of the blocks [`super::HeatBlocks`] keeps, by bar span.
@@ -107,32 +125,56 @@ impl Tiles {
     ) -> (HeatTile, usize) {
         let open_ms = slot.start_ms;
         let oldest_since_ms = || {
-            (block.pieces.iter())
+            (block.runs.pieces.iter())
                 .map(|piece| piece.run.since_ms)
                 .min()
                 .unwrap_or(i64::MAX)
         };
-        let drafts = || {
+        let pieces = &block.runs.pieces;
+        let bands = |ranked: Option<Arc<Ranked>>| {
             let span = (block.end_ms - open_ms).max(1) as f64;
             let local = |time_ms: i64| (time_ms - open_ms) as f64 / span;
-            let mut drafts = Vec::with_capacity(block.pieces.len());
-            drafts.extend(block.pieces.iter().filter_map(|Piece { run, .. }| {
+            let mut draft = |at: usize| {
+                let run = &pieces[at].run;
                 let (y0, y1) = rows.get(run.price_bucket)?;
                 let (x0, x1) = (local(run.start_ms), local(run.end_ms));
                 let run = VisualLiquidityRun {
                     since_ms: run.since_ms.max(restarted),
                     ..run.clone()
                 };
-                (x1 > x0).then(|| run_draft(&run, (x0, x1), (y0, y1)))
-            }));
-            drafts
+                (x1 > x0).then(|| (at, run_draft(&run, (x0, x1), (y0, y1))))
+            };
+            let (config, cap) = (ask.history.config(), ask.tile_cap);
+            let serves = |ranked: &Arc<Ranked>| {
+                config.show_liquidity && cap <= ranked.first.len() && cap < ranked.drawable
+            };
+            let ranked = match ranked.filter(serves) {
+                Some(ranked) => ranked,
+                None => {
+                    let (at, drafts): (Vec<usize>, Vec<DraftCell>) =
+                        (0..pieces.len()).filter_map(&mut draft).unzip();
+                    if !config.show_liquidity || drafts.len() <= cap {
+                        let (cells, dropped) = finish_capped(drafts, ask.key, config, cap);
+                        return (cells, dropped, None);
+                    }
+                    let first = strongest_first(&drafts, cap.saturating_mul(RANKED_CAPS));
+                    Arc::new(Ranked {
+                        first: first.into_iter().map(|rank| at[rank]).collect(),
+                        drawable: drafts.len(),
+                    })
+                }
+            };
+            let kept = ranked.first[..cap].iter().filter_map(|&at| draft(at));
+            let (cells, _) =
+                finish_capped(kept.map(|(_, band)| band).collect(), ask.key, config, cap);
+            (cells, ranked.drawable - cap, Some(ranked))
         };
         self.cached(
             (slot, block),
             ask,
             restarted,
             stats,
-            (oldest_since_ms, drafts),
+            (oldest_since_ms, bands),
         )
     }
 
@@ -152,36 +194,41 @@ impl Tiles {
                 .min()
                 .unwrap_or(i64::MAX)
         };
-        let drafts = || {
-            (block.summary.iter())
+        let bands = |_: Option<Arc<Ranked>>| {
+            let drafts = (block.summary.iter())
                 .map(|draft| DraftCell {
                     x0: 0.0,
                     x1: 1.0,
                     at_ms: draft.at_ms.max(restarted),
                     ..draft.clone()
                 })
-                .collect()
+                .collect();
+            let config = ask.history.config();
+            let (cells, dropped) = finish_capped(drafts, ask.key, config, ask.tile_cap);
+            (cells, dropped, None)
         };
         self.cached(
             (slot, block),
             ask,
             restarted,
             stats,
-            (oldest_since_ms, drafts),
+            (oldest_since_ms, bands),
         )
     }
 
-    /// The tile kept for `slot` when it still fits `ask`, else one built from
-    /// `drafts`, placed in the bar's own time; and the bands its cap left out.
+    /// The tile kept for `slot` when it still fits `ask`, else one of `bands`,
+    /// placed in the bar's own time; and the bands its cap left out.
     fn cached(
         &mut self,
         (slot, block): (&SlotSpan, &HeatBlock),
         ask: &HeatAsk<'_>,
         restarted: i64,
         stats: &mut HeatBlockStats,
-        (oldest_since_ms, drafts): (impl FnOnce() -> i64, impl FnOnce() -> Vec<DraftCell>),
+        (oldest_since_ms, bands): (
+            impl FnOnce() -> i64,
+            impl FnOnce(Option<Arc<Ranked>>) -> (Vec<HeatmapCell>, usize, Option<Arc<Ranked>>),
+        ),
     ) -> (HeatTile, usize) {
-        let config = ask.history.config();
         let key = TileKey {
             cap: ask.tile_cap,
             colour: ColourKey::of(ask.history, ask.epoch),
@@ -195,7 +242,8 @@ impl Tiles {
             }
             _ => {
                 let oldest_since_ms = oldest_since_ms();
-                let (cells, dropped) = finish_capped(drafts(), ask.key, config, key.cap);
+                let ranked = self.0.get(&span).and_then(|tile| tile.ranked.clone());
+                let (cells, dropped, ranked) = bands(ranked);
                 stats.tiles_built = stats.tiles_built.saturating_add(1);
                 stats.cells_placed = stats.cells_placed.saturating_add(cells.len() as u64);
                 self.0.entry(span).insert_entry(Tile {
@@ -204,6 +252,7 @@ impl Tiles {
                     restarted: restart(oldest_since_ms),
                     cells: Arc::new(cells),
                     dropped,
+                    ranked,
                 });
                 &self.0[&span]
             }

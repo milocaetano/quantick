@@ -33,7 +33,7 @@ use super::ticket::{
 use super::{Desk, HeldKeys, PriceAxis, StrategyEditor};
 use crate::PaperAccount;
 use crate::account::Leg;
-use crate::format::{order_row_text, order_tag_text, rung_tag_text};
+use crate::format::{Prices, order_row_text, order_tag_text, rung_tag_text};
 use crate::instruments::InstrumentBook;
 use crate::order_strategies::{NEW_RUNG_TICKS, OrderStrategy, StrategyRow};
 use crate::pnl::{PnlBook, PnlPrimary, PnlReader, PnlSettings};

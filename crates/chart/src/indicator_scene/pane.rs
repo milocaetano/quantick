@@ -11,6 +11,7 @@ use crate::constants::{AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX};
 use crate::flow_geometry::FlowRect;
 use crate::geometry::{PriceScale, axis_labels};
 use crate::indicator_views::{IndicatorView, format_value, last_value};
+use crate::price_tag::{RULER_TICK_PX, is_closed};
 
 /// Pane label font size, in pixels.
 const PANE_LABEL_FONT_PX: f32 = 11.0;
@@ -167,14 +168,14 @@ pub fn pane_scene(
     };
     let y_of = |v| scale.y(v);
     view_plots(&mut prims, view, x, &y_of, window, &pane_extents);
-    let bounds = (window.start, window.end);
-    prims.extend(super::objects_scene(
-        view.render_objects(),
+    let objects = super::ObjectFrame {
         x,
-        y_of,
-        bounds,
+        y_of: &y_of,
+        rows: (window.start, window.end),
+        area: pane,
         measure,
-    ));
+    };
+    prims.extend(super::objects_scene([view], &objects));
     prims.extend(heading(frame, view, measure));
     layers.push(clipped(prims));
     layers
@@ -213,7 +214,8 @@ fn heading(
 }
 
 /// One pane's y-axis: round-number gridlines across the pane, and their
-/// labels in the gutter beside it, which the pane's clip would cut.
+/// labels in the gutter beside it, which the pane's clip would cut; a gutter
+/// closed with the price axis's takes a ruler tick for each instead.
 fn axis(frame: &PaneFrame<'_>, scale: &PriceScale) -> (Vec<ScenePrim>, Vec<ScenePrim>) {
     let pane = frame.rect;
     let (lo, hi) = scale.range();
@@ -226,7 +228,13 @@ fn axis(frame: &PaneFrame<'_>, scale: &PriceScale) -> (Vec<ScenePrim>, Vec<Scene
         if y - pane.top < AXIS_LABEL_EDGE_MARGIN_PX || pane.bottom - y < AXIS_LABEL_EDGE_MARGIN_PX {
             continue;
         }
-        let at = [frame.gutter.left + AXIS_LABEL_GAP_PX, y];
+        let left = frame.gutter.left;
+        if is_closed(frame.gutter) {
+            let tick = [[left, y], [left + RULER_TICK_PX, y]];
+            labels.push(ScenePrim::Segment(tick, rule(muted(1.0))));
+            continue;
+        }
+        let at = [left + AXIS_LABEL_GAP_PX, y];
         let run = TextRun {
             size: AXIS_LABEL_FONT_PX,
             ..text(at, label, Align::Left, FontRole::ChartAxis)

@@ -11,12 +11,13 @@ use crate::HistoryStatus;
 use crate::rebuild_cause::Invalidation;
 
 impl BookEngine {
-    /// Record a factual aggregate trade for the aggression overlay.
+    /// Record a factual aggregate trade for the aggression overlay and the
+    /// book's drop labels.
     ///
     /// Aggressions come from the trade stream the chart already consumes, so
     /// the bubble layer records with L2 capture off.
-    pub fn record_trade(&mut self, trade: &Trade) {
-        if self.config.any_layer_enabled() {
+    pub(super) fn record_print(&mut self, trade: &Trade) {
+        if self.config.records_prints() {
             self.history.record_aggression(trade);
             // The live half draws this print immediately; the revision only schedules the
             // settled half's next cadence rebuild (and its retention pruning).
@@ -94,6 +95,13 @@ impl BookEngine {
             return;
         }
         self.latest_generation = Some(generation);
+        match &event {
+            DepthEvent::Snapshot {
+                effective_at_ms, ..
+            } => self.note_print_record_at(*effective_at_ms),
+            DepthEvent::Update { event_time_ms, .. } => self.note_print_record_at(*event_time_ms),
+            DepthEvent::Status { .. } => {}
+        }
 
         match event {
             DepthEvent::Status { status, .. } => self.handle_status(generation, status),

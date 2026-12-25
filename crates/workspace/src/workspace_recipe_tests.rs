@@ -144,3 +144,17 @@ fn a_recipe_saved_with_flow_fields_and_context_panes_reads_as_its_panes() {
     }
     assert_eq!(toml::from_str::<WorkspaceRecipe>(&text).unwrap(), old);
 }
+
+/// The trader's report: a workspace saved while the closed trade marks were a
+/// layer read as edited on every tab, though no pane has reported that switch
+/// since.
+#[test]
+fn a_switch_of_a_removed_layer_is_no_edit() {
+    let saved: WorkspaceRecipe = toml::from_str(
+        "layout = \"flow\"\n[[panes]]\nlayers = { heatmap = true, trade_paint = false }\n",
+    )
+    .unwrap();
+    let mut live = WorkspaceRecipe::default();
+    live.panes[0].layers.insert("heatmap".to_owned(), true);
+    assert!(saved.holds(&live), "{saved:?}");
+}

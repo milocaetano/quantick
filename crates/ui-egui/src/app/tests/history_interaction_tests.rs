@@ -34,7 +34,7 @@ fn input_and_an_unfinished_drawing_survive_publication_on_every_pane() {
         let chart = pane.frame.chart_rect.unwrap().egui();
         let at = chart.min + chart.size() * egui::vec2(0.4, 0.4);
         let old_zoom = pane.model.viewport.px_per_bar();
-        step_with(&mut h, [crate::event_test_support::wheel_at(at, 80.0)]);
+        step_with(&mut h, [wheel_at(at, 80.0)]);
         let pane = h.state().active_tab().pane(side);
         let zoom = pane.model.viewport.px_per_bar();
         assert_ne!(zoom, old_zoom);
@@ -201,7 +201,7 @@ fn history_wait_keeps_chart_drag_zoom_price_and_drawing_input_available() {
             )
         };
         let before = zoom(h.state());
-        step_with(&mut h, [crate::event_test_support::wheel_at(start, 80.0)]);
+        step_with(&mut h, [wheel_at(start, 80.0)]);
         assert_ne!(
             zoom(h.state()),
             before,

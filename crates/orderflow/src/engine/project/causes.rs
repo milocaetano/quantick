@@ -93,6 +93,9 @@ pub(super) fn journal_settled(
         mark_blocks_built = blocks.mark_blocks_built,
         settled_prints_walked = blocks.settled_prints_walked,
         runs_swept = blocks.runs_swept,
+        pieces_read = blocks.pieces_read,
+        open_bar_reads = blocks.open_bar_reads,
+        open_bar_cause = blocks.open_bar_cause,
         action = "observe",
         "settled order-flow projection rebuilt"
     );

@@ -122,6 +122,14 @@ pub enum IndicatorEvent {
     /// A hot reload failed to compile or run; the previous version keeps running
     /// ("stale — edit has errors").
     ReloadFailed { slot: SlotId, message: String },
+    /// The order-flow data kinds the slot reads, sent after a [`Rebuilt`]
+    /// when they changed, so the pane builds only the data some script names.
+    ///
+    /// [`Rebuilt`]: IndicatorEvent::Rebuilt
+    Reads {
+        slot: SlotId,
+        kinds: Vec<&'static str>,
+    },
 }
 
 /// The superseding rule for commands parked behind a full queue: `newer`

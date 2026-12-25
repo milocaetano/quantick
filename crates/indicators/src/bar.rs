@@ -10,11 +10,13 @@ use quantick_engine::Bar;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
+use crate::script_flow::{BarFlow, Book};
+
 /// The f64 projection of an engine [`Bar`] plus the fields scripts read.
 ///
 /// `trade_count` is `f64` because scripts read it as a numeric series; it is
 /// exact below 2^53.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct IndicatorBar {
     /// Timestamp of the first trade in the bar (epoch ms), exposed to scripts
     /// as `time`.
@@ -41,6 +43,9 @@ pub struct IndicatorBar {
     /// `None` (`na`) without a footprint; an `Option`, not NaN, so two
     /// projections of one bar still compare equal.
     pub poc: Option<f64>,
+    /// The order-flow data a script may name in `data`; shared, so a clone
+    /// copies no ladder.
+    pub flow: BarFlow,
 }
 
 /// `Decimal` → `f64`; an unrepresentable value (not expected: `Decimal`'s
@@ -63,7 +68,14 @@ impl From<&Bar> for IndicatorBar {
             // u64 → f64 is exact for any realistic trade count (< 2^53).
             trade_count: bar.trade_count as f64,
             poc: None,
+            flow: BarFlow::default(),
         }
+    }
+}
+
+impl AsMut<Book> for IndicatorBar {
+    fn as_mut(&mut self) -> &mut Book {
+        &mut self.flow.book
     }
 }
 

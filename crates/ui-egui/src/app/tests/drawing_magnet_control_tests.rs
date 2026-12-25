@@ -31,7 +31,7 @@ fn read_drawings(app: &mut QuantickApp, client: &mut LocalClient) -> Value {
 /// `quantick-control-handlers`.
 #[test]
 fn the_magnet_and_scope_calls_reach_the_rail_and_the_addressed_drawing() {
-    let mut h = app_harness(app_with_history(20).0, TEST_WINDOW);
+    let mut h = app_harness(app_with_history(40).0, TEST_WINDOW);
     let control = magnet_control(h.state());
     assert!(!control.selected, "the magnet opens off");
     assert_eq!(control.capability_id.as_deref(), Some(CAPABILITY));

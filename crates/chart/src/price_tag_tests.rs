@@ -92,14 +92,58 @@ fn a_two_line_price_tag_claims_its_second_row() {
 /// and one that fits keeps its size.
 #[test]
 fn a_second_line_too_wide_for_the_gutter_shrinks_to_fit() {
-    assert_eq!(second_line_font_px(48.0), SECOND_LINE_PX, "`522/2000` fits");
-    let size = second_line_font_px(72.0);
+    let room = 55.0;
+    assert_eq!(
+        second_line_font_px(48.0, room),
+        SECOND_LINE_PX,
+        "`522/2000`"
+    );
+    let size = second_line_font_px(72.0, room);
     assert!(
-        size < SECOND_LINE_PX && 72.0 * size / SECOND_LINE_PX <= TAG_TEXT_ROOM_PX,
+        size < SECOND_LINE_PX && 72.0 * size / SECOND_LINE_PX <= room,
         "{size}"
     );
-    assert_eq!(second_line_font_px(400.0), SECOND_LINE_MIN_PX);
-    // The widest line the formatter writes fits at the floor: thirteen
-    // monospace cells at 0.6 of the size.
-    const { assert!(13.0 * 0.6 * SECOND_LINE_MIN_PX <= TAG_TEXT_ROOM_PX) };
+    assert_eq!(second_line_font_px(400.0, room), SECOND_LINE_MIN_PX);
+    // The widest line the formatter writes, thirteen monospace cells at 0.6
+    // of the size, fits in the narrowest gutter a price text is given.
+    let mut narrowest = GutterFit::default();
+    narrowest.draw_at(AxisMetrics::default().price_gutter(1));
+    let widest = 13.0 * 0.6 * SECOND_LINE_PX;
+    let size = second_line_font_px(widest, narrowest.tag_room());
+    assert!(widest * size / SECOND_LINE_PX <= narrowest.tag_room());
+}
+
+/// The decimals come from a feed: a count no price can hold is cut, never a
+/// panic in the paint path.
+#[test]
+fn a_price_never_takes_more_decimals_than_a_price_can_hold() {
+    let widest = price_text(1.5, Decimal::MAX_SCALE);
+    assert_eq!(price_text(1.5, u32::MAX), widest);
+}
+
+/// Whatever the plot's width, what is anchored at its clear edge never reaches
+/// the band a closed axis is scaled from; an open axis takes nothing.
+#[test]
+fn a_closed_gutter_keeps_the_order_tags_clear_of_its_tags_and_its_grab_band() {
+    let across = |left: f32, right: f32| FlowRect {
+        left,
+        top: 0.0,
+        right,
+        bottom: 300.0,
+    };
+    let open = PriceScale::from_range(100.0, 110.0, 0.0, 300.0);
+    let closed = open.with_tag_room(-60.0);
+    for width in [20.0_f32, 119.0, 121.0, 900.0] {
+        let (plot, strip) = (across(0.0, width), across(width, width + CLOSED_GUTTER_PX));
+        assert_eq!(open.clear_right(plot), width, "{width}: open");
+        let clear = closed.clear_right(plot);
+        assert!(clear <= grab_left(strip), "{width}: {clear}");
+        assert!(in_closed_grab(strip, grab_left(strip)) && !in_closed_grab(strip, clear - 0.1));
+    }
+    assert_eq!(closed.clear_right(across(0.0, 900.0)), 840.0);
+    let gutter = across(900.0, 960.0);
+    assert_eq!((is_closed(gutter), grab_left(gutter)), (false, 900.0));
+    assert!(!in_closed_grab(gutter, 959.0), "an open gutter is no plot");
+    assert_eq!(open.tag_column(900.0, 960.0), (900.0, 960.0));
+    assert_eq!(closed.tag_column(955.0, 960.0), (895.0, 955.0));
 }

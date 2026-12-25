@@ -64,7 +64,7 @@ fn candles_view(app: &QuantickApp) -> (f32, f32) {
 }
 
 fn wheel(h: &mut AppHarness, at: egui::Pos2) {
-    let wheel = crate::event_test_support::wheel_at(at, 80.0);
+    let wheel = wheel_at(at, 80.0);
     step_with(h, [wheel, vec![]]);
 }
 

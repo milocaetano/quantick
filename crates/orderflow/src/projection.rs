@@ -59,6 +59,8 @@ pub use dots::{
     DotRungMemory, DotScale, DotSizing, DotZoom, PaneGeometry, VolumeDots, candle_dot_px,
     dot_level_ticks, dot_radius_range, dot_window_ms, hold_rung, lane_bars, tape_price_range,
 };
+use heat_blocks::ReadyBars;
+pub(crate) use heat_blocks::{BookRead, PIECE_RUNS};
 pub use heat_blocks::{HeatBlockStats, HeatBlocks};
 pub use heat_tiles::HeatTile;
 pub(crate) use lane_heat::carry_state;
@@ -106,7 +108,7 @@ use tiers::{
 };
 
 pub use crate::history::HeatScale;
-use heat_blocks::{HeatAsk, MarkAsk, SettledHeat, SettledMarks};
+use heat_blocks::{Handed, HeatAsk, MarkAsk, SettledHeat, SettledMarks};
 use heat_cells::{HeatKey, PriceRows, book_gaps, finish_capped};
 
 /// Project retained order flow into `[0,1] × [0,1]` chart primitives.
@@ -188,15 +190,42 @@ pub fn project_settled_grouped(
     dots: Option<&VolumeDots>,
     blocks: &mut HeatBlocks,
 ) -> SettledProjection {
+    let asked = (prices, visible_span);
+    project_settled_piece(history, timeline, asked, dots, blocks, BookRead::Whole).unwrap_or_else(
+        |_| {
+            let (display, base) = (
+                history.config().display_grouping,
+                history.config().price_grouping,
+            );
+            let grouping = EffectiveGrouping::resolve(display, base, visible_span);
+            SettledProjection::empty(true, grouping)
+        },
+    )
+}
+
+/// [`project_settled_grouped`], reading as much of the book as `read` says.
+///
+/// # Errors
+///
+/// The bars that can be drawn, when more is still to be read: one piece of it
+/// was, and the caller asks again.
+pub(crate) fn project_settled_piece(
+    history: &LiquidityHistory,
+    timeline: &BarTimeline,
+    (prices, visible_span): (PriceWindow, Decimal),
+    dots: Option<&VolumeDots>,
+    blocks: &mut HeatBlocks,
+    read: BookRead,
+) -> Result<SettledProjection, ReadyBars> {
     let config = history.config();
     let dots = dots.filter(|_| config.volume_dots.enabled);
     let effective_grouping =
         EffectiveGrouping::resolve(config.display_grouping, config.price_grouping, visible_span);
     if !config.any_layer_enabled() {
-        return SettledProjection::empty(false, effective_grouping);
+        return Ok(SettledProjection::empty(false, effective_grouping));
     }
     let Some((time_start, time_end)) = timeline.timestamp_range() else {
-        return SettledProjection::empty(true, effective_grouping);
+        return Ok(SettledProjection::empty(true, effective_grouping));
     };
 
     // The depth layer is projected only while the map is both recording and on
@@ -232,18 +261,22 @@ pub fn project_settled_grouped(
         grouping: effective_grouping,
         coverage: &coverage,
         events: config.liquidity_events_enabled(),
+        unmatched_only: dots.is_some_and(|dots| dots.native_tape),
         start_ms: retained_start,
         end_ms: time_end,
         open_run_end_ms,
         key,
         tile_cap,
         epoch: CacheEpoch::of(history, &heat_blocks::settled_settings(config)),
+        read,
     };
     let heat = if depth_enabled {
-        blocks.assemble(&heat_ask)
+        blocks.assemble(&heat_ask)?
     } else {
         SettledHeat::default()
     };
+
+    let held_from_ms = heat.held_from_ms;
 
     // Hidden heat is gated before the drop accounting, so the health counters
     // never blame the cap for hidden cells. The cap keeps the strongest walls.
@@ -292,20 +325,28 @@ pub fn project_settled_grouped(
     };
     let reductions = depth_enabled && config.liquidity_events_enabled();
     let handed_through_ms = open_run_end_ms.min(time_end.saturating_sub(1));
-    // In time order (`HeatBlocks::assemble`), so one cut splits them. Under
-    // a native tape the live half's come from the log, which sweeps only
-    // the book that arrived since the last build.
-    let live_events = match live_from_ms {
-        Some(from) if reductions && timeline.lane_start_ms().is_some() && config.native_tape() => {
-            events.truncate(events.partition_point(|event| event.timestamp_ms < from));
-            let after_ms = from.saturating_sub(1).max(retained_start);
-            blocks.hand_reductions(&heat_ask, after_ms, handed_through_ms)
+    // In time order (`HeatBlocks::assemble`), so one cut ends them. The live
+    // half's come from the log, which sweeps only the book that arrived
+    // since the last build.
+    let mut handed = match live_from_ms {
+        Some(from) if reductions => {
+            let live = events.split_off(events.partition_point(|event| event.timestamp_ms < from));
+            if read == BookRead::SoFar {
+                // Its reductions come with the rest of the bar.
+                Handed::default()
+            } else if heat.holds_last_bar {
+                Handed::holding(&heat_ask, live)
+            } else {
+                let after_ms = from.max(retained_start).saturating_sub(1);
+                blocks.hand_reductions(&heat_ask, after_ms, handed_through_ms)
+            }
         }
-        Some(from) => events
-            .split_off(events.partition_point(|event| event.timestamp_ms < from))
-            .into(),
-        None => HandedReductions::default(),
+        _ => Handed::default(),
     };
+    // No print of the live half matches one either without a tape.
+    if heat_ask.unmatched_only && timeline.lane_start_ms().is_none() {
+        handed.all = handed.unmatched.clone();
+    }
     // Bubbles and reductions read the history before the window too, so its
     // left edge settles as its middle does ([`HeatBlocks::assemble_marks`]).
     // With no bubble and no reduction drawn, no print is settled.
@@ -362,14 +403,14 @@ pub fn project_settled_grouped(
     // Paint order once here, so each frame merges rather than sorts this half.
     model::order_marks(&mut aggressions, dots.is_some());
     let gaps = if depth_enabled && config.show_gaps {
-        book_gaps(history, time_start, time_end, |time_ms| {
+        book_gaps(history, time_start, time_end, held_from_ms, |time_ms| {
             timeline.locate_clamped(time_ms).map(|x| x.normalized)
         })
     } else {
         Vec::new()
     };
 
-    SettledProjection {
+    Ok(SettledProjection {
         enabled: true,
         summarized: summarizing,
         volume_dots: dots.is_some(),
@@ -387,9 +428,11 @@ pub fn project_settled_grouped(
         folded_aggressions: marks.folded,
         dropped_liquidity_events,
         live_from_ms,
-        live_events,
+        live_events: handed.all,
+        live_unmatched: handed.unmatched,
         live_events_through_ms: reductions.then_some(handed_through_ms),
-    }
+        live_events_whole: read != BookRead::SoFar,
+    })
 }
 
 /// Build the marks of the part of the chart that is still moving: the prints
@@ -549,11 +592,16 @@ pub fn project_live_folded(
     let (mut events, carry) = match &native {
         Some(native) => tape_reuse::match_native(&mut tier, native, continuation),
         None => {
+            // With no print to match, only what is drawn without one.
+            let handed = if tier.tape.is_empty() && tier.slot.is_empty() {
+                &settled.live_unmatched
+            } else {
+                &settled.live_events
+            };
             let mut events = tape_reuse::live_reductions(
-                history,
-                timeline,
+                (history, timeline),
                 prices,
-                settled,
+                (settled, handed),
                 &coverage,
                 live_from_ms,
             );

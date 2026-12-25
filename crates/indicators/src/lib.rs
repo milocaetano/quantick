@@ -27,6 +27,7 @@ pub mod fmath;
 pub mod golden;
 pub mod javascript;
 pub mod native;
+pub mod script_flow;
 pub mod script_runtime;
 pub mod ta;
 
@@ -37,6 +38,7 @@ mod indicator;
 mod input;
 mod objects;
 mod output;
+mod script_drawings;
 
 pub use bar::IndicatorBar;
 pub use footprint_bar::{FootprintBar, HostBar};
@@ -46,8 +48,8 @@ pub use input::{
     BoundInputs, InputSpec, InputValue, SourceId, bind_by_name, bind_by_position, carry_by_name,
 };
 pub use objects::{
-    BoxObj, LabelObj, LabelStyle, LineObj, MAX_OBJECTS_PER_KIND, OFF_CHART_BAR, ObjectId,
-    ObjectSnapshot, ObjectStore,
+    Anchor, Area, AtLimit, DrawStatus, Drawing, MAX_DRAW_CALLS_PER_BAR, MAX_DRAWINGS_PER_KIND,
+    MAX_KEY_CHARS, MAX_TEXT_CHARS, ObjectSnapshot, ObjectStore, Shape, TextAnchor, TextSize,
 };
 pub use output::{
     FillSpec, MarkerLocation, MarkerShape, MarkerSpec, PlotBuffer, PlotId, PlotSpec, PlotStyle,

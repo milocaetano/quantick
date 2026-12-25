@@ -611,10 +611,7 @@ fn the_fib_inspector_mounts_its_level_editor_tab() {
         if texts.iter().any(|text| text.contains("log scale")) {
             break;
         }
-        texts = painted_text(&frame_with(
-            &mut h,
-            crate::event_test_support::wheel_at(over, -120.0),
-        ));
+        texts = painted_text(&frame_with(&mut h, wheel_at(over, -120.0)));
     }
     for label in ["band opacity", "log scale"] {
         assert!(

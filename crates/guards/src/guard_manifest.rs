@@ -1,9 +1,9 @@
 //! Single hand-parsed manifest for all guard baselines, allowlists and exemptions.
 //!
-//! All ratchet ceilings (`[app-lines]`, `[context]`, ...) and signed exception
+//! All caps (`[app-lines]`, `[ui-test-lines]`, ...) and signed exception
 //! lists (`[durable-write]`, `[headless]`, `[single-consumer]`) live in
-//! [`MANIFEST_FILE`] under `[section]` headers. Branch-local ratchet deltas
-//! live in `crates/guards/raises` as flat `<policy>--<branch>.txt` files.
+//! [`MANIFEST_FILE`] under `[section]` headers. Only the docking counts take
+//! raise files, flat `docking--<branch>.txt` files in `crates/guards/raises`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -27,16 +27,6 @@ pub fn section_header(raw: &str) -> Option<&str> {
     let trimmed = raw.trim();
     let inner = trimmed.strip_prefix('[')?.strip_suffix(']')?;
     (!inner.is_empty() && !inner.chars().any(char::is_whitespace)).then_some(inner)
-}
-
-/// Whether `file` under `root` declares `[section]`, read under the same
-/// rules as [`read_section`]: an unreadable or malformed file is an error.
-pub fn has_section(root: &Path, file: &str, section: &str) -> Result<bool, GuardError> {
-    match read_section(root, file, section) {
-        Ok(_) => Ok(true),
-        Err(GuardError::Located { reason, .. }) if reason == missing(section) => Ok(false),
-        Err(error) => Err(error),
-    }
 }
 
 fn missing(section: &str) -> String {

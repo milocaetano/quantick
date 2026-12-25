@@ -44,16 +44,10 @@ fn a_strip_close_with_held_edits_asks_and_enter_saves_then_closes() {
     );
     let queue = &app.chrome.window_menu.tab_workspace.close;
     let prompt = quantick_control_handlers::workspace_book::close_prompt(queue).expect("asks");
-    let symbol = app
-        .runtime
-        .tabs
-        .by_id(first)
-        .expect("open")
-        .core
-        .symbol
-        .clone();
+    let symbol = &app.runtime.tabs.by_id(first).expect("open").core.symbol;
     assert_eq!(prompt.title, format!("Close {symbol}"));
-    assert_eq!(prompt.buttons[prompt.enter], format!("Save to {workspace}"));
+    let enter = prompt.enter.map(|at| prompt.buttons[at].as_str());
+    assert_eq!(enter, Some(format!("Save to {workspace}").as_str()));
 
     let ctx = egui::Context::default();
     run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Enter)]);

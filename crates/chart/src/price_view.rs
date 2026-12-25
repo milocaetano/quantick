@@ -9,14 +9,21 @@
 //! "Inverted chart" toggle flips it. Whether the drag may flip at all is the
 //! pane's "Flip on drag" choice ([`PriceView::flips_on_drag`]).
 
+mod drag;
+
 use crate::constants::{FIT_GROW_SECONDS, FIT_GROWN, FIT_OPENING_BARS};
 pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR, FOLLOW_QUIET_SECONDS};
 use crate::geometry::PriceScale;
 use crate::price_follow::PriceFollow;
+use crate::price_tag::GutterFit;
+use quantick_appearance::AxisMetrics;
 use quantick_chart_interaction::pane_axis::ScaleAction;
 use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
+use std::hash::{Hash as _, Hasher as _};
+
+pub use drag::{AxisDragStep, AxisHand};
 
 /// What a pane's frame tells its price view about the live edge.
 #[derive(Debug, Clone, Copy, Default)]
@@ -72,6 +79,12 @@ pub struct PriceView {
     trades: TradeDisplay,
     fit: Option<Fit>,
     follow: PriceFollow,
+    /// The decimals this axis writes the shown symbol's prices in.
+    decimals: u32,
+    /// How wide the gutter this axis is written in stands.
+    gutter: GutterFit,
+    /// A press that may still open or close that gutter.
+    drag: Option<drag::AxisDrag>,
 }
 
 impl Default for PriceView {
@@ -84,6 +97,9 @@ impl Default for PriceView {
             trades: TradeDisplay::default(),
             fit: None,
             follow: PriceFollow::default(),
+            decimals: 0,
+            gutter: GutterFit::default(),
+            drag: None,
         }
     }
 }
@@ -146,11 +162,18 @@ impl PriceView {
     /// centred when a return to live asked, else slid just enough to stay on
     /// screen while the pane shows live. `auto` is the fit of the bars on
     /// screen now; an auto view takes it up only when the trader moved the
-    /// view. Answers whether the range moved.
+    /// view. The gutter is then fitted to the prices this left on the axis, for
+    /// the next frame. Answers whether the range moved.
     pub fn follow(&mut self, newest: Option<&Bar>, auto: (f64, f64), frame: LiveFrame) -> bool {
-        let Some(price) = newest.and_then(|bar| bar.close.to_f64()) else {
-            return false;
-        };
+        let price = newest.and_then(|bar| bar.close.to_f64());
+        let moved = price.is_some_and(|price| self.follow_price(price, auto, frame));
+        let (low, high) = self.resolve(auto);
+        let prices = [low, high, price.unwrap_or(high)];
+        (self.gutter).show(prices, self.decimals, frame.busy);
+        moved
+    }
+
+    fn follow_price(&mut self, price: f64, auto: (f64, f64), frame: LiveFrame) -> bool {
         let before = self.resolve(auto);
         let dt = self.follow.tick(frame.now, frame.busy);
         if frame.centre && self.centre_on(price, auto) {
@@ -226,7 +249,10 @@ impl PriceView {
     #[must_use]
     pub fn moves_in(&self) -> Option<f64> {
         let easing = self.manual.is_none() && self.fit.is_some_and(|fit| fit.easing);
-        self.follow.moves_in().or(easing.then_some(0.0))
+        let view = self.follow.moves_in().or(easing.then_some(0.0));
+        view.into_iter()
+            .chain(self.gutter.moves_in())
+            .reduce(f64::min)
     }
 
     #[must_use]
@@ -240,6 +266,66 @@ impl PriceView {
     /// pass through here.
     pub fn set_inverted(&mut self, inverted: bool) {
         self.inverted = inverted;
+    }
+
+    /// Write this axis's prices in the shown symbol's `decimals`.
+    pub fn set_decimals(&mut self, decimals: u32) {
+        self.decimals = decimals;
+    }
+
+    /// Name the symbol this axis shows: only another one refits its gutter.
+    pub fn set_market(&mut self, symbol: &str) {
+        let mut market = std::hash::DefaultHasher::new();
+        symbol.hash(&mut market);
+        self.gutter.on_market(market.finish());
+    }
+
+    /// Hold the gutter wide enough for tags `glyphs` long: an order's level may
+    /// have more digits than the prices on the axis.
+    pub fn hold_tags(&mut self, glyphs: usize) {
+        self.gutter.hold_tags(glyphs);
+    }
+
+    /// `metrics` with this axis's own gutter in it: as wide as the longest
+    /// price it has had to show, as the theme fixes it, or closed. `over_panes` says
+    /// indicator panes write their values in the same column.
+    #[must_use]
+    pub fn axis_metrics(&self, metrics: AxisMetrics, over_panes: bool) -> AxisMetrics {
+        let gutter = self.gutter.width(&metrics, over_panes);
+        AxisMetrics { gutter, ..metrics }
+    }
+
+    /// Whether this axis's gutter is open, at its fitted width, or closed to a
+    /// strip with its tags inside the plot.
+    #[must_use]
+    pub fn is_axis_open(&self) -> bool {
+        self.gutter.is_open()
+    }
+
+    /// Open or close this axis's gutter: the one door for the axis menu's
+    /// "Price axis" row, the calls, the strip's double click and the divider's
+    /// drag ([`Self::drag_axis`]). Answers whether it moved.
+    pub fn set_axis_open(&mut self, open: bool) -> bool {
+        self.gutter.set_open(open)
+    }
+
+    /// Measure in `metrics` the width this axis's tags take inside the plot
+    /// while its gutter is closed.
+    pub fn measure_inside_tags(&mut self, metrics: &AxisMetrics) {
+        self.gutter.measure_inside(metrics);
+    }
+
+    /// Cut a gutter that has shown no price yet for `newest`, the pane's last bar,
+    /// before the frame is laid out; one that has keeps its width.
+    pub fn open_gutter(&mut self, newest: Option<&Bar>) {
+        if let Some(price) = newest.and_then(|bar| bar.close.to_f64()) {
+            self.gutter.open(price, self.decimals);
+        }
+    }
+
+    /// Take the width this axis's gutter is drawn at, for the tags in it.
+    pub fn set_gutter_width(&mut self, width: f32) {
+        self.gutter.draw_at(width);
     }
 
     /// The pane's "Show trades" choice.
@@ -285,12 +371,15 @@ impl PriceView {
     }
 
     /// The frame's price→pixel mapping in one call: the resolved range over
-    /// `[top, bottom]`, carrying this view's orientation — so no caller can
-    /// rebuild the scale and forget the chart is upside down.
+    /// `[top, bottom]`, carrying this view's orientation and decimals — so no
+    /// caller can rebuild the scale and forget either.
     #[must_use]
     pub fn scale(&self, auto: (f64, f64), top: f32, bottom: f32) -> PriceScale {
         let (lo, hi) = self.resolve(auto);
-        PriceScale::from_range(lo, hi, top, bottom).with_inverted(self.inverted)
+        PriceScale::from_range(lo, hi, top, bottom)
+            .with_inverted(self.inverted)
+            .with_decimals(self.decimals)
+            .with_tag_room(self.gutter.tag_room())
     }
 
     /// Return to auto-fitting the visible bars. Framing only: orientation is a
@@ -309,6 +398,7 @@ impl PriceView {
     pub fn forget_framing(&mut self) {
         self.reset();
         self.flip_parked = false;
+        self.gutter.rebuild();
     }
 
     /// Execute one axis or pane-body scale gesture resolved by `pane_axis`.

@@ -89,7 +89,8 @@ exact_fields! {
         min_unattributed_reduction, min_unattributed_pull_share, liquidity_correlation_ms,
         show_legend, palette, max_history_runs, max_history_bytes,
         max_aggressions, max_visible_cells, max_aggression_primitives, intensity_mode,
-        heat_profile, heat_colours,
+        // Last: a first difference here is the only one.
+        heat_profile, heat_colours, script_demand,
     }
     VolumeDotStyle {
         tick_bubbles, enabled, full_quantity, auto_full, ignore_opening_burst_in_scale,

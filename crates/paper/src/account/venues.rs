@@ -54,6 +54,9 @@ pub(crate) struct Guarded {
     held: bool,
     /// Another chart has a result not read yet: entries wait for it.
     entries_wait: bool,
+    /// What kind the last account seen was: a position kept on screen while
+    /// none can be read is still that one's.
+    kind: Option<Route>,
     /// The logins something was open on when each was last read: only a new
     /// read of the same login finding nothing takes one off.
     exposed: BTreeSet<AccountKey>,
@@ -100,6 +103,9 @@ impl Guarded {
             )
         };
         self.doubt |= events.iter().any(lost);
+        self.kind = (self.venue.account())
+            .map(|facts| Route::of_mode(facts.trade_mode))
+            .or(self.kind);
         if let Some(facts) = self.venue.account().filter(|_| !self.venue.is_idle()) {
             self.exposed.insert(AccountKey::of(facts));
         }
@@ -416,6 +422,7 @@ impl PaperAccount {
         };
         self.venue.broker = Some(Guarded {
             reads: venue.state_reads(),
+            kind: (venue.account()).map(|facts| Route::of_mode(facts.trade_mode)),
             venue,
             routed: true,
             held: false,
@@ -446,6 +453,14 @@ impl PaperAccount {
         let refused = (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
         self.handle_events(events);
         refused
+    }
+
+    /// Latch the simulator alone: on a broker, a halt is a press.
+    pub(crate) fn halt_sim(&mut self) {
+        let events = self.venue.sim.halt();
+        if !self.venue.broker_shown() {
+            self.handle_events(events);
+        }
     }
 
     /// Whether the simulator's kill switch is latched, shown or not.
@@ -724,9 +739,10 @@ impl PaperAccount {
         if !self.broker_shown() {
             return Route::Sim;
         }
-        self.broker()
-            .and_then(BrokerVenue::account)
-            .map_or(Route::Real, |facts| Route::of_mode(facts.trade_mode))
+        (self.broker().and_then(BrokerVenue::account))
+            .map(|facts| Route::of_mode(facts.trade_mode))
+            .or(self.venue.broker.as_ref().and_then(|broker| broker.kind))
+            .unwrap_or(Route::Real)
     }
 
     /// Why an entry is refused now on the broker shown, if one is (parked exposure
@@ -755,27 +771,57 @@ impl PaperAccount {
         self.ready() && self.entry_block().is_none()
     }
 
+    /// Whether what the broker shows is only what was read last: its link is
+    /// up, but its account is not read, or not again since it was away.
+    pub(super) fn last_read(&self) -> bool {
+        let old =
+            |broker: &dyn BrokerVenue| broker.link_state() == LinkState::Up && !broker.is_read();
+        self.broker_shown() && self.broker().is_some_and(old)
+    }
+
     /// The chip every position surface leads with, in the route's word:
-    /// `SIM LONG 2`, `REAL SHORT 1`; `None` while flat.
+    /// `SIM LONG 2`, `REAL SHORT 1`, `REAL SHORT 1 (last read)`; `None` while
+    /// flat.
     #[must_use]
     pub fn position_chip(&self) -> Option<String> {
         let position = self.venue().position()?;
         let side = crate::format::position_word(position.side);
         let quantity = crate::format::fmt_decimal(position.quantity);
-        Some(format!("{} {side} {quantity}", self.route_kind().word()))
+        let old = if self.last_read() { " (last read)" } else { "" };
+        Some(format!(
+            "{} {side} {quantity}{old}",
+            self.route_kind().word()
+        ))
+    }
+
+    /// The position's words on the chart: its chip, and the average entry
+    /// when it stands between two ticks of the axis (`SIM LONG 2 @ 167612.5`).
+    #[must_use]
+    pub fn position_tag(&self) -> Option<String> {
+        let chip = self.position_chip()?;
+        let price = self.venue().position()?.avg_price;
+        let average = self.prices().average(price);
+        Some(if average == self.prices().axis(price) {
+            chip
+        } else {
+            format!("{chip} @ {average}")
+        })
     }
 
     /// The tone the chart's broker marks wear: the route's colour while a
-    /// broker venue is shown, lost while its link is down.
+    /// broker venue is shown, lost while its link is down or no account can
+    /// be read.
     #[must_use]
     pub fn route_tone(&self) -> crate::route::RouteTone {
         use crate::route::RouteTone;
         match (
             self.route_kind(),
-            self.broker().map(BrokerVenue::link_state),
+            self.broker().is_none_or(|broker| {
+                broker.link_state() == LinkState::Lost || broker.account().is_none()
+            }),
         ) {
             (Route::Sim, _) => RouteTone::Sim,
-            (_, Some(quantick_trading::LinkState::Lost)) => RouteTone::Lost,
+            (_, true) => RouteTone::Lost,
             (Route::Demo, _) => RouteTone::Demo,
             (Route::Real, _) => RouteTone::Real,
         }

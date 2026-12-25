@@ -1,5 +1,5 @@
 //! The egui input events tests inject, built once: a button press or release, a
-//! move to a point and a primary press there, a wheel turn, and a key press or release. A test
+//! move to a point and a primary press or a wheel turn there, and a key press or release. A test
 //! that needs a held modifier on a button or a repeat builds that event itself.
 
 use eframe::egui;
@@ -40,7 +40,7 @@ pub(crate) fn middle_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
     }
 }
 
-/// The pointer moves to `pos`, then the wheel turns there by `dy` points.
+/// The pointer moves to `pos`, then the wheel turns `dy` points there.
 pub(crate) fn wheel_at(pos: egui::Pos2, dy: f32) -> Vec<egui::Event> {
     let wheel = egui::Event::MouseWheel {
         phase: egui::TouchPhase::Move,

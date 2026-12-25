@@ -432,10 +432,5 @@ fn expanded_colour_scroll_reaches_both_footer_actions() {
 }
 
 fn scroll_dialog(app: &mut QuantickApp, ctx: &egui::Context, size: egui::Vec2, anchor: egui::Pos2) {
-    run_sized_frame(
-        app,
-        ctx,
-        size,
-        crate::event_test_support::wheel_at(anchor, -160.0),
-    );
+    run_sized_frame(app, ctx, size, wheel_at(anchor, -160.0));
 }

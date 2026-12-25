@@ -1,7 +1,7 @@
 //! The REC control's actions, as the recorder executes them: what each one
 //! does to the recording, and what it leaves the host to do — retain the
-//! readings on every pane, switch the focused pane to `trades`, or reveal
-//! the folder. The host owns the panes, the selector and the file browser.
+//! readings on every pane, or reveal the folder. The host owns the panes and
+//! the file browser.
 
 use std::path::PathBuf;
 
@@ -15,8 +15,6 @@ pub enum DealEffect {
     /// Readings that reach every pane: a start resumes today's file, a
     /// loaded day brings its own. Empty when the file held nothing.
     Retain(Vec<DealSample>),
-    /// Cut the focused pane by `trades`, through the selector's own path.
-    ShowAsTrades,
     /// Open the recording folder in the system's file browser.
     Reveal(PathBuf),
     /// The recorder settled it alone.
@@ -32,7 +30,6 @@ impl DealRecorder {
                 self.stop();
                 DealEffect::Nothing
             }
-            DealRecordingAction::ShowAsTrades => DealEffect::ShowAsTrades,
             DealRecordingAction::OpenFolder => DealEffect::Reveal(self.dir.clone()),
             DealRecordingAction::LoadDay(index) => DealEffect::Retain(self.load_day(index)),
             // The button loads and starts apart; a refusal here is the
