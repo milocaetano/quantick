@@ -1,6 +1,8 @@
 //! The pane's layer reads, on the tab's test pane: what a menu, a header
 //! and the plot split ask before they draw.
 
+use quantick_chart::indicator_session::IndicatorSource;
+use quantick_chart::indicator_views::{MAX_PANES, PaneSizing};
 use quantick_chart::live_strip::LIVE_STRIP_WIDTH_PX;
 use quantick_chart::state::BarSpec;
 use quantick_chart::style::ChartStyle;
@@ -143,4 +145,24 @@ fn the_tape_alone_shows_the_live_edge_and_keeps_the_parked_view() {
         parked,
         "the parked view waits for the candles"
     );
+}
+
+#[test]
+fn a_sub_pane_asks_no_height_of_the_tape_alone_and_its_own_again_beside_it() {
+    let mut pane = flow_pane();
+    pane.add_indicator(IndicatorSource::Native {
+        id: "native.cvd".to_owned(),
+        values: Vec::new(),
+    });
+    pane.indicator_worker.flush();
+    pane.apply_indicator_events();
+    let dragged = PaneSizing::Manual(128.0);
+    let cvd = pane.indicators.visible_panes_mut().next();
+    cvd.expect("a sub-pane").sizing = dragged;
+    for (tape_only, asked) in [(false, &[dragged][..]), (true, &[]), (false, &[dragged])] {
+        let flow = pane.orderflow.as_mut().expect("a flow pane has a tape");
+        flow.edit_config(&mut |config| _ = config.live_lane.set_tape_only(tape_only));
+        let mut buffer = [PaneSizing::Auto; MAX_PANES];
+        assert_eq!(pane.pane_sizing(&mut buffer), asked, "{tape_only}");
+    }
 }

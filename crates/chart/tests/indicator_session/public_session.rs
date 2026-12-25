@@ -59,13 +59,11 @@ fn public_session_preserves_immediate_errors_and_incremental_cvd_trace() {
             Command::Backfilled(vec![Bar::opened_by(&trade(1, 10, Side::Buy)).into()]),
             Command::PartialUpdated {
                 partial: Some(partial.clone().into()),
-                run: vec![first, second],
-                rungs: 2,
             },
         ],
         &mut recorder,
     );
-    assert_eq!(recorder.0.len(), 5);
+    assert_eq!(recorder.0.len(), 4);
     assert!(
         matches!(&recorder.0[0], Event::Rebuilt { slot: SlotId(0), descriptor, rows: 0, .. } if descriptor.title == "fixture.missing")
     );
@@ -78,27 +76,17 @@ fn public_session_preserves_immediate_errors_and_incremental_cvd_trace() {
     assert!(
         matches!(&recorder.0[3], Event::Preview { slot: SlotId(1), frame: Some(frame) } if frame.values == [11.0])
     );
-    assert!(
-        matches!(&recorder.0[4], Event::Lane { slot: SlotId(1), samples } if samples.len() == 2 && samples[0].values == [12.0] && samples[1].values == [11.0])
-    );
     recorder.0.clear();
     run(
         &mut session,
         vec![Command::BarClosed(partial.into())],
         &mut recorder,
     );
-    assert_eq!(recorder.0.len(), 3);
+    assert_eq!(recorder.0.len(), 2);
     assert!(
         matches!(&recorder.0[0], Event::Appended { slot: SlotId(1), row, .. } if row == &[11.0])
     );
     assert!(matches!(&recorder.0[1], Event::Preview { frame: None, .. }));
-    assert!(matches!(&recorder.0[2], Event::Lane { samples, .. } if samples.is_empty()));
-    let d = session.lane_diagnostics();
-    assert_eq!((d.len, d.capacity), (0, 0));
-    assert!(
-        d.folds >= 2,
-        "retired work remains observable without retaining the run"
-    );
 }
 
 #[test]
@@ -165,4 +153,25 @@ fn adding_a_live_slot_again_replaces_its_instance_instead_of_orphaning_it() {
         0,
         "Remove reaches the only instance the slot ever had"
     );
+}
+
+/// The forming bar's update queued before its own close, or before a series
+/// that replaces it, is gone: no preview of a bar that no longer forms.
+#[test]
+fn a_queued_forming_bar_leaves_no_preview_once_it_closes_or_is_replaced() {
+    let bar = Bar::opened_by(&trade(1, 2, Side::Buy));
+    for (name, after) in [
+        ("closed", Command::BarClosed(bar.clone().into())),
+        ("rebuilt", Command::Rebuild(vec![bar.clone().into()], None)),
+        ("backfilled", Command::Backfilled(vec![bar.clone().into()])),
+    ] {
+        let mut recorder = Recorder::default();
+        let partial = Some(bar.clone().into());
+        let queued = Command::PartialUpdated { partial };
+        let batch = vec![add(1, "native.cvd"), queued, after];
+        run(&mut IndicatorSession::new(), batch, &mut recorder);
+        let last = recorder.0.last();
+        let gone = matches!(last, Some(Event::Preview { frame: None, .. }));
+        assert!(gone, "{name}");
+    }
 }

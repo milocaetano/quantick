@@ -1,5 +1,5 @@
-//! The indicator worker's test-side reach: its lane probe, its traffic
-//! counters and its barrier, for this crate's tests and, under the
+//! The indicator worker's test-side reach: its heap probe, its update
+//! counter and its barrier, for this crate's tests and, under the
 //! `test-support` feature, for the tests of a crate that drives it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -7,20 +7,6 @@ use super::{IndicatorWorker, WorkerCommand, WorkerProgress};
 use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
 use quantick_indicators::javascript::fake::FAKE_RUNTIME;
 use std::sync::mpsc::Receiver;
-
-/// What the worker thread reports about its forming run and its own work.
-pub struct LaneProbe {
-    /// Prints the forming run holds.
-    pub len: usize,
-    /// Prints its storage can hold without growing.
-    pub capacity: usize,
-    /// Prints the worker thread has folded into bars, appends and walks,
-    /// over every run it has held.
-    pub folds: u64,
-    /// The worker thread's heap work since it started; its largest copy is
-    /// the largest since the previous probe.
-    pub heap: crate::work_meter::Tally,
-}
 
 impl IndicatorWorker {
     /// The ordinary endpoint and its loop, unstarted, so a fixture can
@@ -44,21 +30,13 @@ impl IndicatorWorker {
         self.partial_updates.get()
     }
 
-    pub fn lane_traffic_for_test(&self) -> usize {
-        self.lane_traffic.get()
-    }
-
-    pub fn retained_lane_for_test(&self) -> (usize, usize) {
-        let probe = self.lane_probe_for_test();
-        (probe.len, probe.capacity)
-    }
-
-    /// The worker thread's own report on its forming run and heap work.
-    pub fn lane_probe_for_test(&self) -> LaneProbe {
+    /// The worker thread's own heap work since it started; its largest copy is
+    /// the largest since the previous probe.
+    pub fn heap_for_test(&self) -> crate::work_meter::Tally {
         let (tx, rx) = std::sync::mpsc::channel();
-        self.send(WorkerCommand::InspectLane(tx));
+        self.send(WorkerCommand::InspectHeap(tx));
         self.await_reply(&rx)
-            .expect("the worker reports retained lane storage")
+            .expect("the worker reports its heap work")
     }
 
     /// Wait for a reply to a command just sent, pumping parked commands

@@ -123,16 +123,7 @@ fn the_wheel_scrolls_the_band() {
             &mut drawings,
             &ctx,
             screen,
-            vec![
-                egui::Event::PointerMoved(over),
-                egui::Event::MouseWheel {
-                    phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Unknown,
-                    unit: egui::MouseWheelUnit::Point,
-                    delta: egui::vec2(0.0, -40.0),
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
+            crate::event_test_support::wheel_at(over, -40.0),
         );
     }
     assert!(

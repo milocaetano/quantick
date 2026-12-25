@@ -1,6 +1,4 @@
-use crate::indicator_session::{
-    IndicatorCommand, IndicatorSession, LaneDiagnostics, LaneSample, SessionEffects, SlotId,
-};
+use crate::indicator_session::{IndicatorCommand, IndicatorSession, SessionEffects, SlotId};
 use quantick_indicators::FootprintBar;
 use std::collections::BTreeMap;
 /// Survivors retain original envelope indexes, including intervening markers.
@@ -32,14 +30,12 @@ pub struct Applying<'s> {
     session: &'s mut IndicatorSession,
     selection: InputSelection,
     partial: Option<Option<FootprintBar>>,
-    lane_request: Option<usize>,
     rebuilt: bool,
 }
-/// Publication after final partial and ladder evaluation.
+/// Publication after final partial evaluation.
 pub struct Publishing<'s> {
     session: &'s mut IndicatorSession,
     rebuilt: bool,
-    lane: BTreeMap<SlotId, Vec<LaneSample>>,
 }
 impl IndicatorSession {
     /// Scan borrowed commands without retaining references or cloning payloads.
@@ -54,7 +50,6 @@ impl IndicatorSession {
             session: self,
             selection: InputSelection::new(commands),
             partial: None,
-            lane_request: None,
             rebuilt: false,
         }
     }
@@ -62,9 +57,6 @@ impl IndicatorSession {
 impl<'s> Applying<'s> {
     pub fn inputs_superseded(&self) -> usize {
         self.selection.superseded
-    }
-    pub fn lane_diagnostics(&self) -> LaneDiagnostics {
-        self.session.lane_diagnostics()
     }
     /// Update the caller's earned scalar before a later effect may unwind.
     /// Consume the prepared domain commands once, in original envelope order,
@@ -84,30 +76,20 @@ impl<'s> Applying<'s> {
             IndicatorCommand::Backfilled(bars) => {
                 self.session.host.rebuild(&bars, None);
                 self.rebuilt = true;
-                self.cut();
+                self.partial = None;
             }
             IndicatorCommand::BarClosed(bar) => {
                 self.session.host.push_closed_bar(&bar);
-                self.cut();
+                self.partial = None;
             }
-            IndicatorCommand::PartialUpdated {
-                partial,
-                run,
-                rungs,
-            } => {
-                if partial.is_none() || rungs == 0 {
-                    self.session.cut_lane();
-                } else {
-                    self.session.lane_run.extend(run);
-                }
+            IndicatorCommand::PartialUpdated { partial } => {
                 *partials_superseded += usize::from(self.partial.is_some());
                 self.partial = Some(partial);
-                self.lane_request = Some(rungs);
             }
             IndicatorCommand::Rebuild(bars, partial) => {
                 self.session.host.rebuild(&bars, partial.as_ref());
                 self.rebuilt = true;
-                self.cut();
+                self.partial = None;
             }
             IndicatorCommand::Add { slot, source } => self.session.add(slot, source, effects),
             IndicatorCommand::SetInputs {
@@ -126,43 +108,25 @@ impl<'s> Applying<'s> {
             IndicatorCommand::Remove(slot) => self.session.remove(slot),
         }
     }
-    fn cut(&mut self) {
-        self.session.cut_lane();
-        self.partial = None;
-        self.lane_request = None;
-    }
     /// Complete evaluation before the caller announces its Publishing phase.
     pub fn finish_applying(self) -> Publishing<'s> {
         if let Some(partial) = self.partial {
             self.session.host.set_partial(partial.as_ref());
         }
-        let lane = self
-            .lane_request
-            .map(|rungs| {
-                crate::indicator_session::lane::walk_lane(
-                    &mut self.session.host,
-                    &self.session.slots,
-                    &self.session.lane_run,
-                    rungs,
-                )
-            })
-            .unwrap_or_default();
         Publishing {
             session: self.session,
             rebuilt: self.rebuilt,
-            lane,
         }
     }
 }
 impl Publishing<'_> {
     /// Emit one delta at a time; no output collection or cancellation on failure.
-    pub fn publish(mut self, effects: &mut impl SessionEffects) {
+    pub fn publish(self, effects: &mut impl SessionEffects) {
         crate::indicator_session::publication::publish_deltas(
             &self.session.host,
             &mut self.session.slots,
             effects,
             self.rebuilt,
-            &mut self.lane,
         );
     }
 }

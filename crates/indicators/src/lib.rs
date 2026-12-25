@@ -42,7 +42,7 @@ mod script_drawings;
 
 pub use bar::IndicatorBar;
 pub use footprint_bar::{FootprintBar, HostBar};
-pub use host::{IndicatorHost, InstanceId, PreviewsAt};
+pub use host::{IndicatorHost, InstanceId};
 pub use indicator::{Ctx, EvalError, FiredAlert, Indicator, IndicatorDescriptor, ScriptAlarm};
 pub use input::{
     BoundInputs, InputSpec, InputValue, SourceId, bind_by_name, bind_by_position, carry_by_name,

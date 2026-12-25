@@ -62,7 +62,7 @@ mod price_axis;
 pub use chart_pane::ChartPane;
 pub(crate) use chart_pane::{SideChrome, SideRowChrome};
 pub use chrome::PaneChrome;
-use painting::{LANE_HANDLE_HALF_WIDTH_PX, draw_live_chip, lane_rungs};
+use painting::{LANE_HANDLE_HALF_WIDTH_PX, draw_live_chip};
 pub use painting::{background_color, grid_color};
 use price_axis::PriceAxisClaims;
 pub(crate) use price_axis::PriceAxisLevel;

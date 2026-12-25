@@ -8,7 +8,6 @@ pub mod bar_timeline;
 pub mod civil;
 pub mod display;
 pub mod fixture;
-pub mod forming_run;
 pub mod golden;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;

@@ -119,21 +119,18 @@ fn no_ladder_and_an_approximated_one_read_null_with_the_reason() {
     );
 }
 
-/// The steps a preview walks through the forming bar are bare engine bars.
+/// A forming bar handed over as a bare engine bar carries no ladder.
 #[test]
-fn a_preview_step_without_the_ladder_reads_not_given() {
+fn a_preview_without_the_ladder_reads_not_given() {
     let (closed, forming) = footprint_bars();
     let mut host = IndicatorHost::new();
     let id = host.add(Box::new(script()));
     for bar in &closed {
         host.push_closed_bar(bar);
     }
-    let mut missing = Vec::new();
-    host.walk_partial_prefixes(std::slice::from_ref(&forming.bar), |_, previews| {
-        let frame = previews.get(id).expect("the step is previewed");
-        missing.push((frame.values[0].is_nan(), frame.values[7]));
-    });
-    assert_eq!(missing, vec![(true, 3.0)]);
+    host.set_partial(Some(&forming.bar));
+    let values = &host.preview(id).expect("a forming bar is previewed").values;
+    assert_eq!((values[0].is_nan(), values[7]), (true, 3.0));
 }
 
 #[test]
