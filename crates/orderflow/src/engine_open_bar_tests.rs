@@ -707,6 +707,9 @@ fn a_live_half_without_prints_reads_only_what_it_draws() {
             book.advance(2_000, 100);
             let mut ask = book.newest();
             ask.lane = false;
+            if let Some(zoom) = &mut ask.dot_zoom {
+                zoom.native_tape = native_tape;
+            }
             let settled = book.build(&ask);
             let mut whole = settled.clone();
             whole.live_unmatched = whole.live_events.clone();
