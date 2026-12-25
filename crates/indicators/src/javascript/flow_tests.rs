@@ -42,6 +42,11 @@ impl Script for Loaded {
                 json!({
                     "footprint": { "footprint": null, "footprintMissing": "not_given" },
                     "prints": { "prints": null, "printsMissing": "not_given", "gap": null },
+                    "book": { "book": {
+                        "state": "pending", "final": false, "observedAt": null, "heldMs": null,
+                        "precision": null, "open": null, "close": null, "drops": null, "gaps": [],
+                        "levelsTruncated": false, "dropsTruncated": false, "events": null,
+                    } },
                 }),
                 "the declaring run learns every kind and its empty globals"
             );
