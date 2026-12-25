@@ -387,7 +387,7 @@ impl IndicatorHost {
         &self.cvd
     }
 
-    /// Change counter of one instance's draw objects (`None`: draws none).
+    /// Change counter of one instance's script drawings (`None`: draws none).
     /// Cheap; the worker polls it to decide when to re-publish.
     #[must_use]
     pub fn objects_revision(&self, id: InstanceId) -> Option<u64> {
