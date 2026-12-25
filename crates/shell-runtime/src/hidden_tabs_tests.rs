@@ -51,7 +51,7 @@ fn tab(dir: &ScratchDir, id: u64) -> Tab<TestShell> {
     let spec = BarSpec::Tick(50);
     let port = FakePort::default();
     let mut tab =
-        Tab::<TestShell>::new(id, feed, symbol, spec, port, dir.join(&id.to_string()), now);
+        Tab::<TestShell>::new(id, feed, symbol, spec, port, dir.join(id.to_string()), now);
     let (print, last) = (trade(1), trade(40));
     let pane = &mut tab.flow_pane;
     pane.series.state.ingest_live(&print);
