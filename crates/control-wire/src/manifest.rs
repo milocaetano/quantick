@@ -90,6 +90,7 @@ macro_rules! control_families {
             schema_documents { wire: none, handlers: [pub schema_documents], actions: [] }
             script { wire: [readbacks], handlers: [pub script], actions: [register], ui: BEHAVIOURS }
             script_alarms { wire: [catalog], handlers: [pub script_alarms], actions: [register] }
+            script_drawings { wire: none, handlers: [pub script_drawings], actions: [register] }
             script_editor { wire: [catalog, readbacks], handlers: [pub script_editor], actions: [register], ui: BEHAVIOURS }
             script_strategy { wire: [handler_readbacks: script_strategy], handlers: [pub script_strategy], actions: [register] }
             script_tools { wire: [handler_readbacks: script_tools], handlers: [pub script_tools], actions: [register] }
