@@ -620,14 +620,12 @@ impl<S: TabShell> Tab<S> {
         );
     }
 
-    /// The longest price the position, the orders and the day lock's marks
-    /// write in a price gutter, in characters. Counted on screen or off, so a
-    /// scroll to one never moves the plot.
-    fn longest_paper_price(&self) -> usize {
+    /// The longest price the orders and their legs write in a price gutter, in
+    /// characters. Counted on screen or off, so a scroll to one never moves the
+    /// plot; the position's average is not, so a fill never does.
+    fn longest_order_price(&self) -> usize {
         let account: &PaperAccount = self.paper.account().borrow();
         let prices = account.prices();
-        let position = account.venue().position();
-        let mut averages = vec![position.map(|position| position.avg_price)];
         let mut levels: Vec<_> =
             (account.working_orders().iter().map(|order| order.price)).collect();
         let owners = account.bracket_owners();
@@ -636,14 +634,7 @@ impl<S: TabShell> Tab<S> {
                 levels.extend([part.stop_loss, part.take_profit]);
             }
         }
-        let break_even = account.lock_mark().break_even;
-        for side in self.paper.lock_marks().into_iter().flat_map(|m| m.sides) {
-            averages.extend([side.lock, side.break_even.filter(|_| break_even)]);
-        }
-        let averages = averages.into_iter().flatten();
-        let levels = levels.into_iter().flatten();
-        let texts = (averages.map(|price| prices.average(price)))
-            .chain(levels.map(|price| prices.order(price)));
+        let texts = levels.into_iter().flatten().map(|price| prices.axis(price));
         texts.map(|text| text.len()).max().unwrap_or_default()
     }
 
@@ -659,7 +650,7 @@ impl<S: TabShell> Tab<S> {
         let symbol = self.core.symbol.clone();
         let account: &mut PaperAccount = self.paper.account_mut().borrow_mut();
         account.set_price_decimals(decimals);
-        let paper = self.longest_paper_price();
+        let paper = self.longest_order_price();
         for pane in self.panes_mut() {
             let shown = pane.layers.requested(ChartLayer::PaperTrading);
             for side in [LaneSide::Trail, LaneSide::Tape] {
