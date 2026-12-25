@@ -49,12 +49,9 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    A merge that adds a dependency a second time shows up as a duplicate key
    in a crate's `Cargo.toml`: delete the extra line.
 
-Two lookalikes that are not breakage. A `ci-ok` failure next to a success on
+One lookalike that is not breakage. A `ci-ok` failure next to a success on
 the same head is the cancelled duplicate of a superseded run: read the newest
-run (`gh run list --branch <branch>`). Some UI tests are timing-sensitive
-(`every_divider_closes_by_dragging_in_*`, `a_dragged_menu_button_lifts_and_swaps_a_docked_chart`
-in `ui-egui`, and `a_reconnect_withdraws_the_last_sessions_settlement` in
-`feed`): rerun the failed job once before debugging; a repeat is a real failure.
+run (`gh run list --branch <branch>`).
 
 ## Who or what owns each gate
 
