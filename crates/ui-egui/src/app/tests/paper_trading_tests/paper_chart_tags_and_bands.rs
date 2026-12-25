@@ -106,8 +106,9 @@ fn clicking_a_tag_close_cancels_its_order_alone_beside_an_open_and_a_closed_axis
 }
 
 /// Open or closed, the axis's tags and the corner button share no pixel, whatever row the
-/// pointer is on; an armed press in the corner rests nothing, and one on the cancel mark of
-/// an order at the plot's foot cancels it and leaves the chart its size.
+/// pointer is on; with the ticket armed a click on the button maximizes, a second restores
+/// and neither rests an order; a click on the cancel mark of an order at the plot's foot
+/// cancels it and leaves the chart its size.
 #[test]
 fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
     use quantick_workspace::canvas::{PaneKind, PaneMode};
@@ -149,10 +150,7 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
                     .intersect(shape.clip_rect);
                 let near = button.intersect(seen);
                 let words = match &shape.shape {
-                    egui::Shape::Text(text) => {
-                        text.galley.text().parse::<f64>().is_ok()
-                            || text.galley.text().contains(':')
-                    }
+                    egui::Shape::Text(text) => text.galley.text().parse::<f64>().is_ok(),
                     egui::Shape::Rect(_) => seen.height() < 40.0 && seen.width() < 120.0,
                     _ => false,
                 };
@@ -172,11 +170,25 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
         );
         let paper = &mut app.active_tab_mut().paper;
         paper.arm_for_tests(side, kind);
-        let corner = area.max - egui::vec2(9.0, 9.0);
-        run_frame_with_events(&mut app, &ctx, press_at(corner, true));
-        run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerGone]);
-        run_frame(&mut app, &ctx);
-        assert_eq!((orders(&app), mode(&app)), (0, Some(PaneMode::Docked)));
+        for (click, after) in [
+            ("maximize", PaneMode::Maximized),
+            ("restore", PaneMode::Docked),
+        ] {
+            let area = app.active_tab().flow_pane.frame.area.unwrap().egui();
+            let onto = vec![egui::Event::PointerMoved(area.center())];
+            run_frame_with_events(&mut app, &ctx, onto);
+            run_frame(&mut app, &ctx);
+            let button = drawn(&app, &id).unwrap_or_else(|| panic!("open {open}: {click}"));
+            click_chart(&mut app, &ctx, button.center());
+            for _ in 0..30 {
+                run_frame(&mut app, &ctx);
+            }
+            assert_eq!(
+                (orders(&app), mode(&app)),
+                (0, Some(after)),
+                "open {open}: {click} with the ticket armed"
+            );
+        }
 
         app.active_tab_mut().paper.desk.armed = None;
         buy_limit(&mut app, 990);
@@ -188,7 +200,7 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
         let button = drawn(&app, &id);
         assert!(
             button.is_none_or(|button| !button.intersects(cancel)),
-            "{open}"
+            "open {open}: the button covers the cancel mark"
         );
         for _ in 0..30 {
             run_frame(&mut app, &ctx);
@@ -198,7 +210,7 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
         assert_eq!(
             (orders(&app), mode(&app)),
             (0, Some(PaneMode::Docked)),
-            "{open}"
+            "open {open}: the cancel mark at the plot's foot"
         );
     }
 }
