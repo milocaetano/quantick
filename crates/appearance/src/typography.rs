@@ -192,7 +192,7 @@ const MONO_ADVANCE_EM: f32 = 0.6;
 const PRICE_LABEL_CLEAR_PX: f32 = 9.0;
 /// What a price gutter leaves blank past its widest chip, so the chip never
 /// touches the pane's edge: `quantick_chart`'s `TAG_EDGE_PX`.
-const PRICE_TAG_EDGE_PX: f32 = 3.0;
+const PRICE_TAG_EDGE_PX: f32 = 5.0;
 
 /// Text-dependent reservations shared by chart input and painting.
 #[derive(Debug, Clone, Copy, PartialEq)]

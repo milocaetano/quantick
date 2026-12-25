@@ -33,8 +33,8 @@ pub fn last_price_rgb(theme: &ResolvedTheme, candles: &CandleStyle, up: bool) ->
 pub const TAG_PAD_X_PX: f32 = 3.0;
 
 /// What stays blank between the widest tag and the pane's edge, in pixels: a
-/// tag there would touch the divider or be cut by it.
-pub const TAG_EDGE_PX: f32 = 3.0;
+/// selected pane's 3 px border is painted over it, and the tag may not touch it.
+pub const TAG_EDGE_PX: f32 = 5.0;
 
 /// What a gutter keeps clear beside a tag's text.
 pub(crate) const TAG_CLEAR_PX: f32 = AXIS_LABEL_GAP_PX + TAG_PAD_X_PX + TAG_EDGE_PX;
