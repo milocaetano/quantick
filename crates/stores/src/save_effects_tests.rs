@@ -1,4 +1,5 @@
 use super::*;
+use quantick_workspace::canvas::{CanvasRect, CanvasState, preset};
 use quantick_workspace::indicator_document::SavedInput;
 use quantick_workspace::workspace_recipe::{DeclaredLayout, PaneRecipe};
 
@@ -45,6 +46,29 @@ fn each_edit_is_counted_as_what_the_save_does_to_the_workspace() {
         ..ema()
     };
     let same = SaveEffects::default;
+    let swapped = |closed: PaneSlot, added: Option<PaneKind>, panes: &[Vec<SavedIndicator>]| {
+        let three = preset(DeclaredLayout::TimeTimeAndFlow.preset_id()).unwrap();
+        let mut canvas = CanvasState::from_preset(three);
+        canvas.remove(closed).unwrap();
+        if let Some(kind) = added {
+            let area = CanvasRect::new(0.0, 0.0, 1600.0, 900.0);
+            canvas.add(kind, area).unwrap();
+        }
+        WorkspaceRecipe {
+            canvas: Some(canvas),
+            ..recipe(DeclaredLayout::TimeTimeAndFlow, panes)
+        }
+    };
+    let three = || {
+        let sets = [vec![], vec![cvd()], vec![ema()]];
+        recipe(DeclaredLayout::TimeTimeAndFlow, &sets)
+    };
+    let slots =
+        CanvasState::from_preset(preset(DeclaredLayout::TimeTimeAndFlow.preset_id()).unwrap());
+    let first = time_slots(&slots)[0];
+    let flow = (slots.panes().iter())
+        .find_map(|(slot, kind, _)| (*kind == PaneKind::Flow).then_some(*slot))
+        .unwrap();
     for (row, saved, held, expected, removes) in [
         (
             "the CVD taken out everywhere",
@@ -86,7 +110,7 @@ fn each_edit_is_counted_as_what_the_save_does_to_the_workspace() {
         (
             "one put in, one retuned",
             two(vec![ema()], vec![]),
-            two(vec![tuned], vec![bar()]),
+            two(vec![tuned.clone()], vec![bar()]),
             SaveEffects {
                 added: on("Force bar", &[1]),
                 changed: on("EMA", &[0]),
@@ -110,6 +134,62 @@ fn each_edit_is_counted_as_what_the_save_does_to_the_workspace() {
             two(vec![], vec![]),
             SaveEffects {
                 opened_panes: 1,
+                ..same()
+            },
+            false,
+        ),
+        (
+            "the first of two charts closed: the second is still itself",
+            three(),
+            swapped(first, None, &[vec![], vec![ema()]]),
+            SaveEffects {
+                closed_panes: 1,
+                ..same()
+            },
+            true,
+        ),
+        (
+            "a chart closed and another added",
+            three(),
+            swapped(
+                first,
+                Some(PaneKind::Time),
+                &[vec![], vec![ema()], vec![bar()]],
+            ),
+            SaveEffects {
+                closed_panes: 1,
+                opened_panes: 1,
+                ..same()
+            },
+            true,
+        ),
+        (
+            "the flow chart taken off",
+            three(),
+            swapped(flow, None, &[vec![], vec![cvd()], vec![ema()]]),
+            SaveEffects {
+                closed_panes: 1,
+                ..same()
+            },
+            true,
+        ),
+        (
+            "one retuned beside one put in",
+            two(vec![ema()], vec![]),
+            two(vec![tuned.clone(), tuned.clone()], vec![]),
+            SaveEffects {
+                added: on("EMA", &[0]),
+                changed: on("EMA", &[0]),
+                ..same()
+            },
+            false,
+        ),
+        (
+            "only the order moved",
+            two(vec![ema(), bar()], vec![]),
+            two(vec![bar(), ema()], vec![]),
+            SaveEffects {
+                other: vec!["indicator order".to_owned()],
                 ..same()
             },
             false,

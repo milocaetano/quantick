@@ -1022,6 +1022,13 @@ impl WorkspaceBook {
         }
     }
 
+    /// [`WorkspaceRecipe::rename_scripts`] on every saved recipe.
+    pub fn rename_scripts(&mut self, current: impl Fn(&str) -> &str) {
+        for recipe in self.recipes.values_mut() {
+            recipe.rename_scripts(&current);
+        }
+    }
+
     /// The arrangement the tab holds now.
     #[must_use]
     pub fn tab_copy(&self, tab: u64) -> Option<&WorkspaceRecipe> {

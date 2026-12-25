@@ -2,11 +2,12 @@
 //! that offers the save: what it takes out, puts in and changes.
 
 use crate::script_library::{script_title, twin_name};
+use quantick_workspace::canvas::{PaneKind, PaneSlot, time_slots};
 use quantick_workspace::indicator_document::{SavedIndicator, SavedKind};
-use quantick_workspace::workspace_recipe::{PANES_CHANGE, WorkspaceRecipe};
+use quantick_workspace::workspace_recipe::{PANES_CHANGE, PaneRecipe, WorkspaceRecipe};
 
 /// An indicator by the name the trader knows, and the panes it moved on, by
-/// place in [`WorkspaceRecipe::panes`].
+/// place among those both sides show: the flow pane first.
 pub type OnPanes = (String, Vec<usize>);
 
 /// Empty where the question names no saved workspace a save would change.
@@ -24,49 +25,52 @@ pub struct SaveEffects {
 
 impl SaveEffects {
     /// What writing `held` over `saved` does, pane by pane. A retired
-    /// built-in and its twin are one indicator.
+    /// built-in and its twin are one indicator. A pane only one side has is
+    /// told as opened or closed, never as a change of what it holds.
     #[must_use]
     pub fn of(held: &WorkspaceRecipe, saved: &WorkspaceRecipe) -> Self {
-        let (now, was) = (held.shown_panes(), saved.shown_panes());
-        // A pane only one side has is told as opened or closed, not as a
-        // change of layers or timeframe.
-        let both = held.panes.len().min(saved.panes.len());
-        let shared = |recipe: &WorkspaceRecipe| {
-            let mut recipe = recipe.clone();
-            recipe.panes.truncate(both);
-            recipe
-        };
+        let pairs = Pairs::of(held, saved);
         let mut effects = Self {
-            closed_panes: was.saturating_sub(now),
-            opened_panes: now.saturating_sub(was),
-            other: shared(held).arrangement_changes_from(&shared(saved)),
+            closed_panes: pairs.closed,
+            opened_panes: pairs.opened,
+            other: pairs.held.arrangement_changes_from(&pairs.saved),
             ..Self::default()
         };
-        if now != was {
+        if pairs.closed + pairs.opened > 0 {
             effects.other.retain(|word| word != PANES_CHANGE);
         }
-        for pane in 0..held.panes.len().max(saved.panes.len()) {
-            let (now, was) = (held.for_pane(pane).0, saved.for_pane(pane).0);
-            let mut seen = Vec::new();
-            for kind in was.iter().chain(now).map(|one| &one.kind) {
-                if seen.contains(&stable_name(kind)) {
-                    continue;
+        let mut reordered = false;
+        for (pane, (held, saved)) in (pairs.held.panes.iter().zip(&pairs.saved.panes)).enumerate() {
+            let (now, was) = (current(&held.indicators), current(&saved.indicators));
+            let (mut gone, mut new) = (was.clone(), now.clone());
+            gone.retain(|one| match new.iter().position(|other| other == one) {
+                Some(at) => {
+                    new.remove(at);
+                    false
                 }
-                seen.push(stable_name(kind));
-                let (held, saved) = (of_kind(now, kind), of_kind(was, kind));
-                let list = match held.len().cmp(&saved.len()) {
-                    std::cmp::Ordering::Less => &mut effects.removed,
-                    std::cmp::Ordering::Greater => &mut effects.added,
-                    std::cmp::Ordering::Equal if same_settings(&held, &saved) => continue,
-                    std::cmp::Ordering::Equal => &mut effects.changed,
-                };
-                let name = title(kind);
-                match list.iter_mut().find(|(listed, _)| *listed == name) {
-                    Some((_, panes)) if panes.last() == Some(&pane) => {}
-                    Some((_, panes)) => panes.push(pane),
-                    None => list.push((name, vec![pane])),
-                }
+                None => true,
+            });
+            reordered |= gone.is_empty() && new.is_empty() && now != was;
+            // What is left of one kind on both sides is that one retuned.
+            gone.retain(
+                |one| match new.iter().position(|other| other.kind == one.kind) {
+                    Some(at) => {
+                        new.remove(at);
+                        note(&mut effects.changed, &one.kind, pane);
+                        false
+                    }
+                    None => true,
+                },
+            );
+            for one in &gone {
+                note(&mut effects.removed, &one.kind, pane);
             }
+            for one in &new {
+                note(&mut effects.added, &one.kind, pane);
+            }
+        }
+        if reordered {
+            effects.other.push("indicator order".to_owned());
         }
         effects
     }
@@ -78,37 +82,86 @@ impl SaveEffects {
     }
 }
 
-/// The name `kind` is stored under today.
-fn stable_name(kind: &SavedKind) -> (bool, &str) {
-    match kind {
-        SavedKind::Native { id } => (true, id),
-        SavedKind::Script { name } => (false, twin_name(name)),
+/// Two recipes cut to the panes both show, each at the same place in both.
+struct Pairs {
+    held: WorkspaceRecipe,
+    saved: WorkspaceRecipe,
+    closed: usize,
+    opened: usize,
+}
+
+impl Pairs {
+    /// A time chart is the same one by its canvas slot, or, where a layout
+    /// picked again numbered it anew, by holding the same. The flow pane is
+    /// the first of both, on screen or not.
+    fn of(held: &WorkspaceRecipe, saved: &WorkspaceRecipe) -> Self {
+        let charts = |recipe: &WorkspaceRecipe| -> Vec<(PaneSlot, PaneRecipe)> {
+            let context = recipe.context_panes().iter().cloned();
+            (time_slots(&recipe.canvas_state()).into_iter())
+                .zip(context.chain(std::iter::repeat_with(PaneRecipe::default)))
+                .collect()
+        };
+        let flows = |recipe: &WorkspaceRecipe| {
+            let panes = recipe.canvas_state().panes();
+            (panes.iter().filter(|(_, kind, _)| *kind == PaneKind::Flow)).count()
+        };
+        let flow = |recipe: &WorkspaceRecipe| recipe.panes.first().cloned().unwrap_or_default();
+        let (mut now, mut was) = (charts(held), charts(saved));
+        let mut both = vec![(flow(held), flow(saved))];
+        let same: [fn(&(PaneSlot, PaneRecipe), &(PaneSlot, PaneRecipe)) -> bool; 2] =
+            [|now, was| now.0 == was.0, |now, was| now.1 == was.1];
+        for same in same {
+            was.retain(|chart| match now.iter().position(|one| same(one, chart)) {
+                Some(at) => {
+                    both.push((now.remove(at).1, chart.1.clone()));
+                    false
+                }
+                None => true,
+            });
+        }
+        let (shown, kept) = (flows(held), flows(saved));
+        let (held_panes, saved_panes) = both.into_iter().unzip();
+        let with = |recipe: &WorkspaceRecipe, panes| WorkspaceRecipe {
+            panes,
+            ..recipe.clone()
+        };
+        Self {
+            held: with(held, held_panes),
+            saved: with(saved, saved_panes),
+            closed: was.len() + kept.saturating_sub(shown),
+            opened: now.len() + shown.saturating_sub(kept),
+        }
     }
 }
 
-fn of_kind<'a>(set: &'a [SavedIndicator], kind: &SavedKind) -> Vec<&'a SavedIndicator> {
-    (set.iter())
-        .filter(|one| stable_name(&one.kind) == stable_name(kind))
-        .collect()
+/// `set` with each script under the name it is stored under today.
+fn current(set: &[SavedIndicator]) -> Vec<SavedIndicator> {
+    let mut set = set.to_vec();
+    for one in &mut set {
+        if let SavedKind::Script { name } = &mut one.kind {
+            *name = twin_name(name).to_owned();
+        }
+    }
+    set
 }
 
-fn same_settings(held: &[&SavedIndicator], saved: &[&SavedIndicator]) -> bool {
-    held.iter().zip(saved).all(|(held, saved)| {
-        let renamed = SavedIndicator {
-            kind: held.kind.clone(),
-            ..(*saved).clone()
-        };
-        **held == renamed
-    })
+/// Count `kind` on `pane`, once for all of its name there.
+fn note(list: &mut Vec<OnPanes>, kind: &SavedKind, pane: usize) {
+    let name = title(kind);
+    match list.iter_mut().find(|(listed, _)| *listed == name) {
+        Some((_, panes)) if panes.last() == Some(&pane) => {}
+        Some((_, panes)) => panes.push(pane),
+        None => list.push((name, vec![pane])),
+    }
 }
 
-/// The name the chart's legend shows, without the mark a script twin of a
+/// The name the indicator list shows, without the mark a script twin of a
 /// native carries.
 fn title(kind: &SavedKind) -> String {
     match kind {
         SavedKind::Native { .. } => kind.display_name(),
         SavedKind::Script { name } => {
-            let title = script_title(twin_name(name));
+            let title = script_title(name);
             title.strip_suffix(" (script)").unwrap_or(&title).to_owned()
         }
     }

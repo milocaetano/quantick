@@ -17,7 +17,7 @@
 //! reach every tab holding it, and a workspace's whole promise is that nothing
 //! reaches another tab until Save to.
 use crate::canvas::{CanvasState, PaneKind, PaneTree, Seats, preset, shown_seats};
-use crate::indicator_document::SavedIndicator;
+use crate::indicator_document::{SavedIndicator, SavedKind};
 use crate::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -387,8 +387,7 @@ impl WorkspaceRecipe {
 
     /// How many panes this recipe's canvas shows: the flow pane and its time
     /// charts.
-    #[must_use]
-    pub fn shown_panes(&self) -> usize {
+    fn shown_panes(&self) -> usize {
         let panes = self.canvas_state().panes();
         let charts = panes.iter().filter(|(_, kind, _)| *kind == PaneKind::Time);
         FLOW_PANE + 1 + charts.count()
@@ -469,6 +468,15 @@ impl WorkspaceRecipe {
         for (index, pane) in self.panes.iter_mut().enumerate() {
             pane.settings
                 .retain(|id, value| !is_default(id, index, value));
+        }
+    }
+
+    /// Store each script under the name `current` gives its saved one.
+    pub fn rename_scripts(&mut self, current: impl Fn(&str) -> &str) {
+        for indicator in self.panes.iter_mut().flat_map(|pane| &mut pane.indicators) {
+            if let SavedKind::Script { name } = &mut indicator.kind {
+                *name = current(name).to_owned();
+            }
         }
     }
 
