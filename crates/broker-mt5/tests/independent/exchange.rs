@@ -407,6 +407,7 @@ impl Exchange {
         }
         let closing = (self.queue.iter())
             .any(|order| self.swept.contains(&order.ticket) || (self.names && order.close));
+        let closing = closing || (self.names && self.late.iter().any(|late| late.2));
         if theirs.is_empty() && !closing && self.net != 0 {
             self.log.push(format!("sweep {}", -self.net));
             self.tag = "quantick kill switch".to_owned();
