@@ -46,14 +46,6 @@ fn apply_pane<P: FlowConfigPane + ?Sized>(
     Ok(input.result(changed))
 }
 
-use quantick_operability::{Mapping, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "orderflow.tape.fold.set",
-    title: "Close the candles or the tape to a rail, or bring it back",
-    keys: &[],
-    mapping: Mapping::Capabilities(&["orderflow.tape.fold.set"]),
-}];
-
 #[cfg(test)]
 #[path = "tape_fold_tests.rs"]
 mod tape_fold_tests;

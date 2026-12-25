@@ -700,12 +700,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
-        id: "window.move",
-        title: "Move or resize the native window",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["layout.window.placement.set"]),
-    },
-    UiBehaviour {
         id: "tab.market.activate",
         title: "Switch to another market tab",
         keys: &[
@@ -733,12 +727,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             "layout.market_tab.drag.begin",
             "layout.market_tab.drag.cancel",
         ]),
-    },
-    UiBehaviour {
-        id: "window.close_preserving_tabs",
-        title: "Close one native window and retain every market in a sibling",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["layout.window.close"]),
     },
     UiBehaviour {
         id: "tab.market.close",

@@ -191,12 +191,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["chart.price_axis.set"]),
     },
     UiBehaviour {
-        id: "chart.price_axis.open.set",
-        title: "Close a pane's price axis to a ruler strip, or open it again",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["chart.price_axis.open.set"]),
-    },
-    UiBehaviour {
         id: "chart.price_tag.progress.set",
         title: "Show or hide the forming bar's progress on the last-price tag",
         keys: &[],

@@ -22,17 +22,14 @@ use quantick_control::{
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::journal_sessions::{
-    JOURNAL_DELETE, JOURNAL_DELETE_CAPABILITY_ID, JOURNAL_EXPAND, JOURNAL_EXPAND_CAPABILITY_ID,
-    JOURNAL_PICK, JOURNAL_PICK_CAPABILITY_ID, JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS,
-    JOURNAL_SESSIONS_CAPABILITY_ID, JOURNAL_SESSIONS_EVENT_KIND, JOURNAL_SOURCES,
-    JOURNAL_SOURCES_CAPABILITY_ID, JournalDeleteInput, JournalExpandInput, JournalLedgerView,
-    JournalOpenedTrade, JournalPickInput, JournalPickResult, JournalSessionSnapshot,
-    JournalSessionsInput, JournalSessionsResult, JournalSourceFilter, JournalSourcesInput,
-    JournalTaggedTrade, MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
+    JOURNAL_DELETE, JOURNAL_EXPAND, JOURNAL_PICK, JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS,
+    JOURNAL_SESSIONS_EVENT_KIND, JOURNAL_SOURCES, JournalDeleteInput, JournalExpandInput,
+    JournalLedgerView, JournalOpenedTrade, JournalPickInput, JournalPickResult,
+    JournalSessionSnapshot, JournalSessionsInput, JournalSessionsResult, JournalSourceFilter,
+    JournalSourcesInput, JournalTaggedTrade, MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
 };
 use quantick_control_wire::session::MODULE_ID;
 use quantick_engine::civil::{DateRange, parse_iso_date};
-use quantick_operability::{Mapping, UiBehaviour};
 use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::journals::load as load_history;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange, PositionRef};
@@ -562,58 +559,6 @@ pub(crate) fn refusal(error: SessionEditError) -> ControlError {
     control.context.next_steps = vec![next_step.to_owned()];
     control
 }
-
-/// The UI behaviours these calls perform, joined into the matrix by the manifest row.
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "trade.journal.filter",
-        title: "Filter the trades ledger by source, dates, #tags or session name",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "trade.journal.session.delete",
-        title: "Delete a saved trading session behind an inline confirm",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[JOURNAL_DELETE_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "trade.journal.session.fold",
-        title: "Fold a trading session shut inside its day, or open it",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "trade.journal.trade.expand",
-        title: "Open a trade with several exits to one line per exit, or close it",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[JOURNAL_EXPAND_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "trade.journal.sources",
-        title: "Toggle which execution origins the Trades ledger lists",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[JOURNAL_SOURCES_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "trade.journal.session.rename",
-        title: "Name a trading session",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "trade.journal.trade.pick",
-        title: "Pick a trade in the ledger: the chart marks it and centres on it",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[JOURNAL_PICK_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: "trade.journal.trade.tag",
-        title: "Tag a closed trade",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
-    },
-];
 
 #[cfg(test)]
 #[path = "journal_sessions_tests.rs"]

@@ -9,7 +9,7 @@ Every capability is one named call. An agent reaches it through the gateway and 
 3. **Dock it** in the family's free `register` fn with `dock_call`. What the spec cannot say (a version, a schema, a posture) goes in the call's `PUBLISH`.
 4. **Send it by hand** as an `Invoke`: a surface returns `HostEffect::Hand(invoke)`, a menu row or shortcut records `MenuCommand::Invoke`, and window code calls `Hand::invoke`, or `hand_calls::run_all` when a refusal should be toasted. If the hand may do what an agent may not, check `cx.by_hand()` in the call and test both.
    Every one of these is the same path; see [One path from the hand](#one-path-from-the-hand).
-5. **List what an agent reads**: `READBACKS` and `BEHAVIOURS` beside the call.
+5. **List what an agent reads**: `READBACKS` beside the call. A `BEHAVIOURS` row only for a hotkey, menu row, tool or button, for an act that takes several calls, or for an exclusion.
 
 A drawing tool an agent can place needs none of these steps: add one row to the table in `crates/control-handlers/src/annotate/tools.rs`, which gives it the id, the call, the matrix row and the readback, and add the tool to the test its `proof` names. The tool itself is still its own file in `crates/drawings/src/tools/`, named in `register_drawing_tools!`.
 
@@ -78,6 +78,9 @@ The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOn
 - A pane header's white or dark ground lamp, because its call would add a trace row to a hand press and flip the ground one frame later.
 - Reconnect and Reload in the feed notice. They run before the frame settles paper orders, and a call would run after.
 - Workspace rows, which open prompts and already journal as the hand through the same operations the calls use.
+- Reset startup desk in the window menu, because `desk.forget` adds a journal row the click does not leave and writes only when a desk is saved.
+- Show where the desk is saved, which opens the system file manager; the threat model refuses an agent starting a process.
+- Open a recent desk, which reads a file by path; the threat model refuses an agent an arbitrary file.
 - Arming a drawn strategy from its popup (`HostEffect::StrategyPopup`). `strategy.script.arm` arms a script, not a preset form on a drawing, and `strategy.desk.arm` and `.duplicate` only act on a strategy that already exists.
 - Adding a script from the indicator picker, opening a recorded file, undoing a drawing, and deleting a layout, which has no call because no policy admits a destructive one yet.
 

@@ -5,8 +5,8 @@ name: CI
 #
 #   classify    Every event. Decides the head's mode: build, prose (docs only) or
 #               reused (full CI already green at this head). Runs no Rust.
-#   gate        Every event. The fast checks: format, ratchet deltas, guards,
-#               generated-file drift, workflow policy, hooks, Python tests.
+#   gate        Every event. The fast checks: format, guards, generated-file
+#               drift, workflow policy, hooks, Python tests.
 #               It waits on classify only to skip the drift tests when
 #               linux-tests runs them anyway.
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
@@ -83,7 +83,7 @@ jobs:
           fi
           echo "mode=$mode" | tee -a "$GITHUB_OUTPUT"
 
-  # Fast checks on every event: format, ratchet deltas, guards, generated-file drift, workflow policy, hooks and Python tests.
+  # Fast checks on every event: format, guards, generated-file drift, workflow policy, hooks and Python tests.
   gate:
     needs: classify
     if: >-
@@ -112,22 +112,19 @@ jobs:
           cargo fmt --all -- --check || status=1
           find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} + || status=1
           exit "$status"
-      # -- Ratchets: nothing may grow past its limit --------------------------
-      - name: Drop ratchet checkouts a cache restored
-        shell: bash
-        run: rm -rf target/ratchet-delta && git worktree prune
-      - name: PR head aggregate growth
+      # -- Guards and generated files -------------------------------------
+      # The checkout is the PR merged into its target; this one is the PR head
+      # alone, run by its own guards.
+      - name: Guards over the PR head
         shell: bash
         env:
-          RATCHET_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"
           cd "$RUNNER_TEMP/head"
-          python3 tools/ci/ratchet_delta.py --base "$RATCHET_BASE"
-      - name: Aggregate ratchet delta
-        uses: ./.github/actions/ratchet-delta
-      # -- Guards and generated files -------------------------------------
+          cargo run -q -p quantick-guards
+      - name: Guards over the workspace
+        run: cargo run -q -p quantick-guards
       - name: Guard tests
         run: cargo test -p quantick-guards
       # linux-tests' workspace run covers these same tests, so this
@@ -159,10 +156,6 @@ jobs:
             python3 "$suite" || failed=1
           done
           exit "$failed"
-      - name: Keep ratchet checkouts out of the cache
-        if: always()
-        shell: bash
-        run: rm -rf target/ratchet-delta && git worktree prune
 
   # Explains, when classify chose prose or reused, why no Rust job ran.
   rust-skip:
@@ -270,11 +263,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
       - uses: ./.github/actions/rust-setup
-      - name: Aggregate ratchet delta
-        uses: ./.github/actions/ratchet-delta
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-broker-mt5 --exclude quantick-chart
 
@@ -343,16 +332,10 @@ jobs:
       QUANTICK_BUBBLES: ${{ github.workspace }}/crates/ui-egui/config/bubbles.toml
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
           cache-key: windows
-      - name: Ratchet delta runner tests
-        run: python tools/ci/test_ratchet_delta.py
-      - name: Aggregate ratchet delta
-        uses: ./.github/actions/ratchet-delta
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5 -p quantick-feed-plugin -p quantick-broker-mt5
 

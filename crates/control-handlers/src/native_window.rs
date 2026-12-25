@@ -34,12 +34,6 @@ impl<H: NativeWindowHost + ?Sized> Call<H> for WindowInput {
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
-        id: "layout.window.state.set",
-        title: "Set native window presentation",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["layout.window.state.set"]),
-    },
-    UiBehaviour {
         id: "window.snap",
         title: "Snap the native window",
         keys: &[],
