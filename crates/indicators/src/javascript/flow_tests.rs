@@ -1,15 +1,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::sync::Arc;
 use std::sync::Mutex;
 
+use quantick_engine::{Bar, DEFAULT_LEVEL_CAP, FootprintBuilder, Side, Trade};
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 use super::{BATCH_BARS, JsScript};
 use crate::bar::IndicatorBar;
+use crate::footprint_bar::FootprintBar;
 use crate::script_flow::{
-    BarFlow, Footprint, FootprintMissing, FootprintRows, MAX_CALL_BYTES, MAX_FOOTPRINT_ROWS,
-    json_bytes,
+    Footprint, FootprintMissing, MAX_CALL_BYTES, MAX_FOOTPRINT_ROWS, json_bytes,
 };
 use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 
@@ -38,7 +39,7 @@ impl Script for Loaded {
         if hook == super::DECLARE {
             assert_eq!(
                 input["data"],
-                json!({ "footprint": { "footprint": null, "footprintMissing": "no_ladder" } }),
+                json!({ "footprint": { "footprint": null, "footprintMissing": "not_given" } }),
                 "the declaring run learns every kind and its empty globals"
             );
             return Ok(json!({
@@ -57,29 +58,22 @@ impl Script for Loaded {
 
 /// A bar whose ladder holds `rows` rows of long numbers.
 fn heavy(index: i64, rows: usize) -> IndicatorBar {
-    let values: Vec<f64> = (0..rows).map(|i| 123_456.789_012_345 + i as f64).collect();
-    IndicatorBar {
-        open_time: index,
-        close_time: index,
-        open: 1.0,
-        high: 1.0,
-        low: 1.0,
-        close: 1.0,
-        buy_volume: 1.0,
-        sell_volume: 1.0,
-        trade_count: 1.0,
-        poc: None,
-        flow: BarFlow {
-            footprint: Footprint::Rows(Arc::new(FootprintRows {
-                price: values.clone(),
-                buy: values.clone(),
-                sell: values.clone(),
-                trades: values,
-                row: 0.5,
-                aggregated: false,
-            })),
-        },
+    let trades: Vec<Trade> = (0..rows)
+        .map(|row| Trade {
+            agg_id: row as u64,
+            timestamp_ms: index,
+            price: Decimal::new(123_456_789_012, 6) + Decimal::from(row),
+            quantity: Decimal::new(1_234_567_891, 9),
+            side: if row % 2 == 0 { Side::Buy } else { Side::Sell },
+        })
+        .collect();
+    let mut ladders = FootprintBuilder::new(Decimal::ONE, DEFAULT_LEVEL_CAP);
+    let mut bar = Bar::opened_by(&trades[0]);
+    for trade in &trades {
+        ladders.push(trade);
+        bar.extend(trade);
     }
+    IndicatorBar::from(&FootprintBar::new(bar, ladders.close().as_ref()))
 }
 
 /// The run calls `body` made, taken from the shared record.

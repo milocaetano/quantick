@@ -17,8 +17,8 @@ use rust_decimal::Decimal;
 const TRADES: &str = include_str!("../../tests/fixtures/poc/trades.csv");
 const EXPECTED: &str = include_str!("../../tests/fixtures/footprint_data/golden.csv");
 
-/// Plots what it reads of the ladder; `missing` is 1 for `no_ladder` and 2
-/// for `approximated`.
+/// Plots what it reads of the ladder; `missing` is 1 for `no_ladder`, 2
+/// for `approximated` and 3 for `not_given`.
 const SCRIPT: &str = r#"indicator("footprint probe", { data: ["footprint"] });
 const fp = footprint;
 const sum = (values) => values.reduce((total, value) => total + value, 0);
@@ -29,7 +29,8 @@ plot(fp === null ? NaN : sum(fp.sell), "sell");
 plot(fp === null ? NaN : sum(fp.trades), "trades");
 plot(fp === null ? NaN : fp.row, "row");
 plot(fp === null ? NaN : (fp.aggregated ? 1 : 0), "aggregated");
-plot(footprintMissing === "no_ladder" ? 1 : footprintMissing === "approximated" ? 2 : 0, "missing");
+const why = ["no_ladder", "approximated", "not_given"].indexOf(footprintMissing) + 1;
+plot(why, "missing");
 "#;
 
 fn script() -> JsIndicator {
@@ -116,6 +117,23 @@ fn no_ladder_and_an_approximated_one_read_null_with_the_reason() {
             "1,NaN,NaN,NaN,NaN,NaN,NaN,NaN,2.0"
         ]
     );
+}
+
+/// The steps a preview walks through the forming bar are bare engine bars.
+#[test]
+fn a_preview_step_without_the_ladder_reads_not_given() {
+    let (closed, forming) = footprint_bars();
+    let mut host = IndicatorHost::new();
+    let id = host.add(Box::new(script()));
+    for bar in &closed {
+        host.push_closed_bar(bar);
+    }
+    let mut missing = Vec::new();
+    host.walk_partial_prefixes(std::slice::from_ref(&forming.bar), |_, previews| {
+        let frame = previews.get(id).expect("the step is previewed");
+        missing.push((frame.values[0].is_nan(), frame.values[7]));
+    });
+    assert_eq!(missing, vec![(true, 3.0)]);
 }
 
 #[test]

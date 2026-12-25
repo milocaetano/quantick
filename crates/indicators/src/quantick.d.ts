@@ -30,7 +30,7 @@ type DataKind = "footprint";
 /**
  * Opens an indicator: it draws, and its alerts ring. `data` names the
  * order-flow data the script reads, such as `["footprint"]`; only what it
- * names is built.
+ * names is sent to it.
  */
 declare function indicator(title: string, options?: { overlay?: boolean; data?: DataKind[] }): void;
 
@@ -74,7 +74,7 @@ declare const cvd: Series;
  * script.
  *
  * `null` when the bar has no ladder of its own; `footprintMissing` says why.
- * An armed alarm or strategy reads `null`, `"no_ladder"`, on every bar.
+ * An armed alarm or strategy reads `null`, `"not_given"`, on every bar.
  */
 declare const footprint: null | {
   readonly price: readonly number[];
@@ -86,12 +86,16 @@ declare const footprint: null | {
 };
 
 /**
- * Why `footprint` is `null`, else `null`: `"no_ladder"` when the bar has no
- * ladder, as while footprints are off or for a venue's history candles;
- * `"approximated"` when its only ladder is spread from its summary, which is
- * never given.
+ * Why `footprint` is `null`, else `null`:
+ * - `"no_ladder"`: the bar has no ladder, as while footprints are off or for
+ *   a venue's history candles;
+ * - `"approximated"`: its only ladder is spread from its summary, which is
+ *   never given;
+ * - `"not_given"`: the bar has a ladder that did not reach this run, as in
+ *   the steps a preview walks through the forming bar and in an armed alarm or
+ *   strategy.
  */
-declare const footprintMissing: null | "no_ladder" | "approximated";
+declare const footprintMissing: null | "no_ladder" | "approximated" | "not_given";
 
 /** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
 type Color = string;

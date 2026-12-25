@@ -146,7 +146,35 @@ fn a_bar_without_a_ladder_reads_null_and_says_why() {
         bar_json(&[&KIND], &bar.flow),
         json!({ "footprint": null, "footprintMissing": "no_ladder" })
     );
-    assert_eq!(FootprintBar::from(bar_of(&trades)).flow, BarFlow::default());
+    assert_eq!(FootprintBar::from(bar_of(&trades)), bar);
+}
+
+#[test]
+fn a_bar_handed_over_without_its_ladder_says_so() {
+    let bar = FootprintBar::with_poc(bar_of(&fixture()), Some(dec("100.5")));
+    assert_eq!(
+        bar_json(&[&KIND], &bar.flow),
+        json!({ "footprint": null, "footprintMissing": "not_given" })
+    );
+    assert_eq!(bar.flow, BarFlow::default());
+    let bare = crate::IndicatorBar::from(&bar_of(&fixture()));
+    assert_eq!(
+        bare.flow,
+        BarFlow::default(),
+        "a bare engine bar carries no ladder"
+    );
+}
+
+#[test]
+fn rows_are_built_only_when_read() {
+    let footprint = ladder(&fixture(), "0.5", DEFAULT_LEVEL_CAP);
+    let bar = FootprintBar::new(bar_of(&fixture()), Some(&footprint));
+    let Footprint::Ladder(ladder) = &bar.flow.footprint else {
+        panic!("the bar carries its ladder");
+    };
+    assert!(ladder.rows.get().is_none(), "nothing has read the rows yet");
+    bar_json(&[&KIND], &bar.flow);
+    assert!(ladder.rows.get().is_some());
 }
 
 #[test]

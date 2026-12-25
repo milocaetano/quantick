@@ -11,7 +11,7 @@ use quantick_engine::{Bar, BarFootprint};
 use rust_decimal::Decimal;
 
 use crate::bar::{IndicatorBar, to_f64};
-use crate::script_flow::{BarFlow, Footprint, FootprintMissing, FootprintRows};
+use crate::script_flow::{BarFlow, Footprint, FootprintMissing, Ladder};
 
 /// An engine bar with its footprint summary.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,9 +30,10 @@ impl FootprintBar {
     #[must_use]
     pub fn new(bar: Bar, footprint: Option<&BarFootprint>) -> Self {
         let poc = footprint.and_then(|ladder| ladder.poc().map(|row| ladder.bucket_price(row)));
-        let footprint = footprint.map_or_else(Footprint::default, |ladder| {
-            Footprint::Rows(Arc::new(FootprintRows::of(ladder)))
-        });
+        let footprint = footprint
+            .map_or(Footprint::Missing(FootprintMissing::NoLadder), |ladder| {
+                Footprint::Ladder(Arc::new(Ladder::new(ladder.clone())))
+            });
         Self {
             bar,
             poc,
@@ -40,8 +41,9 @@ impl FootprintBar {
         }
     }
 
-    /// A bar whose only ladder is spread from its own summary, as a venue's
-    /// candle: `poc` reads `na` and `footprint` reads `null`, `approximated`.
+    /// A bar whose only ladder is spread from its own summary, for a
+    /// consumer that holds no other: `poc` reads `na` and `footprint` reads
+    /// `null`, `approximated`.
     #[must_use]
     pub fn approximated(bar: Bar) -> Self {
         Self {
@@ -53,7 +55,7 @@ impl FootprintBar {
         }
     }
 
-    /// A bar with a point of control `poc` and no ladder.
+    /// A bar with a point of control `poc`, handed over without its ladder.
     #[must_use]
     pub fn with_poc(bar: Bar, poc: Option<Decimal>) -> Self {
         Self {
@@ -67,7 +69,7 @@ impl FootprintBar {
 impl From<Bar> for FootprintBar {
     /// A bar with no footprint: every summary field reads `na`.
     fn from(bar: Bar) -> Self {
-        Self::with_poc(bar, None)
+        Self::new(bar, None)
     }
 }
 
