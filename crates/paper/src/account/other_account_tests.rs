@@ -341,12 +341,14 @@ fn a_position_that_shows_late_after_a_log_in_is_still_closed_once() {
                     _ => script.unread = on,
                 }
             };
-            if breaks != "away" {
+            if breaks == "away" {
+                flat(&mut account, 15..24);
+            } else {
                 broken(true);
                 flat(&mut account, 10..11);
                 broken(false);
+                flat(&mut account, 11..20);
             }
-            flat(&mut account, 15..24);
         }
         script.borrow_mut().flat = false;
         for later in 0..20 {
