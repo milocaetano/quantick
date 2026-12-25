@@ -142,7 +142,9 @@ fn update(
 /// The depth stream after the snapshot: bid 100 dips under each hit and
 /// refills, 10 at the open and `close_bid` at the close, or never changes
 /// without one; then two changes far from the bar carry the book's clock
-/// past it.
+/// past it. Both streams end past the close plus the 250 ms correlation
+/// window and before the 1 s cap, so no stream that runs ahead can release
+/// the bar before its facts are final.
 fn depth(close_bid: Option<i64>) -> Vec<BookCommand> {
     let bid = |id, at_ms, size| update(1, id, at_ms, vec![level(100, size)], vec![]);
     let far = |id, at_ms, size| update(1, id, at_ms, vec![], vec![level(110, size)]);
@@ -158,15 +160,15 @@ fn depth(close_bid: Option<i64>) -> Vec<BookCommand> {
         None => Vec::new(),
     };
     let id = 11 + events.len() as u64;
-    events.extend([far(id, 2_500, 1), far(id + 1, 3_100, 2)]);
+    events.extend([far(id, 2_300, 1), far(id + 1, 2_600, 2)]);
     events
 }
 
 /// The bar's prints, then two far from it that carry the tape's clock.
 fn prints() -> Vec<BookCommand> {
     let mut prints = bar_prints();
-    prints.push(trade(9, 2_500, 110, 1, Side::Buy));
-    prints.push(trade(10, 3_100, 110, 1, Side::Buy));
+    prints.push(trade(9, 2_300, 110, 1, Side::Buy));
+    prints.push(trade(10, 2_600, 110, 1, Side::Buy));
     prints.into_iter().map(BookCommand::Trade).collect()
 }
 
@@ -407,8 +409,8 @@ fn a_gap_inside_the_bar_reads_gap_and_draws_no_full_mark() {
         received_at_ms: 1_300,
     });
     events.push(snapshot(2, 1_600, Some(9)));
-    events.push(update(2, 21, 2_500, vec![], vec![level(110, 1)]));
-    events.push(update(2, 22, 3_100, vec![], vec![level(110, 2)]));
+    events.push(update(2, 21, 2_300, vec![], vec![level(110, 1)]));
+    events.push(update(2, 22, 2_600, vec![], vec![level(110, 2)]));
     events.extend(prints());
     events.into_iter().for_each(|event| book.send(event));
     chart

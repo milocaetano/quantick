@@ -40,10 +40,11 @@ if (fp !== null && fp.price.length > 0) {
       const after = known ? book.sizeAt("close", p, fp.row, side) : null;
       const unknown = before === null || after === null;
       // No resting depth at the open: nothing was there to absorb the hits.
-      if (known && !unknown && (!(before > 0) || after < kept * before)) continue;
+      if (before !== null && !(before > 0)) continue;
+      if (!unknown && after < kept * before) continue;
       const full = !unknown && book.final;
       const label = full ? "absorbed " + Math.round(hit * 1e8) / 1e8
-        : known && unknown ? "depth unknown at this level"
+        : known && unknown && book.final ? "depth unknown at this level"
         : known || book.state === "pending" ? "book not final"
         : "book not recorded";
       const key = "abs:" + time[0] + ":" + side + ":" + p;
