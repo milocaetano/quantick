@@ -22,16 +22,14 @@ use crate::HeatmapConfig;
 use crate::LiquidityHistory;
 use crate::config::DisplayFloor;
 use crate::grouping::{GroupingWindow, sweep_grouped_runs};
-use crate::history::CoverageSegment;
+use crate::history::{CoverageSegment, RestingSide};
 use crate::interaction::{
     AggressionCluster, LiquidityEvent, correlate_carried, liquidity_events, matchable,
 };
 use crate::projection::dots::window_start;
 use crate::projection::tape_seal::window_run;
 use crate::projection::tiers::TierClusters;
-use crate::projection::{
-    HandedReductions, NativeCells, PriceWindow, SettledProjection, TapeFacts, VolumeDots,
-};
+use crate::projection::{NativeCells, PriceWindow, SettledProjection, TapeFacts, VolumeDots};
 use crate::rebuild_cause::TapeRefold;
 use crate::timeline::BarTimeline;
 
@@ -258,8 +256,9 @@ pub(in crate::projection) fn clipped(
         })
 }
 
-/// The live half's reductions from `from_ms`: the ones the settled half
-/// `handed` over, and those the book showed after it was cut.
+/// The live half's reductions from `from_ms` that a print of `tier` can reach
+/// or that are drawn without one: the ones the settled half handed over, and
+/// those the book showed after it was cut.
 ///
 /// A sweep yields the same reduction for every instant after its own start,
 /// so the two never disagree, and the live half never waits for the settled
@@ -267,19 +266,47 @@ pub(in crate::projection) fn clipped(
 pub(in crate::projection) fn live_reductions(
     (history, timeline): (&LiquidityHistory, &BarTimeline),
     prices: PriceWindow,
-    (settled, handed): (&SettledProjection, &HandedReductions),
+    settled: &SettledProjection,
     coverage: &[CoverageSegment],
     from_ms: i64,
+    tier: &TierClusters,
 ) -> Vec<LiquidityEvent> {
-    let mut events = handed.since(from_ms);
-    events.extend(reductions_after_handed(
-        (history, timeline),
-        prices,
-        settled,
-        coverage,
-        from_ms,
-    ));
+    let after_handed =
+        reductions_after_handed((history, timeline), prices, settled, coverage, from_ms);
+    let mut events: Vec<LiquidityEvent> = Vec::new();
+    if !tier.tape.is_empty() || !tier.slot.is_empty() {
+        let reach = history.config().liquidity_correlation_ms;
+        let tape = matchable(&tier.tape, reach);
+        let slot = matchable(&tier.slot, reach);
+        let near = |event: &&LiquidityEvent| tape(event) || slot(event);
+        events.extend(
+            settled
+                .live_events
+                .iter_since(from_ms)
+                .filter(near)
+                .cloned(),
+        );
+    }
+    let near: BTreeSet<u64> = events.iter().map(|event| event.event_id).collect();
+    let unmatched = settled.live_unmatched.iter_since(from_ms);
+    events.extend(
+        unmatched
+            .filter(|event| !near.contains(&event.event_id))
+            .cloned(),
+    );
+    events.sort_unstable_by_key(sweep_order);
+    events.extend(after_handed);
     events
+}
+
+/// The order a sweep returns reductions in.
+fn sweep_order(event: &LiquidityEvent) -> (i64, u64, RestingSide, Decimal) {
+    (
+        event.timestamp_ms,
+        event.generation,
+        event.side,
+        event.price_bucket,
+    )
 }
 
 /// The live half's reductions from `from_ms` the book showed after the
@@ -396,15 +423,7 @@ pub(in crate::projection) fn match_native(
             .filter(|event| !aligned.contains(&event.event_id))
             .cloned(),
     );
-    // The order a sweep returns them in.
-    events.sort_unstable_by_key(|event| {
-        (
-            event.timestamp_ms,
-            event.generation,
-            event.side,
-            event.price_bucket,
-        )
-    });
+    events.sort_unstable_by_key(sweep_order);
     let carry = if evidence_on(config, inputs.coverage) {
         carried_evidence(inputs, next_through_ms.zip(sealed_share), carried).map(|evidence| {
             TapeCarry {

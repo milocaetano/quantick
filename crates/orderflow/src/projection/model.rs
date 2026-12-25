@@ -617,12 +617,6 @@ impl HandedReductions {
     }
 
     /// The reductions at or after `from_ms`.
-    #[must_use]
-    pub(crate) fn since(&self, from_ms: i64) -> Vec<LiquidityEvent> {
-        self.iter_since(from_ms).cloned().collect()
-    }
-
-    /// [`Self::since`], copying none.
     pub(crate) fn iter_since(&self, from_ms: i64) -> impl Iterator<Item = &LiquidityEvent> {
         let first = self.chunks_while(|time_ms| time_ms < from_ms);
         self.chunks[first..].iter().flat_map(move |chunk| {

@@ -40,6 +40,7 @@ use crate::{HeatmapConfig, LiquidityHistory};
 
 mod growing;
 mod marks;
+mod near;
 mod pieces;
 mod reductions;
 mod standing;
@@ -227,6 +228,7 @@ pub struct HeatBlocks {
     blocks: BTreeMap<BarKey, Arc<HeatBlock>>,
     tiles: tiles::Tiles,
     marks: marks::MarkBlocks,
+    near: near::NearPrints,
     reductions: reductions::ReductionLog,
     growing: growing::GrowingBars,
     stats: HeatBlockStats,
@@ -278,6 +280,14 @@ impl Fresh {
             events: Vec::new(),
             runs_read: 0,
         }
+    }
+
+    /// Its reductions outside `cuts`, by the stretch they were observed in.
+    fn events_outside(&self, cuts: &[(i64, i64)]) -> Vec<(i64, &[LiquidityEvent])> {
+        let at = |ms: i64| self.events.partition_point(|event| event.timestamp_ms < ms);
+        (growing::without(vec![(self.from_ms, self.to_ms)], cuts).into_iter())
+            .map(|(from_ms, to_ms)| (from_ms, &self.events[at(from_ms)..at(to_ms)]))
+            .collect()
     }
 }
 
@@ -598,20 +608,6 @@ impl HeatBlocks {
         let drawn_before_ms = (ask.timeline.live_boundary_ms())
             .filter(|_| !heat.holds_last_bar)
             .unwrap_or(i64::MAX);
-        // Heat outlives its evicted book here; a reduction does not: the
-        // prints it is matched to are gone, and it would read as unattributed.
-        let events_from_ms = ask.start_ms.max(floor.unwrap_or(i64::MIN));
-        let grown_events = (grown.iter())
-            .map(|(slot, bar)| (slot.start_ms, bar.events_before(drawn_before_ms)))
-            .collect();
-        heat.events = joined_events(ask, events_from_ms, &fresh, grown_events, &served);
-        // A block cut at a closed slice's last print holds reductions past it.
-        if served
-            .last()
-            .is_some_and(|(slot, block)| block.end_ms > slot.end_ms)
-        {
-            heat.events.retain(|event| event.timestamp_ms < ask.end_ms);
-        }
         let held = |(slot, bar): &growing::Grown<'_>| (!stored(slot)).then_some(bar.from_ms);
         let held_from_ms = grown.iter().find_map(held);
         let ended: Vec<(SlotSpan, Option<i64>)> = (grown.iter())
@@ -638,6 +634,44 @@ impl HeatBlocks {
         heat.held_from_ms = (tiled.iter())
             .find_map(|(_, block)| block.held_from_ms)
             .or(held_from_ms);
+        // Heat outlives its evicted book here; a reduction does not: the
+        // prints it is matched to are gone, and it would read as unattributed.
+        let events_after_ms = (ask.start_ms.saturating_sub(1)).max(floor.unwrap_or(i64::MIN));
+        // Where prints match on the candles, a closed bar's reductions near one.
+        if !ask.unmatched_only {
+            self.near.refresh(ask);
+            self.near.keep_blocks(&self.blocks);
+        }
+        // Of bars sharing an open, the last spans their time.
+        let spanning: Vec<&(SlotSpan, Arc<HeatBlock>)> = (tiled.iter().enumerate())
+            .filter(|(at, (slot, _))| {
+                (tiled.get(at + 1)).is_none_or(|(next, _)| next.start_ms != slot.start_ms)
+            })
+            .map(|(_, bar)| bar)
+            .collect();
+        let seam_ms = (ask.timeline.live_boundary_ms()).unwrap_or(i64::MAX);
+        let near: Vec<Arc<Vec<LiquidityEvent>>> = (spanning.iter())
+            .filter(|(_, block)| !ask.unmatched_only && block.end_ms <= seam_ms)
+            .map(|(slot, block)| self.near.of(ask, slot.start_ms, block))
+            .collect();
+        let whole = spanning.iter().skip(near.len());
+        let bars: Vec<(i64, &[LiquidityEvent])> = (near.iter().map(|near| near.as_slice()))
+            .chain(whole.map(|(_, block)| block.events.as_slice()))
+            .zip(&spanning)
+            .map(|(events, (slot, _))| (slot.start_ms, events))
+            .collect();
+        let spans: Vec<(i64, i64)> = (spanning.iter())
+            .map(|(slot, block)| (slot.start_ms, block.end_ms))
+            .collect();
+        let grown_events =
+            (grown.iter()).map(|(slot, bar)| (slot.start_ms, bar.events_before(drawn_before_ms)));
+        let swept = fresh.iter().flat_map(|part| part.events_outside(&spans));
+        let stretches = bars.into_iter().chain(grown_events).chain(swept).collect();
+        heat.events = joined_events(ask, events_after_ms, stretches);
+        // A block cut at a closed slice's last print holds reductions past it.
+        if (tiled.last()).is_some_and(|(slot, block)| block.end_ms > slot.end_ms) {
+            heat.events.retain(|event| event.timestamp_ms < ask.end_ms);
+        }
         if lane_form {
             // A sealed bar's summary is coloured and capped once, in its
             // tile: a seal builds the new bar's alone, never every bar's.
@@ -740,26 +774,19 @@ fn drop_foreign<V>(blocks: &mut BTreeMap<BarKey, V>, slots: &[SlotSpan]) -> bool
 /// The reductions of the swept stretches, of the bars adding up and of each
 /// group's spanning block, which are disjoint, joined in time so they keep
 /// the sweep's order.
-/// A reduction at the window's very start is a clip, never an observation.
+/// None at or before `after_ms`.
 fn joined_events(
     ask: &HeatAsk<'_>,
-    start_ms: i64,
-    fresh: &[Fresh],
-    grown: Vec<(i64, &[LiquidityEvent])>,
-    served: &[(SlotSpan, Arc<HeatBlock>)],
+    after_ms: i64,
+    mut stretches: Vec<(i64, &[LiquidityEvent])>,
 ) -> Vec<LiquidityEvent> {
-    let mut stretches: Vec<(i64, &[LiquidityEvent])> = (fresh.iter())
-        .map(|part| (part.from_ms, part.events.as_slice()))
-        .chain(grown)
-        .chain((served.iter()).map(|(slot, block)| (slot.start_ms, block.events.as_slice())))
-        .collect();
     stretches.sort_by_key(|(from_ms, _)| *from_ms);
     let mut floor = ReductionFloor::new(ask.history);
     let mut shown =
         |event: &&LiquidityEvent| (!ask.unmatched_only || floor.shows(event)) && ask.draws(event);
     let mut events = Vec::new();
     for (_, stretch) in stretches {
-        let from = stretch.partition_point(|event| event.timestamp_ms <= start_ms);
+        let from = stretch.partition_point(|event| event.timestamp_ms <= after_ms);
         events.extend(stretch[from..].iter().filter(&mut shown).cloned());
     }
     events

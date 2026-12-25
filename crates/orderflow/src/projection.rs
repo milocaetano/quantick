@@ -592,18 +592,13 @@ pub fn project_live_folded(
     let (mut events, carry) = match &native {
         Some(native) => tape_reuse::match_native(&mut tier, native, continuation),
         None => {
-            // With no print to match, only what is drawn without one.
-            let handed = if tier.tape.is_empty() && tier.slot.is_empty() {
-                &settled.live_unmatched
-            } else {
-                &settled.live_events
-            };
             let mut events = tape_reuse::live_reductions(
                 (history, timeline),
                 prices,
-                (settled, handed),
+                settled,
                 &coverage,
                 live_from_ms,
+                &tier,
             );
             correlate_tier(&mut events, &mut tier, config, summarizing);
             (events, None)

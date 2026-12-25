@@ -2,8 +2,10 @@
 //! print after the seam settles no closed bar again, a bar that closes
 //! settles itself alone where bars are independent, and nothing is settled
 //! while no layer draws it.
-use super::settled_blocks_tests::{inside_open_bar, settled_against_cold};
+use super::settled_blocks_tests::{inside_open_bar, settled_against, settled_against_cold};
 use super::*;
+use crate::SettledProjection;
+use crate::projection::HeatBlocks;
 
 /// The candles' bubbles with the tape off, as volume dots or as clusters,
 /// over the book or without it.
@@ -23,6 +25,18 @@ fn trail_request(session: &Session, from: usize, revision: u64) -> ProjectionReq
         zoom.native_tape = false;
     }
     ask
+}
+
+/// [`settled_against_cold`], the marks drawn being those every reduction of
+/// the window gives: no bar has a block to keep only the ones near a print.
+fn settled_against_all(
+    session: &mut Session,
+    ask: &ProjectionRequest,
+) -> (SettledProjection, SettledProjection) {
+    let (settled, all) = settled_against(session, ask, &mut HeatBlocks::untiled());
+    assert_eq!(settled.aggressions, all.aggressions);
+    assert_eq!(settled.liquidity_events, all.liquidity_events);
+    settled_against_cold(session, ask)
 }
 
 fn walked(session: &Session) -> u64 {
@@ -105,13 +119,13 @@ fn settled_marks_follow_what_changes_them() {
         let mut session = session_with(4, config);
         inside_open_bar(&mut session);
         let ask = trail_request(&session, 0, 0);
-        settled_against_cold(&mut session, &ask);
+        settled_against_all(&mut session, &ask);
 
         session.advance(BAR_MS);
         inside_open_bar(&mut session);
         let before = walked(&session);
         let ask = trail_request(&session, 0, 1);
-        let (settled, cold) = settled_against_cold(&mut session, &ask);
+        let (settled, cold) = settled_against_all(&mut session, &ask);
         assert_eq!(settled, cold, "{name}: a bar closed");
         if alone {
             let bar = u64::try_from(BAR_MS / DELTA_MS * PRINTS_PER_DELTA).unwrap();
@@ -126,7 +140,7 @@ fn settled_marks_follow_what_changes_them() {
         let drawn = settled.aggressions.clone();
         print(&mut session, late_ms, 7);
         let ask = trail_request(&session, 0, 2);
-        let (settled, cold) = settled_against_cold(&mut session, &ask);
+        let (settled, cold) = settled_against_all(&mut session, &ask);
         assert_eq!(settled, cold, "{name}: a late print");
         assert_ne!(
             settled.aggressions, drawn,
@@ -136,12 +150,12 @@ fn settled_marks_follow_what_changes_them() {
         let block_ms = session.latest_ms;
         print(&mut session, block_ms, 1_000_000);
         let ask = trail_request(&session, 0, 3);
-        let (settled, cold) = settled_against_cold(&mut session, &ask);
+        let (settled, cold) = settled_against_all(&mut session, &ask);
         assert_eq!(settled, cold, "{name}: a block trade in the open bar");
 
         for (step, from) in [(4, 1), (5, 2), (6, 0)] {
             let ask = trail_request(&session, from, step);
-            let (settled, cold) = settled_against_cold(&mut session, &ask);
+            let (settled, cold) = settled_against_all(&mut session, &ask);
             assert_eq!(settled, cold, "{name}: panned to bar {from}");
         }
 
@@ -153,7 +167,7 @@ fn settled_marks_follow_what_changes_them() {
             session.delta();
             let ask = trail_request(&session, 0, step);
             let before = walked(&session);
-            let (settled, cold) = settled_against_cold(&mut session, &ask);
+            let (settled, cold) = settled_against_all(&mut session, &ask);
             assert_eq!(settled, cold, "{name}: prints evicted, step {step}");
             read.push(walked(&session) - before);
         }

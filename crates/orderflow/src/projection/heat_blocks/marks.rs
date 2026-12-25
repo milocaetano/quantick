@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
+use super::near::late_from_ms;
 use super::{BarKey, ColourKey, HeatAsk, HeatBlock, HeatBlocks, drop_foreign, sweep};
 use crate::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
@@ -329,24 +330,11 @@ impl HeatBlocks {
         }
         marks.context_ms = context;
         // A print recorded behind a block's context changes it.
-        let recorded = history.counters().aggressions_recorded;
-        let fresh = recorded
-            .checked_sub(marks.recorded)
-            .and_then(|fresh| usize::try_from(fresh).ok());
-        match fresh {
-            Some(fresh) if fresh <= history.aggression_count() => {
-                let late = history
-                    .aggressions()
-                    .skip(history.aggression_count() - fresh)
-                    .map(|print| print.timestamp_ms)
-                    .min();
-                if let Some(late) = late {
-                    marks.drop_from(late);
-                }
-            }
-            _ => marks.clear(),
+        match late_from_ms(history, &mut marks.recorded) {
+            Some(i64::MAX) => {}
+            Some(late) => marks.drop_from(late),
+            None => marks.clear(),
         }
-        marks.recorded = recorded;
         let floor = mark_floor(heat, ask.reductions);
         if let Some(floor) = floor {
             marks
@@ -661,7 +649,7 @@ fn settle(
 }
 
 /// The reductions a settle over `[from_ms, to_ms)` correlates: the window's
-/// own, and those at or before the window's start that a sweep observes
+/// own, and those before the window's start that a sweep observes
 /// after `floor`, so a bar settled at the left edge equals one settled
 /// inside.
 fn context_events(
@@ -675,16 +663,16 @@ fn context_events(
         return Vec::new();
     }
     let mut events = window.take(from_ms, to_ms);
-    if from_ms <= heat.start_ms {
+    if from_ms < heat.start_ms {
         // The heat blocks already hold what a sweep would observe there.
         let mut before = window
-            .kept_between(from_ms, heat.start_ms)
+            .kept_between(from_ms, heat.start_ms - 1)
             .unwrap_or_else(|| {
-                sweep(heat, heat.prices, from_ms, heat.start_ms.saturating_add(1))
+                sweep(heat, heat.prices, from_ms, heat.start_ms)
                     .events
                     .into_iter()
                     .filter(|event| {
-                        event.timestamp_ms >= from_ms && event.timestamp_ms <= heat.start_ms
+                        event.timestamp_ms >= from_ms && event.timestamp_ms < heat.start_ms
                     })
                     .collect()
             });
