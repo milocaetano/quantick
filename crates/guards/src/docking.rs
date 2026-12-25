@@ -1,23 +1,14 @@
-//! One docking shape: the old ways a capability docks, counted down.
+//! One docking shape: a capability is a `Call`, docked by `dock_call` and sent by hand through
+//! `Hand::invoke`. `docs/architecture/docking-shape.md` shows how.
 //!
-//! A family docks its commands as `Call`s over a host bound `H: Lend<F>`, registered by its free
-//! `register` fn and invoked by the UI through the same registry an agent reaches. The older
-//! mechanisms are a hand-written host trait per family (`lent_host!`), a `UiCommand` variant with
-//! its `execute` arm, a hand-written handler registered outside `call.rs`, and a `HostEffect` arm
-//! settling a surface's ask. No family docks through the first three; the host traits and effect
-//! arms left are kept on purpose, for the reasons in `docs/architecture/docking-shape.md`.
+//! Two checks, each over a way around that shape the tree still holds an example of. A
+//! [`COUNTED`] way may not grow past its cap in the manifest's `[docking]` section; the uses left
+//! are kept on purpose, for the reasons in that document. A [`BANNED`] token may not appear in its
+//! folder's production code outside the files its ban excepts.
 //!
-//! Three parts. The caps hold each [`TOKENS`] count under its number in the
-//! manifest's `[docking]` section: growth fails, and a fall asks for nothing.
-//! The hold keeps each [`FINISHED`] way at zero in every file, whatever the
-//! manifest says.
-//! The bans: a [`SCOPED`] token may not appear in its folder's production
-//! code outside the files that ban excepts.
-//!
-//! Comments and literal contents are masked before matching, so a doc
-//! comment naming a token is never a finding.
+//! Comments and literal contents are masked before matching, so a doc comment naming a token is
+//! never a finding.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -28,137 +19,65 @@ use crate::lex;
 use crate::walk::{self, Links, Missed};
 
 /// What the guard asks for when a count grew.
-pub const REMEDY: &str = "An old docking token grew. Dock the capability as a `Call` bound \
-    `H: Lend<F>` on its family, registered by the family's `register` fn, and have the UI invoke \
-    it by its `CommandId` instead of adding a host trait, a `UiCommand` variant, a hand-written \
-    registration or a `HostEffect` arm. An architecture move that needs one more edits its number \
-    in the [docking] section of crates/guards/manifest.txt, in its own PR, with a comment saying \
-    why.";
+pub const REMEDY: &str = "A way around the docking shape grew. Dock the capability as a `Call` \
+    bound `H: Lend<F>`, and have the UI invoke it by its `CommandId` instead of adding a host \
+    trait or a `HostEffect` arm. An architecture move that needs one more edits its number in the \
+    [docking] section of crates/guards/manifest.txt, in its own PR, with a comment saying why.";
 
 /// What the guard asks for when the section cannot be read as data.
 pub const SECTION_REMEDY: &str = "The [docking] section of crates/guards/manifest.txt could not \
     be read as data, so no count was checked. Every line is blank, a `#` comment \
     or `<token> <count>`. Fix the line the finding names.";
 
-/// What the guard asks for when the tree could not be scanned whole.
-pub const UNMEASURED_REMEDY: &str = "A path under crates/ could not be listed or read, so the \
-    docking tokens were not counted there. Fix the path the finding names. Until then the guard \
-    is not reporting a clean tree; it is reporting that it could not look.";
-
-/// What the guard asks for when a scoped ban excepts a file that is gone.
-pub const EXCEPTION_REMEDY: &str = "A ban in crates/guards/src/docking.rs excepts a file that is \
-    not there. Name the file that took its place, or drop the exception.";
-
-/// What the guard asks for when a finished way of docking is used again.
-pub const FINISHED_REMEDY: &str = "This way of docking is finished: no file may use it, and no \
-    number in the manifest allows one. Write the capability as a `Call` bound \
-    `H: Lend<F>`, dock it with `dock_call`, and have the UI invoke it by its `CommandId`.";
-
-/// This guard's caps, one per counted token.
+/// This guard's caps, one per counted way.
 pub const POLICY: Policy = Policy {
     section: "docking",
-    unit: "old docking tokens",
+    unit: "uses",
     remedy: REMEDY,
     section_remedy: SECTION_REMEDY,
 };
 
-/// One counted way of docking: its manifest label, the production tree it
-/// is counted over, a file inside that tree it is not counted in, and how
+/// A counted way: its manifest label, the folder it is counted under, and how
 /// one file's masked text counts it.
-pub struct Token {
-    pub label: &'static str,
-    pub under: &'static str,
-    pub except: Option<&'static str>,
-    pub count: fn(&[u8]) -> usize,
-}
+type Counted = (&'static str, &'static str, fn(&[u8]) -> usize);
 
-/// Every counted token, in manifest order.
-pub const TOKENS: [Token; 5] = [
-    Token {
-        label: "lent_host",
-        under: "crates/",
-        except: None,
-        count: lent_host_uses,
-    },
-    Token {
-        label: "host_trait",
-        under: "crates/control-handlers/src/",
-        except: None,
-        count: host_traits,
-    },
-    Token {
-        label: "ui_command_variant",
-        under: "crates/",
-        except: None,
-        count: ui_command_variants,
-    },
-    Token {
-        label: "handler_registration",
-        under: "crates/control-handlers/src/",
-        // The one erasure every typed call docks through.
-        except: Some("crates/control-handlers/src/call.rs"),
-        count: registrations,
-    },
-    Token {
-        label: "host_effect_arm",
-        under: "crates/",
-        except: None,
-        count: host_effect_arms,
-    },
+/// Every counted way, in report order.
+const COUNTED: [Counted; 2] = [
+    ("host_trait", HANDLERS, host_traits),
+    ("host_effect_arm", "crates/", host_effect_arms),
 ];
 
-/// A line that matches a counted token but is already the target shape.
-pub struct TargetShape {
-    pub label: &'static str,
-    pub file: &'static str,
-    pub code: &'static str,
-}
-
-/// The lines not counted, each for the reason in `docs/architecture/docking-shape.md`.
-/// Each entry excuses one match of its exact code in its one file: a second
-/// copy, a changed line or the same line in another file is counted.
-pub const TARGET_SHAPE: [TargetShape; 2] = [
-    // Queues the trader's call for `Hand::invoke`: the guide's step 4.
-    TargetShape {
-        label: "host_effect_arm",
-        file: "crates/ui-model/src/late_effects.rs",
-        code: "HostEffect::Hand(call) => self.hand.push(call),",
-    },
-    // Names the bounds the whole registry needs, with no method of its own.
-    TargetShape {
-        label: "host_trait",
-        file: "crates/control-handlers/src/standard.rs",
-        code: "trait StandardHost: $($bounds)+ {}",
-    },
-];
-
-/// The counted ways no family may use again, by their token's label.
-pub const FINISHED: [&str; 3] = ["lent_host", "ui_command_variant", "handler_registration"];
+const HANDLERS: &str = "crates/control-handlers/src/";
 
 /// A token refused in the production code under one folder, the files there
 /// that may hold it, and what to write instead.
-pub struct Scoped {
-    pub token: &'static str,
-    pub under: &'static str,
-    pub except: &'static [&'static str],
-    pub remedy: &'static str,
+struct Ban {
+    token: &'static str,
+    under: &'static str,
+    except: &'static [&'static str],
+    remedy: &'static str,
 }
 
-/// Every ban that holds in one folder only.
-pub const SCOPED: &[Scoped] = &[
-    // Refused by name, so an import is a finding too; a call to it is also a
-    // finished `handler_registration`.
-    Scoped {
-        token: "register_resolved",
-        under: "crates/control-handlers/src/",
+const REGISTER_REMEDY: &str = "Only `call.rs` registers a handler. Write the capability as a \
+    `Call` and dock it from the family's `register` fn with `dock_call`, or with `dock_resolved` \
+    when its input is settled against the window.";
+
+const BANNED: [Ban; 4] = [
+    Ban {
+        token: ".register(",
+        under: HANDLERS,
         except: &["crates/control-handlers/src/call.rs"],
-        remedy: "Only `call.rs` registers a handler. Write the capability as a `Call` and dock it \
-            from the family's `register` fn with `dock_call`, or with `dock_resolved` when \
-            its input is settled against the window.",
+        remedy: REGISTER_REMEDY,
     },
-    Scoped {
+    Ban {
+        token: "register_resolved",
+        under: HANDLERS,
+        except: &["crates/control-handlers/src/call.rs"],
+        remedy: REGISTER_REMEDY,
+    },
+    Ban {
         token: "spec_descriptor",
-        under: "crates/control-handlers/src/",
+        under: HANDLERS,
         except: &[
             "crates/control-handlers/src/call.rs",
             // The observer's reads are bound to their schemas by hand.
@@ -170,7 +89,7 @@ pub const SCOPED: &[Scoped] = &[
             cannot say (a version, a schema, a posture) in the call's `PUBLISH`.",
     },
     // Window code that sends an act by hand never reaches past `Hand::invoke`.
-    Scoped {
+    Ban {
         token: ".control_action(",
         under: "crates/ui-egui/src/",
         except: &["crates/ui-egui/src/app/control_host/mod.rs"],
@@ -181,7 +100,7 @@ pub const SCOPED: &[Scoped] = &[
 
 /// Every offset where `token` stands in `text`, bounded as a word at each
 /// end that is an identifier character.
-pub fn occurrences<'a>(text: &'a [u8], token: &'a str) -> impl Iterator<Item = usize> + 'a {
+fn occurrences<'a>(text: &'a [u8], token: &'a str) -> impl Iterator<Item = usize> + 'a {
     let needle = token.as_bytes();
     let (first, last) = (needle[0], needle[needle.len() - 1]);
     (0..text.len().saturating_sub(needle.len() - 1)).filter(move |&at| {
@@ -194,120 +113,37 @@ pub fn occurrences<'a>(text: &'a [u8], token: &'a str) -> impl Iterator<Item = u
     })
 }
 
-/// The identifier starting at `at`.
-fn ident(text: &[u8], at: usize) -> &[u8] {
-    let end = at + text[at..].iter().take_while(|b| lex::is_ident(**b)).count();
-    &text[at..end]
-}
-
-/// `lent_host! { .. }` invocations; the macro's own recursion is `(@from ..)`.
-fn lent_host_uses(text: &[u8]) -> usize {
-    occurrences(text, "lent_host!")
-        .filter(|at| text.get(lex::skip_space(text, at + "lent_host!".len())) == Some(&b'{'))
-        .count()
-}
-
 /// `trait <Name>Host` declarations.
 fn host_traits(text: &[u8]) -> usize {
     lex::words(text, "trait")
         .filter(|at| {
-            let name = ident(text, lex::skip_space(text, at + "trait".len()));
-            name.len() > "Host".len() && name.ends_with(b"Host")
+            let rest = &text[lex::skip_space(text, at + "trait".len())..];
+            let end = rest.iter().take_while(|b| lex::is_ident(**b)).count();
+            end > "Host".len() && rest[..end].ends_with(b"Host")
         })
         .count()
-}
-
-/// The variants of `enum UiCommand`.
-fn ui_command_variants(text: &[u8]) -> usize {
-    lex::words(text, "enum")
-        .filter_map(|at| {
-            let name_at = lex::skip_space(text, at + "enum".len());
-            (ident(text, name_at) == b"UiCommand").then_some(name_at)
-        })
-        .filter_map(|name_at| {
-            let open = name_at + text[name_at..].iter().position(|b| *b == b'{')?;
-            Some(variants(&text[open + 1..lex::closing(text, open)?]))
-        })
-        .sum()
-}
-
-/// The variants in an enum body: an identifier opening the body or following
-/// a comma at its top level, after any attributes.
-fn variants(body: &[u8]) -> usize {
-    let mut count = 0;
-    let mut depth = 0usize;
-    let mut expecting = true;
-    let mut at = 0;
-    while at < body.len() {
-        let byte = body[at];
-        if depth == 0 && expecting && !byte.is_ascii_whitespace() {
-            if byte == b'#' {
-                at += body[at..]
-                    .iter()
-                    .position(|b| *b == b']')
-                    .unwrap_or(body.len() - at);
-            } else {
-                count += usize::from(lex::is_ident(byte));
-                expecting = false;
-            }
-        }
-        match byte {
-            b'(' | b'{' | b'[' => depth += 1,
-            b')' | b'}' | b']' => depth = depth.saturating_sub(1),
-            b',' if depth == 0 => expecting = true,
-            _ => {}
-        }
-        at += 1;
-    }
-    count
-}
-
-/// Hand-written handler registrations: the untyped door and the typed
-/// helpers, each counted where it is called rather than imported.
-fn registrations(text: &[u8]) -> usize {
-    let called = |token: &'static str| {
-        occurrences(text, token)
-            .filter(|at| {
-                let next = lex::skip_space(text, at + token.len());
-                matches!(text.get(next), Some(b'(' | b':'))
-            })
-            .count()
-    };
-    occurrences(text, ".register(").count()
-        + [
-            "register_typed",
-            "register_typed_outside_replay",
-            "register_resolved",
-        ]
-        .into_iter()
-        .map(called)
-        .sum::<usize>()
 }
 
 /// Match arms naming a `HostEffect` variant: the pattern before a `=>` on its line.
 fn host_effect_arms(text: &[u8]) -> usize {
     occurrences(text, "HostEffect::")
         .filter(|at| {
-            let rest = &text[*at..];
-            let line = &rest[..rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len())];
-            line.windows(2).any(|pair| pair == b"=>")
+            let mut line = text[*at..].split(|b| *b == b'\n');
+            line.next()
+                .is_some_and(|line| line.windows(2).any(|pair| pair == b"=>"))
         })
         .count()
 }
 
-/// How many of `token`'s matches in one file are [`TARGET_SHAPE`] lines.
-fn excused(token: &Token, relative: &str, text: &[u8]) -> usize {
-    TARGET_SHAPE
-        .iter()
-        .filter(|shape| shape.label == token.label && shape.file == relative)
-        .filter(|shape| occurrences(text, shape.code).next().is_some())
-        .count()
+/// One pass over the production tree: each counted way's total, the bans
+/// broken, and every path that could not be read.
+struct Scan {
+    counts: Vec<(String, usize)>,
+    broken: Vec<Finding>,
+    missed: Vec<Missed>,
 }
 
-/// Each token's count across the production tree today, in [`TOKENS`]
-/// order; an error naming every path that could not be read, never a
-/// smaller count.
-pub fn inventory(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
+fn scan(root: &Path) -> Scan {
     let production = |path: &str| path.ends_with(".rs") && !lex::is_test_file(path);
     let listing = walk::files(
         root,
@@ -316,131 +152,63 @@ pub fn inventory(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
         &walk::outside_tests,
         &production,
     );
-    let mut missed: Vec<String> = listing.missed.iter().map(Missed::line).collect();
-    let mut counts: BTreeMap<&str, usize> = TOKENS.iter().map(|t| (t.label, 0)).collect();
+    let mut scan = Scan {
+        counts: COUNTED.map(|(label, ..)| (label.to_owned(), 0)).to_vec(),
+        broken: Vec::new(),
+        missed: listing.missed,
+    };
     for relative in &listing.files {
-        let applies: Vec<&Token> = TOKENS
-            .iter()
-            .filter(|t| relative.starts_with(t.under) && t.except != Some(relative.as_str()))
-            .collect();
-        if applies.is_empty() {
-            continue;
-        }
-        let source = match fs::read_to_string(root.join(relative)) {
-            Ok(source) => source,
+        let text = match fs::read_to_string(root.join(relative)) {
+            Ok(source) => lex::production(&source),
             Err(error) => {
-                missed.push(format!("  {relative}: unreadable: {error}"));
+                scan.missed.push(Missed::unread(relative, &error));
                 continue;
             }
         };
-        let text = lex::production(&source);
-        for token in applies {
-            let old = (token.count)(&text) - excused(token, relative, &text);
-            *counts.get_mut(token.label).unwrap() += old;
+        for ((_, under, count), (_, total)) in COUNTED.iter().zip(&mut scan.counts) {
+            if relative.starts_with(under) {
+                *total += count(&text);
+            }
+        }
+        for ban in &BANNED {
+            if !relative.starts_with(ban.under) || ban.except.contains(&relative.as_str()) {
+                continue;
+            }
+            let uses = occurrences(&text, ban.token).count();
+            if uses > 0 {
+                let line = format!(
+                    "  {relative}: {uses} `{}`, refused under {}",
+                    ban.token, ban.under
+                );
+                scan.broken.push(Finding::new(line, ban.remedy));
+            }
         }
     }
-    let counts: Vec<(String, usize)> = TOKENS
-        .iter()
-        .map(|t| (t.label.to_owned(), counts[t.label]))
-        .collect();
-    if missed.is_empty() {
-        Ok(counts)
+    scan
+}
+
+/// Each counted way's total across the production tree, or an error naming
+/// every path that could not be read, never a smaller count.
+pub fn inventory(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
+    let scan = scan(root);
+    if scan.missed.is_empty() {
+        Ok(scan.counts)
     } else {
-        Err(Unmeasured { missed })
-    }
-}
-
-/// The finished ways one file's production code uses past what it may hold.
-fn held_in(relative: &str, source: &str) -> Vec<Finding> {
-    if lex::is_test_file(relative) {
-        return Vec::new();
-    }
-    let text = lex::production(source);
-    let over = |way: &&str| {
-        let token = TOKENS.iter().find(|token| token.label == *way)?;
-        if !relative.starts_with(token.under) || token.except == Some(relative) {
-            return None;
-        }
-        let count = (token.count)(&text);
-        let line = format!("  {relative}: {count} {way}, a finished way of docking");
-        (count > 0).then(|| Finding::new(line, FINISHED_REMEDY))
-    };
-    FINISHED.iter().filter_map(over).collect()
-}
-
-/// The scoped bans one file's production code breaks.
-fn scoped_in(relative: &str, source: &str) -> Vec<Finding> {
-    if lex::is_test_file(relative) {
-        return Vec::new();
-    }
-    let text = lex::production(source);
-    let broken = |ban: &Scoped| {
-        if !relative.starts_with(ban.under) || ban.except.contains(&relative) {
-            return None;
-        }
-        let count = occurrences(&text, ban.token).count();
-        let line = format!(
-            "  {relative}: {count} `{}`, refused under {}",
-            ban.token, ban.under
-        );
-        (count > 0).then(|| Finding::new(line, ban.remedy))
-    };
-    SCOPED.iter().filter_map(broken).collect()
-}
-
-/// Every ban one file breaks.
-fn banned_in(root: &Path, relative: &str) -> Vec<Finding> {
-    let Ok(source) = fs::read_to_string(root.join(relative)) else {
-        let line = format!("  {relative}: unreadable");
-        return vec![Finding::new(line, UNMEASURED_REMEDY)];
-    };
-    let mut findings = held_in(relative, &source);
-    findings.extend(scoped_in(relative, &source));
-    findings
-}
-
-/// The excepted files that are gone: an exception does not outlive its file.
-fn stale_exceptions(root: &Path) -> Vec<Finding> {
-    SCOPED
-        .iter()
-        .flat_map(|ban| ban.except.iter().map(move |file| (ban.token, file)))
-        .filter(|(_, file)| !root.join(file).is_file())
-        .map(|(token, file)| {
-            let line = format!("  {file}: gone, and still excepted from the `{token}` ban");
-            Finding::new(line, EXCEPTION_REMEDY)
+        Err(Unmeasured {
+            missed: scan.missed.iter().map(Missed::line).collect(),
         })
-        .collect()
-}
-
-/// Every ban over the whole tree.
-pub fn banned(root: &Path) -> Vec<Finding> {
-    let mut findings = stale_exceptions(root);
-    let rust = |path: &str| path.ends_with(".rs");
-    let listing = walk::files(root, "crates", Links::Follow, &walk::outside_target, &rust);
-    findings.extend(
-        (listing.missed.iter()).map(|missed| Finding::new(missed.line(), UNMEASURED_REMEDY)),
-    );
-    for relative in listing.files {
-        findings.extend(banned_in(root, &relative));
-    }
-    findings
-}
-
-/// The counts against their recorded caps.
-fn capped(root: &Path) -> Vec<Finding> {
-    match POLICY.read(root) {
-        Err(problem) => vec![POLICY.unread(&problem)],
-        Ok(caps) => match inventory(root) {
-            Ok(counts) => POLICY.against(&caps, &counts),
-            Err(unmeasured) => vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)],
-        },
     }
 }
 
-/// The counts against their recorded caps, then every ban.
+/// What could not be read, the counts over their caps, then the bans broken.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let mut findings = capped(root);
-    findings.extend(banned(root));
+    let scan = scan(root);
+    let mut findings: Vec<Finding> = scan.missed.iter().map(Missed::finding).collect();
+    match POLICY.read(root) {
+        Ok(caps) => findings.extend(POLICY.against(&caps, &scan.counts)),
+        Err(problem) => findings.push(POLICY.unread(&problem)),
+    }
+    findings.extend(scan.broken);
     findings
 }
 

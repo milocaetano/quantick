@@ -40,7 +40,7 @@ fn main() -> ExitCode {
         // fail a build is one people negotiate with instead of reading. A
         // measurement that could not be *taken* is different: the report is
         // then not describing the tree, and a script trusting exit 0 would
-        // read `failed` rows as a clean run (#365).
+        // read `failed` rows as a clean run.
         ["--report"] => {
             let rendered = report::render(&root);
             print!("{}", rendered.table);

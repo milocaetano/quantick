@@ -133,9 +133,9 @@ fn the_ui_crate_test_code_stays_within_its_ceilings() {
     assert_clean(TESTED[12]);
 }
 
-/// The old ways a capability docks do not grow.
+/// The ways around the docking shape do not grow.
 #[test]
-fn the_old_docking_tokens_do_not_grow() {
+fn the_ways_around_the_docking_shape_do_not_grow() {
     assert_clean(TESTED[13]);
 }
 

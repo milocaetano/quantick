@@ -159,10 +159,10 @@ fn largest_files_section(out: &mut String, counts: &[(String, usize)]) {
     }
 }
 
-/// What each old docking token counts today; its cap is in the manifest.
+/// What each counted way around the docking shape measures today; its cap is in the manifest.
 ///
 /// Returns the reason when the counts could not be taken. The row then reads
-/// `failed`, never `0`: the value that looks best (#365).
+/// `failed`, never `0`: the value that looks best.
 fn docking_section(out: &mut String, root: &Path) -> Vec<String> {
     match docking::inventory(root) {
         Ok(counts) => {
