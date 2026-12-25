@@ -1054,10 +1054,11 @@ fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
     }
 }
 
-/// The strips of the closed price axes the panes drew, which a seam's margin leaves to the hand.
+/// The strips of the docked panes' closed price axes, which a seam's margin leaves to the hand.
 fn closed_axes(tab: &Tab) -> SmallVec<[CanvasRect; MAX_CANVAS_PANES]> {
     let closed = |at: &egui::Rect| quantick_chart::price_tag::is_closed(flow_rect(*at));
-    let gutters = (tab.panes()).filter_map(|(pane, _)| Some(pane.frame.price_gutter?.egui()));
+    let docked = tab.panes().filter(|(pane, _)| pane.frame.docked);
+    let gutters = docked.filter_map(|(pane, _)| Some(pane.frame.price_gutter?.egui()));
     gutters.filter(closed).map(model_rect).collect()
 }
 
