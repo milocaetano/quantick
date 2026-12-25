@@ -10,7 +10,7 @@
 //! | Guard | What it enforces | Baseline | Kind |
 //! | --- | --- | --- | --- |
 //! | [`extension_boundary`] | the declared shapes of the window's roots and ports, and the lines of the two root types | `[extension-boundary]` | rule for shapes, cap for lines |
-//! | [`docking`] | the old ways a capability docks do not grow, and the finished ones stay gone | `[docking]` | cap over the uses kept on purpose; rule for the finished ways and the per-folder bans |
+//! | [`docking`] | the ways around the docking shape do not grow, and four calls stay in the files that own them | `[docking]` | cap over the uses kept on purpose; rule for the bans |
 //! | [`size`] | no production file passes 1,500 lines | none | rule |
 //! | [`app_lines`] | the production lines of `ui-egui` | `[app-lines]` | cap |
 //! | [`ui_test_lines`] | the test lines of `ui-egui` | `[ui-test-lines]` | cap |

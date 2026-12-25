@@ -1,8 +1,9 @@
 //! The size of the trunk: no production file passes 1,500 lines.
 //!
-//! `CLAUDE.md`'s docking rule asks for a new capability to be a new file plus one registration
-//! line. A capability with no port is docked by hand instead, as a field, an init, a draw call and
-//! a hotkey in one file, and this guard sees that file growing.
+//! `CLAUDE.md` asks a capability to dock at a port, in the files
+//! `docs/architecture/docking-shape.md` lists for its kind. One with no port is docked by hand
+//! instead, as a field, an init, a draw call and a hotkey in one file, and this guard sees that
+//! file growing.
 //!
 //! # What is measured, and what is deliberately not
 //!

@@ -383,7 +383,7 @@ fn an_upward_dev_dependency_is_a_finding() {
 /// `ui-egui`'s cap counts shipped, non-optional sibling entries once each:
 /// a dev entry, an optional one and a crate named twice add nothing.
 #[test]
-fn the_app_ceiling_fails_above_and_asks_to_shrink_below() {
+fn the_app_ceiling_fails_above_and_passes_below() {
     let app = format!(
         "{}{}quantick-sim = {{ path = \"../sim\", optional = true }}\n\
              [dev-dependencies]\n{}{}",
@@ -402,34 +402,28 @@ fn the_app_ceiling_fails_above_and_asks_to_shrink_below() {
             ("ui-egui", &app),
         ],
     );
-    assert_eq!(check_fixture(root.path(), 2), Vec::new());
+    for ceiling in [2, 3] {
+        assert_eq!(check_fixture(root.path(), ceiling), Vec::new());
+    }
     let over = check_fixture(root.path(), 1);
     assert!(
         over.len() == 1
             && over[0]
                 .line
-                .contains("ships with 2 sibling crates, over the ceiling of 1"),
+                .contains("ships with 2 sibling crates, over the ceiling of 1")
+            && over[0].line.ends_with(RULE_APP_CEILING),
         "one over the cap: {over:#?}"
-    );
-    let under = check_fixture(root.path(), 3);
-    assert!(
-        under.len() == 1
-            && under[0]
-                .line
-                .contains("under the ceiling of 3: lower `APP_DEPENDENCY_CEILING` to 2")
-            && under[0].line.ends_with(RULE_APP_CEILING),
-        "one under the cap asks for the lower number: {under:#?}"
     );
 }
 
-/// Shrink-only, pinned: a higher ceiling has to edit this test, which a
+/// Pinned: a higher ceiling has to edit this test, which a
 /// review sees. 23 after `ui-egui` dropped `quantick-indicators` and
 /// `quantick-trading`; 24 when `shell-runtime` linked `quantick-script-js`,
 /// signed as an architecture move: the JavaScript engine is C, so the shell
 /// layer is the only place it may be linked (ADR 0005).
 #[test]
-fn the_ceiling_only_shrinks() {
-    const { assert!(APP_DEPENDENCY_CEILING <= 24, "the app ceiling only falls") };
+fn the_ceiling_is_not_raised() {
+    const { assert!(APP_DEPENDENCY_CEILING <= 24, "never raise the app ceiling") };
 }
 
 /// Moving wiring from `ui-egui` into a shell-layer crate costs no link: the

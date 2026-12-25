@@ -22,13 +22,13 @@ ChartState 560
 QuantickApp 800
 
 [docking]
-# The old ways a capability docks, counted over production code: one `<token> <count>` entry each.
+# The ways around the docking shape, counted over production code: one `<token> <count>` entry each.
 # A count over its entry fails; one that fell asks for nothing. An architecture move that needs one more edits its
-# number here, in its own PR, and says why. The tokens, their trees and the tokens refused outright are in crates/guards/src/docking.rs.
-# Those left are kept on purpose, not waiting to be converted: see "What stays, and why" in
-# docs/architecture/docking-shape.md.
-host_effect_arm 9
-host_trait 4
+# number here, in its own PR, and says why. The rule is in crates/guards/src/docking.rs.
+# Those counted are kept on purpose, not waiting to be converted: see "What stays, and why" in
+# docs/architecture/docking-shape.md. One of each is the target shape itself: `HostEffect::Hand` and `StandardHost`.
+host_effect_arm 10
+host_trait 5
 
 [ui-test-lines]
 # Cap on the test lines of crates/ui-egui, as one `crates/ui-egui <cap>` entry, with room above the crate: the lines of

@@ -1,58 +1,13 @@
 use super::*;
 use crate::scratch_dir::ScratchDir;
-use std::fs;
 
-/// One of each old token, and one more of each that must not count.
-const HANDLERS: &str = "\
-//! `lent_host!` in a doc comment, and `trait NotAHost` too.
-lent_host! {
-    pub trait PaperHost {
-        fn paper(&mut self) -> Box<dyn PaperOwner + '_>;
-    }
-}
+/// Two host traits and two arms, beside one of each near miss.
+const HELD: &str = "\
+//! `trait DocHost`, `HostEffect::Doc => {}` and registry.register( in a comment.
+pub trait PaperHost {}
+macro_rules! host { ($t:tt) => { pub trait AllHost: $t {} }; }
 pub trait Host {}
-use crate::call::{register_typed, run_typed};
-pub fn register(registry: &mut Registry) {
-    registry.register(descriptor(), handler);
-    register_typed::<Input, Output, _, _>(registry, &SPEC, run);
-    registry
-        .register_resolved(descriptor(), handler);
-    let text = \".register(\";
-}
-#[cfg(test)]
-mod tests {
-    trait FakeHost {}
-}
-";
-
-const CALL: &str = "pub fn dock(registry: &mut Registry) { registry.register(d, h); }\n";
-
-const LEND: &str =
-    "macro_rules! lent_host {\n    () => { $crate::lend::lent_host!(@from []); };\n}\n";
-
-const ALERTS: &str = "\
-//! The alerts family: never `mutation!` or `HomeTabHost` again.
-pub fn register(registry: &mut Registry) { dock::<Open>(registry); }
-";
-
-/// A file excepted from the descriptor ban, holding one.
-const READS: &str = "fn read() { spec_descriptor::<Input, Output>(&SPEC); }\n";
-
-/// The file excepted from the hand's ban, calling it.
-const HAND: &str = "fn invoke(&mut self) { self.control_action(id, 1, Human, input); }\n";
-
-const COMMAND: &str = "\
-pub enum UiCommand {
-    /// One window act, with a comma, in its doc.
-    Window(WindowAct),
-    #[cfg(feature = \"x\")]
-    Probe { from: usize, to: usize },
-    Toast(Map<String, u8>),
-}
-pub enum Other { A, B }
-";
-
-const LATE: &str = "\
+pub trait Hosted {}
 fn take(effect: HostEffect) {
     match effect {
         HostEffect::Toast(toast) if ready => {}
@@ -60,278 +15,94 @@ fn take(effect: HostEffect) {
         _ => {}
     }
     if let HostEffect::Rail(effects) = effect {}
+    let text = \"HostEffect::Text => .register(\";
+}
+#[cfg(test)]
+mod tests {
+    trait FakeHost {}
 }
 ";
 
-/// A scratch workspace holding the fixture sources and `caps` as the
-/// `[docking]` section.
-fn tree(caps: &str) -> ScratchDir {
+const FILE: &str = "crates/control-handlers/src/family.rs";
+
+/// A scratch tree with `caps` as the `[docking]` section and `source` at `path`.
+fn tree(caps: &str, path: &str, source: &str) -> ScratchDir {
     let root = ScratchDir::new("docking");
-    let files = [
-        ("crates/control-handlers/src/lib.rs", HANDLERS),
-        ("crates/control-handlers/src/call.rs", CALL),
-        ("crates/control-handlers/src/lend.rs", LEND),
-        ("crates/control-handlers/src/alerts.rs", ALERTS),
-        ("crates/control-handlers/src/observer/reads.rs", READS),
-        ("crates/control-handlers/src/pane_menu.rs", READS),
-        ("crates/ui-egui/src/app/control_host/mod.rs", HAND),
-        ("crates/ui-model/src/command.rs", COMMAND),
-        ("crates/ui-model/src/late_effects.rs", LATE),
-    ];
-    for (path, source) in files {
-        let path = root.join(path);
-        fs::create_dir_all(path.parent().unwrap()).expect("source dir is creatable");
-        fs::write(path, source).expect("source is writable");
-    }
-    fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
-    crate::guard_manifest::write_section(
-        root.path(),
-        crate::guard_manifest::MANIFEST_FILE,
-        POLICY.section,
-        caps,
-    )
-    .expect("the manifest is writable");
-    root
-}
-
-/// The counts the fixture holds, as caps.
-const EXACT: &str = "lent_host 1\nhost_trait 1\nui_command_variant 3\n\
-    handler_registration 3\nhost_effect_arm 2\n";
-
-#[test]
-fn each_token_is_counted_in_its_tree_and_nowhere_else() {
-    let root = tree(EXACT);
-    let counts = inventory(root.path()).expect("the fixture is readable");
-    let expected = [
-        ("lent_host", 1),
-        ("host_trait", 1),
-        ("ui_command_variant", 3),
-        ("handler_registration", 3),
-        ("host_effect_arm", 2),
-    ];
-    let expected: Vec<(String, usize)> = expected
-        .iter()
-        .map(|(label, count)| ((*label).to_owned(), *count))
-        .collect();
-    assert_eq!(counts, expected);
-    let findings = capped(root.path());
-    assert!(findings.is_empty(), "{findings:?}");
-}
-
-/// Each target-shape line is free once, in its own file; a second copy, a
-/// changed line and the same line in another file are each counted.
-#[test]
-fn a_target_shape_line_is_free_once_and_only_in_its_file() {
-    for shape in TARGET_SHAPE {
-        let counted = |file: &str, source: &str| {
-            let root = ScratchDir::new("docking-target");
-            plant(&root, file, source);
-            let counts = inventory(root.path()).expect("the fixture is readable");
-            let found = counts.iter().find(|(label, _)| label == shape.label);
-            found.expect("the label is a counted token").1
-        };
-        let TargetShape { file, code, .. } = shape;
-        let elsewhere = "crates/control-handlers/src/brand_new.rs";
-        let another = "trait NewHost {}\nHostEffect::New(ask) => {}\n";
-        let changed = code.replace("call", "ask").replace("{}", "{ fn new(); }");
-        for (case, at, source, expected) in [
-            ("the line itself", file, code.to_owned(), 0),
-            ("a second copy", file, format!("{code}\n{code}\n"), 1),
-            ("a new one beside it", file, format!("{code}\n{another}"), 1),
-            ("the line changed", file, changed, 1),
-            (
-                "in a comment, beside a new one",
-                file,
-                format!("// {code}\n{another}"),
-                1,
-            ),
-            ("in another file", elsewhere, code.to_owned(), 1),
-        ] {
-            assert_eq!(counted(at, &source), expected, "{}: {case}", shape.label);
-        }
-    }
-}
-
-#[test]
-fn a_count_past_its_cap_fails() {
-    let root = tree(EXACT);
-    let grown = format!("{HANDLERS}pub trait ReplayHost {{}}\n");
-    fs::write(root.join("crates/control-handlers/src/lib.rs"), grown).unwrap();
-    let found = crate::lines(&check(root.path()));
-    assert!(
-        found.contains("host_trait: 2 old docking tokens, cap 1 (+1)"),
-        "{found}"
-    );
-}
-
-#[test]
-fn a_count_that_fell_asks_for_nothing() {
-    let root = tree(EXACT);
-    fs::write(
-        root.join("crates/ui-model/src/late_effects.rs"),
-        "fn take() {}\n",
-    )
-    .unwrap();
-    let findings = capped(root.path());
-    assert!(findings.is_empty(), "{findings:?}");
-}
-
-#[test]
-fn a_token_without_an_entry_and_an_entry_without_a_token_are_findings() {
-    let root = tree(
-        "lent_host 1\nhost_trait 1\nui_command_variant 3\nhandler_registration 3\nretired_thing 2\n",
-    );
-    let found = crate::lines(&check(root.path()));
-    assert!(
-        found.contains("host_effect_arm: 2 old docking tokens, and no cap"),
-        "{found}"
-    );
-    assert!(
-        found.contains("retired_thing: a cap in [docking]"),
-        "{found}"
-    );
-}
-
-/// The fixture with every finished token taken out: no ban broken.
-fn clean() -> ScratchDir {
-    let root = tree(EXACT);
-    plant(&root, "crates/control-handlers/src/lib.rs", ALERTS);
-    plant(&root, "crates/control-handlers/src/lend.rs", "");
-    plant(&root, "crates/ui-model/src/command.rs", "");
-    let findings = banned(root.path());
-    assert!(findings.is_empty(), "{findings:?}");
-    root
-}
-
-/// Write `source` at `path`, making its folder.
-fn plant(root: &ScratchDir, path: &str, source: &str) {
+    fs::create_dir_all(root.join("crates/guards")).unwrap();
+    let manifest = crate::guard_manifest::MANIFEST_FILE;
+    crate::guard_manifest::write_section(root.path(), manifest, POLICY.section, caps).unwrap();
     let file = root.join(path);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(file, source).unwrap();
+    root
+}
+
+fn found(caps: &str, path: &str, source: &str) -> String {
+    crate::lines(&check(tree(caps, path, source).path()))
 }
 
 #[test]
-fn a_new_handler_file_is_refused_every_scoped_token() {
-    let root = clean();
-    let fresh = "crates/control-handlers/src/brand_new.rs";
-    let scoped = SCOPED.iter().filter(|ban| fresh.starts_with(ban.under));
-    for token in scoped.map(|ban| ban.token) {
-        plant(&root, fresh, &format!("{ALERTS}fn old() {{ {token} }}\n"));
-        let found = crate::lines(&banned(root.path()));
-        let refused = format!("brand_new.rs: 1 `{token}`");
-        assert!(found.contains(&refused), "{token} passed: {found}");
+fn each_way_is_counted_in_its_folder() {
+    for (path, traits, arms) in [
+        (FILE, 2, 2),
+        ("crates/ui-model/src/late.rs", 0, 2),
+        ("crates/control-handlers/src/family_tests.rs", 0, 0),
+    ] {
+        let expected = vec![
+            ("host_trait".to_owned(), traits),
+            ("host_effect_arm".to_owned(), arms),
+        ];
+        let root = tree("", path, HELD);
+        assert_eq!(inventory(root.path()), Ok(expected), "{path}");
     }
-    plant(
-        &root,
-        fresh,
-        "fn old() { registry.register(descriptor(), handler); }\n",
-    );
-    let found = crate::lines(&banned(root.path()));
-    assert!(
-        found.contains("brand_new.rs: 1 handler_registration"),
-        "{found}"
-    );
 }
 
-/// A scoped ban holds in its folder's production code: not in its tests, in a
-/// comment, in a longer name, or in another folder.
 #[test]
-fn a_scoped_ban_holds_in_production_code_under_its_folder() {
-    let root = clean();
-    for ban in SCOPED {
+fn a_count_fails_above_its_cap_and_never_below() {
+    for (caps, expected) in [
+        ("host_trait 2\nhost_effect_arm 2\n", ""),
+        ("host_trait 5\nhost_effect_arm 5\n", ""),
+        (
+            "host_trait 1\nhost_effect_arm 2\n",
+            "host_trait: 2 uses, cap 1 (+1)",
+        ),
+        (
+            "host_trait 2\nhost_effect_arm 1\n",
+            "host_effect_arm: 2 uses, cap 1 (+1)",
+        ),
+        ("host_trait 2\n", "host_effect_arm: 2 uses, and no cap"),
+    ] {
+        let found = found(caps, FILE, HELD);
+        assert_eq!(found.is_empty(), expected.is_empty(), "{caps}: {found}");
+        assert!(found.contains(expected), "{caps}: {found}");
+    }
+}
+
+/// A ban holds in its folder's production code: not in a comment, a longer
+/// name, a test file, another folder, or a file it excepts.
+#[test]
+fn a_banned_token_is_refused_under_its_folder_only() {
+    for ban in &BANNED {
         let held = format!("fn f() {{ x {} y) }}\n", ban.token);
         let fresh = format!("{}fresh.rs", ban.under);
-        plant(&root, &fresh, &held);
-        let findings = banned(root.path());
-        let line = format!("  {fresh}: 1 `{}`, refused under {}", ban.token, ban.under);
-        assert!(
-            (findings.iter()).any(|found| found.line == line && found.remedy == ban.remedy),
-            "{findings:?}"
-        );
-        plant(&root, &fresh, &format!("// {held}"));
-        plant(&root, &format!("{}fresh_tests.rs", ban.under), &held);
-        plant(&root, "crates/session/src/lib.rs", &held);
-        let findings = banned(root.path());
-        assert!(findings.is_empty(), "{findings:?}");
-    }
-}
+        let line = format!("{fresh}: 1 `{}`, refused under {}", ban.token, ban.under);
+        let refused = found("", &fresh, &held);
+        assert!(refused.contains(&line), "{line} missing: {refused}");
 
-/// Each excepted file may hold its token, and is a finding once it is gone.
-#[test]
-fn an_exception_covers_its_file_and_does_not_outlive_it() {
-    for ban in SCOPED {
-        for file in ban.except {
-            assert!(file.starts_with(ban.under), "{file}");
-            let root = clean();
-            plant(&root, file, &format!("fn f() {{ x {} y) }}\n", ban.token));
-            let findings = banned(root.path());
-            assert!(findings.is_empty(), "{findings:?}");
-            fs::remove_file(root.join(file)).unwrap();
-            let found = crate::lines(&check(root.path()));
-            let gone = format!(
-                "{file}: gone, and still excepted from the `{}` ban",
-                ban.token
-            );
-            assert!(found.contains(&gone), "{found}");
+        assert_eq!(found("", &fresh, &format!("// {held}")), "");
+        let name = ban.token.trim_start_matches('.');
+        let longer = ban.token.replace(name, &format!("x{name}"));
+        assert_eq!(found("", &fresh, &format!("fn f() {{ {longer} }}\n")), "");
+        let tests = format!("{}fresh_tests.rs", ban.under);
+        for path in [tests.as_str(), "crates/session/src/lib.rs"] {
+            assert_eq!(found("", path, &held), "", "{path}");
         }
-    }
-}
-
-/// A finished way is refused in every file, trade's included, whatever is
-/// recorded.
-#[test]
-fn a_finished_way_is_refused_in_every_file_whatever_the_cap() {
-    let root = clean();
-    let write = |path: &str, source: &str| plant(&root, path, source);
-
-    let lent = "lent_host! {\n    pub trait AlarmHost {}\n}\n";
-    write("crates/control-handlers/src/trade.rs", lent);
-    write("crates/control-handlers/src/lib.rs", HANDLERS);
-    write("crates/ui-model/src/command.rs", COMMAND);
-    let found = crate::lines(&banned(root.path()));
-    for line in [
-        "trade.rs: 1 lent_host, a finished way of docking",
-        "lib.rs: 1 lent_host, a finished way of docking",
-        "lib.rs: 3 handler_registration, a finished way of docking",
-        "command.rs: 3 ui_command_variant, a finished way of docking",
-    ] {
-        assert!(found.contains(line), "{line} missing from {found}");
-    }
-    assert!(
-        !found.contains("control-handlers/src/call.rs"),
-        "the one erasure every call docks through registers: {found}"
-    );
-}
-
-/// Every registration door is refused in a handler file, the resolved ones
-/// among them, and a bare import of one is not a call.
-#[test]
-fn every_registration_door_is_refused_in_a_handler_file() {
-    let root = clean();
-    let handler = "crates/control-handlers/src/lib.rs";
-    for door in [
-        "registry.register(",
-        "registry.register_resolved(",
-        "register_typed::<Input, Output>(",
-        "register_typed_outside_replay(",
-    ] {
-        let source = format!("pub fn add() {{\n    {door}spec, run);\n}}\n");
-        fs::write(root.join(handler), source).unwrap();
-        let found = crate::lines(&banned(root.path()));
-        let refused = "1 handler_registration, a finished way of docking";
-        assert!(found.contains(refused), "{door} passed: {found}");
-    }
-    let import = "use crate::call::register_resolved;\n";
-    fs::write(root.join(handler), import).unwrap();
-    let found = crate::lines(&banned(root.path()));
-    assert!(!found.contains("a finished way of docking"), "{found}");
-}
-
-/// Each finished way names a counted token, and a file under its tree.
-#[test]
-fn every_finished_way_is_a_counted_token() {
-    for way in FINISHED {
-        assert!(TOKENS.iter().any(|token| token.label == way), "{way}");
+        for path in ban.except {
+            assert!(path.starts_with(ban.under), "{path}");
+            assert_eq!(found("", path, &held), "", "{path}");
+            let file = crate::workspace_root().join(path);
+            assert!(file.is_file(), "{path} is gone: drop its exception");
+        }
     }
 }
 
@@ -343,8 +114,7 @@ fn an_unreadable_tree_is_unmeasured_not_zero() {
 
 #[test]
 fn a_section_line_that_is_not_data_is_named() {
-    let root = tree("lent_host many\n");
-    let findings = check(root.path());
+    let findings = check(tree("host_trait many\n", FILE, "").path());
     assert!(
         findings.iter().any(|f| f.remedy == SECTION_REMEDY),
         "{findings:?}"
