@@ -117,9 +117,11 @@ impl BrokerCore {
 
     /// Whether a close on `symbol` is on its way, or its deals and its position
     /// do not agree yet: its result is not counted. `No` before an account is
-    /// known or a symbol is read, as no close was sent there. Settled when last
-    /// read, it stays `No` while a later read is missing (logged out, link lost,
-    /// a list that did not read): callers hold tabs and entries on `Unknown`.
+    /// known, as no close goes out then. One may go out after a log-in and
+    /// before its deals are read ([`super::EXIT_WAITS_MS`]): accepted, it is
+    /// unread until that read. Settled when last read, it stays `No` while a later
+    /// read is missing (logged out, link lost, a list that did not read):
+    /// callers hold tabs and entries on `Unknown`.
     fn exit_unread(&self, symbol: &str) -> Fact {
         let Some(key) = self.key_of(symbol) else {
             return Fact::No;
@@ -131,12 +133,15 @@ impl BrokerCore {
         }
         let watched = symbol == self.config.symbol;
         let settled = match self.left.get(&key) {
+            // The view is from before the log-out.
+            Some(view) if watched && self.close_accepted_since(&view.close_tickets) => false,
             Some(view) => all_filled(&view.closing) && view.net == view.booked,
             None if watched && self.position_unknown() && all_filled(&self.closing) => {
                 return Fact::Unknown;
             }
             None if watched && self.position_unknown() => false,
-            None if !watched || !self.deals.baselined => true,
+            None if !watched => true,
+            None if !self.deals.baselined => !self.close_accepted_since(&BTreeSet::new()),
             None => all_filled(&self.closing) && net_of(self.book.position()) == self.recon.booked,
         };
         if settled { Fact::No } else { Fact::Yes }
