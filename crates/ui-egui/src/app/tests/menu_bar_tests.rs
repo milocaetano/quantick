@@ -503,7 +503,7 @@ fn manage_clients_with_agent_access_off_opens_its_panel_in_the_same_frame() {
     );
 }
 
-fn open_bundle_menu(
+pub(super) fn open_bundle_menu(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     size: egui::Vec2,
@@ -515,7 +515,7 @@ fn open_bundle_menu(
     click_bundle_label(app, ctx, size, &output, "Desk")
 }
 
-fn click_bundle_label(
+pub(super) fn click_bundle_label(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     size: egui::Vec2,

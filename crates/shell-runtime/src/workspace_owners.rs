@@ -131,11 +131,6 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwners<'_, S, C> {
         let replay = self.replay;
         self.arrangement().commit_desk(replay, write)
     }
-
-    /// The workspace file owner over the same workspace, lending the chrome.
-    pub fn bundle(&mut self) -> WorkspaceBundleAdapter<'_, S, &mut C> {
-        self.reborrow().into_bundle()
-    }
 }
 
 /// The window's gateway seat, which the trader's hand journals through.
@@ -191,29 +186,6 @@ where
 }
 
 impl<'a, S: TabShell + 'static, C> WorkspaceOwners<'a, S, C> {
-    /// The same owners over a shorter borrow, lending the chrome by reference.
-    pub fn reborrow(&mut self) -> WorkspaceOwners<'_, S, &mut C> {
-        WorkspaceOwners {
-            runtime: &mut *self.runtime,
-            config: &mut *self.config,
-            added_symbols: &mut *self.added_symbols,
-            presets: &mut *self.presets,
-            layers: self.layers,
-            spawn: self.spawn,
-            pane_ids: &mut *self.pane_ids,
-            show_perf: &mut *self.show_perf,
-            record_deals: &mut *self.record_deals,
-            strip: &mut *self.strip,
-            replay: self.replay,
-            chart_settings: &mut *self.chart_settings,
-            popovers: self.popovers,
-            indicator_picker: &mut *self.indicator_picker,
-            script_editor: &mut *self.script_editor,
-            compilation: &mut *self.compilation,
-            chrome: &mut self.chrome,
-        }
-    }
-
     /// The workspace file owner over the whole of these owners' borrow.
     pub fn into_bundle(self) -> WorkspaceBundleAdapter<'a, S, C>
     where

@@ -90,7 +90,7 @@ The caller decides what becomes of the answer, and the code shows which it chose
 The other names a reader meets are not second paths:
 
 - `HostEffect::Hand` carries an `Invoke` from a surface that is still painting; the frame hands it to `run_all` once painting ends.
-- `window_act`, `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `desk_act` always has a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
+- `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `window_act` and `desk_act` always have a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
 - An agent's request and a replayed trace are not the hand; nor is a launch hook, except those that act as the hand, such as the ones named under [launch hooks](#why-a-command-travels-this-path). Hooks that run a call as an agent go through `run_hook_action` to `control_action`; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
 
 Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.
@@ -131,7 +131,6 @@ The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOn
 - A pane header's white or dark ground lamp, because its call would add a trace row to a hand press and flip the ground one frame later.
 - Reconnect and Reload in the feed notice. They run before the frame settles paper orders, and a call would run after.
 - Workspace rows, which open prompts and already journal as the hand through the same operations the calls use.
-- Reset startup desk in the window menu, because `desk.forget` adds a journal row the click does not leave and writes only when a desk is saved.
 - Show where the desk is saved, which opens the system file manager; the threat model refuses an agent starting a process.
 - Open a recent desk, which reads a file by path; the threat model refuses an agent an arbitrary file.
 - Arming a drawn strategy from its popup (`HostEffect::StrategyPopup`). `strategy.script.arm` arms a script, not a preset form on a drawing, and `strategy.desk.arm` and `.duplicate` only act on a strategy that already exists.

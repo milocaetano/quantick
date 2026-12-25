@@ -72,7 +72,7 @@ fn plain(id: &'static str) -> Invoke {
 pub fn by_hand(act: DeskAct) -> Invoke {
     match act {
         DeskAct::Save(_) => plain(DESK_SAVE_CAPABILITY_ID),
-        DeskAct::Forget => plain(DESK_FORGET_CAPABILITY_ID),
+        DeskAct::Forget { .. } => plain(DESK_FORGET_CAPABILITY_ID),
         DeskAct::PickExport => plain(DESK_EXPORT_CAPABILITY_ID),
         DeskAct::PickImport => plain(DESK_IMPORT_CAPABILITY_ID),
         DeskAct::SetReopen(reopen) => {
@@ -368,7 +368,8 @@ impl<H: Lend<Desk> + ?Sized, const FORGET: bool> Call<H> for Wrote<FORGET> {
         cx: &mut CallCx<'_, A>,
     ) -> Result<DeskWriteResult, ControlError> {
         let (act, kind) = if FORGET {
-            (DeskAct::Forget, DESK_FORGOTTEN_EVENT_KIND)
+            let saved_only = !cx.by_hand();
+            (DeskAct::Forget { saved_only }, DESK_FORGOTTEN_EVENT_KIND)
         } else {
             (DeskAct::Save("control"), DESK_SAVED_EVENT_KIND)
         };
