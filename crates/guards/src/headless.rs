@@ -18,7 +18,7 @@
 //! # What is scanned, and what is deliberately not
 //!
 //! Only the crates `CLAUDE.md` names, and only their **production source** —
-//! [`size::production_source`], the same definition the size ratchet rations
+//! [`size::production_source`], the same definition the size ban counts
 //! by, so there is one answer in this crate to "where does the test code
 //! start?". A bench harness timing itself and a test that spells `Instant::now()`
 //! to stand in for a caller's argument are not what the rule forbids; they
@@ -57,7 +57,7 @@
 //! list of permissions granted to code that is gone, and the next author reads
 //! it as precedent.
 //!
-//! There is no ratchet here and no recorded count. The tree is clean from the
+//! There is no recorded count here. The tree is clean from the
 //! commit that adds this guard, and a number to negotiate with is the one
 //! thing that would let it drift back.
 //!
@@ -396,7 +396,6 @@ pub(crate) fn rust_sources(
         if matches!(root.join(&src).try_exists(), Ok(false)) {
             continue;
         }
-        // Through `in_scope`, so the walk and `check_file` cannot disagree.
         let listing = walk::files(root, &src, Links::Follow, &|_| true, in_scope);
         found.files.extend(listing.files);
         found.missed.extend(listing.missed);
@@ -406,10 +405,6 @@ pub(crate) fn rust_sources(
 }
 
 /// Whether a workspace-relative path is one this guard reads.
-///
-/// The single owner of that question, called by the walk and by
-/// [`check_file`], so the whole-repo run and the edit-time hook can never
-/// disagree about scope.
 ///
 /// A path under a `tests/` directory, and a `*_tests.rs` file, are out of
 /// scope, for the reason this module's own header gives: test code never
@@ -444,13 +439,6 @@ fn toolkit_free(relative: &str) -> bool {
     TOOLKIT_FREE_CRATES
         .iter()
         .any(|name| relative.starts_with(&format!("crates/{name}/")))
-}
-
-/// The manifest of each [`TOOLKIT_FREE_CRATES`] crate.
-fn toolkit_free_manifest(relative: &str) -> bool {
-    TOOLKIT_FREE_CRATES
-        .iter()
-        .any(|name| relative == format!("crates/{name}/Cargo.toml"))
 }
 
 /// Every dependency a toolkit-free manifest names that is the UI toolkit, in
@@ -726,43 +714,8 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The same scan for one file, for the edit-time hook.
-///
-/// Stale allowlist entries are deliberately not reported here: the file being
-/// edited says nothing about whether some *other* file still needs its
-/// exception, and a hook that accused an author of an unrelated stale line
-/// after every write is a hook that gets turned off. The whole-repo run owns
-/// that half.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if toolkit_free_manifest(relative) {
-        return toolkit_dependencies(root, relative);
-    }
-    if !in_scope(relative) {
-        return Vec::new();
-    }
-    let (allowed, mut findings) = allowlist(root);
-    findings.retain(|f| f.remedy != REMEDY_STALE);
-    let Ok(source) = fs::read_to_string(root.join(relative)) else {
-        findings.push(Finding::new(
-            format!("{relative}: could not be read — {RULE}"),
-            REMEDY,
-        ));
-        return findings;
-    };
-    for hit in hits(&source, relative) {
-        if toolkit_free(&hit.path)
-            || !allowed
-                .iter()
-                .any(|a| a.path == hit.path && a.identifier == hit.forbidden.name)
-        {
-            findings.push(finding(&hit));
-        }
-    }
-    findings
-}
-
 /// How many findings the repository carries today. [`crate::report`] prints
-/// it; the number is expected to be zero and is not ratcheted, because a
+/// it; the number is expected to be zero and has no cap, because a
 /// number to negotiate with is what would let the rule drift back.
 pub fn findings(root: &Path) -> usize {
     check(root).len()

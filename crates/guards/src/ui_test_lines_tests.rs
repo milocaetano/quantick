@@ -18,8 +18,8 @@ fn put(root: &ScratchDir, relative: &str, text: &str) {
 
 /// A workspace whose `crates/ui-egui` holds `big` lines in one test file and
 /// 100 test lines spread over every other shape the split counts, with the
-/// total recorded at `ceiling`.
-fn tree(big: usize, ceiling: usize) -> ScratchDir {
+/// total recorded at `cap`.
+fn tree(big: usize, cap: usize) -> ScratchDir {
     let root = ScratchDir::new("ui-tests");
     // Production 20, test 30: an inline module and a test-only declaration.
     put(
@@ -48,11 +48,11 @@ fn tree(big: usize, ceiling: usize) -> ScratchDir {
     put(&root, "crates/ui-egui-core/src/lib_tests.rs", &lines(5000));
     crate::guard_manifest::write_section(
         root.path(),
-        LINES_BASELINE,
-        LINES_POLICY.section,
-        &format!("!budget {ceiling}\n{ENTRY} {ceiling}\n"),
+        crate::guard_manifest::MANIFEST_FILE,
+        POLICY.section,
+        &format!("{ENTRY} {cap}\n"),
     )
-    .expect("lines baseline is writable");
+    .expect("manifest is writable");
     root
 }
 
@@ -99,12 +99,12 @@ fn the_total_growing_fails_and_names_the_owner_crates() {
     put(&root, "crates/ui-egui/src/extra_tests.rs", &lines(3));
     let findings = check(root.path());
     assert!(
-        text(&findings).contains("599 test lines, ceiling 596 (+3)"),
+        text(&findings).contains("599 test lines, cap 596 (+3)"),
         "{}",
         text(&findings)
     );
-    assert!(findings.iter().all(|f| f.remedy == LINES_REMEDY));
-    assert!(LINES_REMEDY.contains("session, workspace, paper, shell-runtime"));
+    assert!(findings.iter().all(|f| f.remedy == REMEDY));
+    assert!(REMEDY.contains("session, workspace, paper, shell-runtime"));
 }
 
 #[test]
@@ -144,29 +144,18 @@ fn a_total_far_under_the_cap_asks_for_nothing() {
 }
 
 #[test]
-fn a_raise_file_does_not_lift_the_cap() {
-    let root = tree(500, total(500) - 1);
-    put(
-        &root,
-        &format!("{}/ui-test-lines--b.txt", LINES_POLICY.raises_dir()),
-        &format!("{ENTRY} +5\n"),
-    );
-    assert!(!check(root.path()).is_empty());
-}
-
-#[test]
 fn a_missing_entry_or_crate_is_a_finding_not_a_free_pass() {
     let root = tree(500, total(500));
     crate::guard_manifest::write_section(
         root.path(),
-        LINES_BASELINE,
-        LINES_POLICY.section,
-        "!budget 596\n",
+        crate::guard_manifest::MANIFEST_FILE,
+        POLICY.section,
+        "",
     )
-    .expect("lines baseline is writable");
+    .expect("manifest is writable");
     let findings = check(root.path());
     assert!(
-        findings.iter().any(|f| f.remedy == BASELINE_REMEDY),
+        findings.iter().any(|f| f.remedy == SECTION_REMEDY),
         "{}",
         text(&findings)
     );
@@ -214,7 +203,7 @@ fn a_use_line_with_trailing_code_ends_its_run() {
 }
 
 #[test]
-fn a_moves_only_split_keeps_the_total_without_a_fragment() {
+fn a_moves_only_split_keeps_the_total() {
     let root = tree(500, total(500));
     let tests: String = (0..300)
         .map(|index| format!("#[test]\nfn t{index}() {{}}\n"))
@@ -228,11 +217,11 @@ fn a_moves_only_split_keeps_the_total_without_a_fragment() {
     let before = measured(root.path()).unwrap();
     crate::guard_manifest::write_section(
         root.path(),
-        LINES_BASELINE,
-        LINES_POLICY.section,
-        &format!("!budget {before}\n{ENTRY} {before}\n"),
+        crate::guard_manifest::MANIFEST_FILE,
+        POLICY.section,
+        &format!("{ENTRY} {before}\n"),
     )
-    .expect("lines baseline is writable");
+    .expect("manifest is writable");
     assert!(
         check(root.path()).is_empty(),
         "{}",
@@ -260,22 +249,4 @@ fn a_moves_only_split_keeps_the_total_without_a_fragment() {
         "{}",
         text(&check(root.path()))
     );
-    assert!(!root.join(LINES_POLICY.raises_dir()).exists());
-}
-
-#[test]
-fn no_failure_message_asks_for_a_raise() {
-    for remedy in [LINES_REMEDY, BASELINE_REMEDY] {
-        assert!(!remedy.contains("raise"), "{remedy}");
-    }
-}
-
-#[test]
-fn the_crate_and_its_baseline_are_in_scope_at_edit_time() {
-    let root = tree(1201, total(1200));
-    assert!(!check_file(root.path(), "crates/ui-egui/src/app/tests/big_tests.rs").is_empty());
-    assert!(!check_file(root.path(), "crates/ui-egui/tests/it.rs").is_empty());
-    assert!(!check_file(root.path(), LINES_BASELINE).is_empty());
-    assert!(check_file(root.path(), "crates/ui-egui-core/src/lib_tests.rs").is_empty());
-    assert!(check_file(root.path(), "crates/ui-egui/target/debug/gen_tests.rs").is_empty());
 }

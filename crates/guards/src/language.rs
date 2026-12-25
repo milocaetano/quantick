@@ -63,8 +63,8 @@ const SCANNED_DIRS: &[&str] = &["crates", "docs", ".claude/skills", ".claude/hoo
 
 /// Extensions worth scanning inside those directories.
 ///
-/// `.txt` is here because of the guard baselines under `crates/guards/`: their
-/// comments are the signed justifications the whole ratchet doctrine rests on — exactly the "comments inside config files"
+/// `.txt` is here because of `crates/guards/manifest.txt`: its
+/// comments are the signed reasons the exemptions rest on — exactly the "comments inside config files"
 /// `CLAUDE.md` names. Without this the branch that wrote them put them
 /// somewhere no guard opens.
 const SCANNED_EXTS: &[&str] = &["rs", "md", "html", "toml", "txt"];
@@ -124,12 +124,8 @@ pub fn words(line: &str) -> Vec<String> {
     out
 }
 
-/// Whether a workspace-relative path is one this guard reads. The single
-/// owner of that question, called by the walker and by [`check_file`], so the
-/// suite and the edit-time hook can never disagree about what is in scope —
-/// the hook used to report Portuguese inside `target/`, which the whole-repo
-/// scan skips as build output, leaving an author an advisory that running the
-/// suite could not clear.
+/// Whether a workspace-relative path is one this guard reads. Build
+/// output under `target/` is not.
 fn in_scope(relative: &str) -> bool {
     SCANNED_DIRS
         .iter()
@@ -140,8 +136,7 @@ fn in_scope(relative: &str) -> bool {
             .is_some_and(|(_, ext)| SCANNED_EXTS.contains(&ext))
 }
 
-/// The per-file half of the scan, shared with [`check_file`] so the
-/// whole-repo run and the edit-time hook read the same file the same way.
+/// The per-file half of the scan.
 fn inspect(root: &Path, relative: &str) -> Vec<Finding> {
     if ALLOWED.contains(&relative) {
         return Vec::new();
@@ -187,15 +182,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
         }
     }
     findings
-}
-
-/// The same check for one file. A path outside the scanned directories, or
-/// with an extension the guard does not read, reports nothing.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) || walk::absent(root, relative) {
-        return Vec::new();
-    }
-    inspect(root, relative)
 }
 
 #[cfg(test)]

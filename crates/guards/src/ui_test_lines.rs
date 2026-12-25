@@ -33,24 +33,22 @@
 //! # The cap
 //!
 //! **`ui-test-lines`** caps the counted sum, as the `crates/ui-egui` number in
-//! [`LINES_BASELINE`], the way [`app_lines`](crate::app_lines) caps the production half. The
+//! the manifest's `[ui-test-lines]` section, the way [`app_lines`](crate::app_lines) caps the production half. The
 //! number is written with room above the crate, so the wiring tests of an
 //! ordinary change pass and edit nothing here. Over it fails, and the answer
-//! is to move or delete a test the owner crate covers: no raise file is read.
+//! is to move or delete a test the owner crate covers.
 //! A pure split leaves the sum unchanged or lower, because the header lines
 //! it adds to each new file (`use super::*;`, a `mod` line) are not counted.
 
 use std::fs;
 use std::path::Path;
 
-use crate::ratchet::{Baseline, Policy, Unmeasured};
+use crate::caps::Policy;
+use crate::error::Unmeasured;
 use crate::walk::{self, Links, Missed};
 use crate::{Finding, size};
 
-/// The recorded cap.
-pub const LINES_BASELINE: &str = crate::guard_manifest::MANIFEST_FILE;
-
-/// The one entry of [`LINES_BASELINE`]: the UI crate.
+/// The one cap: the UI crate.
 pub const ENTRY: &str = "crates/ui-egui";
 
 /// The tree measured. The trailing slash keeps a sibling such as a future
@@ -58,15 +56,15 @@ pub const ENTRY: &str = "crates/ui-egui";
 const SOURCE: &str = "crates/ui-egui/";
 
 /// What the guard asks for when the total is over the cap.
-pub const LINES_REMEDY: &str = "ui-egui's test code is over its cap. The cap is not lifted. A test of \
+pub const REMEDY: &str = "ui-egui's test code is over its cap. The cap is not lifted. A test of \
     behaviour belongs in the headless crate that owns the behaviour (session, workspace, paper, \
     shell-runtime, ui-model, ...), where it needs no window: move it there, or delete a ui-egui \
     test the owner crate already covers, until the total is back under the cap. Splitting a \
     file by behaviour moves lines without removing any.";
 
-/// What the guard asks for when a baseline cannot be read as data.
-pub const BASELINE_REMEDY: &str = "The ui-egui test baseline (the [ui-test-lines] section of \
-    crates/guards/manifest.txt) could not be read as data, so no cap was \
+/// What the guard asks for when the section cannot be read as data.
+pub const SECTION_REMEDY: &str = "The [ui-test-lines] section of \
+    crates/guards/manifest.txt could not be read as data, so no cap was \
     checked. Every line is blank, a `#` comment or the one `crates/ui-egui <count>`. Fix the line the \
     finding names.";
 
@@ -75,21 +73,12 @@ pub const UNMEASURED_REMEDY: &str = "The test lines of crates/ui-egui could not 
     path under it could not be listed, read or decoded. Fix the path the finding names. Until \
     then the guard is not reporting a clean tree; it is reporting that it could not look.";
 
-/// The total's cap, read through the shared ceiling parser.
-pub const LINES_POLICY: Policy = Policy {
-    baseline_file: LINES_BASELINE,
+/// This guard's cap.
+pub const POLICY: Policy = Policy {
     section: "ui-test-lines",
-    // Zero: the one entry is always required.
-    threshold: 0,
-    // A cap takes no raise file and is never lowered by `--tighten`.
-    raised: false,
-    slack: 0,
-    budget_slack: 0,
-    budget_headroom: 0,
     unit: "test lines",
-    remedy: LINES_REMEDY,
-    budget_remedy: LINES_REMEDY,
-    baseline_remedy: BASELINE_REMEDY,
+    remedy: REMEDY,
+    section_remedy: SECTION_REMEDY,
 };
 
 /// The counted test lines of one file at a workspace-relative path: of the
@@ -173,37 +162,7 @@ pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
 
 /// The total against the recorded cap.
 pub fn check(root: &Path) -> Vec<Finding> {
-    let total = match measured(root) {
-        Ok(total) => total,
-        Err(unmeasured) => return vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)],
-    };
-    match LINES_POLICY.baseline(root) {
-        Ok(recorded) => lines_findings(&recorded, total),
-        Err(problem) => vec![LINES_POLICY.unparsed(&problem)],
-    }
-}
-
-fn lines_findings(recorded: &Baseline, total: usize) -> Vec<Finding> {
-    if recorded.entry(ENTRY).is_none() {
-        return vec![Finding::new(
-            format!(
-                "  {LINES_BASELINE}: no `{ENTRY}` entry — the measured total is {total}, and \
-                 nothing caps it"
-            ),
-            BASELINE_REMEDY,
-        )];
-    }
-    LINES_POLICY.against_one(recorded, ENTRY, total)
-}
-
-/// The edit-time question: a write to any `.rs` file under the crate, or to
-/// the baseline, asks the whole question.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    let in_scope = (relative.starts_with(SOURCE)
-        && relative.ends_with(".rs")
-        && !relative.split('/').any(|part| part == "target"))
-        || LINES_POLICY.owns(relative);
-    if in_scope { check(root) } else { Vec::new() }
+    POLICY.check_one(root, ENTRY, measured(root), UNMEASURED_REMEDY)
 }
 
 #[cfg(test)]

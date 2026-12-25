@@ -33,8 +33,7 @@
 //! the cheapest question in the repo meant building the largest crate in it:
 //! four minutes of link for five seconds of work, on a warm `target/`.
 //!
-//! That cost was not paid once. A ratchet is *designed* to fire while you
-//! work — that is what a ratchet is for — and each firing sent the author
+//! That cost was not paid once: each firing sent the author
 //! back through a full build to read one number. A guard that expensive to
 //! consult is one that gets consulted late, which is exactly when its finding
 //! costs the most to act on.
@@ -43,8 +42,7 @@
 //! --workspace` still runs them and CI is unchanged; what changed is that
 //! `cargo test -p quantick-guards` is now a question you can afford to ask
 //! after every edit, and the [`bin`](../quantick_guards/index.html) beside
-//! this library answers it for a single file in milliseconds, which is what
-//! the edit-time hook in `.claude/hooks/` calls.
+//! this library prints the same findings with their fixes.
 //!
 //! The rules did not soften. Every threshold, every keyword and every
 //! grandfathered path came across unchanged; the only guard whose reach grew
@@ -58,6 +56,7 @@
 )]
 
 pub mod app_lines;
+pub mod caps;
 pub mod cycle;
 pub mod docking;
 pub mod durable_write;
@@ -65,7 +64,6 @@ pub mod encoding;
 pub mod error;
 pub mod exemption;
 pub mod extension_boundary;
-pub mod fold;
 pub mod generated;
 pub mod graph;
 pub mod guard_manifest;
@@ -74,7 +72,6 @@ pub mod language;
 pub(crate) mod lex;
 pub(crate) mod manifest;
 pub mod panic_hygiene;
-pub mod ratchet;
 pub mod report;
 pub mod scratch;
 #[cfg(test)]
@@ -102,8 +99,8 @@ pub fn workspace_root() -> PathBuf {
 ///
 /// The remedy rides on the finding rather than on the guard, because the size
 /// guard has three classes of violation whose fixes are unrelated: a file over
-/// its ceiling is a capability that docked by editing the trunk, a debt total
-/// over budget is a raise nobody paid for, and a baseline that does not parse
+/// its ceiling is a capability that docked by editing the trunk, a count over
+/// its cap is code in the wrong crate, and a manifest line that does not parse
 /// is a typo in a data file. A wrong remedy is worse than a terse one — it is
 /// followed.
 ///
@@ -119,8 +116,6 @@ pub struct Finding {
     pub line: String,
     /// What to do about this one.
     pub remedy: &'static str,
-    /// Whether acting on it only removes something: a stale entry.
-    pub cleanup: bool,
 }
 
 impl Finding {
@@ -130,12 +125,11 @@ impl Finding {
         Self {
             line: line.into(),
             remedy,
-            cleanup: false,
         }
     }
 
-    /// A ban's finding: `actual` past a fixed `cap` that no baseline can
-    /// raise, or nothing at or under it. Worded once for every ban.
+    /// A ban's finding: `actual` past a fixed `cap` that no manifest line
+    /// can raise, or nothing at or under it. Worded once for every ban.
     pub fn over_cap(
         path: &str,
         actual: usize,
@@ -152,11 +146,6 @@ impl Finding {
                 remedy,
             )
         })
-    }
-
-    pub(crate) fn cleanup(mut self) -> Self {
-        self.cleanup = true;
-        self
     }
 }
 
@@ -182,53 +171,6 @@ pub fn remedies(findings: &[Finding]) -> Vec<&'static str> {
     out
 }
 
-/// The half of a guard that rations a measurable quantity and can therefore
-/// lower its own recorded numbers.
-///
-/// Carried on the [`Guard`] rather than listed a second time in the binary.
-/// The first version of the cycle ratchet was registered in three places —
-/// [`GUARDS`], the tighten list in `main.rs`, and the CI test file — and only
-/// the third had a drift check. A ratchet added to the registry and forgotten
-/// in the binary tightens nothing, silently, which is the failure shape this
-/// crate exists to remove.
-pub struct Ratchet {
-    /// The ratchet's name in output and in `--report`'s `ratchet.<name>.*` rows.
-    pub name: &'static str,
-    /// Lower every entry whose measurement has fallen, and the budget with
-    /// them. One line per entry rewritten.
-    pub tighten: fn(&Path) -> Result<Vec<String>, crate::error::GuardError>,
-    /// The numbers and wordings this ratchet runs on — the baseline it
-    /// rewrites, the gap below budget it tolerates, and everything else the
-    /// guard rations by.
-    ///
-    /// A borrow of the guard's own [`ratchet::Policy`] rather than a copy of
-    /// two of its fields. The copy was here first, and it was the duplicated
-    /// constant this crate files findings about: `baseline_file` and
-    /// `budget_slack` were stated once in the policy and again in this
-    /// registry, with nothing to fail if the two ever drifted apart — a
-    /// `--tighten` success line naming a file it did not rewrite, or a
-    /// nothing-to-do line quoting a slack the guard does not use.
-    pub policy: &'static ratchet::Policy,
-    /// What the files this ratchet tracks measure today, summed.
-    ///
-    /// Deliberately not derivable from [`Ratchet::policy`]: a policy owns the
-    /// rationing, and each guard measures its own tree — production lines of
-    /// Rust, bytes of markdown and painter calls per file have nothing in
-    /// common but the number they end at. [`report`] needs that number beside
-    /// the recorded ceilings to show the debt still to be written off, and
-    /// asking the registry for it is what keeps a fourth ratchet from
-    /// appearing in `--tighten` and nowhere else.
-    ///
-    /// An error when the walk could not measure every path it tracks, never a
-    /// smaller number: see [`ratchet::complete_total`].
-    pub measured: fn(&Path) -> Result<usize, ratchet::Unmeasured>,
-}
-
-/// Every ratchet in [`GUARDS`], in registry order.
-pub fn ratchets() -> impl Iterator<Item = &'static Ratchet> {
-    GUARDS.iter().flat_map(|guard| guard.ratchets)
-}
-
 /// One guard, so the binary and the tests name the same things in the same
 /// order.
 pub struct Guard {
@@ -236,11 +178,6 @@ pub struct Guard {
     pub name: &'static str,
     /// Every violation across the whole repository.
     pub check: fn(&Path) -> Vec<Finding>,
-    /// Every violation in one file, for the edit-time hook.
-    pub check_file: fn(&Path, &str) -> Vec<Finding>,
-    /// One per [`ratchet::Policy`] the guard runs on.
-    /// Empty for the scans — [`language`] and [`encoding`] have nothing to lower.
-    pub ratchets: &'static [Ratchet],
 }
 
 /// Every guard this crate runs.
@@ -248,109 +185,69 @@ pub const GUARDS: &[Guard] = &[
     Guard {
         name: "extension-boundary",
         check: extension_boundary::check,
-        check_file: extension_boundary::check_file,
-        // The shapes hold or they do not: no number to lower.
-        ratchets: &[],
     },
     Guard {
         name: "docking",
         check: docking::check,
-        check_file: docking::check_file,
-        ratchets: &[Ratchet {
-            name: "docking",
-            tighten: docking::tighten,
-            policy: &docking::POLICY,
-            measured: docking::measured,
-        }],
     },
     Guard {
         name: "size",
         check: size::check,
-        check_file: size::check_file,
-        // A ban: no baseline, nothing to raise or tighten.
-        ratchets: &[],
     },
     Guard {
         name: "app-lines",
         check: app_lines::check,
-        check_file: app_lines::check_file,
-        // A cap: one recorded number, never raised.
-        ratchets: &[],
     },
     Guard {
         name: "ui-tests",
         check: ui_test_lines::check,
-        check_file: ui_test_lines::check_file,
-        // A cap: one recorded number, never raised.
-        ratchets: &[],
     },
     Guard {
         name: "panic-hygiene",
         check: panic_hygiene::check,
-        check_file: panic_hygiene::check_file,
-        // A ban: no baseline, nothing to raise or tighten.
-        ratchets: &[],
     },
     Guard {
         name: "cycle",
         check: cycle::check,
-        check_file: cycle::check_file,
-        // A ban: no baseline, nothing to raise or tighten.
-        ratchets: &[],
     },
     Guard {
         name: "scratch",
         check: scratch::check,
-        check_file: scratch::check_file,
-        ratchets: &[],
     },
     Guard {
         name: "language",
         check: language::check,
-        check_file: language::check_file,
-        ratchets: &[],
     },
     Guard {
         name: "encoding",
         check: encoding::check,
-        check_file: encoding::check_file,
-        ratchets: &[],
     },
     Guard {
-        // No ratchet: an edge either points the way the graph allows or it
+        // No recorded count: an edge either points the way the graph allows or it
         // does not, and a recorded count of reverse edges would be a number
         // to negotiate with. A single-consumer exemption is signed or it is
         // not, and a stale one is a finding, so that list only shrinks too.
         name: "graph",
         check: graph::check,
-        check_file: graph::check_file,
-        ratchets: &[],
     },
     Guard {
-        // No ratchet, and deliberately: the tree is clean from the commit
+        // No recorded count, and deliberately: the tree is clean from the commit
         // that added this guard, and every remaining site is signed in
         // the manifest's [headless] section with a reason. A recorded finding count
         // would let the rule drift back one entry at a time.
         name: "headless",
         check: headless::check,
-        check_file: headless::check_file,
-        ratchets: &[],
     },
     Guard {
-        // No ratchet, like `headless`: every raw write left is signed in
+        // Like `headless`: every raw write left is signed in
         // the manifest's [durable-write] section with a reason, and a stale entry fails.
         name: "durable-write",
         check: durable_write::check,
-        check_file: durable_write::check_file,
-        ratchets: &[],
     },
     Guard {
-        // No ratchet: a generated file has no number to lower. It either
-        // matches the code it was rendered from or it does not, and the fix is
-        // always to regenerate rather than to record a new ceiling.
+        // A generated file matches the code it was rendered from or it does
+        // not, and the fix is always to regenerate it.
         name: "generated",
         check: generated::check,
-        check_file: generated::check_file,
-        ratchets: &[],
     },
 ];

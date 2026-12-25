@@ -140,7 +140,7 @@ const TOP_OF_THE_GRAPH: &str = "ui-egui";
 /// How many sibling crates `ui-egui` may ship with: non-optional path entries of
 /// its plain and target tables, never dev or build ones.
 ///
-/// Shrink-only, like the size ratchet: going over is a finding, and so is
+/// Shrink-only: going over is a finding, and so is
 /// sitting under it, which asks for the lower number. A crate only a test
 /// needs goes to `[dev-dependencies]`; one only a harness needs is optional.
 ///
@@ -352,37 +352,6 @@ fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
     findings.extend(versions_live_in_the_root_manifest(&manifests));
     findings.extend(every_crate_inherits_the_lints(&manifests));
     findings
-}
-
-/// The same checks narrowed to one file, for the edit-time hook.
-///
-/// A manifest edit is the only way to move an edge or a consumer, and
-/// `CLAUDE.md` and the exemptions are the only other files this guard reads —
-/// so those are the paths that answer.
-/// The whole-repo checks run either way: they are a few string comparisons over
-/// a dozen small files, and narrowing them would risk the hook and the scan
-/// disagreeing, which is the one thing a per-file mode must never do.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) {
-        return Vec::new();
-    }
-    check(root)
-}
-
-/// Whether a workspace-relative path is one this guard reads.
-///
-/// The root `Cargo.toml` is here although no check reads its tables, and that
-/// is deliberate rather than an oversight: moving a version into
-/// `[workspace.dependencies]` is how a caller *fixes* a
-/// [`RULE_WORKSPACE_DEPENDENCIES`] finding, and an author who edits the root
-/// and is told nothing cannot tell a fix from a no-op. The edit re-runs the
-/// checks over the crates, where the finding they were fixing lives, and
-/// watching it disappear is the answer they came for.
-fn in_scope(relative: &str) -> bool {
-    relative == "CLAUDE.md"
-        || relative == "Cargo.toml"
-        || relative == EXEMPTIONS_FILE
-        || (relative.starts_with("crates/") && relative.ends_with("/Cargo.toml"))
 }
 
 /// One crate's manifest: the directory name, the text and what it depends on.

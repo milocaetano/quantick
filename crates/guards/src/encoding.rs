@@ -42,7 +42,7 @@ use crate::walk::{self, Links, Missed};
 const MOJIBAKE: &[&str] = &["Â", "Ã", "â€", "âœ", "â†", "Ð"];
 
 /// Extensions worth scanning. `.txt` earns its place for the guard baselines
-/// under `crates/guards/`, which `--tighten` writes by machine. A rewrite is precisely how a
+/// under `crates/guards/`, which scripts have rewritten. A rewrite is precisely how a
 /// codepage round-trip enters a file, and the em dashes in its rationale are
 /// precisely what such a round-trip mangles.
 const SCANNED: &[&str] = &["rs", "txt"];
@@ -64,11 +64,8 @@ const ALLOWED: &[&str] = &[
     "crates/guards/src/language_tests.rs",
 ];
 
-/// Whether a workspace-relative path is one this guard reads. The single
-/// owner of that question, called by the walker and by [`check_file`], so the
-/// suite and the edit-time hook can never disagree about what is in scope —
-/// the hook used to report findings under `target/` that the whole-repo scan
-/// skipped, which is an advisory an author cannot make go away.
+/// Whether a workspace-relative path is one this guard reads. Build
+/// output under `target/` is not.
 fn in_scope(relative: &str) -> bool {
     relative.starts_with("crates/")
         && !relative.split('/').any(|part| part == "target")
@@ -77,8 +74,7 @@ fn in_scope(relative: &str) -> bool {
             .is_some_and(|(_, ext)| SCANNED.contains(&ext))
 }
 
-/// The per-file half of the scan, shared with [`check_file`] so the
-/// whole-repo run and the edit-time hook read the same file the same way.
+/// The per-file half of the scan.
 fn inspect(root: &Path, relative: &str) -> Vec<Finding> {
     let bytes = match fs::read(root.join(relative)) {
         Ok(bytes) => bytes,
@@ -170,15 +166,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
         findings.extend(inspect(root, relative));
     }
     findings
-}
-
-/// The same check for one file. A path outside `crates/`, or with an
-/// extension the guard does not read, reports nothing.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) || walk::absent(root, relative) {
-        return Vec::new();
-    }
-    inspect(root, relative)
 }
 
 #[cfg(test)]

@@ -1,5 +1,4 @@
 use super::*;
-use crate::workspace_root;
 
 /// The test module does not count, so test code may grow without moving a
 /// ceiling. This is the whole reason the guard counts production lines
@@ -79,85 +78,6 @@ fn production_lines_counts_every_line_when_there_is_no_test_module() {
     assert_eq!(production_lines("a\nb\nc"), 3);
 }
 
-/// The two surfaces that must never disagree. `check` walks the repo and
-/// `check_file` reads one file, and the edit-time hook trusts the second
-/// to say what the suite would have said. A file the hook calls clean
-/// while the suite calls it over its ceiling is worse than no hook: it
-/// reports an all-clear the author then acts on.
-#[test]
-fn check_file_agrees_with_the_whole_repo_scan() {
-    let root = workspace_root();
-    // Scanned once, outside the loop. The first draft called `check`
-    // per file and took 13.7s, which would have made `cargo test -p
-    // quantick-guards` slower than the thing this crate exists to speed
-    // up — a test that quietly spends the win it is meant to protect.
-    let whole = check(&root);
-    // Every path the walk *saw*, not only the ones it could count. The
-    // first version iterated `counts`, which by construction excludes the
-    // files the two surfaces could actually disagree about — it proved
-    // the invariant everywhere except where it had broken.
-    let measured = measure(&root);
-    let seen = measured
-        .counts
-        .iter()
-        .map(|(path, _)| path.clone())
-        .chain(measured.undecodable.iter().cloned());
-    for path in seen {
-        // Anchored on the finding's own `"  {path}: "` prefix rather than
-        // matched as a substring: one tracked path being a substring of
-        // another would otherwise attribute the wrong file's violation.
-        let prefix = format!("  {path}: ");
-        let from_scan: Vec<Finding> = whole
-            .iter()
-            .filter(|f| f.line.starts_with(&prefix))
-            .cloned()
-            .collect();
-        assert_eq!(
-            check_file(&root, &path),
-            from_scan,
-            "the single-file check and the repository scan disagree about {path}"
-        );
-    }
-}
-
-/// What the hook hands the binary is whatever path was just written, and
-/// most of them are not tracked. Each must come back silent rather than
-/// panicking on a missing file or scoring a test module. `target/` is in
-/// the list because the walker skips it, and a hook that reported a
-/// vendored source would be reporting something the suite never will.
-#[test]
-fn check_file_ignores_what_the_guard_does_not_track() {
-    let root = workspace_root();
-    for path in [
-        "docs/README.md",
-        "crates/guards/tests/guards.rs",
-        "crates/ui-egui/src/toolbar/tests.rs",
-        "crates/ui-egui/src/indicator_worker/fold_tests.rs",
-        "crates/ui-egui/target/debug/build/probe/src/vendored.rs",
-        "Cargo.toml",
-    ] {
-        assert!(
-            check_file(&root, path).is_empty(),
-            "{path} is not tracked by the size guard and must report nothing"
-        );
-    }
-}
-
-/// A tracked path the guard cannot open is not a path it has cleared.
-/// The hook prints whatever comes back and nothing else, so returning an
-/// empty list here would put an all-clear in front of an author over a
-/// file that was never read — a root or path mismatch reading exactly
-/// like a clean result.
-#[test]
-fn check_file_says_so_when_a_tracked_path_cannot_be_read() {
-    let findings = check_file(&workspace_root(), "crates/ui-egui/src/does_not_exist.rs");
-    assert_eq!(findings.len(), 1, "expected one finding, got {findings:?}");
-    assert!(
-        findings[0].line.contains("could not be read"),
-        "the finding must say the file was unreadable: {findings:?}"
-    );
-}
-
 /// A root with no `crates/` measures as empty, which reads as a clean tree.
 /// The guard must say it could not look instead.
 #[test]
@@ -191,7 +111,7 @@ fn scratch_with(test: &str, lines: usize) -> crate::scratch_dir::ScratchDir {
     root
 }
 
-/// The ban: one line over the threshold fails, in both surfaces, and is
+/// The ban: one line over the threshold fails, and is
 /// sent to carve a module, with no number to raise.
 #[test]
 fn a_file_one_line_over_the_threshold_fails() {
@@ -205,7 +125,6 @@ fn a_file_one_line_over_the_threshold_fails() {
         "the finding names the file, its size and the threshold: {findings:?}"
     );
     assert_eq!(findings[0].remedy, REMEDY);
-    assert_eq!(check_file(&root, "crates/probe/src/big.rs"), findings);
 }
 
 /// The boundary is inclusive: a file of exactly the threshold passes.
@@ -213,7 +132,6 @@ fn a_file_one_line_over_the_threshold_fails() {
 fn a_file_at_the_threshold_passes() {
     let root = scratch_with("threshold-at", THRESHOLD);
     assert_eq!(check(&root), Vec::new());
-    assert_eq!(check_file(&root, "crates/probe/src/big.rs"), Vec::new());
 }
 
 /// A walk that could not see a file has no counts to report, and the

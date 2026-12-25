@@ -35,21 +35,17 @@
 //! guard restores. When a surface moves out to its own module, its tests move
 //! with it — one extraction, both halves.
 //!
-//! # A ban, not a ratchet
+//! # A ban
 //!
-//! It began as a ratchet: one signed ceiling per large file and a `!budget`
-//! capping their sum, so a raise had to be paid for by an extraction. Campaign
-//! #367 drained every entry and the budget to zero, and a zero budget with no
-//! entry is a ban that still advertised a raise path. So the raise path went:
-//! no production file passes [`THRESHOLD`], and the only fix is the one the
-//! failure asks for, a module behind a port.
+//! No production file passes [`THRESHOLD`], no list excepts one, and the only
+//! fix is the one the failure asks for, a module behind a port.
 
 use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::Unmeasured;
 use crate::lex;
-use crate::ratchet;
 use crate::walk::{self, Links, Missed};
 
 /// Production lines a file may hold. Above it a file is absorbing a crate,
@@ -69,7 +65,7 @@ pub const UNMEASURED_REMEDY: &str = "A path under crates/ could not be listed or
                                      Until then the guard is not reporting a clean tree; it is \
                                      reporting that it could not look.";
 
-/// The one verdict, shared by the scan and the edit-time hook.
+/// The verdict on one file.
 fn verdict(path: &str, lines: usize) -> Option<Finding> {
     Finding::over_cap(path, lines, THRESHOLD, "production lines", REMEDY)
 }
@@ -91,7 +87,7 @@ fn verdict(path: &str, lines: usize) -> Option<Finding> {
 /// inside an item being counted.
 ///
 /// Test code above the module therefore costs nothing, and production code
-/// below it is counted — which is the direction a ratchet should err in.
+/// below it is counted — which is the direction a cap should err in.
 pub fn production_lines(source: &str) -> usize {
     production_source(source).len()
 }
@@ -166,19 +162,14 @@ pub fn production_flags(source: &str) -> Vec<bool> {
 
 /// Whether a workspace-relative path is one this guard tracks.
 ///
-/// The single owner of that question, called by the walker below *and* by
-/// [`check_file`], because those are the two surfaces the edit-time hook
-/// trusts to say the same thing. `tests/` is out of scope because test code
-/// is asked for rather than rationed; `target/` because it holds build output
-/// and vendored sources, and asking an author to record a generated file in
-/// the ratchet is how a guard becomes noise. The sibling guards skip
-/// `target/` too — this one did not, until a review pointed at the
-/// divergence.
+/// `tests/` is out of scope because test code is asked for rather than
+/// rationed; `target/` because it holds build output and vendored sources,
+/// which no author can split.
 ///
 /// A `tests.rs` or `*_tests.rs` file is a test module moved out of its parent
 /// (`#[cfg(test)] mod tests;`). Inline, those lines were never counted; moved
 /// to a sibling file they would have been, so moving tests out of a
-/// production file raised the ratchet it was meant to relieve.
+/// production file would raise the count it was meant to relieve.
 /// [`lex::is_test_file`] is that rule, for every guard.
 pub fn tracked(relative: &str) -> bool {
     relative.starts_with("crates/")
@@ -196,7 +187,7 @@ pub struct Measured {
     /// and silence there is indistinguishable from a clean result.
     pub unreadable: Vec<String>,
     /// Tracked paths that were read but do not decode as UTF-8: seen, with
-    /// no count. [`measure_under`] reports them as missed, so a ratchet over a
+    /// no count. [`measure_under`] reports them as missed, so a cap over a
     /// slice never sums a smaller tree; the encoding guard says what is wrong.
     pub undecodable: Vec<String>,
     /// Directory prefixes the walk could not see whole, with a trailing slash, so
@@ -207,17 +198,11 @@ pub struct Measured {
 /// Production-line counts for every file under one workspace-relative
 /// prefix, or everything under it the walk could not measure.
 ///
-/// The ratchets that ration a slice of the tree — the UI-free code in `ui-egui`,
-/// all of `ui-egui`, the width of every struct — share this rather than each
-/// filtering [`measure`] its own way: an error rather than a smaller list
-/// when anything inside the prefix, or an ancestor hiding it, could not be
-/// listed, read or decoded, because a partial walk is the flattering number.
-pub fn measure_under(
-    root: &Path,
-    prefix: &str,
-) -> Result<Vec<(String, usize)>, ratchet::Unmeasured> {
+/// An error rather than a smaller list when anything inside the prefix, or an
+/// ancestor hiding it, could not be listed, read or decoded, because a partial walk is the flattering number.
+pub fn measure_under(root: &Path, prefix: &str) -> Result<Vec<(String, usize)>, Unmeasured> {
     if !root.join(prefix).is_dir() {
-        return Err(ratchet::Unmeasured {
+        return Err(Unmeasured {
             missed: vec![format!("  {prefix}: not a readable directory")],
         });
     }
@@ -245,7 +230,7 @@ pub fn measure_under(
             .map(|path| format!("  {path}: does not decode as UTF-8")),
     );
     if !missed.is_empty() {
-        return Err(ratchet::Unmeasured { missed });
+        return Err(Unmeasured { missed });
     }
     Ok(walk
         .counts
@@ -308,36 +293,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
             .filter_map(|(path, lines)| verdict(path, *lines)),
     );
     violations
-}
-
-/// The same verdict for one file, without walking the repo. This is what the
-/// edit-time hook calls, so it answers in milliseconds.
-///
-/// A path [`tracked`] rejects reports nothing — the same silence [`check`]
-/// gives it. A tracked path that cannot be read reports *that*, rather than
-/// nothing: the hook prints whatever comes back, and an empty result is what
-/// an author reads as an all-clear.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !tracked(relative) {
-        return Vec::new();
-    }
-    let bytes = match fs::read(root.join(relative)) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            return vec![Finding::new(
-                format!("  {relative}: could not be read: {e}"),
-                UNMEASURED_REMEDY,
-            )];
-        }
-    };
-    // Not valid UTF-8 belongs to the encoding guard, which runs beside this
-    // one over the same file and words it better.
-    let Ok(source) = String::from_utf8(bytes) else {
-        return Vec::new();
-    };
-    verdict(relative, production_lines(&source))
-        .into_iter()
-        .collect()
 }
 
 #[cfg(test)]

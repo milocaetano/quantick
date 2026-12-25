@@ -2,8 +2,7 @@
 //!
 //! Every mission of the refactor sprint has been graded on the same dozen
 //! numbers — how much of the workspace is `ui-egui`, which files are still the
-//! largest, what the ratchets have signed for against what the tree actually
-//! weighs — and each grading re-derived
+//! largest, how many old docking tokens are left — and each grading re-derived
 //! them by hand from ad-hoc `wc`, `grep` and `awk` runs. Re-derivation is not
 //! free and it is not reproducible: two sessions counting "production lines"
 //! with two different `grep` invocations produce two different answers, and
@@ -22,13 +21,12 @@
 //! [`size::production_source`], because a second definition of production
 //! source is the duplicated-constant defect this repository files against its
 //! own code — and the first symptom would be a report whose per-crate totals
-//! disagree with the ratchet that rations them, with no way to tell which of
+//! disagree with the cap that holds them, with no way to tell which of
 //! the two is lying.
 //!
 //! # Why this measures and enforces nothing
 //!
-//! The report itself enforces none of these numbers; the ratchet rows only
-//! repeat what the guards enforce elsewhere. The mode exists to make "did it
+//! The report itself enforces none of these numbers. The mode exists to make "did it
 //! improve?" answerable, and a number that fails a build is a number people
 //! negotiate with rather than read. A number that earns a ceiling earns it in
 //! a guard, never here — as `app.lines.without_egui` did in #443.
@@ -37,7 +35,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use crate::{graph, headless, size};
+use crate::{docking, graph, headless, size};
 
 /// How many of the largest production files the report names.
 ///
@@ -113,7 +111,7 @@ pub fn render(root: &Path) -> Rendered {
     let mut out = String::new();
     crates_section(&mut out, &sizes.counts);
     largest_files_section(&mut out, &sizes.counts);
-    let failures = ratchets_section(&mut out, root);
+    let failures = docking_section(&mut out, root);
     sites_section(&mut out, &scanned);
     // The two architecture invariants, as numbers a merge can be diffed on:
     // how wide and deep the graph is, and whether the headless rule holds. All
@@ -138,12 +136,11 @@ pub fn render(root: &Path) -> Rendered {
     }
 }
 
-/// The report, and every ratchet measurement it could not take.
+/// The report, and every measurement it could not take.
 pub struct Rendered {
     /// The `label<TAB>value` table.
     pub table: String,
-    /// One reason per ratchet whose walk failed, in registry order, each
-    /// opening with the ratchet's name. Kept out of the table because a
+    /// One reason per measurement that failed, opening with its row's name. Kept out of the table because a
     /// reason carries operating-system text and absolute paths, which would
     /// break the byte-identical property; the table carries the count, as
     /// `scan.failed`, and `failed` in place of each missing number.
@@ -157,7 +154,7 @@ fn row(out: &mut String, label: impl AsRef<str>, value: impl std::fmt::Display) 
 }
 
 /// The crate a workspace-relative path belongs to: the directory immediately
-/// under `crates/`, which is how both baselines already spell paths.
+/// under `crates/`, which is how the manifest spells paths.
 fn crate_of(path: &str) -> Option<&str> {
     path.strip_prefix("crates/")?.split('/').next()
 }
@@ -209,56 +206,23 @@ fn largest_files_section(out: &mut String, counts: &[(String, usize)]) {
     }
 }
 
-/// Each ratchet's signed `!budget`, the recorded ceilings it caps, and what
-/// the files it tracks weigh today.
+/// What each old docking token counts today; its cap is in the manifest.
 ///
-/// Three numbers rather than the two the mission asked for, because the
-/// budget caps the *recorded* total and not the measured one. The slack
-/// between recorded and measured is the debt a sprint pays down before
-/// `--tighten` writes it off, and it is the number that moves first when a
-/// refactor lands.
-///
-/// The registry is the only list. A ratchet added to [`crate::GUARDS`] appears here
-/// without an edit, which is the property that stopped the cycle ratchet from
-/// being invisible to `--tighten` when it was added.
-///
-/// Returns the reason for every measurement that failed. Such a row reads
-/// `failed`, never a number: the first version printed `0` for a failed
-/// extension-boundary scan, the one value that looks best (#365).
-fn ratchets_section(out: &mut String, root: &Path) -> Vec<String> {
-    let mut failures = Vec::new();
-    for ratchet in crate::ratchets() {
-        let name = ratchet.name;
-        match ratchet.policy.baseline(root) {
-            Ok(baseline) => {
-                match &baseline.budget {
-                    Some(budget) => row(out, format!("ratchet.{name}.budget"), budget.allowed),
-                    // Not silently zero. A missing directive is a cap that
-                    // stopped existing, and a `0` here would read as a
-                    // ratchet holding the line perfectly.
-                    None => row(out, format!("ratchet.{name}.budget"), "absent"),
-                }
-                row(out, format!("ratchet.{name}.recorded"), baseline.recorded());
+/// Returns the reason when the counts could not be taken. The row then reads
+/// `failed`, never `0`: the value that looks best (#365).
+fn docking_section(out: &mut String, root: &Path) -> Vec<String> {
+    match docking::inventory(root) {
+        Ok(counts) => {
+            for (label, count) in counts {
+                row(out, format!("docking.{label}"), count);
             }
-            // The report describes the tree; it does not fail on it. The
-            // guards themselves already turn an unparsable baseline into a
-            // finding with a remedy, and duplicating that here would give the
-            // sprint two voices on the same problem.
-            Err(_) => {
-                row(out, format!("ratchet.{name}.budget"), "unparsed");
-                row(out, format!("ratchet.{name}.recorded"), "unparsed");
-            }
+            Vec::new()
         }
-        let label = format!("ratchet.{name}.measured");
-        match (ratchet.measured)(root) {
-            Ok(total) => row(out, label, total),
-            Err(reason) => {
-                row(out, label, "failed");
-                failures.push(format!("{name}: {reason}"));
-            }
+        Err(reason) => {
+            row(out, "docking", "failed");
+            vec![format!("docking: {reason}")]
         }
     }
-    failures
 }
 
 /// The counted sites, in the fixed order [`SITES`] lists them.

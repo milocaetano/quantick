@@ -67,7 +67,6 @@ fn tests_benches_and_dev_only_crates_are_not_counted() {
         ("crates/test-support/src/lib.rs", TWICE),
     ]);
     assert!(check(&root).is_empty());
-    assert!(check_file(&root, "crates/test-support/src/lib.rs").is_empty());
 }
 
 #[test]
@@ -79,7 +78,6 @@ fn any_string_error_fails_naming_typed_errors() {
         "  crates/engine/src/bar.rs: 2 string errors, over the 0 cap (+2)"
     );
     assert!(findings[0].remedy.contains("typed error"));
-    assert_eq!(check_file(&root, "crates/engine/src/bar.rs"), findings);
 }
 
 #[test]
@@ -112,8 +110,6 @@ fn a_test_support_module_is_dev_only_only_under_its_gate() {
         ]);
         let expected = if exempt { 0 } else { 2 };
         assert_eq!(check(&root).len(), expected, "{row}");
-        let findings = check_file(&root, "crates/engine/src/bar/test_support.rs");
-        assert_eq!(findings.is_empty(), exempt, "{row}");
     }
 }
 
@@ -174,8 +170,4 @@ fn an_inline_test_module_fails_even_in_a_dev_only_crate() {
         "  crates/test-support/src/lib.rs: 1 inline test modules, over the 0 cap (+1)"
     );
     assert_eq!(findings[0].remedy, TEST_MODULE_REMEDY);
-    assert_eq!(
-        check_file(&root, "crates/test-support/src/lib.rs"),
-        findings
-    );
 }

@@ -217,24 +217,6 @@ fn a_dangling_link_is_a_finding_unless_its_name_is_skipped() {
     }
 }
 
-/// A deleted file holds nothing to check; one that is there and cannot be read
-/// was not checked.
-#[test]
-fn a_deleted_file_that_is_not_rust_has_no_findings() {
-    let root = tree(None);
-    fs::create_dir(root.join("crates/engine/folder.txt")).unwrap();
-    for guard in GUARDS {
-        let named = |path: &str| {
-            let found = (guard.check_file)(root.path(), path);
-            found.iter().any(|finding| finding.line.contains(path))
-        };
-        assert!(!named("docs/gone.md"), "{}", guard.name);
-        assert!(!named("crates/engine/gone.txt"), "{}", guard.name);
-        let reads = ["language", "encoding"].contains(&guard.name);
-        assert_eq!(named("crates/engine/folder.txt"), reads, "{}", guard.name);
-    }
-}
-
 #[test]
 fn a_linked_document_folder_is_not_followed() {
     let root = tree(None);

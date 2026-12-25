@@ -1,14 +1,5 @@
-//! The guards as a command, for the two moments a `cargo test` run is the
-//! wrong shape of answer.
-//!
-//! `--file <path>` is the edit-time question: one file, one baseline read,
-//! milliseconds. The hook in `.claude/hooks/` calls it after every write so a
-//! ceiling is crossed and reported in the same breath, instead of surfacing
-//! four minutes later at the end of a full suite run.
-//!
-//! `--tighten` is the other one. Nothing asks for it: a count that fell is
-//! never a finding. It lowers a recorded count to what the tree measures, for
-//! whoever wants the ceiling to follow, and never raises one.
+//! The guards as a command: every guard over the repository, or the
+//! repository's numbers.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -19,60 +10,16 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use quantick_guards::{
-    GUARDS, error::GuardError, fold, ratchet, ratchets, remedies, report, workspace_root,
-};
+use quantick_guards::{GUARDS, remedies, report, workspace_root};
 
-/// Turn whatever the caller typed into the workspace-relative spelling with
-/// forward slashes that every guard is keyed on.
-///
-/// Without this, `--file ./crates/ui-egui/src/app.rs` and an absolute path — both
-/// of which a shell tab-completes — fell out of scope in every guard and
-/// exited 0 with no output. That is the silent all-clear this crate's own doc
-/// comments spend paragraphs forbidding: a developer asks about a real file
-/// and is told nothing, which reads exactly like clean.
-///
-/// A path that cannot be made relative is an error rather than a silence.
-fn relative_to(root: &Path, argument: &str) -> Result<String, GuardError> {
-    let normalised = argument.replace('\\', "/");
-    let trimmed = normalised.trim_start_matches("./").trim_end_matches('/');
-    if trimmed.is_empty() {
-        return Err(GuardError::invalid("--file was given an empty path"));
-    }
-    let candidate = Path::new(trimmed);
-    if !candidate.is_absolute() {
-        return Ok(trimmed.to_owned());
-    }
-    candidate
-        .strip_prefix(root)
-        .map(|rest| rest.to_string_lossy().replace('\\', "/"))
-        .map_err(|_| {
-            GuardError::invalid(format!(
-                "{argument} is not inside {} — the guards can only speak about files in the \
-                 workspace they were pointed at",
-                root.display()
-            ))
-        })
-}
-
-// The modes are alternatives, not composable flags, and the usage says so.
-// Written as an optional-flag grammar it read as though `--file x --tighten`
-// would do both, while only the first argument was ever honoured — a mistyped
-// invocation exiting 0 having done half of what was asked.
 const USAGE: &str = "\
-usage: quantick-guards [--file <path>]
-       quantick-guards (--tighten [--fold] | --report)
+usage: quantick-guards [--report]
 
   (no arguments)   run every guard over the repository
-  --file <path>    run every guard over one workspace-relative path
-  --tighten        lower any baseline entry whose file has shrunk, in every
-                   ratchet, and the !budget totals to match -- only downward
-  --fold           after tightening, consolidate all signed fragments
   --report         print the repository's health numbers as a label<TAB>value
                    table; deterministic, so a diff between two runs is the
                    report of what changed between them
 
-The three modes are alternatives; they cannot be combined.
 Exit code 1 means a guard found something. --report exits 0:
 it measures, they do not judge. The one exception is a --report measurement
 that could not be taken: its row reads `failed`, the reason goes to stderr,
@@ -81,87 +28,49 @@ and the exit code is 1.";
 fn main() -> ExitCode {
     // A set-but-empty variable is not a root. `var_os` hands back
     // `Some("")` for it, which resolves every later `join` against the
-    // process working directory instead — the baseline read then fails while
+    // process working directory instead — the manifest read then fails while
     // the other guards report clean.
     let root = std::env::var_os("QUANTICK_GUARDS_ROOT")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(workspace_root);
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
-    match args.first().map(String::as_str) {
-        None => run_guards(&root, None),
-        Some("--tighten") if args.len() == 1 => tighten(&root),
-        Some("--tighten") if args.len() == 2 && args[1] == "--fold" => {
-            if tighten(&root) != ExitCode::SUCCESS {
-                return ExitCode::FAILURE;
-            }
-            match fold::run(&root) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("{error}");
-                    ExitCode::FAILURE
-                }
-            }
-        }
-        // Printed rather than returned as findings. These numbers describe
-        // the tree; none of them is ratcheted, and a measurement that can
+    match args.as_slice() {
+        [] => run_guards(&root),
+        // Printed rather than returned as findings: a measurement that can
         // fail a build is one people negotiate with instead of reading. A
         // measurement that could not be *taken* is different: the report is
         // then not describing the tree, and a script trusting exit 0 would
         // read `failed` rows as a clean run (#365).
-        Some("--report") if args.len() == 1 => {
+        ["--report"] => {
             let rendered = report::render(&root);
             print!("{}", rendered.table);
-            if rendered.failures.is_empty() {
-                return ExitCode::SUCCESS;
-            }
             for failure in &rendered.failures {
                 eprintln!("{failure}");
             }
-            ExitCode::FAILURE
-        }
-        Some("--file") if args.len() == 2 => match relative_to(&root, &args[1]) {
-            Ok(relative) => run_guards(&root, Some(relative)),
-            Err(problem) => {
-                eprintln!("{problem}\n\n{USAGE}");
+            if rendered.failures.is_empty() {
+                ExitCode::SUCCESS
+            } else {
                 ExitCode::FAILURE
             }
-        },
-        Some("--file") if args.len() < 2 => {
-            eprintln!("--file needs a path\n\n{USAGE}");
-            ExitCode::FAILURE
         }
-        // Everything left over is refused rather than ignored. Silently
-        // dropping a trailing argument is how a caller ends up trusting a
-        // clean exit for a run that never did what they asked.
-        Some(mode @ ("--file" | "--tighten" | "--report")) => {
-            // `--file` consumes the path beside it; the other two consume
-            // nothing. Naming only what is actually unconsumed keeps the
-            // message from accusing the caller of the argument they got right.
-            let consumed = if mode == "--file" { 2 } else { 1 };
-            eprintln!(
-                "unexpected extra arguments: {}\n\n{USAGE}",
-                args[consumed..].join(" ")
-            );
-            ExitCode::FAILURE
-        }
-        Some(other) => {
-            eprintln!("unrecognised argument `{other}`\n\n{USAGE}");
+        // Everything else is refused rather than ignored. Silently dropping an
+        // argument is how a caller ends up trusting a clean exit for a run
+        // that never did what they asked.
+        _ => {
+            eprintln!("unrecognised arguments: {}\n\n{USAGE}", args.join(" "));
             ExitCode::FAILURE
         }
     }
 }
 
-/// Run every guard, over the whole repository or over one file, and print
-/// what each found.
-fn run_guards(root: &std::path::Path, only: Option<String>) -> ExitCode {
+/// Run every guard over the repository, and print what each found.
+fn run_guards(root: &Path) -> ExitCode {
     let mut clean = true;
     for guard in GUARDS {
-        let violations = match &only {
-            Some(path) => (guard.check_file)(root, path),
-            None => (guard.check)(root),
-        };
+        let violations = (guard.check)(root);
         if violations.is_empty() {
             continue;
         }
@@ -178,74 +87,5 @@ fn run_guards(root: &std::path::Path, only: Option<String>) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
-    }
-}
-
-/// Lower every baseline entry whose file has shrunk past the slack, and the
-/// `!budget` total with it. Both directions are down only.
-///
-/// Every ratchet in the registry runs, and the registry is the only list —
-/// a ratchet named here as well would be one somebody could add to `GUARDS`
-/// and forget, after which it tightens nothing and says so nowhere. A
-/// command that tightened code and quietly left the context or cycle
-/// ceilings stale would report the good news it happened to know about, and
-/// the author would find the other half as a failing test later, which is
-/// exactly the shape of surprise this flag exists to remove.
-fn tighten(root: &std::path::Path) -> ExitCode {
-    let mut failed = false;
-    for ratchet in ratchets() {
-        failed |= tighten_one(
-            root,
-            ratchet.name,
-            (ratchet.tighten)(root),
-            &ratchet.policy.raises_dir(),
-            ratchet.policy.budget_slack,
-        );
-    }
-    if failed {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
-}
-
-/// Report one ratchet's tightening. Returns whether it failed.
-fn tighten_one(
-    root: &std::path::Path,
-    name: &str,
-    result: Result<Vec<String>, GuardError>,
-    raises_dir: &str,
-    slack: usize,
-) -> bool {
-    match result {
-        Err(problem) => {
-            eprintln!("{problem}");
-            true
-        }
-        Ok(applied) if applied.is_empty() => {
-            println!(
-                "nothing to tighten in the {name} ratchet: no tracked file has shrunk past its \
-                 slack, and the tracked total is within {slack} of the {}",
-                ratchet::BUDGET_DIRECTIVE
-            );
-            false
-        }
-        Ok(applied) => {
-            // The resolved absolute path, not the relative spelling. The root
-            // is compiled in from whichever worktree built this binary, and
-            // this repo runs many at once — a relative path in the success
-            // line reads as the caller's own tree while the edit landed in
-            // someone else's, whose `git status` then carries a change nobody
-            // made on purpose.
-            println!(
-                "tightened {} number(s) with a cut file in {}:",
-                applied.len(),
-                root.join(raises_dir).display()
-            );
-            for line in &applied {
-                println!("{line}");
-            }
-            false
-        }
     }
 }

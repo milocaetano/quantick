@@ -163,26 +163,6 @@ fn a_malformed_or_stale_entry_is_a_finding() {
     }
 }
 
-#[test]
-fn the_hook_reads_scanned_production_source_and_skips_allowlist_problems() {
-    let root = workspace(
-        "crates/ui-egui/src/export.rs",
-        "fn e(p: &Path) { std::fs::write(p, \"\").ok(); }\n",
-        "crates/ui-egui/src/gone.rs fs::write a removed export\n\
-             crates/ui-egui/src/gone.rs fs::write signed twice\n\
-             crates/ui-egui/src/other.rs fs::copy\n",
-    );
-    let found = check_file(root.path(), "crates/ui-egui/src/export.rs");
-    assert_eq!(found.len(), 1, "{:#?}", lines(&found));
-    assert!(
-        found[0]
-            .line
-            .starts_with("crates/ui-egui/src/export.rs:1: `fs::write`")
-    );
-    assert!(check_file(root.path(), "crates/ui-egui/src/export_tests.rs").is_empty());
-    assert!(check_file(root.path(), "crates/feed/src/rates.rs").is_empty());
-}
-
 /// Every shell-layer crate is scanned: the window and its runtime both hold
 /// the trader's paths, so a write that moves between them stays in view.
 #[test]
