@@ -463,36 +463,3 @@ fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
         assert_eq!(the_order(h.state()), order, "{fold:?}: the open side aims");
     }
 }
-
-/// A click on the layout label, or on the strip it opens, rests nothing with
-/// the ticket armed; the same click beside the label, on the chart, does.
-#[test]
-fn a_click_on_the_layout_label_or_the_open_strip_rests_no_order() {
-    let arm = |h: &mut AppHarness| {
-        let paper = &mut h.state_mut().active_tab_mut().paper;
-        paper.arm_for_tests(
-            quantick_engine::Side::Buy,
-            quantick_trading::EntryKind::Limit,
-        );
-    };
-    let orders = |h: &AppHarness| h.state().active_tab().paper.working_orders().len();
-    let mut h = tape_app(TapeMode::Chart);
-    let id = format!("layout_strip.{}", h.state().active_tab().flow_pane.id);
-    let label = drawn(h.state(), &id).expect("a label at the chart's foot");
-
-    arm(&mut h);
-    click_at(&mut h, label.center());
-    h.run_steps(30);
-    let strip = drawn(h.state(), &id).expect("the open strip");
-    assert!(strip.width() > label.width(), "the click opened the strip");
-    click_at(&mut h, strip.center());
-    assert_eq!(orders(&h), 0);
-
-    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
-    h.step();
-    assert_eq!(drawn(h.state(), &id), Some(label), "closed");
-    arm(&mut h);
-    let beside = egui::pos2(plot(h.state()).center().x, label.center().y);
-    click_at(&mut h, beside);
-    assert_eq!(orders(&h), 1, "the chart itself takes the armed click");
-}

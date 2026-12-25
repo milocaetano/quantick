@@ -7,7 +7,6 @@ use crate::pane::PaneSide;
 use eframe::egui;
 use quantick_control_handlers::layout::OPEN_STRIP_CAPABILITY_ID;
 use quantick_ui_model::layout_dialogs::{Effects, Intent, StripAction, StripFrame, strip_rect};
-use quantick_ui_model::layout_ops::delete_prompt;
 use quantick_ui_model::layout_strip::{StripModel, dialog_requests};
 
 /// Draw every docked chart's layout label or open strip and apply their addressed
@@ -28,11 +27,9 @@ pub(in crate::app) fn draw_layout_delete_confirm(
     app: &mut LayoutAdapter<'_>,
     ctx: &eframe::egui::Context,
 ) {
-    let Some(id) = app.chrome.dialogs.model_state.pending_delete() else {
+    let pending = app.chrome.dialogs.model_state.pending_delete();
+    let Some(prompt) = pending.and_then(|id| app.layout_delete_prompt(id)) else {
         return;
-    };
-    let Some(prompt) = delete_prompt(app, id) else {
-        return app.answer_layout_delete(false);
     };
     let answer = (app.chrome.dialogs)
         .with_pass(
@@ -72,6 +69,7 @@ fn pane_strip_actions(
         pointer: input.pointer.latest_pos().map(Into::into),
         press: input.pointer.press_origin().map(Into::into),
         held: input.pointer.any_down(),
+        pressed: input.pointer.any_pressed(),
         menu,
     });
     dialogs.update(Intent::StripFrame(frame));
@@ -87,13 +85,11 @@ fn pane_strip_actions(
                 crate::layout_strip::draw_foot(ui, (&strip, name, open), palette, model, session)
             },
         );
-        let actions = dialogs.model_state.take_strip(actions);
         let id = format!("layout_strip.{}", strip.pane);
-        menus.publish(id, name, rect, Some(OPEN_STRIP_CAPABILITY_ID));
-        if let Some(row) = menus.drawn.last_mut() {
-            row.selected = open;
-        }
-        addressed.extend((actions.into_iter()).map(|action| (strip.at.0, strip.at.1, action)));
+        menus
+            .publish(id, name, rect, Some(OPEN_STRIP_CAPABILITY_ID))
+            .selected = open;
+        addressed.extend(dialogs.model_state.take_strip(strip.at, actions));
     }
     (addressed, requests)
 }
