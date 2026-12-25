@@ -16,7 +16,7 @@
 //! crate with one consumer is signed for ([`graph`]), everything below the
 //! shell layer stays headless ([`headless`]), the trader's files are written
 //! through the one durable helper ([`durable_write`]), and the old ways a
-//! capability docks do not grow while the retired ones stay gone
+//! capability docks do not grow while the finished ones stay gone
 //! ([`docking`]).
 //!
 //! Each is a rule `CLAUDE.md` states and each fails invisibly — fmt, clippy,

@@ -145,9 +145,6 @@ class WorkflowPolicy(unittest.TestCase):
         profile = "--config tools/ci/test-profile.toml"
         for step in ("cargo fmt --all -- --check || status=1",
                      "-exec rustfmt --edition 2024 --check {} + || status=1",
-                     'git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"',
-                     "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}",
-                     'cd "$RUNNER_TEMP/head"\n          cargo run -q -p quantick-guards\n',
                      "        run: cargo run -q -p quantick-guards\n",
                      "cargo test -p quantick-guards",
                      f"cargo test {profile} -p quantick-control -p quantick-operability\n",

@@ -10,16 +10,14 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    The base must contain each `After:` PR's merge, not be its branch; else stop `BLOCKED`.
    Reuse a task worktree only if owner, branch, base and status fit; else create one from the pinned base.
    Preserve unrelated changes; run tools in its directory.
-   Note `cargo run -q -p quantick-guards -- --report` crate.lines.ui-egui and .total at base; Size also reports the `git diff --shortstat <base>` net, tests included.
    Declare the tier there: `echo "$(git branch --show-current) implement" > "$(git rev-parse --absolute-git-dir)/mission-tier"`.
 2. **Build:** first find the owning module, its types, contracts and tests; reuse what the dependency graph lets you import, never mirror it, and delete what the change replaces.
    Owner command and result types are the wire types; a DTO only where the wire must differ.
    New state and decisions go in a headless crate outside `ui-egui`, with their tests; in `ui-egui` a feature adds only an owner field holding that state, one-line calls into it, and egui painting and input.
-   When app-lines fires, move UI-free code out; the cap is not raised.
    Keep APIs narrow: no enum for a bool, no struct or parser beside an existing one.
    Functions <=200 lines; no unrelated restructuring or dependencies.
    Constants for policy, configuration for varying values; no secrets.
-   Make the smallest complete testable change. At ~2x the planned `Size:` files or lines, or a second goal, stop: commit the green part serving the plan, open its PR, report each extra goal as a follow-up plan. A drive-by fix becomes a GitHub issue, never a commit here. Size never cuts validation, refusals, error paths, edge cases or module, port, wire, contract and SAFETY docs.
+   Make the smallest complete testable change. At ~2x the planned `Size:`, or a second goal, stop: commit the green part serving the plan, open its PR, report each extra goal as a follow-up plan. A drive-by fix becomes a GitHub issue, never a commit here. Size never cuts validation, refusals, error paths, edge cases or module, port, wire, contract and SAFETY docs.
    A new module opens with a //! line; a port, hub or crate root also states its contract and owner; other comments state only a why or contract identifiers cannot.
 3. **Agent operation:** expose new user workflows via the existing API/CLI/MCP contract besides the UI: discoverable calls, validated inputs, structured results and errors, state inspection, bounded outputs, progress.
    Enforce authorization and side effects in code; retries never repeat non-idempotent actions; a fix or restyle adds no capability, call or schema beyond a refusal code; a missing one is a Decisions line.
@@ -27,7 +25,7 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    Reproduce a bug at the layer that decided wrong; a fix tests only what it changed; a behavior-free move adds no tests and keeps those it carries; an app test the change edits that asserts an owner's result moves to its owner; one goes only once the PR names owner tests on real types covering each case; preserve behavior coverage, not assertion counts.
    Tests build owner types via the owner's fixture, never a full struct literal or copied setup, in a sibling `<module>_tests.rs`, never inline `mod tests {}`.
    Test refusals, failures and boundaries, kept when merging tests; golden fixtures stay files; tests are deterministic.
-   Apply the [delivery contract](../../../../docs/workflow/delivery.md#validation-follows-changed-inputs). Iterate with `cargo check -p <crates>`; `sh tools/verify.sh` once on a stable tree before review, again only if code, toolchain or environment changed, never to re-own a pass; rustfmt once pre-commit; measure only hot touched paths.
+   Run what [CONTRIBUTING](../../../../CONTRIBUTING.md#i-changed-x-run-y) lists for the change; keep raw output out of Git. Iterate with `cargo check -p <crates>`; `sh tools/verify.sh` once on a stable tree before review, again only if code, toolchain or environment changed, never to re-own a pass; rustfmt once pre-commit; measure only hot touched paths.
    No production actions or live trades.
 5. **Independent review:** commit the scoped work, then get a review from someone other than the implementer via the host's code-review interface (Codex: native review or inspection), the level as first argument where accepted, scoped to `git diff origin/<target>...HEAD -- . ':!schemas'`.
    The reviewer checks acceptance, check evidence and Size, naming any in-process mirror, type restating another's fields, copied test setup, cases one table could hold, test or type added to moved code, re-tested owner result, glue or name-restating comment, and any check, error path or contract doc cut for Size, running missing or doubtful checks.
@@ -38,7 +36,7 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    At most two review rounds, counted in the PR; after the second, confirm fixes with one `low` delta review outside the budget.
    Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A hook records `code-review-ok` from it; never write it (Codex: the user runs pr-gate's command).
    If pr-gate still denies, stop at once with `BLOCKED` and the denial.
-6. **PR and delivery:** before the first PR or handoff, read sibling `pr-context.md` once.
+6. **PR and delivery:** fill [the PR template](../../../../.github/PULL_REQUEST_TEMPLATE.md).
    Merge the target before the first push (`main`: `sh tools/merge_main.sh`); later only on a conflict or a red check the target fixed. Push and open one non-draft PR with `--base <target>`, or update it.
    Into `main`, after handoff and once title and body match `git diff --stat`, arm head-pinned auto-merge from the PR worktree: `gh pr merge <N> --auto --squash --match-head-commit <HEAD>`.
    Wait in one blocking timed call (CI: `gh pr checks <N> --watch --fail-fast`), never a poll (sleep, `until`, Monitor, `gh run view`); pending after two, hand off `CI pending <url>`.

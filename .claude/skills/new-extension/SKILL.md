@@ -41,8 +41,7 @@ Gate on capabilities (`FeedCapabilities`), never identities — a consumer `matc
 - New options default to today's behaviour; existing files get registration lines, not rewrites.
 - Config *presence* never activates anything — the user or an explicit hook does.
 - Tunables: named config or unit-suffixed constants (`_MS`, `_PX`, `_TICKS`).
-- Blast radius before the PR: files added vs edited **and lines added vs lines poured into existing files**.
-  Mostly edits → a port was missed or needs carving; say which in the PR.
+- Mostly edits to existing files → a port was missed or needs carving; say which in the PR.
 
 ## 4. Performance is part of the port
 
@@ -58,4 +57,4 @@ Feed arithmetic saturates, never panics.
 ## 5. Born testable, born drivable
 
 - A fake second implementation exercises the registration path.
-- A visible surface gets its hook (`ui-harness`) and passes its QA and `trader-ux-review` before the PR.
+- A visible surface gets its hook (`ui-harness`) and passes its QA before the PR.
