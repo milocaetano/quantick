@@ -56,7 +56,7 @@ pub struct IndicatorView {
     /// Mirror the price chart's hovered x coordinate into this non-overlay
     /// pane as a subtle vertical guide. Render-only and persisted by layout.
     pub mouse_vertical_line: bool,
-    /// Committed draw objects; a preview's transient set replaces them at render time.
+    /// Committed script drawings; a preview's transient set replaces them at render time.
     pub objects: ObjectSnapshot,
     /// The values bound to the declared inputs (what the settings dialog opens with).
     pub input_values: Vec<InputValue>,
@@ -99,7 +99,7 @@ impl IndicatorView {
         self.preview.as_ref().and_then(|frame| frame.paint)
     }
 
-    /// The draw objects to render now: the preview's transient set while one is live,
+    /// The script drawings to render now: the preview's transient set while one is live,
     /// else the committed set.
     pub fn render_objects(&self) -> &ObjectSnapshot {
         self.preview

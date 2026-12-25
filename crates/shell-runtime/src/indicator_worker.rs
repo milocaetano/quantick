@@ -31,6 +31,9 @@ mod poc_tests;
 mod footprint_data_tests;
 
 #[cfg(test)]
+mod script_drawings_tests;
+
+#[cfg(test)]
 mod exhaustion_reversal_rule_tests;
 
 #[cfg(test)]
