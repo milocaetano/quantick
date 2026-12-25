@@ -381,11 +381,10 @@ impl BrokerCore {
             // History, but for an exit sent before this read.
             let mut news: Vec<_> = state.deals.iter().collect();
             news.retain(|deal| self.is_unread_close(deal));
-            let net = self.observed(state).positions.iter().map(|p| p.net).sum();
-            uncounted = self.close_not_counted(&state.deals, net);
+            uncounted = self.close_not_counted(&state.deals);
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
-            self.recon.booked = net;
+            self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
         if self.account.is_some() {
             self.loose.unread_closes.clear();

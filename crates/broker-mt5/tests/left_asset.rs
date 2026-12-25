@@ -456,7 +456,14 @@ fn an_exit_without_a_ticket_is_booked_only_by_its_name() {
                     0,
                     false,
                 ),
-                ("not filled", vec![old()], Some(left(2)), 0, false),
+                ("not filled", vec![], Some(left(2)), 0, false),
+                (
+                    "listed from before the fill",
+                    vec![fill(903, 2)],
+                    Some(left(2)),
+                    0,
+                    true,
+                ),
                 ("no name, half", vec![fill(903, 1)], Some(left(1)), 0, true),
             ] {
                 let case = format!("{case}, login {login}, {wait} ms");
