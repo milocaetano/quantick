@@ -15,8 +15,7 @@
 # sources, last, and staged into the merge commit. A conflict in one of them
 # is never resolved by hand: main's side is taken, then overwritten.
 #
-# Baseline raises need nothing here: they live one file per branch under
-# crates/guards/raises/ and never conflict.
+# The guard caps need nothing here: no branch edits them.
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"

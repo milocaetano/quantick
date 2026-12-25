@@ -17,7 +17,7 @@ Load only relevant `.agents/skills/` adapters.
 | `backtest` | Recorded sessions to performance. |
 | `mcp` | The MCP adapter; stdout carries MCP frames only. |
 | `cli` | Headless command line over the core: bars, replay, control reads. |
-| `guards` | Ratchets and scans. |
+| `guards` | Caps and scans. |
 | `control-handlers` | Port handlers; `control-wire`: schemas, UI rows. |
 | `stores` | Cockpit documents; alert observer cache. |
 | `ui-model` | UI contracts and catalog. |

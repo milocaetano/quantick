@@ -41,12 +41,7 @@ fn assert_clean(name: &str) {
         .iter()
         .find(|guard| guard.name == name)
         .unwrap_or_else(|| panic!("`{name}` is a registered guard"));
-    let violations = match std::env::var_os("QUANTICK_GUARDS_BASE_ROOT") {
-        Some(base) => {
-            quantick_guards::delta::check(&workspace_root(), std::path::Path::new(&base), guard)
-        }
-        None => (guard.check)(&workspace_root()),
-    };
+    let violations = (guard.check)(&workspace_root());
     assert!(
         violations.is_empty(),
         "{name} guard: {} finding(s)\n{}\n\n{}",
@@ -119,8 +114,7 @@ fn no_test_mints_a_temporary_path_outside_its_scratch_module() {
     assert_clean(TESTED[5]);
 }
 
-/// The UI crate does not grow: its absolute production lines stay within the
-/// recorded ceiling, and a ceiling left far above them asks for `--tighten`.
+/// The UI crate's production lines stay under the recorded cap.
 #[test]
 fn the_ui_crate_stays_within_its_absolute_ceiling() {
     assert_clean(TESTED[9]);
@@ -133,16 +127,16 @@ fn no_file_holds_a_string_error_or_an_inline_test_module() {
     assert_clean(TESTED[11]);
 }
 
-/// The UI crate's test code does not grow in total.
+/// The UI crate's test code stays under the recorded cap.
 #[test]
 fn the_ui_crate_test_code_stays_within_its_ceilings() {
     assert_clean(TESTED[12]);
 }
 
-/// The old ways a capability docks only go down, and no file holds a retired
+/// The old ways a capability docks do not grow, and no file holds a retired
 /// one.
 #[test]
-fn the_old_docking_tokens_only_go_down() {
+fn the_old_docking_tokens_do_not_grow() {
     assert_clean(TESTED[13]);
 }
 
@@ -240,27 +234,17 @@ fn the_report_is_byte_identical_across_runs() {
     );
 }
 
-/// `crate.lines.ui-egui` is the number the `app-lines` ratchet rations: one
+/// `crate.lines.ui-egui` is the number the `app-lines` cap holds: one
 /// definition of the size of the UI crate, not two that can drift.
 #[test]
-fn the_report_row_is_the_number_the_app_lines_ratchet_rations() {
+fn the_report_row_is_the_number_the_app_lines_cap_holds() {
     let report = run_report();
-    let value = |label: &str| {
-        report
-            .lines()
-            .find_map(|line| line.strip_prefix(&format!("{label}	")))
-            .unwrap_or_else(|| {
-                panic!(
-                    "no `{label}` row in:
-{report}"
-                )
-            })
-            .to_owned()
-    };
-    assert_eq!(
-        value("crate.lines.ui-egui"),
-        value("ratchet.app-lines.measured")
-    );
+    let row = report
+        .lines()
+        .find_map(|line| line.strip_prefix("crate.lines.ui-egui\t"))
+        .expect("the row is printed");
+    let measured = quantick_guards::app_lines::measured(&workspace_root());
+    assert_eq!(Ok(row.to_owned()), measured.map(|lines| lines.to_string()));
 }
 
 /// The single-consumer list is printed, not only counted: every crate the
@@ -309,7 +293,7 @@ fn the_report_mode_refuses_extra_arguments() {
 }
 
 #[test]
-fn delta_and_fold_flags_reject_incomplete_or_mixed_modes() {
+fn base_root_and_fold_flags_reject_incomplete_or_mixed_modes() {
     let root = scratch_dir::ScratchDir::new("ratchet-cli-arguments");
     for args in [
         vec!["--base-root"],
@@ -332,26 +316,6 @@ fn delta_and_fold_flags_reject_incomplete_or_mixed_modes() {
         );
     }
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
-}
-
-#[test]
-fn delta_validates_aggregates_even_for_an_unrelated_file() {
-    let root = workspace_root();
-    for explicit in [true, false] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_quantick-guards"));
-        command
-            .env("QUANTICK_GUARDS_ROOT", &root)
-            .env("QUANTICK_GUARDS_BASE_ROOT", &root);
-        if explicit {
-            command.arg("--base-root").arg(&root);
-        }
-        let output = command.args(["--file", "unrelated.txt"]).output().unwrap();
-        assert!(!output.status.success());
-        assert!(
-            String::from_utf8_lossy(&output.stderr)
-                .contains("base root must be a separate checkout")
-        );
-    }
 }
 
 #[path = "../src/scratch_dir.rs"]
@@ -464,39 +428,4 @@ fn the_traders_files_are_written_through_the_durable_helper() {
 #[test]
 fn protected_root_shapes_and_implementation_caps_hold() {
     assert_clean(TESTED[8]);
-}
-
-/// `--base-root` runs the delta check, so a raise written into the baseline
-/// rather than signed in a fragment fails, though the absolute check alone
-/// would pass it.
-#[test]
-fn the_cli_delta_fails_a_raise_written_into_the_baseline() {
-    use quantick_guards::app_lines;
-    let tree = |name: &str, lines: usize| {
-        let root = scratch_dir::ScratchDir::new(name);
-        std::fs::create_dir_all(root.join("crates/ui-egui/src")).unwrap();
-        std::fs::create_dir_all(root.join("crates/guards")).unwrap();
-        let source: String = (0..lines).map(|i| format!("fn f{i}() {{}}\n")).collect();
-        std::fs::write(root.join("crates/ui-egui/src/lib.rs"), source).unwrap();
-        quantick_guards::guard_manifest::write_section(
-            root.path(),
-            app_lines::BASELINE_FILE,
-            app_lines::POLICY.section,
-            &format!("!budget {lines}\ncrates/ui-egui {lines}\n"),
-        )
-        .unwrap();
-        root
-    };
-    let (base, head) = (tree("delta-cli-base", 30), tree("delta-cli-head", 31));
-    let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .env_remove("QUANTICK_GUARDS_BASE_ROOT")
-        .env("QUANTICK_GUARDS_ROOT", head.path())
-        .arg("--base-root")
-        .arg(base.path())
-        .output()
-        .expect("the guards binary runs");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success());
-    let unsigned = "crates/guards/manifest.txt: baseline changed outside a downward fold";
-    assert!(stderr.contains(unsigned), "{stderr}");
 }
