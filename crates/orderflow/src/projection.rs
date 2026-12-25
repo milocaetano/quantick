@@ -431,6 +431,7 @@ pub(crate) fn project_settled_piece(
         live_events: handed.all,
         live_unmatched: handed.unmatched,
         live_events_through_ms: reductions.then_some(handed_through_ms),
+        live_events_whole: read != BookRead::SoFar,
     })
 }
 
