@@ -495,13 +495,82 @@ fn capsule_slots(
     intent: &mut Option<Intent>,
     model: &State,
 ) {
+    use quantick_chart::pane_header::{SAMPLE_SLOT_PX, SampleDot};
     let (mut x, y) = origin;
     for item in capsule.items() {
         let size = egui::vec2(GLYPH_SLOT_PX, DOCKED_SLOT_HEIGHT_PX);
         let slot = egui::Rect::from_min_size(egui::pos2(x, y), size);
         layer_glyph(ui, slot, salt, item, painted, (intent, model));
         x = slot.right() + SLOT_GAP_PX;
+        let Some(dot) = item.dot else { continue };
+        let size = egui::vec2(SAMPLE_SLOT_PX, DOCKED_SLOT_HEIGHT_PX);
+        let slot = egui::Rect::from_min_size(egui::pos2(x, y), size);
+        match dot {
+            SampleDot::At(which, scale) => {
+                sample(ui, slot, salt, (which, scale), painted, (intent, model));
+            }
+            SampleDot::Off => {
+                let prim = header_scene::sample_off([slot.center().x, slot.center().y]);
+                let palette = theme::get(ui.ctx());
+                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+            }
+        }
+        x = slot.right() + SLOT_GAP_PX;
     }
+}
+
+/// One sample bubble at its current size: drag up to grow, double click for
+/// `1x`, the value on show only while dragging.
+fn sample(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    salt: u64,
+    (which, scale): (quantick_chart::pane_header::BubbleSample, f32),
+    painted: &mut PaintedControls,
+    (intent, model): (&mut Option<Intent>, &State),
+) {
+    use quantick_chart::pane_header::SAMPLE_RESET_SCALE;
+    let palette = theme::get(ui.ctx());
+    let id = ui
+        .scope_id()
+        .with(("pane_header_sample", salt, which as u8));
+    let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+    if response.hovered() || response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+    }
+    let mut shown = scale;
+    let mut up_px = 0.0;
+    if response.dragged() {
+        up_px = ui.input(|input| {
+            let pointer = &input.pointer;
+            let ends = pointer.press_origin().zip(pointer.latest_pos());
+            ends.map_or(0.0, |(from, now)| from.y - now.y)
+        });
+        shown = model.sample_scale(which, scale, up_px, response.drag_started());
+        paint_value(ui, id, rect, shown);
+    }
+    if response.double_clicked() {
+        shown = SAMPLE_RESET_SCALE;
+    }
+    if response.drag_started()
+        || response.dragged()
+        || response.double_clicked()
+        || response.drag_stopped()
+    {
+        *intent = Some(Intent::SampleGesture {
+            sample: which,
+            scale,
+            started: response.drag_started(),
+            dragged: response.dragged(),
+            up_px,
+            reset: response.double_clicked(),
+            ended: response.drag_stopped(),
+        });
+    }
+    let prim = header_scene::sample_dot([rect.center().x, rect.center().y], shown);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+    record(ui, HeaderControl::Sample(which), rect, painted);
+    response.on_hover_text(which.name());
 }
 
 /// The size's value, floating just below its glyph so nothing shifts.
@@ -529,7 +598,7 @@ pub fn layer_glyph(
     ui: &egui::Ui,
     rect: egui::Rect,
     salt: u64,
-    CapsuleItem { glyph, sample }: CapsuleItem,
+    CapsuleItem { glyph, sample, .. }: CapsuleItem,
     painted: &mut PaintedControls,
     (intent, model): (&mut Option<Intent>, &State),
 ) {
@@ -568,6 +637,7 @@ pub fn layer_glyph(
             started,
             dragged,
             up_px,
+            reset: false,
             ended: response.drag_stopped(),
         });
     }

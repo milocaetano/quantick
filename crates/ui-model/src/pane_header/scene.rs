@@ -13,7 +13,7 @@ use quantick_chart::pane_header::HeaderIntent;
 use quantick_chart::pane_header::{
     CapsuleSide, GLYPH_SLOT_PX, INDICATORS_GLYPH, INDICATORS_LABEL, KEY_DOT_PX,
     MARK_RULE_HEIGHT_PX, MARK_RULE_PX, SEGMENT_GLYPH_PX, SEGMENT_WORD_GAP_PX, SegmentInk,
-    SideSegment, key_dot_inset, mark_px,
+    SideSegment, key_dot_inset, mark_px, sample_diameter_px,
 };
 use quantick_workspace::orderflow_panel::{LIGHTS_NAME, PanelControl};
 
@@ -37,6 +37,9 @@ const INDICATORS_ICON_GAP_PX: f32 = 5.0;
 const INDICATORS_PADDING_X: f32 = 7.0;
 /// A control's hover patch's corner radius.
 pub const HOVER_ROUNDING: f32 = 4.0;
+/// The outlined sample of bubbles switched off by hand.
+const SAMPLE_OFF_DIAMETER_PX: f32 = 12.0;
+const SAMPLE_OFF_STROKE_PX: f32 = 1.2;
 /// A key's word, and the corners of the gear's well while its panel is open.
 pub const SEGMENT_WORD_SIZE: f32 = 11.5;
 const SEGMENT_ROUNDING: f32 = 3.0;
@@ -422,6 +425,29 @@ pub fn bare_key(
         size: SEGMENT_GLYPH_PX / font_scale,
     }));
     prims
+}
+
+/// The outlined ring shown when a bubble sample is switched off.
+#[must_use]
+pub fn sample_off(center: [f32; 2]) -> ScenePrim {
+    ScenePrim::Ring(
+        center,
+        SAMPLE_OFF_DIAMETER_PX / 2.0,
+        Stroke {
+            width: SAMPLE_OFF_STROKE_PX,
+            ink: Token::Off.into(),
+        },
+    )
+}
+
+/// The filled bubble sample dot at its current scale.
+#[must_use]
+pub fn sample_dot(center: [f32; 2], scale: f32) -> ScenePrim {
+    ScenePrim::Circle(
+        center,
+        sample_diameter_px(scale) / 2.0,
+        Token::TextPrimary.into(),
+    )
 }
 
 /// The floating scale pill painted below a dragged bubbles glyph.

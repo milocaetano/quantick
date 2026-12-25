@@ -161,6 +161,7 @@ fn sample_drag_is_scoped_and_reuses_the_press_origin() {
         started,
         dragged: !ended,
         up_px,
+        reset: false,
         ended,
     };
     Model::update(&mut first, gesture(1.0, true, 0.0, false));
@@ -232,6 +233,7 @@ fn a_dragged_bubbles_glyph_sizes_its_bubbles_and_catches_on_one() {
                 started: true,
                 dragged: true,
                 up_px,
+                reset: false,
                 ended: true,
             },
         );
