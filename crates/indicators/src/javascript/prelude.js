@@ -24,6 +24,10 @@ let __preview = false;
 let __slotKinds = [];
 let __slots = [];
 let __slotAt = 0;
+// The order-flow data a script may name in `data`: each kind's globals at
+// their empty values, from the host, and the current bar's.
+let __flowKinds = {};
+let __flowNow = {};
 
 function __fail(message) {
   throw new TypeError(message);
@@ -92,9 +96,44 @@ function __declare(kind, title, options) {
   if (!__declaring) return;
   if (__declared !== null) __fail(kind + "(): a script declares itself once");
   if (typeof title !== "string" || title === "") __fail(kind + '("Title"): the title must be a non-empty string');
-  const { overlay = false } = __options(kind + "()", options, ["overlay"]);
+  const { overlay = false, data = [] } = __options(kind + "()", options, ["overlay", "data"]);
   if (typeof overlay !== "boolean") __fail(kind + "(): overlay must be true or false");
-  __declared = { kind, title, overlay };
+  const known = Object.keys(__flowKinds);
+  if (!Array.isArray(data)) __fail(kind + "(): data must be a list such as [\"" + known[0] + "\"]");
+  for (const name of data) {
+    if (!known.includes(name)) __fail(kind + '(): "' + name + '" is not data a script can read; use ' + known.join(", "));
+  }
+  if (new Set(data).size !== data.length) __fail(kind + "(): data names each kind once");
+  __declared = { kind, title, overlay, data };
+}
+
+// Each kind's globals read the current bar's value once the script names
+// the kind in `data`, and stop the script with the fix otherwise.
+function __defineFlow(kinds) {
+  __flowKinds = kinds;
+  for (const kind of Object.keys(kinds)) {
+    for (const name of Object.keys(kinds[kind])) {
+      Object.defineProperty(globalThis, name, {
+        configurable: true,
+        get() {
+          if (__declared === null || !__declared.data.includes(kind)) {
+            __fail(name + ' is order-flow data: name it in indicator(title, { data: ["' + kind + '"] })');
+          }
+          return name in __flowNow ? __flowNow[name] : kinds[kind][name];
+        },
+      });
+    }
+  }
+}
+
+// `value` and everything in it, read-only. A list of numbers is frozen
+// whole, without a visit per number.
+function __frozen(value) {
+  if (value === null || typeof value !== "object") return value;
+  if (!Array.isArray(value) || (value.length > 0 && typeof value[0] === "object")) {
+    for (const inner of Object.values(value)) __frozen(inner);
+  }
+  return Object.freeze(value);
 }
 
 function indicator(title, options) {
@@ -390,7 +429,9 @@ const ta = Object.freeze({
   },
 });
 
-function __quantickDeclare() {
+function __quantickDeclare(input) {
+  __defineFlow(input.data);
+  __flowNow = {};
   __clearSeries();
   state = {};
   __declaring = true;
@@ -420,8 +461,9 @@ function __quantickRun(input) {
   let pending = Object.freeze(input.fills ?? []);
   let text = input.state;
   const results = [];
-  for (const row of input.bars) {
-    const dropped = __push(row);
+  for (let at = 0; at < input.bars.length; at++) {
+    const dropped = __push(input.bars[at]);
+    __flowNow = input.flow === undefined ? {} : __frozen(input.flow[at]);
     fills = pending;
     pending = Object.freeze([]);
     const [kept, slots] = text === null ? [{}, []] : JSON.parse(text);
