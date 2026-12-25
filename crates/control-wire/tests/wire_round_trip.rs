@@ -67,14 +67,26 @@ fn collect_declared(dir: &Path, family: Option<&str>, found: &mut BTreeSet<Strin
             if !derives.contains("JsonSchema") {
                 continue;
             }
-            let name = rest.lines().find_map(|line| {
-                line.strip_prefix("pub struct ")
-                    .or_else(|| line.strip_prefix("pub enum "))
-            });
-            // `define_capability!`'s own `pub struct $input` is indented.
-            if let Some(name) = name {
-                let end = name.find(|c: char| !c.is_alphanumeric() && c != '_');
-                found.insert(format!("{family}::{}", &name[..end.unwrap_or(name.len())]));
+            let item = rest
+                .lines()
+                .map(str::trim_start)
+                .find(|line| {
+                    ["pub", "struct ", "enum "]
+                        .iter()
+                        .any(|word| line.starts_with(word))
+                })
+                .unwrap();
+            let public = item
+                .strip_prefix("pub struct ")
+                .or_else(|| item.strip_prefix("pub enum "));
+            let name: String = public
+                .unwrap_or_default()
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            // Empty for a private type and for the macro's own `$input`.
+            if !name.is_empty() {
+                found.insert(format!("{family}::{name}"));
             }
         }
     }
