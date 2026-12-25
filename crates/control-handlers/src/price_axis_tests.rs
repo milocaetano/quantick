@@ -117,3 +117,75 @@ fn a_tape_call_moves_the_window_before_the_end_and_needs_a_native_tape() {
     assert_eq!(tape.window, Some((LaneWindow::Fixed { ms: 60_000 }, true)));
     assert_eq!(tape.end, Some(TapeEnd::Past { end_ms: 5_000 }));
 }
+
+/// Two tabs, 1 with panes 2 and 3 and 4 with pane 5, every axis open.
+fn three_panes() -> FakeWindow {
+    let tab = |id, panes: &[u64]| {
+        let mut tab = FakeTab::new(id, "BTCUSDT");
+        let panes = panes.iter();
+        tab.panes = panes.map(|&id| FakePane::with_trades(id, 50, [])).collect();
+        tab
+    };
+    FakeWindow::new(vec![tab(1, &[2, 3]), tab(4, &[5])])
+}
+
+fn open_axes(window: &FakeWindow) -> Vec<bool> {
+    let panes = window.tabs.iter().flat_map(|tab| &tab.panes);
+    panes.map(|pane| pane.axis_open).collect()
+}
+
+fn ask<C: Call<FakeWindow>>(window: &mut FakeWindow, input: &Value) -> Result<Value, ControlError> {
+    let mut access = crate::test_support::FakeAccess::default();
+    let handler = crate::call::handler::<C, FakeWindow, crate::test_support::FakeAccess>();
+    handler(window, &mut access, &FakeWindow::assistant(), input)
+}
+
+/// The call chooses the axis menu's own row: closing twice is one change, every
+/// other pane keeps its axis, and a bad address or input moves nothing.
+#[test]
+fn the_open_call_moves_the_addressed_axis_alone_and_answers_what_stands() {
+    let mut window = three_panes();
+    let close = json!({"tab_id": "1", "pane_id": "3", "open": false});
+    for changed in [true, false] {
+        assert_eq!(
+            ask::<PriceAxisOpen>(&mut window, &close).unwrap(),
+            json!({"tab_id": "1", "pane_id": "3", "open": false, "changed": changed})
+        );
+        assert_eq!(open_axes(&window), [true, false, true]);
+    }
+    let row = MenuIntent::SetPaneSwitch {
+        id: pane_setting::PRICE_AXIS.id.into(),
+        on: false,
+    };
+    assert_eq!(window.menu_choices[0], (3, row));
+    for input in [
+        json!({"tab_id": "9", "pane_id": "3", "open": true}),
+        json!({"tab_id": "1", "pane_id": "5", "open": true}),
+        json!({"tab_id": "1", "pane_id": "3", "open": true, "extra": 1}),
+        json!({"tab_id": "1", "pane_id": "3"}),
+        json!({"tab_id": "1", "pane_id": "3", "open": "yes"}),
+    ] {
+        let error = ask::<PriceAxisOpen>(&mut window, &input).unwrap_err();
+        assert_eq!(error.code.as_str(), codes::INVALID_REQUEST, "{input}");
+    }
+    assert_eq!(open_axes(&window), [true, false, true], "moved nothing");
+}
+
+/// Every pane of every tab ends in the state asked, only those that stood
+/// otherwise count as changed, and a pane address is refused.
+#[test]
+fn the_open_all_call_moves_every_axis_that_stands_otherwise() {
+    let mut window = three_panes();
+    window.tabs[0].panes[1].axis_open = false;
+    for (open, changed) in [(false, "2"), (false, "0"), (true, "3")] {
+        assert_eq!(
+            ask::<PriceAxisOpenAll>(&mut window, &json!({"open": open})).unwrap(),
+            json!({"open": open, "panes": "3", "changed": changed})
+        );
+        assert_eq!(open_axes(&window), [open; 3]);
+    }
+    for input in [json!({}), json!({"open": true, "pane_id": "2"})] {
+        let error = ask::<PriceAxisOpenAll>(&mut window, &input).unwrap_err();
+        assert_eq!(error.code.as_str(), codes::INVALID_REQUEST, "{input}");
+    }
+}

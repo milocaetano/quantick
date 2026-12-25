@@ -6,6 +6,7 @@ use super::*;
 use quantick_control_wire::local_invoke::ActionOrigin;
 use quantick_control_wire::orderflow_settings::open_section;
 use quantick_orderflow::tape_view::TapeEnd;
+use quantick_workspace::orderflow_panel::PanelSection;
 
 #[path = "canvas_click_tests.rs"]
 mod canvas_click;
@@ -63,16 +64,7 @@ fn candles_view(app: &QuantickApp) -> (f32, f32) {
 }
 
 fn wheel(h: &mut AppHarness, at: egui::Pos2) {
-    let wheel = vec![
-        egui::Event::PointerMoved(at),
-        egui::Event::MouseWheel {
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Unknown,
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, 80.0),
-            modifiers: egui::Modifiers::NONE,
-        },
-    ];
+    let wheel = wheel_at(at, 80.0);
     step_with(h, [wheel, vec![]]);
 }
 
@@ -438,6 +430,6 @@ fn wheel_over_the_tape_with_the_bubble_settings_open(preset: &str) {
 /// Open the order-flow panel on Bubbles as the window menu's row does.
 fn open_bubbles(app: &mut QuantickApp) {
     let tab = app.runtime.tabs.active_id();
-    let open = open_section(tab, quantick_stores::ui_state::PanelSection::Bubbles);
+    let open = open_section(tab, PanelSection::Bubbles);
     _ = app.control_action(open.id, open.version, ActionOrigin::Human, open.input);
 }

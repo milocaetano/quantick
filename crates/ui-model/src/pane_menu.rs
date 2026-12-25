@@ -27,7 +27,9 @@ use quantick_drawings::{
 use quantick_layers::ChartLayer;
 use quantick_session::strategies::PaneStrategies;
 use quantick_sources::config::FeedCapabilities;
-use quantick_stores::pane_setting::{PANE_SETTINGS, PaneRead, PaneSetting, RowState, menu_rows};
+use quantick_stores::pane_setting::{
+    PANE_SETTINGS, PaneRead, PaneSetting, PaneSettingValue, menu_rows,
+};
 
 use quantick_session::pane_layers::{FlowLayers, PaneLayerRead};
 
@@ -218,8 +220,8 @@ pub fn pane_setting_entries<'a>(
     settings: &'a [PaneSetting],
 ) -> impl Iterator<Item = Entry> + 'a {
     menu_rows(pane, settings).map(|(id, row, state)| match state {
-        RowState::On(on) => pane_switch_entry(id, row.label, row.hint, on),
-        RowState::Picked(word) => {
+        PaneSettingValue::On(on) => pane_switch_entry(id, row.label, row.hint, on),
+        PaneSettingValue::Picked(word) => {
             let choices = row
                 .choices
                 .iter()

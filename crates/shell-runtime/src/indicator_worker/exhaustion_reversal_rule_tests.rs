@@ -14,6 +14,7 @@
 //! delta, no CVD. What each row is for is stated beside it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use quantick_engine::test_support::flat_bar;
 use quantick_indicators::javascript::JsIndicator;
 use quantick_indicators::{
     Ctx, Indicator, IndicatorBar, InputSpec, InputValue, MarkerLocation, MarkerShape, PlotId, Rgba8,
@@ -75,8 +76,6 @@ fn make(index: usize, row: Ohlc) -> IndicatorBar {
     let (open, high, low, close) = row;
     let t = 1_700_000_000_000 + index as i64 * 1_000;
     IndicatorBar {
-        open_time: t,
-        close_time: t + 999,
         open,
         high,
         low,
@@ -84,7 +83,7 @@ fn make(index: usize, row: Ohlc) -> IndicatorBar {
         buy_volume: 2.0,
         sell_volume: 1.0,
         trade_count: 3.0,
-        poc: None,
+        ..IndicatorBar::from(&flat_bar(t, t + 999))
     }
 }
 

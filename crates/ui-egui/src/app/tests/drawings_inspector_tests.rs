@@ -410,7 +410,7 @@ fn a_position_that_no_longer_fits_is_repaired_for_drawing_and_kept_in_the_file()
 
     // A workspace written on a much larger monitor.
     let parked = [2_400.0, 1_500.0];
-    app.restore_workspace(ui_state::Workspace::new(
+    app.restore_workspace(Workspace::new(
         true,
         None,
         0,
@@ -611,19 +611,7 @@ fn the_fib_inspector_mounts_its_level_editor_tab() {
         if texts.iter().any(|text| text.contains("log scale")) {
             break;
         }
-        texts = painted_text(&frame_with(
-            &mut h,
-            vec![
-                egui::Event::PointerMoved(over),
-                egui::Event::MouseWheel {
-                    phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Unknown,
-                    unit: egui::MouseWheelUnit::Point,
-                    delta: egui::vec2(0.0, -120.0),
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
-        ));
+        texts = painted_text(&frame_with(&mut h, wheel_at(over, -120.0)));
     }
     for label in ["band opacity", "log scale"] {
         assert!(

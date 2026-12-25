@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// one clock a test, as the tests run side by side.
 static BARS_TOLD_MS: AtomicU64 = AtomicU64::new(0);
 static TAPE_TOLD_MS: AtomicU64 = AtomicU64::new(0);
+static ASKED_TOLD_MS: AtomicU64 = AtomicU64::new(0);
 
 fn told(ahead_ms: &AtomicU64) -> Instant {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -28,6 +29,10 @@ fn tape_told() -> Instant {
     told(&TAPE_TOLD_MS)
 }
 
+fn asked_told() -> Instant {
+    told(&ASKED_TOLD_MS)
+}
+
 fn level(price: i64, quantity: i64) -> BookLevel {
     BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
 }
@@ -37,6 +42,8 @@ fn level(price: i64, quantity: i64) -> BookLevel {
 enum Draws {
     Bars,
     Tape,
+    /// The bars, on a pane only told what it would show.
+    Asked,
 }
 
 impl Draws {
@@ -45,6 +52,7 @@ impl Draws {
         match self {
             Self::Bars => (&BARS_TOLD_MS, bars_told),
             Self::Tape => (&TAPE_TOLD_MS, tape_told),
+            Self::Asked => (&ASKED_TOLD_MS, asked_told),
         }
     }
 }
@@ -63,7 +71,7 @@ fn request(draws: Draws, first_bar_index: usize, now_ms: i64) -> Box<SideRequest
         trade_count: 0,
     };
     let request = match draws {
-        Draws::Bars => ProjectionRequest {
+        Draws::Bars | Draws::Asked => ProjectionRequest {
             timeline_revision: 1,
             first_bar_index,
             zoom_slots: 0,
@@ -275,6 +283,26 @@ fn a_pane_nobody_looks_at_builds_rarely_and_is_right_at_the_first_request_after(
 #[test]
 fn a_tape_nobody_looks_at_has_no_hole_when_it_is_shown_again() {
     hidden_for_an_hour(Draws::Tape);
+}
+
+/// A pane never looked at has a picture once it is told what it would show,
+/// built at the same rare pace, over the newest place it was told.
+#[test]
+fn a_pane_never_looked_at_builds_the_picture_it_is_told_rarely() {
+    let pane = Pane::open(Draws::Asked);
+    let mut last = pane.change(1, false);
+    assert!(last.frame.is_none(), "nobody said what it shows");
+    let changes = 60;
+    for n in 2..=changes {
+        pane.send(BookCommand::Prepare(request(pane.draws, 7, at_ms(n))));
+        last = pane.change(n, false);
+    }
+    let frame = last.frame.as_ref().expect("a picture was built");
+    assert_eq!(frame.first_bar_index, 7);
+    assert!(!drawn(&last).is_empty(), "the book is drawn");
+    let seconds = changes * STEP_MS / 1_000;
+    assert!(builds(&last) <= 2 * (seconds / 5 + 1), "{}", builds(&last));
+    pane.close();
 }
 
 fn hidden_for_an_hour(draws: Draws) {

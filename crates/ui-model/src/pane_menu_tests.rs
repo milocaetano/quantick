@@ -176,6 +176,8 @@ fn layer_rows_list_the_candles_then_the_tape() {
     assert!(sides.is_sorted(), "every candle row before every tape row");
 }
 
+/// The order the trader sees is a product decision, so it is written out here
+/// and nowhere else: a new axis row edits this one test.
 #[test]
 fn each_axis_menu_lists_its_entries_in_painted_order() {
     let pane = Pane::new();
@@ -191,7 +193,13 @@ fn each_axis_menu_lists_its_entries_in_painted_order() {
         let view = quantick_chart::price_view::PriceView::new();
         price_axis_entries(&layers, capabilities(), &pane.style, true, &view, lock)
     };
-    let head = [BAR_PROGRESS_LABEL, "Inverted chart", "Flip on drag"].map(str::to_owned);
+    let head = [
+        BAR_PROGRESS_LABEL,
+        "Inverted chart",
+        "Price axis",
+        "Flip on drag",
+    ]
+    .map(str::to_owned);
     let tail = ["", ChartLayer::PointerPrice.label()].map(str::to_owned);
     let rows = [
         (

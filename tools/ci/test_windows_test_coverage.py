@@ -60,6 +60,20 @@ THREE_WAY = """
         run: cargo test -p quantick-ui-egui
 """
 
+# Both platforms whole: Windows in three shares, Linux in two.
+BOTH = THREE_WAY + """
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-chart
+  linux-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Test
+        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-chart
+"""
+
 
 class Coverage(unittest.TestCase):
     def test_complementary_halves_cover_the_workspace(self):
@@ -125,7 +139,7 @@ class Shares(unittest.TestCase):
         self.assertNotIn("quantick-engine", guard.shares(dropped, MEMBERS))
 
     def test_a_named_diagnostic_step_is_not_a_share(self):
-        # `windows` runs one crate's tests again under `--nocapture` on
+        # A job may run one crate's tests again under `--nocapture` on
         # purpose. Counting that step as a share would report a crate tested
         # twice and redden a workflow doing exactly what it should.
         diagnostic = (
@@ -140,6 +154,17 @@ class Shares(unittest.TestCase):
         )
         self.assertEqual(1, guard.shares(diagnostic, MEMBERS)["quantick-chart"])
         self.assertEqual(MEMBERS, guard.covered(diagnostic, MEMBERS))
+
+    def test_a_share_that_narrows_its_packages_is_a_problem(self):
+        for extra in ("--lib", "--test x", "some_filter", "-- some_filter", "--no-run",
+                      "|| true", "--exclude=quantick-chart", "--no-default-features"):
+            with self.subTest(extra=extra):
+                narrowed = THREE_WAY.replace("-p quantick-engine", f"-p quantick-engine {extra}")
+                self.assertIn("may only select packages and features", guard.problems(narrowed, MEMBERS)[0])
+
+    def test_a_share_may_add_features(self):
+        added = THREE_WAY.replace("-p quantick-engine", "-p quantick-engine --features quantick-engine/x")
+        self.assertEqual([], guard.problems(added, MEMBERS))
 
     def test_a_missed_crate_fails_the_report(self):
         dropped = THREE_WAY.replace(
@@ -201,7 +226,7 @@ class Shares(unittest.TestCase):
         self.assertEqual(
             [("Test", "cargo test -p quantick-chart -- --nocapture"),
              (None, "cargo test -p quantick-chart -- --nocapture")],
-            guard.test_steps(guard.windows_jobs(unnamed)["windows"]),
+            guard.test_steps(guard.platform_jobs(unnamed)["windows"]),
         )
 
     def test_an_unnamed_step_still_counts_as_coverage(self):
@@ -247,8 +272,15 @@ class TheCommandCiRuns(unittest.TestCase):
         self.assertIn("quantick-engine", stderr.getvalue())
 
     def test_a_whole_partition_exits_zero(self):
-        with self._guarding(THREE_WAY), contextlib.redirect_stdout(io.StringIO()):
+        with self._guarding(BOTH), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(0, guard.main())
+
+    def test_a_crate_only_windows_tests_exits_non_zero(self):
+        dropped = BOTH.replace("toml -p quantick-chart", "toml -p quantick-engine")
+        stderr = io.StringIO()
+        with self._guarding(dropped), contextlib.redirect_stderr(stderr):
+            self.assertEqual(1, guard.main())
+        self.assertIn("the Linux jobs run no tests for: ['quantick-chart']", stderr.getvalue())
 
     def test_a_selector_naming_no_member_is_a_problem_not_a_traceback(self):
         typo = THREE_WAY.replace("-p quantick-engine", "-p quantick-engin")
@@ -260,9 +292,10 @@ class TheCommandCiRuns(unittest.TestCase):
 
 
 class AgainstTheRealWorkflow(unittest.TestCase):
-    def test_the_workflow_names_at_least_two_windows_jobs(self):
+    def test_the_workflow_names_at_least_two_jobs_per_platform(self):
         workflow = pathlib.Path(guard.WORKFLOW).read_text(encoding="utf-8")
-        self.assertGreaterEqual(len(guard.windows_jobs(workflow)), 2)
+        for runner in guard.PLATFORMS.values():
+            self.assertGreaterEqual(len(guard.platform_jobs(workflow, runner)), 2)
 
     def test_every_windows_selector_names_a_real_crate(self):
         # Parsing failures surface here rather than only in CI's own run: the

@@ -274,7 +274,7 @@ pub(super) fn lead_gaps(history: &LiquidityHistory, timeline: &BarTimeline) -> V
     // Read a millisecond past the opening: a gap that ends at it stays here,
     // one still open past it reads beyond zero and is the settled half's.
     let mut gaps = if captured_ms <= lane_start_ms {
-        book_gaps(history, captured_ms, lane_start_ms + 1, |time_ms| {
+        book_gaps(history, captured_ms, lane_start_ms + 1, None, |time_ms| {
             Some(fraction(time_ms))
         })
     } else {

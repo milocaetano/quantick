@@ -28,13 +28,13 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 
 - **A capability docks as a new file plus one registration line** — not a field, an init, a draw call and a hotkey in `QuantickApp`. No port to dock against? Build one: `.claude/skills/new-extension/SKILL.md`.
 - **Copy the target shape, not the code beside it** — an act by hand goes through `Hand::invoke` (`shell-runtime/src/hand_calls.rs`) to its `control-handlers` call, the same one MCP reaches through the loopback gateway; `ui-egui` imports `control-handlers` only to implement its host ports or call pure reads, and keeps painting, widgets and input. Owner tests decide; `ui-egui` tests wiring only.
-- **Ratchets only tighten** — `guards` bans a file over 1,500 production lines and caps `ui-egui` lines that never name `egui`/`eframe` (they belong below it). Never exceed a ceiling or sit 200+ lines under it — `--tighten` writes the new number. A `SKILL.md` states each rule once; detail goes to `references/`.
+- **Caps have room** — `guards` bans a file over 1,500 production lines and caps `ui-egui`. At a cap, move code below the shell; never raise it. A `SKILL.md` states each rule once; detail goes to `references/`.
 
 ## Workflow
 
 - Engine code is test-first: fixture trades and expected bars first.
 - Task branches `feat/` `fix/` `refactor/` `test/` `docs/` `chore/`; integration branches `feature/`. Conventional commits, imperative.
-- **One goal, one worktree** — cut from updated target under `../quantick-worktrees/`, never in the main checkout or a shared writer's tree: `git fetch origin && git worktree add -b <prefix>/<slug> ../quantick-worktrees/<prefix>-<slug> origin/main`, then `cargo build -p quantick-guards` in it. After the merge, from the main checkout: `git worktree remove ../quantick-worktrees/<prefix>-<slug> && git branch -d <prefix>/<slug>`.
+- **One goal, one worktree** — cut from updated target under `../quantick-worktrees/`, never in the main checkout or a shared writer's tree: `git fetch origin && git worktree add -b <prefix>/<slug> ../quantick-worktrees/<prefix>-<slug> origin/main`. After the merge, from the main checkout: `git worktree remove ../quantick-worktrees/<prefix>-<slug> && git branch -d <prefix>/<slug>`.
 - **Process belongs to the skill that runs it** — verification, review and the PR flow live in `implement`; `CONTRIBUTING.md` holds the checks.
 - **Auto-merge lands PRs on `main`** once `ci-ok` is green; Copilot gates nothing. After handoff an agent enables it on its own PR; it never merges by hand, bypasses protection or force-pushes.
 - **Name the subagent model at the call** — retrieval `haiku`, checklist application `sonnet`, open judgement (bugs, docking, design) the default strong model.

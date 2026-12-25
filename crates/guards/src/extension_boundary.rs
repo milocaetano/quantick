@@ -16,7 +16,8 @@ use crate::error::GuardError;
 use crate::ratchet::{Policy, SHAPE_DIRECTIVE, directive};
 use crate::walk::{self, Links};
 
-/// The root caps with their `!budget`, and one `!shape <target>\t<shape>`
+/// The root caps with their `!budget`, written with a little room above
+/// each root so a small fix edits nothing here, and one `!shape <target>\t<shape>`
 /// line per protected declaration with its amendment notes beside it.
 pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 /// The source trees the protected roots live in: the window, and the
@@ -24,20 +25,21 @@ pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 /// so a root keeps its cap and its shape wherever its declaration sits.
 const SOURCES: [&str; 2] = ["crates/ui-egui/src", "crates/chart/src"];
 const REMEDY: &str = "Keep focused operation code behind its existing port. Restore the protected \
-    shape or explicitly review a contract amendment. Root caps are separate; do not transfer \
-    growth between roots. Unsupported scope must be diagnosed, not exempted.";
+    shape or explicitly review a contract amendment. Root caps are separate, are not raised \
+    and take no raise file; do not transfer growth between roots. Unsupported scope must be diagnosed, not exempted.";
 
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
     section: "extension-boundary",
     threshold: 0,
+    // A cap takes no raise file and is never lowered by `--tighten`.
+    raised: false,
     slack: 0,
     budget_slack: 0,
     budget_headroom: 0,
     unit: "root production lines",
     remedy: REMEDY,
     budget_remedy: REMEDY,
-    budget_slack_remedy: REMEDY,
     baseline_remedy: REMEDY,
 };
 
@@ -217,8 +219,8 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
 }
 
 /// The root production lines today, or why the scan could not count them.
-/// Never `0` for a failed scan (#365): zero is the best number this ratchet
-/// can print, and a failure has to read as one.
+/// Never `0` for a failed scan (#365): zero is the best number a count
+/// can be, and a failure has to read as one.
 pub fn measured(root: &Path) -> Result<usize, crate::ratchet::Unmeasured> {
     match inventory(root) {
         Ok(inventory) => Ok(crate::ratchet::total(&inventory.counts)),
@@ -227,12 +229,6 @@ pub fn measured(root: &Path) -> Result<usize, crate::ratchet::Unmeasured> {
             missed: vec![format!("  {reason}")],
         }),
     }
-}
-
-pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
-    baseline(root)?;
-    let inventory = inventory(root)?;
-    POLICY.tighten(root, &inventory.counts, 0)
 }
 
 #[cfg(test)]

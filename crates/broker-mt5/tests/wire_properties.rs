@@ -175,7 +175,7 @@ proptest! {
             sl,
             tp: None,
         };
-        let line = request.encode(&id, Stamp { magic, deviation_points, expires_ms });
+        let line = request.encode(&id, Stamp { magic, deviation_points, expires_ms, account: None, exit: false });
         prop_assert!(!line.contains('\n'));
         let value: Value = serde_json::from_str(&line).unwrap();
         let text = |key: &str| value[key].as_str();

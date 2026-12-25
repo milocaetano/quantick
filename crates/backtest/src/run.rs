@@ -161,6 +161,7 @@ pub fn reject_code(reason: &RejectReason) -> &'static str {
         RejectReason::Unclear { .. } => "venue_unclear",
         RejectReason::Blocked(_) => "venue_blocked",
         RejectReason::KillHalted => "kill_halted",
+        RejectReason::KillCloses => "kill_closes",
     }
 }
 

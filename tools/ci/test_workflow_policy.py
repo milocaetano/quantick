@@ -15,8 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 FULL = (ROOT / ".claude/hooks/full_ci.sh").read_text(encoding="utf-8")
 JOBS = WORKFLOW.split("\njobs:\n", 1)[1]
-RATCHET_ACTION = (ROOT / ".github/actions/ratchet-delta/action.yml").read_text(encoding="utf-8")
 SUPPLY_CHAIN = (ROOT / ".github/workflows/supply-chain.yml").read_text(encoding="utf-8")
+MANIFEST = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+RUST_SETUP = (ROOT / ".github/actions/rust-setup/action.yml").read_text(encoding="utf-8")
 FUZZ_MANIFEST = (ROOT / "fuzz/Cargo.toml").read_text(encoding="utf-8")
 
 
@@ -36,7 +37,6 @@ def event(name="pull_request", number=7, run=100, draft=False, action="synchroni
             "github.event.pull_request.draft": draft, "github.event.action": action,
             "github.event.pull_request.labels.*.name": labels,
             "github.event.label.name": label,
-            "github.event.pull_request.base.sha": "base-sha" if name == "pull_request" else None,
             "needs.classify.outputs.mode": mode}
 
 
@@ -80,7 +80,15 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertFalse(expression(cancel, unrelated))
         self.assertNotEqual(evaluated(event()), evaluated(unrelated))
         self.assertTrue(expression(cancel, event(action="labeled", label="full-ci")))
-        for name in ("push", "workflow_dispatch", "schedule"):
+        # Pushes to main share one group and never cancel: the run in progress
+        # finishes and GitHub keeps only the newest one waiting.
+        push = event(name="push", action="", run=100)
+        self.assertFalse(expression(cancel, push))
+        self.assertEqual(evaluated(push), evaluated(event(name="push", action="", run=101)))
+        self.assertNotEqual(evaluated(push), evaluated(event()))
+        self.assertNotEqual(evaluated(push), evaluated(unrelated))
+        self.assertIn("\n  push:\n    branches: [main]\n", WORKFLOW)
+        for name in ("workflow_dispatch", "schedule"):
             with self.subTest(event=name):
                 self.assertFalse(expression(cancel, event(name=name)))
                 self.assertNotEqual(evaluated(event(name=name, run=100)),
@@ -108,6 +116,8 @@ class WorkflowPolicy(unittest.TestCase):
                 self.assertEqual("classify", scalar(body, "needs"))
                 self.assertNotRegex(body, r"(?:always|failure|cancelled)\s*\(")
                 self.assertNotIn("continue-on-error:", body)
+                # No step of a full job is conditional, so a green job ran them all.
+                self.assertNotRegex(body, r"(?m)^ {6,}(?:- )?if:")
         for name in set(REQUIRED) - {"gate", "ci"}:
             with self.subTest(job=name):
                 self.assertEqual("*full-ci", scalar(JOB_BODIES[name], "if"))
@@ -140,25 +150,29 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertEqual("classify", scalar(gate, "needs"))
         self.assertNotIn("continue-on-error:", gate)
         self.assertIn("fetch-depth: 0", gate)
+        # Only the drift step may be skipped, so a green gate ran all the rest.
+        self.assertEqual(1, len(re.findall(r"(?m)^ {6,}(?:- )?if:", gate)))
+        profile = "--config tools/ci/test-profile.toml"
         for step in ("cargo fmt --all -- --check || status=1",
                      "-exec rustfmt --edition 2024 --check {} + || status=1",
-                     'git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"',
-                     "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}",
-                     "uses: ./.github/actions/ratchet-delta",
+                     "        run: cargo run -q -p quantick-guards\n",
                      "cargo test -p quantick-guards",
-                     "cargo test -p quantick-control -p quantick-operability\n",
-                     "cargo test -p quantick-control-wire --lib",
-                     "cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::",
+                     "        run: cargo clippy --workspace --all-targets\n",
+                     f"cargo test {profile} -p quantick-control -p quantick-operability\n",
+                     f"cargo test {profile} -p quantick-control-wire --lib",
+                     f"cargo test {profile} -p quantick-control-handlers --lib -- ui_behaviour_matrix::",
                      "sh .claude/hooks/guardrails_test.sh",
-                     "python3 -m unittest discover tools/ci"):
+                     "python3 -m unittest discover tools/ci",
+                     "command: check bans licenses advisories\n",
+                     "cargo check --target wasm32-unknown-unknown",
+                     "cargo test --target wasm32-wasip1 -p quantick-engine --test '*'\n",
+                     "        run: cargo check --manifest-path fuzz/Cargo.toml --target-dir target/fuzz\n",
+                     f"        run: cargo test {profile} -p quantick-broker-mt5\n"):
             with self.subTest(step=step):
                 self.assertTrue(step in gate, step)
-        base = scalar(gate, "RATCHET_BASE")[3:-3]
-        self.assertEqual("base-sha", expression(base, event()))
-        self.assertEqual("HEAD^", expression(base, event(name="push")))
-        # The shared action carries the export, so no job can drift from it.
-        self.assertIn('--base "$RATCHET_BASE" --export-env "$GITHUB_ENV"', RATCHET_ACTION)
-        self.assertEqual("composite", re.search(r"using: (\w+)", RATCHET_ACTION)[1])
+        # Format, then the compile verdict, come before everything else.
+        self.assertLess(gate.index("cargo fmt --all"), gate.index("cargo clippy"))
+        self.assertLess(gate.index("cargo clippy"), gate.index("cargo run -q -p quantick-guards"))
         # The guard and drift steps fail before the slower suites start.
         self.assertLess(gate.index("cargo test -p quantick-guards"), gate.index("guardrails_test.sh"))
 
@@ -181,32 +195,64 @@ class WorkflowPolicy(unittest.TestCase):
     def test_the_gate_owns_its_cache_alone(self):
         owners = [name for name, body in JOB_BODIES.items() if "cache-key: gate" in body]
         self.assertEqual(["gate"], owners)
-        gate = JOB_BODIES["gate"]
-        self.assertIn('save-cache: "true"', gate)
-        # The ratchet's base worktree lives under target/; a cached copy is
-        # refused as not pristine, so it is dropped before use and before save.
-        drop = "rm -rf target/ratchet-delta && git worktree prune"
-        self.assertEqual(2, gate.count(drop))
-        self.assertLess(gate.index(drop), gate.index("tools/ci/ratchet_delta.py"))
-        last = gate.rindex(drop)
-        self.assertGreater(last, gate.rindex("tools/ci/ratchet_delta.py"))
-        self.assertGreater(last, gate.rindex("uses: ./.github/actions/ratchet-delta"))
-        self.assertIn("if: always()", gate[gate.rindex("- name:", 0, last):last])
+        self.assertIn('save-cache: "true"', JOB_BODIES["gate"])
+
+    def test_every_cache_has_one_writer_and_every_windows_job_its_own(self):
+        writers = {}
+        for name, body in JOB_BODIES.items():
+            if "rust-setup" not in body:
+                continue
+            key = re.search(r"^ +cache-key: (.+)$", body, re.MULTILINE)
+            key = key[1] if key else "linux"
+            writers.setdefault(key, [])
+            if 'save-cache: "true"' in body:
+                writers[key].append(name)
+        # release.yml restores `windows`, the app's libraries.
+        self.assertEqual({"gate": ["gate"], "linux": ["harness"],
+                          "windows": ["windows-app-tests"], "windows-tests": ["windows-tests"],
+                          "windows-heavy-tests": ["windows-heavy-tests"],
+                          "windows-transport": ["windows"]}, writers)
+        # Only a green push to main writes one.
+        self.assertIn("save-if: ${{ inputs.save-cache == 'true' && github.event_name == 'push' && "
+                      "github.ref == 'refs/heads/main' }}", RUST_SETUP)
+        self.assertIn('cache-on-failure: "false"', RUST_SETUP)
+
+    def test_the_app_is_tested_with_and_without_the_harness_features(self):
+        # Linux tests it with them, Windows without.
+        self.assertIn(" -p quantick-ui-egui -p quantick-drawings --features quantick-ui-egui/harness,"
+                      "quantick-drawings/drawing-harness", scalar(JOB_BODIES["harness"], "run"))
+        windows = scalar(JOB_BODIES["windows-app-tests"], "run")
+        self.assertIn(" -p quantick-ui-egui ", windows)
+        self.assertNotIn("--features", windows)
+        # A test only a build without a feature has would run on no Linux job.
+        # `not(any(feature = ..., test))` is fine: no test build compiles it.
+        for crate in ("ui-egui", "drawings"):
+            for path in (ROOT / "crates" / crate).rglob("*.rs"):
+                with self.subTest(path=path.name):
+                    self.assertNotRegex(path.read_text(encoding="utf-8"), r"\bnot\(\s*feature\b")
 
     def test_no_network_fetch_holds_the_rust_jobs(self):
         self.assertNotIn("pipx", JOB_BODIES["gate"])
         self.assertIn("pipx run ruff check --select F tools/ bridge/mt5/", JOB_BODIES["ci"])
 
-    def test_the_three_ratchet_jobs_use_the_shared_action(self):
-        users = sorted(name for name, body in JOB_BODIES.items()
-                       if "uses: ./.github/actions/ratchet-delta" in body)
-        self.assertEqual(["gate", "linux-tests", "windows-heavy-tests"], users)
-        self.assertNotIn("--export-env", re.sub(r"(?m)^ *#.*$", "", WORKFLOW))
+    def test_the_guard_tests_run_on_linux_and_windows(self):
+        # crates/guards/tests/guards.rs runs every registered guard.
+        linux = scalar(JOB_BODIES["linux-tests"], "run")
+        self.assertIn(" --workspace ", linux)
+        self.assertNotIn("--exclude quantick-guards", linux)
+        self.assertIn(" -p quantick-guards ", scalar(JOB_BODIES["windows-heavy-tests"], "run"))
 
     def test_fmt_runs_once_on_linux(self):
         linux_fmt = [name for name, body in JOB_BODIES.items()
                      if "cargo fmt --all -- --check" in body and "windows-latest" not in body]
         self.assertEqual(["gate"], linux_fmt)
+
+    def test_clippy_runs_once_in_the_gate_with_warnings_denied(self):
+        lint = [(name, line.strip()) for name, body in JOB_BODIES.items()
+                for line in body.splitlines() if re.match(r"\s*(?:- )?(?:run: )?cargo clippy\b", line)]
+        self.assertEqual([("gate", "run: cargo clippy --workspace --all-targets")], lint)
+        # The deny level is the workspace's own lint table, not a flag.
+        self.assertRegex(MANIFEST, r'(?m)^\[workspace\.lints\.rust\]\nwarnings = "deny"$')
 
     def test_full_jobs_preserve_event_coverage(self):
         fixtures = [(event(name="push"), True), (event(), True),
@@ -231,10 +277,10 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertFalse(expression(folded_if(JOB_BODIES["rust-skip"]), event()))
         self.assertEqual("classify", scalar(JOB_BODIES["rust-skip"], "needs"))
 
-    def test_drift_runs_exactly_when_linux_tests_does_not(self):
-        # linux-tests' `cargo test --workspace` runs the drift tests too, so
-        # the gate skips them only where that job runs, and on every other
-        # event the gate runs is the one place they run.
+    def test_drift_runs_on_main_and_wherever_linux_tests_does_not(self):
+        # linux-tests' workspace run covers the drift tests too, so
+        # a pull request's gate skips them only where that job runs. On main
+        # both run: main's gate writes the cache a draft's drift step restores.
         gate = JOB_BODIES["gate"]
         drift = re.search(r"- name: Generated-file drift\n        if: >-\n(.*?)^        run:",
                           gate, re.MULTILINE | re.DOTALL)[1]
@@ -248,9 +294,23 @@ class WorkflowPolicy(unittest.TestCase):
                                   labels=("full-ci",), mode=mode)):
                 with self.subTest(event=fixture):
                     self.assertTrue(expression(folded_if(gate), fixture))
-                    self.assertEqual(not expression(FULL_PREDICATE, fixture),
+                    on_main = fixture["github.event_name"] == "push"
+                    self.assertEqual(on_main or not expression(FULL_PREDICATE, fixture),
                                      expression(drift, fixture))
-        self.assertEqual(scalar(JOB_BODIES["linux-tests"], "run"), "cargo test --workspace")
+        # None of the crates it leaves to other jobs is one the drift step tests.
+        command = scalar(JOB_BODIES["linux-tests"], "run")
+        self.assertIn(" --workspace ", command)
+        for crate in ("control", "operability", "control-wire", "control-handlers"):
+            self.assertNotIn(f"--exclude quantick-{crate} ", command + " ")
+
+    def test_every_test_job_compiles_with_the_ci_profile(self):
+        # A job without it compiles for minutes longer and stays green.
+        for name in RUST_JOBS:
+            for command in re.findall(r"run: (cargo (?:test|build) .*)", JOB_BODIES[name]):
+                if command == "cargo build --workspace":
+                    continue  # binary_hook_scan.py reads what the default profile builds.
+                with self.subTest(job=name, command=command):
+                    self.assertIn(" --config tools/ci/test-profile.toml ", command)
 
     def test_no_job_runs_on_drafts_alone(self):
         # The draft-only job is gone: a draft runs gate, and the full jobs
@@ -265,7 +325,7 @@ class WorkflowPolicy(unittest.TestCase):
         matrix = re.search(r"^        target:\n((?:          - [\w-]+\n)+)", SUPPLY_CHAIN, re.MULTILINE)[1]
         self.assertEqual(sorted(targets), sorted(re.findall(r"- ([\w-]+)", matrix)))
         # A pull request type-checks them and runs none.
-        self.assertIn("cargo check --manifest-path fuzz/Cargo.toml", JOB_BODIES["ci"])
+        self.assertIn("cargo check --manifest-path fuzz/Cargo.toml", JOB_BODIES["gate"])
         self.assertNotIn("fuzz run", WORKFLOW)
 
     def test_ready_after_a_full_ci_label_reuses_only_a_finished_green_run(self):

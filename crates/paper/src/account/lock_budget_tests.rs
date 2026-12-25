@@ -195,7 +195,7 @@ fn a_broker_route_sends_exactly_one_flatten() {
     assert!(!waits.update && sent.update, "one popup, its text changed");
     let toast = account.take_toast().unwrap_or_default();
     assert!(
-        toast.contains("if it refuses, close the position by hand"),
+        toast.contains("if the broker refuses it, close the position by hand"),
         "{toast}"
     );
     for now_ms in 0..3 {
@@ -489,6 +489,32 @@ fn a_terminal_that_logs_out_never_reads_as_a_closed_position() {
     }
 }
 
+/// A position kept on screen while its account cannot be read counts for no
+/// rule: the lock judges it, and closes once, when it was read again.
+#[test]
+fn the_lock_does_not_count_a_position_that_cannot_be_read() {
+    let dir = ScratchDir::new("account-lock-unreadable");
+    let (mut account, lock, script) = long_on_demo(&dir);
+    let _ = frame(&mut account, 0);
+    script.borrow_mut().logged_out = true;
+    script.borrow_mut().remembers = true;
+    let _ = frame(&mut account, 100);
+    account.on_trade(&print(3, 8900));
+    assert_eq!(account.route_kind(), Route::Demo);
+    assert_eq!(account.open_points(), Some(Decimal::ZERO));
+    let due = |lock: &LockHandle| lock.flatten_due(Route::Demo).is_some();
+    assert!(!due(&lock));
+    script.borrow_mut().logged_out = false;
+    for (unread, sent) in [(true, 0), (false, 1)] {
+        script.borrow_mut().unread = unread;
+        for tick in 2..5 {
+            let _ = frame(&mut account, tick * 100);
+        }
+        assert_eq!(script.borrow().flattens, sent, "not read yet: {unread}");
+        assert_eq!(due(&lock), !unread);
+    }
+}
+
 #[test]
 fn a_close_with_no_state_after_it_is_said_too() {
     let dir = ScratchDir::new("account-lock-close-no-state");
@@ -641,3 +667,12 @@ fn an_edit_waits_while_the_account_holds_a_position_or_cannot_say() {
     );
     assert_eq!(quiet.report().rules, standard, "known flat: today");
 }
+
+#[path = "lock_due_account_tests.rs"]
+mod lock_due_account_tests;
+
+#[path = "other_account_tests.rs"]
+mod other_account_tests;
+
+#[path = "position_unknown_tests.rs"]
+mod position_unknown_tests;

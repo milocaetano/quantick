@@ -13,8 +13,11 @@ use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestTab, test_config, trade};
 use quantick_session::tab_core::Now;
 use quantick_sources::feed_event::FeedEvent;
+use quantick_stores::footprint_config::{FootprintConfig, FootprintStyle};
+use quantick_stores::pane_setting::PaneSettingValue;
 
-use super::{bar_snapshot, tab_provenance, viewport_snapshot};
+use super::{PaneRead, bar_snapshot, tab_provenance, viewport_snapshot};
+use crate::chart::ChartPaneSource;
 
 /// A tab on `binance`/`TESTUSDT` showing 50-tick bars.
 fn tab() -> TestTab {
@@ -65,6 +68,48 @@ fn the_auto_fit_is_read_without_a_drawn_chart() {
     assert!(snapshot.price_auto_fit);
     let range = snapshot.price_range.expect("the auto fit");
     assert_eq!((range.low.as_str(), range.high.as_str()), ("95.5", "101.5"));
+}
+
+/// The read follows the pane's own axis, open until it is closed.
+#[test]
+fn the_price_axis_reads_open_until_it_is_closed() {
+    let mut tab = tab();
+    let pane = &mut tab.flow_pane;
+    assert_eq!(viewport_snapshot(pane).price_axis_open, Some(true));
+    assert!(pane.price_view.set_axis_open(false));
+    assert_eq!(viewport_snapshot(pane).price_axis_open, Some(false));
+}
+
+/// The settings follow the pane's own state: its axis, and its footprint style
+/// over the window's.
+#[test]
+fn the_settings_read_the_panes_own_axis_and_footprint_over_the_windows() {
+    let (mut tab, config) = (tab(), test_config());
+    let window = FootprintConfig {
+        style: FootprintStyle::Split,
+        ..FootprintConfig::default()
+    };
+    let read = |tab: &TestTab| {
+        let pane = &tab.flow_pane;
+        let settings = PaneRead {
+            tab,
+            pane,
+            config: &config,
+        }
+        .settings(Some(&window))
+        .expect("a session pane keeps settings");
+        (
+            settings["price_axis"].clone(),
+            settings["footprint_style"].clone(),
+        )
+    };
+    let word = |word: &str| PaneSettingValue::Picked(word.to_owned());
+    assert_eq!(read(&tab), (PaneSettingValue::On(true), word("split")));
+    let pane = &mut tab.flow_pane;
+    assert!(pane.price_view.set_axis_open(false));
+    let footprint = &mut pane.presentation.footprint.config;
+    footprint.pin_style(FootprintStyle::Ladder, &window);
+    assert_eq!(read(&tab), (PaneSettingValue::On(false), word("ladder")));
 }
 
 /// The chart's width runs to where the candles end, else to its right edge.

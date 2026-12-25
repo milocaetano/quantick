@@ -6,17 +6,17 @@
 //! written into a tracked file is English ([`language`]), sources are UTF-8
 //! without a BOM and without welded doc comments ([`encoding`]), the generated
 //! indexes still say what the code says and Markdown links resolve
-//! ([`generated`]), the UI crate may not grow in absolute lines, UI-free or
+//! ([`generated`]), the UI crate stays under its cap, UI-free or
 //! not ([`app_lines`]), the window's and ports' declared shapes hold
 //! ([`extension_boundary`]), no production file may return a
 //! `Result<_, String>` nor carry an inline test module ([`panic_hygiene`]), the
-//! UI crate's test code may not grow in total ([`ui_test_lines`]), a
+//! UI crate's test code stays under its cap ([`ui_test_lines`]), a
 //! test's temporary directory is minted by its crate's scratch module rather
 //! than spelled by hand ([`scratch`]), the crate graph runs one way and a
 //! crate with one consumer is signed for ([`graph`]), everything below the
 //! shell layer stays headless ([`headless`]), the trader's files are written
 //! through the one durable helper ([`durable_write`]), and the old ways a
-//! capability docks only go down while the retired ones stay gone
+//! capability docks do not grow while the finished ones stay gone
 //! ([`docking`]).
 //!
 //! Each is a rule `CLAUDE.md` states and each fails invisibly — fmt, clippy,
@@ -59,7 +59,6 @@
 
 pub mod app_lines;
 pub mod cycle;
-pub mod delta;
 pub mod docking;
 pub mod durable_write;
 pub mod encoding;
@@ -120,8 +119,7 @@ pub struct Finding {
     pub line: String,
     /// What to do about this one.
     pub remedy: &'static str,
-    /// A downward ratchet cleanup; delta checks drop it only when the base was
-    /// already loose.
+    /// Whether acting on it only removes something: a stale entry.
     pub cleanup: bool,
 }
 
@@ -224,21 +222,7 @@ pub struct Ratchet {
     /// An error when the walk could not measure every path it tracks, never a
     /// smaller number: see [`ratchet::complete_total`].
     pub measured: fn(&Path) -> Result<usize, ratchet::Unmeasured>,
-    /// How a merge-base run counts this ratchet's entries; `None` for a
-    /// ratchet with no delta check.
-    pub delta: Option<Delta>,
 }
-
-/// How [`delta`] counts a ratchet's entries on each side of a merge base.
-pub enum Delta {
-    /// One entry under this label, counted by [`Ratchet::measured`].
-    Scalar(&'static str),
-    /// Every entry with its count.
-    Each(fn(&Path) -> Result<Counts, error::GuardError>),
-}
-
-/// Each entry a ratchet tracks, with what it measures.
-pub type Counts = Vec<(String, usize)>;
 
 /// Every ratchet in [`GUARDS`], in registry order.
 pub fn ratchets() -> impl Iterator<Item = &'static Ratchet> {
@@ -265,15 +249,8 @@ pub const GUARDS: &[Guard] = &[
         name: "extension-boundary",
         check: extension_boundary::check,
         check_file: extension_boundary::check_file,
-        ratchets: &[Ratchet {
-            name: "extension-boundary",
-            tighten: extension_boundary::tighten,
-            policy: &extension_boundary::POLICY,
-            measured: extension_boundary::measured,
-            delta: Some(Delta::Each(|root| {
-                Ok(extension_boundary::inventory(root)?.counts)
-            })),
-        }],
+        // The shapes hold or they do not: no number to lower.
+        ratchets: &[],
     },
     Guard {
         name: "docking",
@@ -284,9 +261,6 @@ pub const GUARDS: &[Guard] = &[
             tighten: docking::tighten,
             policy: &docking::POLICY,
             measured: docking::measured,
-            delta: Some(Delta::Each(|root| {
-                docking::inventory(root).map_err(delta::invalid)
-            })),
         }],
     },
     Guard {
@@ -300,25 +274,15 @@ pub const GUARDS: &[Guard] = &[
         name: "app-lines",
         check: app_lines::check,
         check_file: app_lines::check_file,
-        ratchets: &[Ratchet {
-            name: "app-lines",
-            tighten: app_lines::tighten,
-            policy: &app_lines::POLICY,
-            measured: app_lines::measured,
-            delta: Some(Delta::Scalar(app_lines::ENTRY)),
-        }],
+        // A cap: one recorded number, never raised.
+        ratchets: &[],
     },
     Guard {
         name: "ui-tests",
         check: ui_test_lines::check,
         check_file: ui_test_lines::check_file,
-        ratchets: &[Ratchet {
-            name: "ui-test-lines",
-            tighten: ui_test_lines::tighten_lines,
-            policy: &ui_test_lines::LINES_POLICY,
-            measured: ui_test_lines::measured,
-            delta: Some(Delta::Scalar(ui_test_lines::ENTRY)),
-        }],
+        // A cap: one recorded number, never raised.
+        ratchets: &[],
     },
     Guard {
         name: "panic-hygiene",

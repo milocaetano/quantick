@@ -114,6 +114,40 @@ fn each_token_is_counted_in_its_tree_and_nowhere_else() {
     assert!(findings.is_empty(), "{findings:?}");
 }
 
+/// Each target-shape line is free once, in its own file; a second copy, a
+/// changed line and the same line in another file are each counted.
+#[test]
+fn a_target_shape_line_is_free_once_and_only_in_its_file() {
+    for shape in TARGET_SHAPE {
+        let counted = |file: &str, source: &str| {
+            let root = ScratchDir::new("docking-target");
+            plant(&root, file, source);
+            let counts = inventory(root.path()).expect("the fixture is readable");
+            let found = counts.iter().find(|(label, _)| label == shape.label);
+            found.expect("the label is a counted token").1
+        };
+        let TargetShape { file, code, .. } = shape;
+        let elsewhere = "crates/control-handlers/src/brand_new.rs";
+        let another = "trait NewHost {}\nHostEffect::New(ask) => {}\n";
+        let changed = code.replace("call", "ask").replace("{}", "{ fn new(); }");
+        for (case, at, source, expected) in [
+            ("the line itself", file, code.to_owned(), 0),
+            ("a second copy", file, format!("{code}\n{code}\n"), 1),
+            ("a new one beside it", file, format!("{code}\n{another}"), 1),
+            ("the line changed", file, changed, 1),
+            (
+                "in a comment, beside a new one",
+                file,
+                format!("// {code}\n{another}"),
+                1,
+            ),
+            ("in another file", elsewhere, code.to_owned(), 1),
+        ] {
+            assert_eq!(counted(at, &source), expected, "{}: {case}", shape.label);
+        }
+    }
+}
+
 #[test]
 fn a_count_past_its_ceiling_fails() {
     let root = tree(EXACT);
@@ -127,19 +161,17 @@ fn a_count_past_its_ceiling_fails() {
 }
 
 #[test]
-fn a_count_that_fell_asks_for_its_ceiling_to_follow_and_tighten_writes_it() {
+fn a_count_that_fell_asks_for_nothing_and_tighten_lowers_it() {
     let root = tree(EXACT);
     fs::write(
         root.join("crates/ui-model/src/late_effects.rs"),
         "fn take() {}\n",
     )
     .unwrap();
-    let found = crate::lines(&check(root.path()));
-    assert!(
-        found.contains("host_effect_arm: down to 0 from 2"),
-        "{found}"
-    );
-    tighten(root.path()).expect("tighten runs");
+    let findings = rationed(root.path());
+    assert!(findings.is_empty(), "{findings:?}");
+    let applied = tighten(root.path()).expect("tighten runs");
+    assert!(!applied.is_empty(), "{applied:?}");
     let findings = rationed(root.path());
     assert!(findings.is_empty(), "{findings:?}");
 }
@@ -160,7 +192,7 @@ fn a_token_without_an_entry_and_an_entry_without_a_token_are_findings() {
     );
 }
 
-/// The fixture with every finished and retired token taken out: no ban broken.
+/// The fixture with every finished token taken out: no ban broken.
 fn clean() -> ScratchDir {
     let root = tree(EXACT);
     plant(&root, "crates/control-handlers/src/lib.rs", ALERTS);
@@ -179,11 +211,11 @@ fn plant(root: &ScratchDir, path: &str, source: &str) {
 }
 
 #[test]
-fn a_new_handler_file_no_list_names_is_refused_every_old_token() {
+fn a_new_handler_file_is_refused_every_scoped_token() {
     let root = clean();
     let fresh = "crates/control-handlers/src/brand_new.rs";
     let scoped = SCOPED.iter().filter(|ban| fresh.starts_with(ban.under));
-    for token in RETIRED.iter().copied().chain(scoped.map(|ban| ban.token)) {
+    for token in scoped.map(|ban| ban.token) {
         plant(&root, fresh, &format!("{ALERTS}fn old() {{ {token} }}\n"));
         let found = crate::lines(&banned(root.path()));
         let refused = format!("brand_new.rs: 1 `{token}`");
@@ -199,37 +231,6 @@ fn a_new_handler_file_no_list_names_is_refused_every_old_token() {
         found.contains("brand_new.rs: 1 handler_registration"),
         "{found}"
     );
-}
-
-#[test]
-fn a_retired_token_is_refused_in_a_test_file_and_not_in_a_comment() {
-    let root = clean();
-    let test = "crates/ui-egui/src/app/tests/menu_tests.rs";
-    let comment = "// UiCommand::OpenAlerts in a comment is fine.\n";
-    plant(&root, test, comment);
-    assert!(banned(root.path()).is_empty());
-    plant(
-        &root,
-        test,
-        &format!("{comment}fn t() {{ open(UiCommand::OpenAlerts); }}\n"),
-    );
-    let findings = banned(root.path());
-    let found = crate::lines(&findings);
-    assert!(
-        found.contains("menu_tests.rs: 1 `UiCommand::OpenAlerts`, a retired way of docking"),
-        "{found}"
-    );
-    assert_eq!(findings[0].remedy, RETIRED_REMEDY);
-}
-
-#[test]
-fn the_macro_of_a_retired_host_is_refused_however_it_is_invoked() {
-    let root = clean();
-    for invoked in ["lent_host!(A);", "lent_host![A];", "lent_host! { A }"] {
-        plant(&root, "crates/session/src/lib.rs", invoked);
-        let found = crate::lines(&banned(root.path()));
-        assert!(found.contains("1 `lent_host!`"), "{invoked}: {found}");
-    }
 }
 
 /// A scoped ban holds in its folder's production code: not in its tests, in a
@@ -349,7 +350,7 @@ fn the_edit_time_check_names_the_bans_of_the_file_it_was_asked_about() {
         "crates/control-handlers/src/alerts.rs",
     ));
     assert!(
-        asked.contains("alerts.rs: 1 `lent_host!`, a retired way of docking"),
+        asked.contains("alerts.rs: 1 lent_host, a finished way of docking"),
         "{asked}"
     );
     assert!(

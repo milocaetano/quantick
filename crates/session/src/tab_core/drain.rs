@@ -134,6 +134,8 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
     // Venue candles landing before the first print meet it at the seam.
     let printless = oldest_print_ms(owners).is_none();
     while let Some(event) = owners.next_event() {
+        // A gap marked by the last event reaches the bars this one closes.
+        share_gaps(owners);
         match event {
             FeedEvent::Backfilled(trades) => {
                 owners.hydration_reset(DrainReset::Hydration);
@@ -272,6 +274,7 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
             }
         }
     }
+    share_gaps(owners);
     if printless
         && oldest_print_ms(owners).is_some()
         && owners.parts().core.session.holds_venue_candles()
@@ -374,7 +377,31 @@ fn prepend_history<O: DrainOwners>(owners: &mut O, trades: Vec<Trade>, defer: bo
 fn ingest_resumed<O: DrainOwners>(owners: &mut O, trades: &[Trade]) -> bool {
     let DrainParts { core, seams, .. } = owners.parts();
     let fresh = seams.resume(trades, &core.feed_id, &core.symbol);
+    share_gaps(owners);
     ingest_unheard(owners, fresh, true)
+}
+
+/// Hand every pane's chart the gaps the seams remember, so the bars it cuts
+/// for scripts say whether a gap touches them. A gap can arrive after the
+/// bars it touches, as a backfill's does, so a change replays the
+/// indicators; gaps change only at a reconnect or a loss.
+fn share_gaps<O: DrainOwners>(owners: &mut O) {
+    let DrainParts { seams, stack, .. } = owners.parts();
+    let gaps = || (seams.gaps().iter()).map(|gap| (gap.from_ms, gap.to_ms));
+    let whole_from = seams.whole_from_ms();
+    for pane in stack.panes_mut() {
+        let core = pane.core_mut();
+        let held = core.series.state.print_ranges();
+        if held.gaps().iter().copied().eq(gaps()) && held.whole_from_ms() == whole_from {
+            continue;
+        }
+        let noted: Vec<_> = gaps().collect();
+        core.series
+            .state
+            .print_ranges_mut()
+            .note_gaps(&noted, whole_from);
+        core.apply_series_effects([crate::series::SeriesEffect::ReplayIndicators]);
+    }
 }
 
 /// Prints made while nobody listened, a resumed window or a refilled hole:

@@ -31,29 +31,19 @@ fn drawing_toolbar_avoids_manager() {
             app.surfaces.drawing_chrome.edit().set_manager_open(true);
             app.surfaces.drawing_chrome.edit().forget_context_bar_rect();
             h.run_steps(3);
-            let app = h.state_mut();
+            let chrome = &mut h.state_mut().surfaces.drawing_chrome;
             assert!(
-                app.surfaces.drawing_chrome.context_bar_rect().is_none(),
+                chrome.context_bar_rect().is_none(),
                 "the manager owns object actions while open"
             );
-            assert!(
-                !app.surfaces
-                    .drawing_chrome
-                    .manager_action_rects()
-                    .is_empty()
-            );
-            app.surfaces.drawing_chrome.edit().set_manager_open(false);
+            assert!(!chrome.manager_action_rects().is_empty());
+            chrome.edit().set_manager_open(false);
             h.run_steps(3);
-            if !hidden {
-                assert!(
-                    h.state()
-                        .surfaces
-                        .drawing_chrome
-                        .context_bar_rect()
-                        .is_some(),
-                    "closing restores the selected object's toolbar"
-                );
-            }
+            let bar = h.state().surfaces.drawing_chrome.context_bar_rect();
+            assert!(
+                hidden || bar.is_some(),
+                "closing restores the selected object's toolbar"
+            );
         }
     }
 }
@@ -89,24 +79,15 @@ fn layout_readability_combined() {
                 let mut h = app_harness(app, egui::vec2(width, 780.0));
                 at_scale(&mut h, width, scale);
                 let (output, ctx) = (h.output(), &h.ctx);
-                let pnl_shape = output
-                    .shapes
-                    .iter()
-                    .find_map(|clipped| {
-                        if let egui::Shape::Text(text) = &clipped.shape {
-                            (text.galley.text() == pnl).then_some((clipped, text))
-                        } else {
-                            None
-                        }
-                    })
+                let painted = (output.shapes.iter()).find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.text() == pnl => {
+                        Some((clipped.clip_rect.expand(1.0), text.visual_bounding_rect()))
+                    }
+                    _ => None,
+                });
+                let (clip, text) = painted
                     .expect("the full ticket calculation is painted beside the market palette");
-                assert!(
-                    pnl_shape
-                        .0
-                        .clip_rect
-                        .expand(1.0)
-                        .contains_rect(pnl_shape.1.visual_bounding_rect())
-                );
+                assert!(clip.contains_rect(text));
                 let footer: Vec<_> = output
                     .shapes
                     .iter()
@@ -192,8 +173,8 @@ fn top_rail_has_no_unpainted_gutter_after_restore() {
         quantick_appearance::Builtin::Dark,
     ] {
         let mut chrome = chrome_with_popup_at(None);
-        chrome.rail_dock = ui_state::SavedRailDock::Top;
-        let mut workspace = ui_state::Workspace::default();
+        chrome.rail_dock = SavedRailDock::Top;
+        let mut workspace = Workspace::default();
         workspace.chrome = Some(chrome);
         let (mut app, events, _commands, _book) =
             test_app_with_workspace_and_launch(workspace, AppLaunch::default());

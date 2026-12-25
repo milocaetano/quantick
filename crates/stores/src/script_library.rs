@@ -57,6 +57,10 @@ pub trait ScriptLibraryPort {
     fn read(&self, id: &str) -> Result<ScriptDocument, StoreError>;
     fn copy(&mut self, id: &str, new_id: &str) -> Result<ScriptDocument, StoreError>;
     fn save(&mut self, document: &ScriptDocument) -> Result<(), StoreError>;
+    /// When the file behind `id` last changed; `None` for a script with none.
+    fn modified(&self, _id: &str) -> Option<std::time::SystemTime> {
+        None
+    }
 }
 
 /// Value requests from either the editor surface or an admitted control call.
@@ -64,9 +68,22 @@ pub trait ScriptLibraryPort {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ScriptEditorAction {
     Inspect,
-    Open { id: String },
-    Copy { id: String, new_id: String },
-    ReplaceSource { source: String },
+    Open {
+        id: String,
+    },
+    Copy {
+        id: String,
+        new_id: String,
+    },
+    /// A whole new source from a call: saved once it has been idle.
+    ReplaceSource {
+        source: String,
+    },
+    /// The draft as typed in the panel, its lines ended by `\n`. Never saved
+    /// by itself.
+    Type {
+        source: String,
+    },
     Save,
     Close,
 }
@@ -339,6 +356,10 @@ impl ScriptLibraryPort for ScriptLibrary {
 
     fn save(&mut self, document: &ScriptDocument) -> Result<(), StoreError> {
         self.save_document(document)
+    }
+
+    fn modified(&self, id: &str) -> Option<std::time::SystemTime> {
+        Some(self.file_info(self.index_of(id)?)?.1)
     }
 }
 

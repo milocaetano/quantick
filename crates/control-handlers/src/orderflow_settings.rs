@@ -4,7 +4,7 @@
 
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_stores::ui_state::{
+use quantick_workspace::orderflow_panel::{
     AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
 };
 use schemars::JsonSchema;
@@ -285,41 +285,12 @@ where
 }
 
 use quantick_operability::{Mapping, Source, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "orderflow.settings.open",
-        title: "Open the order-flow panel, on the L2 or the Bubbles section if one is named",
-        keys: &[(Source::Hotkey, "ORDERFLOW_SETTINGS_SHORTCUT")],
-        mapping: Mapping::Capabilities(&["orderflow.settings.open"]),
-    },
-    UiBehaviour {
-        id: "orderflow.settings.close",
-        title: "Close the order-flow panel",
-        keys: &[(
-            Source::Authored,
-            "the panel's close button is drawn by the panel, not a pane header entry",
-        )],
-        mapping: Mapping::Capabilities(&["orderflow.settings.close"]),
-    },
-    UiBehaviour {
-        id: "orderflow.settings.section.set",
-        title: "Fold or open a section of the order-flow panel, for the asset on screen",
-        keys: &[(
-            Source::Authored,
-            "the panel's collapsible headers are drawn by the panel, not a pane header entry",
-        )],
-        mapping: Mapping::Capabilities(&["orderflow.settings.section.set"]),
-    },
-    UiBehaviour {
-        id: "orderflow.settings.lights.set",
-        title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
-        keys: &[(
-            Source::Authored,
-            "the colour rows are widgets, not registry entries",
-        )],
-        mapping: Mapping::Capabilities(&["orderflow.settings.lights.set"]),
-    },
-];
+pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
+    id: "orderflow.settings.open",
+    title: "Open the order-flow panel, on the L2 or the Bubbles section if one is named",
+    keys: &[(Source::Hotkey, "ORDERFLOW_SETTINGS_SHORTCUT")],
+    mapping: Mapping::Capabilities(&["orderflow.settings.open"]),
+}];
 
 #[cfg(test)]
 #[path = "orderflow_settings_tests.rs"]

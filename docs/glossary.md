@@ -11,10 +11,11 @@ The project's terms, defined once. Contributors start at [CONTRIBUTING.md](../CO
   the only code allowed threads, sockets and OS windows.
 - **Guard**: a check in `crates/guards` that fails the build when a repository
   rule breaks, such as the dependency direction or a file-size cap.
-- **Ratchet**: a guard whose limit may only go down; raising one needs a
-  recorded reason. To **tighten** is to lower it to the current measurement.
-- **Raise file**: a small file in `crates/guards/raises/` that records
-  one branch's change to a ratchet, so two branches never edit the same file.
+- **Cap**: a guard's limit, written in `crates/guards/manifest.txt` with
+  room above the measurement. It is not raised, and nothing asks for it to
+  be lowered.
+- **Raise file**: a small file in `crates/guards/raises/` that records one
+  branch's change to a docking count, the only numbers that still take one.
 - **Docking**: adding a feature as a new file plus one registration line,
   instead of edits spread through the app.
 - **Golden test**: a test that compares output for fixed input with a stored

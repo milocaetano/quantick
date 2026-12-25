@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Assert that the Windows jobs test every workspace member exactly once.
+"""Assert that the Windows jobs, and the Linux jobs, each test every workspace
+member exactly once.
 
 `cargo test --workspace` in one job needed no guard: cargo found the members,
 so a crate added on Monday was tested on Monday. Splitting that run across
@@ -18,10 +19,10 @@ red line.
 So the shares are read back out of `ci.yml` and compared with the member list
 `cargo metadata` reports. A share is a step named exactly `Test`: that is a
 job's slice of the workspace run. A step with any other name is a deliberate
-extra — `windows` runs one crate again under `--nocapture` for its Windows
-descriptor diagnostics — and counts as coverage without counting as a share.
-The check is over the Windows jobs specifically: the Linux side still runs one
-`cargo test --workspace`.
+extra, such as `gate`'s drift step, and counts as coverage without counting as
+a share.
+Each platform is checked on its own: a crate only Linux tests is still missing
+on Windows.
 """
 
 import collections
@@ -34,9 +35,12 @@ WORKFLOW = ".github/workflows/ci.yml"
 
 SHARE_STEP = "Test"
 
+WINDOWS = "windows-latest"
+PLATFORMS = {"Windows": WINDOWS, "Linux": "ubuntu-latest"}
 
-def windows_jobs(workflow_text):
-    """Return {job name: job body} for every job that runs on Windows."""
+
+def platform_jobs(workflow_text, runner=WINDOWS):
+    """Return {job name: job body} for every job that runs on `runner`."""
     jobs = {}
     name = None
     body = []
@@ -51,7 +55,7 @@ def windows_jobs(workflow_text):
             body.append(line)
     if name is not None:
         jobs[name] = "\n".join(body)
-    return {n: b for n, b in jobs.items() if "runs-on: windows-latest" in b}
+    return {n: b for n, b in jobs.items() if f"runs-on: {runner}" in b}
 
 
 def test_steps(body):
@@ -103,28 +107,45 @@ def selected(command, members):
     return reached
 
 
-def covered(workflow_text, members):
-    """The workspace members the Windows jobs run `cargo test` over."""
+def refuse_narrowing(command):
+    """Raise unless a share's command only selects whole packages.
+
+    `--lib`, a test filter, `--no-run` or `|| true` would leave the package
+    claimed while some or all of its tests no longer run or count.
+    `--features` is allowed: the app's harness features hide no test, which
+    test_workflow_policy.py checks.
+    """
+    tokens = iter(command.split()[2:])
+    for token in tokens:
+        if token in ("--config", "--exclude", "--features", "-p", "--package"):
+            next(tokens, None)
+        elif token != "--workspace":
+            raise ValueError(f"a share may only select packages and features, not pass `{token}`: {command}")
+
+
+def covered(workflow_text, members, runner=WINDOWS):
+    """The workspace members one platform's jobs run `cargo test` over."""
     reached = set()
-    for body in windows_jobs(workflow_text).values():
+    for body in platform_jobs(workflow_text, runner).values():
         for _, command in test_steps(body):
             reached |= selected(command, members)
     return reached
 
 
-def shares(workflow_text, members):
-    """How many Windows shares claim each workspace member."""
+def shares(workflow_text, members, runner=WINDOWS):
+    """How many of one platform's shares claim each workspace member."""
     counts = collections.Counter()
-    for body in windows_jobs(workflow_text).values():
+    for body in platform_jobs(workflow_text, runner).values():
         for step_name, command in test_steps(body):
             if step_name != SHARE_STEP:
                 continue
+            refuse_narrowing(command)
             counts.update(selected(command, members))
     return counts
 
 
-def problems(workflow_text, members):
-    """Every way the Windows shares fail to be exactly the workspace.
+def problems(workflow_text, members, platform="Windows"):
+    """Every way one platform's shares fail to be exactly the workspace.
 
     A selector naming no workspace member is one of those ways, so it comes
     back as a problem rather than as a traceback: a caller that asks what is
@@ -134,19 +155,19 @@ def problems(workflow_text, members):
     """
     found = []
     try:
-        claimed = shares(workflow_text, members)
-        reached = covered(workflow_text, members)
+        claimed = shares(workflow_text, members, PLATFORMS[platform])
+        reached = covered(workflow_text, members, PLATFORMS[platform])
     except ValueError as error:
         return [str(error)]
     missed = sorted(members - set(reached))
     if missed:
-        found.append(f"the Windows jobs run no tests for: {missed}")
+        found.append(f"the {platform} jobs run no tests for: {missed}")
     unshared = sorted(members - set(claimed) - set(missed))
     if unshared:
-        found.append(f"no Windows share owns, so nothing budgets for: {unshared}")
+        found.append(f"no {platform} share owns, so nothing budgets for: {unshared}")
     twice = sorted(name for name, count in claimed.items() if count > 1)
     if twice:
-        found.append(f"more than one Windows share tests, so the runner pays twice for: {twice}")
+        found.append(f"more than one {platform} share tests, so the runner pays twice for: {twice}")
     return found
 
 
@@ -164,22 +185,22 @@ def main():
     members = workspace_members()
     with open(WORKFLOW, encoding="utf-8") as handle:
         workflow_text = handle.read()
-    found = problems(workflow_text, members)
+    found = [line for platform in PLATFORMS for line in problems(workflow_text, members, platform)]
     if found:
         for line in found:
             print(line, file=sys.stderr)
         return 1
-    claimed = shares(workflow_text, members)
-    share_count = sum(
-        1
-        for body in windows_jobs(workflow_text).values()
-        for step_name, _ in test_steps(body)
-        if step_name == SHARE_STEP
-    )
-    print(
-        f"{len(claimed)} of {len(members)} workspace members tested on Windows, "
-        f"once each, across {share_count} shares"
-    )
+    for platform, runner in PLATFORMS.items():
+        share_count = sum(
+            1
+            for body in platform_jobs(workflow_text, runner).values()
+            for step_name, _ in test_steps(body)
+            if step_name == SHARE_STEP
+        )
+        print(
+            f"{len(shares(workflow_text, members, runner))} of {len(members)} workspace members "
+            f"tested on {platform}, once each, across {share_count} shares"
+        )
     return 0
 
 

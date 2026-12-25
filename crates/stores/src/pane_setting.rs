@@ -7,10 +7,12 @@
 //! the pane lends ([`PaneRead`], [`PaneWrite`]); a row whose owner the caller
 //! does not lend reads nothing and refuses writes. Values are recipe values:
 //! a boolean for an on/off setting, a word for a choice. The recipe's capture
-//! and apply, the recipe signal, the close-prompt diff and the tab sync are
-//! generic over the registry, so a setting on a lent owner is a new row plus
-//! the behaviour it sets. Only on/off settings get a wire choice; a setting on an owner not lent here adds that owner to both lent
+//! and apply, the recipe signal, the close-prompt diff, the tab sync and the
+//! `settings` map `chart.summary` reports are generic over the registry, so a
+//! setting on a lent owner is a new row plus the behaviour it sets. Only on/off settings get a wire choice; a setting on an owner not lent here adds that owner to both lent
 //! views. Owner: this crate, beside the price view and footprint it writes.
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 
 use quantick_chart::price_view::PriceView;
@@ -18,6 +20,8 @@ use quantick_chart_interaction::trade_display::{
     TRADES_BROKER, TRADES_JOURNALED, TRADES_LIVE, TRADES_REPLAY, TRADES_SHOWN, TradeDisplay,
 };
 use quantick_workspace::workspace_recipe::{FLOW_PANE, WorkspaceRecipe};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use toml::Value;
 
 use crate::chart_footprint::ChartFootprint;
@@ -57,14 +61,28 @@ pub struct MenuChoice {
     pub label: &'static str,
 }
 
-/// What a setting's menu row shows.
-#[derive(Debug, PartialEq)]
-pub enum RowState {
-    /// An on/off setting, checked while on.
+/// The value a pane setting is on: `true` or `false` for an on/off setting, the
+/// word in force for a choice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum PaneSettingValue {
     On(bool),
-    /// A choice setting: the word in force.
     Picked(String),
 }
+
+impl PaneSettingValue {
+    /// `None` for a recipe value of neither kind.
+    fn of(value: Value) -> Option<Self> {
+        match value {
+            Value::Boolean(on) => Some(Self::On(on)),
+            Value::String(word) => Some(Self::Picked(word)),
+            _ => None,
+        }
+    }
+}
+
+/// A pane's settings by id. The table lends the ids, so a read copies none.
+pub type PaneSettingValues = BTreeMap<Cow<'static, str>, PaneSettingValue>;
 
 /// One per-pane setting.
 #[derive(Debug)]
@@ -101,6 +119,21 @@ pub const FLIP_ON_DRAG: PaneSetting = PaneSetting {
     },
     read: |pane| Some(pane.view.flips_on_drag().into()),
     write: |pane, value| Some(pane.view.set_flip_on_drag(value.as_bool()?)),
+};
+
+/// Whether the pane's price axis is open, or closed to a ruler strip whose tags
+/// stand inside the plot. The id names the pane's one axis; a second axis takes
+/// a row and an id of its own.
+pub const PRICE_AXIS: PaneSetting = PaneSetting {
+    id: "price_axis",
+    menu: Some(MenuRow {
+        label: "Price axis",
+        hint: "Off: the axis closes to a thin ruler strip, the chart takes its width and the price tags move inside the chart. Drag the chart's right edge up or down to scale it; pull it left or double-click it to open the axis again. Dragging the axis's divider to the wall closes it too.",
+        choices: &[],
+    }),
+    default: |_| Some(true.into()),
+    read: |pane| Some(pane.view.is_axis_open().into()),
+    write: |pane, value| Some(pane.view.set_axis_open(value.as_bool()?)),
 };
 
 /// The footprint style the pane draws, by [`FootprintStyle::id`]. A workspace
@@ -145,6 +178,7 @@ const TRADES_BROKER_SETTING: PaneSetting = trade_setting!(TRADES_BROKER, broker)
 /// Every pane setting, in menu order: the axis menu's, then the "Show
 /// trades" values.
 pub static PANE_SETTINGS: &[PaneSetting] = &[
+    PRICE_AXIS,
     FLIP_ON_DRAG,
     FOOTPRINT_STYLE,
     TRADES_SHOWN_SETTING,
@@ -158,6 +192,7 @@ pub static PANE_SETTINGS: &[PaneSetting] = &[
 /// together, so only `SetTradeScope` writes `trades_shown` and
 /// `trades_journaled`.
 pub static SETTABLE_SETTINGS: &[PaneSetting] = &[
+    PRICE_AXIS,
     FLIP_ON_DRAG,
     FOOTPRINT_STYLE,
     TRADES_LIVE_SETTING,
@@ -216,21 +251,29 @@ pub fn hash_into(pane: PaneRead<'_>, settings: &[PaneSetting], state: &mut impl 
     }
 }
 
+/// What `pane` has each setting on, by id: every setting whose owner the caller
+/// lent, so a new row is readable with no further edit.
+#[must_use]
+pub fn values(pane: PaneRead<'_>, settings: &[PaneSetting]) -> PaneSettingValues {
+    let value = |setting: &PaneSetting| PaneSettingValue::of((setting.read)(pane)?);
+    settings
+        .iter()
+        .filter_map(|setting| Some((setting.id.into(), value(setting)?)))
+        .collect()
+}
+
 /// The price-axis menu's rows: each setting with a row whose owner the
 /// caller lent, as `(id, row, state)`, in registry order. A row whose value
 /// is not of its kind (a word on a check, a boolean on a choice) is left out.
 pub fn menu_rows<'a>(
     pane: PaneRead<'a>,
     settings: &'a [PaneSetting],
-) -> impl Iterator<Item = (&'static str, &'a MenuRow, RowState)> + 'a {
+) -> impl Iterator<Item = (&'static str, &'a MenuRow, PaneSettingValue)> + 'a {
     settings.iter().filter_map(move |setting| {
         let row = setting.menu.as_ref()?;
-        let state = match (setting.read)(pane)? {
-            Value::Boolean(on) if row.choices.is_empty() => RowState::On(on),
-            Value::String(word) if !row.choices.is_empty() => RowState::Picked(word),
-            _ => return None,
-        };
-        Some((setting.id, row, state))
+        let state = PaneSettingValue::of((setting.read)(pane)?)?;
+        let is_check = matches!(state, PaneSettingValue::On(_));
+        (is_check == row.choices.is_empty()).then_some((setting.id, row, state))
     })
 }
 

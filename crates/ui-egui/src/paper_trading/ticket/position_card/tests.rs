@@ -33,7 +33,7 @@ fn light_pnl_ink_preserves_dark_palette_on_profitable_stop() {
                     offset: None,
                     clear_hover: "clear",
                 }
-                .show(ui, &position);
+                .show(ui, &position, quantick_paper::format::Prices::default());
             });
         });
         let text = output

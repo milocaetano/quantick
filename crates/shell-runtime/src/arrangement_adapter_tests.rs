@@ -19,7 +19,6 @@ use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_stores::config::AppConfig;
 use quantick_stores::paths::ResolvedStorePaths;
 use quantick_stores::script_library::ScriptLibrary;
-use quantick_stores::ui_state::SavedChrome;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::chrome_tab_strip::Action;
 use quantick_ui_model::indicator_manager::IndicatorManager;
@@ -27,7 +26,7 @@ use quantick_ui_model::layout_dialogs::{self, Effects, Intent, Model};
 use quantick_ui_model::tool_rail::ToolboxDock;
 use quantick_workspace::arrangement::strip::{StripSurface, TabKeys};
 use quantick_workspace::arrangement::{Arrangement, TabId};
-use quantick_workspace::arrangement_document::SavedRailDock;
+use quantick_workspace::arrangement_document::{SavedChrome, SavedRailDock};
 use quantick_workspace::canvas_layout::PaneIdAllocator;
 use quantick_workspace::dock::DockTab;
 use quantick_workspace::layout_document::LayoutBook;
@@ -55,7 +54,7 @@ pub(crate) struct Chrome {
     /// The flow band was off screen when last painted.
     pub(crate) flow_band_hidden: bool,
     candle_width: Option<f32>,
-    dialogs: layout_dialogs::State,
+    pub(crate) dialogs: layout_dialogs::State,
     pub(crate) rail_state: quantick_ui_model::tool_rail::State,
     dock_state: quantick_ui_model::dock::State,
     inspector_state: quantick_ui_model::drawing_chrome::inspector::State,

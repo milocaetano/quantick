@@ -79,7 +79,7 @@ Every other kind of feature (bar type, native indicator, feed, UI surface, contr
 3. **Run** `sh tools/verify.sh --no-ci`.
 4. **Commit** in English, conventional style, imperative: `feat: add a Stochastic RSI script`. Also `fix:`, `docs:`, `test:`, `refactor:`.
 5. **Open a pull request** and fill in the template. `Closes #N` links the issue.
-6. **CI runs.** A PR merges by itself once the required `ci-ok` check is green. If `main` moved, run `sh tools/merge_main.sh`, which also regenerates generated files that would otherwise need a hand merge. Never force-push a branch under review.
+6. **CI runs.** A PR merges by itself once the required `ci-ok` check is green. Never force-push a branch under review.
 
 Everything in the repository is English: code, comments, messages, UI text, docs and commit messages.
 
@@ -92,6 +92,7 @@ Everything in the repository is English: code, comments, messages, UI text, docs
 | A bundled script | `cargo test -p quantick-shell-runtime -p quantick-stores` |
 | A feed decoder | its crate's tests; the [fuzz targets](fuzz/README.md) if you touched a parser |
 | MetaTrader files in `bridge/mt5` or `tools/mt5` | `python3 bridge/mt5/tests/test_*.py` and `python3 tools/mt5/test_export_session.py` |
+| Hooks or CI scripts | `sh .claude/hooks/guardrails_test.sh` and `python3 -m unittest discover tools/ci` |
 | Only prose | nothing local; CI checks it |
 
 ## A guard failed: what now
@@ -106,17 +107,18 @@ A failing guard names the file, the rule and the fix. The common ones:
 | language | text outside English landed | translate it; proper names and recorded fixtures are exempt |
 | string errors | a `Result<_, String>` in production | return a typed error |
 
-Some limits are **ratchets**: they only go down. All baselines, allowlists and exemptions live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections, and branch-local deltas live in `crates/guards/raises/` named `<policy>--<branch>.txt`. If you made something smaller, run `cargo run -p quantick-guards -- --tighten` and commit the file it writes. If you must raise one, add `crates/guards/raises/<policy>--<branch>.txt` (such as `crates/guards/raises/app-lines--<branch>.txt` holding `crates/ui-egui +N` and a comment saying why). Never edit `crates/guards/manifest.txt` directly for a raise. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
+Some limits are **caps** with room above them: `ui-egui`'s production lines, its test lines and the two root types. All caps, allowlists and exemptions live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections. An ordinary change edits nothing there: a number that fell needs no commit, and a cap is not raised. At a cap, move code below `ui-egui`, or a test to the crate that owns the behaviour. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
 
 ## What CI runs
 
 - **Classify.** Decides what a change needs: a full build, or only prose checks for a docs-only change.
-- **Gate.** Fast checks on every change: formatting, the guards and ratchet deltas, generated files, workflow rules, and the Python tests.
-- **Rust build.** Lint with clippy (warnings are errors), build, and test the whole workspace, the command-line goldens among the tests. A draft runs only the gate until it is ready or labelled `full-ci`.
+- **Gate.** Checks on every push, drafts included: formatting, then clippy over the whole workspace and its tests (warnings are errors), so a draft says whether the code compiles; then the guards, generated files, workflow rules, and the Python tests.
+- **Rust build.** Build and test the whole workspace on Linux, the command-line goldens among the tests. A draft runs only the gate until it is ready or labelled `full-ci`.
 - **Extras.** The headless core builds for `wasm32` and the fuzz targets type-check; the fuzz targets run daily.
 - **Windows.** The workspace tests on Windows.
 - **Supply chain.** `cargo deny` checks licenses, bans and advisories.
 - **`ci-ok`.** The one check branch protection requires; it is green only when the rest are.
+- **Waiting for it.** `sh tools/wait_ci.sh` reads the result through git, with no API call. The `refs/ci/` refs behind it only serve waiting; they gate nothing.
 
 Lint levels live in `[workspace.lints]` in the root `Cargo.toml`. Fix a lint that fires; do not allow it.
 
@@ -124,7 +126,7 @@ Lint levels live in `[workspace.lints]` in the root `Cargo.toml`. Fix a lint tha
 
 - **Real-broker settings.** `[broker.metatrader]` in the config stays `enabled = false`. Quantick trades paper by default, and a real account is armed by hand in the app. A change that routes a real order, or turns that setting on, is not a drive-by.
 - **Secrets.** Never commit a key, token or account number.
-- **Generated files and baselines.** Regenerate generated files with `tools/merge_main.sh`, and never edit a baseline file directly (see above).
+- **Generated files.** Run the command the failing test names.
 
 ## Why there are guards
 

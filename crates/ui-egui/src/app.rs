@@ -58,6 +58,7 @@ pub(crate) mod launch_hooks;
 mod layout_wiring;
 mod live_desk;
 mod menu_bar;
+pub(crate) use menu_bar::PAPER_KILL_SHORTCUT;
 pub(crate) mod native_windows;
 pub(crate) mod paper_panel_effects;
 mod replay_and_history;
@@ -70,7 +71,7 @@ use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use quantick_feed::FeedHandle;
 use quantick_stores::config::AppConfig;
 use quantick_stores::symbols_file::{self, AddedSymbols};
-use quantick_stores::ui_state::{self, set_aside_notices};
+use quantick_stores::ui_state::set_aside_notices;
 #[cfg(any(feature = "scenario-harness", test))]
 use replay_and_history::context_menu_point;
 
@@ -298,7 +299,7 @@ impl QuantickApp {
     /// applied here.
     ///
     /// `workspace` must already have been through
-    /// [`Workspace::restore`](ui_state::Workspace::restore): this function
+    /// [`restore`](quantick_stores::ui_state::restore): this function
     /// opens what it is given, and a market the config no longer offers is not
     /// its to discover.
     #[must_use]
@@ -308,7 +309,7 @@ impl QuantickApp {
         symbol: impl Into<String>,
         spec: impl Into<crate::state::BarConfiguration>,
         feed: FeedHandle,
-        workspace: ui_state::Workspace,
+        workspace: quantick_workspace::workspace_document::Workspace,
         mut launch: AppLaunch,
     ) -> Self {
         let state_path = crate::store_home::path(quantick_paper::state::STATE_FILE);

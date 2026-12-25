@@ -72,6 +72,8 @@ quantick-indicators = { path = "../indicators", features = ["test-support"] }
 # The pane core tests' worker threads, probes and placement shorthands.
 quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
 quantick-chart = { path = "../chart", features = ["test-support"] }
+# The time-less `ChartPoint::at` the drawing tests place anchors with.
+quantick-chart-interaction = { path = "../chart-interaction", features = ["test-support"] }
 # The fixed text measure the bubble paint tests lay out by.
 quantick-appearance = { path = "../appearance", features = ["test-support"] }
 quantick-drawings = { path = "../drawings", features = ["test-support"] }

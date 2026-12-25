@@ -35,33 +35,32 @@ fn the_owners_refusal_is_typed() {
 }
 
 #[test]
-fn run_writes_only_a_library_draft_its_file_does_not_hold() {
+fn run_saves_a_library_script_and_only_adds_a_built_in() {
     let document = |read_only| ScriptDocument {
         id: "ema.js".into(),
         title: "EMA".into(),
         source: "old".into(),
         read_only,
     };
-    let add =
-        json!({"operation": {"action": "add_to_chart", "id": "ema.js"}, "offset": 0, "limit": 1});
+    let edit = |operation: Value| {
+        let input = json!({ "operation": operation, "offset": 0, "limit": 1 });
+        ("indicator.library.edit", input)
+    };
+    let add = edit(json!({"action": "add_to_chart", "id": "ema.js"}));
     let save = json!({"name": "ema.js", "source": "new", "role": "indicator",
         "replace": true, "attach": true, "tab_id": null});
-    let saved = json!({"operation": {"action": "save"}, "offset": 0, "limit": 1});
-    let added = vec![("indicator.library.edit", add)];
-    for (read_only, on_file, expected) in [
-        (true, false, added.clone()),
-        (false, true, added),
-        (
-            false,
-            false,
-            vec![("script.save", save), ("indicator.library.edit", saved)],
-        ),
+    let strategy = vec![
+        edit(json!({"action": "replace_source", "source": "new"})),
+        edit(json!({"action": "save"})),
+        add.clone(),
+    ];
+    for (read_only, declares_strategy, expected) in [
+        (true, false, vec![add]),
+        (false, false, vec![("script.save", save)]),
+        (false, true, strategy),
     ] {
-        let calls = run_by_hand(&document(read_only), "new", on_file);
-        let calls: Vec<_> = calls
-            .into_iter()
-            .map(|call| (call.id, call.input))
-            .collect();
-        assert_eq!(calls, expected, "read_only {read_only}, on_file {on_file}");
+        let calls = run_by_hand(&document(read_only), "new", declares_strategy);
+        let calls: Vec<_> = calls.into_iter().map(|c| (c.id, c.input)).collect();
+        assert_eq!(calls, expected, "{read_only} {declares_strategy}");
     }
 }

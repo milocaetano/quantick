@@ -370,7 +370,14 @@ fn a_leg_tag_reads_the_figure_the_ticket_leads_with() {
     let compact = reader.compact("WINV26", at, paint.quantity);
     assert_eq!(compact, "-4.00 BRL", "ten points on two contracts at 0.20");
     assert_eq!(
-        leg_tag_text(&paint, stop, false, false, reader.of("WINV26")),
+        leg_tag_text(
+            &paint,
+            stop,
+            false,
+            false,
+            reader.of("WINV26"),
+            Prices::default()
+        ),
         format!("SL {compact}")
     );
 }

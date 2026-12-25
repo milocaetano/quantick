@@ -2,8 +2,7 @@
 //! it names, what the header paints, and what the scene says of it. What each
 //! header shows and refuses is decided and tested in `quantick-chart`'s
 //! `pane_header` and `flow_band`, `quantick-ui-model`'s `pane_header`,
-//! `quantick-orderflow` and `quantick-workspace`'s `orderflow_panel`;
-//! `quantick-ui-model/src/pane_header/coverage.md` maps each case to its owner.
+//! `quantick-orderflow` and `quantick-workspace`'s `orderflow_panel`.
 use super::candle_aggression::context_harness;
 use super::*;
 use crate::state::BarSpec;
@@ -14,7 +13,7 @@ use quantick_control_wire::orderflow_settings::{
 };
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
 use quantick_orderflow::{LaneSide, LaneView};
-use quantick_stores::ui_state::PanelSection;
+use quantick_workspace::orderflow_panel::PanelSection;
 use quantick_workspace::orderflow_panel::{PANEL_MAX_WIDTH_PX, PANEL_MIN_WIDTH_PX, PanelControl};
 use serde_json::json;
 

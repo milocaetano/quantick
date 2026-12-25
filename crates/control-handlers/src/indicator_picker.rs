@@ -9,7 +9,6 @@ use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::indicator_picker::{
     EVENT_KIND, PICKER, PickerInput, PickerResult, request, result,
 };
-use quantick_operability::{Mapping, Source, UiBehaviour};
 use serde_json::{Value, json};
 
 /// Dock the picker call.
@@ -42,16 +41,6 @@ impl<H: Lend<Indicators> + ?Sized> Call<H> for Set {
         json!({ "indicator_picker": answer })
     }
 }
-
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "indicator.picker.open",
-    title: "Open and search the indicator library",
-    keys: &[(
-        Source::Authored,
-        "the glyph is a widget, not an entry in the toolbar's action enum",
-    )],
-    mapping: Mapping::Capabilities(&["indicator.picker.set"]),
-}];
 
 #[cfg(test)]
 #[path = "indicator_picker_tests.rs"]

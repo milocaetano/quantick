@@ -6,13 +6,15 @@
 use quantick_drawings::{DrawingEffect, DrawingId, DrawingIntent, DrawingTool, Drawings};
 use quantick_engine::DealSample;
 use quantick_workspace::arrangement::Arrangement;
-use std::borrow::BorrowMut;
+use std::borrow::{Borrow as _, BorrowMut};
 
 use super::{CanvasCollapseRestore, LegendFold, Tab};
 use crate::pane_core::PaneCore;
+use crate::pane_layers::FlowLayers;
 use crate::pane_stack::{PaneStack, PaneStackMut, TabPane};
 use crate::tab_core::TabCore;
 use crate::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
+use crate::tab_quote::market_decimals;
 use crate::tab_shell::TabShell;
 use quantick_chart::loading::LoadingTask;
 use quantick_chart::style::ChartStyle;
@@ -20,6 +22,9 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::bar_selection::SelectionError;
+use quantick_layers::ChartLayer;
+use quantick_orderflow::LaneSide;
+use quantick_paper::PaperAccount;
 use quantick_replay::recorder::{DealChip, DealRecordingAction, RecordingView};
 use quantick_stores::config::AppConfig;
 use quantick_workspace::canvas_layout::CanvasLayout;
@@ -345,17 +350,13 @@ impl<S: TabShell> Tab<S> {
         }
     }
 
-    /// What a REC action left the tab: the focused pane recut on the `trades`
-    /// rule its selector took, or its refusal, for the window to show.
-    pub fn carry_out_deal(&mut self, outcome: DealOutcome) -> Result<(), SelectionError> {
+    /// What a REC action left the tab.
+    pub fn carry_out_deal(&mut self, outcome: DealOutcome) {
         match outcome {
             DealOutcome::Recut(recut) => self.recut_deals(recut),
-            DealOutcome::ShowAsTrades { index, spec } => self.recut_on_spec(index, spec),
-            DealOutcome::Refused(refusal) => return Err(refusal),
             DealOutcome::Reveal(dir) => S::reveal(&dir),
             DealOutcome::Nothing => {}
         }
-        Ok(())
     }
 
     /// See [`TabDeals::observe`].
@@ -378,12 +379,11 @@ impl<S: TabShell> Tab<S> {
         self.recut_deals(recut);
     }
 
-    /// See [`TabDeals::execute`]; the refusal is the window's to show.
-    pub fn apply_deal_recording(&mut self, act: DealRecordingAction) -> Result<(), SelectionError> {
-        let (focused, now) = (self.focused_side().index(), self.core.now.wall_ms);
-        let capabilities = self.link.feed_capabilities;
-        let outcome = self.deals().execute(act, now, focused, capabilities);
-        self.carry_out_deal(outcome)
+    /// See [`TabDeals::execute`].
+    pub fn apply_deal_recording(&mut self, act: DealRecordingAction) {
+        let now = self.core.now.wall_ms;
+        let outcome = self.deals().execute(act, now);
+        self.carry_out_deal(outcome);
     }
 
     /// The recorder as the chrome sees it now ([`DealRecorder::live_view`]),
@@ -620,8 +620,51 @@ impl<S: TabShell> Tab<S> {
         );
     }
 
-    /// Build the context panes the last layout change asked for, if any are
-    /// due.
+    /// The longest price the orders and their legs write in a price gutter, in
+    /// characters. Counted on screen or off, so a scroll to one never moves the
+    /// plot; the position's average is not, so averaging in never does.
+    fn longest_order_price(&self) -> usize {
+        let account: &PaperAccount = self.paper.account().borrow();
+        let prices = account.prices();
+        let mut levels: Vec<_> =
+            (account.working_orders().iter().map(|order| order.price)).collect();
+        let owners = account.bracket_owners();
+        for (.., bracket, _) in owners.filter_map(|owner| account.bracket_owner(owner)) {
+            for part in bracket.parts() {
+                levels.extend([part.stop_loss, part.take_profit]);
+            }
+        }
+        let texts = levels.into_iter().flatten().map(|price| prices.axis(price));
+        texts.map(|text| text.len()).max().unwrap_or_default()
+    }
+
+    /// Tell every pane's price axes the symbol they show, the decimals the
+    /// tab's quote is written in and the room its paper prices need, both
+    /// sides of a split pane: one tab shows one symbol.
+    fn sync_price_axes(&mut self, config: &AppConfig)
+    where
+        S::Flow: FlowLayers,
+    {
+        let feed = config.feed(&self.core.feed_id);
+        let decimals = market_decimals(feed, &self.core.symbol, &self.link.quote);
+        let symbol = self.core.symbol.clone();
+        let account: &mut PaperAccount = self.paper.account_mut().borrow_mut();
+        account.set_price_decimals(decimals);
+        let paper = self.longest_order_price();
+        for pane in self.panes_mut() {
+            let shown = pane.layers.requested(ChartLayer::PaperTrading);
+            for side in [LaneSide::Trail, LaneSide::Tape] {
+                let view = pane.price_view_mut(side);
+                view.set_market(&symbol);
+                view.set_decimals(decimals);
+                view.hold_tags(if shown { paper } else { 0 });
+            }
+        }
+    }
+
+    /// Settle what the tab's panes show before a frame paints them: build the
+    /// context panes the last layout change asked for, if any are due, then
+    /// give every price axis its symbol's decimals.
     ///
     /// Runs at the top of the frame after the click, so the overlay armed by
     /// [`Self::set_layout`] has already been painted once. `ids` is the
@@ -634,7 +677,9 @@ impl<S: TabShell> Tab<S> {
         config: &AppConfig,
         style: &ChartStyle,
         ids: &mut PaneIdAllocator,
-    ) {
+    ) where
+        S::Flow: FlowLayers,
+    {
         // A chart a removal freed and a new slot sat on is built again, so it
         // never shows the removed chart's look; else the next free slot.
         let built = self.time_panes.len();
@@ -646,6 +691,7 @@ impl<S: TabShell> Tab<S> {
         };
         let Some(mut pane) = pane else {
             self.sync_bar_rebuild();
+            self.sync_price_axes(config);
             return;
         };
         pane.seed_from(
@@ -692,6 +738,7 @@ impl<S: TabShell> Tab<S> {
         if reseed.is_none() {
             self.run_session(Some(config), crate::Act::PaneAdded { tab_id });
         }
+        self.sync_price_axes(config);
     }
 
     /// The layout each pane opens on, from a saved workspace: the flow pane's
@@ -854,8 +901,7 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Apply one complete rule through the shared selector-and-recut path
-    /// ([`PaneStackMut::select_bar_spec`]), which the REC popover's
-    /// `TabDeals` also selects through. The toolbar and control plane land here.
+    /// ([`PaneStackMut::select_bar_spec`]). The toolbar and control plane land here.
     pub fn set_pane_bar_spec(
         &mut self,
         index: usize,

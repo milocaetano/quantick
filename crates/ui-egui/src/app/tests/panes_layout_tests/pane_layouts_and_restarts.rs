@@ -9,6 +9,9 @@ use super::*;
 fn each_layouts_headers_speak_once_and_the_time_header_recuts_only_its_pane() {
     use CanvasLayout::{Time, TimeAndFlow, TimeTimeAndFlow};
     let ctx = egui::Context::default();
+    // The opening load outranks the note once it has run a second, so the
+    // clock must not run with how slowly the host draws these frames.
+    pin_frame_clock(&ctx);
     let (mut app, _feed, _commands, _notices) = test_app();
     let sentence = "history reached its end";
     app.active_tab_mut().raise_history_note(sentence);
@@ -245,19 +248,18 @@ fn a_stale_column_reopens_and_widens_from_the_floor_and_a_drag_stays_on_its_tab(
 /// - a create and a switch reach the focused pane, its registrations go
 ///   with the layout it leaves, and a tab that opens is seeded on the focused
 ///   pane's layout;
-/// - each visible pane publishes its own footer under its body, and focus
-///   moves neither footer nor assignment;
+/// - focus moves no assignment;
 /// - a footer's action is already addressed, so it lands on its pane while
 ///   the neighbour has focus;
 /// - the rename box and the delete prompt take their keys once;
-/// - a delete moves the pane on the layout's copy to the neighbour, and
+/// - a delete moves the pane on the layout to the neighbour, and
 ///   carries none of the retired layout's selection or marks.
 ///
 /// Order and precedence are `quantick_ui_model::layout_ops`'s tests, the
-/// dialogs' rules `layout_dialogs`', and what happens to a copy is
+/// dialogs' rules `layout_dialogs`', and what counts or happens to a copy is
 /// `quantick_workspace`'s `deleting_a_strip_layout_moves_the_panes_on_its_copies`.
 #[test]
-fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_footers() {
+fn pane_layouts_create_switch_and_delete_on_the_addressed_pane() {
     use crate::layout_strip::StripAction::{self, Create};
     use quantick_shell_runtime::hand_calls::run_all;
     let (mut h, _commands) = split_harness(200);
@@ -312,28 +314,10 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
     h.state_mut().arrangement_adapter().cycle_tab(-1);
     h.step();
 
-    let strip = |h: &AppHarness, side| h.state().active_tab().pane(side).frame.layout_strip;
-    let body = |h: &AppHarness, side| h.state().active_tab().pane(side).frame.area;
-    let footers = (strip(&h, PaneSide::Flow), strip(&h, time));
-    let (flow_strip, time_strip) = (footers.0.expect("flow footer"), footers.1.expect("time"));
-    assert_ne!(flow_strip, time_strip, "each pane publishes its own footer");
-    assert_eq!(
-        body(&h, PaneSide::Flow).expect("flow body").egui().bottom()
-            + quantick_chart::flow_band::FRAME_PX,
-        flow_strip.egui().top(),
-        "the frame closes the body above its footer"
-    );
-    let time_body = body(&h, time).expect("time body").egui();
-    assert_eq!(time_body.bottom(), time_strip.egui().top());
     focus_pane(&mut h, PaneSide::Flow);
     h.step();
     assert_eq!(h.state().active_tab().focused_side(), PaneSide::Flow);
     assert_eq!((on(&h, PaneSide::Flow), on(&h, time)), (first, second));
-    assert_eq!(
-        (strip(&h, PaneSide::Flow), strip(&h, time)),
-        footers,
-        "focus changes neither footer's identity nor assignment"
-    );
 
     // Switching the time pane back brings layout 1's set to it alone.
     focus_pane(&mut h, time);
@@ -366,11 +350,11 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
     };
 
     // The rename box: typed text reaches the draft, and Enter or Escape
-    // finishes, restores the footer it was opened from and is consumed.
+    // finishes and is consumed.
     let original = name(&h, third);
     let edited = format!("{original}Edited footer");
+    h.state_mut().active_tab_mut().focus = PaneSide::Flow;
     for cancel in [true, false] {
-        h.state_mut().active_tab_mut().focus = PaneSide::Flow;
         h.state_mut().layout_adapter().begin_layout_rename(third);
         h.step();
         h.step();
@@ -381,37 +365,14 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
                 .draft,
             edited
         );
-        h.state_mut().active_tab_mut().focus = time;
-        let mut events = vec![key_press(egui::Key::Enter)];
-        if cancel {
-            events.push(key_press(egui::Key::Escape));
-        }
-        step_with(&mut h, [events]);
+        let key = [egui::Key::Enter, egui::Key::Escape][usize::from(cancel)];
+        step_events(&mut h, vec![key_press(key)]);
         assert!((h.state().surfaces.layout_dialogs.model_state.rename()).is_none());
-        assert_eq!(
-            h.state().active_tab().focused_side(),
-            PaneSide::Flow,
-            "finish restores the original footer address"
-        );
         assert_eq!(&name(&h, third), if cancel { &original } else { &edited });
-        assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Escape)));
-        if !cancel {
-            assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Enter)));
-        }
+        assert!(!h.ctx.input(|input| input.key_pressed(key)));
     }
 
-    // The delete prompt counts the pane on the layout's copy; Escape wins
-    // Enter, and Enter wins a pointer Cancel.
-    let copy = (h.state().active_tab().pane(time).layout_id()).expect("a layout");
-    assert!(
-        h.state().runtime.layout_state().layouts().is_private(copy),
-        "a copy"
-    );
-    assert_eq!(
-        quantick_ui_model::layout_ops::panes_on_count(&h.state_mut().layout_adapter(), third),
-        1,
-        "counted"
-    );
+    // The delete prompt: Escape wins Enter, and Enter wins a pointer Cancel.
     place_level(h.state_mut(), time, 100.0);
     set_scope_on(h.state_mut(), time, DrawingScope::AllCharts);
     h.step();

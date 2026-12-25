@@ -190,6 +190,10 @@ impl TradingVenue for Mt5Venue {
         self.core.book()
     }
 
+    fn position_unknown(&self) -> bool {
+        self.core.position_unknown()
+    }
+
     fn working_orders(&self) -> &[Order] {
         self.core.working_orders()
     }
@@ -281,6 +285,13 @@ impl BrokerVenue for Mt5Venue {
 
     fn is_acknowledged(&self, id: OrderId) -> bool {
         self.core.is_acknowledged(id)
+    }
+
+    fn hold_halt(
+        &mut self,
+        accounts: &[quantick_trading::broker::HaltedAccount],
+    ) -> Vec<VenueEvent> {
+        self.write(|core| core.hold_halt(accounts))
     }
 
     fn kill_bridge(&self) -> quantick_trading::broker::KillBridge {

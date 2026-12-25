@@ -106,6 +106,22 @@ fn a_reattached_session_is_asked_for_the_book_again_without_resetting_the_tape()
 }
 
 #[test]
+fn a_tape_that_lost_its_book_makes_a_streaming_session_send_a_snapshot() {
+    let mut owners = Owners::new(false, Delivery::Sent);
+    owners.session_asked = true;
+    ensure(facts(true), &mut owners);
+    assert_eq!(
+        owners.calls,
+        [
+            Call::Send(BookCommand::Restart {
+                initial_generation: FIRST,
+            }),
+            Call::SetEnabled(true, FIRST),
+        ]
+    );
+}
+
+#[test]
 fn a_queued_command_commits_the_tape_with_its_generation() {
     let mut owners = Owners::new(false, Delivery::Sent);
     ensure(facts(true), &mut owners);

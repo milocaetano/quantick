@@ -6,7 +6,6 @@
 //! [`ChartFrame`] and a [`PriceAxis`] and gets back a [`ChartCommand`].
 
 use quantick_engine::Side;
-use quantick_engine::display::display_decimal;
 use quantick_trading::{Bracket, BracketTarget, EntryKind, OrderId, RejectReason};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -18,6 +17,7 @@ use super::geometry::{
 };
 use crate::PaperAccount;
 use crate::account::Leg;
+use crate::format::Prices;
 
 /// Which simulated line the pointer is dragging.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -327,6 +327,8 @@ pub enum ClickRefusal {
     ProtectionChanged,
     /// The whole click fitted in one frame, and no earlier label said its order.
     NotShown,
+    /// The chart is not, or not for sure, on the account the line was taken on.
+    OtherAccount,
 }
 
 impl std::fmt::Display for ClickRefusal {
@@ -335,12 +337,12 @@ impl std::fmt::Display for ClickRefusal {
             Self::AtMarket(price) => write!(
                 f,
                 "nothing sent - the market is at {}, where no limit or stop can rest",
-                display_decimal(*price)
+                Prices::default().order(*price)
             ),
             Self::Reached(price) => write!(
                 f,
                 "nothing sent - the market reached {} during the click",
-                display_decimal(*price)
+                Prices::default().order(*price)
             ),
             Self::CannotRest(reason) => write!(f, "nothing sent - {reason}"),
             Self::SizeChanged => {
@@ -358,6 +360,10 @@ impl std::fmt::Display for ClickRefusal {
                 "nothing sent - the stop or target changed during the click"
             ),
             Self::NotShown => write!(f, "nothing sent - the label had not shown this order yet"),
+            Self::OtherAccount => write!(
+                f,
+                "nothing sent - this chart is not on the account the line was taken on, or cannot read it: the line is where it was"
+            ),
         }
     }
 }

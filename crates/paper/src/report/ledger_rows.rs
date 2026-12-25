@@ -146,7 +146,7 @@ impl<'a> TradeWords<'a> {
         let summary = &open.summary;
         let exit = open
             .mark_price
-            .map_or_else(|| "…".to_owned(), display_decimal);
+            .map_or_else(|| "…".to_owned(), |mark| open.prices.order(mark));
         let held = open
             .held_ms
             .map_or_else(String::new, |ms| format!("open {}", fmt_duration(ms)));
@@ -160,11 +160,16 @@ impl<'a> TradeWords<'a> {
         Self {
             side: summary.side,
             head: format!(
-                "{} {}",
+                "{} {}{}",
                 position_word(summary.side),
-                display_decimal(summary.quantity)
+                display_decimal(summary.quantity),
+                if summary.last_read {
+                    " (last read)"
+                } else {
+                    ""
+                }
             ),
-            route: format!("{} → {}", display_decimal(summary.avg_price), exit),
+            route: format!("{} → {}", open.prices.average(summary.avg_price), exit),
             symbol: shown_symbol(pnl.symbol, chart),
             source: Some(open.source),
             pnl: figures,

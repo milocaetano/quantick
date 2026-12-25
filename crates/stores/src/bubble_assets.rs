@@ -82,7 +82,13 @@ fn known_colours<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<HeatColours>, D::Error> {
     let value = toml::Value::deserialize(deserializer)?;
-    Ok(HeatColours::deserialize(value).ok())
+    let known = HeatColours::deserialize(value.clone()).ok();
+    if known.is_none() {
+        tracing::warn!(target: "quantick::app", schema_version = 1_u8,
+            event_code = "HEAT_COLOURS_UNKNOWN", name = %value,
+            "no heat colours have this name; the asset follows the app config");
+    }
+    Ok(known)
 }
 
 impl AssetBubbles {

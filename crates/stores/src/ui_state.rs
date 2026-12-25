@@ -27,23 +27,15 @@ use crate::config::AppConfig;
 #[cfg(test)]
 use crate::config::DeclaredLayout;
 use crate::versioned_store::{self, Format, Unusable};
-pub use quantick_workspace::arrangement_document::{
-    SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab,
-};
-pub use quantick_workspace::orderflow_panel::{
-    AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
-};
+use quantick_workspace::arrangement_document::SavedTab;
+#[cfg(test)]
+use quantick_workspace::workspace_document::NamedArrangement;
+use quantick_workspace::workspace_document::{FORMAT_VERSION, Workspace};
+// `control-wire` names these and does not depend on `quantick-workspace`.
+pub use quantick_workspace::orderflow_panel::{AssetFolds, OrderFlowPanel, PanelSection};
 
 /// The file's name inside the durable cockpit home; see `crate::home`.
 pub const UI_STATE_FILE: &str = "ui-state.toml";
-pub use quantick_workspace::workspace_document::{
-    FORMAT_VERSION, MAX_WORKSPACE_NAME, NamedArrangement, Workspace, clean_workspace_name,
-};
-
-/// The [`SavedTab::context_layouts`] entry for a pane whose layout the file does
-/// not state. Zero names no layout (ids start at `1`), so the pane opens on the
-/// book's active one, as for an absent entry.
-pub use quantick_workspace::arrangement_document::LAYOUT_UNRECORDED;
 
 /// The keys in this file that describe *this installation* (recent files,
 /// bookmarks, replay folder, autosave) rather than the arrangement, and so never
@@ -301,9 +293,12 @@ fn parse(text: &str) -> Result<Workspace, Unusable> {
 /// overwrites it.
 #[must_use]
 pub fn load(path: &Path) -> Workspace {
-    versioned_store::open(path, "Workspace", parse)
+    let mut workspace: Workspace = versioned_store::open(path, "Workspace", parse)
         .loaded()
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // As in the workspaces file, which a tab's held copies are compared with.
+    workspace.rename_scripts(crate::script_library::twin_name);
+    workspace
 }
 
 /// The file as it stands, for an edit that changes one field and writes the rest

@@ -65,7 +65,6 @@ fn the_other_actions_retain_nothing() {
     let dir = ScratchDir::new("deals-execute-rest");
     let rows = [
         (DealRecordingAction::Stop, DealEffect::Nothing),
-        (DealRecordingAction::ShowAsTrades, DealEffect::ShowAsTrades),
         (
             DealRecordingAction::OpenFolder,
             DealEffect::Reveal(dir.path().to_path_buf()),
@@ -227,7 +226,6 @@ fn try_execute_and_execute_agree_on_every_accepted_action() {
     for action in [
         DealRecordingAction::Start,
         DealRecordingAction::Stop,
-        DealRecordingAction::ShowAsTrades,
         DealRecordingAction::OpenFolder,
         DealRecordingAction::LoadDay(0),
         DealRecordingAction::LoadDayAndStart(0),

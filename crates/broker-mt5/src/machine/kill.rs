@@ -1,0 +1,162 @@
+//! Which account the kill switch is for: the one on screen when it was
+//! pressed. On any other the bridge sends nothing, so exits there do not wait
+//! for its sweep, and the trader is told whose halt it is.
+//!
+//! An older bridge sweeps whatever account is logged in. It is asked to halt
+//! only once a state shows an account the halt is for.
+
+use quantick_trading::broker::HaltedAccount;
+use quantick_trading::{AccountFacts, VenueEvent};
+
+use super::{BrokerCore, LinkState, Pending};
+use crate::account::facts_from_line;
+use crate::wire::{Request, State};
+
+/// How long the bridge's sweep may take before the trader is sent to the
+/// terminal: its longest wait between two closes (`UNSEEN_REST_S` in
+/// `bridge/mt5/quantick_bridge_kill.py`).
+const SWEEP_LATE_MS: i64 = 12_000;
+
+pub(super) fn name_of(facts: &AccountFacts) -> HaltedAccount {
+    HaltedAccount {
+        login: facts.login,
+        server: facts.server.clone(),
+    }
+}
+
+impl BrokerCore {
+    pub(super) fn halt_covers(&mut self, account: HaltedAccount) {
+        if !self.kill.accounts.contains(&account) {
+            self.kill.accounts.push(account);
+        }
+    }
+
+    /// Whether the halt is for the account logged in.
+    fn halted_here(&self) -> bool {
+        let here = self.account.as_ref().map(name_of);
+        here.is_some_and(|here| self.kill.accounts.contains(&here))
+    }
+
+    /// Whether the bridge's sweep closes on the account logged in.
+    pub(super) fn sweeps_here(&self) -> bool {
+        let any = self.kill.bridge && !self.kill.by_account;
+        self.kill.latched && (any || self.halted_here())
+    }
+
+    /// Latch for `accounts` and those the bridge names: a halt that stands,
+    /// not a press.
+    pub fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
+        self.kill.latched = true;
+        for account in accounts {
+            self.halt_covers(account.clone());
+        }
+        if self.link == LinkState::Up {
+            self.ask_halt_again();
+        }
+        Vec::new()
+    }
+
+    /// Ask the bridge to halt: on a halt and on every return of the link, as a bridge
+    /// that missed it holds no latch. A repeated halt is the fail-safe side: at worst
+    /// the bridge sweeps again.
+    pub(super) fn ask_halt_again(&mut self) {
+        if self.kill.by_account || (self.has_state && self.halted_here()) {
+            self.ask_halt();
+        }
+    }
+
+    /// Not once a resume is answered.
+    fn ask_halt(&mut self) {
+        if self.kill.latched && !self.kill.resume_answered && !self.incompatible {
+            let accounts = self.kill.accounts.clone();
+            self.queue(Pending::Halt, &Request::Halt { accounts });
+        }
+    }
+
+    /// The latch as `state` says it, and the halt asked for if the bridge does
+    /// not hold it for the account logged in.
+    pub(super) fn kill_on_state(&mut self, state: &State) {
+        self.kill.bridge = state.halted;
+        if state.halted {
+            self.kill.latched = true;
+            for account in &state.halted_on {
+                self.halt_covers(account.clone());
+            }
+        } else if self.kill.resume_answered {
+            self.kill.latched = false;
+            self.kill.resume_answered = false;
+            self.kill.first_login = false;
+            self.kill.accounts.clear();
+        }
+        let Some(line) = &state.account else { return };
+        let here = name_of(&facts_from_line(line));
+        if std::mem::take(&mut self.kill.first_login) {
+            self.halt_covers(here.clone());
+        }
+        let held = state.halted && (!self.kill.by_account || state.halted_on.contains(&here));
+        let asked = (self.requests.values()).any(|r| matches!(r.pending, Pending::Halt));
+        if !held && !asked && self.kill.accounts.contains(&here) {
+            self.ask_halt();
+        }
+    }
+
+    /// At each told time: whether what the sweep closes is still open.
+    /// Counted for one account; a state that names none leaves the count.
+    pub(super) fn note_unclosed(&mut self, now_ms: i64) {
+        let Some(here) = self.account.as_ref().map(name_of) else {
+            return;
+        };
+        let open = self.may_be_open() || self.recon.elsewhere.iter().any(|line| line.positions > 0);
+        let left = open && self.kill.bridge && self.sweeps_here();
+        let counted = self.kill.open_since.take().filter(|(of, _)| *of == here);
+        let since = counted.map_or(now_ms, |(_, since)| since);
+        self.kill.open_since = left.then_some((here, since));
+    }
+
+    /// What to say while the halt is for another account, or for none known,
+    /// or a position it closes stays open.
+    pub(super) fn halt_note(&self) -> Option<String> {
+        let here = self.account.as_ref().map(name_of);
+        let others: Vec<String> = (self.kill.accounts.iter())
+            .filter(|account| Some(*account) != here.as_ref())
+            .map(|account| format!("{} at {}", account.login, account.server))
+            .collect();
+        if !self.kill.latched {
+            return None;
+        }
+        let late = (self.kill.open_since.as_ref().zip(self.silence.clock))
+            .filter(|((of, since), now)| {
+                Some(of) == here.as_ref() && now.saturating_sub(*since) >= SWEEP_LATE_MS
+            })
+            .map(|_| " A position on this account is not closed yet, check the terminal.");
+        if others.is_empty() && self.halted_here() {
+            return late.map(|late| format!("The kill switch is on.{late}"));
+        }
+        let late = late.unwrap_or_default();
+        let first = "the first account that logs in, as none was seen yet";
+        let named = format!(
+            "{}, not confirmed flat. Clearing it clears it for every account",
+            others.join(" and ")
+        );
+        let whose = match (self.kill.first_login, others.is_empty()) {
+            (true, true) => first.to_owned(),
+            (true, false) => format!("{first}, and for {named}"),
+            (false, true) => {
+                "an account that is not known. Press it again on the account to close, or clear it"
+                    .to_owned()
+            }
+            (false, false) => named,
+        };
+        let closes = match (
+            self.kill.bridge && !self.kill.by_account,
+            self.halted_here(),
+        ) {
+            (true, _) => "This older bridge closes on any account logged in: update it.",
+            (false, true) => "It is for this account too.",
+            (false, false) => "It closes nothing on this account.",
+        };
+        Some(format!(
+            "The kill switch is on for {whose}. Entries are refused. {closes}{late}"
+        ))
+    }
+}

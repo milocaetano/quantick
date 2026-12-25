@@ -1,6 +1,7 @@
 //! Chart summary and append-only paginated bar-window projections.
 
 use quantick_control_host::wire::{BarSpecDto, DecimalRange};
+use quantick_stores::pane_setting::PaneSettingValues;
 
 use quantick_control::{
     annotation::PaneSideDto,
@@ -93,6 +94,15 @@ pub struct ChartPaneSnapshot {
     /// pane's market (`chart.price_tag.progress.set`). Optional on the wire.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_tag_progress: Option<bool>,
+    /// What each of the pane's registered settings is on, by the setting's
+    /// stable id (`price_axis`, `footprint_style`). An id, once published,
+    /// keeps its name, its kind of value and its meaning. New ids, and new
+    /// words of a choice, may appear: ignore one you do not know. A word is
+    /// the one a saved workspace holds, so `footprint_style` reads `bidask`
+    /// where `orderflow.footprint` reports `bid_ask`. Optional on the wire,
+    /// as `uncounted_prints` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<PaneSettingValues>,
     pub viewport: ViewportSnapshot,
     pub coverage: ChartCoverage,
 }
@@ -153,6 +163,11 @@ pub struct ViewportSnapshot {
     /// Optional on the wire, as `price_tag_progress` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_axis_flip_on_drag: Option<bool>,
+    /// Whether the price axis is open, or closed to a ruler strip with its
+    /// tags inside the chart (`chart.price_axis.open.set`). Optional on the
+    /// wire, as `price_axis_flip_on_drag` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_axis_open: Option<bool>,
     /// Which closed trades the pane marks: the "Show trades" choice
     /// `chart.pane_menu.invoke` sets (`set_trade_scope` and the switches
     /// `trades_live`, `trades_replay`, `trades_broker`). Optional on the wire,

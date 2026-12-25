@@ -1,11 +1,11 @@
 use super::*;
 use crate::Model as _;
 use crate::error::ModelError;
-use crate::script_editor::{Model, State};
+use crate::script_editor::{LOOK_EVERY_MS, Model, State};
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_indicators::javascript::fake::{FAKE_RUNTIME, closes};
+use quantick_indicators::javascript::fake::{FAKE_RUNTIME, STEADY, closes};
 use quantick_stores::script_library::ScriptEntry;
 use quantick_workspace::lifetime::WorkspaceId;
 use std::sync::mpsc::sync_channel;
@@ -14,6 +14,8 @@ use std::time::SystemTime;
 #[derive(Default)]
 struct Library {
     saves: usize,
+    /// Set, what something else saved in every file, and when.
+    outside: Option<(SystemTime, String)>,
     refuse_save: bool,
 }
 impl ScriptLibraryPort for Library {
@@ -26,7 +28,8 @@ impl ScriptLibraryPort for Library {
             _ => Ok(ScriptDocument {
                 id: id.into(),
                 title: id.into(),
-                source: "plot(close)".into(),
+                source: (self.outside.as_ref())
+                    .map_or_else(|| "plot(close)".into(), |(_, source)| source.clone()),
                 read_only: false,
             }),
         }
@@ -40,6 +43,9 @@ impl ScriptLibraryPort for Library {
         }
         self.saves += 1;
         Ok(())
+    }
+    fn modified(&self, _: &str) -> Option<SystemTime> {
+        self.outside.as_ref().map(|(at, _)| *at)
     }
 }
 
@@ -119,6 +125,54 @@ fn an_idle_save_validates_and_its_completion_publishes() {
     );
 }
 
+/// An outside save is seen within a second of the last look: the panel follows
+/// it when clean, and asks when there are edits, whose text stays.
+#[test]
+fn the_editor_follows_an_outside_save_and_asks_over_unsaved_edits() {
+    let saved = |host: &mut Host, seconds, source: &str| {
+        let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        host.library.outside = Some((at, source.to_owned()));
+    };
+    let source = |host: &Host| host.state.editor().document.clone().unwrap().source;
+    let mut host = Host::default();
+    let id = "open.js".to_owned();
+    apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
+    saved(&mut host, 1, "plot(open)");
+    settle(&mut host, Intent::Look(Some(LOOK_EVERY_MS - 1)));
+    assert_eq!(source(&host), "plot(close)", "not looked at yet");
+    settle(&mut host, Intent::Look(Some(LOOK_EVERY_MS)));
+    assert_eq!(source(&host), "plot(open)");
+    assert!(host.state.notice().is_none() && host.state.editor().validation_pending());
+
+    let typed = |source: &str| ScriptEditorAction::Type {
+        source: source.to_owned(),
+    };
+    apply(&mut host, typed("plot(low)")).unwrap();
+    saved(&mut host, 2, "plot(high)");
+    settle(&mut host, Intent::Look(None));
+    assert_eq!(source(&host), "plot(low)");
+    let (_, load) = host.state.notice().expect("the panel asks");
+    assert_eq!(load, Some("Load the saved version"));
+
+    let checked = Intent::Failed {
+        revision: host.state.editor().revision,
+        error: "a check that ended".into(),
+    };
+    settle(&mut host, checked);
+    // The panel's own Run lands, with one more letter typed since.
+    let ran = "plot(low)".to_owned();
+    settle_nothing(host.update(Intent::Run { source: ran }));
+    apply(&mut host, typed("plot(low) ")).unwrap();
+    saved(&mut host, 3, "plot(low)");
+    settle(&mut host, Intent::Look(None));
+    let (_, answer) = host.state.notice().expect("one letter is not saved");
+    assert_eq!(answer, Some("Discard edits"));
+}
+
+fn settle_nothing(effects: Vec<Effect>) {
+    assert!(matches!(effects.as_slice(), [Effect::Hand(_)]));
+}
+
 #[test]
 fn a_refused_save_or_validation_start_fails_without_publishing() {
     for (refuse_save, diagnostic) in [
@@ -167,16 +221,36 @@ fn validation_reports_the_declared_inputs_or_the_error() {
         read_only: false,
     };
     let good = document("v.js", closes("V", 9));
-    let (revision, _, error, inputs) = validation(3, good, &FAKE_RUNTIME);
-    assert_eq!((revision, error, inputs.len()), (3, None, 1));
+    let checked = validation(3, good, &FAKE_RUNTIME);
+    assert_eq!(
+        (
+            checked.revision,
+            checked.error,
+            checked.declared.inputs.len()
+        ),
+        (3, None, 1)
+    );
+    assert!(!checked.declared.strategy);
+    let steady = document("v.js", STEADY.source.to_owned());
+    assert!(validation(3, steady, &FAKE_RUNTIME).declared.strategy);
     let rows = [
         ("v.js", "plot(;".to_owned(), "JS_SYNTAX"),
         ("v.pine", closes("V", 9), "Pine is no longer supported"),
     ];
     for (id, source, expected) in rows {
-        let (_, _, error, inputs) = validation(4, document(id, source), &FAKE_RUNTIME);
+        let CompileResult {
+            error,
+            declared,
+            found,
+            ..
+        } = validation(4, document(id, source), &FAKE_RUNTIME);
         assert!(error.is_some_and(|error| error.contains(expected)), "{id}");
-        assert!(inputs.is_empty(), "{id}");
+        assert_eq!(declared, Declared::default(), "{id}");
+        assert_eq!(
+            found.lint.is_empty(),
+            id.ends_with(".pine"),
+            "only a .js is linted"
+        );
     }
 }
 
@@ -212,4 +286,21 @@ fn a_saved_file_is_seen_by_every_slot_watching_it() {
         .map(|(.., seen)| *seen)
         .collect();
     assert_eq!(seen, [modified, modified]);
+}
+
+#[test]
+fn a_script_longer_than_the_lint_reads_is_not_linted() {
+    let source = format!(
+        "{}\n// {}",
+        closes("V", 9),
+        "x".repeat(quantick_script_lint::MAX_BYTES)
+    );
+    let long = ScriptDocument {
+        id: "v.js".into(),
+        title: "v".into(),
+        source,
+        read_only: false,
+    };
+    let checked = validation(5, long, &FAKE_RUNTIME);
+    assert!(checked.found.lint.is_empty());
 }

@@ -226,8 +226,8 @@ fn a_choice_row_shows_its_word_and_a_pick_applies() {
         };
         assert_eq!((*id, row.choices.len()), ("orientation", 2));
         match state {
-            RowState::Picked(word) => word.clone(),
-            RowState::On(on) => panic!("a check: {on}"),
+            PaneSettingValue::Picked(word) => word.clone(),
+            PaneSettingValue::On(on) => panic!("a check: {on}"),
         }
     };
     assert_eq!(state(&view), "upright");
@@ -255,12 +255,24 @@ fn only_settings_with_a_row_reach_the_menu() {
         footprint: Some(window()),
     };
     let rows: Vec<_> = menu_rows(pane, PANE_SETTINGS).collect();
-    let [(id, row, on)] = rows.as_slice() else {
-        panic!("one row: {rows:?}")
+    let shown: Vec<&str> = rows.iter().map(|(id, ..)| *id).collect();
+    let with_a_row: Vec<&str> = PANE_SETTINGS
+        .iter()
+        .filter(|setting| setting.menu.is_some())
+        .map(|setting| setting.id)
+        .collect();
+    assert_eq!(shown, with_a_row, "in registry order");
+    assert!(!shown.contains(&FOOTPRINT_STYLE.id), "it has no row");
+    let find = |id: &str| {
+        let found = rows.iter().find(|(shown, ..)| *shown == id);
+        let (_, row, state) = found.unwrap_or_else(|| panic!("{id}: no row"));
+        (row, state)
     };
+    assert_eq!(find("price_axis").1, &PaneSettingValue::On(true));
+    let (row, on) = find("flip_on_drag");
     assert_eq!(
-        (*id, row.label, on),
-        ("flip_on_drag", "Flip on drag", &RowState::On(true))
+        (row.label, on),
+        ("Flip on drag", &PaneSettingValue::On(true))
     );
     assert!(row.hint.contains("resting liquidity"));
 }
@@ -302,4 +314,104 @@ fn show_trades_survives_a_workspace_save_and_reopen() {
     let mut reopened = opened(CONTEXT);
     apply(&recipe, CONTEXT, &mut reopened.write(), PANE_SETTINGS);
     assert_eq!(reopened.view.trades(), pane.view.trades());
+}
+
+/// A closed price axis is kept by the recipe a workspace saves and put back on
+/// the pane that reopens it. A recipe from before the setting, like a new pane,
+/// opens it open and saves nothing about it.
+#[test]
+fn a_closed_price_axis_survives_a_workspace_save_and_an_old_one_opens_open() {
+    let mut pane = opened(CONTEXT);
+    let mut recipe = pair();
+    capture(&mut recipe, CONTEXT, pane.read(), PANE_SETTINGS);
+    assert!(!recipe.panes[CONTEXT].settings.contains_key(PRICE_AXIS.id));
+    let mut old = opened(CONTEXT);
+    apply(&recipe, CONTEXT, &mut old.write(), PANE_SETTINGS);
+    assert!(old.view.is_axis_open());
+
+    let closed = set(
+        &mut pane.write(),
+        PRICE_AXIS.id,
+        &false.into(),
+        SETTABLE_SETTINGS,
+    );
+    assert_eq!(closed, Some(true));
+    capture(&mut recipe, CONTEXT, pane.read(), PANE_SETTINGS);
+    let text = toml::to_string(&recipe).expect("a recipe is written");
+    let recipe: WorkspaceRecipe = toml::from_str(&text).expect("and read back");
+    let mut reopened = opened(CONTEXT);
+    apply(&recipe, CONTEXT, &mut reopened.write(), PANE_SETTINGS);
+    assert!(!reopened.view.is_axis_open());
+}
+
+/// A value `setting` takes other than `value`: the other switch position, or
+/// another word its menu or the footprint offers.
+fn another(setting: &PaneSetting, value: &PaneSettingValue) -> Value {
+    let word = match value {
+        PaneSettingValue::On(on) => return Value::from(!on),
+        PaneSettingValue::Picked(word) => word,
+    };
+    let offered = setting
+        .menu
+        .iter()
+        .flat_map(|row| row.choices)
+        .map(|choice| choice.value);
+    let styles = FootprintStyle::ALL.iter().map(|style| style.id());
+    let other = offered.chain(styles).find(|other| other != word);
+    other.expect("a second word to pick").into()
+}
+
+/// Every registered setting is read by id, and a change to any of them reads
+/// back as that change alone. The table drives it: a new row needs no edit here.
+#[test]
+fn every_setting_reads_its_value_and_a_change_to_it() {
+    for setting in PANE_SETTINGS {
+        let mut pane = opened(CONTEXT);
+        let mut expected = values(pane.read(), PANE_SETTINGS);
+        let ids: Vec<&str> = expected.keys().map(|id| &**id).collect();
+        let mut registered: Vec<&str> = PANE_SETTINGS.iter().map(|row| row.id).collect();
+        registered.sort_unstable();
+        assert_eq!(ids, registered, "every row, once");
+        let next = another(setting, &expected[setting.id]);
+        let moved = (setting.write)(&mut pane.write(), &next);
+        assert_eq!(moved, Some(true), "{}", setting.id);
+        let next = PaneSettingValue::of(next).expect("a switch or a word");
+        expected.insert(setting.id.into(), next);
+        assert_eq!(
+            values(pane.read(), PANE_SETTINGS),
+            expected,
+            "{}",
+            setting.id
+        );
+    }
+}
+
+/// `chart.summary` publishes these ids as keys of an open map, where the schema
+/// comparison cannot see one go: removing or renaming a row, changing its kind
+/// of value or renaming a word breaks readers. Add the ids and words a release
+/// publishes when its schemas are retained; never edit or drop one.
+#[test]
+fn published_setting_ids_keep_their_name_kind_and_words() {
+    let read = values(opened(CONTEXT).read(), PANE_SETTINGS);
+    for (id, is_switch) in [
+        ("price_axis", true),
+        ("flip_on_drag", true),
+        ("footprint_style", false),
+        ("trades_shown", true),
+        ("trades_journaled", true),
+        ("trades_live", true),
+        ("trades_replay", true),
+        ("trades_broker", true),
+    ] {
+        let value = read.get(id).unwrap_or_else(|| panic!("{id} is published"));
+        assert_eq!(matches!(value, PaneSettingValue::On(_)), is_switch, "{id}");
+    }
+    for word in ["auto", "split", "bidask", "ladder", "cluster"] {
+        let mut pane = opened(CONTEXT);
+        let taken = (FOOTPRINT_STYLE.write)(&mut pane.write(), &word.into());
+        assert!(taken.is_some(), "{word} is published");
+        let read = values(pane.read(), PANE_SETTINGS);
+        let expected = PaneSettingValue::Picked(word.to_owned());
+        assert_eq!(read[FOOTPRINT_STYLE.id], expected);
+    }
 }

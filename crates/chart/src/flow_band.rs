@@ -28,9 +28,9 @@ pub const SECOND_SIDE_PAD_LEFT_PX: f32 = 14.0;
 pub const DOCKED_SLOT_HEIGHT_PX: f32 = 18.0;
 /// A capsule docked in a header: one row of slots and its 1 px border.
 pub const DOCKED_CAPSULE_HEIGHT_PX: f32 = DOCKED_SLOT_HEIGHT_PX + 2.0;
-/// The divider between the sides: a hairline in the pane borders' ink, ranked
-/// below the data; the hand grabs the wider `LANE_HANDLE_HALF_WIDTH_PX` band.
-pub const DIVIDER_WIDTH_PX: f32 = 1.0;
+/// The divider between the sides: one line in the flow divider's ink, as wide
+/// as the tape's edge; the hand grabs the wider `LANE_HANDLE_HALF_WIDTH_PX` band.
+pub const DIVIDER_WIDTH_PX: f32 = quantick_orderflow::config::painting::LANE_DIVIDER_WIDTH_PX;
 
 /// What the window selector's tooltip says it does.
 pub const WINDOW_SELECTOR_HINT: &str = "How much market time the tape shows";

@@ -10,8 +10,8 @@ use eframe::egui;
 use quantick_chart::pane_header::{PaneHeader, PaneIdentity};
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_workspace::canvas::{
-    CanvasRect, FloatHost, PaneKind, PaneSlot, SeamAddress, SeamDrag, SplitAxis, slot_seat,
-    strip_label, tree_bands, tree_rails, tree_seams,
+    CanvasRect, FloatHost, PaneKind, PaneSlot, SeamAddress, SeamDrag, SeenWindow, SplitAxis,
+    slot_seat, strip_label, tree_bands, tree_rails, tree_seams,
 };
 use smallvec::SmallVec;
 
@@ -25,7 +25,7 @@ use crate::pane::{CANVAS_DIVIDER_HANDLE_PX, PaneSide};
 use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect};
 use crate::{floating_panes, theme};
 use quantick_appearance::Token;
-use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
+use quantick_chart::pane_bands::{split_flow_pane, split_pane_header};
 use quantick_ui_model::canvas_chrome_scene;
 
 /// The resize cursor over a seam laying charts top to bottom, then side by side.
@@ -125,7 +125,7 @@ pub(super) fn draw_tree(
         );
     }
     if let Some(band) = flow_band {
-        draw_flow_band(tab, tab_id, ui, (band, false), chrome, &mut rects);
+        draw_flow_band(tab, tab_id, ui, band, chrome, &mut rects);
     }
     let frame = CanvasFrame {
         area,
@@ -153,14 +153,9 @@ pub(super) fn draw_tree_seams(
     area: egui::Rect,
     surfaces: &mut crate::surfaces::Surfaces,
 ) {
-    let palette = theme::get(ui.ctx());
     let canvas = floating_panes::model_rect(area);
     let rect = floating_panes::screen_rect;
-    let line = |at, shown| {
-        if let Some(prim) = canvas_chrome_scene::divider(boxed(rect(at)), shown) {
-            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-        }
-    };
+    let line = |at, shown| super::paint_divider(ui, rect(at), shown);
     // Every step the pointer took since the press, as the column divider adds
     // them up: an off-centre grab never jumps the seam, and travel past a
     // floor still reaches the fold.
@@ -170,6 +165,7 @@ pub(super) fn draw_tree_seams(
     };
     let id = |seam: &SeamAddress| egui::Id::unique(("tree_seam", tab_id, seam));
     let rails = tree_rails(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX);
+    let strips = super::closed_axes(tab);
     for seam in tree_seams(&tab.canvas.state, canvas, CANVAS_DIVIDER_PX) {
         if !seam.is_line() {
             continue;
@@ -179,7 +175,7 @@ pub(super) fn draw_tree_seams(
             continue;
         }
         let row = seam.axis == SplitAxis::Row;
-        let grab = rect(seam.grab(CANVAS_DIVIDER_HANDLE_PX));
+        let grab = rect(seam.grab(CANVAS_DIVIDER_HANDLE_PX, &strips));
         let handle = ui.interact(grab, id(&seam.address), egui::Sense::drag());
         if handle.hovered() || handle.dragged() {
             ui.ctx().set_cursor_icon(CURSORS[usize::from(row)]);
@@ -206,34 +202,27 @@ pub(super) fn bar_inputs(tab: &Tab, chrome: &CanvasChrome<'_>) -> BarInputAvaila
     crate::toolbar::available_bar_inputs(chrome.capabilities, recording.as_ref())
 }
 
-/// The flow pane's surface, header and panel, without a footer when floating.
+/// The flow pane's surface, header and panel.
 pub(super) fn draw_flow_band(
     tab: &mut Tab,
     tab_id: u64,
     ui: &mut egui::Ui,
-    (band, floating): (egui::Rect, bool),
+    band: egui::Rect,
     chrome: &mut CanvasChrome<'_>,
     rects: &mut PaneRects,
 ) {
     let palette = theme::get(ui.ctx());
     let bar_inputs = bar_inputs(tab, chrome);
     rects.pane_bands.push((PaneSide::Flow, band));
-    // A floating chart keeps no layout footer: it would draw under it.
-    let mut pane_areas = split_pane_layout_strip(flow_rect(band));
-    if floating {
-        pane_areas.body = flow_rect(band);
-    }
-    let areas = split_flow_pane(pane_areas.body, palette.layout(1.0));
-    let body = pane_areas.body.egui();
-    let prim = canvas_chrome_scene::surface_fill(boxed(body), Token::FlowSurface.into());
+    let areas = split_flow_pane(flow_rect(band), palette.layout(1.0));
+    let prim = canvas_chrome_scene::surface_fill(boxed(band), Token::FlowSurface.into());
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     draw_flow_header(tab, tab_id, ui, areas.band.egui(), chrome);
     rects.flow_side_row = Some((areas.side_row.egui(), bar_inputs));
     tab.flow_pane.frame.side_row = Some(scene_painter::pixel_rect(areas.side_row.egui()));
     let (chart, page) = (areas.chart.egui(), (chrome.style, chrome.capabilities));
-    let body = crate::orderflow_panel::draw(tab, ui, chart, chrome.panel_folds, page);
-    pane_areas.body = flow_rect(body);
-    rects.flow_areas = Some(pane_areas);
+    let chart = crate::orderflow_panel::draw(tab, ui, chart, chrome.panel_folds, page);
+    rects.flow_chart = Some(chart);
 }
 
 /// Every pane outside the docked tree: its slot, the chart it shows and
@@ -279,7 +268,7 @@ pub(super) fn draw_floating(
             FloatHost::OsWindow { rect, .. } => rect,
         };
         let placed = tab.ui.floats.placed.entry(slot);
-        let mut at = *placed.or_insert((window, window));
+        let mut at = *placed.or_insert((window, SeenWindow::new(window)));
         let events = floating_panes::os_window(&ctx, (tab_id, slot), (window, &mut at), |ui| {
             let content = ui.max_rect();
             draw_solo(tab, tab_id, ui, chrome, (side, content, true));
@@ -338,7 +327,7 @@ fn draw_solo(
                 None,
                 (tab_id, chrome.surfaces),
             );
-            rects.context_charts[seat] = Some((areas.chart.egui(), egui::Rect::NOTHING));
+            rects.context_charts[seat] = Some(areas.chart.egui());
             rects.pane_bands.push((side, content));
         }
         PaneSide::Time(_) => {
@@ -347,7 +336,7 @@ fn draw_solo(
             scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
             return;
         }
-        PaneSide::Flow => draw_flow_band(tab, tab_id, ui, (content, true), chrome, &mut rects),
+        PaneSide::Flow => draw_flow_band(tab, tab_id, ui, content, chrome, &mut rects),
     }
     // A window's own coordinates mean nothing to the canvas's readers.
     let bands = rects.pane_bands.iter().filter(|_| !windowed);
@@ -361,7 +350,6 @@ fn draw_solo(
     draw_layer_capsules(tab, ui, chrome, |drawn| drawn == side);
     draw_flow_sides(tab, ui, rects.flow_side_row, chrome);
     let frame = &mut tab.pane_mut(side).frame;
-    frame.layout_strip = None;
     frame.area = frame.area.filter(|_| !windowed);
 }
 

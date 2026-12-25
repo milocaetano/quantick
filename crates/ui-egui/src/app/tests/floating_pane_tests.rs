@@ -26,7 +26,9 @@ fn press(h: &mut AppHarness, id: &str) {
 /// A tab on `id`, its charts built, saved with auto save off.
 fn saved_tab(id: &str) -> AppHarness {
     let (app, _evt, _cmd, _book) = test_app();
-    let mut h = app_harness(app, TEST_WINDOW);
+    // On a real clock a slow host reaches the empty chart's overlay, which
+    // stands in place of every pane.
+    let mut h = pinned_harness(app, TEST_WINDOW);
     let app = h.state_mut();
     app.runtime
         .workspace

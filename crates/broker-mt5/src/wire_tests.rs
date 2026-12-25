@@ -17,6 +17,8 @@ fn a_submit_line_carries_decimals_as_strings_and_the_stamp() {
             magic: 7_710_001,
             deviation_points: 10,
             expires_ms: Some(1_763_380_806_000),
+            account: None,
+            exit: false,
         },
     );
     let value: Value = serde_json::from_str(&line).expect("json");
@@ -28,6 +30,9 @@ fn a_submit_line_carries_decimals_as_strings_and_the_stamp() {
     assert_eq!(value["tp"], "125300");
     assert_eq!(value["magic"], 7_710_001);
     assert_eq!(value["deviation"], 10);
+    // Named even when none is known: a bridge refuses it then.
+    assert!(value["account"].is_null() && value.get("account").is_some());
+    assert!(value.get("exit").is_none());
     assert_eq!(value["comment"], "ab12-7");
     assert_eq!(value["expires_ms"], 1_763_380_806_000_i64);
 }
@@ -46,10 +51,20 @@ fn protocol_md_examples_match_the_codec() {
         .lines()
         .filter(|line| line.starts_with("{\"type\":"))
         .collect();
+    let account = HaltedAccount {
+        login: 1_234_567,
+        server: "Broker-DEMO".into(),
+    };
     let stamp = Stamp {
         magic: 7_710_001,
         deviation_points: 10,
         expires_ms: Some(1_763_380_806_000),
+        account: Some(&account),
+        exit: false,
+    };
+    let exit = Stamp {
+        exit: true,
+        ..stamp
     };
     let symbol = || "WINZ26".to_owned();
     let expected = [
@@ -74,7 +89,7 @@ fn protocol_md_examples_match_the_codec() {
             tp: None,
         }
         .encode("a1b2-3", stamp),
-        Request::Cancel { order: 601 }.encode("a1b2-4", stamp),
+        Request::Cancel { order: 601 }.encode("a1b2-4", exit),
         Request::Modify {
             order: 601,
             price: Decimal::from(125_250),
@@ -88,13 +103,16 @@ fn protocol_md_examples_match_the_codec() {
             sl: Some(Decimal::from(124_800)),
             tp: Some(Decimal::from(125_400)),
         }
-        .encode("a1b2-6", stamp),
+        .encode("a1b2-6", exit),
         Request::Close {
             position: 77,
             volume: Decimal::ONE,
         }
-        .encode("a1b2-7", stamp),
-        Request::Halt.encode("a1b2-8", stamp),
+        .encode("a1b2-7", exit),
+        Request::Halt {
+            accounts: vec![account.clone()],
+        }
+        .encode("a1b2-8", stamp),
         Request::Resume.encode("a1b2-9", stamp),
         replay_only(
             &Request::Submit {
@@ -134,6 +152,8 @@ fn a_replay_only_line_is_the_line_plus_the_flag() {
             magic: 1,
             deviation_points: 1,
             expires_ms: None,
+            account: None,
+            exit: false,
         },
     );
     let replay: Value = serde_json::from_str(&replay_only(&line)).expect("json");
@@ -149,12 +169,13 @@ fn a_replay_only_line_is_the_line_plus_the_flag() {
 
 #[test]
 fn the_protocol_examples_decode() {
-    let hello = r#"{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c"}"#;
+    let hello = r#"{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c","halts_by_account":true}"#;
     assert_eq!(
         decode(hello),
         Some(Inbound::ExecHello {
             schema: 3,
-            instance: "9f1c".into()
+            instance: "9f1c".into(),
+            halts_by_account: true,
         })
     );
     let reply = r#"{"type":"reply","id":"ab12-7","retcode":10016,"comment":"Invalid stops","order":0,"deal":0,"volume":"0","price":"0","cached":false}"#;
@@ -180,15 +201,22 @@ fn the_protocol_examples_decode() {
 }
 
 #[test]
-fn halt_and_resume_carry_no_deadline_and_the_state_carries_the_latch() {
+fn halt_and_resume_carry_no_deadline_and_no_stamped_account_and_the_state_carries_the_latch() {
     let stamp = Stamp {
         magic: 7_710_001,
         deviation_points: 10,
         expires_ms: Some(1_763_380_806_000),
+        account: None,
+        exit: true,
     };
-    for (request, kind) in [(Request::Halt, "halt"), (Request::Resume, "resume")] {
+    let halt = Request::Halt {
+        accounts: Vec::new(),
+    };
+    let halted = json!({"type": "halt", "id": "h-1", "accounts": []});
+    let resumed = json!({"type": "resume", "id": "h-1"});
+    for (request, line) in [(halt, halted), (Request::Resume, resumed)] {
         let value: Value = serde_json::from_str(&request.encode("h-1", stamp)).expect("json");
-        assert_eq!(value, json!({"type": kind, "id": "h-1"}));
+        assert_eq!(value, line);
     }
     let state = r#"{"type":"state","symbol":"WINZ26","account":null,"halted":true,"own_elsewhere":[{"symbol":"WDOZ26","net_volume":"-1.5","positions":1,"orders":2}]}"#;
     let Some(Inbound::State(state)) = decode(state) else {

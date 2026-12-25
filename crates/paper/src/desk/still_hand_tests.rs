@@ -3,12 +3,12 @@
 //! sent. A 900 px pane over 1,380 points, as WING27 auto-fits.
 
 use quantick_engine::Side;
-use quantick_trading::{BracketTarget, EntryKind, TradeMode};
+use quantick_trading::{Bracket, BracketTarget, EntryKind, TradeMode};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
 use super::geometry::{Bounds, Point, PriceAxis, bracket_handle_rect};
-use super::gesture::{ChartCommand, ChartFrame, PaperDrag};
+use super::gesture::{ChartCommand, ChartFrame, ClickRefusal, PaperDrag};
 use super::tests::{frame, print};
 use super::{AimPaint, Desk, line_at};
 use crate::PaperAccount;
@@ -268,6 +268,78 @@ fn a_still_hand_sends_the_price_it_was_shown() {
             });
             assert!(rests || guards, "{what}: the venue holds {said}");
         }
+    }
+}
+
+/// What the chart shows changes while a stop is in the hand, and is back or
+/// not when it is let go: what is asked for then, and what is said.
+fn let_go_after(what: &str, back: bool) -> (Option<ChartCommand>, Option<String>) {
+    let dir = ScratchDir::new("still-hand-login");
+    let mut account = account(&dir, false);
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    account.seed(&print(0, MARK));
+    let stop = Bracket::whole(Some(Decimal::from(187_500)), None);
+    let mark = Decimal::from(MARK);
+    let env = Desk::default().account_env(&account, Side::Buy, mark);
+    assert!(account.market(Side::Buy, mark, stop, &env));
+    account.on_trade(&print(1, MARK));
+    if what == "simulator" {
+        // Parked, it is shown only while something is open there.
+        account.park_broker();
+    }
+    let mut line = Line {
+        what: "position stop",
+        account,
+        desk: Desk::default(),
+        press: Point::new(400.0, PRESSED.y(187_500.0) + 6.0),
+        pull: 40.0,
+        level: Some(187_500),
+    };
+    let show = |line: &mut Line, other: bool| {
+        let mut script = script.borrow_mut();
+        match what {
+            "unread" => (script.logged_out, script.remembers) = (other, other),
+            "simulator" => script.flat = other,
+            "login" => script.login = Some(if other { 7 } else { 51_234_567 }),
+            "server" => script.server = Some(if other { "OTHER-1" } else { "XPMT5-PRD" }),
+            _ => {}
+        }
+        drop(script);
+        let _ = line.account.poll_broker(1_000);
+    };
+    let end = Point::new(line.press.x, line.press.y + line.pull);
+    let half = Point::new(line.press.x, line.press.y + line.pull / 2.0);
+    line.drive(pressed(line.press), PRESSED);
+    line.drive(held(half), PRESSED);
+    show(&mut line, true);
+    assert_eq!(line.drive(held(end), PRESSED), None);
+    if back {
+        show(&mut line, false);
+    }
+    let command = line.drive(released(end), PRESSED);
+    let refused = matches!(command, Some(ChartCommand::Refuse(_)));
+    let said = command.filter(|_| refused).map(|refusal| {
+        let answer = line.desk.carry_out(&mut line.account, refusal);
+        answer.expect_err("nothing is sent").to_string()
+    });
+    (command, said)
+}
+
+/// Only the release counts: the chart may show the simulator for a moment, or
+/// the account may not read once, and the stop in the hand still goes.
+#[test]
+fn a_line_is_let_go_only_on_the_account_it_was_taken_on() {
+    let (undisturbed, _) = let_go_after("nothing", true);
+    assert!(sent(undisturbed).is_some());
+    for what in ["unread", "simulator", "login", "server"] {
+        let (command, _) = let_go_after(what, true);
+        assert_eq!(command, undisturbed, "{what}, and back");
+        let (command, said) = let_go_after(what, false);
+        let refusal = ChartCommand::Refuse(ClickRefusal::OtherAccount);
+        assert_eq!(command, Some(refusal), "{what}");
+        let said = said.expect("said");
+        assert!(said.contains("the line is where it was"), "{said}");
     }
 }
 

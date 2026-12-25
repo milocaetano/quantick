@@ -33,6 +33,12 @@ impl SavedKind {
             Self::Script { name } => name.strip_suffix(".js").unwrap_or(name).to_owned(),
         }
     }
+    /// Store a script under the name `current` gives its saved one.
+    pub fn rename_script(&mut self, current: impl Fn(&str) -> &str) {
+        if let Self::Script { name } = self {
+            *name = current(name).to_owned();
+        }
+    }
     /// The name the file stores: the catalog id or the library entry name.
     #[must_use]
     pub fn stable_name(&self) -> &str {

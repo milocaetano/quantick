@@ -202,7 +202,7 @@ plot(close[499], "oldest");
     let whole = rows(&mut load(), &bars);
     let mut interrupted = load();
     let mut split = rows(&mut interrupted, &bars[..600]);
-    let mut made_up = bars[600];
+    let mut made_up = bars[600].clone();
     made_up.close = -1.0;
     let fault = interrupted
         .preview(&made_up)
@@ -403,11 +403,13 @@ fn the_editor_reads_a_javascript_scripts_inputs_or_its_load_fault() {
         };
         let (_, receiver) =
             crate::indicator_ops::spawn_script_validator(1, document).expect("spawns");
-        let (_, _, error, inputs) = receiver.recv().expect("validates");
+        let checked = receiver.recv().expect("validates");
+        let (error, declared) = (checked.error, checked.declared);
         match fault {
-            None => assert_eq!((error, inputs.len()), (None, 1), "{id}"),
+            None => assert_eq!((error, declared.inputs.len()), (None, 1), "{id}"),
             Some(code) => assert!(
-                error.as_deref().is_some_and(|error| error.contains(code)) && inputs.is_empty(),
+                error.as_deref().is_some_and(|error| error.contains(code))
+                    && declared.inputs.is_empty(),
                 "{id}: {error:?}"
             ),
         }

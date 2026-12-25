@@ -4,6 +4,9 @@
 *.ex5
 # Local feed/asset override (see README: ./quantick.toml or QUANTICK_CONFIG)
 /quantick.toml
+# Local credentials and real-trading config; never commit
+/cedro.txt
+/quantick-real.toml
 # User indicator scripts, created beside the app on first run
 /indicators
 # The indicator set the app remembers between runs

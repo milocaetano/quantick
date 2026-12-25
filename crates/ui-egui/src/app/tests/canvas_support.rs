@@ -1,10 +1,14 @@
 use super::*;
+use crate::app::chrome::settings::settle;
 pub(super) use crate::event_test_support::{
     key_press, key_press_with, key_release_with, middle_button, pointer_button, press_at,
-    secondary_button,
+    secondary_button, wheel_at,
 };
 pub(super) use crate::paint_test_support::{painted_text, painted_text_center, painted_texts_at};
 use crate::panel_test_support::TestPass as _;
+use quantick_shell_runtime::hand_calls::settings_call;
+use quantick_ui_model::access_panel::Phase;
+use quantick_ui_model::settings_window::Action as SettingsAction;
 
 /// The slot a stored fractional anchor sits on, asked of the one owner.
 ///
@@ -152,6 +156,14 @@ pub(super) fn drawn(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
     (app.active_tab().ui.menus.drawn.iter())
         .find(|control| control.id == id)
         .map(|control| control.rect)
+}
+
+/// The layout label or the open strip of `side`'s pane, as the scene lists it.
+pub(super) fn layout_foot(h: &AppHarness, side: PaneSide) -> crate::toolbar::DrawnControl {
+    let tab = h.state().active_tab();
+    let id = format!("layout_strip.{}", tab.pane(side).id);
+    let mut rows = tab.ui.menus.drawn.iter();
+    rows.find(|row| row.id == id).expect("a label").clone()
 }
 
 pub(super) fn run_frame(app: &mut QuantickApp, ctx: &egui::Context) -> egui::FullOutput {
@@ -330,11 +342,8 @@ pub(super) fn frame_with_modifiers(
 
 /// [`click_at`] with `modifiers` held.
 pub(super) fn click_with(harness: &mut AppHarness, at: egui::Pos2, modifiers: egui::Modifiers) {
-    step_with_modifiers(
-        harness,
-        [press_at(at, true), press_at(at, false)],
-        modifiers,
-    );
+    let frames = [press_at(at, true), press_at(at, false)];
+    step_with_modifiers(harness, frames, modifiers);
 }
 
 /// The pointer moved to `at` with `modifiers` held, and what that painted.
@@ -372,10 +381,8 @@ pub(in crate::app) fn click_at(harness: &mut AppHarness, at: egui::Pos2) {
 /// A press at `start`, a move to `end` and the release there, a frame each.
 pub(super) fn drag_on(harness: &mut AppHarness, start: egui::Pos2, end: egui::Pos2) {
     let moved = vec![egui::Event::PointerMoved(end)];
-    step_with(
-        harness,
-        [press_at(start, true), moved, press_at(end, false)],
-    );
+    let frames = [press_at(start, true), moved, press_at(end, false)];
+    step_with(harness, frames);
 }
 
 /// A press-drag-release in a window of `size`.
@@ -386,11 +393,8 @@ pub(super) fn drag_sized(
     start: egui::Pos2,
     end: egui::Pos2,
 ) {
-    for events in [
-        press_at(start, true),
-        vec![egui::Event::PointerMoved(end)],
-        press_at(end, false),
-    ] {
+    let moved = vec![egui::Event::PointerMoved(end)];
+    for events in [press_at(start, true), moved, press_at(end, false)] {
         run_frame_sized(app, ctx, size, events, egui::Modifiers::NONE);
     }
 }
@@ -418,24 +422,11 @@ pub(super) fn drag_chart(
 
 /// The time pane's chart rect and price scale, as it last drew them.
 pub(super) fn time_pane_projection(app: &QuantickApp) -> (egui::Rect, PriceScale) {
-    let time_pane = app
-        .active_tab()
-        .time_pane()
-        .expect("the split built a time pane");
-    let chart = time_pane
-        .frame
-        .chart_area
-        .expect("the time pane drew")
-        .egui();
-    let (lo, hi) = time_pane
-        .price_view
-        .resolve(time_pane.frame.auto_range.expect("the pane has a range"));
-    let scale = PriceScale::from_range(
-        lo,
-        hi,
-        time_pane.frame.chart_top,
-        time_pane.frame.chart_top + time_pane.frame.chart_height,
-    );
+    let pane = (app.active_tab().time_pane()).expect("the split built a time pane");
+    let chart = pane.frame.chart_area.expect("the time pane drew").egui();
+    let auto = pane.frame.auto_range.expect("the pane has a range");
+    let ((lo, hi), top) = (pane.price_view.resolve(auto), pane.frame.chart_top);
+    let scale = PriceScale::from_range(lo, hi, top, top + pane.frame.chart_height);
     (chart, scale)
 }
 
@@ -517,6 +508,20 @@ pub(super) fn journal_kinds(app: &QuantickApp) -> Vec<String> {
     kinds.collect()
 }
 
+/// Carry out what a Settings row asks, as the window does once it has drawn.
+pub(super) fn press_settings(app: &mut QuantickApp, action: SettingsAction) {
+    match action.invoke() {
+        Some(call) => _ = settings_call(app.as_window(), call),
+        None => settle(&mut app.workspace_calls(), &Default::default(), action),
+    }
+}
+
+/// The Agent access switch is off, so only the trader's hand makes a call.
+pub(super) fn assert_agent_access_off(app: &QuantickApp) {
+    let access = app.control.control_access.as_ref().unwrap().panel_facts();
+    assert_eq!(access.phase, Phase::Disabled);
+}
+
 /// `open_second_tab` under kittest: the `+`'s bookkeeping, then one frame.
 pub(super) fn open_second_tab_on(h: &mut AppHarness, symbol: &str) -> TabEnds {
     let ends = adopt_second_tab(h.state_mut(), symbol);
@@ -526,24 +531,16 @@ pub(super) fn open_second_tab_on(h: &mut AppHarness, symbol: &str) -> TabEnds {
 
 /// A point inside the pane on `side`, for a click that focuses it.
 pub(in crate::app) fn pane_point(app: &QuantickApp, side: PaneSide) -> egui::Pos2 {
-    app.active_tab()
-        .pane(side)
-        .frame
-        .chart_area
-        .expect("the pane reported its rect")
-        .egui()
-        .center()
+    let area = app.active_tab().pane(side).frame.chart_area;
+    area.expect("the pane reported its rect").egui().center()
 }
 
 /// Where `price` sits on `side`'s axis, computed the way that pane's own
 /// frame computes it.
 pub(super) fn price_y(app: &QuantickApp, side: PaneSide, price: f64) -> f32 {
     let pane = app.active_tab().pane(side);
-    let chart = pane
-        .frame
-        .chart_area
-        .expect("the pane reported its rect")
-        .egui();
+    let chart = (pane.frame.chart_area).expect("the pane reported its rect");
+    let chart = chart.egui();
     let auto = pane.frame.auto_range.expect("the pane fitted a range");
     let (lo, hi) = pane.price_view.resolve(auto);
     PriceScale::from_range(lo, hi, chart.top(), chart.bottom()).y(price)

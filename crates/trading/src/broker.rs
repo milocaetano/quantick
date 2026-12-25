@@ -103,8 +103,15 @@ pub enum LinkState {
     Lost,
 }
 
+/// An account a kill switch is for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HaltedAccount {
+    pub login: u64,
+    pub server: String,
+}
+
 /// A broker venue's kill switch: its latch and what its bridge said.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 pub struct KillBridge {
     /// Latched as this side holds it.
     pub halted: bool,
@@ -115,6 +122,13 @@ pub struct KillBridge {
     pub durable: Option<bool>,
     /// The bridge could not say what own exposure is open on other symbols.
     pub own_elsewhere_unknown: bool,
+    /// The accounts it is for, by which alone it closes; none while not known.
+    #[serde(default)]
+    pub accounts: Vec<HaltedAccount>,
+    /// What the trader is told for as long as it stands for another account
+    /// than the one logged in, or for none known, or leaves a position open.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// A [`TradingVenue`] backed by a broker account: the order port plus the
@@ -122,6 +136,124 @@ pub struct KillBridge {
 ///
 /// Object-safe for the reason the port is: an account holds one behind a
 /// `Box` and must not learn which broker answers.
+///
+/// No method here has a default: an adapter answers every read and command,
+/// so one added later cannot read as known where the adapter never said.
+/// An adapter that answers all of them compiles:
+///
+/// ```no_run
+/// # use quantick_engine::Trade;
+/// # use quantick_trading::broker::{HaltedAccount, KillBridge};
+/// # use quantick_trading::reconcile::ReconcileReport;
+/// # use quantick_trading::*;
+/// # use rust_decimal::Decimal;
+/// # struct Adapter;
+/// # impl TradingVenue for Adapter {
+/// #     fn submit(&mut self, _: OrderIntent) -> Vec<VenueEvent> { todo!() }
+/// #     fn amend_price(&mut self, _: OrderId, _: Decimal) -> Vec<VenueEvent> { todo!() }
+/// #     fn amend_bracket(&mut self, _: BracketTarget, _: Bracket) -> Vec<VenueEvent> { todo!() }
+/// #     fn cancel(&mut self, _: OrderId) -> Vec<VenueEvent> { todo!() }
+/// #     fn close(&mut self, _: CloseAmount) -> Vec<VenueEvent> { todo!() }
+/// #     fn flatten(&mut self) -> Vec<VenueEvent> { todo!() }
+/// #     fn halt(&mut self) -> Vec<VenueEvent> { todo!() }
+/// #     fn resume(&mut self) -> Vec<VenueEvent> { todo!() }
+/// #     fn halted(&self) -> bool { todo!() }
+/// #     fn on_trade(&mut self, _: &Trade) -> Vec<VenueEvent> { todo!() }
+/// #     fn seed(&mut self, _: &Trade) { todo!() }
+/// #     fn reset(&mut self) -> Vec<VenueEvent> { todo!() }
+/// #     fn mark_price(&self) -> Option<Decimal> { todo!() }
+/// #     fn mark_timestamp_ms(&self) -> Option<i64> { todo!() }
+/// #     fn book(&self) -> &Book { todo!() }
+/// #     fn working_orders(&self) -> &[Order] { todo!() }
+/// #     fn in_flight(&self) -> usize { todo!() }
+/// #     fn in_flight_entries(&self, _: &mut Vec<OrderId>) { todo!() }
+/// #     fn in_flight_entry(&self, _: OrderId) -> Option<&Order> { todo!() }
+/// # }
+/// impl BrokerVenue for Adapter {
+/// #   fn poll(&mut self) -> Vec<VenueEvent> { todo!() }
+/// #   fn clock(&mut self, _: i64) { todo!() }
+/// #   fn tick(&mut self, _: i64) -> Vec<VenueEvent> { todo!() }
+/// #   fn set_symbol(&mut self, _: &str) -> Vec<VenueEvent> { todo!() }
+/// #   fn account(&self) -> Option<&AccountFacts> { todo!() }
+/// #   fn link_state(&self) -> LinkState { todo!() }
+/// #   fn entry_block(&self) -> Option<&'static str> { todo!() }
+/// #   fn foreign_counts(&self) -> (usize, usize) { todo!() }
+/// #   fn order_ref(&self, _: OrderId) -> Option<u64> { todo!() }
+/// #   fn closes_in_flight(&self) -> usize { todo!() }
+/// #   fn exit_waits(&self) -> bool { todo!() }
+/// #   fn state_reads(&self) -> u64 { todo!() }
+/// #   fn is_read(&self) -> bool { todo!() }
+/// #   fn own_open_on(&self, _: &str) -> bool { todo!() }
+/// #   fn exit_unread_on(&self, _: &str) -> bool { todo!() }
+/// #   fn unread_fill_on(&self, _: &str) -> bool { todo!() }
+/// #   fn position_ref(&self) -> Option<u64> { todo!() }
+/// #   fn is_acknowledged(&self, _: OrderId) -> bool { todo!() }
+/// #   fn kill_bridge(&self) -> KillBridge { todo!() }
+/// #   fn hold_halt(&mut self, _: &[HaltedAccount]) -> Vec<VenueEvent> { todo!() }
+/// #   fn reconcile(&self) -> ReconcileReport { todo!() }
+/// #   fn ack_reconcile(&mut self, _: u64) -> Result<(), &'static str> { todo!() }
+/// #   fn ack_doubts(&mut self, _: u64) -> Result<(), &'static str> { todo!() }
+///     fn doubt_on(&self) -> Option<String> { None }
+/// }
+/// ```
+///
+/// The same adapter missing one does not:
+///
+/// ```compile_fail,E0046
+/// # use quantick_engine::Trade;
+/// # use quantick_trading::broker::{HaltedAccount, KillBridge};
+/// # use quantick_trading::reconcile::ReconcileReport;
+/// # use quantick_trading::*;
+/// # use rust_decimal::Decimal;
+/// # struct Adapter;
+/// # impl TradingVenue for Adapter {
+/// #     fn submit(&mut self, _: OrderIntent) -> Vec<VenueEvent> { todo!() }
+/// #     fn amend_price(&mut self, _: OrderId, _: Decimal) -> Vec<VenueEvent> { todo!() }
+/// #     fn amend_bracket(&mut self, _: BracketTarget, _: Bracket) -> Vec<VenueEvent> { todo!() }
+/// #     fn cancel(&mut self, _: OrderId) -> Vec<VenueEvent> { todo!() }
+/// #     fn close(&mut self, _: CloseAmount) -> Vec<VenueEvent> { todo!() }
+/// #     fn flatten(&mut self) -> Vec<VenueEvent> { todo!() }
+/// #     fn halt(&mut self) -> Vec<VenueEvent> { todo!() }
+/// #     fn resume(&mut self) -> Vec<VenueEvent> { todo!() }
+/// #     fn halted(&self) -> bool { todo!() }
+/// #     fn on_trade(&mut self, _: &Trade) -> Vec<VenueEvent> { todo!() }
+/// #     fn seed(&mut self, _: &Trade) { todo!() }
+/// #     fn reset(&mut self) -> Vec<VenueEvent> { todo!() }
+/// #     fn mark_price(&self) -> Option<Decimal> { todo!() }
+/// #     fn mark_timestamp_ms(&self) -> Option<i64> { todo!() }
+/// #     fn book(&self) -> &Book { todo!() }
+/// #     fn working_orders(&self) -> &[Order] { todo!() }
+/// #     fn in_flight(&self) -> usize { todo!() }
+/// #     fn in_flight_entries(&self, _: &mut Vec<OrderId>) { todo!() }
+/// #     fn in_flight_entry(&self, _: OrderId) -> Option<&Order> { todo!() }
+/// # }
+/// impl BrokerVenue for Adapter {
+/// #   fn poll(&mut self) -> Vec<VenueEvent> { todo!() }
+/// #   fn clock(&mut self, _: i64) { todo!() }
+/// #   fn tick(&mut self, _: i64) -> Vec<VenueEvent> { todo!() }
+/// #   fn set_symbol(&mut self, _: &str) -> Vec<VenueEvent> { todo!() }
+/// #   fn account(&self) -> Option<&AccountFacts> { todo!() }
+/// #   fn link_state(&self) -> LinkState { todo!() }
+/// #   fn entry_block(&self) -> Option<&'static str> { todo!() }
+/// #   fn foreign_counts(&self) -> (usize, usize) { todo!() }
+/// #   fn order_ref(&self, _: OrderId) -> Option<u64> { todo!() }
+/// #   fn closes_in_flight(&self) -> usize { todo!() }
+/// #   fn exit_waits(&self) -> bool { todo!() }
+/// #   fn state_reads(&self) -> u64 { todo!() }
+/// #   fn is_read(&self) -> bool { todo!() }
+/// #   fn own_open_on(&self, _: &str) -> bool { todo!() }
+/// #   fn exit_unread_on(&self, _: &str) -> bool { todo!() }
+/// #   fn unread_fill_on(&self, _: &str) -> bool { todo!() }
+/// #   fn position_ref(&self) -> Option<u64> { todo!() }
+/// #   fn is_acknowledged(&self, _: OrderId) -> bool { todo!() }
+/// #   fn kill_bridge(&self) -> KillBridge { todo!() }
+/// #   fn hold_halt(&mut self, _: &[HaltedAccount]) -> Vec<VenueEvent> { todo!() }
+/// #   fn reconcile(&self) -> ReconcileReport { todo!() }
+/// #   fn ack_reconcile(&mut self, _: u64) -> Result<(), &'static str> { todo!() }
+/// #   fn ack_doubts(&mut self, _: u64) -> Result<(), &'static str> { todo!() }
+///     // `doubt_on` is left out.
+/// }
+/// ```
 pub trait BrokerVenue: TradingVenue {
     /// Everything the broker said since the last drain, folded in. A caller
     /// with no print to hand calls this once per frame.
@@ -130,14 +262,12 @@ pub trait BrokerVenue: TradingVenue {
     /// The time, before prints or the broker's lines that waited are drained:
     /// a request sent from here on expires by it, however long the caller was
     /// away. Judges nothing; [`Self::tick`] does, after the drain.
-    fn clock(&mut self, _now_ms: i64) {}
+    fn clock(&mut self, now_ms: i64);
 
     /// The time, in Unix milliseconds, handed in by a caller that owns a
     /// clock, once a frame: a venue whose link has a heartbeat declares a
-    /// silent one lost here. The default has no heartbeat to miss.
-    fn tick(&mut self, _now_ms: i64) -> Vec<VenueEvent> {
-        Vec::new()
-    }
+    /// silent one lost here.
+    fn tick(&mut self, now_ms: i64) -> Vec<VenueEvent>;
 
     /// Trade and read another symbol. Nothing at the broker is touched.
     fn set_symbol(&mut self, symbol: &str) -> Vec<VenueEvent>;
@@ -163,9 +293,7 @@ pub trait BrokerVenue: TradingVenue {
 
     /// Whether an exit still waits for an order on its way before it closes
     /// the rest. It counts in [`Self::closes_in_flight`].
-    fn exit_waits(&self) -> bool {
-        false
-    }
+    fn exit_waits(&self) -> bool;
 
     /// How many states of the watched symbol the broker sent so far: another
     /// number means that the position was read again.
@@ -173,27 +301,19 @@ pub trait BrokerVenue: TradingVenue {
 
     /// Whether what the venue shows was read from the account it names: not so
     /// between a log-in, a new symbol or a new link and the first state read.
-    fn is_read(&self) -> bool {
-        self.account().is_some()
-    }
+    fn is_read(&self) -> bool;
 
     /// Whether the account has something of its own open on `symbol`, another
-    /// than the watched one, as last known. The default knows of nothing.
-    fn own_open_on(&self, _symbol: &str) -> bool {
-        false
-    }
+    /// than the watched one, as last known.
+    fn own_open_on(&self, symbol: &str) -> bool;
 
     /// Whether a close on `symbol`, watched or left, is on its way or has a
-    /// result not read yet. The default knows of none.
-    fn exit_unread_on(&self, _symbol: &str) -> bool {
-        false
-    }
+    /// result not read yet.
+    fn exit_unread_on(&self, symbol: &str) -> bool;
 
     /// Whether something filled on `symbol`, left earlier, whose deals wait to
     /// be read, and the venue is free to go there. Asked once per fill.
-    fn unread_fill_on(&self, _symbol: &str) -> bool {
-        false
-    }
+    fn unread_fill_on(&self, symbol: &str) -> bool;
 
     /// The broker's ticket for the open position.
     fn position_ref(&self) -> Option<u64>;
@@ -203,35 +323,26 @@ pub trait BrokerVenue: TradingVenue {
     fn is_acknowledged(&self, id: OrderId) -> bool;
 
     /// The kill switch: this side's latch, and its bridge's where it has one.
-    fn kill_bridge(&self) -> KillBridge {
-        KillBridge {
-            halted: self.halted(),
-            ..KillBridge::default()
-        }
-    }
+    fn kill_bridge(&self) -> KillBridge;
 
-    /// The book against the broker's state; the default compares nothing.
-    fn reconcile(&self) -> crate::reconcile::ReconcileReport {
-        crate::reconcile::ReconcileReport::default()
-    }
+    /// Hold a kill switch already tripped: latched for `accounts` and those
+    /// the bridge names, and for no other.
+    fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent>;
+
+    /// The book against the broker's state.
+    fn reconcile(&self) -> crate::reconcile::ReconcileReport;
 
     /// The trader's ack of the mismatches [`Self::reconcile`] reported at
     /// `revision`; the orders in doubt are [`Self::ack_doubts`]'s.
-    fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
-        Ok(())
-    }
+    fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str>;
 
     /// The symbol, watched or not, and any other login, of an order that may be live and is known
     /// nowhere but here: this venue must not be dropped.
-    fn doubt_on(&self) -> Option<String> {
-        None
-    }
+    fn doubt_on(&self) -> Option<String>;
 
     /// The trader checked the terminal for the orders in doubt reported at
     /// `revision`: refused only when that list moved.
-    fn ack_doubts(&mut self, _revision: u64) -> Result<(), &'static str> {
-        Ok(())
-    }
+    fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str>;
 }
 
 /// Why a chart takes no orders when the venue only follows its feed.
