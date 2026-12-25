@@ -662,6 +662,21 @@ fn ask_to_close(app: &mut QuantickApp) {
     close.next(|tab| Some(question(tab)));
 }
 
+/// The journal's trading and window events, each with the side it asked for.
+fn fired(app: &QuantickApp) -> Vec<String> {
+    let journal = app.control.control_access.as_ref().unwrap().journal();
+    let events = journal.read(1, 256, 1 << 20).events.into_iter();
+    let ours = events.filter(|event| {
+        let kind = event.kind.as_str();
+        kind.starts_with("trade.") || kind.starts_with("window.")
+    });
+    let named = ours.map(|event| {
+        let side = event.payload["asked"]["side"].as_str().unwrap_or_default();
+        format!("{} {side}", event.kind.as_str())
+    });
+    named.collect()
+}
+
 /// Each trading key is one command, the same with no prompt up, under the switch
 /// prompt and under a close that asks about a tab. From a focused source only
 /// the kill switch fires, and no key edits it; none fires from the prompt's own
@@ -683,16 +698,6 @@ fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
             "trade.kill.tripped ",
         ),
     ];
-    let fired = |app: &QuantickApp| {
-        let journal = app.control.control_access.as_ref().unwrap().journal();
-        let events = journal.read(1, 256, 1 << 20).events.into_iter();
-        let trades = events.filter(|event| event.kind.as_str().starts_with("trade."));
-        let named = trades.map(|event| {
-            let side = event.payload["asked"]["side"].as_str().unwrap_or_default();
-            format!("{} {side}", event.kind.as_str())
-        });
-        named.collect::<Vec<_>>()
-    };
     for (prompt, focused) in (0..3).flat_map(|prompt| [(prompt, false), (prompt, true)]) {
         let (mut app, _directory, _commands) = copy_fixture();
         compile_edit(&mut app, CLOSE_LINE, 0);
@@ -811,6 +816,194 @@ fn closing_the_window_asks_about_unsaved_script_edits() {
             let asks_again = answer == egui::Key::Enter && !saved;
             assert_eq!(refused.is_some(), asks_again, "{source}: {refused:?}");
             run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+        }
+    }
+}
+
+/// What the open panel painted that can take the focus, found by walking the
+/// last pass, so that a control added later is covered.
+fn panel_stops(ctx: &egui::Context) -> Vec<(egui::Id, egui::Rect)> {
+    let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
+    let panel = crate::dock::panel_rect(ctx, id).expect("the panel is laid out");
+    ctx.viewport(|last| {
+        let widgets = last.prev_pass.widgets.layers().flat_map(|(_, all)| all);
+        let stops = widgets.filter(|widget| widget.enabled && widget.sense.is_focusable());
+        let inside = stops.filter(|widget| panel.contains(widget.rect.center()));
+        inside.map(|widget| (widget.id, widget.rect)).collect()
+    })
+}
+/// The panel's control that paints `text`.
+fn control(app: &mut QuantickApp, ctx: &egui::Context, text: &str) -> egui::Id {
+    let texts = crate::paint_test_support::painted_texts_at(&run_frame(app, ctx));
+    let stops = panel_stops(ctx);
+    let named = texts.iter().filter(|(painted, _)| painted == text);
+    let mut under = named.filter_map(|(_, at)| stops.iter().rfind(|(_, rect)| rect.contains(*at)));
+    under
+        .next()
+        .unwrap_or_else(|| panic!("{text} takes the focus"))
+        .0
+}
+/// Unsaved edits that do not compile, so that the panel shows every control.
+fn show_every_control(app: &mut QuantickApp, ctx: &egui::Context) {
+    run_frame(app, ctx);
+    let source = "indicator(\"Line\"); plot(missing);".to_owned();
+    edit(app, Action::Type { source });
+    validate_open_editor(app, 0);
+    run_frame(app, ctx);
+}
+fn run_button() -> String {
+    format!("{} Run", egui_phosphor::regular::PLAY)
+}
+
+/// Ctrl as Windows reports it, which both kinds of binding match.
+fn held_ctrl() -> egui::Modifiers {
+    egui::Modifiers::CTRL | egui::Modifiers::COMMAND
+}
+
+/// With the focus on anything in the panel, its resize edge included, no
+/// shortcut of the app fires but the kill switch.
+#[test]
+fn only_the_kill_switch_fires_while_a_control_of_the_panel_has_the_keyboard() {
+    let ctx = egui::Context::default();
+    let (mut app, _directory, _commands) = copy_fixture();
+    show_every_control(&mut app, &ctx);
+    let stops = panel_stops(&ctx);
+    let widen = egui_phosphor::regular::CORNERS_OUT;
+    for text in [&run_button(), widen, "×", "Discard edits", "Make a copy"] {
+        control(&mut app, &ctx, text);
+    }
+    assert!(
+        stops.len() > 6,
+        "the source and a problem row too: {stops:?}"
+    );
+    let (shift, ctrl) = (egui::Modifiers::SHIFT, held_ctrl());
+    let quiet = [
+        (egui::Key::B, shift),
+        (egui::Key::S, shift),
+        (egui::Key::R, shift),
+        (egui::Key::F, shift),
+        (egui::Key::X, shift),
+        (egui::Key::R, ctrl),
+        (egui::Key::L, ctrl),
+        (egui::Key::W, ctrl),
+        (egui::Key::Num1, ctrl),
+    ];
+    let kill = (egui::Key::K, ctrl | shift);
+    let every = |keys: &[(egui::Key, egui::Modifiers)]| {
+        let pairs = keys
+            .iter()
+            .flat_map(|key| stops.iter().map(move |stop| (*key, *stop)));
+        pairs.collect::<Vec<_>>()
+    };
+    let mut expected = fired(&app);
+    for ((key, held), (id, rect)) in every(&quiet).into_iter().chain(every(&[kill])) {
+        let name = format!("{key:?} {held:?} on the control at {rect:?}");
+        ctx.memory_mut(|memory| memory.request_focus(id));
+        run_frame(&mut app, &ctx);
+        run_frame_with_events(&mut app, &ctx, vec![key_press_with(key, held)]);
+        run_frame(&mut app, &ctx);
+        expected.extend(((key, held) == kill).then(|| "trade.kill.tripped ".to_owned()));
+        assert_eq!(fired(&app), expected, "{name}");
+        assert!(!app.chrome.title_bar.surface.is_home(), "{name}");
+        assert!(!app.chrome.window_menu.tab_workspace.asking(), "{name}");
+        assert!(ctx.memory(|memory| memory.has_focus(id)), "{name}");
+    }
+}
+
+/// A focused control still answers its own keys, and the app's shortcuts,
+/// orders among them, are back once the focus leaves the panel or it closes.
+#[test]
+fn the_shortcuts_are_back_once_the_panel_lets_the_keyboard_go() {
+    let shift = egui::Modifiers::SHIFT;
+    let ctrl = held_ctrl();
+    let toggled = "window.surface.acted ";
+    for leaving in [
+        "Esc",
+        "a click on the chart",
+        "the close button",
+        "a field outside",
+    ] {
+        let ctx = egui::Context::default();
+        let (mut app, _directory, _commands) = copy_fixture();
+        show_every_control(&mut app, &ctx);
+        let focus = |app: &mut QuantickApp, id| {
+            ctx.memory_mut(|memory| memory.request_focus(id));
+            run_frame(app, &ctx);
+        };
+        let widen = control(&mut app, &ctx, egui_phosphor::regular::CORNERS_OUT);
+        focus(&mut app, widen);
+        run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Space)]);
+        assert!(
+            app.surfaces.script_editor.model_state.maximized,
+            "Space presses it"
+        );
+        let narrow = control(&mut app, &ctx, egui_phosphor::regular::CORNERS_IN);
+        focus(&mut app, narrow);
+        run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Tab)]);
+        let run = control(&mut app, &ctx, &run_button());
+        assert!(ctx.memory(|memory| memory.has_focus(run)), "Tab moves on");
+        app.surfaces.script_editor.model_state.maximized = false;
+        let run = control(&mut app, &ctx, &run_button());
+        focus(&mut app, run);
+        let mut expected = fired(&app);
+        match leaving {
+            "Esc" => {
+                let tool = Tool::Drawing(drawing_tool("rectangle"));
+                app.surfaces.toolrail.arm(tool);
+                // The first Esc is the panel's; the next one puts the tool down.
+                for left in [tool, Tool::Pointer] {
+                    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+                    run_frame(&mut app, &ctx);
+                    assert_eq!(app.surfaces.toolrail.tool(), left);
+                    assert!(ctx.memory(|memory| memory.focused().is_none()));
+                }
+            }
+            "a click on the chart" => {
+                click_sized(&mut app, &ctx, TEST_WINDOW, egui::pos2(400.0, 400.0));
+            }
+            "the close button" => {
+                // Unsaved edits refuse the close, so Enter discards them first.
+                for button in ["Discard edits", "×"] {
+                    let button = control(&mut app, &ctx, button);
+                    focus(&mut app, button);
+                    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Enter)]);
+                    if editor(&app).document.is_some() {
+                        validate_open_editor(&mut app, 60_000);
+                    }
+                }
+                assert!(editor(&app).document.is_none(), "Enter presses the button");
+            }
+            _ => {
+                let inside = panel_stops(&ctx);
+                let outside = ctx.viewport(|last| {
+                    let mut all = last.prev_pass.widgets.layers().flat_map(|(_, all)| all);
+                    let free = |id| inside.iter().all(|(stop, _)| *stop != id);
+                    all.find(|w| w.enabled && w.sense.is_focusable() && free(w.id))
+                        .map(|widget| widget.id)
+                });
+                focus(&mut app, outside.expect("a control outside the panel"));
+            }
+        }
+        run_frame(&mut app, &ctx);
+        // The chart reads no order key while any widget holds the focus.
+        let order = leaving != "a field outside";
+        for (key, held, event) in [
+            (
+                egui::Key::B,
+                shift,
+                order.then_some("trade.order.placed buy"),
+            ),
+            (
+                egui::Key::S,
+                shift,
+                order.then_some("trade.order.placed sell"),
+            ),
+            (egui::Key::L, ctrl, Some(toggled)),
+        ] {
+            run_frame_with_events(&mut app, &ctx, vec![key_press_with(key, held)]);
+            run_frame(&mut app, &ctx);
+            expected.extend(event.map(str::to_owned));
+            assert_eq!(fired(&app), expected, "{key:?} after {leaving}");
         }
     }
 }
