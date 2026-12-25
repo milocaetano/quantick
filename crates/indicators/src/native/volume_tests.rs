@@ -12,6 +12,7 @@ fn bar(volume: f64, close: f64) -> IndicatorBar {
         sell_volume: volume * 0.4,
         trade_count: 2.0,
         poc: None,
+        flow: Default::default(),
     }
 }
 

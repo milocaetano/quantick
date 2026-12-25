@@ -85,10 +85,10 @@ pub fn preview<D: Copy>(input: DraftInput<'_, D>) -> Result<Vec<Marker>, Vec<Dia
 fn indicator_bars(history: &[HistoricalClose]) -> Vec<IndicatorBar> {
     (history.iter())
         .map(|sample| {
-            IndicatorBar::from(&FootprintBar {
-                bar: sample.close.bar.clone(),
-                poc: sample.close.poc,
-            })
+            IndicatorBar::from(&FootprintBar::with_poc(
+                sample.close.bar.clone(),
+                sample.close.poc,
+            ))
         })
         .collect()
 }

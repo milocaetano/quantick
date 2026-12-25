@@ -202,7 +202,7 @@ plot(close[499], "oldest");
     let whole = rows(&mut load(), &bars);
     let mut interrupted = load();
     let mut split = rows(&mut interrupted, &bars[..600]);
-    let mut made_up = bars[600];
+    let mut made_up = bars[600].clone();
     made_up.close = -1.0;
     let fault = interrupted
         .preview(&made_up)
