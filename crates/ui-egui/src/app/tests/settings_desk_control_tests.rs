@@ -4,7 +4,7 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::desk::{DESK_FORGOTTEN_EVENT_KIND, DESK_SAVED_EVENT_KIND};
-use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsSection};
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsSection};
 use quantick_stores::candle_settings::ChartSettingsTab::{Candles, Footprint};
 use quantick_ui_model::settings_window::Action;
 
@@ -122,10 +122,10 @@ fn desk_save_writes_the_file_and_forget_removes_it() {
 }
 
 /// The menu's Reset is live on a file of standing choices alone and clears it,
-/// which an agent's call leaves; its row says the trader's hand did it.
+/// which an agent's call leaves alone.
 #[test]
 fn the_reset_row_clears_a_file_that_holds_no_desk_and_journals() {
-    use super::super::menu_bar::{MenuCommand, apply_menu_command_on};
+    use crate::app::tests::menu_bar_tests::{click_bundle_label, open_bundle_menu};
     let (mut app, ctx, directory) = granted("desk-reset-row");
     assert!(app.commit_desk(DeskWrite::ReplayDayBefore(true)));
     let mut client = connect(&directory, &options("cockpit", DESK_SCOPES));
@@ -133,8 +133,8 @@ fn the_reset_row_clears_a_file_that_holds_no_desk_and_journals() {
     assert_eq!(success_result(&asked)["written"], false);
     assert!(app.runtime.workspace.files.session().saved());
 
-    let reset = MenuCommand::Desk(DeskAct::Forget { saved_only: false });
-    apply_menu_command_on(&mut app, &ctx, reset);
+    let menu = open_bundle_menu(&mut app, &ctx, TEST_WINDOW);
+    click_bundle_label(&mut app, &ctx, TEST_WINDOW, &menu, "Reset startup desk");
     assert!(!app.runtime.workspace.files.session().saved());
     assert!(!app.runtime.workspace.files.ui_state_path().exists());
     let kinds = journal_kinds(&app);
