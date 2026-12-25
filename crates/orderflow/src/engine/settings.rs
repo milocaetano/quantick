@@ -15,6 +15,8 @@ impl BookEngine {
             self.mark_gap_at_latest("capture_disabled");
         }
         self.config.enabled = enabled;
+        // The map going off may stop the prints its drops are labelled from.
+        self.sync_print_record();
         self.generation_floor = generation_floor;
         self.latest_arrival_latency_ms = None;
         self.invalidate_projection(Invalidation::Capture);
@@ -63,6 +65,19 @@ impl BookEngine {
         let Some(changed) = ConfigField::changed(&self.config, &config) else {
             return;
         };
+        let records = self.config.records_prints();
+        if changed.code() == "script_demand" {
+            // Compared last, so nothing else changed: no frame reads it.
+            self.config = config;
+        } else {
+            self.apply_changed_visual_config(config, changed);
+        }
+        if records && !self.config.records_prints() {
+            self.sync_print_record();
+        }
+    }
+
+    fn apply_changed_visual_config(&mut self, config: HeatmapConfig, changed: ConfigField) {
         if config.same_tape_settings(&self.config) {
             // Tick appearance is read by its painter. Keep the tape seal's
             // revision and retained projection: none of their inputs changed.

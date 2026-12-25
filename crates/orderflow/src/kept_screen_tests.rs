@@ -272,3 +272,81 @@ fn a_colour_switch_fades_each_bar_in_its_own_colours() {
         );
     }
 }
+
+/// While a read is on its way, no bar that ended before the book kept shows a
+/// carried one; the heat a bar was drawn with stays.
+#[test]
+fn a_bar_older_than_the_book_shows_none_carried() {
+    let bars = opens(0..9);
+    let from = |bar: usize, frame: Arc<VisibleOrderflow>| {
+        Arc::new(VisibleOrderflow {
+            book_from_ms: Some(bars[bar]),
+            ..VisibleOrderflow::clone(&frame)
+        })
+    };
+    let mut screen = KeptScreen::default();
+    paint(&mut screen, (0, &bars), Some(&frame(0..2, false)));
+    paint(&mut screen, (0, &bars), Some(&from(4, frame(7..8, true))));
+    let shown: String = (0..9)
+        .map(|slot| match screen.shows(slot) {
+            Shows::Drawn(_) => 'd',
+            Shows::Carried(_) => 'c',
+            Shows::NotYetRead => 'n',
+            Shows::NoBook => '-',
+        })
+        .collect();
+    assert_eq!(shown, "dd--cccdd");
+}
+
+/// Bars cut anew take the book of their time, and none before it begins.
+#[test]
+fn bars_cut_anew_before_the_book_show_none_carried() {
+    let wide = [0, 4_000, 8_000];
+    let mut built = VisibleOrderflow::clone(&frame(0..3, false));
+    built.opens = wide.into();
+    built.book_from_ms = Some(2_000);
+    let mut screen = KeptScreen::default();
+    paint(&mut screen, (0, &wide), Some(&Arc::new(built)));
+    paint(&mut screen, (0, &opens(0..9)), None);
+    for slot in 0..2 {
+        assert!(matches!(screen.shows(slot), Shows::NoBook), "slot {slot}");
+    }
+    assert!(matches!(screen.shows(2), Shows::Carried(_)));
+}
+
+/// While the bars beside it are read one by one, a bar keeps the book that
+/// first stood in for it, and changes once: to its own.
+#[test]
+fn a_bar_not_read_yet_changes_once() {
+    let bars = opens(0..9);
+    let wide = [0, 4_000, 8_000];
+    for before in [None, Some(&wide[..])] {
+        let mut screen = KeptScreen::default();
+        if let Some(cut) = before {
+            let mut built = VisibleOrderflow::clone(&frame(0..3, false));
+            built.opens = cut.into();
+            paint(&mut screen, (0, cut), Some(&Arc::new(built)));
+            paint(&mut screen, (0, &bars), None);
+        }
+        paint(&mut screen, (0, &bars), Some(&frame(7..8, true)));
+        for first in (0..7).rev() {
+            let stood: Vec<_> = (0..first as usize)
+                .map(|slot| stands(&screen, slot))
+                .collect();
+            assert!(stood.iter().all(Option::is_some), "{before:?}: a blank bar");
+            paint(&mut screen, (0, &bars), Some(&frame(first..8, true)));
+            for (slot, stood) in stood.into_iter().enumerate() {
+                assert_eq!(stands(&screen, slot), stood, "{before:?}: slot {slot}");
+            }
+            assert!(drawn(&screen, first as usize));
+        }
+    }
+}
+
+/// Which frame's book stands in for the bar on `slot`.
+fn stands(screen: &KeptScreen, slot: usize) -> Option<(*const VisibleOrderflow, usize)> {
+    match screen.shows(slot) {
+        Shows::Carried(picture) => Some((Arc::as_ptr(&picture.frame), picture.index)),
+        _ => None,
+    }
+}

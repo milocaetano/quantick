@@ -123,6 +123,11 @@ impl BookEngine {
         }
     }
 
+    /// Keep the tape's sealed book the last frame drew, and none before it.
+    pub fn forget_past_tiles(&mut self) {
+        self.view.lane_fold.tiles.keep_last_read();
+    }
+
     /// Let the held tape go with its hold, journalling a fold in pieces it abandons.
     pub(super) fn release_held(&mut self) {
         self.view.held = None;

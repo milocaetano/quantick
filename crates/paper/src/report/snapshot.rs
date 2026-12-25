@@ -95,6 +95,8 @@ pub struct OpenRow {
     pub held_ms: Option<i64>,
     /// Where its trades come from: a live position is never unrecorded.
     pub source: quantick_sim::history::SessionSource,
+    /// How its market's prices are written.
+    pub prices: crate::format::Prices,
 }
 
 /// What the report and the ledger read about their trading session, borrowed for one

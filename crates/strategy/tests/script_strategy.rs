@@ -57,7 +57,7 @@ fn arm(
         placement,
         ..ArmSpec::alarm(side)
     };
-    ScriptInstance::arm(1, &script, spec, &[])
+    ScriptInstance::arm(1, &script, spec, Vec::new())
 }
 
 /// Feed one closed bar, resolving a region placement to `region`; answers
@@ -100,7 +100,7 @@ fn script_instance_defaults_to_alarm_only() {
             action: SignalAction::default(),
             ..ArmSpec::alarm(Side::Buy)
         },
-        &[],
+        Vec::new(),
     );
     assert_eq!(instance.action(), SignalAction::Alarm);
     let mut account = Account::default();
@@ -287,7 +287,7 @@ fn an_error_during_warmup_disarms_at_arm_time() {
         .map(|index| (brick(index, "100", "101"), None))
         .collect();
     let instance: ScriptInstance<Drawing> =
-        ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), &history);
+        ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), history);
     assert!(
         matches!(instance.state(), ScriptState::Disarmed { reason } if reason.starts_with("JS_THROWN line 4:")),
         "{:?}",
@@ -302,7 +302,7 @@ fn warmup_feeds_the_script_without_ringing_for_history() {
         .map(|index| (brick(index, "100", "101"), None))
         .collect();
     let mut instance: ScriptInstance<Drawing> =
-        ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), &history);
+        ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), history);
     let unused = Region::new(Decimal::ZERO, Decimal::ONE);
     assert!(ring(&mut instance, &(brick(3, "100", "101"), None), unused));
 }
@@ -343,12 +343,8 @@ fn a_warmup_with_footprints_lets_the_first_live_brick_flip() {
     let script = load(&POC_FLIP);
     let [down, up] = bull_flip();
     let unused = Region::new(Decimal::ZERO, Decimal::ONE);
-    let mut warmed: ScriptInstance<Drawing> = ScriptInstance::arm(
-        1,
-        &script,
-        ArmSpec::alarm(Side::Buy),
-        std::slice::from_ref(&down),
-    );
+    let mut warmed: ScriptInstance<Drawing> =
+        ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), vec![down.clone()]);
     assert!(
         !warmed.armed().status_line().contains("Bull flip"),
         "a fresh arm narrates no bar: {}",
@@ -363,7 +359,7 @@ fn a_warmup_with_footprints_lets_the_first_live_brick_flip() {
         2,
         &script,
         ArmSpec::alarm(Side::Buy),
-        &[(down.0.clone(), None)],
+        vec![(down.0.clone(), None)],
     );
     assert!(
         !ring(&mut blind, &up, unused),
@@ -375,7 +371,7 @@ fn a_warmup_with_footprints_lets_the_first_live_brick_flip() {
 fn a_flip_during_warmup_is_not_the_status() {
     let script = load(&POC_FLIP);
     let instance: ScriptInstance<Drawing> =
-        ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), &bull_flip());
+        ScriptInstance::arm(1, &script, ArmSpec::alarm(Side::Buy), bull_flip().to_vec());
     let status = instance.armed().status_line();
     assert!(status.contains("waiting for bars"), "{status}");
 }

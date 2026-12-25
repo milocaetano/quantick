@@ -25,6 +25,9 @@ pub(super) fn show<H: StrategyHand + ?Sized>(host: &mut H, ctx: &egui::Context) 
     hooked(host, ctx);
     let mut window: StrategyWindow = ctx.data(|data| data.get_temp(key()))?;
     desk::refresh_window(host, &mut window);
+    if window.loading() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    }
     let (mut keep, mut sent) = (true, None);
     egui::Window::new(window.title().to_owned())
         .id(key())

@@ -45,17 +45,6 @@ fn apply_pane<P: FlowConfigPane + ?Sized>(
     Ok(input.result(changed))
 }
 
-use quantick_operability::{Mapping, Source, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "orderflow.tape.market_fold.set",
-    title: "Fold the tape while the market is closed",
-    keys: &[(
-        Source::Authored,
-        "the per-asset checkbox is a widget, not a registry entry",
-    )],
-    mapping: Mapping::Capabilities(&["orderflow.tape.market_fold.set"]),
-}];
-
 #[cfg(test)]
 #[path = "tape_market_fold_tests.rs"]
 mod tape_market_fold_tests;

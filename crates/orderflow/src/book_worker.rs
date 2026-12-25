@@ -9,7 +9,7 @@
 
 use quantick_backpressure::envelope::BOOK_COMMAND_QUEUE;
 use quantick_backpressure::progress::{
-    Coalescing, ObservedSender, ProgressSnapshot, SharedProgress, WorkerProgress,
+    Coalescing, ObservedSender, Phase, ProgressSnapshot, SharedProgress, WorkerProgress,
 };
 use quantick_backpressure::worker::WorkerThreads;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, sync_channel};
@@ -27,7 +27,10 @@ use crate::engine::{
 };
 use crate::mailbox::recovered;
 
+mod bar_book;
 pub mod commit;
+
+pub use bar_book::{BarBookAnswer, BarBookAsk, BarSpan, SETTLE_CAP_MS};
 
 /// Commands mirror the [`BookEngine`] mutation surface one-to-one.
 pub enum BookCommand {
@@ -74,6 +77,15 @@ pub enum BookCommand {
     /// One paint's layout for every side it shows, whole: the newest replaces
     /// the one before, so a side left out is hidden.
     Project(Box<SideRequests>),
+    /// The layout a hidden pane would show now: what its rare picture is
+    /// built for ([`RarePace`]), without anyone looking.
+    Prepare(Box<SideRequests>),
+    /// The book facts of bars, answered on the ask's own channel
+    /// ([`BarBookAsk`]); never folded, never through the mailbox.
+    BarBook(BarBookAsk),
+    /// Answer every held [`Self::BarBook`] now, as its facts stand: a
+    /// trader's edit waits behind them on a market that may stay quiet.
+    SettleBarBooks,
     /// Test barrier: acknowledged only after every earlier command in the
     /// queue has been applied and its effects published.
     Flush(Sender<()>),
@@ -107,6 +119,8 @@ impl BookPublication {
 pub struct BookWorker {
     commands: ObservedSender<BookCommand>,
     published: Arc<Mutex<BookPublication>>,
+    #[cfg(any(test, feature = "test-support"))]
+    fall_expected: bool,
 }
 
 impl BookWorker {
@@ -115,6 +129,14 @@ impl BookWorker {
     #[must_use]
     pub fn start_live<T: WorkerThreads + 'static>(symbol: &str) -> Self {
         Self::start::<T>(symbol, WorkerProgress::on::<T>())
+    }
+
+    /// Read `rows` as the capture bucket until the thread publishes its own.
+    /// For a worker no command was sent to yet.
+    #[must_use]
+    pub fn opening_on(self, rows: Decimal) -> Self {
+        recovered(&self.published).book.base_price_grouping = rows;
+        self
     }
 
     /// Start the book thread for `symbol` on `T`.
@@ -138,6 +160,8 @@ impl BookWorker {
         let worker = Self {
             commands: progress.bind_merging(tx, fold_parked),
             published,
+            #[cfg(any(test, feature = "test-support"))]
+            fall_expected: false,
         };
         let body = move || {
             run(
@@ -153,9 +177,10 @@ impl BookWorker {
 
     /// Queue one command, or park it when the bounded queue is full; either
     /// way it reaches the worker and the caller never waits. A send failure
-    /// means the worker died (a bug worth a log line).
+    /// means the worker died (a bug worth a log line); its owner logs a panic
+    /// once, not every command after it.
     pub fn send(&self, command: BookCommand) {
-        if self.commands.send(command).is_err() {
+        if self.commands.send(command).is_err() && !self.fell() {
             tracing::error!(
                 target: "quantick::app",
                 schema_version = 1_u8,
@@ -168,6 +193,13 @@ impl BookWorker {
 
     pub fn progress(&self) -> ProgressSnapshot {
         self.commands.snapshot()
+    }
+
+    /// Whether the worker's thread panicked: nothing sent reaches it, and its
+    /// last publication is all there will be.
+    #[must_use]
+    pub fn fell(&self) -> bool {
+        self.progress().phase == Phase::Unwound
     }
 
     /// Latest snapshot published by the worker.
@@ -198,7 +230,8 @@ pub(crate) mod test_support;
 /// configuration can prune history the next one would not have.
 pub fn fold_parked(older: &mut BookCommand, newer: BookCommand) -> Option<BookCommand> {
     match (&mut *older, newer) {
-        (BookCommand::Project(request), BookCommand::Project(next)) => {
+        (BookCommand::Project(request), BookCommand::Project(next))
+        | (BookCommand::Prepare(request), BookCommand::Prepare(next)) => {
             *request = next;
             None
         }
@@ -341,6 +374,7 @@ fn run(
     let mut asked_at: Option<Instant> = None;
     let mut rare = RarePace::default();
     let mut cadences = SideCadences::default();
+    let mut parked = bar_book::ParkedAsks::default();
 
     loop {
         // An owed frame must still be built though nothing else arrives.
@@ -386,7 +420,7 @@ fn run(
                 BookCommand::Trade(trade) => engine.record_trade(&trade),
                 BookCommand::HistoryTrades(trades) => {
                     for trade in &trades {
-                        engine.record_trade(trade);
+                        engine.record_history_trade(trade);
                     }
                 }
                 BookCommand::TapeTrade { ordinal, trade } => {
@@ -420,6 +454,8 @@ fn run(
                     generation_floor,
                 } => engine.accept_grouping_restart(grouping, generation_floor),
                 BookCommand::ResetForSymbol(symbol) => {
+                    // Held bars belong to the old market: answer them now.
+                    parked.answer_settled(&engine, true);
                     // A symbol change orphans any in-flight projection request.
                     last_request = None;
                     incoming_request = None;
@@ -434,9 +470,13 @@ fn run(
                     coalescing.projects += usize::from(incoming_request.is_some());
                     incoming_request = Some(request);
                 }
+                BookCommand::Prepare(request) => last_request = Some(request),
+                BookCommand::BarBook(ask) => parked.take(&engine, ask),
+                BookCommand::SettleBarBooks => parked.answer_settled(&engine, true),
                 BookCommand::Flush(ack) => flushes.push(ack),
             }
         }
+        parked.answer_settled(&engine, false);
 
         if incoming_request.is_some() {
             asked_at = Some(now());
@@ -481,6 +521,10 @@ fn run(
         if projected {
             engine.note_depth_projected(now());
         }
+        // Never looked at: nothing of the tape's past was on its screen.
+        if asked_at.is_none() {
+            engine.forget_past_tiles();
+        }
         if projected {
             tape_receipt = Some(TapeFrameReceipt {
                 epoch: tape_epoch,
@@ -491,15 +535,19 @@ fn run(
 
         // A held tape folds a few pieces a pass: come back for the rest
         // within a frame, though nothing else arrives. A flush is answered
-        // once the fold is whole, so its frame holds the hold it asked for.
+        // once both are whole, so its frame holds what it asked for.
         while project
             && !flushes.is_empty()
-            && engine.held_fold_pending()
-            && let Some(request) = last_request.as_deref().and_then(SideRequests::leading)
+            && (engine.held_fold_pending() || engine.book_read_pending())
+            && let Some(request) = last_request.as_deref()
         {
-            cadences.tape.project(&mut engine, request, now(), now);
+            cadences.project(&mut engine, request, now);
         }
-        owed |= engine.held_fold_pending();
+        // So does a window with more book to read than one build takes; a pane
+        // nobody looks at reads the rest at its own pace, and one that draws
+        // nothing reads none.
+        let reads = looking && last_request.is_some() && engine.any_layer_enabled();
+        owed |= engine.held_fold_pending() || (reads && engine.book_read_pending());
         coalescing.publishing();
         {
             let mut mailbox = recovered(shared);
@@ -528,4 +576,10 @@ mod unwatched_tests;
 mod held_fold_tests;
 
 #[cfg(test)]
+mod pieces_tests;
+
+#[cfg(test)]
 mod progress_tests;
+
+#[cfg(test)]
+mod bar_book_tests;

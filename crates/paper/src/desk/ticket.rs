@@ -12,7 +12,7 @@ use quantick_trading::{Bracket, EntryKind, Position, RejectReason};
 use rust_decimal::Decimal;
 
 use crate::account::{TicketForm, side_word};
-use crate::format::{kind_word, side_word_upper};
+use crate::format::{Prices, kind_word, side_word_upper};
 
 /// The order-entry form, as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,6 +268,7 @@ pub fn context_entries(
     quantity: Option<Decimal>,
     price: Decimal,
     mark: Decimal,
+    prices: Prices,
 ) -> [ContextEntry; 4] {
     let quantity = quantity.map_or_else(|| "?".to_owned(), display_decimal);
     [
@@ -283,7 +284,7 @@ pub fn context_entries(
             "{} {quantity} {} @ {}",
             side_word_upper(side),
             kind_word(kind),
-            display_decimal(price),
+            prices.order(price),
         ),
         refusal: RejectReason::of_resting(side, kind, price, Some(mark))
             .map(|reason| reason.to_string()),

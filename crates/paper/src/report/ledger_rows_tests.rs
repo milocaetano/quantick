@@ -475,12 +475,13 @@ fn the_open_row_names_its_source_and_splits_its_figures() {
         mark_price: Some(Decimal::from(115)),
         held_ms: Some(90_000),
         source: SessionSource::Replay,
+        prices: crate::format::Prices { decimals: 4 },
     };
     let pnl = PnlReader::plain().of("WINZ26");
     let words = TradeWords::open(&open, pnl, "WINZ26");
     assert_eq!(words.source, Some(SessionSource::Replay));
     assert_eq!(words.symbol, None);
-    assert_eq!(words.route, "100 → 115");
+    assert_eq!(words.route, "100.0000 → 115.0000");
     assert_eq!(words.pnl, pnl.row_split(Decimal::from(30), Decimal::TWO));
     assert_eq!(words.pnl.0, "+15 pts");
 

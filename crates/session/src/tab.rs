@@ -30,6 +30,7 @@ use std::borrow::BorrowMut;
 use std::path::PathBuf;
 
 pub mod alerts;
+mod bar_books;
 pub mod context_resize;
 mod feed;
 pub mod layout;
@@ -216,9 +217,11 @@ impl<S: TabShell> Tab<S> {
             && self.paper.account_mut().borrow_mut().session_source() == live
             && self.core.active.0 == self.core.feed_id
             && self.core.active.1 == self.core.symbol;
-        let seen = self.link.quote.tape_decimals;
+        let (said, seen) = (self.link.quote.decimals, self.link.quote.tape_decimals);
         self.link.attach(recording, reading, self.core.now.wall_ms);
         if same_market {
+            // The prints come back before the venue repeats itself.
+            self.link.quote.decimals = said;
             self.link.quote.tape_decimals = seen;
         }
         // The journal records where a session's trades came from; the
@@ -334,3 +337,11 @@ mod undo_side_tests;
 #[cfg(test)]
 #[path = "tab_source_reset_tests.rs"]
 mod source_reset_tests;
+
+#[cfg(test)]
+#[path = "tab_source_drain_tests.rs"]
+mod source_drain_tests;
+
+#[cfg(test)]
+#[path = "tab_tape_scope_tests.rs"]
+mod tape_scope_tests;

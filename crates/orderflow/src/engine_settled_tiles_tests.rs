@@ -2,9 +2,10 @@
 //! ([`crate::projection::HeatTile`]): it places none, keeps the same bands
 //! in every bar however far it moves, and draws what one sweep of the
 //! window draws, but for the bands each bar's own cap leaves out.
+use super::settled_blocks_tests::settled_against_cold;
 use super::*;
 use crate::projection::{HeatBlocks, HeatmapCell, project_settled_grouped};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{SettledProjection, VolumeDots};
 
@@ -130,6 +131,36 @@ fn a_pan_across_window_widths_builds_no_tile() {
     }
 }
 
+/// A zoom shares the cap over more or fewer bars: each keeps the bands a
+/// first look at that zoom draws.
+#[test]
+fn a_bar_capped_again_draws_what_a_first_look_does() {
+    let mut session = dragged_session(160);
+    let mut left_out = BTreeSet::new();
+    for zoom_slots in [3, 9, 30, 3, 200, 9] {
+        let ask = ProjectionRequest {
+            zoom_slots,
+            ..request(&session, 1, 1 + SLICE, 1)
+        };
+        let (settled, cold) = settled_against_cold(&mut session, &ask);
+        let bands = |half: &SettledProjection| -> Vec<Vec<HeatmapCell>> {
+            half.tiles.iter().map(|tile| tile.cells.to_vec()).collect()
+        };
+        // The cold look has no block yet of the slice's last bar.
+        let (kept, first) = (bands(&settled), bands(&cold));
+        assert!(!first.is_empty(), "zoom slots {zoom_slots}");
+        assert_eq!(kept[..first.len()], first[..], "zoom slots {zoom_slots}");
+        left_out.insert(settled.dropped_cells);
+    }
+    assert!(left_out.len() > 2, "the cap binds at each: {left_out:?}");
+    let mut config = session.engine.config.clone();
+    config.show_liquidity = false;
+    session.engine.apply_visual_config(config);
+    let ask = request(&session, 1, 1 + SLICE, 1);
+    let (settled, _) = settled_against_cold(&mut session, &ask);
+    assert_eq!(settled.dropped_cells, 0, "hidden heat leaves nothing out");
+}
+
 #[test]
 fn each_bar_keeps_the_same_capped_bands_whatever_the_drag() {
     // Four screens of rows share 4 × 40 cells: 40 a bar of a three-bar
@@ -212,8 +243,8 @@ fn swept(session: &Session, ask: &ProjectionRequest) -> SettledProjection {
 }
 
 /// `settled`'s bands ([`SettledProjection::bands`]), each span rounded to a
-/// billionth of the window, in one order.
-fn rounded(settled: &SettledProjection) -> Vec<(String, i64, i64)> {
+/// billionth of the window and none of no width, in one order.
+pub(super) fn rounded(settled: &SettledProjection) -> Vec<(String, i64, i64)> {
     let nano = |x: f64| (x * 1e9).round() as i64;
     let mut bands: Vec<_> = settled
         .bands()
@@ -227,6 +258,7 @@ fn rounded(settled: &SettledProjection) -> Vec<(String, i64, i64)> {
             };
             (format!("{cell:?}"), x0, x1)
         })
+        .filter(|(_, x0, x1)| x1 > x0)
         .collect();
     bands.sort();
     bands

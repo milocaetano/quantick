@@ -245,6 +245,8 @@ pub struct PaperAccount {
     /// `symbol_widgets` tick): the grid a broker route's prices land on.
     /// `None` until told, and forgotten on a symbol switch.
     price_tick: Option<Decimal>,
+    /// How this market's prices are written, as the host says each frame.
+    prices: crate::format::Prices,
     /// What one trade may lose, and whether an entry over it is refused.
     risk: RiskSettings,
     /// The practice capital, one amount per currency. Never summed across
@@ -358,6 +360,7 @@ impl PaperAccount {
         // ladders in a precision that market has never printed.
         self.tick_scale = 0;
         self.price_tick = None;
+        self.prices = crate::format::Prices::default();
         self.journal_path = None;
         if let Some(broker) = self.venue_broker_mut() {
             // Never closes anything: the broker's orders stay where they are.
@@ -395,6 +398,7 @@ impl PaperAccount {
             selected_strategy: None,
             tick_scale: 0,
             price_tick: None,
+            prices: crate::format::Prices::default(),
             risk: RiskSettings::default(),
             capital: Capital::new(),
             instrument_money: InstrumentBook::new(),
@@ -835,7 +839,7 @@ impl PaperAccount {
                             "{word} fill: {} {} @ {}",
                             side_word(fill.side),
                             fmt_decimal(fill.quantity),
-                            fmt_decimal(fill.price),
+                            self.prices.average(fill.price),
                         ));
                     }
                 }

@@ -95,7 +95,7 @@ fn preview_commits_nothing() {
     // A forming bar previews without appending a row, however often it runs.
     let partial = IndicatorBar {
         close: 104.0,
-        ..bars[2]
+        ..bars[2].clone()
     };
     for _ in 0..3 {
         let cvd = [-1.0, 1.0, -1.0, 2.0]; // committed cvd + staged preview value

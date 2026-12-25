@@ -17,7 +17,7 @@ use quantick_engine::Side;
 use rust_decimal::prelude::ToPrimitive;
 
 use crate::chart::PriceScale;
-use crate::paper_chrome::{display_decimal, financial_text, points_color};
+use crate::paper_chrome::{financial_text, points_color};
 use crate::paper_trading::PaperTrading;
 use crate::theme;
 use quantick_paper::format::{EntryDrift, caret_text, close_hover, entry_drift, reverse_hover};
@@ -37,6 +37,7 @@ pub fn draw(
     let Some(summary) = paper.position_summary() else {
         return;
     };
+    let prices = paper.account().prices();
     let side_color = match summary.side {
         Side::Buy => palette.buy(),
         Side::Sell => palette.sell(),
@@ -80,7 +81,7 @@ pub fn draw(
                             );
                         });
                     ui.label(
-                        egui::RichText::new(format!("@ {}", display_decimal(summary.avg_price)))
+                        egui::RichText::new(format!("@ {}", prices.average(summary.avg_price)))
                             .monospace()
                             .color(palette.text_primary()),
                     );
@@ -97,7 +98,7 @@ pub fn draw(
                         );
                     }
                 });
-                if let Some(caret) = caret_text(&summary, drift) {
+                if let Some(caret) = caret_text(&summary, drift, prices) {
                     let glyph = if drift == EntryDrift::Above {
                         icons::CARET_UP
                     } else {

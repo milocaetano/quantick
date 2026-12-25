@@ -155,6 +155,14 @@ const LEGACY_FLIP_ON_DRAG: &str = "flip_on_drag";
 /// [`PaneRecipe::settings`]; it is also that setting's id.
 const LEGACY_FOOTPRINT_STYLE: &str = "footprint_style";
 
+/// Layer switches no build has any more: "Show trades" replaced the closed
+/// trade marks. A read drops them, as no pane reports one: kept, every tab on
+/// a workspace that saved one reads as edited.
+const REMOVED_LAYERS: [&str; 1] = ["trade_paint"];
+
+/// How [`WorkspaceRecipe::changes_from`] names a canvas that moved.
+pub const PANES_CHANGE: &str = "panes";
+
 /// The flow pane's place in [`WorkspaceRecipe::panes`].
 pub const FLOW_PANE: usize = 0;
 
@@ -278,6 +286,7 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             panes = std::iter::once(flow).chain(context_panes).collect();
         }
         for pane in &mut panes {
+            (pane.layers).retain(|id, _| !REMOVED_LAYERS.contains(&id.as_str()));
             if let Some(on) = pane.legacy_flip_on_drag.take() {
                 let settings = &mut pane.settings;
                 settings
@@ -468,6 +477,13 @@ impl WorkspaceRecipe {
         }
     }
 
+    /// Store each script under the name `current` gives its saved one.
+    pub fn rename_scripts(&mut self, current: impl Fn(&str) -> &str) {
+        for indicator in self.panes.iter_mut().flat_map(|pane| &mut pane.indicators) {
+            indicator.kind.rename_script(&current);
+        }
+    }
+
     /// One line the workspace menu and `workspace.list` show beside the name:
     /// [`Self::summary_of`] the canvas it shows.
     #[must_use]
@@ -644,6 +660,19 @@ impl WorkspaceRecipe {
                 note(&indicator.kind.display_name());
             }
         }
+        words.extend(self.arrangement_changes_from(base));
+        words
+    }
+
+    /// [`Self::changes_from`] with the indicators left out.
+    #[must_use]
+    pub fn arrangement_changes_from(&self, base: &Self) -> Vec<String> {
+        let mut words: Vec<String> = Vec::new();
+        let mut note = |word: &str| {
+            if !words.iter().any(|held| held == word) {
+                words.push(word.to_owned());
+            }
+        };
         let canvas = |recipe: &Self| {
             (
                 recipe.layout,
@@ -661,7 +690,7 @@ impl WorkspaceRecipe {
             )
         };
         if canvas(self) != canvas(base) {
-            note("panes");
+            note(PANES_CHANGE);
         }
         let (mine, theirs) = (self.panes.iter(), base.panes.iter());
         if (mine.clone().map(|pane| &pane.layers)).ne(theirs.clone().map(|pane| &pane.layers)) {

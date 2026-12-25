@@ -14,7 +14,7 @@
 //! clock ([`seal_from_ms`]): nothing still to come can then reach a sealed
 //! print, and the next pass resumes the allocation exactly where it stopped.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rust_decimal::Decimal;
 
@@ -23,11 +23,15 @@ use crate::LiquidityHistory;
 use crate::config::DisplayFloor;
 use crate::grouping::{GroupingWindow, sweep_grouped_runs};
 use crate::history::CoverageSegment;
-use crate::interaction::{AggressionCluster, LiquidityEvent, correlate_carried, liquidity_events};
+use crate::interaction::{
+    AggressionCluster, LiquidityEvent, correlate_carried, liquidity_events, matchable,
+};
 use crate::projection::dots::window_start;
 use crate::projection::tape_seal::window_run;
 use crate::projection::tiers::TierClusters;
-use crate::projection::{NativeCells, PriceWindow, SettledProjection, TapeFacts, VolumeDots};
+use crate::projection::{
+    HandedReductions, NativeCells, PriceWindow, SettledProjection, TapeFacts, VolumeDots,
+};
 use crate::rebuild_cause::TapeRefold;
 use crate::timeline::BarTimeline;
 
@@ -54,8 +58,12 @@ struct CarriedEvidence {
     prices: PriceWindow,
     /// The latest cutoff retention or a cap had cut the book at.
     truncated_through_ms: Option<i64>,
-    /// The live half's reductions, matched, in time order.
-    events: Vec<LiquidityEvent>,
+    /// Whether every reduction of the live half was handed
+    /// ([`SettledProjection::live_events_whole`]).
+    whole: bool,
+    /// The reductions the allocation gave a print, far enough before the
+    /// seal to change no more, in time order.
+    aligned: Vec<LiquidityEvent>,
     /// By id, what each reduction near the seal gave prints before it.
     sealed_share: BTreeMap<u64, Decimal>,
 }
@@ -199,6 +207,7 @@ pub(crate) fn reusable_through<'a>(
             && evidence.complete_through_ms >= coverage_until
             && evidence.bucket_width == inputs.settled.effective_grouping.bucket_width
             && evidence.prices == inputs.prices
+            && evidence.whole == inputs.settled.live_events_whole
             && history
                 .retention_start_ms()
                 .is_none_or(|start| start < live_from_ms)
@@ -250,26 +259,44 @@ pub(in crate::projection) fn clipped(
 }
 
 /// The live half's reductions from `from_ms`: the ones the settled half
-/// handed over, and those the book showed after it was cut.
+/// `handed` over, and those the book showed after it was cut.
 ///
 /// A sweep yields the same reduction for every instant after its own start,
 /// so the two never disagree, and the live half never waits for the settled
 /// half's cadence to learn of a reduction.
 pub(in crate::projection) fn live_reductions(
-    history: &LiquidityHistory,
-    timeline: &BarTimeline,
+    (history, timeline): (&LiquidityHistory, &BarTimeline),
+    prices: PriceWindow,
+    (settled, handed): (&SettledProjection, &HandedReductions),
+    coverage: &[CoverageSegment],
+    from_ms: i64,
+) -> Vec<LiquidityEvent> {
+    let mut events = handed.since(from_ms);
+    events.extend(reductions_after_handed(
+        (history, timeline),
+        prices,
+        settled,
+        coverage,
+        from_ms,
+    ));
+    events
+}
+
+/// The live half's reductions from `from_ms` the book showed after the
+/// settled half was cut.
+fn reductions_after_handed(
+    (history, timeline): (&LiquidityHistory, &BarTimeline),
     prices: PriceWindow,
     settled: &SettledProjection,
     coverage: &[CoverageSegment],
     from_ms: i64,
 ) -> Vec<LiquidityEvent> {
-    let mut events = settled.live_events.since(from_ms);
     let (Some(through_ms), Some((_, end_ms)), true) = (
         settled.live_events_through_ms,
         timeline.timestamp_range(),
         evidence_on(history.config(), coverage),
     ) else {
-        return events;
+        return Vec::new();
     };
     let start_ms = through_ms.max(from_ms.saturating_sub(1));
     let grouped = sweep_grouped_runs(
@@ -284,8 +311,7 @@ pub(in crate::projection) fn live_reductions(
             price_high: prices.high,
         },
     );
-    events.extend(liquidity_events(&grouped.transitions));
-    events
+    liquidity_events(&grouped.transitions)
 }
 
 /// Match the live half's reductions with the native tier's prints, resuming
@@ -293,8 +319,8 @@ pub(in crate::projection) fn live_reductions(
 /// were there only to be matched: a print before the tape's first window
 /// still takes its share of a reduction, wherever the lane begins.
 ///
-/// Returns every reduction of the live half, matched, and what the next pass
-/// continues from.
+/// Returns the live half's reductions a print was matched with and those drawn
+/// without one, in time order, and what the next pass continues from.
 pub(in crate::projection) fn match_native(
     tier: &mut TierClusters,
     inputs: &NativeInputs<'_>,
@@ -315,26 +341,29 @@ pub(in crate::projection) fn match_native(
     });
     let no_share = BTreeMap::new();
     let (matched, from_ms, share) = match resumed {
-        Some((evidence, band_from)) => {
-            let end = evidence
-                .events
-                .partition_point(|event| event.timestamp_ms < band_from);
-            (
-                &evidence.events[..end],
-                band_from.max(inputs.live_from_ms),
-                &evidence.sealed_share,
-            )
-        }
+        Some((evidence, band_from)) => (
+            evidence.aligned.as_slice(),
+            band_from.max(inputs.live_from_ms),
+            &evidence.sealed_share,
+        ),
         None => (&[][..], inputs.live_from_ms, &no_share),
     };
-    let mut fresh = live_reductions(
-        inputs.history,
-        inputs.timeline,
+    let settled = inputs.settled;
+    let after_handed = reductions_after_handed(
+        (inputs.history, inputs.timeline),
         inputs.prices,
-        inputs.settled,
+        settled,
         inputs.coverage,
-        from_ms,
+        inputs.live_from_ms,
     );
+    // The few a print can reach: a full book reduces thousands of times more
+    // often than it trades.
+    let reached = matchable(&tier.tape, reach);
+    let mut fresh: Vec<LiquidityEvent> = (settled.live_events.iter_since(from_ms))
+        .chain((after_handed.iter()).filter(|event| event.timestamp_ms >= from_ms))
+        .filter(|event| share.contains_key(&event.event_id) || reached(event))
+        .cloned()
+        .collect();
     let held = correlate_carried(
         &mut fresh,
         &mut tier.tape,
@@ -353,11 +382,31 @@ pub(in crate::projection) fn match_native(
             .map(|(event, held)| (event.event_id, held))
             .collect()
     });
-    let mut events = Vec::with_capacity(matched.len() + fresh.len());
-    events.extend_from_slice(matched);
-    events.append(&mut fresh);
+    let mut events = matched.to_vec();
+    events.extend((fresh.into_iter()).filter(|event| event.matched_quantity > Decimal::ZERO));
+    let aligned: BTreeSet<u64> = events.iter().map(|event| event.event_id).collect();
+    let carried = next_through_ms.map_or(0, |through_ms| {
+        let band_from = through_ms.saturating_sub(reach);
+        events.partition_point(|event| event.timestamp_ms < band_from)
+    });
+    let carried = events[..carried].to_vec();
+    let unmatched = (settled.live_unmatched.iter_since(inputs.live_from_ms)).chain(&after_handed);
+    events.extend(
+        unmatched
+            .filter(|event| !aligned.contains(&event.event_id))
+            .cloned(),
+    );
+    // The order a sweep returns them in.
+    events.sort_unstable_by_key(|event| {
+        (
+            event.timestamp_ms,
+            event.generation,
+            event.side,
+            event.price_bucket,
+        )
+    });
     let carry = if evidence_on(config, inputs.coverage) {
-        carried_evidence(inputs, next_through_ms.zip(sealed_share), &events).map(|evidence| {
+        carried_evidence(inputs, next_through_ms.zip(sealed_share), carried).map(|evidence| {
             TapeCarry {
                 coverage: inputs.coverage.to_vec(),
                 evidence: Some(evidence),
@@ -372,12 +421,12 @@ pub(in crate::projection) fn match_native(
     (events, carry)
 }
 
-/// The allocation a pass that matched `events` hands the next, cut at the
-/// seal in `cut`.
+/// The allocation a pass hands the next, cut at the seal in `cut`, `aligned`
+/// the reductions it matched far enough before it.
 fn carried_evidence(
     inputs: &NativeInputs<'_>,
     cut: Option<(i64, BTreeMap<u64, Decimal>)>,
-    events: &[LiquidityEvent],
+    aligned: Vec<LiquidityEvent>,
 ) -> Option<CarriedEvidence> {
     let (through_ms, sealed_share) = cut?;
     let lane_end_ms = inputs.timeline.timestamp_range()?.1;
@@ -391,7 +440,8 @@ fn carried_evidence(
         bucket_width: inputs.settled.effective_grouping.bucket_width,
         prices: inputs.prices,
         truncated_through_ms: inputs.history.truncated_through_ms(),
-        events: events.to_vec(),
+        whole: inputs.settled.live_events_whole,
+        aligned,
         sealed_share,
     })
 }

@@ -33,10 +33,13 @@ use quantick_stores::bubble_look::{BubbleLook, LoadedPresets};
 use quantick_stores::bubble_presets::BubblePresetFile;
 use rust_decimal::Decimal;
 
+mod bar_book;
 mod doors;
 mod frame;
+mod hidden;
 mod outgoing;
 mod panel;
+mod revive;
 pub use panel::PanelEdit;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -54,6 +57,8 @@ pub struct VisibleBarTimeline<'a> {
     zoom_slots: usize,
     closed: &'a [Bar],
     partial: Option<&'a Bar>,
+    /// Where the bar after the last one opens, none past the newest.
+    next_open_ms: Option<i64>,
 }
 
 impl<'a> VisibleBarTimeline<'a> {
@@ -70,6 +75,7 @@ impl<'a> VisibleBarTimeline<'a> {
             zoom_slots: 0,
             closed,
             partial,
+            next_open_ms: None,
         }
     }
 
@@ -82,10 +88,26 @@ impl<'a> VisibleBarTimeline<'a> {
         series: (&'a [Bar], &'a [Bar], Option<&'a Bar>),
     ) -> Self {
         let (_, closed, partial) = window_slices(series, window.projected);
+        let end = window.projected.1;
+        let (_, after, forming) = window_slices(series, (end, end + 1));
         Self {
             zoom_slots: window.zoom_slots,
+            next_open_ms: after.first().or(forming).map(|bar| bar.open_time),
             ..Self::new(revision, window.first_state_slot, closed, partial)
         }
+    }
+
+    /// The closed bars, the last one up to the next one's open, as every bar
+    /// before it: a bar keeps its heat when the view's edge crosses it. A next
+    /// bar that opens no later, a late print's, leaves the last its own close.
+    fn closed_bars(&self) -> Vec<Bar> {
+        let mut closed = self.closed.to_vec();
+        if let (Some(last), Some(next_ms)) = (closed.last_mut(), self.next_open_ms)
+            && next_ms > last.open_time
+        {
+            last.close_time = next_ms;
+        }
+        closed
     }
 }
 
@@ -119,6 +141,7 @@ macro_rules! orderflow_pane {
             pub(crate) declared_heat: quantick_orderflow::HeatProfile,
             /// The book thread: commands in, publications out.
             $vis worker: BookWorker,
+            pub(crate) revival: revive::Revival,
             $vis published: BookPublished,
             /// The capture bucket the engine chose last, a change staged until
             /// the feed answers, and the panel's draft of it.
@@ -203,6 +226,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             flow_execution: Default::default(),
             flow_paint: Default::default(),
             worker,
+            revival: Default::default(),
             symbol: symbol.into(),
             declared_heat: config.heat_profile,
             config,
@@ -310,7 +334,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Pull the newest worker snapshot into this frame's mirror. Cheap: one
     /// mutex lock and a small clone (frames are shared through `Arc`).
     pub fn sync_published(&mut self) {
+        self.revive_worker();
         self.published = self.pane_tape.admit(self.worker.publication());
+        self.show_fallen_worker();
         let base = self.published.base_price_grouping;
         self.capture_grouping.adopt(base, &mut self.config);
     }
@@ -319,6 +345,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// The UI mirror can lag while its consumers are hidden. Reading through here keeps
     /// profile and footprint rows from depending on a diagnostics log having run.
     pub fn capture_grouping_now(&mut self) -> Decimal {
+        self.revive_worker();
         let base = self.worker.published_base_grouping();
         // The mirror adopts the same base as every drawing consumer.
         self.published.base_price_grouping = base;
@@ -625,6 +652,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.tape_motion.get_mut().clear();
         self.symbol = symbol.into();
         self.pane_tape.reset_clock();
+        self.revival = Default::default();
         self.config.enabled = false;
         // A hold and a hand's stand-down are about the market being left. Here and not
         // in a preset's `apply_to`, which keeps them: a look chosen mid-spell is no
@@ -703,9 +731,10 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// worker publishes them on its next rebuild, so a day of history never sits in the
     /// same-frame overlay the live prints use.
     pub fn record_history(&mut self, trades: &[Trade]) {
-        if !self.config.any_layer_enabled() || trades.is_empty() {
+        if !self.config.records_prints() || trades.is_empty() {
             return;
         }
+        self.revive_worker();
         let pending = self.pane_tape.pending_mut();
         for trade in trades {
             pending.observe_opening_burst(trade.timestamp_ms);
@@ -716,7 +745,13 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// Record a factual aggregate trade for the aggression overlay.
     pub fn record_trade(&mut self, trade: &Trade) {
-        if !self.config.any_layer_enabled() || self.starved_at(trade.timestamp_ms) {
+        if !self.config.records_prints() || self.starved_at(trade.timestamp_ms) {
+            return;
+        }
+        self.revive_worker();
+        if !self.config.any_layer_enabled() {
+            // Only a script reads it: recorded, never drawn.
+            self.worker.send(BookCommand::Trade(trade.clone()));
             return;
         }
         self.pane_tape
@@ -788,6 +823,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Generation and symbol filtering happen engine-side; only an accepted
     /// timestamped event becomes a latency observation.
     pub fn handle_depth_event_at(&mut self, event: DepthEvent, received_at_ms: i64) {
+        // A hidden tab reads no publication, and records all the same.
+        self.revive_worker();
         self.worker.send(BookCommand::Depth {
             event,
             received_at_ms,
@@ -815,10 +852,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.config.depth_visible() && self.published.status.is_syncing()
     }
 
-    /// The book as the connection state reads it: off when nobody asked to see it.
+    /// The book as the connection state reads it: off when nobody asked to
+    /// see it, unless its worker stays down, which stops the bubbles too.
     #[must_use]
     pub fn connection_book(&self) -> quantick_chart::connection_state::Book {
-        let drawn = self.config.depth_visible();
+        let drawn = self.config.depth_visible() || self.revival.gave_up;
         quantick_chart::connection_state::Book::when_drawn(drawn, &self.published.status)
     }
 

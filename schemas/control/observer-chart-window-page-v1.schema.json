@@ -416,6 +416,13 @@
         "price_axis_inverted": {
           "type": "boolean"
         },
+        "price_axis_open": {
+          "description": "Whether the price axis is open, or closed to a ruler strip with its\ntags inside the chart (`chart.price_axis.open.set`). Optional on the\nwire, as `price_axis_flip_on_drag` is.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "price_follows_live": {
           "description": "Whether market movement keeps the last price inside `price_range`:\n`false` while the view is held in the past, or once the pane drew a\nmanual framing that left the price off screen. Optional on the wire, as\n`price_axis_flip_on_drag` is.",
           "type": [

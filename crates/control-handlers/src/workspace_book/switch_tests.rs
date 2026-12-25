@@ -56,7 +56,7 @@ fn a_row_switch_that_would_drop_edits_asks_first() {
         ]
     );
     let at = |wanted| SwitchAnswer::BUTTONS.iter().position(|a| *a == wanted);
-    let keys = (Some(prompt.enter), Some(prompt.escape));
+    let keys = (prompt.enter, Some(prompt.escape));
     let (save, cancel) = (at(SwitchAnswer::Save), at(SwitchAnswer::Cancel));
     assert_eq!(keys, (save, cancel), "Enter saves and Esc cancels");
     for (at, answer) in SwitchAnswer::BUTTONS.into_iter().enumerate() {
@@ -214,4 +214,41 @@ fn an_answer_to_a_stale_question_does_nothing_and_says_so() {
         assert_eq!(host.book, before, "{target}: nothing saved or switched");
         assert_eq!((host.writes, access.events.len()), (0, 0));
     }
+}
+
+/// A save that takes an indicator out of the workspace is said in the close's
+/// question, the switch's and the call's refusal, and Enter is no save there.
+#[test]
+fn a_save_that_removes_an_indicator_says_so_and_enter_does_not_save() {
+    use quantick_stores::indicator_state::{SavedIndicator, SavedKind};
+    let (mut host, mut access, actor) = parts();
+    let mut stored = WorkspaceRecipe::default();
+    stored.panes[0].indicators = vec![SavedIndicator {
+        kind: SavedKind::Script {
+            name: "cvd.pine".to_owned(),
+        },
+        hidden: false,
+        mouse_vertical_line: false,
+        inputs: Vec::new(),
+        plot_styles: Vec::new(),
+    }];
+    host.book.observe(1, &stored).unwrap();
+    host.book.save_as(1, "Scalp").unwrap();
+    edit(&mut host, 1);
+    let says = "Saving removes CVD from 1 pane; changes footprint style.";
+    for command in [
+        WorkspaceCommand::Set(DEFAULT_WORKSPACE.to_owned()),
+        WorkspaceCommand::Close(CloseScope::Tabs, vec![1]),
+    ] {
+        let mut menu = WorkspaceMenuState::default();
+        row(&mut host, &mut access, &actor, &mut menu, command);
+        let prompt = menu_prompt(&menu).expect("a question is up");
+        assert!(prompt.body.ends_with(says), "{}", prompt.body);
+        assert_eq!((prompt.enter, prompt.escape), (None, 0));
+        assert_eq!(prompt.buttons.len(), 3);
+    }
+    let close = json!({ "tab_id": "1" });
+    let refused = on_book::<TabCloseInput, _, _>(&mut host, &mut access, &actor, &close);
+    let message = refused.unwrap_err().message;
+    assert!(message.contains(says), "{message}");
 }

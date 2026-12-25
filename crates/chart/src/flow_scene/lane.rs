@@ -49,7 +49,7 @@ pub fn lane_boundary(
     let x = lane_divider_x(rect, lane_width)?;
     let line = Stroke {
         width: LANE_DIVIDER_WIDTH_PX,
-        ink: Ink::Token(Token::Border, 1.0),
+        ink: Ink::Token(Token::FlowDivider, 1.0),
     };
     let prims = vec![ScenePrim::Segment([[x, rect.top], [x, rect.bottom]], line)];
     Some(layer(rect, prims))

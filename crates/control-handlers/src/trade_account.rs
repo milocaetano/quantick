@@ -409,13 +409,7 @@ pub const READBACKS: &[Readback] = &[
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "trade.account.route",
     title: "Choose where orders go: the simulator or the broker account",
-    keys: &[
-        (
-            Source::Authored,
-            "the Account selector is a widget, not a registry entry",
-        ),
-        (Source::ToolbarAction, "OpenAccountList"),
-    ],
+    keys: &[(Source::ToolbarAction, "OpenAccountList")],
     mapping: Mapping::Capabilities(&["trade.account.select"]),
 }];
 

@@ -230,3 +230,28 @@ fn a_slid_frame_paints_what_a_build_at_its_edge_paints() {
         }
     }
 }
+
+/// A hidden pane has no clock. The picture built for it, painted seconds
+/// later, still reaches NOW: its last book is carried there.
+#[test]
+fn a_tape_asked_without_a_clock_is_carried_to_now() {
+    for averaging in [false, true] {
+        let mut session = recorded(averaging);
+        let mut ask = request(&session, 0, session.bars.len(), 1);
+        ask.lane_now_ms = None;
+        let answer = session.engine.project(&ask, SettledAge::Due);
+        let frame = answer.expect("a frame");
+        let projection = &frame.projection;
+        let edge = frame.live_edge.map(|edge| LiveEdge {
+            now_ms: edge.now_ms + WINDOW_MS / 3,
+            ..edge
+        });
+        let map = MarketTransform::on_clock(projection, edge, frame.slot_count)
+            .carrying_to_now(projection);
+        let reach = (projection.cells.iter().filter_map(|cell| map.cell(cell)))
+            .filter(|cell| cell.x1 > cell.x0)
+            .map(|cell| cell.x1)
+            .fold(0.0, f64::max);
+        assert!(reach > 0.999, "averaging={averaging}: {reach}");
+    }
+}
