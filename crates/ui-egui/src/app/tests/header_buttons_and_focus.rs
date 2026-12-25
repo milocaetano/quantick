@@ -92,6 +92,17 @@ fn each_pane_header_drives_its_own_pane_and_leaves_focus_alone() {
     let at = flow_control(h.state(), layer(LayerToggle::Heatmap)).center();
     secondary_click(&mut h, at);
     assert_eq!(h.state().active_tab().focus, PaneSide::Flow);
+
+    // The trail's footprint glyph: a click switches the flow pane's footprint,
+    // and a right click focuses the chart its settings edit.
+    let shown = on(h.state(), ChartLayer::Footprint);
+    click_flow(&mut h, layer(LayerToggle::Footprint));
+    assert_ne!(on(h.state(), ChartLayer::Footprint), shown, "its click");
+    h.state_mut().active_tab_mut().focus = PaneSide::Time(0);
+    h.step();
+    let at = flow_control(h.state(), layer(LayerToggle::Footprint)).center();
+    secondary_click(&mut h, at);
+    assert_eq!(h.state().active_tab().focus, PaneSide::Flow);
 }
 
 /// A press on the header is the header's: an armed drawing tool places no anchor
@@ -158,6 +169,13 @@ fn a_press_on_the_header_stays_in_the_header() {
     slow_drag(&mut h, dot, dot - egui::vec2(30.0, 40.0));
     assert!((size(h.state(), BubbleScaleTarget::Tape) - 2.0).abs() < 0.01);
     assert!((size(h.state(), BubbleScaleTarget::Candle) - 2.0).abs() < 0.01);
+    h.run_steps(30);
+    slow_drag(&mut h, dot, dot + egui::vec2(0.0, 39.0));
+    let near_one = size(h.state(), BubbleScaleTarget::Tape);
+    assert!(
+        (near_one - 1.025).abs() < 0.01 && near_one != 1.0,
+        "the sample's drag catches on nothing: {near_one}"
+    );
     h.run_steps(30);
     click_at(&mut h, dot);
     click(&mut h, dot);

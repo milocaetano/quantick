@@ -78,6 +78,8 @@ fn a_control_is_named_by_what_it_is() {
             HeaderControl::Layer(LayerToggle::TapeHeatmap),
             "layer.tape_heatmap",
         ),
+        (HeaderControl::Sample(BubbleSample::Tape), "sample.tape"),
+        (HeaderControl::Sample(BubbleSample::Candle), "sample.candle"),
     ] {
         assert_eq!(control.id_in_header(), id);
     }

@@ -411,6 +411,20 @@ fn the_scene_rows_of_glyphs_samples_window_and_panel() {
         assert_eq!(row, ("Tape L2", SceneRoleDto::Toggle, on, None, call, None));
     }
     let row = scene_row(
+        HeaderControl::Sample(BubbleSample::Tape),
+        None,
+        |_| unreachable!(),
+        unreached,
+    );
+    assert_eq!(
+        (row.0, row.1, row.4),
+        (
+            "Bubble size on the tape",
+            SceneRoleDto::Action,
+            "orderflow.bubbles.size.set"
+        )
+    );
+    let row = scene_row(
         HeaderControl::TapeWindow,
         None,
         |_| unreachable!(),
