@@ -7,8 +7,9 @@
 //! unless it is kept here. A full book reduces thousands of times more often
 //! than it trades, so a window is matched anew at the cost of its prints. A
 //! bar is asked once: its last reductions, which a print of the next bar can
-//! reach, are all kept, and only a print that comes late to it asks again. Prints evicted since only leave
-//! more than is needed. Owner: [`HeatBlocks::assemble`](super::HeatBlocks).
+//! reach, are all kept, and only a print that comes late to it asks again.
+//! Prints evicted since only leave more than is needed. Owner:
+//! [`HeatBlocks::assemble`](super::HeatBlocks).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

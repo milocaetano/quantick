@@ -923,3 +923,36 @@ fn a_view_starting_on_the_open_bar_keeps_what_left_as_it_opened() {
     assert!(handed[1].iter().any(|event| event.timestamp_ms == open_ms));
     assert_eq!(handed[0], handed[1]);
 }
+
+/// So is one drawn by a view of a single closed bar, beside a tape that keeps
+/// no prints of its own and without a tape.
+#[test]
+fn a_view_of_one_closed_bar_keeps_what_left_as_it_opened() {
+    for lane in [true, false] {
+        let mut visual = config(false, 15_000);
+        visual.show_depth = true;
+        visual.live_lane.enabled = lane;
+        visual.live_lane.native_tape = false;
+        let mut book = Book::new(40_000, 53, visual);
+        book.advance(60_000, 250);
+        while book.session.bars.len() < 4 {
+            // A buy takes from the ask as each bar opens.
+            book.update(250, Vec::new(), vec![level(MID + TICK, 500)]);
+            book.update(250, Vec::new(), vec![level(MID + TICK, 5)]);
+            book.print_at(MID + TICK, 0);
+        }
+        book.advance(60_000, 250);
+        let open_ms = book.session.bars[3].open_time;
+        let left = [3, 2].map(|from| {
+            let mut ask = book.ask((from, 4), MID, 100);
+            ask.lane = lane;
+            ask.dot_zoom.as_mut().expect("dots").native_tape = false;
+            let frame = (book.session.engine.project(&ask, SettledAge::Due)).expect("a frame");
+            let events = &frame.projection.liquidity_events;
+            let left = events.iter().filter(|event| event.timestamp_ms == open_ms);
+            left.map(|event| event.event_id).collect::<Vec<_>>()
+        });
+        assert!(!left[1].is_empty(), "tape {lane}");
+        assert_eq!(left[0], left[1], "tape {lane}");
+    }
+}
