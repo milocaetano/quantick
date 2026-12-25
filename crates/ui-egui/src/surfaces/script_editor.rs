@@ -299,13 +299,14 @@ fn problem_step(ctx: &egui::Context) -> Option<Step> {
     })
 }
 
-/// The key the source answers itself; any other is its text field's.
+/// The kill switch key, which the source leaves to the app.
 fn trips_kill(event: &egui::Event) -> bool {
     let kill = crate::app::PAPER_KILL_SHORTCUT;
     matches!(event, egui::Event::Key { key, pressed: true, modifiers, .. }
         if *key == kill.logical_key && modifiers.matches_logically(kill.modifiers))
 }
 
+/// The key the source answers itself; any other is its text field's.
 fn edit_key(event: &egui::Event) -> Option<EditKey> {
     match event {
         egui::Event::Text(text) => (text == "}").then_some(EditKey::CloseBrace),
