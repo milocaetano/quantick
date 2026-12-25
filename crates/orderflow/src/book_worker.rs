@@ -74,6 +74,9 @@ pub enum BookCommand {
     /// One paint's layout for every side it shows, whole: the newest replaces
     /// the one before, so a side left out is hidden.
     Project(Box<SideRequests>),
+    /// The layout a hidden pane would show now: what its rare picture is
+    /// built for ([`RarePace`]), without anyone looking.
+    Prepare(Box<SideRequests>),
     /// Test barrier: acknowledged only after every earlier command in the
     /// queue has been applied and its effects published.
     Flush(Sender<()>),
@@ -218,7 +221,8 @@ pub(crate) mod test_support;
 /// configuration can prune history the next one would not have.
 pub fn fold_parked(older: &mut BookCommand, newer: BookCommand) -> Option<BookCommand> {
     match (&mut *older, newer) {
-        (BookCommand::Project(request), BookCommand::Project(next)) => {
+        (BookCommand::Project(request), BookCommand::Project(next))
+        | (BookCommand::Prepare(request), BookCommand::Prepare(next)) => {
             *request = next;
             None
         }
@@ -454,6 +458,7 @@ fn run(
                     coalescing.projects += usize::from(incoming_request.is_some());
                     incoming_request = Some(request);
                 }
+                BookCommand::Prepare(request) => last_request = Some(request),
                 BookCommand::Flush(ack) => flushes.push(ack),
             }
         }

@@ -367,6 +367,12 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         self.model.history.changed();
     }
 
+    /// Whether the trader's hand works on the pane now.
+    #[must_use]
+    pub fn hand_busy(&self) -> bool {
+        self.hand.busy
+    }
+
     // The slot reads, each one line onto the composed series that owns its
     // rule and its documentation: `quantick_chart::pane_series::PaneSeriesRead`.
     pub fn slots(&self) -> usize {
