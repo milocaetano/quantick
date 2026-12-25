@@ -1,12 +1,12 @@
 ---
 name: implement
-description: "Prepare a minimal implementation goal; do not implement."
-disable-model-invocation: true
+description: "Prepare a minimal implementation goal; do not implement. Use for /implement, or in a subagent given a change the user asked for, which then carries the plan out."
 ---
 
 Write plans and `/goal` instructions in English; preserve exact paths and identifiers.
 
 # Plan only
+Exception: a subagent briefed to deliver the change saves the plan, skips the `/goal` output and follows `references/execute.md` itself.
 Allow targeted reads, `needs-owner` issues and one plan MD.
 Do not change code/config/Git, create worktrees, run tests/agents/reviews, open PRs or execute `/goal`.
 Target: `main`; for another, stop without a plan or `/goal` line.
