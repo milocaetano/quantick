@@ -165,7 +165,9 @@ impl Book {
             | CaptureStatus::Resyncing { .. } => Self::Connecting,
             CaptureStatus::Live { .. } => Self::Synced,
             CaptureStatus::Disabled => Self::Off,
-            CaptureStatus::Disconnected { .. } | CaptureStatus::Error => Self::Lost,
+            CaptureStatus::Disconnected { .. }
+            | CaptureStatus::Error
+            | CaptureStatus::WorkerDown => Self::Lost,
         }
     }
 
@@ -427,7 +429,10 @@ fn book_dot(book: Book) -> Dot {
         Book::Synced => (DotLook::Solid, "book synced"),
         Book::Idle => (DotLook::Faint, "book idle"),
         Book::Off => (DotLook::Faint, "book off"),
-        Book::Lost => (DotLook::Faint, "book lost"),
+        Book::Lost => (
+            DotLook::Faint,
+            "book lost · if it stays, open this market in a new tab",
+        ),
     };
     Dot {
         name: "book",

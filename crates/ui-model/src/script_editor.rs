@@ -1,5 +1,6 @@
 //! Source validation orchestration; stores remains the document/revision authority.
 use crate::error::ModelError;
+use crate::script_problems::{Found, Problems};
 use quantick_control_handlers::script_editor::{run_by_hand, save_by_hand};
 use quantick_control_wire::command::Invoke;
 use quantick_control_wire::held::Invariant as _;
@@ -34,6 +35,9 @@ pub struct State {
     strategy: Option<bool>,
     /// Run was pressed before that was known.
     run_waits: bool,
+    /// What the last check of the current text found, kept while a newer
+    /// text waits for its own.
+    problems: Problems,
     /// The panel covers the chart's width.
     pub maximized: bool,
 }
@@ -47,6 +51,7 @@ impl Default for State {
             looked: (0, None),
             strategy: None,
             run_waits: false,
+            problems: Problems::default(),
             maximized: false,
         }
     }
@@ -57,6 +62,11 @@ impl State {
         self.editor
             .as_deref()
             .invariant("script action must settle before observation")
+    }
+    /// What the last check of the open script found.
+    #[must_use]
+    pub fn problems(&self) -> &Problems {
+        &self.problems
     }
     /// Run was pressed while the script's first check was out, and it ended:
     /// the panel sends [`Intent::Run`] again.
@@ -88,8 +98,12 @@ impl State {
     #[must_use]
     pub fn footer(&self, kept_old: usize) -> String {
         let status = self.status();
+        let status = match self.problems.summary() {
+            Some(summary) => format!("{summary} {status}"),
+            None => status.to_owned(),
+        };
         match kept_old {
-            0 => status.to_owned(),
+            0 => status,
             1 => format!("{status} 1 chart kept the old version."),
             n => format!("{status} {n} charts kept the old version."),
         }
@@ -185,6 +199,8 @@ pub enum Intent {
         document: ScriptDocument,
         error: Option<String>,
         declared: Declared,
+        /// The lint's findings, and the line `error` names.
+        found: Found,
     },
     Failed {
         revision: u64,
@@ -234,6 +250,7 @@ impl crate::Model for Model {
                     // Another script's file may carry the same time.
                     state.looked.1 = None;
                     (state.strategy, state.run_waits) = (None, false);
+                    state.problems = Problems::default();
                 }
                 let mut effects = Vec::new();
                 // A Save that found the file already written must leave that
@@ -343,7 +360,11 @@ impl crate::Model for Model {
                         }
                         Err(error) => {
                             state.validation = None;
-                            editor.complete(revision, Some(error.to_string()), vec![]);
+                            let error = error.to_string();
+                            if revision == editor.revision {
+                                state.problems = only(&editor.text(), &error);
+                            }
+                            editor.complete(revision, Some(error), vec![]);
                             editor.dirty = true;
                             vec![]
                         }
@@ -353,11 +374,16 @@ impl crate::Model for Model {
                         document,
                         error,
                         declared,
+                        found,
                     } => {
                         state.validation = None;
                         let latest = revision == editor.revision;
                         if latest && (error.is_none() || state.strategy.is_none()) {
                             state.strategy = Some(declared.strategy);
+                        }
+                        if latest {
+                            let text = document.source.replace("\r\n", "\n");
+                            state.problems = Problems::new(&text, found, error.as_deref());
                         }
                         let publish = error.is_none() && editor.publishes();
                         if editor.complete(revision, error, declared.inputs) && publish {
@@ -370,6 +396,7 @@ impl crate::Model for Model {
                         state.validation = None;
                         if revision == editor.revision {
                             state.strategy.get_or_insert(false);
+                            state.problems = only(&editor.text(), &error);
                         }
                         editor.complete(revision, Some(error.to_string()), vec![]);
                         vec![]
@@ -381,6 +408,11 @@ impl crate::Model for Model {
             }
         }
     }
+}
+
+/// The problems of a check of `text` that ended in `error` alone.
+fn only(text: &str, error: &str) -> Problems {
+    Problems::new(text, Found::default(), Some(error))
 }
 
 #[cfg(test)]

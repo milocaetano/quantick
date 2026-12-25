@@ -64,7 +64,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             timeline_revision: timeline.revision,
             first_bar_index: timeline.first_bar_index,
             zoom_slots: timeline.zoom_slots,
-            closed: timeline.closed.to_vec(),
+            closed: timeline.closed_bars(),
             partial: timeline.partial.cloned(),
             lane,
             on_newest_bar,

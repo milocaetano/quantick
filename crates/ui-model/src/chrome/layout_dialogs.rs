@@ -96,6 +96,8 @@ pub struct StripFrame {
     pub press: Option<[f32; 2]>,
     /// A mouse button is down.
     pub held: bool,
+    /// One went down this frame, though it may be up again.
+    pub pressed: bool,
     /// A menu is open: the strip under it stays.
     pub menu: bool,
 }
@@ -179,8 +181,11 @@ impl Door {
             open.picked |= switched && !open.created;
             open.created = false;
             open.picked &= !renaming;
-            let kept = over || frame.menu || frame.held || renaming || !open.entered;
-            if kept && !open.picked {
+            let kept = over || frame.held || renaming || !open.entered;
+            // A press on a picked strip, or its menu, restarts its time: the next
+            // click of the same hand must not find the chart, where it could trade.
+            let used = frame.menu || over && (frame.held || frame.pressed);
+            if used || kept && !open.picked {
                 open.closes_at = None;
             } else {
                 open.closes_at.get_or_insert(frame.now + LINGER_S);
@@ -201,16 +206,21 @@ impl State {
         self.door.stands(at) || renaming.is_some_and(|rename| (rename.tab, rename.pane) == at)
     }
 
-    /// What the open strip's `actions` come to: just after it opened, the
-    /// second click of a double click on the label renames and adds nothing.
-    pub fn take_strip(&mut self, mut actions: Vec<StripAction>) -> Vec<StripAction> {
+    /// What the `actions` of the strip of `at` come to, each with its pane: just
+    /// after it opened, the second click of a double click on the label renames
+    /// and adds nothing.
+    pub fn take_strip(
+        &mut self,
+        (tab, side): PaneAt,
+        mut actions: Vec<StripAction>,
+    ) -> impl Iterator<Item = (u64, PaneSide, StripAction)> + use<> {
         if let Some(open) = &mut self.door.open {
             if self.door.frame.now - open.since < LINGER_S {
                 actions.retain(|action| matches!(action, StripAction::Switch(_)));
             }
             open.created |= actions.contains(&StripAction::Create);
         }
-        actions
+        actions.into_iter().map(move |action| (tab, side, action))
     }
 
     pub fn rename(&self) -> Option<&Rename> {

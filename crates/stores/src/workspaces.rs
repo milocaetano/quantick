@@ -51,6 +51,9 @@ pub fn load(path: &Path) -> (WorkspaceBook, bool) {
             book.drop_default_settings(|id, index, value| {
                 pane_setting::holds_default(id, index, value, pane_setting::PANE_SETTINGS)
             });
+            // A tab reads a retired built-in back under its twin's name:
+            // left as saved, every such workspace would open edited.
+            book.rename_scripts(crate::script_library::twin_name);
             book
         });
         settled.map_err(|error| match error {

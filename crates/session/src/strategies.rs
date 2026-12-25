@@ -499,6 +499,10 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
             if pane.is_empty() {
                 continue;
             }
+            // A warm-up that finished off the frame lands before the bars.
+            for script in &mut pane.scripts {
+                script.catch_up();
+            }
             // The batch to each instance, applying what it answers with —
             // the self-protection close after a dropped bracket.
             runner::deliver_print_events(&mut pane.anchors.instances, events, port);

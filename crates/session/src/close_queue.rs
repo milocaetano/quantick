@@ -19,6 +19,7 @@
 //! the queue waits for the outcome before it settles any tab: a refused save
 //! puts the question back with the reason, and the app stays open.
 
+use quantick_stores::save_effects::SaveEffects;
 use std::collections::VecDeque;
 
 /// What a close covers.
@@ -55,6 +56,8 @@ pub struct CloseQuestion {
     pub workspace: String,
     /// What changed since the workspace was saved.
     pub changes: Vec<String>,
+    /// What the save does to the workspace.
+    pub saving: SaveEffects,
     /// The clean tabs on the same workspace a save would also change.
     pub followers: Vec<String>,
 }

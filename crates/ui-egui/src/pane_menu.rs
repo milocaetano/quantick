@@ -112,7 +112,7 @@ impl PaneMenus {
         label: &str,
         rect: Rect,
         cap: Option<&'static str>,
-    ) {
+    ) -> &mut DrawnControl {
         let control = DrawnControl {
             id,
             label: label.to_owned(),
@@ -121,15 +121,15 @@ impl PaneMenus {
             capability: cap,
             description: None,
         };
+        let at = self.drawn.len();
         self.drawn.push(control);
+        &mut self.drawn[at]
     }
 
     /// A rail as drawn, named `id` and saying `words`: its restore, as a strip's is.
     pub(crate) fn publish_rail(&mut self, id: String, rect: Rect, words: String) {
-        self.publish(id, "Restore", rect, Some(item_capability(Item::Restore)));
-        if let Some(published) = self.drawn.last_mut() {
-            published.description = Some(words);
-        }
+        let restore = Some(item_capability(Item::Restore));
+        self.publish(id, "Restore", rect, restore).description = Some(words);
     }
 }
 

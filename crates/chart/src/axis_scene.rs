@@ -46,6 +46,7 @@ pub struct PriceAxis<'a> {
     /// The gutter's left edge: the chart's right edge, or the live strip's
     /// while the strip sits between them.
     pub axis_x: f32,
+    /// The gutter's prices, and the decimals they are written in.
     pub scale: &'a PriceScale,
 }
 
@@ -120,7 +121,7 @@ pub fn grid(
         }
         prims.push(text(
             [axis_x + AXIS_LABEL_GAP_PX, y],
-            price_text(tick),
+            price_text(tick, scale.decimals()),
             ink,
             Align::Left,
             size,
@@ -179,7 +180,7 @@ pub fn last_price(
         LAST_PRICE_GAP_PX,
     )];
     let tag = Tag {
-        text: price_text(price),
+        text: price_text(price, scale.decimals()),
         second: progress.map(|reading| reading.tag_text()),
         fill: color,
         ink: surface.color(Token::ChipInk),
@@ -216,7 +217,7 @@ pub fn crosshair(
         segment([chart.left, y], [axis_x, y], 1.0, ink),
     ];
     let tag = Tag {
-        text: price_text(scale.price_at(y)),
+        text: price_text(scale.price_at(y), scale.decimals()),
         second: None,
         fill: axes.color(Token::TagBg),
         ink: axes.color(Token::CrosshairInk),
@@ -253,7 +254,7 @@ pub fn level_tags(
         // theme without label plates paints the price over the axis instead.
         let (fill, ink) = surface.drawing_tag_paint(level.color);
         let tag = Tag {
-            text: price_text(level.price),
+            text: price_text(level.price, axis.scale.decimals()),
             second: None,
             fill,
             ink,

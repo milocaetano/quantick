@@ -1,18 +1,10 @@
 //! The layout label at a chart's foot and the strip it opens, wired to the
 //! window. When the strip opens and closes is `quantick_ui_model::layout_dialogs`'.
 
+use super::layout_foot as foot;
 use super::*;
 use crate::scene_painter::premultiplied;
-use crate::toolbar::DrawnControl;
 use quantick_control_handlers::layout::LayoutOwner as _;
-
-/// The label or the open strip of `side`'s pane, as the scene lists it.
-fn foot(h: &AppHarness, side: PaneSide) -> DrawnControl {
-    let tab = h.state().active_tab();
-    let id = format!("layout_strip.{}", tab.pane(side).id);
-    let mut rows = tab.ui.menus.drawn.iter();
-    rows.find(|row| row.id == id).expect("a label").clone()
-}
 
 /// Two docked charts each rest their label on their own foot.
 #[test]
@@ -59,26 +51,51 @@ fn the_strip_opens_over_the_chart_and_escape_closes_it() {
     }
 }
 
-/// A pick on the open strip switches the pane, renames its label and closes.
+/// A pick on the open strip switches the pane, renames its label and closes the
+/// strip. No click on the label or the strip reaches the chart under it, though
+/// a ticket is armed and the hand quick; one beside the label rests its order.
 #[test]
-fn a_pick_switches_the_pane_and_closes_the_strip() {
+fn a_pick_switches_the_pane_and_leaves_the_chart_no_click() {
     let (mut h, _commands) = split_harness(200);
     let side = h.state().active_tab().focused_side();
     let first = foot(&h, side).label;
     (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("a second layout");
+    // It marks the paper venue and teaches it a cent tick: a buy at the foot can rest.
+    let mut live = trade(201);
+    live.price = Decimal::new(10005, 2);
+    (h.state_mut().active_tab_mut()).ingest_live_trade_at(&live, live.timestamp_ms);
     h.run_steps(2);
     let label = foot(&h, side);
     assert_eq!(label.label, "levels", "the label follows the switch");
+    let limit = quantick_trading::EntryKind::Limit;
+    (h.state_mut().active_tab_mut().paper).arm_for_tests(quantick_engine::Side::Buy, limit);
+    let chart = |h: &AppHarness| {
+        let tab = h.state().active_tab();
+        let (pane, orders) = (tab.pane(side), tab.paper.working_orders().len());
+        let view = pane.model.viewport.gesture_fingerprint();
+        (orders, view, pane.price_view.is_auto())
+    };
+    let before = chart(&h);
 
     click_at(&mut h, label.rect.center());
     h.run_steps(30);
     let strip = foot(&h, side);
     assert!(strip.selected, "open under the pointer");
     let tab = strip.rect.left_center() + egui::vec2(16.0, 0.0);
-    click_at(&mut h, tab);
+    for click in ["the pick", "the next", "one more"] {
+        click_at(&mut h, tab);
+        assert!(foot(&h, side).selected, "{click}");
+        assert_eq!(chart(&h), before, "{click}");
+        h.run_steps(18);
+    }
     h.run_steps(30);
     let after = foot(&h, side);
     assert_eq!((after.label, after.selected), (first, false));
+
+    let plot = h.state().active_tab().pane(side).frame.chart_rect;
+    let beside = plot.expect("a chart").egui().center().x;
+    click_at(&mut h, egui::pos2(beside, label.rect.center().y));
+    assert_eq!(chart(&h).0, before.0 + 1, "the chart takes the armed click");
 }
 
 /// Each label is in its own plot's ink: under the light theme the order-flow

@@ -1,0 +1,2 @@
+# The script source leaves the kill switch key in the frame, so Ctrl+Shift+K trips it instead of deleting to the line end.
+crates/ui-egui +15

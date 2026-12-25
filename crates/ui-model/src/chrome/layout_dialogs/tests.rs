@@ -231,6 +231,7 @@ fn frame(now: f64, at: [f32; 2], held: bool) -> StripFrame {
         pointer: Some(at),
         press: held.then_some(at),
         held,
+        pressed: held,
         menu: false,
     }
 }
@@ -242,6 +243,15 @@ fn show(state: &mut State, frame: StripFrame) -> bool {
 
 fn open(state: &mut State) -> bool {
     Model::update(state, Intent::OpenStrip(PANE)) != Effects::None
+}
+
+fn take(state: &mut State, actions: Vec<StripAction>) -> Vec<StripAction> {
+    let taken = state.take_strip(PANE, actions);
+    let own = |(tab, side, action)| {
+        assert_eq!((tab, side), PANE);
+        action
+    };
+    taken.map(own).collect()
 }
 
 /// A state whose strip was opened at second 1 with the pointer on it.
@@ -366,6 +376,43 @@ fn a_pick_closes_the_strip_unless_a_rename_follows() {
     assert!(show(&mut state, switched(9.0, OFF)), "a rename holds it");
 }
 
+/// Every click of a quick hand after a pick finds the strip, held over a frame
+/// or shorter than one; it closes once the hand rests, or presses elsewhere.
+#[test]
+fn a_press_on_a_picked_strip_restarts_its_time() {
+    for held in [true, false] {
+        let press = |now, at| StripFrame {
+            press: held.then_some(at),
+            held,
+            pressed: true,
+            ..switched(now, at)
+        };
+        let mut state = opened();
+        assert!(show(&mut state, switched(2.0, ON)), "picked");
+        for click in [2.3, 2.6, 2.9] {
+            assert!(show(&mut state, press(click, ON)), "{click} held {held}");
+            assert!(show(&mut state, switched(click + 0.1, ON)));
+        }
+        assert!(!show(&mut state, switched(3.5, ON)), "the hand rested");
+
+        let mut state = opened();
+        show(&mut state, switched(2.0, ON));
+        show(&mut state, press(2.3, OFF));
+        assert!(!show(&mut state, switched(2.5, OFF)), "pressed elsewhere");
+    }
+
+    let mut state = opened();
+    show(&mut state, switched(2.0, ON));
+    let menu = |now| StripFrame {
+        menu: true,
+        ..switched(now, OFF)
+    };
+    show(&mut state, menu(2.3));
+    assert!(show(&mut state, menu(5.0)), "under its own menu");
+    assert!(show(&mut state, switched(5.1, OFF)));
+    assert!(!show(&mut state, switched(5.6, OFF)), "the menu closed");
+}
+
 /// A pick by key or by call closes the strip no pointer ever visited.
 #[test]
 fn a_pick_off_the_strip_closes_it_too() {
@@ -380,7 +427,7 @@ fn a_pick_off_the_strip_closes_it_too() {
 fn a_new_layout_leaves_the_strip_open_and_the_next_pick_closes_it() {
     let mut state = opened();
     show(&mut state, frame(2.0, ON, false));
-    assert_eq!(state.take_strip(vec![StripAction::Create]).len(), 1);
+    assert_eq!(take(&mut state, vec![StripAction::Create]).len(), 1);
     show(&mut state, switched(2.1, ON));
     assert!(show(&mut state, switched(3.0, ON)), "added, not picked");
     show(&mut state, frame(4.0, ON, false));
@@ -388,7 +435,7 @@ fn a_new_layout_leaves_the_strip_open_and_the_next_pick_closes_it() {
 
     let mut state = opened();
     show(&mut state, frame(2.0, ON, false));
-    state.take_strip(vec![StripAction::Create]);
+    take(&mut state, vec![StripAction::Create]);
     show(&mut state, frame(2.1, ON, false));
     show(&mut state, switched(3.0, ON));
     assert!(
@@ -405,11 +452,11 @@ fn the_labels_double_click_reaches_nothing_on_the_strip() {
     show(&mut state, frame(1.2, ON, false));
     let begin = StripAction::BeginRename(LayoutId(1));
     let late = vec![begin.clone(), StripAction::Create];
-    assert!(state.take_strip(late).is_empty());
+    assert!(take(&mut state, late).is_empty());
     let pick = vec![StripAction::Switch(LayoutId(2))];
-    assert_eq!(state.take_strip(pick.clone()), pick);
+    assert_eq!(take(&mut state, pick.clone()), pick);
     show(&mut state, frame(1.5, ON, false));
-    assert_eq!(state.take_strip(vec![begin.clone()]), [begin]);
+    assert_eq!(take(&mut state, vec![begin.clone()]), [begin]);
 }
 
 /// The window menu's rename types on the strip, so it shows with no click, and

@@ -122,13 +122,6 @@ Before every commit, run `cargo fmt --all -- --check`,
 `cargo test --workspace` in that order. Run `cargo test -p quantick-guards`
 after each group of edits.
 
-The implementation base is `origin/campaign/architecture-a` at
-`c3a92d58bb8a41ec4d78d73e60312b5f765b4da5`. Issue #333 and its PR retain the
-source requests and acceptance results. Raw UTF-8 commands, merged
-output and exit codes live in
-`C:/Users/camil/AppData/Local/Temp/quantick-architecture-a/Q2-validation/` for
-coordinator handoff. The coordinator records the final immutable head, log
-hashes, independent architecture/AI/delivery outcomes and exact-head CI in
-[issue #333](https://github.com/milocaetano/quantick/issues/333) and its PR.
-Those review and CI outcomes are pending at implementation handoff; local test
-results do not substitute for them. Campaign merges remain serialized.
+[Issue #333](https://github.com/milocaetano/quantick/issues/333) and
+[PR #339](https://github.com/milocaetano/quantick/pull/339) retain the source
+requests and acceptance results.

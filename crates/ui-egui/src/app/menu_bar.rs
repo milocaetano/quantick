@@ -11,6 +11,7 @@ use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, 
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
 use quantick_control::error::ControlError;
+use quantick_control_wire::layers::layer_call;
 use quantick_control_wire::market_palette::show_palette;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::windows::REPLAY_BROWSER;
@@ -18,8 +19,7 @@ use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::hand_calls::{
-    Hand as _, desk_act, layer_call, toast_refusal, toggle_context_charts, window_act,
-    workspace_row,
+    Hand as _, desk_act, toast_refusal, toggle_context_charts, window_act, workspace_row,
 };
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
@@ -156,8 +156,9 @@ pub(super) const PAPER_FLATTEN_SHORTCUT: egui::KeyboardShortcut =
 pub(super) const PAPER_CANCEL_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::X);
 /// Trip the kill switch. Not Shift alone, so no trading hotkey slips into it;
-/// clearing it has no key (`trade.kill.clear`).
-pub(super) const PAPER_KILL_SHORTCUT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+/// clearing it has no key (`trade.kill.clear`). It fires while the script
+/// source is typed in.
+pub(crate) const PAPER_KILL_SHORTCUT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT),
     egui::Key::K,
 );
