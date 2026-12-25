@@ -110,7 +110,8 @@ pub(crate) fn persistence_refusal(
         hooks = %names,
         action = "store_writes_refused",
         "this build reads none of these; nothing is saved this session. \
-         Check the spelling against docs/ui-harness/hook-prose.md; \
+         Check the spelling against docs/ui-harness/hook-prose.md; a retired \
+         hook's replacement call is in docs/ui-harness/launch-calls.md; \
          harness hooks need a `--features harness` build"
     );
     Some(quantick_workspace::write_refusal::WritesRefused { hooks: unknown })

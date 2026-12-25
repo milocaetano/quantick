@@ -64,14 +64,18 @@ fn a_default_build_reports_a_scenario_hook_it_does_not_compile() {
         .iter()
         .flat_map(|(_, specs)| specs.iter().map(|spec| spec.name))
         .collect();
-    let environment = ["QUANTICK_CONFIG", "QUANTICK_TAPE", "QUANTICK_GIT_COMMIT"];
+    let environment = [
+        "QUANTICK_CONFIG",
+        "QUANTICK_INVERTED",
+        "QUANTICK_GIT_COMMIT",
+    ];
     assert_eq!(
         unknown_hooks(environment.into_iter(), &default_build),
-        vec!["QUANTICK_TAPE".to_owned()],
+        vec!["QUANTICK_INVERTED".to_owned()],
         "configuration and build metadata are known; the scenario hook is reported"
     );
     assert!(
-        unknown_hooks(["QUANTICK_TAPE"].into_iter(), &declared_names()).is_empty(),
+        unknown_hooks(["QUANTICK_INVERTED"].into_iter(), &declared_names()).is_empty(),
         "a build with the scenario harness knows it"
     );
 }

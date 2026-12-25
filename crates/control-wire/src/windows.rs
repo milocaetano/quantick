@@ -1,9 +1,8 @@
-//! Windows: the registry of the windows a menu row, a call and a harness hook
-//! open.
+//! Windows: the registry of the windows a menu row and a call open.
 //!
 //! Contract: each window is one static [`Window`] row of [`WINDOWS`]. The menu
-//! rows, `WindowAct::Open`, `window.open` and
-//! `QUANTICK_WINDOW` are generic over the table; the host's one `Open` arm
+//! rows, `WindowAct::Open` and `window.open`
+//! are generic over the table; the host's one `Open` arm
 //! records the id, and the window's painter takes it. A new window is a new
 //! row plus that painter. Owner: this crate, beside the window menu; the acts
 //! are `quantick-control-handlers`' `window_act`.
@@ -17,7 +16,7 @@ pub enum MenuSection {
     Help,
 }
 
-/// One window a row, a call or a hook opens.
+/// One window a row or a call opens.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Window {
     /// Stable id: `window.open`'s `id` and the harness hook's token.

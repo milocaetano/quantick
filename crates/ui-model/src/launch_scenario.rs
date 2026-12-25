@@ -2,9 +2,7 @@
 //! Commands are transient. In particular, scripted indicators are excluded from
 //! the persisted layout and layer changes precede the saved-layer snapshot.
 use crate::remove_chart::Intent as ChartMenu;
-use quantick_control_wire::{
-    command::Invoke, launch_calls, launch_values as values, layers, orderflow_settings, workspace,
-};
+use quantick_control_wire::{command::Invoke, launch_calls, launch_values as values, layers};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
 use quantick_paper::report::{
@@ -15,8 +13,6 @@ use quantick_sources::history_reach;
 use quantick_stores::footprint_config::FootprintStyle;
 use quantick_workspace::{
     canvas_layout::{self, CanvasLayout},
-    dock::DockTab,
-    orderflow_panel::PanelSection,
     workspace_recipe::DeclaredLayout,
 };
 
@@ -39,7 +35,6 @@ pub enum Op {
     RenameLayout,
     DeleteLayout,
     Script(String),
-    Dock(DockTab),
     Report,
     ReportScroll(String),
     Calendar(DaySet),
@@ -147,34 +142,12 @@ impl Scenario<'_> {
             history.progressive_history = on;
         }
     }
-    fn pane_call(&self, desk: &mut impl Desk, hook: &str, read: launch_calls::PaneCall) {
-        let (tab, pane) = desk.flow_address();
-        if let Some(call) = self.var(hook).and_then(|v| read(&v, tab, pane)) {
-            desk.apply(Op::Call(call));
-        }
-    }
     pub fn before_seed(&self, desk: &mut impl Desk, footprint: bool, candle_width: Option<f32>) {
-        if self.one("QUANTICK_BOOK_AUTOSTART") {
-            flow_layer(desk, ChartLayer::Heatmap, true);
-        }
-        if self.one("QUANTICK_LIVE_STRIP_AUTOSTART") {
-            flow_layer(desk, ChartLayer::LiveStrip, true);
-        }
         if self.one("QUANTICK_BUBBLES_AUTOSTART") {
             desk.apply(Op::Bubbles);
         }
         if values::one(self.var("QUANTICK_INVERTED").as_deref().map(str::trim)) {
             desk.apply(Op::Invert);
-        }
-        self.pane_call(desk, "QUANTICK_TAPE", launch_calls::tape);
-        if let Some(value) = self.var("QUANTICK_TAPE_LAYERS") {
-            let layers = values::lane_layers(&value);
-            if let Some(on) = layers.depth {
-                flow_layer(desk, ChartLayer::TapeHeatmap, on);
-            }
-            if let Some(on) = layers.bubbles {
-                flow_layer(desk, ChartLayer::TapeBubbles, on);
-            }
         }
         if let Some(window) = self
             .var("QUANTICK_TAPE_WINDOW")
@@ -183,7 +156,8 @@ impl Scenario<'_> {
             desk.apply(Op::Window(window));
         }
         if footprint {
-            flow_layer(desk, ChartLayer::Footprint, true);
+            let call = layers::layer_call(desk.flow_address(), ChartLayer::Footprint, true);
+            desk.apply(Op::Call(call));
         }
         if let Some(value) = self.var("QUANTICK_FOOTPRINT_STYLE") {
             match FootprintStyle::from_id(value.trim()) {
@@ -302,16 +276,6 @@ impl Scenario<'_> {
                 "market replay autostart"
             );
         }
-        if values::one(self.var("QUANTICK_REPLAY_BROWSER").as_deref()) {
-            browser.dispatch(crate::replay_browser::Intent::OpenBrowser);
-            tracing::info!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "REPLAY_BROWSER_AUTOSTART",
-                folder = browser.state().folder.as_str(),
-                "opened the session browser"
-            );
-        }
         if let Some(value) = self.var("QUANTICK_REPLAY_GET_DATA") {
             let symbol = match value.trim() {
                 "1" | "" => chart_symbol.to_owned(),
@@ -328,30 +292,8 @@ impl Scenario<'_> {
         }
     }
     pub fn after_replay(&self, desk: &mut impl Desk) {
-        if let Some(name) = self.var("QUANTICK_DOCK_TAB") {
-            let id = name.trim();
-            if id == "flow" {
-                let (tab, _) = desk.flow_address();
-                desk.apply(Op::Call(orderflow_settings::toggle_by_hand(tab, false)));
-            } else if let Some(section) = PanelSection::ALL.into_iter().find(|at| at.id() == id) {
-                let (tab, _) = desk.flow_address();
-                desk.apply(Op::Call(orderflow_settings::open_section(tab, section)));
-            } else if let Some(tab) = DockTab::ALL.into_iter().find(|at| at.id() == id) {
-                desk.apply(Op::Dock(tab));
-            } else {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "DOCK_TAB_AUTOSTART_UNKNOWN",
-                    tab = %name,
-                    action = "dock_left_as_is",
-                    "QUANTICK_DOCK_TAB names no dock tab"
-                );
-            }
-        }
         self.paper_report(|op| desk.apply(op));
-        self.pane_call(desk, "QUANTICK_PRICE_RANGE", launch_calls::price_range);
-        // Workspace save and export capture the state staged by all preceding hooks.
+        // A listed save and the export capture what every preceding hook staged.
         self.workspace(desk);
     }
     fn paper_report(&self, mut apply: impl FnMut(Op)) {
@@ -413,9 +355,24 @@ impl Scenario<'_> {
             apply(Op::ReportList(value.trim() != "0"));
         }
     }
-    fn when_one(&self, desk: &mut impl Desk, hook: &str, id: &'static str) {
-        if let Some(call) = launch_calls::when_one(self.var(hook).as_deref(), id) {
-            desk.apply(Op::Call(call));
+    /// Run `QUANTICK_CALLS` in the order written. A list that cannot be read
+    /// runs none of its calls; a call that is refused does not stop the rest.
+    fn calls(&self, desk: &mut impl Desk) {
+        let Some(list) = self.var("QUANTICK_CALLS") else {
+            return;
+        };
+        match launch_calls::listed(&list, desk.flow_address()) {
+            Ok(calls) => calls
+                .into_iter()
+                .for_each(|call| desk.apply(Op::Call(call))),
+            Err(error) => tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "LAUNCH_CALLS_UNREADABLE",
+                error = %error,
+                action = "no_call_run",
+                "QUANTICK_CALLS is not a list of calls; see docs/ui-harness/launch-calls.md"
+            ),
         }
     }
     fn workspace(&self, desk: &mut impl Desk) {
@@ -445,16 +402,6 @@ impl Scenario<'_> {
                 ),
             }
         }
-        self.when_one(
-            desk,
-            "QUANTICK_PANE_COLLAPSED",
-            workspace::COLLAPSE_CAPABILITY_ID,
-        );
-        self.when_one(
-            desk,
-            "QUANTICK_FLOW_PANE_COLLAPSED",
-            workspace::FLOW_COLLAPSE_CAPABILITY_ID,
-        );
         let upper = self.var("QUANTICK_CONTEXT_UPPER_COLLAPSED");
         let lower = self.var("QUANTICK_CONTEXT_LOWER_COLLAPSED");
         if desk.canvas_layout() == CanvasLayout::TimeTimeAndFlow
@@ -462,11 +409,7 @@ impl Scenario<'_> {
         {
             desk.apply(Op::FoldContext(upper));
         }
-        self.when_one(
-            desk,
-            "QUANTICK_WORKSPACE_SAVE",
-            workspace::DESK_SAVE_CAPABILITY_ID,
-        );
+        self.calls(desk);
         if let Some((slot, row)) = self
             .var("QUANTICK_PANE_MENU")
             .as_deref()
@@ -492,18 +435,10 @@ impl Scenario<'_> {
     }
 }
 
-/// One switch on the active tab's flow pane, through the layer call.
-fn flow_layer(desk: &mut impl Desk, layer: ChartLayer, visible: bool) {
-    let (tab, pane) = desk.flow_address();
-    let call = layers::layer_call((tab, pane), layer, visible);
-    desk.apply(Op::Call(call));
-}
-
 quantick_operability::declare_hooks![
-    "QUANTICK_BOOK_AUTOSTART",
     "QUANTICK_BUBBLES_AUTOSTART",
     "QUANTICK_BUBBLE_BUDGET",
-    "QUANTICK_DOCK_TAB",
+    "QUANTICK_CALLS",
     "QUANTICK_CONTEXT_LOWER_COLLAPSED",
     "QUANTICK_CONTEXT_UPPER_COLLAPSED",
     "QUANTICK_FOOTPRINT_STYLE",
@@ -521,30 +456,22 @@ quantick_operability::declare_hooks![
     "QUANTICK_LEDGER_PAGES",
     "QUANTICK_LEDGER_SCOPE",
     "QUANTICK_LEGEND_COLLAPSED",
-    "QUANTICK_LIVE_STRIP_AUTOSTART",
     "QUANTICK_PANE_LAYOUTS",
-    "QUANTICK_PANE_COLLAPSED",
-    "QUANTICK_FLOW_PANE_COLLAPSED",
     "QUANTICK_PAPER_CALENDAR",
     "QUANTICK_PAPER_REPORT_AUTOSTART",
     "QUANTICK_PAPER_REPORT_LIST",
     "QUANTICK_PAPER_REPORT_SCROLL",
-    "QUANTICK_PRICE_RANGE",
     "QUANTICK_PROGRESSIVE_HISTORY",
     "QUANTICK_REPLAY_AUTOSTART",
-    "QUANTICK_REPLAY_BROWSER",
     "QUANTICK_REPLAY_DAY_BEFORE",
     "QUANTICK_REPLAY_SESSION",
     "QUANTICK_REPLAY_SPEED",
-    "QUANTICK_TAPE",
-    "QUANTICK_TAPE_LAYERS",
     "QUANTICK_TAPE_STARVE_AFTER_MS",
     "QUANTICK_TAPE_WINDOW",
     "QUANTICK_VENUE_LEAD_IN",
     "QUANTICK_WORKSPACE_EXPORT",
     "QUANTICK_WORKSPACE_IMPORT",
-    "QUANTICK_WORKSPACE_MENU",
-    "QUANTICK_WORKSPACE_SAVE"
+    "QUANTICK_WORKSPACE_MENU"
 ];
 
 #[cfg(test)]

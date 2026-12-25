@@ -8,7 +8,10 @@ fn captured_scenario_inputs_reach_the_launch_phase() {
     let launch = AppLaunch {
         scenario: crate::hooks::scenario_pairs(&[
             ("QUANTICK_INVERTED", "1"),
-            ("QUANTICK_DOCK_TAB", "trades"),
+            (
+                "QUANTICK_CALLS",
+                r#"[{"id": "dock.tab.open", "input": {"panel": "trades"}}]"#,
+            ),
         ]),
         ..AppLaunch::default()
     };
@@ -17,17 +20,20 @@ fn captured_scenario_inputs_reach_the_launch_phase() {
     assert_eq!(app.surfaces.dock.tab(), Some(crate::dock::DockTab::Trades));
 }
 
+const COLLAPSE_CHARTS: &str = r#"[{"id": "layout.pane.collapse"}]"#;
+const COLLAPSE_FLOW: &str = r#"[{"id": "layout.flow.collapse"}]"#;
+
 #[test]
 fn collapse_hooks_reach_each_rail_after_layout_selection() {
-    for (name, flow, upper, lower) in [
-        ("QUANTICK_FLOW_PANE_COLLAPSED", true, false, false),
-        ("QUANTICK_CONTEXT_UPPER_COLLAPSED", false, true, false),
-        ("QUANTICK_CONTEXT_LOWER_COLLAPSED", false, false, true),
+    for (name, value, flow, upper, lower) in [
+        ("QUANTICK_CALLS", COLLAPSE_FLOW, true, false, false),
+        ("QUANTICK_CONTEXT_UPPER_COLLAPSED", "1", false, true, false),
+        ("QUANTICK_CONTEXT_LOWER_COLLAPSED", "1", false, false, true),
     ] {
         let launch = AppLaunch {
             scenario: crate::hooks::scenario_pairs(&[
                 ("QUANTICK_LAYOUT", "time+time+flow"),
-                (name, "1"),
+                (name, value),
             ]),
             ..AppLaunch::default()
         };
@@ -49,15 +55,12 @@ fn collapse_hooks_reach_each_rail_after_layout_selection() {
 }
 
 #[test]
-fn two_pane_launch_hooks_reach_both_horizontal_rails() {
-    for (name, context, flow) in [
-        ("QUANTICK_PANE_COLLAPSED", true, false),
-        ("QUANTICK_FLOW_PANE_COLLAPSED", false, true),
-    ] {
+fn listed_collapses_reach_both_horizontal_rails() {
+    for (calls, context, flow) in [(COLLAPSE_CHARTS, true, false), (COLLAPSE_FLOW, false, true)] {
         let launch = AppLaunch {
             scenario: crate::hooks::scenario_pairs(&[
                 ("QUANTICK_LAYOUT", "time+flow"),
-                (name, "1"),
+                ("QUANTICK_CALLS", calls),
             ]),
             ..AppLaunch::default()
         };
@@ -67,8 +70,8 @@ fn two_pane_launch_hooks_reach_both_horizontal_rails() {
             tab.canvas.layout,
             quantick_workspace::canvas_layout::CanvasLayout::TimeAndFlow
         );
-        assert_eq!(tab.canvas.folds().0, context, "{name}");
-        assert_eq!(tab.canvas.folds().1, flow, "{name}");
+        assert_eq!(tab.canvas.folds().0, context, "{calls}");
+        assert_eq!(tab.canvas.folds().1, flow, "{calls}");
     }
 }
 
@@ -92,19 +95,45 @@ fn journaled(app: &QuantickApp, kind: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_tape_hook_switches_the_lane_through_the_layer_call() {
-    let app = launched_with(&[("QUANTICK_TAPE", "off")]);
+fn a_listed_call_switches_the_lane_as_the_launch_agent() {
+    let list = r#"[{"id": "layers.visibility.set", "input": {"tab_id": {tab_id},
+        "pane_id": {pane_id}, "layer_id": "tape_chart", "visible": false}}]"#;
+    let app = launched_with(&[("QUANTICK_CALLS", list)]);
     assert!(!app.active_tab().tape().cached_config().lane_enabled());
     let kind = quantick_control_wire::layers::EVENT_KIND;
     assert_eq!(journaled(&app, kind), ["launch hook (agent)"]);
 }
 
 #[test]
-fn the_workspace_save_hook_writes_the_desk_through_its_call() {
-    let app = launched_with(&[("QUANTICK_WORKSPACE_SAVE", "1")]);
+fn a_listed_save_writes_the_desk_through_its_call() {
+    let app = launched_with(&[("QUANTICK_CALLS", r#"[{"id": "desk.save"}]"#)]);
     assert!(app.runtime.workspace.files.session().saved());
     let kind = quantick_control_handlers::desk::DESK_SAVED_EVENT_KIND;
     assert_eq!(journaled(&app, kind), ["launch hook (agent)"]);
+}
+
+/// Every example the migration table gives runs, so a script moved off a
+/// retired hook by copying its row does what the hook did.
+#[test]
+fn every_example_of_the_migration_table_runs() {
+    let doc = include_str!("../../../../../docs/ui-harness/launch-calls.md");
+    let rows = doc.lines().filter(|line| line.starts_with("| `QUANTICK_"));
+    let mut ran = 0;
+    for row in rows {
+        let example = row.split('`').rfind(|cell| cell.starts_with('['));
+        let example = example.unwrap_or_else(|| panic!("no example: {row}"));
+        let mut app = launched_with(&[("QUANTICK_LAYOUT", "time+flow")]);
+        let at = (app.runtime.tabs.active_id(), app.active_tab().flow_pane.id);
+        let calls = quantick_control_wire::launch_calls::listed(example, at).expect(example);
+        for call in calls {
+            let launch = quantick_control_wire::local_invoke::ActionOrigin::LaunchHook;
+            let id = call.id;
+            let answer = app.run_hook_action(call, launch);
+            assert!(answer.is_ok(), "{id}: {answer:?}");
+            ran += 1;
+        }
+    }
+    assert!(ran >= 13, "one example a retired hook, {ran} ran");
 }
 
 /// A launch hook's call is one launch's environment: a replaying tab's
@@ -121,7 +150,10 @@ fn a_launch_hooks_call_never_lands_in_a_replays_control_trace() {
     crate::shell::play_detached(app.active_tab_mut(), detached_link(session));
     let tab = app.runtime.tabs.active_id();
     let pane = app.active_tab().flow_pane.id;
-    let call = quantick_control_wire::launch_calls::price_range("90:110", tab, pane).unwrap();
+    let list = r#"[{"id": "chart.price_axis.set", "input": {"tab_id": {tab_id}, "pane_id":
+        {pane_id}, "mode": {"kind": "manual", "low": "90", "high": "110"}}}]"#;
+    let calls = quantick_control_wire::launch_calls::listed(list, (tab, pane)).unwrap();
+    let [call]: [_; 1] = calls.try_into().unwrap();
     let capability = quantick_control_wire::price_axis::PRICE_AXIS_CAPABILITY_ID;
     let traced = || std::fs::read_to_string(&sidecar).unwrap_or_default();
 

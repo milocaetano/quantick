@@ -119,10 +119,6 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
     ("crates/ui-egui/src/feed_notice.rs", crate::feed_notice::HOOKS),
     ("crates/ui-egui/src/loading.rs", crate::loading::HOOKS),
     (
-        "crates/ui-egui/src/widget_surfaces/mod.rs",
-        crate::widget_surfaces::HOOKS,
-    ),
-    (
         "crates/ui-egui/src/app/canvas_wiring.rs",
         crate::app::canvas_wiring::HOOKS,
     ),
@@ -173,10 +169,6 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
     (
         "crates/ui-egui/src/surfaces/indicator_preview.rs",
         crate::surfaces::indicator_preview::HOOKS,
-    ),
-    (
-        "crates/ui-egui/src/surfaces/market_palette.rs",
-        crate::surfaces::market_palette::HOOKS,
     ),
     (
         "crates/ui-egui/src/surfaces/toast.rs",

@@ -1,45 +1,53 @@
 //! A scripted launch's values read as the named calls they stand for: each
-//! returns the call to run, or nothing for a value it cannot read, so a typo in
+//! returns the calls to run, or none for a value it cannot read, so a typo in
 //! a validation script changes nothing.
 
-use quantick_control::wire::{CanonicalDecimal, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::CAPABILITY_VERSION;
-use quantick_layers::ChartLayer;
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{Value, json};
 
 use crate::command::Invoke;
-use crate::{layers, price_axis, session_reports, workspace};
+use crate::{session_reports, workspace};
 
-/// A reader for a value that sets one pane.
-pub type PaneCall = fn(&str, u64, u64) -> Option<Invoke>;
-
-/// `low:high`: hold that price range on the pane.
-#[must_use]
-pub fn price_range(value: &str, tab_id: u64, pane_id: u64) -> Option<Invoke> {
-    let (low, high) = value.split_once(':')?;
-    let mode = price_axis::PriceAxisMode::Manual {
-        low: CanonicalDecimal::new(low.trim()).ok()?,
-        high: CanonicalDecimal::new(high.trim()).ok()?,
-    };
-    mode.range().ok()??;
-    let input = price_axis::PriceAxisInput {
-        tab_id: WireU64::new(tab_id),
-        pane_id: WireU64::new(pane_id),
-        mode,
-    };
-    Some(Invoke::new(price_axis::PRICE_AXIS_COMMAND, &input))
+/// One entry of a `QUANTICK_CALLS` list.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Listed {
+    id: String,
+    #[serde(default = "published")]
+    version: u32,
+    #[serde(default = "no_input")]
+    input: Value,
 }
 
-/// `on` or `off`: the Tape switch on the pane's header.
-#[must_use]
-pub fn tape(value: &str, tab_id: u64, pane_id: u64) -> Option<Invoke> {
-    let visible = match value.trim() {
-        "on" => true,
-        "off" => false,
-        _ => return None,
+const fn published() -> u32 {
+    CAPABILITY_VERSION
+}
+
+fn no_input() -> Value {
+    json!({})
+}
+
+/// The calls a JSON `list` names, in order: `id`, and `version` and `input`
+/// where the call needs them. An unquoted `{tab_id}` or `{pane_id}` is the
+/// active tab or its flow pane, the names `crate::readback`'s samples use.
+///
+/// # Errors
+/// The list is not JSON of that shape once filled.
+pub fn listed(list: &str, (tab_id, pane_id): (u64, u64)) -> Result<Vec<Invoke>, serde_json::Error> {
+    let id = |id: u64| json!(WireU64::new(id)).to_string();
+    let list = list
+        .replace("{tab_id}", &id(tab_id))
+        .replace("{pane_id}", &id(pane_id));
+    let calls: Vec<Listed> = serde_json::from_str(&list)?;
+    let invoke = |call: Listed| Invoke {
+        // Read once a launch, so the few bytes it keeps are bounded.
+        id: call.id.leak(),
+        version: call.version,
+        input: call.input,
     };
-    let at = (tab_id, pane_id);
-    Some(layers::layer_call(at, ChartLayer::TapeChart, visible))
+    Ok(calls.into_iter().map(invoke).collect())
 }
 
 /// A layout by name: switch to it, or create it when the book has none.
@@ -60,17 +68,6 @@ pub fn layout_tab(name: &str, known: bool) -> Invoke {
         version: CAPABILITY_VERSION,
         input: json!({ "name": name }),
     }
-}
-
-/// A `1` switch for a call that takes no input of its own; anything else is
-/// no call.
-#[must_use]
-pub fn when_one(value: Option<&str>, id: &'static str) -> Option<Invoke> {
-    crate::launch_values::one(value).then(|| Invoke {
-        id,
-        version: CAPABILITY_VERSION,
-        input: json!({}),
-    })
 }
 
 /// `session:<key>` or `day:<YYYY-MM-DD>:<key>`; admission validates the named session.

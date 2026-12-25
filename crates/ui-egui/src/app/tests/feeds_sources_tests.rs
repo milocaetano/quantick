@@ -868,16 +868,20 @@ fn tab_shortcuts_leave_the_tabs_behind_an_open_palette_alone() {
     }
 }
 
-/// A palette the capture hook opens draws on that very frame: the snapshot
-/// is built for it before the hook has run, so its field already asks for
-/// the keyboard.
+/// A palette a launch call opened draws on the first frame, its field already
+/// asking for the keyboard.
 #[test]
-fn a_hook_opened_palette_draws_on_its_first_frame() {
+fn a_palette_opened_at_launch_draws_on_the_first_frame() {
     let ctx = egui::Context::default();
-    quantick_feed::hooks::captured::set_on_this_thread(Some(&[("QUANTICK_MARKET_PALETTE", "1")]));
-    let (mut app, _cmd_rx) = app_with_history(50);
+    let launch = AppLaunch {
+        scenario: crate::hooks::scenario_pairs(&[(
+            "QUANTICK_CALLS",
+            r#"[{"id": "market.palette.open"}]"#,
+        )]),
+        ..AppLaunch::default()
+    };
+    let (mut app, _cmd_rx) = app_with_history_and_launch(50, launch);
     run_frame(&mut app, &ctx);
-    quantick_feed::hooks::captured::set_on_this_thread(None);
     assert!(app.surfaces.market_palette.model_state.is_open());
     let field = egui::Id::unique("market_palette").with("query");
     assert_eq!(ctx.memory(|memory| memory.focused()), Some(field));

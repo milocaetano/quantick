@@ -598,12 +598,12 @@ fn a_stacked_chart_folded_at_launch_draws_from_the_first_frame() {
     }
 }
 
-/// The launch hook folds the chart under the order flow to a handle too.
+/// A call listed at launch folds the chart under the order flow to a handle too.
 #[test]
 fn a_chart_folded_at_launch_under_the_flow_leaves_its_handle() {
     let scenario = crate::hooks::scenario_pairs(&[
         ("QUANTICK_LAYOUT", "flow-over-time"),
-        ("QUANTICK_PANE_COLLAPSED", "1"),
+        ("QUANTICK_CALLS", r#"[{"id": "layout.pane.collapse"}]"#),
     ]);
     let launch = AppLaunch {
         scenario,
@@ -622,7 +622,7 @@ fn a_chart_folded_at_launch_under_the_flow_leaves_its_handle() {
 fn the_menu_hook_opens_the_list_of_folded_charts() {
     let scenario = crate::hooks::scenario_pairs(&[
         ("QUANTICK_LAYOUT", "stack3+flow"),
-        ("QUANTICK_PANE_COLLAPSED", "1"),
+        ("QUANTICK_CALLS", r#"[{"id": "layout.pane.collapse"}]"#),
         ("QUANTICK_PANE_MENU", "1"),
     ]);
     let launch = AppLaunch {

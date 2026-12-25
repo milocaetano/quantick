@@ -5,9 +5,14 @@ use quantick_control_handlers::chart::tab_pane::viewport_snapshot;
 const CAPABILITY: &str = "chart.price_axis.set";
 
 #[test]
-fn the_price_range_launch_hook_reaches_the_active_flow_axis() {
+fn a_listed_price_range_reaches_the_active_flow_axis() {
     let launch = AppLaunch {
-        scenario: crate::hooks::scenario_pairs(&[("QUANTICK_PRICE_RANGE", "90:110")]),
+        scenario: crate::hooks::scenario_pairs(&[(
+            "QUANTICK_CALLS",
+            r#"[{"id": "chart.price_axis.set", "input": {
+                "tab_id": {tab_id}, "pane_id": {pane_id},
+                "mode": {"kind": "manual", "low": "90", "high": "110"}}}]"#,
+        )]),
         ..AppLaunch::default()
     };
     let (app, _events, _commands, _book) = test_app_with_launch(launch);

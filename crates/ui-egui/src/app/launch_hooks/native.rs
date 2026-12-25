@@ -87,7 +87,6 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
                     .apply_strip_action(crate::layout_strip::StripAction::Delete(active));
             }
             Op::Script(name) => add_script(desk, name),
-            Op::Dock(name) => owners.surfaces.dock.open_tab(name),
             Op::Report => report_op(tab, |report, env| report.autostart_report(env)),
             Op::ReportScroll(value) => tab.paper.arm_report_scroll_probe(&value),
             Op::Calendar(days) => {

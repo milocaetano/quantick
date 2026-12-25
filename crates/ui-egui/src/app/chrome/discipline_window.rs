@@ -12,17 +12,13 @@ use quantick_control_handlers::trade_lock;
 use quantick_control_wire::windows::DISCIPLINE;
 use quantick_shell_runtime::hand_calls::{Hand as _, toast_refusal};
 
-/// `QUANTICK_DISCIPLINE=card` and `QUANTICK_WINDOW`'s windows, before the
-/// toolbar draws so the card paints this frame.
+/// `QUANTICK_DISCIPLINE=card`, before the toolbar draws so the card paints
+/// this frame.
 #[cfg(any(feature = "scenario-harness", test))]
 pub(in crate::app) fn harness(window: &mut impl GatewayPort, ctx: &egui::Context) {
     let calls = window.workspace_calls().bound();
     if calls.chrome.harness.take_discipline_card() {
         egui::Popup::open_id(ctx, crate::toolbar::discipline_signal::card_id());
-    }
-    let acts = calls.chrome.harness.take_windows();
-    for act in acts {
-        _ = quantick_shell_runtime::hand_calls::window_act(window.as_window(), act);
     }
 }
 

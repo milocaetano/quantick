@@ -34,15 +34,6 @@ fn names_are_trimmed_and_blanks_dropped() {
 }
 
 #[test]
-fn lane_layers_take_the_last_word_and_none_turns_both_off() {
-    let read = lane_layers("heatmap, no-bubbles, typo, no-heatmap");
-    assert_eq!((read.depth, read.bubbles), (Some(false), Some(false)));
-    assert_eq!(lane_layers("bubbles").depth, None);
-    let none = lane_layers("heatmap,none");
-    assert_eq!((none.depth, none.bubbles), (Some(false), Some(false)));
-}
-
-#[test]
 fn replay_autostart_speed_and_session_read_their_grammar() {
     assert_eq!(replay_autostart(Some(" 1 ")), Some(true));
     assert_eq!(replay_autostart(Some("paused")), Some(false));

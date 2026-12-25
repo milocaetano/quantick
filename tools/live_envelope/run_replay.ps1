@@ -43,10 +43,12 @@ $env:QUANTICK_REPLAY_AUTOSTART = "1"
 $env:QUANTICK_REPLAY_SESSION = $Session
 $env:QUANTICK_REPLAY_SPEED = "60"
 $env:QUANTICK_REPLAY_DAY_BEFORE = "0"
-$env:QUANTICK_BOOK_AUTOSTART = "1"
 $env:QUANTICK_BUBBLES_AUTOSTART = "1"
 $env:QUANTICK_FOOTPRINT_AUTOSTART = "1"
-$env:QUANTICK_LIVE_STRIP_AUTOSTART = "1"
+$env:QUANTICK_CALLS = '[
+  {"id":"layers.visibility.set","input":{"tab_id":{tab_id},"pane_id":{pane_id},"layer_id":"heatmap","visible":true}},
+  {"id":"layers.visibility.set","input":{"tab_id":{tab_id},"pane_id":{pane_id},"layer_id":"live_strip","visible":true}}
+]'
 $env:QUANTICK_WINDOW_SIZE = "1500x900"
 $env:QUANTICK_LOG_FORMAT = "json"
 $env:__COMPAT_LAYER = "DPIUNAWARE"

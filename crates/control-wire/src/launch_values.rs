@@ -53,38 +53,6 @@ pub fn names(value: &str) -> impl Iterator<Item = &str> {
         .filter(|name| !name.is_empty())
 }
 
-/// What `QUANTICK_TAPE_LAYERS` asks of the tape's two lane layers: `None`
-/// leaves a layer as it was, the last entry naming one wins.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct LaneLayers {
-    /// The heatmap behind the lane.
-    pub depth: Option<bool>,
-    /// The bubbles on it.
-    pub bubbles: Option<bool>,
-}
-
-/// `heatmap`, `bubbles`, `no-heatmap`, `no-bubbles`, or `none` for both off.
-#[must_use]
-pub fn lane_layers(value: &str) -> LaneLayers {
-    let mut layers = LaneLayers::default();
-    for entry in names(value) {
-        match entry {
-            "none" => {
-                return LaneLayers {
-                    depth: Some(false),
-                    bubbles: Some(false),
-                };
-            }
-            "heatmap" => layers.depth = Some(true),
-            "bubbles" => layers.bubbles = Some(true),
-            "no-heatmap" => layers.depth = Some(false),
-            "no-bubbles" => layers.bubbles = Some(false),
-            _ => {}
-        }
-    }
-    layers
-}
-
 /// `QUANTICK_REPLAY_AUTOSTART`: `1` loads and plays, `paused` loads and
 /// waits; `Some(play)` when either.
 #[must_use]

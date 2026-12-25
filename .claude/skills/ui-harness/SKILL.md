@@ -18,7 +18,9 @@ Guards keep its names equal to the `declare_hooks!` lists; grep a name under `cr
 Default builds read only operator config captured by `crates/ui-egui/src/launch.rs`.
 Unregistered `QUANTICK_*` logs `UNKNOWN_HOOK` and disables session saving (`SAVES OFF` in the status line).
 
-**Adding one** — a new surface gets its `QUANTICK_<SURFACE>_AUTOSTART=1` hook in the same commit: read the var, call the manual toggle's function, default off; add the name to that module's `crate::hooks::declare_hooks![…]` and a row to `hook-prose.md`.
+**A state a registered call reaches needs no hook**: list the call in `QUANTICK_CALLS` ([format, and the call for each retired hook](../../../docs/ui-harness/launch-calls.md)).
+
+**Adding one** — a new surface no call opens gets its `QUANTICK_<SURFACE>_AUTOSTART=1` hook in the same commit: read the var, call the manual toggle's function, default off; add the name to that module's `crate::hooks::declare_hooks![…]` and a row to `hook-prose.md`.
 Read ownership:
 
 - a hook the window owns (menu opened, pointer parked, demo staged, history page asked, a frame budget) → `crates/ui-egui/src/harness.rs`: one `Harness` field, one `Harness::capture` line, one accessor named for its purpose;

@@ -233,29 +233,6 @@ fn open_close_and_read_are_bounded_and_named() {
     assert_eq!(read.texts.len(), MAX_READ_TEXTS);
 }
 
-#[test]
-fn a_hook_list_opens_only_the_panes_the_registry_knows() {
-    static REGISTRY: [WidgetSpec; 2] = [
-        WidgetSpec {
-            id: "depth",
-            title: "DEPTH",
-            gate: |_| true,
-            book: true,
-            scene: depth_scene,
-        },
-        WidgetSpec {
-            id: "big_trades",
-            title: "BIG TRADES",
-            gate: |_| true,
-            book: false,
-            scene: big_trades_scene,
-        },
-    ];
-    let mut deck = WidgetDeck::default();
-    deck.open_listed(&REGISTRY, " big_trades ,tape,,depth");
-    assert_eq!(deck.open_ids(), ["big_trades", "depth"]);
-}
-
 /// A window that lends recording panes when `lends` says so.
 struct Window {
     lends: bool,

@@ -32,15 +32,13 @@
 //! One field on [`HookValues`], one line in [`HookValues::capture`], one
 //! accessor, a name in [`HOOKS`] and a row in `docs/ui-harness/hook-prose.md`.
 //! A hook that belongs to a surface rather than to the window parses itself
-//! beside that surface instead. A window needs no hook of its own:
-//! `QUANTICK_WINDOW` opens any row of the windows table.
+//! beside that surface instead. A state a registered call reaches needs no
+//! hook: `QUANTICK_CALLS` runs the call.
 
 use quantick_chart::geometry::PixelRect;
 use quantick_chart_interaction::scripted_menu::ScriptedMenu;
-use quantick_control_wire::windows::{self, WINDOWS, Window};
 use quantick_operability::hooks::{Budgeted, CapturedInputs, HookFrame, flag, spend};
 use quantick_replay::recorder::RecordingHook;
-use quantick_session::window_act::WindowAct;
 use quantick_sources::history_reach::CampaignEnd;
 
 use crate::indicator_settings::SettingsTab;
@@ -225,9 +223,6 @@ pub struct HookValues {
     bars_menu: bool,
     /// `QUANTICK_DISCIPLINE=card`: open the day card, once.
     discipline_card: bool,
-    /// `QUANTICK_WINDOW=<id>[,<id>]`: open these windows of the table, once.
-    /// `QUANTICK_DISCIPLINE=window` is kept as its alias.
-    windows: Vec<WindowAct>,
     /// `QUANTICK_FOOTPRINT_AUTOSTART`, kept rather than applied and forgotten,
     /// so tabs opened later (a replay autostart) get it too.
     footprint: bool,
@@ -342,12 +337,8 @@ impl HookValues {
             window_menu_toolbar: read("QUANTICK_WINDOW_MENU").as_deref() == Some("toolbar"),
             deal_recording: RecordingHook::parse(read("QUANTICK_DEAL_RECORDING").as_deref()),
             bars_menu: flag("QUANTICK_BARS_MENU"),
-            discipline_card: read("QUANTICK_DISCIPLINE").as_deref() == Some("card"),
-            windows: window_hook(
-                read("QUANTICK_WINDOW"),
-                read("QUANTICK_DISCIPLINE").as_deref(),
-                WINDOWS,
-            ),
+            discipline_card: read("QUANTICK_DISCIPLINE")
+                .is_some_and(|value| discipline_card(&value)),
             footprint: flag("QUANTICK_FOOTPRINT_AUTOSTART"),
             candle_width: read("QUANTICK_CANDLE_WIDTH")
                 .and_then(|value| value.trim().parse::<f32>().ok()),
@@ -434,11 +425,6 @@ impl HookValues {
     /// Whether the launch asked for the day card, once.
     pub fn take_discipline_card(&mut self) -> bool {
         std::mem::take(&mut self.discipline_card)
-    }
-
-    /// The windows the launch asked open, once.
-    pub fn take_windows(&mut self) -> Vec<WindowAct> {
-        std::mem::take(&mut self.windows)
     }
 
     /// Whether the launch asked for the REC popover, once.
@@ -813,30 +799,19 @@ fn parse_history_note(token: String) -> Option<Budgeted<CampaignEnd>> {
     }
 }
 
-/// The acts `QUANTICK_WINDOW`'s ids name among `windows`, with
-/// `QUANTICK_DISCIPLINE=window` as the Discipline window's alias. An id the
-/// table does not hold is refused out loud and opens nothing.
-pub fn window_hook(
-    window: Option<String>,
-    discipline: Option<&str>,
-    windows: &[Window],
-) -> Vec<WindowAct> {
-    let alias = (discipline == Some("window")).then_some(windows::DISCIPLINE);
-    let ids = window.unwrap_or_default();
-    let named = ids.split(',').map(str::trim).filter(|id| !id.is_empty());
-    let open = |id: &str| {
-        let act = windows::find(id, windows).map(|window| WindowAct::Open(window.id));
-        if act.is_none() {
-            tracing::warn!(
-                target: "quantick",
-                id,
-                accepted = %windows::known_ids(windows),
-                "QUANTICK_WINDOW names no window this build has"
-            );
-        }
-        act
-    };
-    named.chain(alias).filter_map(open).collect()
+/// Whether `QUANTICK_DISCIPLINE` asks for the day card; any other value is
+/// refused out loud and opens nothing.
+fn discipline_card(value: &str) -> bool {
+    let card = value == "card";
+    if !card {
+        tracing::warn!(
+            target: "quantick",
+            value,
+            "QUANTICK_DISCIPLINE takes only `card`; the window opens with window.open \
+             through QUANTICK_CALLS (docs/ui-harness/launch-calls.md)"
+        );
+    }
+    card
 }
 
 quantick_operability::declare_hooks![
@@ -858,7 +833,6 @@ quantick_operability::declare_hooks![
     "QUANTICK_REPLAY_RESTART_AFTER",
     "QUANTICK_STRATEGY_DEMO",
     "QUANTICK_VENUE_HISTORY_DEMO",
-    "QUANTICK_WINDOW",
     "QUANTICK_WINDOW_MENU",
 ];
 

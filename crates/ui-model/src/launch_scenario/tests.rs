@@ -1,4 +1,5 @@
 use super::*;
+use quantick_control_wire::workspace;
 use quantick_workspace::layout_document::LayoutBook;
 
 struct Window {
@@ -122,84 +123,51 @@ fn restored_history_is_overridden_only_by_valid_inputs_in_launch_order() {
 }
 
 #[test]
-fn price_range_and_absent_scenarios_target_only_the_requested_pane() {
+fn a_launch_without_hooks_stages_nothing_and_the_footprint_is_a_layer_call() {
     let mut window = Window::default();
     Scenario(&captured(&[])).before_seed(&mut window, false, None);
     Scenario(&captured(&[])).after_replay(&mut window);
     assert!(window.ops.is_empty());
-    Scenario(&captured(&[("QUANTICK_PRICE_RANGE", " 90.5 : 110.5 ")])).after_replay(&mut window);
+    Scenario(&captured(&[])).before_seed(&mut window, true, None);
     let [Op::Call(call)] = window.ops.as_slice() else {
-        panic!("expected a price-axis call");
+        panic!("expected a single registered call");
     };
     assert_eq!(
-        call.id,
-        quantick_control_wire::price_axis::PRICE_AXIS_CAPABILITY_ID
+        *call,
+        layers::layer_call((13, 72), ChartLayer::Footprint, true)
     );
-    assert_eq!(call.input["tab_id"], "13");
-    assert_eq!(call.input["pane_id"], "72");
-    assert_eq!(call.input["mode"]["low"], "90.5");
-    assert_eq!(call.input["mode"]["high"], "110.5");
 }
 
 #[test]
-fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
-    for (pairs, footprint, expected) in [
-        (
-            &[("QUANTICK_BOOK_AUTOSTART", "1")][..],
-            false,
-            vec![("heatmap", true)],
-        ),
-        (
-            &[("QUANTICK_LIVE_STRIP_AUTOSTART", "1")][..],
-            false,
-            vec![("live_strip", true)],
-        ),
-        (
-            &[("QUANTICK_TAPE_LAYERS", "no-heatmap,bubbles")][..],
-            false,
-            vec![("tape_heatmap", false), ("tape_bubbles", true)],
-        ),
-        (&[][..], true, vec![("footprint", true)]),
-    ] {
-        let mut window = Window::default();
-        Scenario(&captured(pairs)).before_seed(&mut window, footprint, None);
-        let calls: Vec<_> = window
-            .ops
-            .iter()
-            .map(|op| match op {
-                Op::Call(call) => {
-                    let layers = quantick_control_wire::layers::SET_VISIBILITY_CAPABILITY_ID;
-                    assert_eq!(call.id, layers, "{pairs:?}");
-                    assert_eq!(
-                        (&call.input["tab_id"], &call.input["pane_id"]),
-                        (&"13".into(), &"72".into()),
-                        "{pairs:?}"
-                    );
-                    (
-                        call.input["layer_id"].as_str().unwrap(),
-                        call.input["visible"].as_bool().unwrap(),
-                    )
-                }
-                _ => panic!("{pairs:?}: expected only layer calls"),
-            })
-            .collect();
-        assert_eq!(calls, expected, "{pairs:?} footprint={footprint}");
-    }
+fn listed_calls_run_in_order_between_the_layout_and_the_chart_menu() {
+    let list = r#"[{"id": "layout.pane.collapse"}, {"id": "desk.save"}]"#;
+    let mut window = Window::default();
+    Scenario(&captured(&[
+        ("QUANTICK_LAYOUT", "time+time+flow"),
+        ("QUANTICK_CONTEXT_UPPER_COLLAPSED", "1"),
+        ("QUANTICK_CALLS", list),
+        ("QUANTICK_PANE_MENU", "1"),
+        ("QUANTICK_WORKSPACE_EXPORT", "out.toml"),
+    ]))
+    .after_replay(&mut window);
+    let [
+        Op::Layout(_),
+        Op::FoldContext(true),
+        Op::Call(first),
+        Op::Call(second),
+        Op::PaneMenu(_),
+        Op::Export(_),
+    ] = window.ops.as_slice()
+    else {
+        panic!("the calls run after the folds and before the menu");
+    };
+    assert_eq!((first.id, second.id), ("layout.pane.collapse", "desk.save"));
 }
 
 #[test]
-fn a_dock_tab_naming_the_flow_panel_or_a_section_opens_it_through_the_panel_call() {
-    for (name, section) in [("bubbles", Some("bubbles")), ("flow", None)] {
-        let mut window = Window::default();
-        Scenario(&captured(&[("QUANTICK_DOCK_TAB", name)])).after_replay(&mut window);
-        let [Op::Call(call)] = window.ops.as_slice() else {
-            panic!("expected a single registered call");
-        };
-        assert_eq!(
-            call.id,
-            quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID
-        );
-        assert_eq!(call.input["tab_id"], "13");
-        assert_eq!(call.input["section"].as_str(), section, "{name}");
-    }
+fn a_list_that_cannot_be_read_runs_none_of_its_calls() {
+    let mut window = Window::default();
+    let list = r#"[{"id": "desk.save"}, {"input": {}}]"#;
+    Scenario(&captured(&[("QUANTICK_CALLS", list)])).after_replay(&mut window);
+    assert!(window.ops.is_empty());
 }
