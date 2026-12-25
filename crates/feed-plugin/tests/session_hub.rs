@@ -7,9 +7,9 @@ use std::time::Duration;
 use quantick_engine::Side;
 use quantick_feed_plugin::{
     BOOK_EVENT_CHANNEL_CAPACITY, HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1,
-    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginDataMode,
-    PluginHostPlaceholder, PluginNotice, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg,
-    PluginTradeSide, PluginTradeWire, SubscriberCommand, connect_accepted_stream, encode_host_line,
+    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginHostPlaceholder,
+    PluginNotice, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg, PluginTradeSide,
+    PluginTradeWire, SubscriberCommand, connect_accepted_stream, encode_host_line,
     generate_secret_hex, parse_plugin_line,
 };
 use quantick_orderbook::{DepthEvent, DepthStatus, OrderBook};
@@ -20,6 +20,9 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
+
+#[path = "support/hello.rs"]
+mod hello;
 
 struct FakePluginPeer {
     reader: BufReader<OwnedReadHalf>,
@@ -83,16 +86,8 @@ async fn start_authenticated_hub(
     let secret_clone = secret.clone();
     let peer_task = tokio::spawn(async move {
         let mut peer = FakePluginPeer::connect(port).await;
-        peer.send(&PluginToHostMsg::Hello {
-            protocol: PLUGIN_PROTOCOL_VERSION_V1,
-            plugin_id: plugin_id_owned,
-            version: "0.1.0".to_string(),
-            secret: secret_clone,
-            data_mode: PluginDataMode::Realtime,
-            capabilities: caps,
-            execution: None,
-        })
-        .await;
+        peer.send(&hello::hello(&plugin_id_owned, secret_clone, caps))
+            .await;
         peer
     });
 
@@ -157,16 +152,11 @@ async fn handshake_rejects_wrong_secret_and_wrong_protocol() {
         let sent_secret = sent_secret.to_string();
         let peer_task = tokio::spawn(async move {
             let mut peer = FakePluginPeer::connect(port).await;
-            peer.send(&PluginToHostMsg::Hello {
-                protocol,
-                plugin_id: sent_id,
-                version: "0.1.0".to_string(),
-                secret: sent_secret,
-                data_mode: PluginDataMode::Realtime,
-                capabilities: PluginCapabilitiesWire::default(),
-                execution: None,
-            })
-            .await;
+            let mut hello = hello::hello(&sent_id, sent_secret, PluginCapabilitiesWire::default());
+            if let PluginToHostMsg::Hello { protocol: sent, .. } = &mut hello {
+                *sent = protocol;
+            }
+            peer.send(&hello).await;
         });
 
         let (stream, _) = listener.accept().await.expect("accept");
