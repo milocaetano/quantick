@@ -53,6 +53,9 @@ impl super::View<Model> for View {
         let covered = top.is_some_and(|top| top != panel.layer_id);
         if owns_keys(on_screen, focused, over, covered) {
             let (typed, keys) = hold_keys(ctx);
+            // The kill switch fires while typing, and its Ctrl+K never edits.
+            let (kill, typed): (Vec<_>, Vec<_>) = typed.into_iter().partition(trips_kill);
+            ctx.input_mut(|input| input.events.extend(kill));
             events.extend(typed);
             self.captured = Some((events, keys));
         }
@@ -294,6 +297,13 @@ fn problem_step(ctx: &egui::Context) -> Option<Step> {
             (input.consume_key(egui::Modifiers::NONE, egui::Key::F8)).then_some(Step::Next)
         }
     })
+}
+
+/// The kill switch key, which the source leaves to the app.
+fn trips_kill(event: &egui::Event) -> bool {
+    let kill = crate::app::PAPER_KILL_SHORTCUT;
+    matches!(event, egui::Event::Key { key, pressed: true, modifiers, .. }
+        if *key == kill.logical_key && modifiers.matches_logically(kill.modifiers))
 }
 
 /// The key the source answers itself; any other is its text field's.

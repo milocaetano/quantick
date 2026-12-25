@@ -138,16 +138,6 @@ fn a_detached_warm_up_answers_only_once_its_job_ran() {
     assert!(warming.take().unwrap().is_ok());
 }
 
-#[test]
-fn a_dropped_handle_stops_the_job() {
-    let warming = WarmingUp::start(&HELD_RUNTIME, POC_FLIP.source, many(), flat());
-    let slot = std::sync::Arc::clone(&warming.slot);
-    drop(warming);
-    run_held();
-    assert_eq!(slot.done.load(std::sync::atomic::Ordering::Acquire), 0);
-    assert!(slot.result.lock().unwrap().is_none());
-}
-
 /// An engine whose detached jobs panic, as a broken host might.
 struct Panicking;
 

@@ -100,8 +100,13 @@ pub(super) fn read_shortcuts(
     chart_on_screen: bool,
     commands: &mut Vec<MenuCommand>,
 ) {
+    // First, so a surface that leaves the kill switch key in the frame, as
+    // the script source does, never reads as one that took no key.
+    let kill = ctx.input_mut(|input| input.consume_shortcut(&PAPER_KILL_SHORTCUT));
+    let trip = || MenuCommand::Invoke(trade_kill::trip());
     let prompted = prompt.is_some();
     if prompt.is_some_and(|surfaces| surface_has_keys(surfaces, ctx)) {
+        commands.extend(kill.then(trip));
         return;
     }
     let pressed =
@@ -154,9 +159,7 @@ pub(super) fn read_shortcuts(
     if prompted {
         commands.clear();
     }
-    if pressed(&PAPER_KILL_SHORTCUT) {
-        commands.push(MenuCommand::Invoke(trade_kill::trip()));
-    }
+    commands.extend(kill.then(trip));
     // Trading hotkeys, swallowed only while no text field owns the
     // keyboard. Market entries use the ticket's quantity and offsets,
     // exactly like the toolbar buttons they twin.

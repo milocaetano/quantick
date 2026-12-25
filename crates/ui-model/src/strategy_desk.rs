@@ -16,9 +16,12 @@ use quantick_session::script_strategies::{
     OrderQuantity, ScriptPlacement, SignalAction, SignalOrder,
 };
 use quantick_session::strategy_desk::{
-    Asset, DeskAction, DeskGroup, DeskLink, DeskRow, DeskSent as Sent, DeskState, InstanceRef,
-    StrategyDeskCommand as Command, StrategyDetail,
+    Asset, DeskAction, DeskGroup, DeskHistory, DeskLink, DeskRow, DeskSent as Sent, DeskState,
+    InstanceRef, StrategyDeskCommand as Command, StrategyDetail,
 };
+
+/// The History page's caption while the replay runs.
+pub const LOADING_HISTORY: &str = "Loading history…";
 
 /// What the tab says over its instances: arming is never saved.
 const SESSION_ONLY: &str = "Armed until Quantick closes: arm again after a restart";
@@ -339,7 +342,9 @@ impl Page {
 }
 
 /// The strategy window over one instance: which page shows, the name a
-/// save will use, and the instance's detail as last read.
+/// save will use, and the instance's detail as last read. Its history may
+/// still be replaying off the frame; closing the window, which drops it,
+/// cancels that replay.
 #[derive(Debug, Clone)]
 pub struct StrategyWindow {
     tab_id: u64,
@@ -348,6 +353,12 @@ pub struct StrategyWindow {
     pub page: Page,
     pub save_name: String,
     detail: Option<Result<StrategyDetail<DrawingId>, ModelError>>,
+    /// The markers the last replay that landed gave: shown while a newer
+    /// one runs, so a re-read never blanks the strip.
+    shown: Option<Vec<usize>>,
+    /// A re-read kept the running replay over a newer one: once it lands,
+    /// the window reads again so the markers catch up.
+    owed: bool,
 }
 
 impl StrategyWindow {
@@ -361,6 +372,8 @@ impl StrategyWindow {
             page,
             save_name: format!("{} copy", script_stem(&row.name).unwrap_or(&row.name)),
             detail: None,
+            shown: None,
+            owed: false,
         }
     }
 
@@ -374,7 +387,9 @@ impl StrategyWindow {
 
     /// Read the instance in full through `detail` when the last read is
     /// gone, or when the desk's row for it in `groups` moved on: it fired,
-    /// ended, or another caller paused or removed it.
+    /// ended, or another caller paused or removed it. A replay still running
+    /// is kept over the one the re-read starts, so a row that keeps moving
+    /// cannot keep restarting it; one that finished is taken in.
     pub fn read(
         &mut self,
         groups: &[DeskGroup<DrawingId>],
@@ -383,11 +398,40 @@ impl StrategyWindow {
             InstanceRef<DrawingId>,
         ) -> Result<StrategyDetail<DrawingId>, ControlError>,
     ) {
+        self.settle();
         let mut rows = groups.iter().flat_map(|group| &group.rows);
-        if self.stale(rows.find(|row| row.tab_id == self.tab_id && row.id == self.id)) {
-            let detail = detail(self.tab_id, self.id);
-            self.detail = Some(detail.map_err(|error| ModelError::host(error.message)));
+        let listed = rows.find(|row| row.tab_id == self.tab_id && row.id == self.id);
+        if self.stale(listed) || (self.owed && !self.loading()) {
+            self.owed = false;
+            let mut fresh = detail(self.tab_id, self.id);
+            if let (Some(Ok(old)), Ok(new)) = (self.detail.take(), &mut fresh)
+                && matches!(old.history, DeskHistory::Replaying(_))
+                && matches!(new.history, DeskHistory::Replaying(_))
+            {
+                new.history = old.history;
+                self.owed = true;
+            }
+            self.detail = Some(fresh.map_err(|error| ModelError::host(error.message)));
+            self.settle();
         }
+    }
+
+    /// Take a landed replay in. The window is the replay's only holder, so
+    /// the answer it takes here is never missed by another clone.
+    fn settle(&mut self) {
+        if let Some(Ok(detail)) = &mut self.detail {
+            detail.history.settle();
+            if let Some(fired) = detail.history.fired() {
+                self.shown = Some(fired.to_vec());
+            }
+        }
+    }
+
+    /// Whether the history is still replaying: the painter asks for another
+    /// frame until it lands.
+    #[must_use]
+    pub fn loading(&self) -> bool {
+        matches!(self.detail(), Some(Ok(detail)) if matches!(detail.history, DeskHistory::Replaying(_)))
     }
 
     /// Whether the last read no longer matches `listed`, the desk's row for
@@ -397,7 +441,8 @@ impl StrategyWindow {
         read != Some(listed)
     }
 
-    /// Drop the last read: a command may have changed the instance.
+    /// Drop the last read: a command may have changed the instance. The
+    /// last markers stay shown until the next replay lands.
     pub fn forget(&mut self) {
         self.detail = None;
     }
@@ -477,13 +522,18 @@ impl StrategyWindow {
     /// The History page: its caption, and each fire as a fraction of the way
     /// from the first loaded bar to the last fire. The detail carries no bar
     /// count, so the caption says where the strip ends rather than imply the
-    /// right edge is the latest bar.
+    /// right edge is the latest bar. While the first replay runs it says
+    /// so, and marks nothing; while a later one runs the last markers stay.
     #[must_use]
     pub fn history(&self) -> (String, Vec<f32>) {
         let Some(Ok(detail)) = self.detail() else {
             return (String::new(), Vec::new());
         };
-        let fired = &detail.history;
+        let fired = match (&detail.history, &self.shown) {
+            (DeskHistory::Fired(fired), _) | (DeskHistory::Replaying(_), Some(fired)) => fired,
+            (DeskHistory::Replaying(_), None) => return (LOADING_HISTORY.to_owned(), Vec::new()),
+            (DeskHistory::Failed(why), _) => return (format!("no history: {why}"), Vec::new()),
+        };
         let caption = format!(
             "{} fires on the loaded bars; the strip ends at the last fire",
             fired.len()

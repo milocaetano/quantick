@@ -632,6 +632,7 @@ fn ask_to_switch(app: &mut QuantickApp) {
         workspace,
         target,
         changes: vec![],
+        saving: Default::default(),
         followers: vec![],
     };
     app.chrome.window_menu.tab_workspace.switch.ask(question);
@@ -644,6 +645,7 @@ fn ask_to_close(app: &mut QuantickApp) {
         symbol: "S".into(),
         workspace: "A".into(),
         changes: vec![],
+        saving: Default::default(),
         followers: vec![],
     };
     close.request(
@@ -654,8 +656,9 @@ fn ask_to_close(app: &mut QuantickApp) {
 }
 
 /// Each trading key is one command, the same with no prompt up, under the switch
-/// prompt and under a close that asks about a tab. None fires from a focused
-/// source, and none from the prompt's own Enter and Esc.
+/// prompt and under a close that asks about a tab. From a focused source only
+/// the kill switch fires, and no key edits it; none fires from the prompt's own
+/// Enter and Esc.
 #[test]
 fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
     let shift = egui::Modifiers::SHIFT;
@@ -704,12 +707,10 @@ fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
             if key == egui::Key::S {
                 super::paper_trading_tests::print(&mut app, &mut id, "100");
             }
-            expected.extend((!focused).then(|| command.to_owned()));
+            let kill = key == egui::Key::K;
+            expected.extend((!focused || kill).then(|| command.to_owned()));
             assert_eq!(fired(&app), expected, "prompt {prompt}, focused {focused}");
-            // A focused source deletes to its line end on egui's Ctrl+K.
-            if held == shift {
-                assert_eq!(editor(&app).text(), draft, "{key:?} reached the source");
-            }
+            assert_eq!(editor(&app).text(), draft, "{key:?} reached the source");
         }
         for key in [egui::Key::Escape, egui::Key::Enter] {
             run_frame_with_events(&mut app, &ctx, vec![key_press(key)]);

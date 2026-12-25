@@ -1259,8 +1259,8 @@ fn the_close_prompt_asks_what_tab_close_refuses_with() {
     let prompt = close_prompt(&menu.close).expect("the close asks");
     assert_eq!(prompt.title, "Close SYM1");
     let body = String::from(
-        "This tab changed its layout since Shared was last saved (footprint style). \
-         Saving also changes SYM2.",
+        "This tab changed its layout since Shared was last saved. \
+         Saving changes footprint style. Saving also changes SYM2.",
     );
     assert_eq!(prompt.body, body);
     assert!(refused.message.starts_with(&body), "{}", refused.message);
@@ -1269,7 +1269,7 @@ fn the_close_prompt_asks_what_tab_close_refuses_with() {
         prompt.buttons,
         ["Cancel", "Close without saving", save.as_str()]
     );
-    assert_eq!((prompt.enter, prompt.escape), (2, 0));
+    assert_eq!((prompt.enter, prompt.escape), (Some(2), 0));
     assert_eq!(host.tabs, [1, 2], "nothing closes before the answer");
 
     let answer = WorkspaceCommand::AnswerClose(CloseAnswer::Save);
@@ -1344,7 +1344,7 @@ fn an_exit_asks_about_the_script_panel_s_edits() {
         assert!(menu.asking(), "the window's keys stand down for it");
         let answers = ["Cancel", "Close without saving", "Save and close"];
         assert_eq!(prompt.buttons, answers);
-        assert_eq!((prompt.enter, prompt.escape), (2, 0));
+        assert_eq!((prompt.enter, prompt.escape), (Some(2), 0));
 
         let save = || WorkspaceCommand::AnswerClose(CloseAnswer::Save);
         row(&mut host, &mut access, &actor, &mut menu, save());

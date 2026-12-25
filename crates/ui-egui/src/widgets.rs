@@ -327,7 +327,7 @@ pub(crate) fn ask_noting(
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             ui.allocate_ui_with_layout(row, layout, |ui| {
                 for (at, label) in prompt.buttons.iter().enumerate().rev() {
-                    let button = if at == prompt.enter {
+                    let button = if Some(at) == prompt.enter {
                         accent_button(&palette, label)
                     } else {
                         egui::Button::new(label.as_str())
@@ -345,7 +345,7 @@ pub(crate) fn ask_noting(
     if crate::popup::take_escape(ctx, id) || pressed(egui::Key::Escape) {
         Some(prompt.escape)
     } else if pressed(egui::Key::Enter) {
-        Some(prompt.enter)
+        prompt.enter
     } else {
         chosen
     }
