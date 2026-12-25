@@ -79,7 +79,7 @@ Every other kind of feature (bar type, native indicator, feed, UI surface, contr
 3. **Run** `sh tools/verify.sh --no-ci`.
 4. **Commit** in English, conventional style, imperative: `feat: add a Stochastic RSI script`. Also `fix:`, `docs:`, `test:`, `refactor:`.
 5. **Open a pull request** and fill in the template. `Closes #N` links the issue.
-6. **CI runs.** A PR merges by itself once the required `ci-ok` check is green. If `main` moved, run `sh tools/merge_main.sh`, which also regenerates generated files that would otherwise need a hand merge. Never force-push a branch under review.
+6. **CI runs.** A PR merges by itself once the required `ci-ok` check is green. Never force-push a branch under review.
 
 Everything in the repository is English: code, comments, messages, UI text, docs and commit messages.
 
@@ -125,7 +125,7 @@ Lint levels live in `[workspace.lints]` in the root `Cargo.toml`. Fix a lint tha
 
 - **Real-broker settings.** `[broker.metatrader]` in the config stays `enabled = false`. Quantick trades paper by default, and a real account is armed by hand in the app. A change that routes a real order, or turns that setting on, is not a drive-by.
 - **Secrets.** Never commit a key, token or account number.
-- **Generated files.** Regenerate them with `tools/merge_main.sh`.
+- **Generated files.** Run the command the failing test names.
 
 ## Why there are guards
 

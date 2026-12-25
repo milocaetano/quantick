@@ -5,6 +5,10 @@
 #   sh tools/merge_main.sh             fetch and merge origin/main
 #   sh tools/merge_main.sh --continue  after the hand-written conflicts are
 #                                      resolved and staged: regenerate, commit
+#   sh tools/merge_main.sh --fixes-red-check "<check, and what main fixes>"
+#
+# Once the branch is pushed, a merge restarts its whole CI, so a plain run
+# refuses unless main conflicts with the branch here or on GitHub.
 #
 # Generated files are produced from the code: the documents committed under
 # schemas/control (the core contracts and the schemas the MCP adapter embeds;
@@ -28,8 +32,41 @@ generated() {
     esac
 }
 
+reason=""
+case "${1:-}" in
+"" | --continue) ;;
+--fixes-red-check)
+    reason="${2:-}"
+    if [ -z "$reason" ]; then
+        echo "--fixes-red-check needs a reason: the red check, and what main fixes." >&2
+        exit 2
+    fi
+    echo "Merging main for a red check: $reason"
+    ;;
+*)
+    echo "usage: sh tools/merge_main.sh [--continue | --fixes-red-check \"<reason>\"]" >&2
+    exit 2
+    ;;
+esac
+
+needless() {
+    [ -z "$reason" ] || return 1
+    # An unfinished run of this script is finished, not refused.
+    [ ! -f "$marker" ] || return 1
+    branch=$(git symbolic-ref -q --short HEAD) || return 1
+    git rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null || return 1
+    ! git merge-base --is-ancestor origin/main HEAD || return 1
+    # Exit 0 is a clean merge; a conflict, or a git too old to tell, merges.
+    git merge-tree --write-tree HEAD origin/main >/dev/null 2>&1 || return 1
+    [ "$(gh pr view "$branch" --json mergeable -q .mergeable 2>/dev/null)" != CONFLICTING ]
+}
+
 if [ "${1:-}" != "--continue" ]; then
     git fetch origin
+    if needless; then
+        echo "Refused: this branch is pushed and merges cleanly, so it lands as is. If merging main fixes a red check, pass --fixes-red-check \"<check, and what main fixes>\"." >&2
+        exit 1
+    fi
     git merge --no-commit --no-ff origin/main || true
     # The marker outlives the merge: a merge committed by hand before
     # regeneration leaves it, and the next run regenerates below.
