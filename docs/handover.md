@@ -13,7 +13,8 @@ after the tag. Nothing is published until a human does it.
 
 1. On an up-to-date `main` whose CI is green; push the tag only after that (the workflow refuses a tag that is
    not on `main` or has no green `ci-ok`): `git tag v0.1.0 origin/main`, then
-   `git push origin v0.1.0` (pick the next version).
+   `git push origin v0.1.0` (pick the next version). A commit whose waiting run was replaced by a newer merge has no
+   `ci-ok` of its own: tag a newer green commit, or rerun the replaced run first.
 2. Wait for the "Release" run to finish: `gh run list --workflow release.yml`.
 3. Review the draft under the repository's Releases page (`gh release view v0.1.0`):
    the zip, the `.sha256` (`Get-FileHash <zip> -Algorithm SHA256` must match),
@@ -48,6 +49,13 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    `ignore` in [deny.toml](../deny.toml) needs a reason and a tracking issue.
    A merge that adds a dependency a second time shows up as a duplicate key
    in a crate's `Cargo.toml`: delete the extra line.
+
+When `main` is red, the run may cover several merges: a run in progress
+finishes, but only the newest waiting one is kept. To find the culprit, rerun
+the replaced runs of the skipped commits (`gh run list --workflow ci.yml
+--branch main`, then `gh run rerun <run-id>`), one at a time and only while no
+`main` run is waiting: whatever queues last replaces the waiting run, even that
+of a newer commit.
 
 Two lookalikes that are not breakage. A `ci-ok` failure next to a success on
 the same head is the cancelled duplicate of a superseded run: read the newest
