@@ -17,7 +17,7 @@
 //! reach every tab holding it, and a workspace's whole promise is that nothing
 //! reaches another tab until Save to.
 use crate::canvas::{CanvasState, PaneKind, PaneTree, Seats, preset, shown_seats};
-use crate::indicator_document::{SavedIndicator, SavedKind};
+use crate::indicator_document::SavedIndicator;
 use crate::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

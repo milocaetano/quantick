@@ -82,7 +82,9 @@ pub fn load_or_starter(path: &Path, legacy_indicators: &Path) -> (LayoutBook, bo
                     "the indicator set became Layout 1"
                 );
             }
-            (LayoutBook::starter(legacy), false)
+            let mut book = LayoutBook::starter(legacy);
+            book.rename_scripts(crate::script_library::twin_name);
+            (book, false)
         }
     }
 }

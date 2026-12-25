@@ -296,12 +296,8 @@ pub fn load(path: &Path) -> Workspace {
     let mut workspace: Workspace = versioned_store::open(path, "Workspace", parse)
         .loaded()
         .unwrap_or_default();
-    // As in the workspaces file, which a tab's held copy is compared with.
-    let copies = (workspace.tabs.iter_mut())
-        .flat_map(|tab| [&mut tab.workspace_copy, &mut tab.workspace_settled]);
-    for copy in copies.flatten() {
-        copy.rename_scripts(crate::script_library::twin_name);
-    }
+    // As in the workspaces file, which a tab's held copies are compared with.
+    workspace.rename_scripts(crate::script_library::twin_name);
     workspace
 }
 

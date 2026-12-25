@@ -2,7 +2,9 @@ use super::*;
 use quantick_workspace::arrangement_document::{
     LAYOUT_UNRECORDED, SavedChrome, SavedDockTab, SavedFocus, SavedRailDock,
 };
-use quantick_workspace::workspace_document::{MAX_WORKSPACE_NAME, clean_workspace_name};
+use quantick_workspace::workspace_document::{
+    MAX_WORKSPACE_NAME, NamedArrangement, clean_workspace_name,
+};
 use std::path::PathBuf;
 
 fn temp_path(name: &str) -> PathBuf {
@@ -615,4 +617,49 @@ fn a_workspace_that_could_not_be_set_aside_is_never_saved_or_forgotten() {
         versioned_store::fixture::CORRUPT,
         "untouched"
     );
+}
+
+/// The workspaces file reads "cvd.pine" as "cvd.js"; every recipe a tab holds
+/// is compared with it, so each place one can sit reads the same way.
+#[test]
+fn every_held_recipe_reads_a_retired_script_under_its_name_of_today() {
+    use quantick_workspace::indicator_document::{SavedIndicator, SavedKind};
+    use quantick_workspace::workspace_recipe::WorkspaceRecipe;
+    let holding = |name: &str| {
+        let kind = SavedKind::Script {
+            name: name.to_owned(),
+        };
+        let cvd = SavedIndicator {
+            kind,
+            hidden: false,
+            mouse_vertical_line: false,
+            inputs: Vec::new(),
+            plot_styles: Vec::new(),
+        };
+        let recipe = WorkspaceRecipe::new_tab_arrangement(DeclaredLayout::Flow, &[cvd]);
+        let tab = SavedTab {
+            workspace_copy: Some(recipe.clone()),
+            workspace_settled: Some(recipe.clone()),
+            workspace_parked: [("Scalp".to_owned(), recipe)].into(),
+            ..SavedTab::new("sim", "SIMX", DeclaredLayout::Flow, "tick:50")
+        };
+        let mut desk = sample();
+        desk.tabs = vec![tab.clone()];
+        desk.parked = vec![tab.clone()];
+        desk.saved = vec![NamedArrangement {
+            name: "Morning".to_owned(),
+            window: None,
+            active_tab: 0,
+            tabs: vec![tab.clone()],
+            parked: vec![tab],
+            chrome: None,
+        }];
+        desk
+    };
+    let path = temp_path("retired-script");
+    assert!(save(&path, &holding("cvd.pine")).is_ok());
+    let (read, today) = (load(&path), holding("cvd.js"));
+    assert_eq!(read.tabs, today.tabs);
+    assert_eq!(read.parked, today.parked);
+    assert_eq!(read.saved, today.saved);
 }

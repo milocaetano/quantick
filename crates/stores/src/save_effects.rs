@@ -141,9 +141,7 @@ impl Pairs {
 fn current(set: &[SavedIndicator]) -> Vec<SavedIndicator> {
     let mut set = set.to_vec();
     for one in &mut set {
-        if let SavedKind::Script { name } = &mut one.kind {
-            *name = twin_name(name).to_owned();
-        }
+        one.kind.rename_script(twin_name);
     }
     set
 }
