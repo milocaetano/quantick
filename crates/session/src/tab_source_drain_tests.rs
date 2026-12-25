@@ -1,12 +1,12 @@
 //! The source drain on a real tab: an anchor's debt across a reset, how many
 //! forming-bar updates each event sends, and what a wrong stage order loses.
 
-use quantick_chart::style::ChartStyle;
 use quantick_drawings::ChartPoint;
 use quantick_sources::feed_event::FeedEvent;
-use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
+use quantick_workspace::canvas_layout::CanvasLayout;
 
 use super::test_support::{TestTab, tab_on, test_config, trade};
+use super::tests::build_pending;
 
 /// The id the window would give the tab.
 const TAB_ID: u64 = 0;
@@ -132,9 +132,7 @@ fn source_drain_intrinsic_and_final_publication_counts_are_literal() {
     for (label, queued, expected) in cases {
         let mut tab = tab_on(&test_config(), "binance", "TESTUSDT");
         tab.set_layout(CanvasLayout::TimeAndFlow);
-        // The context pane is built at the top of the next frame.
-        let style = ChartStyle::default();
-        tab.apply_pending_layout(TAB_ID, &test_config(), &style, &mut PaneIdAllocator::new());
+        build_pending(&mut tab, &test_config());
         assert_eq!(tab.panes().count(), 2);
         let before: Vec<_> = tab
             .panes()

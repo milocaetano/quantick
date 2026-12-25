@@ -2,12 +2,12 @@
 
 use quantick_orderflow::LaneWindow;
 use quantick_stores::bubble_presets::BubblePreset;
-use quantick_stores::config::AppConfig;
+use quantick_stores::config::{AppConfig, EMBEDDED_DEFAULT};
 
 use super::test_support::{TestTab, tab_on};
 
 fn shipped_config() -> AppConfig {
-    toml::from_str(include_str!("../../ui-egui/config/feeds.toml")).expect("shipped feeds parse")
+    toml::from_str(EMBEDDED_DEFAULT).expect("shipped feeds parse")
 }
 
 fn appearance(tab: &TestTab) -> BubblePreset {
