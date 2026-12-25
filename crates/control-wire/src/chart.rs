@@ -98,9 +98,11 @@ pub struct ChartPaneSnapshot {
     pub price_tag_progress: Option<bool>,
     /// What each of the pane's registered settings is on, by the setting's
     /// stable id (`price_axis`, `footprint_style`). An id, once published,
-    /// keeps its name, its kind of value and its meaning; new ids appear as
-    /// settings are added, so ignore one you do not know. Optional on the
-    /// wire, as `uncounted_prints` is.
+    /// keeps its name, its kind of value and its meaning. New ids, and new
+    /// words of a choice, may appear: ignore one you do not know. A word is
+    /// the one a saved workspace holds, so `footprint_style` reads `bidask`
+    /// where `orderflow.footprint` reports `bid_ask`. Optional on the wire,
+    /// as `uncounted_prints` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<BTreeMap<String, PaneSettingValue>>,
     pub viewport: ViewportSnapshot,

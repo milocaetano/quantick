@@ -387,11 +387,11 @@ fn every_setting_reads_its_value_and_a_change_to_it() {
 }
 
 /// `chart.summary` publishes these ids as keys of an open map, where the schema
-/// comparison cannot see one go: removing or renaming a row, or changing its
-/// kind of value, breaks readers. Add the ids a release publishes when its
-/// schemas are retained; never edit or drop one.
+/// comparison cannot see one go: removing or renaming a row, changing its kind
+/// of value or renaming a word breaks readers. Add the ids and words a release
+/// publishes when its schemas are retained; never edit or drop one.
 #[test]
-fn published_setting_ids_keep_their_name_and_kind() {
+fn published_setting_ids_keep_their_name_kind_and_words() {
     let read = values(opened(CONTEXT).read(), PANE_SETTINGS);
     for (id, is_switch) in [
         ("price_axis", true),
@@ -405,5 +405,13 @@ fn published_setting_ids_keep_their_name_and_kind() {
     ] {
         let value = read.get(id).unwrap_or_else(|| panic!("{id} is published"));
         assert_eq!(matches!(value, PaneSettingValue::On(_)), is_switch, "{id}");
+    }
+    for word in ["auto", "split", "bidask", "ladder", "cluster"] {
+        let mut pane = opened(CONTEXT);
+        let taken = (FOOTPRINT_STYLE.write)(&mut pane.write(), &word.into());
+        assert!(taken.is_some(), "{word} is published");
+        let read = values(pane.read(), PANE_SETTINGS);
+        let expected = PaneSettingValue::Picked(word.to_owned());
+        assert_eq!(read[FOOTPRINT_STYLE.id], expected);
     }
 }
