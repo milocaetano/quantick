@@ -17,6 +17,7 @@ mod bbo;
 mod heat_scale;
 mod ingest;
 mod openings;
+mod print_gaps;
 mod queries;
 #[cfg(test)]
 mod reconcile_tests;
@@ -121,6 +122,22 @@ pub struct CoverageGap {
     /// Stable human-readable diagnostic reason.
     pub reason: String,
 }
+
+/// An interval whose prints were not recorded: the tape may hold trades
+/// there that the history never saw, so a reduction near it has no evidence
+/// either way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrintGap {
+    /// First timestamp whose prints were not recorded.
+    pub start_ms: i64,
+    /// First timestamp recorded again; `None` while recording is stopped.
+    pub end_ms: Option<i64>,
+    /// Stable diagnostic reason, such as [`PRINTS_OFF`].
+    pub reason: String,
+}
+
+/// The [`PrintGap::reason`] of prints no consumer asked to record.
+pub const PRINTS_OFF: &str = "prints_off";
 
 /// Current synchronization state exposed to the UI/controller.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -295,6 +312,9 @@ pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
     coverage: VecDeque<CoverageSegment>,
     gaps: VecDeque<CoverageGap>,
     pending_gap: Option<usize>,
+    /// Intervals whose prints were not recorded, oldest first; the last may
+    /// be open.
+    print_gaps: VecDeque<PrintGap>,
     counters: HistoryCounters,
     /// [`Self::epoch`].
     epoch: u64,
@@ -338,6 +358,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             coverage: VecDeque::new(),
             gaps: VecDeque::new(),
             pending_gap: None,
+            print_gaps: VecDeque::new(),
             counters: HistoryCounters::default(),
             epoch: 0,
             bbo: BboTrail::default(),

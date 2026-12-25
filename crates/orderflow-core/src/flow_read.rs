@@ -78,6 +78,8 @@
 //!   may still change, a print may still arrive.
 //! - A run never bridges a coverage gap: runs never cross a generation, and the
 //!   gaps themselves are read through [`FlowRead::gaps`].
+//! - Prints the history was told it did not record are a print gap, read
+//!   through [`FlowRead::print_gaps`]: no print there is not no trade.
 
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
@@ -89,17 +91,22 @@ use crate::grouping::{
     EffectiveGrouping, GroupingWindow, bucket_for_price, side_key, sweep_grouped_runs,
 };
 use crate::history::{
-    Aggression, BboStep, CoverageGap, DEPTH_PRECISION, LiquidityHistory, LiquidityRun,
+    Aggression, BboStep, CoverageGap, DEPTH_PRECISION, LiquidityHistory, LiquidityRun, PrintGap,
 };
 use crate::interaction::{self, AggressionCluster, LiquidityEvent, cluster_aggressions};
 
 /// Version of the [`FlowRead`] contract and the shapes it visits.
 ///
+/// 5: the meta adds [`FlowReadMeta::book_recorded_from_ms`] and
+/// [`FlowReadMeta::correlation_ms`], [`FlowRead::print_gaps`] reads where
+/// prints were not recorded, and [`FlowReadMeta::complete_through_ms`]
+/// follows the book alone while print recording is stopped.
+///
 /// 4: reductions come from the liquidity runs, as [`FlowRead::resting`] does,
 /// so an update that keeps its bucket within [`FlowReadMeta::depth_precision`]
 /// is no longer visited and `before` and `after` are exact only to it; in 3
 /// they were the exact book.
-pub const FLOW_READ_VERSION: u32 = 4;
+pub const FLOW_READ_VERSION: u32 = 5;
 
 /// Most items one read visits before it is truncated.
 pub const MAX_FLOW_ITEMS: usize = 4096;
@@ -150,8 +157,19 @@ pub struct FlowReadMeta {
     /// before it ends [`FlowReadEnd::ClippedByRetention`] at it.
     pub reductions_from_ms: Option<i64>,
     /// The instant through which both recorded streams have arrived; facts
-    /// after it are not final.
+    /// after it are not final. While print recording is stopped the tape
+    /// cannot arrive, so it follows the book alone; once recording resumed,
+    /// the tape counts as arrived through the gap's end.
     pub complete_through_ms: Option<i64>,
+    /// Where the first recorded book began, kept when retention or a cap
+    /// evicts it: before it nothing was recorded, after it and before
+    /// [`Self::retained_from_ms`] the book was recorded and is gone. `None`
+    /// before any book.
+    pub book_recorded_from_ms: Option<i64>,
+    /// The capture's correlation window: a print this close to a reduction
+    /// may relabel it, so facts within it of
+    /// [`Self::complete_through_ms`] may still change.
+    pub correlation_ms: i64,
 }
 
 /// How a read ended.
@@ -194,12 +212,15 @@ pub trait FlowRead {
     ) -> FlowReadEnd;
     /// Coverage gaps intersecting the window, ordered by end.
     fn gaps(&self, window: FlowWindow, visit: &mut Visit<'_, CoverageGap>) -> FlowReadEnd;
+    /// Print gaps (where prints were not recorded) intersecting the window,
+    /// ordered by end.
+    fn print_gaps(&self, window: FlowWindow, visit: &mut Visit<'_, PrintGap>) -> FlowReadEnd;
 }
 
 impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
     fn meta(&self) -> FlowReadMeta {
         let retained_from_ms = retained_from(self);
-        let complete_through_ms = match (self.latest_book_ms(), self.latest_print_ms()) {
+        let complete_through_ms = match (self.latest_book_ms(), print_clock(self)) {
             (Some(book), Some(print)) => Some(book.min(print)),
             (book, print) => book.or(print),
         };
@@ -210,6 +231,15 @@ impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
             retained_from_ms,
             reductions_from_ms: reduction_floor(self, retained_from_ms),
             complete_through_ms,
+            book_recorded_from_ms: self
+                .book_eviction()
+                .map(|eviction| eviction.captured_from_ms)
+                .or_else(|| {
+                    self.coverage_segments()
+                        .next()
+                        .map(|segment| segment.start_ms)
+                }),
+            correlation_ms: self.capture().liquidity_correlation_ms,
         }
     }
 
@@ -315,6 +345,32 @@ impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
         items.sort_by_key(|(key, gap)| (*key, gap.start_ms));
         read.finish(page(items, read.window, visit), Resume::Interval)
     }
+
+    fn print_gaps(&self, window: FlowWindow, visit: &mut Visit<'_, PrintGap>) -> FlowReadEnd {
+        let read = match Read::new(window, self.meta().retained_from_ms) {
+            Ok(read) => read,
+            Err(end) => return end,
+        };
+        // Kept in start order, never overlapping: their ends are in order too.
+        let items = self
+            .print_coverage_gaps()
+            .filter(|gap| {
+                gap.start_ms < window.until_ms
+                    && gap.end_ms.is_none_or(|end| end > read.window.from_ms)
+            })
+            .map(|gap| (gap.end_ms.unwrap_or(i64::MAX).min(window.until_ms), gap));
+        read.finish(page(items, read.window, visit), Resume::Interval)
+    }
+}
+
+/// How far the tape is known: the newest print, or through a closed print
+/// gap; `None` while recording is stopped, so the book alone decides.
+fn print_clock<C: CaptureSettings>(history: &LiquidityHistory<C>) -> Option<i64> {
+    let gap_end = match history.print_coverage_gaps().last() {
+        Some(gap) => Some(gap.end_ms?.saturating_sub(1)),
+        None => None,
+    };
+    history.latest_print_ms().max(gap_end)
 }
 
 /// One read's window after the retention floor.
