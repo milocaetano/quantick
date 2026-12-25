@@ -42,6 +42,7 @@ use quantick_stores::market_settings::{DrawingKey, MarketSettingsStore};
 use quantick_stores::pane_setting::{self, FLIP_ON_DRAG, PaneWrite, SETTABLE_SETTINGS};
 
 use crate::drawing_chrome::DrawingChromeAsk;
+use crate::pane_header::scene::{BAND_KEYS, KeyPress};
 use crate::pane_menu::{PaneMenuRead, drawing_fact};
 use quantick_session::pane_layers::{FlowLayers, PaneLayerRead, PaneLayerWrite};
 
@@ -335,6 +336,14 @@ pub fn apply_header<F: PaneMenuFlow>(
         pane.model.ask(ask);
         return;
     }
+    let key = match intent {
+        HeaderIntent::SetKey(control, _) => BAND_KEYS.iter().find(|key| key.control == control),
+        _ => None,
+    };
+    if let Some(KeyPress::Ask(ask)) = key.map(|key| key.press) {
+        pane.model.ask(ask);
+        return;
+    }
     let mut layer = pane.layer;
     if let HeaderIntent::SetLayer(toggle, on) = intent {
         set_visible(&mut layer, toggle.layer(), on, actions);
@@ -344,7 +353,11 @@ pub fn apply_header<F: PaneMenuFlow>(
         return;
     };
     match intent {
-        HeaderIntent::SetLights(on) => _ = flow.pane_mut().settings_panel.set_lights(on),
+        HeaderIntent::SetKey(_, on) => {
+            if let Some(KeyPress::Set(set)) = key.map(|key| key.press) {
+                set(&mut flow.pane_mut().settings_panel, on);
+            }
+        }
         HeaderIntent::SetLaneWindow(window) => flow.pane_mut().set_live_lane_window(window),
         HeaderIntent::SetView(view) => _ = flow.pane_mut().set_lane_view(view),
         // A refused gain changes nothing, so it never marks the asset dirty.
@@ -353,9 +366,7 @@ pub fn apply_header<F: PaneMenuFlow>(
             flow.edit_config(&mut |config| _ = config.bubbles.display_scale.try_set(target, scale));
         }
         // Answered above.
-        HeaderIntent::SetLayer(..)
-        | HeaderIntent::OpenLayerSettings(_)
-        | HeaderIntent::ToggleSettings => {}
+        HeaderIntent::SetLayer(..) | HeaderIntent::OpenLayerSettings(_) => {}
     }
 }
 

@@ -15,6 +15,8 @@ A drawing tool an agent can place needs none of these steps: add one row to the 
 
 A pane setting kept on the price view or the footprint needs none of these steps either: add one row to `PANE_SETTINGS` in `crates/stores/src/pane_setting.rs`, and to `SETTABLE_SETTINGS` beside it for a price-view switch an agent may set. An agent then reads it by id in `chart.summary` `panes[].settings` with no other file to edit; do not add a typed wire field for it.
 
+A bare key at the right end of the order-flow band, beside the gear and the lamp, is one row of `BAND_KEYS` in `crates/ui-model/src/pane_header/scene.rs`. With its state on `OrderFlowPanel` and its call already docked it costs 3 source files, where it cost 8 before the table: that row, the `PanelControl` variant and state in `crates/workspace/src/orderflow_panel.rs`, and the `scene_row` arm an agent reads in `crates/control-handlers/src/orderflow_settings.rs`.
+
 A new family also needs:
 
 - an owner port, the trait its calls act through;

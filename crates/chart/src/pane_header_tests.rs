@@ -327,8 +327,8 @@ fn the_band_measures_its_parts() {
     assert_eq!(side_words_px([30.0, 40.0]), 28.0 + 38.0);
     assert_eq!(FLOW_CONTROLS_PX, 40.0 + 4.0 + 8.0 + 20.0);
     // The lamp, where a theme offers it, is one more bare key and its gap.
-    assert_eq!(flow_controls_px(false), FLOW_CONTROLS_PX);
-    assert_eq!(flow_controls_px(true), FLOW_CONTROLS_PX + 4.0 + GEAR_KEY_PX);
+    assert_eq!(flow_controls_px(1), FLOW_CONTROLS_PX);
+    assert_eq!(flow_controls_px(2), FLOW_CONTROLS_PX + 4.0 + GEAR_KEY_PX);
     assert_eq!(GEAR_END_PX, 8.0 + 20.0);
     assert_eq!(SEGMENT_HEIGHT_PX, 3.0 + 14.0 + 3.0);
     assert_eq!(mark_px(70.0), 70.0 + 8.0 + 1.0);
@@ -454,10 +454,6 @@ fn a_header_press_that_only_opens_something_is_its_ask() {
         (
             HeaderIntent::OpenLayerSettings(LayerToggle::Bubbles),
             Some(PaneAsk::LayerTab(ChartLayer::Bubbles)),
-        ),
-        (
-            HeaderIntent::ToggleSettings,
-            Some(PaneAsk::ToggleFlowSettings),
         ),
         (HeaderIntent::SetLayer(LayerToggle::Bubbles, true), None),
     ];
