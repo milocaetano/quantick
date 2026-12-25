@@ -6,12 +6,15 @@ mod support;
 
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
-use quantick_broker_mt5::machine::{EXIT_WAITS_MS, NO_ACCOUNT, NO_STATE, READING_AGAIN};
+use quantick_broker_mt5::machine::{
+    EXIT_WAITS_MS, NO_ACCOUNT, NO_STATE, READING_AGAIN, STALE_AFTER_MS,
+};
 use quantick_engine::Side;
 use quantick_trading::broker::{Fact, SymbolReadout};
 use quantick_trading::{
     BrokerVenue, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
 };
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use support::{
     LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, ids, log_in, only, order,
@@ -54,6 +57,16 @@ fn trips(events: Vec<VenueEvent>) -> Vec<String> {
         }
     }
     points
+}
+
+/// The points counted in `events`, of a position still shown or not.
+fn points(events: &[VenueEvent]) -> Decimal {
+    let points = events.iter().filter_map(|event| match event {
+        VenueEvent::Closed { trade, .. } => Some(trade.pnl_points),
+        VenueEvent::Notice(VenueNotice::UnattributedClose { pnl_points, .. }) => *pnl_points,
+        _ => None,
+    });
+    points.sum()
 }
 
 /// The points of every round trip `state` closes.
@@ -240,8 +253,9 @@ fn an_exit_does_not_wait_for_an_answer_that_never_comes() {
     assert_eq!(venue.entry_block(), None);
 }
 
-/// Long 2 on `login`, never read before, and flattened before the bridge
-/// answered the re-read. Answers the ids of those watches and of the close.
+/// Long 2 on a login never read before, flattened before the bridge answered
+/// the re-read: `LOGIN` is the first one seen, any other comes after it.
+/// Answers the ids of those watches and of the close.
 fn flattened_before_the_first_read(
     login: u64,
 ) -> (Mt5Venue, FakeBridgeHandle, Vec<String>, String) {
@@ -292,7 +306,8 @@ fn an_exit_before_the_first_read_of_a_login_is_counted() {
 }
 
 /// An exit accepted there has a result nobody read, however it ended, until
-/// the login's deals are read. From then on it holds nothing.
+/// the login's deals are read. From then on it holds nothing. One without a
+/// ticket is not told from the history then, so it is not booked.
 #[test]
 fn an_exit_accepted_before_the_first_read_is_unread_until_then() {
     let held = |volume| position(501, "buy", volume, 125_000, MAGIC);
@@ -302,22 +317,24 @@ fn an_exit_accepted_before_the_first_read_is_unread_until_then() {
         let on = || by(login);
         let flat = on().deal(entry()).deal(fill(2));
         let half = on().deal(entry()).deal(fill(1)).position(held(1));
-        for (case, ticket, listed, read) in [
+        for (case, ticket, listed, read, booked) in [
             (
                 "working",
                 700,
                 on().position(held(2)).order(working.clone()),
                 &flat,
+                -200,
             ),
-            ("deal pushed", 700, on().deal(fill(2)), &flat),
-            ("filled", 700, on().closed(700, "filled"), &flat),
+            ("deal pushed", 700, on().deal(fill(2)), &flat, -200),
+            ("filled", 700, on().closed(700, "filled"), &flat, -200),
             (
                 "half filled",
                 700,
                 on().position(held(1)).closed(700, "canceled"),
                 &half,
+                -100,
             ),
-            ("no ticket", 0, on(), &flat),
+            ("no ticket", 0, on(), &flat, 0),
         ] {
             let (mut venue, bridge, watches, close) = flattened_before_the_first_read(login);
             bridge.push(&reply(&close, 10009, "Request executed", ticket));
@@ -327,17 +344,29 @@ fn an_exit_accepted_before_the_first_read_is_unread_until_then() {
             closed(&mut venue, &bridge, &listed);
             let unread = venue.readout(SYMBOL).exit_unread;
             assert_eq!(unread, Fact::Yes, "{login} {case}: listed");
-            assert_eq!(venue.entry_block(), Some(READING_AGAIN), "{login} {case}");
+            venue.tick(100 + EXIT_WAITS_MS + STALE_AFTER_MS);
+            let unread = venue.readout(SYMBOL).exit_unread;
+            assert_eq!(unread, Fact::Yes, "{login} {case}: long after");
+            assert!(!venue.is_read(), "{login} {case}");
 
             for id in watches {
                 bridge.push(&json!({"type": "reply", "id": id, "retcode": null}));
             }
-            closed(&mut venue, &bridge, read);
+            bridge.push(&read.line());
+            assert_eq!(points(&venue.poll()), dec(booked), "{login} {case}");
             let unread = venue.readout(SYMBOL).exit_unread;
             assert_eq!(unread, Fact::No, "{login} {case}: read");
             assert!(venue.is_read(), "{login} {case}");
         }
     }
+}
+
+#[test]
+fn an_exit_refused_before_the_first_read_leaves_nothing_unread() {
+    let (mut venue, bridge, _, close) = flattened_before_the_first_read(LOGIN);
+    bridge.push(&reply(&close, 10018, "Market closed", 0));
+    venue.poll();
+    assert_eq!(venue.readout(SYMBOL).exit_unread, Fact::No);
 }
 
 /// The bridge follows no order from before the re-read, so an order or a
