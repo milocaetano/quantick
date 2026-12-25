@@ -24,7 +24,7 @@ pub fn ui_behaviour_matrix_markdown(behaviours: &[UiBehaviour]) -> String {
     out.push_str("\n\n");
     out.push_str(&preamble());
     out.push_str(&rows(behaviours));
-    out.push_str(&appendix(behaviours));
+    out.push_str(&appendix());
     out
 }
 
@@ -68,25 +68,6 @@ fn preamble() -> String {
     out
 }
 
-/// The rows that declare no registry stands behind them, with the reason each
-/// gives.
-///
-/// Read off the declaration rather than inferred from an empty key list: those
-/// are different things, and conflating them let a forgotten key present itself
-/// to a reader as a deliberate gesture.
-fn authored_rows(behaviours: &[UiBehaviour]) -> Vec<(&'static str, &'static str)> {
-    behaviours
-        .iter()
-        .filter_map(|behaviour| {
-            behaviour
-                .keys
-                .iter()
-                .find(|(source, _)| *source == Source::Authored)
-                .map(|(_, reason)| (behaviour.id, *reason))
-        })
-        .collect()
-}
-
 fn rows(behaviours: &[UiBehaviour]) -> String {
     let mut out = String::new();
     out.push_str("## Behaviours\n\n");
@@ -115,31 +96,15 @@ fn rows(behaviours: &[UiBehaviour]) -> String {
     out
 }
 
-fn appendix(behaviours: &[UiBehaviour]) -> String {
+fn appendix() -> String {
     let mut out = String::new();
     out.push_str("## Appendix: sources the guard walks\n\n");
     out.push_str(concat!(
         "Each registry the guard walks: adding an entry to one and forgetting\n",
-        "the matrix fails the build. `authored` is not a registry but the\n",
-        "declared marker of a row no registry stands behind.\n\n",
+        "the matrix fails the build.\n\n",
     ));
     for source in Source::ALL {
         let _ = writeln!(out, "- `{}`", source.as_str());
-    }
-    out.push('\n');
-
-    out.push_str("## Appendix: rows no registry stands behind\n\n");
-    out.push_str(concat!(
-        "A behaviour a trader names and no registry registers — a gesture drawn\n",
-        "straight onto a pane, a field inside a panel. The mechanical guard\n",
-        "cannot hold these up, so each says why in the table itself rather than\n",
-        "being counted and left anonymous. A row that claims no entry *and*\n",
-        "declares nothing here is a guard failure.\n\n",
-    ));
-    let _ = writeln!(out, "| Behaviour | Why nothing registers it |");
-    let _ = writeln!(out, "| --- | --- |");
-    for (id, reason) in authored_rows(behaviours) {
-        let _ = writeln!(out, "| `{id}` | {reason} |");
     }
     out.push('\n');
 
