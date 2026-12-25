@@ -19,7 +19,7 @@ pub enum MenuSection {
 /// One window a row or a call opens.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Window {
-    /// Stable id: `window.open`'s `id` and the harness hook's token.
+    /// Stable id: `window.open`'s `id`.
     pub id: &'static str,
     pub label: &'static str,
     pub hover: Option<&'static str>,

@@ -407,10 +407,9 @@ macro_rules! register_surfaces {
             /// slices that only an open surface needs. A hook opens its surface
             /// *inside* [`Self::draw_all`], which is after those slices were
             /// gathered, so on that one frame "is it open" is the wrong question —
-            /// the right one is "is it about to be". Without it a hook-opened market
-            /// palette has no snapshot on its first frame and draws nothing, so a
-            /// capture of that frame shows a window the palette was meant to cover:
-            /// a state the application would never reach on its own.
+            /// the right one is "is it about to be". Without it a hook-opened alert
+            /// editor has no context on its first frame, a state the application
+            /// would never reach on its own.
             pub fn hooks_pending(&self) -> bool {
                 #[cfg(any(feature = "scenario-harness", test))]
                 {

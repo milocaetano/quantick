@@ -112,12 +112,14 @@ fn a_listed_save_writes_the_desk_through_its_call() {
     assert_eq!(journaled(&app, kind), ["launch hook (agent)"]);
 }
 
-/// Every example the migration table gives runs, so a script moved off a
-/// retired hook by copying its row does what the hook did.
+/// Every example the migration table gives is accepted before the first frame,
+/// so a script can copy its row; each call's own tests hold what it does.
 #[test]
 fn every_example_of_the_migration_table_runs() {
     let doc = include_str!("../../../../../docs/ui-harness/launch-calls.md");
-    let rows = doc.lines().filter(|line| line.starts_with("| `QUANTICK_"));
+    let rows = doc
+        .lines()
+        .filter(|line| line.starts_with("| ") && line.contains("`[{"));
     let mut ran = 0;
     for row in rows {
         let example = row.split('`').rfind(|cell| cell.starts_with('['));

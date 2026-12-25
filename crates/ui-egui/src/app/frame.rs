@@ -314,7 +314,8 @@ impl QuantickApp {
     /// this repo's own bug class.
     fn draw_surface_stage(&mut self, ui: &mut egui::Ui, now: Instant) {
         let palette = &self.surfaces.market_palette.model_state;
-        let markets = (self.surfaces.hooks_pending() || palette.is_open())
+        let markets = palette
+            .is_open()
             .then(|| std::sync::Arc::new(listed_markets(self.as_window())));
         let late = surfaces::draw_surfaces(
             ui.ctx(),

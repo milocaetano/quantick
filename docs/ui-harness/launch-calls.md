@@ -39,6 +39,7 @@ runs every one. To combine rows, put their calls in one list.
 | `QUANTICK_WORKSPACE_SAVE=1` | `desk.save`, last in the list | `[{"id":"desk.save"}]` |
 | `QUANTICK_DOCK_TAB=session\|trading\|trades\|strategies` | `dock.tab.open` | `[{"id":"dock.tab.open","input":{"panel":"trades"}}]` |
 | `QUANTICK_DOCK_TAB=flow\|l2\|bubbles` | `orderflow.settings.open`, no `section` for `flow` | `[{"id":"orderflow.settings.open","input":{"tab_id":{tab_id},"section":"l2"}}]` |
+| the row above with a `QUANTICK_LAYOUT` of three or more charts, or one that stacks the flow pane | the panel is refused until such a layout has painted: drop `QUANTICK_LAYOUT`, open the panel, then `canvas.layout.pick` | `[{"id":"orderflow.settings.open","input":{"tab_id":{tab_id},"section":"l2"}},{"id":"canvas.layout.pick","input":{"preset_id":"stack3+flow"}}]` |
 | `QUANTICK_WINDOW=<id>[,<id>]` | `window.open`, one call an id | `[{"id":"window.open","input":{"id":"keyboard_shortcuts"}}]` |
 | `QUANTICK_DISCIPLINE=window` (`card` stays a hook) | `window.open`, `discipline` | `[{"id":"window.open","input":{"id":"discipline"}}]` |
 | `QUANTICK_REPLAY_BROWSER=1` | `replay.browser.open` | `[{"id":"replay.browser.open"}]` |
