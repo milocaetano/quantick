@@ -667,14 +667,28 @@ woke on the same socket never executes what quantick already reported as of
 unknown outcome. Quantick sends no order request before it has been handed
 the time.
 
+Those requests also carry `account`, the login and server the request was made
+for. While another is logged in, or none can be read, the bridge sends nothing
+and answers `retcode` `null`, `code` `account.other` or `account.unread`, and
+`logged_in`, the account it read or `null`. It looks before it reads anything
+for the request and again right before `order_send`. `exit`, `true` or left out,
+marks one that takes risk off: while the account cannot be read it is looked
+for up to three times, 100 ms apart. Only the reading is repeated, never the
+send. After a wait the order is built again: a stop may have filled meanwhile.
+`"account":null` is refused.
+
+Without the field, as from an older quantick, the request is served as before;
+an older bridge ignores it. The terminal can still change account between the
+last look and `order_send`: that gap cannot be closed from here.
+
 ```json
 {"type":"watch","id":"a1b2-1","symbol":"WINZ26","halts_by_account":true}
-{"type":"submit","id":"a1b2-2","symbol":"WINZ26","side":"buy","kind":"market","volume":"2","sl":"124800","tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-2","expires_ms":1763380806000}
-{"type":"submit","id":"a1b2-3","symbol":"WINZ26","side":"sell","kind":"limit","volume":"1","price":"125300","sl":null,"tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-3","expires_ms":1763380806000}
-{"type":"cancel","id":"a1b2-4","order":601,"expires_ms":1763380806000}
-{"type":"modify","id":"a1b2-5","order":601,"price":"125250","sl":null,"tp":"124900","expires_ms":1763380806000}
-{"type":"sltp","id":"a1b2-6","symbol":"WINZ26","position":77,"sl":"124800","tp":"125400","magic":7710001,"expires_ms":1763380806000}
-{"type":"close","id":"a1b2-7","position":77,"volume":"1","magic":7710001,"deviation":10,"comment":"a1b2-7","expires_ms":1763380806000}
+{"type":"submit","id":"a1b2-2","symbol":"WINZ26","side":"buy","kind":"market","volume":"2","sl":"124800","tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-2","expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"}}
+{"type":"submit","id":"a1b2-3","symbol":"WINZ26","side":"sell","kind":"limit","volume":"1","price":"125300","sl":null,"tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-3","expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"}}
+{"type":"cancel","id":"a1b2-4","order":601,"expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"},"exit":true}
+{"type":"modify","id":"a1b2-5","order":601,"price":"125250","sl":null,"tp":"124900","expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"}}
+{"type":"sltp","id":"a1b2-6","symbol":"WINZ26","position":77,"sl":"124800","tp":"125400","magic":7710001,"expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"},"exit":true}
+{"type":"close","id":"a1b2-7","position":77,"volume":"1","magic":7710001,"deviation":10,"comment":"a1b2-7","expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"},"exit":true}
 {"type":"halt","id":"a1b2-8","accounts":[{"login":1234567,"server":"Broker-DEMO"}]}
 {"type":"resume","id":"a1b2-9"}
 ```
@@ -694,6 +708,8 @@ production MT5 connector:
 Stops and targets are always the terminal's native SL/TP. A `close` for a
 position that is not open is refused by the bridge without calling
 `order_send`: on a netting account that deal would open a new position.
+Quantick asks for more than any position holds when it flattens a `positions`
+line whose side, volume, price, stop or target it could not read.
 
 **Every price is put on the tick grid before `order_send`.** Each positive
 `price`, `sl` and `tp` of the built request is moved to the nearest multiple
@@ -741,13 +757,22 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    `modify` or `sltp` that moves a stop away from the price, removes it, or
    moves it on a side it cannot name (`retcode` `null`,
    `"code":"kill.halted"`); cancels, closes, tightened stops and edited
-   targets still run;
+   targets still run, but no `close` beside one the bridge itself sent for that
+   position and still waits for: together they would turn it;
 2. every second for as long as it is latched, and only while an account it
    is for is logged in, reads the whole account,
    cancels every own working order, and on a symbol with none left closes
    every own position at market. Its own closes still working are left
-   alone; one is sent again only once it is gone and the position remains,
-   and one the terminal gave no clear answer to only after 3 seconds.
+   alone, known by their ticket, by the position they name or by their
+   comment. One is sent again only once it was listed, is gone for two reads in
+   a row and the position remains, or after 3 seconds. That wait doubles, up to
+   12 seconds, with each close in a row that is never listed while the position
+   stays the same. On a netting account it is kept for the symbol, so a
+   position turned by a late fill waits too; on a hedging account for each
+   position. While a close is listed no other goes out beside it, also when its
+   cancel is refused. Right before each close the position is read again: gone,
+   it is skipped; smaller, the close is. A `close` quantick asked for, also
+   just before the halt, is waited for in the same way.
    A failed read is retried, never taken as flat. The account is read again
    before each send: if it is another one or cannot be read, nothing more is
    sent, and what is left waits for the next pass on the right account.
@@ -764,6 +789,7 @@ with an `error` when the file could not be removed.
 {"type":"reply","id":"a1b2-2","retcode":10009,"comment":"Request executed","order":501,"deal":901,"volume":"2","price":"125000","cached":false}
 {"type":"reply","id":"a1b2-3","retcode":10016,"comment":"Invalid stops","order":0,"deal":0,"volume":"0","price":"0","cached":false}
 {"type":"reply","id":"a1b2-7","retcode":null,"error":"position 77 is not open: nothing to close","cached":false}
+{"type":"reply","id":"a1b2-7","retcode":null,"error":"not executed: it is for 1234567 at Broker-DEMO, and 7 at Broker-DEMO is logged in","code":"account.other","logged_in":{"login":7,"server":"Broker-DEMO"},"cached":false}
 ```
 
 `retcode` and `comment` are the terminal's, verbatim; quantick decides which
@@ -786,7 +812,7 @@ same `instance`, same id and same line plus `"replay_only":true`: it asks for
 the remembered answer, never for an execution.
 
 ```json
-{"type":"submit","id":"a1b2-2","symbol":"WINZ26","side":"buy","kind":"market","volume":"2","sl":"124800","tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-2","expires_ms":1763380806000,"replay_only":true}
+{"type":"submit","id":"a1b2-2","symbol":"WINZ26","side":"buy","kind":"market","volume":"2","sl":"124800","tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-2","expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"},"replay_only":true}
 {"type":"reply","id":"a1b2-2","retcode":null,"unknown":true,"error":"never received: not executed","cached":false}
 ```
 
@@ -838,6 +864,8 @@ every reply, and at least every two seconds.
   read from the whole account: `net_volume` (bought positive), open
   `positions` and working `orders`, per symbol. When the terminal could not
   list the account it is `[]` and `"own_elsewhere_unknown":true` is added.
+- `lists_unread` — `true` when an account is logged in but its positions or
+  orders could not be listed: `account` is then `null` and the lists are empty.
 - `closed_orders` — orders that left the working list, once the terminal's
   history says how: `canceled`, `expired`, `rejected`, `partial`, `filled`,
   or `unknown` when no record of how it ended appeared in time (a record

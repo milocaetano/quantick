@@ -195,7 +195,7 @@ fn a_broker_route_sends_exactly_one_flatten() {
     assert!(!waits.update && sent.update, "one popup, its text changed");
     let toast = account.take_toast().unwrap_or_default();
     assert!(
-        toast.contains("if it refuses, close the position by hand"),
+        toast.contains("if the broker refuses it, close the position by hand"),
         "{toast}"
     );
     for now_ms in 0..3 {
@@ -667,3 +667,12 @@ fn an_edit_waits_while_the_account_holds_a_position_or_cannot_say() {
     );
     assert_eq!(quiet.report().rules, standard, "known flat: today");
 }
+
+#[path = "lock_due_account_tests.rs"]
+mod lock_due_account_tests;
+
+#[path = "other_account_tests.rs"]
+mod other_account_tests;
+
+#[path = "position_unknown_tests.rs"]
+mod position_unknown_tests;

@@ -7,8 +7,8 @@ mod support;
 
 use quantick_broker_mt5::LinkState;
 use quantick_broker_mt5::machine::{
-    FOREIGN_EXPOSURE, LINK_DOWN, NO_ACCOUNT, NO_CANCEL_AT, NO_FLAT_ONLY, NO_LADDER, NOT_NETTING,
-    OwnElsewhere,
+    FOREIGN_EXPOSURE, LINK_DOWN, LISTS_UNREAD, NO_ACCOUNT, NO_CANCEL_AT, NO_FLAT_ONLY, NO_LADDER,
+    NOT_NETTING, OwnElsewhere,
 };
 use quantick_engine::Side;
 use quantick_trading::fake::print_at;
@@ -213,6 +213,11 @@ fn a_log_out_then_in_as_someone_else_is_still_a_change() {
     let (mut venue, bridge) = connected();
     let mut logged_out = Snapshot::new().line();
     logged_out["account"] = serde_json::Value::Null;
+    let mut lists_failed = logged_out.clone();
+    lists_failed["lists_unread"] = serde_json::json!(true);
+    bridge.push(&lists_failed);
+    venue.poll();
+    assert_eq!(venue.core().write_block(), Some(LISTS_UNREAD));
     bridge.push(&logged_out);
     venue.poll();
     assert!(venue.account().is_none());

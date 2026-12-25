@@ -36,7 +36,7 @@ Touch: <paths/symbols: headless crate outside `ui-egui` for logic first; `ui-egu
 After: <#N of each open PR touching a Touch path>.
 Done: <verifiable acceptance>.
 Reuse: <existing type or helper that already solves this, or "none found: <searched>">.
-Size: <production `.rs` files (fix/feat <=6, or why); crate.lines.ui-egui (<=0, or why) and .total deltas>.
+Size: <production `.rs` files (fix/feat <=6, or why) and lines>.
 Check: <known checks or discovery location; performance if relevant>.
 Review: <low, medium or high from a request starting small, medium or high; else omit>.
 No: <essential exclusion; optional>.

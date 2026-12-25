@@ -609,7 +609,7 @@ fn an_older_text_in_the_editor_never_replaces_the_newer_file() {
     let (revision, opened) = (state.editor().revision, state.editor().document.clone());
     let engine = crate::scripts::script_runtime();
     let checked = editor_host::validation(revision, opened.unwrap(), engine);
-    assert_eq!(checked.2, None);
+    assert_eq!(checked.error, None);
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     sender.send(checked).unwrap();
     compilation = Some((revision, receiver));

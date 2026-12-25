@@ -380,7 +380,7 @@ impl Mark {
             }
         }
         if self.dashed || hovered {
-            let price = self.prices.average(self.price);
+            let price = self.prices.axis(self.price);
             let font = FontSpec::monospace(LABEL_PX);
             if frame.scale.inside_tags().is_some() {
                 let left = axis_right - fonts.size(&price, font).x - 2.0 * PLATE_PAD_X_PX;

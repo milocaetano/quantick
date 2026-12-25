@@ -10,7 +10,8 @@ use quantick_paper::PaperAccount;
 use quantick_paper::desk::PositionActions;
 use quantick_paper::format::PositionSummary;
 use quantick_trading::{
-    ActionEntryKind, ActionSide, Bracket, EntryKind, OrderId, OrderIntent, VenueEvent,
+    ActionEntryKind, ActionSide, Bracket, EntryKind, OrderId, OrderIntent, POSITION_UNKNOWN,
+    VenueEvent,
 };
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
@@ -309,7 +310,11 @@ impl TryFrom<(ProtectInput, &PaperAccount)> for TradeCommand {
 
     fn try_from((input, account): (ProtectInput, &PaperAccount)) -> Result<Self, SessionError> {
         let Some(position) = account.venue().position() else {
-            return Err(SessionError::input(NOTHING_TO_PROTECT));
+            return Err(SessionError::input(if account.venue().position_unknown() {
+                POSITION_UNKNOWN
+            } else {
+                NOTHING_TO_PROTECT
+            }));
         };
         let names_stop = input.stop_loss.is_some() || input.breakeven;
         if !names_stop && input.take_profit.is_none() {
@@ -390,6 +395,10 @@ pub struct TradeResult {
     /// flat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<PositionView>,
+    /// True when the broker lists a position that could not be read: then
+    /// `position` is absent and that does not mean flat.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub position_unknown: bool,
     /// A reminder in every result: these fills are simulated.
     pub simulated: bool,
 }
@@ -429,6 +438,10 @@ pub struct PositionView {
     /// position holds besides them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub laddered: bool,
+    /// True while the broker's account cannot be read: this is the position
+    /// as it was read last, not confirmed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub last_read: bool,
 }
 
 impl From<PositionSummary> for PositionView {
@@ -440,6 +453,7 @@ impl From<PositionSummary> for PositionView {
             stop_loss: summary.stop_loss.map(|level| level.to_string()),
             take_profit: summary.take_profit.map(|level| level.to_string()),
             laddered: summary.laddered,
+            last_read: summary.last_read,
         }
     }
 }
@@ -481,6 +495,7 @@ impl TradeResult {
                 .map(|strategy| strategy.name.clone()),
             ruler_ticks,
             position: account.position_summary().map(PositionView::from),
+            position_unknown: account.venue().position_unknown(),
             simulated: true,
         }
     }

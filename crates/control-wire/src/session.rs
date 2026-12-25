@@ -256,6 +256,10 @@ pub struct PaperPositionSnapshot {
     /// whole level the position holds besides them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub laddered: bool,
+    /// True while the broker's account cannot be read: this is the position
+    /// as it was read last, not confirmed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub last_read: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

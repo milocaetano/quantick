@@ -190,6 +190,10 @@ impl TradingVenue for Mt5Venue {
         self.core.book()
     }
 
+    fn position_unknown(&self) -> bool {
+        self.core.position_unknown()
+    }
+
     fn working_orders(&self) -> &[Order] {
         self.core.working_orders()
     }

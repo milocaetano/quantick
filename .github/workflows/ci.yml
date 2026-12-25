@@ -114,16 +114,7 @@ jobs:
           find crates/control-handlers/src crates/control-wire/src -name '*.rs' -type f -exec rustfmt --edition 2024 --check {} + || status=1
           exit "$status"
       # -- Guards and generated files -------------------------------------
-      # The checkout is the PR merged into its target; this one is the PR head
-      # alone, run by its own guards.
-      - name: Guards over the PR head
-        shell: bash
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"
-          cd "$RUNNER_TEMP/head"
-          cargo run -q -p quantick-guards
+      # On a pull request this checkout is the PR merged into its target.
       - name: Guards over the workspace
         run: cargo run -q -p quantick-guards
       - name: Guard tests

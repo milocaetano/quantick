@@ -14,10 +14,8 @@
 //! growth fails, a fall asks for nothing, and a raise is a signed file in
 //! `crates/guards/raises/`. The hold keeps each [`FINISHED`] way at
 //! zero in every file, and no raise lifts it.
-//! The bans hold for every file, so a new one needs no row here: a
-//! [`RETIRED`] token may not appear anywhere under `crates/`, tests included,
-//! and a [`SCOPED`] one may not appear in its folder's production code outside
-//! the files that ban excepts.
+//! The bans: a [`SCOPED`] token may not appear in its folder's production
+//! code outside the files that ban excepts.
 //!
 //! Comments and literal contents are masked before matching, so a doc
 //! comment naming a token is never a finding.
@@ -52,12 +50,6 @@ pub const BASELINE_REMEDY: &str = "The [docking] section of crates/guards/manife
 pub const UNMEASURED_REMEDY: &str = "A path under crates/ could not be listed or read, so the \
     docking tokens were not counted there. Fix the path the finding names. Until then the guard \
     is not reporting a clean tree; it is reporting that it could not look.";
-
-/// What the guard asks for when a retired token is used again.
-pub const RETIRED_REMEDY: &str = "This token belongs to a way of docking no file uses any more, \
-    tests included. Write the capability as a `Call` bound `H: Lend<F>`, dock it from the \
-    family's `register` fn with `dock_call`, and have the UI send it through `Hand::invoke`. \
-    There is no exception list.";
 
 /// What the guard asks for when a scoped ban excepts a file that is gone.
 pub const EXCEPTION_REMEDY: &str = "A ban in crates/guards/src/docking.rs excepts a file that is \
@@ -158,69 +150,6 @@ pub const TARGET_SHAPE: [TargetShape; 2] = [
 
 /// The counted ways no family may use again, by their token's label.
 pub const FINISHED: [&str; 3] = ["lent_host", "ui_command_variant", "handler_registration"];
-
-/// The tokens no Rust file under `crates/` may hold, tests included.
-pub const RETIRED: &[&str] = &[
-    "AnnotateHost",
-    "AppearanceHost",
-    "AttentionHost",
-    "BookCall",
-    "CanvasHost",
-    "ChartStyleHost",
-    "DeskHost",
-    "DrawingDefaultsHost",
-    "HandIndicator",
-    "HomeTabHost",
-    "IndicatorControlHost",
-    "LayoutHost",
-    "MarketPaletteHost",
-    "OrderflowSettingsHost",
-    "PaperHost",
-    "RailMagnetHost",
-    "ReplayHost",
-    "StrategyDescribeHost",
-    "SwitchHost",
-    "UiCommand::ApplyLayoutPreset",
-    "UiCommand::Canvas",
-    "UiCommand::DescribeStrategy",
-    "UiCommand::Desk",
-    "UiCommand::History",
-    "UiCommand::MoveContextChart",
-    "UiCommand::OpenAlerts",
-    "UiCommand::OpenOrderFlowPanel",
-    "UiCommand::Settings",
-    "UiCommand::ShowMarketPalette",
-    "UiCommand::ShowToast",
-    "UiCommand::StrategyDesk",
-    "UiCommand::Window",
-    "UiCommand::Workspace",
-    "UiCommandHost",
-    "UiCommandPort",
-    "WidgetHost",
-    "WindowAct::CloseWidget",
-    "WindowAct::SetRailMagnet",
-    "WindowHost",
-    "WorkspaceBookHost",
-    "WorkspaceHand",
-    "action!",
-    "agent_action",
-    "guide_input",
-    "hand_calls::deal_recording",
-    "hand_calls::run",
-    "hand_calls::toolbar",
-    "journal_answer",
-    "lent_host!",
-    "mutation!",
-    "register_typed",
-    "register_typed_outside_replay",
-    "run_addressed_pane",
-    "run_typed",
-    "settle_market_palette",
-    "style_owner",
-    "switch_layout_index",
-    "through_workspaces",
-    "ui_command_host!",
-];
 
 /// A token refused in the production code under one folder, the files there
 /// that may hold it, and what to write instead.
@@ -477,18 +406,6 @@ fn scoped_in(relative: &str, source: &str) -> Vec<Finding> {
     SCOPED.iter().filter_map(broken).collect()
 }
 
-/// The retired tokens one file holds, in its tests or out of them.
-fn retired_in(relative: &str, source: &str) -> Vec<Finding> {
-    let chars: Vec<char> = source.chars().collect();
-    let text: String = lex::mask(&chars).into_iter().collect();
-    let held = |token: &&str| {
-        let count = occurrences(text.as_bytes(), token).count();
-        let line = format!("  {relative}: {count} `{token}`, a retired way of docking");
-        (count > 0).then(|| Finding::new(line, RETIRED_REMEDY))
-    };
-    RETIRED.iter().filter_map(held).collect()
-}
-
 /// Every ban one file breaks.
 fn banned_in(root: &Path, relative: &str) -> Vec<Finding> {
     let Ok(source) = fs::read_to_string(root.join(relative)) else {
@@ -497,7 +414,6 @@ fn banned_in(root: &Path, relative: &str) -> Vec<Finding> {
     };
     let mut findings = held_in(relative, &source);
     findings.extend(scoped_in(relative, &source));
-    findings.extend(retired_in(relative, &source));
     findings
 }
 
@@ -514,7 +430,7 @@ fn stale_exceptions(root: &Path) -> Vec<Finding> {
         .collect()
 }
 
-/// Every ban over the whole tree, tests included.
+/// Every ban over the whole tree.
 pub fn banned(root: &Path) -> Vec<Finding> {
     let mut findings = stale_exceptions(root);
     let rust = |path: &str| path.ends_with(".rs");

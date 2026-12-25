@@ -126,7 +126,7 @@ pub struct KillBridge {
     #[serde(default)]
     pub accounts: Vec<HaltedAccount>,
     /// What the trader is told for as long as it stands for another account
-    /// than the one logged in, or for none known.
+    /// than the one logged in, or for none known, or leaves a position open.
     #[serde(default)]
     pub note: Option<String>,
 }

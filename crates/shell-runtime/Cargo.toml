@@ -83,6 +83,8 @@ quantick-indicators = { path = "../indicators", features = ["test-support"] }
 quantick-platform = { path = "../platform", features = ["test-support"] }
 # The test tab shell the strategy-describe chart and layout adapter tests open their tabs on.
 quantick-session = { path = "../session", features = ["test-support"] }
+# The depth events the absorption tests feed a book worker.
+quantick-orderbook = { path = "../orderbook" }
 # The journal header the report tests write their files with.
 quantick-sim = { path = "../sim" }
 # The broker double the drain test hands the time to.

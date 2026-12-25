@@ -2,6 +2,7 @@
 //! reply, each pushed state and the deals inside it.
 
 use quantick_engine::Side;
+use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::{self, Expected, Observed, Persisting, SymbolSummary};
 use quantick_trading::{
     Bracket, CancelReason, EntryKind, ExitReason, Fill, FillRole, Order, OrderId, OrderRole,
@@ -11,8 +12,9 @@ use rust_decimal::Decimal;
 
 use super::{
     BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING,
-    OwnElsewhere, Pending, accepted,
-    exit::{Closing, unsure},
+    OwnElsewhere, Pending, Unanswered, accepted,
+    exit::{Closing, is_whole, unsure},
+    kill::name_of,
     signed,
 };
 use crate::account::facts_from_line;
@@ -218,13 +220,15 @@ impl BrokerCore {
         // The bridge's latch refused it: this side is latched too.
         self.kill.latched |= reply.code.as_deref() == Some(wire::KILL_HALTED);
         let refusal = refusal(reply, request.pending.request());
+        // First, so that the lock knows its close was not sent before it hears
+        // of a refusal.
+        let mut events: Vec<_> = (self.refused_over_account(reply, &request).into_iter()).collect();
         let ok = accepted(reply.retcode);
         let unticketed = ok && reply.order == 0;
         let unsure = unsure(reply);
         if unsure || (unticketed && matches!(request.pending, Pending::Close { .. })) {
             self.doubt_answer(&request.pending);
         }
-        let mut events = Vec::new();
         match request.pending {
             Pending::Watch => {}
             Pending::Halt => {
@@ -248,7 +252,7 @@ impl BrokerCore {
                 } else {
                     // Still waited for, and given up on like the unanswered.
                     // No line: there is nothing left to ask again.
-                    let waiting = super::Unanswered {
+                    let waiting = Unanswered {
                         line: String::new(),
                         ..request
                     };
@@ -382,8 +386,15 @@ impl BrokerCore {
             // Beside no account, a list says nothing: what was read last stays.
             self.foreign = ForeignExposure::default();
             self.apply_positions(&state.positions);
+            if self.position_ticket.is_none() {
+                // No fill takes a close of all of it to zero: flat after one,
+                // it is done.
+                let filled = &self.recon.filled;
+                (self.closing)
+                    .retain(|ticket, close| !(is_whole(close.left) && filled.contains_key(ticket)));
+            }
+            self.apply_orders(&state.orders, &state.deals);
         }
-        self.apply_orders(&state.orders, &state.deals);
         if baseline {
             self.ids.adopted.clear();
         } else if back {
@@ -395,7 +406,14 @@ impl BrokerCore {
                 }
             }
         }
-        if baseline {
+        // The position is read before the deals: new ones may not be in it.
+        let whole = self.account.is_some() && self.deals.seen.len() == seen;
+        if baseline && self.position_unknown() {
+            self.deals.unbased = true;
+        } else if baseline || (self.deals.unbased && whole && !self.position_unknown()) {
+            if std::mem::take(&mut self.deals.unbased) {
+                self.recon.booked = self.shown_net();
+            }
             self.recon.made = self.book.position().cloned();
             let (net, orders) = (self.recon.booked, self.working.len());
             let adopted = VenueEvent::Notice(VenueNotice::AdoptedAtConnect { net, orders });
@@ -419,6 +437,7 @@ impl BrokerCore {
         self.note_absent(&state.orders);
         self.note_torn(!baseline && self.deals.seen.len() != seen);
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
+        self.recon.lists_unread = state.lists_unread;
         let before = std::mem::take(&mut self.recon.elsewhere);
         self.recon.elsewhere = (state.own_elsewhere.iter())
             .map(|line| OwnElsewhere {
@@ -440,7 +459,10 @@ impl BrokerCore {
         self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
         let in_flight = (self.requests.values()).any(|r| r.pending.request().is_some());
         let idle = !in_flight && self.entries.is_empty() && self.closing.values().all(|c| c.filled);
-        let read = self.account.is_some() && !self.account_unread();
+        let read = self.account.is_some()
+            && !self.account_unread()
+            && !self.position_unknown()
+            && !self.deals.unbased;
         self.recon.paused = !(self.has_state && idle && read);
         if self.recon.paused {
             // Two transients either side of a skip are not one that persists.
@@ -530,6 +552,7 @@ impl BrokerCore {
             .is_some_and(|known| !known.same_account(&facts));
         if changed {
             self.drop_exit(events);
+            events.extend(self.cancels_not_sent());
             self.forget_symbol_view();
             self.deals.baselined = false;
             self.recon.listed.clear();
@@ -547,17 +570,70 @@ impl BrokerCore {
         changed
     }
 
+    /// The cancels that still wait for a ticket, about to be forgotten with the
+    /// account they were asked on.
+    fn cancels_not_sent(&self) -> Vec<VenueEvent> {
+        let made_for = self.known_account.as_ref().map(name_of);
+        (self.working.iter())
+            .filter(|order| self.cancel_on_ack.contains_key(&order.id))
+            .map(|order| self.cancel_not_sent(order, made_for.as_ref()))
+            .collect()
+    }
+
+    fn cancel_not_sent(&self, order: &Order, made_for: Option<&HaltedAccount>) -> VenueEvent {
+        let (id, side, volume) = (order.id, order.side.as_str(), order.quantity);
+        let price = (order.price).map_or(String::new(), |price| format!(" @ {price}"));
+        let symbol = &self.config.symbol;
+        VenueEvent::Notice(VenueNotice::CancelNotSent {
+            order: format!("order {id} ({side} {volume} {symbol}{price})"),
+            made_for: made_for.map_or("no known account".to_owned(), account_text),
+        })
+    }
+
+    /// The bridge refused `request` over the account. An exit it was part of
+    /// waits no more: it is not finished later without the trader.
+    fn refused_over_account(&mut self, reply: &Reply, request: &Unanswered) -> Option<VenueEvent> {
+        let code = reply.code.as_deref()?;
+        let what = (request.pending.request()).filter(|_| wire::ACCOUNT_REFUSED.contains(&code))?;
+        let made_for = request.made_for.as_ref();
+        if matches!(what, VenueRequest::Cancel | VenueRequest::Close)
+            && made_for == self.known_account.as_ref().map(name_of).as_ref()
+        {
+            self.exit = None;
+        }
+        if let Pending::Cancel { id, .. } = request.pending
+            && let Some(order) = self.working.iter().find(|order| order.id == id)
+        {
+            return Some(self.cancel_not_sent(order, made_for));
+        }
+        Some(VenueEvent::Notice(VenueNotice::OtherAccount {
+            request: what,
+            made_for: made_for.map(account_text),
+            logged_in: reply.logged_in.as_ref().map(account_text),
+            exit: request.exit,
+        }))
+    }
+
     pub(super) fn apply_positions(&mut self, lines: &[PositionLine]) {
-        let mut own = None;
+        let (mut own, mut unread) = (None, None);
         for line in lines {
-            let (Some(side), Some(quantity), Some(avg_price)) = (
+            let of = line.magic == self.config.magic;
+            let volume = wire::decimal(&line.volume);
+            // A stop or target there and not read is not "none".
+            let stops = [&line.sl, &line.tp].map(|at| at.as_deref().map(wire::decimal));
+            let (Some(side), Some(quantity), Some(avg_price), false) = (
                 wire::side(&line.side),
-                wire::decimal(&line.volume),
+                // An open position of nothing was not read.
+                volume.filter(|volume| !of || *volume > Decimal::ZERO),
                 wire::decimal(&line.price_open),
+                of && stops.contains(&Some(None)),
             ) else {
+                // One rule for all: without the price it has no result and no
+                // stop to judge either.
+                unread = unread.or(of.then_some(line.ticket));
                 continue;
             };
-            if line.magic == self.config.magic {
+            if of {
                 own = Some((line, side, quantity, avg_price));
             } else {
                 self.foreign.positions.push(ForeignPosition {
@@ -569,13 +645,16 @@ impl BrokerCore {
                 });
             }
         }
-        let Some((line, side, quantity, avg_price)) = own else {
+        let was_unknown = self.position_unknown();
+        let Some((line, side, quantity, avg_price)) = own.filter(|_| unread.is_none()) else {
             self.book.set_position(None);
-            self.position_ticket = None;
+            self.position_ticket = unread;
             self.stops_pending = false;
             return;
         };
-        let previous = self.book.take_position().filter(|open| open.side == side);
+        // Read again, it opened when the deals say it did.
+        let made = self.recon.made.clone().filter(|_| was_unknown);
+        let previous = (self.book.take_position().or(made)).filter(|open| open.side == side);
         let mut position = Position {
             side,
             quantity,
@@ -768,13 +847,16 @@ impl BrokerCore {
                 // A close the broker accepted and then dropped, in whole or
                 // in part: that much of the position is still open, and the
                 // trader has to know.
+                let unfilled = if is_whole(unfilled) {
+                    "some of it".to_owned()
+                } else {
+                    unfilled.normalize().to_string()
+                };
                 events.push(VenueEvent::Rejected(RejectReason::Venue {
                     code: None,
                     message: VenueText::new(&format!(
-                        "close order {} ended {} with {} unfilled",
-                        line.ticket,
-                        line.state,
-                        unfilled.normalize()
+                        "close order {} ended {} with {unfilled} unfilled",
+                        line.ticket, line.state,
                     )),
                     request: Some(VenueRequest::Close),
                 }));
@@ -799,10 +881,11 @@ impl BrokerCore {
         if news.is_empty() {
             return;
         }
+        let unknown = self.position_unknown();
         let (shown, made) = (self.book.take_position(), self.recon.made.take());
         let agree = matches!((&shown, &made), (Some(shown), Some(made)) if shown.side == made.side);
         let mut last = Shown {
-            dropped: shown.is_none(),
+            dropped: shown.is_none() && !unknown,
             position: shown,
         };
         self.book.set_position(match (&last.position, made) {
@@ -925,7 +1008,10 @@ impl BrokerCore {
         } else {
             Decimal::ZERO
         };
-        if rest > Decimal::ZERO
+        if rest > Decimal::ZERO && self.deals.unbased {
+            // Of a position never read: closed, at a result nobody knows.
+            events.push(unattributed(deal, side, rest, price, None));
+        } else if rest > Decimal::ZERO
             && let Some(&open) = self.recon.held.get(&deal.position_id)
         {
             let points = signed_points(side.opposite(), open, price, rest);
@@ -1022,6 +1108,10 @@ fn unattributed(
 /// or that its answer does not say ([`unsure`]).
 pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectReason {
     if reply.code.as_deref() == Some(wire::KILL_HALTED) {
+        // A close is refused only beside the sweep's own.
+        if request == Some(VenueRequest::Close) {
+            return RejectReason::KillCloses;
+        }
         return RejectReason::KillHalted;
     }
     let words = reply.comment.as_deref().or(reply.error.as_deref());
@@ -1038,6 +1128,10 @@ pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectRea
             request,
         },
     }
+}
+
+fn account_text(account: &HaltedAccount) -> String {
+    format!("{} at {}", account.login, account.server)
 }
 
 fn broker_order(

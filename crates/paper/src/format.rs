@@ -28,6 +28,8 @@ pub struct PositionSummary {
     /// Whether exits are split into rungs, each its own working stop and
     /// target, besides any whole level above.
     pub laddered: bool,
+    /// The broker's account cannot be read now: this is what it said last.
+    pub last_read: bool,
 }
 
 /// `LONG`/`SHORT` — shared with the HUD so every surface uses one register.
@@ -115,6 +117,14 @@ impl Prices {
             return self.average(price);
         }
         self.filled(price)
+    }
+
+    /// A price on the axis, which is cut for the market's own prices: one
+    /// between two ticks rounds to the market's decimals there, and is written
+    /// in full on its tag.
+    #[must_use]
+    pub fn axis(self, price: Decimal) -> String {
+        self.filled(price.round_dp(self.decimals))
     }
 
     fn filled(self, price: Decimal) -> String {

@@ -133,8 +133,7 @@ fn the_ui_crate_test_code_stays_within_its_ceilings() {
     assert_clean(TESTED[12]);
 }
 
-/// The old ways a capability docks do not grow, and no file holds a retired
-/// one.
+/// The old ways a capability docks do not grow.
 #[test]
 fn the_old_docking_tokens_do_not_grow() {
     assert_clean(TESTED[13]);

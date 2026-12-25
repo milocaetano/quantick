@@ -142,6 +142,55 @@ fn an_order_writes_its_whole_price_on_the_axis_and_in_its_tag() {
     }
 }
 
+/// A fill that leaves an average between two ticks does not move the plot,
+/// with the axis open or closed: the axis writes the average at the market's
+/// decimals, clear of the last price, and the tag beside it writes it whole.
+#[test]
+fn a_fractional_average_stands_on_the_axis_at_tick_and_whole_in_its_tag() {
+    for open in [true, false] {
+        let ctx = egui::Context::default();
+        let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
+        let print = |id: u64, price: i64| {
+            let mut print = trade(id);
+            print.price = Decimal::from(price);
+            print
+        };
+        let prints = [(2, 179_500), (3, 180_100), (4, 179_805)].map(|(id, at)| print(id, at));
+        evt_tx
+            .try_send(FeedEvent::Backfilled(prints.to_vec()))
+            .unwrap();
+        let tab_id = app.runtime.tabs.active_id();
+        app.active_tab_mut().drain_feed(tab_id);
+        (app.active_tab_mut().flow_pane.price_view).set_axis_open(open);
+        run_frame(&mut app, &ctx);
+        run_frame(&mut app, &ctx);
+        let plot = |app: &QuantickApp| app.active_tab().flow_pane.frame.chart_area.expect("drawn");
+        let flat = plot(&app).egui();
+        for (id, price) in [(5, 179_805), (6, 179_810)] {
+            let paper = &mut app.active_tab_mut().paper;
+            paper.market(quantick_engine::Side::Buy);
+            paper.on_trade(&print(id, price));
+        }
+        run_frame(&mut app, &ctx);
+        let output = run_frame(&mut app, &ctx);
+        assert_eq!(plot(&app).egui(), flat, "open {open}");
+        let texts = painted_texts_at(&output);
+        let find = |wanted: &str| {
+            let at = texts.iter().position(|(text, _)| text == wanted);
+            at.unwrap_or_else(|| panic!("open {open}: no {wanted:?} in {texts:?}"))
+        };
+        let chip = find("179808");
+        let at = texts[chip].1;
+        assert!(texts[find("SIM LONG 2 @ 179807.5")].1.x < at.x - 100.0);
+        for (other, (text, centre)) in texts.iter().enumerate() {
+            let off = *centre - at;
+            let clear =
+                other == chip || text.is_empty() || off.x.abs() > 40.0 || off.y.abs() > 10.0;
+            assert!(clear, "open {open}: {text:?} touches the chip");
+        }
+    }
+}
+
 /// Open or closed, the axis's tags and the corner button share no pixel, whatever row the
 /// pointer is on; with the ticket armed a click on the button maximizes, a second restores
 /// and neither rests an order; a click on the cancel mark of an order at the plot's foot

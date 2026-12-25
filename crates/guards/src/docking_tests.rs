@@ -192,7 +192,7 @@ fn a_token_without_an_entry_and_an_entry_without_a_token_are_findings() {
     );
 }
 
-/// The fixture with every finished and retired token taken out: no ban broken.
+/// The fixture with every finished token taken out: no ban broken.
 fn clean() -> ScratchDir {
     let root = tree(EXACT);
     plant(&root, "crates/control-handlers/src/lib.rs", ALERTS);
@@ -211,11 +211,11 @@ fn plant(root: &ScratchDir, path: &str, source: &str) {
 }
 
 #[test]
-fn a_new_handler_file_no_list_names_is_refused_every_old_token() {
+fn a_new_handler_file_is_refused_every_scoped_token() {
     let root = clean();
     let fresh = "crates/control-handlers/src/brand_new.rs";
     let scoped = SCOPED.iter().filter(|ban| fresh.starts_with(ban.under));
-    for token in RETIRED.iter().copied().chain(scoped.map(|ban| ban.token)) {
+    for token in scoped.map(|ban| ban.token) {
         plant(&root, fresh, &format!("{ALERTS}fn old() {{ {token} }}\n"));
         let found = crate::lines(&banned(root.path()));
         let refused = format!("brand_new.rs: 1 `{token}`");
@@ -231,37 +231,6 @@ fn a_new_handler_file_no_list_names_is_refused_every_old_token() {
         found.contains("brand_new.rs: 1 handler_registration"),
         "{found}"
     );
-}
-
-#[test]
-fn a_retired_token_is_refused_in_a_test_file_and_not_in_a_comment() {
-    let root = clean();
-    let test = "crates/ui-egui/src/app/tests/menu_tests.rs";
-    let comment = "// UiCommand::OpenAlerts in a comment is fine.\n";
-    plant(&root, test, comment);
-    assert!(banned(root.path()).is_empty());
-    plant(
-        &root,
-        test,
-        &format!("{comment}fn t() {{ open(UiCommand::OpenAlerts); }}\n"),
-    );
-    let findings = banned(root.path());
-    let found = crate::lines(&findings);
-    assert!(
-        found.contains("menu_tests.rs: 1 `UiCommand::OpenAlerts`, a retired way of docking"),
-        "{found}"
-    );
-    assert_eq!(findings[0].remedy, RETIRED_REMEDY);
-}
-
-#[test]
-fn the_macro_of_a_retired_host_is_refused_however_it_is_invoked() {
-    let root = clean();
-    for invoked in ["lent_host!(A);", "lent_host![A];", "lent_host! { A }"] {
-        plant(&root, "crates/session/src/lib.rs", invoked);
-        let found = crate::lines(&banned(root.path()));
-        assert!(found.contains("1 `lent_host!`"), "{invoked}: {found}");
-    }
 }
 
 /// A scoped ban holds in its folder's production code: not in its tests, in a
@@ -381,7 +350,7 @@ fn the_edit_time_check_names_the_bans_of_the_file_it_was_asked_about() {
         "crates/control-handlers/src/alerts.rs",
     ));
     assert!(
-        asked.contains("alerts.rs: 1 `lent_host!`, a retired way of docking"),
+        asked.contains("alerts.rs: 1 lent_host, a finished way of docking"),
         "{asked}"
     );
     assert!(

@@ -10,6 +10,7 @@
 //! paint, and would still be wrong.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use quantick_engine::test_support::flat_bar;
 use quantick_indicators::javascript::JsIndicator;
 use quantick_indicators::{Ctx, Indicator, IndicatorBar, InputValue, Rgba8};
 
@@ -49,8 +50,6 @@ fn inputs() -> Vec<InputValue> {
 fn make_bar(index: usize, open: f64, close: f64, high: f64, low: f64) -> IndicatorBar {
     let t = 1_700_000_000_000 + index as i64 * 1_000;
     IndicatorBar {
-        open_time: t,
-        close_time: t + 999,
         open,
         high,
         low,
@@ -58,8 +57,7 @@ fn make_bar(index: usize, open: f64, close: f64, high: f64, low: f64) -> Indicat
         buy_volume: 2.0,
         sell_volume: 1.0,
         trade_count: 3.0,
-        poc: None,
-        flow: Default::default(),
+        ..IndicatorBar::from(&flat_bar(t, t + 999))
     }
 }
 
