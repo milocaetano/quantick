@@ -27,19 +27,25 @@ type Decimal = string;
 /** Order-flow data a script reads only once it names it in `data`. */
 type DataKind = "footprint";
 
+/** What a new drawing does when its kind already holds 500: see `draw`. */
+type AtLimit = "refuse" | "replace_oldest";
+
+/** The options `indicator` and `strategy` read. */
+type ScriptOptions = { overlay?: boolean; data?: DataKind[]; drawings?: AtLimit };
+
 /**
  * Opens an indicator: it draws, and its alerts ring. `data` names the
  * order-flow data the script reads, such as `["footprint"]`; only what it
  * names is sent to it.
  */
-declare function indicator(title: string, options?: { overlay?: boolean; data?: DataKind[] }): void;
+declare function indicator(title: string, options?: ScriptOptions): void;
 
 /**
  * Opens a strategy. Until `strategy.entry` lands, an `alert` with a side is
  * its entry intent: the host places it as the instance is armed (quantity,
  * stop and gain), through the trading lock and the simulator-only rule.
  */
-declare function strategy(title: string, options?: { overlay?: boolean; data?: DataKind[] }): void;
+declare function strategy(title: string, options?: ScriptOptions): void;
 
 /**
  * A series, newest first: `close[0]` is the current closed bar, `close[1]`
@@ -170,6 +176,61 @@ declare function barcolor(color: Color | number): void;
 
 /** `isconfirmed` is false while the forming bar is previewed, true on a closed bar. */
 declare const barstate: { readonly isconfirmed: boolean };
+
+/** Where a drawing shows: the candle side, the right-hand tape, or both. */
+type Area = "trail" | "tape" | "both";
+
+/**
+ * A point of a drawing: a price at an instant in milliseconds, which lands
+ * on the bar open at that instant, or at a bar, `barsAgo` 0 to 499 back.
+ * The bar is fixed when the call is made. A point at a `NaN` price or time,
+ * or before the 500 bars the script sees, is refused.
+ */
+type Point = ({ time: number } | { barsAgo: number }) & { price: number };
+
+/**
+ * Drawings the host keeps by key across bars, at prices and bars, never at
+ * pixels; sizes are in points. Drawing a key again updates it where it
+ * stands; `area` is `"trail"` unless named. On the forming bar a drawing
+ * lasts until the next preview, as plots do. Shapes only, no images.
+ *
+ * `line`, `box`, `text` and `circle` return `false` when refused, and every refusal is
+ * counted in `status` and on the chart: past 64 calls on one bar, a text
+ * longer than 200 UTF-16 units (an emoji counts 2), a point that is refused (see `Point`), or a
+ * new key when its kind already holds 500. With `drawings: "replace_oldest"`
+ * in `indicator()`, that last one removes the kind's oldest drawing instead,
+ * which is counted too. A key is a string of 1 to 64 characters.
+ *
+ * Drawings on the tape are kept but not shown yet.
+ */
+declare const draw: {
+  line(key: string, spec: {
+    area?: Area; from: Point; to: Point; color?: Color;
+    /** 0.5 to 10, 1 by default. */
+    width?: number; dashed?: boolean;
+  }): boolean;
+  box(key: string, spec: { area?: Area; from: Point; to: Point; border?: Color; fill?: Color }): boolean;
+  text(key: string, spec: {
+    area?: Area; at: Point; text: string; color?: Color;
+    size?: "small" | "normal" | "large";
+    /** Where the text sits against `at`, `"center"` by default. */
+    anchor?: "above" | "below" | "center";
+  }): boolean;
+  circle(key: string, spec: {
+    area?: Area; at: Point;
+    /** 1 to 50, 4 by default. */
+    radius?: number; color?: Color;
+    /** True by default; false draws the outline only. */
+    filled?: boolean;
+  }): boolean;
+  remove(key: string): void;
+  clear(): void;
+  /**
+   * Drawings kept, of every kind; `limit`, the most of one kind; and every
+   * refusal since the first bar.
+   */
+  readonly status: { readonly kept: number; readonly limit: number; readonly refused: number };
+};
 
 /** Rings with `message` on this bar, naming the side it calls. */
 declare function alert(message: string, options: { side: Side }): void;

@@ -22,6 +22,10 @@
 //!   reads them for the bar being run only ([`script_flow`](crate::script_flow));
 //!   a call carries at most [`MAX_CALL_BYTES`] of it, so a heavy ladder
 //!   means fewer bars per call, never less data.
+//! - **Drawings by key.** `draw.*` calls apply in bar order to the script's
+//!   [`ObjectStore`] ([`script_drawings`](crate::script_drawings)), which
+//!   outlives a fresh load; a preview's drawings are its own and are dropped
+//!   with it.
 //! - **Faults name the trader's line** when the engine knows it: [`JsError`]
 //!   reads `CODE line N: ...`. A runaway names none.
 //!
@@ -39,10 +43,12 @@ use crate::bar::IndicatorBar;
 use crate::indicator::{Ctx, EvalError, Indicator, IndicatorDescriptor};
 use crate::input::{InputSpec, InputValue, SourceId};
 use crate::native::{AVWAP_COLOR, CVD_COLOR, EMA_COLOR, PLOT_WIDTH_PT};
+use crate::objects::{AtLimit, ObjectSnapshot, ObjectStore};
 use crate::output::{
     MarkerLocation, MarkerShape, MarkerSpec, PlotBuffer, PlotId, PlotSpec, PlotStyle, PreviewFrame,
     Rgba8,
 };
+use crate::script_drawings;
 use crate::script_flow::{self, Kind, MAX_CALL_BYTES};
 use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 
@@ -110,6 +116,8 @@ pub struct Declaration {
     pub plots: Vec<PlotSpec>,
     /// The order-flow data it named in `data`, in the order named.
     pub data: Vec<&'static str>,
+    /// What a new drawing does when its kind is full (`drawings`).
+    pub at_limit: AtLimit,
 }
 
 /// One `alert(message, { side })`.
@@ -127,6 +135,10 @@ pub struct BarOutput {
     pub alerts: Vec<Alert>,
     /// The candle colour `barcolor()` asked for; `None` leaves the chart's.
     pub paint: Option<Rgba8>,
+    /// A preview's drawings, when it drew or was refused: the committed set
+    /// with its calls applied. `None` on a committed bar, whose calls land in
+    /// [`JsScript::drawings`].
+    pub drawn: Option<ObjectSnapshot>,
 }
 
 /// Why a script does not load or a bar does not run.
@@ -198,6 +210,10 @@ pub struct JsScript {
     cvd: f64,
     /// The kinds of order-flow data the script named.
     flow: Vec<&'static Kind>,
+    /// The drawings of every committed bar.
+    drawings: ObjectStore,
+    /// The index of the next bar to commit.
+    bar: i64,
 }
 
 impl JsScript {
@@ -216,6 +232,7 @@ impl JsScript {
         let flow = (declaration.data.iter())
             .filter_map(|name| script_flow::kind(name))
             .collect();
+        let drawings = ObjectStore::new(declaration.at_limit);
         let mut script = Self {
             runtime,
             source: wrapped,
@@ -229,6 +246,8 @@ impl JsScript {
             batch: BATCH_BARS,
             cvd: 0.0,
             flow,
+            drawings,
+            bar: 0,
         };
         let defaults: Vec<_> = (script.declaration.inputs.iter())
             .map(InputSpec::default_value)
@@ -240,6 +259,12 @@ impl JsScript {
     #[must_use]
     pub fn declaration(&self) -> &Declaration {
         &self.declaration
+    }
+
+    /// The drawings of every committed bar.
+    #[must_use]
+    pub fn drawings(&self) -> &ObjectStore {
+        &self.drawings
     }
 
     /// The body reads `values`, one per declared input in order, as
@@ -286,11 +311,15 @@ impl JsScript {
                 }
                 Err(error) => return Err((done, error)),
             };
-            for (row, output) in rows.into_iter().zip(outputs) {
+            for (row, (output, drawn)) in rows.into_iter().zip(outputs) {
                 self.window.push_back(row);
                 if self.window.len() > WINDOW_BARS {
                     self.window.pop_front();
                 }
+                if let Some(drawn) = drawn {
+                    script_drawings::apply(&mut self.drawings, &drawn, self.bar);
+                }
+                self.bar += 1;
                 each(output);
             }
             self.state = Some(state);
@@ -310,11 +339,17 @@ impl JsScript {
         let flow =
             (!self.flow.is_empty()).then(|| vec![script_flow::bar_json(&self.flow, &bar.flow)]);
         let (outputs, _) = self.call(&[staged], flow, &Value::Null, true)?;
-        outputs.into_iter().next().ok_or_else(|| JsError {
+        let (mut output, drawn) = outputs.into_iter().next().ok_or_else(|| JsError {
             code: "JS_BAD_VALUE",
             line: None,
             message: "the host prelude previewed no bar".to_owned(),
-        })
+        })?;
+        output.drawn = drawn.map(|drawn| {
+            let mut drawings = self.drawings.clone();
+            script_drawings::apply(&mut drawings, &drawn, self.bar);
+            drawings.snapshot()
+        });
+        Ok(output)
     }
 
     /// The series was rebuilt: no bar is committed.
@@ -324,6 +359,8 @@ impl JsScript {
         self.resend = true;
         self.batch = BATCH_BARS;
         self.cvd = 0.0;
+        self.drawings.reset();
+        self.bar = 0;
     }
 
     /// How many of `bars` the next call commits, and the order-flow data of
@@ -355,7 +392,7 @@ impl JsScript {
         flow: Option<Vec<Value>>,
         account: &Value,
         preview: bool,
-    ) -> Result<(Vec<BarOutput>, String), JsError> {
+    ) -> Result<(Vec<Ran>, String), JsError> {
         let mut loaded = match self.loaded.take() {
             Some(loaded) => loaded,
             None => {
@@ -375,6 +412,7 @@ impl JsScript {
         });
         if self.resend {
             input["window"] = Value::Array(self.window.iter().cloned().collect());
+            input["drawn"] = script_drawings::mirror(&self.drawings);
         }
         if let Some(flow) = flow {
             input["flow"] = Value::Array(flow);
@@ -401,7 +439,7 @@ fn start(
     source: &str,
 ) -> Result<(Box<dyn Script>, Value), ScriptFault> {
     let mut loaded = runtime.load(source, LIMITS)?;
-    let kinds = json!({ "data": script_flow::catalogue() });
+    let kinds = json!({ "data": script_flow::catalogue(), "draw": script_drawings::catalogue() });
     let declared = loaded.call(DECLARE, &kinds, BAR_FUEL)?;
     Ok((loaded, declared))
 }
@@ -423,13 +461,19 @@ fn error(fault: &ScriptFault, lines: usize) -> JsError {
     }
 }
 
+/// One bar's output, and its drawing calls when it made any.
+type Ran = (BarOutput, Option<Value>);
+
 /// The outputs and the state text `__quantickRun` returned.
-fn ran(output: &Value) -> Option<(Vec<BarOutput>, String)> {
+fn ran(output: &Value) -> Option<(Vec<Ran>, String)> {
     let state = output.get("state")?.as_str()?.to_owned();
     let outputs = (output.get("results")?.as_array()?.iter())
         .map(|result| {
-            let [plots, alerts, paint] = result.as_array()?.as_slice() else {
-                return None;
+            let (plots, alerts, paint, drawn) = match result.as_array()?.as_slice() {
+                [plots, alerts, paint] => (plots, alerts, paint, None),
+                [plots, alerts, paint, Value::Null] => (plots, alerts, paint, None),
+                [plots, alerts, paint, drawn] => (plots, alerts, paint, Some(drawn.clone())),
+                _ => return None,
             };
             let paint = match paint {
                 Value::Null => None,
@@ -455,11 +499,13 @@ fn ran(output: &Value) -> Option<(Vec<BarOutput>, String)> {
                     Some(Alert { message, side })
                 })
                 .collect::<Option<_>>()?;
-            Some(BarOutput {
+            let output = BarOutput {
                 plots,
                 alerts,
                 paint,
-            })
+                drawn: None,
+            };
+            Some((output, drawn))
         })
         .collect::<Option<_>>()?;
     Some((outputs, state))
@@ -501,6 +547,10 @@ fn declaration(declared: &Value) -> Result<Declaration, JsError> {
             .map(|(index, plot)| plot_spec(index, plot))
             .collect::<Option<_>>()
             .ok_or_else(unread)?,
+        at_limit: match opened.get("drawings") {
+            None | Some(Value::Null) => AtLimit::Refuse,
+            Some(name) => AtLimit::parse(name.as_str().ok_or_else(unread)?).ok_or_else(unread)?,
+        },
         data: match opened.get("data") {
             None | Some(Value::Null) => Vec::new(),
             Some(data) => (data.as_array().ok_or_else(unread)?.iter())
@@ -558,7 +608,7 @@ fn plot_spec(index: usize, declared: &Value) -> Option<PlotSpec> {
 }
 
 /// `"#RRGGBBAA"`, as the prelude writes every colour.
-fn hex_color(text: &str) -> Option<Rgba8> {
+pub(crate) fn hex_color(text: &str) -> Option<Rgba8> {
     let digits = text.strip_prefix('#').filter(|digits| digits.len() == 8)?;
     u32::from_str_radix(digits, 16).ok().map(Rgba8::from_u32)
 }
@@ -741,12 +791,17 @@ impl Indicator for JsIndicator {
         })?;
         let mut frame = PreviewFrame::new(output.plots);
         frame.paint = output.paint;
+        frame.objects = output.drawn;
         Ok(frame)
     }
 
     fn reset(&mut self) {
         self.plots.clear();
         self.script.reset();
+    }
+
+    fn objects(&self) -> Option<&ObjectStore> {
+        Some(self.script.drawings())
     }
 
     fn input_values(&self) -> Vec<InputValue> {
