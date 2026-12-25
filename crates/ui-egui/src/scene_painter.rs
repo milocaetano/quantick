@@ -23,6 +23,14 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
     painter.extend(shapes(painter, origin, prims, palette));
 }
 
+/// [`paint`] less what stands wholly outside `painter`'s clip: a scene laid
+/// once per side of a pane leaves each mark once.
+pub(crate) fn paint_inside(painter: &Painter, prims: &[ScenePrim], palette: &Palette) {
+    let shapes = shapes(painter, Pos2::ZERO, prims, palette).into_iter();
+    let clip = painter.clip_rect();
+    painter.extend(shapes.filter(|shape| shape.visual_bounding_rect().intersects(clip)));
+}
+
 /// The shapes [`paint`] adds, for a caller that places them itself; text is
 /// laid out in `painter`'s fonts.
 pub(crate) fn shapes(

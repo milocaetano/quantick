@@ -115,7 +115,7 @@ fn last_price(p: &mut LastPricePass<'_>) {
     {
         ctx.request_repaint_after(std::time::Duration::from_millis(ms.unsigned_abs()));
     }
-    blit(p.painter, &palette, &prims);
+    scene_painter::paint_inside(p.painter, &prims, &palette);
 }
 fn crosshair(p: &mut CrosshairPass<'_>) {
     let (true, Some(pos)) = (p.armed, p.pointer) else {

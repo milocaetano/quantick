@@ -62,6 +62,24 @@ impl Desk {
             price: preview.price,
         })
     }
+
+    /// The row the aim's line and chip take on `axis`, one side's of the pane
+    /// it was made in; `None` where another side than its `own` does not reach
+    /// its price. A tick may leave the row just outside `band`, as in
+    /// [`Self::aim_paint`].
+    #[must_use]
+    pub fn aim_row(
+        &self,
+        band: Bounds,
+        tick: Decimal,
+        axis: &dyn PriceAxis,
+        own: bool,
+    ) -> Option<f32> {
+        let price = self.gesture.cmd_preview?.price.to_f64()?;
+        let [y, next] = [price, price + tick.to_f64()?].map(|price| axis.y(price));
+        let row = y.max(band.top()).min(band.bottom());
+        (own || (y - row).abs() <= (next - y).abs()).then_some(row)
+    }
 }
 
 #[cfg(test)]

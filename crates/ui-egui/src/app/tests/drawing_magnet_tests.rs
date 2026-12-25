@@ -75,11 +75,7 @@ fn app_with_candles() -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
 /// The screen x of fractional bar `bar` on the flow pane.
 pub(super) fn bar_x(app: &QuantickApp, bar: f32) -> f32 {
     let pane = &app.active_tab().flow_pane;
-    let chart = pane
-        .frame
-        .chart_area
-        .expect("the pane reported its rect")
-        .egui();
+    let chart = pane_chart(app, PaneSide::Flow);
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     pane.model
         .viewport

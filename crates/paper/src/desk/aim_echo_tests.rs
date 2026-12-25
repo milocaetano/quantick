@@ -275,3 +275,20 @@ fn a_forced_aim_paints_whole_where_made_and_echoes_elsewhere() {
         })
     );
 }
+
+/// Beside its own side, on an axis that never agrees with it, the aim takes the
+/// other side's row for the same price, and none where that side ends short.
+#[test]
+fn the_aim_takes_each_sides_own_row() {
+    let dir = ScratchDir::new("aim-row");
+    let account = marked_account(&dir);
+    let desk = aiming_desk(&account);
+    let row = |axis: &Axis| desk.aim_row(aimed_band(), Decimal::ONE, axis, false);
+    let short = |low| Axis { low, high: 110.0 };
+    assert_eq!(row(&AIMED), Some(250.0), "its own side");
+    assert_eq!(row(&OTHER), Some(300.0), "the other side's row of 95");
+    assert_eq!(row(&short(95.5)), Some(400.0), "within a tick of the edge");
+    assert_eq!(row(&short(97.0)), None, "95 is off that side");
+    let own = desk.aim_row(aimed_band(), Decimal::ONE, &short(97.0), true);
+    assert_eq!(own, Some(400.0), "its own side keeps it in the band");
+}

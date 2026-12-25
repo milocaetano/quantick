@@ -24,7 +24,7 @@ use quantick_workspace::arrangement_document::SavedChrome;
 use quantick_workspace::canvas_layout::PaneIdAllocator;
 use quantick_workspace::dock::DockTab;
 
-use quantick_orderflow::ConfigDoor;
+use quantick_orderflow::{ConfigDoor, LaneSide};
 use quantick_ui_model::live_desk::LiveView;
 use quantick_ui_model::replay_browser::State as ReplayState;
 use quantick_ui_model::tab_record::ArrangementRead;
@@ -244,9 +244,13 @@ where
         // After the declared layout ran: that is what decides whether the
         // new tab has a time pane to orient at all.
         let tab = self.active_tab_mut();
-        tab.flow_pane.price_view.set_inverted(inherit.flow_inverted);
-        for time_pane in tab.time_panes.iter_mut() {
-            time_pane.price_view.set_inverted(inherit.time_inverted);
+        for side in [LaneSide::Trail, LaneSide::Tape] {
+            let flow = tab.flow_pane.price_view_mut(side);
+            flow.set_inverted(inherit.flow_inverted);
+            for time_pane in tab.time_panes.iter_mut() {
+                let time = time_pane.price_view_mut(side);
+                time.set_inverted(inherit.time_inverted);
+            }
         }
     }
 }

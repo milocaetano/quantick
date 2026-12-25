@@ -84,18 +84,24 @@ fn window(lo: f64, hi: f64) -> PriceScale {
     PriceScale::from_range(lo, hi, CHART.min.y, CHART.max.y)
 }
 
-fn frame(scale: &PriceScale, pointer: Option<Px>) -> MarkFrame<'_> {
+fn frame<'a>([scale, axis]: [&'a PriceScale; 2], pointer: Option<Px>) -> MarkFrame<'a> {
     MarkFrame {
         chart: CHART,
         gutter: GUTTER,
         scale,
+        axis,
         pointer,
         dark: false,
     }
 }
 
 fn scene(paper: &TabPaper, scale: &PriceScale, pointer: Option<Px>) -> MarkScene {
-    paper.lock_mark_scene(&frame(scale, pointer), &Fixed)
+    side_scene(paper, [scale; 2], pointer)
+}
+
+/// The marks on a side of the first scale beside price tags on the second.
+fn side_scene(paper: &TabPaper, scales: [&PriceScale; 2], pointer: Option<Px>) -> MarkScene {
+    paper.lock_mark_scene(&frame(scales, pointer), &Fixed)
 }
 
 fn texts(scene: &MarkScene) -> Vec<&str> {
@@ -120,6 +126,25 @@ fn ticks(scene: &MarkScene) -> Vec<(f32, f32, f32, u8)> {
             _ => None,
         })
         .collect()
+}
+
+/// The tape's half beside the trail's axis: the mark stands on the tape's own
+/// row, and opens for a hand on the axis's row for its price, not on its own.
+#[test]
+fn a_mark_stands_on_its_sides_row_and_is_hovered_on_the_axiss() {
+    let paper = tab(2);
+    let (tape, axis) = (window(171_900.0, 172_800.0), window(171_500.0, 172_500.0));
+    let [row, hand] = [&tape, &axis].map(|scale| scale.y(171_970.0));
+    assert!(
+        (row - hand).abs() > 20.0,
+        "the scales disagree: {row} {hand}"
+    );
+    for (at, open) in [(hand, true), (row, false)] {
+        let pointer = Some(Px::new(GUTTER.max.x - 8.0, at));
+        let shown = side_scene(&paper, [&tape, &axis], pointer);
+        assert_eq!(ticks(&shown)[0].2, row, "the tape's row");
+        assert_eq!(!texts(&shown).is_empty(), open, "a hand at {at}");
+    }
 }
 
 #[test]
@@ -227,7 +252,7 @@ fn a_round_number_gives_way_to_a_mark_in_a_fitted_gutter() {
             let frame = MarkFrame {
                 gutter,
                 dark: theme.dark,
-                ..frame(&scale, None)
+                ..frame([&scale; 2], None)
             };
             let marks = boxes(&paper.lock_mark_scene(&frame, &Fixed));
             let rows: Vec<f32> = paper.lock_mark_rows(scale).collect();
