@@ -1,9 +1,10 @@
-//! Bubble magnification over the pane owner's narrow port. One rule says
+//! Bubble magnification through the pane's order-flow config door. One rule says
 //! which bubbles a pane may size; the pane's size sliders and
 //! `orderflow.bubbles.size.set` both ask it, so they cannot disagree.
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::flow_door;
 use quantick_control::{error::ControlError, id::PreconditionId, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::bubble_scale::{
@@ -11,6 +12,8 @@ use quantick_control_wire::bubble_scale::{
     DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
 };
 use quantick_control_wire::held::Invariant as _;
+use quantick_orderflow::ConfigDoor;
+use quantick_session::pane_stack::StackPane;
 
 /// What the bubble size rule reads about a pane.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -107,22 +110,10 @@ pub(crate) fn refused_precondition(
     error
 }
 
-/// The size capability's narrow port on the pane: the facts the rule reads,
-/// and setting a gain the rule admitted. The policy stays here.
-pub trait BubbleScalePort {
-    /// The pane's facts for [`BubbleScalePane::admit`]; refuses a pane
-    /// without an order-flow view.
-    fn bubble_scale_pane(&self) -> Result<BubbleScalePane, ControlError>;
-    /// Set `target`'s gain to `scale`; answers whether the look changed and
-    /// the gain the owner keeps.
-    fn set_bubble_scale(
-        &mut self,
-        target: BubbleScaleTarget,
-        scale: f32,
-    ) -> Result<(bool, f32), ControlError>;
-}
-
-pub fn register<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A: JournalAccess>(
+pub fn register<
+    H: AddressedPanePort<Pane: StackPane<Flow: ConfigDoor>> + ?Sized,
+    A: JournalAccess,
+>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_call::<BubbleScale, H, A>(registry)
@@ -131,7 +122,7 @@ pub fn register<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A: Journal
 /// `bubble_scale`: the call, run on the addressed pane.
 pub struct BubbleScale;
 
-impl<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized> Call<H> for BubbleScale {
+impl<H: AddressedPanePort<Pane: StackPane<Flow: ConfigDoor>> + ?Sized> Call<H> for BubbleScale {
     type Input = BubbleScaleInput;
     type Answer = BubbleScaleResult;
     const SPEC: CallSpec = CallSpec::traced(BUBBLE_SCALE);
@@ -143,17 +134,24 @@ impl<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized> Call<H> for BubbleSca
     ) -> Result<BubbleScaleResult, ControlError> {
         let scale = input.validated_scale()?;
         let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-        apply_pane(pane, input, scale)
+        let tick_chart = pane.core().series.state.tick_membership().is_some();
+        apply(flow_door::of(pane), tick_chart, input, scale)
     }
 }
 
-fn apply_pane<P: BubbleScalePort + ?Sized>(
-    pane: &mut P,
+fn apply(
+    door: Option<&mut dyn ConfigDoor>,
+    tick_chart: bool,
     input: BubbleScaleInput,
     scale: f32,
 ) -> Result<BubbleScaleResult, ControlError> {
-    pane.bubble_scale_pane()?.admit(input.target)?;
-    let (changed, kept) = pane.set_bubble_scale(input.target, scale)?;
+    let door = door.ok_or_else(flow_door::no_view)?;
+    BubbleScalePane::of(door.config(), tick_chart).admit(input.target)?;
+    let target = quantick_orderflow::BubbleScaleTarget::from(input.target);
+    let changed = door.edit_config(&mut |config| {
+        config.bubbles.display_scale.try_set(target, scale);
+    });
+    let kept = door.config().bubbles.display_scale.get(target);
     input.result(kept, changed)
 }
 

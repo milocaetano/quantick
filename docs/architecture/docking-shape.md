@@ -59,7 +59,7 @@ One layer switch from a pane's menu, line numbers at `d951514d0`:
 
 The hand, MCP and a replay share it from `invoke_local_action` on: an agent's request enters at `gateway.rs:335`, after its permission check, and a replayed trace at `local_action.rs:55`.
 
-**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`, the only line this prints: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Other `impl` headers name `Lend` only as a bound. At `6c455343d`, of the traits declared in production code, 172 have one production impl, and tests implement 126 of those; in `control-handlers`, 72 and 64. A file counts as test code by its path, so an inline `#[cfg(test)]` item counts as production. To count them again, from the repository root:
+**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`, the only line this prints: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Other `impl` headers name `Lend` only as a bound. On 2026-12-25, of the traits declared in production code, 168 have one production impl, and tests implement 122 of those; in `control-handlers`, 68 and 60. Of those 68, `shell-runtime` and `ui-egui` implement 41, for types `control-handlers` cannot name; it implements the other 27 itself, and 22 of them have a fake that runs a handler without a window or a session tab. The other five: `Aliased` and `StandardHost` name a list of bounds, `IndicatorOwner` joins four ports into the one its family lends, `TradeDesk` lets a tab lend any desk as `dyn`, and `WorkerReadPort` hides the host's type from a worker's reads. A file counts as test code by its path, so an inline `#[cfg(test)]` item counts as production. To count them again, from the repository root:
 
 ```sh
 git ls-files 'crates/*.rs' | perl -ne '
@@ -68,10 +68,11 @@ open F, $_; { local $/; $s = <F> }
 unless ($test) { $home{$1} = $_ while $s =~ /^\s*(?:pub(?:\(.*?\))? )?trait (\w+)/mg }
 while ($s =~ /^\s*(?:unsafe )?impl\b([^{;]*?)\sfor\s/mg) {
   $h = $1; $h =~ s/->//g; 1 while $h =~ s/<[^<>]*>//g;
-  $n{$1}[$test]++ if $h =~ /(\w+)\s*$/ }
+  if ($h =~ /(\w+)\s*$/) { $n{$1}[$test]++; $at{$1} = $_ unless $test } }
 END { for $c ("", "control-handlers/") {
   @one = grep { $home{$_} =~ /$c/ && $n{$_}[0] == 1 } keys %home;
-  printf "%s %d, in tests too %d\n", $c, scalar @one, scalar grep { $n{$_}[1] } @one } }'
+  printf "%s %d, in tests too %d\n", $c, scalar @one, scalar grep { $n{$_}[1] } @one }
+  printf "implemented there too %d\n", scalar grep { $at{$_} =~ /control-handlers/ } @one }'
 ```
 
 **Launch hooks.** At `6c455343d`, 165 `QUANTICK_*` names are declared with `declare_hooks!`. The 14 in `ui-egui/src/launch.rs` are operator settings that every build reads; the other 151 exist only in harness builds, for scripted captures. 14 of the 151 run a registered call as an agent, through `run_hook_action`: 12 as `Op::Call` in `ui-model/src/launch_scenario.rs`, and `QUANTICK_CONTROL_ANNOTATE` and `QUANTICK_CONTROL_NOTIFY`. Others act as the hand, among them `QUANTICK_CONTROL_MARK`, `QUANTICK_CANVAS_ACTS`, `QUANTICK_WINDOW`, `QUANTICK_DISCIPLINE=window`, `QUANTICK_STRATEGY_DESCRIBE` and a row picked by `QUANTICK_PANE_MENU`. `QUANTICK_CONTROL_EVIDENCE` runs a registered read. Most others set a path, a fault, a budget, scripted input or what the first frames show; [hook-prose.md](../ui-harness/hook-prose.md) describes each.

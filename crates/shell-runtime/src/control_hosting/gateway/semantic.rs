@@ -8,9 +8,7 @@
 //! this file only reads the tabs and panes into that vocabulary, allocating
 //! nothing on a quiet frame.
 
-use quantick_control::annotation::PaneSideDto;
 use quantick_control_handlers::analysis::AnalysisPane;
-use quantick_control_handlers::pane_side_dto;
 use quantick_control_handlers::semantic::SemanticTab;
 use quantick_session::{tab::Tab, tab_shell::TabShell};
 use quantick_workspace::arrangement::Arrangement;
@@ -21,10 +19,7 @@ struct TabRead<'a, S: TabShell> {
     tab: &'a Tab<S>,
 }
 
-impl<S: TabShell> SemanticTab for TabRead<'_, S>
-where
-    S::Pane: AnalysisPane,
-{
+impl<S: TabShell> SemanticTab for TabRead<'_, S> {
     fn tab_id(&self) -> u64 {
         self.id
     }
@@ -43,18 +38,18 @@ where
     }
     /// [`Tab::panes`] and not a local `Vec`: walked on every frame, in the
     /// order both analysis scopes publish.
-    fn visit_panes(&self, visit: &mut dyn FnMut(PaneSideDto, &dyn AnalysisPane)) {
+    fn visit_panes(&self, visit: &mut dyn FnMut(AnalysisPane<'_>)) {
         for (pane, side) in self.tab.panes() {
-            visit(pane_side_dto(side), pane);
+            visit(AnalysisPane::of(pane, side));
         }
     }
 }
 
 /// Visit every open tab, in order, as the semantic source walks them.
-pub fn visit_tabs<S: TabShell>(tabs: &Arrangement<Tab<S>>, visit: &mut dyn FnMut(&dyn SemanticTab))
-where
-    S::Pane: AnalysisPane,
-{
+pub fn visit_tabs<S: TabShell>(
+    tabs: &Arrangement<Tab<S>>,
+    visit: &mut dyn FnMut(&dyn SemanticTab),
+) {
     for (id, tab) in tabs.iter_with_ids() {
         visit(&TabRead { id, tab });
     }

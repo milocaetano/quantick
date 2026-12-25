@@ -13,7 +13,7 @@ use quantick_stores::bubble_asset_store::SaveSwitch;
 use rust_decimal::Decimal;
 
 use crate::axis_pane::NativeTape;
-use crate::bubble_pane::{AssetSave, BubbleLook};
+use crate::bubble_pane::BubbleLook;
 use crate::bubble_preset::snapshot;
 use crate::orderflow::{BubblesStateSnapshot, FlowExecutionSnapshot, OrderflowEngine};
 use crate::owner_fault::OwnerFault;
@@ -52,9 +52,6 @@ impl<T: WorkerThreads> BubbleLook<Theme> for OrderflowPane<T> {
     fn look_config(&self) -> &HeatmapConfig {
         self.cached_config()
     }
-}
-
-impl<T: WorkerThreads> AssetSave for OrderflowPane<T> {
     fn asset_key(&self) -> Option<&str> {
         self.asset().map(|asset| asset.key())
     }

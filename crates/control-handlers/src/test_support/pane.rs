@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use crate::axis_pane::{AxisPane, NativeTape};
-use crate::bubble_pane::{AssetSave, BubbleLook, BubblePane, TickSpherePane};
+use crate::bubble_pane::{BubbleLook, BubblePane, TickSpherePane};
 use crate::orderflow::BubblesStateSnapshot;
 use crate::owner_fault::OwnerFault;
 use crate::pane_marks::PaneMarks;
@@ -184,9 +184,6 @@ impl BubblePane for FakePane {
     fn bubble_look(&mut self) -> Option<&mut dyn BubbleLook<()>> {
         Some(self.bubbles.as_mut()?)
     }
-    fn asset_save(&mut self) -> Option<&mut dyn AssetSave> {
-        Some(self.bubbles.as_mut()?)
-    }
 }
 
 impl BubbleLook<()> for FakeBubbles {
@@ -211,9 +208,6 @@ impl BubbleLook<()> for FakeBubbles {
     fn look_config(&self) -> &HeatmapConfig {
         &self.config
     }
-}
-
-impl AssetSave for FakeBubbles {
     fn asset_key(&self) -> Option<&str> {
         self.asset.as_deref()
     }
@@ -269,28 +263,6 @@ impl quantick_orderflow::ConfigDoor for FakeDoor {
         let changed = self.config != before;
         self.commits += usize::from(changed);
         changed
-    }
-}
-
-/// A pane as the tape calls reach it: with an order-flow view, or without.
-#[derive(Default)]
-pub(crate) struct FlowPane(Option<FakeDoor>);
-
-impl FlowPane {
-    pub fn with(door: FakeDoor) -> Self {
-        Self(Some(door))
-    }
-    /// The view's door; the pane must have one.
-    pub fn door_mut(&mut self) -> &mut FakeDoor {
-        self.0.as_mut().expect("the pane has an order-flow view")
-    }
-}
-
-impl crate::flow_door::FlowConfigPane for FlowPane {
-    fn flow_door(&mut self) -> Option<&mut dyn quantick_orderflow::ConfigDoor> {
-        self.0
-            .as_mut()
-            .map(|door| door as &mut dyn quantick_orderflow::ConfigDoor)
     }
 }
 
