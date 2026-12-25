@@ -436,6 +436,15 @@ impl LayoutBook {
             .find(|layout| layout.id == id)
     }
 
+    /// Store each script under the name `current` gives its saved one, a
+    /// tab's own copies included.
+    pub fn rename_scripts(&mut self, current: impl Fn(&str) -> &str) {
+        let layouts = self.layouts.iter_mut().chain(&mut self.private);
+        for entry in layouts.flat_map(|layout| &mut layout.indicators) {
+            entry.kind.rename_script(&current);
+        }
+    }
+
     /// Every saved entry of library script `name`, a tab's own copies
     /// included.
     pub fn script_entries_mut<'a>(
