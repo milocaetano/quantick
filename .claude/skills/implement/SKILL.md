@@ -6,9 +6,9 @@ description: "Prepare a minimal implementation goal; do not implement. Use for /
 Write plans and `/goal` instructions in English; preserve exact paths and identifiers.
 
 # Plan only
-Exception: a subagent briefed to deliver the change saves the plan, skips the `/goal` output and follows `references/execute.md` itself.
 Allow targeted reads, `needs-owner` issues and one plan MD.
 Do not change code/config/Git, create worktrees, run tests/agents/reviews, open PRs or execute `/goal`.
+Exception to this section: a subagent briefed to deliver the change saves the plan, then follows `references/execute.md` itself; the done conditions of the `/goal` line below still apply.
 Target: `main`; for another, stop without a plan or `/goal` line.
 
 # Minimal context
