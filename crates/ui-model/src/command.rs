@@ -1,8 +1,8 @@
 //! What a pane's ask or a menu row stands for.
 //!
 //! Contract: every act by hand is a named call
-//! (`quantick_control_wire::command::Invoke`) sent through `shell-runtime`'s
-//! `hand_calls`, or a window act its owner runs.
+//! (`quantick_control_wire::command::Invoke`), or an act `shell-runtime`'s
+//! `hand_calls` turns into one.
 //! Owner: `quantick-ui-model`.
 
 use quantick_chart_interaction::pane_ask::PaneAsk;
@@ -53,8 +53,6 @@ pub const fn window_act_of_row(row: RowId) -> Option<WindowAct> {
         RowId::ToolbarHidden => WindowAct::ToggleToolbox,
         RowId::TogglePanels => WindowAct::ToggleDock,
         RowId::CloseReplay => WindowAct::CloseReplay,
-        RowId::RevealDesk => WindowAct::RevealDesk,
-        RowId::ResetStartupDesk => WindowAct::ResetStartupDesk,
         _ => return None,
     })
 }

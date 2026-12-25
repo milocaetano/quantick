@@ -47,7 +47,6 @@ use quantick_workspace::canvas::{Drawn, LayoutPreset};
 use quantick_workspace::canvas_layout::recipe_canvas;
 use quantick_workspace::dock::DockTab;
 use quantick_workspace::market_list::RecentMarkets;
-use quantick_workspace::workspace_commit::DeskWrite;
 
 use super::{WorkspaceOwners, live_recipe};
 use crate::arrangement_adapter::ArrangementChrome;
@@ -128,9 +127,6 @@ where
                 pane.legend_collapsed = !pane.legend_collapsed;
             }
             WindowAct::OpenIndicatorSettings(slot) => return self.open_indicator_settings(slot),
-            WindowAct::ResetStartupDesk => return self.commit_desk(DeskWrite::Forget),
-            WindowAct::OpenRecentDesk(path) => self.bundle().import_workspace_from(&path),
-            WindowAct::RevealDesk => self.bundle().reveal_cockpit_home(),
         }
         true
     }

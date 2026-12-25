@@ -1,13 +1,12 @@
 //! The window-surface acts the `⋮` menu, its shortcuts, the toolbar and a
-//! pane's asks name: the panels dock, the toolbox, a window by its id, the
-//! indicator legend and the desk's files.
+//! pane's asks name: the panels dock, the toolbox, a window by its id and the
+//! indicator legend. Each has a named call.
 //!
 //! The window carries each act out through one owner, so a click, a shortcut
 //! and a control call land on the same method.
 
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_workspace::dock::DockTab;
-use std::path::PathBuf;
 
 /// One thing a menu row or shortcut asks of a window surface.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,10 +27,4 @@ pub enum WindowAct {
     OpenIndicatorSettings(u64),
     /// Fold the focused pane's indicator legend, or open it back up.
     ToggleLegend,
-    /// Reset the startup desk: forget the saved one, standing choices included.
-    ResetStartupDesk,
-    /// Open this desk file over the live cockpit.
-    OpenRecentDesk(PathBuf),
-    /// Show the trader where the cockpit is kept.
-    RevealDesk,
 }

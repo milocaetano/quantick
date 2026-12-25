@@ -94,7 +94,8 @@ where
                 true
             }
             DeskAct::Save(reason) => self.commit_desk(DeskWrite::Save(reason)),
-            DeskAct::Forget => self.commit_desk(DeskWrite::ForgetSavedDesk),
+            DeskAct::Forget { saved_only: true } => self.commit_desk(DeskWrite::ForgetSavedDesk),
+            DeskAct::Forget { saved_only: false } => self.commit_desk(DeskWrite::Forget),
             DeskAct::PickExport => {
                 let free = !self.runtime.workspace.picker_mut().is_open();
                 self.runtime.open_export();

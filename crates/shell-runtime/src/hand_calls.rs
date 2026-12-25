@@ -16,7 +16,6 @@ use quantick_control_handlers::market_tab::MarketTabHost;
 use quantick_control_handlers::market_windows::NativeWindowHost;
 use quantick_control_handlers::notify::{self, Notify};
 use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
-use quantick_control_handlers::window_act::Surfaces;
 use quantick_control_handlers::window_surface;
 use quantick_control_handlers::workspace::WorkspaceScopeTab;
 use quantick_control_handlers::workspace_book::Workspaces;
@@ -110,21 +109,12 @@ where
         .map_err(|refusal| ModelError::host(refusal.to_string()))
 }
 
-/// One window act: its call when one is made, else the surfaces' owner.
+/// One window act, through its call.
 ///
 /// # Errors
 /// The call's own refusal.
-pub fn window_act<H: Hand + Lend<Surfaces> + ?Sized>(
-    host: &mut H,
-    act: WindowAct,
-) -> Result<(), ControlError> {
-    match window_surface::by_hand(act) {
-        Ok(call) => host.invoke(call).map(drop),
-        Err(act) => {
-            host.lend().act(act);
-            Ok(())
-        }
-    }
+pub fn window_act<H: Hand + ?Sized>(host: &mut H, act: WindowAct) -> Result<(), ControlError> {
+    host.invoke(window_surface::by_hand(act)).map(drop)
 }
 
 /// Put the active tab's context charts away or bring them back, by how its

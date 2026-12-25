@@ -6,6 +6,8 @@
 //! recorded. Most are named calls run as the trader's hand, so a click and an
 //! agent reach the same handler.
 
+use std::path::PathBuf;
+
 use eframe::egui;
 use quantick_control_handlers::{trade, trade_kill, trade_position};
 use quantick_control_wire::command::Invoke;
@@ -55,6 +57,12 @@ pub(in crate::app) enum MenuCommand {
     /// `attention.mark.create`.
     TakeMark,
     Desk(DeskAct),
+    /// Open this desk file over the live cockpit. No call: an agent is refused
+    /// an arbitrary file.
+    OpenRecentDesk(PathBuf),
+    /// Show where the desk is kept, in the system file manager. No call: an
+    /// agent is refused starting a process.
+    RevealDesk,
     /// `F10`: open or close the `⋮` window menu.
     ToggleWindowMenu,
 }

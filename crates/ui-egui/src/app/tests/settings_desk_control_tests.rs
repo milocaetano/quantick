@@ -4,7 +4,7 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::desk::{DESK_FORGOTTEN_EVENT_KIND, DESK_SAVED_EVENT_KIND};
-use quantick_control_wire::settings_sections::{SettingsAct, SettingsSection};
+use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsSection};
 use quantick_stores::candle_settings::ChartSettingsTab::{Candles, Footprint};
 use quantick_ui_model::settings_window::Action;
 
@@ -118,6 +118,34 @@ fn desk_save_writes_the_file_and_forget_removes_it() {
     let kinds = journal_kinds(&app);
     assert!(kinds.iter().any(|kind| kind == DESK_SAVED_EVENT_KIND));
     assert!(kinds.iter().any(|kind| kind == DESK_FORGOTTEN_EVENT_KIND));
+    disable_test_gateway(&mut app, &ctx);
+}
+
+/// The menu's Reset is live on a file of standing choices alone and clears it,
+/// which an agent's call leaves; its row says the trader's hand did it.
+#[test]
+fn the_reset_row_clears_a_file_that_holds_no_desk_and_journals() {
+    use super::super::menu_bar::{MenuCommand, apply_menu_command_on};
+    let (mut app, ctx, directory) = granted("desk-reset-row");
+    assert!(app.commit_desk(DeskWrite::ReplayDayBefore(true)));
+    let mut client = connect(&directory, &options("cockpit", DESK_SCOPES));
+    let (asked, _) = unkeyed_call(&mut app, &mut client, "desk.forget", json!({}));
+    assert_eq!(success_result(&asked)["written"], false);
+    assert!(app.runtime.workspace.files.session().saved());
+
+    let reset = MenuCommand::Desk(DeskAct::Forget { saved_only: false });
+    apply_menu_command_on(&mut app, &ctx, reset);
+    assert!(!app.runtime.workspace.files.session().saved());
+    assert!(!app.runtime.workspace.files.ui_state_path().exists());
+    let kinds = journal_kinds(&app);
+    let rows = kinds
+        .iter()
+        .filter(|kind| *kind == DESK_FORGOTTEN_EVENT_KIND);
+    assert_eq!(
+        rows.count(),
+        1,
+        "the click journals, the empty call did not"
+    );
     disable_test_gateway(&mut app, &ctx);
 }
 
