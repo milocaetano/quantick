@@ -27,7 +27,7 @@ It needs no host trait. One blanket impl in `crates/control-handlers/src/lend.rs
 
 ## What each addition costs
 
-Production files, tests aside.
+Production files, tests aside; paths are under `crates/`, here and in the next section.
 
 | Addition | Edits | Where to check |
 | --- | --- | --- |
