@@ -138,8 +138,6 @@ impl FlowJoin {
             BookJoin::Ask | BookJoin::AskEvents => {
                 let spans: Vec<BarSpan> = closed_bars(&mut command).iter().map(span).collect();
                 if !spans.is_empty() {
-                    // The next forming bar is another one, whatever its time.
-                    self.forming = FormingEvents::default();
                     let (reply, answer) = channel();
                     let settle = matches!(command, IndicatorCommand::BarClosed(_));
                     self.asks.push(BarBookAsk {
@@ -195,6 +193,11 @@ impl FlowJoin {
                 Err(TryRecvError::Empty) => Answered::Unasked,
             },
         };
+        if front.answer.is_some() {
+            // A closed bar goes: the next forming bar is another one, though
+            // it may open in the same millisecond.
+            self.forming = FormingEvents::default();
+        }
         let mut command = self.held.pop_front()?.command;
         let bars = closed_bars(&mut command);
         match answered {

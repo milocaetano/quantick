@@ -186,11 +186,31 @@ fn only_a_pane_that_reads_events_asks_for_a_forming_bar() {
     }
 }
 
+#[test]
+fn a_preview_held_between_two_closed_bars_says_nothing_of_the_bar_after_them() {
+    let mut join = join();
+    assert!(join.admit(closed(1_000)).is_none());
+    let between = IndicatorCommand::PartialUpdated {
+        partial: Some(bar(2_000, 2_000)),
+    };
+    assert!(join.admit(between).is_none());
+    assert!(join.admit(closed(2_000)).is_none());
+    let closing = join.take_asks();
+    closing[0].reply.send(vec![observed()]).unwrap();
+    assert!(join.release().is_some(), "the first closed bar");
+    assert!(join.release().is_some(), "the preview behind it");
+    let (_, forming) = asked(&mut join);
+    forming.reply.send(answer([2_000], 2_000)).unwrap();
+    closing[1].reply.send(vec![observed()]).unwrap();
+    assert!(join.release().is_some(), "the second closed bar");
+    assert_eq!(times(&preview(&mut join, 2_000, 2_000)), None);
+}
+
 /// Prints and changes of bid 100 at every 100 ms of `time`, tied.
 fn stream(worker: &BookWorker, time: Range<i64>) {
     for at_ms in time.step_by(100) {
         let id = (at_ms / 100) as u64 + 1;
-        let size = if id % 2 == 0 { "9" } else { "3" };
+        let size = if id.is_multiple_of(2) { "9" } else { "3" };
         let bid = BookLevel::new(dec("100"), dec(size)).unwrap();
         worker.send(BookCommand::Depth {
             event: DepthEvent::Update {
