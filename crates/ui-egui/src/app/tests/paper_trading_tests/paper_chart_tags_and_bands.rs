@@ -19,10 +19,14 @@ fn rest_a_limit(
 
 /// Rest a buy limit at `tenths` of a point and answer its id.
 fn buy_limit(app: &mut QuantickApp, tenths: i64) -> quantick_trading::OrderId {
+    buy_limit_at(app, Decimal::new(tenths, 1))
+}
+
+fn buy_limit_at(app: &mut QuantickApp, price: Decimal) -> quantick_trading::OrderId {
     let limit = quantick_trading::Command::PlaceLimit {
         side: quantick_engine::Side::Buy,
         quantity: Decimal::ONE,
-        price: Decimal::new(tenths, 1),
+        price,
         bracket: quantick_trading::Bracket::none(),
         cancel_at: None,
         flat_only: false,
@@ -102,6 +106,39 @@ fn clicking_a_tag_close_cancels_its_order_alone_beside_an_open_and_a_closed_axis
         assert_eq!(resting, want, "{row}");
         assert_eq!(paper.desk.armed.is_some(), hits, "{row}: the ticket");
         assert_eq!(axis(&app), before, "{row}");
+    }
+}
+
+/// The axis chip and the open tag of a resting order write its price in the
+/// market's own decimals, every digit of it, eight of them or four.
+#[test]
+fn an_order_writes_its_whole_price_on_the_axis_and_in_its_tag() {
+    for (decimals, wanted) in [(8, "0.00001010"), (4, "0.1010")] {
+        let ctx = egui::Context::default();
+        let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
+        let print = |id: u64| {
+            let mut print = trade(id);
+            print.price = Decimal::new(1001 + i64::try_from(id).unwrap(), decimals);
+            print
+        };
+        let prints = [2, 6, 10, 14, 18].map(print).to_vec();
+        evt_tx.try_send(FeedEvent::Backfilled(prints)).unwrap();
+        let tab_id = app.runtime.tabs.active_id();
+        app.active_tab_mut().drain_feed(tab_id);
+        let price = Decimal::new(1010, decimals);
+        buy_limit_at(&mut app, price);
+        run_frame(&mut app, &ctx);
+        run_frame(&mut app, &ctx);
+        let onto = close_of(
+            &app,
+            rust_decimal::prelude::ToPrimitive::to_f64(&price).unwrap(),
+        )
+        .center();
+        let onto = vec![egui::Event::PointerMoved(onto)];
+        let texts = painted_text(&run_frame_with_events(&mut app, &ctx, onto));
+        assert!(texts.iter().any(|text| text == wanted), "{texts:?}");
+        let tag = format!("BUY LMT 1 @ {wanted}");
+        assert!(texts.iter().any(|text| text.ends_with(&tag)), "{texts:?}");
     }
 }
 
