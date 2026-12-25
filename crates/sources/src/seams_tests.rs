@@ -158,3 +158,32 @@ fn forgetting_the_timeline_clears_floor_and_gaps_but_keeps_the_demo() {
         "the demo request outlives the timeline"
     );
 }
+
+/// Past the bounded list, the oldest gap falls off and the list says from
+/// where it is whole again; forgetting the timeline clears that too.
+#[test]
+fn dropping_the_oldest_gap_says_where_the_list_is_whole_from() {
+    let mut seams = TimelineSeams::default();
+    for at in 0..MAX_REMEMBERED_GAPS as i64 {
+        seams.retain(
+            FeedGap {
+                from_ms: at * 10,
+                to_ms: at * 10 + 5,
+            },
+            "f",
+            "s",
+        );
+    }
+    assert_eq!(seams.whole_from_ms(), None, "every gap kept");
+    seams.retain(
+        FeedGap {
+            from_ms: 1_000,
+            to_ms: 1_005,
+        },
+        "f",
+        "s",
+    );
+    assert_eq!(seams.whole_from_ms(), Some(5));
+    seams.forget();
+    assert_eq!(seams.whole_from_ms(), None);
+}

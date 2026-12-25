@@ -7,6 +7,7 @@
 
 use std::ops::Index;
 
+use crate::print_ranges::PrintRanges;
 use crate::tick_membership::TickMembership;
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_engine::{
@@ -29,6 +30,9 @@ pub struct FootprintSeries {
     /// question is answered against.
     pending: u64,
     pub(crate) tick_membership: Option<TickMembership>,
+    /// Which prints each bar holds, under every rule and whether or not
+    /// ladders are on.
+    pub(crate) print_ranges: PrintRanges,
 }
 
 pub(crate) fn seed_deal_counter(builder: &mut dyn BarBuilder, samples: &[DealSample]) {
@@ -67,6 +71,10 @@ where
     let late = builder.push_into(trade, bars);
     let uncounted = builder.diagnostics().uncounted_trades != uncounted_before;
     let closed = &bars[first..];
+    if canonical {
+        let forming = builder.partial().is_some();
+        (footprints.print_ranges).observe(index, uncounted, forming, closed);
+    }
     if canonical && let Some(membership) = footprints.tick_membership.as_mut() {
         // Installed only for fixed tick bars, which close at most one bar
         // per print and never late.
@@ -99,6 +107,7 @@ impl FootprintSeries {
             closed: Vec::new(),
             pending: 0,
             tick_membership: None,
+            print_ranges: PrintRanges::default(),
         }
     }
 
@@ -125,10 +134,12 @@ impl FootprintSeries {
         }
     }
 
-    /// A full bar rebuild resets source membership; ladder refolds do not.
+    /// A full bar rebuild resets source membership and print ranges; ladder
+    /// refolds do not.
     /// Only fixed tick bars, which admit every print, keep exact membership.
     pub(crate) fn reset_membership(&mut self, spec: &BarConfiguration) {
         self.tick_membership = TickMembership::applies_to(spec).then(Default::default);
+        self.print_ranges.reset();
     }
 
     /// The row width ladders are captured at, before any per-bar level-cap coarsening.
