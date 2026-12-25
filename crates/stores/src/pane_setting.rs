@@ -110,7 +110,7 @@ pub const PRICE_AXIS: PaneSetting = PaneSetting {
     id: "price_axis",
     menu: Some(MenuRow {
         label: "Price axis",
-        hint: "Off: the axis closes to a thin ruler strip, the chart takes its width and the price tags move inside the chart. Drag the chart's right edge to scale it; double-click the edge to open the axis again.",
+        hint: "Off: the axis closes to a thin ruler strip, the chart takes its width and the price tags move inside the chart. Drag the chart's right edge up or down to scale it; pull it left or double-click it to open the axis again. Dragging the axis's divider to the wall closes it too.",
         choices: &[],
     }),
     default: |_| Some(true.into()),

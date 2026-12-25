@@ -334,18 +334,7 @@ fn the_canvas_wheel_reverses_the_footprint_on_the_first_outward_step() {
         .set_px_per_bar(7.94);
     run_frame(&mut app, &ctx);
 
-    let wheel = |delta| {
-        vec![
-            egui::Event::PointerMoved(egui::pos2(700.0, 450.0)),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, delta),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ]
-    };
+    let wheel = |delta| wheel_at(egui::pos2(700.0, 450.0), delta);
     for step in 1..=5 {
         let texts = painted_text(&run_frame_with_events(&mut app, &ctx, wheel(40.0)));
         let expected = if step == 5 { "profile" } else { "marks" };

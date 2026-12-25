@@ -494,13 +494,12 @@ impl ChartPane {
         }
         *chrome.begin_text_edit |= outcome.begin_text_edit;
         chrome.shared = outcome.shared;
-        let drawing_drag_consumes_gesture = outcome.consumed;
         // Whether the primary button is still the chart's this frame. An armed tool, a drawing
         // being dragged and a grabbed paper line each take it, and only it: the wheel, both axis
         // gutters, the time strip, the lane and pane dividers, the collapse chevrons and the
         // middle-button pan added below keep answering. A primary drag with a tool armed is that
         // tool's second anchor, so it cannot also pan, which is why the middle button does.
-        let primary_free = !tool_armed && !drawing_drag_consumes_gesture && !paper_gesture;
+        let primary_free = !tool_armed && !outcome.consumed && !paper_gesture;
         self.handle_canvas_gestures(
             ui,
             super::canvas_gestures::CanvasInput {
@@ -512,7 +511,7 @@ impl ChartPane {
             },
         );
 
-        axes_and_panes::handle_axis_gestures(self, ui, &areas, chrome);
+        axes_and_panes::handle_axis_gestures(self, ui, &areas, chrome, paper_gesture);
 
         axes_and_panes::handle_indicator_pane_gestures(self, ui, &areas, chrome, primary_free);
     }
