@@ -222,9 +222,10 @@ pub(crate) fn lend_gateway<D: GatewayPort + ?Sized, R>(
     Some(outcome)
 }
 
+pub(super) const NOT_INSTALLED: &str = "control access is not installed";
 pub(super) fn not_installed<T>() -> Result<T, quantick_control::error::ControlError> {
     Err(quantick_control::error::ControlError::invalid_request(
-        "control access is not installed",
+        NOT_INSTALLED,
     ))
 }
 

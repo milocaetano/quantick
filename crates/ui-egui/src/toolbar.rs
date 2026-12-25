@@ -250,15 +250,13 @@ fn draw_source(
     if draw_market(ui, (model.market.0, &model.market.1), plan.feed_full_name).clicked() {
         actions.push(ToolbarAction::SwitchMarket);
     }
-    if let Some(view) = &model.deal_recording
-        && let Some(action) = crate::deal_recording_ui::draw_button(
+    if let Some(view) = &model.deal_recording {
+        actions.extend(crate::deal_recording_ui::draw_button(
             ui,
             view,
             model.focused_bars.definition(),
             model.deal_recording_menu,
-        )
-    {
-        actions.push(ToolbarAction::DealRecording(action));
+        ));
     }
 }
 
@@ -424,9 +422,7 @@ fn draw_history_menu(
         ui.label("recorded deals");
         let mut action = None;
         crate::deal_recording_ui::draw_days(ui, view, &mut action);
-        if let Some(action) = action {
-            actions.push(ToolbarAction::DealRecording(action));
-        }
+        actions.extend(action);
     }
 }
 

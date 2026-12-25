@@ -124,6 +124,8 @@ pub enum CaptureStatus {
         error_class: &'static str,
     },
     Error,
+    /// The book worker stays down; nothing arrives until another starts.
+    WorkerDown,
 }
 
 impl CaptureStatus {
@@ -142,6 +144,7 @@ impl CaptureStatus {
                 format!("book offline · {error_class}").replace('_', " ")
             }
             Self::Error => "book error".to_owned(),
+            Self::WorkerDown => "book stopped · open this market in a new tab".to_owned(),
         }
     }
 
@@ -155,6 +158,7 @@ impl CaptureStatus {
             Self::Resyncing { .. } => "resyncing",
             Self::Disconnected { .. } => "disconnected",
             Self::Error => "error",
+            Self::WorkerDown => "worker_down",
         }
     }
 
@@ -167,7 +171,11 @@ impl CaptureStatus {
             | Self::Buffering
             | Self::SnapshotFetching
             | Self::Resyncing { .. } => true,
-            Self::Disabled | Self::Live { .. } | Self::Disconnected { .. } | Self::Error => false,
+            Self::Disabled
+            | Self::Live { .. }
+            | Self::Disconnected { .. }
+            | Self::Error
+            | Self::WorkerDown => false,
         }
     }
 }

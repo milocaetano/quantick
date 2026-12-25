@@ -19,6 +19,7 @@
 mod apply;
 mod doubt;
 mod exit;
+mod kill;
 mod left;
 mod reread;
 
@@ -306,9 +307,15 @@ struct Reconciling {
     listed: BTreeSet<String>,
 }
 
-/// The kill switch as this side holds it.
+/// The kill switch as this side holds it (`kill.rs`).
 #[derive(Debug, Default)]
 struct KillSwitch {
+    /// The accounts it is for, as pressed here or named by the bridge.
+    accounts: Vec<quantick_trading::broker::HaltedAccount>,
+    /// Pressed before any account was seen: it is for the first to log in.
+    first_login: bool,
+    /// The bridge keeps a halt to its accounts.
+    by_account: bool,
     /// The bridge's latch in the last state.
     bridge: bool,
     /// Latched by a halt, a state or a refusal; cleared by a state after an answered resume.
@@ -700,7 +707,7 @@ impl BrokerCore {
             || self
                 .unsettled()
                 .any(|sent| !sent.close || sent.side != side);
-        let waits = self.exit_waits() && !self.kill.latched;
+        let waits = self.exit_waits() && !self.sweeps_here();
         if waits || (amount == CloseAmount::All && others) {
             return self.exit_in_parts();
         }
@@ -749,20 +756,15 @@ impl BrokerCore {
         self.kill.latched = true;
         self.kill.resume_answered = false;
         self.kill.halted_from = self.next_request;
+        match self.known_account.as_ref().map(kill::name_of) {
+            Some(on_screen) => self.halt_covers(on_screen),
+            None => self.kill.first_login = true,
+        }
         self.doubt_exit(); // the sweep changes the position too
         if self.link == LinkState::Up {
             self.ask_halt_again();
         }
         Vec::new()
-    }
-
-    /// Ask the bridge to halt while latched and no resume is answered: on a halt and on
-    /// every return of the link, as a bridge that missed it holds no latch. A repeated
-    /// halt is the fail-safe side: at worst the bridge sweeps again.
-    pub(super) fn ask_halt_again(&mut self) {
-        if self.kill.latched && !self.kill.resume_answered && !self.incompatible {
-            self.queue(Pending::Halt, &Request::Halt);
-        }
     }
 
     /// Ask the bridge to clear its kill switch. This side stays latched
@@ -1083,6 +1085,8 @@ impl BrokerCore {
             confirmed: self.kill.bridge,
             durable: self.kill.durable,
             own_elsewhere_unknown: self.recon.elsewhere_unknown,
+            accounts: self.kill.accounts.clone(),
+            note: self.halt_note(),
         }
     }
 

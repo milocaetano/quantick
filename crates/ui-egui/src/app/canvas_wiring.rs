@@ -9,7 +9,7 @@ use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_control_handlers::canvas::by_hand;
 use quantick_control_wire::{command::Invoke, indicator_guide};
-use quantick_shell_runtime::hand_calls::{self as hand, Hand as _};
+use quantick_shell_runtime::hand_calls as hand;
 use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::command::{flow_settings_call, of_pane_ask};
@@ -96,11 +96,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     acts.extend(dropped.map(|(slot, outcome)| drop_act(slot, outcome, origin, monitor)));
     let opens = std::mem::take(&mut app.active_tab_mut().ui.menus.opens).into_iter();
     acts.extend(opens.map(|slot| CanvasCommand::Restore { slot }));
-    for act in acts.into_iter().chain(hooked) {
-        if let Err(error) = app.as_window().invoke(by_hand(act)) {
-            tracing::warn!(error = %error.message, "the canvas act was refused");
-        }
-    }
+    let calls = acts.into_iter().chain(hooked).map(by_hand);
+    hand::run_all(app.as_window(), calls);
     #[cfg(any(feature = "scenario-harness", test))]
     {
         let tab = app.active_tab_mut();
@@ -156,9 +153,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
             },
         );
     }
-    if let Some(error) = act.and_then(|act| app.as_window().invoke(by_hand(act)).err()) {
-        tracing::warn!(error = %error.message, "the chart menu's act was refused");
-    }
+    hand::run_all(app.as_window(), act.map(by_hand));
 }
 
 /// The one drain of the active tab's pane asks, in the frame that raised
@@ -261,9 +256,7 @@ pub(super) fn add_from_menu(app: &mut QuantickApp, ctx: &egui::Context) {
         },
         |_, session| crate::add_widget::hang(ctx, &rows, &mut app.chrome.add_menu, session),
     );
-    if let Some(Err(error)) = picked.map(|act| app.as_window().invoke(by_hand(act))) {
-        tracing::warn!(error = %error.message, "the add menu's widget was refused");
-    }
+    hand::run_all(app.as_window(), picked.map(by_hand));
 }
 
 #[cfg(any(feature = "scenario-harness", test))]

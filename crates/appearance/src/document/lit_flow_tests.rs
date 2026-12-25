@@ -143,7 +143,25 @@ fn every_lit_order_flow_token_reads_on_white() {
     for fill in [Token::Buy, Token::Sell] {
         assert!(contrast_ratio(lit.color(fill), paper) >= 2.5);
     }
-    assert!(contrast_ratio(lit.color(Token::FlowDivider), paper) >= 2.0);
+}
+
+/// The line between Trail and Tape stands clear of every ground the flow pane
+/// paints on: Dark's, Light's island and Light's white.
+#[test]
+fn the_flow_divider_reads_on_each_flow_ground() {
+    let (dark, light) = (ResolvedTheme::parse(DARK).unwrap(), light());
+    for ground in [
+        dark.surface(ChartSurface::Flow),
+        light.surface(ChartSurface::Flow),
+        light.surface(ChartSurface::LitFlow),
+    ] {
+        let line = ground.color(Token::FlowDivider);
+        let canvas = ground.color(Token::ChartCanvas);
+        assert!(
+            contrast_ratio(line, canvas) >= 3.0,
+            "{line:?} on {canvas:?}"
+        );
+    }
 }
 
 #[test]

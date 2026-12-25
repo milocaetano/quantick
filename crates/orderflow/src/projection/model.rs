@@ -567,6 +567,9 @@ pub struct SettledProjection {
     /// Handed over rather than matched: the prints that could account for them
     /// are the ones the live half rebuilds.
     pub live_events: HandedReductions,
+    /// Those of [`live_events`](Self::live_events) drawn even when no print
+    /// matches them.
+    pub live_unmatched: HandedReductions,
     /// [`live_events`](Self::live_events) holds every reduction up to and
     /// including this instant; the live half sweeps the book after it itself,
     /// so a reduction never waits for this half's cadence.
@@ -730,6 +733,7 @@ impl SettledProjection {
             dropped_liquidity_events: 0,
             live_from_ms: None,
             live_events: HandedReductions::default(),
+            live_unmatched: HandedReductions::default(),
             live_events_through_ms: None,
         }
     }

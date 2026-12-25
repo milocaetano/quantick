@@ -377,6 +377,35 @@ fn the_warmup_carries_each_closed_bar_s_footprint_poc() {
 }
 
 #[test]
+fn a_script_warms_on_every_closed_bar_the_chart_shows() {
+    use quantick_engine::{Side as TradeSide, Trade};
+    let mut state = ChartState::new(BarSpec::Tick(1));
+    for id in 1..=700 {
+        state.ingest_live(&Trade {
+            agg_id: id,
+            timestamp_ms: 1_000 + i64::try_from(id).expect("small"),
+            price: Decimal::from(100),
+            quantity: Decimal::ONE,
+            side: TradeSide::Buy,
+        });
+    }
+    let spec = SpecSelector::new(BarSpec::Tick(1));
+    let prefix = [state.bars()[0].clone()];
+    let series = PaneSeriesRead {
+        history_prefix: &prefix,
+        state: &state,
+        spec: &spec,
+    };
+    let warm = chart_warmup(&series);
+    assert_eq!(
+        warm.len(),
+        series.closed_slots(),
+        "venue candles and all live bars"
+    );
+    assert!(warm.len() > 500, "past the script's series window");
+}
+
+#[test]
 fn arm_takes_an_alarm_and_leaves_orders_to_the_trade_tier() {
     let mut window = flip_window();
     let mut access = FakeAccess::default();

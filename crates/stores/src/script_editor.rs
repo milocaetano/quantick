@@ -41,8 +41,16 @@ pub struct ScriptEditor {
     pending_since: Option<u64>,
     pending: bool,
     pending_edit: bool,
-    /// The idle autosave writes this revision, so its publish is owed.
+    /// The draft came from a call, whose contract saves it once idle.
+    by_call: bool,
+    /// The idle save writes this revision, so its publish is owed.
     autosaved: bool,
+    /// The source the file holds, as last read or written.
+    on_file: String,
+    /// The source the panel's Run last sent to be saved.
+    ran: Option<String>,
+    /// Something else saved the file while the draft had unsaved edits.
+    saved_elsewhere: bool,
 }
 
 impl ScriptEditor {
@@ -56,7 +64,7 @@ impl ScriptEditor {
             ScriptEditorAction::Open { id } => {
                 if self.dirty || (self.pending && self.pending_edit) {
                     return Err(StoreError::invalid(
-                        "the source is not saved yet: wait a moment or Run it, then open",
+                        "the source is not saved yet: Run it or discard the edits, then open",
                     ));
                 }
                 let document = library.read(&id)?;
@@ -65,37 +73,14 @@ impl ScriptEditor {
             ScriptEditorAction::Copy { id, new_id } => {
                 if self.dirty || (self.pending && self.pending_edit) {
                     return Err(StoreError::invalid(
-                        "the source is not saved yet: wait a moment or Run it, then copy",
+                        "the source is not saved yet: Run it or discard the edits, then copy",
                     ));
                 }
                 let document = library.copy(&id, &new_id)?;
                 self.reset(Some(document));
             }
-            ScriptEditorAction::ReplaceSource { source } => {
-                if source.len() > MAX_SOURCE_BYTES {
-                    return Err(StoreError::invalid("source exceeds 256 KiB"));
-                }
-                let document = self
-                    .document
-                    .as_mut()
-                    .ok_or_else(|| StoreError::invalid("open a script first"))?;
-                if document.read_only {
-                    return Err(StoreError::invalid(
-                        "built-in scripts are read-only; create an editable copy",
-                    ));
-                }
-                if document.source != source {
-                    document.source = source;
-                    self.dirty = true;
-                    self.revision += 1;
-                    self.pending_since = None;
-                    self.pending = true;
-                    self.pending_edit = true;
-                    self.autosaved = false;
-                    self.diagnostics = None;
-                    self.validated_inputs = None;
-                }
-            }
+            ScriptEditorAction::ReplaceSource { source } => self.edit(source, true)?,
+            ScriptEditorAction::Type { source } => self.edit(self.file_text(&source), false)?,
             ScriptEditorAction::Save => {
                 let document = self
                     .document
@@ -107,14 +92,14 @@ impl ScriptEditor {
                     ));
                 }
                 // A file that already holds this source is not written again.
-                // Unless the autosave wrote it, `script.save` did and applies
+                // Unless the idle save wrote it, `script.save` did and applies
                 // it, so validation has nothing left to publish.
                 let written = || {
                     (library.read(&document.id)).is_ok_and(|file| file.source == document.source)
                 };
                 if self.dirty && written() {
                     self.pending_edit &= self.autosaved;
-                    // Checked again: a failed autosave left its error behind.
+                    // Checked again: a failed idle save left its error behind.
                     self.diagnostics = None;
                     self.pending_since = None;
                     self.pending = true;
@@ -122,6 +107,10 @@ impl ScriptEditor {
                     library.save(document)?;
                     self.pending = true;
                     self.pending_edit = true;
+                }
+                if self.dirty {
+                    let source = document.source.clone();
+                    self.wrote(source);
                 }
                 self.dirty = false;
             }
@@ -133,7 +122,7 @@ impl ScriptEditor {
                 }
                 if self.dirty {
                     return Err(StoreError::invalid(
-                        "the source is not saved yet: wait a moment or Run it, then close",
+                        "the source is not saved yet: Run it or discard the edits, then close",
                     ));
                 }
                 self.reset(None);
@@ -141,7 +130,113 @@ impl ScriptEditor {
         }
         Ok(self.document.clone())
     }
+    /// Take `source` as the draft; one the file already holds is not an edit.
+    fn edit(&mut self, source: String, by_call: bool) -> Result<(), StoreError> {
+        if source.len() > MAX_SOURCE_BYTES {
+            return Err(StoreError::invalid("source exceeds 256 KiB"));
+        }
+        let document =
+            (self.document.as_mut()).ok_or_else(|| StoreError::invalid("open a script first"))?;
+        if document.read_only {
+            return Err(StoreError::invalid(
+                "built-in scripts are read-only; create an editable copy",
+            ));
+        }
+        // A call that repeats what was typed still has it saved.
+        let takes_over = by_call && self.dirty && !self.by_call;
+        if document.source == source && !takes_over {
+            return Ok(());
+        }
+        self.dirty = source != self.on_file;
+        document.source = source;
+        self.by_call = by_call;
+        self.saved_elsewhere &= self.dirty && !by_call;
+        self.revision += 1;
+        // An idle save not applied yet stays owed while typing goes on.
+        self.pending_edit |= self.dirty && by_call;
+        self.autosaved = false;
+        self.check_again();
+        Ok(())
+    }
+    fn check_again(&mut self) {
+        self.pending_since = None;
+        self.pending = true;
+        self.diagnostics = None;
+        self.validated_inputs = None;
+    }
+    /// The draft with its lines ended by `\n`, as a text field edits it.
+    #[must_use]
+    pub fn text(&self) -> String {
+        (self.document.as_ref()).map_or_else(String::new, |file| file.source.replace("\r\n", "\n"))
+    }
+    /// `text` from the text field, its lines ended as the file ends them.
+    #[must_use]
+    pub fn file_text(&self, text: &str) -> String {
+        let text = text.replace("\r\n", "\n");
+        if self.on_file.contains("\r\n") {
+            text.replace('\n', "\r\n")
+        } else {
+            text
+        }
+    }
+    /// The source the file holds, which discarding the edits goes back to.
+    #[must_use]
+    pub fn on_file(&self) -> &str {
+        &self.on_file
+    }
+    /// The open script, while its draft is not what its file holds.
+    #[must_use]
+    pub fn unsaved(&self) -> Option<&ScriptDocument> {
+        (self.document.as_ref()).filter(|file| !file.read_only && file.source != self.on_file)
+    }
+    /// Something else saved the file under unsaved edits, and nobody has
+    /// chosen between the two yet.
+    #[must_use]
+    pub fn saved_elsewhere(&self) -> bool {
+        self.saved_elsewhere
+    }
+    /// The panel's Run sends `source` to be saved: finding it on file later
+    /// is no outside save.
+    pub fn runs(&mut self, source: String) {
+        self.ran = Some(source);
+    }
+    /// The editor itself wrote `source` to the file.
+    pub fn wrote(&mut self, source: String) {
+        self.on_file = source;
+        self.saved_elsewhere = false;
+    }
+    /// The file holds `source` now. A draft without edits follows it, and any
+    /// check of the older text is dropped; one with edits stays and the
+    /// trader is asked, unless the panel's own Run wrote the file.
+    pub fn follow(&mut self, source: String) {
+        let Some(document) = self.document.as_mut().filter(|_| source != self.on_file) else {
+            return;
+        };
+        let own = self.ran.as_ref() == Some(&source);
+        self.on_file.clone_from(&source);
+        if document.source == source {
+            self.dirty = false;
+            self.saved_elsewhere = false;
+            // Whoever saved it applies it.
+            self.pending_edit = false;
+            if self.diagnostics.is_some() {
+                self.check_again();
+            }
+        } else if self.dirty {
+            self.saved_elsewhere = !own;
+        } else {
+            document.source = source;
+            self.revision += 1;
+            self.pending_edit = false;
+            self.autosaved = false;
+            self.check_again();
+        }
+    }
     fn reset(&mut self, document: Option<ScriptDocument>) {
+        self.on_file = (document.as_ref()).map_or_else(String::new, |file| file.source.clone());
+        self.by_call = false;
+        self.ran = None;
+        self.saved_elsewhere = false;
         self.document = document;
         self.revision += 1;
         self.diagnostics = None;
@@ -163,7 +258,8 @@ impl ScriptEditor {
             return None;
         }
         self.compiling = true;
-        self.autosaved |= self.dirty;
+        // An outside save waits for the trader's answer, never written over.
+        self.autosaved |= self.dirty && self.by_call && !self.saved_elsewhere;
         Some((self.revision, self.document.clone()?))
     }
     /// Reject a completion for an older edit or an editor that has been closed.
@@ -179,19 +275,28 @@ impl ScriptEditor {
         }
         self.validated_inputs = error.is_none().then_some(inputs);
         self.diagnostics = error;
-        self.dirty = false;
         self.pending_since = None;
         self.pending = false;
-        self.pending_edit = false;
+        self.dirty &= !self.autosaved;
+        self.pending_edit &= self.dirty;
         true
     }
     /// Includes the idle debounce, even when opening source on an idle chart.
     pub fn validation_pending(&self) -> bool {
         self.pending || self.compiling
     }
-    /// Only an edited source completion may publish a replacement to the chart.
+    /// An edited source is still to be applied to the charts running it.
     pub fn source_edit_pending(&self) -> bool {
         self.pending_edit
+    }
+    /// Whether the check that is due first writes the draft to its file.
+    pub fn saves_when_idle(&self) -> bool {
+        self.dirty && self.autosaved
+    }
+    /// Whether a clean check of the draft is applied to the charts: only when
+    /// the file holds it, never a draft still being typed.
+    pub fn publishes(&self) -> bool {
+        self.pending_edit && (self.autosaved || !self.dirty)
     }
     /// A saved-but-unvalidated edit and a lagging worker declaration cannot
     /// authorize a numeric edit. Equal declarations preserve FIFO reload/apply.

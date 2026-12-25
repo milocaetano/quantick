@@ -885,6 +885,8 @@ impl ChartPane {
             let second = progress.map(|_| pointer_compass::second_line_height(&measure));
             price_claims.extend(quantick_chart::price_tag::price_tag_claims(y, second));
         }
+        let paper = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
+        price_claims.extend((chrome.paper.lock_mark_rows(scale)).filter(|_| paper));
         AxisChips {
             compass,
             price: price_claims,

@@ -279,7 +279,7 @@ drawing_sell = "#EF5350"
 drawing_vwap = "#8AB4F8"
 drawing_profile = "#7A8EC2"
 flow_surface = "#1e2433"
-flow_divider = "#3a4357"
+flow_divider = "#9AA6B4"
 flow_ink = "#e8ecf2"
 flow_key_down = "#141924"
 flow_key_down_shade = { premultiplied = [0, 0, 0, 179] }
@@ -410,7 +410,7 @@ candle_casing_px = 1.5
 
 [lit_flow.colors]
 flow_surface = "#FFFFFF"
-flow_divider = "#9AA1AC"
+flow_divider = "#7C8591"
 tape_path = "#2828348C"
 buy = "#3DAE6F"
 sell = "#20242B"
@@ -418,9 +418,8 @@ candle_bull_outline = "#0E3B22"
 candle_bear_outline = "#000000"
 casing = "#FFFFFFE6"
 
-# The ramp of every heat look with none of its own for white, Colourful
-# included: grey climbs with size and only the top tenth,
-# the wall, turns plum. The 0.95 stop is the straight mix of its neighbours.
+# The ramp of every heat look with none of its own for white: grey climbs
+# with size and only the top tenth, the wall, turns plum. The 0.95 stop is the straight mix of its neighbours.
 # heat_gamma lifts each cell's intensity before the ramp reads it, and every
 # cell from heat_fade_below up paints its grey opaque, so weak and mid book
 # levels land on visible grey instead of washing out to the white ground.
