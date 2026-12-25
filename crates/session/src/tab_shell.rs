@@ -31,10 +31,7 @@ pub trait TabShell {
     /// The threads a pane's workers run on.
     type Threads: WorkerThreads + 'static;
     /// The order-flow view a pane hears its prints through.
-    type Flow: PaneFlow
-        + FlowLayers
-        + DerefMut<Target = OrderflowPane<Self::Threads>>
-        + 'static;
+    type Flow: PaneFlow + FlowLayers + DerefMut<Target = OrderflowPane<Self::Threads>> + 'static;
     /// The pane a tab holds, flow and context alike.
     type Pane: TabPane<Threads = Self::Threads, Flow = Self::Flow>
         + DerefMut<Target = PaneCore<Self::Threads, Self::Flow>>;
