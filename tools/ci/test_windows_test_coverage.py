@@ -139,7 +139,7 @@ class Shares(unittest.TestCase):
         self.assertNotIn("quantick-engine", guard.shares(dropped, MEMBERS))
 
     def test_a_named_diagnostic_step_is_not_a_share(self):
-        # `windows` runs one crate's tests again under `--nocapture` on
+        # A job may run one crate's tests again under `--nocapture` on
         # purpose. Counting that step as a share would report a crate tested
         # twice and redden a workflow doing exactly what it should.
         diagnostic = (
@@ -157,10 +157,14 @@ class Shares(unittest.TestCase):
 
     def test_a_share_that_narrows_its_packages_is_a_problem(self):
         for extra in ("--lib", "--test x", "some_filter", "-- some_filter", "--no-run",
-                      "|| true", "--exclude=quantick-chart"):
+                      "|| true", "--exclude=quantick-chart", "--no-default-features"):
             with self.subTest(extra=extra):
                 narrowed = THREE_WAY.replace("-p quantick-engine", f"-p quantick-engine {extra}")
-                self.assertIn("may only select packages", guard.problems(narrowed, MEMBERS)[0])
+                self.assertIn("may only select packages and features", guard.problems(narrowed, MEMBERS)[0])
+
+    def test_a_share_may_add_features(self):
+        added = THREE_WAY.replace("-p quantick-engine", "-p quantick-engine --features quantick-engine/x")
+        self.assertEqual([], guard.problems(added, MEMBERS))
 
     def test_a_missed_crate_fails_the_report(self):
         dropped = THREE_WAY.replace(

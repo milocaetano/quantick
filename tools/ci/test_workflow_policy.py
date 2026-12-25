@@ -17,6 +17,7 @@ FULL = (ROOT / ".claude/hooks/full_ci.sh").read_text(encoding="utf-8")
 JOBS = WORKFLOW.split("\njobs:\n", 1)[1]
 SUPPLY_CHAIN = (ROOT / ".github/workflows/supply-chain.yml").read_text(encoding="utf-8")
 MANIFEST = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+RUST_SETUP = (ROOT / ".github/actions/rust-setup/action.yml").read_text(encoding="utf-8")
 FUZZ_MANIFEST = (ROOT / "fuzz/Cargo.toml").read_text(encoding="utf-8")
 
 
@@ -165,7 +166,7 @@ class WorkflowPolicy(unittest.TestCase):
                      "command: check bans licenses advisories\n",
                      "cargo check --target wasm32-unknown-unknown",
                      "cargo test --target wasm32-wasip1 -p quantick-engine --test '*'\n",
-                     "        run: cargo check --manifest-path fuzz/Cargo.toml\n",
+                     "        run: cargo check --manifest-path fuzz/Cargo.toml --target-dir target/fuzz\n",
                      f"        run: cargo test {profile} -p quantick-broker-mt5\n"):
             with self.subTest(step=step):
                 self.assertTrue(step in gate, step)
@@ -195,6 +196,34 @@ class WorkflowPolicy(unittest.TestCase):
         owners = [name for name, body in JOB_BODIES.items() if "cache-key: gate" in body]
         self.assertEqual(["gate"], owners)
         self.assertIn('save-cache: "true"', JOB_BODIES["gate"])
+
+    def test_every_cache_has_one_writer_and_every_windows_job_its_own(self):
+        writers = {}
+        for name, body in JOB_BODIES.items():
+            if "rust-setup" not in body:
+                continue
+            key = re.search(r"^ +cache-key: (.+)$", body, re.MULTILINE)
+            key = key[1] if key else "linux"
+            writers.setdefault(key, [])
+            if 'save-cache: "true"' in body:
+                writers[key].append(name)
+        # release.yml restores `windows`, the app's libraries.
+        self.assertEqual({"gate": ["gate"], "linux": ["harness"],
+                          "windows": ["windows-app-tests"], "windows-tests": ["windows-tests"],
+                          "windows-heavy-tests": ["windows-heavy-tests"],
+                          "windows-transport": ["windows"]}, writers)
+        # Only a green push to main writes one.
+        self.assertIn("save-if: ${{ inputs.save-cache == 'true' && github.event_name == 'push' && "
+                      "github.ref == 'refs/heads/main' }}", RUST_SETUP)
+        self.assertIn('cache-on-failure: "false"', RUST_SETUP)
+
+    def test_the_app_is_tested_with_and_without_the_harness_features(self):
+        # Linux tests it with them, Windows without.
+        self.assertIn(" -p quantick-ui-egui -p quantick-drawings --features quantick-ui-egui/harness,"
+                      "quantick-drawings/drawing-harness", scalar(JOB_BODIES["harness"], "run"))
+        windows = scalar(JOB_BODIES["windows-app-tests"], "run")
+        self.assertIn(" -p quantick-ui-egui ", windows)
+        self.assertNotIn("--features", windows)
 
     def test_no_network_fetch_holds_the_rust_jobs(self):
         self.assertNotIn("pipx", JOB_BODIES["gate"])
@@ -242,10 +271,10 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertFalse(expression(folded_if(JOB_BODIES["rust-skip"]), event()))
         self.assertEqual("classify", scalar(JOB_BODIES["rust-skip"], "needs"))
 
-    def test_drift_runs_exactly_when_linux_tests_does_not(self):
+    def test_drift_runs_on_main_and_wherever_linux_tests_does_not(self):
         # linux-tests' workspace run covers the drift tests too, so
-        # the gate skips them only where that job runs, and on every other
-        # event the gate runs is the one place they run.
+        # a pull request's gate skips them only where that job runs. On main
+        # both run: main's gate writes the cache a draft's drift step restores.
         gate = JOB_BODIES["gate"]
         drift = re.search(r"- name: Generated-file drift\n        if: >-\n(.*?)^        run:",
                           gate, re.MULTILINE | re.DOTALL)[1]
@@ -259,7 +288,8 @@ class WorkflowPolicy(unittest.TestCase):
                                   labels=("full-ci",), mode=mode)):
                 with self.subTest(event=fixture):
                     self.assertTrue(expression(folded_if(gate), fixture))
-                    self.assertEqual(not expression(FULL_PREDICATE, fixture),
+                    on_main = fixture["github.event_name"] == "push"
+                    self.assertEqual(on_main or not expression(FULL_PREDICATE, fixture),
                                      expression(drift, fixture))
         # None of the crates it leaves to other jobs is one the drift step tests.
         command = scalar(JOB_BODIES["linux-tests"], "run")

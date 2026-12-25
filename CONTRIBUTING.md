@@ -113,7 +113,7 @@ Some limits are **caps** with room above them: `ui-egui`'s production lines, its
 
 - **Classify.** Decides what a change needs: a full build, or only prose checks for a docs-only change.
 - **Gate.** Checks on every push, drafts included: formatting, then clippy over the whole workspace and its tests (warnings are errors), so a draft says whether the code compiles; then the guards, generated files, workflow rules, and the Python tests.
-- **Rust build.** Build and test the whole workspace, the command-line goldens among the tests. A draft runs only the gate until it is ready or labelled `full-ci`.
+- **Rust build.** Build and test the whole workspace on Linux, the command-line goldens among the tests. A draft runs only the gate until it is ready or labelled `full-ci`.
 - **Extras.** The headless core builds for `wasm32` and the fuzz targets type-check; the fuzz targets run daily.
 - **Windows.** The workspace tests on Windows.
 - **Supply chain.** `cargo deny` checks licenses, bans and advisories.

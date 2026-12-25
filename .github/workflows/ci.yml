@@ -16,9 +16,9 @@ name: CI
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
 #   ci          Python lint, the default Linux build and the orderflow tests.
 #   linux-tests Every other workspace test on Linux, the CLI goldens among them.
-#   harness     The UI harness feature sets.
-#   windows     The local transport tests on Windows, with their output shown,
-#               and the orderflow tests.
+#   harness     The app and drawings tests on Linux, with every harness feature,
+#               and a check of each feature set.
+#   windows     The orderflow and local transport tests on Windows.
 #   windows-heavy-tests, windows-tests, windows-app-tests
 #               The rest of the Windows workspace tests.
 #               tools/ci/windows_test_coverage.py checks both splits.
@@ -104,9 +104,6 @@ jobs:
         with:
           desktop-deps: "false"
           cache-key: gate
-          cache-workspaces: |
-            .
-            fuzz
           save-cache: "true"
       # -- Formatting ------------------------------------------------------
       # Two checks, and both always run: the second runs rustfmt on every file
@@ -133,10 +130,11 @@ jobs:
       # linux-tests' workspace run covers these same tests, so this
       # step runs only when linux-tests does not: a prose or reused head, or a
       # draft without the full-ci label. It is the negation of the full-job
-      # predicate for the events this job runs on.
+      # predicate for the events this job runs on, except that main runs both:
+      # its gate writes the cache a draft's drift step restores.
       - name: Generated-file drift
         if: >-
-          needs.classify.outputs.mode != 'build' ||
+          needs.classify.outputs.mode != 'build' || github.event_name == 'push' ||
           (github.event_name == 'pull_request' && github.event.action != 'labeled' &&
            github.event.pull_request.draft &&
            !contains(github.event.pull_request.labels.*.name, 'full-ci'))
@@ -209,9 +207,9 @@ jobs:
       # The fuzz targets live outside the workspace, so nothing else builds
       # them on a pull request. A type-check on the pinned toolchain keeps a
       # decoder change from breaking them; supply-chain.yml runs every target
-      # daily under nightly.
+      # daily under nightly. Its folder sits in `target` so the cache holds it.
       - name: Fuzz targets type-check
-        run: cargo check --manifest-path fuzz/Cargo.toml
+        run: cargo check --manifest-path fuzz/Cargo.toml --target-dir target/fuzz
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml -p quantick-broker-mt5
 
@@ -247,9 +245,6 @@ jobs:
       - name: Python tooling lint
         run: pipx run ruff check --select F tools/ bridge/mt5/
       - uses: ./.github/actions/rust-setup
-        with:
-          save-cache: "true"
-          verbose-toolchain: "true"
       - name: Test coverage of the job split
         run: python3 tools/ci/windows_test_coverage.py
       # The default profile, not the CI one: the next step scans the binary, and
@@ -261,7 +256,7 @@ jobs:
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow
 
-  # Every workspace test on Linux but those `ci` and `gate` take.
+  # Every workspace test on Linux but those `ci`, `gate` and `harness` take.
   linux-tests:
     needs: classify
     if: *full-ci
@@ -270,9 +265,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-broker-mt5
+        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-broker-mt5 --exclude quantick-ui-egui --exclude quantick-drawings
 
-  # The UI harness feature sets: their tests, the capture binary and a check of each set.
+  # The app and drawings tests on Linux, built with every harness feature, then
+  # the capture binary and a check of each set. The features add tests and hide
+  # none; windows-app-tests runs the app's with default features. It writes the
+  # Linux cache because its checks need the type-check of each library as well
+  # as the built one.
   harness:
     needs: classify
     if: *full-ci
@@ -280,7 +279,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
-      - name: Test all app harness families and the drawings harness
+        with:
+          save-cache: "true"
+          verbose-toolchain: "true"
+      - name: Test
         run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui -p quantick-drawings --features quantick-ui-egui/harness,quantick-drawings/drawing-harness
       - name: Build the capture binary
         run: cargo build --config tools/ci/test-profile.toml -p quantick-ui-egui --features harness
@@ -303,10 +305,9 @@ jobs:
             echo "::endgroup::"
           done
 
-  # The local transport tests on Windows, with their output shown, then
-  # the slowest test suite. Format
-  # and clippy run on Linux in gate, the build in ci; this job builds only the
-  # trees these tests need.
+  # The orderflow tests, the slowest suite, and the local transport tests on
+  # Windows. Format and clippy run on Linux in gate, the build in ci; this job
+  # builds only the trees these tests need.
   windows:
     needs: classify
     if: *full-ci
@@ -318,9 +319,8 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
-          cache-key: windows
-      - name: Test Windows descriptor authority and local transport
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-control-local -- --nocapture
+          cache-key: windows-transport
+          save-cache: "true"
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-control-local
 
@@ -336,7 +336,8 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
-          cache-key: windows
+          cache-key: windows-heavy-tests
+          save-cache: "true"
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml -p quantick-chart -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5 -p quantick-feed-plugin
 
@@ -352,13 +353,14 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
-          cache-key: windows
+          cache-key: windows-tests
+          save-cache: "true"
           verbose-toolchain: "true"
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-chart --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5 --exclude quantick-feed-plugin --exclude quantick-stores --exclude quantick-control-local --exclude quantick-control-handlers
 
   # Windows tests for the app crate, control handlers and stores. The app's dependency tree holds nearly every
-  # other crate's plus the GUI stack, so it writes the Windows cache.
+  # other crate's plus the GUI stack; release.yml restores the cache it writes.
   windows-app-tests:
     needs: classify
     if: *full-ci
