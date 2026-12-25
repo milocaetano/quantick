@@ -8,6 +8,7 @@ use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_broker_mt5::machine::{EXIT_WAITS_MS, NO_ACCOUNT, NO_STATE, READING_AGAIN};
 use quantick_engine::Side;
+use quantick_trading::broker::{Fact, SymbolReadout};
 use quantick_trading::{
     BrokerVenue, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
 };
@@ -309,7 +310,7 @@ fn what_ended_while_logged_out_holds_nothing_back() {
 #[test]
 fn an_asset_left_open_is_known_until_the_account_is_listed_without_it() {
     let (mut venue, bridge) = long();
-    assert!(!venue.own_open_on(OTHER));
+    assert_eq!(venue.readout(OTHER).own_open, Fact::No);
     let elsewhere = |unknown: bool, own: Value| {
         let mut line = on(SYMBOL).line();
         line["own_elsewhere"] = own;
@@ -318,19 +319,24 @@ fn an_asset_left_open_is_known_until_the_account_is_listed_without_it() {
     };
     let own = json!([{"symbol": OTHER, "net_volume": "1", "positions": 1, "orders": 0}]);
     for (line, open) in [
-        (elsewhere(false, own), true),
-        (elsewhere(true, json!([])), true),
-        (elsewhere(false, json!([])), false),
+        (elsewhere(false, own), Fact::Yes),
+        (elsewhere(true, json!([])), Fact::Yes),
+        (elsewhere(false, json!([])), Fact::No),
+        (elsewhere(true, json!([])), Fact::Unknown),
+        (elsewhere(false, json!([])), Fact::No),
+        (on(SYMBOL).account(Value::Null).line(), Fact::Unknown),
     ] {
         bridge.push(&line);
         venue.poll();
-        assert_eq!(venue.own_open_on(OTHER), open);
+        assert_eq!(venue.readout(OTHER).own_open, open);
     }
     let (mut venue, bridge) = long();
     let _ = venue.set_symbol(OTHER);
-    assert!(venue.own_open_on(SYMBOL), "left with a position");
+    let left = venue.readout(SYMBOL).own_open;
+    assert_eq!(left, Fact::Yes, "left with a position");
     closed(&mut venue, &bridge, &on(OTHER));
-    assert!(!venue.own_open_on(SYMBOL), "listed without it");
+    let listed = venue.readout(SYMBOL).own_open;
+    assert_eq!(listed, Fact::No, "listed without it");
 }
 
 /// A close answered after the asset was left belongs to that asset: it holds
@@ -341,7 +347,7 @@ fn a_close_answered_after_leaving_sizes_only_its_own_asset() {
     bridge.take_sent();
     assert!(venue.flatten().is_empty());
     let id = ids(&bridge.take_sent()).remove(0);
-    assert!(venue.exit_unread_on(SYMBOL));
+    assert_eq!(venue.readout(SYMBOL).exit_unread, Fact::Yes);
     let _ = venue.set_symbol(OTHER);
     let here = position(601, "buy", 1, 5_000, MAGIC);
     let mut away = on(OTHER).position(here).line();
@@ -351,8 +357,9 @@ fn a_close_answered_after_leaving_sizes_only_its_own_asset() {
     bridge.push(&reply(&id, 10009, "Request executed", 700));
     venue.poll();
     assert_eq!(venue.core().closes_in_flight(), 0);
-    assert!(venue.exit_unread_on(SYMBOL));
-    assert!(!venue.unread_fill_on(SYMBOL), "nothing filled there yet");
+    let read = venue.readout(SYMBOL);
+    assert_eq!(read.exit_unread, Fact::Yes);
+    assert_eq!(read.fill_to_fetch, Fact::No, "nothing filled there yet");
     bridge.take_sent();
     assert!(venue.flatten().is_empty());
     let close = only(&bridge.take_sent(), "close");
@@ -374,14 +381,50 @@ fn a_close_answered_after_leaving_sizes_only_its_own_asset() {
 fn a_fill_on_an_asset_left_is_noticed_once() {
     let (mut venue, bridge) = long();
     let _ = venue.set_symbol(OTHER);
-    assert!(!venue.unread_fill_on(SYMBOL), "not listed yet");
+    let read = venue.readout(SYMBOL).fill_to_fetch;
+    assert_eq!(read, Fact::Unknown, "not listed yet");
+    let still = json!([{"symbol": SYMBOL, "net_volume": "2", "positions": 1, "orders": 0}]);
+    let torn = json!([{"symbol": SYMBOL, "net_volume": "?", "positions": 1, "orders": 0}]);
+    for (own, unknown, fill) in [
+        (still, false, Fact::No),
+        (torn, false, Fact::Unknown),
+        (json!([]), true, Fact::Unknown),
+    ] {
+        let mut line = on(OTHER).line();
+        line["own_elsewhere"] = own;
+        line["own_elsewhere_unknown"] = json!(unknown);
+        bridge.push(&line);
+        venue.poll();
+        let read = venue.readout(SYMBOL);
+        assert_eq!(read.fill_to_fetch, fill, "{line}");
+        assert_eq!(read.exit_unread, Fact::No, "holds no entry elsewhere");
+    }
     closed(&mut venue, &bridge, &on(OTHER));
-    assert!(venue.exit_unread_on(SYMBOL) && venue.unread_fill_on(SYMBOL));
+    let read = venue.readout(SYMBOL);
+    assert_eq!(
+        (read.exit_unread, read.fill_to_fetch),
+        (Fact::Yes, Fact::Yes)
+    );
     let _ = venue.set_symbol(SYMBOL);
     let _ = venue.set_symbol(OTHER);
     closed(&mut venue, &bridge, &on(OTHER));
-    assert!(venue.exit_unread_on(SYMBOL), "still not read");
-    assert!(!venue.unread_fill_on(SYMBOL), "but asked for");
+    let read = venue.readout(SYMBOL);
+    assert_eq!(read.exit_unread, Fact::Yes, "still not read");
+    assert_eq!(read.fill_to_fetch, Fact::No, "but asked for");
+}
+
+/// No account named itself yet, so no close was sent on one: nothing is known.
+#[test]
+fn before_any_account_is_known_every_fact_is_unknown() {
+    let (venue, _bridge) = venue();
+    for symbol in [SYMBOL, OTHER] {
+        let nothing = SymbolReadout {
+            own_open: Fact::Unknown,
+            exit_unread: Fact::Unknown,
+            fill_to_fetch: Fact::Unknown,
+        };
+        assert_eq!(venue.readout(symbol), nothing, "{symbol}");
+    }
 }
 
 /// The link breaks before a close is answered, and the new one brings its deal
@@ -402,7 +445,7 @@ fn a_close_answered_after_its_deal_is_not_on_its_way() {
     bridge.push(&reply(&id, 10009, "Request executed", 700));
     venue.poll();
     assert_eq!(venue.core().closes_in_flight(), 0);
-    assert!(!venue.exit_unread_on(SYMBOL));
+    assert_eq!(venue.readout(SYMBOL).exit_unread, Fact::No);
 }
 
 /// The terminal cannot be read for a while: what was read last stays, is not

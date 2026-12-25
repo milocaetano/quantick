@@ -8,6 +8,7 @@ mod support;
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_engine::{Side, Trade};
+use quantick_trading::broker::Fact;
 use quantick_trading::{
     Bracket, BracketTarget, CloseAmount, OrderIntent, POSITION_UNKNOWN, RejectReason, TradingVenue,
     VenueEvent, VenueNotice,
@@ -345,14 +346,16 @@ fn a_halt_and_a_cancel_go_out() {
 fn an_asset_left_while_unknown_is_left_open() {
     let (mut venue, bridge, _) = read(&long());
     push(&mut venue, &bridge, &unknown());
-    assert!(venue.core().exit_unread_on(SYMBOL));
+    let read = venue.core().readout(SYMBOL);
+    assert_eq!(read.exit_unread, Fact::Unknown, "no net to agree with");
+    assert_eq!(read.own_open, Fact::Unknown, "the list leaves it out");
     let left = VenueNotice::ResetLeftOpen {
         working: 0,
         position: true,
     };
     assert_eq!(notices(&venue.set_symbol("WDOZ26")), [left]);
     assert!(!venue.position_unknown(), "that was the other asset's");
-    assert!(venue.core().own_open_on(SYMBOL));
+    assert_eq!(venue.core().readout(SYMBOL).own_open, Fact::Yes);
 }
 
 /// Deals the unread position cannot explain may be half of a fill: a flatten

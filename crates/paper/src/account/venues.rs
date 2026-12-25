@@ -525,15 +525,17 @@ impl PaperAccount {
     /// have as last read, or a close whose result is not read.
     #[must_use]
     pub fn broker_exposed(&self) -> bool {
-        (self.venue.broker.as_ref())
-            .is_some_and(|broker| broker.exposed() || broker.venue.exit_unread_on(&self.symbol))
+        (self.venue.broker.as_ref()).is_some_and(|broker| {
+            broker.exposed() || broker.venue.readout(&self.symbol).exit_unread.may_be()
+        })
     }
 
     /// Whether the attached broker still has the result of a close here to
     /// read, and the trader has not let it go.
     pub(crate) fn exit_unread(&self) -> bool {
-        (self.venue.broker.as_ref())
-            .is_some_and(|broker| !broker.let_go && broker.venue.exit_unread_on(&self.symbol))
+        (self.venue.broker.as_ref()).is_some_and(|broker| {
+            !broker.let_go && broker.venue.readout(&self.symbol).exit_unread.may_be()
+        })
     }
 
     /// The venue, now on another asset, knows of a result here not read yet
@@ -556,8 +558,8 @@ impl PaperAccount {
 
     /// Whether the broker venue must stay here rather than serve a chart on
     /// `symbol`: something is open on this asset and the trader has not let
-    /// it go. The same asset, or one with own exposure to close or a result to
-    /// read, may have it.
+    /// it go. The same asset, or one known to have own exposure to close or a
+    /// result to read, may have it.
     #[must_use]
     pub fn keeps_broker_from(&self, symbol: &str) -> bool {
         let Some(broker) = self.venue.broker.as_ref() else {
@@ -566,7 +568,8 @@ impl PaperAccount {
         if broker.let_go || !self.broker_exposed() || symbol == self.symbol {
             return false;
         }
-        !(broker.venue.own_open_on(symbol) || broker.venue.exit_unread_on(symbol))
+        let there = broker.venue.readout(symbol);
+        !(there.own_open.surely() || there.exit_unread.surely())
     }
 
     /// Why the tab may not close or leave its asset now, if it may not: the

@@ -508,7 +508,9 @@ impl BrokerDesk {
             let filled = port.tabs().into_iter().find(|&tab| {
                 (port.account(tab).filter(|account| account.left_unread()))
                     .zip(self.venue(port))
-                    .is_some_and(|(account, venue)| venue.unread_fill_on(account.symbol()))
+                    .is_some_and(|(account, venue)| {
+                        venue.readout(account.symbol()).fill_to_fetch.surely()
+                    })
             });
             if let Some(tab) = filled {
                 self.move_to(port, tab);
@@ -549,7 +551,7 @@ impl BrokerDesk {
             };
             let (away, was) = (account.symbol() != at, account.left_unread());
             let unread = if away {
-                was || venue.exit_unread_on(account.symbol())
+                was || venue.readout(account.symbol()).exit_unread.may_be()
             } else {
                 was && !venue.is_read()
             };

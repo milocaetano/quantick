@@ -19,6 +19,10 @@ use crate::events::VenueEvent;
 use crate::order::OrderId;
 use crate::venue::TradingVenue;
 
+mod readout;
+
+pub use readout::{Fact, SymbolReadout};
+
 /// Whether real money is at stake, as the terminal reports it. Read, never
 /// configured.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,7 +147,7 @@ pub struct KillBridge {
 ///
 /// ```no_run
 /// # use quantick_engine::Trade;
-/// # use quantick_trading::broker::{HaltedAccount, KillBridge};
+/// # use quantick_trading::broker::{HaltedAccount, KillBridge, SymbolReadout};
 /// # use quantick_trading::reconcile::ReconcileReport;
 /// # use quantick_trading::*;
 /// # use rust_decimal::Decimal;
@@ -164,6 +168,7 @@ pub struct KillBridge {
 /// #     fn mark_price(&self) -> Option<Decimal> { todo!() }
 /// #     fn mark_timestamp_ms(&self) -> Option<i64> { todo!() }
 /// #     fn book(&self) -> &Book { todo!() }
+/// #     fn position_unknown(&self) -> bool { todo!() }
 /// #     fn working_orders(&self) -> &[Order] { todo!() }
 /// #     fn in_flight(&self) -> usize { todo!() }
 /// #     fn in_flight_entries(&self, _: &mut Vec<OrderId>) { todo!() }
@@ -183,9 +188,7 @@ pub struct KillBridge {
 /// #   fn exit_waits(&self) -> bool { todo!() }
 /// #   fn state_reads(&self) -> u64 { todo!() }
 /// #   fn is_read(&self) -> bool { todo!() }
-/// #   fn own_open_on(&self, _: &str) -> bool { todo!() }
-/// #   fn exit_unread_on(&self, _: &str) -> bool { todo!() }
-/// #   fn unread_fill_on(&self, _: &str) -> bool { todo!() }
+/// #   fn readout(&self, _: &str) -> SymbolReadout { todo!() }
 /// #   fn position_ref(&self) -> Option<u64> { todo!() }
 /// #   fn is_acknowledged(&self, _: OrderId) -> bool { todo!() }
 /// #   fn kill_bridge(&self) -> KillBridge { todo!() }
@@ -201,7 +204,7 @@ pub struct KillBridge {
 ///
 /// ```compile_fail,E0046
 /// # use quantick_engine::Trade;
-/// # use quantick_trading::broker::{HaltedAccount, KillBridge};
+/// # use quantick_trading::broker::{HaltedAccount, KillBridge, SymbolReadout};
 /// # use quantick_trading::reconcile::ReconcileReport;
 /// # use quantick_trading::*;
 /// # use rust_decimal::Decimal;
@@ -222,6 +225,7 @@ pub struct KillBridge {
 /// #     fn mark_price(&self) -> Option<Decimal> { todo!() }
 /// #     fn mark_timestamp_ms(&self) -> Option<i64> { todo!() }
 /// #     fn book(&self) -> &Book { todo!() }
+/// #     fn position_unknown(&self) -> bool { todo!() }
 /// #     fn working_orders(&self) -> &[Order] { todo!() }
 /// #     fn in_flight(&self) -> usize { todo!() }
 /// #     fn in_flight_entries(&self, _: &mut Vec<OrderId>) { todo!() }
@@ -241,9 +245,7 @@ pub struct KillBridge {
 /// #   fn exit_waits(&self) -> bool { todo!() }
 /// #   fn state_reads(&self) -> u64 { todo!() }
 /// #   fn is_read(&self) -> bool { todo!() }
-/// #   fn own_open_on(&self, _: &str) -> bool { todo!() }
-/// #   fn exit_unread_on(&self, _: &str) -> bool { todo!() }
-/// #   fn unread_fill_on(&self, _: &str) -> bool { todo!() }
+/// #   fn readout(&self, _: &str) -> SymbolReadout { todo!() }
 /// #   fn position_ref(&self) -> Option<u64> { todo!() }
 /// #   fn is_acknowledged(&self, _: OrderId) -> bool { todo!() }
 /// #   fn kill_bridge(&self) -> KillBridge { todo!() }
@@ -303,17 +305,9 @@ pub trait BrokerVenue: TradingVenue {
     /// between a log-in, a new symbol or a new link and the first state read.
     fn is_read(&self) -> bool;
 
-    /// Whether the account has something of its own open on `symbol`, another
-    /// than the watched one, as last known.
-    fn own_open_on(&self, symbol: &str) -> bool;
-
-    /// Whether a close on `symbol`, watched or left, is on its way or has a
-    /// result not read yet.
-    fn exit_unread_on(&self, symbol: &str) -> bool;
-
-    /// Whether something filled on `symbol`, left earlier, whose deals wait to
-    /// be read, and the venue is free to go there. Asked once per fill.
-    fn unread_fill_on(&self, symbol: &str) -> bool;
+    /// What is known of `symbol`, watched or left. An adapter that lacks a read
+    /// says [`Fact::Unknown`], never [`Fact::No`].
+    fn readout(&self, symbol: &str) -> SymbolReadout;
 
     /// The broker's ticket for the open position.
     fn position_ref(&self) -> Option<u64>;

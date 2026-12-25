@@ -127,10 +127,8 @@ pub trait TradingVenue {
     /// Whether the venue lists an own position it could not read: then
     /// [`Self::position`] is `None` and does not mean flat. Until a state
     /// reads, entries are refused, no close is sized, and a flatten still
-    /// goes out. A decorator must forward it.
-    fn position_unknown(&self) -> bool {
-        false
-    }
+    /// goes out. No default: a venue that cannot list one says so itself.
+    fn position_unknown(&self) -> bool;
 
     /// Orders resting at a price, in placement order.
     fn working_orders(&self) -> &[Order];

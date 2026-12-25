@@ -6,9 +6,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_trading::Position;
+use quantick_trading::broker::{Fact, SymbolReadout};
 use rust_decimal::Decimal;
 
-use super::{BrokerCore, Pending, exit::Closing, net_of};
+use super::{BrokerCore, OwnElsewhere, Pending, exit::Closing, net_of};
 
 /// A login, its server and a symbol.
 pub(super) type AssetKey = (u64, String, String);
@@ -89,45 +90,84 @@ impl BrokerCore {
         self.recon.listed = own.iter().map(|line| line.symbol.clone()).collect();
     }
 
-    /// Whether something of its own is open on `symbol`: as the account was
-    /// last listed, or as the symbol was left.
+    /// What is known of `symbol`. No account logged in yet leaves all of it
+    /// unknown.
     #[must_use]
-    pub fn own_open_on(&self, symbol: &str) -> bool {
+    pub fn readout(&self, symbol: &str) -> SymbolReadout {
+        SymbolReadout {
+            own_open: self.own_open(symbol),
+            exit_unread: self.exit_unread(symbol),
+            fill_to_fetch: self.fill_to_fetch(symbol),
+        }
+    }
+
+    /// As the account was last listed, or as the symbol was left.
+    fn own_open(&self, symbol: &str) -> Fact {
         let left = self.key_of(symbol).and_then(|key| self.left.get(&key));
-        self.recon.listed.contains(symbol) || left.is_some_and(|view| view.open)
+        if self.recon.listed.contains(symbol) || left.is_some_and(|view| view.open) {
+            return Fact::Yes;
+        }
+        // The list leaves the watched symbol out.
+        let unlisted = symbol == self.config.symbol;
+        if unlisted || self.account.is_none() || self.recon.elsewhere_unknown {
+            Fact::Unknown
+        } else {
+            Fact::No
+        }
     }
 
     /// Whether a close on `symbol` is on its way, or its deals and its position
-    /// do not agree yet: its result is not counted.
-    #[must_use]
-    pub fn exit_unread_on(&self, symbol: &str) -> bool {
+    /// do not agree yet: its result is not counted. Two reads not made still
+    /// answer `No`, as callers hold entries on `Unknown`: a symbol not read yet
+    /// this run, and one left settled whose later list did not read.
+    fn exit_unread(&self, symbol: &str) -> Fact {
         let Some(key) = self.key_of(symbol) else {
-            return false;
+            return Fact::Unknown;
         };
         let unanswered = (self.requests.values())
             .any(|r| matches!(&r.pending, Pending::Close { of, .. } if of.as_ref() == Some(&key)));
+        if unanswered {
+            return Fact::Yes;
+        }
+        let watched = symbol == self.config.symbol;
         let settled = match self.left.get(&key) {
             Some(view) => all_filled(&view.closing) && view.net == view.booked,
-            None if symbol == self.config.symbol && self.position_unknown() => false,
-            None if symbol != self.config.symbol || !self.deals.baselined => true,
+            None if watched && self.position_unknown() && all_filled(&self.closing) => {
+                return Fact::Unknown;
+            }
+            None if watched && self.position_unknown() => false,
+            None if !watched || !self.deals.baselined => true,
             None => all_filled(&self.closing) && net_of(self.book.position()) == self.recon.booked,
         };
-        unanswered || !settled
+        if settled { Fact::No } else { Fact::Yes }
     }
 
     /// Whether something filled on `symbol` since it was left or last read,
     /// and nothing here would be lost by going there for its deals.
-    #[must_use]
-    pub fn unread_fill_on(&self, symbol: &str) -> bool {
-        let asking = self
-            .requests
-            .values()
-            .any(|r| r.pending.request().is_some());
-        let busy = asking || self.in_flight() > 0 || self.exit_unread_on(&self.config.symbol);
-        let view = self.key_of(symbol).and_then(|key| self.left.get(&key));
-        self.is_read()
-            && !busy
-            && view.is_some_and(|view| view.net != view.booked && view.net != view.asked)
+    fn fill_to_fetch(&self, symbol: &str) -> Fact {
+        let Some(key) = self.key_of(symbol) else {
+            return Fact::Unknown;
+        };
+        let Some(view) = self.left.get(&key) else {
+            return Fact::No;
+        };
+        let asking = (self.requests.values()).any(|r| r.pending.request().is_some());
+        let here = self.exit_unread(&self.config.symbol);
+        if asking || self.in_flight() > 0 || here.may_be() {
+            return Fact::No;
+        }
+        if !self.is_read() {
+            return Fact::Unknown;
+        }
+        if view.net != view.booked && view.net != view.asked {
+            return Fact::Yes;
+        }
+        let unread = |line: &OwnElsewhere| line.symbol == symbol && line.net_volume.is_none();
+        if self.recon.elsewhere_unknown || self.recon.elsewhere.iter().any(unread) {
+            Fact::Unknown
+        } else {
+            Fact::No
+        }
     }
 
     /// The deals of the symbol now watched are asked for.
