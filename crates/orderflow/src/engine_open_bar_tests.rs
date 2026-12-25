@@ -97,7 +97,7 @@ impl Book {
     }
 
     /// `after_ms` on, these levels change.
-    fn update(&mut self, after_ms: i64, bids: Vec<BookLevel>, asks: Vec<BookLevel>) {
+    pub(super) fn update(&mut self, after_ms: i64, bids: Vec<BookLevel>, asks: Vec<BookLevel>) {
         self.session.latest_ms += after_ms;
         let id = self.session.update_id;
         self.session.engine.handle_depth_event(DepthEvent::Update {
@@ -695,7 +695,8 @@ fn a_heat_profile_taken_again_colours_the_past_anew() {
 
 /// Without a print to match, the live half reads only the reductions drawn
 /// without one, and draws what reading every one of them does. Where a print
-/// can never match, it is handed no other.
+/// can never match, it is handed no other; where one can, only those the bar
+/// has not matched yet.
 #[test]
 fn a_live_half_without_prints_reads_only_what_it_draws() {
     for native_tape in [true, false] {
@@ -725,7 +726,7 @@ fn a_live_half_without_prints_reads_only_what_it_draws() {
             if native_tape {
                 hidden == 0
             } else {
-                hidden > 100
+                hidden < 100
             },
             "{name}"
         );
@@ -922,4 +923,37 @@ fn a_view_starting_on_the_open_bar_keeps_what_left_as_it_opened() {
     let open_ms = book.session.bars[bars - 1].open_time;
     assert!(handed[1].iter().any(|event| event.timestamp_ms == open_ms));
     assert_eq!(handed[0], handed[1]);
+}
+
+/// So is one drawn by a view of a single closed bar, beside a tape that keeps
+/// no prints of its own and without a tape.
+#[test]
+fn a_view_of_one_closed_bar_keeps_what_left_as_it_opened() {
+    for lane in [true, false] {
+        let mut visual = config(false, 15_000);
+        visual.show_depth = true;
+        visual.live_lane.enabled = lane;
+        visual.live_lane.native_tape = false;
+        let mut book = Book::new(40_000, 53, visual);
+        book.advance(60_000, 250);
+        while book.session.bars.len() < 4 {
+            // A buy takes from the ask as each bar opens.
+            book.update(250, Vec::new(), vec![level(MID + TICK, 500)]);
+            book.update(250, Vec::new(), vec![level(MID + TICK, 5)]);
+            book.print_at(MID + TICK, 0);
+        }
+        book.advance(60_000, 250);
+        let open_ms = book.session.bars[3].open_time;
+        let left = [3, 2].map(|from| {
+            let mut ask = book.ask((from, 4), MID, 100);
+            ask.lane = lane;
+            ask.dot_zoom.as_mut().expect("dots").native_tape = false;
+            let frame = (book.session.engine.project(&ask, SettledAge::Due)).expect("a frame");
+            let events = &frame.projection.liquidity_events;
+            let left = events.iter().filter(|event| event.timestamp_ms == open_ms);
+            left.map(|event| event.event_id).collect::<Vec<_>>()
+        });
+        assert!(!left[1].is_empty(), "tape {lane}");
+        assert_eq!(left[0], left[1], "tape {lane}");
+    }
 }
