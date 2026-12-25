@@ -574,6 +574,10 @@ pub struct SettledProjection {
     /// including this instant; the live half sweeps the book after it itself,
     /// so a reduction never waits for this half's cadence.
     pub live_events_through_ms: Option<i64>,
+    /// Whether [`live_events`](Self::live_events) starts at
+    /// [`live_from_ms`](Self::live_from_ms): not while the open bar's book is
+    /// still being read.
+    pub live_events_whole: bool,
 }
 
 /// Reductions a [`HandedReductions`] chunk holds at most.
@@ -744,6 +748,7 @@ impl SettledProjection {
             live_events: HandedReductions::default(),
             live_unmatched: HandedReductions::default(),
             live_events_through_ms: None,
+            live_events_whole: true,
         }
     }
 

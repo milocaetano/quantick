@@ -77,6 +77,8 @@ pub struct BookEngine {
     /// caller asks for fresh history, so a burst is coalesced into one rebuild.
     settled_revision: u64,
     settled_cache: SettledCache,
+    /// The most closed runs one build reads ([`crate::projection::PIECE_RUNS`]).
+    piece_runs: usize,
     /// Why each projection was rebuilt, counted by cause.
     rebuilds: crate::rebuild_cause::RebuildRecord,
     /// Last successfully built frame. Survives soft cache invalidation so the
@@ -115,6 +117,7 @@ impl BookEngine {
             projection_cache_hits: 0,
             settled_revision: 0,
             settled_cache: SettledCache::default(),
+            piece_runs: crate::projection::PIECE_RUNS,
             rebuilds: crate::rebuild_cause::RebuildRecord::default(),
             last_frame: None,
             view: past_tape::ViewAsk::default(),

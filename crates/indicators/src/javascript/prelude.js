@@ -38,6 +38,7 @@ let __drawReplace = false;
 let __drawn = new Map();
 let __drawKept = {};
 let __drawRefused = 0;
+let __drawReplaced = 0;
 // This bar's calls, how many it made, and the refusals no call carries.
 let __drawCalls = [];
 let __drawMade = 0;
@@ -162,6 +163,7 @@ function __drawRestore(drawn) {
   __drawKept = {};
   for (const kind of __drawn.values()) __drawKept[kind] = (__drawKept[kind] ?? 0) + 1;
   __drawRefused = drawn.refused;
+  __drawReplaced = drawn.replaced;
 }
 
 function __drawRefuse() {
@@ -267,7 +269,7 @@ function __drawPut(kind, key, spec) {
       if (oldKind !== kind) continue;
       __drawn.delete(oldest);
       __drawKept[kind]--;
-      __drawRefused++;
+      __drawReplaced++;
       break;
     }
   }
@@ -314,7 +316,7 @@ function __defineDraw(catalogue) {
   };
   Object.defineProperty(calls, "status", {
     get() {
-      return Object.freeze({ kept: __drawn.size, limit: __drawLimits.kept, refused: __drawRefused });
+      return Object.freeze({ kept: __drawn.size, limit: __drawLimits.kept, refused: __drawRefused, replaced: __drawReplaced });
     },
   });
   draw = Object.freeze(calls);
@@ -663,6 +665,7 @@ function __quantickRun(input) {
     __drawMade = 0;
     __drawDropped = 0;
     const refusedBefore = __drawRefused;
+    const replacedBefore = __drawReplaced;
     __quantickBody();
     if (__slotAt !== __slotKinds.length) {
       __fail("this bar called ta.ema, ta.rsi, ta.atr or ta.macd fewer times than the first run: call them on every bar, outside any if");
@@ -672,6 +675,7 @@ function __quantickRun(input) {
       if (__drawSaved !== null) [__drawn, __drawKept] = __drawSaved;
       __drawSaved = null;
       __drawRefused = refusedBefore;
+      __drawReplaced = replacedBefore;
     } else {
       const json = JSON.stringify(state);
       if (json === undefined) __fail("state must stay JSON: an object, array, number, string or boolean");

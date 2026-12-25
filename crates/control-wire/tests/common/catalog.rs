@@ -705,6 +705,22 @@ pub const ROUND_TRIPS: &[(&str, Check)] = &[
         round_trip::<wire::price_axis::PriceAxisResult>,
     ),
     (
+        "price_axis::PriceAxisOpenInput",
+        round_trip::<wire::price_axis::PriceAxisOpenInput>,
+    ),
+    (
+        "price_axis::PriceAxisOpenResult",
+        round_trip::<wire::price_axis::PriceAxisOpenResult>,
+    ),
+    (
+        "price_axis::PriceAxisOpenAllInput",
+        round_trip::<wire::price_axis::PriceAxisOpenAllInput>,
+    ),
+    (
+        "price_axis::PriceAxisOpenAllResult",
+        round_trip::<wire::price_axis::PriceAxisOpenAllResult>,
+    ),
+    (
         "price_axis_flip::PriceAxisFlipInput",
         round_trip::<wire::price_axis_flip::PriceAxisFlipInput>,
     ),
@@ -1919,6 +1935,22 @@ pub const SCHEMAS: &[(&str, Schema)] = &[
     (
         "price_axis::PriceAxisResult",
         schema_of::<wire::price_axis::PriceAxisResult>,
+    ),
+    (
+        "price_axis::PriceAxisOpenInput",
+        schema_of::<wire::price_axis::PriceAxisOpenInput>,
+    ),
+    (
+        "price_axis::PriceAxisOpenResult",
+        schema_of::<wire::price_axis::PriceAxisOpenResult>,
+    ),
+    (
+        "price_axis::PriceAxisOpenAllInput",
+        schema_of::<wire::price_axis::PriceAxisOpenAllInput>,
+    ),
+    (
+        "price_axis::PriceAxisOpenAllResult",
+        schema_of::<wire::price_axis::PriceAxisOpenAllResult>,
     ),
     (
         "price_axis_flip::PriceAxisFlipInput",

@@ -241,7 +241,7 @@ type Point = ({ time: number } | { barsAgo: number }) & { price: number };
  * longer than 200 UTF-16 units (an emoji counts 2), a point that is refused (see `Point`), or a
  * new key when its kind already holds 500. With `drawings: "replace_oldest"`
  * in `indicator()`, that last one removes the kind's oldest drawing instead,
- * which is counted too. A key is a string of 1 to 64 characters.
+ * counted apart in `status.replaced`. A key is a string of 1 to 64 characters.
  *
  * Drawings on the tape are kept but not shown yet.
  */
@@ -268,10 +268,13 @@ declare const draw: {
   remove(key: string): void;
   clear(): void;
   /**
-   * Drawings kept, of every kind; `limit`, the most of one kind; and every
-   * refusal since the first bar.
+   * Drawings kept, of every kind; `limit`, the most of one kind; every
+   * refusal since the first bar; and every drawing `"replace_oldest"`
+   * removed to make room since the first bar.
    */
-  readonly status: { readonly kept: number; readonly limit: number; readonly refused: number };
+  readonly status: {
+    readonly kept: number; readonly limit: number; readonly refused: number; readonly replaced: number;
+  };
 };
 
 /** Rings with `message` on this bar, naming the side it calls. */

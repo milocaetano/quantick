@@ -1,29 +1,45 @@
 //! `chart.price_axis.set` and `chart.tape_view.set`: named price and tape
 //! framing on the addressed pane ([`crate::axis_pane::AxisPane`]), over the
-//! same pane state as their gestures.
+//! same pane state as their gestures. `chart.price_axis.open.set` and its
+//! `set_all` open and close the axis itself, landing where a click on the axis
+//! menu's row lands ([`crate::chart_settings::ChartStyleOwner::invoke_pane_menu`]).
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
+use quantick_chart_interaction::pane::MenuIntent;
+use quantick_control::wire::wire_usize;
 use quantick_control::{error::ControlError, registry::RegistryError};
-use quantick_control_wire::price_axis::{PRICE_AXIS, PriceAxisInput, PriceAxisResult};
+use quantick_control_wire::price_axis::{
+    PRICE_AXIS, PRICE_AXIS_OPEN, PRICE_AXIS_OPEN_ALL, PriceAxisInput, PriceAxisOpenAllInput,
+    PriceAxisOpenAllResult, PriceAxisOpenInput, PriceAxisOpenResult, PriceAxisResult,
+};
 use quantick_control_wire::tape_view::{TAPE_VIEW, TapeViewInput, TapeViewResult};
 use quantick_operability::{Mapping, UiBehaviour};
+use quantick_stores::pane_setting;
 
 use crate::addressed_pane::AddressedPanePort;
 use crate::axis_pane::AxisPane;
+use crate::chart::{ChartTab, visit_chart_panes};
+use crate::chart_settings::ChartLook;
 use crate::invalid;
+use crate::lend::Lend;
+use crate::pane_menu::Aliased;
+use crate::tabs::OpenTabs;
 use quantick_control_host::actions::ActionRegistry;
 
 const NO_NATIVE_TAPE: &str = "the pane draws no native tape";
 
-/// Dock `chart.price_axis.set` and `chart.tape_view.set`.
+/// Dock `chart.price_axis.set`, `chart.tape_view.set` and the two calls that
+/// open and close a price axis.
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A: JournalAccess>(
+pub fn register<H: Aliased + OpenTabs<Tab: ChartTab> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     dock_call::<PriceAxis, H, A>(registry)?;
-    dock_call::<TapeView, H, A>(registry)
+    dock_call::<TapeView, H, A>(registry)?;
+    dock_call::<PriceAxisOpen, H, A>(registry)?;
+    dock_call::<PriceAxisOpenAll, H, A>(registry)
 }
 
 /// `chart.price_axis.set`: frame the price range or fit it again.
@@ -81,6 +97,77 @@ impl<H: AddressedPanePort<Pane: AxisPane> + ?Sized> Call<H> for TapeView {
             tab_id: input.tab_id,
             pane_id: input.pane_id,
             tape,
+        })
+    }
+}
+
+/// Choose the axis menu's "Price axis" row on pane `pane` of tab `tab`.
+fn choose_open<H: Lend<ChartLook> + ?Sized>(
+    host: &mut H,
+    (tab, pane): (u64, u64),
+    open: bool,
+) -> Result<(), ControlError> {
+    let id = pane_setting::PRICE_AXIS.id.to_owned();
+    let choice = MenuIntent::SetPaneSwitch { id, on: open };
+    Lend::<ChartLook>::lend(host).invoke_pane_menu(tab, pane, choice)
+}
+
+/// `chart.price_axis.open.set`: open or close one pane's axis.
+pub struct PriceAxisOpen;
+
+impl<H: Aliased + ?Sized> Call<H> for PriceAxisOpen {
+    type Input = PriceAxisOpenInput;
+    type Answer = PriceAxisOpenResult;
+    const SPEC: CallSpec = CallSpec::untraced(PRICE_AXIS_OPEN);
+
+    fn run<A: JournalAccess>(
+        input: PriceAxisOpenInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<PriceAxisOpenResult, ControlError> {
+        let PriceAxisOpenInput {
+            tab_id,
+            pane_id,
+            open,
+        } = input;
+        let stood = host.addressed_pane(tab_id, pane_id)?.framing();
+        choose_open(host, (tab_id.get(), pane_id.get()), open)?;
+        Ok(PriceAxisOpenResult {
+            tab_id,
+            pane_id,
+            open,
+            changed: stood.price_axis_open != Some(open),
+        })
+    }
+}
+
+/// `chart.price_axis.open.set_all`: open or close every pane's axis.
+pub struct PriceAxisOpenAll;
+
+impl<H: Aliased + OpenTabs<Tab: ChartTab> + ?Sized> Call<H> for PriceAxisOpenAll {
+    type Input = PriceAxisOpenAllInput;
+    type Answer = PriceAxisOpenAllResult;
+    const SPEC: CallSpec = CallSpec::untraced(PRICE_AXIS_OPEN_ALL);
+
+    fn run<A: JournalAccess>(
+        PriceAxisOpenAllInput { open }: PriceAxisOpenAllInput,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<PriceAxisOpenAllResult, ControlError> {
+        let (mut panes, mut moving) = (0, Vec::new());
+        visit_chart_panes(host, &mut |entry, _| {
+            panes += 1;
+            if entry.pane.viewport().price_axis_open != Some(open) {
+                moving.push((entry.tab_id, entry.pane.pane_id()));
+            }
+        });
+        for &address in &moving {
+            choose_open(host, address, open)?;
+        }
+        Ok(PriceAxisOpenAllResult {
+            open,
+            panes: wire_usize(panes),
+            changed: wire_usize(moving.len()),
         })
     }
 }

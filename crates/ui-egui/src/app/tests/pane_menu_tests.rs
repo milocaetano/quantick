@@ -105,6 +105,19 @@ fn minimize_strip_and_maximize_restore() {
     );
     frames(&mut app, &ctx, 2);
     assert_eq!(mode(&app, flow), Some(PaneMode::Docked), "Esc restores");
+
+    let corner = format!("pane_corner.{flow}");
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, vec![egui::Event::PointerGone]);
+    frames(&mut app, &ctx, 2);
+    assert!(drawn(&app, &corner).is_none(), "no pointer, no button");
+    for wanted in [PaneMode::Maximized, PaneMode::Docked] {
+        let area = app.active_tab().flow_pane.frame.area.expect("drawn").egui();
+        let over = vec![egui::Event::PointerMoved(area.center())];
+        run_sized_frame(&mut app, &ctx, TEST_WINDOW, over);
+        frames(&mut app, &ctx, 2);
+        press(&mut app, &ctx, &corner);
+        assert_eq!(mode(&app, flow), Some(wanted), "the corner button");
+    }
 }
 
 /// C15: removing a chart the save holds asks first, in the parent's words,
