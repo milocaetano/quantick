@@ -303,20 +303,32 @@ fn the_aim_fills_its_label_in_dark_and_lays_the_dashed_paper_plate_in_light() {
 fn an_aim_without_a_row_keeps_its_label_alone() {
     let label = FlowRect {
         left: 200.0,
-        top: 80.0,
+        top: 90.0,
         right: 260.0,
-        bottom: 96.0,
+        bottom: 110.0,
     };
-    for theme in [dark(), light()] {
-        let draw = |row| {
-            describe(&scene(&theme, None, |scene, theme| {
-                let color = theme.color(Token::Buy);
-                scene.aim([190.0, 400.0], (label, "BUY 1"), color, (row, "90"));
-            }))
-        };
-        let (whole, bare) = (draw(Some(100.0)), draw(None));
-        assert!(!bare.is_empty() && bare.len() < whole.len());
-        assert!(whole.ends_with(&bare), "the label alone: {bare:?}");
+    for (theme, expected) in [
+        (
+            dark(),
+            &[
+                "rect 200,90 260,110 r3 #26a69aff",
+                "text \"BUY 1\" 230,100 Centre Monospace@11 #0e121aff",
+            ][..],
+        ),
+        (
+            light(),
+            &[
+                "rect 200,90 260,110 r3 #f7f7f7ff",
+                "dashed 200,90 260,90 260,110 200,110 200,90 w1 #1a8743ff 3/2",
+                "text \"BUY 1\" 230,100 Centre Monospace@11 #202020ff",
+            ][..],
+        ),
+    ] {
+        let prims = scene(&theme, None, |scene, theme| {
+            let buy = theme.color(Token::Buy);
+            scene.aim([190.0, 400.0], (label, "BUY 1"), buy, (None, "90"));
+        });
+        assert_golden(&prims, expected);
     }
 }
 
