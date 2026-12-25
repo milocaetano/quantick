@@ -161,19 +161,17 @@ fn a_count_past_its_ceiling_fails() {
 }
 
 #[test]
-fn a_count_that_fell_asks_for_its_ceiling_to_follow_and_tighten_writes_it() {
+fn a_count_that_fell_asks_for_nothing_and_tighten_lowers_it() {
     let root = tree(EXACT);
     fs::write(
         root.join("crates/ui-model/src/late_effects.rs"),
         "fn take() {}\n",
     )
     .unwrap();
-    let found = crate::lines(&check(root.path()));
-    assert!(
-        found.contains("host_effect_arm: down to 0 from 2"),
-        "{found}"
-    );
-    tighten(root.path()).expect("tighten runs");
+    let findings = rationed(root.path());
+    assert!(findings.is_empty(), "{findings:?}");
+    let applied = tighten(root.path()).expect("tighten runs");
+    assert!(!applied.is_empty(), "{applied:?}");
     let findings = rationed(root.path());
     assert!(findings.is_empty(), "{findings:?}");
 }

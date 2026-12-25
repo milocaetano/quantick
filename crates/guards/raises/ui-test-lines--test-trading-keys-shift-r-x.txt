@@ -1,2 +1,0 @@
-# Shift+R and Shift+X join the trading-key wiring test under the close and switch prompts.
-crates/ui-egui +11
