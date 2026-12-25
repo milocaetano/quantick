@@ -1,3 +1,0 @@
-# The corner button's painting, hit test and one send need the window; what it
-# decides lives in ui-model (pane_menu_scene). Paid back by #2326.
-crates/ui-egui +57

@@ -1,2 +1,0 @@
-# Assertions on what the layout strip decides moved to their owner crates.
-crates/ui-egui -52
