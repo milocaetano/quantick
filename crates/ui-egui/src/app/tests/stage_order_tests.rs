@@ -788,7 +788,6 @@ fn the_report_before_the_seek_drains_misses_the_round_trip_it_closed() {
 fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
     use crate::surfaces::replay_browser::ReplayBrowserExt as _;
     use quantick_chart_interaction::frame_tail_plan::FrameTailStage::DrawPaperReport;
-    use quantick_ui_model::paper_tail_probe::Intent;
     use quantick_workspace::dock::DockTab;
 
     fn dock_frame(
@@ -864,11 +863,10 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
 
     ready_pickers(&mut app);
     app.surfaces.dock.restore(false, None);
-    app.surfaces.paper_tail_probe.update(Intent::Arm {
-        opened: -20_000,
-        closed: -10_000,
-        mixed: false,
-    });
+    super::frame_tail_tests::arm_rail_on_report_tail(
+        &mut app,
+        super::frame_tail_tests::ask_off_tape_trade,
+    );
     let (_, tail_steps) = super::paper_panel_effects::paper_panel_steps::observe(|| {
         let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
             assert!(app.run_report_tail_test(ctx, [DrawPaperReport]).is_empty());

@@ -2,11 +2,6 @@
 //! emit intents through the typed adapter.
 //! See quantick-ui-model/src/catalog.rs for the single registration seam.
 
-#[cfg(test)]
-#[macro_use]
-#[path = "chrome/tests/probe_view.rs"]
-mod chrome_probe_view;
-
 /// The actual paper owner and frame facts needed by a paper panel.
 pub(crate) struct PaperPanelEnv<'a> {
     pub paper: &'a mut crate::paper_trading::PaperTrading,
@@ -281,41 +276,50 @@ impl<M: quantick_ui_model::Model, V: View<M>> Surface for Adapter<M, V> {
 
 // Filter host opt-ins before expanding; local views keep the same adapter and session.
 macro_rules! register_host_routes {
-    ([$($rows:tt)*] ; Local [$($attr:meta),*] $tag:ident $model:ident $field:ident; $($rest:tt)*) => {
+    ([$($rows:tt)*] ; Local $tag:ident $model:ident $field:ident; $($rest:tt)*) => {
         register_host_routes! { [$($rows)*] ; $($rest)* }
     };
-    ([$($rows:tt)*] ; Host [$($attr:meta),*] $tag:ident $model:ident $field:ident; $($rest:tt)*) => {
-        register_host_routes! { [$($rows)* ([$($attr),*] $tag $model $field)] ; $($rest)* }
+    ([$($rows:tt)*] ; Host $tag:ident $model:ident $field:ident; $($rest:tt)*) => {
+        register_host_routes! { [$($rows)* ($tag $model $field)] ; $($rest)* }
     };
-    ([$(([$($attr:meta),*] $tag:ident $model:ident $field:ident))*] ;) => {
+    ([$(($tag:ident $model:ident $field:ident))*] ;) => {
         /// One variant per `catalog.rs` row ending `, Host;` (an external host route).
         pub(crate) enum HostIntent {
-            $($(#[$attr])* $tag(Box<<quantick_ui_model::$model::Model as quantick_ui_model::Model>::Intent>),)*
+            $($tag(Box<<quantick_ui_model::$model::Model as quantick_ui_model::Model>::Intent>),)*
         }
         impl Surfaces {
             pub fn update(&mut self, intent: HostIntent) -> SurfaceResponse {
-                match intent { $($(#[$attr])* HostIntent::$tag(intent) => self.$field.update(*intent),)* }
+                match intent { $(HostIntent::$tag(intent) => self.$field.update(*intent),)* }
             }
             pub fn update_scoped(&mut self, scope: u64, intent: HostIntent) -> SurfaceResponse {
-                match intent { $($(#[$attr])* HostIntent::$tag(intent) => self.$field.update_scoped(scope, *intent),)* }
+                match intent { $(HostIntent::$tag(intent) => self.$field.update_scoped(scope, *intent),)* }
             }
         }
     };
 }
 
+/// Declare the view module each catalog row names.
+macro_rules! declare_views {
+    (modules { $($module:ident;)* }
+     models { $( $field:ident: $tag:ident => $model:ident = $model_file:literal, $view:ident = $view_file:literal,
+        $effects:path, $slot:ident $(| $additional_slot:ident)*, $dispatch:ident; )* }) => {
+        $(pub(crate) mod $module;)*
+        $(#[path = $view_file] pub(crate) mod $view;)*
+    };
+}
+
+/// Generate the registry a catalog describes, over views already in scope.
+/// `tests/probe_catalog.rs` runs it a second time over a small test-only list.
 macro_rules! register_surfaces {
     (modules { $($module:ident;)* }
-     models { $( [$($model_attr:meta),*] [$($view_attr:meta),*]
-        $field:ident: $tag:ident => $model:ident = $model_file:literal, $view:ident = $view_file:literal,
+     models { $( $field:ident: $tag:ident => $model:ident = $model_file:literal, $view:ident = $view_file:literal,
         $effects:path, $slot:ident $(| $additional_slot:ident)*, $dispatch:ident; )* }) => {
         register_host_routes! { [] ; $(
-            $dispatch [$($view_attr),*] $tag $model $field;
+            $dispatch $tag $model $field;
         )* }
-        $(pub(crate) mod $module;)*
-        $($(#[$view_attr])* #[path = $view_file] pub(crate) mod $view;)*
         /// One field per row of `catalog.rs` (`field: Tag => ...`), plus `widgets`.
         pub(crate) struct Surfaces {
-            $($(#[$view_attr])* pub $field: Adapter<quantick_ui_model::$model::Model, $view::View>,)*
+            $(pub $field: Adapter<quantick_ui_model::$model::Model, $view::View>,)*
             pub widgets: crate::widget_surfaces::WidgetSurfaces,
             #[cfg(any(feature = "scenario-harness", test))]
             hooks_applied: bool,
@@ -325,7 +329,7 @@ macro_rules! register_surfaces {
         impl Default for Surfaces {
             fn default() -> Self {
                 Self {
-                    $($(#[$view_attr])* $field: Adapter::new(Default::default(), $effects).in_slots(&[quantick_ui_model::Slot::$slot $(, quantick_ui_model::Slot::$additional_slot)*]),)*
+                    $($field: Adapter::new(Default::default(), $effects).in_slots(&[quantick_ui_model::Slot::$slot $(, quantick_ui_model::Slot::$additional_slot)*]),)*
                     widgets: Default::default(),
                     #[cfg(any(feature = "scenario-harness", test))]
                     hooks_applied: false,
@@ -336,12 +340,12 @@ macro_rules! register_surfaces {
         }
         impl Surfaces {
             pub fn retain_slot_scopes(&mut self, slot: quantick_ui_model::Slot, keep: impl Fn(u64) -> bool) {
-                $($(#[$view_attr])* if self.$field.supports_pass(slot) { self.$field.retain_scopes(&keep); })*
+                $(if self.$field.supports_pass(slot) { self.$field.retain_scopes(&keep); })*
             }
 
             pub fn draw_slot_scoped(&mut self, scope: u64, slot: quantick_ui_model::Slot, target: &mut ViewContext<'_>) -> SurfaceResponse {
                 let mut response = SurfaceResponse::default();
-                $($(#[$view_attr])* if self.$field.supports_pass(slot) && (slot != quantick_ui_model::Slot::Overlay || !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay)) {
+                $(if self.$field.supports_pass(slot) && (slot != quantick_ui_model::Slot::Overlay || !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay)) {
                     self.$field.with_scoped_updates(scope, |effect| response.merge(effect), |view, session| {
                         view.paint_updated(session, target, None);
                     }); })*
@@ -356,7 +360,7 @@ macro_rules! register_surfaces {
             /// Reborrow domain authority for each catalog row, never retain it.
             pub fn draw_slot_unscoped_with_env(&mut self, slot: quantick_ui_model::Slot, target: &mut ViewContext<'_>, mut env: Option<&mut BorrowedSurfaceEnv<'_>>) -> SurfaceResponse {
                 let mut response = SurfaceResponse::default();
-                $($(#[$view_attr])* if self.$field.supports_pass(slot) && (slot != quantick_ui_model::Slot::Overlay || !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay)) {
+                $(if self.$field.supports_pass(slot) && (slot != quantick_ui_model::Slot::Overlay || !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay)) {
                     let returned = self.$field.with_updates(|effect| response.merge(effect), |view, session| {
                         view.paint_borrowed(session, target, slot, env.as_deref_mut())
                     });
@@ -366,8 +370,8 @@ macro_rules! register_surfaces {
 
             /// Modal input follows the catalog before host hotkeys.
             pub fn capture_keyboard(&mut self, ctx: &egui::Context) {
-                $($(#[$view_attr])* if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) { #[cfg(test)] self.trace_phase("capture", stringify!($field)); self.$field.capture_keyboard(ctx); })*
-                $($(#[$view_attr])* if !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) { #[cfg(test)] self.trace_phase("capture", stringify!($field)); self.$field.capture_keyboard(ctx); })*
+                $(if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) { #[cfg(test)] self.trace_phase("capture", stringify!($field)); self.$field.capture_keyboard(ctx); })*
+                $(if !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) { #[cfg(test)] self.trace_phase("capture", stringify!($field)); self.$field.capture_keyboard(ctx); })*
             }
             /// Route only entries belonging to this existing frame location.
             pub fn draw_slot(&mut self, slot: quantick_ui_model::Slot, target: &mut ViewContext<'_>, env: &SurfaceEnv<'_>) -> SurfaceResponse {
@@ -376,22 +380,60 @@ macro_rules! register_surfaces {
                     #[cfg(any(feature = "scenario-harness", test))]
                     if !self.hooks_applied {
                         self.hooks_applied = true;
-                        $($(#[$view_attr])* if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
+                        $(if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
                             #[cfg(test)] self.trace_phase("hook", stringify!($field));
                             if let Some(intent) = self.$field.view.apply_env_hook(env) { response.merge(self.$field.update(intent)); }
                         })*
-                        $($(#[$view_attr])* if !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
+                        $(if !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
                             #[cfg(test)] self.trace_phase("hook", stringify!($field));
                             if let Some(intent) = self.$field.view.apply_env_hook(env) { response.merge(self.$field.update(intent)); }
                         })*
                     }
                 }
-                $($(#[$view_attr])* if self.$field.supports_pass(slot) && (slot != quantick_ui_model::Slot::Overlay || !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay)) { #[cfg(test)] self.trace_phase("paint", stringify!($field)); response.merge(self.$field.draw_in(target, env)); })*
+                $(if self.$field.supports_pass(slot) && (slot != quantick_ui_model::Slot::Overlay || !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay)) { #[cfg(test)] self.trace_phase("paint", stringify!($field)); response.merge(self.$field.draw_in(target, env)); })*
+                response
+            }
+
+            #[cfg(test)]
+            fn trace_phase(&mut self, phase: &'static str, entry: &'static str) {
+                if let Some(trace) = self.phase_trace.as_mut() {
+                    trace.push((phase, entry));
+                }
+            }
+
+            /// Whether the capture hooks have still to run.
+            ///
+            /// The host reads this when it decides whether to build the environment
+            /// slices that only an open surface needs. A hook opens its surface
+            /// *inside* [`Self::draw_all`], which is after those slices were
+            /// gathered, so on that one frame "is it open" is the wrong question —
+            /// the right one is "is it about to be". Without it a hook-opened market
+            /// palette has no snapshot on its first frame and draws nothing, so a
+            /// capture of that frame shows a window the palette was meant to cover:
+            /// a state the application would never reach on its own.
+            pub fn hooks_pending(&self) -> bool {
+                #[cfg(any(feature = "scenario-harness", test))]
+                {
+                    !self.hooks_applied
+                }
+                #[cfg(not(any(feature = "scenario-harness", test)))]
+                {
+                    false
+                }
+            }
+
+            /// Draw overlay entries, preserving their catalog order and effect fold.
+            pub fn draw_all(&mut self, ctx: &egui::Context, env: &SurfaceEnv<'_>) -> SurfaceResponse {
+                let mut target = ViewContext { ctx, ui: None };
+                let mut response =
+                    self.draw_slot(quantick_ui_model::Slot::LeadingOverlay, &mut target, env);
+                response.merge(self.draw_slot(quantick_ui_model::Slot::Overlay, &mut target, env));
                 response
             }
         }
     };
 }
+quantick_ui_model::surface_catalog!(declare_views);
 quantick_ui_model::surface_catalog!(register_surfaces);
 
 impl Surfaces {
@@ -408,46 +450,11 @@ impl Surfaces {
         let chart = self.chart_settings.model_state.shown();
         SettingsShown::new(self.settings_window.model_state.shown(), chart)
     }
-    #[cfg(test)]
-    fn trace_phase(&mut self, phase: &'static str, entry: &'static str) {
-        if let Some(trace) = self.phase_trace.as_mut() {
-            trace.push((phase, entry));
-        }
-    }
-    /// Whether the capture hooks have still to run.
-    ///
-    /// The host reads this when it decides whether to build the environment
-    /// slices that only an open surface needs. A hook opens its surface
-    /// *inside* [`Self::draw_all`], which is after those slices were
-    /// gathered, so on that one frame "is it open" is the wrong question —
-    /// the right one is "is it about to be". Without it a hook-opened market
-    /// palette has no snapshot on its first frame and draws nothing, so a
-    /// capture of that frame shows a window the palette was meant to cover:
-    /// a state the application would never reach on its own.
-    pub fn hooks_pending(&self) -> bool {
-        #[cfg(any(feature = "scenario-harness", test))]
-        {
-            !self.hooks_applied
-        }
-        #[cfg(not(any(feature = "scenario-harness", test)))]
-        {
-            false
-        }
-    }
-
-    /// Draw overlay entries, preserving their catalog order and effect fold.
-    pub fn draw_all(&mut self, ctx: &egui::Context, env: &SurfaceEnv<'_>) -> SurfaceResponse {
-        let mut target = ViewContext { ctx, ui: None };
-        let mut response =
-            self.draw_slot(quantick_ui_model::Slot::LeadingOverlay, &mut target, env);
-        response.merge(self.draw_slot(quantick_ui_model::Slot::Overlay, &mut target, env));
-        response
-    }
 }
 
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
-#[path = "tests/overlay_order.rs"]
-mod overlay_order_tests;
+#[path = "tests/probe_catalog.rs"]
+pub(crate) mod probe_catalog;

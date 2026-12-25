@@ -1,10 +1,5 @@
 use crate::paper_report::ReportTestControls as _;
 #[cfg(test)]
-pub(crate) use cases::{
-    dock_borrowed_pass_preserves_strip_body_and_host_effect_order,
-    dock_registration_retains_viewport_hit_regions,
-};
-#[cfg(test)]
 mod cases {
     use crate::panel_test_support::ShowInRoot as _;
     use crate::panel_test_support::TestPass as _;
@@ -168,7 +163,7 @@ mod cases {
     }
 
     #[test]
-    pub(crate) fn dock_borrowed_pass_preserves_strip_body_and_host_effect_order() {
+    fn dock_borrowed_pass_preserves_strip_body_and_host_effect_order() {
         use crate::surfaces::replay_browser::ReplayBrowserExt as _;
         let ctx = egui::Context::default();
         let mut registry = Surfaces::default();
@@ -239,7 +234,7 @@ mod cases {
     }
 
     #[test]
-    pub(crate) fn dock_registration_retains_viewport_hit_regions() {
+    fn dock_registration_retains_viewport_hit_regions() {
         let ctx = egui::Context::default();
         let mut registry = Surfaces::default();
         let mut paper = PaperTrading::new();
@@ -400,7 +395,7 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
     use super::*;
     use crate::panel_test_support::TestPass as _;
     use crate::paper_trading::PaperTrading;
-    use crate::surfaces::Surfaces;
+    use crate::surfaces::probe_catalog::{Surfaces, probe_view};
     use quantick_ui_model::paper_report::{Intent as ReportIntent, LedgerIntent};
     let ctx = egui::Context::default();
     let mut registry = Surfaces::default();
@@ -457,15 +452,10 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
     assert!(first.report_state().report_list_open());
     assert!(!second.report_state().report_list_open());
     first.report_state_mut().update(ReportIntent::Close);
-    registry
-        .paper_tail_probe
-        .update(quantick_ui_model::paper_tail_probe::Intent::Arm {
-            opened: -20_000,
-            closed: -10_000,
-            mixed: false,
-        });
+    registry.second.view.borrows = true;
+    let enabled = [&first, &second].map(|paper| paper.cmd_trading().enabled);
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
-        // An absent domain leaves the independent row armed.
+        // A row beside the dock reads nothing until an account is lent.
         assert_eq!(
             registry.draw_slot_unscoped_with_env(
                 Slot::FrameTailPaperPanels,
@@ -481,13 +471,17 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
             Some(&mut env),
         );
         assert_eq!(
-            response.paper_panel().unwrap().navigate_to_trade,
-            Some((-20_000, -10_000))
+            response.model_effects,
+            [
+                probe_view::asked(probe_view::SECOND, 1),
+                probe_view::asked(probe_view::RETURNED, i64::from(enabled[0])),
+            ]
         );
     });
     assert_eq!(
-        registry.paper_tail_probe.model_state.report_open,
-        Some(false)
+        [&first, &second].map(|paper| paper.cmd_trading().enabled),
+        [!enabled[0], enabled[1]],
+        "the row was lent the first account alone"
     );
     assert!(
         second.report_state().is_open(),

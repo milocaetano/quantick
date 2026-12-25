@@ -1,26 +1,24 @@
 use super::*;
 use crate::event_test_support::pointer_button;
-use crate::panel_test_support::TestPass as _;
-use quantick_ui_model::Slot;
 fn registry() -> Surfaces {
     Surfaces {
         phase_trace: Some(vec![]),
         first: Adapter::new(
-            first_view::View {
+            probe_view::View {
                 enabled: true,
-                hook_intent: Some((3, 10)),
+                hook_intent: Some(3),
                 ..Default::default()
             },
-            first_view::effects,
+            probe_view::first,
         )
         .in_slots(&[Slot::LeadingOverlay, Slot::Overlay]),
         second: Adapter::new(
-            second_view::View {
+            probe_view::View {
                 enabled: true,
-                intent: Some((4, 17)),
+                intent: Some(4),
                 ..Default::default()
             },
-            second_view::effects,
+            probe_view::second,
         )
         .in_slots(&[Slot::Overlay]),
         ..Default::default()
@@ -66,7 +64,7 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
     assert!(order(&registry, "hook").is_empty());
     assert!(registry.hooks_pending());
     assert_eq!(registry.first.model_state, 0);
-    assert_eq!(registry.first.view.hook_intent, Some((3, 10)));
+    assert_eq!(registry.first.view.hook_intent, Some(3));
     registry.phase_trace.as_mut().unwrap().clear();
     let _ = ctx.test_pass(Default::default(), |ctx| {
         response = registry.draw_all(ctx, &env)
@@ -109,13 +107,7 @@ fn leading_overlay_preserves_hooks_capture_and_actual_toast_interleaving() {
     );
     assert_eq!(
         response.model_effects,
-        vec![
-            HostEffect::First((3, 10)),
-            HostEffect::Second((8, 17)),
-            HostEffect::Toast(quantick_ui_model::toast::Effects {
-                undo_drawing: vec![(0, Default::default())]
-            })
-        ]
+        vec![asked(FIRST, 3), asked(SECOND, 4),]
     );
     registry.phase_trace.as_mut().unwrap().clear();
     let _ = ctx.test_pass(Default::default(), |ctx| {
@@ -169,7 +161,7 @@ fn direct_ordinary_overlay_initializes_all_hooks_but_never_paints_leading_entrie
 fn ordinary_nonoverlay_keyboard_capture_is_retained_once() {
     let mut registry = registry();
     registry.second =
-        Adapter::new(Default::default(), second_view::effects).in_slots(&[Slot::Toolbar]);
+        Adapter::new(Default::default(), probe_view::second).in_slots(&[Slot::Toolbar]);
     registry.capture_keyboard(&egui::Context::default());
     assert_eq!(
         order(&registry, "capture"),
@@ -187,13 +179,13 @@ fn ordinary_nonoverlay_keyboard_capture_is_retained_once() {
 fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
     let mut registry = registry();
     registry.first = Adapter::new(
-        first_view::View {
+        probe_view::View {
             enabled: true,
             ..Default::default()
         },
         |effect| SurfaceResponse {
             model_effects: vec![
-                HostEffect::First(effect),
+                asked(FIRST, effect),
                 HostEffect::StrategyPopup(quantick_ui_model::strategy_popup::Effects {
                     test_alert: Some(quantick_strategy::sound::Cue::new(
                         quantick_strategy::sound::AlertSound::default(),
@@ -206,13 +198,13 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
     )
     .in_slots(&[Slot::LeadingOverlay, Slot::Overlay]);
     registry.second = Adapter::new(
-        second_view::View {
+        probe_view::View {
             enabled: true,
             ..Default::default()
         },
         |effect| SurfaceResponse {
             model_effects: vec![
-                HostEffect::Second(effect),
+                asked(SECOND, effect),
                 HostEffect::StrategyPopup(quantick_ui_model::strategy_popup::Effects {
                     test_alert: Some(quantick_strategy::sound::Cue::new(
                         quantick_strategy::sound::AlertSound::default(),
@@ -270,8 +262,8 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
     let mut response = SurfaceResponse::default();
     for pressed in [true, false] {
         if !pressed {
-            registry.first.view.intent = Some((5, 10));
-            registry.second.view.intent = Some((4, 17));
+            registry.first.view.intent = Some(5);
+            registry.second.view.intent = Some(4);
         }
         let _ = ctx.test_pass(
             input(vec![
@@ -299,11 +291,11 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
     assert_eq!(
         fixtures,
         vec![
-            HostEffect::First((5, 10)),
+            asked(FIRST, 5),
             HostEffect::Toast(quantick_ui_model::toast::Effects {
                 undo_drawing: vec![(0, Default::default())]
             }),
-            HostEffect::Second((8, 17))
+            asked(SECOND, 4)
         ]
     );
 }
