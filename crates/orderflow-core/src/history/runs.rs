@@ -15,6 +15,17 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         Ok(())
     }
 
+    /// Note an event of either stream at `timestamp_ms`: the first to
+    /// arrive fixes [`Self::recorded_from_ms`], a floor drawn pictures keep;
+    /// the earliest instant fixes [`Self::earliest_recorded_ms`].
+    pub(super) fn note_stream(&mut self, timestamp_ms: i64) {
+        self.first_stream_ms.get_or_insert(timestamp_ms);
+        self.earliest_stream_ms = Some(
+            self.earliest_stream_ms
+                .map_or(timestamp_ms, |earliest| earliest.min(timestamp_ms)),
+        );
+    }
+
     pub(super) fn open_gap(&mut self, timestamp_ms: i64, reason: String) {
         if self.pending_gap.is_some() {
             return;
@@ -29,7 +40,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.book = OrderBook::new();
         self.bbo.observe(timestamp_ms, None, &self.book);
         self.latest_book_ms = Some(timestamp_ms);
-        self.first_stream_ms.get_or_insert(timestamp_ms);
+        self.note_stream(timestamp_ms);
         self.gaps.push_back(CoverageGap {
             from_generation,
             to_generation: None,
@@ -186,6 +197,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
 
     fn truncate_before(&mut self, cutoff: i64) {
         self.truncated_through_ms = self.truncated_through_ms.max(Some(cutoff));
+        self.prune_print_gaps(cutoff);
         if let Some(front) = self
             .coverage
             .front()
