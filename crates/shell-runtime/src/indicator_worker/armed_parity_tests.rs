@@ -1,11 +1,11 @@
 //! An armed script against the same script on the chart: `cvd` and the
 //! carried `ta.*` values read the same on every bar.
 
-use quantick_engine::Bar;
+use quantick_engine::{Bar, Side};
 use quantick_indicators::javascript::JsIndicator;
 use quantick_indicators::{Indicator, IndicatorBar, PlotId};
 use quantick_session::script_draft::{self, DraftInput, HistoricalClose};
-use quantick_session::script_strategies::{RepeatPolicy, ScriptPlacement};
+use quantick_session::script_strategies::{ArmSpec, RepeatPolicy, ScriptArm, ScriptPlacement};
 use quantick_session::strategies::{LiveClose, Print, TabStrategies};
 use quantick_strategy::runner::StrategyPort;
 use quantick_trading::{Command, VenueEvent};
@@ -135,4 +135,73 @@ fn an_armed_script_reads_the_charts_values_from_the_first_bar() {
 #[test]
 fn a_script_armed_on_a_long_chart_carries_on_from_its_first_bar() {
     armed_matches_the_chart_from(ARMED_AFTER);
+}
+
+/// Evaluate `tab`'s pane over whatever it has queued; the rings.
+fn evaluate(tab: &mut TabStrategies<u64>) -> Vec<(u64, quantick_indicators::ScriptAlarm)> {
+    let print = Print {
+        events: &[],
+        now_ms: 0,
+    };
+    tab.evaluate(
+        &[PANE],
+        &mut Flat,
+        print,
+        |_, _| true,
+        |_, _, _| None,
+        |_| None,
+    )
+    .rings
+}
+
+/// Armed through the call on a long chart, its warm-up runs on its own
+/// thread; a bar that closes right after the arm runs once, judged or kept
+/// for after the warm-up; from then on every ring reads the chart's values.
+#[test]
+fn a_script_armed_through_the_call_warms_off_the_frame_and_carries_on() {
+    let bars = fixture();
+    let chart = chart_run(&bars);
+    let mut tab = TabStrategies::<u64>::default();
+    let history: Vec<_> = (bars[..ARMED_AFTER].iter())
+        .map(|bar| (bar.clone(), None))
+        .collect();
+    let reading = tab
+        .arm_script(
+            ScriptArm {
+                pane_id: PANE,
+                script: "carried.js",
+                source: SOURCE,
+                runtime: Some(script_runtime()),
+                spec: ArmSpec::alarm(Side::Buy),
+            },
+            || history,
+        )
+        .expect("arms");
+    assert_eq!(reading.disarm_reason, None);
+
+    tab.queue_closed(PANE, &bars[ARMED_AFTER], None, ARMED_AFTER, true);
+    let _ = evaluate(&mut tab);
+    let waited = std::time::Instant::now();
+    while tab.script_readings()[0].warming_up {
+        assert!(waited.elapsed().as_secs() < 30, "the warm-up finishes");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let _ = evaluate(&mut tab);
+    }
+    assert_eq!(tab.script_readings()[0].disarm_reason, None);
+
+    for (at, bar) in bars.iter().enumerate().skip(ARMED_AFTER + 1) {
+        tab.queue_closed(PANE, bar, None, at, true);
+        let rings = evaluate(&mut tab);
+        let (_, ring) = rings.first().expect("the script rings on every bar");
+        let got: Vec<f64> = (ring.alert.title.split(' '))
+            .map(|text| text.parse().expect("a number"))
+            .collect();
+        for (plot, got) in got.iter().enumerate() {
+            let shown = chart.plots().column(PlotId::new(plot))[at];
+            assert!(
+                got.to_bits() == shown.to_bits() || (got.is_nan() && shown.is_nan()),
+                "bar {at}, value {plot}: armed {got}, chart {shown}"
+            );
+        }
+    }
 }

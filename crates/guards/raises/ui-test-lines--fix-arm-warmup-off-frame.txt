@@ -1,0 +1,2 @@
+# Wiring tests for the arm warm-up: the desk and tape tests wait for the warm-up to land.
+crates/ui-egui +9

@@ -49,6 +49,9 @@ pub struct ScriptReading<D> {
     /// Why it stopped — `line N: <CODE> <message>` for a script that failed,
     /// else the disarm reason; `None` while it watches.
     pub disarm_reason: Option<String>,
+    /// Whether it is still running its warm-up, judging nothing yet: its
+    /// `status` says how far it got.
+    pub warming_up: bool,
     /// The kernel's badge line: what the last bar did.
     pub status: String,
 }
@@ -65,9 +68,10 @@ impl<D: Copy> ScriptReading<D> {
             action: spec.action,
             repeat: spec.repeat,
             disarm_reason: match instance.state() {
-                ScriptState::Watching => None,
+                ScriptState::Watching | ScriptState::WarmingUp { .. } => None,
                 ScriptState::Disarmed { reason } => Some(reason),
             },
+            warming_up: matches!(instance.state(), ScriptState::WarmingUp { .. }),
             status: instance.armed().status_line(),
         }
     }
@@ -77,8 +81,9 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     /// Load `request.source` and arm it on `request.pane_id` as
     /// `request.spec` asks, warmed on `warmup()` — every closed bar the chart
     /// shows, with its footprint POC, oldest first, so `cvd` and the carried
-    /// `ta.*` values read as the chart's. A script that fails while warming
-    /// is armed already disarmed, and its reading says why.
+    /// `ta.*` values read as the chart's. The warm-up runs off the frame:
+    /// the reading says it is warming up until it is in. A script that fails
+    /// while warming is disarmed, and its reading says why.
     ///
     /// # Errors
     ///
@@ -96,7 +101,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         let script = Script::open(name, request.source, request.runtime)
             .map_err(|refusal| SessionError::arm(format!("`{name}` cannot be armed: {refusal}")))?;
         alarm_refusal(&script, spec.action)?;
-        let instance = ScriptInstance::arm(self.next_script_id, &script, spec, &warmup());
+        let instance = ScriptInstance::arm(self.next_script_id, &script, spec, warmup());
         Ok(self.publish_script(request.pane_id, instance, script))
     }
 
@@ -128,6 +133,16 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         });
         self.desk.forget_script(id);
         removed
+    }
+
+    /// Take in every warm-up that finished off the frame, so a reading made
+    /// between prints says where each script stands.
+    pub fn catch_up_scripts(&mut self) {
+        for (_, pane) in self.panes_mut() {
+            for script in &mut pane.scripts {
+                script.catch_up();
+            }
+        }
     }
 
     /// Every armed script, panes in id order, each pane's in arming order.

@@ -193,6 +193,11 @@ pub struct DeskRow {
     /// The script's file name, or the drawn instance's preset.
     pub name: String,
     pub state: DeskState,
+    /// True while a `watching` script still runs its warm-up off the frame:
+    /// it judges no bar, so it rings and places nothing yet; `status` says
+    /// how far it got.
+    #[serde(default)]
+    pub warming_up: bool,
     pub ended_reason: Option<String>,
     pub link: Link,
     pub action: FireAction,
@@ -386,6 +391,7 @@ pub fn groups<H: StrategyDeskHost + ?Sized>(host: &mut H) -> Vec<desk::DeskGroup
         else {
             continue;
         };
+        strategies.catch_up_scripts();
         let bar_types = bar_types(&panes);
         let tab = DeskTab {
             tab_id,
@@ -485,6 +491,7 @@ pub fn instance_detail<H: StrategyDeskHost + ?Sized>(
     let ScriptTab {
         strategies, panes, ..
     } = host.script_tab(index).ok_or_else(tab_closed)?;
+    strategies.catch_up_scripts();
     let bar_types = bar_types(&panes);
     let tab = DeskTab {
         tab_id,
@@ -979,6 +986,7 @@ fn group(group: &desk::DeskGroup<DrawingId>) -> DeskGroup {
 fn row(row: &desk::DeskRow<DrawingId>) -> DeskRow {
     let (state, ended_reason) = match &row.state {
         desk::DeskState::Watching => (DeskState::Watching, None),
+        desk::DeskState::WarmingUp => (DeskState::Watching, None),
         desk::DeskState::Paused => (DeskState::Paused, None),
         desk::DeskState::Ended { reason } => (DeskState::Ended, Some(reason.clone())),
     };
@@ -988,6 +996,7 @@ fn row(row: &desk::DeskRow<DrawingId>) -> DeskRow {
         instance: instance_id(row.id),
         name: row.name.clone(),
         state,
+        warming_up: row.state == desk::DeskState::WarmingUp,
         ended_reason,
         link: match &row.link {
             DeskLink::Drawing { drawing, name } => Link::Drawing {
