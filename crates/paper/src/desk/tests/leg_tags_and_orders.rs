@@ -455,25 +455,29 @@ fn an_expanded_order_tag_carries_its_plate_and_cancel_level() {
         .clone();
     let plate = account.plate_id(first);
     let shown = Decimal::from(96);
+    let plain = Prices::default();
 
-    assert_eq!(order_tag_text(&order, plate, shown, false), "BUY LMT 1");
     assert_eq!(
-        order_tag_text(&order, plate, shown, true),
+        order_tag_text(&order, plate, shown, false, plain),
+        "BUY LMT 1"
+    );
+    assert_eq!(
+        order_tag_text(&order, plate, shown, true, plain),
         format!("#{plate} BUY LMT 1 @ 96")
     );
-    assert_eq!(order_row_text(&order), "LMT 1 @ 95");
+    assert_eq!(order_row_text(&order, plain), "LMT 1 @ 95");
 
     order.cancel_at = Some(Decimal::from(105));
     assert_eq!(
-        order_tag_text(&order, plate, shown, false),
+        order_tag_text(&order, plate, shown, false, plain),
         "BUY LMT 1",
         "the pill stays short"
     );
     assert_eq!(
-        order_tag_text(&order, plate, shown, true),
+        order_tag_text(&order, plate, shown, true, plain),
         format!("#{plate} BUY LMT 1 @ 96 · cancels @ 105")
     );
-    assert_eq!(order_row_text(&order), "LMT 1 @ 95 · cancels @ 105");
+    assert_eq!(order_row_text(&order, plain), "LMT 1 @ 95 · cancels @ 105");
     assert_eq!(
         rung_tag_text(
             Leg::TakeProfit,
@@ -482,6 +486,7 @@ fn an_expanded_order_tag_carries_its_plate_and_cancel_level() {
             Decimal::from(99),
             Decimal::ONE,
             PnlReader::plain().of("DESKX"),
+            plain,
         ),
         "TP 99 · 1 · +4 pts × 1"
     );
@@ -504,7 +509,7 @@ fn the_context_menu_entries_rest_only_on_their_side_of_the_market() {
             [false, true, true, false],
         ),
     ] {
-        let entries = context_entries(Some(Decimal::from(2)), price, mark);
+        let entries = context_entries(Some(Decimal::from(2)), price, mark, Prices::default());
         let shape: Vec<_> = entries
             .iter()
             .map(|entry| (entry.side, entry.kind))
@@ -524,7 +529,12 @@ fn the_context_menu_entries_rest_only_on_their_side_of_the_market() {
         }
         assert_eq!(entries[0].label, format!("BUY 2 limit @ {price}"), "{row}");
     }
-    let below = context_entries(Some(Decimal::ONE), Decimal::from(95), mark);
+    let below = context_entries(
+        Some(Decimal::ONE),
+        Decimal::from(95),
+        mark,
+        Prices::default(),
+    );
     assert_eq!(
         below[1].refusal.as_deref(),
         Some(
@@ -538,7 +548,7 @@ fn the_context_menu_entries_rest_only_on_their_side_of_the_market() {
             "a sell limit at or below the market would fill immediately - use a market order, or a stop to sell a breakdown"
         )
     );
-    let no_size = context_entries(None, Decimal::from(95), mark);
+    let no_size = context_entries(None, Decimal::from(95), mark, Prices::default());
     assert_eq!(no_size[3].label, "SELL ? stop @ 95", "no size reads `?`");
 }
 

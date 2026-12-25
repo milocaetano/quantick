@@ -22,7 +22,6 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::bar_selection::SelectionError;
-use quantick_engine::display::display_decimal;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneSide;
 use quantick_paper::PaperAccount;
@@ -626,9 +625,11 @@ impl<S: TabShell> Tab<S> {
     /// scroll to one never moves the plot.
     fn longest_paper_price(&self) -> usize {
         let account: &PaperAccount = self.paper.account().borrow();
+        let prices = account.prices();
         let position = account.venue().position();
-        let mut levels = vec![position.map(|position| position.avg_price)];
-        levels.extend(account.working_orders().iter().map(|order| order.price));
+        let mut averages = vec![position.map(|position| position.avg_price)];
+        let mut levels: Vec<_> =
+            (account.working_orders().iter().map(|order| order.price)).collect();
         let owners = account.bracket_owners();
         for (.., bracket, _) in owners.filter_map(|owner| account.bracket_owner(owner)) {
             for part in bracket.parts() {
@@ -637,9 +638,12 @@ impl<S: TabShell> Tab<S> {
         }
         let break_even = account.lock_mark().break_even;
         for side in self.paper.lock_marks().into_iter().flat_map(|m| m.sides) {
-            levels.extend([side.lock, side.break_even.filter(|_| break_even)]);
+            averages.extend([side.lock, side.break_even.filter(|_| break_even)]);
         }
-        let texts = levels.into_iter().flatten().map(display_decimal);
+        let averages = averages.into_iter().flatten();
+        let levels = levels.into_iter().flatten();
+        let texts = (averages.map(|price| prices.average(price)))
+            .chain(levels.map(|price| prices.order(price)));
         texts.map(|text| text.len()).max().unwrap_or_default()
     }
 
@@ -653,6 +657,8 @@ impl<S: TabShell> Tab<S> {
         let feed = config.feed(&self.core.feed_id);
         let decimals = market_decimals(feed, &self.core.symbol, &self.link.quote);
         let symbol = self.core.symbol.clone();
+        let account: &mut PaperAccount = self.paper.account_mut().borrow_mut();
+        account.set_price_decimals(decimals);
         let paper = self.longest_paper_price();
         for pane in self.panes_mut() {
             let shown = pane.layers.requested(ChartLayer::PaperTrading);
