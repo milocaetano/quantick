@@ -71,6 +71,8 @@ pub struct State {
     model: core::QuickRangeModel,
     side: Option<PaneSide>,
     look: Option<NewDrawing>,
+    /// The launch hook holds this range: no real button does, so none ends it.
+    staged: bool,
 }
 
 fn anchor(point: ChartPoint) -> core::Anchor {
@@ -127,8 +129,10 @@ impl State {
     }
 
     fn button_up(&mut self, tab: u64) {
-        let context = self.model.context().unwrap_or_default();
-        self.model.observe(Event::ButtonUp(tab), context);
+        if !self.staged {
+            let context = self.model.context().unwrap_or_default();
+            self.model.observe(Event::ButtonUp(tab), context);
+        }
     }
 
     fn note_selection(&mut self, tab: u64, selected: Option<core::Selection>) {
@@ -227,6 +231,7 @@ impl State {
         let reset = self.model.context() == Some(owner.context()) && self.model.view().is_none();
         if reset {
             self.side = Some(owner.side);
+            self.staged = false;
         }
         reset
     }

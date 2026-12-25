@@ -44,6 +44,34 @@ fn ready() -> State {
     quick
 }
 
+/// Only a hand's hold ends with the button; a staged one stays for its capture.
+#[test]
+fn a_button_up_ends_a_hold_by_hand_and_never_a_staged_one() {
+    let mut quick = State::default();
+    let request = core::DemoRequest::parse("active");
+    update(&mut quick, Intent::QueueLaunch(request));
+    update(&mut quick, Intent::ApplyLaunch);
+    let [press, drag, _] = gesture(100.0);
+    let Intent::Press { owner, value, .. } = press else {
+        unreachable!("a gesture opens with its press")
+    };
+    let tool = drawings::DrawingTool::by_id("measure").unwrap();
+    let staging = Staging::Ready {
+        owner,
+        anchors: [value, ChartPoint::at_time(2.5, 101.0, Some(2))],
+        look: NewDrawing::explicit(tool.default_style(), tool.default_payload()),
+    };
+    update(&mut quick, Intent::StageDemo(staging));
+    update(&mut quick, Intent::ButtonUp(owner.tab));
+    assert!(quick.held(), "staged");
+    for step in [press, drag] {
+        update(&mut quick, step);
+        assert!(quick.held(), "by hand");
+    }
+    update(&mut quick, Intent::ButtonUp(owner.tab));
+    assert!(!quick.present(), "by hand, over the staged one");
+}
+
 fn convert(state: &mut State, action: Action) -> Option<Box<PendingRangePlacement>> {
     update(state, Intent::Convert(action)).place_quick_range
 }
