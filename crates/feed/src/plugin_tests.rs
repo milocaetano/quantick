@@ -3,9 +3,8 @@
 use std::time::Duration;
 
 use quantick_feed_plugin::{
-    HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginCapabilitiesWire, PluginDataMode,
-    PluginNoticeLevel, PluginSessionHub, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
-    connect_accepted_stream, generate_secret_hex,
+    HostToPluginMsg, PluginCapabilitiesWire, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg,
+    PluginTradeSide, PluginTradeWire, connect_accepted_stream, generate_secret_hex,
 };
 use rust_decimal::Decimal;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
@@ -13,6 +12,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 
 use super::*;
+
+#[path = "../../feed-plugin/tests/support/hello.rs"]
+mod hello;
 
 #[test]
 fn spawn_unconfigured_emits_honest_attention_and_conservative_capabilities() {
@@ -45,19 +47,15 @@ async fn spawn_with_hub_multiplexes_two_feed_handles_over_one_plugin_session() {
         let (r, mut w) = stream.into_split();
         let mut reader = BufReader::new(r);
 
-        let hello = PluginToHostMsg::Hello {
-            protocol: PLUGIN_PROTOCOL_VERSION_V1,
-            plugin_id: "cedro-crystal".to_string(),
-            version: "0.1.0".to_string(),
-            secret: secret_clone,
-            data_mode: PluginDataMode::Realtime,
-            capabilities: PluginCapabilitiesWire {
+        let hello = hello::hello(
+            "cedro-crystal",
+            secret_clone,
+            PluginCapabilitiesWire {
                 traded_volume: true,
                 book_capture: true,
                 ..PluginCapabilitiesWire::default()
             },
-            execution: None,
-        };
+        );
         let mut line = serde_json::to_string(&hello).expect("encode hello");
         line.push('\n');
         w.write_all(line.as_bytes()).await.expect("write hello");
@@ -156,23 +154,13 @@ async fn spawn_with_hub_multiplexes_two_feed_handles_over_one_plugin_session() {
 
 #[test]
 fn configure_installed_plugins_and_spawn_registered_fallback() {
-    use quantick_feed_plugin::{PLUGIN_MANIFEST_SCHEMA_V1, PluginCapabilityKind};
-
-    let manifest = PluginManifest {
-        schema: PLUGIN_MANIFEST_SCHEMA_V1,
-        id: "cedro-test-unlaunchable".to_string(),
-        name: "Cedro Test".to_string(),
-        short_name: "CT".to_string(),
-        chip: 'C',
-        version: "0.1.0".to_string(),
-        description: "Test manifest".to_string(),
-        capabilities: vec![PluginCapabilityKind::MarketData],
-        command: vec!["nonexistent-quantick-plugin-binary-xyz".to_string()],
-        single_connection: true,
-        bridged: false,
-        default_symbols: vec!["WINFUT".to_string()],
-        asset_families: Vec::new(),
-    };
+    let manifest: PluginManifest = serde_json::from_value(serde_json::json!({
+        "schema": 1, "id": "cedro-test-unlaunchable", "name": "Cedro Test", "short_name": "CT",
+        "chip": "C", "version": "0.1.0", "description": "Test manifest",
+        "capabilities": ["market_data"], "command": ["nonexistent-quantick-plugin-binary-xyz"],
+        "single_connection": true, "default_symbols": ["WINFUT"],
+    }))
+    .expect("the test manifest parses");
 
     configure_installed_plugins([(manifest, PathBuf::from("."))]);
 
