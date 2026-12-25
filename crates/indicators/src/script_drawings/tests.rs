@@ -94,7 +94,7 @@ fn the_same_calls_give_the_same_drawing_list() {
 #[test]
 fn a_box_reads_its_corners_back_from_the_bar_it_was_drawn_on() {
     let store = run(&bars()[..1]);
-    let Shape::Box { from, to, .. } = &store.snapshot().drawings[0].shape else {
+    let Some(Shape::Box { from, to, .. }) = store.drawings().next().map(|d| &d.shape) else {
         panic!("the first drawing is the box");
     };
     assert_eq!((from.bar, from.time, from.price), (8, 8_000, 101.5));
@@ -144,7 +144,7 @@ fn a_fresh_load_gets_every_key_back_in_order() {
     let store = run(&bars());
     assert_eq!(
         mirror(&store),
-        json!({ "keys": [["note", "text"], ["dot", "circle"]], "refused": 0 })
+        json!({ "keys": [["note", "text"], ["dot", "circle"]], "refused": 0, "replaced": 0 })
     );
 }
 
