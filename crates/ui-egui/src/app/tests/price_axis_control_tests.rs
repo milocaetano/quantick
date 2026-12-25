@@ -434,6 +434,10 @@ fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
     let time = app.active_tab().pane(PaneSide::Time(0)).id.to_string();
     for pane in summary_panes(app, &mut client) {
         assert_eq!(pane["price_tag_progress"], true, "on by default");
+        for setting in quantick_stores::pane_setting::PANE_SETTINGS {
+            let value = &pane["settings"][setting.id];
+            assert!(!value.is_null(), "{} is read: {pane}", setting.id);
+        }
         let progress = &pane["bar_progress"];
         assert!(
             progress["done"].is_string() && progress["unit"].is_string(),

@@ -6,6 +6,7 @@
 //! the range its auto fit chose) comes through [`TabPane`]. Owner:
 //! `quantick_control_handlers`.
 
+use std::collections::BTreeMap;
 use std::ops::Deref;
 
 use quantick_chart::pane_series::PaneSeriesRead;
@@ -27,6 +28,8 @@ use quantick_session::pane_stack::TabPane;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::config::AppConfig;
+use quantick_stores::footprint_config::FootprintConfig;
+use quantick_stores::pane_setting::{self, PANE_SETTINGS, PaneSettingValue};
 
 use super::ChartPaneSource;
 use crate::axis_pane::NativeTape;
@@ -70,6 +73,17 @@ where
     }
     fn venue_candles(&self) -> Option<SeriesStatus> {
         (self.tab.core.session).candle_status(self.pane.series.state.spec().time_interval_ms())
+    }
+    fn settings(
+        &self,
+        window: Option<&FootprintConfig>,
+    ) -> Option<BTreeMap<String, PaneSettingValue>> {
+        let footprint = &self.pane.presentation.footprint.config;
+        let read = pane_setting::PaneRead {
+            view: &self.pane.price_view,
+            footprint: window.map(|window| footprint.resolve(window)),
+        };
+        Some(pane_setting::values(read, PANE_SETTINGS))
     }
     fn layers(&self, style: &ChartStyle) -> Vec<LayerSnapshot> {
         let registered = self.pane.layers.registry().layers().iter();

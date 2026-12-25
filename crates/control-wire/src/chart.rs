@@ -1,6 +1,9 @@
 //! Chart summary and append-only paginated bar-window projections.
 
+use std::collections::BTreeMap;
+
 use quantick_control_host::wire::{BarSpecDto, DecimalRange};
+use quantick_stores::pane_setting::PaneSettingValue;
 
 use quantick_control::{
     annotation::PaneSideDto,
@@ -93,6 +96,13 @@ pub struct ChartPaneSnapshot {
     /// pane's market (`chart.price_tag.progress.set`). Optional on the wire.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_tag_progress: Option<bool>,
+    /// What each of the pane's registered settings is on, by the setting's
+    /// stable id (`price_axis`, `footprint_style`). An id, once published,
+    /// keeps its name, its kind of value and its meaning; new ids appear as
+    /// settings are added, so ignore one you do not know. Optional on the
+    /// wire, as `uncounted_prints` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<BTreeMap<String, PaneSettingValue>>,
     pub viewport: ViewportSnapshot,
     pub coverage: ChartCoverage,
 }
