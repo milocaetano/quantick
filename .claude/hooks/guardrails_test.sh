@@ -342,9 +342,10 @@ mainco=$root/mainco
 
 judge Bash "$wt" deny "No force-push" \
     "git push --force" "git push -uf origin feat/x" "cd $wt && git push --force-with-lease origin feat/x" \
-    "git -C $wt push origin +feat/x" "echo a; bash -c 'git push -f'"
+    "git -C $wt push origin +feat/x" "echo a; bash -c 'git push -f'" \
+    "OUT=\"\$(cd \"$wt\" && git push --force 2>&1)\"; echo \"\$OUT\""
 judge Bash "$wt" deny "Nobody pushes to" \
-    "git push origin main" "git push origin HEAD:main" "git push origin feat/x:refs/heads/main" "git push --all" \
+    "git push origin main" "git push origin HEAD:main" "git push origin feat/x:refs/heads/main" "git push origin heads/main" "git push --all" \
     "git push origin :" "git -C $mainco push" "cd $mainco && git push -u origin HEAD"
 judge Bash "$wt" silent "" \
     "git push" "git push -u origin feat/x" "git push -u origin HEAD 2>&1 | tail -3" "git push --follow-tags origin main:feat/x" \
@@ -353,37 +354,44 @@ judge Bash "$wt" deny "past its hooks" "git commit --no-verify -m x" "git commit
 judge Bash "$wt" silent "" "git commit -m '-n and --no-verify are refused'" "git commit -mnotes" "git commit --amend --no-edit"
 judge Bash "$mainco" deny "main checkout" \
     "git reset --hard" "git reset --hard origin/main" "git clean -fdx" "git checkout -- ." "git restore ." \
-    "cd docs && git restore ." "(cd $wt && git status); git reset --hard" "cd $wt && git -C $mainco reset --hard"
+    "cd docs && git restore ." "(cd $wt && git status); git reset --hard" "cd $wt && git -C $mainco reset --hard" \
+    "echo \"\$(git reset --hard)\""
 judge Bash "$mainco" silent "" \
     "cd $wt && git reset --hard origin/main" "git -C $wt clean -fd" "(cd $wt; git checkout -- .)" \
     "git clean -nd" "git reset --soft HEAD" "git restore --staged ." "git checkout -- src/a.txt" "cd $root/other && git reset --hard"
 judge Bash "$wt" deny "trading in" \
     "taskkill //IM quantick-app.exe //F" "pkill -f quantick" "kill \$(pgrep quantick)" "pgrep quantick | xargs kill -9" \
+    "ps -ef | grep src/quantick/target | xargs kill" "PID=\"\$(pgrep quantick)\"; kill \"\$PID\"" \
     "powershell -NoProfile -Command \"Get-Process quantick* | Stop-Process\""
 judge Bash "$wt" silent "" \
     "kill 4242" "kill \$!" "taskkill //PID 4242 //F" "kill 4242; pgrep quantick" "cd /c/src/quantick && kill 4242" \
-    "grep -rn 'Stop-Process -Name quantick' docs"
+    "grep -rn 'Stop-Process -Name quantick' docs" "sleep 9 & P=\$!; grep quantick log.txt; kill \$P" "cargo test -p quantick-trading kill"
 judge Bash "$mainco" deny "private file" \
     "cat cedro.txt" "cp $mainco/quantick-real.toml /tmp/x" "echo a >> cedro.txt" "< cedro.txt sort" "f=cedro.txt; cat \$f" "cat cedro*" \
-    "python -c \"open('cedro.txt')\"" "git add cedro.txt" "gh pr comment 1 --body \"\$(cat cedro.txt)\""
+    "python -c \"open('cedro.txt')\"" "git add cedro.txt" "gh pr comment 1 --body \"\$(cat cedro.txt)\"" \
+    "echo \"\$(head -1 cedro.txt)\"" "gh pr comment 1 -F \"cedro.txt\" -t \"a b\"" "export QUANTICK_CONFIG=quantick-real.toml; cat \$QUANTICK_CONFIG"
 judge Bash "$mainco" silent "" \
     "ls -la cedro.txt" "QUANTICK_CONFIG=$mainco/quantick-real.toml target/release/quantick-app" \
-    "grep -rn --exclude=cedro.txt feed ." "git commit -m 'keep cedro.txt private'"
+    "grep -rn --exclude=cedro.txt feed ." "git commit -m 'keep cedro.txt private'" \
+    "git commit -m \"say \\\"cedro.txt\\\" stays\"" "git log --grep=cedro.txt"
 
 judge PowerShell "$wt" deny "through the Bash tool" \
     "Set-Location $wt; gh pr merge 42 --auto --squash --match-head-commit $head_sha" "GH.exe pr ready 42" \
     "gh api -X PUT repos/o/r/pulls/1/merge" "git push -u origin feat/x" "& 'git' -C 'C:\\a b' push --force" \
     "Start-Process git -ArgumentList 'push','--force'" "git commit --no-verify -m x" "git commit -nm x" \
-    "git reset --hard" "git clean -fd" "git checkout -- ." "git restore ." "Set-Content .git/code-review-ok x"
+    "git commit -am \"fix(engine): a; b\" -n" "git -C \"\$(git rev-parse --show-toplevel)\" push --force" "git -C (Get-Location) push" \
+    "git -C \${wt} push" "git reset --hard" "git clean -fd" "git checkout -- ." "git restore ." "Set-Content .git/code-review-ok x"
 judge PowerShell "$wt" silent "" \
-    "git status; git log -n 5" "git commit -m 'fix: a push button'" "gh pr view 42 --json state" "gh pr checks 42 --watch" \
+    "git status; git log -n 5" "git commit -m 'fix(ui): a push button'; git log -n 3" "gh pr view 42 --json state" "gh pr checks 42 --watch" \
     "git stash push" "git checkout feat/x" "Get-ChildItem C:\\src\\quantick"
 judge PowerShell "$wt" deny "trading in" \
     "Stop-Process -Name quantick* -Force" "Get-Process quantick-app | Stop-Process" "(Get-Process quantick*).Kill()" \
     "\$p = Get-Process | Where-Object { \$_.Name -like 'quantick*' }; \$p | Stop-Process" "Stop-Process -Id (Get-Process quantick-app).Id" \
-    "taskkill /IM quantick-app.exe /F"
+    "taskkill /IM quantick-app.exe /F" "\$n = 'quantick-app'; Stop-Process -Name \$n" \
+    "Get-Process | Where-Object { \$_.Path -like 'C:\\src\\quantick\\*' } | Stop-Process" \
+    "[System.Diagnostics.Process]::GetProcessesByName('quantick-app') | ForEach-Object { \$_.Kill() }"
 judge PowerShell "$wt" silent "" \
-    "Stop-Process -Id 4242 -Force; Get-Process quantick*" \
+    "Stop-Process -Id 4242 -Force; Get-Process quantick*" "Stop-Process -Id (Get-Content C:\\src\\quantick-worktrees\\a\\pid.txt)" \
     "\$p = Start-Process C:\\src\\quantick\\target\\debug\\quantick-app.exe -PassThru; Stop-Process -Id \$p.Id"
 judge PowerShell "$mainco" deny "private file" "Get-Content .\\cedro.txt" "Copy-Item quantick-real.toml C:\\x"
 judge PowerShell "$mainco" silent "" \
@@ -1320,7 +1328,7 @@ else
 fi
 
 # A rule guards only the tools its matcher names.
-if tr -d '\n' < "$repo_root/.claude/settings.json" | grep -q '"matcher": "Bash|PowerShell",[^}]*pr-gate'; then
+if tr -d '\n' < "$repo_root/.claude/settings.json" | grep -q '"matcher": "Bash|PowerShell",[^]]*pr-gate'; then
     passed=$((passed + 1))
 else
     printf 'FAIL .claude/settings.json does not run pr-gate for both shells\n'

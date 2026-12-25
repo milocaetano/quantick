@@ -316,7 +316,7 @@ shell_statements() {
                     else if (w !~ /^-/ && ++pos > 1) {
                         if (sub(/^\+/, "", w)) print "#force"
                         if (w == "HEAD" || w == "@") { print "#push " dir; continue }
-                        sub(/^.*:/, "", w); sub(/^refs\/heads\//, "", w)
+                        sub(/^.*:/, "", w); sub(/^(refs\/)?heads\//, "", w)
                         if (w == "main" || w == "" || w == "*") print "#push-main"
                     }
                 } else if (verb == "commit") {
@@ -339,10 +339,36 @@ shell_statements() {
             for (; j <= nw; j++) rest = rest " " words[j]
             return rest
         }
+        # Judge what a double-quoted `$( )` or backtick in `t` runs. Its
+        # statements print as `#in <statement>`, for `owner_harm` alone.
+        function judge_quoted(t, depth,    i, j, n, c, q, p) {
+            n = length(t); q = ""
+            for (i = 1; i <= n; i++) {
+                c = substr(t, i, 1)
+                if (q != "\047" && c == "\\") { i++; continue }
+                if (q == "" && (c == "\047" || c == "\"")) { q = c; continue }
+                if (c == q) { q = ""; continue }
+                if (q != "\"") continue
+                if (c == "`") { for (j = i + 1; j <= n && substr(t, j, 1) != "`"; j++) ; i++ }
+                else if (c == "$" && substr(t, i + 1, 1) == "(" && substr(t, i + 2, 1) != "(") {
+                    p = 1; i += 2
+                    for (j = i; j <= n; j++) {
+                        c = substr(t, j, 1)
+                        if (c == "(") p++
+                        else if (c == ")" && --p == 0) break
+                    }
+                } else continue
+                quoted++; print "#("
+                split_all(substr(t, i, j - i), depth + 1)
+                print "#)"; quoted--
+                i = j
+            }
+        }
         # Print statement `t` from its command word, or split what it unwraps.
         function emit(t, depth,    nw, k, w, b, o, cmd, j, rest, opts, assign, sub_n, via_xargs) {
             t = trim(t)
             if (t == "") return
+            if (depth < 8) judge_quoted(t, depth)
             nw = words_of(t)
             k = 1; assign = 0; via_xargs = 0
             while (k <= nw) {
@@ -381,7 +407,7 @@ shell_statements() {
             }
             if (assign) print "#writes-marker"
             # Nothing but assignments: the statement itself, as written.
-            if (k > nw) { print t; return }
+            if (k > nw) { print (quoted ? "#in " : "") t; return }
             if (writes_marker(k, nw)) print "#writes-marker"
             cmd = base(unquote(words[k]))
             if (cmd == "git") judge_git(k + 1, nw)
@@ -441,7 +467,7 @@ shell_statements() {
             # define them. None can be read here.
             if (cmd == "gh" && rest !~ /^gh( --?[a-z]|$)/ && (rest !~ /^gh (auth|browse|codespace|gist|issue|org|pr|project|release|repo|cache|run|workflow|label|secret|variable|ssh-key|gpg-key|api|search|status|config|completion|help|version|ruleset|attestation|preview|agent-task)( |$)/))
                 print "#unknown"
-            print rest
+            print (quoted ? "#in " : "") rest
         }
         # Record a heredoc opened at `s[i]` by the statement `owner`; return
         # the index after its delimiter word, which is unquoted as the shell does.
@@ -824,16 +850,26 @@ worktree_guard() {
 # --- destructive commands ---------------------------------------------------
 
 # PowerShell command `$1` as lower-case text, one line per rough statement:
-# quotes and backticks dropped, a line continuation joined, a `(` kept at the
-# end of its line. Not a parser: the rules that read it deny when unsure.
+# split on `;`, `|`, `&` and line breaks outside quotes and here-strings, with
+# quotes and backticks then dropped. Not a parser: the rules that read it look
+# anywhere in a line and deny when unsure.
 powershell_text() {
     printf '%s\n' "$1" | awk '
         { s = s $0 "\n" }
         END {
-            s = tolower(s)
-            gsub(/`\n/, " ", s); gsub(/["\047`]/, "", s); gsub(/,/, " ", s)
-            gsub(/\(/, "(\n", s); gsub(/[;|&{})]/, "\n", s)
-            printf "%s", s
+            s = tolower(s); gsub(/`\n/, " ", s); gsub(/`./, "", s); n = length(s); q = ""
+            for (i = 1; i <= n; i++) {
+                c = substr(s, i, 1); two = substr(s, i, 2)
+                if (q == "" && (two == "@\047" || two == "@\"")) { q = substr(s, ++i, 1) "@"; continue }
+                if (length(q) == 2) { if (two == q) { q = ""; i++ } else out = out (c ~ /[;|&\n"\047]/ ? " " : c); continue }
+                if (q == "" && (c == "\047" || c == "\"")) { q = c; continue }
+                if (c == q) { q = ""; continue }
+                if (c ~ /[;|&\n]/) c = q == "" ? "\n" : " "
+                else if (c ~ /[(){}]/) c = " " c " "
+                else if (c == ",") c = " "
+                out = out c
+            }
+            print out
         }'
 }
 
@@ -845,47 +881,60 @@ powershell_gated() {
         BEGIN { opts = "(\\.exe)?( +-[^ ]+( +[^- ][^ ]*)*)* +" }
         /code-review-ok/ { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "push( |$)" { hit = 1 }
-        $0 ~ "(^|[^a-z0-9_-])git" opts "commit( |$)" { commit = 1; if (/ -[a-z]*n[a-z]*( |$)/) hit = 1 }
-        /--no-veri/ || /^@ .*-[a-z]*n( |$)/ { skip = 1 }
+        $0 ~ "(^|[^a-z0-9_-])git" opts "commit( |$)" { commit = 1; if (/ -[aemqsv]*n[aemqsv]*( |$)/) hit = 1 }
+        /--no-veri/ { skip = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "reset .*--ha" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "clean .*-[a-z-]*f" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "(checkout|restore)( .*)? (\\./?|:/|\\*)( |$)" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])gh" opts "pr" opts "(merge|ready|create|new)( |$)" { hit = 1 }
-        $0 ~ "(^|[^a-z0-9_-])gh" opts "api .*(merge|graphql|draft| -x| -f|--method|--field|--raw-field|--input)" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])gh" opts "api .*(merge( |$)|graphql|draft| -x| -f|--method|--field|--raw-field|--input)" { hit = 1 }
         END { exit !(hit || (commit && skip)) }'
 }
 
 # Reads statements, one per line, and prints `kill` when they stop a process
-# picked by the app's name and `private` when they open one of the owner's
-# private files. Naming a private file is fine in message text, a search
-# exclusion, an existence test, or as QUANTICK_CONFIG for a launch.
+# picked by the app's name or folder and `private` when they open one of the
+# owner's private files. Naming a private file is fine in a git or gh message,
+# a search exclusion, an existence test, or as QUANTICK_CONFIG for a launch.
 owner_harm() {
     awk -v private="$PRIVATE_FILES|(cedro|quantick-real)([.][a-z]*)?[*?[]" '
+        # `l` without its quoted spans that hold a space: message text.
+        function without_text(l,    out, w) {
+            gsub(/\\./, "", l); out = ""
+            while (match(l, /"[^"]*"|\047[^\047]*\047/)) {
+                w = substr(l, RSTART, RLENGTH)
+                out = out substr(l, 1, RSTART - 1) (w ~ / / ? "" : w)
+                l = substr(l, RSTART + RLENGTH)
+            }
+            return out l
+        }
         {
-            l = tolower($0)
+            l = tolower($0); sub(/^#in /, "", l)
             if (l ~ /^#data (cat|tee|git|gh|-)( |$)/ || (l ~ /^#/ && l !~ /^#(data|assign) /)) next
-            if (l ~ /^(git|gh)( |$)/) {
-                gsub(/\047[^\047]* [^\047]*\047/, "", l)
-                while (match(l, /"[^"$`]* [^"$`]*"/)) l = substr(l, 1, RSTART - 1) substr(l, RSTART + RLENGTH)
-                text = 1
-            } else text = 0
+            text = l ~ /^(git|gh)( |$)/
+            if (text) { l = without_text(l); gsub(/ (--grep=|-[sg])[^ ]+/, "", l) }
             gsub(/["\047]/, "", l); gsub(/,/, " ", l)
 
             p = l
-            gsub(/quantick_config[ )]*[= ] *[^ ]*/, "", p); gsub(/(--exclude[= ]|!)[^ ]*/, "", p)
-            if (p ~ /^ *(echo|printf|write-output|write-host|ls|dir|stat|test|\[\[?|test-path)( |$)/) p = index(p, ">") ? substr(p, index(p, ">")) : ""
+            if (gsub(/quantick_config[ )]*[= ] *[^ ]*/, "", p) && l ~ private) config = 1
+            if (config && p ~ /\$[ {]*(env:)?quantick_config/) print "private"
+            gsub(/(--exclude[= ]|!)[^ ]*/, "", p)
+            if (p ~ /^ *(echo|printf|write-output|write-host|ls|dir|stat|test|\[\[?|test-path|get-childitem|gci|get-item)( |$)/) p = index(p, ">") ? substr(p, index(p, ">")) : ""
             if (p ~ private) print "private"
 
-            if (text || l ~ /^ *(#|(echo|printf|rg|sed|cat|head|tail|write-output|write-host)( |$))/) next
-            # A folder named after the project is not the app.
-            gsub(/quantick[^ \/\\]*[\/\\]/, "", l)
-            app = l ~ /quantick/
-            kills = l !~ /^ *(grep|findstr|select-string)(\.exe)? / && (l ~ /(^|[ \/\\])(stop-process|spps|kill|taskkill|pkill|killall|tskill)(\.exe)?( |\(|$)/ || l ~ /\.(kill|closemainwindow|terminate)\(/ || l ~ /(wmic|invoke-cimmethod).*(terminate|delete)/)
-            lists = app && l ~ /(^|[ \/\\])(get-process|gps|ps|pgrep|pidof|tasklist|grep|findstr|select-string|awk)(\.exe)?( |$)|win32_process|-(like|match|eq|name) |name=/
+            if (text || l ~ /^ *(#|(echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/) next
+            # grep and awk pick a process only out of a process list.
+            filter = l ~ /^ *(grep|findstr|select-string|sls|awk)(\.exe)? /
+            lists = filter ? listed : l ~ /(^|[ \/\\])(get-process|gps|ps|pgrep|pidof|tasklist)(\.exe)?( |$)|getprocess|win32_process|-(like|match|eq|name) |name=/
+            listed = lists
+            kills = !filter && (l ~ /(^|[ \/\\])(stop-process|spps|kill|taskkill|pkill|killall|tskill)(\.exe)?( |$)/ || l ~ /\.(kill|closemainwindow|terminate) *\(/ || l ~ /(wmic|cimmethod|ciminstance).*(terminate|delete)|remove-ciminstance/)
+            # A path naming the project folder is the app only where processes
+            # are picked by path; elsewhere it may hold a pid file.
+            if (!lists && l !~ /pkill/) gsub(/quantick[^ \/\\]*[\/\\]/, "", l)
+            app = l ~ /quantick/ || (kills && l ~ /(^| )(q|qu|qua|quan|quant|quanti|quantic)[*]?( |$)/)
             by_id = l ~ /(^| )[0-9][0-9]+( |$)/ && l !~ /\$/
-            if (kills && (app || (picked && !by_id))) print "kill"
-            if (kills && !by_id && l ~ /(\(|\$|(^|[ \/\\])kill( -[^ ]+)*) *$/) open = 1
-            if (lists) { picked = 1; if (open) print "kill" }
+            if (kills && (app || (picked && !by_id) || l ~ /(-name|\/im) +\$/)) print "kill"
+            if (kills && !by_id && l ~ /(\$|(^|[ \/\\])kill( -[^ ]+)*) *$/) open = 1
+            if (lists && app) { picked = 1; if (open) print "kill" }
         }'
 }
 
@@ -974,7 +1023,7 @@ unknown_gated() {
     # `#unknown`: the splitter met a `gh` whose subcommand comes from stdin.
     printf '%s\n' "$1" | grep -qx '#unknown' && return 0
     printf '%s\n' "$1" |
-        grep -vE '^(git( |$)|#data (git|gh (pr|issue|release|gist)) |#(writes-marker$|assign )|gh pr (merge|ready|create)( |$)|gh api( |$))' |
+        grep -vE '^(git( |$)|#data (git|gh (pr|issue|release|gist)) |#(writes-marker$|assign |in )|gh pr (merge|ready|create)( |$)|gh api( |$))' |
         tr -d "'\"\\\\\$\`{}," | tr 'A-Z\t' 'a-z ' |
         sed 's/[0-9]*>>* *\/dev\/null//g; s/[0-9]*>&[0-9]//g' |
         grep -qE 'gh +pr +(merge|ready|create|new)|gh +api.*(/merge|graphql|draft)|code-review-ok.*(>|(^| )(tee|cp|mv|install|ln|touch|dd|truncate|rsync|curl|wget|sort|tar|unzip|cpio|python3?|py|perl|ruby|node|pwsh|powershell|cmd|exec)( |$)|sed .*-i)|((>|(^| )(tee|cp|mv|install|ln|touch|dd|truncate|rsync|curl|wget|sort|tar|unzip|cpio|python3?|py|perl|ruby|node|pwsh|powershell|cmd|exec) ).*code-review-ok)'

@@ -51,12 +51,14 @@ is reported to the coordinator, never routed around.
 | `git push` with force in any form, or to `main` | a push to a task branch |
 | `git commit --no-verify` or `-n` | the same words in the message |
 | `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .` in the main checkout | the same in a linked worktree or another repository |
-| Stopping a process picked by the name `quantick*` | stopping one by its number |
-| A command naming `cedro.txt` or `quantick-real.toml` | `ls` or `Test-Path` on them, `QUANTICK_CONFIG=<path>`, message text, a search exclusion |
+| Stopping a process picked by the name or folder `quantick*` | stopping one by its number |
+| A command naming `cedro.txt` or `quantick-real.toml` | `ls` or `Test-Path` on them, `QUANTICK_CONFIG=<path>`, a git or gh message in Bash, a search exclusion |
 
 The directory is the payload's `cwd`, followed through `cd`, `pushd`, `( )` and
-`git -C`; one held in a variable cannot be read and counts as no move. A
-search over a whole folder that never names a private file is not seen.
+`git -C`; one held in a variable, or not there yet, counts as no move. Not
+seen: a search over a whole folder that never names a private file, a name
+built at run time, and other ways to drop changes (`git checkout -f`,
+`git stash`).
 
 ## Full CI at the exact head
 
