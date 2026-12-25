@@ -11,7 +11,7 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -134,10 +134,7 @@ pub const READBACKS: &[Readback] = &[journal(
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "trade.journal.export",
     title: "Export the trade journal to a CSV file",
-    keys: &[(
-        Source::Authored,
-        "the Export button is a widget, not a registry entry",
-    )],
+    keys: &[],
     mapping: Mapping::Capabilities(&[EXPORT_CAPABILITY_ID]),
 }];
 

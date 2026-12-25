@@ -32,7 +32,7 @@ use quantick_control_wire::journal_sessions::{
 };
 use quantick_control_wire::session::MODULE_ID;
 use quantick_engine::civil::{DateRange, parse_iso_date};
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 use quantick_paper::report::chart_trades::{ChartPick, PickRefusal};
 use quantick_paper::report::journals::load as load_history;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange, PositionRef};
@@ -568,70 +568,49 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.journal.filter",
         title: "Filter the trades ledger by source, dates, #tags or session name",
-        keys: &[(
-            Source::Authored,
-            "source pills, a date picker and a search box are widgets, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.session.delete",
         title: "Delete a saved trading session behind an inline confirm",
-        keys: &[(
-            Source::Authored,
-            "a session menu and the Del key read directly, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[JOURNAL_DELETE_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.session.fold",
         title: "Fold a trading session shut inside its day, or open it",
-        keys: &[(
-            Source::Authored,
-            "a session row caret is a widget, not a registry entry",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.trade.expand",
         title: "Open a trade with several exits to one line per exit, or close it",
-        keys: &[(
-            Source::Authored,
-            "a grouped trade row click, not a registry entry",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[JOURNAL_EXPAND_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.sources",
         title: "Toggle which execution origins the Trades ledger lists",
-        keys: &[(
-            Source::Authored,
-            "source pills are widgets, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[JOURNAL_SOURCES_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.session.rename",
         title: "Name a trading session",
-        keys: &[(
-            Source::Authored,
-            "a session menu and the F2 key read directly, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.trade.pick",
         title: "Pick a trade in the ledger: the chart marks it and centres on it",
-        keys: &[(Source::Authored, "a trade row click, not a registry entry")],
+        keys: &[],
         mapping: Mapping::Capabilities(&[JOURNAL_PICK_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.trade.tag",
         title: "Tag a closed trade",
-        keys: &[(
-            Source::Authored,
-            "a tag strip and the # key read directly, not registry entries",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
 ];

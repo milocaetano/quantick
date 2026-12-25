@@ -702,7 +702,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "window.move",
         title: "Move or resize the native window",
-        keys: &[(Source::Authored, "native window drag and resize gestures")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layout.window.placement.set"]),
     },
     UiBehaviour {
@@ -718,10 +718,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.market.transfer",
         title: "Reorder, detach or attach a market tab",
-        keys: &[(
-            Source::Authored,
-            "native market-tab drag and insertion marker",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[
             "layout.market_tab.reorder",
             "layout.market_tab.detach",
@@ -731,10 +728,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.market.drag.cancel",
         title: "Cancel a staged market-tab drag",
-        keys: &[(
-            Source::Authored,
-            "native market-tab staged gesture and Escape",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[
             "layout.market_tab.drag.begin",
             "layout.market_tab.drag.cancel",
@@ -743,7 +737,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "window.close_preserving_tabs",
         title: "Close one native window and retain every market in a sibling",
-        keys: &[(Source::Authored, "native close-to-survivor lifecycle")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["layout.window.close"]),
     },
     UiBehaviour {

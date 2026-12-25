@@ -615,22 +615,31 @@ impl HandedReductions {
     /// The reductions at or after `from_ms`.
     #[must_use]
     pub(crate) fn since(&self, from_ms: i64) -> Vec<LiquidityEvent> {
+        self.iter_since(from_ms).cloned().collect()
+    }
+
+    /// [`Self::since`], copying none.
+    pub(crate) fn iter_since(&self, from_ms: i64) -> impl Iterator<Item = &LiquidityEvent> {
         let first = self.chunks_while(|time_ms| time_ms < from_ms);
-        let mut events = Vec::new();
-        for chunk in &self.chunks[first..] {
+        self.chunks[first..].iter().flat_map(move |chunk| {
             let skip = chunk.partition_point(|event| event.timestamp_ms < from_ms);
-            events.extend_from_slice(&chunk[skip..]);
-        }
-        events
+            chunk[skip..].iter()
+        })
     }
 
     /// Add `events`, which follow every reduction held, in time order.
     pub(crate) fn extend(&mut self, events: Vec<LiquidityEvent>) {
-        for event in events {
-            match self.chunks.last_mut() {
-                Some(last) if last.len() < HANDED_CHUNK => Arc::make_mut(last).push(event),
-                _ => self.chunks.push(Arc::new(vec![event])),
-            }
+        let mut events = events.into_iter();
+        if let Some(last) = self.chunks.last_mut()
+            && last.len() < HANDED_CHUNK
+            && events.len() > 0
+        {
+            let room = HANDED_CHUNK - last.len();
+            Arc::make_mut(last).extend(events.by_ref().take(room));
+        }
+        while events.len() > 0 {
+            let chunk = events.by_ref().take(HANDED_CHUNK).collect();
+            self.chunks.push(Arc::new(chunk));
         }
     }
 
