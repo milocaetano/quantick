@@ -43,7 +43,7 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    `cargo test -p quantick-control -p quantick-control-handlers`, which CI runs
    in the `linux-tests` job of [ci.yml](../.github/workflows/ci.yml).
 4. **A dependency advisory or duplicate appears.** `cargo deny check bans
-   licenses advisories` runs in the `ci` job; the daily `advisories` job in
+   licenses advisories` runs in the `gate` job; the daily `advisories` job in
    [supply-chain.yml](../.github/workflows/supply-chain.yml) catches new
    advisories against unchanged code. Fix by bumping in `Cargo.lock`; an
    `ignore` in [deny.toml](../deny.toml) needs a reason and a tracking issue.

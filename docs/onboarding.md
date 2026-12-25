@@ -16,11 +16,11 @@ sh tools/verify.sh --no-ci                # fmt, guards, clippy and the tests of
 
 ## Where to change X
 
-A feature docks as a new file plus one registration line; the port for each kind (script, indicator, bar type, feed, surface, control call) is in [new-extension](../.claude/skills/new-extension/SKILL.md). Three places it does not cover:
+A feature docks at a port, and [the files it touches](architecture/docking-shape.md#what-each-addition-costs) depend on the kind; the port for each kind (script, indicator, bar type, feed, surface, control call) is in [new-extension](../.claude/skills/new-extension/SKILL.md). Three places it does not cover:
 
 | To change | Go to |
 | --- | --- |
-| A toolbar button | the named call it sends, run by `crates/shell-runtime/src/hand_calls.rs` ([how](architecture/docking-shape.md)), one line in `crates/ui-egui/src/app/chrome/toolbar.rs` |
+| A toolbar button | a `ToolbarAction` and the call it sends in `crates/ui-model/src/chrome/toolbar.rs` ([how it runs](architecture/docking-shape.md)), the button in `crates/ui-egui/src/toolbar.rs` |
 | A trading-lock rule | `crates/paper/src/trading_lock.rs` and its numbers in `trading_lock/rule_fields.rs` |
 | Painting | a headless scene in `crates/chart/src/*_scene.rs` emitting `appearance::scene::ScenePrim`; `crates/ui-egui/src/scene_painter.rs` blits it; colours in `crates/appearance/themes/dark.toml` |
 

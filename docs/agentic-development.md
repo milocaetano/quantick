@@ -52,7 +52,7 @@ Each workflow is a directory under `.claude/skills/` with a `SKILL.md`, invoked 
 | --- | --- |
 | `implement` | The default path. It writes a plan of about 200 tokens and a `/goal` line; the goal then builds, takes one independent review sized by risk, gets a test agent for anything user-visible, and delivers a ready PR with green CI. |
 | `issue` | Turns an idea into an issue with scope, acceptance criteria, labels and board placement. `/issue start <N>` hands one to `/implement`. |
-| `new-extension` | `CLAUDE.md`'s docking rule at build time: a feature designed as a new file plus one registration line. |
+| `new-extension` | `CLAUDE.md`'s docking rule at build time: the port and registration for each kind of feature. |
 | `ui-harness` | Every user-visible surface reachable from a fresh launch by environment hooks alone, and the QA pass on it: drive each surface, ask the control plane what is on screen, read captures against a defect checklist. |
 | `trader-ux-review` | The harness's screenshots, judged by trader personas: does this cost attention, clicks or trust while the market moves? |
 | `ai-review` | A diff read for modularity, decoupling and agent legibility, posted to the PR as resolvable threads. |

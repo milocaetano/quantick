@@ -17,10 +17,6 @@ that session: every store write refuses and the status line reads
 `SAVES OFF` (decision DS7), so a capture run against the wrong build cannot
 write the trader's cockpit.
 
-It lives under `docs/` rather than beside the skill on purpose: the context
-ratchet weighs every `.md` under `.claude/skills/`, and a session greps this
-file rather than loading it.
-
 **Do not compress these cells.** The long ones explain which class of defect is
 invisible without that hook, which is the most valuable content in the harness
 and the one thing a grep of the source cannot supply.

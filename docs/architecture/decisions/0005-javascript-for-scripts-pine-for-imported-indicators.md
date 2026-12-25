@@ -16,7 +16,7 @@ Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`. Amended 2026-
 
 ## Addendum, 2026-12-21: alarms and strategies run on it
 
-**Shape.** A `.js` file in the strategy library is armed on the kernel's trigger, runner, alarm and order path, so a JavaScript order meets the trading lock and the simulator-only rule. A script is `meta`, `params` and the hooks `onBar`, `onTimer` and `onFill`; a hook returns data (the next state, a ring or an order intent) and the host acts on it. The contract is `crates/strategy/src/quantick.d.ts`; it reserves `onOrder` and `status` for the trading locks.
+**Shape.** A `.js` file in the strategy library is armed on the kernel's trigger, runner, alarm and order path, so a JavaScript order meets the trading lock and the simulator-only rule. A script is `meta`, `params` and the hooks `onBar`, `onTimer` and `onFill`; a hook returns data (the next state, a ring or an order intent) and the host acts on it. The contract was `crates/strategy/src/quantick.d.ts`, now `crates/indicators/src/quantick.d.ts`; it reserved `onOrder` and `status` for the trading locks.
 
 **Hook limits.** Fuel 8 and a 4 MiB heap per load and per hook call (`HOOK_LIMITS`). Release build, Windows, worst of 3 runs per runaway: an empty loop stops in 0.2 ms, a counter in 1.5 ms, function calls in 1.8 ms, a sort in 4.8 ms, a growing array in 7.9 ms (memory cap), one-megabyte string copies in 11 ms, and a growing string, the slowest, in 20 ms. Fuel 1,000 had let the same loops run 18 to 190 ms; at fuel 10 the growing string took 30 ms.
 
