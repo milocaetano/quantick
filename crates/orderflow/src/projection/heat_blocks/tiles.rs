@@ -2,9 +2,10 @@
 //!
 //! Contract: a tile is built from its bar's [`HeatBlock`] and kept while the
 //! block stands and its [`TileKey`] holds, so a drag along the bars reuses
-//! it whole. Its cap is the window's divided by the bars the window shows:
-//! a drag keeps that count, so the same bands survive every step, and the
-//! window still never draws more than its cap. Its colour reads the scale
+//! it whole. Without a tape its cap is the window's divided by the bars the
+//! window shows: a drag keeps that count, so the same bands survive every
+//! step, and the window still never draws more than its cap. Beside a tape a
+//! bar keeps every row ([`Tiles::summary_tile`]). Its colour reads the scale
 //! in force when each band began, which no later book changes.
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -57,8 +58,8 @@ fn restart_scale(
     (restarted > oldest_since_ms).then(|| history.heat_scale_at(restarted))
 }
 
-/// Everything a tile's bands depend on besides its block: the cap and what
-/// its colours read.
+/// Everything a tile's bands depend on besides its block: the cap (beside a
+/// tape, how many rows merge) and what its colours read.
 #[derive(Debug, Clone, PartialEq)]
 struct TileKey {
     cap: usize,
@@ -170,7 +171,7 @@ impl Tiles {
             (cells, ranked.drawable - cap, Some(ranked))
         };
         self.cached(
-            (slot, block),
+            (slot, block, ask.tile_cap),
             ask,
             restarted,
             stats,
@@ -179,7 +180,10 @@ impl Tiles {
     }
 
     /// The tile of `block`'s summary bands, a tape on screen: each fills the
-    /// bar's slot, so it is built once and kept as the bar's runs are.
+    /// bar's slot, so it is built once and kept as the bar's runs are. A
+    /// share of the window's cap would empty rows the bar drew while it
+    /// formed, a blink at every close: it draws them
+    /// all, on the rows the forming bar is drawn on ([`HeatAsk::coarse`]).
     pub(super) fn summary_tile(
         &mut self,
         slot: &SlotSpan,
@@ -204,11 +208,12 @@ impl Tiles {
                 })
                 .collect();
             let config = ask.history.config();
-            let (cells, dropped) = finish_capped(drafts, ask.key, config, ask.tile_cap);
+            let rows = ask.coarse.merge(drafts);
+            let (cells, dropped) = finish_capped(rows, ask.key, config, usize::MAX);
             (cells, dropped, None)
         };
         self.cached(
-            (slot, block),
+            (slot, block, ask.coarse.merged() as usize),
             ask,
             restarted,
             stats,
@@ -220,7 +225,7 @@ impl Tiles {
     /// placed in the bar's own time; and the bands its cap left out.
     fn cached(
         &mut self,
-        (slot, block): (&SlotSpan, &HeatBlock),
+        (slot, block, cap): (&SlotSpan, &HeatBlock, usize),
         ask: &HeatAsk<'_>,
         restarted: i64,
         stats: &mut HeatBlockStats,
@@ -230,7 +235,7 @@ impl Tiles {
         ),
     ) -> (HeatTile, usize) {
         let key = TileKey {
-            cap: ask.tile_cap,
+            cap,
             colour: ColourKey::of(ask.history, ask.epoch),
         };
         let open_ms = slot.start_ms;

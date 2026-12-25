@@ -111,7 +111,7 @@ use tiers::{
 };
 
 pub use crate::history::HeatScale;
-use heat_blocks::{Handed, HeatAsk, MarkAsk, SettledHeat, SettledMarks};
+use heat_blocks::{CoarseRows, Handed, HeatAsk, MarkAsk, SettledHeat, SettledMarks};
 use heat_cells::{HeatKey, PriceRows, book_gaps, finish_capped};
 
 /// Project retained order flow into `[0,1] × [0,1]` chart primitives.
@@ -251,7 +251,7 @@ pub(crate) fn project_settled_piece(
         scales: history,
         row_levels: heat_cells::row_levels(config, effective_grouping),
     };
-    // Each sealed bar keeps its share of the window's cap, over the most
+    // Without a tape each sealed bar keeps its share of the window's cap, over the most
     // slots a window of this zoom spans rounded up to a power of two: the
     // window never draws more, and a drag, whatever window it asks for, or
     // a bar closing at the edge, keeps each bar's bands ([`HeatTile`]); only
@@ -276,6 +276,7 @@ pub(crate) fn project_settled_piece(
         open_run_end_ms,
         key,
         tile_cap,
+        coarse: CoarseRows::of(prices, effective_grouping, timeline.cap_slots()),
         epoch: CacheEpoch::of(history, &heat_blocks::settled_settings(config)),
         read,
     };
@@ -292,9 +293,14 @@ pub(crate) fn project_settled_piece(
     let heat_scale = depth_enabled
         .then(|| history.heat_scale_at(open_run_end_ms))
         .flatten();
-    let untiled_cap = config
-        .max_visible_cells
-        .saturating_sub(tile_cap.saturating_mul(heat.tiles.len()));
+    let untiled_cap = if timeline.lane_start_ms().is_some() {
+        // Bounded by the rows ([`heat_blocks::CoarseRows`]), as its tile is.
+        usize::MAX
+    } else {
+        config
+            .max_visible_cells
+            .saturating_sub(tile_cap.saturating_mul(heat.tiles.len()))
+    };
     let (cells, dropped_cells) = finish_capped(heat.drafts, key, config, untiled_cap);
     let dropped_cells = dropped_cells + heat.tile_dropped;
     let tiles = Arc::new(heat.tiles);

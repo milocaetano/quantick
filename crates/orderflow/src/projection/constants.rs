@@ -9,6 +9,11 @@
 /// time-weighted mean.
 pub const SLOT_WALL_STANDING_MS: i64 = 1_000;
 
+/// About how many bands the bars beside a tape hold between them, on screen
+/// and in the screens read around it (some 30 MB): past it neighbouring price
+/// rows merge. Every row stays apart up to 512 bars of 512 rows.
+pub(crate) const SUMMARY_BANDS_HELD: usize = 262_144;
+
 // Volume dots (`dots.rs`).
 
 /// The windows of market time a tape dot may cover, in exchange

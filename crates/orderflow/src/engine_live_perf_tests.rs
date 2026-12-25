@@ -7,6 +7,7 @@ use super::*;
 use crate::book_worker::test_support::{native_tape_config as config, native_tape_request};
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
+use std::collections::BTreeMap;
 use std::hint::black_box;
 
 #[path = "engine_bar_dots_tests.rs"]
@@ -731,6 +732,66 @@ fn a_seal_beside_the_tape_builds_only_the_new_bars_tile() {
         "{seals} seals built {} tiles: {built:?}",
         built.tiles_built
     );
+}
+
+/// Beside the tape a bar draws the same rows forming, closed and sealed: once
+/// the book has passed its end, no later frame may take a row away, recolour
+/// one or add one, and none it holds is left out, however far out the zoom.
+#[test]
+fn a_closed_bar_beside_the_tape_keeps_every_row_when_it_seals() {
+    let fine = rows_through_the_seals(264);
+    let coarse = rows_through_the_seals(2_048);
+    assert!(coarse < fine, "rows a bar: {coarse} far out, {fine} close");
+}
+
+/// Projects seconds of one-second bars at a zoom of `zoom_slots`, asserting
+/// that no closed bar changes. Returns the rows of the fullest bar.
+fn rows_through_the_seals(zoom_slots: usize) -> usize {
+    let mut session = session(5, false, 15_000);
+    let mut drawn: BTreeMap<i64, Vec<(Decimal, u64, u32)>> = BTreeMap::new();
+    let (mut sealed_after, mut blinks, mut compared, mut fullest) = (0, 0, 0, 0);
+    for _ in 0..(6_000 / DELTA_MS) {
+        session.delta();
+        let mut request = short_bar_request(&session, 200, 150);
+        request.zoom_slots = zoom_slots;
+        let frame = session
+            .engine
+            .project(&request, SettledAge::Due)
+            .expect("a frame");
+        let mut rows: BTreeMap<usize, Vec<(Decimal, u64, u32)>> = BTreeMap::new();
+        for cell in frame.projection.heat_cells() {
+            let slot = (cell.x0 * frame.slot_count as f64).round() as usize;
+            if slot < request.closed.len() && !cell.current_book {
+                let row = (
+                    cell.price_bucket,
+                    cell.y0.to_bits(),
+                    cell.intensity.to_bits(),
+                );
+                rows.entry(slot).or_default().push(row);
+            }
+        }
+        let tiles = frame.projection.tiles.len();
+        let book_ms = session.engine.history.latest_book_ms().expect("a book");
+        for (slot, bar) in request.closed.iter().enumerate() {
+            if bar.close_time >= book_ms {
+                continue;
+            }
+            let mut now = rows.remove(&slot).unwrap_or_default();
+            now.sort_unstable();
+            fullest = fullest.max(now.len());
+            if let Some(before) = drawn.insert(bar.open_time, now.clone()) {
+                compared += 1;
+                blinks += usize::from(before != now);
+                sealed_after += usize::from(slot + 1 == tiles);
+            }
+        }
+    }
+    assert!(sealed_after > 2, "bars sealed: {sealed_after}");
+    assert_eq!(
+        blinks, 0,
+        "bars that changed after closing, of {compared}, at {zoom_slots} slots"
+    );
+    fullest
 }
 
 /// Short bars sealing about once a second, zoomed out over a few hundred of

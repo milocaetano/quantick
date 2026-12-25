@@ -54,6 +54,25 @@ impl HeatmapProjection {
         placed(&self.tiles, &self.cells)
     }
 
+    /// [`Self::heat_cells`] in the same order, but for the tiles no
+    /// `slot_shown` and, in the others, the bands no `row_shown`: a frame
+    /// holds screens of bars and of rows past the ones a painter shows, and
+    /// placing a band copies it.
+    pub fn shown_heat_cells<'a>(
+        &'a self,
+        slot_shown: impl Fn((f64, f64)) -> bool + 'a,
+        row_shown: impl Fn((f64, f64)) -> bool + Copy + 'a,
+    ) -> impl Iterator<Item = Cow<'a, HeatmapCell>> {
+        (self.tiles.iter())
+            .filter(move |tile| slot_shown(tile.slot))
+            .flat_map(move |tile| {
+                let rows = tile.cells.iter();
+                rows.filter(move |cell| row_shown((cell.y0, cell.y1)))
+                    .filter_map(move |cell| tile.place(cell).map(Cow::Owned))
+            })
+            .chain(self.cells.iter().map(Cow::Borrowed))
+    }
+
     /// How many bands [`Self::heat_cells`] can list, before a slot's end cuts
     /// any: what the frame holds.
     #[must_use]
