@@ -157,6 +157,19 @@ impl GrowingBars {
         Some((drawn.cloned().collect(), through_ms))
     }
 
+    /// The bar whose sums hold the instant `at_ms` on the rows `ask` draws:
+    /// where they start, and its reductions.
+    pub(super) fn holding(
+        &self,
+        ask: &HeatAsk<'_>,
+        at_ms: i64,
+    ) -> Option<(i64, &[LiquidityEvent])> {
+        let (_, bar) = self.bars.range(..=at_ms).next_back()?;
+        let rows = bar.prices.low <= ask.prices.low && ask.prices.high <= bar.prices.high;
+        (rows && bar.from_ms <= at_ms && at_ms < bar.cut_ms)
+            .then_some((bar.from_ms, bar.events.as_slice()))
+    }
+
     /// The bars of `slots` adding up, in slot order.
     pub(super) fn within(&self, slots: &[SlotSpan]) -> Vec<Grown<'_>> {
         (slots.iter())
