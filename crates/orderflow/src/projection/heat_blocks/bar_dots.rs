@@ -94,15 +94,15 @@ pub(crate) struct BarDots {
     /// Where the match began.
     from_ms: i64,
     /// Every reduction before it is matched.
-    through_ms: i64,
+    pub(in crate::projection) through_ms: i64,
     /// Every print before it is in the tail or in a dot.
     prints_to_ms: i64,
     /// The prints a later reduction can still take from, in time order.
     tail: Vec<AggressionCluster>,
     /// The others, added up by coverage and level.
     dots: BTreeMap<(Option<u64>, Decimal), ClusterFold>,
-    /// The bar's dots once it is final.
-    done: Option<Arc<Vec<AggressionCluster>>>,
+    /// The bar's dots once nothing can change them any more.
+    pub(in crate::projection) done: Option<Arc<Vec<AggressionCluster>>>,
     /// The bar's reductions the display keeps, in time order.
     events: HandedReductions,
 }
@@ -123,16 +123,6 @@ impl BarDots {
             done: None,
             events: HandedReductions::default(),
         }
-    }
-
-    /// Whether nothing can change it any more.
-    pub(in crate::projection) fn is_done(&self) -> bool {
-        self.done.is_some()
-    }
-
-    /// Every reduction before it is matched.
-    pub(in crate::projection) fn through_ms(&self) -> i64 {
-        self.through_ms
     }
 
     /// Match the reductions in `[through_ms, to_ms)`, given in time order by
@@ -218,29 +208,21 @@ impl BarDots {
         let history = pass.history;
         let shown = DotHorizon::of(history).keeps(self.open_ms);
         let after_ms = floor_ms(history).filter(|floor| *floor >= self.open_ms);
-        let mut events = self.events.clone();
-        let dots = match &self.done {
-            Some(done) if shown => done.to_vec(),
-            Some(_) => Vec::new(),
-            None => {
-                let mut all = self.clone();
-                let cluster_ms = if whole { 0 } else { i64::MAX };
-                all.read_to(pass, i64::MAX, cluster_ms, |add| {
-                    rest.filter(|event| event.timestamp_ms >= self.through_ms)
-                        .for_each(add);
-                });
-                events = all.events.clone();
-                if shown {
-                    all.take_dots(pass)
-                } else {
-                    Vec::new()
-                }
-            }
-        };
+        let mut bar = self.clone();
+        if bar.done.is_none() {
+            let cluster_ms = if whole { 0 } else { i64::MAX };
+            bar.read_to(pass, i64::MAX, cluster_ms, |add| {
+                rest.filter(|event| event.timestamp_ms >= self.through_ms)
+                    .for_each(add);
+            });
+            bar.done = Some(Arc::new(bar.take_dots(pass)));
+        }
+        let dots = bar.done.filter(|_| shown).map(Arc::unwrap_or_clone);
+        let mut events = bar.events;
         if let Some(after_ms) = after_ms {
             events.drop_through(after_ms);
         }
-        (dots, events)
+        (dots.unwrap_or_default(), events)
     }
 }
 
@@ -443,7 +425,7 @@ impl HeatBlocks {
                 Some(bar) => bar.through_ms,
                 None => span.0.min(to_ms.saturating_sub(1)),
             };
-            left[at] = Some((span, from_ms, to_ms)).filter(|_| from_ms < to_ms);
+            left[at] = (from_ms < to_ms).then_some((span, from_ms, to_ms));
         }
         left
     }

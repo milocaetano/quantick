@@ -212,6 +212,44 @@ fn another_level_waits_behind_the_dots_on_screen() {
     assert_eq!(drawn(&mut book, &wanted), at_once(&book, &wanted));
 }
 
+/// Longer bars or another contrast draw dots at every pass, and end as one
+/// match of the tape.
+#[test]
+fn another_bar_length_or_contrast_never_empties_the_chart() {
+    let mut book = Book::new(20_000, 62, closed_lane());
+    feed(&mut book, &mut Lcg(4), (300_000, 50));
+    book.session.engine.piece_runs = 40;
+    let mut wanted = ask(&book, (0, book.session.bars.len()), MID);
+    drawn(&mut book, &wanted);
+    for change in ["bar length", "contrast"] {
+        if change == "bar length" {
+            wanted.closed = (wanted.closed.chunks(2))
+                .map(|pair| Bar {
+                    open_time: pair[0].open_time,
+                    ..pair[pair.len() - 1].clone()
+                })
+                .collect();
+        } else {
+            let mut visual = book.session.engine.config.clone();
+            visual.gamma *= 0.5;
+            book.session.engine.apply_visual_config(visual);
+        }
+        for pass in 0.. {
+            let frame = book.session.engine.project(&wanted, SettledAge::Due);
+            let dots = frame.expect("a frame").projection.aggressions.len();
+            assert!(dots > 0, "{change}, pass {pass}");
+            if !book.session.engine.book_read_pending() {
+                break;
+            }
+        }
+        assert_eq!(
+            drawn(&mut book, &wanted),
+            at_once(&book, &wanted),
+            "{change}"
+        );
+    }
+}
+
 /// Book evicted from a bar already matched changes none of the marks left.
 #[test]
 fn an_eviction_inside_a_bar_changes_no_other_mark() {

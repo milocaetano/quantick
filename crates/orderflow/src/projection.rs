@@ -345,11 +345,11 @@ pub(crate) fn project_settled_piece(
         None => Vec::new(),
     }
     .into_iter()
-    .partition(|bar| bar.is_done());
+    .partition(|bar| bar.done.is_some());
     let mut handed = match live_from_ms {
         Some(_) if reductions && bar_dots.is_some() => {
             // What the open bars have not matched yet.
-            match open_dots.iter().map(|bar| bar.through_ms()).min() {
+            match open_dots.iter().map(|bar| bar.through_ms).min() {
                 Some(from) if read != BookRead::SoFar => {
                     blocks.hand_reductions(&heat_ask, from.saturating_sub(1), handed_through_ms)
                 }
@@ -626,7 +626,7 @@ pub fn project_live_folded(
     };
     let lane_from_ms = timeline.lane_start_ms();
     if let Some((dots, open_dots)) = dots.zip(settled.open_dots.as_ref()) {
-        let from_ms = open_dots.iter().map(|bar| bar.through_ms()).min();
+        let from_ms = open_dots.iter().map(|bar| bar.through_ms).min();
         let after_handed = from_ms.map_or_else(Vec::new, |from_ms| {
             // A bar on the slice's edge still settles by what came after it.
             let end_ms = history.latest_book_ms().map(|ms| ms.saturating_add(1));
@@ -635,7 +635,7 @@ pub fn project_live_folded(
         });
         let pass = DotPass::new(history, &coverage, settled.effective_grouping, dots);
         let drawn = open_dots.iter().map(|bar| {
-            let rest = settled.live_events.iter_since(bar.through_ms());
+            let rest = settled.live_events.iter_since(bar.through_ms);
             bar.drawn(pass, rest.chain(&after_handed), settled.live_events_whole)
         });
         let marks = LiveMarks {
