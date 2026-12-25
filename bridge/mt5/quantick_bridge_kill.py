@@ -168,7 +168,7 @@ class KillSwitch:
         no entry, no order price move, no held stop loosened, removed or
         moved on a side it cannot name, no close beside the sweep's own."""
         if self.latched and self.sweep_closes(closes):
-            return f"{HALTED}: the kill switch's own close of this position is on its way - not executed"
+            return f"{HALTED}: the kill switch is already closing this position, wait for it - not executed"
         if not self.latched or kind not in ("submit", "modify", "sltp"):
             return None
         if kind == "submit":

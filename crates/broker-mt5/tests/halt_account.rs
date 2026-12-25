@@ -9,7 +9,9 @@ use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_broker_mt5::machine::NO_ACCOUNT;
 use quantick_broker_mt5::wire::EXEC_SCHEMA_VERSION;
 use quantick_trading::broker::HaltedAccount;
-use quantick_trading::{BrokerVenue, ExitReason, OrderIntent, TradingVenue, VenueEvent};
+use quantick_trading::{
+    BrokerVenue, ExitReason, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueRequest,
+};
 use serde_json::{Value, json};
 use support::{LOGIN, MAGIC, Snapshot, account, deal, dec, only, order, position, venue};
 
@@ -297,6 +299,27 @@ fn a_flatten_goes_out_at_once_whichever_account_is_halted() {
         let close = only(&bridge.take_sent(), "close");
         assert_eq!(close["position"], 77, "{on}");
     }
+}
+
+/// "Close it by hand" beside the sweep's own close would turn the position.
+#[test]
+fn a_close_refused_beside_the_sweeps_own_says_that_it_is_being_closed() {
+    let (mut venue, bridge) = read_on(LOGIN, true);
+    bridge.push(&state(LOGIN, Some(&[LOGIN])));
+    venue.poll();
+    venue.flatten();
+    let close = only(&bridge.take_sent(), "close");
+    let words =
+        "kill.halted: the kill switch is already closing this position, wait for it - not executed";
+    bridge.push(&json!({"type": "reply", "id": close["id"], "retcode": null, "error": words, "code": "kill.halted"}));
+    let said = venue.poll();
+    assert!(
+        said.iter().any(|event| matches!(event,
+            VenueEvent::Rejected(why @ RejectReason::Venue { request: Some(VenueRequest::Close), .. })
+                if why.to_string().contains("already closing this position"))),
+        "{said:?}"
+    );
+    assert_eq!(venue.closes_in_flight(), 0, "nothing of it is waited for");
 }
 
 /// A close this side never sent is the sweep's only where one comes.
