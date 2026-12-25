@@ -90,7 +90,8 @@ fn the_same_calls_give_the_same_drawing_list_however_the_bars_are_run() {
     let list = snapshot(&batched);
     assert_eq!(list, snapshot(&one_by_one));
     assert_eq!(column(&batched, 0), column(&one_by_one, 0));
-    let keys: Vec<&str> = list.drawings.iter().map(|d| d.key.as_str()).collect();
+    let drawings: Vec<_> = list.drawings().collect();
+    let keys: Vec<&str> = drawings.iter().map(|d| d.key.as_str()).collect();
     // Bars 120, 130 and 140 keep their texts: 0 to 110 were removed.
     assert_eq!(
         keys,
@@ -98,7 +99,7 @@ fn the_same_calls_give_the_same_drawing_list_however_the_bars_are_run() {
     );
     let Shape::Line {
         from, to, dashed, ..
-    } = &list.drawings[2].shape
+    } = &drawings[2].shape
     else {
         panic!("the level is a line");
     };
@@ -108,7 +109,7 @@ fn the_same_calls_give_the_same_drawing_list_however_the_bars_are_run() {
     );
     assert_eq!((to.bar, to.price), (149, 246.0));
     assert!(dashed);
-    let Shape::Text { at, .. } = &list.drawings[5].shape else {
+    let Shape::Text { at, .. } = &drawings[5].shape else {
         panic!("the last text");
     };
     assert_eq!(
@@ -129,6 +130,7 @@ if (time[0] === 300000) {
 }
 plot(draw.status.refused, "refused");
 plot(kept, "burst kept");
+plot(draw.status.replaced, "replaced");
 "#;
 
 #[test]
@@ -141,7 +143,7 @@ fn refusals_are_counted_where_the_script_and_the_chart_read_them() {
     // Bar 5 spent one call on its circle, so 63 of the 70 texts were kept.
     let burst = MAX_DRAW_CALLS_PER_BAR - 1;
     assert_eq!(column(&indicator, 1)[5], burst as f64);
-    let circles = list.drawings.iter().filter(|d| d.kind == "circle").count();
+    let circles = list.drawings().filter(|d| d.kind == "circle").count();
     assert_eq!(
         circles, MAX_DRAWINGS_PER_KIND,
         "a full kind refuses new keys"
@@ -153,11 +155,16 @@ fn refusals_are_counted_where_the_script_and_the_chart_read_them() {
         Some(&(refused as f64)),
         "the script reads the same count"
     );
-    assert_eq!(list.drawings[0].key, "c0", "nothing old was dropped");
+    assert_eq!(
+        list.drawings().next().map(|d| d.key.as_str()),
+        Some("c0"),
+        "nothing old was dropped"
+    );
+    assert_eq!(list.status.replaced, 0);
 }
 
 #[test]
-fn replace_oldest_makes_room_and_still_counts() {
+fn replace_oldest_makes_room_and_counts_the_replaced_apart() {
     let source = GREEDY.replace(
         "{ overlay: true }",
         r#"{ overlay: true, drawings: "replace_oldest" }"#,
@@ -166,14 +173,20 @@ fn replace_oldest_makes_room_and_still_counts() {
     let mut indicator = load(&source);
     run_batched(&mut indicator, &bars);
     let list = snapshot(&indicator);
-    let circles: Vec<&str> = (list.drawings.iter())
+    let circles: Vec<&str> = (list.drawings())
         .filter(|d| d.kind == "circle")
         .map(|d| d.key.as_str())
         .collect();
     assert_eq!(circles.len(), MAX_DRAWINGS_PER_KIND);
     assert_eq!(circles[0], "c1200000", "the 20 oldest went");
-    assert_eq!(list.status.refused, 7 + 20);
-    assert_eq!(column(&indicator, 0).last(), Some(&27.0));
+    assert_eq!(list.status.refused, 7, "only the burst past the calls");
+    assert_eq!(list.status.replaced, 20);
+    assert_eq!(column(&indicator, 0).last(), Some(&7.0));
+    assert_eq!(
+        column(&indicator, 2).last(),
+        Some(&20.0),
+        "the script reads it too"
+    );
 }
 
 /// Draws on every bar and throws on bar 70, inside the second batch.
@@ -217,11 +230,8 @@ fn a_preview_draws_on_its_own_copy() {
         .preview(&bars[11], &mut ctx)
         .expect("the preview runs");
     let drawn = frame.objects.expect("the forming bar drew");
-    let Some(Shape::Circle { at, .. }) = drawn
-        .drawings
-        .iter()
-        .find(|d| d.key == "high")
-        .map(|d| &d.shape)
+    let Some(Shape::Circle { at, .. }) =
+        drawn.drawings().find(|d| d.key == "high").map(|d| &d.shape)
     else {
         panic!("the circle");
     };
