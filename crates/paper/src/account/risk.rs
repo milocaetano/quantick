@@ -13,6 +13,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::{AccountEnv, PaperAccount};
+use crate::format::Prices;
 use crate::pnl::{PnlBook, PnlSettings};
 use crate::risk_sizing::{self, Capital, InstrumentBook, RiskSettings};
 use crate::route::Route;
@@ -391,6 +392,17 @@ impl PaperAccount {
     /// knows none); a tick that is not positive is no tick.
     pub fn set_price_tick(&mut self, tick: Option<Decimal>) {
         self.price_tick = tick.filter(|tick| *tick > Decimal::ZERO);
+    }
+
+    /// How an order's price is written on this market.
+    #[must_use]
+    pub const fn prices(&self) -> Prices {
+        self.prices
+    }
+
+    /// Take the `decimals` the chart's price axis is written in.
+    pub const fn set_price_decimals(&mut self, decimals: u32) {
+        self.prices = Prices { decimals };
     }
 
     /// The size one stepper press moves, for the hover that promises it.

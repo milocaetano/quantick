@@ -78,6 +78,7 @@ impl PaperTrading {
             tag_right,
             axis_x,
             scale,
+            prices: self.paper.account().prices(),
             pointer,
         };
 
@@ -121,9 +122,9 @@ impl PaperTrading {
             let color = role_color(&ctx, order.role);
             let scene = &mut ctx.scene;
             scene.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
-            scene.gutter_chip(y, color, &display_decimal(shown.level));
+            scene.gutter_chip(y, color, &ctx.prices.order(shown.level));
             let plate = account.plate_id(order.id);
-            let text = order_tag_text(order, plate, shown.level, expanded);
+            let text = order_tag_text(order, plate, shown.level, expanded, ctx.prices);
             // The ✕ is painted exactly when the press-side offers it —
             // one value, read twice, never two formulas.
             // A ghost until the broker confirms it as it stands.
@@ -159,19 +160,15 @@ impl PaperTrading {
                 let line_hovered = ctx.hovers_line(entry_y);
                 let scene = &mut ctx.scene;
                 scene.level_line(entry_y, color, false, POSITION_LINE_WIDTH_PX, false, false);
-                scene.gutter_chip(entry_y, color, &display_decimal(position.avg_price));
+                scene.gutter_chip(entry_y, color, &ctx.prices.average(position.avg_price));
                 let side_text = self.paper.account().position_chip().unwrap_or_default();
-                let points = self
-                    .paper
-                    .account()
-                    .venue()
-                    .mark_price()
+                let points = (account.venue().mark_price())
                     .map(|mark| position.open_points(mark))
                     .map(|open| {
                         let sign = open.cmp(&Decimal::ZERO);
                         let ink = quantick_appearance::paper::pnl_ink(theme, Token::Inset, sign);
                         (
-                            self.paper.account().pnl_compact(open, position.quantity),
+                            account.pnl_compact(open, position.quantity),
                             theme.color(ink),
                         )
                     });
@@ -240,7 +237,7 @@ impl PaperTrading {
                 }
                 let scene = &mut ctx.scene;
                 scene.level_line(y, color, true, LINE_WIDTH_PX, false, false);
-                scene.level_chip(y, color, &display_decimal(level), LevelState::Moving);
+                scene.level_chip(y, color, &ctx.prices.order(level), LevelState::Moving);
                 // A ladder labels each rung with the slice it closes: "TP" on
                 // three lines at three prices says nothing about which part
                 // each one belongs to.
@@ -305,9 +302,9 @@ impl PaperTrading {
                 let hovered = ctx.hovers_line(y);
                 let scene = &mut ctx.scene;
                 scene.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
-                scene.gutter_chip(y, color, &display_decimal(shown.level));
+                scene.gutter_chip(y, color, &ctx.prices.order(shown.level));
                 let share = part.quantity.unwrap_or(Decimal::ZERO);
-                let text = rung_tag_text(leg, side, reference, shown.level, share, pnl);
+                let text = rung_tag_text(leg, side, reference, shown.level, share, pnl, ctx.prices);
                 // The cross only where a press would take it: a rung of a
                 // resting entry. A position's rungs are working orders by
                 // then and carry their own.
@@ -436,7 +433,7 @@ impl PaperTrading {
             dragging,
         );
         // A leg under the hand wears the paper plate on a light chart.
-        scene.level_chip(y, color, &display_decimal(shown), state_of(dragging));
+        scene.level_chip(y, color, &ctx.prices.order(shown), state_of(dragging));
         let open = gesture.open_tag(TagKey::Leg(paint.owner, paint.leg));
         let pnl = self.paper.account().symbol_pnl();
         let text = leg_tag_text(paint, shown, dragging || open.is_some(), dragging, pnl);
@@ -459,16 +456,14 @@ impl PaperTrading {
         let band = ctx.chart_rect;
         // The aim belongs to the pane that made it; every other pane of
         // the split paints only its echo. The desk decides which.
-        let preview = match self
-            .paper
-            .desk
-            .aim_paint(bounds(band), aimed_here, &Axis(ctx.scale))
-        {
+        let desk = &self.paper.desk;
+        let preview = match desk.aim_paint(bounds(band), aimed_here, &Axis(ctx.scale)) {
             Some(AimPaint::Full(preview)) => preview,
             Some(AimPaint::Echo { side, y, price }) => {
                 let color = side_color(ctx, side);
                 let band = scene_painter::flow_rect(band);
-                return ctx.scene.aim_echo(band, y, color, &display_decimal(price));
+                let price = ctx.prices.order(price);
+                return ctx.scene.aim_echo(band, y, color, &price);
             }
             None => return,
         };
@@ -476,7 +471,7 @@ impl PaperTrading {
         let (start, end, label) = cmd_preview_layout(band, ctx.axis_x, pos(preview.pointer));
         let route = self.paper.account().route_kind();
         let text = aim_label(route, preview.side, preview.kind, preview.quantity);
-        let price = display_decimal(preview.price);
+        let price = ctx.prices.order(preview.price);
         let label = scene_painter::flow_rect(label);
         ctx.scene.aim(
             [start.into(), end.into()],
@@ -492,7 +487,7 @@ impl PaperTrading {
         // knows never reads it twice.
         // Under the label the press was laid out against: the same band, the
         // same pointer, so the same rect.
-        if preview.bracket.is_empty() && !self.paper.desk.ruler.rolled {
+        if preview.bracket.is_empty() && !desk.ruler.rolled {
             ctx.scene.wheel_hint(label);
         }
     }

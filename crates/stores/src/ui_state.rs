@@ -293,9 +293,12 @@ fn parse(text: &str) -> Result<Workspace, Unusable> {
 /// overwrites it.
 #[must_use]
 pub fn load(path: &Path) -> Workspace {
-    versioned_store::open(path, "Workspace", parse)
+    let mut workspace: Workspace = versioned_store::open(path, "Workspace", parse)
         .loaded()
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // As in the workspaces file, which a tab's held copies are compared with.
+    workspace.rename_scripts(crate::script_library::twin_name);
+    workspace
 }
 
 /// The file as it stands, for an edit that changes one field and writes the rest

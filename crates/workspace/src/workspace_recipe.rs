@@ -17,7 +17,7 @@
 //! reach every tab holding it, and a workspace's whole promise is that nothing
 //! reaches another tab until Save to.
 use crate::canvas::{CanvasState, PaneKind, PaneTree, Seats, preset, shown_seats};
-use crate::indicator_document::{SavedIndicator, SavedKind};
+use crate::indicator_document::SavedIndicator;
 use crate::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -155,6 +155,11 @@ const LEGACY_FLIP_ON_DRAG: &str = "flip_on_drag";
 /// [`PaneRecipe::settings`]; it is also that setting's id.
 const LEGACY_FOOTPRINT_STYLE: &str = "footprint_style";
 
+/// Layer switches no build has any more: "Show trades" replaced the closed
+/// trade marks. A read drops them, as no pane reports one: kept, every tab on
+/// a workspace that saved one reads as edited.
+const REMOVED_LAYERS: [&str; 1] = ["trade_paint"];
+
 /// How [`WorkspaceRecipe::changes_from`] names a canvas that moved.
 pub const PANES_CHANGE: &str = "panes";
 
@@ -281,6 +286,7 @@ impl From<StoredRecipe> for WorkspaceRecipe {
             panes = std::iter::once(flow).chain(context_panes).collect();
         }
         for pane in &mut panes {
+            (pane.layers).retain(|id, _| !REMOVED_LAYERS.contains(&id.as_str()));
             if let Some(on) = pane.legacy_flip_on_drag.take() {
                 let settings = &mut pane.settings;
                 settings
@@ -474,9 +480,7 @@ impl WorkspaceRecipe {
     /// Store each script under the name `current` gives its saved one.
     pub fn rename_scripts(&mut self, current: impl Fn(&str) -> &str) {
         for indicator in self.panes.iter_mut().flat_map(|pane| &mut pane.indicators) {
-            if let SavedKind::Script { name } = &mut indicator.kind {
-                *name = current(name).to_owned();
-            }
+            indicator.kind.rename_script(&current);
         }
     }
 
