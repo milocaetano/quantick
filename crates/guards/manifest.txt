@@ -37,7 +37,7 @@ host_trait 4
 # Cap on the test lines of crates/ui-egui, as one `crates/ui-egui <cap>` entry, with room above the crate: the lines of
 # test files and `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
 # Over it, tests move to the crate that owns the behaviour; no raise file is read. The rule is in crates/guards/src/ui_test_lines.rs.
-crates/ui-egui 79000
+crates/ui-egui 78500
 
 [durable-write]
 # Signed raw file writes in stores, paper, workspace and ui-egui: `<path> <call> <reason>`, no count.
