@@ -13,6 +13,7 @@ use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::workspace::apply_preset;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
+use quantick_shell_runtime::layout_adapter::open_strip_call;
 
 use crate::layout_strip::StripAction;
 use crate::surfaces::Surfaces;
@@ -26,6 +27,10 @@ use super::{
     SAVE_WORKSPACE_SHORTCUT, SETTINGS_SHORTCUT, WINDOW_MENU_SHORTCUT, layout_preset_shortcut,
     layout_tab_shortcut,
 };
+
+/// Opens the layout strip over the focused chart, beside `Alt+1..9`.
+const LAYOUT_STRIP_SHORTCUT: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::Num0);
 
 /// One thing a menu entry or shortcut asked for. A new one is a named call sent
 /// as [`MenuCommand::Invoke`]; the others read the window first, or act on it.
@@ -147,6 +152,8 @@ pub(super) fn read_shortcuts(
         let picked = chart_on_screen && !typing && pressed(&shortcut);
         commands.extend(picked.then_some(MenuCommand::SwitchLayoutIndex(index)));
     }
+    let strip = chart_on_screen && !typing && pressed(&LAYOUT_STRIP_SHORTCUT);
+    commands.extend(strip.then(|| MenuCommand::Invoke(open_strip_call())));
     let legend = chart_on_screen && pressed(&LEGEND_SHORTCUT);
     commands.extend(legend.then(|| MenuCommand::window(WindowAct::ToggleLegend)));
     let mark = pressed(&crate::surfaces::access_panel::MARK_SHORTCUT);

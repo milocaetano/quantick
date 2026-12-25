@@ -319,3 +319,31 @@ fn drawing_autosave_refuses_a_pane_it_cannot_scope() {
         "{refused:?}"
     );
 }
+
+/// `layout.strip.open` opens the focused pane's strip, and none while that pane
+/// draws no label.
+#[test]
+fn the_strip_opens_over_the_focused_pane_only_where_a_label_stands() {
+    let mut desk = Desk::new(1);
+    let active = desk.on(FLOW);
+    assert!(!desk.adapter().open_layout_strip(), "nothing drawn yet");
+    let rect = quantick_chart::geometry::PixelRect {
+        left: 0.0,
+        top: 0.0,
+        right: 100.0,
+        bottom: 28.0,
+    };
+    let frame = layout_dialogs::StripFrame {
+        strips: vec![((TAB, FLOW), rect, active)],
+        ..Default::default()
+    };
+    desk.chrome.layout_dialog(Intent::StripFrame(frame));
+    assert!(desk.adapter().open_layout_strip());
+    assert!(desk.chrome.dialogs.strip_open((TAB, FLOW)));
+    desk.tabs.runtime_mut(0).focus = TOP;
+    assert!(
+        !desk.adapter().open_layout_strip(),
+        "the chart on focus floats"
+    );
+    assert_eq!(super::open_strip_call().id, "layout.strip.open");
+}

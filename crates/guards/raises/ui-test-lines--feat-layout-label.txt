@@ -1,0 +1,4 @@
+# Wiring tests of the layout label on the real window: open, close, pick, an armed
+# click that sends no order, live follow under the pointer. What each decides is
+# tested in its owner crate; refactor/strip-reserves-nothing cuts this back.
+crates/ui-egui +91

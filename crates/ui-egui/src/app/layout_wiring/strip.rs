@@ -4,12 +4,12 @@
 use super::LayoutAdapter;
 use crate::app::{GatewayPort as _, QuantickApp};
 use crate::pane::PaneSide;
-use crate::scene_painter::EguiRect;
-use quantick_ui_model::layout_dialogs::{Effects, Intent, StripAction};
-use quantick_ui_model::layout_ops::delete_prompt;
+use eframe::egui;
+use quantick_control_handlers::layout::OPEN_STRIP_CAPABILITY_ID;
+use quantick_ui_model::layout_dialogs::{Effects, Intent, StripAction, StripFrame, strip_rect};
 use quantick_ui_model::layout_strip::{StripModel, dialog_requests};
 
-/// Draw one strip in every visible pane footer and apply their addressed
+/// Draw every docked chart's layout label or open strip and apply their addressed
 /// actions after the shared catalogue borrow is released, the calls among
 /// them as the trader's hand.
 pub(in crate::app) fn draw_layout_strips(window: &mut QuantickApp, ui: &mut eframe::egui::Ui) {
@@ -27,11 +27,8 @@ pub(in crate::app) fn draw_layout_delete_confirm(
     app: &mut LayoutAdapter<'_>,
     ctx: &eframe::egui::Context,
 ) {
-    let Some(id) = app.chrome.dialogs.model_state.pending_delete() else {
-        return;
-    };
-    let Some(prompt) = delete_prompt(app, id) else {
-        app.chrome.dialogs.update(Intent::AnswerDelete(false));
+    let pending = app.chrome.dialogs.model_state.pending_delete();
+    let Some(prompt) = pending.and_then(|id| app.layout_delete_prompt(id)) else {
         return;
     };
     let answer = (app.chrome.dialogs)
@@ -41,37 +38,58 @@ pub(in crate::app) fn draw_layout_delete_confirm(
             |view, _| view.confirm(ctx, &prompt),
         )
         .flatten();
-    match answer {
-        Some(true) => app.confirm_layout_delete(),
-        Some(false) => {
-            app.chrome.dialogs.update(Intent::AnswerDelete(false));
-        }
-        None => {}
+    if let Some(yes) = answer {
+        app.answer_layout_delete(yes);
     }
 }
 
-/// Compose the shared catalogue into each visible pane without making the
-/// root application implementation own the per-frame walk.
+/// One frame of the shared catalogue, composed into each visible pane.
 fn pane_strip_actions(
     app: &mut LayoutAdapter<'_>,
-    ui: &mut eframe::egui::Ui,
+    ui: &eframe::egui::Ui,
 ) -> (Vec<(u64, PaneSide, StripAction)>, Vec<Effects>) {
-    let footers = app.tabs[app.active]
-        .panes()
-        .filter_map(|(pane, side)| Some((side, pane.id, pane.frame.layout_strip?)));
+    let (ctx, tab_id) = (ui.ctx().clone(), app.tabs.active_id());
+    let tab = &app.tabs[app.active];
+    let footers = tab.panes().filter_map(|(pane, side)| {
+        // A chart that floats has no strip, and its info line no label to clear.
+        crate::layout_strip::note_label(&ctx, (tab_id, side), 0.0);
+        pane.frame.layout_strip?;
+        Some((side, pane.id, strip_rect(pane.frame.chart_rect?)))
+    });
     let strips = app.reads().strips(footers);
+    let palettes = Vec::from_iter(strips.iter().map(|s| tab.pane(s.at.1).palette(&ctx)));
     let (dialogs, book) = (&mut app.chrome.dialogs, app.store.book());
+    let frames = tab.panes().map(|(pane, _)| &pane.frame);
+    let axes = frames.flat_map(|f| [f.price_gutter, f.time_strip, f.lane_time_strip]);
+    let menu = egui::Popup::is_any_open(&ctx);
+    let frame = ctx.input(|input| StripFrame {
+        now: input.time,
+        strips: strips.iter().map(|s| (s.at, s.rect, s.active)).collect(),
+        axes: axes.flatten().collect(),
+        pointer: input.pointer.latest_pos().map(Into::into),
+        press: input.pointer.press_origin().map(Into::into),
+        held: input.pointer.any_down(),
+        pressed: input.pointer.any_pressed(),
+        menu,
+    });
+    dialogs.update(Intent::StripFrame(frame));
+    let menus = &mut app.tabs.runtime_mut(app.active).ui.menus;
     let (mut addressed, mut requests) = (Vec::new(), Vec::new());
-    for strip in strips {
-        let actions = dialogs.with_updates(
+    for (strip, palette) in strips.into_iter().zip(&palettes) {
+        let open = dialogs.model_state.strip_open(strip.at);
+        let name = (book.get(strip.active)).map_or("", |layout| layout.name.as_str());
+        let (actions, rect) = dialogs.with_updates(
             |response| requests.extend(dialog_requests(response.model_effects)),
             |_, session| {
                 let model = StripModel::of(book, session.state(), &strip);
-                crate::layout_strip::draw(ui, strip.rect.egui(), strip.pane, model, session)
+                crate::layout_strip::draw_foot(ui, (&strip, name, open), palette, model, session)
             },
         );
-        let (tab, pane) = strip.at;
-        addressed.extend(actions.into_iter().map(|action| (tab, pane, action)));
+        let id = format!("layout_strip.{}", strip.pane);
+        menus
+            .publish(id, name, rect, Some(OPEN_STRIP_CAPABILITY_ID))
+            .selected = open;
+        addressed.extend(dialogs.model_state.take_strip(strip.at, actions));
     }
     (addressed, requests)
 }
