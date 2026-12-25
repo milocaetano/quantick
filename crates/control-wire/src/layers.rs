@@ -5,7 +5,7 @@ use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 
 use schemars::JsonSchema;
 
-use crate::command::CommandId;
+use crate::command::{CommandId, Invoke};
 use crate::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_control::registry::IdempotencyPolicy::Optional;
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,23 @@ pub struct SetVisibilityInput {
     #[schemars(length(min = 1, max = quantick_layers::MAX_LAYER_ID_BYTES))]
     pub layer_id: String,
     pub visible: bool,
+}
+
+/// The `layers.visibility.set` call that switches `layer` of pane `pane_id` on
+/// tab `tab_id` to `visible`.
+#[must_use]
+pub fn layer_call(
+    (tab_id, pane_id): (u64, u64),
+    layer: quantick_layers::ChartLayer,
+    visible: bool,
+) -> Invoke {
+    let input = SetVisibilityInput {
+        tab_id: WireU64::new(tab_id),
+        pane_id: WireU64::new(pane_id),
+        layer_id: layer.id().to_owned(),
+        visible,
+    };
+    Invoke::new(SET_VISIBILITY_COMMAND, &input)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]

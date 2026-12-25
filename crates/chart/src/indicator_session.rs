@@ -2,6 +2,7 @@
 //! The caller owns admission, transport, clocks and persistence. Effects run
 //! synchronously at the original transitions, without buffering output history.
 mod batch;
+mod flow_join;
 mod lane;
 mod lane_transport;
 mod protocol;
@@ -10,6 +11,7 @@ mod session;
 mod source;
 mod worker;
 pub use batch::{Applying, Publishing};
+pub use flow_join::{BookJoin, FlowJoin};
 pub use lane::{LaneDiagnostics, MAX_LANE_RUNGS};
 pub use lane_transport::LaneTransport;
 pub use protocol::{

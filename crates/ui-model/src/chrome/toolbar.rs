@@ -28,6 +28,8 @@ pub enum ToolbarAction {
     SwitchMarket,
     /// What the REC control beside the symbol asked for.
     DealRecording(quantick_replay::recorder::DealRecordingAction),
+    /// Cut the focused pane by the venue's deals (the REC popover's button).
+    ShowAsTrades,
     /// Fetch and prepend one more span of older venue candles.
     ///
     /// The trade twin above and this one are two different records — a page of

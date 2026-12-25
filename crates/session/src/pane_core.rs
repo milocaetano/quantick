@@ -367,6 +367,12 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         self.model.history.changed();
     }
 
+    /// Whether the trader's hand works on the pane now.
+    #[must_use]
+    pub fn hand_busy(&self) -> bool {
+        self.hand.busy
+    }
+
     // The slot reads, each one line onto the composed series that owns its
     // rule and its documentation: `quantick_chart::pane_series::PaneSeriesRead`.
     pub fn slots(&self) -> usize {
@@ -418,8 +424,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         self.replay_indicators();
     }
 
-    /// Replay the bars into the indicators alone: a ladder refold's need.
-    fn replay_indicators(&mut self) {
+    /// Replay the bars into the indicators alone: a ladder refold's need,
+    /// and a script's that starts reading the book.
+    pub(crate) fn replay_indicators(&mut self) {
         self.lane.reset();
         self.indicator_worker.send(IndicatorCommand::Rebuild(
             self.series_read().closed_footprint_bars(),
@@ -486,7 +493,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             .series
             .indicator_row_drift(self.id, &mut self.indicators, |views| {
                 let counts = worker.progress().counts;
-                let idle = counts.queued + counts.inflight + counts.parked + counts.deferred == 0;
+                // Bars held for their book facts are in flight too.
+                let idle = counts.queued + counts.inflight + counts.parked + counts.deferred == 0
+                    && worker.held_for_books() == 0;
                 if idle {
                     worker
                         .drain_events()
@@ -496,6 +505,12 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
                 idle
             });
         self.apply_series_effects(rebuild);
+        // Prints are built only while a script reads them; the history it
+        // has not seen them on is replayed once.
+        let wants = self.indicators.reads("prints");
+        if self.series.state.print_ranges_mut().want(wants) && wants {
+            self.replay_indicators();
+        }
     }
 
     fn drain_indicator_events(&mut self) {
@@ -838,6 +853,16 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
         match side {
             LaneSide::Trail | LaneSide::Tape => &mut self.price_view,
         }
+    }
+
+    /// Fit the pane's price axis to its newest bar before the frame is laid out,
+    /// while it has shown no price yet ([`PriceView::open_gutter`]).
+    pub fn open_gutter(&mut self) {
+        let series = self.series.read(&self.spec);
+        let last = series.closed_bar(series.closed_slots().saturating_sub(1));
+        let newest = self.series.state.partial().or(last).cloned();
+        let side = self.axis_side();
+        self.price_view_mut(side).open_gutter(newest.as_ref());
     }
 
     /// The side the pane's price axis is of where no pointer names one: the

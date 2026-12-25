@@ -25,7 +25,6 @@ use quantick_control_wire::deal_recording::{
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};
 
-use crate::deal_recorder::DealRefusal;
 use crate::desk::{Desk, unavailable};
 use crate::lend::Lend;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
@@ -104,7 +103,7 @@ fn set<H: Lend<Desk> + TabDirectory + ?Sized>(
 }
 
 /// The call that runs `action` as the trader's hand on `tab_id`, or the
-/// action back when no call carries it (a day by index, the trades view, the folder).
+/// action back when no call carries it (a day by index, the folder).
 ///
 /// # Errors
 /// The action itself, for the caller to hand to the owner.
@@ -190,10 +189,9 @@ pub fn recorded_day(
         .ok_or_else(unknown)
 }
 
-/// A recorder or selector refusal, on the wire. Only storage can succeed on
-/// a retry.
-pub fn recording_error(error: DealRefusal) -> ControlError {
-    let retryable = matches!(error, DealRefusal::Recorder(DealRecordingError::Storage(_)));
+/// A recorder refusal, on the wire. Only storage can succeed on a retry.
+pub fn recording_error(error: DealRecordingError) -> ControlError {
+    let retryable = matches!(error, DealRecordingError::Storage(_));
     ControlError::known(codes::CAPABILITY_UNAVAILABLE, error.to_string(), retryable)
 }
 
@@ -205,10 +203,11 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     // The Settings row sends `settings.set`; `record_by_default` is the same choice.
     keys: &[
         (Source::ToolbarAction, "DealRecording"),
+        (Source::ToolbarAction, "ShowAsTrades"),
         (Source::MenuEntry, "Record deals by default"),
     ],
-    // `ShowAsTrades` is the popover's shortcut to the `trades` rule, the
-    // same recut `layout.pane.set_bar_spec` drives; `OpenFolder` reveals
+    // `ShowAsTrades` is the popover's shortcut to the `trades` rule, sent as
+    // `layout.pane.set_bar_spec`; `OpenFolder` reveals
     // the recording directory in the OS file browser, a hand-only
     // convenience whose path `feed.status` reports as `file`.
     mapping: Mapping::Capabilities(&[

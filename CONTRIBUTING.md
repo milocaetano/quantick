@@ -106,12 +106,12 @@ A failing guard names the file, the rule and the fix. The common ones:
 | language | text outside English landed | translate it; proper names and recorded fixtures are exempt |
 | string errors | a `Result<_, String>` in production | return a typed error |
 
-Some limits are **ratchets**: they only go down. All baselines, allowlists and exemptions live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections, and branch-local deltas live in `crates/guards/raises/` named `<policy>--<branch>.txt`. If you made something smaller, run `cargo run -p quantick-guards -- --tighten` and commit the file it writes. If you must raise one, add `crates/guards/raises/<policy>--<branch>.txt` (such as `crates/guards/raises/app-lines--<branch>.txt` holding `crates/ui-egui +N` and a comment saying why). Never edit `crates/guards/manifest.txt` directly for a raise. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
+Some limits are **caps** with room above them: `ui-egui`'s production lines, its test lines and the two root types. All caps, allowlists and exemptions live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections. An ordinary change edits nothing there: a number that fell needs no commit, and a cap is not raised. At a cap, move code below `ui-egui`, or a test to the crate that owns the behaviour. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
 
 ## What CI runs
 
 - **Classify.** Decides what a change needs: a full build, or only prose checks for a docs-only change.
-- **Gate.** Fast checks on every change: formatting, the guards and ratchet deltas, generated files, workflow rules, and the Python tests.
+- **Gate.** Fast checks on every change: formatting, the guards, generated files, workflow rules, and the Python tests.
 - **Rust build.** Lint with clippy (warnings are errors), build, and test the whole workspace, the command-line goldens among the tests. A draft runs only the gate until it is ready or labelled `full-ci`.
 - **Extras.** The headless core builds for `wasm32` and the fuzz targets type-check; the fuzz targets run daily.
 - **Windows.** The workspace tests on Windows.

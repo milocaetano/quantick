@@ -24,6 +24,7 @@
 //! [`Execution::AlarmOnly`]: crate::Execution::AlarmOnly
 
 mod compiled;
+mod history;
 mod instance;
 mod js;
 mod placement;
@@ -31,6 +32,7 @@ mod trigger;
 
 pub use crate::script_runtime::NOT_JAVASCRIPT;
 pub use compiled::{ArmRefusal, Script, ScriptFault};
+pub use history::{HistoryBar, ReplayingHistory, fired_slots};
 pub use instance::{ArmSpec, ScriptInstance, ScriptState};
 pub use placement::{ResolvedPlacement, ScriptPlacement};
-pub use trigger::{SCRIPT_FAULT, ScriptTrigger, WARMUP_BARS};
+pub use trigger::{SCRIPT_FAULT, ScriptTrigger, WARMING_UP};

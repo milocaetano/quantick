@@ -225,13 +225,17 @@ pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     native.placements.retain(|id, _| live.window(*id).is_some());
 }
 
-/// The close or switch prompt, in the `focused` window: the answer the trader gave.
+/// The close or switch prompt in the `focused` window, which takes every key: the answer given.
 pub(super) fn prompt_answer(
     focused: WindowId,
     menu: &quantick_session::workspace_menu::WorkspaceMenuState,
     ctx: &egui::Context,
 ) -> Option<WorkspaceCommand> {
-    let ask = |prompt: &_| crate::widgets::ask(ctx, prompt);
+    let ask = |prompt: &_| {
+        let answer = crate::widgets::ask(ctx, prompt);
+        drop(crate::widgets::hold_keys(ctx));
+        answer
+    };
     (viewport(focused) == ctx.viewport_id())
         .then(|| quantick_shell_runtime::frame_upkeep::answer_workspace_prompt(menu, ask))
         .flatten()

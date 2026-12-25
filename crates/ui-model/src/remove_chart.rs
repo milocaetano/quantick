@@ -18,7 +18,7 @@ pub fn question(prompt: &RemovePrompt) -> Prompt {
         body: prompt.lines[0].clone(),
         note: Some(prompt.lines[1..].join("\n")),
         buttons: RemoveAnswer::ALL.map(|answer| answer.label().to_owned()).to_vec(),
-        enter: keep,
+        enter: Some(keep),
         escape: keep,
     }
 }

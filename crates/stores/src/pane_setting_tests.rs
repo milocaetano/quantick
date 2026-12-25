@@ -255,9 +255,10 @@ fn only_settings_with_a_row_reach_the_menu() {
         footprint: Some(window()),
     };
     let rows: Vec<_> = menu_rows(pane, PANE_SETTINGS).collect();
-    let [(id, row, on)] = rows.as_slice() else {
-        panic!("one row: {rows:?}")
+    let [(axis, _, open), (id, row, on)] = rows.as_slice() else {
+        panic!("two rows: {rows:?}")
     };
+    assert_eq!((*axis, open), ("price_axis", &RowState::On(true)));
     assert_eq!(
         (*id, row.label, on),
         ("flip_on_drag", "Flip on drag", &RowState::On(true))
@@ -302,4 +303,32 @@ fn show_trades_survives_a_workspace_save_and_reopen() {
     let mut reopened = opened(CONTEXT);
     apply(&recipe, CONTEXT, &mut reopened.write(), PANE_SETTINGS);
     assert_eq!(reopened.view.trades(), pane.view.trades());
+}
+
+/// A closed price axis is kept by the recipe a workspace saves and put back on
+/// the pane that reopens it. A recipe from before the setting, like a new pane,
+/// opens it open and saves nothing about it.
+#[test]
+fn a_closed_price_axis_survives_a_workspace_save_and_an_old_one_opens_open() {
+    let mut pane = opened(CONTEXT);
+    let mut recipe = pair();
+    capture(&mut recipe, CONTEXT, pane.read(), PANE_SETTINGS);
+    assert!(!recipe.panes[CONTEXT].settings.contains_key(PRICE_AXIS.id));
+    let mut old = opened(CONTEXT);
+    apply(&recipe, CONTEXT, &mut old.write(), PANE_SETTINGS);
+    assert!(old.view.is_axis_open());
+
+    let closed = set(
+        &mut pane.write(),
+        PRICE_AXIS.id,
+        &false.into(),
+        SETTABLE_SETTINGS,
+    );
+    assert_eq!(closed, Some(true));
+    capture(&mut recipe, CONTEXT, pane.read(), PANE_SETTINGS);
+    let text = toml::to_string(&recipe).expect("a recipe is written");
+    let recipe: WorkspaceRecipe = toml::from_str(&text).expect("and read back");
+    let mut reopened = opened(CONTEXT);
+    apply(&recipe, CONTEXT, &mut reopened.write(), PANE_SETTINGS);
+    assert!(!reopened.view.is_axis_open());
 }

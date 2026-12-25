@@ -1,10 +1,11 @@
-//! Paints a chart's ⋯ at its header's right end, the menu it hangs, and the
-//! strip a minimized chart folds to. What the rows say and do is
+//! Paints a chart's ⋯ at its header's right end, the menu it hangs, its
+//! corner button and the strip it folds to. What the rows say and do is
 //! `quantick_workspace::canvas::menu`'s and `quantick_control_wire::canvas`'s;
 //! a press is only recorded here, for the window to carry out.
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, vec2};
 use egui_phosphor::regular as icons;
+use quantick_chart::geometry::PixelRect;
 use quantick_ui_model::canvas_capabilities::item_capability;
 use quantick_workspace::canvas::{CanvasState, Edge, PANE_MENU_BUTTON_PX, PaneMenuItem as Item};
 use quantick_workspace::canvas::{PaneSlot, pane_menu};
@@ -111,7 +112,7 @@ impl PaneMenus {
         label: &str,
         rect: Rect,
         cap: Option<&'static str>,
-    ) {
+    ) -> &mut DrawnControl {
         let control = DrawnControl {
             id,
             label: label.to_owned(),
@@ -120,15 +121,15 @@ impl PaneMenus {
             capability: cap,
             description: None,
         };
+        let at = self.drawn.len();
         self.drawn.push(control);
+        &mut self.drawn[at]
     }
 
     /// A rail as drawn, named `id` and saying `words`: its restore, as a strip's is.
     pub(crate) fn publish_rail(&mut self, id: String, rect: Rect, words: String) {
-        self.publish(id, "Restore", rect, Some(item_capability(Item::Restore)));
-        if let Some(published) = self.drawn.last_mut() {
-            published.description = Some(words);
-        }
+        let restore = Some(item_capability(Item::Restore));
+        self.publish(id, "Restore", rect, restore).description = Some(words);
     }
 }
 
@@ -169,6 +170,53 @@ pub(crate) fn button(
     if open {
         hang(ui.ctx(), rect, (slot, state), menus, &response, session);
     }
+}
+
+/// Paints the corner button [`pane_menu_scene::corner_button`] offers in `area`, for the chart
+/// `pane` with its `time` row there, unless a price tag drawn in this layer hangs into it. It has
+/// a layer of its own, as the layout label has: no press on it reaches the chart.
+pub(crate) fn corner_button(
+    ui: &egui::Ui,
+    (area, pane, time): (Rect, u64, PixelRect),
+    (slot, state): (PaneSlot, &CanvasState),
+    menus: &mut PaneMenus,
+    ink: Color32,
+    session: &mut UpdateSession<'_, Model>,
+) {
+    let (ctx, palette) = (ui.ctx(), theme::get(ui.ctx()));
+    let id = egui::Id::unique(("pane_corner", pane));
+    let at = ctx.pointer_hover_pos().filter(|at| area.contains(*at));
+    let over = at.and_then(|at| ctx.layer_id_at(at));
+    let over = over.is_some_and(|layer| layer == ui.layer_id() || layer.id == id);
+    let offer = pane_menu_scene::corner_button(boxed(area), time, over, slot, state);
+    let Some(button) = offer else { return };
+    let tag = |drawn: &egui::epaint::ClippedShape| {
+        matches!(drawn.shape, egui::Shape::Rect(_) | egui::Shape::Text(_))
+            && button.gives_way(boxed(
+                (drawn.shape.visual_bounding_rect()).intersect(drawn.clip_rect),
+            ))
+    };
+    let chart = |layers: &egui::layers::GraphicLayers| {
+        (layers.get(ui.layer_id())).is_some_and(|list| list.all_entries().any(tag))
+    };
+    if ctx.graphics(chart) {
+        return;
+    }
+    let ([left, top, right, bottom], item) = (button.cell, button.item);
+    let cell = Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom));
+    let layer = (egui::Area::new(id).order(egui::Order::Background)).fixed_pos(cell.min);
+    layer.constrain(false).fade_in(false).show(ctx, |ui| {
+        // Senses drags too, so one begun here never falls to the axis beside it.
+        let response = ui.allocate_rect(cell, Sense::click_and_drag());
+        if response.clicked() {
+            session.update(Intent::Pick(slot, item));
+        }
+        let prims = button.prims(response.hovered(), glyph(item), premultiplied(ink).into());
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.on_hover_text(item.label());
+    });
+    menus.publish(button.id, item.label(), cell, Some(item_capability(item)));
 }
 
 /// The menu under the ⋯ at `door`, its right edge on the door's.
@@ -289,17 +337,9 @@ fn popup(
     }
 }
 
-/// One row: a hover patch, its icon and words, red for removal.
-fn row(
-    ui: &mut egui::Ui,
-    item: Item,
-    (slot, menus): (PaneSlot, &mut PaneMenus),
-    session: &mut UpdateSession<'_, Model>,
-) {
-    let palette = theme::get(ui.ctx());
-    let size = vec2(MENU_PX, ROW_PX);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let icon = match item {
+/// The icon a menu item wears, on its row and on the corner button.
+fn glyph(item: Item) -> &'static str {
+    match item {
         Item::Minimize => icons::MINUS,
         Item::Maximize => icons::CORNERS_OUT,
         Item::Restore => icons::CORNERS_IN,
@@ -311,7 +351,20 @@ fn row(
         Item::OpenInNewWindow => icons::ARROW_SQUARE_OUT,
         Item::ReturnToCanvas => icons::ARROW_SQUARE_IN,
         Item::Remove => icons::X,
-    };
+    }
+}
+
+/// One row: a hover patch, its icon and words, red for removal.
+fn row(
+    ui: &mut egui::Ui,
+    item: Item,
+    (slot, menus): (PaneSlot, &mut PaneMenus),
+    session: &mut UpdateSession<'_, Model>,
+) {
+    let palette = theme::get(ui.ctx());
+    let size = vec2(MENU_PX, ROW_PX);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let icon = glyph(item);
     let prims = pane_menu_scene::menu_row(
         boxed(rect),
         response.hovered(),

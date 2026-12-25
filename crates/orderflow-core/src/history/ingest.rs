@@ -38,7 +38,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.generation = Some(generation);
         self.last_generation = Some(generation);
         self.latest_book_ms = Some(timestamp_ms);
-        self.first_stream_ms.get_or_insert(timestamp_ms);
+        self.note_stream(timestamp_ms);
         self.complete_pending_gap(timestamp_ms, generation);
         self.coverage.push_back(CoverageSegment {
             generation,
@@ -77,7 +77,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         };
 
         self.latest_book_ms = Some(timestamp_ms);
-        self.first_stream_ms.get_or_insert(timestamp_ms);
+        self.note_stream(timestamp_ms);
         match outcome {
             ApplyOutcome::Stale { .. } => self.counters.deltas_stale += 1,
             // A confirmation changes no level: the clock above is all that
@@ -145,7 +145,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             self.latest_print_ms
                 .map_or(trade.timestamp_ms, |latest| latest.max(trade.timestamp_ms)),
         );
-        self.first_stream_ms.get_or_insert(trade.timestamp_ms);
+        self.note_stream(trade.timestamp_ms);
         let prune_at = self.latest_book_ms.map_or(trade.timestamp_ms, |book_ms| {
             book_ms.max(trade.timestamp_ms)
         });

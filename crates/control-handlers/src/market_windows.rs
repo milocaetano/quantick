@@ -700,12 +700,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
-        id: "window.move",
-        title: "Move or resize the native window",
-        keys: &[(Source::Authored, "native window drag and resize gestures")],
-        mapping: Mapping::Capabilities(&["layout.window.placement.set"]),
-    },
-    UiBehaviour {
         id: "tab.market.activate",
         title: "Switch to another market tab",
         keys: &[
@@ -718,10 +712,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.market.transfer",
         title: "Reorder, detach or attach a market tab",
-        keys: &[(
-            Source::Authored,
-            "native market-tab drag and insertion marker",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[
             "layout.market_tab.reorder",
             "layout.market_tab.detach",
@@ -731,20 +722,11 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.market.drag.cancel",
         title: "Cancel a staged market-tab drag",
-        keys: &[(
-            Source::Authored,
-            "native market-tab staged gesture and Escape",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[
             "layout.market_tab.drag.begin",
             "layout.market_tab.drag.cancel",
         ]),
-    },
-    UiBehaviour {
-        id: "window.close_preserving_tabs",
-        title: "Close one native window and retain every market in a sibling",
-        keys: &[(Source::Authored, "native close-to-survivor lifecycle")],
-        mapping: Mapping::Capabilities(&["layout.window.close"]),
     },
     UiBehaviour {
         id: "tab.market.close",

@@ -96,6 +96,11 @@ pub struct ScriptAlarm {
 pub trait Indicator {
     fn descriptor(&self) -> &IndicatorDescriptor;
 
+    /// Whether it reads the order-flow data `kind` ([`script_flow`](crate::script_flow)).
+    fn reads(&self, _kind: &str) -> bool {
+        false
+    }
+
     /// The committed plot columns: one row per closed bar evaluated so far.
     fn plots(&self) -> &PlotBuffer;
 
@@ -152,7 +157,7 @@ pub trait Indicator {
     /// Drop all state, ready for a full replay (spec switch, replay seek).
     fn reset(&mut self);
 
-    /// The retained draw objects, for indicators that draw any (default `None`).
+    /// The retained script drawings, for indicators that draw any (default `None`).
     fn objects(&self) -> Option<&crate::objects::ObjectStore> {
         None
     }

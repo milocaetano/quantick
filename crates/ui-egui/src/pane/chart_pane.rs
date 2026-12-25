@@ -55,12 +55,10 @@ pub struct ChartPane {
     /// everything a pane holds that no draw reads to measure.
     pub core: PaneCore,
     pub(super) layer_renderers: &'static render_registry::RenderRegistry,
-    /// What the last draw measured, for the passes that are not the draw — see
-    /// [`PaneFrame`].
+    /// What the last draw measured, for the passes that are not the draw — see [`PaneFrame`].
     pub frame: PaneFrame,
     // The price-axis levels this frame's drawings declare: per-frame, reused as a container, and
-    // gathered before the axis labels itself because the axis stands aside where one of these
-    // lands.
+    // gathered before the axis labels itself, which stands aside where one of these lands.
     pub(super) price_axis_levels: Vec<PriceAxisLevel>,
     /// The price band's label, shared into every carve instead of cloned.
     pub(super) price_band_label: std::sync::Arc<str>,
@@ -71,8 +69,7 @@ pub struct ChartPane {
     /// draw while the paper layer is painted on the pane that owns order entry. The HUD draws in
     /// `tab.rs`, where the paper host is mutably reachable outside the chrome's shared borrow.
     pub(super) paper_hud_anchor: Option<(PixelRect, PriceScale)>,
-    /// What the right-click that opened the layer menu resolved — see
-    /// [`PaneContextMenu`].
+    /// What the right-click that opened the layer menu resolved — see [`PaneContextMenu`].
     pub context_menu: PaneContextMenu,
 }
 
@@ -189,8 +186,7 @@ impl ChartPane {
     pub fn layer_switched_on(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
         self.layer_read().switched_on(layer, style)
     }
-    /// The last frame's geometry, lent out for a hit test — see
-    /// [`PaneHitTest`].
+    /// The last frame's geometry, lent out for a hit test — see [`PaneHitTest`].
     pub(crate) fn hit_test(&self) -> PaneHitTest<'_> {
         PaneHitTest {
             frame: &self.frame,
@@ -332,11 +328,13 @@ impl ChartPane {
     /// the renderer can never disagree about a boundary; `lay_out` puts the strip on the trail.
     pub(super) fn plot_areas(&self, area: egui::Rect, capabilities: FeedCapabilities) -> PlotAreas {
         let mut sizing = [PaneSizing::Auto; quantick_chart::indicator_views::MAX_PANES];
+        let panes = self.indicators.pane_sizing(&mut sizing);
+        let axis = self.price_view_of(self.axis_side());
         let mut areas = plot_split_with_metrics(
             area,
             gutter_strip_px(self.plot_lane_view(), self.live_strip_width(capabilities)),
-            self.indicators.pane_sizing(&mut sizing),
-            self.frame.axis_metrics,
+            panes,
+            axis.axis_metrics(self.frame.axis_metrics, !panes.is_empty()),
         );
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
         areas
@@ -377,16 +375,17 @@ impl ChartPane {
         // the second edit undo the precision of the first. An object's own
         // magnet joins it on that object's drags (`pointer_gestures`).
         let magnet = chrome.toolrail.magnet();
-        // Remembered for inspector placement and manager centring: the pane
-        // where drawings live, already free of both axes and the live lane.
+        // For inspector placement and manager centring: no axes, no live lane.
         self.frame.axis_metrics = crate::theme::get(ui.ctx()).resolved.axis_metrics();
         self.frame.plot_area = Some(pixel_rect(area));
+        self.core.open_gutter();
+        let side = self.axis_side();
         let areas = self.plot_areas(area, chrome.capabilities);
+        (self.core.price_view_mut(side)).set_gutter_width(areas.price_gutter.width());
         self.frame.chart_area = Some(pixel_rect(areas.chart));
         let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
         self.core.model.candles_px = history_right - areas.chart.left();
-        // One carve, consumed by placement, hit-testing, dragging and — after
-        // the panes have drawn — painting.
+        // One carve for placement, hit-testing, dragging and the paint after them.
         let bands = crate::bands::BandGeometry {
             auto_range: self.frame.auto_range,
             price_view: self.price_view_of(LaneSide::Trail),
@@ -404,9 +403,8 @@ impl ChartPane {
             self.interaction_id("chart_nav"),
             egui::Sense::click_and_drag(),
         );
-        // While a tool is armed the placement surface owns the hover: it spans
-        // every band, and the candles' own response would report `None` for a
-        // pointer one pane below them.
+        // An armed tool's placement surface owns the hover: it spans every band, and the candles'
+        // own response would report `None` for a pointer one pane below them.
         if !tool_armed {
             self.hover_pos = chart.hover_pos().map(drawings::px);
         } else if chrome.toolrail.tool().shows_pointer_price() {
@@ -496,13 +494,12 @@ impl ChartPane {
         }
         *chrome.begin_text_edit |= outcome.begin_text_edit;
         chrome.shared = outcome.shared;
-        let drawing_drag_consumes_gesture = outcome.consumed;
         // Whether the primary button is still the chart's this frame. An armed tool, a drawing
         // being dragged and a grabbed paper line each take it, and only it: the wheel, both axis
         // gutters, the time strip, the lane and pane dividers, the collapse chevrons and the
         // middle-button pan added below keep answering. A primary drag with a tool armed is that
         // tool's second anchor, so it cannot also pan, which is why the middle button does.
-        let primary_free = !tool_armed && !drawing_drag_consumes_gesture && !paper_gesture;
+        let primary_free = !tool_armed && !outcome.consumed && !paper_gesture;
         self.handle_canvas_gestures(
             ui,
             super::canvas_gestures::CanvasInput {
@@ -514,7 +511,7 @@ impl ChartPane {
             },
         );
 
-        axes_and_panes::handle_axis_gestures(self, ui, &areas, chrome);
+        axes_and_panes::handle_axis_gestures(self, ui, &areas, chrome, paper_gesture);
 
         axes_and_panes::handle_indicator_pane_gestures(self, ui, &areas, chrome, primary_free);
     }

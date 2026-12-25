@@ -11,7 +11,7 @@ use std::time::Instant;
 /// The host a worker runs on: the window in production, a test's own
 /// threads under test. One host supplies the threads, the worker's clock
 /// and, through [`WorkerProgress::on`], its progress clock.
-pub trait WorkerThreads {
+pub trait WorkerThreads: 'static {
     /// Run `body` on a new thread named `name`, or say why the host could
     /// not start one.
     ///

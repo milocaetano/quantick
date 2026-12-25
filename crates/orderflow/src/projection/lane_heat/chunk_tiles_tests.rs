@@ -251,6 +251,12 @@ fn a_pan_builds_only_the_chunks_it_brings_in() {
     let (tiles, bytes) = fold.tiles_held();
     assert!(tiles <= 4 * super::TILES_PER_CHUNK, "{tiles} tiles held");
     assert!(bytes > 0);
+    // What a pane never looked at keeps: the tiles of the view last read.
+    fold.tiles.keep_last_read();
+    assert_eq!(fold.tiles_held().0, 3);
+    let before = built(&fold);
+    lane(&history, &mut fold, 100_000, prices(0), grouping(1));
+    assert_eq!(built(&fold), before);
 }
 
 /// A lane past its cap whose book grows under it: a band drawn while its

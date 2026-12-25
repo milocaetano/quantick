@@ -350,7 +350,9 @@ impl Fold {
             if let Some(began_ms) = row.sizes.peak_began_ms().filter(|_| levels) {
                 dated_ms = began_ms;
             }
-            if !delta.is_zero() || (levels && row.sizes.peak() != peak) {
+            // Levels trading sizes date the row anew, as a sweep does.
+            let redated = levels && row.quantity > Decimal::ZERO && dated_ms != row.dated_ms;
+            if !delta.is_zero() || (levels && row.sizes.peak() != peak) || redated {
                 row.change((event.at_ms, dated_ms), delta, self.key.width_ms, levels);
             }
         }

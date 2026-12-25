@@ -3,9 +3,8 @@ use crate::event_test_support::pointer_button;
 
 /// The invariant the whole feature rests on: a band's drawings are
 /// projected through the range its *curve* was drawn with, which is the
-/// auto-fit **after** the trader's own zoom. Build the scale from the
-/// auto-fit alone and every level leaves its curve the moment that pane
-/// is zoomed — the defect this test exists to make impossible.
+/// auto-fit **after** the trader's own zoom, or every level leaves its
+/// curve the moment that pane is zoomed.
 #[test]
 fn a_band_scale_is_the_range_its_curve_was_drawn_with() {
     let mut pane = pane_with_indicator("native.cvd", vec![vec![0.0, 40.0, -20.0]]);
@@ -110,14 +109,9 @@ fn the_armed_crosshair_keeps_the_price_tag_to_itself() {
         "and the armed crosshair writes it instead, so the compass adds nothing"
     );
 
-    // The armed tool alone decides it, and that is not a shortcut: arming
-    // the crosshair turns its layer back on through
-    // `PaneLayerWrite::unhide_for_tool`, so "armed but not drawing" is a state
-    // the app does not have. A second conjunct testing the layer would
-    // read as a condition that can be met and never be false — and the
-    // assertion guarding it would pass only by setting the field behind
-    // `handle_navigation`'s back, which is how this test used to prove a
-    // rule the code did not deliver.
+    // The armed tool alone decides it: arming the crosshair turns its layer
+    // back on through `PaneLayerWrite::unhide_for_tool`, so "armed but not
+    // drawing" is a state the app does not have.
     pane.set_layer_visible(ChartLayer::Crosshair, false, &mut discarded);
     with_chrome(Tool::Crosshair, |chrome| {
         let tool = chrome.toolrail.tool();
@@ -212,7 +206,6 @@ fn the_live_price_is_painted_over_a_level_and_not_under_it() {
 }
 
 /// Data honesty on the axis: a mark this chart's data does not back is
-/// Data honesty on the axis: a mark this chart's data does not back is
 /// painted faded, and its tag is faded with it. A full-strength chip on
 /// the gutter would be the axis making a claim the stroke beside it is
 /// explicitly not making.
@@ -243,9 +236,8 @@ fn a_tag_wears_the_same_honesty_fade_its_stroke_does() {
 /// Each axis carries the switch for the mark it wears, because that is
 /// where a trader looks for something about that axis.
 ///
-/// Driven through the right-click itself rather than by setting the
-/// field: a switch that exists in the code and not in the menu is a
-/// switch nobody can reach.
+/// Driven through the right-click itself: a switch missing from the
+/// menu is a switch nobody can reach.
 #[test]
 fn each_axis_offers_the_half_of_the_compass_it_wears() {
     let ctx = egui::Context::default();
@@ -253,41 +245,18 @@ fn each_axis_offers_the_half_of_the_compass_it_wears() {
     // One frame to publish the geometry the menus are opened on.
     let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
     let areas = test_areas(&pane, TEST_PLOT);
-
-    right_click_menu(&mut pane, &ctx, areas.price_gutter.center());
-    assert!(
-        pane.context_menu
-            .layer_menu_rects
-            .iter()
-            .any(|(layer, _)| *layer == ChartLayer::PointerPrice),
-        "the price axis offers the price half: {:?}",
-        pane.context_menu.layer_menu_rects
-    );
-    assert!(
-        pane.context_menu
-            .layer_menu_rects
-            .iter()
-            .all(|(layer, _)| *layer != ChartLayer::PointerTime),
-        "and not the other axis's half"
-    );
-
     let strip = split_time_strip(areas.time_strip, pane.frame.lane_divider_x).0;
-    right_click_menu(&mut pane, &ctx, strip.center());
-    assert!(
-        pane.context_menu
-            .layer_menu_rects
-            .iter()
-            .any(|(layer, _)| *layer == ChartLayer::PointerTime),
-        "the time axis offers the time half: {:?}",
-        pane.context_menu.layer_menu_rects
-    );
-    assert!(
-        pane.context_menu
-            .layer_menu_rects
-            .iter()
-            .all(|(layer, _)| *layer != ChartLayer::PointerPrice),
-        "and not the other axis's half"
-    );
+    let halves = [ChartLayer::PointerPrice, ChartLayer::PointerTime];
+    for (axis, at, half) in [
+        ("price", areas.price_gutter.center(), halves[0]),
+        ("time", strip.center(), halves[1]),
+    ] {
+        right_click_menu(&mut pane, &ctx, at);
+        let mut offered = halves.to_vec();
+        let rows = &pane.context_menu.layer_menu_rects;
+        offered.retain(|half| rows.iter().any(|(layer, _)| layer == half));
+        assert_eq!(offered, [half], "the {axis} axis offers its own half alone");
+    }
 }
 
 /// Clicking that entry really switches the layer — the checkbox writes
@@ -328,10 +297,10 @@ fn the_axis_menu_entry_switches_the_layer_it_names() {
     );
 }
 
-/// The price axis menu's first row asks the window to switch the market's
+/// The price axis menu's progress row asks the window to switch the market's
 /// price-tag progress: the pane keeps no copy of a market setting.
 #[test]
-fn the_axis_menu_first_row_switches_the_price_tag_progress() {
+fn the_axis_menu_switches_the_price_tag_progress() {
     let ctx = egui::Context::default();
     let mut pane = pane_with_timed_bars(200);
     let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
@@ -342,17 +311,8 @@ fn the_axis_menu_first_row_switches_the_price_tag_progress() {
     pane.context_menu.menu_rects.clear();
     let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
     let rows = &pane.context_menu.menu_rects;
-    let row = |label: &str| {
-        rows.iter()
-            .find(|(name, _)| *name == label)
-            .map(|(_, rect)| rect.egui())
-    };
-    let checkbox = row("Bar progress on the price tag").expect("the axis offers the switch");
-    let first = rows
-        .iter()
-        .map(|(_, rect)| rect.top)
-        .fold(f32::INFINITY, f32::min);
-    assert_eq!(checkbox.top(), first, "the first row");
+    let row = (rows.iter()).find(|(name, _)| *name == "Bar progress on the price tag");
+    let checkbox = row.expect("the axis offers the switch").1.egui();
     let mut asked = None;
     for pressed in [true, false] {
         let events = press_at(checkbox.center(), pressed);

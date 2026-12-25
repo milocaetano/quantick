@@ -6,7 +6,9 @@
 //! failures: a runtime error disables only that indicator. Pure and
 //! thread-free; chart worker, backtester and bot drive this same type.
 //!
-//! It retains the projected history (100k bars ≈ 8.8 MB) so
+//! It retains the projected history (100k bars ≈ 10.4 MB, plus each bar's
+//! ladder as compact rows while footprints are on and its first 2,048 prints
+//! at about 25 bytes each, for scripts that read them) so
 //! [`add`](IndicatorHost::add) and [`replace`](IndicatorHost::replace) can
 //! replay it into a newcomer; an input change is a replace, never a mutation.
 
@@ -68,6 +70,8 @@ pub struct IndicatorHost {
     /// The forming bar, retained so an instance added or replaced mid-bar is
     /// previewed at once (a paused replay sends no further partial update).
     partial: Option<IndicatorBar>,
+    /// The book facts kept in `bars`, under their byte cap.
+    books: crate::script_flow::book::KeptBooks,
 }
 
 impl IndicatorHost {
@@ -156,14 +160,13 @@ impl IndicatorHost {
             }
             return;
         };
-        let bar = bar.project();
-        self.partial = Some(bar);
+        let bar = self.partial.insert(bar.project());
         let bar_index = self.bars.len();
         let staged_cvd = self.cvd.last().copied().unwrap_or(0.0) + bar.delta();
         self.cvd.push(staged_cvd);
         let cvd = &self.cvd;
         for instance in &mut self.instances {
-            Self::preview_instance(instance, &bar, bar_index, cvd);
+            Self::preview_instance(instance, bar, bar_index, cvd);
         }
         self.cvd.pop();
     }
@@ -185,7 +188,7 @@ impl IndicatorHost {
             return;
         }
         // Every rung overwrites the retained forming bar; keep the real one.
-        let retained = self.partial;
+        let retained = self.partial.take();
         for prefix in prefixes {
             self.set_partial(Some(prefix));
             visit(
@@ -202,7 +205,7 @@ impl IndicatorHost {
 
     /// Re-run the retained forming bar's previews (or clear them when none).
     fn restore_retained_previews(&mut self) {
-        let Some(bar) = self.partial else {
+        let Some(bar) = &self.partial else {
             for instance in &mut self.instances {
                 instance.preview = None;
             }
@@ -213,20 +216,20 @@ impl IndicatorHost {
         self.cvd.push(staged_cvd);
         let cvd = &self.cvd;
         for instance in &mut self.instances {
-            Self::preview_instance(instance, &bar, bar_index, cvd);
+            Self::preview_instance(instance, bar, bar_index, cvd);
         }
         self.cvd.pop();
     }
 
     /// Preview the retained forming bar into one fresh instance.
     fn preview_retained(&mut self, instance: &mut Instance) {
-        let Some(bar) = self.partial else {
+        let Some(bar) = &self.partial else {
             return;
         };
         let bar_index = self.bars.len();
         let staged_cvd = self.cvd.last().copied().unwrap_or(0.0) + bar.delta();
         self.cvd.push(staged_cvd);
-        Self::preview_instance(instance, &bar, bar_index, &self.cvd);
+        Self::preview_instance(instance, bar, bar_index, &self.cvd);
         self.cvd.pop();
     }
 
@@ -272,6 +275,15 @@ impl IndicatorHost {
             let replayed = instance.indicator.on_close_many(&self.bars, 0, &self.cvd);
             instance.error = replayed.err();
         }
+        let instances = &self.instances;
+        for bar in &mut self.bars {
+            crate::script_flow::kept(&mut bar.flow, |kind| {
+                instances
+                    .iter()
+                    .any(|instance| instance.indicator.reads(kind))
+            });
+        }
+        self.books.keep_all(&mut self.bars);
         self.set_partial(partial);
     }
 
@@ -279,7 +291,15 @@ impl IndicatorHost {
         let bar_index = self.bars.len();
         // The forming bar is now closed; nothing may preview against it.
         self.partial = None;
-        self.bars.push(*bar);
+        let mut kept = bar.clone();
+        let instances = &self.instances;
+        crate::script_flow::kept(&mut kept.flow, |kind| {
+            instances
+                .iter()
+                .any(|instance| instance.indicator.reads(kind))
+        });
+        self.bars.push(kept);
+        self.books.keep_newest(&mut self.bars);
         let prev = self.cvd.last().copied().unwrap_or(0.0);
         self.cvd.push(prev + bar.delta());
         let cvd = &self.cvd;
@@ -319,6 +339,16 @@ impl IndicatorHost {
     #[must_use]
     pub fn indicator_count(&self) -> usize {
         self.instances.len()
+    }
+
+    /// The order-flow data kinds indicator `id` reads.
+    #[must_use]
+    pub fn reads(&self, id: InstanceId) -> Vec<&'static str> {
+        let Some(instance) = self.instance(id) else {
+            return Vec::new();
+        };
+        let reads = |kind: &&'static str| instance.indicator.reads(kind);
+        crate::script_flow::kind_names().filter(reads).collect()
     }
 
     #[must_use]
@@ -387,7 +417,7 @@ impl IndicatorHost {
         &self.cvd
     }
 
-    /// Change counter of one instance's draw objects (`None`: draws none).
+    /// Change counter of one instance's script drawings (`None`: draws none).
     /// Cheap; the worker polls it to decide when to re-publish.
     #[must_use]
     pub fn objects_revision(&self, id: InstanceId) -> Option<u64> {

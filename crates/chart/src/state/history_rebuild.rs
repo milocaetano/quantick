@@ -37,6 +37,12 @@ impl ChartState {
     pub fn advance_history_revision(&mut self, displayed: &Self) {
         self.timeline_revision = displayed.timeline_revision.saturating_add(1);
         self.series_revision = displayed.series_revision.saturating_add(1);
+        // Gaps marked while the recut ran.
+        let ranges = displayed.print_ranges();
+        self.print_ranges_mut()
+            .note_gaps(ranges.gaps(), ranges.whole_from_ms());
+        self.print_ranges_mut()
+            .want(displayed.print_ranges().wanted());
     }
 }
 

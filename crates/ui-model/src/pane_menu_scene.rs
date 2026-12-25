@@ -1,9 +1,11 @@
 //! A chart pane's ⋯ button, its dropdown menu rows and separator, and the
 //! minimized strip a folded chart collapses into, as scene prims in window
-//! points. Icon glyph strings come from the caller's icon font.
+//! points; and where and when its corner button stands. Icon glyph strings come
+//! from the caller's icon font.
 use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
 use quantick_appearance::{FontFamily, FontRole, Token};
-use quantick_workspace::canvas::{PaneMenuItem, PaneSlot};
+use quantick_chart::geometry::PixelRect;
+use quantick_workspace::canvas::{CanvasState, PaneMenuItem, PaneSlot, pane_menu};
 
 /// Hover patch corner radius shared by the ⋯ door, menu rows and strip restore.
 const HOVER_ROUNDING_PX: f32 = 4.0;
@@ -58,6 +60,64 @@ pub fn menu_button(rect: [f32; 4], highlighted: bool, glyph: &str, ink: Ink) -> 
         wrap: None,
     }));
     prims
+}
+
+/// The room a chart's time row leaves at its pane's bottom-right corner, where
+/// nothing of the chart is laid out, whatever the width of its price axis.
+pub const CORNER_PX: f32 = 22.0;
+/// The tallest a price tag of two lines stands; what is taller is a background.
+const TAG_MAX_PX: f32 = 64.0;
+
+/// The button at a chart's bottom-right corner, as [`corner_button`] offers it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CornerButton {
+    /// `[left, top, right, bottom]`: beside the time row and under the plot, so
+    /// never over a time label, an order's tag or its cancel mark.
+    pub cell: [f32; 4],
+    /// The menu row it presses.
+    pub item: PaneMenuItem,
+    /// Its control id.
+    pub id: String,
+}
+
+impl CornerButton {
+    #[must_use]
+    pub fn prims(&self, hovered: bool, glyph: &str, ink: Ink) -> Vec<ScenePrim> {
+        menu_button(self.cell, hovered, glyph, ink)
+    }
+
+    /// Whether the button gives way to what is `drawn` there: a price tag on the
+    /// plot's last rows, which hangs into the corner.
+    #[must_use]
+    pub fn gives_way(&self, drawn: [f32; 4]) -> bool {
+        let ([left, top, right, _], [l, t, r, b]) = (self.cell, drawn);
+        l < right && r > left && t < top && b > top && b - t <= TAG_MAX_PX
+    }
+}
+
+/// The corner button of the chart drawn in `pane` over its `time` row, only
+/// while the pointer is over the chart. A chart whose menu offers neither
+/// Maximize nor Restore has none, nor one too narrow to leave it the corner.
+#[must_use]
+pub fn corner_button(
+    pane: [f32; 4],
+    time: PixelRect,
+    pointer_over: bool,
+    slot: PaneSlot,
+    state: &CanvasState,
+) -> Option<CornerButton> {
+    let cell = [time.right, time.top, pane[2], pane[3]];
+    if !pointer_over || cell[2] - cell[0] < CORNER_PX - 0.5 {
+        return None;
+    }
+    let item = pane_menu(state, slot)
+        .into_iter()
+        .find(|item| matches!(item, PaneMenuItem::Maximize | PaneMenuItem::Restore))?;
+    Some(CornerButton {
+        cell,
+        item,
+        id: format!("pane_corner.{slot}"),
+    })
 }
 
 /// The thin horizontal rule above the destructive Remove row.
