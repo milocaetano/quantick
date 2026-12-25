@@ -3,6 +3,7 @@
 # without optimisation it takes a quarter of the time. The crates below keep
 # the `dev` level of Cargo.toml because their tests cost more than that saves:
 # unoptimised, orderflow's run three to nine times slower and broker-mt5's four.
+# appearance, backpressure and trading are what those two are built on.
 # Third-party crates keep their level, so the shared cache still fits.
 
 [profile.dev]

@@ -155,6 +155,7 @@ class WorkflowPolicy(unittest.TestCase):
                      f"cargo test {profile} -p quantick-control-handlers --lib -- ui_behaviour_matrix::",
                      "sh .claude/hooks/guardrails_test.sh",
                      "python3 -m unittest discover tools/ci",
+                     "command: check bans licenses advisories\n",
                      "cargo check --target wasm32-unknown-unknown",
                      "cargo test --target wasm32-wasip1 -p quantick-engine --test '*'\n",
                      "        run: cargo check --manifest-path fuzz/Cargo.toml\n",

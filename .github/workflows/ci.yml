@@ -5,10 +5,11 @@ name: CI
 #
 #   classify    Every event. Decides the head's mode: build, prose (docs only) or
 #               reused (full CI already green at this head). Runs no Rust.
-#   gate        Every event. The fast checks: format, guards, generated-file
-#               drift, workflow policy, hooks, Python tests, the wasm32 core
-#               and goldens, a type-check of the fuzz targets
-#               (supply-chain.yml runs them daily) and the broker-mt5 tests.
+#   gate        Every event. The checks that need few crates: format, guards,
+#               generated-file drift, workflow policy, hooks, Python tests,
+#               cargo-deny, the wasm32 core and goldens, a type-check of the
+#               fuzz targets (supply-chain.yml runs them daily) and the
+#               broker-mt5 tests.
 #               It waits on classify only to skip the drift tests when
 #               linux-tests runs them anyway.
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
@@ -83,7 +84,7 @@ jobs:
           fi
           echo "mode=$mode" | tee -a "$GITHUB_OUTPUT"
 
-  # Checks on every event: format, guards, generated-file drift, workflow policy, hooks, Python tests, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check and the broker-mt5 tests.
+  # Checks on every event: format, guards, generated-file drift, workflow policy, hooks, Python tests, cargo-deny, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check and the broker-mt5 tests.
   gate:
     needs: classify
     if: >-
@@ -156,6 +157,10 @@ jobs:
             python3 "$suite" || failed=1
           done
           exit "$failed"
+      - name: Supply chain (bans, licenses, advisories)
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          command: check bans licenses advisories
       # -- Rust checks that need few crates -------------------------------------
       # They run on every event, so a green gate always means they passed.
       - name: Headless core wasm32 check
@@ -195,7 +200,7 @@ jobs:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
         run: |
           rustup target add wasm32-wasip1
-          curl -sSfL "https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/wasmtime-${WASMTIME_VERSION}-x86_64-linux.tar.xz" \
+          curl -sSfL --retry 3 "https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/wasmtime-${WASMTIME_VERSION}-x86_64-linux.tar.xz" \
             | tar -xJ -C "$RUNNER_TEMP"
           export PATH="$RUNNER_TEMP/wasmtime-${WASMTIME_VERSION}-x86_64-linux:$PATH"
           cargo test --target wasm32-wasip1 -p quantick-engine --test '*'
@@ -224,7 +229,7 @@ jobs:
             *) echo "Unknown mode: $MODE"; exit 1 ;;
           esac
 
-  # Full Linux check: ruff, cargo-deny, clippy, build and the orderflow tests.
+  # Full Linux check: ruff, clippy, build and the orderflow tests.
   ci:
     needs: classify
     if: &full-ci >-
@@ -239,10 +244,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Python tooling lint
         run: pipx run ruff check --select F tools/ bridge/mt5/
-      - name: Supply chain (bans, licenses, advisories)
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          command: check bans licenses advisories
       - uses: ./.github/actions/rust-setup
         with:
           save-cache: "true"
@@ -323,7 +324,7 @@ jobs:
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-control-local
 
-  # Windows tests for the feed and broker crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
+  # Windows tests for the feed, broker and chart crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
   windows-heavy-tests:
     needs: classify
     if: *full-ci
@@ -337,7 +338,7 @@ jobs:
           desktop-deps: "false"
           cache-key: windows
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5 -p quantick-feed-plugin -p quantick-broker-mt5
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-chart -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5 -p quantick-feed-plugin -p quantick-broker-mt5
 
   # Windows tests for every crate the other three Windows jobs leave out.
   windows-tests:
@@ -354,7 +355,7 @@ jobs:
           cache-key: windows
           verbose-toolchain: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5 --exclude quantick-feed-plugin --exclude quantick-broker-mt5 --exclude quantick-stores --exclude quantick-control-local --exclude quantick-control-handlers
+        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-chart --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5 --exclude quantick-feed-plugin --exclude quantick-broker-mt5 --exclude quantick-stores --exclude quantick-control-local --exclude quantick-control-handlers
 
   # Windows tests for the app crate, control handlers and stores. The app's dependency tree holds nearly every
   # other crate's plus the GUI stack, so it writes the Windows cache.
