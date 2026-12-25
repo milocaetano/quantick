@@ -87,6 +87,17 @@ fn drive(
             view.drag_axis(escape, gutter, wall),
             AxisDragStep::default()
         );
+        assert!(!view.is_axis_held(), "the next Esc is an armed order's");
+        let on = AxisHand {
+            at: Some([at[0], at[1] + 60.0]),
+            ..hand
+        };
+        let step = view.drag_axis(on, gutter, wall);
+        assert_eq!(
+            step,
+            AxisDragStep::default(),
+            "a spent press scales nothing"
+        );
     }
     let set = view.drag_axis(up, gutter, wall).set_open;
     assert!(!view.is_axis_held());
