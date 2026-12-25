@@ -197,6 +197,16 @@ fn the_wire_only_form_emits_the_id_the_named_structs_and_the_spec() {
     assert_eq!(result.get("additionalProperties"), None);
 }
 
+/// A block that emitted no test would leave its types unchecked, so each form
+/// is called by name here: dropping one stops this compiling.
+#[test]
+fn a_block_emits_the_wire_tests_of_the_structs_it_declares() {
+    sample::SAMPLE::input();
+    sample::SAMPLE::result();
+    family::SHOW::input();
+    family::PEEK::result();
+}
+
 fn generated_schema_of<T: schemars::JsonSchema>() -> serde_json::Value {
     quantick_control::schema::generated_schema::<T>()
 }
