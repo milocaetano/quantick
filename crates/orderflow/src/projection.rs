@@ -258,8 +258,8 @@ pub(crate) fn project_settled_piece(
     // a zoom across a power of two recaps them.
     let tile_cap = config.max_visible_cells / timeline.cap_slots().max(1).next_power_of_two();
     // With the tape closed each bar keeps its dots, and its reductions with them.
-    let layers =
-        config.aggressions_visible_anywhere() || depth_enabled && config.liquidity_events_enabled();
+    let reductions = depth_enabled && config.liquidity_events_enabled();
+    let layers = config.aggressions_visible_anywhere() || reductions;
     let bar_dots =
         dots.filter(|dots| layers && !dots.native_tape && timeline.lane_start_ms().is_none());
     let heat_ask = HeatAsk {
@@ -268,7 +268,7 @@ pub(crate) fn project_settled_piece(
         prices,
         grouping: effective_grouping,
         coverage: &coverage,
-        events: config.liquidity_events_enabled(),
+        events: reductions,
         unmatched_only: dots.is_some_and(|dots| dots.native_tape),
         dots: bar_dots,
         start_ms: retained_start,
@@ -327,12 +327,7 @@ pub(crate) fn project_settled_piece(
     // the same removed quantity is never claimed as evidence twice. Cut at the
     // same instant the prints were; with no bar on screen there is no half to
     // draw either in.
-    let mut events = if config.liquidity_events_enabled() {
-        heat.events
-    } else {
-        Vec::new()
-    };
-    let reductions = depth_enabled && config.liquidity_events_enabled();
+    let mut events = if reductions { heat.events } else { Vec::new() };
     let handed_through_ms = match bar_dots {
         Some(_) => open_run_end_ms.saturating_sub(1),
         None => open_run_end_ms.min(time_end.saturating_sub(1)),
@@ -426,9 +421,7 @@ pub(crate) fn project_settled_piece(
     let mut aggressions = marks.aggressions;
     if let Some(dots) = bar_dots {
         let pass = DotPass::new(history, &coverage, effective_grouping, dots);
-        let drawn = done
-            .iter()
-            .map(|bar| bar.drawn(pass, std::iter::empty(), true));
+        let drawn = done.iter().map(|bar| bar.drawn(pass, std::iter::empty()));
         let marks = bar_marks(pass, timeline, prices, drawn);
         aggressions = marks.aggressions;
         liquidity_events = marks.liquidity_events;
@@ -636,7 +629,7 @@ pub fn project_live_folded(
         let pass = DotPass::new(history, &coverage, settled.effective_grouping, dots);
         let drawn = open_dots.iter().map(|bar| {
             let rest = settled.live_events.iter_since(bar.through_ms);
-            bar.drawn(pass, rest.chain(&after_handed), settled.live_events_whole)
+            bar.drawn(pass, rest.chain(&after_handed))
         });
         let marks = LiveMarks {
             live_now_x,

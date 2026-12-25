@@ -15,7 +15,7 @@ use super::{BarKey, HeatAsk, HeatBlocks, SlotSpan};
 pub(crate) const PIECE_RUNS: usize = 20_000;
 
 /// The longest stretch of the book read at once.
-const STRETCH_MS: i64 = 30_000;
+pub(super) const STRETCH_MS: i64 = 30_000;
 
 /// The bars of a window whose book is read, as positions in it; empty, at
 /// the first to be read, while not even that one is.

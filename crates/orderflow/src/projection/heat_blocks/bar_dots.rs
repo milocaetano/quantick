@@ -22,6 +22,7 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 
 use super::growing::GrowingBars;
+use super::pieces::STRETCH_MS;
 use super::reductions::swept;
 use super::{BarKey, ColourKey, HeatAsk, HeatBlock, HeatBlocks, drop_foreign, floor_ms};
 use crate::grouping::EffectiveGrouping;
@@ -35,9 +36,6 @@ use crate::projection::dots::{DotHorizon, VolumeDots, level_at, native_grouping,
 use crate::projection::model::{HandedReductions, PriceWindow};
 use crate::timeline::SlotSpan;
 use crate::{HeatmapConfig, LiquidityHistory};
-
-/// The longest stretch of a bar matched at once.
-const STRETCH_MS: i64 = 30_000;
 
 /// How many times a match's reach before a bar's open its match begins: a
 /// reduction takes from the prints within reach, and what it leaves changes
@@ -126,13 +124,11 @@ impl BarDots {
     }
 
     /// Match the reductions in `[through_ms, to_ms)`, given in time order by
-    /// `each`, with the prints up to a reach past them, clustered over
-    /// `cluster_ms`.
+    /// `each`, with the prints up to a reach past them.
     fn read_to(
         &mut self,
         pass: DotPass<'_>,
         to_ms: i64,
-        cluster_ms: i64,
         each: impl FnOnce(&mut dyn FnMut(&LiquidityEvent)),
     ) -> usize {
         let reach = pass.reach_ms();
@@ -143,12 +139,7 @@ impl BarDots {
         let prints = (pass.history.aggressions_between(unread.start, None))
             .filter(|print| unread.contains(&print.timestamp_ms));
         let before = self.tail.len();
-        (self.tail).extend(cluster_aggressions(
-            prints,
-            pass.coverage,
-            pass.slots,
-            cluster_ms,
-        ));
+        (self.tail).extend(cluster_aggressions(prints, pass.coverage, pass.slots, 0));
         let read = self.tail.len() - before;
         self.prints_to_ms = next_ms;
         // A full book reduces thousands of times more often than it trades.
@@ -197,21 +188,18 @@ impl BarDots {
     }
 
     /// What a frame draws of the bar: what is kept, and over it what arrived
-    /// since, `rest` being the reductions from [`Self::through_ms`] on. While
-    /// its book is still read (not `whole`) the prints after are only added up.
+    /// since, `rest` being the reductions from `through_ms` on.
     pub(in crate::projection) fn drawn<'e>(
         &self,
         pass: DotPass<'_>,
         rest: impl Iterator<Item = &'e LiquidityEvent>,
-        whole: bool,
     ) -> DrawnBar {
         let history = pass.history;
         let shown = DotHorizon::of(history).keeps(self.open_ms);
         let after_ms = floor_ms(history).filter(|floor| *floor >= self.open_ms);
         let mut bar = self.clone();
         if bar.done.is_none() {
-            let cluster_ms = if whole { 0 } else { i64::MAX };
-            bar.read_to(pass, i64::MAX, cluster_ms, |add| {
+            bar.read_to(pass, i64::MAX, |add| {
                 rest.filter(|event| event.timestamp_ms >= self.through_ms)
                     .for_each(add);
             });
@@ -390,9 +378,14 @@ impl HeatBlocks {
                     // A slice's last bar holds the print it closed on; the
                     // next one opens the bar after it, if any did.
                     let after_ms = slot.end_ms.saturating_add(1);
-                    (ask.history.aggressions_between(after_ms, None))
-                        .map(|print| print.timestamp_ms)
-                        .find(|at_ms| *at_ms >= after_ms)
+                    let later = |reach_ms| {
+                        (ask.history.aggressions_between(after_ms, reach_ms))
+                            .map(|print| print.timestamp_ms)
+                            .filter(|at_ms| *at_ms >= after_ms)
+                    };
+                    // Prints a little out of order are still in time order here.
+                    (later(None).next())
+                        .and_then(|ms| later(Some(ms.saturating_add(QUIET_MS))).min())
                         .unwrap_or(i64::MAX)
                 };
                 (at, (slot.start_ms, end_ms))
@@ -456,7 +449,7 @@ impl HeatBlocks {
         }
         let bar = Arc::make_mut(bar);
         let mut passed = 0;
-        let prints = bar.read_to(pass, to_ms, 0, |add| {
+        let prints = bar.read_to(pass, to_ms, |add| {
             read.each(ask, (from_ms, to_ms), &mut |event| {
                 passed += 1;
                 add(event);

@@ -36,7 +36,7 @@ fn drawn(book: &mut Book, ask: &ProjectionRequest) -> Marks {
     }
     let marks = &frame.projection;
     in_order((
-        marks.aggressions.iter().cloned().collect(),
+        marks.aggressions.to_vec(),
         marks.liquidity_events.iter().cloned().collect(),
     ))
 }
@@ -100,7 +100,7 @@ fn bars_matched_in_pieces_equal_one_match_of_the_tape() {
         feed(&mut book, &mut steps, (50_000, 90));
         let (mut back, mut centre, mut level) = (0, MID, 1);
         for step in 0..60 {
-            let name = match steps.below(9) {
+            let name = match steps.below(10) {
                 0..=2 => {
                     let span_ms = 100 + steps.below(3_000);
                     feed(&mut book, &mut steps, (span_ms, 30));
@@ -126,6 +126,13 @@ fn bars_matched_in_pieces_equal_one_match_of_the_tape() {
                 7 => {
                     level = [1, 2, 5][steps.below(3) as usize];
                     "another level"
+                }
+                8 => {
+                    for _ in 0..200 {
+                        book.advance(30, 30);
+                        book.print_at(MID + steps.below(60) * TICK, -steps.below(80));
+                    }
+                    "prints out of order"
                 }
                 _ => {
                     feed(&mut book, &mut steps, (20_000, 100));
@@ -210,6 +217,53 @@ fn another_level_waits_behind_the_dots_on_screen() {
     }
     assert!(passes > 3, "{passes} passes");
     assert_eq!(drawn(&mut book, &wanted), at_once(&book, &wanted));
+}
+
+/// A bar whose book is still being read already shows every print, on its
+/// own price: no dot is larger than when all is read.
+#[test]
+fn a_bar_half_read_shows_its_prints_where_they_traded() {
+    let mut book = Book::new(20_000, 63, closed_lane());
+    feed(&mut book, &mut Lcg(6), (70_000, 50));
+    book.session.engine.piece_runs = 20;
+    let wanted = ask(&book, (1, 2), MID);
+    let mut half_read = Vec::new();
+    loop {
+        let frame = book.session.engine.project(&wanted, SettledAge::Due);
+        let dots = &frame.expect("a frame").projection.aggressions;
+        half_read.push(in_order((dots.to_vec(), Vec::new())).0);
+        if !book.session.engine.book_read_pending() {
+            break;
+        }
+    }
+    let sizes = |dots: &[AggressionPrimitive]| -> Vec<_> {
+        (dots.iter())
+            .map(|dot| (dot.price, dot.first_timestamp_ms, dot.quantity))
+            .collect()
+    };
+    let whole = sizes(&half_read.pop().expect("a pass"));
+    assert!(half_read.len() > 5 && whole.len() > 20);
+    for dots in &half_read {
+        assert_eq!(sizes(dots), whole);
+    }
+}
+
+/// The depth map hidden takes the reductions with it, and brings them back.
+#[test]
+fn a_hidden_depth_map_hands_on_no_reduction() {
+    let mut book = Book::new(20_000, 64, closed_lane());
+    feed(&mut book, &mut Lcg(8), (50_000, 50));
+    let wanted = ask(&book, (0, book.session.bars.len()), MID);
+    let before = drawn(&mut book, &wanted);
+    assert!(!before.1.is_empty());
+    for shown in [false, true] {
+        let mut visual = book.session.engine.config.clone();
+        visual.show_depth = shown;
+        book.session.engine.apply_visual_config(visual);
+        let marks = drawn(&mut book, &wanted);
+        assert_eq!(marks.1.is_empty(), !shown);
+        assert!(!shown || marks == before);
+    }
 }
 
 /// Longer bars or another contrast draw dots at every pass, and end as one
