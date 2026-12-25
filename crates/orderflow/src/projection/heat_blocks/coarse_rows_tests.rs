@@ -20,11 +20,12 @@ fn rows(low: i64, read: i64, visible: i64, slots: usize) -> (PriceRows, CoarseRo
 fn rows_merge_only_past_the_bound_and_never_on_a_pan() {
     for (name, visible, slots, merged) in [
         ("the usual zoom", 128, 256, 1),
-        ("the last that keeps every row", 128, 512, 1),
-        ("a bar more", 128, 513, 2),
+        ("the last that keeps every row", 128, 562, 1),
+        ("a bar more", 128, 563, 2),
         ("a pixel a bar", 128, 2_048, 4),
+        ("half that zoom", 128, 1_025, 2),
         ("a fixed grouping finer than the screen", 10_000, 2_048, 512),
-        ("more bars than the bound", 1, 1 << 20, 1),
+        ("more bars than the bound", 1, 1 << 20, 16),
     ] {
         for (low, read) in [(0, 4 * visible), (49_810, 5 * visible), (3, 2 * visible)] {
             let (_, coarse) = rows(low, read, visible, slots);

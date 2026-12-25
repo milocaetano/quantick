@@ -29,21 +29,21 @@ pub(in crate::projection) struct CoarseRows {
 
 impl CoarseRows {
     /// The rows of a window of `slots` bars over `prices`: few enough that
-    /// all the bars hold about [`SUMMARY_BANDS_A_SCREEN`] bands a screen of
-    /// prices. Counted on `visible_span`, the held span the grouping was
-    /// resolved on, and not on `prices`, which a pan reads again; both counts
-    /// are rounded up to a power of two.
+    /// all the bars hold no more than [`SUMMARY_BANDS_A_SCREEN`] bands a
+    /// screen of prices. Counted on `visible_span`, the held span the grouping
+    /// was resolved on, and not on `prices`, which a pan reads again.
     pub(in crate::projection) fn of(
         prices: PriceWindow,
         grouping: EffectiveGrouping,
         visible_span: Decimal,
         slots: usize,
     ) -> Self {
-        let share = (SUMMARY_BANDS_A_SCREEN / slots.max(1).next_power_of_two()).max(1);
         let rows = (visible_span / grouping.bucket_width).ceil();
-        let rows = rows.to_u32().unwrap_or(1 << 31).clamp(1, 1 << 31);
-        let merged = (rows.next_power_of_two() as usize / share).max(1);
-        let merged = u32::try_from(merged).unwrap_or(u32::MAX);
+        let rows = rows.to_usize().unwrap_or(usize::MAX).max(1);
+        let merged = (rows.saturating_mul(slots.max(1)))
+            .div_ceil(SUMMARY_BANDS_A_SCREEN)
+            .checked_next_power_of_two();
+        let merged = (merged.and_then(|merged| u32::try_from(merged).ok())).unwrap_or(1 << 31);
         Self {
             merged,
             grouping: EffectiveGrouping {
