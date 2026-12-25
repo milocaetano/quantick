@@ -6,7 +6,7 @@
 //! mesh, whatever the book is doing.
 
 use quantick_appearance::color::PremultipliedRgba;
-use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextRun};
+use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, Token};
 use quantick_orderbook::BookSide;
 use quantick_orderflow::config::painting::GAP_HOVER_PX;
@@ -27,6 +27,39 @@ pub(super) const DEPTH_CAPTION_OFFSET: [f32; 2] = [8.0, 30.0];
 const SMALL_PRINT_FONT_PX: f32 = 10.0;
 /// Dashes of a gap's boundary: length, then the space between.
 pub(super) const GAP_DASH_PX: [f32; 2] = [4.0, 5.0];
+/// Gaps narrower than this and closer than this to each other are one
+/// cluster: each keeps its fill, the cluster one dashed boundary each end.
+/// Boundaries this close read as one line, and a book that opens a generation
+/// with every image would cost a frame hundreds of segments a gap.
+const GAP_CLUSTER_PX: f32 = 3.0;
+/// Fills this close are drawn as one: nothing between them can be seen.
+const GAP_JOIN_PX: f32 = 0.5;
+
+/// Narrow gaps standing together, drawn so far.
+struct GapCluster {
+    /// The last fill: where it is in the primitives, and its box.
+    fill: Option<(usize, FlowRect)>,
+    /// The cluster's box.
+    rect: FlowRect,
+    /// Whether the newest gap marks its right boundary.
+    right_boundary: bool,
+}
+
+impl GapCluster {
+    /// The right boundary, owed since the cluster may still grow.
+    fn close(self, prims: &mut Vec<ScenePrim>, boundary: Stroke) {
+        let Self { rect, .. } = self;
+        if self.right_boundary {
+            dashed_vertical(
+                prims,
+                rect.right,
+                [rect.top, rect.bottom],
+                GAP_DASH_PX,
+                boundary,
+            );
+        }
+    }
+}
 /// The shortest lane row, in logical px, that spares a seam: like-coloured
 /// neighbouring levels then read one by one instead of merging into a block.
 const LEVEL_SEAM_MIN_PX: f32 = 4.0;
@@ -349,6 +382,11 @@ fn gaps(
     let palette = palette_of(style);
     let gaps = frame.projection.gaps.iter().map(std::borrow::Cow::Borrowed);
     let shifted = gaps.filter_map(|gap| layout.transform.gap(gap));
+    let boundary = stroke(1.0, palette.gap_boundary);
+    let fill = |rect| ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into());
+    let mut cluster: Option<GapCluster> = None;
+    // The reasons, drawn over every mark.
+    let mut words = Vec::new();
     for gap in shifted {
         // Same two questions the reductions answer, and for the same reason: a
         // coverage gap explains a hole in the *book*, so it belongs to the pane
@@ -378,16 +416,58 @@ fn gaps(
         // ends there because the pane does, and a boundary mark would claim the
         // coverage resumed at a moment it did not.
         let marks = gap_marks(rect, pane, gap.marks_boundary_only());
-        if marks.fill {
-            prims.push(ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into()));
-        }
-        let boundary = stroke(1.0, palette.gap_boundary);
-        for (draw, x) in [
-            (marks.left_boundary, rect.left),
-            (marks.right_boundary, rect.right),
-        ] {
-            if draw {
-                dashed_vertical(prims, x, [rect.top, rect.bottom], GAP_DASH_PX, boundary);
+        let narrow = rect.right - rect.left < GAP_CLUSTER_PX;
+        let near = |open: &GapCluster| {
+            narrow
+                && rect.left <= open.rect.right + GAP_CLUSTER_PX
+                && (rect.top, rect.bottom) == (open.rect.top, open.rect.bottom)
+        };
+        if let Some(open) = cluster.as_mut().filter(|open| near(open)) {
+            match open
+                .fill
+                .filter(|(_, last)| rect.left <= last.right + GAP_JOIN_PX)
+            {
+                Some((at, last)) if marks.fill => {
+                    let right = rect.right.max(last.right);
+                    let both = FlowRect { right, ..last };
+                    prims[at] = fill(both);
+                    open.fill = Some((at, both));
+                }
+                _ if marks.fill => {
+                    open.fill = Some((prims.len(), rect));
+                    prims.push(fill(rect));
+                }
+                _ => {}
+            }
+            open.rect.right = rect.right.max(open.rect.right);
+            open.right_boundary = marks.right_boundary;
+        } else {
+            if let Some(done) = cluster.take() {
+                done.close(prims, boundary);
+            }
+            let at = prims.len();
+            if marks.fill {
+                prims.push(fill(rect));
+            }
+            if marks.left_boundary {
+                dashed_vertical(
+                    prims,
+                    rect.left,
+                    [rect.top, rect.bottom],
+                    GAP_DASH_PX,
+                    boundary,
+                );
+            }
+            let open = GapCluster {
+                fill: marks.fill.then_some((at, rect)),
+                rect,
+                right_boundary: marks.right_boundary,
+            };
+            // A gap wide enough to read stands alone.
+            if narrow {
+                cluster = Some(open);
+            } else {
+                open.close(prims, boundary);
             }
         }
         // The marks carry no words; the reason reads beside the pointer over one.
@@ -398,9 +478,19 @@ fn gaps(
         {
             let label = quantick_orderflow::projection::gap_label(&gap.reason);
             let at = [x - GAP_HOVER_PX, y - GAP_HOVER_PX];
-            text_with_shadow(prims, at, Align::BottomRight, label, palette.muted_text);
+            text_with_shadow(
+                &mut words,
+                at,
+                Align::BottomRight,
+                label,
+                palette.muted_text,
+            );
         }
     }
+    if let Some(done) = cluster {
+        done.close(prims, boundary);
+    }
+    prims.append(&mut words);
 }
 
 /// Which marks a gap's `rect` draws within `pane`; a leading absence is the
