@@ -303,7 +303,7 @@ pub fn project_settled_grouped(
             if heat.holds_last_bar {
                 Handed::holding(&heat_ask, live)
             } else {
-                let after_ms = from.saturating_sub(1).max(retained_start);
+                let after_ms = from.max(retained_start).saturating_sub(1);
                 blocks.hand_reductions(&heat_ask, after_ms, handed_through_ms)
             }
         }
