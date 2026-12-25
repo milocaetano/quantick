@@ -872,7 +872,7 @@ owner_harm() {
         BEGIN {
             # Named bare, or in a folder that is or may be the repository
             # root: a copy under the same name elsewhere is not the file.
-            file = "([^ >]*(quantick|[.]|[$][^ /]*|[}])/)?" name "([^a-z0-9._-]|$)"
+            file = "([^ >]*(quantick|[.]|[$][^ /]*|[})])/)?" name "([^a-z0-9._-]|$)"
             cmd = "^ *([$][a-z_]+ *= *)?(cmd /c )?"
             write = cmd "(rm|del|erase|unlink|shred|truncate|tee|mv|move|ren|rename|ri|mi|rni|sc|ac|clc|ni|(remove|move|rename|new)-item|(set|add|clear)-content|out-file|tee-object)([.]exe)? "
             copy = cmd "(cp|mv|move|copy|copy-item|move-item|cpi|install|ln)([.]exe)? "
@@ -884,11 +884,14 @@ owner_harm() {
             if (l ~ /^#/ && !script) next
             gsub(/["\047]/, "", l); gsub(/[,\t]/, " ", l); gsub(/\\/, "/", l)
             for (v in held) gsub("[$][{]?(env:)?" v "[}]?([^a-z0-9_]|$)", "cedro.txt ", l)
-            if (l ~ ("^ *(export )?[$]?(env:)?[a-z_][a-z0-9_]* *= *((join|resolve)-path .*)?[^ ]*" name " *$")) {
+            if (l ~ ("^ *(export )?[$]?(env:)?[a-z_][a-z0-9_]* *= *([$][(].*[)]/|(join|resolve)-path .*)?[^ ]*" name " *$")) {
                 v = l; sub(/ *=.*/, "", v); sub(/^ *(export )?[$]?(env:)?/, "", v); held[v] = 1
             }
+            # Bash reads `$(pwd)/<file>` as a line of its own after the bracket.
+            tail = rest-- > 0 && l ~ ("^/?" name " *$")
+            if (tail && holder != "") held[holder] = 1
             text = l ~ /^ *((git|gh|echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/
-            if (l ~ ("(^|[^-=])> *" file) || l ~ (write "(.* )?" file) || (inner && l ~ ("(^|[ (])" file)) || (rest-- > 0 && l ~ ("^/?" name " *$")) ||
+            if (l ~ ("(^|[^-=])> *" file) || l ~ (write "(.* )?" file) || (inner && l ~ ("(^|[ (])" file)) || (tail && holder == "") ||
                 (inner_copy && l ~ ("^ *[^ ]+ +" file)) ||
                 l ~ (copy ".* " file " *(-[a-z]+ *)*([0-9*]*>.*)?$") ||
                 l ~ (copy ".*" name " +(-destination +)?([.]|[^ ]*quantick)/?( +-[a-z]+)* *$") ||
@@ -896,11 +899,11 @@ owner_harm() {
                 l ~ ("^ *(sed|perl) (.* )?-[a-z]*i[^ ]* (.* )?" file) || l ~ ("^ *find ([^ ]*quantick|[.]|[$][^ ]*)/? .*" name ".*(-delete|-exec +(rm|mv|sh|sed) )") ||
                 l ~ (call "[^)]*" file) || l ~ ("copy[a-z0-9]* *[(] *[^ )]+ +" file) ||
                 l ~ (name " +(mode=)?[wa]b?[+]?( |[)]|$)") || l ~ (name " *[)][.](write_|unlink|rename|replace)")) print "private"
-            # A bracket ends the line before the path a write names: PowerShell
-            # has it next, inside; Bash has the rest of it after the bracket.
-            inner = l ~ ("(" write "(.* )?|" call ")[(]? *$") && l ~ /[(] *$/
+            # PowerShell has the path a write names on the next line, inside the bracket.
+            inner = l ~ /[(] *$/ && (inner || l ~ ("(" write "(.* )?|" call ")[(]? *$"))
             inner_copy = l ~ /copy *[(] *$/
-            if (l ~ (write "(.* )?[$]$")) rest = 2
+            if (l ~ /^ *[a-z_][a-z0-9_]*=[$]$/) { rest = 2; holder = l; gsub(/[ =$]/, "", holder) }
+            else if (l ~ /[$]$/ && (l ~ write || l ~ copy || l ~ /> *[$]$/ || l ~ /^ *(sed|perl) (.* )?-[a-z]*i/)) { rest = 2; holder = "" }
             if (script) next
             if (text) next
 

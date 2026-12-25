@@ -369,7 +369,8 @@ judge Bash "$wt" silent "" \
     "grep -rn 'Stop-Process -Name quantick' docs" "sleep 9 & P=\$!; grep quantick log.txt; kill \$P" "cargo test -p quantick-trading kill"
 judge Bash "$mainco" deny "private file" \
     "echo a >> cedro.txt" "rm -f cedro.txt" "mv C:/src/quantick/quantick-real.toml /tmp/x" "cp ../bak/cedro.txt ./cedro.txt" "sed -i s/a/b/ cedro.txt" \
-    "cd $mainco<NL>rm cedro.txt" "f=cedro.txt; echo x > \$f" "cp ../bak/cedro.txt ." "rm \$(pwd)/cedro.txt" "find . -name cedro.txt -delete" \
+    "cd $mainco<NL>rm cedro.txt" "f=cedro.txt; echo x > \$f" "cp ../bak/cedro.txt ." "rm \$(pwd)/cedro.txt" "echo x > \$(pwd)/cedro.txt" "f=\$(pwd)/cedro.txt; rm \$f" \
+    "f=\"\$(git rev-parse --show-toplevel)/cedro.txt\"; sed -i s/a/b/ \"\$f\"" "find . -name cedro.txt -delete" \
     "python - <<'E'<NL>s=open('cedro.txt').read()<NL>open('cedro.txt','w').write(s)<NL>E" "python -c \"import os; os.remove('cedro.txt')\"" \
     "python -c \"Path('cedro.txt').write_text('x')\"" "rm cedro*" "git show HEAD:a > cedro.txt" "echo \"\$(rm cedro.txt)\"" "python -c \"open('cedro.txt', 'w')\""
 judge Bash "$mainco" silent "" \
@@ -401,7 +402,7 @@ judge PowerShell "$wt" silent "" \
     "\$p = Start-Process C:\\src\\quantick\\target\\debug\\quantick-app.exe -PassThru; Stop-Process -Id \$p.Id"
 judge PowerShell "$mainco" deny "private file" \
     "\$x = 1<NL>Set-Content .\\cedro.txt x" "\$f = '.\\cedro.txt'; Remove-Item \$f" "Remove-Item (Join-Path \$root 'cedro.txt')" \
-    "[IO.File]::Copy('C:\\tmp\\a', 'C:\\src\\quantick\\cedro.txt', \$true)" "[IO.File]::WriteAllText('C:\\src\\quantick\\cedro.txt', \$s)" "Remove-Item quantick-real.toml" "Copy-Item C:\\x quantick-real.toml -Force" "'a' > cedro.txt" "Write-Host \"\$(Clear-Content cedro.txt)\""
+    "[IO.File]::AppendAllText((Join-Path \$root 'cedro.txt'), 'x')" "[IO.File]::Copy('C:\\tmp\\a', 'C:\\src\\quantick\\cedro.txt', \$true)" "[IO.File]::WriteAllText('C:\\src\\quantick\\cedro.txt', \$s)" "Remove-Item quantick-real.toml" "Copy-Item C:\\x quantick-real.toml -Force" "'a' > cedro.txt" "Write-Host \"\$(Clear-Content cedro.txt)\""
 judge PowerShell "$mainco" silent "" \
     "\$l = Get-Content cedro.txt; Set-Content C:\\tmp\\login.txt \$l" "[IO.File]::Copy('cedro.txt', 'C:\\tmp\\a')" \
     "Remove-Item (Get-ChildItem *.log); \$env:QUANTICK_CONFIG = '.\\quantick-real.toml'; .\\quantick-app.exe" \
