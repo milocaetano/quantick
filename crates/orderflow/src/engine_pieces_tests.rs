@@ -155,7 +155,7 @@ fn a_dropped_half_answers_no_request() {
         let ask = newest(book, 12, false);
         read_out(book, |_| ask.clone(), |_| ());
         let mut visual = config(false, 15_000);
-        visual.display_grouping = DisplayGrouping::Multiple(5);
+        visual.display_grouping = crate::DisplayGrouping::Multiple(5);
         book.session.engine.apply_visual_config(visual);
         book.session.engine.project(&ask, SettledAge::Due);
         assert!(book.session.engine.book_read_pending());
