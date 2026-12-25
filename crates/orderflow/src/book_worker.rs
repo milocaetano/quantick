@@ -511,15 +511,19 @@ fn run(
 
         // A held tape folds a few pieces a pass: come back for the rest
         // within a frame, though nothing else arrives. A flush is answered
-        // once the fold is whole, so its frame holds the hold it asked for.
+        // once both are whole, so its frame holds what it asked for.
         while project
             && !flushes.is_empty()
-            && engine.held_fold_pending()
-            && let Some(request) = last_request.as_deref().and_then(SideRequests::leading)
+            && (engine.held_fold_pending() || engine.book_read_pending())
+            && let Some(request) = last_request.as_deref()
         {
-            cadences.tape.project(&mut engine, request, now(), now);
+            cadences.project(&mut engine, request, now);
         }
-        owed |= engine.held_fold_pending();
+        // So does a window with more book to read than one build takes; a pane
+        // nobody looks at reads the rest at its own pace, and one that draws
+        // nothing reads none.
+        let reads = looking && last_request.is_some() && engine.any_layer_enabled();
+        owed |= engine.held_fold_pending() || (reads && engine.book_read_pending());
         coalescing.publishing();
         {
             let mut mailbox = recovered(shared);
@@ -546,6 +550,9 @@ mod unwatched_tests;
 
 #[cfg(test)]
 mod held_fold_tests;
+
+#[cfg(test)]
+mod pieces_tests;
 
 #[cfg(test)]
 mod progress_tests;

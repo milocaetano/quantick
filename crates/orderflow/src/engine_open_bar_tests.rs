@@ -14,15 +14,15 @@ const LEVELS: i64 = 60;
 const HOUR_MS: i64 = 60 * 60_000;
 
 /// A small book beside bars of `bar_ms`.
-struct Book {
-    session: Session,
-    bar_ms: i64,
+pub(super) struct Book {
+    pub(super) session: Session,
+    pub(super) bar_ms: i64,
     generation: u64,
     random: Lcg,
 }
 
 impl Book {
-    fn new(bar_ms: i64, seed: u64, config: HeatmapConfig) -> Self {
+    pub(super) fn new(bar_ms: i64, seed: u64, config: HeatmapConfig) -> Self {
         let mut session = session_with(0, config);
         session.bars.clear();
         let mut book = Self {
@@ -36,7 +36,7 @@ impl Book {
     }
 
     /// A gap at the newest book, then a new book 700 ms later.
-    fn reconnect(&mut self) {
+    pub(super) fn reconnect(&mut self) {
         let symbol = "WINZ26".to_owned();
         self.session.engine.handle_depth_event(DepthEvent::Status {
             symbol: symbol.clone(),
@@ -114,7 +114,7 @@ impl Book {
     }
 
     /// A print `ahead_ms` past the newest book.
-    fn print_at(&mut self, price: i64, ahead_ms: i64) {
+    pub(super) fn print_at(&mut self, price: i64, ahead_ms: i64) {
         let trade = Trade {
             agg_id: self.session.agg_id,
             timestamp_ms: self.session.latest_ms + ahead_ms,
@@ -131,7 +131,7 @@ impl Book {
     }
 
     /// `span_ms` more of book and tape, a change every `every_ms`.
-    fn advance(&mut self, span_ms: i64, every_ms: i64) {
+    pub(super) fn advance(&mut self, span_ms: i64, every_ms: i64) {
         let end_ms = self.session.latest_ms + span_ms;
         while self.session.latest_ms < end_ms {
             self.change(every_ms);
@@ -147,7 +147,12 @@ impl Book {
     }
 
     /// Bars `from..to`, under the tape, on rows `half_span` around `centre`.
-    fn ask(&self, (from, to): (usize, usize), centre: i64, half_span: i64) -> ProjectionRequest {
+    pub(super) fn ask(
+        &self,
+        (from, to): (usize, usize),
+        centre: i64,
+        half_span: i64,
+    ) -> ProjectionRequest {
         let mut ask = request(&self.session, from, to, self.session.update_id);
         ask.lane = true;
         ask.price_range = ((centre - half_span) as f64, (centre + half_span) as f64);
@@ -159,7 +164,7 @@ impl Book {
         self.ask((bars.saturating_sub(3), bars), MID, 100)
     }
 
-    fn build(&mut self, ask: &ProjectionRequest) -> SettledProjection {
+    pub(super) fn build(&mut self, ask: &ProjectionRequest) -> SettledProjection {
         (self.session.engine.project(ask, SettledAge::Due)).expect("a frame");
         let half = self.session.engine.settled_cache.half.as_ref();
         SettledProjection::clone(&half.expect("a settled half").settled)
@@ -689,7 +694,8 @@ fn a_heat_profile_taken_again_colours_the_past_anew() {
 }
 
 /// Without a print to match, the live half reads only the reductions drawn
-/// without one, and draws what reading every one of them does.
+/// without one, and draws what reading every one of them does. Where a print
+/// can never match, it is handed no other.
 #[test]
 fn a_live_half_without_prints_reads_only_what_it_draws() {
     for native_tape in [true, false] {
@@ -701,6 +707,9 @@ fn a_live_half_without_prints_reads_only_what_it_draws() {
             book.advance(2_000, 100);
             let mut ask = book.newest();
             ask.lane = false;
+            if let Some(zoom) = &mut ask.dot_zoom {
+                zoom.native_tape = native_tape;
+            }
             let settled = book.build(&ask);
             let mut whole = settled.clone();
             whole.live_unmatched = whole.live_events.clone();
@@ -711,7 +720,15 @@ fn a_live_half_without_prints_reads_only_what_it_draws() {
             );
             hidden = settled.live_events.iter().count() - settled.live_unmatched.iter().count();
         }
-        assert!(hidden > 100, "native {native_tape}: {hidden} left out");
+        let name = format!("native {native_tape}: {hidden} left out");
+        assert!(
+            if native_tape {
+                hidden == 0
+            } else {
+                hidden > 100
+            },
+            "{name}"
+        );
     }
 }
 

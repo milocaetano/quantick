@@ -58,6 +58,9 @@ struct CarriedEvidence {
     prices: PriceWindow,
     /// The latest cutoff retention or a cap had cut the book at.
     truncated_through_ms: Option<i64>,
+    /// Whether every reduction of the live half was handed
+    /// ([`SettledProjection::live_events_whole`]).
+    whole: bool,
     /// The reductions the allocation gave a print, far enough before the
     /// seal to change no more, in time order.
     aligned: Vec<LiquidityEvent>,
@@ -204,6 +207,7 @@ pub(crate) fn reusable_through<'a>(
             && evidence.complete_through_ms >= coverage_until
             && evidence.bucket_width == inputs.settled.effective_grouping.bucket_width
             && evidence.prices == inputs.prices
+            && evidence.whole == inputs.settled.live_events_whole
             && history
                 .retention_start_ms()
                 .is_none_or(|start| start < live_from_ms)
@@ -436,6 +440,7 @@ fn carried_evidence(
         bucket_width: inputs.settled.effective_grouping.bucket_width,
         prices: inputs.prices,
         truncated_through_ms: inputs.history.truncated_through_ms(),
+        whole: inputs.settled.live_events_whole,
         aligned,
         sealed_share,
     })

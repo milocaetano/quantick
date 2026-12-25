@@ -1,5 +1,6 @@
 //! The projection request a chart frame sends, its cache layout key and the visible frame it gets back.
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::Arc;
 
 use quantick_engine::Bar;
@@ -246,12 +247,36 @@ impl ProjectionRequest {
         bars.map(|bar| bar.open_time).collect()
     }
 
+    /// This request over its bars `ready`, positions among them. The last
+    /// keeps its end, the next one's open.
+    #[must_use]
+    pub(super) fn over(&self, ready: Range<usize>) -> Self {
+        let bars = self.closed.len();
+        let mut closed = self.closed[ready.start.min(bars)..ready.end.min(bars)].to_vec();
+        let next = self.closed.get(ready.end).or(self.partial.as_ref());
+        if let (Some(last), Some(next)) = (closed.last_mut(), next.filter(|_| ready.end <= bars)) {
+            last.close_time = next.open_time;
+        }
+        Self {
+            first_bar_index: self.first_bar_index + ready.start,
+            closed,
+            partial: self.partial.clone().filter(|_| ready.end > bars),
+            on_newest_bar: self.on_newest_bar && ready.end >= self.slots(),
+            ..self.clone()
+        }
+    }
+
+    /// How many bars it asks for.
+    fn slots(&self) -> usize {
+        self.closed.len() + usize::from(self.partial.is_some())
+    }
+
     /// This request's layout over `rows`, the price rows it is built on.
     #[must_use]
     pub(super) fn layout(&self, rows: &PriceRows) -> ProjectionLayout {
         ProjectionLayout {
             first_bar_index: self.first_bar_index,
-            slot_count: self.closed.len() + usize::from(self.partial.is_some()),
+            slot_count: self.slots(),
             zoom_slots: self.zoom_slots,
             lane: self.lane,
             on_newest_bar: self.on_newest_bar,

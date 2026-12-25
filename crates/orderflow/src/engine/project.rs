@@ -2,14 +2,15 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use quantick_engine::Bar;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive as _;
 
 use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::duty_cycle::{DutyCycle, DutyStage};
-use crate::projection::{HeatBlockStats, HeatBlocks, project_settled_grouped};
-use crate::{BarTimeline, HeatmapConfig, LiveEdge, SettledProjection, VolumeDots};
+use crate::projection::{BookRead, HeatBlockStats, HeatBlocks, project_settled_piece};
+use crate::{BarTimeline, HeatmapConfig, LiveEdge, PriceWindow, SettledProjection, VolumeDots};
 
 mod causes;
 mod slide;
@@ -25,6 +26,39 @@ pub(super) struct SettledCache {
     pub(super) half: Option<ProjectionCache>,
     pub(super) blocks: HeatBlocks,
     pub(super) rows: Option<PriceRows>,
+    /// The half an invalidation dropped, shown until the first bars of the
+    /// next are read ([`BookEngine::project_standing`]).
+    pub(super) outgoing: Option<ProjectionCache>,
+    /// The read of a window in pieces under way, none once all is read.
+    pub(super) reading: Option<Reading>,
+}
+
+/// What a read in pieces has drawn so far.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Reading {
+    /// The bars read whole when last drawn.
+    bars: usize,
+    /// The pieces since nothing older was on screen and the first bar was
+    /// drawn as far as it was read.
+    since_so_far: Option<u32>,
+    /// The next build draws what is read, so none reads a piece and draws it.
+    draws: bool,
+}
+
+/// The most bars drawn for the first time in one build.
+const NEW_BARS: usize = 4;
+
+/// How many pieces a first bar gains between two pictures of it.
+const SO_FAR_PIECES: u32 = 4;
+
+impl SettledCache {
+    /// Forget the half, which answers no request again.
+    pub(super) fn drop_half(&mut self) {
+        self.outgoing = self.half.take().or(self.outgoing.take());
+        if let Some(outgoing) = &mut self.outgoing {
+            outgoing.dropped = true;
+        }
+    }
 }
 
 /// How long ago, by the caller's clock, the settled half was last built:
@@ -45,6 +79,7 @@ pub enum SettledAge {
 #[derive(Clone)]
 pub(super) struct ProjectionCache {
     layout: ProjectionLayout,
+    prices: PriceWindow,
     /// Bar-boundary revision represented by this projection.
     timeline_revision: u64,
     /// Settled-history version represented by this projection.
@@ -61,6 +96,9 @@ pub(super) struct ProjectionCache {
     /// The finished half of the chart, reused until the layout moves or the
     /// caller's cadence lets in the history it lags.
     pub(super) settled: Arc<SettledProjection>,
+    /// An invalidation dropped it: it stands in while the next is read, and
+    /// answers no request as its own.
+    dropped: bool,
     /// What the last frame on this half was built from; the same again
     /// draws the same frame, so a request that changes nothing rebuilds nothing.
     live_key: Option<LiveKey>,
@@ -200,7 +238,23 @@ impl BookEngine {
         age: SettledAge,
         clock: &mut Stopwatch<'_>,
     ) -> Option<Arc<VisibleOrderflow>> {
-        let frame = self.project_frame(request, age, clock);
+        let resumed = self.settled_cache.reading.take();
+        // A build that draws reads little: what the feed added meanwhile. So
+        // does the first of a pane with nothing to show, which draws at once.
+        let few = self.piece_runs / 4;
+        let cache = &self.settled_cache;
+        let blank = cache.half.is_none() && cache.outgoing.is_none();
+        let draws = blank || resumed.is_some_and(|reading| reading.draws);
+        let read = BookRead::Piece {
+            whole: if resumed.is_some() {
+                few
+            } else {
+                self.piece_runs
+            },
+            runs: if draws { few } else { self.piece_runs },
+            from_newest: request.on_newest_bar,
+        };
+        let frame = self.project_frame(request, age, (read, resumed), clock);
         // A request that draws nothing stops a fold in pieces, so the worker
         // never comes back for it, and keeps the tape drawn.
         if frame.is_none() && self.held_fold_pending() {
@@ -218,10 +272,14 @@ impl BookEngine {
         frame
     }
 
+    /// The frame for `request`, over fewer bars when it holds more book to
+    /// read than `read` allows; `resumed` is the read it goes on with
+    /// ([`SettledCache::reading`]).
     fn project_frame(
         &mut self,
         request: &ProjectionRequest,
         age: SettledAge,
+        (read, resumed): (BookRead, Option<Reading>),
         clock: &mut Stopwatch<'_>,
     ) -> Option<Arc<VisibleOrderflow>> {
         let rows = PriceRows::next(self.settled_cache.rows.as_ref(), request.price_range);
@@ -236,16 +294,15 @@ impl BookEngine {
         if timeline.is_empty() {
             return None;
         }
-        let dots = request
-            .dot_zoom
-            .as_ref()
-            .filter(|_| self.config.volume_dots.enabled)
-            .map(|zoom| VolumeDots::resolve(zoom, &request.closed, request.partial.as_ref()));
+        let dots = self.dots(request);
         let dot_rungs = dots.as_ref().map(|dots| dots.candle_level_ticks);
 
         let settled = match &self.settled_cache.half {
             Some(cache)
-                if cache.layout == layout
+                if resumed.is_none()
+                    && read != BookRead::SoFar
+                    && !cache.dropped
+                    && cache.layout == layout
                     && cache.dot_rungs == dot_rungs
                     && cache.seam_ms == timeline.live_boundary_ms()
                     && (age != SettledAge::Due
@@ -264,18 +321,18 @@ impl BookEngine {
                     timeline_revision: request.timeline_revision,
                 };
                 let invalidated = self.rebuilds.take_invalidation();
-                let cache = self.settled_cache.half.as_ref();
+                let cache = (self.settled_cache.half.as_ref()).filter(|cache| !cache.dropped);
                 let cause = ProjectionCache::settled_cause(cache, invalidated, &ask);
                 let blocks_before = self.settled_cache.blocks.stats();
                 let projection_started = clock.start();
-                let settled = Arc::new(project_settled_grouped(
+                let settled = project_settled_piece(
                     &self.history,
                     &timeline,
-                    prices,
-                    rows.grouping_span()?,
+                    (prices, rows.grouping_span()?),
                     dots.as_ref(),
                     &mut self.settled_cache.blocks,
-                ));
+                    read,
+                );
                 self.stats.projection_ms = clock
                     .charge(
                         &mut self.rebuilds.duty,
@@ -284,6 +341,43 @@ impl BookEngine {
                     )
                     .as_secs_f32()
                     * 1000.0;
+                let settled = match settled {
+                    Ok(settled) => Arc::new(settled),
+                    Err(ready) => {
+                        // The build that draws names what dropped the last half.
+                        if let Some(invalidated) = invalidated {
+                            self.rebuilds.note_invalidation(invalidated);
+                        }
+                        let mut reading = resumed.unwrap_or_default();
+                        let drawing = std::mem::take(&mut reading.draws);
+                        if !drawing {
+                            reading.since_so_far = reading.since_so_far.map(|pieces| pieces + 1);
+                        }
+                        let more = (reading.bars / 2).min(NEW_BARS);
+                        let grew = ready.len() > reading.bars + more
+                            || ready.is_empty() && reading.since_so_far == Some(SO_FAR_PIECES);
+                        reading.draws = grew && !drawing;
+                        self.settled_cache.reading = Some(reading);
+                        if !(grew && drawing)
+                            && let Some(frame) = self.project_standing(request, clock)
+                        {
+                            return Some(frame);
+                        }
+                        let so_far = ready.is_empty();
+                        self.settled_cache.reading = Some(Reading {
+                            bars: ready.len(),
+                            since_so_far: so_far.then_some(0),
+                            draws: false,
+                        });
+                        let (bars, read) = if so_far {
+                            (ready.start..ready.start + 1, BookRead::SoFar)
+                        } else {
+                            (ready, BookRead::Whole)
+                        };
+                        return self.project_frame(&request.over(bars), age, (read, None), clock);
+                    }
+                };
+                self.settled_cache.outgoing = None;
                 let tiled = settled.tiles.iter().map(|tile| tile.cells.len());
                 self.stats.cells = settled.cells.len() + tiled.sum::<usize>();
                 self.stats.dropped_cells = settled.dropped_cells;
@@ -292,11 +386,13 @@ impl BookEngine {
                 self.projection_builds = self.projection_builds.saturating_add(1);
                 self.settled_cache.half = Some(ProjectionCache {
                     layout,
+                    prices,
                     timeline_revision: request.timeline_revision,
                     settled_revision: self.settled_revision,
                     seam_ms: timeline.live_boundary_ms(),
                     dot_rungs,
                     settled: Arc::clone(&settled),
+                    dropped: false,
                     live_key: None,
                     slide_base: None,
                 });
@@ -311,7 +407,71 @@ impl BookEngine {
                 settled
             }
         };
+        let view = (timeline, live_edge, dots);
+        self.project_on(request, (settled, prices), view, clock)
+    }
 
+    /// The bars last drawn, their live half built anew, while the ones
+    /// `request` asks for are being read: the tape, the prints and the live
+    /// edge never wait for a read. `None` when another chart was drawn.
+    fn project_standing(
+        &mut self,
+        request: &ProjectionRequest,
+        clock: &mut Stopwatch<'_>,
+    ) -> Option<Arc<VisibleOrderflow>> {
+        if self.settled_cache.half.is_none() {
+            self.settled_cache.half = self.settled_cache.outgoing.take();
+        }
+        let cache = self.settled_cache.half.as_ref()?;
+        let (settled, prices) = (Arc::clone(&cache.settled), cache.prices);
+        let drawn = &cache.live_key.as_ref()?.request;
+        let open = |bar: &Option<Bar>| bar.as_ref().map(|bar| bar.open_time);
+        let forming = drawn.partial.is_some() && open(&drawn.partial) == open(&request.partial);
+        if drawn.lane != request.lane
+            || !forming && typical_bar_ms(drawn) != typical_bar_ms(request)
+        {
+            return None;
+        }
+        let standing = ProjectionRequest {
+            lane_now_ms: request.lane_now_ms,
+            lane_end_cap_ms: request.lane_end_cap_ms,
+            partial: if forming {
+                &request.partial
+            } else {
+                &drawn.partial
+            }
+            .clone(),
+            ..drawn.clone()
+        };
+        let live_edge = self.live_edge(&standing);
+        let timeline = self.timeline(&standing, live_edge);
+        let dots = self.dots(&standing);
+        let view = (timeline, live_edge, dots);
+        self.project_on(&standing, (settled, prices), view, clock)
+    }
+
+    /// The volume dots `request` asks for, on its own rungs.
+    fn dots(&self, request: &ProjectionRequest) -> Option<VolumeDots> {
+        (request.dot_zoom.as_ref())
+            .filter(|_| self.config.volume_dots.enabled)
+            .map(|zoom| VolumeDots::resolve(zoom, &request.closed, request.partial.as_ref()))
+    }
+
+    /// Whether some of the last request's book is still to be read: the
+    /// worker must come back for the next piece even if nothing else arrives.
+    #[must_use]
+    pub fn book_read_pending(&self) -> bool {
+        self.settled_cache.reading.is_some() || self.trail_reads()
+    }
+
+    /// The frame for `request` on `settled`, built over `prices`.
+    fn project_on(
+        &mut self,
+        request: &ProjectionRequest,
+        (settled, prices): (Arc<SettledProjection>, PriceWindow),
+        (timeline, live_edge, dots): (BarTimeline, Option<LiveEdge>, Option<VolumeDots>),
+        clock: &mut Stopwatch<'_>,
+    ) -> Option<Arc<VisibleOrderflow>> {
         // Taken past every early return, so a request that draws nothing
         // never loses the held tape.
         let held = self.view.held.take();
