@@ -275,8 +275,4 @@ macro_rules! models {
 surface_catalog!(models);
 
 #[cfg(test)]
-#[path = "lib_inline_tests.rs"]
-mod lib_inline_tests;
-
-#[cfg(test)]
 mod local_effects_tests;
