@@ -39,6 +39,8 @@ use crate::chart_layer::LayerRead;
 use crate::tabs::OpenTabs;
 use quantick_control_host::projection::ProjectionRegistry;
 use quantick_stores::config::AppConfig;
+use quantick_stores::footprint_config::FootprintConfig;
+use quantick_stores::pane_setting::PaneSettingValues;
 
 pub mod tab_pane;
 
@@ -67,6 +69,11 @@ pub trait ChartPaneSource {
     /// The venue candles the pane's prefix is built from; `None` for a pane
     /// that reads none.
     fn venue_candles(&self) -> Option<SeriesStatus> {
+        None
+    }
+    /// What each registered pane setting is on, the footprint's read over the
+    /// `window`'s setup; `None` for a pane that keeps no settings.
+    fn settings(&self, _window: Option<&FootprintConfig>) -> Option<PaneSettingValues> {
         None
     }
     /// The pane's registered layers in its menu's order, as the menu reads
@@ -146,6 +153,11 @@ pub trait ChartPort {
     /// The window's shared chart style, which holds the switches of the
     /// layers no pane owns alone, the grid among them.
     fn chart_style(&self) -> &quantick_chart::style::ChartStyle;
+    /// The footprint setup a pane without its own draws with; `None` where the
+    /// host keeps none.
+    fn footprint_setup(&self) -> Option<&FootprintConfig> {
+        None
+    }
 }
 
 /// Visit every pane of every open tab, tab by tab in screen order, with its
@@ -247,13 +259,16 @@ pub fn snapshot<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
     let mut panes = Vec::new();
     let workspace = app.workspace_reads();
     visit_chart_panes(app, &mut |entry, framing| {
-        let on = workspace.price_tag_progress(entry.tab_id);
-        panes.push(pane_snapshot(&entry, framing, on));
+        panes.push(pane_snapshot(&entry, framing, workspace));
     });
     ChartSnapshot { panes }
 }
 
-fn pane_snapshot(entry: &ChartPaneEntry<'_>, framing: PaneFraming, on: bool) -> ChartPaneSnapshot {
+fn pane_snapshot<W: ChartPort + ?Sized>(
+    entry: &ChartPaneEntry<'_>,
+    framing: PaneFraming,
+    workspace: &W,
+) -> ChartPaneSnapshot {
     let pane = entry.pane;
     let series = pane.series();
     let state = series.state;
@@ -289,7 +304,8 @@ fn pane_snapshot(entry: &ChartPaneEntry<'_>, framing: PaneFraming, on: bool) -> 
                 unit: reading.unit().to_owned(),
             }
         }),
-        price_tag_progress: Some(on),
+        price_tag_progress: Some(workspace.price_tag_progress(entry.tab_id)),
+        settings: pane.settings(workspace.footprint_setup()),
         viewport: pane.viewport(),
         coverage: coverage(pane),
     }

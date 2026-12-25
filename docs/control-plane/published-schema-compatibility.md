@@ -101,6 +101,12 @@ runtime validation, per-request cost, dependency, product capability or policy
 relaxation. Every touched path is test/CI-only or rare documentation tooling;
 there is no per-trade, per-depth or per-frame performance claim to benchmark.
 
+The ids in `chart.summary`'s `panes[].settings` map and the words of a choice are
+data to a schema, so the comparison cannot see one removed or renamed, or an id
+change between a switch and a word. The test
+`published_setting_ids_keep_their_name_kind_and_words` in `quantick-stores` holds
+them; a new release baseline adds that release's ids and words to it.
+
 The capability catalogs and canonical JSON vectors are data documents, not
 JSON Schemas, and are not release-comparison inputs. Schema compatibility does
 not prove retry metadata, idempotency/retry behavior, consent behavior or every
