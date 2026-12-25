@@ -9,7 +9,7 @@
 //! the instance it belongs to.
 
 use quantick_engine::{Bar, Side};
-use quantick_indicators::javascript::{JsError, JsScript};
+use quantick_indicators::javascript::{JsError, JsScript, WarmingUp, Warmth};
 use quantick_indicators::{FootprintBar, IndicatorBar};
 use quantick_trading::{Fill, FillRole};
 use rust_decimal::Decimal;
@@ -109,6 +109,27 @@ impl JsRun {
         (self.script)
             .run(&bars, &account, |_| {})
             .map_err(|(_, error)| fault_of(error))
+    }
+
+    /// Start [`Self::warm`]'s run over `bars` on a copy of `source`, off
+    /// the frame `runtime` detaches it from; [`Self::adopt`] takes what it
+    /// leaves.
+    pub(crate) fn warm_up(
+        &self,
+        runtime: &'static dyn ScriptRuntime,
+        source: &str,
+        bars: Vec<(Bar, Option<Decimal>)>,
+    ) -> WarmingUp {
+        let bars = (bars.into_iter())
+            .map(|(bar, poc)| FootprintBar { bar, poc })
+            .collect();
+        let account = json!({ "position": self.position.json() });
+        WarmingUp::start(runtime, source, bars, account)
+    }
+
+    /// Stand where a finished warm-up left the copy it ran.
+    pub(crate) fn adopt(&mut self, warmth: Warmth) {
+        self.script.adopt(warmth);
     }
 
     /// One of this instance's own fills: the position moves, and the next
