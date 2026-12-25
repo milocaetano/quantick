@@ -1,7 +1,7 @@
 //! Shared test-only released-document inventory, not a compatibility implementation.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs};
 
 use quantick_control::{
     canonical::raw_digest,
@@ -9,6 +9,10 @@ use quantick_control::{
 };
 use serde::Deserialize;
 use serde_json::Value;
+
+#[path = "released_pack.rs"]
+mod released_pack;
+use released_pack::{PACK_FILE, read_pack, release_dir, unpack};
 
 /// One retained release: its directory under `schemas/control/released`, where
 /// its documents came from, and how many each generator owns.
@@ -64,6 +68,13 @@ struct Document {
     sha256: String,
 }
 
+impl Document {
+    /// Whether `text` is, byte for byte, what the release published.
+    fn matches(&self, text: &str) -> bool {
+        raw_digest(text.as_bytes()) == self.sha256
+    }
+}
+
 pub struct ReleasedSchemas {
     manifest: Manifest,
     schemas: BTreeMap<String, Value>,
@@ -76,10 +87,7 @@ impl ReleasedSchemas {
     }
 
     pub fn load(release: &Release) -> Self {
-        // Both consuming crates sit immediately beneath crates/.
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../schemas/control/released")
-            .join(release.directory);
+        let root = release_dir(release.directory);
         let bytes = fs::read(root.join("manifest.json")).unwrap_or_else(|error| {
             panic!("read released {} manifest: {error}", release.directory)
         });
@@ -96,6 +104,7 @@ impl ReleasedSchemas {
             manifest.source_repository,
             "https://github.com/milocaetano/quantick"
         );
+        let texts = unpack(&read_pack(release.directory));
         let mut schemas = BTreeMap::new();
         for document in &manifest.documents {
             assert!(matches!(document.owner.as_str(), "core" | "app"));
@@ -112,11 +121,11 @@ impl ReleasedSchemas {
                 document.source_path,
                 format!("schemas/control/{}", document.file_name)
             );
-            let bytes = fs::read(root.join(&document.file_name))
-                .unwrap_or_else(|error| panic!("missing released {}: {error}", document.file_name));
-            assert_eq!(
-                raw_digest(&bytes),
-                document.sha256,
+            let text = texts
+                .get(&document.file_name)
+                .unwrap_or_else(|| panic!("missing released {}", document.file_name));
+            assert!(
+                document.matches(text),
                 "released bytes changed: {}",
                 document.file_name
             );
@@ -124,23 +133,26 @@ impl ReleasedSchemas {
                 schemas
                     .insert(
                         document.file_name.clone(),
-                        serde_json::from_slice(&bytes).unwrap()
+                        serde_json::from_str(text).unwrap()
                     )
                     .is_none(),
                 "duplicate released identity: {}",
                 document.file_name
             );
         }
+        assert!(
+            texts.keys().eq(schemas.keys()),
+            "released {} packs a schema its manifest does not list",
+            release.directory
+        );
         let mut actual_files = fs::read_dir(root)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
             .collect::<Vec<_>>();
         actual_files.sort();
-        let mut expected_files = schemas.keys().cloned().collect::<Vec<_>>();
-        expected_files.push("manifest.json".to_owned());
-        expected_files.sort();
         assert_eq!(
-            actual_files, expected_files,
+            actual_files,
+            ["manifest.json", PACK_FILE],
             "released file inventory differs"
         );
         for (owner, expected) in [("core", release.core), ("app", release.app)] {
@@ -254,4 +266,20 @@ pub fn assert_each_removal_fails(
         released.check_generated(owner, with_successor),
         Err(format!("missing published schema: {original}"))
     );
+}
+
+#[test]
+fn every_unpacked_schema_matches_its_manifest_hash_and_an_edited_one_does_not() {
+    for release in &RELEASES {
+        let released = ReleasedSchemas::load(release);
+        let pack = read_pack(release.directory);
+        assert_eq!(pack.lines().count(), released.manifest.documents.len());
+        for (document, line) in released.manifest.documents.iter().zip(pack.lines()) {
+            let name = &document.file_name;
+            assert!(document.matches(&unpack(line)[name]), "{name}");
+            let edited = line.replacen(r#""schema":{"#, r#""schema":{"edited":true,"#, 1);
+            assert_ne!(edited, line, "{name}");
+            assert!(!document.matches(&unpack(&edited)[name]), "{name}");
+        }
+    }
 }
