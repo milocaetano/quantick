@@ -76,6 +76,9 @@ impl QuickRange<'_> {
         self.model().owner()
     }
 
+    pub fn button_up(&mut self, tab: u64) {
+        self.emit(Intent::ButtonUp(tab));
+    }
     pub fn note_selection(&mut self, tab: u64, pane: u64, selected: Option<u64>) {
         let selected = selected.map(|drawing| core::Selection { pane, drawing });
         self.emit(Intent::Selection { tab, selected });
@@ -127,12 +130,6 @@ impl QuickRange<'_> {
     /// The band the current range was pressed on.
     pub fn band(&self) -> Option<&DrawingBand> {
         self.model().band()
-    }
-
-    /// Why `action` cannot run on the current range, by the model's rule and
-    /// the tool's own [`quantick_drawings::DrawingTool::holds_band`].
-    fn unavailable_reason(&self, action: Action) -> Option<&'static str> {
-        self.model().unavailable_reason(action.tool_id())
     }
 
     pub fn release(&mut self, owner: Owner) {
@@ -214,7 +211,7 @@ pub(super) fn draw(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for (action, tool) in Action::ALL.into_iter().zip(tools.into_iter().flatten()) {
-                        let reason = quick.unavailable_reason(action);
+                        let reason = quick.model().unavailable_reason(action.tool_id());
                         let response = IconButton::new(tool.icon(), TOOLRAIL_ICON)
                             .vector_icon(tool.icon_strokes(), tool.icon_dots(), tool.icon_letter())
                             .enabled(reason.is_none())

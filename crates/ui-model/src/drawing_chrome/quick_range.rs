@@ -126,6 +126,11 @@ impl State {
         }
     }
 
+    fn button_up(&mut self, tab: u64) {
+        let context = self.model.context().unwrap_or_default();
+        self.model.observe(Event::ButtonUp(tab), context);
+    }
+
     fn note_selection(&mut self, tab: u64, selected: Option<core::Selection>) {
         self.model.observe(
             Event::Selection { tab, selected },
@@ -261,6 +266,8 @@ pub enum Intent {
     ApplyLaunch,
     StageDemo(Staging),
     Reconcile(Option<Owner>),
+    /// The secondary button is up in the window showing this tab.
+    ButtonUp(u64),
     Selection {
         tab: u64,
         selected: Option<core::Selection>,
@@ -300,6 +307,7 @@ pub fn update(state: &mut State, intent: Intent) -> super::DrawingChromeAsk {
         }
         Intent::StageDemo(staging) => state.stage_demo(staging),
         Intent::Reconcile(owner) => state.reconcile(owner),
+        Intent::ButtonUp(tab) => state.button_up(tab),
         Intent::Selection { tab, selected } => state.note_selection(tab, selected),
         Intent::Press {
             owner,

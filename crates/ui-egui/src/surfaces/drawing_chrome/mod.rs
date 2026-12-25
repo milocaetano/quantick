@@ -449,9 +449,7 @@ impl Chrome<'_> {
         env: &DrawingEnv<'_>,
         current_owner: Option<QuickRangeOwner>,
     ) -> DrawingChromeAsk {
-        if self.quick_range().owner().is_some() {
-            self.quick_range().reconcile(current_owner);
-        }
+        self.quick_range().reconcile(current_owner);
         self.quick_range().note_selection(
             env.facts.tab,
             env.facts.pane_id,
