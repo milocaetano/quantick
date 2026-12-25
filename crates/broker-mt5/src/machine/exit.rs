@@ -348,6 +348,12 @@ impl BrokerCore {
         events
     }
 
+    /// Whether a close was accepted here, with a ticket or without, and not
+    /// given up on. Its end does not matter: part of it may have filled.
+    pub(super) fn close_accepted(&self) -> bool {
+        !(self.close_tickets.is_empty() && self.loose.unticketed.is_empty())
+    }
+
     /// Follow a close whose answer named no ticket: if the exchange drops it,
     /// nothing else says so.
     pub(super) fn follow_unticketed(&mut self, request: u64, side: Side, volume: Decimal) {
