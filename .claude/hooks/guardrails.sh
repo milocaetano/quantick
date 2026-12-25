@@ -838,7 +838,7 @@ powershell_text() {
                 }
                 if (c ~ /[;|&\n]/) c = q == "" ? "\n" : " "
                 else if (c ~ /[(){}]/) c = " " c " "
-                else if (c == ",") c = " "
+                else if (c ~ /[,\t]/) c = " "
                 out = out c
             }
             print out
@@ -872,7 +872,7 @@ owner_harm() {
         BEGIN {
             # Named bare, or in a folder that is or may be the repository
             # root: a copy under the same name elsewhere is not the file.
-            file = "([^ >]*(quantick|[.]|[$][^ /]*|[}])/|/)?" name "([^a-z0-9._-]|$)"
+            file = "([^ >]*(quantick|[.]|[$][^ /]*|[}])/)?" name "([^a-z0-9._-]|$)"
             cmd = "^ *([$][a-z_]+ *= *)?(cmd /c )?"
             write = cmd "(rm|del|erase|unlink|shred|truncate|tee|mv|move|ren|rename|ri|mi|rni|sc|ac|clc|ni|(remove|move|rename|new)-item|(set|add|clear)-content|out-file|tee-object)([.]exe)? "
             copy = cmd "(cp|mv|move|copy|copy-item|move-item|cpi|install|ln)([.]exe)? "
@@ -884,19 +884,23 @@ owner_harm() {
             if (l ~ /^#/ && !script) next
             gsub(/["\047]/, "", l); gsub(/[,\t]/, " ", l); gsub(/\\/, "/", l)
             for (v in held) gsub("[$][{]?(env:)?" v "[}]?([^a-z0-9_]|$)", "cedro.txt ", l)
-            if (l ~ ("^ *(export )?[$]?(env:)?[a-z_][a-z0-9_]* *=.*" name " *$")) {
+            if (l ~ ("^ *(export )?[$]?(env:)?[a-z_][a-z0-9_]* *= *((join|resolve)-path .*)?[^ ]*" name " *$")) {
                 v = l; sub(/ *=.*/, "", v); sub(/^ *(export )?[$]?(env:)?/, "", v); held[v] = 1
             }
             text = l ~ /^ *((git|gh|echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/
-            if (l ~ ("(^|[^-=])> *" file) || l ~ (write "(.* )?" file) || (open_write-- > 0 && l ~ ("(^|[ (])" file)) ||
+            if (l ~ ("(^|[^-=])> *" file) || l ~ (write "(.* )?" file) || (inner && l ~ ("(^|[ (])" file)) || (rest-- > 0 && l ~ ("^/?" name " *$")) ||
+                (inner_copy && l ~ ("^ *[^ ]+ +" file)) ||
                 l ~ (copy ".* " file " *(-[a-z]+ *)*([0-9*]*>.*)?$") ||
                 l ~ (copy ".*" name " +(-destination +)?([.]|[^ ]*quantick)/?( +-[a-z]+)* *$") ||
                 l ~ ("^ *(curl|wget|sort|iwr|invoke-webrequest) .*(-o|--output|-outfile) *" file) || l ~ ("(-destination|of=) *" file) ||
-                l ~ ("^ *(sed|perl) (.* )?-[a-z]*i[^ ]* .*" file) || l ~ ("^ *find .*" name ".*(-delete|-exec +(rm|mv|sh|sed) )") ||
+                l ~ ("^ *(sed|perl) (.* )?-[a-z]*i[^ ]* (.* )?" file) || l ~ ("^ *find ([^ ]*quantick|[.]|[$][^ ]*)/? .*" name ".*(-delete|-exec +(rm|mv|sh|sed) )") ||
                 l ~ (call "[^)]*" file) || l ~ ("copy[a-z0-9]* *[(] *[^ )]+ +" file) ||
                 l ~ (name " +(mode=)?[wa]b?[+]?( |[)]|$)") || l ~ (name " *[)][.](write_|unlink|rename|replace)")) print "private"
-            # A bracket ends the line before the path a write names.
-            if (l ~ ("(" write "(.* )?|" call ")[$(]? *$") && l ~ /[$(] *$/) open_write = 2
+            # A bracket ends the line before the path a write names: PowerShell
+            # has it next, inside; Bash has the rest of it after the bracket.
+            inner = l ~ ("(" write "(.* )?|" call ")[(]? *$") && l ~ /[(] *$/
+            inner_copy = l ~ /copy *[(] *$/
+            if (l ~ (write "(.* )?[$]$")) rest = 2
             if (script) next
             if (text) next
 
@@ -1127,6 +1131,7 @@ classify() {
         *[gG][iI][tT]*push* | *[gG][iI][tT]*commit*--no-v* | *[gG][iI][tT]*commit*\\[nrt]-*n* | \
             *[gG][iI][tT]*commit*[!a-zA-Z0-9]-n* | *[gG][iI][tT]*commit*[!a-zA-Z0-9]-[a-zA-Z]n* | \
             *[gG][iI][tT]*commit*[!a-zA-Z0-9]-[a-zA-Z][a-zA-Z]n* | *[gG][iI][tT]*commit*[!a-zA-Z0-9]-[a-zA-Z][a-zA-Z][a-zA-Z]n* | \
+            *[gG][iI][tT]*commit*[!a-zA-Z0-9]-[a-zA-Z][a-zA-Z][a-zA-Z][a-zA-Z]n* | \
             *[gG][iI][tT]*reset*--ha* | *[gG][iI][tT]*clean*-*f* | \
             *[gG][iI][tT]*checkout*[!a-zA-Z0-9_/-][.:*]* | *[gG][iI][tT]*checkout*\\[nrt][.:*]* | \
             *[gG][iI][tT]*restore*[!a-zA-Z0-9_/-][.:*]* | *[gG][iI][tT]*restore*\\[nrt][.:*]*) has_git=1 ;;

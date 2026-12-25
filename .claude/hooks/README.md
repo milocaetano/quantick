@@ -56,7 +56,8 @@ is reported to the coordinator, never routed around.
 
 The directory is the payload's `cwd`, followed through `cd`, `pushd`, `( )` and
 `git -C`; one held in a variable, or not there yet, counts as no move. Not
-covered: a name built at run time or held in a script's own variable, other ways to drop changes (`git checkout
+covered: a name built at run time or held in a script's own variable, a
+private file piped into `rm`, other ways to drop changes (`git checkout
 -f`, `git switch -f`, `git stash`), `core.hooksPath`, and shell commands run
 through the Monitor tool.
 
