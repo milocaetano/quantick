@@ -3,6 +3,7 @@ use crate::orderflow_panel::{AssetFolds, OrderFlowPanel, PanelSection};
 pub use crate::workspace_recipe::DeclaredLayout;
 use crate::workspace_recipe::WorkspaceRecipe;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Which pane the chrome spoke for, in the file's vocabulary.
 ///
@@ -318,6 +319,11 @@ pub struct SavedChrome {
     /// Which order-flow panel sections are open, per asset.
     #[serde(default, skip_serializing_if = "AssetFolds::is_empty")]
     pub orderflow_folds: AssetFolds,
+    /// The Settings switches with no field of their own above, by id, each only
+    /// while off its default. Read and written through [`Self::switch`] and
+    /// [`Self::set_switch`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub switches: BTreeMap<String, bool>,
 }
 
 impl SavedChrome {
@@ -347,6 +353,31 @@ impl SavedChrome {
             record_deals: None,
             inspector_position: None,
             orderflow_folds: AssetFolds::default(),
+            switches: BTreeMap::new(),
+        }
+    }
+
+    /// What the file says of the Settings switch `id`; `None` leaves it to the
+    /// switch's default.
+    #[must_use]
+    pub fn switch(&self, id: &str) -> Option<bool> {
+        match id {
+            "perf_readings" => Some(self.perf_readings),
+            "progressive_history" => Some(self.progressive_history),
+            "venue_lead_in" => Some(self.venue_lead_in),
+            _ => self.switches.get(id).copied(),
+        }
+    }
+
+    /// Keep the Settings switch `id`: in its own field, or by name while it is
+    /// off its `default`.
+    pub fn set_switch(&mut self, id: &str, on: bool, default: bool) {
+        match id {
+            "perf_readings" => self.perf_readings = on,
+            "progressive_history" => self.progressive_history = on,
+            "venue_lead_in" => self.venue_lead_in = on,
+            _ if on == default => _ = self.switches.remove(id),
+            _ => _ = self.switches.insert(id.to_owned(), on),
         }
     }
 }

@@ -1,7 +1,7 @@
 //! The `⋮` window menu and the strip beside it, operated the way a trader does.
 use super::*;
 
-use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::{SettingSwitch, SettingsSection};
 use quantick_control_wire::window_menu::KEBAB_CONTROL;
 
 fn kebab(app: &QuantickApp) -> egui::Rect {
@@ -145,7 +145,8 @@ fn a_switch_row_flips_the_setting_it_names() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
-    let before = app.health.show_perf;
+    let perf = SettingSwitch::PerfReadings;
+    let before = app.runtime.switches.on(perf);
     let display = SettingsSection::Display;
     let (menu, settings) = (
         &mut app.chrome.window_menu,
@@ -161,7 +162,7 @@ fn a_switch_row_flips_the_setting_it_names() {
     let switch = egui::pos2(window.right() - 22.0, row.y);
     click_sized(&mut app, &ctx, TEST_WINDOW, switch);
     run_frame(&mut app, &ctx);
-    assert_eq!(app.health.show_perf, !before);
+    assert_eq!(app.runtime.switches.on(perf), !before);
 }
 
 #[test]

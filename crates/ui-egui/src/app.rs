@@ -175,7 +175,6 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
             layers: crate::pane::registered_layers,
             spawn: arrangement_adapter::spawn_feed,
             pane_ids: self.pane_ids,
-            show_perf: &mut self.health.show_perf,
             record_deals: &mut self.chrome.record_deals,
             strip: &mut self.chrome.title_bar.surface,
             replay: &self.surfaces.replay_browser.model_state,

@@ -10,7 +10,7 @@ use crate::appearance::{Appearance, AppearancePort};
 use crate::deal_recorder::DealRecorder;
 use crate::test_support::run_call;
 use crate::test_support::{FakeAccess, FakeWindow};
-use quantick_control_wire::settings_sections::SettingsReadings;
+use quantick_control_wire::settings_sections::{SettingSwitch, SettingsReadings};
 
 #[derive(Default)]
 struct FakeHost {
@@ -63,9 +63,7 @@ impl SettingsOwner for Door<'_> {
         let readings = &mut self.0.readings;
         match act {
             SettingsAct::Timezone(zone) => readings.timezone = zone,
-            SettingsAct::PerfReadings(on) => readings.show_perf = on,
-            SettingsAct::ProgressiveHistory(on) => readings.progressive_history = on,
-            SettingsAct::VenueLeadIn(on) => readings.venue_lead_in = on,
+            SettingsAct::Switch(switch, on) => readings.switches.set(switch, on),
             SettingsAct::RecordDeals(on) => readings.record_deals = on,
             SettingsAct::OpenAppearance => {}
         }
@@ -260,9 +258,9 @@ fn settings_set_settles_each_named_row_and_answers_what_the_rows_show() {
         host.settled,
         [
             SettingsAct::Timezone(TzOffset::new(60)),
-            SettingsAct::PerfReadings(true),
-            SettingsAct::ProgressiveHistory(false),
-            SettingsAct::VenueLeadIn(true),
+            SettingsAct::Switch(SettingSwitch::PerfReadings, true),
+            SettingsAct::Switch(SettingSwitch::ProgressiveHistory, false),
+            SettingsAct::Switch(SettingSwitch::VenueLeadIn, true),
         ]
     );
     let expected = json!({ "timezone_offset_minutes": 60, "timezone_label": "UTC+01:00",

@@ -252,7 +252,8 @@ fn a_restored_workspace_puts_the_window_back() {
     assert_eq!(app.surfaces.dock.tab(), Some(DockTab::Trades));
     assert!(!app.surfaces.toolrail.visible());
     assert_eq!(app.surfaces.toolrail.dock(), ToolboxDock::Bottom);
-    assert!(!app.health.show_perf);
+    let perf = quantick_control_wire::settings_sections::SettingSwitch::PerfReadings;
+    assert!(!app.runtime.switches.on(perf));
     assert!(
         !app.runtime.history.progressive_history,
         "a trader who chose the single-request fetch reopens on it"

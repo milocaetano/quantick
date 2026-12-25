@@ -7,6 +7,7 @@
 use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
 use quantick_control_handlers::owner_fault::OwnerFault;
+use quantick_control_wire::settings_sections::SwitchValues;
 use quantick_engine::civil::TzOffset;
 use quantick_session::HistorySettings;
 use quantick_session::pane_layers::FlowLayers;
@@ -126,7 +127,7 @@ pub struct ArrangementAdapter<'a, S: TabShell + 'static, C: ArrangementChrome<S>
     pub workspace: &'a mut WorkspaceStore,
     pub indicators: &'a mut IndicatorManager,
     pub tz: &'a mut TzOffset,
-    pub show_perf: &'a mut bool,
+    pub switches: &'a mut SwitchValues,
     pub record_deals: &'a mut Option<bool>,
     pub history: &'a mut HistorySettings,
     pub surface: &'a mut StripSurface,
@@ -334,7 +335,8 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> ArrangementAdapter<'_, S, C
         self.tabs.set_panel_folds(chrome.orderflow_folds.clone());
         let rail = quantick_ui_model::tool_rail::rail_dock(chrome.rail_dock);
         self.chrome.set_rail(rail, chrome.rail_visible);
-        *self.show_perf = chrome.perf_readings;
+        *self.switches =
+            SwitchValues::of(|switch| chrome.switch(switch.id()).unwrap_or(switch.row().default));
         *self.record_deals = chrome.record_deals;
         self.history.restore_saved(
             chrome.progressive_history,
@@ -371,7 +373,7 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> ArrangementAdapter<'_, S, C
                 toolrail: chrome.toolrail,
                 tz: &*self.tz,
                 dock: chrome.dock,
-                show_perf: *self.show_perf,
+                switches: &*self.switches,
                 record_deals: *self.record_deals,
                 history: &*self.history,
                 inspector: chrome.inspector,

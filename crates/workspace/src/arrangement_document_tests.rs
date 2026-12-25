@@ -75,6 +75,21 @@ perf_readings = false
     assert_eq!(chrome.record_deals, None);
 }
 
+/// A Settings switch with no field of its own is kept by name, only while off
+/// its default, so a file no such switch moved is written as it was before.
+#[test]
+fn a_switch_without_a_field_is_saved_by_name_while_off_its_default() {
+    let mut chrome = SavedChrome::new(0, false, true, SavedRailDock::Left, false);
+    let before = toml::to_string(&chrome).unwrap();
+    assert!(!before.contains("switches"), "{before}");
+    assert_eq!(chrome.switch("a_new_switch"), None);
+    chrome.set_switch("a_new_switch", true, false);
+    let read: SavedChrome = toml::from_str(&toml::to_string(&chrome).unwrap()).unwrap();
+    assert_eq!(read.switch("a_new_switch"), Some(true));
+    chrome.set_switch("a_new_switch", false, false);
+    assert_eq!(toml::to_string(&chrome).unwrap(), before);
+}
+
 /// An old L2 dock tab opens no panel from a hidden dock or a hidden flow pane.
 #[test]
 fn an_old_dock_tab_that_was_not_showing_opens_no_panel() {

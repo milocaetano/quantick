@@ -17,9 +17,14 @@ use quantick_chart::indicator_session::SlotId;
 use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_handlers::TabDirectory as _;
+use quantick_control_handlers::desk::row_by_hand;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner as _;
+use quantick_control_handlers::settings::SettingsOwner as _;
 use quantick_control_handlers::workspace_book::WorkspaceOwner as _;
+use quantick_control_wire::settings_sections::{
+    SettingRow, SettingSwitch, SettingsAct, SettingsResult, SettingsSetInput,
+};
 use quantick_drawings::presets::PresetStore;
 use quantick_layers::{ChartLayer, LayerRegistry, apply_states};
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
@@ -41,6 +46,7 @@ use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
 use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::{ResourceError, WorkspaceId};
+use quantick_workspace::workspace_commit::DeskWrite;
 
 use super::WorkspaceRuntime;
 use crate::arrangement_adapter::arrangement_adapter_tests::Chrome as ArrangementChrome;
@@ -121,7 +127,6 @@ struct Lent {
     added_symbols: quantick_stores::symbols_file::AddedSymbols,
     presets: PresetStore,
     pane_ids: PaneIdAllocator,
-    show_perf: bool,
     record_deals: Option<bool>,
     strip: StripSurface,
     replay: ReplayState,
@@ -142,7 +147,6 @@ impl Lent {
             added_symbols: Default::default(),
             presets: PresetStore::load_from(desk.dir.join("presets.toml")),
             pane_ids,
-            show_perf: false,
             record_deals: None,
             strip: StripSurface::default(),
             replay: ReplayState::default(),
@@ -200,7 +204,6 @@ impl Desk {
             layers: LayerRegistry::default,
             spawn: |_, _, _, _| FakePort::default(),
             pane_ids: &mut lent.pane_ids,
-            show_perf: &mut lent.show_perf,
             record_deals: &mut lent.record_deals,
             strip: &mut lent.strip,
             replay: &lent.replay,
@@ -423,6 +426,45 @@ fn the_book_owner_closes_a_tab_through_the_strip_and_writes_the_desk() {
     assert_eq!(owners.tab_symbols(&[first, other]), ["TESTUSDT"]);
     assert!(owners.persist_workspace_autosave(true).is_ok());
     assert!(owners.workspace_menu().is_some());
+}
+
+/// Every row of the Settings switch table, and nothing else, gives its switch
+/// a page row, a name `settings.set` takes and answers, and a saved value.
+#[test]
+fn a_table_row_alone_puts_a_switch_on_its_page_its_call_and_the_saved_desk() {
+    for switch in SettingSwitch::ALL {
+        let (id, row) = (switch.id(), switch.row());
+        let on = !row.default;
+        let rows = row.section.rows();
+        assert!(rows.contains(&SettingRow::Switch(switch)), "{id}: page");
+
+        let mut desk = Desk::new();
+        let mut lent = Lent::new(&desk);
+        let mut owners = desk.owners(&mut lent);
+        assert_eq!(owners.readings().switches.on(switch), row.default, "{id}");
+        let call = row_by_hand(SettingsAct::Switch(switch, on));
+        assert_eq!(call.input, serde_json::json!({ id: on }), "{id}: call");
+        let input: SettingsSetInput = serde_json::from_value(call.input).unwrap();
+        for (switch, on) in input.switches() {
+            owners.settle(SettingsAct::Switch(switch, on));
+        }
+        let shown = owners.readings();
+        for other in SettingSwitch::ALL {
+            let moved = shown.switches.on(other) != other.row().default;
+            assert_eq!(moved, other == switch, "{id} moved {}", other.id());
+        }
+        let answer = serde_json::to_value(SettingsResult::from(shown)).unwrap();
+        assert_eq!(answer[id], on, "{id}: answer");
+
+        assert!(owners.commit_desk(DeskWrite::Save("test")), "{id}: save");
+        let file = path(quantick_stores::ui_state::UI_STATE_FILE);
+        let chrome = quantick_stores::ui_state::load(&file).chrome.unwrap();
+        let mut desk = Desk::new();
+        let mut lent = Lent::new(&desk);
+        let mut owners = desk.owners(&mut lent);
+        owners.arrangement().restore_chrome(&chrome);
+        assert_eq!(owners.readings().switches, shown.switches, "{id}: restore");
+    }
 }
 
 /// Prints stamped with the tick's start made a print that landed after it

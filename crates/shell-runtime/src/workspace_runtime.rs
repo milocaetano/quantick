@@ -60,6 +60,9 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub style: quantick_chart::style::ChartStyle,
     pub style_revision: u64,
     pub history: quantick_session::HistorySettings,
+    /// The Settings switches the window owns; `shown_switches` lays the history
+    /// ones over them.
+    pub switches: quantick_control_wire::settings_sections::SwitchValues,
     pub tz: quantick_engine::civil::TzOffset,
     pub workspace: WorkspaceStore,
     /// Where orders go: the simulator or the one broker account.
@@ -119,6 +122,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
                 history_reach_span_minutes: reach_span_minutes,
                 venue_lead_in: false,
             },
+            switches: Default::default(),
             tz: quantick_engine::civil::TzOffset::default(),
             workspace: WorkspaceStore::new(
                 stores,
