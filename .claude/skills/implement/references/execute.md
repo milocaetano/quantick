@@ -34,7 +34,7 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    For any user-visible or agent-facing change, an independent test agent then uses it as a human would (the app via `ui-harness`, else CLI/MCP) on a stable snapshot without chat context, covering applicable authorization, effects and retries; a failure blocks.
 
    The reviewer tags each finding `blocker` (failed acceptance or check, wrong or unsafe behavior, data loss, a broken `CLAUDE.md` rule) or `follow-up`.
-   Code only blockers and deletions it names; every other finding is one Decisions line, and an architecture one (boundary, mirror, misplaced test, missing call, ratchet raise) also links an issue.
+   Code only blockers and deletions it names; every other finding is one Decisions line, and an architecture one (boundary, mirror, misplaced test, missing call, docking raise) also links an issue.
    At most two review rounds, counted in the PR; after the second, confirm fixes with one `low` delta review outside the budget.
    Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A hook records `code-review-ok` from it; never write it (Codex: the user runs pr-gate's command).
    If pr-gate still denies, stop at once with `BLOCKED` and the denial.

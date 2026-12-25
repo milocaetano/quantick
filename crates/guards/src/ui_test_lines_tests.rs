@@ -71,7 +71,7 @@ fn text(findings: &[Finding]) -> String {
 fn the_test_line_set_is_what_size_treats_as_test_code() {
     let root = tree(1200, total(1200));
     assert_eq!(measured(root.path()), Ok(total(1200)));
-    let production = app_lines::measured(root.path()).expect("production is measurable");
+    let production = crate::app_lines::measured(root.path()).expect("production is measurable");
     assert_eq!(production, 20);
     // Per file: counting only ever removes lines from what size treats as
     // test code — a tracked file's non-production lines, an untracked file whole.

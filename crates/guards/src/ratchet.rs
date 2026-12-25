@@ -169,7 +169,7 @@ impl Baseline {
     /// files currently measure. Deliberately the ceilings rather than the
     /// counts — the budget rations *permission* to be large, so a file
     /// sitting under its ceiling still spends the whole entry until the entry
-    /// is tightened, and [`Policy::slack`] is what bounds that gap.
+    /// is tightened.
     pub fn recorded(&self) -> usize {
         self.entries.iter().map(|entry| entry.ceiling).sum()
     }
@@ -690,9 +690,8 @@ impl Policy {
         // the command the failure message recommends and have its raise
         // signed by a tool instead of by a person.
         //
-        // And only once the gap is wide enough to *be* a finding — the same
-        // test `budget_verdict` applies. Lowering on any gap at all would
-        // revoke headroom somebody deliberately signed for.
+        // And only once the gap passes the budget slack. Lowering on any gap
+        // at all would revoke headroom somebody deliberately signed for.
         // An entry that is its own budget follows its cut with no line of its own.
         if let Some(budget) = &recorded.budget
             && budget.line.is_some()

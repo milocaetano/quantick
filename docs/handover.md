@@ -65,7 +65,7 @@ them. What the repository itself defines:
 
 | Gate | Owner in the repo | What it decides |
 | --- | --- | --- |
-| Architecture, size, language | `crates/guards` (`cargo run -q -p quantick-guards`) | dependency direction, file caps, ratchets |
+| Architecture, size, language | `crates/guards` (`cargo run -q -p quantick-guards`) | dependency direction, caps, docking counts |
 | Guards in CI | `tools/ci/ratchet_delta.py` (tested by `tools/ci/test_ratchet_delta.py`) | runs every guard; its merge-base checkout is no longer read |
 | Which CI jobs run | `classify` job and `tools/ci/` in [ci.yml](../.github/workflows/ci.yml); policy test `tools/ci/test_workflow_policy.py` | prose-only PRs skip the Rust jobs |
 | Merge readiness | `ci-ok` job, the one aggregate check | all full jobs green |

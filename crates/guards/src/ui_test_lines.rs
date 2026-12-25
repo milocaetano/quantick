@@ -6,13 +6,13 @@
 //! headless crate owns, driven through a whole app because the app is where
 //! the precedent was. Every such test teaches the next session to write one
 //! more, and nothing measured it: the [`size`] ban counts production lines
-//! only and leaves test files out on purpose, and [`app_lines`] rations the
+//! only and leaves test files out on purpose, and [`app_lines`](crate::app_lines) rations the
 //! same production half. So this guard rations the other half.
 //!
 //! # What is counted
 //!
 //! The test lines of every `.rs` file under `crates/ui-egui/` (`target/`
-//! excluded), by exactly the split [`size`] and [`app_lines`] already use, so
+//! excluded), by exactly the split [`size`] and [`app_lines`](crate::app_lines) already use, so
 //! the two numbers partition the crate:
 //!
 //! - a file [`size::tracked`] rejects — `tests.rs`, `*_tests.rs`, anything
@@ -22,18 +22,18 @@
 //!   `#[cfg(test)] #[path = ..] mod x;` declarations, test-only `fn`, `use`
 //!   and `impl` blocks.
 //!
-//! A line is a line of [`str::lines`], as [`app_lines`] counts it. The
+//! A line is a line of [`str::lines`], as [`app_lines`](crate::app_lines) counts it. The
 //! total leaves out the lines a split by behaviour has to add, so that moving
 //! tests into more files never grows it: blank lines, `use` statements (every
 //! line of a multi-line use tree), `mod x;` declarations, and the
 //! `#[path = ..]` and `#[cfg(test)]` attribute lines that sit on them.
 //! Comments still count. So the total is not literally the physical
-//! complement of [`app_lines`]; the *set* of test lines it draws from is.
+//! complement of [`app_lines`](crate::app_lines); the *set* of test lines it draws from is.
 //!
 //! # The cap
 //!
 //! **`ui-test-lines`** caps the counted sum, as the `crates/ui-egui` number in
-//! [`LINES_BASELINE`], the way [`app_lines`] caps the production half. The
+//! [`LINES_BASELINE`], the way [`app_lines`](crate::app_lines) caps the production half. The
 //! number is written with room above the crate, so the wiring tests of an
 //! ordinary change pass and edit nothing here. Over it fails, and the answer
 //! is to move or delete a test the owner crate covers: no raise file is read.

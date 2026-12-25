@@ -29,16 +29,6 @@ pub fn section_header(raw: &str) -> Option<&str> {
     (!inner.is_empty() && !inner.chars().any(char::is_whitespace)).then_some(inner)
 }
 
-/// Whether `file` under `root` declares `[section]`, read under the same
-/// rules as [`read_section`]: an unreadable or malformed file is an error.
-pub fn has_section(root: &Path, file: &str, section: &str) -> Result<bool, GuardError> {
-    match read_section(root, file, section) {
-        Ok(_) => Ok(true),
-        Err(GuardError::Located { reason, .. }) if reason == missing(section) => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
 fn missing(section: &str) -> String {
     format!("missing section `[{section}]`")
 }
