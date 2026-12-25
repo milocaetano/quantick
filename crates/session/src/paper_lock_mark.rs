@@ -26,6 +26,7 @@ use quantick_drawings::{
 };
 use quantick_engine::display::display_decimal;
 use quantick_paper::PaperAccount;
+use quantick_paper::format::Prices;
 use quantick_paper::trading_lock::{LockMarks, MarkDisplay, SideMarks};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -120,9 +121,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     pub fn lock_mark_scene(&self, frame: &MarkFrame<'_>, fonts: &dyn TextMetrics) -> MarkScene {
         let mut scene = MarkScene::default();
         if let Some(marks) = self.lock_marks() {
-            let display = self.core().lock_mark();
             let forced = self.desk.gesture.order_hover_force;
-            paint(&mut scene, &marks, display, frame, fonts, forced);
+            paint(&mut scene, &marks, self.core(), frame, fonts, forced);
         }
         scene
     }
@@ -140,7 +140,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     #[must_use]
     pub fn lock_mark_menu(&self) -> Vec<Entry> {
         self.lock_marks()
-            .map(|marks| lock_mark_entries(&menu_fact(&marks, self.core().lock_mark())))
+            .map(|marks| lock_mark_entries(&menu_fact(&marks, self.core())))
             .unwrap_or_default()
     }
 
@@ -159,17 +159,18 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
 }
 
 /// The section's headings, worded from the marks.
-fn menu_fact(marks: &LockMarks, display: MarkDisplay) -> LockMarkFact {
+fn menu_fact(marks: &LockMarks, account: &PaperAccount) -> LockMarkFact {
+    let (display, prices) = (account.lock_mark(), account.prices());
     let lock_heading = if marks.locked {
         "DAY LOCK \u{b7} the day is locked".to_owned()
     } else if marks.sides.iter().all(|side| side.lock.is_none()) {
         "DAY LOCK \u{b7} the limit is reached".to_owned()
     } else {
-        heading("DAY LOCK", marks, Kind::Lock)
+        heading("DAY LOCK", marks, Kind::Lock, prices)
     };
     let break_even_heading = display.break_even.then(|| {
         if marks.sides.iter().any(|side| side.break_even.is_some()) {
-            heading("BREAK-EVEN", marks, Kind::BreakEven)
+            heading("BREAK-EVEN", marks, Kind::BreakEven, prices)
         } else {
             "BREAK-EVEN \u{b7} the day is at zero".to_owned()
         }
@@ -184,14 +185,14 @@ fn menu_fact(marks: &LockMarks, display: MarkDisplay) -> LockMarkFact {
 }
 
 /// `<WHAT> · <price>[ / <price>] · <n> pts away with <qty>`.
-fn heading(what: &str, marks: &LockMarks, kind: Kind) -> String {
-    let prices: Vec<Decimal> = marks
+fn heading(what: &str, marks: &LockMarks, kind: Kind, prices: Prices) -> String {
+    let levels: Vec<Decimal> = marks
         .sides
         .iter()
         .filter_map(|side| price_of(side, kind))
         .collect();
-    let listed: Vec<String> = prices.iter().copied().map(display_decimal).collect();
-    let away = prices
+    let listed: Vec<String> = (levels.iter().map(|price| prices.average(*price))).collect();
+    let away = levels
         .first()
         .map_or(Decimal::ZERO, |price| marks.distance(*price));
     format!(
@@ -237,17 +238,19 @@ fn stand(price: Decimal, scale: &PriceScale) -> (f32, Option<bool>) {
 fn paint(
     scene: &mut MarkScene,
     marks: &LockMarks,
-    display: MarkDisplay,
+    account: &PaperAccount,
     frame: &MarkFrame<'_>,
     fonts: &dyn TextMetrics,
     forced: bool,
 ) {
     let theme = usize::from(frame.dark);
+    let (display, prices) = (account.lock_mark(), account.prices());
     for side in &marks.sides {
         for (kind, price, dashed) in shown(*side, display) {
             let mark = Mark {
                 kind,
                 price,
+                prices,
                 dashed,
                 tag: tag_text(marks, side.long, kind),
                 ink: fade(
@@ -301,6 +304,7 @@ fn fade(color: PremultipliedRgba, position: bool) -> PremultipliedRgba {
 struct Mark {
     kind: Kind,
     price: Decimal,
+    prices: Prices,
     dashed: bool,
     tag: String,
     ink: PremultipliedRgba,
@@ -376,7 +380,7 @@ impl Mark {
             }
         }
         if self.dashed || hovered {
-            let price = display_decimal(self.price);
+            let price = self.prices.average(self.price);
             let font = FontSpec::monospace(LABEL_PX);
             if frame.scale.inside_tags().is_some() {
                 let left = axis_right - fonts.size(&price, font).x - 2.0 * PLATE_PAD_X_PX;

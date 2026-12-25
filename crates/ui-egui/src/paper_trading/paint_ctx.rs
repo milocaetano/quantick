@@ -47,6 +47,7 @@ pub(crate) struct PaintCtx<'a> {
     /// it.
     pub(crate) axis_x: f32,
     pub(crate) scale: &'a PriceScale,
+    pub(crate) prices: quantick_paper::format::Prices,
     /// The pointer, `Some` only on the pane that owns paper input.
     pub(crate) pointer: Option<egui::Pos2>,
 }
