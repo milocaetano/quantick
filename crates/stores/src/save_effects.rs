@@ -82,6 +82,9 @@ impl SaveEffects {
     }
 }
 
+/// A time chart's canvas slot and what a recipe keeps for it.
+type Chart = (PaneSlot, PaneRecipe);
+
 /// Two recipes cut to the panes both show, each at the same place in both.
 struct Pairs {
     held: WorkspaceRecipe,
@@ -95,7 +98,7 @@ impl Pairs {
     /// picked again numbered it anew, by holding the same. The flow pane is
     /// the first of both, on screen or not.
     fn of(held: &WorkspaceRecipe, saved: &WorkspaceRecipe) -> Self {
-        let charts = |recipe: &WorkspaceRecipe| -> Vec<(PaneSlot, PaneRecipe)> {
+        let charts = |recipe: &WorkspaceRecipe| -> Vec<Chart> {
             let context = recipe.context_panes().iter().cloned();
             (time_slots(&recipe.canvas_state()).into_iter())
                 .zip(context.chain(std::iter::repeat_with(PaneRecipe::default)))
@@ -108,7 +111,7 @@ impl Pairs {
         let flow = |recipe: &WorkspaceRecipe| recipe.panes.first().cloned().unwrap_or_default();
         let (mut now, mut was) = (charts(held), charts(saved));
         let mut both = vec![(flow(held), flow(saved))];
-        let same: [fn(&(PaneSlot, PaneRecipe), &(PaneSlot, PaneRecipe)) -> bool; 2] =
+        let same: [fn(&Chart, &Chart) -> bool; 2] =
             [|now, was| now.0 == was.0, |now, was| now.1 == was.1];
         for same in same {
             was.retain(|chart| match now.iter().position(|one| same(one, chart)) {
