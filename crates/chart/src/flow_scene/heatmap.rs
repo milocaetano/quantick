@@ -41,6 +41,8 @@ struct GapCluster {
     fill: Option<(usize, FlowRect)>,
     /// The cluster's box.
     rect: FlowRect,
+    /// The newest gap's left edge: one left of it starts a cluster of its own.
+    newest_left: f32,
     /// Whether the newest gap marks its right boundary.
     right_boundary: bool,
 }
@@ -419,6 +421,7 @@ fn gaps(
         let narrow = rect.right - rect.left < GAP_CLUSTER_PX;
         let near = |open: &GapCluster| {
             narrow
+                && rect.left >= open.newest_left
                 && rect.left <= open.rect.right + GAP_CLUSTER_PX
                 && (rect.top, rect.bottom) == (open.rect.top, open.rect.bottom)
         };
@@ -439,8 +442,11 @@ fn gaps(
                 }
                 _ => {}
             }
-            open.rect.right = rect.right.max(open.rect.right);
-            open.right_boundary = marks.right_boundary;
+            if rect.right >= open.rect.right {
+                open.rect.right = rect.right;
+                open.right_boundary = marks.right_boundary;
+            }
+            open.newest_left = rect.left;
         } else {
             if let Some(done) = cluster.take() {
                 done.close(prims, boundary);
@@ -461,6 +467,7 @@ fn gaps(
             let open = GapCluster {
                 fill: marks.fill.then_some((at, rect)),
                 rect,
+                newest_left: rect.left,
                 right_boundary: marks.right_boundary,
             };
             // A gap wide enough to read stands alone.

@@ -1055,3 +1055,46 @@ fn a_gap_wide_enough_to_read_keeps_its_boundaries_beside_narrow_ones() {
     let lone = vec![gap(0.05, 0.0501, "snapshot_replaced")];
     assert_eq!(segments(lone), alone, "a narrow gap alone keeps both");
 }
+
+/// Each gap keeps its own fill: one a point away is not joined over covered
+/// book, and one given after a gap to its right is not swallowed by it.
+#[test]
+fn a_narrow_gap_keeps_its_fill_apart_from_or_left_of_another() {
+    let chart = rect(0.0, 0.0, 1300.0, 1250.0);
+    let style = OrderflowRenderStyle::default();
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart, &viewport, 60, 0, 5, 300.0);
+    let fill = super::heatmap::palette_of(&style).gap_fill;
+    let marks = |gaps: Vec<GapPrimitive>| {
+        let mut projection = projection();
+        projection.gaps = Arc::new(gaps);
+        let scene = heatmap_background(frame(&projection, layout, &style), None).expect("a layer");
+        let count =
+            |wanted: fn(&ScenePrim) -> bool| scene.prims.iter().filter(|prim| wanted(prim)).count();
+        let fills: Vec<[f32; 4]> = (scene.prims.iter())
+            .filter_map(|prim| match prim {
+                ScenePrim::Rect(corners, _, ink) if *ink == fill.into() => Some(*corners),
+                _ => None,
+            })
+            .collect();
+        (fills, count(|prim| matches!(prim, ScenePrim::Segment(..))))
+    };
+    let (left, right) = (
+        gap(0.0500, 0.0501, "snapshot_replaced"),
+        gap(0.0876, 0.0877, "snapshot_replaced"),
+    );
+    let apart = layout.x(0.0876) - layout.x(0.0501);
+    assert!(
+        (0.5..3.0).contains(&apart),
+        "a cluster, not one fill: {apart}"
+    );
+    let (alone, boundaries) = marks(vec![left.clone()]);
+    let (ordered, shared) = marks(vec![left.clone(), right.clone()]);
+    assert_eq!(ordered.len(), 2, "covered book between them stays unfilled");
+    assert_eq!(ordered[0], alone[0]);
+    assert_eq!(shared, boundaries, "one boundary each end of the cluster");
+    let (reversed, own) = marks(vec![right, left]);
+    assert_eq!(reversed.len(), 2, "the gap on the left keeps its fill");
+    assert_eq!(reversed[1], alone[0]);
+    assert_eq!(own, 2 * boundaries, "and its boundaries");
+}
