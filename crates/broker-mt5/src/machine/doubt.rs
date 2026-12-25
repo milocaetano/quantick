@@ -1,147 +1,79 @@
-//! New orders with no clear answer. Each may be live at the broker, so no
-//! entry goes to its symbol and account until the bridge shows what became of
-//! it, by its ticket or our own comment on it, or the trader acknowledges it.
-//! Its absence from a state settles nothing. Only entries ask here: no exit,
-//! cancel or halt ever waits for one.
+//! What the terminal says of new orders with no clear answer, read into the
+//! ledger every broker venue shares ([`quantick_trading::doubt`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use quantick_trading::doubt::{Seen, View};
+use quantick_trading::reconcile::Mismatch;
+use quantick_trading::{
+    AccountFacts, LinkState, Order, OrderId, VenueEvent, VenueNotice, VenueRequest,
+};
 
-use quantick_trading::reconcile::{Mismatch, MismatchKind};
-use quantick_trading::{LinkState, Order, OrderId, VenueEvent, VenueNotice, VenueRequest};
-
-use super::{BrokerCore, Pending, accepted, apply::refusal, exit::unsure};
-use crate::account::AccountFacts;
+use super::{BrokerConfig, BrokerCore, Pending, accepted, apply::refusal, exit::unsure};
 use crate::wire::{Reply, State};
 
 /// How an order in the terminal's history ended. `unknown` is no ending.
 const ENDINGS: [&str; 5] = ["canceled", "expired", "rejected", "partial", "filled"];
 
-/// Kept through a change of symbol or account: the order may still be live.
-#[derive(Debug, Default)]
-pub(super) struct Doubts {
-    /// Every order sent and not ended, as it would be reported in doubt.
-    pub(super) sent: BTreeMap<OrderId, Doubt>,
-    open: Vec<Doubt>,
-    /// The tags of those the trader acknowledged: they hold nothing any more,
-    /// but a late deal is still theirs.
-    acked: BTreeSet<String>,
-}
-
-#[derive(Debug)]
-pub(super) struct Doubt {
-    account: AccountFacts,
-    order: Mismatch,
-}
-
-impl Doubt {
-    fn is_on(&self, symbol: &str, account: Option<&AccountFacts>) -> bool {
-        self.order.symbol == symbol
-            && account.is_some_and(|known| known.same_account(&self.account))
-    }
-
-    /// Whether the broker's `ticket`, or the `comment` on it, is this order.
-    fn is(&self, ticket: u64, comment: Option<&str>) -> bool {
-        self.order.ticket == Some(ticket) || comment.is_some_and(|comment| self.is_tagged(comment))
-    }
-
-    fn is_tagged(&self, id: &str) -> bool {
-        matches!(&self.order.kind, MismatchKind::OrderInDoubt { tag, .. } if tag == id)
+/// Of its parts, so that the ledger beside them can change.
+fn view<'a>(
+    config: &'a BrokerConfig,
+    account: Option<&'a AccountFacts>,
+    link: LinkState,
+) -> View<'a> {
+    View {
+        symbol: &config.symbol,
+        account,
+        link,
     }
 }
 
 impl BrokerCore {
     /// Remember `order`, sent as request `tag`, in case its answer is not clear.
     pub(super) fn note_sent(&mut self, order: &Order, tag: String) {
-        let Some(account) = self.account.clone() else {
-            return;
-        };
-        let kind = MismatchKind::OrderInDoubt {
-            tag,
-            side: order.side,
-            volume: order.quantity,
-            price: order.price,
-        };
-        let order_line = Mismatch {
-            symbol: self.config.symbol.clone(),
-            ticket: None,
-            kind,
-        };
-        let doubt = Doubt {
-            account,
-            order: order_line,
-        };
-        self.doubts.sent.insert(order.id, doubt);
+        if let Some(account) = self.account.clone() {
+            let symbol = &self.config.symbol;
+            self.doubts.note_sent(order, tag, symbol, account);
+        }
     }
 
     /// Nobody knows whether `id` is live. `ticket` is the answer's, 0 when none.
     pub(super) fn doubt_order(&mut self, id: OrderId, ticket: u64) {
-        if let Some(mut doubt) = self.doubts.sent.remove(&id) {
-            doubt.order.ticket = Some(ticket)
-                .filter(|ticket| *ticket != 0)
-                .or_else(|| self.ids.ticket(id));
-            self.doubts.open.push(doubt);
-            self.recon.revision += 1;
-        }
+        let ticket = Some(ticket).filter(|ticket| *ticket != 0);
+        let ticket = ticket.or_else(|| self.ids.ticket(id));
+        self.recon.revision += u64::from(self.doubts.doubt(id, ticket));
     }
 
-    /// The orders in doubt on the symbol and account shown. With the link down
-    /// that is also one not answered yet: no answer may ever come.
-    pub(super) fn in_doubt(&self) -> impl Iterator<Item = &Mismatch> {
-        let down = self.link != LinkState::Up;
-        let unanswered = self.unanswered().filter(move |_| down);
-        let any = (self.doubts.open.iter()).chain(unanswered.map(|(_, doubt)| doubt));
-        any.filter(|doubt| doubt.is_on(&self.config.symbol, self.known_account.as_ref()))
-            .map(|doubt| &doubt.order)
+    fn view(&self) -> View<'_> {
+        view(&self.config, self.known_account.as_ref(), self.link)
     }
 
-    /// The new orders with no answer yet, each with its request.
-    fn unanswered(&self) -> impl Iterator<Item = (u64, &Doubt)> {
-        (self.requests.iter()).filter_map(|(number, request)| match request.pending {
-            Pending::Submit(id) => Some((*number, self.doubts.sent.get(&id)?)),
+    /// The new orders with no answer yet.
+    fn waiting(&self) -> impl Iterator<Item = OrderId> + Clone {
+        (self.requests.values()).filter_map(|request| match request.pending {
+            Pending::Submit(id) => Some(id),
             _ => None,
         })
     }
 
-    /// The symbol of an order only this venue knows may be live, in doubt or
-    /// not answered yet, and its login if that is not the one shown. One the
-    /// trader can acknowledge here comes first.
+    pub(super) fn in_doubt(&self) -> impl Iterator<Item = &Mismatch> {
+        self.doubts.in_doubt(self.view(), self.waiting())
+    }
+
+    /// See [`quantick_trading::BrokerVenue::doubt_on`].
     #[must_use]
     pub fn doubt_on(&self) -> Option<String> {
-        if let Some(order) = self.in_doubt().next() {
-            return Some(order.symbol.clone());
-        }
-        let unanswered = self.unanswered().map(|(_, doubt)| doubt);
-        let doubt = (self.doubts.open.iter().chain(unanswered)).next()?;
-        let symbol = &doubt.order.symbol;
-        Some(if doubt.is_on(symbol, self.known_account.as_ref()) {
-            symbol.clone()
-        } else {
-            format!("{symbol} on login {}", doubt.account.login)
-        })
-    }
-
-    /// Whether `tag` may name order `id`: it does, or its own is not known.
-    pub(super) fn may_be_tagged(&self, id: OrderId, tag: &str) -> bool {
-        (self.doubts.sent.get(&id)).is_none_or(|sent| sent.is_tagged(tag))
-    }
-
-    /// Whether `comment` names an order in doubt, acknowledged or not: its
-    /// deal is no other order's.
-    pub(super) fn is_doubted(&self, comment: Option<&str>) -> bool {
-        comment.is_some_and(|id| {
-            self.doubts.acked.contains(id) || self.doubts.open.iter().any(|d| d.is_tagged(id))
-        })
+        self.doubts.doubt_on(self.view(), self.waiting())
     }
 
     /// The trader checked the terminal himself. Refused only when `revision`
     /// is not what is shown: never for the link, the market or the time.
     pub fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
         (self.reconcile_report().doubt_ack_block(revision)).map_or(Ok(()), Err)?;
-        let (symbol, account) = (&self.config.symbol, self.known_account.as_ref());
         // Nothing more is asked about one whose answer the link lost.
-        let lost: Vec<u64> = (self.unanswered())
-            .filter(|(_, doubt)| self.link != LinkState::Up && doubt.is_on(symbol, account))
-            .map(|(number, _)| number)
+        let lost: Vec<u64> = (self.requests.iter())
+            .filter(|(_, request)| {
+                matches!(request.pending, Pending::Submit(id) if self.doubts.is_lost(id, self.view()))
+            })
+            .map(|(number, _)| *number)
             .collect();
         for number in lost {
             if let Some(request) = self.requests.remove(&number) {
@@ -152,51 +84,37 @@ impl BrokerCore {
                 self.abandon(request.pending, &mut Vec::new());
             }
         }
-        let (symbol, account) = (&self.config.symbol, self.known_account.as_ref());
-        let acked = &mut self.doubts.acked;
-        (self.doubts.open).retain(|doubt| {
-            let shown = doubt.is_on(symbol, account);
-            if let MismatchKind::OrderInDoubt { tag, .. } = &doubt.order.kind
-                && shown
-            {
-                acked.insert(tag.clone());
-            }
-            !shown
-        });
+        let view = view(&self.config, self.known_account.as_ref(), self.link);
+        self.doubts.acknowledge(view);
         Ok(())
     }
 
     /// Settle each doubt whose order `state` shows: working, filled or ended.
     pub(super) fn settle_doubts(&mut self, state: &State) {
-        let (symbol, account) = (&self.config.symbol, self.known_account.as_ref());
-        let before = self.doubts.open.len();
-        let mut working = Vec::new();
-        self.doubts.open.retain(|doubt| {
-            if !doubt.is_on(symbol, account) {
-                return true;
-            }
-            let listed = (state.orders.iter()).find(|o| doubt.is(o.ticket, o.comment.as_deref()));
-            working.extend(listed.map(|order| order.ticket));
-            let dealt = (state.deals.iter()).any(|d| doubt.is(d.order, d.comment.as_deref()));
-            let ended = (state.closed_orders.iter())
-                .any(|c| doubt.is(c.ticket, None) && ENDINGS.contains(&c.state.as_str()));
-            listed.is_none() && !dealt && !ended
-        });
-        // A deal read before the answer to its order: whatever that says, the
-        // order is shown.
-        for request in self.requests.values() {
-            if let Pending::Submit(id) = request.pending
-                && let Some(sent) = self.doubts.sent.get(&id)
-                && (state.deals.iter()).any(|d| sent.is(d.order, d.comment.as_deref()))
-            {
-                self.doubts.sent.remove(&id);
-            }
-        }
-        self.recon.revision += u64::from(self.doubts.open.len() != before);
+        let seen = |ticket, tag| Seen { ticket, tag };
+        let working = (state.orders.iter()).map(|o| seen(o.ticket, o.comment.as_deref()));
+        let deals: Vec<_> = (state.deals.iter())
+            .map(|deal| seen(deal.order, deal.comment.as_deref()))
+            .collect();
+        let ended = (state.closed_orders.iter())
+            .filter(|closed| ENDINGS.contains(&closed.state.as_str()))
+            .map(|closed| seen(closed.ticket, None));
+        let shown: Vec<_> = working
+            .clone()
+            .chain(deals.iter().copied())
+            .chain(ended)
+            .collect();
+        let view = view(&self.config, self.known_account.as_ref(), self.link);
+        let settled = self.doubts.settle(view, &shown);
+        let waiting: Vec<_> = self.waiting().collect();
+        self.doubts.settle_waiting(waiting.into_iter(), &deals);
+        self.recon.revision += u64::from(!settled.is_empty());
         // It rests after all and was sent from here: no order unknown to the
         // book, which would ask for an acknowledgement of its own.
-        for ticket in working {
-            if (self.working.iter()).any(|order| self.ids.ticket(order.id) == Some(ticket)) {
+        for doubt in settled {
+            if let Some(Seen { ticket, .. }) = working.clone().find(|order| doubt.is(*order))
+                && (self.working.iter()).any(|order| self.ids.ticket(order.id) == Some(ticket))
+            {
                 self.ids.adopted.remove(&ticket);
             }
         }
@@ -206,11 +124,10 @@ impl BrokerCore {
     /// says that it never went out, or the ticket to know it by.
     pub(super) fn late_answer(&mut self, reply: &Reply) -> Vec<VenueEvent> {
         let id = reply.id.as_deref().unwrap_or_default();
-        let Some(at) = (self.doubts.open.iter()).position(|doubt| doubt.is_tagged(id)) else {
-            return Vec::new();
-        };
         if reply.unknown || !(accepted(reply.retcode) || unsure(reply)) {
-            self.doubts.open.remove(at);
+            if !self.doubts.never_sent(id) {
+                return Vec::new();
+            }
             self.recon.revision += 1;
             let request = VenueRequest::Submit;
             return vec![if reply.unknown {
@@ -219,10 +136,8 @@ impl BrokerCore {
                 VenueEvent::Rejected(refusal(reply, Some(request)))
             }];
         }
-        if reply.order != 0 {
-            self.doubts.open[at].order.ticket = Some(reply.order);
-            self.recon.revision += 1;
-        }
+        let named = reply.order != 0 && self.doubts.name_ticket(id, reply.order);
+        self.recon.revision += u64::from(named);
         Vec::new()
     }
 }

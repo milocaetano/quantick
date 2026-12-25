@@ -29,11 +29,11 @@ impl<'a> DrawingReadAccess<'a> {
         requested: Option<crate::surfaces::drawing_chrome::QuickRangeOwner>,
     ) -> Option<crate::surfaces::drawing_chrome::QuickRangeOwner> {
         let requested = requested?;
-        let tab = &self.tabs[self.tabs.active_index()];
+        let tab = self.tabs.shown(requested.tab)?;
         let side = tab.stack().side_of(requested.pane)?;
         let pane = tab.pane(side);
         Some(crate::surfaces::drawing_chrome::QuickRangeOwner {
-            tab: self.tabs.active_id(),
+            tab: requested.tab,
             side,
             pane: pane.id,
             revision: pane.pagination_revision(),

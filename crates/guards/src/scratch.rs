@@ -1,32 +1,15 @@
 //! Grep guard for temporary directories nobody owns.
 //!
-//! A test that spells `std::env::temp_dir()` itself gets two things wrong that
-//! nothing else in the build can see.
-//!
-//! It names the folder after `std::process::id()`, because that is the only
-//! unique-looking number `std` offers for free. A process id is *reused* —
-//! Windows hands one back within minutes — so the folder a later run creates
-//! is the folder an earlier run left behind, and the test asserts on the
-//! previous run's files. The failure looks exactly like the change under
-//! test. Three `paper_trading` tests failed that way, and the same shape has
-//! taken app tests down in CI on `main`.
-//!
-//! And it removes nothing. `%TEMP%` on the host that runs this suite daily
-//! held 450,227 `quantick-*` entries on 2026-09-04.
-//!
-//! Neither is visible to fmt, clippy, build or the suite: the leak is silent
-//! by construction, and the collision only fires when the operating system
-//! happens to reuse a number. So the rule is mechanical instead — **only a
-//! crate's own scratch module may ask for the temporary directory**, and
-//! those modules carry a run token no other run can reproduce plus a `Drop`
-//! that removes the tree.
+//! **Only a crate's own scratch module may ask for the temporary directory.** Those modules carry a
+//! run token no other run can reproduce plus a `Drop` that removes the tree. A test that spells
+//! `std::env::temp_dir()` itself names the folder after `std::process::id()`, which the operating
+//! system reuses, so it can assert on an earlier run's files; and it removes nothing.
 //!
 //! # What this cannot see
 //!
-//! It reads text, not types: a helper that returns a path from an allowed
-//! module and never removes it passes. The guard makes the *one* place where
-//! temporary paths are minted explicit and reviewable, which is what makes
-//! the removal reviewable too — not a proof that every test cleans up.
+//! It reads text, not types: a helper that returns a path from an allowed module and never removes
+//! it passes. The guard makes the *one* place where temporary paths are minted explicit and
+//! reviewable; it is not a proof that every test cleans up.
 
 use std::fs;
 use std::path::Path;
@@ -44,29 +27,19 @@ const SCRATCH_MODULES: &[&str] = &[
     "crates/test-support/src/scratch.rs",
 ];
 
-/// Files outside a scratch module that may still read the temporary
-/// directory. Empty, and meant to stay that way: an entry here is a place the
-/// rule does not reach, so each one needs a reason beside it saying why the
-/// path it mints cannot leak and when the entry goes.
+/// Files outside a scratch module that may still read the temporary directory. Empty, and meant to
+/// stay that way: an entry needs a reason beside it saying why the path it mints cannot leak and
+/// when the entry goes.
 const ALLOWED: &[&str] = &[];
 
-/// The call this guard hunts for.
+/// The call this guard hunts for. The bare call rather than `env::temp_dir()`, so `use
+/// std::env::temp_dir;` with a bare `temp_dir()`, or `std::env :: temp_dir()`, is caught too. The
+/// cost is one rule: no source outside a scratch module may name a function called `temp_dir`.
 ///
-/// The bare call rather than `env::temp_dir()`, because the qualified spelling
-/// is only one of the ways to write it: `use std::env::temp_dir;` and a bare
-/// `temp_dir()`, or `std::env :: temp_dir()`, are the same call and were both
-/// invisible to a needle that insisted on the path. Matching the call itself
-/// costs one rule — no source outside a scratch module may name a function
-/// called `temp_dir` — which is why `chart_layers`'s local helper of that name
-/// was renamed rather than exempted.
-///
-/// Written split so the guard's own source does not match it; the file would
-/// otherwise be its own first finding.
+/// Written split so the guard's own source does not match it.
 const NEEDLE: &str = concat!("temp_", "dir(");
 
-/// Whether a workspace-relative path is one this guard reads. The single
-/// owner of that question, called by the walker and by [`check_file`], so the
-/// whole-repo run and the edit-time hook can never disagree about scope.
+/// Whether a workspace-relative path is one this guard reads.
 fn in_scope(relative: &str) -> bool {
     relative.starts_with("crates/")
         && relative.ends_with(".rs")
@@ -75,29 +48,18 @@ fn in_scope(relative: &str) -> bool {
         && !ALLOWED.contains(&relative)
 }
 
-/// The per-file half of the scan, shared with [`check_file`].
+/// The per-file half of the scan.
 fn inspect(root: &Path, relative: &str) -> Vec<Finding> {
-    // A file that will not read is reported rather than skipped. Silence here
-    // would make `check_file` answer "clean" for a file the scan could not
-    // read, which breaks the one property the hook and the scan must share —
-    // and a guard that goes quiet over sources nobody opened is the failure
-    // this whole family exists to make impossible.
+    // A file that will not read is reported rather than skipped: silence would answer "clean" for a
+    // file nobody opened.
     let text = match fs::read_to_string(root.join(relative)) {
         Ok(text) => text,
         Err(e) => return vec![Missed::unread(relative, &e).finding()],
     };
     let mut findings = Vec::new();
     for (line_no, line) in text.lines().enumerate() {
-        // A line comment is prose, and this guard's own documentation names
-        // the call it hunts for. A commented-out call leaks nothing either.
-        //
-        // Line comments only: a `temp_dir(` inside a `/* … */` block would
-        // still be a finding. That is a false positive on paper and none in
-        // practice — this workspace's Rust holds four block comments in
-        // total, none of them near a temporary path — and the alternative is
-        // tracking comment state across lines, which is a parser, in the
-        // crate that is allowed no dependencies. If one ever appears, the
-        // finding says which line and the fix is to reword it.
+        // A line comment is prose, and a commented-out call leaks nothing. Line comments only: a
+        // `temp_dir(` inside a `/* … */` block is still a finding, which over-reports; reword it.
         if line.trim_start().starts_with("//") {
             continue;
         }
@@ -134,15 +96,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
         findings.extend(inspect(root, relative));
     }
     findings
-}
-
-/// The same check for one file. A path outside `crates/`, a scratch module,
-/// or a non-Rust file reports nothing.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) {
-        return Vec::new();
-    }
-    inspect(root, relative)
 }
 
 #[cfg(test)]

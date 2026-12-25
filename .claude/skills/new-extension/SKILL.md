@@ -5,7 +5,7 @@ description: Recipe for adding a capability (feed, bar type, indicator, layer, p
 
 # New extension — ship a package, not a patch
 
-Design so `CLAUDE.md`'s docking rule (a new file plus one registration line) holds by construction.
+Dock at a port, as `CLAUDE.md` asks; [what each addition costs](../../../docs/architecture/docking-shape.md#what-each-addition-costs) lists the files.
 
 ## 1. Pick the docking port
 
@@ -17,7 +17,7 @@ Design so `CLAUDE.md`'s docking rule (a new file plus one registration line) hol
 | Chart layer / overlay | `LayerDescriptor` (`persistence` keeps the switch) + render `Package` | descriptor in `crates/layers/src/builtins.rs`; module in `ui-egui/src/pane/render_registry/` plus one `PACKAGES` entry |
 | Panel / dock tab | dock tab set | new `ui-egui` module, one tab registration |
 | Any UI surface (popup, toast, panel, chrome slot) — the default | `ui-model` `Model` + `ui-egui` `View` | model file in `crates/ui-model/src/`, view file in `crates/ui-egui/src/surfaces/`, one `surface_catalog!` line |
-| Control call | `crate::call::Call` (exemplar `strategy_desk.rs`); only trade still needs converting first | one `impl Call` plus its `dock_call` line ([references/control-call.md](references/control-call.md)) |
+| Control call | `crate::call::Call` (exemplar `strategy_desk.rs`) | a wire block and readback, one `impl Call` and its `dock_call` line ([references/control-call.md](references/control-call.md)) |
 | Look / preset | config (`bubbles.toml`, drawing presets) | data only |
 | Sim/backtest behaviour | `sim` fill model + metrics | `sim`, consumed by chart and runner alike |
 

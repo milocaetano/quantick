@@ -1,7 +1,7 @@
 //! [`IndicatorHost`] — the multi-indicator manager.
 //!
 //! The host owns the ordered set of active indicators (it only sees the
-//! [`Indicator`] trait), converts each engine [`Bar`] to an [`IndicatorBar`]
+//! [`Indicator`] trait), converts each engine bar to an [`IndicatorBar`]
 //! once for all of them, maintains the shared `cvd` series, and isolates
 //! failures: a runtime error disables only that indicator. Pure and
 //! thread-free; chart worker, backtester and bot drive this same type.
@@ -11,8 +11,6 @@
 //! at about 25 bytes each, for scripts that read them) so
 //! [`add`](IndicatorHost::add) and [`replace`](IndicatorHost::replace) can
 //! replay it into a newcomer; an input change is a replace, never a mutation.
-
-use quantick_engine::Bar;
 
 use crate::bar::IndicatorBar;
 use crate::footprint_bar::HostBar;
@@ -33,29 +31,6 @@ struct Instance {
     /// Latest preview frame (latest-wins; stale frames are dropped on every
     /// close and on `set_partial(None)`).
     preview: Option<PreviewFrame>,
-}
-
-/// What every hosted indicator previewed for one rung of a ladder walk.
-/// Borrowed, valid until the next rung overwrites it.
-pub struct PreviewsAt<'a> {
-    instances: &'a [Instance],
-}
-
-impl PreviewsAt<'_> {
-    /// The frame one instance previewed for this rung; `None` when the
-    /// instance is in its error state.
-    #[must_use]
-    pub fn get(&self, id: InstanceId) -> Option<&PreviewFrame> {
-        self.instances
-            .iter()
-            .find(|i| i.id == id)
-            .and_then(|i| i.preview.as_ref())
-    }
-
-    /// Every instance's frame for this rung, in insertion (render) order.
-    pub fn iter(&self) -> impl Iterator<Item = (InstanceId, Option<&PreviewFrame>)> + '_ {
-        self.instances.iter().map(|i| (i.id, i.preview.as_ref()))
-    }
 }
 
 #[derive(Default)]
@@ -161,56 +136,6 @@ impl IndicatorHost {
             return;
         };
         let bar = self.partial.insert(bar.project());
-        let bar_index = self.bars.len();
-        let staged_cvd = self.cvd.last().copied().unwrap_or(0.0) + bar.delta();
-        self.cvd.push(staged_cvd);
-        let cvd = &self.cvd;
-        for instance in &mut self.instances {
-            Self::preview_instance(instance, bar, bar_index, cvd);
-        }
-        self.cvd.pop();
-    }
-
-    /// Walk a ladder of forming-bar prefixes, handing each rung's previews to
-    /// `visit`, and leave the host exactly as it was found. Each rung is a real
-    /// preview of a real prefix of the tape; previews touch no committed state.
-    ///
-    /// The ladder reaches back only to the forming bar's open: closed bars
-    /// cannot be re-entered, so older instants come from the committed column.
-    /// Prefixes ([`Bar::opened_by`] + [`Bar::extend`]) are expected in
-    /// occurrence order, not necessarily evenly spaced.
-    pub fn walk_partial_prefixes(
-        &mut self,
-        prefixes: &[Bar],
-        mut visit: impl FnMut(&Bar, PreviewsAt<'_>),
-    ) {
-        if prefixes.is_empty() || self.instances.is_empty() {
-            return;
-        }
-        // Every rung overwrites the retained forming bar; keep the real one.
-        let retained = self.partial.take();
-        for prefix in prefixes {
-            self.set_partial(Some(prefix));
-            visit(
-                prefix,
-                PreviewsAt {
-                    instances: &self.instances,
-                },
-            );
-        }
-        // Later `preview()` reads must see the real forming bar, not the last rung.
-        self.partial = retained;
-        self.restore_retained_previews();
-    }
-
-    /// Re-run the retained forming bar's previews (or clear them when none).
-    fn restore_retained_previews(&mut self) {
-        let Some(bar) = &self.partial else {
-            for instance in &mut self.instances {
-                instance.preview = None;
-            }
-            return;
-        };
         let bar_index = self.bars.len();
         let staged_cvd = self.cvd.last().copied().unwrap_or(0.0) + bar.delta();
         self.cvd.push(staged_cvd);

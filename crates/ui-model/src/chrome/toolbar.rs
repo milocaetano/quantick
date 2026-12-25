@@ -101,7 +101,7 @@ impl ToolbarAction {
     /// The named call a button stands for, run as the trader's hand.
     #[must_use]
     pub fn invoke(self) -> Option<Invoke> {
-        let window = |act| window_surface::by_hand(act).ok();
+        let window = |act| Some(window_surface::by_hand(act));
         match self {
             Self::SetLayout(preset) => Some(workspace::apply_preset(preset.id)),
             Self::LoadHistory(reach) => Some(history::load(reach.token())),

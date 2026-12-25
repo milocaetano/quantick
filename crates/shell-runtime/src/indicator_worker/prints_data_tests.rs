@@ -98,21 +98,19 @@ fn a_preview_reads_the_forming_bars_prints() {
     assert_eq!(frame.values, vec![2.0, 2.0, 0.0, 2.5, 1.0, 0.0, 0.0, 0.0]);
 }
 
-/// The steps a preview walks through the forming bar are bare engine bars.
+/// A forming bar handed over as a bare engine bar carries no prints.
 #[test]
-fn a_preview_step_reads_not_given_and_an_unknown_gap() {
+fn a_preview_without_the_prints_reads_not_given_and_an_unknown_gap() {
     let (closed, forming) = bars();
     let mut host = IndicatorHost::new();
     let id = host.add(Box::new(script()));
     for bar in &closed {
         host.push_closed_bar(bar);
     }
-    let mut read = Vec::new();
-    host.walk_partial_prefixes(std::slice::from_ref(&forming.bar), |_, previews| {
-        let frame = previews.get(id).expect("the step is previewed");
-        read.push((frame.values[0].is_nan(), frame.values[6], frame.values[7]));
-    });
-    assert_eq!(read, vec![(true, -1.0, 2.0)]);
+    host.set_partial(Some(&forming.bar));
+    let values = &host.preview(id).expect("a forming bar is previewed").values;
+    let read = (values[0].is_nan(), values[6], values[7]);
+    assert_eq!(read, (true, -1.0, 2.0));
 }
 
 #[test]

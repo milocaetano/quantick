@@ -143,8 +143,9 @@ pub enum DeskAct {
     /// Write the desk as what the app opens on; the reason is what the save
     /// event records.
     Save(&'static str),
-    /// Forget the saved desk.
-    Forget,
+    /// Forget the saved desk. With `saved_only`, a file that holds standing
+    /// choices and no desk is left alone; the trader's own reset clears it.
+    Forget { saved_only: bool },
     /// Raise the export dialog.
     PickExport,
     /// Raise the import dialog.

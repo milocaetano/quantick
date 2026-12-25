@@ -581,10 +581,43 @@ fn feed_notice_settles_only_for_the_presented_view() {
     }
 }
 
+const OFF_TAPE_TRADE: (i64, i64) = (-20_000, -10_000);
+
+/// Dock another shipped row, the drawing rail, beside the dock on the paper report's slot and
+/// have its next paint there ask for `effects`. The rail answers one scroll
+/// request with one update, so the request is what arms it.
+pub(super) fn arm_rail_on_report_tail(
+    app: &mut QuantickApp,
+    effects: fn(Vec<quantick_ui_model::tool_rail::Effect>) -> crate::surfaces::SurfaceResponse,
+) {
+    let slots = &[quantick_ui_model::Slot::FrameTailPaperPanels];
+    let mut rail = crate::surfaces::Adapter::<quantick_ui_model::tool_rail::Model, _>::new(
+        crate::surfaces::toolrail::View::default(),
+        effects,
+    )
+    .in_slots(slots);
+    rail.update(quantick_ui_model::tool_rail::Intent::RequestScroll(1.0));
+    app.surfaces.toolrail = rail;
+}
+
+fn rail_is_armed(app: &QuantickApp) -> bool {
+    let rail = &app.surfaces.toolrail.model_state;
+    rail.requested_scroll.is_some()
+}
+
+/// Ask the paper host for a trade the flow chart's bars do not reach.
+pub(super) fn ask_off_tape_trade(
+    _: Vec<quantick_ui_model::tool_rail::Effect>,
+) -> crate::surfaces::SurfaceResponse {
+    crate::surfaces::dock::paper_effects(crate::surfaces::PaperPanelEffects {
+        navigate_to_trade: Some(OFF_TAPE_TRADE),
+        ..Default::default()
+    })
+}
+
 #[test]
 fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
     use quantick_chart_interaction::frame_tail_plan::FrameTailStage::*;
-    use quantick_ui_model::paper_tail_probe::Intent;
     const REFUSAL: &str =
         "This trade is outside the bars on the flow chart - nothing to centre on.";
     let ctx = egui::Context::default();
@@ -603,22 +636,11 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
         .runtime_mut(1)
         .paper
         .show_toast("background untouched".to_owned());
-    let arm = |app: &mut QuantickApp, mixed| {
-        app.surfaces.paper_tail_probe.update(Intent::Arm {
-            opened: -20_000,
-            closed: -10_000,
-            mixed,
-        });
-    };
-    arm(&mut app, false);
+    arm_rail_on_report_tail(&mut app, ask_off_tape_trade);
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(app.run_report_tail_test(ctx, [DrawPaperReport]).is_empty());
     });
-    assert_eq!(
-        app.surfaces.paper_tail_probe.model_state.report_open,
-        Some(false)
-    );
-    assert_eq!(app.surfaces.paper_tail_probe.model_state.visits, 1);
+    assert!(!rail_is_armed(&app), "the row painted");
     assert_eq!(
         app.active_tab_mut().paper.take_toast().as_deref(),
         Some(REFUSAL)
@@ -639,15 +661,14 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(app.run_report_tail_test(ctx, [DrawPaperReport]).is_empty());
     });
-    assert_eq!(
-        app.surfaces.paper_tail_probe.model_state.visits, 1,
+    assert!(
+        app.active_tab_mut().paper.take_toast().is_none(),
         "unarmed row stays quiet"
     );
-    assert!(app.active_tab_mut().paper.take_toast().is_none());
 
     // In the actual production order the refusal waits for the existing later
     // settlement. A reordered test iterator proves settlement precedes its next item.
-    arm(&mut app, false);
+    arm_rail_on_report_tail(&mut app, ask_off_tape_trade);
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(
             app.run_report_tail_test(ctx, [SettlePaperPanels, DrawPaperReport])
@@ -659,7 +680,7 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
         app.active_tab_mut().paper.take_toast().as_deref(),
         Some(REFUSAL)
     );
-    arm(&mut app, false);
+    arm_rail_on_report_tail(&mut app, ask_off_tape_trade);
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(
             app.run_report_tail_test(ctx, [DrawPaperReport, SettlePaperPanels])
@@ -673,8 +694,7 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
     );
     assert!(app.active_tab_mut().paper.take_toast().is_none());
 
-    arm(&mut app, false);
-    let visits = app.surfaces.paper_tail_probe.model_state.visits;
+    arm_rail_on_report_tail(&mut app, ask_off_tape_trade);
     app.presentation
         .rebind(
             &app.runtime,
@@ -684,9 +704,8 @@ fn paper_tail_registered_second_row_settles_after_borrow_before_next_stage() {
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(app.run_report_tail_test(ctx, [DrawPaperReport]).is_empty());
     });
-    assert_eq!(app.surfaces.paper_tail_probe.model_state.visits, visits);
     assert!(
-        app.surfaces.paper_tail_probe.model_state.armed.is_some(),
+        rail_is_armed(&app),
         "presentation absence never consumes input"
     );
     assert!(app.active_tab_mut().paper.take_toast().is_none());
@@ -697,17 +716,22 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
     use crate::surfaces::replay_browser::ReplayBrowserExt as _;
     use crate::surfaces::{PaperPanelEffects, SurfaceResponse};
     use quantick_chart_interaction::frame_tail_plan::FrameTailStage::DrawPaperReport;
-    use quantick_ui_model::paper_tail_probe::Intent;
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
     app.presentation.context = Some(ctx.clone());
     app.active_tab_mut()
         .paper
         .show_toast("report refusal".to_owned());
-    app.surfaces.paper_tail_probe.update(Intent::Arm {
-        opened: -20_000,
-        closed: -10_000,
-        mixed: true,
+    arm_rail_on_report_tail(&mut app, |asked| {
+        let mut response = ask_off_tape_trade(asked);
+        response
+            .model_effects
+            .push(crate::surfaces::HostEffect::Toast(
+                quantick_ui_model::toast::Effects {
+                    undo_drawing: vec![(0, Default::default())],
+                },
+            ));
+        response
     });
     let mut retained = Vec::new();
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
@@ -716,7 +740,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
     let expected = SurfaceResponse {
         model_effects: vec![
             crate::surfaces::HostEffect::PaperPanel(PaperPanelEffects {
-                navigate_to_trade: Some((-20_000, -10_000)),
+                navigate_to_trade: Some(OFF_TAPE_TRADE),
                 ..Default::default()
             }),
             crate::surfaces::HostEffect::Toast(quantick_ui_model::toast::Effects {
@@ -725,8 +749,8 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
         ],
     };
     assert_eq!(retained, vec![expected]);
-    assert_eq!(
-        app.surfaces.paper_tail_probe.model_state.visits, 1,
+    assert!(
+        !rail_is_armed(&app),
         "direct model mutation is retained, not rolled back"
     );
     assert_eq!(
@@ -739,7 +763,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
         model_effects: vec![
             crate::surfaces::HostEffect::PaperPanel(PaperPanelEffects {
                 open_replay_browser: true,
-                navigate_to_trade: Some((-20_000, -10_000)),
+                navigate_to_trade: Some(OFF_TAPE_TRADE),
                 ..Default::default()
             }),
             crate::surfaces::HostEffect::Toast(quantick_ui_model::toast::Effects {
@@ -751,7 +775,7 @@ fn paper_tail_unsupported_mixed_output_preserves_the_complete_response() {
     assert!(retained.undo_drawing());
     let paper = retained.paper_panel().unwrap();
     assert!(paper.open_replay_browser);
-    assert_eq!(paper.navigate_to_trade, Some((-20_000, -10_000)));
+    assert_eq!(paper.navigate_to_trade, Some(OFF_TAPE_TRADE));
     assert!(
         !app.surfaces.replay_browser.browser_is_open(),
         "validation precedes the prefix too"

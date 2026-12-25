@@ -183,10 +183,13 @@ fn read_before(
 ) -> Option<(Vec<LiquidityEvent>, i64)> {
     let closed = || {
         let (&(open_ms, end_ms), block) = blocks.range(..=(through_ms, i64::MAX)).next_back()?;
-        (block.held_from_ms.is_none() && through_ms < end_ms)
-            .then_some((open_ms, block.events.as_slice()))
+        (block.held_from_ms.is_none() && through_ms < end_ms).then_some((
+            open_ms,
+            end_ms,
+            block.events.as_slice(),
+        ))
     };
-    let (from_ms, events) = growing.holding(ask, through_ms).or_else(closed)?;
+    let (from_ms, _, events) = growing.holding(ask, through_ms).or_else(closed)?;
     let after_ms = after_ms.max(from_ms.saturating_sub(1));
     let at = |ms: i64| events.partition_point(|event| event.timestamp_ms <= ms);
     let drawn = (events[at(after_ms)..at(through_ms)].iter()).filter(|event| ask.draws(event));
@@ -194,7 +197,11 @@ fn read_before(
 }
 
 /// One sweep's reductions in `(after_ms, through_ms]`, and the runs it read.
-fn swept(ask: &HeatAsk<'_>, after_ms: i64, through_ms: i64) -> (Vec<LiquidityEvent>, u64) {
+pub(super) fn swept(
+    ask: &HeatAsk<'_>,
+    after_ms: i64,
+    through_ms: i64,
+) -> (Vec<LiquidityEvent>, u64) {
     let end_ms = through_ms.saturating_add(1);
     let mut read = 0_u64;
     let grouped = sweep_grouped_runs(

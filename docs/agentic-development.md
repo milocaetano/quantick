@@ -52,7 +52,7 @@ Each workflow is a directory under `.claude/skills/` with a `SKILL.md`, invoked 
 | --- | --- |
 | `implement` | The default path. It writes a plan of about 200 tokens and a `/goal` line; the goal then builds, takes one independent review sized by risk, gets a test agent for anything user-visible, and delivers a ready PR with green CI. |
 | `issue` | Turns an idea into an issue with scope, acceptance criteria, labels and board placement. `/issue start <N>` hands one to `/implement`. |
-| `new-extension` | `CLAUDE.md`'s docking rule at build time: a feature designed as a new file plus one registration line. |
+| `new-extension` | `CLAUDE.md`'s docking rule at build time: the port and registration for each kind of feature. |
 | `ui-harness` | Every user-visible surface reachable from a fresh launch by environment hooks alone, and the QA pass on it: drive each surface, ask the control plane what is on screen, read captures against a defect checklist. |
 | `trader-ux-review` | The harness's screenshots, judged by trader personas: does this cost attention, clicks or trust while the market moves? |
 | `ai-review` | A diff read for modularity, decoupling and agent legibility, posted to the PR as resolvable threads. |
@@ -75,4 +75,4 @@ No human reviews each PR: the maintainer delegated that to agents, and each PR r
 
 **Lint levels live in `[workspace.lints]` and the toolchain is pinned.** A command-line flag is in force only when somebody types it, so a session's narrow `cargo clippy -p <crate>` once checked at a laxer level than CI, and the red arrived late on code that was clean locally. In the manifest the level applies to every cargo invocation. `rust-toolchain.toml` does the same one layer down: an unpinned `stable` made a toolchain release look like a regression. Both buy one property: a red means the change is wrong.
 
-**`guards` has an empty manifest by design.** The guards read files and count lines; inside a large crate, the cheapest question waits for the biggest build, and a ratchet that is expensive to consult gets consulted late, when its finding costs most.
+**`guards` has an empty manifest by design.** The guards read files and count lines; inside a large crate, the cheapest question waits for the biggest build, and a guard that is expensive to consult gets consulted late, when its finding costs most.

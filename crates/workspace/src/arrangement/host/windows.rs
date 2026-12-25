@@ -46,6 +46,14 @@ impl<R> Arrangement<R> {
             })
     }
 
+    /// The runtime of `id` while its own window has it in front, whichever
+    /// window is being presented.
+    pub fn shown(&self, id: u64) -> Option<&R> {
+        (self.windows.windows().iter())
+            .any(|window| window.selected() == TabId(id))
+            .then(|| self.by_id(id))?
+    }
+
     /// The tab ids of the presented window, in strip order.
     pub fn presented_window_ids(&self) -> Vec<u64> {
         self.windows

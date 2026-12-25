@@ -1,25 +1,20 @@
-//! The one reader of `Cargo.toml` dependency tables every manifest guard
-//! shares.
+//! The one reader of `Cargo.toml` dependency tables every manifest guard shares.
 //!
-//! Cargo lets a manifest say the same dependency in several shapes, and a
-//! guard that reads only the common one passes the others green: the silent
-//! pass a guard exists to prevent. So every shape is folded here into one
-//! [`Dependency`], and [`crate::graph`] and [`crate::headless`] ask only that:
+//! Every shape cargo accepts for a dependency is folded into one [`Dependency`], and
+//! [`crate::graph`] and [`crate::headless`] ask only that, so no shape can pass a guard unread:
 //!
-//! - an inline entry, `quantick-engine = { path = "../engine" }`, however it is
-//!   spaced and across as many lines as its brackets take;
+//! - an inline entry, `quantick-engine = { path = "../engine" }`, however it is spaced and across
+//!   as many lines as its brackets take;
 //! - a dotted key, `serde.workspace = true`;
-//! - a sub-table, `[dependencies.egui]` or
-//!   `[target.'cfg(windows)'.dev-dependencies.foo]`, with its keys below;
+//! - a sub-table, `[dependencies.egui]` or `[target.'cfg(windows)'.dev-dependencies.foo]`, with its
+//!   keys below;
 //! - a rename, `alias = { package = "egui" }`: the crate is the `package`;
-//! - workspace inheritance, `foo = { workspace = true }`, resolved through
-//!   the root manifest's `[workspace.dependencies]`, which may carry the path,
-//!   the rename and features of its own. An internal crate the root does not
-//!   list is still known by its name, `quantick-<dir>`.
+//! - workspace inheritance, `foo = { workspace = true }`, resolved through the root manifest's
+//!   `[workspace.dependencies]`, which may carry the path, the rename and features of its own. An
+//!   internal crate the root does not list is still known by its name, `quantick-<dir>`.
 //!
-//! A hand parser, because this crate has no dependencies. It is a line
-//! reader, not TOML: it reads what this workspace writes, and where it is
-//! approximate it errs towards reading an entry rather than dropping one.
+//! A line reader, not TOML: it reads what this workspace writes, and where it is approximate it
+//! errs towards reading an entry rather than dropping one.
 
 use std::fs;
 use std::path::Path;
@@ -195,10 +190,9 @@ fn resolve(table: String, key: String, value: String, workspace: &[Dependency]) 
 /// sub-table, the dependency it names: `[dependencies.egui]` is
 /// `([dependencies], egui)`. `None` for a header that is no dependency table.
 ///
-/// TOML allows whitespace around a key's dots, so `[dependencies . foo]` is
-/// read as `[dependencies.foo]`. And whatever the matching below makes of a
-/// header, one whose text ends in `dependencies]` is a dependency table: the
-/// test the guards used before this parser, kept as a floor.
+/// TOML allows whitespace around a key's dots, so `[dependencies . foo]` is read as
+/// `[dependencies.foo]`. As a floor, any header whose text ends in `dependencies]` is a dependency
+/// table.
 fn split_header(header: &str) -> Option<(String, Option<String>)> {
     let header = strip_comment(header).trim();
     split_normalised(header).or_else(|| {
@@ -285,11 +279,8 @@ fn unquote(name: &str) -> &str {
 
 /// Whether every bracket a value opened has been closed.
 ///
-/// Counting characters is enough here and would not be in general: it would
-/// miscount a bracket inside a quoted string. No dependency value in this
-/// workspace contains one, and a guard that over-reports a manifest is a guard
-/// somebody will read — it fails loudly rather than passing quietly, which is
-/// the direction an approximation is allowed to be wrong in.
+/// Counts characters, so it would miscount a bracket inside a quoted string. No dependency value in
+/// this workspace contains one; an unmatched one would swallow the entries after it.
 fn brackets_balance(value: &str) -> bool {
     let opened = value.chars().filter(|c| *c == '{' || *c == '[').count();
     let closed = value.chars().filter(|c| *c == '}' || *c == ']').count();
@@ -300,12 +291,8 @@ fn brackets_balance(value: &str) -> bool {
 /// `(header, key, value)`, with a value spanning several lines joined into
 /// one.
 ///
-/// Reading a manifest a physical line at a time is what an earlier version of
-/// the graph guard did, and it let two things through. A perfectly valid
-/// `rust_decimal="1"` has no spaces around its `=` and was skipped outright,
-/// and an inline table written across lines hid everything below its first one.
-/// Both are exactly the shape the guards exist to catch, so this splits on the
-/// first `=` wherever it falls and keeps taking lines until the brackets close.
+/// Splits on the first `=` wherever it falls, spaced or not, and keeps taking lines until the
+/// brackets close, so neither `rust_decimal="1"` nor an inline table written across lines can hide.
 fn raw_entries(text: &str, section: impl Fn(&str) -> bool) -> Vec<(String, String, String)> {
     let mut entries = Vec::new();
     let mut header: Option<String> = None;

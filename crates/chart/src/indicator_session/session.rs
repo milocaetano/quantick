@@ -1,5 +1,4 @@
 use crate::indicator_session::{IndicatorEvent, IndicatorSource, SessionEffects, SlotId};
-use quantick_engine::forming_run::FormingRun;
 use quantick_indicators::{
     EvalError, IndicatorHost, InputSpec, InputValue, InstanceId, carry_by_name,
 };
@@ -10,8 +9,6 @@ use std::collections::BTreeMap;
 pub struct IndicatorSession {
     pub(crate) host: IndicatorHost,
     pub(crate) slots: BTreeMap<SlotId, SlotMirror>,
-    pub(crate) lane_run: FormingRun,
-    pub(crate) retired_folds: u64,
 }
 
 /// Worker-side bookkeeping for one slot: the host id plus what the UI is
@@ -48,8 +45,7 @@ impl IndicatorSession {
         Self::default()
     }
     /// Instances the host is evaluating: at most one per loaded slot. A
-    /// diagnostic, like [`Self::lane_diagnostics`], so a consumer can check
-    /// that replacing or removing slots leaks no instance.
+    /// diagnostic, so a consumer can check that replacing or removing slots leaks no instance.
     pub fn live_instances(&self) -> usize {
         self.host.indicator_count()
     }

@@ -53,11 +53,11 @@ use super::frame_layout::{
     CandleDress, FrameLayout, FrameStart, Series, live_ladder, nothing_in_view,
     snapshot_live_ladder,
 };
-use super::frame_stages::{FlowFrame, HistoryStage, PaneLane, refresh_drawing_folds};
+use super::frame_stages::{FlowFrame, HistoryStage, refresh_drawing_folds};
 use super::render_registry::*;
 use super::{
     ChartPane, DrawPass, PaneChrome, PointerCompass, PriceAxisClaims, PriceAxisLevel,
-    background_color, draw_live_chip, grid_color, lane_rungs,
+    background_color, draw_live_chip, grid_color,
 };
 
 impl ChartPane {
@@ -294,14 +294,10 @@ impl ChartPane {
             }
             history.overlay(&self.core.indicators);
         }
-        let lane = self.pane_lane(&layout, &frame);
         let grid = grid_color(chrome.style);
-        history.indicator_panes(
-            &mut self.core.indicators,
-            lane,
-            layout.indicator_guide_x,
-            grid,
-        );
+        let tape = (self.frame.lane_divider_x).map(|left| [left, chart_rect.right()]);
+        let guide_x = layout.indicator_guide_x;
+        history.indicator_panes(&mut self.core.indicators, guide_x, grid, tape);
         flow.aggressions(self.core.orderflow.as_ref());
         self.frame.flow_legend = flow
             .legend(self.core.orderflow.as_ref(), self.legend_inset(chrome))
@@ -511,20 +507,7 @@ impl ChartPane {
             .orderflow
             .as_mut()
             .and_then(|orderflow| orderflow.live_lane(chart_rect.width()));
-        // Tape only included: the band is the lane's own.
-        let lane_px = self
-            .orderflow
-            .as_ref()
-            .map_or(0.0, |view| view.lane_width_px(chart_rect.width()));
         self.frame.chart_rect = Some(pixel_rect(chart_rect));
-        let rungs = lane_rungs(lane_px);
-        if self.core.lane.set_rungs(rungs) {
-            let command = self.core.lane.command(
-                self.series_read().partial_footprint_bar(),
-                self.core.series.state.trades(),
-            );
-            self.core.indicator_worker.send(command);
-        }
         live_lane
     }
 
@@ -551,13 +534,6 @@ impl ChartPane {
         self.frame.time_strip = Some(pixel_rect(history_strip));
         self.frame.lane_time_strip = lane_strip.map(pixel_rect);
         (history_strip, lane_strip)
-    }
-
-    /// The live lane's window as the indicator panes draw it, `None`
-    /// without a lane or a tape.
-    fn pane_lane(&self, layout: &FrameLayout, frame: &DrawFrame<'_>) -> Option<PaneLane> {
-        let divider = self.frame.lane_divider_x;
-        PaneLane::resolve(divider, layout.live_lane, self.orderflow.as_ref(), frame)
     }
 
     /// Drawings sit above market layers and remain anchored to chart space,

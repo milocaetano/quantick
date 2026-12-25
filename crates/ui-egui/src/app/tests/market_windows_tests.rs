@@ -32,8 +32,17 @@ fn paint_window(
     scale: f32,
     origin: egui::Pos2,
 ) {
+    paint_window_with(app, ctx, id, viewport_input(id, scale, origin, vec![]));
+}
+
+fn paint_window_with(
+    app: &mut QuantickApp,
+    ctx: &egui::Context,
+    id: WindowId,
+    input: egui::RawInput,
+) {
     let now = frame_instant(ctx);
-    let _ = ctx.test_pass(viewport_input(id, scale, origin, vec![]), |ctx| {
+    let _ = ctx.test_pass(input, |ctx| {
         ctx.root_ui(|ui| super::super::native_windows::paint(app, ui, id, now))
     });
 }
@@ -421,13 +430,7 @@ fn market_windows_actual_pointer_reorder_is_atomic_and_escape_wins_release() {
     frame(
         &mut app,
         vec![
-            egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: Some(egui::Key::Escape),
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            },
+            crate::event_test_support::key_press(egui::Key::Escape),
             button(outside, false),
         ],
     );
@@ -647,5 +650,62 @@ fn market_window_control_placement_reports_acceptance_separately_from_native_obs
             .tabs()
             .len(),
         1
+    );
+}
+
+/// Each window paints its own tab every frame, and all of them share the one
+/// range: painting the others must not clear the one under the hand.
+#[test]
+fn market_windows_keep_a_range_until_its_own_tab_leaves_the_front() {
+    let ctx = egui::Context::default();
+    pin_frame_clock(&ctx);
+    let (mut app, _commands) = super::bare_canvas::bare_app_with_history(200);
+    run_frame(&mut app, &ctx);
+    let _other = open_second_tab(&mut app, &ctx, "ETHUSDT");
+    let _behind = open_second_tab(&mut app, &ctx, "SOLUSDT");
+    let other = TabId(app.runtime.tabs.id_at(1));
+    let child = app
+        .runtime
+        .tabs
+        .transfer_tab(other, TransferTarget::NewWindow, 0)
+        .unwrap()
+        .destination;
+    app.runtime.tabs.present_window(WindowId::ROOT).unwrap();
+    app.runtime.tabs.select(0);
+    // Both windows once, then the root's facts back in reach of the helpers.
+    let frame = |app: &mut QuantickApp, events| {
+        let at = egui::Pos2::ZERO;
+        let input = viewport_input(WindowId::ROOT, 1.0, at, events);
+        paint_window_with(app, &ctx, WindowId::ROOT, input);
+        paint_window(app, &ctx, child, 1.0, egui::pos2(-1920.0, 0.0));
+        assert!(
+            control_quick_range(app).is_none(),
+            "the other window lists no action bar"
+        );
+        super::super::native_windows::present(app, WindowId::ROOT);
+    };
+    frame(&mut app, vec![]);
+    let (_, start, end) = quick_range_ends(&app);
+    let moved = egui::Event::PointerMoved;
+    frame(&mut app, vec![moved(start), secondary_button(start, true)]);
+    let held = |app: &QuantickApp| app.surfaces.drawing_chrome.quick_range_read().held();
+    assert!(held(&app), "the press outlives the other window's paint");
+    frame(&mut app, vec![moved(end)]);
+    assert!(held(&app), "and so does the drag");
+    frame(&mut app, vec![moved(end), secondary_button(end, false)]);
+    let escape = vec![key_press(egui::Key::Escape)];
+    let elsewhere = viewport_input(child, 1.0, egui::Pos2::ZERO, escape);
+    paint_window_with(&mut app, &ctx, child, elsewhere);
+    frame(&mut app, vec![]);
+    assert!(
+        control_quick_range(&app).is_some(),
+        "Escape in the other window leaves the settled range and its bar"
+    );
+
+    app.runtime.tabs.select(2);
+    frame(&mut app, vec![]);
+    assert!(
+        !app.surfaces.drawing_chrome.quick_range_read().present(),
+        "another tab in front of its own window drops it"
     );
 }

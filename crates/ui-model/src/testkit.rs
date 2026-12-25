@@ -78,6 +78,9 @@ impl Desk {
     pub fn marks(&self) -> &Drawings {
         &self.drawings
     }
+    pub fn range(&self) -> &quick_range::State {
+        &self.chrome.quick_range
+    }
     pub fn toasts(&self) -> &[String] {
         &self.toasts
     }

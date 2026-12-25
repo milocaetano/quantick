@@ -1,8 +1,7 @@
 //! The one error every fallible guard step returns, by cause.
 //!
-//! Display reproduces the message a developer or CI reads, so a caller that
-//! prints it needs no translation. The crate has no dependencies, so this is a
-//! plain enum rather than a derive.
+//! Display reproduces the message a developer or CI reads, so a caller that prints it needs no
+//! translation.
 
 use std::fmt;
 
@@ -58,13 +57,6 @@ pub enum GuardError {
         /// The inner failure.
         source: Box<GuardError>,
     },
-    /// A measurement refused because the walk skipped paths: `<guard>: <detail>`.
-    Unmeasured {
-        /// The guard that was measuring.
-        guard: String,
-        /// The report lines naming every path the walk missed.
-        detail: String,
-    },
     /// The input breaks a rule of the guard; carries the rule's wording.
     Invalid(String),
 }
@@ -107,14 +99,6 @@ impl GuardError {
         Self::located(format!("line {line}"), reason)
     }
 
-    /// `guard` could not measure: the walk missed what `unmeasured` names.
-    pub fn unmeasured(guard: impl fmt::Display, unmeasured: impl fmt::Display) -> Self {
-        Self::Unmeasured {
-            guard: guard.to_string(),
-            detail: unmeasured.to_string(),
-        }
-    }
-
     /// `source` surfaced in `scope`.
     pub fn scoped(scope: impl fmt::Display, source: GuardError) -> Self {
         Self::Scoped {
@@ -143,7 +127,6 @@ impl fmt::Display for GuardError {
             }
             Self::Located { at, reason } => write!(f, "{at}: {reason}"),
             Self::Scoped { scope, source } => write!(f, "{scope}: {source}"),
-            Self::Unmeasured { guard, detail } => write!(f, "{guard}: {detail}"),
             Self::Invalid(reason) => f.write_str(reason),
         }
     }
@@ -158,7 +141,30 @@ impl std::error::Error for GuardError {
             | Self::CouldNotRead { source, .. }
             | Self::Unrunnable { source, .. } => Some(source),
             Self::Scoped { source, .. } => Some(source.as_ref()),
-            Self::Located { .. } | Self::Unmeasured { .. } | Self::Invalid(_) => None,
+            Self::Located { .. } | Self::Invalid(_) => None,
         }
+    }
+}
+
+/// A measurement that could not be taken, and why. A sum over a walk that
+/// skipped something is smaller than the tree, which is the flattering
+/// direction, so the walk returns this instead of a smaller number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unmeasured {
+    /// One `"  <path>: <reason>"` line per path or directory the walk could
+    /// not measure, in the order the walk met them.
+    pub missed: Vec<String>,
+}
+
+impl std::error::Error for Unmeasured {}
+
+impl fmt::Display for Unmeasured {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} path(s) could not be measured:\n{}",
+            self.missed.len(),
+            self.missed.join("\n")
+        )
     }
 }

@@ -184,7 +184,7 @@ impl BrokerCore {
     /// Take an own order out of the working list or the in-flight entries.
     fn remove_own(&mut self, id: OrderId) -> Option<Order> {
         self.ids.retired.insert(id);
-        self.doubts.sent.remove(&id);
+        self.doubts.end(id);
         self.forget_submit(id);
         if let Some(index) = self.working.iter().position(|order| order.id == id) {
             return Some(self.working.remove(index));
@@ -210,7 +210,7 @@ impl BrokerCore {
         if reply.unknown {
             if let Pending::Submit(id) = request.pending {
                 // Never executed, and never will be: it is not live.
-                self.doubts.sent.remove(&id);
+                self.doubts.end(id);
             }
             let not_sent = (request.pending.request())
                 .map(|request| VenueEvent::Notice(VenueNotice::NotSent { request }));
@@ -793,7 +793,7 @@ impl BrokerCore {
         let loose = self.may_be_loose(side);
         let id = (self.entries.iter())
             .filter(|order| order.side == side && self.ids.ticket(order.id).is_none())
-            .filter(|order| named.is_none_or(|tag| self.may_be_tagged(order.id, tag)))
+            .filter(|order| named.is_none_or(|tag| self.doubts.may_be_tagged(order.id, tag)))
             .find(|order| self.may_be_answered_by_deal(order.id, loose))?
             .id;
         self.forget_submit(id);
@@ -929,7 +929,7 @@ impl BrokerCore {
         if order.is_none()
             && !is_close
             && deal.magic == self.config.magic
-            && !self.is_doubted(deal.comment.as_deref())
+            && !(deal.comment.as_deref()).is_some_and(|tag| self.doubts.is_doubted(tag))
         {
             let named = deal.comment.as_deref().filter(|_| request.is_some());
             order = self.claim_unticketed_entry(side, deal.order, named);

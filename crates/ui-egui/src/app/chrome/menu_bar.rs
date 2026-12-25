@@ -160,7 +160,7 @@ fn settle(action: Action, tab: u64, commands: &mut Vec<MenuCommand>) {
         Action::ContextCharts => MenuCommand::ToggleContextCharts,
         Action::MoveChart { from, to } => MenuCommand::Invoke(workspace::move_chart(from, to)),
         Action::Legend => MenuCommand::window(WindowAct::ToggleLegend),
-        Action::Recent(path) => MenuCommand::window(WindowAct::OpenRecentDesk(path)),
+        Action::Recent(path) => MenuCommand::OpenRecentDesk(path),
     };
     commands.push(command);
 }
@@ -178,6 +178,8 @@ fn settle_row(id: RowId, tab: u64, commands: &mut Vec<MenuCommand>) {
         RowId::SaveDesk => MenuCommand::Desk(DeskAct::Save("menu")),
         RowId::Alerts => MenuCommand::Invoke(quantick_control_wire::alerts::open()),
         RowId::Settings => MenuCommand::settings(SettingsSection::Display),
+        RowId::ResetStartupDesk => MenuCommand::Desk(DeskAct::Forget { saved_only: false }),
+        RowId::RevealDesk => MenuCommand::RevealDesk,
         RowId::ExportDesk => MenuCommand::Desk(DeskAct::PickExport),
         RowId::ImportDesk => MenuCommand::Desk(DeskAct::PickImport),
         _ => return,

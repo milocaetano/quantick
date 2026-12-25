@@ -432,6 +432,14 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             None
         }
         MenuCommand::Desk(act) => desk_act(window, act).err(),
+        MenuCommand::OpenRecentDesk(path) => {
+            (window.workspace_bundle_adapter()).import_workspace_from(&path);
+            None
+        }
+        MenuCommand::RevealDesk => {
+            window.workspace_bundle_adapter().reveal_cockpit_home();
+            None
+        }
         MenuCommand::ToggleWindowMenu => {
             app.chrome.window_menu.toggle(viewport, true);
             None

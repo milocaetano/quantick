@@ -386,21 +386,49 @@ impl OrderReport {
 }
 
 /// Net position on one symbol: the fields of `position_report`, also nested in
-/// `exec_snapshot`.
+/// `exec_snapshot`. Reading one refuses the forms the protocol does not allow.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "PositionFields")]
 pub struct PositionReport {
     pub symbol: String,
-    /// Negative when short.
-    #[serde(with = "exact")]
-    pub net: Decimal,
-    #[serde(
-        default,
-        with = "exact::option",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// Negative when short. `None` is unknown, which needs `inferred`: never turn it
+    /// into zero, because a position may be open.
+    #[serde(with = "exact::option", skip_serializing_if = "Option::is_none")]
+    pub net: Option<Decimal>,
+    #[serde(with = "exact::option", skip_serializing_if = "Option::is_none")]
     pub avg_price: Option<Decimal>,
     /// `true` when the plugin derived the position instead of reading it.
     pub inferred: bool,
+}
+
+/// [`PositionReport`] as it is read, before its rules are checked.
+#[derive(Deserialize)]
+struct PositionFields {
+    symbol: String,
+    #[serde(default, with = "exact::option")]
+    net: Option<Decimal>,
+    #[serde(default, with = "exact::option")]
+    avg_price: Option<Decimal>,
+    inferred: bool,
+}
+
+impl TryFrom<PositionFields> for PositionReport {
+    type Error = ProtocolError;
+
+    fn try_from(read: PositionFields) -> Result<Self, ProtocolError> {
+        if read.net.is_none() && (!read.inferred || read.avg_price.is_some()) {
+            return Err(ProtocolError::new(format!(
+                "the position on '{}' has no net, so it must be inferred and have no avg_price",
+                read.symbol
+            )));
+        }
+        Ok(Self {
+            symbol: read.symbol,
+            net: read.net,
+            avg_price: read.avg_price,
+            inferred: read.inferred,
+        })
+    }
 }
 
 /// The part of a `quote_reference` an execution session trades by, read exactly.

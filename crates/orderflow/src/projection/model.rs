@@ -17,6 +17,7 @@ use crate::config::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
 use crate::history::{AggressorSide, RestingSide};
 use crate::interaction::{LiquidityEvent, LiquidityEvidence};
+use crate::projection::heat_blocks::bar_dots::BarDots;
 
 /// Identity of the exact book read when a projection was built, retained with
 /// cached frames rather than borrowed from newer independently published health.
@@ -578,6 +579,9 @@ pub struct SettledProjection {
     /// [`live_from_ms`](Self::live_from_ms): not while the open bar's book is
     /// still being read.
     pub live_events_whole: bool,
+    /// With the tape closed, the volume dots of the bars that can still
+    /// change, which the live half draws.
+    pub(crate) open_dots: Option<Vec<Arc<BarDots>>>,
 }
 
 /// Reductions a [`HandedReductions`] chunk holds at most.
@@ -749,6 +753,7 @@ impl SettledProjection {
             live_unmatched: HandedReductions::default(),
             live_events_through_ms: None,
             live_events_whole: true,
+            open_dots: None,
         }
     }
 

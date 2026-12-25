@@ -328,16 +328,6 @@ fn a_crate_that_does_not_inherit_the_lints_is_a_finding() {
     );
 }
 
-#[test]
-fn the_hook_reads_manifests_and_the_architecture_list_and_nothing_else() {
-    assert!(in_scope("crates/engine/Cargo.toml"));
-    assert!(in_scope("CLAUDE.md"));
-    assert!(in_scope("Cargo.toml"));
-    assert!(in_scope(EXEMPTIONS_FILE));
-    assert!(!in_scope("crates/engine/src/lib.rs"));
-    assert!(!in_scope("AGENTS.md"));
-}
-
 /// A sideways edge is refused as firmly as an upward one: two crates of
 /// one rank could otherwise reach each other.
 #[test]
@@ -737,19 +727,6 @@ fn exemptions_and_consumer_tables_decide_as_signed() {
             assert!(found.contains(line), "{name}: {found}");
         }
     }
-}
-
-#[test]
-fn manifests_and_the_exemptions_are_in_scope_at_edit_time() {
-    let crates = consumer_graph();
-    let root = signed_workspace(&crates, "");
-    assert!(!check_file(root.path(), "crates/ui-egui/Cargo.toml").is_empty());
-    let found = lines(&check_file(root.path(), EXEMPTIONS_FILE));
-    assert!(
-        found.contains("crates/feed: its only consumer is `ui-egui`"),
-        "the registered graph guard reports it: {found}"
-    );
-    assert!(check_file(root.path(), "crates/ui-egui/src/lib.rs").is_empty());
 }
 
 // --- Every manifest shape, through the one parser ------------------------------

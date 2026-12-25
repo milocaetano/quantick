@@ -1,34 +1,18 @@
-//! Grep guard for the repository's one language.
+//! Grep guard for the repository's one language. `CLAUDE.md` states the rule and owns its scope:
+//! everything written into a tracked file is English.
 //!
-//! `CLAUDE.md` states the rule and owns its scope: everything written into a
-//! tracked file is English. Nothing the compiler does can see a Portuguese
-//! comment — fmt, clippy, build and the whole suite stay green while half the
-//! codebase becomes unreadable to the next contributor — so the rule is
-//! enforced here, the way [`crate::encoding`] enforces an encoding the
-//! compiler also cannot see.
+//! Detection is by **word**, not by accented character: an accented-letter scan would fire on a
+//! person's name such as `López de Prado` and on data under test such as `{"é": "naïve"}`. The
+//! guard looks for Portuguese vocabulary, in both its accented and unaccented spellings.
 //!
-//! Detection is by **word**, not by accented character. A blanket
-//! accented-letter scan was tried first and rejected: it fires on `López de
-//! Prado`, cited by name in `engine/src/imbalance.rs`, `feed-mt5/src/map.rs`
-//! and `replay/examples/imbalance_audit.rs`, and on
-//! `control/src/canonical.rs`, whose test proves UTF-8 is *not* escaped by
-//! round-tripping `{"é": "naïve"}`. Neither is a language violation — one is
-//! a person's name and the other is the data under test — so the guard looks
-//! for Portuguese vocabulary instead, in both its accented and unaccented
-//! spellings.
+//! Words are compared after two normalisations:
 //!
-//! Words are compared after two normalisations a shell one-liner does not do:
+//! 1. **Unicode-aware lowercasing**, so `PREÇO` is caught as `preço` is.
+//! 2. **Splitting on `_` and on camelCase humps**, so `preco_medio` and `precoMedio` are both
+//!    caught.
 //!
-//! 1. **Unicode-aware lowercasing.** `grep -i` does not case-fold multi-byte
-//!    characters in this environment (GNU grep 3.0, `LC_CTYPE=C.UTF-8`), so
-//!    `PREÇO` walks straight past the obvious recipe while `preço` is caught.
-//!    Rust's `to_lowercase` folds both.
-//! 2. **Splitting on `_` and on camelCase humps**, so `preco_medio` and
-//!    `precoMedio` are both caught. A `grep -w` sees neither, because `_` is
-//!    a word character and a camelCase hump is no boundary at all.
-//!
-//! What predates the rule is grandfathered in [`ALLOWED`], listed rather than
-//! silently skipped so the debt stays visible and cannot grow.
+//! What predates the rule is grandfathered in `ALLOWED`, listed so the debt stays visible and
+//! cannot grow.
 
 use std::fs;
 use std::path::Path;
@@ -36,12 +20,10 @@ use std::path::Path;
 use crate::Finding;
 use crate::walk::{self, Links, Missed};
 
-/// Portuguese vocabulary distinctive enough to be safe as whole words in an
-/// English codebase, in both spellings a keyboard produces. Deliberately
-/// short: a word that could plausibly turn up inside English prose or an
-/// identifier — `para`, `com`, `no`, `da` — is left out, because a guard that
-/// cries wolf is a guard somebody disables. It catches the common case, not
-/// every case; reading the prose is still the code-review's job.
+/// Portuguese vocabulary distinctive enough to be safe as whole words in an English codebase, in
+/// both spellings a keyboard produces. Deliberately short: a word that could plausibly turn up
+/// inside English prose or an identifier — `para`, `com`, `no`, `da` — is left out. It catches the
+/// common case; reading the prose is still the code-review's job.
 const KEYWORDS: &[&str] = &[
     "não", "nao", "então", "entao", "também", "tambem", "porque", "você", "voce", "isso", "aqui",
     "quando", "arquivo", "pasta", "senha", "usuário", "usuario", "preço", "preco", "tela", "erro",
@@ -49,51 +31,29 @@ const KEYWORDS: &[&str] = &[
     "tamanho", "linha", "barra",
 ];
 
-// Not listed, and worth saying why: `índice`. B3 names its own contracts
-// *mini índice* (WIN) and *mini dólar* (WDO), so the word is a proper noun in
-// this domain — `crates/ui-egui/config/feeds.toml` and
-// `feed-mt5/tests/fixture_replay.rs` both carry it correctly. Renaming a real
-// financial product to keep a guard quiet is the wrong trade.
+// `índice` is deliberately not listed: B3 names its own contracts *mini índice* (WIN) and *mini
+// dólar* (WDO), so the word is a proper noun in this domain.
 
-/// Directories scanned, relative to the workspace root. Product code, the
-/// scripts shipped with it, the prose that documents it, and the operating
-/// instructions agents read. Ignored local mission state is deliberately out
-/// of scope because the next contributor does not consume it.
+/// Directories scanned, relative to the workspace root: product code, the scripts shipped with it,
+/// the prose that documents it, and the operating instructions agents read. Ignored local mission
+/// state is out of scope.
 const SCANNED_DIRS: &[&str] = &["crates", "docs", ".claude/skills", ".claude/hooks"];
 
-/// Extensions worth scanning inside those directories.
-///
-/// `.txt` is here because of the guard baselines under `crates/guards/`: their
-/// comments are the signed justifications the whole ratchet doctrine rests on — exactly the "comments inside config files"
-/// `CLAUDE.md` names. Without this the branch that wrote them put them
-/// somewhere no guard opens.
+/// Extensions worth scanning inside those directories. `.txt` covers
+/// `crates/guards/manifest.txt`, whose comments are the signed justifications.
 const SCANNED_EXTS: &[&str] = &["rs", "md", "html", "toml", "txt"];
 
-/// Paths that already carried non-English prose when this guard was written.
-/// Grandfathered by `CLAUDE.md`'s rule, which grades the lines a diff authors.
-/// Translating any of them is welcome as its own change; until then they are
-/// named here so the debt is visible and bounded.
+/// Paths that already carried non-English prose when the rule began, grandfathered because the rule
+/// grades the lines a diff authors. Translating any of them is welcome as its own change.
 const ALLOWED: &[&str] = &[
-    // This guard itself. Its word list and its own test fixtures are the
-    // mechanism, not prose — the same exemption `CLAUDE.md` grants a
-    // localisation resource.
+    // This guard itself: its word list and test fixtures are the mechanism, not prose.
     "crates/guards/src/language.rs",
     "crates/guards/src/language_tests.rs",
-    // Doc comments quoting the trader's own bug reports verbatim. These are
-    // exempt under the quotation rule anyway — translating a report would put
-    // words in the reporter's mouth — and are listed so a future reader does
-    // not have to rediscover why.
-    //
-    // The first two paths were a single entry, `crates/ui-egui/src/app.rs`, until
-    // that file's test module was split by subsystem. The two quotations moved
-    // with the tests they explain, and `app.rs` now carries no non-English
-    // line at all, so the exemption followed them instead of staying behind on
-    // a file that no longer needs it. Still two quotations: the list got
-    // longer without the debt growing.
+    // The trader's own bug report, quoted verbatim in `input_ui_tests.rs`: exempt under the
+    // quotation rule.
     "crates/ui-egui/src/app/tests/drawings_tests.rs",
     "crates/ui-egui/src/app/tests/input_ui_tests.rs",
-    // The Fib quotation moved with the tool out of `app` (#662); the same
-    // one line, at the tool's new address.
+    // Holds no listed word today.
     "crates/drawings/src/tools/fib.rs",
 ];
 
@@ -124,12 +84,7 @@ pub fn words(line: &str) -> Vec<String> {
     out
 }
 
-/// Whether a workspace-relative path is one this guard reads. The single
-/// owner of that question, called by the walker and by [`check_file`], so the
-/// suite and the edit-time hook can never disagree about what is in scope —
-/// the hook used to report Portuguese inside `target/`, which the whole-repo
-/// scan skips as build output, leaving an author an advisory that running the
-/// suite could not clear.
+/// Whether a workspace-relative path is one this guard reads.
 fn in_scope(relative: &str) -> bool {
     SCANNED_DIRS
         .iter()
@@ -140,8 +95,7 @@ fn in_scope(relative: &str) -> bool {
             .is_some_and(|(_, ext)| SCANNED_EXTS.contains(&ext))
 }
 
-/// The per-file half of the scan, shared with [`check_file`] so the
-/// whole-repo run and the edit-time hook read the same file the same way.
+/// The per-file half of the scan.
 fn inspect(root: &Path, relative: &str) -> Vec<Finding> {
     if ALLOWED.contains(&relative) {
         return Vec::new();
@@ -187,15 +141,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
         }
     }
     findings
-}
-
-/// The same check for one file. A path outside the scanned directories, or
-/// with an extension the guard does not read, reports nothing.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) || walk::absent(root, relative) {
-        return Vec::new();
-    }
-    inspect(root, relative)
 }
 
 #[cfg(test)]

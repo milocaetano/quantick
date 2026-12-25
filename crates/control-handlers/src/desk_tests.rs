@@ -16,7 +16,8 @@ use quantick_control_wire::settings_sections::SettingsReadings;
 struct FakeHost {
     section: Option<SettingsSection>,
     saves: usize,
-    forgets: usize,
+    /// The `saved_only` of each forget.
+    forgets: Vec<bool>,
     exports: usize,
     imports: usize,
     reopen: bool,
@@ -84,8 +85,8 @@ impl DeskOwner for Door<'_> {
                 host.saves += 1;
                 !host.write_fails
             }
-            DeskAct::Forget => {
-                host.forgets += 1;
+            DeskAct::Forget { saved_only } => {
+                host.forgets.push(saved_only);
                 !host.write_fails
             }
             DeskAct::PickExport => {
@@ -169,13 +170,25 @@ fn forget_reaches_the_host_and_journals_what_it_wrote() {
     let (mut host, mut access, actor) = parts();
     let answer = run_call::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["written"], true);
-    assert_eq!(host.forgets, 1);
+    assert_eq!(host.forgets, [true]);
     assert_eq!(access.events[0].kind.as_str(), DESK_FORGOTTEN_EVENT_KIND);
 
     host.write_fails = true;
     let answer = run_call::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["written"], false, "nothing left to forget");
     assert_eq!(access.events.len(), 1, "nothing journaled");
+}
+
+/// The trader's own Reset also clears a file that holds no saved desk; no
+/// other hand reaches that.
+#[test]
+fn only_the_traders_own_hand_forgets_past_a_saved_desk() {
+    let (mut host, mut access, mut actor) = parts();
+    for kind in [ActorKind::Agent, ActorKind::Automation, ActorKind::HumanUi] {
+        actor.actor_kind = kind;
+        run_call::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
+    }
+    assert_eq!(host.forgets, [true, true, false]);
 }
 
 #[test]

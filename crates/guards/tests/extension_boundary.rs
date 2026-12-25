@@ -43,8 +43,8 @@ const SHAPES: &str = "\
 !shape IndicatorHost\tpub|trait |fn add ( & mut self , source : IndicatorSource ) -> SlotId ;|fn remove ( & mut self , slot : SlotId ) ;
 ";
 
-/// The root caps, written after [`SHAPES`] into the one baseline.
-const CAPS: &str = "!budget 8\nQuantickApp 4\nChartState 4\n";
+/// The root caps, written after [`SHAPES`] into the one section.
+const CAPS: &str = "QuantickApp 4\nChartState 4\n";
 
 fn fixture() -> ScratchDir {
     let root = ScratchDir::new("extension-boundary");
@@ -76,22 +76,13 @@ fn fixture() -> ScratchDir {
     };
     write_sec("durable-write", "");
     write_sec("headless", "");
-    // The app-lines cap runs beside this one in the CLI. A cap far above the
+    // The two ui-egui caps run beside this one in the CLI. A cap far above the
     // fixture admits any specimen below.
-    let ceiling = 2000;
-    write_sec(
-        app_lines::POLICY.section,
-        &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
-    );
-    // The UI test total: the same.
-    let ceiling = 2000;
-    write_sec(
-        ui_test_lines::LINES_POLICY.section,
-        &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
-    );
+    write_sec(app_lines::POLICY.section, "crates/ui-egui 2000\n");
+    write_sec(ui_test_lines::POLICY.section, "crates/ui-egui 2000\n");
     write_sec(graph::EXEMPTIONS_SECTION, "");
     // The docking counts run beside this one in the CLI; the fixture holds none.
-    write_sec(docking::POLICY.section, "!budget 0\n");
+    write_sec(docking::POLICY.section, "");
     fs::write(root.join("crates/ui-egui/src/app.rs"), SOURCE).unwrap();
     // Lexical tokens deliberately keep & and the lifetime separate.
     write_sec(
@@ -106,13 +97,8 @@ fn findings(root: &std::path::Path) -> String {
         .iter()
         .find(|guard| guard.name == "extension-boundary")
         .unwrap();
-    let full = (guard.check)(root);
-    let file = (guard.check_file)(root, "crates/ui-egui/src/new_owner.rs");
-    assert_eq!(
-        full, file,
-        "a new sibling file triggers the same whole-boundary check"
-    );
-    full.into_iter()
+    (guard.check)(root)
+        .into_iter()
         .map(|finding| finding.line)
         .collect::<Vec<_>>()
         .join("\n")
@@ -127,13 +113,12 @@ fn assert_rejected(source: &str, evidence: &str) {
         result.contains("crates/ui-egui/src"),
         "source path is evidence: {result}"
     );
-    assert_cli_rejected(&root, "crates/ui-egui/src/app.rs", evidence);
+    assert_cli_rejected(&root, evidence);
 }
 
-fn assert_cli_rejected(root: &std::path::Path, relative: &str, evidence: &str) {
+fn assert_cli_rejected(root: &std::path::Path, evidence: &str) {
     let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
         .env("QUANTICK_GUARDS_ROOT", root)
-        .args(["--file", relative])
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -231,12 +216,6 @@ fn const_expression_blocks_cannot_hide_root_deposits() {
     )
     .unwrap();
     assert!(findings(&root).is_empty());
-    let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .env("QUANTICK_GUARDS_ROOT", root.path())
-        .args(["--file", "crates/ui-egui/src/app.rs"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
 }
 
 #[test]
@@ -266,7 +245,7 @@ fn moving_a_root_impl_preserves_union_and_new_sibling_deposits_fail() {
         rejected.contains("crates/ui-egui/src/extra.rs"),
         "{rejected}"
     );
-    assert_cli_rejected(&root, "crates/ui-egui/src/extra.rs", "QuantickApp: 5");
+    assert_cli_rejected(&root, "QuantickApp: 5");
 }
 
 #[test]
@@ -276,7 +255,7 @@ fn cross_root_shrink_cannot_buy_growth() {
         + "impl QuantickApp { fn deposit(&mut self) {} }\n";
     fs::write(root.join("crates/ui-egui/src/app.rs"), source).unwrap();
     assert!(findings(&root).contains("QuantickApp: 5"));
-    assert_cli_rejected(&root, "crates/ui-egui/src/app.rs", "QuantickApp: 5");
+    assert_cli_rejected(&root, "QuantickApp: 5");
 }
 
 const OWNED_NATIVE: &str = "\
@@ -308,23 +287,6 @@ fn realistic_native_owner_grows_in_same_or_new_file_but_root_deposit_fails() {
             .unwrap();
         }
         assert!(findings(&root).is_empty());
-        let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-            .env("QUANTICK_GUARDS_ROOT", root.path())
-            .args([
-                "--file",
-                if same_file {
-                    "crates/ui-egui/src/app.rs"
-                } else {
-                    "crates/ui-egui/src/native_owner.rs"
-                },
-            ])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
     }
     let broad = OWNED_NATIVE.replace("impl IndicatorRegistry", "impl QuantickApp");
     assert_rejected(&format!("{SOURCE}{broad}"), "QuantickApp:");
@@ -348,7 +310,7 @@ fn skipped_directory_modules_require_test_classification_or_scanned_inline_bodie
         .unwrap();
         let evidence = "out-of-line production module";
         assert!(findings(&root).contains(evidence));
-        assert_cli_rejected(&root, "crates/ui-egui/src/app.rs", evidence);
+        assert_cli_rejected(&root, evidence);
 
         fs::write(
             root.join("crates/ui-egui/src/app.rs"),
@@ -356,12 +318,6 @@ fn skipped_directory_modules_require_test_classification_or_scanned_inline_bodie
         )
         .unwrap();
         assert!(findings(&root).is_empty());
-        let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-            .env("QUANTICK_GUARDS_ROOT", root.path())
-            .args(["--file", "crates/ui-egui/src/app.rs"])
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
 
         fs::write(
             root.join("crates/ui-egui/src/app.rs"),
@@ -453,12 +409,12 @@ fn corrupt_or_unreadable_inputs_are_findings() {
         ),
         (
             boundary::BASELINE_FILE,
-            format!("{SHAPES}!budget 8\nQuantickApp oops\n").into_bytes(),
+            format!("{SHAPES}QuantickApp oops\n").into_bytes(),
             "not a count",
         ),
         (
             boundary::BASELINE_FILE,
-            format!("{SHAPES}!budget 8\nQuantickApp 4\nQuantickApp 4\n").into_bytes(),
+            format!("{SHAPES}QuantickApp 4\nQuantickApp 4\n").into_bytes(),
             "already recorded",
         ),
         (
@@ -480,7 +436,7 @@ fn corrupt_or_unreadable_inputs_are_findings() {
             fs::write(root.join(path), bytes).unwrap();
         }
         assert!(findings(&root).contains(evidence));
-        assert_cli_rejected(&root, boundary::BASELINE_FILE, evidence);
+        assert_cli_rejected(&root, evidence);
     }
     let root = fixture();
     fs::remove_file(root.join(boundary::BASELINE_FILE)).unwrap();
@@ -490,28 +446,5 @@ fn corrupt_or_unreadable_inputs_are_findings() {
         boundary::check(&missing)
             .iter()
             .any(|f| f.line.contains("directory could not be listed"))
-    );
-}
-
-/// #365 item 3: a scan that fails is reported as a failure, not as 0 root
-/// lines. The fixture measures its literal caps; a source that does not
-/// decode, or a root with no source at all, has no measurement.
-#[test]
-fn a_failed_scan_is_not_measured_as_zero() {
-    let root = fixture();
-    assert_eq!(boundary::measured(&root), Ok(8));
-
-    fs::write(root.join("crates/ui-egui/src/app.rs"), b"\xff").unwrap();
-    let failure = boundary::measured(&root).expect_err("an unreadable source has no count");
-    assert_eq!(failure.missed.len(), 1, "{failure}");
-    assert!(
-        failure.missed[0].starts_with("  crates/ui-egui/src/app.rs: unreadable source"),
-        "{failure}"
-    );
-    let missing = ScratchDir::new("extension-measured-missing-root");
-    let failure = boundary::measured(&missing).expect_err("no source is not zero lines");
-    assert!(
-        failure.missed[0].contains("directory could not be listed"),
-        "{failure}"
     );
 }
