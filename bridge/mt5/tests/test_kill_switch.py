@@ -980,7 +980,7 @@ def test_a_close_the_history_shows_dropped_is_sent_again_at_the_next_look():
     sent = at_seconds(Dropping(filled=0.5, after=1))
     check("only what it did not fill is sent again", sent == [(0, 2.0), (1, 1.5)], sent)
     broker = Dropping(3, edit=lambda line: None if line.ticket == 503 else line)
-    check("the waits do not grow by it", at_seconds(broker) == [(0, 2.0), (1, 2.0), (2, 2.0), (5, 2.0)], broker.sent)
+    check("the wait of one that is not shown is as long as ever", at_seconds(broker) == [(0, 2.0), (1, 2.0), (2, 2.0), (14, 2.0)], broker.sent)
 
 
 def test_a_history_that_proves_no_end_leaves_the_wait_as_it_is():
@@ -1004,12 +1004,18 @@ def test_a_history_that_proves_no_end_leaves_the_wait_as_it_is():
         "more left than asked": saying(volume_current=3.0),
         "a fill the position does not show": saying(volume_current=1.0),
         "no number": saying(volume_current=float("nan")),
+        "no finite state": saying(state=float("inf")),
     }.items():
         sent = at_seconds(Dropping(edit=edit))
         check(name, sent == [(0, 2.0), (3, 2.0)], sent)
-    broker = Dropping()
-    broker.history_orders_get = lambda ticket=None: None
-    check("a failed read", at_seconds(broker) == [(0, 2.0), (3, 2.0)], broker.sent)
+
+    def raises(ticket=None):
+        raise OSError("no terminal")
+
+    for name, reads in (("a failed read", lambda ticket=None: None), ("a read that raises", raises)):
+        broker = Dropping()
+        broker.history_orders_get = reads
+        check(name, at_seconds(broker) == [(0, 2.0), (3, 2.0)], broker.sent)
 
 
 def test_a_dropped_close_says_nothing_of_an_earlier_one():
@@ -1028,12 +1034,65 @@ def test_a_dropped_close_says_nothing_of_an_earlier_one():
 
         sent = [at for at, _ in swept_for(20, broker, lists)]
         check(f"the one before is {name}", sent == sends, sent)
-    # Quantick's two parts: the first still on its way when the second drops.
-    broker = Dropping(0)
-    s = latched_session(broker, None)
-    s.kill.asked(((1,), (0, 2.0)), 10009, 501)
-    s.kill.asked(((1,), (0, 2.0)), 10009, 502)
-    check("no proof from the second", s.kill.closing[(1,)].whole is None, s.kill.closing)
+
+
+def test_what_a_dropped_close_proves():
+    key, other = ("here", SYMBOL), ("here", OTHER)
+
+    def of(order=501, **said):
+        return kill_module.Close(order, (0, 2.0), 1_000.0, 2.0, **said)
+
+    for name, before, alone in (
+        ("one on its way", (key, of(400)), False),
+        ("one that ended", (key, of(400, ended=True)), True),
+        ("one gone from the list for one look", (key, of(400, seen=True, gone=1)), False),
+        ("one gone for two", (key, of(400, seen=True, gone=2)), True),
+        ("one of another symbol", (other, of(400)), True),
+    ):
+        kill, close = kill_module.KillSwitch(), of()
+        kill.recent = [before, (key, close)]
+        check(f"beside {name}", kill.alone(key, close) is alone, kill.recent)
+    broker = FakeBroker()
+    for ticket, asked, left, now, over in ((501, 0.4, 0.1, 0.1, True), (501, 0.4, 0.1, 0.4, False), (0, 0.4, 0.4, 0.4, False)):
+        broker.history_orders = {ticket: ns(ticket=ticket, state=2, volume_initial=asked, volume_current=left)}
+        close = kill_module.Close(ticket, (0, 0.4), 1_000.0, 0.4)
+        check(f"{ticket}: {left} of {asked} left, {now} open", kill_module.has_ended(broker, close, held(77, volume=now)) is over, close)
+
+
+def test_a_dropped_close_of_a_position_that_is_gone_is_let_go():
+    broker = Dropping()
+
+    def stopped(second):
+        broker.tell(second)
+        broker.positions = [] if second else broker.positions
+
+    check("nothing more is sent", [at for at, _ in swept_for(10, broker, stopped)] == [0], broker.sent)
+
+
+def test_a_close_still_on_its_way_is_remembered_whatever_came_after_it():
+    refused = ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
+    key, shape = (1234567, "Broker-DEMO", False, SYMBOL, 0), (0, 2.0)
+    for name, between in {
+        "a refusal": lambda s, clock: s.kill.asked((key, shape), refused.retcode, 0) or s.kill.closing.pop(key),
+        "a resume": lambda s, clock: s.kill.resume(),
+        "the end of its wait with no halt": lambda s, clock: clock.__setitem__(0, clock[0] + 3.5) or s.kill.sweep(s.terminal),
+    }.items():
+        real, clock = kill_module.time, [1_000.0]
+        kill_module.time = ns(monotonic=lambda: clock[0])
+        try:
+            broker = Dropping(1)
+            s = latched_session(broker, None)
+            s.kill.asked((key, shape), 10009, 400)
+            between(s, clock)
+            s.answer({"type": "halt", "id": "h", "accounts": [HERE]})
+            sent = []
+            while clock[0] < 1_020 and len(broker.sent) < 2:
+                s.kill.sweep(broker)
+                sent += [clock[0]] * (len(broker.sent) - len(sent))
+                clock[0] += 1.01
+            check(f"{name}: the next two keep their wait", sent[1] - sent[0] >= 3, sent)
+        finally:
+            kill_module.time = real
 
 
 def test_a_position_that_changed_while_earlier_sends_blocked_is_read_again():
