@@ -197,9 +197,7 @@ fn a_round_number_gives_way_to_a_mark_in_a_fitted_gutter() {
                 ..frame(&scale, None)
             };
             let marks = boxes(&paper.lock_mark_scene(&frame, &Fixed));
-            let rows: Vec<f32> = paper
-                .lock_mark_rows(scale, [CHART.min.y, CHART.max.y])
-                .collect();
+            let rows: Vec<f32> = paper.lock_mark_rows(scale).collect();
             assert_eq!(rows.len(), 1 + usize::from(ring), "one row a mark");
             let all = labels(&theme, &scale, &[]);
             let drawn = labels(&theme, &scale, &rows);

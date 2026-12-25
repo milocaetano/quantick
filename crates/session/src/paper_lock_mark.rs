@@ -127,17 +127,13 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         scene
     }
 
-    /// The heights the marks take on the price axis over the plot `top..bottom`:
-    /// a round number there gives way, as it does under a price tag.
-    pub fn lock_mark_rows(
-        &self,
-        scale: PriceScale,
-        [top, bottom]: [f32; 2],
-    ) -> impl Iterator<Item = f32> + use<A> {
+    /// The heights the marks take on the price axis of `scale`: a round number
+    /// there gives way, as it does under a price tag.
+    pub fn lock_mark_rows(&self, scale: PriceScale) -> impl Iterator<Item = f32> + use<A> {
         let display = self.core().lock_mark();
         let sides = self.lock_marks().into_iter().flat_map(|marks| marks.sides);
         let prices = sides.flat_map(move |side| shown(side, display));
-        prices.map(move |(_, price, _)| stand(price, &scale, top, bottom).0)
+        prices.map(move |(_, price, _)| stand(price, &scale).0)
     }
 
     /// The price axis menu's day-lock section; empty while no mark stands.
@@ -226,7 +222,8 @@ fn shown(side: SideMarks, display: MarkDisplay) -> impl Iterator<Item = (Kind, D
 
 /// The height a mark at `price` stands at, and whether it is pinned to the pane
 /// edge it lies beyond: `true` to the top one.
-fn stand(price: Decimal, scale: &PriceScale, top: f32, bottom: f32) -> (f32, Option<bool>) {
+fn stand(price: Decimal, scale: &PriceScale) -> (f32, Option<bool>) {
+    let (top, bottom) = scale.rows();
     let y = scale.y(price.to_f64().unwrap_or_default());
     if y < top {
         (top + PIN_INSET_PX, Some(true))
@@ -322,7 +319,7 @@ impl Mark {
         forced: bool,
     ) {
         let chart = frame.chart;
-        let (y, pinned) = stand(self.price, frame.scale, chart.min.y, chart.max.y);
+        let (y, pinned) = stand(self.price, frame.scale);
         let tick_right = frame.gutter.max.x - TICK_INSET_PX;
         let tick_left = tick_right - TICK_LEN_PX;
         if let Some(up) = pinned {

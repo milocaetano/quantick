@@ -840,6 +840,15 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
         }
     }
 
+    /// Fit the pane's price axis to its newest bar before the frame is laid out,
+    /// while it has shown no price yet ([`PriceView::open_gutter`]).
+    pub fn open_gutter(&mut self) {
+        let last = self.closed_slots().saturating_sub(1);
+        let newest = (self.series.state.partial().or(self.closed_bar(last))).cloned();
+        let side = self.axis_side();
+        self.price_view_mut(side).open_gutter(newest.as_ref());
+    }
+
     /// The side the pane's price axis is of where no pointer names one: the
     /// trail while it is shown, else the tape.
     #[must_use]
