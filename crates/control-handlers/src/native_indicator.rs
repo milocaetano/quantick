@@ -163,10 +163,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "indicator.native.remove",
         title: "Remove a native indicator",
-        keys: &[(
-            Source::Authored,
-            "a close button, which the toolbar enum sees only as `RemoveIndicator`",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&[wire::SLOT_SET_CAPABILITY_ID]),
     },
     UiBehaviour {

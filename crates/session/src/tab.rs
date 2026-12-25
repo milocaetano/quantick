@@ -336,3 +336,11 @@ mod undo_side_tests;
 #[cfg(test)]
 #[path = "tab_source_reset_tests.rs"]
 mod source_reset_tests;
+
+#[cfg(test)]
+#[path = "tab_source_drain_tests.rs"]
+mod source_drain_tests;
+
+#[cfg(test)]
+#[path = "tab_tape_scope_tests.rs"]
+mod tape_scope_tests;

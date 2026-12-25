@@ -6,7 +6,7 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_wire::price_axis::{PRICE_AXIS, PriceAxisInput, PriceAxisResult};
 use quantick_control_wire::tape_view::{TAPE_VIEW, TapeViewInput, TapeViewResult};
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 
 use crate::addressed_pane::AddressedPanePort;
 use crate::axis_pane::AxisPane;
@@ -90,10 +90,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.pan",
         title: "Drag the chart horizontally through history",
-        keys: &[(
-            Source::Authored,
-            "a pointer drag the canvas handles directly; no registry names it",
-        )],
+        keys: &[],
         mapping: Mapping::Excluded {
             class: quantick_operability::ExclusionClass::PendingCapability,
             reason: "`chart.window.read` reports the visible time window; no capability pans that \
@@ -103,34 +100,25 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.price_axis.set",
         title: "Set a pane's price range or resume automatic fitting",
-        keys: &[(
-            Source::Authored,
-            "price-axis gestures update the pane's PriceView directly",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["chart.price_axis.set"]),
     },
     UiBehaviour {
         id: "chart.price_tag.progress.set",
         title: "Show or hide the forming bar's progress on the last-price tag",
-        keys: &[(
-            Source::Authored,
-            "a menu checkbox, not an entry in an action enum",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["chart.price_tag.progress.set"]),
     },
     UiBehaviour {
         id: "chart.price_axis.flip_on_drag.set",
         title: "Let a pane's price-axis drag flip the chart, or only zoom",
-        keys: &[(
-            Source::Authored,
-            "a menu checkbox, not an entry in an action enum",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["chart.price_axis.flip_on_drag.set"]),
     },
     UiBehaviour {
         id: "chart.lock_mark.set",
         title: "Draw the trading lock's price-axis marks as ticks or dashed lines, with or without break-even",
-        keys: &[(Source::Authored, "menu rows, not entries in an action enum")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["session.lock_mark.set"]),
     },
 ];
