@@ -160,7 +160,11 @@ fn an_unknown_data_kind_is_refused_with_the_known_ones() {
     )
     .err()
     .expect("an unknown kind is refused");
-    assert!(error.message.contains("use footprint"), "{}", error.message);
+    assert!(
+        error.message.contains("use book, footprint, prints"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]

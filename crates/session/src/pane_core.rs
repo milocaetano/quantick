@@ -418,8 +418,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         self.replay_indicators();
     }
 
-    /// Replay the bars into the indicators alone: a ladder refold's need.
-    fn replay_indicators(&mut self) {
+    /// Replay the bars into the indicators alone: a ladder refold's need,
+    /// and a script's that starts reading the book.
+    pub(crate) fn replay_indicators(&mut self) {
         self.lane.reset();
         self.indicator_worker.send(IndicatorCommand::Rebuild(
             self.series_read().closed_footprint_bars(),
@@ -486,7 +487,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             .series
             .indicator_row_drift(self.id, &mut self.indicators, |views| {
                 let counts = worker.progress().counts;
-                let idle = counts.queued + counts.inflight + counts.parked + counts.deferred == 0;
+                // Bars held for their book facts are in flight too.
+                let idle = counts.queued + counts.inflight + counts.parked + counts.deferred == 0
+                    && worker.held_for_books() == 0;
                 if idle {
                     worker
                         .drain_events()
@@ -496,6 +499,12 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
                 idle
             });
         self.apply_series_effects(rebuild);
+        // Prints are built only while a script reads them; the history it
+        // has not seen them on is replayed once.
+        let wants = self.indicators.reads("prints");
+        if self.series.state.print_ranges_mut().want(wants) && wants {
+            self.replay_indicators();
+        }
     }
 
     fn drain_indicator_events(&mut self) {

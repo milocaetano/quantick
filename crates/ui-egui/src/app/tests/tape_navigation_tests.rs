@@ -64,16 +64,7 @@ fn candles_view(app: &QuantickApp) -> (f32, f32) {
 }
 
 fn wheel(h: &mut AppHarness, at: egui::Pos2) {
-    let wheel = vec![
-        egui::Event::PointerMoved(at),
-        egui::Event::MouseWheel {
-            phase: egui::TouchPhase::Move,
-            source: egui::MouseWheelSource::Unknown,
-            unit: egui::MouseWheelUnit::Point,
-            delta: egui::vec2(0.0, 80.0),
-            modifiers: egui::Modifiers::NONE,
-        },
-    ];
+    let wheel = wheel_at(at, 80.0);
     step_with(h, [wheel, vec![]]);
 }
 

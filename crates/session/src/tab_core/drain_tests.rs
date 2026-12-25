@@ -689,3 +689,57 @@ fn a_markets_decimals_count_backfilled_prints_and_candles() {
         assert_eq!(written, decimals, "{row}");
     }
 }
+
+/// The gaps the seams remember reach the pane's chart, a marked one before
+/// the print after it, so the bars it cuts say a gap touches them.
+#[test]
+fn the_panes_chart_holds_the_gaps_the_seams_mark() {
+    use quantick_sources::feed_event::FeedContinuity;
+    let mut owners = Owners::holding(&charted());
+    let gap = FeedGap {
+        from_ms: FLOOR,
+        to_ms: FLOOR + 2_000,
+    };
+    let loss = FeedContinuity {
+        gap: Some(gap),
+        missing_messages: Some(1),
+        non_monotonic: false,
+    };
+    owners.receive([FeedEvent::Continuity(loss)]);
+    let held = |owners: &Owners| owners.flow.series.state.print_ranges().gaps().to_vec();
+    assert_eq!(held(&owners), [(FLOOR, FLOOR + 2_000)]);
+
+    let mut owners = Owners::holding(&charted());
+    owners.seams.arm(Some(FLOOR));
+    let fresh = FLOOR + MIN_MARKED_GAP_MS;
+    owners.receive([FeedEvent::Backfilled(prints(&[fresh]))]);
+    assert_eq!(held(&owners), [(FLOOR, fresh)]);
+    let last = owners.flow.series.state.bars().len().checked_sub(1);
+    let partial = owners.flow.series_read().partial_footprint_bar();
+    let touched = (last.map(|index| owners.flow.series_read().footprint_bar(index)))
+        .into_iter()
+        .chain(partial)
+        .any(|bar| bar.flow.gap == Some(true));
+    assert!(touched, "the bar the fresh print lands in reads the gap");
+}
+
+/// A plugin replays a backfill before its gaps: the bars already cut read
+/// the gap once it lands, on the minute chart that cut them.
+#[test]
+fn a_gap_that_lands_after_its_backfill_still_reaches_its_bars() {
+    use quantick_sources::feed_event::FeedContinuity;
+    let mut owners = Owners::holding(&[]);
+    let history = prints(&[1_000, 61_000, 121_000, 300_000, 361_000]);
+    let loss = FeedContinuity {
+        gap: Some(FeedGap {
+            from_ms: 121_000,
+            to_ms: 300_000,
+        }),
+        missing_messages: None,
+        non_monotonic: false,
+    };
+    owners.receive([FeedEvent::Backfilled(history), FeedEvent::Continuity(loss)]);
+    let bars = owners.context[0].series_read().closed_footprint_bars();
+    let gaps: Vec<_> = (bars.iter()).map(|bar| bar.flow.gap).collect();
+    assert_eq!(gaps, [Some(false), Some(false), Some(true), Some(false)]);
+}

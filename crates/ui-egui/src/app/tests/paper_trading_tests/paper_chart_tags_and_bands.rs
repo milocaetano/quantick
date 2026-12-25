@@ -19,10 +19,14 @@ fn rest_a_limit(
 
 /// Rest a buy limit at `tenths` of a point and answer its id.
 fn buy_limit(app: &mut QuantickApp, tenths: i64) -> quantick_trading::OrderId {
+    buy_limit_at(app, Decimal::new(tenths, 1))
+}
+
+fn buy_limit_at(app: &mut QuantickApp, price: Decimal) -> quantick_trading::OrderId {
     let limit = quantick_trading::Command::PlaceLimit {
         side: quantick_engine::Side::Buy,
         quantity: Decimal::ONE,
-        price: Decimal::new(tenths, 1),
+        price,
         bracket: quantick_trading::Bracket::none(),
         cancel_at: None,
         flat_only: false,
@@ -102,6 +106,149 @@ fn clicking_a_tag_close_cancels_its_order_alone_beside_an_open_and_a_closed_axis
         assert_eq!(resting, want, "{row}");
         assert_eq!(paper.desk.armed.is_some(), hits, "{row}: the ticket");
         assert_eq!(axis(&app), before, "{row}");
+    }
+}
+
+/// The axis chip and the open tag of a resting order write its price in the
+/// market's own decimals, every digit of it, eight of them or four.
+#[test]
+fn an_order_writes_its_whole_price_on_the_axis_and_in_its_tag() {
+    for (decimals, wanted) in [(8, "0.00001010"), (4, "0.1010")] {
+        let ctx = egui::Context::default();
+        let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
+        let print = |id: u64| {
+            let mut print = trade(id);
+            print.price = Decimal::new(1001 + i64::try_from(id).unwrap(), decimals);
+            print
+        };
+        let prints = [2, 6, 10, 14, 18].map(print).to_vec();
+        evt_tx.try_send(FeedEvent::Backfilled(prints)).unwrap();
+        let tab_id = app.runtime.tabs.active_id();
+        app.active_tab_mut().drain_feed(tab_id);
+        let price = Decimal::new(1010, decimals);
+        buy_limit_at(&mut app, price);
+        run_frame(&mut app, &ctx);
+        run_frame(&mut app, &ctx);
+        let onto = close_of(
+            &app,
+            rust_decimal::prelude::ToPrimitive::to_f64(&price).unwrap(),
+        )
+        .center();
+        let onto = vec![egui::Event::PointerMoved(onto)];
+        let texts = painted_text(&run_frame_with_events(&mut app, &ctx, onto));
+        assert!(texts.iter().any(|text| text == wanted), "{texts:?}");
+        let tag = format!("BUY LMT 1 @ {wanted}");
+        assert!(texts.iter().any(|text| text.ends_with(&tag)), "{texts:?}");
+    }
+}
+
+/// Open or closed, the axis's tags and the corner button share no pixel, whatever row the
+/// pointer is on; with the ticket armed a click on the button maximizes, a second restores
+/// and neither rests an order; a click on the cancel mark of an order at the plot's foot
+/// cancels it and leaves the chart its size.
+#[test]
+fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
+    use quantick_workspace::canvas::{PaneKind, PaneMode};
+    for open in [true, false] {
+        let (mut app, _cmd_rx) = app_with_history(50);
+        let ctx = egui::Context::default();
+        let view = &mut app.active_tab_mut().flow_pane.price_view;
+        view.set_axis_open(open);
+        assert!(view.set_manual_range(98.995, 102.0));
+        for _ in 0..3 {
+            run_frame(&mut app, &ctx);
+        }
+        let panes = app.active_tab().canvas.state.panes();
+        let slot = panes
+            .iter()
+            .find(|pane| pane.1 == PaneKind::Flow)
+            .unwrap()
+            .0;
+        let id = format!("pane_corner.{slot}");
+        let frame = &app.active_tab().flow_pane.frame;
+        let area = frame.area.unwrap().egui();
+        let plot = frame.chart_area.unwrap().egui();
+        let (mut stood, mut gave_way) = (0, 0);
+        for up in 0..40 {
+            let at = egui::pos2(plot.center().x, plot.bottom() - up as f32);
+            let onto = vec![egui::Event::PointerMoved(at)];
+            run_frame_with_events(&mut app, &ctx, onto);
+            let out = run_frame(&mut app, &ctx);
+            let Some(button) = drawn(&app, &id) else {
+                gave_way += 1;
+                continue;
+            };
+            stood += 1;
+            assert_eq!(button.max, area.max, "{open}: the corner");
+            for shape in &out.shapes {
+                let seen = shape
+                    .shape
+                    .visual_bounding_rect()
+                    .intersect(shape.clip_rect);
+                let near = button.intersect(seen);
+                let words = match &shape.shape {
+                    egui::Shape::Text(text) => text.galley.text().parse::<f64>().is_ok(),
+                    egui::Shape::Rect(_) => seen.height() < 40.0 && seen.width() < 120.0,
+                    _ => false,
+                };
+                assert!(
+                    !words || !near.is_positive(),
+                    "{open} {up}: {seen:?} {button:?}"
+                );
+            }
+        }
+        assert!(stood > 20 && gave_way > 0, "{open}: {stood} {gave_way}");
+
+        let orders = |app: &QuantickApp| app.active_tab().paper.working_orders().len();
+        let mode = |app: &QuantickApp| app.active_tab().canvas.state.mode(slot);
+        let (side, kind) = (
+            quantick_engine::Side::Buy,
+            quantick_trading::EntryKind::Limit,
+        );
+        let paper = &mut app.active_tab_mut().paper;
+        paper.arm_for_tests(side, kind);
+        for (click, after) in [
+            ("maximize", PaneMode::Maximized),
+            ("restore", PaneMode::Docked),
+        ] {
+            let area = app.active_tab().flow_pane.frame.area.unwrap().egui();
+            let onto = vec![egui::Event::PointerMoved(area.center())];
+            run_frame_with_events(&mut app, &ctx, onto);
+            run_frame(&mut app, &ctx);
+            let button = drawn(&app, &id).unwrap_or_else(|| panic!("open {open}: {click}"));
+            click_chart(&mut app, &ctx, button.center());
+            for _ in 0..30 {
+                run_frame(&mut app, &ctx);
+            }
+            assert_eq!(
+                (orders(&app), mode(&app)),
+                (0, Some(after)),
+                "open {open}: {click} with the ticket armed"
+            );
+        }
+
+        app.active_tab_mut().paper.desk.armed = None;
+        buy_limit(&mut app, 990);
+        run_frame(&mut app, &ctx);
+        let cancel = close_of(&app, 99.0);
+        assert!((plot.bottom() - cancel.bottom()).abs() < 1.0, "{cancel:?}");
+        let over = vec![egui::Event::PointerMoved(cancel.center())];
+        run_frame_with_events(&mut app, &ctx, over);
+        let button = drawn(&app, &id);
+        assert!(
+            button.is_none_or(|button| !button.intersects(cancel)),
+            "open {open}: the button covers the cancel mark"
+        );
+        for _ in 0..30 {
+            run_frame(&mut app, &ctx);
+        }
+        click_chart(&mut app, &ctx, cancel.center());
+        run_frame(&mut app, &ctx);
+        assert_eq!(
+            (orders(&app), mode(&app)),
+            (0, Some(PaneMode::Docked)),
+            "open {open}: the cancel mark at the plot's foot"
+        );
     }
 }
 

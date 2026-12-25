@@ -37,7 +37,10 @@ impl FootprintBar {
         Self {
             bar,
             poc,
-            flow: BarFlow { footprint },
+            flow: BarFlow {
+                footprint,
+                ..BarFlow::default()
+            },
         }
     }
 
@@ -51,6 +54,7 @@ impl FootprintBar {
             poc: None,
             flow: BarFlow {
                 footprint: Footprint::Missing(FootprintMissing::Approximated),
+                ..BarFlow::default()
             },
         }
     }

@@ -39,3 +39,21 @@ fn an_unusable_file_is_kept_through_a_save() {
         |path| assert!(save(path, &LayoutBook::starter(vec![ema()])).is_ok()),
     );
 }
+
+/// The workspaces file reads "cvd.pine" as "cvd.js": left as saved here, one
+/// indicator would count as two sets when a workspace lands.
+#[test]
+fn a_retired_script_reads_under_its_name_of_today() {
+    let dir = crate::scratch::ScratchDir::new("layouts-retired-name");
+    let path = dir.join(LAYOUTS_FILE);
+    let holding = |name: &str| {
+        let kind = SavedKind::Script {
+            name: name.to_owned(),
+        };
+        let mut book = LayoutBook::starter(vec![SavedIndicator { kind, ..ema() }]);
+        book.make_private_copy(book.active_id()).unwrap();
+        book
+    };
+    save(&path, &holding("cvd.pine")).unwrap();
+    assert_eq!(load(&path), Loaded::Book(holding("cvd.js")));
+}

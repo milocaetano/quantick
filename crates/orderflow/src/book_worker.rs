@@ -27,7 +27,10 @@ use crate::engine::{
 };
 use crate::mailbox::recovered;
 
+mod bar_book;
 pub mod commit;
+
+pub use bar_book::{BarBookAnswer, BarBookAsk, BarSpan, SETTLE_CAP_MS};
 
 /// Commands mirror the [`BookEngine`] mutation surface one-to-one.
 pub enum BookCommand {
@@ -74,6 +77,12 @@ pub enum BookCommand {
     /// One paint's layout for every side it shows, whole: the newest replaces
     /// the one before, so a side left out is hidden.
     Project(Box<SideRequests>),
+    /// The book facts of bars, answered on the ask's own channel
+    /// ([`BarBookAsk`]); never folded, never through the mailbox.
+    BarBook(BarBookAsk),
+    /// Answer every held [`Self::BarBook`] now, as its facts stand: a
+    /// trader's edit waits behind them on a market that may stay quiet.
+    SettleBarBooks,
     /// Test barrier: acknowledged only after every earlier command in the
     /// queue has been applied and its effects published.
     Flush(Sender<()>),
@@ -361,6 +370,7 @@ fn run(
     let mut asked_at: Option<Instant> = None;
     let mut rare = RarePace::default();
     let mut cadences = SideCadences::default();
+    let mut parked = bar_book::ParkedAsks::default();
 
     loop {
         // An owed frame must still be built though nothing else arrives.
@@ -406,7 +416,7 @@ fn run(
                 BookCommand::Trade(trade) => engine.record_trade(&trade),
                 BookCommand::HistoryTrades(trades) => {
                     for trade in &trades {
-                        engine.record_trade(trade);
+                        engine.record_history_trade(trade);
                     }
                 }
                 BookCommand::TapeTrade { ordinal, trade } => {
@@ -440,6 +450,8 @@ fn run(
                     generation_floor,
                 } => engine.accept_grouping_restart(grouping, generation_floor),
                 BookCommand::ResetForSymbol(symbol) => {
+                    // Held bars belong to the old market: answer them now.
+                    parked.answer_settled(&engine, true);
                     // A symbol change orphans any in-flight projection request.
                     last_request = None;
                     incoming_request = None;
@@ -454,9 +466,12 @@ fn run(
                     coalescing.projects += usize::from(incoming_request.is_some());
                     incoming_request = Some(request);
                 }
+                BookCommand::BarBook(ask) => parked.take(&engine, ask),
+                BookCommand::SettleBarBooks => parked.answer_settled(&engine, true),
                 BookCommand::Flush(ack) => flushes.push(ack),
             }
         }
+        parked.answer_settled(&engine, false);
 
         if incoming_request.is_some() {
             asked_at = Some(now());
@@ -556,3 +571,6 @@ mod pieces_tests;
 
 #[cfg(test)]
 mod progress_tests;
+
+#[cfg(test)]
+mod bar_book_tests;

@@ -13,7 +13,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::objects::{
-    Anchor, Area, Drawing, MAX_DRAW_CALLS_PER_BAR, MAX_DRAWINGS_PER_KIND, MAX_KEY_CHARS,
+    Anchor, Area, Drawing, Keep, MAX_DRAW_CALLS_PER_BAR, MAX_DRAWINGS_PER_KIND, MAX_KEY_CHARS,
     MAX_TEXT_CHARS, ObjectStore, Shape,
 };
 use crate::output::Rgba8;
@@ -90,18 +90,20 @@ pub(crate) fn catalogue() -> Value {
 }
 
 /// What the prelude needs again after a fresh load: every kept key with its
-/// kind, oldest first, and the refusal count.
+/// kind, oldest first, and the refused and replaced counts.
 pub(crate) fn mirror(store: &ObjectStore) -> Value {
     let keys: Vec<Value> = (store.drawings())
         .map(|drawing| json!([drawing.key, drawing.kind]))
         .collect();
-    json!({ "keys": keys, "refused": store.status().refused })
+    let status = store.status();
+    json!({ "keys": keys, "refused": status.refused, "replaced": status.replaced })
 }
 
 /// Apply one bar's drawing calls, `[calls, refused]` as the prelude wrote
-/// them, to `store`; `bar` is the index of the bar they were made on.
+/// them, to `store`, the committed set or a preview's layer over it; `bar`
+/// is the index of the bar they were made on.
 /// A call this side cannot read is refused and counted.
-pub(crate) fn apply(store: &mut ObjectStore, drawn: &Value, bar: i64) {
+pub(crate) fn apply(store: &mut impl Keep, drawn: &Value, bar: i64) {
     let Some([calls, refused]) = drawn.as_array().map(Vec::as_slice) else {
         store.refuse(1);
         return;
@@ -118,7 +120,7 @@ pub(crate) fn apply(store: &mut ObjectStore, drawn: &Value, bar: i64) {
 }
 
 /// `false` when the call is not one this side reads.
-fn apply_call(store: &mut ObjectStore, call: &Value, bar: i64) -> bool {
+fn apply_call(store: &mut impl Keep, call: &Value, bar: i64) -> bool {
     let Some(call) = call.as_array() else {
         return false;
     };

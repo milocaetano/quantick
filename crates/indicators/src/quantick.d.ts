@@ -25,7 +25,7 @@ type Side = "buy" | "sell";
 type Decimal = string;
 
 /** Order-flow data a script reads only once it names it in `data`. */
-type DataKind = "footprint";
+type DataKind = "footprint" | "prints" | "book";
 
 /** What a new drawing does when its kind already holds 500: see `draw`. */
 type AtLimit = "refuse" | "replace_oldest";
@@ -102,6 +102,120 @@ declare const footprint: null | {
  *   strategy.
  */
 declare const footprintMissing: null | "no_ladder" | "approximated" | "not_given";
+
+/**
+ * The current bar's trades, with `data: ["prints"]`, in time order (a tie in
+ * arrival order), as parallel arrays: `time` in epoch milliseconds, `price`,
+ * `size` and the aggressor's `side`. A bar sends at most 2,048 prints, the
+ * first to arrive; past that, `truncated` is true. `total` always counts every
+ * print in the bar. Past bars are not kept: keep what the script needs in
+ * `state`. Reading it without naming it in `data` stops the script.
+ *
+ * `null` when the bar has no prints to give; `printsMissing` says why.
+ * The chart keeps past prints only while a script reads them, so a script
+ * added later reads `"not_given"` on older bars until the chart rebuilds.
+ */
+declare const prints: null | {
+  readonly time: readonly number[];
+  readonly price: readonly number[];
+  readonly size: readonly number[];
+  readonly side: readonly Side[];
+  readonly total: number;
+  readonly truncated: boolean;
+};
+
+/**
+ * Why `prints` is `null`, else `null`:
+ * - `"candle"`: the bar is a venue's history candle, or merged with one, so
+ *   it holds prints the chart never saw;
+ * - `"not_given"`: the bar's prints did not reach this run, as in the steps a
+ *   preview walks through the forming bar and in an armed alarm or strategy.
+ */
+declare const printsMissing: null | "candle" | "not_given";
+
+/**
+ * With `data: ["prints"]`: `true` when the feed lost data in the time the
+ * bar answers for, after the print that closed the bar before it through
+ * the print that closed this one (a time bar's is the next bar's first), so
+ * its prints and volume are incomplete. A gap the feed reports late re-runs
+ * the bars it touches. `null` where that is not known: a venue candle, a
+ * step a preview walks through the forming bar, or a bar older than the
+ * gaps the chart still remembers (the newest 32) that none of them touches.
+ * Never `false` for an unknown bar.
+ */
+declare const gap: boolean | null;
+
+/**
+ * What book data there is for the bar; `book.final` says separately whether
+ * it can still change:
+ * - `"observed"`: synced, the book changed inside the bar, no gap;
+ * - `"held"`: synced, but no change inside the bar: the values are the book
+ *   as of `observedAt`, before the open, `heldMs` before the close;
+ * - `"gap"`: the book lost data inside the bar (`gaps` says why): no values;
+ * - `"evicted"`: recorded once, but retention or a memory cap removed it;
+ * - `"unrecorded"`: before the book began, as every bar before a restart;
+ * - `"none"`: this feed has no book, as a replay;
+ * - `"pending"`: the forming bar, or a bar whose facts did not reach this run.
+ */
+type BookState = "observed" | "held" | "gap" | "evicted" | "unrecorded" | "none" | "pending";
+
+/**
+ * The book in the bar's price range at one instant, as price buckets (each
+ * `price` is a bucket's lower edge, `bucket` wide): bids best first, asks
+ * best first. Every bucket whose lower edge lies in `[from, to)` is listed or
+ * holds nothing.
+ */
+type BookLevels = {
+  readonly bids: readonly { readonly price: number; readonly size: number }[];
+  readonly asks: readonly { readonly price: number; readonly size: number }[];
+  readonly from: number;
+  readonly to: number;
+  readonly bucket: number;
+};
+
+/**
+ * The book facts of the current bar's time span, with `data: ["book"]`, read
+ * from the book's own history by event time. Never `null`: values the state
+ * cannot give are `null`, never 0. A closed bar waits for its facts to be
+ * final, at most about a second of market time; `final: false` then says a
+ * rebuild may read them differently. At most 32 levels a side and 512 drops,
+ * each cut flagged.
+ *
+ * `drops` are falls in displayed depth, never "cancel" or "fill": `evidence`
+ * is `"with_trades"` or `"depth_only"` only where prints were recorded near
+ * the drop, else `"unknown"`. `gaps` lists the holes touching the bar.
+ * `sizeAt` sums the buckets in `[price, price + width)` and answers `null`
+ * when the book is not known, the range leaves `[from, to)`, or either end
+ * splits a bucket.
+ */
+declare const book: {
+  readonly state: BookState;
+  readonly final: boolean;
+  readonly observedAt: number | null;
+  readonly heldMs: number | null;
+  /** How far a size may be from the live book, as a fraction of the larger; `null` unless observed or held. */
+  readonly precision: number | null;
+  readonly open: BookLevels | null;
+  readonly close: BookLevels | null;
+  readonly gaps: readonly {
+    readonly from: number;
+    readonly to: number | null;
+    readonly reason: "lost_event" | "disconnect" | "snapshot" | "worker_down" | "prints_off";
+  }[];
+  readonly drops: null | readonly {
+    readonly time: number;
+    readonly price: number;
+    readonly side: "bid" | "ask";
+    readonly before: number;
+    readonly after: number;
+    readonly evidence: "depth_only" | "with_trades" | "unknown";
+  }[];
+  readonly levelsTruncated: boolean;
+  readonly dropsTruncated: boolean;
+  /** The bar's prints and depth updates by time; not given yet. */
+  readonly events: null;
+  sizeAt(when: "open" | "close", price: number, width: number, side: "bid" | "ask"): number | null;
+};
 
 /** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
 type Color = string;
@@ -199,7 +313,7 @@ type Point = ({ time: number } | { barsAgo: number }) & { price: number };
  * longer than 200 UTF-16 units (an emoji counts 2), a point that is refused (see `Point`), or a
  * new key when its kind already holds 500. With `drawings: "replace_oldest"`
  * in `indicator()`, that last one removes the kind's oldest drawing instead,
- * which is counted too. A key is a string of 1 to 64 characters.
+ * counted apart in `status.replaced`. A key is a string of 1 to 64 characters.
  *
  * Drawings on the tape are kept but not shown yet.
  */
@@ -226,10 +340,13 @@ declare const draw: {
   remove(key: string): void;
   clear(): void;
   /**
-   * Drawings kept, of every kind; `limit`, the most of one kind; and every
-   * refusal since the first bar.
+   * Drawings kept, of every kind; `limit`, the most of one kind; every
+   * refusal since the first bar; and every drawing `"replace_oldest"`
+   * removed to make room since the first bar.
    */
-  readonly status: { readonly kept: number; readonly limit: number; readonly refused: number };
+  readonly status: {
+    readonly kept: number; readonly limit: number; readonly refused: number; readonly replaced: number;
+  };
 };
 
 /** Rings with `message` on this bar, naming the side it calls. */

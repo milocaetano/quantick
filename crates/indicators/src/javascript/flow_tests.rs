@@ -39,7 +39,15 @@ impl Script for Loaded {
         if hook == super::DECLARE {
             assert_eq!(
                 input["data"],
-                json!({ "footprint": { "footprint": null, "footprintMissing": "not_given" } }),
+                json!({
+                    "footprint": { "footprint": null, "footprintMissing": "not_given" },
+                    "prints": { "prints": null, "printsMissing": "not_given", "gap": null },
+                    "book": { "book": {
+                        "state": "pending", "final": false, "observedAt": null, "heldMs": null,
+                        "precision": null, "open": null, "close": null, "drops": null, "gaps": [],
+                        "levelsTruncated": false, "dropsTruncated": false, "events": null,
+                    } },
+                }),
                 "the declaring run learns every kind and its empty globals"
             );
             return Ok(json!({

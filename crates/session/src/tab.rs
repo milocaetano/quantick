@@ -30,6 +30,7 @@ use std::borrow::BorrowMut;
 use std::path::PathBuf;
 
 pub mod alerts;
+mod bar_books;
 pub mod context_resize;
 mod feed;
 pub mod layout;

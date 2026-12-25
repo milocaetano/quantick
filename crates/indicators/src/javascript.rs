@@ -135,9 +135,9 @@ pub struct BarOutput {
     pub alerts: Vec<Alert>,
     /// The candle colour `barcolor()` asked for; `None` leaves the chart's.
     pub paint: Option<Rgba8>,
-    /// A preview's drawings, when it drew or was refused: the committed set
-    /// with its calls applied. `None` on a committed bar, whose calls land in
-    /// [`JsScript::drawings`].
+    /// A preview's drawings, when it drew or was refused: its calls as a
+    /// layer over the committed set, which they leave untouched. `None` on a
+    /// committed bar, whose calls land in [`JsScript::drawings`].
     pub drawn: Option<ObjectSnapshot>,
 }
 
@@ -256,6 +256,12 @@ impl JsScript {
         Ok(script)
     }
 
+    /// Whether the script named the order-flow data `kind`.
+    #[must_use]
+    pub fn reads(&self, kind: &str) -> bool {
+        self.flow.iter().any(|named| named.name == kind)
+    }
+
     #[must_use]
     pub fn declaration(&self) -> &Declaration {
         &self.declaration
@@ -345,9 +351,9 @@ impl JsScript {
             message: "the host prelude previewed no bar".to_owned(),
         })?;
         output.drawn = drawn.map(|drawn| {
-            let mut drawings = self.drawings.clone();
-            script_drawings::apply(&mut drawings, &drawn, self.bar);
-            drawings.snapshot()
+            let mut preview = self.drawings.preview();
+            script_drawings::apply(&mut preview, &drawn, self.bar);
+            preview.snapshot()
         });
         Ok(output)
     }
@@ -753,6 +759,10 @@ impl JsIndicator {
 impl Indicator for JsIndicator {
     fn descriptor(&self) -> &IndicatorDescriptor {
         &self.descriptor
+    }
+
+    fn reads(&self, kind: &str) -> bool {
+        self.script.reads(kind)
     }
 
     fn plots(&self) -> &PlotBuffer {

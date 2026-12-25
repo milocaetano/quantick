@@ -1,13 +1,13 @@
 //! The composer of script drawings: an indicator's [`ObjectSnapshot`] in, the
 //! shapes its pane paints out, and a badge for every script whose calls were
-//! refused.
+//! refused or whose drawings were replaced to make room.
 //!
 //! The candle side draws a drawing's points at their bars, on the candles'
 //! own x-mapping, so drawings pan and zoom with the bars. Sizes are points.
 
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Token};
-use quantick_indicators::{Anchor, Shape, TextAnchor, TextSize};
+use quantick_indicators::{Anchor, DrawStatus, Shape, TextAnchor, TextSize};
 
 use super::{PlotX, rgba};
 use crate::flow_geometry::FlowRect;
@@ -19,7 +19,7 @@ const TEXT_GAP_PT: f32 = 2.0;
 const DASH_PT: [f32; 2] = [4.0, 4.0];
 /// Stroke of a box's border and of an outlined circle, in points.
 const OUTLINE_PT: f32 = 1.0;
-/// The refusal badge's font, padding, gap between badges and inset from the
+/// The count badge's font, padding, gap between badges and inset from the
 /// corner, in points.
 const BADGE_FONT_PT: f32 = 11.0;
 const BADGE_PAD_PT: f32 = 3.0;
@@ -40,7 +40,7 @@ pub struct ObjectFrame<'a> {
 }
 
 /// The drawings of `views` on the candle side, then one badge per view whose
-/// calls were refused.
+/// calls were refused or whose drawings were replaced.
 #[must_use]
 pub fn objects_scene<'v>(
     views: impl IntoIterator<Item = &'v IndicatorView>,
@@ -50,12 +50,12 @@ pub fn objects_scene<'v>(
     let mut badges = Vec::new();
     for view in views {
         let objects = view.render_objects();
-        for drawing in &objects.drawings {
+        for drawing in objects.drawings() {
             if drawing.area.on_trail() {
                 trail_shape(&mut prims, &drawing.shape, frame);
             }
         }
-        if let Some(text) = refusal_badge(view.label(), objects.status.refused) {
+        if let Some(text) = count_badge(view.label(), &objects.status) {
             badges.push(text);
         }
     }
@@ -63,13 +63,23 @@ pub fn objects_scene<'v>(
     prims
 }
 
-/// The badge's text for `refused` refusals, `None` without any.
-fn refusal_badge(label: &str, refused: u64) -> Option<String> {
-    match refused {
-        0 => None,
-        1 => Some(format!("{label}: 1 drawing refused")),
-        n => Some(format!("{label}: {n} drawings refused")),
-    }
+/// The badge's text for the refused and the replaced, each named apart,
+/// `None` without either.
+fn count_badge(label: &str, status: &DrawStatus) -> Option<String> {
+    let drawings = |n: u64| {
+        if n == 1 {
+            "1 drawing".to_owned()
+        } else {
+            format!("{n} drawings")
+        }
+    };
+    let counts = match (status.refused, status.replaced) {
+        (0, 0) => return None,
+        (refused, 0) => format!("{} refused", drawings(refused)),
+        (0, replaced) => format!("{} replaced", drawings(replaced)),
+        (refused, replaced) => format!("{} refused, {replaced} replaced", drawings(refused)),
+    };
+    Some(format!("{label}: {counts}"))
 }
 
 fn trail_shape(prims: &mut Vec<ScenePrim>, shape: &Shape, frame: &ObjectFrame<'_>) {

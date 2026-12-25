@@ -11,9 +11,16 @@
 
 use serde_json::{Map, Value};
 
+pub(crate) mod book;
 mod footprint;
+mod prints;
 
+pub use book::{
+    Book, BookDrop, BookGap, BookLevel, BookSnapshot, BookState, DropEvidence, GapReason,
+    MAX_KEPT_BOOK_BYTES, ScriptBook,
+};
 pub use footprint::{Footprint, FootprintMissing, FootprintRows, MAX_FOOTPRINT_ROWS};
+pub use prints::{BarPrints, MAX_PRINTS, Prints, PrintsMissing, touches_gap};
 
 /// The most order-flow JSON one call to the script carries. The host runs
 /// fewer bars per call to stay under it; the data itself is never cut. A
@@ -27,6 +34,13 @@ pub const MAX_CALL_BYTES: usize = 128 * 1024;
 pub struct BarFlow {
     /// The bar's own footprint ladder, or why it has none.
     pub footprint: Footprint,
+    /// The bar's own prints, or why it has none.
+    pub prints: Prints,
+    /// Whether the trade timeline has a feed gap inside the bar; `None`
+    /// where the timeline is not known.
+    pub gap: Option<bool>,
+    /// The book facts of the bar's time span, or why it has none.
+    pub book: Book,
 }
 
 /// One kind of order-flow data a script may name.
@@ -37,10 +51,30 @@ pub(crate) struct Kind {
     pub empty: fn(&mut Map<String, Value>),
     /// This kind's globals for one bar.
     pub write: fn(&BarFlow, &mut Map<String, Value>),
+    /// Drop this kind's data from a bar the host keeps while no script
+    /// reads it; `None` for a kind that costs nothing to keep.
+    pub forget: Option<fn(&mut BarFlow)>,
 }
 
 /// Every kind a script may name.
-pub(crate) const KINDS: [&Kind; 1] = [&footprint::KIND];
+pub(crate) const KINDS: [&Kind; 3] = [&footprint::KIND, &prints::KIND, &book::KIND];
+
+/// `flow` as the host keeps it: without the data of a kind no script
+/// `reads`. A script added later reads that kind as not given on those bars.
+pub(crate) fn kept(flow: &mut BarFlow, reads: impl Fn(&str) -> bool) {
+    for kind in KINDS {
+        if let Some(forget) = kind.forget
+            && !reads(kind.name)
+        {
+            forget(flow);
+        }
+    }
+}
+
+/// The name of every kind a script may name.
+pub fn kind_names() -> impl Iterator<Item = &'static str> {
+    KINDS.into_iter().map(|kind| kind.name)
+}
 
 /// The kind named `name`.
 pub(crate) fn kind(name: &str) -> Option<&'static Kind> {
