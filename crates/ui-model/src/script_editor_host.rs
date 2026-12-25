@@ -35,9 +35,17 @@ use std::time::Instant;
 #[path = "script_editor_host_tests.rs"]
 mod script_editor_host_tests;
 
-/// One finished validation: revision, document, error, what it declares and
-/// what else the check found.
-pub type CompileResult = (u64, ScriptDocument, Option<String>, Declared, Found);
+/// One finished validation.
+#[derive(Debug)]
+pub struct CompileResult {
+    pub revision: u64,
+    pub document: ScriptDocument,
+    /// Why the document does not load; `None` when it does.
+    pub error: Option<String>,
+    pub declared: Declared,
+    /// The lint's findings, and the line `error` names.
+    pub found: Found,
+}
 
 /// What the host lends the editor's effects.
 pub trait EditorHost {
@@ -182,7 +190,13 @@ pub fn validation(
             (Declared::default(), Some(error))
         }
     };
-    (revision, document, error, declared, found)
+    CompileResult {
+        revision,
+        document,
+        error,
+        declared,
+        found,
+    }
 }
 
 /// The pending validation's outcome, if it has one; clears `pending` then.
@@ -190,7 +204,13 @@ pub fn validation(
 pub fn completion(pending: &mut Option<(u64, Receiver<CompileResult>)>) -> Option<Intent> {
     let (revision, receiver) = pending.as_ref()?;
     let intent = match receiver.try_recv() {
-        Ok((revision, document, error, declared, found)) => Intent::Completed {
+        Ok(CompileResult {
+            revision,
+            document,
+            error,
+            declared,
+            found,
+        }) => Intent::Completed {
             revision,
             document,
             error,

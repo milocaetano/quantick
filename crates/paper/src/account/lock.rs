@@ -141,7 +141,7 @@ impl PaperAccount {
             Some(position) => {
                 Some((venue.mark_price()).map_or(Decimal::ZERO, |mark| position.open_points(mark)))
             }
-            None => self.cannot_write().then_some(Decimal::ZERO),
+            None => (self.cannot_write() || venue.position_unknown()).then_some(Decimal::ZERO),
         }
     }
 
@@ -164,7 +164,7 @@ impl PaperAccount {
     /// (`crate::trading_lock::mark`): from the open position, else from an
     /// entry of `ticket_quantity` at the last price. `None` without a lock,
     /// with the daily-loss rule off, flat with no price or quantity yet, or
-    /// while the broker's position is only what was read last.
+    /// while the broker's position is not read, or only as it was read last.
     #[must_use]
     pub fn lock_marks(&self, ticket_quantity: Option<Decimal>) -> Option<LockMarks> {
         let lock = self.trading_lock().filter(|_| !self.last_read())?;
@@ -174,6 +174,7 @@ impl PaperAccount {
                 entry: open.avg_price,
                 quantity: open.quantity,
             },
+            None if self.venue().position_unknown() => return None,
             None => MarkBasis::Flat {
                 price: self.mark_price()?,
                 quantity: ticket_quantity?,

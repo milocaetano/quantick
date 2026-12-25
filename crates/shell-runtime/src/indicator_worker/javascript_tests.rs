@@ -403,7 +403,8 @@ fn the_editor_reads_a_javascript_scripts_inputs_or_its_load_fault() {
         };
         let (_, receiver) =
             crate::indicator_ops::spawn_script_validator(1, document).expect("spawns");
-        let (_, _, error, declared, _) = receiver.recv().expect("validates");
+        let checked = receiver.recv().expect("validates");
+        let (error, declared) = (checked.error, checked.declared);
         match fault {
             None => assert_eq!((error, declared.inputs.len()), (None, 1), "{id}"),
             Some(code) => assert!(

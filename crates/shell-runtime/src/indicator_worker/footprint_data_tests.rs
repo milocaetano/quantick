@@ -9,7 +9,7 @@ use quantick_engine::{
     BarBuilder, DEFAULT_LEVEL_CAP, FootprintBuilder, TickBarBuilder, Trade, fixture,
 };
 use quantick_indicators::javascript::{BATCH_BARS, JsIndicator, JsScript};
-use quantick_indicators::script_flow::MAX_FOOTPRINT_ROWS;
+use quantick_indicators::script_flow::{MAX_FOOTPRINT_ROWS, kind_names};
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use quantick_indicators::{FootprintBar, Indicator, IndicatorBar, IndicatorHost, golden};
 use rust_decimal::Decimal;
@@ -160,8 +160,10 @@ fn an_unknown_data_kind_is_refused_with_the_known_ones() {
     )
     .err()
     .expect("an unknown kind is refused");
+    let mut known: Vec<&str> = kind_names().collect();
+    known.sort_unstable();
     assert!(
-        error.message.contains("use book, footprint, prints"),
+        error.message.contains(&format!("use {}", known.join(", "))),
         "{}",
         error.message
     );

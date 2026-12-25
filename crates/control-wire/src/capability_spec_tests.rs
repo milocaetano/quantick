@@ -1,6 +1,10 @@
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
 
+#[path = "../../control/tests/support/released_pack.rs"]
+mod released_pack;
+use released_pack::{read_pack, unpack};
+
 mod sample {
     use super::*;
 
@@ -200,10 +204,8 @@ fn generated_schema_of<T: schemars::JsonSchema>() -> serde_json::Value {
 #[test]
 fn migrated_capabilities_emit_byte_identical_released_schemas() {
     use quantick_control::schema::generated_schema;
-    use std::path::Path;
 
-    let released =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/control/released/v0.1.0");
+    let released = unpack(&read_pack("v0.1.0"));
     let cases = [
         (
             "orderflow-bubble-scale-input-v1.schema.json",
@@ -512,14 +514,14 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
     ];
 
     for (file, schema) in cases {
-        let on_disk = std::fs::read_to_string(released.join(file))
-            .unwrap_or_else(|err| panic!("failed to read released schema {file}: {err}"))
-            .replace("\r\n", "\n");
+        let published = released
+            .get(file)
+            .unwrap_or_else(|| panic!("missing released schema {file}"));
         let rendered = format!(
             "{}\n",
             serde_json::to_string_pretty(&schema).expect("pretty schema json")
         );
-        assert_eq!(rendered, on_disk, "schema bytes drifted for {file}");
+        assert_eq!(&rendered, published, "schema bytes drifted for {file}");
     }
 }
 
@@ -529,10 +531,8 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
 #[test]
 fn viewport_results_stay_compatible_with_their_release() {
     use quantick_control::schema::{SchemaDirection, generated_schema, require_compatible_version};
-    use std::path::Path;
 
-    let released =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/control/released/v0.1.0");
+    let released = unpack(&read_pack("v0.1.0"));
     let cases = [
         (
             "chart-time-axis-reset-result-v1.schema.json",
@@ -544,9 +544,10 @@ fn viewport_results_stay_compatible_with_their_release() {
         ),
     ];
     for (file, schema) in cases {
-        let on_disk = std::fs::read_to_string(released.join(file))
-            .unwrap_or_else(|err| panic!("failed to read released schema {file}: {err}"));
-        let published: serde_json::Value = serde_json::from_str(&on_disk).expect("released json");
+        let text = released
+            .get(file)
+            .unwrap_or_else(|| panic!("missing released schema {file}"));
+        let published: serde_json::Value = serde_json::from_str(text).expect("released json");
         let compatibility =
             require_compatible_version(SchemaDirection::Output, 1, &published, 1, &schema)
                 .unwrap_or_else(|err| panic!("{file} broke its release: {err:?}"));

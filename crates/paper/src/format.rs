@@ -28,6 +28,8 @@ pub struct PositionSummary {
     /// Whether exits are split into rungs, each its own working stop and
     /// target, besides any whole level above.
     pub laddered: bool,
+    /// The broker's account cannot be read now: this is what it said last.
+    pub last_read: bool,
 }
 
 /// `LONG`/`SHORT` — shared with the HUD so every surface uses one register.

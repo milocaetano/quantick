@@ -4,13 +4,15 @@
 //! Shared by `quantick-feed-plugin`'s and `quantick-feed`'s pipeline tests.
 
 use quantick_feed_plugin::{
-    HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire, PluginCandleWire,
-    PluginCapabilitiesWire, PluginDataMode, PluginNoticeLevel, PluginToHostMsg, PluginTradeSide,
-    PluginTradeWire,
+    HostToPluginMsg, PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginDataMode,
+    PluginNoticeLevel, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
 };
 use rust_decimal::Decimal;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::TcpStream;
+
+#[path = "hello.rs"]
+mod hello;
 
 async fn send_msg(w: &mut tokio::net::tcp::OwnedWriteHalf, msg: &PluginToHostMsg) {
     let mut line = serde_json::to_string(msg).expect("serialize plugin msg");
@@ -32,13 +34,10 @@ pub async fn serve_winfut(port: u16, secret: String) {
     // 1. Canonical Protocol v1 Hello for cedro-crystal.
     send_msg(
         &mut w,
-        &PluginToHostMsg::Hello {
-            protocol: PLUGIN_PROTOCOL_VERSION_V1,
-            plugin_id: "cedro-crystal".to_string(),
-            version: "0.1.0".to_string(),
+        &hello::hello(
+            "cedro-crystal",
             secret,
-            data_mode: PluginDataMode::Realtime,
-            capabilities: PluginCapabilitiesWire {
+            PluginCapabilitiesWire {
                 book_capture: true,
                 history_paging: true,
                 traded_volume: true,
@@ -48,8 +47,7 @@ pub async fn serve_winfut(port: u16, secret: String) {
                 native_candle_intervals: true,
                 order_routing: false,
             },
-            execution: None,
-        },
+        ),
     )
     .await;
 

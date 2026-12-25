@@ -105,11 +105,33 @@ pub struct State {
     /// The terminal could not list the account: `own_elsewhere` says nothing.
     #[serde(default)]
     pub own_elsewhere_unknown: bool,
+    /// An account is logged in, but its positions or orders could not be
+    /// listed: `account` is then none.
+    #[serde(default)]
+    pub lists_unread: bool,
 }
 
 fn logged_in<'de, D: Deserializer<'de>>(line: D) -> Result<Option<AccountLine>, D::Error> {
     let line = Option::<AccountLine>::deserialize(line)?;
     Ok(line.filter(|line| line.login != 0))
+}
+
+/// A text, empty for anything else: that field is not read, and the state
+/// around it still is.
+fn text<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
+    Ok(match Value::deserialize(value)? {
+        Value::String(text) => text,
+        _ => String::new(),
+    })
+}
+
+/// A price that may be absent; one that is no text is there and empty.
+fn text_or_none<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(value)? {
+        Value::Null => None,
+        Value::String(text) => Some(text),
+        _ => Some(String::new()),
+    })
 }
 
 /// Own exposure on one other symbol: net volume (bought positive), open
@@ -136,10 +158,15 @@ pub struct AccountLine {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PositionLine {
     pub ticket: u64,
+    #[serde(default, deserialize_with = "text")]
     pub side: String,
+    #[serde(default, deserialize_with = "text")]
     pub volume: String,
+    #[serde(default, deserialize_with = "text")]
     pub price_open: String,
+    #[serde(default, deserialize_with = "text_or_none")]
     pub sl: Option<String>,
+    #[serde(default, deserialize_with = "text_or_none")]
     pub tp: Option<String>,
     pub magic: u64,
 }
