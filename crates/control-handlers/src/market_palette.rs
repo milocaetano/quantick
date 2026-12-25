@@ -548,28 +548,19 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "market.palette.choose",
         title: "Open or focus the market chosen in the palette",
-        keys: &[(
-            Source::Authored,
-            "palette rows are drawn from the headless market list, not an action enum",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["market.open", "home.leave", "layout.market_tab.select"]),
     },
     UiBehaviour {
         id: "market.palette.add",
         title: "Add a symbol to a venue and open it",
-        keys: &[(
-            Source::Authored,
-            "the no-match row is drawn from the headless market list",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["catalog.add", "market.open"]),
     },
     UiBehaviour {
         id: "market.palette.remove",
         title: "Remove a market the trader added",
-        keys: &[(
-            Source::Authored,
-            "the row is drawn from the headless market list",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["catalog.remove"]),
     },
 ];
