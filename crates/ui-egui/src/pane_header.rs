@@ -546,7 +546,7 @@ fn sample(
             let ends = pointer.press_origin().zip(pointer.latest_pos());
             ends.map_or(0.0, |(from, now)| from.y - now.y)
         });
-        shown = model.sample_scale(which, scale, up_px, response.drag_started());
+        shown = model.sample_scale(which, scale, up_px, (response.drag_started(), false));
         paint_value(ui, id, rect, shown);
     }
     if response.double_clicked() {
@@ -564,6 +564,7 @@ fn sample(
             dragged: response.dragged(),
             up_px,
             reset: response.double_clicked(),
+            catch: false,
             ended: response.drag_stopped(),
         });
     }
@@ -627,7 +628,7 @@ pub fn layer_glyph(
         let started = response.drag_started();
         if dragged {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
-            let shown = model.sample_scale(which, scale, up_px, started);
+            let shown = model.sample_scale(which, scale, up_px, (started, true));
             paint_value(ui, id, rect, shown);
             size = Some(shown);
         }
@@ -638,6 +639,7 @@ pub fn layer_glyph(
             dragged,
             up_px,
             reset: false,
+            catch: true,
             ended: response.drag_stopped(),
         });
     }

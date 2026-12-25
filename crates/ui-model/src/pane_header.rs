@@ -5,7 +5,7 @@ use quantick_chart::flow_band::{WindowOption, window_label, window_options};
 use quantick_chart::pane_header::{
     BubbleSample, FlowHeaderState, HeaderControl, HeaderIntent, LayerGlyph, LayerToggle,
     PaneHeader, PaneIdentity, SAMPLE_RESET_SCALE, SegmentInk, SideRefusal, SideSegment,
-    dragged_scale, side_description,
+    dragged_scale, sample_dragged_scale, side_description,
 };
 use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
 use quantick_engine::bar_registry::BarConfiguration;
@@ -64,6 +64,8 @@ pub enum Intent {
         up_px: f32,
         /// The sample's double click: back to `1x`.
         reset: bool,
+        /// A drag on the bubbles glyph catches on `1x`; the sample's does not.
+        catch: bool,
         ended: bool,
     },
     WindowPick(usize),
@@ -120,6 +122,7 @@ impl crate::Model for Model {
                 dragged,
                 up_px,
                 reset,
+                catch,
                 ended,
             } => {
                 if started {
@@ -128,7 +131,7 @@ impl crate::Model for Model {
                 let shown = if reset {
                     SAMPLE_RESET_SCALE
                 } else if dragged {
-                    state.sample_scale(sample, scale, up_px, started)
+                    state.sample_scale(sample, scale, up_px, (started, catch))
                 } else {
                     scale
                 };
@@ -171,8 +174,13 @@ impl State {
         sample: BubbleSample,
         fallback: f32,
         up_px: f32,
-        started: bool,
+        (started, catch): (bool, bool),
     ) -> f32 {
+        let dragged_scale = if catch {
+            dragged_scale
+        } else {
+            sample_dragged_scale
+        };
         if started {
             return dragged_scale(fallback, up_px);
         }

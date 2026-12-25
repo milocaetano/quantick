@@ -478,13 +478,20 @@ pub fn sample_diameter_px(scale: f32) -> f32 {
 /// The scale a double click on a sample returns to.
 pub const SAMPLE_RESET_SCALE: f32 = DEFAULT_BUBBLE_DISPLAY_SCALE;
 
+/// The scale a sample dragged `up_px` above where it was pressed shows, from
+/// the scale it had then: up grows, and the range holds.
+#[must_use]
+pub fn sample_dragged_scale(pressed_at: f32, up_px: f32) -> f32 {
+    (pressed_at + up_px / SAMPLE_DRAG_PX_PER_X)
+        .clamp(MIN_BUBBLE_DISPLAY_SCALE, MAX_BUBBLE_DISPLAY_SCALE)
+}
+
 /// The scale a bubbles glyph dragged `up_px` above where it was pressed shows,
 /// from the scale it had then: up grows, the range holds, and the drag catches
 /// on `1x`.
 #[must_use]
 pub fn dragged_scale(pressed_at: f32, up_px: f32) -> f32 {
-    let scale = (pressed_at + up_px / SAMPLE_DRAG_PX_PER_X)
-        .clamp(MIN_BUBBLE_DISPLAY_SCALE, MAX_BUBBLE_DISPLAY_SCALE);
+    let scale = sample_dragged_scale(pressed_at, up_px);
     if (scale - DEFAULT_BUBBLE_DISPLAY_SCALE).abs() < SAMPLE_CATCH {
         DEFAULT_BUBBLE_DISPLAY_SCALE
     } else {

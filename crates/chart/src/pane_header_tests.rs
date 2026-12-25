@@ -366,22 +366,41 @@ fn glyph(toggle: LayerToggle, on: bool, blocked: Option<LayerBlock>) -> LayerGly
     }
 }
 
+/// The capsule's slots by name, a sample right of the glyph it follows.
 fn ids(capsule: &Capsule) -> Vec<String> {
-    capsule
-        .items()
-        .map(|item| HeaderControl::Layer(item.glyph.toggle).id_in_header())
-        .collect()
+    let mut ids = Vec::new();
+    for item in capsule.items() {
+        ids.push(HeaderControl::Layer(item.glyph.toggle).id_in_header());
+        match item.dot {
+            Some(SampleDot::At(which, _)) => ids.push(HeaderControl::Sample(which).id_in_header()),
+            Some(SampleDot::Off) => ids.push("off.sample".to_owned()),
+            None => {}
+        }
+    }
+    ids
 }
 
-/// Each flow side lists the same two, bubbles then L2, and its bubbles carry
-/// its size; a timeframe pane lists its footprint.
+/// Each flow side lists bubbles then L2, with its sample right of its bubbles,
+/// which carry its size too; the trail's ends with the footprint. A timeframe
+/// pane lists its footprint.
 #[test]
 fn each_side_holds_its_own_controls() {
     let on = |toggle| glyph(toggle, true, None);
     let candles = Capsule::of(CapsuleSide::Candles, on, Some(1.0));
-    assert_eq!(ids(&candles), ["layer.bubbles", "layer.heatmap"]);
+    assert_eq!(
+        ids(&candles),
+        [
+            "layer.bubbles",
+            "sample.candle",
+            "layer.heatmap",
+            "layer.footprint"
+        ]
+    );
     let tape = Capsule::of(CapsuleSide::Tape, on, Some(1.5));
-    assert_eq!(ids(&tape), ["layer.tape_bubbles", "layer.tape_heatmap"]);
+    assert_eq!(
+        ids(&tape),
+        ["layer.tape_bubbles", "sample.tape", "layer.tape_heatmap"]
+    );
     let samples: Vec<_> = tape.items().map(|item| item.sample).collect();
     assert_eq!(samples, [Some((BubbleSample::Tape, 1.5)), None]);
     let time = Capsule::of(CapsuleSide::Time, on, None);
@@ -400,7 +419,7 @@ fn what_the_data_blocks_is_left_out() {
     };
     assert_eq!(
         ids(&Capsule::of(CapsuleSide::Candles, no_book, Some(1.0))),
-        ["layer.bubbles"]
+        ["layer.bubbles", "sample.candle", "layer.footprint"]
     );
     let no_volume = |toggle| {
         let l2 = matches!(toggle, LayerToggle::Heatmap | LayerToggle::TapeHeatmap);
@@ -416,30 +435,60 @@ fn what_the_data_blocks_is_left_out() {
     let back = |toggle| glyph(toggle, true, None);
     assert_eq!(
         ids(&Capsule::of(CapsuleSide::Tape, back, Some(1.0))).len(),
-        2
+        3
     );
 }
 
-/// With nothing to size, off by hand or not, the bubbles glyph stays and
-/// carries no size: a drag on it does nothing.
+/// With nothing to size, the bubbles glyph stays and carries no size: a drag
+/// on it does nothing. Off by hand, the sample's slot stays as a ring; with
+/// the bubbles on and nothing to size there is no sample at all.
 #[test]
 fn a_size_follows_its_bubbles() {
     let off = |toggle| glyph(toggle, false, None);
     let capsule = Capsule::of(CapsuleSide::Tape, off, None);
-    assert_eq!(ids(&capsule), ["layer.tape_bubbles", "layer.tape_heatmap"]);
+    assert_eq!(
+        ids(&capsule),
+        ["layer.tape_bubbles", "off.sample", "layer.tape_heatmap"]
+    );
     assert!(capsule.items().all(|item| item.sample.is_none()));
+    let on = |toggle| glyph(toggle, true, None);
+    assert_eq!(
+        ids(&Capsule::of(CapsuleSide::Tape, on, None)),
+        ["layer.tape_bubbles", "layer.tape_heatmap"]
+    );
 }
 
-/// A flow side's capsule holds two glyphs with clear air between them, and a
-/// lead-in as wide at either end: 20 px glyph slots on a 26 px pitch.
+/// The trail's capsule holds three glyphs and the sample with clear air between
+/// them, and a lead-in as wide at either end: 20 px glyph slots on a 26 px pitch.
 #[test]
 fn a_capsule_measures_its_slots() {
     let on = |toggle| glyph(toggle, true, None);
     let capsule = Capsule::of(CapsuleSide::Candles, on, Some(1.0));
-    let width = 2.0 * GLYPH_SLOT_PX + 3.0 * SLOT_GAP_PX;
+    let width = 3.0 * GLYPH_SLOT_PX + SAMPLE_SLOT_PX + 5.0 * SLOT_GAP_PX;
     assert_eq!(capsule.width_px(), width);
     assert_eq!(GLYPH_SLOT_PX + SLOT_GAP_PX, 26.0, "the pitch");
-    assert_eq!(capsule.width_px(), 58.0);
+    assert_eq!(capsule.width_px(), 114.0);
+    let tape = Capsule::of(CapsuleSide::Tape, on, Some(1.0));
+    assert_eq!(tape.width_px(), 88.0);
+}
+
+/// The sample grows with its scale, and its drag is the plain one: up grows at
+/// one `1x` per 40 points, the range holds, and nothing catches near `1x`.
+#[test]
+fn a_sample_grows_with_its_scale_and_drags_without_a_catch() {
+    assert_eq!(sample_diameter_px(MIN_BUBBLE_DISPLAY_SCALE), 6.0);
+    assert_eq!(sample_diameter_px(MAX_BUBBLE_DISPLAY_SCALE), 22.0);
+    assert!(sample_diameter_px(MAX_BUBBLE_DISPLAY_SCALE) <= SAMPLE_SLOT_PX);
+    assert!((sample_dragged_scale(1.0, 40.0) - 2.0).abs() < 1e-5);
+    assert_eq!(sample_dragged_scale(1.0, 1.25), 1.03125);
+    assert_eq!(sample_dragged_scale(1.0, 4_000.0), MAX_BUBBLE_DISPLAY_SCALE);
+    assert_eq!(
+        sample_dragged_scale(1.0, -4_000.0),
+        MIN_BUBBLE_DISPLAY_SCALE
+    );
+    assert_eq!(SAMPLE_RESET_SCALE, 1.0);
+    assert_eq!(BubbleSample::Tape.name(), "Bubble size on the tape");
+    assert_eq!(BubbleSample::Candle.name(), "Bubble size on the trail");
 }
 
 /// Only the presses that open something ask the window; the rest stay
