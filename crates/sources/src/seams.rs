@@ -25,6 +25,10 @@ pub struct TimelineSeams {
     /// Silences no print covers, in market time, oldest first and bounded by
     /// [`MAX_REMEMBERED_GAPS`].
     gaps: Vec<FeedGap>,
+    /// Once the oldest gaps fell off the bounded list, the market time from
+    /// which the list is whole again: before it, a stretch may have lost
+    /// data no gap still says.
+    whole_from_ms: Option<i64>,
     /// A silence asked for by `QUANTICK_FEED_GAP`, still waiting for bars to
     /// land between. Cleared once landed, so the hook marks one gap.
     pending_demo_ms: Option<i64>,
@@ -70,6 +74,7 @@ impl TimelineSeams {
     pub fn forget(&mut self) {
         self.floor = None;
         self.gaps.clear();
+        self.whole_from_ms = None;
     }
 
     /// The prints in `batch` the chart has not already seen, taking the floor.
@@ -120,7 +125,8 @@ impl TimelineSeams {
     /// the newest gaps are the ones on screen, so the oldest falls off.
     pub fn retain(&mut self, gap: FeedGap, feed: &str, symbol: &str) {
         if self.gaps.len() >= MAX_REMEMBERED_GAPS {
-            self.gaps.remove(0);
+            let dropped = self.gaps.remove(0);
+            self.whole_from_ms = self.whole_from_ms.max(Some(dropped.to_ms));
         }
         self.gaps.push(gap);
         tracing::info!(
@@ -158,6 +164,13 @@ impl TimelineSeams {
         let to_ms = open_at(bar_count / 2);
         self.pending_demo_ms = None;
         self.mark_silence(to_ms - silence_ms, to_ms, feed, symbol);
+    }
+
+    /// Where the remembered gaps are whole from, once older ones fell off;
+    /// `None` while every gap is remembered.
+    #[must_use]
+    pub fn whole_from_ms(&self) -> Option<i64> {
+        self.whole_from_ms
     }
 
     /// The remembered gaps, oldest first.

@@ -104,6 +104,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         } else {
             self.latest_print_ms = None;
             self.first_stream_ms = None;
+            self.earliest_stream_ms = None;
             // Every print goes, so the horizon moves to the newest of them.
             if let Some(&newest) = self.aggression_max_ms.back() {
                 self.evicted_through_ms =

@@ -22,6 +22,7 @@ pub(super) const KIND: Kind = Kind {
     name: "footprint",
     empty: |globals| write(&BarFlow::default(), globals),
     write,
+    forget: None,
 };
 
 fn write(flow: &BarFlow, globals: &mut Map<String, Value>) {

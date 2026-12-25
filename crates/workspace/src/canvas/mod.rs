@@ -65,7 +65,9 @@ pub use rail_look::{
     Beside, HANDLE_COUNT_PX, HANDLE_LIT_PX, HANDLE_PX, HANDLE_SHORT_PX, Rail, RailHandle,
     RailHolds, RailStand, rail_lit,
 };
-pub use seams::{MIN_TREE_PANE_PX, SeamAddress, SeamRail, TreeSeam, tree_rails, tree_seams};
+pub use seams::{
+    MIN_TREE_PANE_PX, SeamAddress, SeamRail, TreeSeam, tree_rails, tree_seams, upright_grab,
+};
 pub use state::{
     CanvasRefusal, CanvasState, FloatHost, FloatingPane, MINIMIZED_STRIP_PX, PaneMode,
     remove_needs_confirm,

@@ -96,6 +96,11 @@ pub struct ScriptAlarm {
 pub trait Indicator {
     fn descriptor(&self) -> &IndicatorDescriptor;
 
+    /// Whether it reads the order-flow data `kind` ([`script_flow`](crate::script_flow)).
+    fn reads(&self, _kind: &str) -> bool {
+        false
+    }
+
     /// The committed plot columns: one row per closed bar evaluated so far.
     fn plots(&self) -> &PlotBuffer;
 

@@ -3,6 +3,9 @@ use crate::state::{ChartState, SpecSelector};
 use crate::viewport::Viewport;
 use quantick_chart_interaction::drawing_model::ChartPoint;
 use quantick_indicators::FootprintBar;
+use quantick_indicators::script_flow::{BarPrints, Prints, PrintsMissing};
+use std::ops::Range;
+use std::sync::Arc;
 
 /// How many of the newest bars a tick, volume or renko chart averages, open
 /// to next open, to project a time for an anchor dropped past its newest bar.
@@ -84,29 +87,79 @@ impl<'a> PaneSeriesRead<'a> {
         bars.extend_from_slice(self.state.bars());
         bars
     }
-    /// [`Self::closed_bars`] with footprint summaries, for the indicators.
-    /// Venue candles carry no footprint, so their `poc` reads `na`.
+    /// [`Self::closed_bars`] with footprint summaries and prints, for the
+    /// indicators. Venue candles carry neither, so their `poc` reads `na`.
     pub fn closed_footprint_bars(&self) -> Vec<FootprintBar> {
         let mut bars = Vec::with_capacity(self.closed_slots());
-        bars.extend(self.history_prefix.iter().cloned().map(Into::into));
+        bars.extend(self.history_prefix.iter().map(|candle| {
+            let mut bar = FootprintBar::from(candle.clone());
+            bar.flow.prints = Prints::Missing(PrintsMissing::Candle);
+            bar
+        }));
         bars.extend((0..self.state.bars().len()).map(|index| self.footprint_bar(index)));
         bars
     }
-    /// The engine's closed bar `index` with its footprint summary. While
-    /// footprints are off there is no ladder and `poc` reads `na`.
+    /// The engine's closed bar `index` with its footprint summary, its
+    /// prints and whether a feed gap touches it. While footprints are off
+    /// there is no ladder and `poc` reads `na`.
     ///
     /// # Panics
     ///
     /// If `index` is not one of the engine's closed bars.
     pub fn footprint_bar(&self, index: usize) -> FootprintBar {
         let ladder = self.state.bar_footprints().get(index);
-        FootprintBar::new(self.state.bars()[index].clone(), ladder)
+        let bars = self.state.bars();
+        let mut bar = FootprintBar::new(bars[index].clone(), ladder);
+        if let Some(prints) = self.state.print_ranges().closed(index) {
+            let after = index.checked_sub(1).and_then(|prev| self.closer_ms(prev));
+            let through = self.closer_ms(index).unwrap_or(bar.bar.close_time);
+            let through = through.max(bar.bar.close_time);
+            self.attach_prints(&mut bar, prints, after, through);
+        }
+        bar
     }
     pub fn partial_footprint_bar(&self) -> Option<FootprintBar> {
         let ladder = self.state.partial_footprint();
-        self.state
-            .partial()
-            .map(|bar| FootprintBar::new(bar.clone(), ladder))
+        let partial = self.state.partial()?;
+        let mut bar = FootprintBar::new(partial.clone(), ladder);
+        let prints = self.state.print_ranges().forming(self.state.trades().len());
+        let after = (self.state.bars().len().checked_sub(1)).and_then(|last| self.closer_ms(last));
+        self.attach_prints(&mut bar, prints, after, partial.close_time);
+        Some(bar)
+    }
+    /// When the print that closed bar `index` was stamped.
+    fn closer_ms(&self, index: usize) -> Option<i64> {
+        let at = self.state.print_ranges().closer(index)?;
+        self.state.trades().get(at).map(|trade| trade.timestamp_ms)
+    }
+    /// Give `bar` the tape's prints at `positions` and whether a feed gap
+    /// touches the time it answers for: after the previous bar's closing
+    /// print (`after_ms`, else from its open) through `through_ms`.
+    fn attach_prints(
+        &self,
+        bar: &mut FootprintBar,
+        positions: (Range<usize>, &[usize]),
+        after_ms: Option<i64>,
+        through_ms: i64,
+    ) {
+        let ranges = self.state.print_ranges();
+        if ranges.wanted() {
+            let (span, skipped) = positions;
+            let tape = self.state.trades();
+            let span = span.start.min(tape.len())..span.end.min(tape.len());
+            let (first, total) = (span.start, span.len().saturating_sub(skipped.len()));
+            // A bar merged with a venue candle holds more than its prints.
+            bar.flow.prints = if u64::try_from(total) == Ok(bar.bar.trade_count) {
+                let trades = (tape.range(span).enumerate())
+                    .filter(|(at, _)| skipped.binary_search(&(first + at)).is_err())
+                    .map(|(_, trade)| trade);
+                Prints::Given(Arc::new(BarPrints::of(trades, total)))
+            } else {
+                Prints::Missing(PrintsMissing::Candle)
+            };
+        }
+        let after = after_ms.unwrap_or(bar.bar.open_time);
+        bar.flow.gap = ranges.gap_in(after, through_ms);
     }
     pub fn history_view_anchor(
         &self,

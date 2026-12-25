@@ -25,7 +25,7 @@ type Side = "buy" | "sell";
 type Decimal = string;
 
 /** Order-flow data a script reads only once it names it in `data`. */
-type DataKind = "footprint";
+type DataKind = "footprint" | "prints";
 
 /** What a new drawing does when its kind already holds 500: see `draw`. */
 type AtLimit = "refuse" | "replace_oldest";
@@ -102,6 +102,48 @@ declare const footprint: null | {
  *   strategy.
  */
 declare const footprintMissing: null | "no_ladder" | "approximated" | "not_given";
+
+/**
+ * The current bar's trades, with `data: ["prints"]`, in time order (a tie in
+ * arrival order), as parallel arrays: `time` in epoch milliseconds, `price`,
+ * `size` and the aggressor's `side`. A bar sends at most 2,048 prints, the
+ * first to arrive; past that, `truncated` is true. `total` always counts every
+ * print in the bar. Past bars are not kept: keep what the script needs in
+ * `state`. Reading it without naming it in `data` stops the script.
+ *
+ * `null` when the bar has no prints to give; `printsMissing` says why.
+ * The chart keeps past prints only while a script reads them, so a script
+ * added later reads `"not_given"` on older bars until the chart rebuilds.
+ */
+declare const prints: null | {
+  readonly time: readonly number[];
+  readonly price: readonly number[];
+  readonly size: readonly number[];
+  readonly side: readonly Side[];
+  readonly total: number;
+  readonly truncated: boolean;
+};
+
+/**
+ * Why `prints` is `null`, else `null`:
+ * - `"candle"`: the bar is a venue's history candle, or merged with one, so
+ *   it holds prints the chart never saw;
+ * - `"not_given"`: the bar's prints did not reach this run, as in the steps a
+ *   preview walks through the forming bar and in an armed alarm or strategy.
+ */
+declare const printsMissing: null | "candle" | "not_given";
+
+/**
+ * With `data: ["prints"]`: `true` when the feed lost data in the time the
+ * bar answers for, after the print that closed the bar before it through
+ * the print that closed this one (a time bar's is the next bar's first), so
+ * its prints and volume are incomplete. A gap the feed reports late re-runs
+ * the bars it touches. `null` where that is not known: a venue candle, a
+ * step a preview walks through the forming bar, or a bar older than the
+ * gaps the chart still remembers (the newest 32) that none of them touches.
+ * Never `false` for an unknown bar.
+ */
+declare const gap: boolean | null;
 
 /** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
 type Color = string;

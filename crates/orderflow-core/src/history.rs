@@ -17,6 +17,7 @@ mod bbo;
 mod heat_scale;
 mod ingest;
 mod openings;
+mod print_gaps;
 mod queries;
 #[cfg(test)]
 mod reconcile_tests;
@@ -121,6 +122,22 @@ pub struct CoverageGap {
     /// Stable human-readable diagnostic reason.
     pub reason: String,
 }
+
+/// An interval whose prints were not recorded: the tape may hold trades
+/// there that the history never saw, so a reduction near it has no evidence
+/// either way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrintGap {
+    /// First timestamp whose prints were not recorded.
+    pub start_ms: i64,
+    /// First timestamp recorded again; `None` while recording is stopped.
+    pub end_ms: Option<i64>,
+    /// Stable diagnostic reason, such as [`PRINTS_OFF`].
+    pub reason: String,
+}
+
+/// The [`PrintGap::reason`] of prints no consumer asked to record.
+pub const PRINTS_OFF: &str = "prints_off";
 
 /// Current synchronization state exposed to the UI/controller.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,6 +281,8 @@ pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
     /// First instant any stream reached this history — the zero an
     /// observation window is measured from when the tape has no print of its own.
     first_stream_ms: Option<i64>,
+    /// [`Self::earliest_recorded_ms`].
+    earliest_stream_ms: Option<i64>,
     opening_bursts: RecordedOpenings,
     /// The newest timestamp among the prints retention or a cap has evicted:
     /// every print at or before it may be gone, none after it is.
@@ -295,6 +314,9 @@ pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
     coverage: VecDeque<CoverageSegment>,
     gaps: VecDeque<CoverageGap>,
     pending_gap: Option<usize>,
+    /// Intervals whose prints were not recorded, oldest first; the last may
+    /// be open.
+    print_gaps: VecDeque<PrintGap>,
     counters: HistoryCounters,
     /// [`Self::epoch`].
     epoch: u64,
@@ -324,6 +346,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             latest_book_ms: None,
             latest_print_ms: None,
             first_stream_ms: None,
+            earliest_stream_ms: None,
             opening_bursts: RecordedOpenings::default(),
             evicted_through_ms: None,
             runs_evicted_through_ms: None,
@@ -338,6 +361,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             coverage: VecDeque::new(),
             gaps: VecDeque::new(),
             pending_gap: None,
+            print_gaps: VecDeque::new(),
             counters: HistoryCounters::default(),
             epoch: 0,
             bbo: BboTrail::default(),
