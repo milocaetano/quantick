@@ -18,6 +18,7 @@ mod live_tape;
 mod past_tape;
 mod pending;
 mod price_rows;
+mod print_record;
 mod project;
 mod published;
 mod readout;
