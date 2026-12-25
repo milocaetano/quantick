@@ -108,6 +108,8 @@ class WorkflowPolicy(unittest.TestCase):
                 self.assertEqual("classify", scalar(body, "needs"))
                 self.assertNotRegex(body, r"(?:always|failure|cancelled)\s*\(")
                 self.assertNotIn("continue-on-error:", body)
+                # No step of a full job is conditional, so a green job ran them all.
+                self.assertNotRegex(body, r"(?m)^ {6,}(?:- )?if:")
         for name in set(REQUIRED) - {"gate", "ci"}:
             with self.subTest(job=name):
                 self.assertEqual("*full-ci", scalar(JOB_BODIES[name], "if"))
@@ -232,7 +234,7 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertEqual("classify", scalar(JOB_BODIES["rust-skip"], "needs"))
 
     def test_drift_runs_exactly_when_linux_tests_does_not(self):
-        # linux-tests' `cargo test --workspace` runs the drift tests too, so
+        # linux-tests' workspace run covers the drift tests too, so
         # the gate skips them only where that job runs, and on every other
         # event the gate runs is the one place they run.
         gate = JOB_BODIES["gate"]
@@ -250,7 +252,20 @@ class WorkflowPolicy(unittest.TestCase):
                     self.assertTrue(expression(folded_if(gate), fixture))
                     self.assertEqual(not expression(FULL_PREDICATE, fixture),
                                      expression(drift, fixture))
-        self.assertEqual(scalar(JOB_BODIES["linux-tests"], "run"), "cargo test --workspace")
+        # None of the crates it leaves to other jobs is one the drift step tests.
+        command = scalar(JOB_BODIES["linux-tests"], "run")
+        self.assertIn(" --workspace ", command)
+        for crate in ("control", "operability", "control-wire", "control-handlers"):
+            self.assertNotIn(f"--exclude quantick-{crate} ", command + " ")
+
+    def test_every_test_job_compiles_with_the_ci_profile(self):
+        # A job without it compiles for minutes longer and stays green.
+        for name in RUST_JOBS:
+            for command in re.findall(r"run: (cargo (?:test|build) .*)", JOB_BODIES[name]):
+                if command == "cargo build --workspace":
+                    continue  # binary_hook_scan.py reads what the default profile builds.
+                with self.subTest(job=name, command=command):
+                    self.assertIn(" --config tools/ci/test-profile.toml ", command)
 
     def test_no_job_runs_on_drafts_alone(self):
         # The draft-only job is gone: a draft runs gate, and the full jobs
