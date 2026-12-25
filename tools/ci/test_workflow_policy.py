@@ -140,6 +140,9 @@ class WorkflowPolicy(unittest.TestCase):
         self.assertEqual("classify", scalar(gate, "needs"))
         self.assertNotIn("continue-on-error:", gate)
         self.assertIn("fetch-depth: 0", gate)
+        # Only the drift step may be skipped, so a green gate ran all the rest.
+        self.assertEqual(1, len(re.findall(r"(?m)^ {6,}(?:- )?if:", gate)))
+        profile = "--config tools/ci/test-profile.toml"
         for step in ("cargo fmt --all -- --check || status=1",
                      "-exec rustfmt --edition 2024 --check {} + || status=1",
                      'git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"',
@@ -147,11 +150,15 @@ class WorkflowPolicy(unittest.TestCase):
                      'cd "$RUNNER_TEMP/head"\n          cargo run -q -p quantick-guards\n',
                      "        run: cargo run -q -p quantick-guards\n",
                      "cargo test -p quantick-guards",
-                     "cargo test -p quantick-control -p quantick-operability\n",
-                     "cargo test -p quantick-control-wire --lib",
-                     "cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::",
+                     f"cargo test {profile} -p quantick-control -p quantick-operability\n",
+                     f"cargo test {profile} -p quantick-control-wire --lib",
+                     f"cargo test {profile} -p quantick-control-handlers --lib -- ui_behaviour_matrix::",
                      "sh .claude/hooks/guardrails_test.sh",
-                     "python3 -m unittest discover tools/ci"):
+                     "python3 -m unittest discover tools/ci",
+                     "cargo check --target wasm32-unknown-unknown",
+                     "cargo test --target wasm32-wasip1 -p quantick-engine --test '*'\n",
+                     "        run: cargo check --manifest-path fuzz/Cargo.toml\n",
+                     f"        run: cargo test {profile} -p quantick-broker-mt5\n"):
             with self.subTest(step=step):
                 self.assertTrue(step in gate, step)
         # The guard and drift steps fail before the slower suites start.
@@ -264,7 +271,7 @@ class WorkflowPolicy(unittest.TestCase):
         matrix = re.search(r"^        target:\n((?:          - [\w-]+\n)+)", SUPPLY_CHAIN, re.MULTILINE)[1]
         self.assertEqual(sorted(targets), sorted(re.findall(r"- ([\w-]+)", matrix)))
         # A pull request type-checks them and runs none.
-        self.assertIn("cargo check --manifest-path fuzz/Cargo.toml", JOB_BODIES["ci"])
+        self.assertIn("cargo check --manifest-path fuzz/Cargo.toml", JOB_BODIES["gate"])
         self.assertNotIn("fuzz run", WORKFLOW)
 
     def test_ready_after_a_full_ci_label_reuses_only_a_finished_green_run(self):

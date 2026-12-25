@@ -2,8 +2,8 @@
 # as `cargo --config`. Compiling, not testing, is most of a test job, and
 # without optimisation it takes a quarter of the time. The crates below keep
 # the `dev` level of Cargo.toml because their tests cost more than that saves:
-# unoptimised, orderflow's run three to nine times slower. Third-party crates
-# keep their level, so the shared cache still fits.
+# unoptimised, orderflow's run three to nine times slower and broker-mt5's four.
+# Third-party crates keep their level, so the shared cache still fits.
 
 [profile.dev]
 opt-level = 0
@@ -15,3 +15,7 @@ quantick-orderflow-core = { opt-level = 1 }
 quantick-orderflow = { opt-level = 1 }
 quantick-chart = { opt-level = 1 }
 quantick-guards = { opt-level = 1 }
+quantick-appearance = { opt-level = 1 }
+quantick-backpressure = { opt-level = 1 }
+quantick-trading = { opt-level = 1 }
+quantick-broker-mt5 = { opt-level = 1 }

@@ -6,17 +6,17 @@ name: CI
 #   classify    Every event. Decides the head's mode: build, prose (docs only) or
 #               reused (full CI already green at this head). Runs no Rust.
 #   gate        Every event. The fast checks: format, guards, generated-file
-#               drift, workflow policy, hooks, Python tests.
+#               drift, workflow policy, hooks, Python tests, the wasm32 core
+#               and goldens, a type-check of the fuzz targets
+#               (supply-chain.yml runs them daily) and the broker-mt5 tests.
 #               It waits on classify only to skip the drift tests when
 #               linux-tests runs them anyway.
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
-#   ci          Full Linux check: lint, build, wasm32 core and goldens, a
-#               type-check of the fuzz targets (supply-chain.yml runs them daily),
-#               and the orderflow and broker-mt5 tests.
+#   ci          Full Linux check: lint, build and the orderflow tests.
 #   linux-tests Every other workspace test on Linux, the CLI goldens among them.
-#   harness     The UI harness feature sets, and the chart tests.
+#   harness     The UI harness feature sets.
 #   windows     The local transport tests on Windows, with their output shown,
-#               and the orderflow and chart tests.
+#               and the orderflow tests.
 #   windows-heavy-tests, windows-tests, windows-app-tests
 #               The rest of the Windows workspace tests.
 #               tools/ci/windows_test_coverage.py checks both splits.
@@ -83,7 +83,7 @@ jobs:
           fi
           echo "mode=$mode" | tee -a "$GITHUB_OUTPUT"
 
-  # Fast checks on every event: format, guards, generated-file drift, workflow policy, hooks and Python tests.
+  # Checks on every event: format, guards, generated-file drift, workflow policy, hooks, Python tests, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check and the broker-mt5 tests.
   gate:
     needs: classify
     if: >-
@@ -138,9 +138,9 @@ jobs:
            github.event.pull_request.draft &&
            !contains(github.event.pull_request.labels.*.name, 'full-ci'))
         run: |
-          cargo test -p quantick-control -p quantick-operability
-          cargo test -p quantick-control-wire --lib
-          cargo test -p quantick-control-handlers --lib -- ui_behaviour_matrix::
+          cargo test --config tools/ci/test-profile.toml -p quantick-control -p quantick-operability
+          cargo test --config tools/ci/test-profile.toml -p quantick-control-wire --lib
+          cargo test --config tools/ci/test-profile.toml -p quantick-control-handlers --lib -- ui_behaviour_matrix::
       # -- Tooling tests: workflow policy, hooks, Python helpers ---------------
       - name: Agent guardrails
         run: sh .claude/hooks/guardrails_test.sh
@@ -156,56 +156,8 @@ jobs:
             python3 "$suite" || failed=1
           done
           exit "$failed"
-
-  # Explains, when classify chose prose or reused, why no Rust job ran.
-  rust-skip:
-    needs: classify
-    if: needs.classify.outputs.mode != 'build'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Why no Rust job ran
-        env:
-          MODE: ${{ needs.classify.outputs.mode }}
-        run: |
-          case "$MODE" in
-            prose) echo "Prose-only diff: gate ran every check that reads it; no Rust job can judge it." ;;
-            reused) echo "Full CI already finished green at this head in an earlier run; it is not repeated." ;;
-            *) echo "Unknown mode: $MODE"; exit 1 ;;
-          esac
-
-  # Full Linux check: ruff, cargo-deny, clippy, build, wasm32 headless core, engine goldens under wasmtime, a fuzz target type-check, and the orderflow and broker-mt5 tests.
-  ci:
-    needs: classify
-    if: &full-ci >-
-      needs.classify.outputs.mode == 'build' &&
-      (github.event_name != 'pull_request' ||
-       (github.event.action == 'labeled' && github.event.label.name == 'full-ci') ||
-       (github.event.action != 'labeled' &&
-        (!github.event.pull_request.draft ||
-         contains(github.event.pull_request.labels.*.name, 'full-ci'))))
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Python tooling lint
-        run: pipx run ruff check --select F tools/ bridge/mt5/
-      - name: Supply chain (bans, licenses, advisories)
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          command: check bans licenses advisories
-      - uses: ./.github/actions/rust-setup
-        with:
-          save-cache: "true"
-          verbose-toolchain: "true"
-      - name: Test coverage of the job split
-        run: python3 tools/ci/windows_test_coverage.py
-      - name: Lint
-        run: cargo clippy --workspace --all-targets
-      # The default profile, not the CI one: the next step scans the binary, and
-      # unoptimised code still names the hooks the compiler otherwise drops.
-      - name: Build
-        run: cargo build --workspace
-      - name: Default binary names no harness hook
-        run: python3 tools/ci/binary_hook_scan.py
+      # -- Rust checks that need few crates -------------------------------------
+      # They run on every event, so a green gate always means they passed.
       - name: Headless core wasm32 check
         run: |
           rustup target add wasm32-unknown-unknown
@@ -254,9 +206,61 @@ jobs:
       - name: Fuzz targets type-check
         run: cargo check --manifest-path fuzz/Cargo.toml
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-broker-mt5
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-broker-mt5
 
-  # Every workspace test on Linux but those `ci` and `harness` take.
+  # Explains, when classify chose prose or reused, why no Rust job ran.
+  rust-skip:
+    needs: classify
+    if: needs.classify.outputs.mode != 'build'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Why no Rust job ran
+        env:
+          MODE: ${{ needs.classify.outputs.mode }}
+        run: |
+          case "$MODE" in
+            prose) echo "Prose-only diff: gate ran every check that reads it; no Rust job can judge it." ;;
+            reused) echo "Full CI already finished green at this head in an earlier run; it is not repeated." ;;
+            *) echo "Unknown mode: $MODE"; exit 1 ;;
+          esac
+
+  # Full Linux check: ruff, cargo-deny, clippy, build and the orderflow tests.
+  ci:
+    needs: classify
+    if: &full-ci >-
+      needs.classify.outputs.mode == 'build' &&
+      (github.event_name != 'pull_request' ||
+       (github.event.action == 'labeled' && github.event.label.name == 'full-ci') ||
+       (github.event.action != 'labeled' &&
+        (!github.event.pull_request.draft ||
+         contains(github.event.pull_request.labels.*.name, 'full-ci'))))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Python tooling lint
+        run: pipx run ruff check --select F tools/ bridge/mt5/
+      - name: Supply chain (bans, licenses, advisories)
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          command: check bans licenses advisories
+      - uses: ./.github/actions/rust-setup
+        with:
+          save-cache: "true"
+          verbose-toolchain: "true"
+      - name: Test coverage of the job split
+        run: python3 tools/ci/windows_test_coverage.py
+      - name: Lint
+        run: cargo clippy --workspace --all-targets
+      # The default profile, not the CI one: the next step scans the binary, and
+      # unoptimised code still names the hooks the compiler otherwise drops.
+      - name: Build
+        run: cargo build --workspace
+      - name: Default binary names no harness hook
+        run: python3 tools/ci/binary_hook_scan.py
+      - name: Test
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow
+
+  # Every workspace test on Linux but those `ci` and `gate` take.
   linux-tests:
     needs: classify
     if: *full-ci
@@ -265,9 +269,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-broker-mt5 --exclude quantick-chart
+        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-broker-mt5
 
-  # The UI harness feature sets: their tests, the capture binary and a check of each set; then the chart tests.
+  # The UI harness feature sets: their tests, the capture binary and a check of each set.
   harness:
     needs: classify
     if: *full-ci
@@ -275,12 +279,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
-      - name: Test all app harness families
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui --features harness
+      - name: Test all app harness families and the drawings harness
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui -p quantick-drawings --features quantick-ui-egui/harness,quantick-drawings/drawing-harness
       - name: Build the capture binary
         run: cargo build --config tools/ci/test-profile.toml -p quantick-ui-egui --features harness
-      - name: Test the drawings harness
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-drawings --features drawing-harness
       - name: Check each app harness set
         run: |
           for set in \
@@ -299,11 +301,9 @@ jobs:
             cargo check -p quantick-ui-egui --all-targets --features "$set"
             echo "::endgroup::"
           done
-      - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-chart
 
   # The local transport tests on Windows, with their output shown, then
-  # the two slowest test suites. Format,
+  # the slowest test suite. Format,
   # clippy and the build run on Linux in gate and ci; this job builds only the
   # trees these tests need.
   windows:
@@ -321,7 +321,7 @@ jobs:
       - name: Test Windows descriptor authority and local transport
         run: cargo test --config tools/ci/test-profile.toml -p quantick-control-local -- --nocapture
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-chart -p quantick-control-local
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-control-local
 
   # Windows tests for the feed and broker crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
   windows-heavy-tests:
@@ -354,7 +354,7 @@ jobs:
           cache-key: windows
           verbose-toolchain: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-chart --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5 --exclude quantick-feed-plugin --exclude quantick-broker-mt5 --exclude quantick-stores --exclude quantick-control-local --exclude quantick-control-handlers
+        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5 --exclude quantick-feed-plugin --exclude quantick-broker-mt5 --exclude quantick-stores --exclude quantick-control-local --exclude quantick-control-handlers
 
   # Windows tests for the app crate, control handlers and stores. The app's dependency tree holds nearly every
   # other crate's plus the GUI stack, so it writes the Windows cache.
