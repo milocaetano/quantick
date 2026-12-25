@@ -337,6 +337,16 @@ impl IndicatorHost {
         self.instances.len()
     }
 
+    /// The order-flow data kinds indicator `id` reads.
+    #[must_use]
+    pub fn reads(&self, id: InstanceId) -> Vec<&'static str> {
+        let Some(instance) = self.instance(id) else {
+            return Vec::new();
+        };
+        let reads = |kind: &&'static str| instance.indicator.reads(kind);
+        crate::script_flow::kind_names().filter(reads).collect()
+    }
+
     #[must_use]
     pub fn descriptor(&self, id: InstanceId) -> Option<&IndicatorDescriptor> {
         self.instance(id).map(|i| i.indicator.descriptor())

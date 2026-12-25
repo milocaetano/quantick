@@ -14,8 +14,9 @@ use serde_json::{Map, Value, json};
 
 use super::{BarFlow, Kind};
 
-/// The most prints a script reads for one bar: the first by time. Past it,
-/// `truncated` is true and `total` still counts every print.
+/// The most prints a script reads for one bar: the first to arrive, in time
+/// order. Past it, `truncated` is true and `total` still counts every print,
+/// and building a bar's prints costs the same however long the bar runs.
 pub const MAX_PRINTS: usize = 2_048;
 
 pub(super) const KIND: Kind = Kind {
@@ -89,15 +90,15 @@ pub struct BarPrints {
 }
 
 impl BarPrints {
-    /// `trades`, the bar's own, as a script reads them: in time order, a
-    /// tie in arrival order, and only the first [`MAX_PRINTS`].
+    /// `trades`, the bar's own in arrival order, `total` of them, as a
+    /// script reads them: the first [`MAX_PRINTS`] to arrive, in time order,
+    /// a tie in arrival order. Reads no further than that.
     #[must_use]
-    pub fn of<'a>(trades: impl IntoIterator<Item = &'a Trade>) -> Self {
-        let mut trades: Vec<&Trade> = trades.into_iter().collect();
+    pub fn of<'a>(trades: impl IntoIterator<Item = &'a Trade>, total: usize) -> Self {
+        let mut trades: Vec<&Trade> = trades.into_iter().take(MAX_PRINTS).collect();
         // Stable: prints stamped the same millisecond keep arrival order.
         trades.sort_by_key(|trade| trade.timestamp_ms);
-        let total = trades.len();
-        trades.truncate(MAX_PRINTS);
+        let total = total.max(trades.len());
         let mut prints = Self {
             time: Vec::with_capacity(trades.len()),
             price: Vec::with_capacity(trades.len()),

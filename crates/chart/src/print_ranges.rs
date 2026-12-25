@@ -7,7 +7,8 @@
 //! has.
 //!
 //! It also holds the feed gaps the tab remembers, the stretches no print
-//! covers, so a bar can say whether one touches it. They outlive a rebuild.
+//! covers, so a bar can say whether one touches it, and whether a script
+//! reads prints at all. Both outlive a rebuild.
 use std::ops::Range;
 
 use quantick_engine::Bar;
@@ -22,6 +23,10 @@ pub struct PrintRanges {
     skipped: Vec<usize>,
     /// The feed gaps, `(from_ms, to_ms)`, oldest first.
     gaps: Vec<(i64, i64)>,
+    /// Where `gaps` are whole from, once older ones were dropped.
+    whole_from_ms: Option<i64>,
+    /// Whether a script on the pane reads prints: none are built otherwise.
+    wanted: bool,
 }
 
 /// One closed bar's prints: `span`, less the uncounted positions in `skipped`.
@@ -41,15 +46,44 @@ impl PrintRanges {
         self.skipped.clear();
     }
 
-    /// Hold `gaps`, the feed gaps the tab remembers now; whether they
-    /// differ from those held.
-    pub fn note_gaps(&mut self, gaps: &[(i64, i64)]) -> bool {
-        let changed = self.gaps != gaps;
+    /// Hold `gaps`, the feed gaps the tab remembers now, whole from
+    /// `whole_from_ms` when older ones were dropped; whether that changed.
+    pub fn note_gaps(&mut self, gaps: &[(i64, i64)], whole_from_ms: Option<i64>) -> bool {
+        let changed = self.gaps != gaps || self.whole_from_ms != whole_from_ms;
         if changed {
             self.gaps.clear();
             self.gaps.extend_from_slice(gaps);
+            self.whole_from_ms = whole_from_ms;
         }
         changed
+    }
+
+    /// Whether a gap touches the stretch after `after_ms` through
+    /// `through_ms`: `None` where that stretch reaches back past what the
+    /// gaps still cover and none of them touches it.
+    #[must_use]
+    pub fn gap_in(&self, after_ms: i64, through_ms: i64) -> Option<bool> {
+        let touched =
+            quantick_indicators::script_flow::touches_gap(after_ms, through_ms, &self.gaps);
+        let forgotten = self.whole_from_ms.is_some_and(|whole| after_ms < whole);
+        (touched || !forgotten).then_some(touched)
+    }
+
+    /// Where the gaps are whole from, once older ones were dropped.
+    #[must_use]
+    pub fn whole_from_ms(&self) -> Option<i64> {
+        self.whole_from_ms
+    }
+
+    /// Say whether a script reads prints; whether that changed.
+    pub fn want(&mut self, wanted: bool) -> bool {
+        std::mem::replace(&mut self.wanted, wanted) != wanted
+    }
+
+    /// Whether a script reads prints.
+    #[must_use]
+    pub fn wanted(&self) -> bool {
+        self.wanted
     }
 
     /// The feed gaps last noted.

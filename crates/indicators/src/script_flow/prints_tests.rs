@@ -18,7 +18,7 @@ fn trade(id: u64, ms: i64, price: &str, qty: &str, side: Side) -> Trade {
 
 fn given(trades: &[Trade], gap: Option<bool>) -> BarFlow {
     BarFlow {
-        prints: Prints::Given(Arc::new(BarPrints::of(trades))),
+        prints: Prints::Given(Arc::new(BarPrints::of(trades, trades.len()))),
         gap,
         ..BarFlow::default()
     }
@@ -53,7 +53,7 @@ fn the_script_reads_the_bars_prints_in_time_order() {
 }
 
 fn many(count: usize) -> Vec<Trade> {
-    // Newest first, so the kept prints must be picked after sorting.
+    // Arriving newest first, so the kept prints are sorted after the cut.
     (0..count)
         .rev()
         .map(|i| trade(i as u64, i as i64, "10", "1", Side::Buy))
@@ -61,13 +61,15 @@ fn many(count: usize) -> Vec<Trade> {
 }
 
 #[test]
-fn past_the_limit_the_first_prints_by_time_are_kept_and_total_counts_all() {
-    let prints = BarPrints::of(&many(MAX_PRINTS + 2));
+fn past_the_limit_the_first_to_arrive_are_kept_in_time_order_and_total_counts_all() {
+    let trades = many(MAX_PRINTS + 2);
+    let prints = BarPrints::of(&trades, trades.len());
     assert_eq!(prints.time.len(), MAX_PRINTS);
     assert_eq!(prints.total, MAX_PRINTS + 2);
     assert!(prints.truncated());
-    assert_eq!(prints.time[0], 0.0);
-    assert_eq!(prints.time[MAX_PRINTS - 1], (MAX_PRINTS - 1) as f64);
+    // The two oldest stamps arrived last.
+    assert_eq!(prints.time[0], 2.0);
+    assert_eq!(prints.time[MAX_PRINTS - 1], (MAX_PRINTS + 1) as f64);
     let globals = bar_json(&[&KIND], &given(&many(MAX_PRINTS + 2), None));
     assert_eq!(globals["prints"]["total"], json!(MAX_PRINTS + 2));
     assert_eq!(globals["prints"]["truncated"], json!(true));
@@ -75,7 +77,8 @@ fn past_the_limit_the_first_prints_by_time_are_kept_and_total_counts_all() {
 
 #[test]
 fn a_bar_at_the_limit_is_whole() {
-    let prints = BarPrints::of(&many(MAX_PRINTS));
+    let trades = many(MAX_PRINTS);
+    let prints = BarPrints::of(&trades, trades.len());
     assert_eq!(prints.time.len(), MAX_PRINTS);
     assert_eq!(prints.total, MAX_PRINTS);
     assert!(!prints.truncated());

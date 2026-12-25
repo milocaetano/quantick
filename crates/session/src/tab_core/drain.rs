@@ -388,22 +388,15 @@ fn ingest_resumed<O: DrainOwners>(owners: &mut O, trades: &[Trade]) -> bool {
 fn share_gaps<O: DrainOwners>(owners: &mut O) {
     let DrainParts { seams, stack, .. } = owners.parts();
     let gaps = || (seams.gaps().iter()).map(|gap| (gap.from_ms, gap.to_ms));
+    let whole_from = seams.whole_from_ms();
     for pane in stack.panes_mut() {
         let core = pane.core_mut();
-        if core
-            .series
-            .state
-            .print_ranges()
-            .gaps()
-            .iter()
-            .copied()
-            .eq(gaps())
-        {
+        let held = core.series.state.print_ranges();
+        if held.gaps().iter().copied().eq(gaps()) && held.whole_from_ms() == whole_from {
             continue;
         }
-        core.series
-            .state
-            .note_feed_gaps(&gaps().collect::<Vec<_>>());
+        let noted: Vec<_> = gaps().collect();
+        core.series.state.note_feed_gaps(&noted, whole_from);
         core.apply_series_effects([crate::series::SeriesEffect::ReplayIndicators]);
     }
 }

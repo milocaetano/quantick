@@ -496,6 +496,12 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
                 idle
             });
         self.apply_series_effects(rebuild);
+        // Prints are built only while a script reads them; the history it
+        // has not seen them on is replayed once.
+        let wants = self.indicators.reads("prints");
+        if self.series.state.want_prints(wants) && wants {
+            self.replay_indicators();
+        }
     }
 
     fn drain_indicator_events(&mut self) {

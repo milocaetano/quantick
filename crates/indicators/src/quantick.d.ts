@@ -107,7 +107,7 @@ declare const footprintMissing: null | "no_ladder" | "approximated" | "not_given
  * The current bar's trades, with `data: ["prints"]`, in time order (a tie in
  * arrival order), as parallel arrays: `time` in epoch milliseconds, `price`,
  * `size` and the aggressor's `side`. A bar sends at most 2,048 prints, the
- * first by time; past that, `truncated` is true. `total` always counts every
+ * first to arrive; past that, `truncated` is true. `total` always counts every
  * print in the bar. Past bars are not kept: keep what the script needs in
  * `state`. Reading it without naming it in `data` stops the script.
  *
@@ -138,8 +138,10 @@ declare const printsMissing: null | "candle" | "not_given";
  * bar answers for, after the print that closed the bar before it through
  * the print that closed this one (a time bar's is the next bar's first), so
  * its prints and volume are incomplete. A gap the feed reports late re-runs
- * the bars it touches. `null` where that is not known, together with
- * `prints`; never `false` for an unknown bar.
+ * the bars it touches. `null` where that is not known: a venue candle, a
+ * step a preview walks through the forming bar, or a bar older than the
+ * gaps the chart still remembers (the newest 32) that none of them touches.
+ * Never `false` for an unknown bar.
  */
 declare const gap: boolean | null;
 

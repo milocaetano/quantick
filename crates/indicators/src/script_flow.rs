@@ -64,6 +64,11 @@ pub(crate) fn kept(flow: &mut BarFlow, reads: impl Fn(&str) -> bool) {
     }
 }
 
+/// The name of every kind a script may name.
+pub fn kind_names() -> impl Iterator<Item = &'static str> {
+    KINDS.into_iter().map(|kind| kind.name)
+}
+
 /// The kind named `name`.
 pub(crate) fn kind(name: &str) -> Option<&'static Kind> {
     KINDS.into_iter().find(|kind| kind.name == name)

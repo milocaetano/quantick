@@ -3,7 +3,7 @@ use crate::state::{ChartState, SpecSelector};
 use crate::viewport::Viewport;
 use quantick_chart_interaction::drawing_model::ChartPoint;
 use quantick_indicators::FootprintBar;
-use quantick_indicators::script_flow::{BarPrints, Prints, PrintsMissing, touches_gap};
+use quantick_indicators::script_flow::{BarPrints, Prints, PrintsMissing};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -142,23 +142,24 @@ impl<'a> PaneSeriesRead<'a> {
         after_ms: Option<i64>,
         through_ms: i64,
     ) {
-        let (span, skipped) = positions;
-        let tape = self.state.trades();
-        let span = span.start.min(tape.len())..span.end.min(tape.len());
-        let first = span.start;
-        let trades = (tape.range(span).enumerate())
-            .filter(|(at, _)| skipped.binary_search(&(first + at)).is_err())
-            .map(|(_, trade)| trade);
-        let prints = BarPrints::of(trades);
-        // A bar merged with a venue candle holds more than its prints.
-        bar.flow.prints = if u64::try_from(prints.total) == Ok(bar.bar.trade_count) {
-            Prints::Given(Arc::new(prints))
-        } else {
-            Prints::Missing(PrintsMissing::Candle)
-        };
+        let ranges = self.state.print_ranges();
+        if ranges.wanted() {
+            let (span, skipped) = positions;
+            let tape = self.state.trades();
+            let span = span.start.min(tape.len())..span.end.min(tape.len());
+            let (first, total) = (span.start, span.len().saturating_sub(skipped.len()));
+            // A bar merged with a venue candle holds more than its prints.
+            bar.flow.prints = if u64::try_from(total) == Ok(bar.bar.trade_count) {
+                let trades = (tape.range(span).enumerate())
+                    .filter(|(at, _)| skipped.binary_search(&(first + at)).is_err())
+                    .map(|(_, trade)| trade);
+                Prints::Given(Arc::new(BarPrints::of(trades, total)))
+            } else {
+                Prints::Missing(PrintsMissing::Candle)
+            };
+        }
         let after = after_ms.unwrap_or(bar.bar.open_time);
-        let gaps = self.state.print_ranges().gaps();
-        bar.flow.gap = Some(touches_gap(after, through_ms, gaps));
+        bar.flow.gap = ranges.gap_in(after, through_ms);
     }
     pub fn history_view_anchor(
         &self,
