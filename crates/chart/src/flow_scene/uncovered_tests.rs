@@ -321,6 +321,56 @@ fn a_held_frame_reads_as_loading_on_both_edges() {
     }
 }
 
+/// Bars still being read carry the nearest book only back to where the book
+/// kept begins; the older ones are marked as having none, with no words, and
+/// show bare canvas where the marks are switched off.
+#[test]
+fn bars_older_than_the_book_show_no_book_carried() {
+    let asset = btc();
+    let bars = asset.bars();
+    let viewport = viewport();
+    let (start, end) = visible(&viewport, BARS);
+    let (first, book) = (end - 2, end - 4);
+    let held = VisibleOrderflow {
+        book_from_ms: Some(bars[book].open_time),
+        ..frame(&mut asset.engine(), asset, (first, end))
+    };
+    let mut screen = KeptScreen::default();
+    let ask = PaintAsk {
+        first_slot: start,
+        opens: bars[start..end].iter().map(|bar| bar.open_time),
+        bucket: Decimal::ONE,
+        axis: asset.price_range(),
+    };
+    let shown = screen
+        .open_paint(ask, Some(&Arc::new(held)))
+        .expect("a frame");
+    let layout = layout(&viewport, BARS, &shown);
+    let left = |slot| layout.slot_edge_x(slot);
+    for show_gaps in [true, false] {
+        let style = OrderflowRenderStyle {
+            show_gaps,
+            ..OrderflowRenderStyle::default()
+        };
+        let kept = nothing_kept(&screen, asset);
+        let layer = uncovered_depth(layout, &shown, &style, kept).expect("bars unread");
+        let ScenePrim::Quads(heat) = &layer.prims[0] else {
+            panic!("the carried book is a mesh");
+        };
+        let from = (heat.0.iter()).map(|quad| quad.rect[0]);
+        assert!((from.fold(f32::INFINITY, f32::min) - left(book)).abs() < 0.5);
+        let fills: Vec<_> = (layer.prims.iter())
+            .filter_map(|prim| match prim {
+                ScenePrim::Rect(rect, ..) => Some((rect[0], rect[2])),
+                _ => None,
+            })
+            .collect();
+        let marked = [(left(start).max(0.0), left(book))];
+        assert_eq!(fills, if show_gaps { &marked[..] } else { &[] });
+        assert_eq!(texts(&layer.prims).count(), 0, "no caption");
+    }
+}
+
 /// The trader pushed the newest bar into the projection margin (the first
 /// screenshot): the forward space carries the current book, row by row.
 #[test]

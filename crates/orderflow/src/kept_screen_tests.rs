@@ -273,6 +273,31 @@ fn a_colour_switch_fades_each_bar_in_its_own_colours() {
     }
 }
 
+/// While a read is on its way, no bar that ended before the book kept shows a
+/// carried one; the heat a bar was drawn with stays.
+#[test]
+fn a_bar_older_than_the_book_shows_none_carried() {
+    let bars = opens(0..9);
+    let from = |bar: usize, frame: Arc<VisibleOrderflow>| {
+        Arc::new(VisibleOrderflow {
+            book_from_ms: Some(bars[bar]),
+            ..VisibleOrderflow::clone(&frame)
+        })
+    };
+    let mut screen = KeptScreen::default();
+    paint(&mut screen, (0, &bars), Some(&frame(1..2, false)));
+    paint(&mut screen, (0, &bars), Some(&from(4, frame(7..8, true))));
+    let shown: String = (0..9)
+        .map(|slot| match screen.shows(slot) {
+            Shows::Drawn(_) => 'd',
+            Shows::Carried(_) => 'c',
+            Shows::NotYetRead => 'n',
+            Shows::NoBook => '-',
+        })
+        .collect();
+    assert_eq!(shown, "-d--cccdd");
+}
+
 /// While the bars beside it are read one by one, a bar keeps the book that
 /// first stood in for it, and changes once: to its own.
 #[test]

@@ -48,19 +48,19 @@ fn paint(
 }
 
 /// The kept pictures of the bars in `slots` onto `mesh`. The runs of them
-/// with no book to show, not even one to carry.
+/// with no book to show, not even one to carry, and whether one is coming.
 pub(super) fn paint_bars(
     mesh: &mut Quads,
     kept: &KeptScreen,
     slots: Range<usize>,
     on: On<'_>,
     style: &OrderflowRenderStyle,
-) -> Vec<Range<usize>> {
+) -> Vec<(Range<usize>, bool)> {
     let mut slot = slots.start;
-    let mut bare: Vec<Range<usize>> = vec![];
-    let leave = |bare: &mut Vec<Range<usize>>, slots: Range<usize>| match bare.last_mut() {
-        Some(last) if last.end == slots.start => last.end = slots.end,
-        _ => bare.push(slots),
+    let mut bare: Vec<(Range<usize>, bool)> = vec![];
+    let mut leave = |slots: Range<usize>, coming| match bare.last_mut() {
+        Some((last, same)) if last.end == slots.start && *same == coming => last.end = slots.end,
+        _ => bare.push((slots, coming)),
     };
     while slot < slots.end {
         let from = slot;
@@ -73,13 +73,17 @@ pub(super) fn paint_bars(
                     slot += 1;
                 }
                 if picture.bands().is_empty() {
-                    leave(&mut bare, from..slot);
+                    leave(from..slot, true);
                     continue;
                 }
                 picture
             }
             Shows::NotYetRead => {
-                leave(&mut bare, from..slot);
+                leave(from..slot, true);
+                continue;
+            }
+            Shows::NoBook => {
+                leave(from..slot, false);
                 continue;
             }
         };
