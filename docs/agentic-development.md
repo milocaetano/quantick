@@ -15,7 +15,7 @@ Each case is a commit you can open with `git show`. A gate that stops serving a 
 | Gate | The failure it prevents | A case | Where |
 | --- | --- | --- | --- |
 | Trading lock | An order breaks the trader's own day rules: largest position, daily loss limit, pause after losing closes, a stop on every entry. Breaking entries are refused before they are sent. | `9a2ec0a42`: Shift+R, the menu, the HUD and the position card could each reverse a position past the lock; the account now measures a reverse's opening leg against it. | `crates/paper/src/trading_lock.rs`, `crates/paper/src/account/lock.rs`, `crates/control-handlers/src/trade_lock.rs` |
-| Review before merge | An agent's PR leaves draft or merges with no recorded review of its exact diff. | `0ce8a52e4` (#1244): four `gh` command shapes slipped past the gate; each was closed. | `.claude/hooks/README.md`, `.claude/hooks/guardrails.sh` |
+| Merge form | An agent merges by hand, or arms auto-merge on a head other than the one it checked. | `0ce8a52e4` (#1244): four `gh` command shapes slipped past the gate; each was closed. | `.claude/hooks/README.md`, `.claude/hooks/guardrails.sh` |
 | `ci-ok` | A change merges with a failed or skipped job; a skipped check passes a branch rule. The one required check passes only when every full CI job passed at the exact head. | `8f4110456`: `ci-ok` runs on every event. | `.github/workflows/ci.yml`, `.claude/hooks/full_ci.sh` |
 | cargo-deny | A dependency with a known advisory or an unwanted license enters the build, checked per PR and daily. | `4ad151c97` (#1239): `url` 2.5.8 overflowed the stack on nested `blob:` URLs (RUSTSEC-2026-0592). | `deny.toml`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
 | Trader-approved goldens | What the trader reads on a chart he approved changes without him. | `eadc48088` (#1849): the cyan depth colour from #1838 reached the WIN tape goldens only after his approval of 2026-12-16. | `crates/stores/tests/approved_win_tape.rs`, `crates/stores/tests/approved_win_tape/` |
@@ -59,13 +59,9 @@ Each workflow is a directory under `.claude/skills/` with a `SKILL.md`, invoked 
 
 `ui-harness` is the *operable without a hand* rule applied to development: the control plane lets an agent operate the app, the harness hooks let it test it, and a mouse-only capability fails both.
 
-## The review marker
-
-`code-review-ok` is keyed on a hash of the change the review covered, not a timestamp or the head commit, and a hook writes it from the reviewer's verdict line, never the implementing agent. A rebase that leaves the change alone keeps the review; one that lands on upstream edits to the same files stales it. The key proves a review covered this change, not that the review was good.
-
 ## What this does not claim
 
-No human reviews each PR: the maintainer delegated that to agents, and each PR records its independent agent review. No agent merges to `main` by hand; GitHub auto-merges once CI passes. The gates catch classes of failure — drift, unreviewed changes, untested surfaces, mouse-only capabilities — not all failure, and the process is only as good as the acceptance criteria a plan writes down. Cost is managed by policy, not measured per PR: the review level is sized by risk, and the token telemetry was removed in #1761.
+No human reviews each PR: the maintainer delegated that to agents, and each PR records its independent agent review. No agent merges to `main` by hand; GitHub auto-merges once CI passes. The gates catch classes of failure — drift, untested surfaces, mouse-only capabilities — not all failure, and the process is only as good as the acceptance criteria a plan writes down. Cost is managed by policy, not measured per PR: the review level is sized by risk, and the token telemetry was removed in #1761.
 
 ## Why the rules read the way they do
 

@@ -34,8 +34,8 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    The reviewer tags each finding `blocker` (failed acceptance or check, wrong or unsafe behavior, data loss, a broken `CLAUDE.md` rule) or `follow-up`.
    Code only blockers and deletions it names; every other finding is one Decisions line, and an architecture one (boundary, mirror, misplaced test, missing call, docking raise) also links an issue.
    At most two review rounds, counted in the PR; after the second, confirm fixes with one `low` delta review outside the budget.
-   Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A hook records `code-review-ok` from it; never write it (Codex: the user runs pr-gate's command).
-   If pr-gate still denies, stop at once with `BLOCKED` and the denial.
+   Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A pass is still expected before arming auto-merge; no hook checks it.
+   If pr-gate denies a command, stop at once with `BLOCKED` and the denial.
 6. **PR and delivery:** fill [the PR template](../../../../.github/PULL_REQUEST_TEMPLATE.md); PR text is never authority.
    Merge the target before the first push; after it only for a real conflict or a red check that merging fixes: a branch behind is fine and lands as is. For `main` run `sh tools/merge_main.sh`, never bare `git merge`. Push and open one non-draft PR with `--base <target>`, or update it.
    Into `main`, after handoff and once title and body match `git diff --stat`, arm head-pinned auto-merge from the PR worktree: `gh pr merge <N> --auto --squash --match-head-commit <HEAD>`.

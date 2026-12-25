@@ -24,5 +24,5 @@ Resolve references relative to the canonical file that names them; load them onl
   Preserve the level, findings and verdict line.
 - Run canonical background checks once in a resumable command session and keep its ID.
   Before handoff its owner collects the verdict and passes revision and log paths; session IDs never transfer, and checks are never rerun only to own their evidence.
-- Translate POSIX examples without changing order, worktree, markers or failure.
+- Translate POSIX examples without changing order, worktree or failure.
 - `.codex/hooks.json` runs shared guardrails without adding permissions.

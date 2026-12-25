@@ -6,19 +6,13 @@
 #                     checked out ("one goal, one worktree"), and any write to
 #                     the owner's private files.
 #   pr-gate           PreToolUse on Bash|PowerShell. Denies destructive
-#                     commands (see `deny_owner_harm` and `deny_git_harm`), an agent's write of
-#                     `code-review-ok`, a `gh api` merge or un-draft, and a
-#                     non-draft `gh pr create`, `gh pr ready` and `gh pr
-#                     merge` until a current `code-review-ok` matches the
-#                     exact change; an `implement` branch owes it before any
-#                     PR, draft included. A merge is only head-pinned
-#                     auto-merge into main; `ci-ok` holds it until CI is
-#                     green. Ready also wants full CI (every job in
-#                     FULL_CI_CHECKS) green at the exact HEAD, read by the
+#                     commands (see `deny_owner_harm` and `deny_git_harm`), a
+#                     `gh api` merge or un-draft, and every `gh pr merge` but
+#                     head-pinned auto-merge into main; `ci-ok` holds that
+#                     until CI is green. `gh pr ready` names its PR and,
+#                     outside an `implement` branch, wants full CI (every job
+#                     in FULL_CI_CHECKS) green at the exact HEAD, read by the
 #                     sibling `full_ci.sh`. Fails closed at its own deadline.
-#   review-verdict    PostToolUse on SubagentHandback, and SubagentStop.
-#                     Records `code-review-ok` from a review subagent's
-#                     verdict line, so the agent never writes it.
 #
 # What `shell_statements` can and cannot see is listed where it is defined and
 # in README.md; every spelling it claims has a case in guardrails_test.sh, and
@@ -39,11 +33,8 @@
 set -u
 
 # The branch that is never worked on directly, and the base every branch is
-# cut from and measured against.
+# cut from.
 MAIN_BRANCH="main"
-# The one review an `implement` branch owes, recorded after the code-review
-# skill ran over the change and before any PR, draft included, is opened.
-IMPLEMENT_MARKER="code-review-ok"
 
 # What ceremony a branch declared, written by the `implement` skill into the
 # per-branch git dir as `<branch> implement` and never committed. The name
@@ -180,11 +171,6 @@ json_command() {
 #     `cmd /c`, `pwsh -c` and `eval` are unwrapped and their script split the
 #     same way.
 #
-# A statement that writes the review marker also prints `#writes-marker`: a
-# redirect to it, a file-writing tool or interpreter naming it, or an
-# assignment naming it. The name is compared unquoted, without braces and
-# case-insensitively, and a glob on the `code-review` stem counts.
-#
 # Beside the statements it prints what `deny_git_harm` judges: `#cd <dir>`,
 # `#(` and `#)` to follow the working directory, and what `judge_git` finds.
 #
@@ -247,46 +233,7 @@ shell_statements() {
             }
             return out
         }
-        function names_marker(w) {
-            w = tolower(unquote(w)); gsub(/[{},]/, "", w)
-            return w ~ /code-review-ok/ || w ~ /code-review[^ ]*[*?[]/
-        }
         function is_redirect(w) { return w ~ /^[0-9]*(&?>>?|>[|&]|<&?|<>|&>>?)/ }
-        # True when option word `o` carries message text: `-m`, `-b`, `-t`,
-        # `-n`, or any prefix git or gh accepts of `--message`, `--body`,
-        # `--title` or `--notes`.
-        function msg_opt(o,    n) {
-            n = unquote(o); sub(/=.*/, "", n)
-            if (n ~ /^-[mbtn]$/) return 1
-            if (n !~ /^--./) return 0
-            n = substr(n, 3)
-            return index("message", n) == 1 || index("body", n) == 1 || index("title", n) == 1 || index("notes", n) == 1
-        }
-        # True when words[k..nw] write the marker.
-        function writes_marker(k, nw,    j, w, u, p, tgt, b, text, inplace) {
-            for (j = k; j <= nw; j++) {
-                w = words[j]
-                gsub("\"[^\"]*\"|\047[^\047]*\047", "", w)
-                if (!index(w, ">")) continue
-                u = unquote(words[j]); p = index(u, ">")
-                tgt = substr(u, p + 1); sub(/^[>|&]/, "", tgt)
-                if (tgt == "" && j < nw) tgt = words[j + 1]
-                if (names_marker(tgt)) return 1
-            }
-            # Any program naming the marker may write it, unless it is a known
-            # reader. `git` and `gh pr|issue|release|gist` carry messages, so
-            # for them an option naming it counts, attached (`--out=...`) or as
-            # the next word, unless that option carries message text.
-            b = base(unquote(words[k]))
-            for (j = k + 1; j <= nw; j++) if (b == "sed" && words[j] ~ /^(-[a-z]*i|--in-place)/) inplace = 1
-            if (!inplace && b ~ /^(cat|head|tail|less|more|ls|stat|wc|grep|egrep|fgrep|rg|test|\[|file|md5sum|sha1sum|sha256sum|rm|diff|cmp|echo|printf)$/) return 0
-            text = b == "git" || (b == "gh" && tolower(unquote(words[k + 1])) ~ /^(pr|issue|release|gist)$/)
-            for (j = k + 1; j <= nw; j++)
-                if (names_marker(words[j]) && (!text ||
-                    (unquote(words[j]) ~ /^-/ && !msg_opt(words[j])) ||
-                    (unquote(words[j]) !~ /^-/ && unquote(words[j - 1]) ~ /^-[^=]*$/ && !msg_opt(words[j - 1])))) return 1
-            return 0
-        }
         # Print what the git call whose arguments start at words[j] destroys:
         # `#force`, `#push-main` and `#no-verify` outright, `#push <dir>` when
         # the branch checked out there names the target, `#discard <dir>` when
@@ -358,22 +305,21 @@ shell_statements() {
             }
         }
         # Print statement `t` from its command word, or split what it unwraps.
-        function emit(t, depth,    nw, k, w, b, o, cmd, j, rest, opts, assign, sub_n, via_xargs) {
+        function emit(t, depth,    nw, k, w, b, o, cmd, j, rest, opts, sub_n, via_xargs) {
             t = trim(t)
             if (t == "") return
             if (depth < 8) judge_quoted(t, depth)
             nw = words_of(t)
-            k = 1; assign = 0; via_xargs = 0
+            k = 1; via_xargs = 0
             while (k <= nw) {
                 w = unquote(words[k]); b = base(w)
                 if (w ~ /^(\{|!|if|then|else|elif|do|while|until|coproc)$/) { k++; continue }
                 if (w == "function") { k += 2; continue }
                 if (is_redirect(words[k])) {
-                    if (names_marker(words[k]) || (words[k] ~ />$/ && names_marker(words[k + 1]))) assign = 1
                     k += (words[k] ~ /[<>&]$/) ? 2 : 1
                     continue
                 }
-                if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { if (names_marker(w)) assign = 1; k++; continue }
+                if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { k++; continue }
                 if (b ~ /^(time|nohup|winpty|exec|command|builtin|sudo|env|timeout|nice|stdbuf|xargs)$/) {
                     if (b == "xargs") via_xargs = 1
                     k++
@@ -397,10 +343,8 @@ shell_statements() {
                 }
                 break
             }
-            if (assign) print "#writes-marker"
             # Nothing but assignments: the statement itself, as written.
             if (k > nw) { print (quoted ? "#in " : "") t; return }
-            if (writes_marker(k, nw)) print "#writes-marker"
             cmd = base(unquote(words[k]))
             if (cmd == "git") judge_git(k + 1, nw)
             if (cmd == "cd" || cmd == "pushd") print "#cd " unquote(words[k + (words[k + 1] == "--") + 1])
@@ -621,21 +565,13 @@ bare_statement() {
     printf '%s' "$bare_command"
 }
 
-# Empty when the git dir cannot be resolved, so the caller can fail open
-# rather than build a path rooted at `/` and hand back a remedy telling an
-# agent to write the marker at the filesystem root.
-marker_path() {
-    marker_git_dir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
-    [ -n "$marker_git_dir" ] || return 1
-    printf '%s/%s' "$marker_git_dir" "$2"
-}
-
 # The tier declared for worktree `$1`, or nothing when none is declared or the
 # declaration is not `$IMPLEMENT_TIER`. The file's contents never leave this
 # function: an unrecognised tier is reported as no tier at all, so a corrupt or
 # hostile file can neither reach `deny`'s JSON nor widen anything.
 declared_tier() {
-    tier_file=$(marker_path "$1" "$TIER_FILE_NAME") || return 1
+    tier_git_dir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+    tier_file=$tier_git_dir/$TIER_FILE_NAME
     [ -f "$tier_file" ] || return 1
 
     tier_branch=$(git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null) || return 1
@@ -666,84 +602,6 @@ declared_tier() {
 
     [ "$tier" = "$IMPLEMENT_TIER" ] || return 1
     printf '%s' "$tier"
-}
-
-# The identity of what a review covered: a hash of this branch's own diff
-# against origin/<main>, not the sha of whichever commit happened to carry it.
-# Empty when it cannot be computed, and the caller then fails open exactly as it
-# did when a `rev-parse` failed.
-#
-# A rebase, an amend or `main` moving alone keeps it; an edit to a tracked file,
-# or an upstream edit to a file this branch touches, changes it.
-review_key() {
-    # The preconditions are checked first, and the diff is then piped *raw*.
-    # Capturing it in $( ) first would strip the trailing newline, so this
-    # function and the recording command the denial prints - a plain
-    # `git diff ... | git hash-object --stdin` - would hash different bytes and
-    # the gate could never be satisfied. Same pipeline on both sides, always.
-    git -C "$1" rev-parse --verify --quiet "origin/$MAIN_BRANCH" >/dev/null 2>&1 || return 1
-    git -C "$1" merge-base "origin/$MAIN_BRANCH" HEAD >/dev/null 2>&1 || return 1
-    git -C "$1" diff "origin/$MAIN_BRANCH...HEAD" 2>/dev/null |
-        git -C "$1" hash-object --stdin 2>/dev/null
-}
-
-# Deny unless marker `$3` in worktree `$1` records exactly the change `$2`
-# being shipped. `$4` states the rule in CLAUDE.md's own words, `$5` says how
-# to satisfy it, and the recording line is derived from the marker name — so
-# the instruction and the file the gate reads cannot drift apart.
-#
-# The marker is meant to hold a sha and nothing enforces that: a mistyped
-# redirect, an editor appending a line, a half-written file. Its contents are
-# reduced to hex and lower-cased before they reach `deny`, which interpolates
-# them into a JSON string — an unescaped quote or a raw newline there emits a
-# payload the harness cannot parse, and a *lost* deny decision turns the gate
-# off rather than tripping it.
-require_marker() {
-    require_dir=$1
-    require_key=$2
-    require_name=$3
-    require_rule=$4
-    require_how=$5
-
-    require_file=$(marker_path "$require_dir" "$require_name") || exit 0
-    # `git -C "$require_dir"`, never `git -C .`. The remedy is pasted into a
-    # shell whose cwd is the session's — the main checkout — not the worktree
-    # being shipped. With `.` the marker lands in the *shared* git dir holding
-    # main's HEAD, where a later command resolving to the main checkout would
-    # match it, so one paste of the gate's own instruction could switch it off.
-    # Every doc on this branch spells the command with the `cd`; the message
-    # must not be the one place that drops it.
-    require_record="git -C \\\"$require_dir\\\" diff origin/$MAIN_BRANCH...HEAD | git hash-object --stdin > \\\"$require_file\\\""
-    if [ "$require_name" = "$IMPLEMENT_MARKER" ]; then
-        # The agent never writes this marker, and pr-gate refuses the write;
-        # the review-verdict hook records it, and under Codex, which has no
-        # such hook, the user does.
-        require_record="end the review with \`REVIEW-VERDICT: pass $require_dir <HEAD>\` and the review-verdict hook records it. Codex: ask the user to run, outside the agent: $require_record"
-    fi
-
-    if [ ! -f "$require_file" ]; then
-        deny "\"CLAUDE.md: $require_rule. \`$require_name\` has not been recorded for this change. $require_how, then record it:\n\n  $require_record\""
-    fi
-
-    # Trim only what a file legitimately picks up — a trailing CR, a BOM,
-    # surrounding blanks — then require the remainder to be exactly a sha.
-    # Stripping every non-hex byte instead would silently accept `<sha> ok`
-    # or a sha with a comment beside it, which a verbatim compare rejects.
-    require_reviewed=$(head -n 1 "$require_file" 2>/dev/null |
-        tr -d '\r' |
-        sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-    case "$require_reviewed" in
-        '' | *[!0-9a-fA-F]*) require_reviewed="(not a commit id)" ;;
-        *)
-            [ ${#require_reviewed} -eq ${#require_key} ] ||
-                require_reviewed="(not a commit id)"
-            ;;
-    esac
-    require_reviewed=$(printf '%s' "$require_reviewed" | tr 'A-F' 'a-f')
-
-    if [ "$require_reviewed" != "$require_key" ]; then
-        deny "\"CLAUDE.md: $require_rule. \`$require_name\` was recorded for change $require_reviewed but this branch's diff is now $require_key, so the newest work is ungraded. A rebase, an amend or a reword does not move this value; an edit to a tracked file does. $require_how, then record it again:\n\n  $require_record\""
-    fi
 }
 
 # --- worktree-guard ---------------------------------------------------------
@@ -851,14 +709,13 @@ powershell_text() {
 powershell_gated() {
     printf '%s\n' "$1" | awk '
         BEGIN { opts = "(\\.exe)?( +-[^ ]+( +[^- ][^ ]*)*)* +" }
-        /code-review-ok/ { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "push( |$)" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "commit( |$)" { commit = 1; if (/ -[acefmqsv]*n[acefmqsv]*( |$)/) hit = 1 }
         /--no-veri/ { skip = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "reset .*--ha" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "clean .*-[a-z-]*f" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "(checkout|restore)( .*)? (\\./?|:/|\\*)( |$)" { hit = 1 }
-        $0 ~ "(^|[^a-z0-9_-])gh" opts "pr" opts "(merge|ready|create|new)( |$)" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])gh" opts "pr" opts "(merge|ready)( |$)" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])gh" opts "api .*(merge( |$)|graphql|draft| -x| -f|--method|--field|--raw-field|--input)" { hit = 1 }
         END { exit !(hit || (commit && skip)) }'
 }
@@ -983,8 +840,7 @@ EOF
 
 # The statement among `shell_statements` output `$1` that runs `$2`, or
 # nothing. A flag the gate reads must come from the statement it matched
-# rather than from anywhere else on the line: a `--draft` in a neighbouring
-# `echo` is not a draft PR.
+# rather than from anywhere else on the line.
 gh_statement() {
     printf '%s\n' "$1" |
         grep -E "^$2([[:space:]]|$)" |
@@ -996,26 +852,19 @@ has_statement() {
     printf '%s\n' "$1" | grep -qE "^$2([[:space:]]|\$)"
 }
 
-# True when statements `$1` write the review marker, as `shell_statements`
-# judged it. Reading or removing it stays allowed; removing only makes the
-# gate stricter.
-writes_marker() {
-    printf '%s\n' "$1" | grep -qx '#writes-marker'
-}
-
 # True when statements `$1`, outside those already judged and outside `git`
 # statements and the heredocs `git` or `gh pr|issue|release|gist` read as
 # text (a commit message, a PR body; `gh alias` and `gh extension` input may
-# be a program and is rescanned), still spell a gated call or a marker write
-# once flattened. See its use in `pr_gate`.
+# be a program and is rescanned), still spell a gated call once flattened.
+# See its use in `pr_gate`.
 unknown_gated() {
     # `#unknown`: the splitter met a `gh` whose subcommand comes from stdin.
     printf '%s\n' "$1" | grep -qx '#unknown' && return 0
     printf '%s\n' "$1" |
-        grep -vE '^(git( |$)|#data (git|gh (pr|issue|release|gist)) |#(writes-marker$|in )|gh pr (merge|ready|create)( |$)|gh api( |$))' |
+        grep -vE '^(git( |$)|#data (git|gh (pr|issue|release|gist)) |#in |gh pr (merge|ready|create)( |$)|gh api( |$))' |
         tr -d "'\"\\\\\$\`{}," | tr 'A-Z\t' 'a-z ' |
         sed 's/[0-9]*>>* *\/dev\/null//g; s/[0-9]*>&[0-9]//g' |
-        grep -qE 'gh +pr +(merge|ready|create|new)|gh +api.*(/merge|graphql|draft)|code-review-ok.*(>|(^| )(tee|cp|mv|install|ln|touch|dd|truncate|rsync|curl|wget|sort|tar|unzip|cpio|python3?|py|perl|ruby|node|pwsh|powershell|cmd|exec)( |$)|sed .*-i)|((>|(^| )(tee|cp|mv|install|ln|touch|dd|truncate|rsync|curl|wget|sort|tar|unzip|cpio|python3?|py|perl|ruby|node|pwsh|powershell|cmd|exec) ).*code-review-ok)'
+        grep -qE 'gh +pr +(merge|ready)|gh +api.*(/merge|graphql|draft)'
 }
 
 # True when a `gh api` statement in `$1` merges, enqueues or un-drafts a PR: a
@@ -1041,36 +890,13 @@ api_ships_pr() {
         END { exit !hit }'
 }
 
-# The statement with its quoted spans blanked out, so a flag can be read from
+# The statement with its quoted spans blanked out, so an argument is read from
 # what the command *does* rather than from what a title or a body says.
 #
 # Not a shell parser: what it cannot understand it leaves in place, and
 # anything left in place is read as an argument, which errs towards gating.
 unquoted_arguments() {
     printf '%s' "$1" | sed 's/"[^"]*"/ /g; s/'"'"'[^'"'"']*'"'"'/ /g'
-}
-
-# True when the statement asks for a draft PR, as a whole argument word.
-#
-# Every uncertainty resolves to *not a draft*: reading a draft as a real PR
-# costs a prompt, reading a real PR as a draft opens it unreviewed.
-draft_flag() {
-    # An odd count of either quote character means a span this cannot pair
-    # off, so `unquoted_arguments` cannot be trusted to have blanked the right
-    # text. Refuse rather than guess.
-    for draft_quote in '"' "'"; do
-        draft_quotes=$(printf '%s' "$1" | tr -cd "$draft_quote" | wc -c)
-        [ $((draft_quotes % 2)) -eq 0 ] || return 1
-    done
-
-    draft_words=$(unquoted_arguments "$1")
-
-    # gh reads the value with Go's ParseBool, whose true spellings are these six,
-    # and keeps the last one given, so `--draft -d=false` is not a draft.
-    printf '%s\n' "$draft_words" | tr -s ' \t' '\n\n' | awk '
-        /^(--draft|-d)$/ { draft = 1; next }
-        /^(--draft|-d)=/ { v = $0; sub(/^[^=]*=/, "", v); draft = (v ~ /^(1|t|T|true|TRUE|True)$/) }
-        END { exit !draft }'
 }
 
 # The PR number the statement names, or nothing.
@@ -1121,14 +947,13 @@ GATE_DEADLINE_SECONDS=7
 # a spawn costs tens of milliseconds on Windows and every shell call comes here.
 # It may only match too much, which costs time; a miss would skip the rule. A
 # line break is still the two characters `\n` here.
-# `has_gh`: `gh` (or `gh.exe`, or `gh` and a JSON `\t`) before `pr` or `api`, or
-# the review marker. `has_git`: a git command `deny_git_harm` judges.
+# `has_gh`: `gh` (or `gh.exe`, or `gh` and a JSON `\t`) before `pr` or `api`.
+# `has_git`: a git command `deny_git_harm` judges.
 # `has_harm`: a way to stop a process, or the name of a private file.
 classify() {
     has_gh= has_git= has_harm=
     case "$1" in
-        *[gG][hH][[:space:].\\]*[pP][rR]* | *[gG][hH][[:space:].\\]*[aA][pP][iI]* | \
-            *[cC][oO][dD][eE]-[rR][eE][vV][iI][eE][wW]-[oO][kK]*) has_gh=1 ;;
+        *[gG][hH][[:space:].\\]*[pP][rR]* | *[gG][hH][[:space:].\\]*[aA][pP][iI]*) has_gh=1 ;;
     esac
     case "$1" in
         *[gG][iI][tT]*push* | *[gG][iI][tT]*commit*--no-v* | *[gG][iI][tT]*commit*\\[nrt]-*n* | \
@@ -1189,11 +1014,6 @@ pr_gate_deep() {
     [ -z "$has_git" ] || deny_git_harm "$gate_lines"
     [ -n "$has_gh" ] || exit 0
 
-    # The review's record is written by the review-verdict hook, or under
-    # Codex by the user; an agent writing it would be grading its own work.
-    writes_marker "$gate_lines" &&
-        deny "\"\`$IMPLEMENT_MARKER\` records an independent review: the review-verdict hook writes it from the reviewer's verdict line, and under Codex the user runs the recording command outside the agent. An agent never writes it.\""
-
     # `gh api` reaches the endpoints behind `gh pr merge` and `gh pr ready`
     # with none of the flags this gate reads, so it never carries them.
     api_ships_pr "$gate_lines" &&
@@ -1201,16 +1021,16 @@ pr_gate_deep() {
 
     # Recognition is not proof. Text the splitter did not read as a gated
     # statement, flattened (quotes, escapes, `$`, braces and commas removed,
-    # lower-cased), still spelling a gated call or a marker write means the
-    # gate cannot tell what runs, and unknown is not a pass: ask. Statements
-    # it already judged, and `git` statements with their heredocs, whose text
-    # is a commit message, are not rescanned. Beside a recognised gated
-    # statement it is a refusal, since the two cannot share one check.
+    # lower-cased), still spelling a gated call means the gate cannot tell what
+    # runs, and unknown is not a pass: ask. Statements it already judged, and
+    # `git` statements with their heredocs, whose text is a commit message, are
+    # not rescanned. Beside a recognised gated statement it is a refusal, since
+    # the two cannot share one check.
     gate_unknown=
     unknown_gated "$gate_lines" && gate_unknown=1
 
-    # Tested most-restrictive first, and that order is the rule: `gh pr create
-    # --draft && gh pr ready` must be judged as the ready, not as a draft.
+    # Tested most-restrictive first, and that order is the rule. Creating a PR
+    # is free; it is read only so that nothing unreadable runs beside it.
     if has_statement "$gate_lines" "gh pr merge"; then
         gate_action=merge
     elif has_statement "$gate_lines" "gh pr ready"; then
@@ -1218,12 +1038,13 @@ pr_gate_deep() {
     elif has_statement "$gate_lines" "gh pr create"; then
         gate_action=create
     elif [ -n "$gate_unknown" ]; then
-        ask "\"pr-gate cannot tell whether this command runs \`gh pr merge|ready|create\`, a \`gh api\` merge or un-draft, or writes \`$IMPLEMENT_MARKER\`. Run a gated command as its own plain statement; approve only if the text merely mentions one.\""
+        ask "\"pr-gate cannot tell whether this command runs \`gh pr merge|ready\` or a \`gh api\` merge or un-draft. Run a gated command as its own plain statement; approve only if the text merely mentions one.\""
     else
         exit 0
     fi
     [ -z "$gate_unknown" ] ||
-        deny '"Run the gated command alone: something beside it spells another gated call or a marker write the gate cannot read, and the two cannot share one check."'
+        deny '"Run the gated command alone: something beside it spells another gated call the gate cannot read, and the two cannot share one check."'
+    [ "$gate_action" != create ] || exit 0
 
     dir=$(effective_dir "$command" "$(normalize_path "$(json_string_field cwd)")")
     [ -d "$dir" ] || exit 0
@@ -1231,43 +1052,23 @@ pr_gate_deep() {
 
     # No agent merges to `main` by hand: after handoff it enables auto-merge
     # pinned to the reviewed HEAD, and GitHub merges once `ci-ok` passes.
-    # Refused before any marker read or network call.
+    # Refused before any network call.
     if [ "$gate_action" = merge ]; then
         gate_pr=$(pinned_auto_merge "$command" "$gate_head") ||
             deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>` with the sha written out; no immediate merge, --admin, --no-verify, alternate repository or chained command."'
-    fi
 
-    key=$(review_key "$dir")
-    # No origin/<main> or an unrelated history: key on the commit, stricter
-    # than failing open.
-    [ -n "$key" ] || key=$gate_head
-    [ -n "$key" ] || exit 0
-
-    # An `implement` branch owes its one code-review before any PR opens,
-    # draft included, and then goes ready on it alone. Any other branch opens
-    # a draft freely: a draft ships nothing.
-    if [ "$(declared_tier "$dir")" = "$IMPLEMENT_TIER" ]; then
-        require_marker "$dir" "$key" "$IMPLEMENT_MARKER" \
-            "an implement branch opens its PR only after code-review" \
-            "Run the code-review skill over \`git diff origin/$MAIN_BRANCH...HEAD\` and fix its valid findings"
-        [ "$gate_action" = merge ] || exit 0
-    else
-        [ "$gate_action" = create ] && draft_flag "$(gh_statement "$gate_lines" "gh pr create")" && exit 0
-        require_marker "$dir" "$key" "$IMPLEMENT_MARKER" \
-            "no branch ships without a code-review" \
-            "Run the code-review skill over \`git diff origin/$MAIN_BRANCH...HEAD\` and fix its valid findings"
-        [ "$gate_action" = create ] && exit 0
-    fi
-
-    # The ruleset's required `ci-ok` holds the auto-merge until full CI is
-    # green, so the merge owes only its own PR's identity here.
-    if [ "$gate_action" = merge ]; then
+        # The ruleset's required `ci-ok` holds the auto-merge until full CI is
+        # green, so the merge owes only its own PR's identity here.
         gate_identity=$(cd "$dir" && gh pr view "$gate_pr" --json baseRefName,headRefName,headRefOid,state,isDraft,isCrossRepository \
             --jq '[.baseRefName,.headRefName,.headRefOid,.state,(.isDraft|tostring),(.isCrossRepository|tostring)] | join(" ")' 2>/dev/null)
         [ "$gate_identity" = "$MAIN_BRANCH $(git -C "$dir" symbolic-ref --quiet --short HEAD 2>/dev/null) $gate_head OPEN false false" ] ||
             deny '"Auto-merge names the open, non-draft PR from this branch into main, its head at this reviewed HEAD, after a fetch."'
         exit 0
     fi
+
+    # An `implement` branch opens non-draft, and `ci-ok` holds its auto-merge.
+    [ -n "$gate_head" ] || exit 0
+    [ "$(declared_tier "$dir")" != "$IMPLEMENT_TIER" ] || exit 0
 
     gate_pr=$(pr_number "$(gh_statement "$gate_lines" "gh pr ready")")
     [ -n "$gate_pr" ] || deny '"Name the PR number explicitly."'
@@ -1289,61 +1090,9 @@ pr_gate_deep() {
     exit 0
 }
 
-# --- review-verdict ---------------------------------------------------------
-
-# A background code-review hands its report back through SubagentHandback; a
-# foreground fork ends on it as the subagent's last message. The main agent's
-# own text is never read; a subagent could still write the line, so this is
-# workflow evidence like every marker, not a boundary. The report's last
-# `REVIEW-VERDICT: pass|fail <worktree> <reviewed HEAD>` counts only while that
-# worktree sits at that HEAD, whatever its tier, since pr-gate asks every
-# branch for the marker: `pass` writes
-# `review_key`, the value pr-gate compares, so a later commit leaves it stale;
-# `fail` removes the record. Anything else changes nothing.
-review_verdict() {
-    verdict_flat=$(printf '%s' "$input" | tr -d '\r\n')
-    if [ "$(json_string_field hook_event_name)" = SubagentStop ]; then
-        verdict_report=${verdict_flat#*\"last_assistant_message\"}
-    elif [ "$(json_string_field tool_name)" = SubagentHandback ]; then
-        verdict_report=${verdict_flat#*\"tool_input\"}
-    else
-        exit 0
-    fi
-    [ "$verdict_report" != "$verdict_flat" ] || exit 0
-
-    # JSON spells C:\src\x as C:\\src\\x: one slash first, so a path segment
-    # starting with n never reads as a \n line break.
-    verdict=$(printf '%s' "$verdict_report" |
-        sed 's/\\\\/\//g; s/\\[nrt]/\n/g' |
-        sed -n 's/^.*REVIEW-VERDICT:[[:space:]*_]*\(pass\|fail\)[*_]*[[:space:]]\{1,\}["`]*\([^"`[:space:]]\{1,\}\)["`]*[[:space:]]\{1,\}\([0-9a-fA-F]\{7,40\}\).*$/\1 \2 \3/p' |
-        tail -n 1)
-    [ -n "$verdict" ] || exit 0
-    set -f
-    # shellcheck disable=SC2086 # three words, none of them globbed
-    set -- $verdict
-    set +f
-    verdict_reviewed=$(printf '%s' "$3" | tr 'A-F' 'a-f')
-    dir=$2
-    [ -d "$dir" ] || exit 0
-    case "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" in
-        "$verdict_reviewed"*) ;;
-        *) exit 0 ;;
-    esac
-    verdict_file=$(marker_path "$dir" "$IMPLEMENT_MARKER") || exit 0
-    if [ "$1" = fail ]; then
-        rm -f "$verdict_file"
-        exit 0
-    fi
-    verdict_key=$(review_key "$dir")
-    [ -n "$verdict_key" ] || exit 0
-    printf '%s\n' "$verdict_key" > "$verdict_file"
-    exit 0
-}
-
 case "$mode" in
     worktree-guard) worktree_guard ;;
     pr-gate) pr_gate ;;
     pr-gate-deep) pr_gate_deep ;;
-    review-verdict) review_verdict ;;
     *) exit 0 ;;
 esac

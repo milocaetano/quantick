@@ -76,7 +76,7 @@ them. What the repository itself defines:
 | Guards in CI | `gate` job in [ci.yml](../.github/workflows/ci.yml) | runs every guard over the PR merged into its target |
 | Which CI jobs run | `classify` job and `tools/ci/` in [ci.yml](../.github/workflows/ci.yml); policy test `tools/ci/test_workflow_policy.py` | prose-only PRs skip the Rust jobs |
 | Merge readiness | `ci-ok` job, the one aggregate check | all full jobs green |
-| Agent PR gate | `.claude/hooks/guardrails.sh`, [hooks/README.md](../.claude/hooks/README.md) | worktree use, review marker, head-pinned auto-merge |
+| Agent PR gate | `.claude/hooks/guardrails.sh`, [hooks/README.md](../.claude/hooks/README.md) | worktree use, destructive commands, head-pinned auto-merge |
 | Supply chain | `deny.toml`, `supply-chain.yml` | advisories, bans, licences |
 | Review | One independent agent review per PR, at a level sized by risk ([execute.md](../.claude/skills/implement/references/execute.md)) | acceptance, checks and size, recorded in the PR body |
 | Merge | GitHub auto-merge, armed on the PR with `gh pr merge <n> --auto --match-head-commit <sha>` | lands on `main` when protections pass |
