@@ -192,7 +192,8 @@ impl Venues {
         let venue = &broker.venue;
         let orders =
             !venue.working_orders().is_empty() || venue.in_flight() > venue.closes_in_flight();
-        if venue.is_read() || venue.position().is_some() || orders {
+        let open = venue.position().is_some() || venue.position_unknown();
+        if venue.is_read() || open || orders {
             return None;
         }
         if broker.held {
@@ -382,6 +383,10 @@ impl TradingVenue for Guarded {
 
     fn book(&self) -> &Book {
         self.venue.book()
+    }
+
+    fn position_unknown(&self) -> bool {
+        self.venue.position_unknown()
     }
 
     fn working_orders(&self) -> &[Order] {
@@ -589,7 +594,9 @@ impl PaperAccount {
         }
         let (open, wait) = if broker.venue.position().is_some() {
             ("has an open position", "close it first")
-        } else if broker.venue.is_idle() && !broker.exposed.is_empty() {
+        } else if broker.venue.position_unknown()
+            || (broker.venue.is_idle() && !broker.exposed.is_empty())
+        {
             ("may have an open position", "close it first")
         } else if broker.venue.is_idle() {
             ("has a result not read yet", "wait for it")
@@ -656,6 +663,13 @@ impl PaperAccount {
             .broker
             .as_ref()
             .map(|broker| broker.venue.as_ref())
+    }
+
+    /// Whose book the chart shows: the simulator's is `None`, and a broker's
+    /// without an account it could read is no one's.
+    pub(crate) fn shown_account(&self) -> Option<Option<AccountKey>> {
+        let broker = self.broker().filter(|_| self.broker_shown())?;
+        Some(broker.account().map(AccountKey::of))
     }
 
     /// Closes on their way at the venue shown, an exit that waits included.
@@ -780,10 +794,13 @@ impl PaperAccount {
     }
 
     /// The chip every position surface leads with, in the route's word:
-    /// `SIM LONG 2`, `REAL SHORT 1`, `REAL SHORT 1 (last read)`; `None` while
-    /// flat.
+    /// `SIM LONG 2`, `REAL SHORT 1`, `REAL SHORT 1 (last read)`, `REAL
+    /// POSITION UNKNOWN`; `None` while flat.
     #[must_use]
     pub fn position_chip(&self) -> Option<String> {
+        if self.venue().position_unknown() {
+            return Some(format!("{} POSITION UNKNOWN", self.route_kind().word()));
+        }
         let position = self.venue().position()?;
         let side = crate::format::position_word(position.side);
         let quantity = crate::format::fmt_decimal(position.quantity);
@@ -858,6 +875,9 @@ impl PaperAccount {
             for event in events {
                 super::broker_log::log_broker_event(&event, "parked", &self.symbol);
                 self.note_broker(&event);
+                if let VenueEvent::Notice(notice) = &event {
+                    self.note_unsent_exit(notice, route);
+                }
                 if let VenueEvent::Closed {
                     trade,
                     broker_account: Some(mode),

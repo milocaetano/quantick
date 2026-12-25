@@ -81,6 +81,7 @@ fn the_caret_names_the_price_and_the_direction() {
         stop_loss: None,
         take_profit: None,
         laddered: false,
+        last_read: false,
     };
     assert_eq!(
         caret_text(&summary, EntryDrift::OnScreen, Prices::default()),

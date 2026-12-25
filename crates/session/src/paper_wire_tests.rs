@@ -422,6 +422,7 @@ fn the_answer_reads_the_position_and_its_protection_back() {
             stop_loss: Some("105".to_owned()),
             take_profit: Some("90".to_owned()),
             laddered: false,
+            last_read: false,
         })
     );
     call::<ClosePositionInput>(&mut paper, json!({ "quantity": "1" }));

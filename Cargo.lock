@@ -3937,6 +3937,7 @@ dependencies = [
  "quantick-gateway",
  "quantick-indicators",
  "quantick-layers",
+ "quantick-orderbook",
  "quantick-orderflow",
  "quantick-paper",
  "quantick-platform",

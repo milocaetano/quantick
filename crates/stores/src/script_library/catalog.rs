@@ -27,6 +27,10 @@ pub const EMBEDDED_SCRIPTS: &[(&str, &str)] = &[
         include_str!("../../../ui-egui/scripts/exhaustion_reversal.js"),
     ),
     (
+        "absorption.js",
+        include_str!("../../../ui-egui/scripts/absorption.js"),
+    ),
+    (
         "renko_poc_flip.js",
         include_str!("../../../ui-egui/scripts/renko_poc_flip.js"),
     ),
@@ -113,6 +117,12 @@ pub const POPULAR_INDICATORS: &[ScriptMetadata] = &[
         title: "Average True Range",
         category: "Volatility",
         description: "Wilder-smoothed true range including price gaps.",
+    },
+    ScriptMetadata {
+        id: "absorption.js",
+        title: "Absorption",
+        category: "Order flow",
+        description: "Heavy aggression at a level that held, checked against the book.",
     },
 ];
 

@@ -1,9 +1,8 @@
-//! Two charts and the real broker venue: what the day counts and where an
-//! exit ends when the trader looks away. Here because only this crate may link
-//! both the venue and the paper account.
+//! What the day counts and where an exit ends when the trader looks away.
+//! Here because only this crate may link the real venue and the paper account.
 
 #[path = "../../../../broker-mt5/tests/support/exchange.rs"]
-mod exchange;
+pub(super) mod exchange;
 
 use exchange::{Exchange, MAGIC, OTHER, SYMBOL};
 use quantick_broker_mt5::fake::FakeBridge;

@@ -30,6 +30,19 @@ fn a_waiting_exit_is_on_screen_until_it_is_done() {
     assert_eq!((sheet.notice.lead, sheet.status), (NOTICE_LEAD, None));
 }
 #[test]
+fn a_position_that_does_not_read_is_on_screen_until_it_does() {
+    let (desk, tabs, script) = armed(TradeMode::Real);
+    script.borrow_mut().position_unknown = true;
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    let line = quantick_trading::POSITION_UNKNOWN;
+    assert_eq!(sheet.reconcile, Some((line.to_owned(), None)));
+    let you = "you: unknown · other robots: 1 position";
+    assert_eq!(sheet.rows[1].subs[2], you);
+    script.borrow_mut().position_unknown = false;
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    assert_eq!(sheet.reconcile, None);
+}
+#[test]
 fn the_trading_tab_goes_by_the_route_word_the_panel_paints() {
     use quantick_workspace::dock::DockTab;
     assert_eq!(dock_title(DockTab::Trading, None), SIM_TITLE);

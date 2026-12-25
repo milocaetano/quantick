@@ -25,6 +25,8 @@ pub const MAGIC: u64 = 7_710_001;
 pub enum Answer {
     Accept,
     Refuse,
+    /// The bridge cannot read the account: nothing is sent.
+    Unread,
     /// 10012: nobody knows. It goes out this many milliseconds later, or never.
     Timeout(Option<i64>),
 }
@@ -123,6 +125,19 @@ impl Exchange {
 
     pub fn accept(&mut self) {
         self.accept_at_most(usize::MAX);
+    }
+
+    /// How many closes came in so far, all of them answered.
+    pub fn closes(&mut self) -> usize {
+        self.accept();
+        let log = self.log.iter();
+        log.filter(|line| line.starts_with("close")).count()
+    }
+
+    /// All that came in so far, answered.
+    pub fn accepted(&mut self) -> &[String] {
+        self.accept();
+        &self.log
     }
 
     /// Read what was sent and answer the oldest `most` of it.
@@ -224,6 +239,10 @@ impl Exchange {
                 self.log.push(format!("{kind} {signed} refused"));
                 json!({"retcode": 10006, "comment": "Request rejected", "order": 0})
             }
+            Answer::Unread => json!({
+                "retcode": null, "code": "account.unread", "error": "not executed: the account could not be read",
+                "logged_in": null,
+            }),
             Answer::Timeout(goes_out) => {
                 self.log
                     .push(format!("{kind} {signed} timeout {goes_out:?}"));

@@ -255,14 +255,22 @@ fn only_settings_with_a_row_reach_the_menu() {
         footprint: Some(window()),
     };
     let rows: Vec<_> = menu_rows(pane, PANE_SETTINGS).collect();
-    let [(axis, _, open), (id, row, on)] = rows.as_slice() else {
-        panic!("two rows: {rows:?}")
+    let shown: Vec<&str> = rows.iter().map(|(id, ..)| *id).collect();
+    let with_a_row: Vec<&str> = PANE_SETTINGS
+        .iter()
+        .filter(|setting| setting.menu.is_some())
+        .map(|setting| setting.id)
+        .collect();
+    assert_eq!(shown, with_a_row, "in registry order");
+    assert!(!shown.contains(&FOOTPRINT_STYLE.id), "it has no row");
+    let find = |id: &str| {
+        let found = rows.iter().find(|(shown, ..)| *shown == id);
+        let (_, row, state) = found.unwrap_or_else(|| panic!("{id}: no row"));
+        (row, state)
     };
-    assert_eq!((*axis, open), ("price_axis", &RowState::On(true)));
-    assert_eq!(
-        (*id, row.label, on),
-        ("flip_on_drag", "Flip on drag", &RowState::On(true))
-    );
+    assert_eq!(find("price_axis").1, &RowState::On(true));
+    let (row, on) = find("flip_on_drag");
+    assert_eq!((row.label, on), ("Flip on drag", &RowState::On(true)));
     assert!(row.hint.contains("resting liquidity"));
 }
 
