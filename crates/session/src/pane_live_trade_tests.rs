@@ -209,7 +209,7 @@ fn each_ring_is_labelled_with_its_own_panes_chart() {
             runtime: Some(&FAKE_RUNTIME),
             spec: ArmSpec::alarm(Side::Buy),
         };
-        let armed = (tab.market.strategies).arm_script(request, |_| Vec::new());
+        let armed = (tab.market.strategies).arm_script(request, Vec::new);
         armed.expect("the alarm arms");
     }
     for price in 100..112 {

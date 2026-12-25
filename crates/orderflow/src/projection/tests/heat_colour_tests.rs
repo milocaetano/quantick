@@ -12,10 +12,10 @@ use crate::config::theme::PaletteChoice;
 use crate::config::theme::{OrderflowRenderStyle, PRESENCE_ALPHA, heat_fill_parts};
 use crate::history::fixtures::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, btc_books, win_snapshot};
 
-/// In the colourful profile, whose rows read their largest level alone.
+/// In plain cuts, whose rows read their largest level alone.
 fn heat_config(display_grouping: DisplayGrouping) -> HeatmapConfig {
     HeatmapConfig {
-        heat_profile: crate::heat_profile::COLOURFUL_HEAT_PROFILE,
+        heat_profile: crate::heat_profile::OWN_RAMP_HEAT_PROFILE,
         enabled: true,
         price_grouping: dec("5"),
         display_grouping,

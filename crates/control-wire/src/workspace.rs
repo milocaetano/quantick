@@ -47,6 +47,7 @@ pub const BAR_SPEC_CAPABILITY_ID: &str = "layout.pane.set_bar_spec";
 pub const TAB_SWITCH_CAPABILITY_ID: &str = "layout.tab.switch";
 pub const TAB_CREATE_CAPABILITY_ID: &str = "layout.tab.create";
 pub const COLLAPSE_CAPABILITY_ID: &str = "layout.pane.collapse";
+pub const EXPAND_CAPABILITY_ID: &str = "layout.pane.expand";
 pub const FLOW_COLLAPSE_CAPABILITY_ID: &str = "layout.flow.collapse";
 pub const APPLY_PRESET_CAPABILITY_ID: &str = "layout.preset.apply";
 pub const MOVE_PANE_CAPABILITY_ID: &str = "layout.pane.move";
@@ -138,6 +139,18 @@ pub fn move_chart(from: usize, to: usize) -> Invoke {
         to: WireU64::new(to as u64),
     };
     Invoke::new(MOVE_PANE_COMMAND, &input)
+}
+
+/// `layout.pane.collapse` or `layout.pane.expand` of the active tab's context
+/// charts.
+#[must_use]
+pub fn fold_context(collapse: bool) -> Invoke {
+    let id = if collapse {
+        COLLAPSE_CAPABILITY_ID
+    } else {
+        EXPAND_CAPABILITY_ID
+    };
+    Invoke::new(CommandId::new(id), &TabTarget::default())
 }
 
 /// `layout.tab.switch` of the active tab's focused pane to `layout_id`.

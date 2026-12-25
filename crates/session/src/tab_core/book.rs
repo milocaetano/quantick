@@ -121,9 +121,17 @@ pub fn request(facts: BookFacts<'_>, enabled: bool, owners: &mut impl BookOwners
     }
 
     let generation = next_generation(owners.epoch());
-    let command = BookCommand::SetCapture {
-        enabled,
-        initial_generation: generation,
+    // A session already streaming keeps its capture and sends only changes:
+    // a tape that lost its book needs a restart, which opens on a snapshot.
+    let command = if enabled && *owners.session_asked() {
+        BookCommand::Restart {
+            initial_generation: generation,
+        }
+    } else {
+        BookCommand::SetCapture {
+            enabled,
+            initial_generation: generation,
+        }
     };
     match owners.send(command) {
         Delivery::Sent => {

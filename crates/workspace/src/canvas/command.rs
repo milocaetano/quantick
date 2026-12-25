@@ -317,12 +317,32 @@ pub fn moved(at: CanvasRect, saved: CanvasRect) -> bool {
     deltas.iter().any(|delta| delta.abs() >= 1.0)
 }
 
+/// Where a chart's window was last seen, and whether its place there was
+/// already answered by [`settled`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SeenWindow {
+    at: CanvasRect,
+    answered: bool,
+}
+
+impl SeenWindow {
+    /// A window that just opened at `at`.
+    #[must_use]
+    pub fn new(at: CanvasRect) -> Self {
+        let answered = false;
+        Self { at, answered }
+    }
+}
+
 /// A chart window seen `at`, last seen at `seen`: where it settled, once it
 /// stood still for a frame away from `saved`, so a drag saves once at its
-/// end rather than every frame of it.
-pub fn settled(at: CanvasRect, seen: &mut CanvasRect, saved: CanvasRect) -> Option<CanvasRect> {
-    let still = std::mem::replace(seen, at) == at;
-    (still && moved(at, saved)).then_some(at)
+/// end rather than every frame of it. A save that was refused leaves `saved`
+/// behind; it is not asked again until the window moves.
+pub fn settled(at: CanvasRect, seen: &mut SeenWindow, saved: CanvasRect) -> Option<CanvasRect> {
+    let still = std::mem::replace(&mut seen.at, at) == at;
+    let away = still && moved(at, saved);
+    let answered = std::mem::replace(&mut seen.answered, away);
+    (away && !answered).then_some(at)
 }
 
 /// A pop-out that named no place opens where the chart stands now, moved by

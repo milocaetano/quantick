@@ -16,6 +16,9 @@ pub fn spawn() -> IndicatorWorker {
 mod script_load_tests;
 
 #[cfg(test)]
+mod armed_parity_tests;
+
+#[cfg(test)]
 mod javascript_tests;
 
 #[cfg(test)]

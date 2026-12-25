@@ -114,6 +114,40 @@ fn each_token_is_counted_in_its_tree_and_nowhere_else() {
     assert!(findings.is_empty(), "{findings:?}");
 }
 
+/// Each target-shape line is free once, in its own file; a second copy, a
+/// changed line and the same line in another file are each counted.
+#[test]
+fn a_target_shape_line_is_free_once_and_only_in_its_file() {
+    for shape in TARGET_SHAPE {
+        let counted = |file: &str, source: &str| {
+            let root = ScratchDir::new("docking-target");
+            plant(&root, file, source);
+            let counts = inventory(root.path()).expect("the fixture is readable");
+            let found = counts.iter().find(|(label, _)| label == shape.label);
+            found.expect("the label is a counted token").1
+        };
+        let TargetShape { file, code, .. } = shape;
+        let elsewhere = "crates/control-handlers/src/brand_new.rs";
+        let another = "trait NewHost {}\nHostEffect::New(ask) => {}\n";
+        let changed = code.replace("call", "ask").replace("{}", "{ fn new(); }");
+        for (case, at, source, expected) in [
+            ("the line itself", file, code.to_owned(), 0),
+            ("a second copy", file, format!("{code}\n{code}\n"), 1),
+            ("a new one beside it", file, format!("{code}\n{another}"), 1),
+            ("the line changed", file, changed, 1),
+            (
+                "in a comment, beside a new one",
+                file,
+                format!("// {code}\n{another}"),
+                1,
+            ),
+            ("in another file", elsewhere, code.to_owned(), 1),
+        ] {
+            assert_eq!(counted(at, &source), expected, "{}: {case}", shape.label);
+        }
+    }
+}
+
 #[test]
 fn a_count_past_its_ceiling_fails() {
     let root = tree(EXACT);

@@ -68,6 +68,9 @@ pub struct WorkspaceTabReading<'a> {
     pub split_fraction: f32,
     /// The context and flow folds.
     pub folds: (bool, bool),
+    /// What the context charts' toggle asks for, as
+    /// [`CanvasModel::context_toggle`](quantick_session::canvas_model::CanvasModel::context_toggle).
+    pub context_toggle: Option<bool>,
     pub canvas: CanvasView,
 }
 

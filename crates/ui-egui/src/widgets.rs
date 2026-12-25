@@ -327,7 +327,7 @@ pub(crate) fn ask_noting(
             let layout = egui::Layout::right_to_left(egui::Align::Center);
             ui.allocate_ui_with_layout(row, layout, |ui| {
                 for (at, label) in prompt.buttons.iter().enumerate().rev() {
-                    let button = if at == prompt.enter {
+                    let button = if Some(at) == prompt.enter {
                         accent_button(&palette, label)
                     } else {
                         egui::Button::new(label.as_str())
@@ -345,7 +345,7 @@ pub(crate) fn ask_noting(
     if crate::popup::take_escape(ctx, id) || pressed(egui::Key::Escape) {
         Some(prompt.escape)
     } else if pressed(egui::Key::Enter) {
-        Some(prompt.enter)
+        prompt.enter
     } else {
         chosen
     }
@@ -458,8 +458,27 @@ pub(crate) fn bare_modifier(key: egui::Key) -> bool {
         || matches!(key, CapsLock | NumLock | ScrollLock | egui::Key::Fn)
 }
 
-/// Keyboard input a modal holds away from the chrome while it owns the keys.
-pub(crate) fn keyboard_event(event: &egui::Event) -> bool {
+/// Keyboard input a modal or panel holds away from the chrome while it owns the
+/// keys: this pass's events and the keys held down.
+pub(crate) type HeldKeys = (Vec<egui::Event>, std::collections::HashSet<egui::Key>);
+
+/// Take the keyboard input of this pass; dropped, nothing else reads it.
+pub(crate) fn hold_keys(ctx: &egui::Context) -> HeldKeys {
+    ctx.input_mut(|input| {
+        let events = (input.events).extract_if(.., |event| keyboard_event(event));
+        (events.collect(), std::mem::take(&mut input.keys_down))
+    })
+}
+
+/// Give `held` back for its owner to paint with.
+pub(crate) fn release_keys(ctx: &egui::Context, (events, keys): HeldKeys) {
+    ctx.input_mut(|input| {
+        input.events.extend(events);
+        input.keys_down = keys;
+    });
+}
+
+fn keyboard_event(event: &egui::Event) -> bool {
     matches!(
         event,
         egui::Event::Key { .. }

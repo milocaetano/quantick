@@ -5,6 +5,7 @@
 //! venue is built (list opening or broker request, only while broker routes
 //! are offered), what a staged capture shows, and the words painted.
 
+use quantick_trading::broker::HaltedAccount;
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState};
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
@@ -78,6 +79,10 @@ pub struct BrokerSession {
     revived_ms: Option<i64>,
     /// The kill switch is tripped.
     killed: bool,
+    /// It was pressed with no venue there to take it.
+    pressed: bool,
+    /// The accounts the halt is for, for a venue built again.
+    halted_on: Vec<HaltedAccount>,
     /// A trip whose day is not locked yet ([`TradingLock::trip_day`]).
     ///
     /// [`TradingLock::trip_day`]: crate::trading_lock::TradingLock::trip_day
@@ -122,17 +127,22 @@ impl BrokerSession {
         if !on && actor == Actor::Agent {
             return Err(Refusal::AgentCannotClearKill);
         }
+        if !self.killed {
+            self.halted_on.clear();
+        }
         self.ensure_venue(host);
         let refused = self.desk.kill(host, on) && !on;
-        self.killed = on || refused;
+        self.pressed = on && self.desk.venue(host).is_none();
+        // A refused clear leaves the halt as it was, a clear on its way too.
+        self.killed = on || (refused && self.killed);
         self.day_pending |= on;
         self.hold_kill(host);
         self.refresh(host);
         (!refused).then_some(()).ok_or(Refusal::LinkDown)
     }
 
-    /// While tripped, latch a chart opened or a venue built since; until the
-    /// trip's day is locked, try again.
+    /// While tripped, latch a chart opened since; until the trip's day is
+    /// locked, try again.
     fn hold_kill(&mut self, host: &mut dyn RouteHost) {
         if self.day_pending {
             let mut tabs = host.tabs().into_iter();
@@ -142,12 +152,9 @@ impl BrokerSession {
         if !self.killed {
             return;
         }
-        if self.desk.venue(host).is_some_and(|venue| !venue.halted()) {
-            let _ = self.desk.kill(host, true);
-        }
         for key in host.tabs() {
             if let Some(account) = host.account_mut(key).filter(|a| !a.sim_halted()) {
-                let _ = account.halt_all(true);
+                account.halt_sim();
             }
         }
     }
@@ -341,13 +348,22 @@ impl BrokerSession {
             }
             return;
         }
-        if let Some(venue) = self.desk.connector.connect(account.symbol()) {
+        if let Some(mut venue) = self.desk.connector.connect(account.symbol()) {
+            if self.killed {
+                let _ = venue.hold_halt(&self.halted_on);
+            }
+            if std::mem::take(&mut self.pressed) {
+                let _ = venue.halt();
+            }
             self.desk.install(venue);
         }
     }
 
     fn refresh(&mut self, host: &dyn RouteHost) {
         let read = self.read(host);
+        if let Some(broker) = &read.kill.broker {
+            self.halted_on.clone_from(&broker.accounts);
+        }
         self.sheet = read.broker_enabled.then_some(read.sheet);
     }
 }

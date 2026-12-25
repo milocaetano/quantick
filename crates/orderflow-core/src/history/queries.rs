@@ -282,6 +282,13 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.heat_scales.revision()
     }
 
+    /// Changes whenever a past instant may read another scale: what heat
+    /// already coloured is kept on.
+    #[must_use]
+    pub fn heat_scale_restarts(&self) -> u64 {
+        self.heat_scales.restarts()
+    }
+
     /// Retained aggressive executions.
     pub fn aggressions(&self) -> impl Iterator<Item = &Aggression> {
         self.aggressions.iter()

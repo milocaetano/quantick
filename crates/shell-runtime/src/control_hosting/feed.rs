@@ -51,6 +51,7 @@ pub fn snapshot<S: TabShell>(
                         tab.core.session.history_status(),
                         tab.core.session.main_history_reach(),
                     )),
+                    older_candles: Some(tab.older_candles(capabilities).word().to_owned()),
                     live_trade_count: WireU64::new(tab.link.live_trades),
                     latest_trade_unix_ms: tab.link.latest_trade_ms,
                     latest_arrival_latency_ms: tab.link.trade_arrival_ms(),

@@ -43,6 +43,30 @@ impl WorkspaceBook {
         })
     }
 
+    /// The tab's edits as its workspace reads them, and the arrangement they
+    /// are told from; `None` when the tab holds none.
+    #[must_use]
+    pub fn layout_edit(&self, tab: u64) -> Option<(WorkspaceRecipe, &WorkspaceRecipe)> {
+        let state = self.tabs.get(&tab)?;
+        let base = self
+            .baseline(state)
+            .filter(|_| self.is_modified(tab, state))?;
+        let mut shown = read(state, base, &state.copy);
+        if self.held_capture(tab) {
+            shown.take_inherited_bars(&state.copy);
+        }
+        Some((shown, base))
+    }
+
+    /// What the tab's copy changed since its workspace was saved, by name, its
+    /// drawings aside: what a switch drops.
+    #[must_use]
+    pub fn layout_changes(&self, tab: u64) -> Vec<String> {
+        self.layout_edit(tab)
+            .map(|(shown, base)| shown.changes_from(base))
+            .unwrap_or_default()
+    }
+
     /// Once the panes stand, remember inherited intervals for an explicit save.
     /// A clean tab on the factory `Default` takes its market as its baseline.
     /// The first settle on a named workspace is the reading its unnamed bar
