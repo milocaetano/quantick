@@ -285,7 +285,7 @@ fn a_bar_older_than_the_book_shows_none_carried() {
         })
     };
     let mut screen = KeptScreen::default();
-    paint(&mut screen, (0, &bars), Some(&frame(1..2, false)));
+    paint(&mut screen, (0, &bars), Some(&frame(0..2, false)));
     paint(&mut screen, (0, &bars), Some(&from(4, frame(7..8, true))));
     let shown: String = (0..9)
         .map(|slot| match screen.shows(slot) {
@@ -295,7 +295,7 @@ fn a_bar_older_than_the_book_shows_none_carried() {
             Shows::NoBook => '-',
         })
         .collect();
-    assert_eq!(shown, "-d--cccdd");
+    assert_eq!(shown, "dd--cccdd");
 }
 
 /// While the bars beside it are read one by one, a bar keeps the book that

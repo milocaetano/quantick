@@ -76,7 +76,7 @@ where
         });
         let timeline = VisibleBarTimeline::of_window(state.timeline_revision(), &window, series);
         let window_ms = flow.live_lane_window_ms(series.1);
-        let request = flow.request(
+        let mut request = flow.request(
             timeline,
             (
                 window.lane,
@@ -86,6 +86,8 @@ where
             self.price_view.scale(fitted, 0.0, height).range(),
             Some(window.pane_geometry(series.1, series.2, window_ms)),
         );
+        // Its clock stopped when it was last on screen.
+        request.lane_now_ms = None;
         let sides = flow.for_sides(request);
         flow.worker.send(BookCommand::Prepare(sides));
     }

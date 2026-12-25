@@ -54,7 +54,7 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub appearance: quantick_stores::appearance::AppearanceStore,
     pub lifetime: WorkspaceLifetime,
     pub tabs: Arrangement<Tab<S>>,
-    hidden: crate::hidden_tabs::HiddenTabs,
+    pub hidden: crate::hidden_tabs::HiddenTabs,
     pub indicators: IndicatorManager,
     pub footprint_config: FootprintConfig,
     pub style: quantick_chart::style::ChartStyle,
