@@ -18,6 +18,8 @@ use quantick_engine::Trade;
 use quantick_paper::PaperAccount;
 use quantick_stores::alerts::Observation;
 use quantick_stores::script_alarms::Tagger;
+use quantick_strategy::DisarmReason;
+use quantick_strategy::runner::StrategyPort;
 use quantick_workspace::canvas::presets::MAX_CANVAS_PANES;
 use quantick_workspace::market_settings::DrawingKey;
 use smallvec::SmallVec;
@@ -143,6 +145,16 @@ where
     let panes: SmallVec<[&PaneCore<T, F>; MAX_CANVAS_PANES]> = panes.into_iter().collect();
     let ids: SmallVec<[u64; MAX_CANVAS_PANES]> = panes.iter().map(|pane| pane.id).collect();
     let pane = |id: u64| panes.iter().copied().find(|pane| pane.id == id);
+    // Bars a switch is replacing give no signal, not even to a strategy armed
+    // since it was asked for.
+    for pane in panes.iter().filter(|pane| pane.recut_pending().is_some()) {
+        let Some(armed) = strategies.existing_mut(pane.id) else {
+            continue;
+        };
+        for command in armed.disarm_all(DisarmReason::BarSpecChanged) {
+            let _ = paper.apply(command);
+        }
+    }
     let answer = strategies.evaluate(
         &ids,
         paper,

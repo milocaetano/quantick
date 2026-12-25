@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::ChartState;
+use super::{BarConfiguration, ChartState};
 use crate::footprint_series::{FootprintSeries, fold_print, seed_deal_counter};
 use quantick_engine::Trade;
 const CANCELLATION_CHECK_TRADES: usize = 4096;
@@ -47,6 +47,17 @@ impl ChartState {
 }
 
 impl HistoryRebuild {
+    /// The same prints cut by `spec`, as [`ChartState::set_spec`] cuts them.
+    #[must_use]
+    pub fn cut_by(mut self, spec: BarConfiguration) -> Self {
+        let state = &mut self.state;
+        state.spec = spec;
+        state.footprints = FootprintSeries::for_chart(state.footprints.base_group(), &spec);
+        // A lead was cut for the old spec's bucket.
+        state.venue_lead = super::venue_lead::VenueLead::default();
+        self
+    }
+
     /// Run beside the caller's frame. A cancelled result is never publishable.
     pub fn run(mut self, mut cancelled: impl FnMut() -> bool) -> Option<ChartState> {
         if cancelled() {

@@ -16,6 +16,8 @@ pub const PROJECTION_WINDOW_BARS: usize = 20;
 pub struct PaneSeriesRead<'a> {
     pub history_prefix: &'a [quantick_engine::Bar],
     pub state: &'a ChartState,
+    /// The rule the trader selected. The bars here are cut by
+    /// [`ChartState::spec`], which lags it while a switch is being cut.
     pub spec: &'a SpecSelector,
 }
 
@@ -271,7 +273,7 @@ impl<'a> PaneSeriesRead<'a> {
     /// fixed interval — see [`Self::anchor_time`] for why a tick chart has no
     /// exact answer here, and [`Self::projected_slot_at_time`] for its estimate.
     pub fn future_slot_at_time(&self, time: i64) -> Option<f32> {
-        let interval = self.spec.spec().time_interval_ms()?;
+        let interval = self.state.spec().time_interval_ms()?;
         let last = self.slots().checked_sub(1)?;
         let last_open = self.slot_open_time(last)?;
         if let Some(law) = calendar_law(interval) {
@@ -308,7 +310,7 @@ impl<'a> PaneSeriesRead<'a> {
         }
         // Past the newest bar, where traders often draw: one fixed interval per
         // slot, or the bucket law for calendar intervals (February, then 1 March).
-        let interval = self.spec.spec().time_interval_ms()?;
+        let interval = self.state.spec().time_interval_ms()?;
         let last = slots.checked_sub(1)?;
         let ahead = i64::try_from(slot - last).ok()?;
         let last_open = self.slot_open_time(last)?;
@@ -368,7 +370,7 @@ impl<'a> PaneSeriesRead<'a> {
     /// Whether the bars run on a fixed interval, so the time past the newest
     /// one is the clock's and never a projection.
     pub fn cuts_by_time(&self) -> bool {
-        self.spec.spec().time_interval_ms().is_some()
+        self.state.spec().time_interval_ms().is_some()
     }
 
     /// Up to when a projected anchor time is an instant a re-cut looks up:
@@ -450,7 +452,7 @@ impl PaneSeriesRead<'_> {
         Some(PointerBar {
             slot,
             open_time_unix_ms: self.slot_open_time(slot)?,
-            interval_ms: self.spec.spec().time_interval_ms(),
+            interval_ms: self.state.spec().time_interval_ms(),
         })
     }
 }

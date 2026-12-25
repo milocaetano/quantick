@@ -610,6 +610,55 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         true
     }
 
+    /// Cut the bars by `spec` beside the frame; the chart keeps the bars it
+    /// has until [`Self::take_recut`] hands the new ones over.
+    pub fn recut_beside(&mut self, spec: BarConfiguration) {
+        self.history_worker.recut_to(spec);
+    }
+
+    /// The bar rule being cut beside the frame, if any.
+    #[must_use]
+    pub fn recut_pending(&self) -> Option<BarConfiguration> {
+        self.history_worker.recut_pending()
+    }
+
+    /// Whether the worker gave that rule up, so it must be cut here.
+    #[must_use]
+    pub fn recut_failed(&self) -> bool {
+        self.history_worker.recut_failed()
+    }
+
+    /// The bar rule the trader chose, as a config spells it: the one being
+    /// cut, or else the one shown.
+    #[must_use]
+    pub fn chosen_bars(&self) -> String {
+        let cutting = self.recut_pending().map(|spec| spec.to_config_string());
+        cutting.unwrap_or_else(|| self.series.bar_config())
+    }
+
+    /// Stay on the bars shown: the switch under way was taken back.
+    pub fn cancel_recut(&mut self) {
+        self.history_worker.cancel_recut();
+    }
+
+    /// The bars cut beside the frame, once they hold every live print and
+    /// still follow the rule selected.
+    pub fn take_recut(&mut self) -> Option<ChartState> {
+        if self.recut_pending() != Some(self.spec.spec()) {
+            return None;
+        }
+        self.history_worker.poll(&self.series.state);
+        self.history_worker.take_recut(&self.series.state)
+    }
+
+    /// Show the bars [`Self::take_recut`] handed over, as [`Self::set_spec`]
+    /// shows those it cuts itself.
+    pub fn install_recut(&mut self, cut: ChartState) {
+        let old = std::mem::replace(&mut self.series.state, cut);
+        self.history_worker.retire(old);
+        self.bump_pagination_revision();
+    }
+
     /// Re-cut the series with `recut`, keeping what the view and the marks
     /// need to find their market time again in [`Self::finish_recut`]. The
     /// host folds its venue prefix and rebuilds the indicators in between,
@@ -620,6 +669,8 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             old_slots: self.slots(),
         };
         recut(self);
+        // Bars cut again are not bars the market opened under the hand.
+        self.hand_bars = Default::default();
         mark
     }
 

@@ -203,7 +203,7 @@ impl TimeStripPass<'_> {
             .start
             .checked_sub(1)
             .and_then(|slot| self.series.slot_open_time(slot));
-        let interval = self.series.spec.spec().time_interval_ms();
+        let interval = self.series.state.spec().time_interval_ms();
         let (span, zoom) = (
             (history_strip.left(), history_strip.right()),
             self.viewport.px_per_bar(),

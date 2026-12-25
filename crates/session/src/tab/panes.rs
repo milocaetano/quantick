@@ -16,6 +16,7 @@ use crate::tab_core::TabCore;
 use crate::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
 use crate::tab_quote::market_decimals;
 use crate::tab_shell::TabShell;
+use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
 use quantick_chart::loading::LoadingTask;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
@@ -879,7 +880,7 @@ impl<S: TabShell> Tab<S> {
         let rebuilding = self.canvas.pending_context_panes > 0
             || self
                 .panes()
-                .any(|(pane, _side)| pane.spec.pending().is_some());
+                .any(|(pane, _)| pane.spec.pending().is_some() || pane.recut_pending().is_some());
         self.loading.set_active(LoadingTask::BarRebuild, rebuilding);
     }
 
@@ -892,12 +893,78 @@ impl<S: TabShell> Tab<S> {
         if let Some(desired) = self.stack_mut().settle_spec(index) {
             self.recut_on_spec(index, desired);
         }
+        if let Some(pane) = self.pane_at_mut(index)
+            && pane.series.state.spec() == &pane.spec.spec()
+        {
+            pane.cancel_recut();
+        }
     }
 
-    /// Re-cut the pane at `index` on `spec`, as every spec change does.
+    /// Show the bars that were cut beside the frame and are complete. Every
+    /// drain asks, so a tab behind another gets its own too. While the
+    /// trader's hand holds the chart, a drawing or an order on any pane, all
+    /// wait: nothing moves under it.
+    pub(super) fn land_recuts(&mut self) {
+        // A pane drawn says so again each frame; one no longer drawn cannot.
+        let held = (self.panes_mut()).fold(false, |held, pane| {
+            std::mem::take(&mut pane.hand.held) | held
+        });
+        if held || self.panes().all(|(pane, _)| pane.recut_pending().is_none()) {
+            return;
+        }
+        let reason = quantick_strategy::DisarmReason::BarSpecChanged;
+        for index in 0..self.pane_count() {
+            let Some(pane) = self.pane_at_mut(index) else {
+                continue;
+            };
+            if pane.recut_failed() {
+                let spec = pane.spec.spec();
+                pane.cancel_recut();
+                self.recut_pane_with(index, reason, |pane| pane.set_spec(spec));
+            } else if let Some(cut) = pane.take_recut() {
+                self.recut_pane_with(index, reason, |pane| pane.install_recut(cut));
+            }
+        }
+        self.sync_bar_rebuild();
+    }
+
+    /// Re-cut the pane at `index` on `spec`, as every spec change does. A long
+    /// tape is cut beside the frame: the strategies disarm now, and the chart
+    /// changes when [`Self::land_recuts`] finds the new bars.
     fn recut_on_spec(&mut self, index: PaneIndex, spec: quantick_chart::state::BarConfiguration) {
         let reason = quantick_strategy::DisarmReason::BarSpecChanged;
-        self.recut_pane_with(index, reason, |pane| pane.set_spec(spec));
+        let Some(pane) = self.pane_at_mut(index) else {
+            return;
+        };
+        if pane.recut_pending() == Some(spec) {
+            return;
+        }
+        let state = &pane.series.state;
+        if state.spec() == &spec || state.trades().len() <= HISTORY_WORKER_TRADES {
+            pane.cancel_recut();
+            self.recut_pane_with(index, reason, |pane| pane.set_spec(spec));
+            return;
+        }
+        pane.recut_beside(spec);
+        self.disarm_pane(index, reason);
+    }
+
+    /// Disarm the strategies of the pane at `index`, saying why. The tape
+    /// itself continues, so any pending bot entry is swept here and now,
+    /// through the same funnel manual orders use.
+    fn disarm_pane(&mut self, index: PaneIndex, reason: quantick_strategy::DisarmReason) {
+        let Some(pane) = self.pane_at_mut(index) else {
+            return;
+        };
+        let id = pane.id;
+        let cleanup = self.core.market.strategies.pane_mut(id).disarm_all(reason);
+        for command in cleanup {
+            let _ = self
+                .paper
+                .account_mut()
+                .borrow_mut()
+                .apply_strategy_command(command);
+        }
     }
 
     /// Apply one complete rule through the shared selector-and-recut path
@@ -915,6 +982,7 @@ impl<S: TabShell> Tab<S> {
             return Ok(false);
         };
         self.recut_on_spec(index, spec);
+        self.sync_bar_rebuild();
         Ok(true)
     }
 
@@ -950,19 +1018,8 @@ impl<S: TabShell> Tab<S> {
         }
         pane.finish_recut(mark);
         // The strategies do not follow: the body average that defines a
-        // force bar means something else under another bar spec, so the
-        // instances disarm and say why. The tape itself continues, so any
-        // pending bot entry is swept here and now — through the same funnel
-        // manual orders use.
-        let id = pane.id;
-        let cleanup = self.core.market.strategies.pane_mut(id).disarm_all(reason);
-        for command in cleanup {
-            let _ = self
-                .paper
-                .account_mut()
-                .borrow_mut()
-                .apply_strategy_command(command);
-        }
+        // force bar means something else under another bar spec.
+        self.disarm_pane(index, reason);
         self.drop_overlay_gestures();
     }
 }

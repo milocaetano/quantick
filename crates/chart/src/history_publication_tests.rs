@@ -104,6 +104,93 @@ fn a_spec_change_restarts_pending_pages_and_source_cancel_rejects_late_results()
     assert!(publication.take_ready(&state).is_none());
 }
 
+#[test]
+fn a_switched_bar_rule_goes_before_the_pages_and_equals_the_cut_in_place() {
+    for held in [false, true] {
+        let mut state = displayed();
+        let mut publication = HistoryPublication::<ManualRunner>::default();
+        publication.enqueue(Arc::new((10..20).map(trade).collect()));
+        publication.poll(&state);
+        publication.hold(held);
+        publication.recut_to(BarSpec::Time(5000).into());
+        assert!(!publication.poll(&state));
+        publication.runner.complete();
+        state.ingest_live(&trade(30));
+        assert!(!publication.poll(&state), "the page still waits");
+        assert!(publication.take_ready(&state).is_none(), "no page is ready");
+        // A print between the last poll and the hand-over is not dropped.
+        state.ingest_live(&trade(31));
+        publication.poll(&state);
+        let cut = publication.take_recut(&state).expect("the rule's own bars");
+        state.set_spec(BarSpec::Time(5000));
+        assert_eq!(cut.spec(), state.spec());
+        assert_eq!(cut.bars(), state.bars());
+        assert_eq!(cut.partial(), state.partial());
+        assert_eq!(cut.trades().len(), state.trades().len());
+        assert_eq!(cut.backfill_boundary(), state.backfill_boundary());
+
+        assert_eq!(publication.recut_pending(), None);
+        assert_eq!(publication.queued[0].len(), 10, "and the page is next");
+        publication.hold(false);
+        publication.poll(&cut);
+        publication.runner.complete();
+        assert!(publication.poll(&cut));
+        let paged = publication
+            .take_ready(&cut)
+            .expect("the page, by the new rule");
+        assert_eq!((paged.spec(), paged.trades().len()), (cut.spec(), 22));
+    }
+}
+
+/// The venue's deal counter keeps counting while the bars are cut by it.
+#[test]
+fn readings_that_arrive_during_the_cut_reach_the_new_bars() {
+    let reading = |time_ms, session_deals| quantick_engine::DealSample {
+        time_ms,
+        session_deals,
+    };
+    let mut state = displayed();
+    state.observe_deals(reading(19_500, 100));
+    state.observe_deals(reading(24_500, 110));
+    let mut publication = HistoryPublication::<ManualRunner>::default();
+    publication.recut_to(BarSpec::Trades(10).into());
+    publication.poll(&state);
+    publication.runner.complete();
+    for (seconds, deals) in [(30, 130), (33, 150), (36, 200)] {
+        state.observe_deals(reading(seconds * 1000 + 500, deals));
+        for id in seconds + 1..seconds + 4 {
+            state.ingest_live(&trade(id as u64));
+        }
+        publication.poll(&state);
+    }
+    let cut = publication.take_recut(&state).expect("every live print");
+    state.set_spec(BarSpec::Trades(10));
+    assert_eq!(cut.bars(), state.bars());
+    assert_eq!(cut.partial(), state.partial());
+    assert_eq!(cut.uncounted_trades(), state.uncounted_trades());
+}
+
+#[test]
+fn only_the_last_bar_rule_asked_for_is_handed_over() {
+    let state = displayed();
+    let mut publication = HistoryPublication::<ManualRunner>::default();
+    publication.recut_to(BarSpec::Tick(2).into());
+    publication.poll(&state);
+    publication.recut_to(BarSpec::Tick(5).into());
+    publication.poll(&state);
+    publication.runner.complete();
+    publication.poll(&state);
+    let cut = publication.take_recut(&state).expect("the second rule");
+    assert_eq!(cut.spec(), &BarSpec::Tick(5));
+
+    publication.recut_to(BarSpec::Tick(2).into());
+    publication.poll(&state);
+    let cancelled = Arc::clone(&publication.active.as_ref().unwrap().cancelled);
+    publication.cancel_recut();
+    assert!(cancelled.load(Ordering::Relaxed) && publication.recut_pending().is_none());
+    assert!(publication.poll(&state) && publication.take_recut(&state).is_none());
+}
+
 #[derive(Default)]
 struct RefusedRunner;
 impl HistoryRunner for RefusedRunner {

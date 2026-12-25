@@ -317,7 +317,7 @@ where
 
 /// Each chart of a lent tab with its bar type.
 fn bar_types(panes: &[ScriptPane<'_>]) -> Vec<(u64, String)> {
-    let summary = |pane: &ScriptPane<'_>| pane.series.spec.spec().summary();
+    let summary = |pane: &ScriptPane<'_>| pane.series.state.spec().summary();
     panes.iter().map(|pane| (pane.id, summary(pane))).collect()
 }
 

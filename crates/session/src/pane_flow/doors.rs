@@ -82,9 +82,11 @@ where
 
     /// An order in the trader's hand on the pane, aimed, armed or in drag, is
     /// known only once the paper desk read the frame's input: it holds this
-    /// frame's price axis, and the live edge from the next.
+    /// frame's price axis, bars cut beside the frame, and the live edge from
+    /// the next.
     pub fn keep_hand(&mut self, keeps: bool) {
         self.hand_keeps = keeps;
+        self.hand.held |= keeps;
         self.hand.busy |= keeps;
     }
 

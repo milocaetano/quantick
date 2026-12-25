@@ -1077,9 +1077,7 @@ impl ChartPane {
         chrome: &PaneChrome<'_>,
     ) -> Option<Vec<DayTurn>> {
         let days_on = self.layer_visible(ChartLayer::DaySeparator, chrome.style)
-            && self
-                .spec
-                .spec()
+            && (self.series.state.spec())
                 .time_interval_ms()
                 .is_none_or(|ms| ms < quantick_engine::time_bucket::DAY_MS);
         if !days_on {
