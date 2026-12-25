@@ -1010,7 +1010,7 @@ def test_a_history_that_proves_no_end_leaves_the_wait_as_it_is():
         check(name, sent == [(0, 2.0), (3, 2.0)], sent)
 
     def raises(ticket=None):
-        raise OSError("no terminal")
+        raise RuntimeError("no terminal")
 
     for name, reads in (("a failed read", lambda ticket=None: None), ("a read that raises", raises)):
         broker = Dropping()
@@ -1052,6 +1052,10 @@ def test_what_a_dropped_close_proves():
         kill, close = kill_module.KillSwitch(), of()
         kill.recent = [before, (key, close)]
         check(f"beside {name}", kill.alone(key, close) is alone, kill.recent)
+    kill = kill_module.KillSwitch()
+    for age in (12.5, 11.5, 0.0):
+        kill.remember(key, kill_module.Close(400, (0, 2.0), kill_module.time.monotonic() - age, 2.0))
+    check("one older than the longest wait is forgotten", len(kill.recent) == 2, kill.recent)
     broker = FakeBroker()
     for ticket, asked, left, now, over in ((501, 0.4, 0.1, 0.1, True), (501, 0.4, 0.1, 0.4, False), (0, 0.4, 0.4, 0.4, False)):
         broker.history_orders = {ticket: ns(ticket=ticket, state=2, volume_initial=asked, volume_current=left)}

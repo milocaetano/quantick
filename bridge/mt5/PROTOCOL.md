@@ -767,8 +767,8 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    comment. One is sent again only once it was listed, is gone for two reads in
    a row and the position remains, or after 3 seconds. A close that the
    terminal's history has as cancelled, rejected or expired is not waited for,
-   once the position shows what it filled and no other close of the last 12
-   seconds may still fill. The wait doubles, up to
+   once the position shows what it filled and every other close of the last 12
+   seconds is known to have ended so too, or was listed and is gone. The wait doubles, up to
    12 seconds, with each close in a row that is never listed while the position
    stays the same. On a netting account it is kept for the symbol, so a
    position turned by a late fill waits too; on a hedging account for each
