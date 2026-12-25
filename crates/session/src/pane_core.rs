@@ -843,8 +843,9 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
     /// Fit the pane's price axis to its newest bar before the frame is laid out,
     /// while it has shown no price yet ([`PriceView::open_gutter`]).
     pub fn open_gutter(&mut self) {
-        let last = self.closed_slots().saturating_sub(1);
-        let newest = (self.series.state.partial().or(self.closed_bar(last))).cloned();
+        let series = self.series.read(&self.spec);
+        let last = series.closed_bar(series.closed_slots().saturating_sub(1));
+        let newest = self.series.state.partial().or(last).cloned();
         let side = self.axis_side();
         self.price_view_mut(side).open_gutter(newest.as_ref());
     }
