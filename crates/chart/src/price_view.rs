@@ -280,8 +280,8 @@ impl PriceView {
         self.gutter.on_market(market.finish());
     }
 
-    /// Hold the gutter wide enough for tags `glyphs` long: a position's average
-    /// or an order's level may carry more decimals than the axis writes.
+    /// Hold the gutter wide enough for tags `glyphs` long: an order's level may
+    /// have more digits than the prices on the axis.
     pub fn hold_tags(&mut self, glyphs: usize) {
         self.gutter.hold_tags(glyphs);
     }

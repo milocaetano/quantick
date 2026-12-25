@@ -117,6 +117,14 @@ impl Prices {
         self.filled(price)
     }
 
+    /// A price on the axis, which is cut for the market's own prices: one
+    /// between two ticks rounds to the market's decimals there, and is written
+    /// in full on its tag.
+    #[must_use]
+    pub fn axis(self, price: Decimal) -> String {
+        self.filled(price.round_dp(self.decimals))
+    }
+
     fn filled(self, price: Decimal) -> String {
         let mut price = price.normalize();
         if price.scale() < self.decimals {
