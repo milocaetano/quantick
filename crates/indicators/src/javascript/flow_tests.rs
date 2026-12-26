@@ -61,7 +61,7 @@ fn assert_learns_every_kind(data: &Value) {
             json!({ "book": {
                 "state": "pending", "final": false, "observedAt": null, "heldMs": null,
                 "precision": null, "open": null, "close": null, "drops": null, "gaps": [],
-                "levelsTruncated": false, "dropsTruncated": false, "events": null,
+                "levelsTruncated": false, "dropsTruncated": false, "events": null, "eventsMissing": "not_named",
             } }),
         ),
     ];

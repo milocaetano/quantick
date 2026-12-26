@@ -99,7 +99,8 @@ fn ask(time: std::ops::Range<i64>, settle: bool) -> (BookCommand, Receiver<Vec<B
         spans,
         events: AskEvents::No,
         settle,
-        reply,
+        // An asker that left wants no answer.
+        reply: Reply::new(move |answers| drop(reply.send(answers.collect()))),
     });
     (command, answer)
 }

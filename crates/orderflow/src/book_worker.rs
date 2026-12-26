@@ -30,7 +30,7 @@ use crate::mailbox::recovered;
 mod bar_book;
 pub mod commit;
 
-pub use bar_book::{AskEvents, BarBookAnswer, BarBookAsk, BarSpan, SETTLE_CAP_MS};
+pub use bar_book::{AskEvents, BarBookAnswer, BarBookAsk, BarSpan, Reply, SETTLE_CAP_MS};
 
 /// Commands mirror the [`BookEngine`] mutation surface one-to-one.
 pub enum BookCommand {

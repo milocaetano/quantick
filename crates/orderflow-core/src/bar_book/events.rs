@@ -8,7 +8,9 @@
 //!   None of it depends on how the streams arrived.
 //! - A depth change is a cut in the store's runs: a bucket's new total once
 //!   it moved past [`FlowReadMeta::depth_precision`](crate::flow_read::FlowReadMeta::depth_precision),
-//!   appeared or vanished. Smaller moves are not recorded.
+//!   appeared or vanished. Smaller moves are not recorded, and a bucket that
+//!   emptied and filled again at one instant is its last total, once: no
+//!   change at all where that is the total it had.
 //! - The book at the open is not a change: what changed at the open's own
 //!   instant is already in [`BarBook::open`](super::BarBook::open), and only
 //!   marks that instant's prints as tied.
@@ -154,9 +156,9 @@ fn changes(
     let mut first = First::new(cap);
     let mut changed_at_open = false;
     let listed = |at: i64| at > open && time.contains(&at);
-    // Each bucket whose last run ended, and whether it left the view: a
-    // change of its own only if no run takes over at that instant.
-    let mut ended: BTreeMap<Bucket, (i64, bool)> = BTreeMap::new();
+    // Each bucket whose last run ended: a change of its own only if no run
+    // takes over at that instant.
+    let mut ended: BTreeMap<Bucket, Ended> = BTreeMap::new();
     // A run that ended at the window's first instant is read from just
     // before it. One bucket's runs never overlap, so they are visited in the
     // book's order.
@@ -170,28 +172,46 @@ fn changes(
             }
             changed_at_open |= run.start_ms == open || run.end_ms == Some(open);
             let bucket = (run.side == RestingSide::Ask, run.price_bucket);
-            if let Some((at, left_view)) = ended.remove(&bucket)
-                && run.start_ms > at
-            {
-                first.push(at, bucket, vanished(left_view));
+            let before = ended.remove(&bucket);
+            let same = before
+                .as_ref()
+                .is_some_and(|before| before.at == run.start_ms && before.quantity == run.quantity);
+            if let Some(before) = before.filter(|before| run.start_ms > before.at) {
+                first.push(before.at, bucket, before.total());
             }
-            if listed(run.start_ms) {
+            if listed(run.start_ms) && !same {
                 first.push(run.start_ms, bucket, Some(run.quantity));
             }
             if let Some(at) = run.end_ms.filter(|at| listed(*at)) {
-                ended.insert(bucket, (at, run.left_view));
+                let (left_view, quantity) = (run.left_view, run.quantity);
+                let before = Ended {
+                    at,
+                    left_view,
+                    quantity,
+                };
+                ended.insert(bucket, before);
             }
             ControlFlow::Continue(())
         },
     );
-    for (bucket, (at, left_view)) in ended {
-        first.push(at, bucket, vanished(left_view));
+    for (bucket, before) in ended {
+        first.push(before.at, bucket, before.total());
     }
     (first.into_events(), changed_at_open)
 }
 
-fn vanished(left_view: bool) -> Option<Decimal> {
-    (!left_view).then_some(Decimal::ZERO)
+/// The end of a bucket's run.
+struct Ended {
+    at: i64,
+    left_view: bool,
+    quantity: Decimal,
+}
+
+impl Ended {
+    /// The bucket's total once the run ended and none took over.
+    fn total(&self) -> Option<Decimal> {
+        (!self.left_view).then_some(Decimal::ZERO)
+    }
 }
 
 /// A bucket's side, bids first, and lower edge.

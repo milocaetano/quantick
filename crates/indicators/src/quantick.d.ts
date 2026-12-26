@@ -212,13 +212,22 @@ type BookEvent =
  *   what happened first.
  * - **Not every book update.** A bucket (`bucket` wide) is listed when its
  *   total appears, vanishes or moves by more than `precision`, a fraction of
- *   the larger, since its last listed size. Smaller moves are not recorded.
+ *   the larger, since its last listed size. Smaller moves are not recorded; one
+ *   that empties and refills in one millisecond is listed once, with its last
+ *   size, and not at all where that is the size it had.
  * - **Changes only.** The book at the open is `book.open`, which already holds
- *   what changed in the open's own millisecond; a bucket's first entry is a
- *   change from there.
+ *   what changed in the open's own millisecond: such a change is not listed,
+ *   but still makes that millisecond's trades `tied`.
+ * - **Between two bars.** A bar ends at its last print: a depth change between
+ *   it and the next bar's first print is in neither list, and only its net
+ *   effect shows in the next `book.open`.
  * - **By time stamp.** Two bars that share a millisecond may both list a trade
  *   of that millisecond.
- * - At most 4,096 entries, the first by time; past that, `truncated` is true.
+ * - At most 4,096 entries, the first by time; past that, `truncated` is true:
+ *   on a busy bar the list covers only its start.
+ * - The list is this call's own copy and not frozen: sort `[...list]`. Keep the
+ *   numbers you need in `state`, not the list: some 3,000 entries there can
+ *   spend the script's memory.
  */
 type BookEvents = {
   readonly order: "by_time";
@@ -269,16 +278,41 @@ declare const book: {
   readonly dropsTruncated: boolean;
   /**
    * `null` unless `data` names `"events"` and both streams were recorded for
-   * the whole bar: `state`, a `"prints_off"` gap, or `final: false` with a
-   * `null` `close` (the book had not reached it) says why. An empty `list`
-   * means both were recorded and nothing changed.
+   * the whole bar, and on the declaring run; `eventsMissing` says why. An empty
+   * `list` means both were recorded and nothing changed. So guard it:
    *
-   * On the forming bar it is what had arrived by the preview before, `null`
-   * until then, while `state` reads `"pending"`, or `"gap"`, `"evicted"` or
-   * `"unrecorded"` where the bar has no book to read. It is provisional: the
-   * closed bar reads its own whole list.
+   *   for (const event of book.events?.list ?? []) { ... }
+   *
+   * On the forming bar it is what had arrived by the preview before, and it is
+   * provisional: the closed bar reads its own whole list.
    */
   readonly events: BookEvents | null;
+  /**
+   * Why `events` is `null`; `null` when there is a list.
+   *
+   * - `"not_named"`: `data` does not name `"events"`, or this is the declaring
+   *   run;
+   * - `"trades_lost"`: the trade feed lost data in the time the bar answers
+   *   for, so trades are missing;
+   * - `"trades_unknown"`: the bar is older than the feed gaps the chart still
+   *   remembers: whether trades were lost is not known;
+   * - `"prints_off"`: trades were not recorded for the whole bar;
+   * - `"pending"`: the events had not arrived for the whole bar, or on the
+   *   forming bar none had yet; an armed alarm or strategy reads it on every
+   *   bar;
+   * - else the book has no whole record of the bar, as `BookState` says.
+   */
+  readonly eventsMissing:
+    | null
+    | "not_named"
+    | "trades_lost"
+    | "trades_unknown"
+    | "prints_off"
+    | "pending"
+    | "gap"
+    | "evicted"
+    | "unrecorded"
+    | "none";
   sizeAt(when: "open" | "close", price: number, width: number, side: "bid" | "ask"): number | null;
 };
 

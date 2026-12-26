@@ -6,18 +6,20 @@
 //!   flight, so a slow book worker is never sent a second behind it.
 //! - What it lists is provisional: a late print or a price new to the bar can
 //!   still change it. The closed bar is read whole and replaces it.
+//! - Only `events` differ from a bar given nothing: a script that names only
+//!   `book` reads the same forming bar whatever its neighbours name.
 
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use quantick_indicators::FootprintBar;
-use quantick_indicators::script_flow::{Book, ScriptBook};
+use quantick_indicators::script_flow::{Book, BookEvents, BookState, EventsMissing, ScriptBook};
 use quantick_orderflow::bar_book::MAX_BAR_EVENTS;
-use quantick_orderflow::book_worker::{AskEvents, BarBookAnswer, BarBookAsk, BarSpan};
+use quantick_orderflow::book_worker::{AskEvents, BarBookAsk, BarSpan, Reply};
 use rust_decimal::Decimal;
 
-use super::{script_book, span};
+use super::{script_events, span};
 
 /// One forming bar's events so far. The owner starts afresh at every close.
 #[derive(Default)]
@@ -39,7 +41,13 @@ struct Known {
 struct Asked {
     span: BarSpan,
     from_ms: i64,
-    answer: Receiver<Vec<BarBookAnswer>>,
+    answer: Receiver<Answer>,
+}
+
+/// The events read, or why there are none, and the last instant read.
+struct Answer {
+    events: Result<BookEvents, EventsMissing>,
+    through_ms: Option<i64>,
 }
 
 impl FormingEvents {
@@ -49,6 +57,18 @@ impl FormingEvents {
         self.collect();
         let span = span(bar);
         self.known.take_if(|known| known.open_ms != span.time.start);
+        if bar.flow.gap != Some(false) {
+            // Nothing read could be listed, so nothing is asked.
+            let mut book = pending(Err(EventsMissing::Book(BookState::Pending)));
+            if let Some(known) = &self.known
+                && let Err(missing) = known.book.events
+            {
+                book.events = Err(missing);
+            }
+            book.check_trade_feed(bar.flow.gap);
+            bar.flow.book = Book::Given(Arc::new(book));
+            return None;
+        }
         if let Some(known) = &self.known {
             bar.flow.book = Book::Given(Arc::clone(&known.book));
         }
@@ -65,6 +85,15 @@ impl FormingEvents {
             .and_then(|known| known.through_ms)
             .unwrap_or(span.time.start);
         let (reply, answer) = channel();
+        let asked = span.clone();
+        let reply = Reply::new(move |answers| {
+            let answer = answers.next().map(|answer| Answer {
+                events: script_events(&answer, &asked),
+                through_ms: answer.book.events.map(|events| events.through_ms),
+            });
+            // A pane that left wants no answer.
+            let _ = answer.map(|answer| reply.send(answer));
+        });
         self.asked = Some(Asked {
             span: span.clone(),
             from_ms,
@@ -86,41 +115,50 @@ impl FormingEvents {
         let answer = match asked.answer.try_recv() {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => None,
-            Ok(answers) => answers.into_iter().next(),
+            Ok(answer) => Some(answer),
         };
         let Some(asked) = self.asked.take() else {
             return;
         };
         // A worker that is gone knows nothing: the bar reads pending.
         let before = self.known.take();
-        self.known = answer.map(|answer| joined(before, &asked, &answer));
+        self.known = answer.map(|answer| joined(before, &asked, answer));
     }
 }
 
 fn full(book: &ScriptBook) -> bool {
-    book.events.as_ref().is_some_and(|events| events.truncated)
+    book.events.as_ref().is_ok_and(|events| events.truncated)
+}
+
+/// A forming bar's facts: its events and nothing else.
+fn pending(events: Result<BookEvents, EventsMissing>) -> ScriptBook {
+    ScriptBook {
+        events,
+        ..ScriptBook::state_only(BookState::Pending, false)
+    }
 }
 
 /// The bar's events with `answer`, which read them from `asked.from_ms` on.
-fn joined(before: Option<Known>, asked: &Asked, answer: &BarBookAnswer) -> Known {
-    let mut book = script_book(answer, &asked.span);
-    let mut through_ms = answer.book.events.as_ref().map(|events| events.through_ms);
+fn joined(before: Option<Known>, asked: &Asked, answer: Answer) -> Known {
+    let Answer {
+        mut events,
+        mut through_ms,
+    } = answer;
     let before = before.filter(|_| asked.from_ms > asked.span.time.start);
-    match (&mut book.events, before) {
-        (Some(events), Some(before)) => {
-            let mut whole = Arc::unwrap_or_clone(before.book);
-            if let Some(earlier) = &mut whole.events {
+    match (&mut events, before) {
+        (Ok(events), Some(before)) => {
+            if let Ok(mut earlier) = Arc::unwrap_or_clone(before.book).events {
                 let settled = (earlier.list).partition_point(|event| event.time_ms < asked.from_ms);
                 earlier.list.truncate(settled);
                 earlier.list.append(&mut events.list);
                 events.truncated |= earlier.list.len() > MAX_BAR_EVENTS;
                 earlier.list.truncate(MAX_BAR_EVENTS);
-                std::mem::swap(&mut events.list, &mut earlier.list);
+                events.list = earlier.list;
             }
         }
         // Every forming bar holds a print: an empty list has not read it.
-        (Some(events), None) if events.list.is_empty() => {
-            book.events = None;
+        (Ok(read), None) if read.list.is_empty() => {
+            events = Err(EventsMissing::Book(BookState::Pending));
             through_ms = None;
         }
         _ => {}
@@ -129,7 +167,7 @@ fn joined(before: Option<Known>, asked: &Asked, answer: &BarBookAnswer) -> Known
         open_ms: asked.span.time.start,
         prices: asked.span.prices.clone(),
         through_ms,
-        book: Arc::new(book),
+        book: Arc::new(pending(events)),
     }
 }
 

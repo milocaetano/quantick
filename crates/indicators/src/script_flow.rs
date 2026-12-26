@@ -21,7 +21,7 @@ pub use book::{
     MAX_KEPT_BOOK_BYTES, ScriptBook,
 };
 pub(crate) use events::budget;
-pub use events::{BookEvent, BookEventKind, BookEvents};
+pub use events::{BookEvent, BookEventKind, BookEvents, EventsMissing};
 pub use footprint::{Footprint, FootprintMissing, FootprintRows, MAX_FOOTPRINT_ROWS};
 pub use prints::{BarPrints, MAX_PRINTS, Prints, PrintsMissing, touches_gap};
 

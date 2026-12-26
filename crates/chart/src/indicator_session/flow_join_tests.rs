@@ -8,13 +8,15 @@ use quantick_orderbook::{BookCoverage, BookLevel as Level, BookSnapshot as Snaps
 use quantick_orderflow::bar_book::{BarBook, BarGap, BookLevels, RestingLevel};
 use quantick_orderflow::book_worker::{BookCommand, BookWorker};
 
-/// A bar from `open_ms` through `close_ms`, trading 99 to 102.
+/// A bar from `open_ms` through `close_ms`, trading 99 to 102, its trade feed whole.
 pub(super) fn bar(open_ms: i64, close_ms: i64) -> FootprintBar {
-    FootprintBar::from(Bar {
+    let mut bar = FootprintBar::from(Bar {
         low: dec("99"),
         high: dec("102"),
         ..flat_bar(open_ms, close_ms)
-    })
+    });
+    bar.flow.gap = Some(false);
+    bar
 }
 
 pub(super) fn closed(open_ms: i64) -> IndicatorCommand {
@@ -120,7 +122,7 @@ fn the_pane_holds_its_closed_bar_and_whatever_follows_until_answered() {
     assert_eq!(asks[0].events, AskEvents::No, "no slot reads them");
     assert_eq!(asks[0].spans[0].time, 1_000..2_000);
     assert!(join.release().is_none(), "not answered yet");
-    asks[0].reply.send(vec![observed()]).unwrap();
+    asks[0].reply.send(vec![observed()]);
     let first = join.release().expect("answered");
     assert_eq!(state_of(&first), BookState::Observed);
     assert!(matches!(
@@ -137,9 +139,9 @@ fn two_bars_answered_out_of_order_are_released_in_order() {
     assert!(join.admit(closed(1_000)).is_none());
     assert!(join.admit(closed(2_000)).is_none());
     let asks = join.take_asks();
-    asks[1].reply.send(vec![observed()]).unwrap();
+    asks[1].reply.send(vec![observed()]);
     assert!(join.release().is_none(), "the older bar runs first");
-    asks[0].reply.send(vec![observed()]).unwrap();
+    asks[0].reply.send(vec![observed()]);
     let opens: Vec<i64> = std::iter::from_fn(|| join.release())
         .map(|command| match command {
             IndicatorCommand::BarClosed(bar) => bar.bar.open_time,
@@ -189,7 +191,7 @@ fn a_rebuild_asks_once_for_every_bar_and_answers_its_forming_bar_pending() {
         (asks.len(), asks[0].spans.len(), asks[0].settle),
         (1, 2, false)
     );
-    asks[0].reply.send(vec![observed()]).unwrap();
+    asks[0].reply.send(vec![observed()]);
     let Some(IndicatorCommand::Rebuild(bars, partial)) = join.release() else {
         panic!("the rebuild goes");
     };
@@ -399,4 +401,108 @@ fn a_bar_held_on_a_silent_market_is_answered_when_an_edit_settles_it() {
         panic!("facts expected");
     };
     assert!(!book.is_final);
+}
+
+/// A closed bar's answer with a full list of events, half of them prints.
+fn full_answer() -> BarBookAnswer {
+    let entries = (0..core::MAX_BAR_EVENTS)
+        .map(|n| core::BarEvent {
+            time_ms: 1_000 + n as i64 / 5,
+            price: Decimal::new(6_012_325 + n as i64, 2),
+            tied: true,
+            kind: if n % 2 == 0 {
+                core::BarEventKind::Trade {
+                    id: n as u64,
+                    quantity: dec("0.125"),
+                    side: Side::Buy,
+                }
+            } else {
+                core::BarEventKind::Depth {
+                    side: RestingSide::Ask,
+                    total: Some(dec("12.375")),
+                }
+            },
+        })
+        .collect();
+    let mut answer = observed();
+    answer.book.events = Some(core::BarEvents {
+        entries,
+        truncated: true,
+        through_ms: 1_999,
+    });
+    answer
+}
+
+#[test]
+#[ignore = "measurement; run by name with --release --nocapture"]
+fn measure_the_release_of_a_long_busy_history() {
+    for bars in [36, 300, 1_000] {
+        let (mut read, mut released) = (Vec::new(), Vec::new());
+        for _ in 0..5 {
+            let mut join = FlowJoin::default();
+            join.set_mode(BookJoin::AskEvents);
+            let history = (0..bars).map(|n| bar(n * 1_000, n * 1_000 + 999)).collect();
+            let rebuild = IndicatorCommand::Rebuild(history, None);
+            assert!(join.admit(rebuild).is_none());
+            let ask = join.take_asks().remove(0);
+            let answer = full_answer();
+            let began = std::time::Instant::now();
+            ask.reply.send((0..bars).map(|_| answer.clone()));
+            read.push(began.elapsed().as_secs_f64() * 1_000.0);
+            let began = std::time::Instant::now();
+            let command = join.release();
+            released.push(began.elapsed().as_secs_f64() * 1_000.0);
+            // Freed on the indicator worker, not here.
+            assert!(command.is_some(), "answered");
+        }
+        read.sort_by(f64::total_cmp);
+        released.sort_by(f64::total_cmp);
+        let event = std::mem::size_of::<BookEvent>();
+        let held = bars as usize * core::MAX_BAR_EVENTS * event / (1024 * 1024);
+        eprintln!(
+            "{bars} bars, {held} MiB of events: {:.0} ms on the book worker, then the UI thread's release {:.2} ms median, {:.2} worst",
+            read[2], released[2], released[4]
+        );
+    }
+}
+
+#[test]
+fn a_bar_with_no_events_carries_the_reason_the_store_gives() {
+    let span = BarSpan {
+        time: 1_000..2_000,
+        prices: dec("99")..=dec("102"),
+    };
+    let prints_off = |from_ms, to_ms| BarGap {
+        from_ms,
+        to_ms: Some(to_ms),
+        stream: GapStream::Prints,
+        reason: "prints_off".to_owned(),
+    };
+    let missing = |state, gaps| {
+        let mut answer = observed();
+        (answer.book.state, answer.book.gaps) = (state, gaps);
+        script_book(&answer, &span).events.unwrap_err()
+    };
+    let pending = EventsMissing::Book(BookState::Pending);
+    assert_eq!(
+        missing(core::BookState::Observed, vec![]),
+        pending,
+        "not reached yet"
+    );
+    let near = vec![prints_off(2_000, 2_100)];
+    assert_eq!(
+        missing(core::BookState::Held, near),
+        pending,
+        "a gap after the bar"
+    );
+    let inside = || vec![prints_off(1_900, 2_100)];
+    assert_eq!(
+        missing(core::BookState::Held, inside()),
+        EventsMissing::PrintsOff
+    );
+    assert_eq!(
+        missing(core::BookState::Evicted, inside()),
+        EventsMissing::Book(BookState::Evicted),
+        "the book's own reason first"
+    );
 }

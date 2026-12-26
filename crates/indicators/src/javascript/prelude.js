@@ -141,7 +141,8 @@ function __defineFlow(kinds) {
         configurable: true,
         get() {
           if (__declared === null || !__declared.data.includes(kind)) {
-            __fail(name + ' is order-flow data: name it in indicator(title, { data: ["' + kind + '"] })');
+            const more = kind === "book" ? ', or ["events"] for book.events' : "";
+            __fail(name + ' is order-flow data: name it in indicator(title, { data: ["' + kind + '"] })' + more);
           }
           return name in __flowNow ? __flowNow[name] : kinds[kind][name];
         },

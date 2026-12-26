@@ -2,7 +2,7 @@
 //! bars ([`bar_book`]), answered on the asker's own channel.
 //!
 //! Contract:
-//! - Every ask is answered once, on its own [`Sender`], never through the
+//! - Every ask is answered once, on its own [`Reply`], never through the
 //!   latest-wins mailbox: two bars closing in one cycle both get theirs.
 //! - An ask that does not [`settle`](BarBookAsk::settle) is answered as the
 //!   worker applies it. One that settles waits until its facts are final,
@@ -11,11 +11,10 @@
 //!   cycle that brings no data cannot change the answer, so none is checked.
 //!   A quiet market releases nothing, so an asker whose own work waits on a
 //!   held bar settles it at once ([`BookCommand::SettleBarBooks`](super::BookCommand::SettleBarBooks)).
-//! - A worker that is gone drops the sender, which its asker reads as an
-//!   answer that will never come.
+//! - A worker that is gone drops the reply and the sender in it, which its
+//!   asker reads as an answer that will never come.
 
 use std::ops::{Range, RangeInclusive};
-use std::sync::mpsc::Sender;
 
 use quantick_orderflow_core::bar_book::{
     BarBook, BarBookCaps, MAX_BAR_EVENTS, bar_book, forming_book,
@@ -60,13 +59,31 @@ pub enum AskEvents {
     Forming { from_ms: i64 },
 }
 
+/// What an asker does with its answers, given in span order, each read only
+/// when taken. It runs once, on the book worker: a long history's facts are
+/// read into the asker's own shape here, one bar at a time, never on the UI
+/// thread and never all held twice.
+pub struct Reply(Box<ReplyFn>);
+
+type ReplyFn = dyn Fn(&mut dyn Iterator<Item = BarBookAnswer>) + Send;
+
+impl Reply {
+    pub fn new(take: impl Fn(&mut dyn Iterator<Item = BarBookAnswer>) + Send + 'static) -> Self {
+        Self(Box::new(take))
+    }
+
+    pub fn send(&self, answers: impl IntoIterator<Item = BarBookAnswer>) {
+        (self.0)(&mut answers.into_iter());
+    }
+}
+
 /// Bars to read, answered on `reply` in span order.
 pub struct BarBookAsk {
     pub spans: Vec<BarSpan>,
     pub events: AskEvents,
     /// A live closing bar: answer once final, within [`SETTLE_CAP_MS`].
     pub settle: bool,
-    pub reply: Sender<Vec<BarBookAnswer>>,
+    pub reply: Reply,
 }
 
 /// The settling asks a worker holds, oldest first.
@@ -113,24 +130,21 @@ fn answer(engine: &BookEngine, ask: BarBookAsk) {
     let read = engine.flow_read();
     let bucket = read.meta().base_grouping;
     let book_clock_ms = engine.book_clock_ms();
-    let answers = (ask.spans.into_iter())
-        .map(|span| BarBookAnswer {
-            book: match ask.events {
-                AskEvents::Forming { from_ms } => {
-                    forming_book(read, span.time, from_ms, &span.prices, MAX_BAR_EVENTS)
-                }
-                events => {
-                    let caps = BarBookCaps {
-                        events: (events == AskEvents::Whole).then_some(MAX_BAR_EVENTS),
-                        ..BarBookCaps::default()
-                    };
-                    bar_book(read, span.time, span.prices, caps)
-                }
-            },
-            bucket,
-            book_clock_ms,
-        })
-        .collect();
-    // An asker that left wants no answer.
-    let _ = ask.reply.send(answers);
+    let answers = (ask.spans.into_iter()).map(|span| BarBookAnswer {
+        book: match ask.events {
+            AskEvents::Forming { from_ms } => {
+                forming_book(read, span.time, from_ms, &span.prices, MAX_BAR_EVENTS)
+            }
+            events => {
+                let caps = BarBookCaps {
+                    events: (events == AskEvents::Whole).then_some(MAX_BAR_EVENTS),
+                    ..BarBookCaps::default()
+                };
+                bar_book(read, span.time, span.prices, caps)
+            }
+        },
+        bucket,
+        book_clock_ms,
+    });
+    ask.reply.send(answers);
 }

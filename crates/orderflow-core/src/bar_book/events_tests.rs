@@ -122,6 +122,28 @@ fn a_bucket_that_changed_twice_at_one_instant_keeps_the_books_own_order() {
 }
 
 #[test]
+fn a_bucket_emptied_and_refilled_at_one_instant_is_its_last_total_if_it_moved() {
+    let bid = |id, at_ms, size| Event::Depth(at_ms, delta(id, &[("100", size)], &[]));
+    let events = [
+        Event::Snapshot(100),
+        bid(11, 150, "10"),
+        bid(12, 200, "0"),
+        bid(13, 200, "10"),
+        bid(14, 250, "0"),
+        bid(15, 250, "4"),
+        Event::Print(print(1, 200, "100", Side::Sell)),
+        Event::Print(print(2, 400, "110", Side::Buy)),
+        Event::Depth(400, delta(16, &[], &[("110", "1")])),
+    ];
+    let history = history_of(&events);
+    let expected = ["200 trade 1", "250 bid 100 = 4"];
+    let whole = book_of(&history, 160..300).events.unwrap();
+    assert_eq!(lines(&whole), expected, "no movement at 200, so no tie");
+    let rest = forming_book(&history, 160..300, 200, &span(), MAX_BAR_EVENTS);
+    assert_eq!(lines(&rest.events.unwrap()), expected, "read from 200 on");
+}
+
+#[test]
 fn past_the_cap_the_first_by_time_are_kept_and_a_tie_with_a_cut_event_still_shows() {
     let whole = lines(&book_of(&history(), 180..350).events.unwrap());
     for cap in 0..=whole.len() {

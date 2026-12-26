@@ -32,7 +32,7 @@ fn observed(drops: usize) -> ScriptBook {
         open: Some(levels.clone()),
         close: Some(levels),
         drops: Some(vec![drop; drops]),
-        events: None,
+        events: Err(EventsMissing::Book(BookState::Pending)),
         gaps: vec![BookGap {
             from_ms: 1_900,
             to_ms: None,
@@ -65,7 +65,7 @@ fn a_bar_reads_its_facts_with_unknown_values_null() {
             "drops": [{ "time": 1500.0, "price": 100.0, "side": "bid", "before": 3.0, "after": 1.0,
                 "evidence": "with_trades" }],
             "gaps": [{ "from": 1900.0, "to": null, "reason": "prints_off" }],
-            "levelsTruncated": false, "dropsTruncated": false, "events": null,
+            "levelsTruncated": false, "dropsTruncated": false, "events": null, "eventsMissing": "not_named",
         })
     );
 }

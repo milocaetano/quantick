@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use super::{BarFlow, BookEvents, Kind};
+use super::{BarFlow, BookEvents, EventsMissing, Kind};
 
 /// The most book facts a host keeps for the bars it replays into a script
 /// added later. Past it the oldest read `evicted` until a rebuild reads them
@@ -176,9 +176,9 @@ pub struct ScriptBook {
     pub open: Option<BookSnapshot>,
     pub close: Option<BookSnapshot>,
     pub drops: Option<Vec<BookDrop>>,
-    /// The bar's events; `None` where they are not known, or no script on
-    /// the pane names `events`.
-    pub events: Option<BookEvents>,
+    /// The bar's events, or why they are not known. Never read by a script
+    /// that does not name `events`.
+    pub events: Result<BookEvents, EventsMissing>,
     pub gaps: Vec<BookGap>,
     pub levels_truncated: bool,
     pub drops_truncated: bool,
@@ -197,7 +197,7 @@ impl ScriptBook {
             open: None,
             close: None,
             drops: None,
-            events: None,
+            events: Err(EventsMissing::Book(state)),
             gaps: Vec::new(),
             levels_truncated: false,
             drops_truncated: false,
@@ -215,6 +215,23 @@ impl ScriptBook {
                 reason: GapReason::WorkerDown,
             }],
             ..Self::state_only(BookState::Gap, false)
+        }
+    }
+
+    /// Say what the trade feed knows of the bar ([`BarFlow::gap`]): the book's
+    /// own record cannot tell a lost print from a quiet market, so its events
+    /// stand only where the feed lost none.
+    pub fn check_trade_feed(&mut self, gap: Option<bool>) {
+        match gap {
+            Some(false) => {}
+            Some(true) => self.events = Err(EventsMissing::TradesLost),
+            None => match self.events {
+                Ok(_) | Err(EventsMissing::Book(BookState::Pending)) => {
+                    self.events = Err(EventsMissing::TradesUnknown);
+                }
+                // The book's own reason is a known fact.
+                Err(_) => {}
+            },
         }
     }
 
@@ -276,8 +293,9 @@ impl ScriptBook {
             "gaps": gaps,
             "levelsTruncated": self.levels_truncated,
             "dropsTruncated": self.drops_truncated,
-            // `events` fills it for a script that names that kind.
+            // `events` fills both for a script that names that kind.
             "events": Value::Null,
+            "eventsMissing": "not_named",
         })
     }
 }

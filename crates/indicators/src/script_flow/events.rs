@@ -3,14 +3,14 @@
 //!
 //! The list is by time and never market order: the streams share no sequence
 //! number. `book.events` is `null` where either stream was not recorded for
-//! the whole bar, and the book's `state`, `gaps` and `final` say why.
+//! the whole bar, and `book.eventsMissing` says why.
 
 use std::sync::Arc;
 
 use quantick_engine::Side;
 use serde_json::{Map, Value, json};
 
-use super::{BarFlow, Book, Kind};
+use super::{BarFlow, Book, BookState, Kind};
 
 pub(super) const KIND: Kind = Kind {
     name: "events",
@@ -19,19 +19,55 @@ pub(super) const KIND: Kind = Kind {
     write,
     forget: Some(|flow| {
         if let Book::Given(book) = &mut flow.book
-            && book.events.is_some()
+            && book.events.is_ok()
         {
-            Arc::make_mut(book).events = None;
+            Arc::make_mut(book).events = Err(EventsMissing::Book(BookState::Pending));
         }
     }),
 };
 
 fn write(flow: &BarFlow, globals: &mut Map<String, Value>) {
-    if let Book::Given(given) = &flow.book
-        && let Some(events) = &given.events
-        && let Some(Value::Object(book)) = globals.get_mut("book")
-    {
-        book.insert("events".to_owned(), events.json());
+    let Some(Value::Object(book)) = globals.get_mut("book") else {
+        return;
+    };
+    let events = match &flow.book {
+        Book::Given(given) => given.events.as_ref().map_err(|missing| *missing),
+        Book::NotGiven => Err(EventsMissing::Book(BookState::Pending)),
+        Book::Dropped => Err(EventsMissing::Book(BookState::Evicted)),
+    };
+    let (events, missing) = match events {
+        Ok(events) => (events.json(), Value::Null),
+        Err(missing) => (Value::Null, Value::from(missing.as_str())),
+    };
+    book.insert("events".to_owned(), events);
+    book.insert("eventsMissing".to_owned(), missing);
+}
+
+/// Why a bar has no list of events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventsMissing {
+    /// The trade feed lost data in the time the bar answers for.
+    TradesLost,
+    /// The bar is older than the feed gaps still remembered: whether trades
+    /// were lost in it is not known.
+    TradesUnknown,
+    /// Prints were not recorded for the whole bar.
+    PrintsOff,
+    /// The book has no whole record of the bar, for its own reason;
+    /// [`BookState::Pending`] where it has not reached the bar's end yet.
+    Book(BookState),
+}
+
+impl EventsMissing {
+    /// The text `book.eventsMissing` reads.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TradesLost => "trades_lost",
+            Self::TradesUnknown => "trades_unknown",
+            Self::PrintsOff => "prints_off",
+            Self::Book(state) => state.as_str(),
+        }
     }
 }
 
