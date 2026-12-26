@@ -273,9 +273,9 @@ impl ReplayBrowserExt for ReplayBrowser {
         self.model_state.browser_open
     }
 }
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) struct LaunchReplay<'a>(pub &'a mut ReplayBrowser);
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 impl quantick_ui_model::launch_scenario::Replay for LaunchReplay<'_> {
     fn state(&self) -> &quantick_ui_model::replay_browser::State {
         &self.0.model_state

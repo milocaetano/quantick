@@ -60,7 +60,7 @@ pub(crate) struct CanvasUi {
 
 impl CanvasUi {
     /// Hold a floating chart as the `QUANTICK_CANVAS_HOLD` hook asks.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn hold_from_hook(&mut self, canvas: &quantick_session::tab::layout::TabCanvas) {
         let held = quantick_shell_runtime::canvas_hooks::hold_from_hook(
             &canvas.state,
@@ -156,5 +156,5 @@ pub(crate) fn play_detached(tab: &mut Tab, recording: quantick_feed::ReplayLink)
     });
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_CANVAS_HOLD"];

@@ -69,7 +69,7 @@ pub(crate) struct ArrangementLender<'a> {
     pub(super) audio: &'a mut super::replay_and_history::AlertState,
     pub(super) seat: &'a mut Option<super::control_host::ControlAccess>,
     pub(super) context: Option<&'a eframe::egui::Context>,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(super) harness: &'a crate::harness::Harness,
 }
 
@@ -127,11 +127,11 @@ impl ArrangementChrome<EguiShell> for ArrangementLender<'_> {
     fn workspace_menu(&mut self) -> &mut WorkspaceMenuState {
         &mut self.window_menu.tab_workspace
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn harness_footprint(&self) -> bool {
         self.harness.footprint()
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn harness_candle_width(&self) -> Option<f32> {
         self.harness.candle_width()
     }

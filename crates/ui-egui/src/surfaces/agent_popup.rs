@@ -5,7 +5,7 @@
 use eframe::egui;
 
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_control_wire::notify::AgentPopup;
 use crate::theme;
 use quantick_ui_model::agent_popup::{Intent, Model, State};
@@ -77,7 +77,7 @@ impl super::View<Model> for View {
     /// assistant, so a scripted capture has no way to raise one — which is
     /// exactly the case `ui-harness` says a hook must cover. It goes through
     /// the same model intent used by `quantick_notify`.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
         if quantick_feed::hooks::captured::var("QUANTICK_AGENT_POPUP").is_some_and(|value| value == "1") {
             Some(Intent::Show(AgentPopup {
@@ -95,7 +95,7 @@ pub(crate) fn effects((): ()) -> SurfaceResponse {
     SurfaceResponse::default()
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_AGENT_POPUP"];
 
 #[cfg(test)]

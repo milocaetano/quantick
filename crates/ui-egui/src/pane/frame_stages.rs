@@ -44,7 +44,7 @@ use super::render_registry::{
 /// Whether `QUANTICK_FOOTPRINT_DEBUG=1` asks the footprint legend for its own
 /// inputs (scenario harness only; a shipping build never does).
 fn footprint_debug() -> bool {
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     {
         static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *DEBUG.get_or_init(|| {
@@ -52,7 +52,7 @@ fn footprint_debug() -> bool {
                 .is_some_and(|value| value == "1")
         })
     }
-    #[cfg(not(any(feature = "scenario-harness", test)))]
+    #[cfg(not(any(feature = "harness", test)))]
     false
 }
 
@@ -63,15 +63,15 @@ fn footprint_debug() -> bool {
 pub(super) fn fold_budget() -> usize {
     static BUDGET: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *BUDGET.get_or_init(|| {
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         let explicit = quantick_feed::hooks::captured::var("QUANTICK_FRVP_FOLD_BUDGET");
-        #[cfg(not(any(feature = "scenario-harness", test)))]
+        #[cfg(not(any(feature = "harness", test)))]
         let explicit: Option<String> = None;
         quantick_drawings::frvp::fold_budget(explicit.as_deref())
     })
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG", "QUANTICK_FRVP_FOLD_BUDGET"];
 
 /// The tape's share of one frame: the geometry every flow pass reads and the

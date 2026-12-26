@@ -183,7 +183,7 @@ pub(super) fn observe_connections(
     now_ms: i64,
     active_stall: Option<&quantick_sources::recovery::Stall>,
 ) {
-    #[cfg(feature = "scenario-harness")]
+    #[cfg(feature = "harness")]
     if crate::loading::reconnect_press_due(now_ms) {
         let _ = tabs.runtime_mut(tabs.active_index()).reconnect_feed(config);
     }

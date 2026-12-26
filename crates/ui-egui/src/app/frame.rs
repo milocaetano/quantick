@@ -42,11 +42,7 @@ use super::menu_bar::MenuCommand;
 
 // The frame's stages, each harness stage compiled only where its hooks are:
 // a default build's plan has none of them, not a no-op arm for each.
-quantick_chart_interaction::frame_stages!(
-    scenario: any(feature = "scenario-harness", test),
-    control: any(feature = "control-harness", test),
-    scripted: any(feature = "scenario-harness", feature = "drawing-harness", test),
-);
+quantick_chart_interaction::frame_stages!(harness: any(feature = "harness", test));
 
 mod canvas;
 pub(super) mod panels;
@@ -134,7 +130,7 @@ fn run_unpainted_stage(
         FrameStage::RecordFrameTime => app.health.frames.record_frame(now),
         FrameStage::DrainSources => app.drain_tabs(),
         FrameStage::ExpireHistoryNotes => app.expire_history_notes(now),
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         FrameStage::HistoryNoteHook => {
             app.chrome
                 .harness
@@ -145,14 +141,14 @@ fn run_unpainted_stage(
                 access.service_replay_trace(app);
             });
         }
-        #[cfg(any(feature = "control-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         FrameStage::TakeMark => app.take_scenario_mark(),
-        #[cfg(any(feature = "control-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         FrameStage::AnnotateHooks => super::demo_hooks::apply_control_annotate_hooks(app),
-        #[cfg(any(feature = "control-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         FrameStage::EvidenceHook => super::demo_hooks::apply_control_evidence_hook(app, ctx),
         FrameStage::GatewayService => app.service_gateway(ctx),
-        #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         FrameStage::ScenarioHooks => {
             super::demo_hooks::apply_scenario_hooks(app.workspace_calls().bound())
         }
@@ -257,7 +253,7 @@ impl QuantickApp {
             return;
         }
         match stage {
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             FrameStage::WindowStartupHook => self.chrome.window_startup.apply(ctx),
             FrameStage::TabKeys => self.tab_keys_stage(ctx, scratch),
             FrameStage::MarketKeys => self.handle_market_keys(ctx, now),

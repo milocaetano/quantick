@@ -1,7 +1,7 @@
 //! The drawing chrome's opt-in launch hooks, read once at startup into a
 //! [`Launch`] the host queues on the owner.
 //!
-//! Only `drawing-harness` builds (and tests) compile it, so a default build
+//! Only `harness` builds (and tests) compile it, so a default build
 //! reads none of these names. An unknown inspector tab is kept raw for the
 //! host to report once the subscriber exists; every other malformed value
 //! reads as unset.

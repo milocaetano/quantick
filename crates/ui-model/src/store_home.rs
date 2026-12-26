@@ -184,7 +184,7 @@ pub fn store_path(
     }
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 const CAPTURE_OVERRIDES: &[(&str, &str)] = &[
     (
         quantick_stores::bubble_assets::ASSETS_FILE,
@@ -247,7 +247,7 @@ const CAPTURE_OVERRIDES: &[(&str, &str)] = &[
     ),
 ];
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub fn capture_override(
     file: &str,
     lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
@@ -258,7 +258,7 @@ pub fn capture_override(
         .and_then(|(_, env)| lookup(env))
 }
 
-#[cfg(not(any(feature = "scenario-harness", test)))]
+#[cfg(not(any(feature = "harness", test)))]
 fn capture_override(
     _: &str,
     _: impl Fn(&str) -> Option<std::ffi::OsString>,

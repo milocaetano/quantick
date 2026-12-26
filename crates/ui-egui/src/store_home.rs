@@ -17,11 +17,11 @@ pub(crate) const COCKPIT_HOME: CockpitHome = CockpitHome {
 };
 
 fn captured(name: &str) -> Option<std::ffi::OsString> {
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     {
         quantick_feed::hooks::captured::var(name).map(Into::into)
     }
-    #[cfg(not(any(feature = "scenario-harness", test)))]
+    #[cfg(not(any(feature = "harness", test)))]
     {
         let _ = name;
         None
@@ -84,7 +84,7 @@ pub(crate) fn footprint_preset() -> PathBuf {
 #[cfg(test)]
 mod tests;
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks![
     "QUANTICK_BUBBLE_ASSETS",
     "QUANTICK_CANDLE_PRESETS",

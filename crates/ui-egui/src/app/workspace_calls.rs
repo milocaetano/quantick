@@ -58,7 +58,7 @@ impl<'a> WorkspaceCalls<'a> {
         super::indicator_wiring::IndicatorWiring {
             runtime: self.runtime,
             surfaces: self.surfaces,
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             harness: &mut self.chrome.harness,
         }
     }
@@ -67,7 +67,7 @@ impl<'a> WorkspaceCalls<'a> {
         super::indicator_wiring::IndicatorWiring {
             runtime: &mut *self.runtime,
             surfaces: &mut *self.surfaces,
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             harness: &mut self.chrome.harness,
         }
     }

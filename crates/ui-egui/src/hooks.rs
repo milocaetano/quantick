@@ -5,11 +5,9 @@
 //! *Configuration* is what an operator is told about in the README and docs;
 //! the composition root (`crate::launch`) reads it once and it is always
 //! compiled. Everything else — capture, demo, automation and fault hooks — is
-//! a *harness* hook: it compiles only under its family's Cargo feature
-//! (`scenario-harness`, `control-harness`, `drawing-harness`,
-//! `quick-range-harness`; `harness` enables all four) or `cfg(test)`, and its
-//! declaration is gated with it. A default binary therefore names, reads and
-//! registers configuration and nothing else.
+//! a *harness* hook: it compiles only under the `harness` Cargo feature or
+//! `cfg(test)`, and its declaration is gated with it. A default binary
+//! therefore names, reads and registers configuration and nothing else.
 //!
 //! `docs/ui-harness/hook-prose.md`, written by hand, owns each hook's
 //! behavior and required feature; it is the one document a reader greps.
@@ -62,7 +60,7 @@ pub(crate) const NOT_HOOKS: &[(&str, &str)] = &[(
 )];
 
 /// Every module that owns hooks, with the path a reader should open to find
-/// them, grouped by what compiles them.
+/// them, grouped by what they drive.
 ///
 /// The path is written out rather than derived because `module_path!()` gives
 /// a Rust path and the registry has to name a file someone can open. The guard
@@ -71,18 +69,18 @@ pub(crate) const NOT_HOOKS: &[(&str, &str)] = &[(
 ///
 /// [`CONFIGURATION`] is the composition root's operator configuration and is
 /// always compiled. Every other table is a harness family and exists only in
-/// a build with that family's feature (or under test) — as do the modules it
+/// a `harness` build (or under test) — as do the modules it
 /// names — so a default build registers configuration and nothing else.
 pub(crate) fn owners() -> Vec<(&'static str, &'static [HookSpec])> {
     #[allow(unused_mut)]
     let mut out = CONFIGURATION.to_vec();
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     out.extend_from_slice(SCENARIO_OWNERS);
-    #[cfg(any(feature = "control-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     out.extend_from_slice(CONTROL_OWNERS);
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     out.extend_from_slice(DRAWING_OWNERS);
-    #[cfg(any(feature = "quick-range-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     out.extend_from_slice(QUICK_RANGE_OWNERS);
     out
 }
@@ -91,8 +89,8 @@ pub(crate) fn owners() -> Vec<(&'static str, &'static [HookSpec])> {
 #[rustfmt::skip] const CONFIGURATION: &[(&str, &[HookSpec])] = &[("crates/ui-egui/src/launch.rs", crate::launch::HOOKS)];
 
 /// Launch scenarios, scripted menus, demo stagers, capture isolation of the
-/// stores, and the feed's fault injection: `scenario-harness`.
-#[cfg(any(feature = "scenario-harness", test))] #[rustfmt::skip]
+/// stores, and the feed's fault injection.
+#[cfg(any(feature = "harness", test))] #[rustfmt::skip]
 const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
     (
         "crates/ui-egui/src/surfaces/strategy_describe/mod.rs",
@@ -184,15 +182,15 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
     ),
 ];
 
-/// The control plane's launch scenarios: `control-harness`.
-#[cfg(any(feature = "control-harness", test))]
+/// The control plane's launch scenarios.
+#[cfg(any(feature = "harness", test))]
 const CONTROL_OWNERS: &[(&str, &[HookSpec])] = &[(
     "crates/ui-egui/src/app/control_host/seat.rs",
     crate::app::control_host::HOOKS,
 )];
 
-/// The drawing rail and the drawing chrome's demos: `drawing-harness`.
-#[cfg(any(feature = "drawing-harness", test))]
+/// The drawing rail and the drawing chrome's demos.
+#[cfg(any(feature = "harness", test))]
 const DRAWING_OWNERS: &[(&str, &[HookSpec])] = &[
     (
         "crates/ui-model/src/tool_rail/launch_env.rs",
@@ -204,8 +202,8 @@ const DRAWING_OWNERS: &[(&str, &[HookSpec])] = &[
     ),
 ];
 
-/// The quick-range demo: `quick-range-harness`.
-#[cfg(any(feature = "quick-range-harness", test))]
+/// The quick-range demo.
+#[cfg(any(feature = "harness", test))]
 const QUICK_RANGE_OWNERS: &[(&str, &[HookSpec])] = &[(
     "crates/ui-egui/src/surfaces/drawing_chrome/quick_range.rs",
     crate::surfaces::drawing_chrome::QUICK_RANGE_HOOKS,
@@ -213,12 +211,12 @@ const QUICK_RANGE_OWNERS: &[(&str, &[HookSpec])] = &[(
 
 /// The scenario hooks the launch phase and the frame's scripted stages read,
 /// captured once by the composition root and handed to the app.
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) type ScenarioInputs = quantick_feed::hooks::CapturedInputs;
 
 /// Every scenario owner's hooks, captured once; the same values are
 /// [`captured::install`]ed for owners that ask by name.
-#[cfg(feature = "scenario-harness")]
+#[cfg(feature = "harness")]
 pub(crate) fn capture_scenario(
     lookup: impl FnMut(&str) -> Option<std::ffi::OsString>,
 ) -> ScenarioInputs {

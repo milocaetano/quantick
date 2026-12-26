@@ -315,7 +315,7 @@ pub(super) trait FrameCalls: GatewayPort {
             (calls.owners_mut()).as_hand(|_, to| record_hand_event(to, scripts));
         }
     }
-    #[cfg(any(feature = "control-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn take_scenario_mark(&mut self) {
         let note = self.workspace_calls().control.scenarios.take_mark();
         if let Some(note) = note {

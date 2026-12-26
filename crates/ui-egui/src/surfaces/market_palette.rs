@@ -204,7 +204,7 @@ impl super::View<Model> for View {
         "market_palette"
     }
 
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
         let query = quantick_feed::hooks::captured::var("QUANTICK_MARKET_PALETTE")?;
         Some(Intent::Open {
@@ -291,7 +291,7 @@ impl super::View<Model> for View {
     }
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_MARKET_PALETTE"];
 
 #[cfg(test)]
