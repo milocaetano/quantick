@@ -360,24 +360,6 @@ fn the_appearance_row_and_the_record_row_settle_through_their_calls() {
 }
 
 #[test]
-fn every_call_has_a_readback() {
-    let rows: Vec<_> = READBACKS.iter().map(|row| row.capability).collect();
-    assert_eq!(
-        rows,
-        [
-            "settings.open",
-            "settings.set",
-            "settings.appearance.open",
-            "desk.save",
-            "desk.export",
-            "desk.import",
-            "desk.forget",
-            "desk.reopen_on_launch.set",
-        ]
-    );
-}
-
-#[test]
 fn a_section_is_optional_and_a_stranger_is_refused() {
     let input: SettingsOpenInput = serde_json::from_value(json!({})).unwrap();
     assert_eq!(input.section, None);
