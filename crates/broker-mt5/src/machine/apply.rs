@@ -46,8 +46,9 @@ impl BrokerCore {
             self.link = LinkState::Up;
             events.push(VenueEvent::Notice(VenueNotice::LinkRestored));
             self.ask_halt_again();
-            if self.deals.reread.is_some() {
-                // Its answer went with the requests given up on.
+            if self.deals.reread.is_some() || !self.deals.baselined {
+                // Its answer went with the requests given up on; or another
+                // asset is shown since, and the bridge was not told.
                 self.read_again();
             }
         }
@@ -956,7 +957,12 @@ impl BrokerCore {
             return;
         }
         if order.is_none() && !is_close && deal.reason == "expert" {
-            self.fill_unticketed(request, side, quantity, deal.ticket);
+            self.fill_unticketed(
+                request.or(self.sent_close(deal)),
+                side,
+                quantity,
+                deal.ticket,
+            );
             self.count_nameless(deal, side, quantity);
         }
         let (role, exit) = match deal.reason.as_str() {
@@ -1029,8 +1035,8 @@ impl BrokerCore {
         {
             let points = signed_points(side.opposite(), open, price, rest);
             events.push(unattributed(deal, side, rest, price, Some(points)));
-        } else if rest > Decimal::ZERO && is_own_close {
-            events.extend(self.note_unpriced(deal));
+        } else if rest > Decimal::ZERO {
+            events.extend(self.note_unpriced(deal, is_own_close));
         }
         if rest >= quantity {
             return;

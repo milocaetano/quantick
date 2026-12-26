@@ -12,7 +12,7 @@ use quantick_broker_mt5::machine::{
 use quantick_engine::Side;
 use quantick_trading::broker::{Fact, SymbolReadout};
 use quantick_trading::{
-    BrokerVenue, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
+    BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
 };
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -777,6 +777,85 @@ fn an_exit_of_a_position_with_no_price_is_said_once() {
             assert_eq!(points(&events), dec(0), "{answered:?} {late}");
         }
     }
+}
+
+/// The same with neither a name nor a ticket, its deal a state late.
+#[test]
+fn a_late_exit_known_by_nothing_and_with_no_price_is_said_once() {
+    let mut held = position(501, "buy", 2, 125_000, MAGIC);
+    held["price_open"] = json!("?");
+    for code in [10009, 10012] {
+        let (mut venue, bridge, watches, close) = flattened_unread(LOGIN, held.clone());
+        bridge.push(&reply(&close, code, "answer", 0));
+        let mut read = first_read(&bridge, watches, Vec::new());
+        // With no older deal that could be its.
+        read["deals"] = json!([entry()]);
+        bridge.push(&read);
+        let mut events = venue.poll();
+        assert_eq!(told(&events), 0, "{code}: nothing filled yet");
+        for ticket in [903, 904] {
+            let mut part = fill(None);
+            part["ticket"] = json!(ticket);
+            bridge.push(&on(SYMBOL).deal(part).line());
+            events.extend(venue.poll());
+        }
+        assert_eq!((points(&events), told(&events)), (dec(0), 1), "{code}");
+    }
+}
+
+/// Two closes, the first known by its ticket: its deal is not taken for the
+/// second one's, whose own deal nothing names.
+#[test]
+fn a_deal_known_by_its_ticket_settles_no_other_close() {
+    let (mut venue, bridge, watches, first) = flattened_before_the_first_read(LOGIN);
+    bridge.push(&reply(&first, 10012, "timeout", 700));
+    venue.poll();
+    let mut now = 100 + EXIT_WAITS_MS;
+    for _ in 0..8 {
+        now += 1_000;
+        venue.tick(now);
+        bridge.push(
+            &on(SYMBOL)
+                .position(position(501, "buy", 2, 125_000, MAGIC))
+                .line(),
+        );
+        venue.poll();
+    }
+    bridge.take_sent();
+    let _ = venue.close(CloseAmount::Partial(dec(1)));
+    let second = ids(&bridge.take_sent()).remove(0);
+    bridge.push(&reply(&second, 10009, "Request executed", 0));
+    venue.poll();
+    let part = |ticket, order| deal(ticket, order, 501, "sell", "out", "expert", 1, 124_900);
+    let read = first_read(&bridge, watches, vec![part(903, 700), part(904, 701)]);
+    bridge.push(&read);
+    let events = venue.poll();
+    assert_eq!(
+        (points(&events), told(&events)),
+        (dec(-100), 1),
+        "{events:?}"
+    );
+}
+
+/// Away and back while the bridge is silent: it was not told, and does not
+/// repeat its deals by itself. It is asked, so the older ones stay history.
+#[test]
+fn after_a_silence_the_bridge_is_asked_for_the_deals_again() {
+    let (mut venue, bridge, _, close) = flattened_before_the_first_read(LOGIN);
+    bridge.push(&reply(&close, 10009, "Request executed", 700));
+    venue.poll();
+    venue.tick(200 + EXIT_WAITS_MS);
+    venue.tick(200 + EXIT_WAITS_MS + STALE_AFTER_MS);
+    let _ = venue.set_symbol(OTHER);
+    let _ = venue.set_symbol(SYMBOL);
+    bridge.take_sent();
+    bridge.push(&on(SYMBOL).line());
+    venue.poll();
+    let watches = ids(&bridge.take_sent());
+    assert_eq!(watches.len(), 2, "none, then this one");
+    let old = deal(840, 440, 501, "sell", "out", "expert", 1, 124_000);
+    bridge.push(&first_read(&bridge, watches, vec![old, fill(None)]));
+    assert_eq!(points(&venue.poll()), dec(-200));
 }
 
 /// Another account's old deal may have the ticket of a close sent on this one.

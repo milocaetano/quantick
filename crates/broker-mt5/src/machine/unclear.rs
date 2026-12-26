@@ -340,7 +340,7 @@ impl BrokerCore {
     }
 
     /// The close sent here that `deal` names or is of the order of.
-    fn sent_close(&self, deal: &DealLine) -> Option<u64> {
+    pub(super) fn sent_close(&self, deal: &DealLine) -> Option<u64> {
         let (here, named) = (self.view_key(), self.named_by(deal));
         (self.closes.iter())
             .filter(|(_, sent)| sent.of == here)
@@ -401,12 +401,16 @@ impl BrokerCore {
         own.into_iter().map(|(_, deal)| deal).collect()
     }
 
-    /// `deal` is of a close whose position's price was never read. The event
-    /// is for one no longer kept; the others wait for [`Self::say_uncounted`].
-    pub(super) fn note_unpriced(&mut self, deal: &DealLine) -> Option<VenueEvent> {
-        let sent = self.sent_close(deal);
-        let Some(sent) = sent.and_then(|number| self.closes.get_mut(&number)) else {
-            return Some(NOT_COUNTED);
+    /// The price of the position `deal` closes was never read: mark the close
+    /// it was counted for. The event is for an own one no longer kept.
+    pub(super) fn note_unpriced(&mut self, deal: &DealLine, own: bool) -> Option<VenueEvent> {
+        let known = self.sent_close(deal);
+        let mut closes = self.closes.iter_mut();
+        let its = closes.find(|(number, sent)| {
+            known.map_or(sent.deals.contains(&deal.ticket), |known| known == **number)
+        });
+        let Some((_, sent)) = its else {
+            return own.then_some(NOT_COUNTED);
         };
         sent.uncounted = true;
         None
@@ -560,7 +564,7 @@ impl BrokerCore {
             }
             (sent.left, sent.ended) = (Decimal::ZERO, false);
             // One said to be uncounted is not said again at its next deal.
-            sent.unread || sent.uncounted
+            sent.unread || sent.uncounted || !sent.maybe_its.is_empty()
         });
         for (number, left) in unfilled {
             self.ended_unfilled(number, left);
