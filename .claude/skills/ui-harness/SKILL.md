@@ -5,7 +5,7 @@ description: Drive, observe and visually QA quantick without clicks, from launch
 
 # UI harness — drive, observe and QA the app without a mouse
 
-Every user-visible surface (panel, layer, tab, popup, demo flow) is reachable from a fresh launch by environment hooks alone; a missing hook is a Should-fix.
+Every user-visible surface (panel, layer, tab, popup, demo flow) is reachable from a fresh launch by a named control call or a hook; one with neither is a Should-fix.
 
 ## Hooks
 
@@ -18,7 +18,7 @@ A harness build's `quantick-app --dump-hook-registry` prints the same list.
 Default builds read only operator config captured by `crates/ui-egui/src/launch.rs`.
 Unregistered `QUANTICK_*` logs `UNKNOWN_HOOK` and disables session saving (`SAVES OFF` in the status line).
 
-**Adding one** — a new surface gets its `QUANTICK_<SURFACE>_AUTOSTART=1` hook in the same commit: read the var, call the manual toggle's function, default off; add the name to that module's `declare_hooks![…]` with its description as `///` lines above it, saying what no grep can: the defect invisible without it.
+**Adding one** — only for a state no call reaches, `QUANTICK_<SURFACE>_AUTOSTART=1` in the same commit: read the var, call the manual toggle's function, default off; add the name to that module's `declare_hooks![…]` with its description as `///` lines above it, saying what no grep can: the defect invisible without it.
 Read ownership:
 
 - a hook the window owns (menu opened, pointer parked, demo staged, history page asked, a frame budget) → `crates/ui-egui/src/harness.rs`: one `Harness` field, one `Harness::capture` line, one accessor named for its purpose;

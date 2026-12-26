@@ -908,10 +908,6 @@ mod palette_tests {
         palette.refuse("no".to_owned());
         palette.set_query("et");
         assert_eq!(palette.refusal(), None, "another query drops it");
-        palette.refuse("no".to_owned());
-        palette.query_mut().push('h');
-        palette.settle_query("et");
-        assert_eq!(palette.refusal(), None, "an edit in the field drops it");
     }
 
     #[test]

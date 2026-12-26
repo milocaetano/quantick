@@ -268,7 +268,6 @@ fn a_venue_is_part_of_the_market() {
 #[test]
 fn a_pane_claims_its_slot_once_under_its_interval() {
     let mut settings = absorbed();
-    let market = win("metatrader-b3");
     let role = context("time:1m");
     settings.replace(
         &key("metatrader-b3", role.clone()),
@@ -276,9 +275,10 @@ fn a_pane_claims_its_slot_once_under_its_interval() {
         known,
     );
 
-    assert!(settings.claim_slot(&market, 2, "time:1m"));
-    assert!(!settings.claim_slot(&market, 2, "time:1m"), "claimed once");
-    assert!(!settings.claim_slot(&market, 1, "time:1m"), "no such slot");
+    let shown = key("metatrader-b3", role.clone());
+    assert!(settings.claim_for(&shown, 2));
+    assert!(!settings.claim_for(&shown, 2), "claimed once");
+    assert!(!settings.claim_for(&shown, 1), "no such slot");
 
     assert!(
         settings

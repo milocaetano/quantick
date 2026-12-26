@@ -113,20 +113,6 @@ impl MarketPalette {
         }
     }
 
-    /// The editable query, for the text field; call [`Self::settle_query`]
-    /// with what it held before.
-    pub fn query_mut(&mut self) -> &mut String {
-        &mut self.query
-    }
-
-    /// After the field edited the query: a changed query selects the first
-    /// row and drops the refusal about the old one.
-    pub fn settle_query(&mut self, before: &str) {
-        if self.query != before {
-            (self.selected, self.refusal) = (None, None);
-        }
-    }
-
     /// The row Enter acts on: the one the trader moved to, else the first
     /// selectable row that is not a roll. A reflex Enter never rolls.
     #[must_use]

@@ -271,12 +271,6 @@ pub fn signed_figure(word: &str) -> Option<Decimal> {
         .flatten()
 }
 
-/// Whether `text` writes any [`signed_figure`].
-pub fn has_signed_figure(text: &str) -> bool {
-    text.split_whitespace()
-        .any(|word| signed_figure(word).is_some())
-}
-
 /// Why a trade ended, in words: its stored token with spaces (`take profit`).
 #[must_use]
 pub fn exit_reason_word(reason: quantick_trading::ExitReason) -> String {
