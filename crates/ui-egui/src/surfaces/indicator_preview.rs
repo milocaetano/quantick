@@ -83,7 +83,13 @@ pub(crate) fn effects(_: ()) -> SurfaceResponse {
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_INDICATOR_PREVIEW"];
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: Shows the unapplied-draft watermark over the focused chart for legibility checks. A
+    /// real preview needs an open settings dialog, a changed value and a worker reply. The settings
+    /// launch hook only opens the dialog, so enabling both hooks still forces the watermark on the
+    /// focused pane. A real preview takes precedence on its chosen pane.
+    "QUANTICK_INDICATOR_PREVIEW"
+];
 
 #[cfg(test)]
 #[path = "indicator_preview_tests.rs"]

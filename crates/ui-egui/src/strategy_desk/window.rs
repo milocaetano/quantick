@@ -119,4 +119,7 @@ fn hooked<H: StrategyHand + ?Sized>(host: &mut H, ctx: &egui::Context) {
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_STRATEGY_WINDOW"];
+quantick_feed::hooks::declare_hooks![
+    /// `=<summary|code|history>`: the strategy window on that page, over the first armed instance
+    "QUANTICK_STRATEGY_WINDOW"
+];

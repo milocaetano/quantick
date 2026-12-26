@@ -174,8 +174,8 @@ pub fn store_path(
         }
         alerts::ALERTS_FILE | market_settings::MARKET_SETTINGS_FILE => {
             let own = file == market_settings::MARKET_SETTINGS_FILE
-                && lookup("QUANTICK_MARKET_SETTINGS").is_some();
-            match lookup("QUANTICK_LAYOUTS").filter(|_| !own) {
+                && capture_override(file, lookup).is_some();
+            match capture_override(layouts::LAYOUTS_FILE, lookup).filter(|_| !own) {
                 Some(layouts) => PathBuf::from(layouts).with_file_name(file),
                 None => base(file),
             }

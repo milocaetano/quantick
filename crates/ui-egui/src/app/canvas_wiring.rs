@@ -260,4 +260,12 @@ pub(super) fn add_from_menu(app: &mut QuantickApp, ctx: &egui::Context) {
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_ADD_MENU", "QUANTICK_CANVAS_ACTS"];
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: the toolbar's + menu open; one-shot
+    "QUANTICK_ADD_MENU",
+    /// `=<acts>`: `;`-separated canvas acts on the first drawn frame, each through its `canvas.*`
+    /// capability: `add:<widget>`, `dock:<slot>:<edge>`, `park:<slot>:<corner>`,
+    /// `resize:<slot>:width|height:<share>`, `<verb>:<slot>` for float, pop_out, return, minimize,
+    /// maximize, restore, remove
+    "QUANTICK_CANVAS_ACTS"
+];

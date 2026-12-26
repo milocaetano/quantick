@@ -435,7 +435,21 @@ pub fn spawn_live(
 }
 
 #[cfg(any(test, feature = "harness"))]
-quantick_operability::declare_hooks!["QUANTICK_BACKFILL", "QUANTICK_FEED_GAP"];
+quantick_operability::declare_hooks![
+    /// history paging size
+    "QUANTICK_BACKFILL",
+    /// `=<ms>`: the **gap seam**: a dashed amber mark, captioned with the silence (`4 min gap`),
+    /// where a reconnect that kept the timeline left market time no print covers. Placed at the
+    /// open of the bar halfway through the flow pane's series once there are bars to sit between,
+    /// so it is on screen at the zoom a capture opens on; every pane resolves it against its own
+    /// bars, because the gap is anchored in market time rather than in a slot. It goes through
+    /// `mark_silence`, the same function a real reconnect calls, so the run logs a real
+    /// `FEED_GAP_MARKED` and the mark is the mark. Reaching it otherwise means breaking a live
+    /// venue mid-capture and waiting for it to come back. A value under `MIN_MARKED_GAP_MS` (5 s)
+    /// is refused rather than rounded up — a hook must not photograph a mark the application would
+    /// not have drawn
+    "QUANTICK_FEED_GAP"
+];
 
 #[cfg(test)]
 #[path = "lib_inline_tests.rs"]
