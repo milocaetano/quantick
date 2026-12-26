@@ -323,19 +323,6 @@ impl MarketSettings {
         self.drawings.iter().map(DrawingSet::key)
     }
 
-    /// Move a legacy slot's drawings to the context chart standing at that
-    /// address, under its bar rule. Returns whether anything moved.
-    pub fn claim_slot(&mut self, market: &MarketKey, slot: usize, bars: &str) -> bool {
-        let key = DrawingKey {
-            market: market.clone(),
-            role: PaneRole::Context {
-                bars: bars.to_owned(),
-            },
-            scope: None,
-        };
-        self.claim_scoped_slot(&key, slot)
-    }
-
     fn claim_scoped_slot(&mut self, key: &DrawingKey, slot: usize) -> bool {
         let waiting = DrawingKey {
             role: PaneRole::ContextSlot(slot),
@@ -351,7 +338,8 @@ impl MarketSettings {
         true
     }
 
-    /// [`Self::claim_slot`] for the pane about to show `key` from address `slot`.
+    /// Move a legacy slot's drawings to the context chart about to show `key`
+    /// from address `slot`. Returns whether anything moved.
     pub fn claim_for(&mut self, key: &DrawingKey, slot: usize) -> bool {
         match &key.role {
             PaneRole::Context { .. } => self.claim_scoped_slot(key, slot),

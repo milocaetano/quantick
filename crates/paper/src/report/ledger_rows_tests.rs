@@ -36,7 +36,10 @@ fn a_ledger_row_names_its_market_its_clock_its_age_and_its_ending() {
     // The detail line spends every character it has on the reason:
     // the instrument rides the head line and the date the right-hand
     // stamp, precisely so "take profit" is never cut to "take prof…".
-    assert_eq!(trade_detail(&trade, utc), "13:01:08 · 04:06 · take profit");
+    assert_eq!(
+        trade_detail_parts(&trade, utc),
+        ["13:01:08", "04:06", "take profit"]
+    );
     assert_eq!(
         CivilDate::from_ms(trade.closed_ms, utc).short(),
         "16 Mar",
@@ -49,8 +52,8 @@ fn a_ledger_row_names_its_market_its_clock_its_age_and_its_ending() {
     );
     // The display timezone moves the clock and the stamp together.
     assert_eq!(
-        trade_detail(&trade, TzOffset::new(-180)),
-        "10:01:08 · 04:06 · take profit"
+        trade_detail_parts(&trade, TzOffset::new(-180)),
+        ["10:01:08", "04:06", "take profit"]
     );
     assert_eq!(
         CivilDate::from_ms(trade.closed_ms, TzOffset::new(-180)).short(),

@@ -275,14 +275,8 @@ pub fn shown_symbol<'a>(instrument: &'a str, chart: &str) -> Option<&'a str> {
 }
 
 /// The detail line under a ledger row: the closing clock, how long the
-/// trade was held, and why it ended - every character spent on the reason.
-#[must_use]
-pub fn trade_detail(trade: &ClosedTrade, tz: TzOffset) -> String {
-    trade_detail_parts(trade, tz).join(" · ")
-}
-
-/// [`trade_detail`]'s facts apart, so a narrow row cuts the reason and
-/// drops the duration while the clock stays.
+/// trade was held, and why it ended. Apart, so a narrow row cuts the reason
+/// and drops the duration while the clock stays.
 #[must_use]
 pub fn trade_detail_parts(trade: &ClosedTrade, tz: TzOffset) -> [String; 3] {
     [

@@ -13,17 +13,6 @@ pub use super::ledger_rows::LEDGER_PAGE_TRADES;
 /// The ledger's instrument picker: room for "This chart · BTCUSDT" beside the controls.
 pub const LEDGER_SCOPE_COMBO_PX: f32 = 150.0;
 
-/// Gap between a detail line and the date stamp anchored opposite it.
-pub const DETAIL_GAP_PX: f32 = 8.0;
-
-/// Right margin the detail line and its stamp both respect.
-pub const DETAIL_RIGHT_PAD_PX: f32 = 6.0;
-
-/// How far a day header's tinted band sits below the row's top edge, separating days.
-pub const DAY_HEADER_INSET_PX: f32 = 6.0;
-
-/// Where a day header's date starts, clear of its fold caret.
-pub const DAY_HEADER_TEXT_X_PX: f32 = 20.0;
 /// The size the report opens at: eleven columns of trades with the curve above them.
 pub const REPORT_DEFAULT_W_PX: f32 = 900.0;
 /// See [`REPORT_DEFAULT_W_PX`].
@@ -38,8 +27,6 @@ pub const CALENDAR_CELL_H_PX: f32 = 28.0;
 /// The tallest the report's trade list grows before it scrolls inside
 /// itself, so the metric grids under it stay reachable by scrolling the page.
 pub const REPORT_LIST_MAX_H_PX: f32 = 220.0;
-/// Headline tile geometry: a caption, a 22 px value, a sub-line.
-pub const TILE_HEIGHT_PX: f32 = 62.0;
 /// Gap between headline tiles.
 pub const TILE_GUTTER_PX: f32 = 8.0;
 /// The report's hero numbers — the one type size above 16 in the app.

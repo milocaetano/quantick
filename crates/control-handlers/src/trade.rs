@@ -259,7 +259,7 @@ pub struct SetInstrumentMoneyInput {
     /// What one point of price is worth per unit held, as a decimal string.
     /// Given with either of the other two missing, the declaration is
     /// cleared instead — which returns the instrument to "nothing here knows
-    /// what a point is worth", the same contract `set_ruler_step` uses.
+    /// what a point is worth".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub point_value: Option<String>,
     /// The smallest tradable increment of quantity.

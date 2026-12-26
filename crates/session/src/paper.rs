@@ -470,14 +470,6 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             .set_steps(steps, Borrow::<PaperAccount>::borrow(account).symbol());
     }
 
-    /// Name this instrument's step, in points; `None` puts it back on the
-    /// derived default.
-    pub fn set_ruler_step(&mut self, step: Option<Decimal>) {
-        let Self { desk, account, .. } = self;
-        desk.ruler
-            .set_step(Borrow::<PaperAccount>::borrow(account).symbol(), step);
-    }
-
     /// Install cmd-trading settings — the host's fan-out on boot and on a
     /// change made in any tab.
     pub fn set_cmd_trading(&mut self, settings: CmdTradingSettings) {
