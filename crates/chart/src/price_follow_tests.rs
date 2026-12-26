@@ -13,6 +13,7 @@ const LIVE: LiveFrame = LiveFrame {
     centre: false,
     live: true,
     busy: false,
+    held: false,
     now: 0.0,
     height: HEIGHT,
     view: 0,
@@ -445,6 +446,81 @@ fn history_filling_a_live_pane_is_fitted_once() {
             pane.frame(1_000.0, (-5_000.0, 5_000.0), filled);
         }
         assert_eq!(pane.range(), fitted, "{name}: once");
+    }
+}
+
+/// The history of a bar rule he just chose is fitted in the frame it comes,
+/// menu open or not, but never under his hand nor over his own framing; the
+/// market never brings that fit, and nothing repeats it.
+#[test]
+fn a_new_bar_rule_fits_its_history_the_moment_it_comes() {
+    let (few, wide) = ((990.0, 1_010.0), (0.0, 2_000.0));
+    let forming = LiveFrame {
+        bars: 1,
+        oldest: Some(0),
+        room: true,
+        ..LIVE
+    };
+    let menu = LiveFrame {
+        busy: true,
+        ..forming
+    };
+    let hand = LiveFrame { held: true, ..menu };
+    for (name, before, held) in [
+        ("menu closed", forming, false),
+        ("menu open", menu, false),
+        ("in his hand", hand, true),
+    ] {
+        let mut pane = Pane::placed(false);
+        pane.view.fit_new_rule();
+        for _ in 0..30 {
+            pane.frame(1_000.0, few, before);
+        }
+        assert!(!pane.frame(1_000.0, wide, menu), "{name}: the market");
+        let filled = LiveFrame {
+            bars: 900,
+            oldest: Some(-900),
+            room: false,
+            ..before
+        };
+        pane.frame(1_000.0, wide, filled);
+        assert_eq!(pane.range(), if held { few } else { wide }, "{name}");
+        let let_go = LiveFrame {
+            held: false,
+            ..filled
+        };
+        pane.frame(1_000.0, wide, let_go);
+        assert_eq!(pane.range(), wide, "{name}: whole");
+        for step in 1..600 {
+            let older = LiveFrame {
+                oldest: Some(-900 - step),
+                busy: false,
+                ..filled
+            };
+            assert!(!pane.frame(1_000.0, (-5_000.0, 5_000.0), older), "{name}");
+        }
+    }
+
+    let filled = LiveFrame {
+        oldest: Some(-900),
+        ..menu
+    };
+    let ends: [(&str, Gesture, _); 2] = [
+        (
+            "his own framing",
+            |p| _ = p.view.set_manual_range(FRAME.0, FRAME.1),
+            FRAME,
+        ),
+        ("another market", |p| p.view.forget_framing(), few),
+    ];
+    for (name, end, left) in ends {
+        let mut pane = Pane::placed(true);
+        pane.view.fit_new_rule();
+        pane.frame(1_000.0, few, menu);
+        end(&mut pane);
+        pane.frame(1_000.0, few, menu);
+        assert!(!pane.frame(1_000.0, wide, filled), "{name}");
+        assert_eq!(pane.range(), left, "{name}");
     }
 }
 
