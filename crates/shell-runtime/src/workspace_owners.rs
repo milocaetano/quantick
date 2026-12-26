@@ -242,10 +242,10 @@ pub fn layout_adapter<S: TabShell + 'static, C: LayoutChrome<S>>(
 }
 
 /// Home over the strip, holding the market on screen.
-impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>> for Option<HomeTab<'a>> {
+impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>> for HomeTab<'a> {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
         let shown = crate::arrangement_adapter::market_shown(&owners.runtime.tabs);
-        Some(HomeTab::new(owners.strip, shown))
+        HomeTab::new(owners.strip, shown)
     }
 }
 
@@ -289,17 +289,6 @@ impl<S: TabShell + 'static, C> TabDirectory for WorkspaceOwners<'_, S, C> {
     }
     fn tab_id_at(&self, index: usize) -> u64 {
         self.runtime.tabs.id_at(index)
-    }
-}
-
-/// The window's calls lend the workspace book family its owner.
-impl<'a, S: TabShell + 'static, C: ArrangementChrome<S> + 'a> From<WorkspaceOwners<'a, S, C>>
-    for Option<Box<dyn WorkspaceOwner + 'a>>
-where
-    S::Flow: ConfigDoor,
-{
-    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        Some(Box::new(owners))
     }
 }
 

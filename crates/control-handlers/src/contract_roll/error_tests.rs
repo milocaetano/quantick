@@ -3,10 +3,6 @@ use super::*;
 #[test]
 fn each_sentence_reads_as_the_toast_it_replaced() {
     assert_eq!(
-        MarketError::Unavailable.to_string(),
-        "markets cannot be opened here"
-    );
-    assert_eq!(
         MarketError::SwitchFailed {
             to: "WINZ26".into()
         }

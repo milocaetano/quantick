@@ -140,6 +140,10 @@ impl GatewayPort for QuantickApp {
     fn workspace(&self) -> &workspace_runtime::WorkspaceRuntime {
         self.runtime.bound(&self.presentation.binding)
     }
+    fn health_reads(&self) -> control_host::HealthReads<'_> {
+        let save_on_exit = self.runtime.workspace.files.session().save_on_exit();
+        control_host::HealthReads::new(save_on_exit, &self.health, &self.runtime.history)
+    }
     fn owners(&mut self) -> arrangement_adapter::WorkspaceOwners<'_> {
         arrangement_adapter::WorkspaceOwners {
             runtime: self.runtime.bound_mut(&self.presentation.binding),

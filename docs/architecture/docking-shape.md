@@ -22,7 +22,7 @@ A bare key at the right end of the order-flow band, beside the gear and the lamp
 A new family also needs:
 
 - an owner port, the trait its calls act through;
-- a marker with `impl Family`, whose `Lent<'a>` is `Box<dyn Port + 'a>`, or an `Option` of it where a window may have none;
+- a marker with `impl Family`, whose `Lent<'a>` is `Box<dyn Port + 'a>`, never an `Option`: a window has every owner it lends;
 - the port's impl on what the shell lends, and its conversion into `Lent`;
 - one row in `control_families!` (`crates/control-wire/src/manifest.rs`);
 - one `+ Lend<MyFamily>` line in `StandardHost` (`crates/control-handlers/src/standard.rs`), the list of what the whole registry needs.
@@ -62,7 +62,7 @@ One layer switch from a pane's menu, line numbers at `d951514d0`:
 
 The hand, MCP and a replay share it from `invoke_local_action` on: an agent's request enters at `gateway.rs:335`, after its permission check, and a replayed trace at `local_action.rs:55`.
 
-**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`, the only line this prints: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Other `impl` headers name `Lend` only as a bound. On 2026-12-26, of the traits declared in production code, 163 have one production impl, and tests implement 123 of those; in `control-handlers`, 68 and 60. Of those 68, `shell-runtime` and `ui-egui` implement 41, for types `control-handlers` cannot name. It implements the other 27 itself: 22 have a fake that runs a handler without a window or a session tab, and `Aliased`, `IndicatorOwner`, `StandardHost`, `TradeDesk` and `WorkerReadPort` name a set of bounds or hide a type parameter. A file counts as test code by its path, so an inline `#[cfg(test)]` item counts as production. To count them again, from the repository root:
+**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`, the only line this prints: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Other `impl` headers name `Lend` only as a bound. On 2026-12-26, of the traits declared in production code, 162 have one production impl, and tests implement 122 of those; in `control-handlers`, 68 and 60. Of those 68, `shell-runtime` and `ui-egui` implement 41, for types `control-handlers` cannot name. It implements the other 27 itself: 22 have a fake that runs a handler without a window or a session tab, and `Aliased`, `IndicatorOwner`, `StandardHost`, `TradeDesk` and `WorkerReadPort` name a set of bounds or hide a type parameter. A file counts as test code by its path, so an inline `#[cfg(test)]` item counts as production. To count them again, from the repository root:
 
 ```sh
 git ls-files 'crates/*.rs' | perl -ne '

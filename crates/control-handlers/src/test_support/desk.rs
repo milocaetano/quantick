@@ -10,12 +10,12 @@ struct FakeDesk<'a> {
 }
 
 impl crate::lend::Lend<crate::desk::Desk> for FakeWindow {
-    fn lend(&mut self) -> Option<Box<dyn crate::desk::DeskOwner + '_>> {
+    fn lend(&mut self) -> Box<dyn crate::desk::DeskOwner + '_> {
         let (tabs, record_by_default) = (&mut self.tabs, &mut self.record_by_default);
-        Some(Box::new(FakeDesk {
+        Box::new(FakeDesk {
             tabs,
             record_by_default,
-        }))
+        })
     }
 }
 

@@ -1,6 +1,6 @@
 //! The workspace book as named calls: which workspace a tab uses, and the
 //! saved recipes. Each is a [`Call`] over a host that lends the
-//! [`Workspaces`] family; a host that lends no book answers unavailable.
+//! [`Workspaces`] family; an owner that holds no book answers unavailable.
 //!
 //! A refusal carries `control.invalid_request` with the reason and a stable
 //! `details.code`; a write that did not reach the disk carries
@@ -18,10 +18,9 @@ use quantick_stores::workspaces::{RenameOutcome, WorkspaceColour, WorkspaceRefus
 use quantick_workspace::workspace_book::RevertOutcome;
 
 use super::{
-    WorkspaceOwner, Workspaces, autosave_journaled, book, close_tab, colour_journaled,
-    colour_popover, colour_word, delete_journaled, manage, new_journaled, refused,
-    rename_journaled, revert, save_as_journaled, save_result, save_to_journaled, switch,
-    tab_on_book, unavailable, wires,
+    Workspaces, autosave_journaled, book, close_tab, colour_journaled, colour_popover, colour_word,
+    delete_journaled, manage, new_journaled, refused, rename_journaled, revert, save_as_journaled,
+    save_result, save_to_journaled, switch, tab_on_book, unavailable, wires,
 };
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
@@ -38,13 +37,6 @@ use quantick_control_wire::workspace_manage::{
     WorkspaceDeleteUndoResult, WorkspaceDialogOpenInput, WorkspaceDialogOpenResult,
 };
 
-/// The book `host` lends for one call; unavailable when it lends none.
-fn lent<H: Lend<Workspaces> + ?Sized>(
-    host: &mut H,
-) -> Result<Box<dyn WorkspaceOwner + '_>, ControlError> {
-    Lend::<Workspaces>::lend(host).ok_or_else(unavailable)
-}
-
 /// `C` on a book a test holds, decoded and encoded as the dock does.
 #[cfg(test)]
 pub(super) fn on_book<C, O, A>(
@@ -55,7 +47,7 @@ pub(super) fn on_book<C, O, A>(
 ) -> Result<serde_json::Value, ControlError>
 where
     C: for<'o> Call<held::Held<'o, O>>,
-    O: WorkspaceOwner + ?Sized,
+    O: super::WorkspaceOwner + ?Sized,
     A: JournalAccess,
 {
     let mut cx = CallCx { actor, access };
@@ -107,7 +99,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for TabWorkspaceSetInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TabWorkspaceSetResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let tab = tab_on_book(app, input.tab_id)?;
         let to = &mut Some((&mut *cx.access, cx.actor));
@@ -134,7 +126,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for SaveTo {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceSaveResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let tab = tab_on_book(app, input.tab_id)?;
         save_to_journaled(app, &mut Some((&mut *cx.access, cx.actor)), tab).map(save_result)
@@ -154,7 +146,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for Revert {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceRevertResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let tab = tab_on_book(app, input.tab_id)?;
         let outcome = revert::revert_journaled(app, &mut Some((&mut *cx.access, cx.actor)), tab)?;
@@ -175,7 +167,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for RevertUndo {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceRevertResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let tab = tab_on_book(app, input.tab_id)?;
         let outcome = revert::undo_journaled(app, &mut Some((&mut *cx.access, cx.actor)), tab)?;
@@ -194,7 +186,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceSaveAsInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceSaveResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let colour = colour_word(input.colour.as_deref())?;
         let tab = tab_on_book(app, input.tab_id)?;
@@ -219,7 +211,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceNewInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceNewResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let colour = colour_word(input.colour.as_deref())?;
         let tab = tab_on_book(app, input.tab_id)?;
@@ -251,7 +243,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceAutosaveInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceAutosaveResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let Self { on } = input;
         let active = app.tab_id_at(app.active_tab_index());
@@ -276,7 +268,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceRenameInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceRenameResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let Self { name, to } = input;
         let RenameOutcome { workspace, changed } =
@@ -296,7 +288,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceColourSetInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceColourSetResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let Self { name, colour, swap } = input;
         let invalid = || refused(&WorkspaceRefusal::ColourInvalid(colour.clone()));
@@ -331,7 +323,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceListInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceListResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let Self {} = input;
         let book_ref = book(app)?;
@@ -360,7 +352,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for TabCloseInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TabCloseResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let Self { tab_id, save } = input;
         let tab = tab_on_book(app, tab_id)?;
@@ -383,7 +375,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceDeleteInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceDeleteResult, ControlError> {
-        let mut app = lent(host)?;
+        let mut app = host.lend();
         let app = &mut *app;
         let Self { name } = input;
         let now_ms = Some(cx.actor.requested_at_unix_ms);
@@ -414,7 +406,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceDeleteUndoInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceDeleteUndoResult, ControlError> {
-        manage::undo_call(&mut *lent(host)?, cx, input)
+        manage::undo_call(&mut *host.lend(), cx, input)
     }
 }
 
@@ -429,7 +421,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceDialogOpenInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceDialogOpenResult, ControlError> {
-        manage::dialog_open(&mut *lent(host)?, cx, input)
+        manage::dialog_open(&mut *host.lend(), cx, input)
     }
 }
 
@@ -444,7 +436,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceColourPaletteInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceColourPaletteResult, ControlError> {
-        colour_popover::palette_read(&mut *lent(host)?, input)
+        colour_popover::palette_read(&mut *host.lend(), input)
     }
 }
 
@@ -459,7 +451,7 @@ impl<H: Lend<Workspaces> + ?Sized> Call<H> for WorkspaceColourPopoverInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<WorkspaceColourPopoverResult, ControlError> {
-        colour_popover::popover_call(&mut *lent(host)?, cx, input)
+        colour_popover::popover_call(&mut *host.lend(), cx, input)
     }
 }
 

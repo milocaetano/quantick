@@ -1,6 +1,5 @@
 //! Canvas transactions over the tab and workspace owners, independent of painting.
-use super::{Canvas, ControlError, refused};
-use crate::lend::Lend;
+use super::{ControlError, refused};
 use crate::widgets::WidgetError;
 use quantick_control_wire::canvas::CanvasResult;
 use quantick_control_wire::workspace::LayoutPickerResult;
@@ -25,6 +24,13 @@ pub trait CanvasOwner {
     ) -> Result<(bool, Option<u32>), CanvasRefusal>;
     fn open_window_menu(&mut self) -> bool;
     fn picker_read(&self) -> LayoutPickerResult;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: CanvasOwner + 'a> From<T> for Box<dyn CanvasOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
 }
 
 pub fn answer(
@@ -55,12 +61,6 @@ pub fn answer(
         host.unsaved(),
         host.drawn(),
     ))
-}
-
-pub(super) fn lend(
-    host: &mut (impl Lend<Canvas> + ?Sized),
-) -> Result<Box<dyn CanvasOwner + '_>, ControlError> {
-    host.lend().ok_or_else(super::unavailable)
 }
 
 #[cfg(test)]

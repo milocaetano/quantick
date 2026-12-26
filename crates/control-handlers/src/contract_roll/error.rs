@@ -12,15 +12,9 @@ use quantick_control::error::ControlError;
 use quantick_stores::symbol_catalog::CatalogRefusal;
 use thiserror::Error;
 
-/// What a window that lends no palette answers to every market call.
-pub(crate) const UNAVAILABLE: &str = "markets cannot be opened here";
-
 /// Why a market call refused.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum MarketError {
-    /// The window lends no palette: markets cannot be opened here.
-    #[error("{}", UNAVAILABLE)]
-    Unavailable,
     /// The tab being switched closed since the palette opened.
     #[error("The tab being switched has closed")]
     TabGone,

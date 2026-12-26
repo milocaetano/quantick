@@ -72,7 +72,7 @@ fn the_palette_focuses_an_open_tab_by_hand_with_agent_access_off() {
     let (tab_id, symbol) = (app.runtime.tabs.active_id(), "TESTUSDT".to_owned());
     let _second = adopt_second_tab(&mut app, "ETHUSDT");
     assert_ne!(app.runtime.tabs.active_id(), tab_id);
-    show_home(app.as_window()).unwrap();
+    show_home(app.as_window());
     let focus = PaletteIntent::Focus { tab_id, symbol };
     frame_calls::apply_palette_intent(&mut app, focus.clone());
     assert!(!app.chrome.title_bar.surface.is_home());
@@ -82,7 +82,7 @@ fn the_palette_focuses_an_open_tab_by_hand_with_agent_access_off() {
     let moved = app.runtime.tabs.transfer_tab(tab, own_window, 0).unwrap();
     for window in [moved.destination, WindowId::ROOT] {
         present(&mut app, window);
-        show_home(app.as_window()).unwrap();
+        show_home(app.as_window());
     }
     frame_calls::apply_palette_intent(&mut app, focus);
     for (window, home) in [(WindowId::ROOT, false), (moved.destination, true)] {

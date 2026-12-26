@@ -276,7 +276,7 @@ fn only_the_active_market_shows_its_close_mark_at_rest() {
     };
     frame(&mut app, &ctx);
     assert_eq!(at_rest(&mut app), 1, "the last market, active, shows it");
-    show_home(app.as_window()).unwrap();
+    show_home(app.as_window());
     assert_eq!(at_rest(&mut app), 0, "no market is active on Home");
     app.chrome.title_bar.surface.show_market();
 

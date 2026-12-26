@@ -31,19 +31,12 @@ struct FakeHost {
 struct Door<'a>(&'a mut FakeHost);
 
 impl Lend<Desk> for FakeHost {
-    fn lend(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
-        Some(Box::new(Door(self)))
+    fn lend(&mut self) -> Box<dyn DeskOwner + '_> {
+        Box::new(Door(self))
     }
 }
 
-/// A host without a desk.
-struct NoDesk;
-impl Lend<Desk> for NoDesk {
-    fn lend(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
-        None
-    }
-}
-impl Lend<Appearance> for NoDesk {
+impl Lend<Appearance> for FakeHost {
     fn lend(&mut self) -> Box<dyn AppearancePort + '_> {
         panic!("only the published spec is read")
     }
@@ -293,9 +286,6 @@ fn an_offset_the_row_does_not_list_is_refused_before_anything_settles() {
         assert_eq!(refusal.code.as_str(), codes::INVALID_REQUEST, "{value}");
     }
     assert!(host.settled.is_empty(), "a refused call changes nothing");
-    let refusal =
-        run_call::<SettingsSetInput, _>(&mut NoDesk, &mut access, &actor, &json!({})).unwrap_err();
-    assert!(refusal.message.contains("the desk is unavailable"));
 }
 
 /// `settings.set` has no name for the Agent access switch, so an agent that
@@ -325,7 +315,7 @@ fn the_settings_calls_stay_off_a_replays_trace() {
         <SettingsOpenInput as Call<FakeHost>>::SPEC,
         <SettingsSetInput as Call<FakeHost>>::SPEC,
         <AppearanceOpen as Call<FakeHost>>::SPEC,
-        <ApplyInput as Call<NoDesk>>::SPEC,
+        <ApplyInput as Call<FakeHost>>::SPEC,
     ] {
         assert_eq!(spec.replay, Excluded, "{}", spec.spec.id);
     }
