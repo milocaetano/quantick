@@ -1,9 +1,12 @@
 //! The Discipline window reaches the lock from the window: the menu row opens
 //! it on the rules the next session starts with, and its Lock now and Save
 //! are the hand's `trade.lock.lock_now` and `trade.lock.set`. What an edit
-//! decides is `quantick_paper::trading_lock`'s, tested there.
+//! decides is `quantick_paper::trading_lock`'s, tested there; how an answer
+//! settles the form is `quantick_ui_model::discipline`'s.
 
-use quantick_paper::trading_lock::{LockMode, Preset};
+use quantick_control_wire::trade_lock::{CHANGED_EVENT_KIND, RESTORED_EVENT_KIND};
+use quantick_paper::trading_lock::store::{HostedLock, beside, save_rules};
+use quantick_paper::trading_lock::{LockMode, LockRules, LockRulesState, Preset};
 use quantick_shell_runtime::hand_calls::Hand as _;
 
 use super::*;
@@ -34,4 +37,137 @@ fn the_menu_row_opens_the_window_and_its_lock_now_and_save_are_the_hands_named_c
     run_frame(&mut app, &ctx);
     let report = app.runtime.lock.handle.report();
     assert!(report.routes.iter().any(|row| row.manual), "locked");
+}
+
+/// How the app answers a rule change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum App {
+    /// The tab plays a recording whose control trace cannot be written: the
+    /// call is refused, though the lock itself would take the change.
+    Refuses,
+    /// Control access is not installed.
+    NoAccess,
+    Takes,
+}
+
+const REFUSED: &str = ": the replay's control trace cannot be written";
+
+/// The control trace of the recording in `dir`; a folder there refuses it.
+fn trace(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.join("20260316.csv.control-trace.jsonl")
+}
+
+/// The app answering as `answers`, over a rules file that does not read and
+/// a copy of the Standard rules, in `dir`; the Discipline window is open.
+fn broken_rules(dir: &std::path::Path, answers: App) -> (QuantickApp, egui::Context) {
+    let (mut app, _commands) = app_with_history(4);
+    let rules = dir.join("trading-lock.toml");
+    let standard = Preset::Standard.rules(LockMode::Refuse);
+    assert!(save_rules(&beside(&rules, "last-good"), &standard));
+    std::fs::write(&rules, "[max_size]\nenabled = \"yes\"\n").unwrap();
+    app.runtime.lock = HostedLock::open(rules, dir.join("day.toml"));
+    match answers {
+        App::Refuses => {
+            let link = quantick_feed::replay::test_support::detached_link(recording_at(dir));
+            crate::shell::play_detached(app.active_tab_mut(), link);
+            std::fs::create_dir(trace(dir)).unwrap();
+        }
+        App::NoAccess => _ = app.gateway_slot().take(),
+        App::Takes => {}
+    }
+    app.chrome.windows.insert("discipline");
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    (app, ctx)
+}
+
+fn press(app: &mut QuantickApp, ctx: &egui::Context, label: &str) {
+    let output = run_frame(app, ctx);
+    let at = painted_text_center(&output, label).expect(label);
+    click_sized(app, ctx, TEST_WINDOW, at);
+}
+
+/// Whether a painted text says `words`.
+fn says(app: &mut QuantickApp, ctx: &egui::Context, words: &str) -> bool {
+    let output = run_frame(app, ctx);
+    painted_text(&output)
+        .iter()
+        .any(|text| text.contains(words))
+}
+
+/// The lock's rows in the journal; none without control access.
+fn lock_rows(app: &QuantickApp) -> Vec<String> {
+    if app.control.control_access.is_none() {
+        return Vec::new();
+    }
+    let mut kinds = journal_kinds(app);
+    kinds.retain(|kind| kind.starts_with("trade.lock."));
+    kinds
+}
+
+#[test]
+fn save_keeps_the_rules_only_when_the_app_takes_them_or_has_no_control_access() {
+    for answers in [App::Refuses, App::NoAccess, App::Takes] {
+        let dir = crate::scratch::ScratchDir::new("discipline-save");
+        let (mut app, ctx) = broken_rules(dir.path(), answers);
+        let form = app.chrome.discipline.as_mut().expect("open");
+        *form.text_mut("max_size.contracts") = "7".to_owned();
+        press(&mut app, &ctx, "Save");
+
+        let report = app.runtime.lock.handle.report();
+        let refused = answers == App::Refuses;
+        let kept = report.wanted().max_size.contracts == 7.into();
+        assert_eq!(kept, !refused, "{answers:?}: what is stored");
+        assert_eq!(says(&mut app, &ctx, REFUSED), refused, "{answers:?}");
+        let rows: &[&str] = match answers {
+            App::Takes => &[CHANGED_EVENT_KIND],
+            App::Refuses | App::NoAccess => &[],
+        };
+        assert_eq!(lock_rows(&app), rows, "{answers:?}");
+        if !refused {
+            assert!(app.chrome.discipline.is_none(), "{answers:?}: closed");
+            continue;
+        }
+        assert_eq!(report.wanted(), &LockRules::default(), "nothing kept");
+        assert_ne!(report.rules_file, LockRulesState::Read, "nor replaced");
+        let form = app.chrome.discipline.as_mut().expect("still open");
+        assert_eq!(form.text_mut("max_size.contracts"), "7", "as typed");
+
+        press(&mut app, &ctx, "7");
+        assert!(says(&mut app, &ctx, REFUSED), "a click is no edit");
+        run_frame_with_events(&mut app, &ctx, vec![egui::Event::Text("1".to_owned())]);
+        assert!(!says(&mut app, &ctx, REFUSED), "gone on the next edit");
+        std::fs::remove_dir(trace(dir.path())).unwrap();
+        press(&mut app, &ctx, "Save");
+        assert!(app.chrome.discipline.is_none(), "then it saves");
+        assert_eq!(lock_rows(&app), [CHANGED_EVENT_KIND]);
+    }
+}
+
+#[test]
+fn restore_puts_the_rules_back_only_when_the_app_does_or_has_no_control_access() {
+    for answers in [App::Refuses, App::NoAccess, App::Takes] {
+        let dir = crate::scratch::ScratchDir::new("discipline-restore");
+        let (mut app, ctx) = broken_rules(dir.path(), answers);
+        app.chrome.discipline = None;
+        press(&mut app, &ctx, "Restore last rules");
+
+        let refused = answers == App::Refuses;
+        let restored = app.runtime.lock.handle.report().wanted().max_size.enabled;
+        assert_eq!(restored, !refused, "{answers:?}: what is stored");
+        assert_eq!(says(&mut app, &ctx, REFUSED), refused, "{answers:?}");
+        let banner = says(&mut app, &ctx, "could not be read");
+        assert_eq!(banner, refused, "{answers:?}: the banner stands");
+        let rows: &[&str] = match answers {
+            App::Takes => &[RESTORED_EVENT_KIND],
+            App::Refuses | App::NoAccess => &[],
+        };
+        assert_eq!(lock_rows(&app), rows, "{answers:?}");
+        if refused {
+            std::fs::remove_dir(trace(dir.path())).unwrap();
+            press(&mut app, &ctx, "Restore last rules");
+            assert!(!says(&mut app, &ctx, REFUSED), "gone on the next success");
+            assert!(app.runtime.lock.handle.report().wanted().max_size.enabled);
+        }
+    }
 }

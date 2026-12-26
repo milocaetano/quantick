@@ -33,6 +33,11 @@ fn lock(rules: &LockRules, sim: &str) -> LockHandle {
     lock
 }
 
+/// The trader's own set, as the app answers it.
+fn set(lock: &LockHandle, rules: LockRules) -> Result<(), String> {
+    lock.set_rules(rules).map_err(|error| error.to_string())
+}
+
 fn view(rules: &LockRules, sim: &str) -> Option<DayView> {
     DayView::of(&lock(rules, sim).report(), "sim", "")
 }
@@ -232,19 +237,19 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     assert_eq!(form.preset(), None, "an edited number is custom");
 
     *form.text_mut("pause.minutes") = "ten".to_owned();
-    assert!(!form.save(&lock));
+    assert!(!form.save(&lock, |rules| set(&lock, rules)));
     assert_eq!(
         form.error.as_deref(),
         Some("the pause minutes must be a whole number: 'ten'")
     );
     *form.text_mut("pause.minutes") = "0".to_owned();
-    assert!(!form.save(&lock));
+    assert!(!form.save(&lock, |rules| set(&lock, rules)));
     assert!(form.error.is_some(), "the lock's own refusal");
     assert_eq!(lock.report().next_rules, None, "nothing kept");
 
     *form.text_mut("pause.minutes") = "10".to_owned();
     *form.text_mut("auto_flatten.overshoot_points") = "abc".to_owned();
-    assert!(!form.save(&lock));
+    assert!(!form.save(&lock, |rules| set(&lock, rules)));
     assert_eq!(
         form.error.as_deref(),
         Some("the auto-flatten overshoot is not a number: 'abc'")
@@ -261,7 +266,11 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
         .flag_mut("cutoff.when_last_trade_lost")
         .expect("a flag") = false;
     assert_eq!(form.flag_mut("pause.minutes"), None, "not a flag");
-    assert!(form.save(&lock), "{:?}", form.error);
+    assert!(
+        form.save(&lock, |rules| set(&lock, rules)),
+        "{:?}",
+        form.error
+    );
     let mut wanted = Preset::Standard.rules(LockMode::Warn);
     wanted.max_size.contracts = 3.into();
     wanted.stop.enabled = false;
@@ -389,4 +398,78 @@ fn the_card_shows_the_accounts_asset_under_its_own_rules_and_a_traders_lock() {
             .iter()
             .any(|line| line.starts_with("SIM WIN") && line.ends_with("locked"))
     );
+}
+
+/// Standard under edit, sent by `send`: whether it saved, the form after,
+/// and the lock.
+fn sent(
+    send: impl FnOnce(&LockHandle, LockRules) -> Result<(), String>,
+) -> (bool, RulesForm, LockHandle) {
+    let lock = lock(&LockRules::default(), "");
+    let mut form = RulesForm::open(&lock);
+    form.apply(Preset::Standard);
+    *form.text_mut("max_size.contracts") = "7".to_owned();
+    let mut calls = 0;
+    let saved = form.save(&lock, |rules| {
+        calls += 1;
+        send(&lock, rules)
+    });
+    assert_eq!(calls, 1, "sent once, whatever the answer");
+    (saved, form, lock)
+}
+
+#[test]
+fn a_refused_save_keeps_what_was_typed_and_says_why_until_the_next_edit() {
+    let (saved, form, lock) = sent(|_, _| Err("the app said no".to_owned()));
+    assert!(!saved);
+    assert_eq!(
+        form.error.as_deref(),
+        Some("Nothing was saved: the app said no")
+    );
+    assert_eq!(form.rules().unwrap().max_size.contracts, 7.into());
+    assert_eq!(
+        lock.report().wanted(),
+        &LockRules::default(),
+        "nothing kept"
+    );
+
+    let edits: [fn(&mut RulesForm); 5] = [
+        |form| form.apply(Preset::Off),
+        |form| form.set_enabled(LockRule::Stop, false),
+        |form| form.set_basis(LossBasis::default()),
+        |form| form.set_mode(LockMode::Warn),
+        RulesForm::touched,
+    ];
+    for (row, edit) in edits.into_iter().enumerate() {
+        let mut form = form.clone();
+        edit(&mut form);
+        assert_eq!((form.error, form.edited), (None, true), "edit {row}");
+    }
+}
+
+#[test]
+fn an_answer_that_did_not_read_shows_the_rules_the_lock_holds() {
+    let (saved, form, lock) = sent(|lock, mut rules| {
+        rules.max_size.contracts = 4.into();
+        set(lock, rules)?;
+        Err("the answer does not decode".to_owned())
+    });
+    assert!(!saved, "the window stays, and says so");
+    assert_eq!(form.error.as_deref(), Some(SAVE_UNREAD));
+    assert_eq!(form.rules().as_ref(), Ok(lock.report().wanted()));
+    assert_eq!(form.rules().unwrap().max_size.contracts, 4.into());
+}
+
+#[test]
+fn a_restore_is_judged_by_the_lock_not_by_the_answer() {
+    let standard = Preset::Standard.rules(LockMode::Refuse);
+    let restore = |lock: &LockHandle| set(lock, standard.clone());
+    let unread = || Err("the answer does not decode".to_owned());
+    let lock = || lock(&LockRules::default(), "");
+    let (done, refused, lost) = (lock(), lock(), lock());
+    assert_eq!(Change::of(&done, || restore(&done)), Change::Done);
+    let change = Change::of(&refused, || Err("no".to_owned()));
+    assert_eq!(change, Change::Refused("no".to_owned()));
+    let change = Change::of(&lost, || restore(&lost).and_then(|()| unread()));
+    assert_eq!(change, Change::Unread);
 }
