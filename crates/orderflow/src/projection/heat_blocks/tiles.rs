@@ -212,13 +212,15 @@ impl Tiles {
             let (cells, dropped) = finish_capped(rows, ask.key, config, usize::MAX);
             (cells, dropped, None)
         };
-        self.cached(
+        let (tile, dropped) = self.cached(
             (slot, block, ask.coarse.merged() as usize),
             ask,
             restarted,
             stats,
             (oldest_since_ms, bands),
-        )
+        );
+        let summary = true;
+        (HeatTile { summary, ..tile }, dropped)
     }
 
     /// The tile kept for `slot` when it still fits `ask`, else one of `bands`,
@@ -267,6 +269,7 @@ impl Tiles {
             HeatTile {
                 slot: ask.timeline.slot_bounds(slot.index),
                 stretch,
+                summary: false,
                 cells: Arc::clone(&tile.cells),
             },
             tile.dropped,

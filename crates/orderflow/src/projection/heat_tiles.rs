@@ -25,6 +25,9 @@ pub struct HeatTile {
     /// slot that ends at the bar's last print (the last bar of a closed
     /// slice), whose cells past the slot's end are cut there.
     pub stretch: f64,
+    /// Whether [`Self::cells`] is a bar beside a tape: each band fills the
+    /// bar, listed up the prices. Any other tile is in no such order.
+    pub summary: bool,
     /// The bands, `x` in the bar's own fractions; shared by every frame
     /// that shows the bar.
     pub cells: Arc<Vec<HeatmapCell>>,
@@ -69,22 +72,21 @@ impl HeatmapProjection {
     /// What paints as [`Self::heat_cells`] does where the painter looks: the
     /// tiles no `slot_shown` are left out, and in the others the rows
     /// `row_side` does not place on the pane (`Equal`; past one edge `Less`,
-    /// past the other `Greater`). Beside a tape, where a tile lists its rows
-    /// up the prices and each band fills its bar, equal bands of neighbouring
-    /// bars come as one, a row after the other: over any bar the bands keep
-    /// their order.
+    /// past the other `Greater`). Of [`HeatTile::summary`] tiles equal bands
+    /// of neighbouring bars come as one, a row after the other: over any bar
+    /// the bands keep their order.
     pub fn shown_heat_cells(
         &self,
         slot_shown: impl Fn((f64, f64)) -> bool,
         row_side: impl Fn((f64, f64)) -> Ordering,
     ) -> impl Iterator<Item = Cow<'_, HeatmapCell>> {
-        let shown = self.tiles.iter().filter(|tile| slot_shown(tile.slot));
+        let shown = || self.tiles.iter().filter(|tile| slot_shown(tile.slot));
         let side = |cell: &HeatmapCell| row_side((cell.y0, cell.y1));
-        let bands = if self.live_now_x.is_some() {
-            joined(shown, side)
+        let bands = if shown().all(|tile| tile.summary) {
+            joined(shown(), side)
         } else {
             let mut bands = Vec::new();
-            for tile in shown {
+            for tile in shown() {
                 let rows = tile.cells.iter().filter(|cell| side(cell).is_eq());
                 bands.extend(rows.filter_map(|cell| tile.place(cell)));
             }
@@ -122,8 +124,9 @@ struct Row {
 /// A row's place in a tile: up the prices, then by side.
 type RowKey = (Reverse<u64>, RestingSide);
 
-/// The bands of `tiles` on the rows `side` places on the pane, a row after
-/// the other, one held through neighbouring bars at one strength as one.
+/// The bands of `tiles`, all [`HeatTile::summary`], on the rows `side` places
+/// on the pane: a row after the other, a band held through neighbouring bars
+/// at one strength as one.
 fn joined<'a>(
     tiles: impl Iterator<Item = &'a HeatTile>,
     side: impl Fn(&HeatmapCell) -> Ordering,
@@ -146,16 +149,16 @@ fn joined<'a>(
                 rows.insert(next, Row { at, runs });
             }
             let runs = &mut rows[next].runs;
-            let whole = (cell.x0, cell.x1) == (0.0, 1.0) && tile.stretch >= 1.0;
             let paint = |band: &HeatmapCell| (band.y1, band.intensity, band.alpha);
             match runs.last_mut() {
-                Some(run) if whole && run.x1 == tile.slot.0 && paint(run) == paint(cell) => {
+                Some(run) if run.x1 == tile.slot.0 && paint(run) == paint(cell) => {
                     run.x1 = tile.slot.1;
                 }
-                _ => runs.extend(tile.place(cell).map(|band| HeatmapCell {
-                    x1: if whole { tile.slot.1 } else { band.x1 },
-                    ..band
-                })),
+                _ => runs.push(HeatmapCell {
+                    x0: tile.slot.0,
+                    x1: tile.slot.1,
+                    ..cell.clone()
+                }),
             }
         }
     }

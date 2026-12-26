@@ -31,6 +31,7 @@ fn tile(slot: (f64, f64), stretch: f64, cells: Vec<HeatmapCell>) -> HeatTile {
     HeatTile {
         slot,
         stretch,
+        summary: false,
         cells: Arc::new(cells),
     }
 }
@@ -161,10 +162,21 @@ fn joined_bands_paint_over_each_bar_what_its_tile_holds() {
     let each: Vec<_> = (projection.heat_cells().map(Cow::into_owned))
         .filter(|band| row_side((band.y0, band.y1)).is_eq())
         .collect();
-    projection.live_now_x = Some(1.0);
-    let joined: Vec<_> = (projection.shown_heat_cells(|_| true, row_side))
-        .map(Cow::into_owned)
-        .collect();
+    let shown = |projection: &HeatmapProjection| {
+        let bands = projection.shown_heat_cells(|_| true, row_side);
+        bands.map(Cow::into_owned).collect::<Vec<_>>()
+    };
+    // Tiles in no price order lose no band, a tape's marks on them or not.
+    let mut shuffled = projection.clone();
+    shuffled.live_now_x = Some(1.0);
+    for tile in Arc::make_mut(&mut shuffled.tiles) {
+        Arc::make_mut(&mut tile.cells).sort_by_key(|band| band.intensity.to_bits());
+    }
+    assert_eq!(shown(&shuffled).len(), each.len(), "bands in no order");
+    for tile in Arc::make_mut(&mut projection.tiles) {
+        tile.summary = true;
+    }
+    let joined = shown(&projection);
     assert!(joined.len() < each.len() / 2, "{} bands", joined.len());
     for bar in 0..BARS {
         assert_eq!(

@@ -865,6 +865,7 @@ fn a_tiled_band_paints_where_the_band_placed_on_the_window_does() {
     tiled.tiles = Arc::new(vec![quantick_orderflow::projection::HeatTile {
         slot: (0.25, 0.5),
         stretch: 1.25,
+        summary: false,
         cells: Arc::new(vec![
             cell([0.2, 0.6], [0.2, 0.3], false),
             cell([0.6, 0.9], [0.4, 0.5], false),
@@ -933,6 +934,7 @@ fn skipped_bands_never_show() {
         let tiles = (0..BARS).map(|bar| quantick_orderflow::projection::HeatTile {
             slot: slot(bar),
             stretch: 1.0,
+            summary: false,
             cells: Arc::new((0..ROWS).map(|at| row([0.0, 1.0], at)).collect()),
         });
         tiled.tiles = Arc::new(tiles.collect());
