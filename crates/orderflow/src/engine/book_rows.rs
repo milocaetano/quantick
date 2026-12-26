@@ -3,7 +3,7 @@
 //! which on a fine tick is a small part of the view.
 use std::ops::Bound;
 
-use quantick_orderbook::{BookCoverage, BookSide, OrderBook};
+use quantick_orderbook::{BookSide, OrderBook};
 use rust_decimal::Decimal;
 
 /// The most levels summed on a side, so a batch never walks a whole deep book.
@@ -20,10 +20,10 @@ pub struct BookRows {
 /// One side's rows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SideRows {
-    /// Each row's lower price and all the size resting in it. A row that may
-    /// hold more than was read is left out.
+    /// Each row's lower price and the size read in it: all of it up to
+    /// `known_to`, and at least that much past it.
     pub rows: Vec<(Decimal, Decimal)>,
-    /// The row edge past which this side is unknown, where the source or the
+    /// The row edge past which more may rest unseen, where the source or the
     /// reading ends before the book does. Not the same as an empty book.
     pub known_to: Option<Decimal>,
 }
@@ -49,10 +49,11 @@ impl BookRows {
         });
         // A row one tick high is one level, whole wherever the reading ends.
         let single = tick.is_some_and(|tick| step <= tick);
-        let partial = book.coverage() != Some(BookCoverage::Full);
         let (bids, asks) = (book.bids(), book.asks());
-        let last = [bids.keys().next(), asks.keys().next_back()];
-        let [last_bid, last_ask] = last.map(|price| price.filter(|_| partial).copied());
+        let [last_bid, last_ask] = book.known_ends();
+        // A price that ran past the end leaves its side known only at the touch.
+        let last_bid = last_bid.map(|end| bids.keys().next_back().map_or(end, |&bid| end.min(bid)));
+        let last_ask = last_ask.map(|end| asks.keys().next().map_or(end, |&ask| end.max(ask)));
         Some(Self {
             step,
             sides: [
@@ -72,7 +73,7 @@ fn row_of(price: Decimal, step: Decimal) -> Decimal {
     (price / step).floor() * step
 }
 
-/// Sum `levels`, nearest first, of a side the source reports up to `last`, into
+/// Sum `levels`, nearest first, of a side known to `last`, into
 /// rows of `step`, each a `single` level or able to hold several.
 fn side_rows<'a>(
     mut levels: impl Iterator<Item = (&'a Decimal, &'a Decimal)>,
@@ -91,14 +92,16 @@ fn side_rows<'a>(
             _ => rows.push((row_of(price, step), size)),
         }
     }
-    let known_to = read_to.filter(|_| levels.next().is_some()).or(last);
+    let known_to = read_to.filter(|_| levels.next().is_some());
+    // Whichever ends nearer the touch: the reading or the source.
+    let known_to = match side {
+        BookSide::Bid => known_to.max(last),
+        BookSide::Ask => known_to.into_iter().chain(last).min(),
+    };
     let known_to = known_to.map(|price| {
         let row = row_of(price, step);
-        // More may rest in that row past the last level read.
-        if !single {
-            rows.pop_if(|(last, _)| *last == row);
-        }
-        // The edge nearer the touch, or the far one where the row was kept.
+        // More may rest in that row past the last level read, unless it is one
+        // level: its edge nearer the touch, or else the far one.
         if single == (side == BookSide::Ask) {
             row + step
         } else {
