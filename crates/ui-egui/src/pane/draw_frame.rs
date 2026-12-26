@@ -57,6 +57,10 @@ pub(super) struct DrawFrame<'a> {
 pub(super) struct AxisChips {
     pub(super) compass: Option<PointerCompass>,
     pub(super) price: AxisClaims,
+    /// The row the last price's tag stands on, which the paper chips dodge: at the
+    /// instant a market order fills the entry *is* the last price, and two chips on
+    /// one pixel mangle the only persistent position statement.
+    pub(super) last_price: Option<f32>,
     /// The pointer's chip on the time strip, its real width included.
     pub(super) time: Option<TimeChip>,
 }

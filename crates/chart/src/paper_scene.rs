@@ -285,8 +285,9 @@ impl<'a> PaperScene<'a> {
         // Never into the time row under the plot, as no price tag hangs there, nor
         // the half of its border painted outside it.
         let outside = border.map_or(0.0, |border| border.width / 2.0);
-        let chip_y = (self.desk.chip_y)(y, self.frame.reserved_chip_y, chart.top, chart.bottom)
-            .min(chart.bottom - height / 2.0 - 1.0 - outside);
+        let foot = chart.bottom - height / 2.0 - 1.0 - outside;
+        let reserved = self.frame.reserved_chip_y;
+        let chip_y = (self.desk.chip_y)(y.min(foot), reserved, chart.top, chart.bottom).min(foot);
         self.chip_rows.push(chip_y);
         let text_x = if self.frame.inside {
             self.frame.axis_x - 3.0 - width
