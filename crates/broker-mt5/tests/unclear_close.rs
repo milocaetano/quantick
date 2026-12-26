@@ -7,7 +7,7 @@ mod support;
 
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
-use quantick_broker_mt5::machine::{CLOSE_PENDING, STALE_AFTER_MS};
+use quantick_broker_mt5::machine::{CLOSE_PENDING, EXIT_WAITS_MS, STALE_AFTER_MS};
 use quantick_engine::Side;
 use quantick_trading::broker::UNCLEAR_CLOSE;
 use quantick_trading::{
@@ -812,4 +812,54 @@ fn a_close_of_all_of_it_covers_either_side() {
     desk.state(Snapshot::new());
     assert!(desk.venue.position().is_some());
     assert_eq!(desk.press(false), warned());
+}
+
+/// A close that ended with nothing filled was said to have: its part waits
+/// for a hand, not for the app.
+#[test]
+fn the_part_of_a_close_that_ended_is_never_sent_again_by_itself() {
+    let mut desk = part_lost(4, 1);
+    desk.venue.close(CloseAmount::Partial(dec(2)));
+    desk.note_sent();
+    let second = desk.closes[1].clone();
+    desk.bridge.push(&reply(&second, 10009, "done", 501));
+    desk.venue.poll();
+    desk.state(Snapshot::new().closed(501, "canceled"));
+    let (closing, covered, _) = first_press(&mut desk);
+    assert_eq!((closing, covered), (1, 1));
+    desk.wait(4 * STALE_AFTER_MS);
+    assert_eq!(desk.closes.len(), 3, "nothing more by itself");
+}
+
+/// After a log-in the deals are read again. Until then the position shown may
+/// be from before a fill whose close is settled.
+#[test]
+fn a_press_while_the_deals_are_read_again_only_warns() {
+    let mut desk = part_lost(5, 1);
+    desk.venue.close(CloseAmount::Partial(dec(3)));
+    desk.note_sent();
+    let second = desk.closes[1].clone();
+    desk.venue.tick(100);
+    let out = Snapshot::new().account(Value::Null);
+    desk.bridge.push(&out.line());
+    desk.venue.poll();
+    desk.bridge.take_sent();
+    // The position from before the fill, the deal after it.
+    let held = position(POSITION, "buy", 5, PRICE, MAGIC);
+    let filled = desk.sold(&second, 3);
+    let half_read = Snapshot::new().position(held).deal(filled);
+    desk.bridge.push(&half_read.line());
+    desk.venue.poll();
+    let watches = desk.bridge.take_sent();
+    desk.venue.tick(100 + EXIT_WAITS_MS);
+    assert_eq!(desk.unclear(), [desk.closes[0].clone()]);
+    assert_eq!(desk.press(false), warned());
+    for id in support::ids(&watches) {
+        desk.bridge.push(&reply(&id, 10009, "done", 0));
+    }
+    desk.venue.poll();
+    assert_eq!(desk.press(false), warned(), "answered, not read yet");
+    desk.state(Snapshot::new());
+    let (closing, covered, _) = first_press(&mut desk);
+    assert_eq!((closing, covered), (1, 1), "of the 2 left");
 }

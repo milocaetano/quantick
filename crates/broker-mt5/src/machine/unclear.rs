@@ -23,7 +23,8 @@ use crate::wire::{self, DealLine, Reply, State};
 /// of its deals.
 const DEAD: [&str; 4] = ["canceled", "expired", "rejected", "partial"];
 
-/// A flatten waiting over closes that were unclear at its press.
+/// A flatten waiting over the closes sent before its press, one of them
+/// unclear.
 #[derive(Debug)]
 pub(super) struct Over {
     /// The position's side then.
@@ -192,6 +193,11 @@ impl BrokerCore {
         closing: Decimal,
         unclear: Vec<u64>,
     ) -> Vec<VenueEvent> {
+        let here = self.view_key();
+        let sent_before = (self.closes.iter())
+            .filter(|(_, sent)| sent.of == here && sent.takes_off(open))
+            .map(|(number, _)| *number)
+            .collect();
         // Before it is sized: a target may fill before its cancel.
         self.cancel_resting();
         let free = closing.saturating_sub(self.orders_against(open));
@@ -210,7 +216,7 @@ impl BrokerCore {
             (exit.by_hand, exit.unclear) = (true, true);
             exit.over = Some(Over {
                 side: open.side,
-                closes: unclear.iter().copied().collect(),
+                closes: sent_before,
                 unfilled: Decimal::ZERO,
             });
             self.exit = Some(exit);
@@ -242,6 +248,7 @@ impl BrokerCore {
     fn size_in_doubt(&self) -> bool {
         self.in_doubt().next().is_some()
             || self.deals.reread.is_some()
+            || self.deals.relisted
             || (self.torn_since.is_some() && !self.torn)
     }
 
