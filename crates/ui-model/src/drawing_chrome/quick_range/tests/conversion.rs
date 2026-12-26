@@ -56,7 +56,7 @@ fn a_button_up_ends_a_hold_by_hand_and_never_a_staged_one() {
     let tool = drawings::DrawingTool::by_id("measure").unwrap();
     let staging = Staging::Ready {
         owner: OWNER,
-        anchors: [(0.5, 100.0), (4.5, 101.0)].map(|(bar, price)| ChartPoint::at(bar, price)),
+        anchors: [0.5, 4.5].map(|bar| ChartPoint::at_time(bar, 100.0, Some(1))),
         look: NewDrawing::explicit(tool.default_style(), tool.default_payload()),
     };
     update(&mut quick, Intent::StageDemo(staging));
