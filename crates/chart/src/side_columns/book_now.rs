@@ -61,8 +61,9 @@ const LAYER: LayerDescriptor = LayerDescriptor {
 };
 
 /// One side's rows at `step`, by lower price edge, without the one the side's
-/// `known_to` price falls in: past it more may rest there. Where every level
-/// has a row to itself, that row holds all of its size and stays.
+/// `known_to` price falls in, since more may rest there past it. Where every
+/// level has a row to itself a row is one level, so that one stays, shaded
+/// past its known end like the rest.
 fn rows(
     levels: &[BookLevel],
     known_to: Option<Decimal>,
@@ -138,7 +139,17 @@ fn bars(
     ladder: &BookLadder,
     step: Decimal,
 ) -> (Option<&'static str>, Vec<ScenePrim>) {
-    let strip = inputs.rect;
+    // The strip runs down to the time row, beside panes whose heights are not
+    // prices; the scale's own rows are.
+    let (top, bottom) = inputs.scale.rows();
+    let strip = inputs.rect.intersect(FlowRect {
+        top,
+        bottom,
+        ..inputs.rect
+    });
+    if !strip.is_positive() {
+        return (None, Vec::new());
+    }
     let left = strip.left + STRIP_ROW_INSET_PX;
     let room = (strip.right - left) * HISTOGRAM_MAX_HALF_FRAC;
     let y = |price: Decimal| inputs.scale.y(price.to_f64().unwrap_or(f64::NAN));
@@ -202,15 +213,17 @@ fn bars(
         let from = end.clamp(strip.top, strip.bottom);
         let unknown = boxed([from, *past], strip.left, strip.right);
         prims.extend(unknown.map(|area| ScenePrim::Rect(area, 0.0, muted(UNKNOWN_ALPHA))));
-        prims.push(ScenePrim::Dashed(
-            vec![[left, end], [strip.right, end]],
-            Stroke {
-                width: 1.0,
-                ink: muted(STRIP_BORDER_ALPHA),
-            },
-            3.0,
-            3.0,
-        ));
+        if (strip.top..=strip.bottom).contains(&end) {
+            prims.push(ScenePrim::Dashed(
+                vec![[left, end], [strip.right, end]],
+                Stroke {
+                    width: 1.0,
+                    ink: muted(STRIP_BORDER_ALPHA),
+                },
+                3.0,
+                3.0,
+            ));
+        }
     }
     let levels = !ladder.bids.is_empty() || !ladder.asks.is_empty();
     let caption = (biggest.is_zero() && levels).then_some("zoom in to read");

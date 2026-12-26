@@ -10,7 +10,8 @@ const RECT: FlowRect = FlowRect {
     left: 100.0,
     top: 0.0,
     right: 172.0,
-    bottom: 400.0,
+    // Past the candles, down beside an indicator pane.
+    bottom: 500.0,
 };
 
 fn level(price: Decimal, size: &str) -> BookLevel {
@@ -146,7 +147,7 @@ fn past_the_price_a_side_is_known_to_the_column_is_shaded_and_no_cut_row_drawn()
             false,
             1,
             [240.0, 400.0],
-            240.0,
+            vec![240.0],
             None,
         ),
         (
@@ -156,7 +157,7 @@ fn past_the_price_a_side_is_known_to_the_column_is_shaded_and_no_cut_row_drawn()
             false,
             2,
             [240.0, 400.0],
-            240.0,
+            vec![240.0],
             None,
         ),
         (
@@ -166,7 +167,7 @@ fn past_the_price_a_side_is_known_to_the_column_is_shaded_and_no_cut_row_drawn()
             true,
             2,
             [0.0, 160.0],
-            160.0,
+            vec![160.0],
             None,
         ),
         (
@@ -176,7 +177,7 @@ fn past_the_price_a_side_is_known_to_the_column_is_shaded_and_no_cut_row_drawn()
             false,
             0,
             [240.0, 400.0],
-            240.0,
+            vec![240.0],
             Some("zoom in to read"),
         ),
         (
@@ -186,7 +187,7 @@ fn past_the_price_a_side_is_known_to_the_column_is_shaded_and_no_cut_row_drawn()
             false,
             0,
             [0.0, 400.0],
-            -200.0,
+            vec![],
             None,
         ),
     ] {
@@ -198,7 +199,7 @@ fn past_the_price_a_side_is_known_to_the_column_is_shaded_and_no_cut_row_drawn()
         assert_eq!(drawn.0.as_deref(), caption, "{what}");
         assert_eq!(
             (drawn.1.len(), drawn.2, drawn.3),
-            (bars, vec![shaded], vec![line]),
+            (bars, vec![shaded], line),
             "{what}"
         );
     }

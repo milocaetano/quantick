@@ -303,6 +303,17 @@ fn the_ladder_clips_to_the_view_but_keeps_the_raw_touch() {
         vec![Decimal::from(1_001), Decimal::from(1_002)]
     );
 
+    // Rows of 4 stand on 996 and 1 000: the row the view's edge cuts keeps every level in it.
+    engine.stats.effective_grouping = Decimal::from(4);
+    engine.note_price_window((997.5, 1_002.5));
+    let ladder = engine.published().ladder.expect("ladder");
+    assert_eq!(ladder.bids.len(), 4);
+    assert_eq!(
+        prices(&ladder.asks),
+        [1_001, 1_002, 1_003].map(Decimal::from)
+    );
+    engine.stats.effective_grouping = Decimal::ONE;
+
     // A window entirely below the spread shows only bids, yet the touch
     // is still reported from the whole book — the strip needs it to say
     // "best ask is above the view".
