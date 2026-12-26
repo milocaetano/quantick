@@ -14,15 +14,15 @@ next to the exe to replace the built-in one) into a zip and a per-user installer
 Dry run: `gh workflow run release.yml` does the same without a tag or a release, and keeps the files for three days as
 the run's `windows-release` artifact.
 
-1. The tag must be `v` plus the version in `Cargo.toml`. On an up-to-date `main` whose CI is green; push the tag only after that (the workflow refuses a tag that is
-   not on `main` or has no green `ci-ok`): `git tag v0.1.0 origin/main`, then
+1. Tag an up-to-date `main` whose CI is green with `v` plus the version in `Cargo.toml` (the workflow refuses a tag that is
+   not on `main` or has no green `ci-ok`, or another version): `git tag v0.1.0 origin/main`, then
    `git push origin v0.1.0`. A commit whose waiting run was replaced by a newer merge has no
    `ci-ok` of its own: tag a newer green commit, or rerun the replaced run first.
 2. Wait for the "Release" run to finish: `gh run list --workflow release.yml`.
 3. Review the draft under the repository's Releases page (`gh release view v0.1.0`):
    the zip, the installer, each `.sha256` (`Get-FileHash <file> -Algorithm SHA256` must match),
    and the generated notes. Install it and start Quantick once.
-4. Publish: `gh release edit v0.1.0 --draft=false`. A failed run can be re-run; it finds the draft by tag and uploads over it. To discard: `gh release delete v0.1.0`,
+4. Publish: `gh release edit v0.1.0 --draft=false`. A failed run can be re-run; it finds the draft by tag and uploads over it, and stops if the tag is already published. To discard: `gh release delete v0.1.0`,
    then `git push origin :refs/tags/v0.1.0`.
 
 Windows only; Linux and macOS users build from source.

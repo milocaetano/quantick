@@ -86,7 +86,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the installer did not compile" }
           foreach ($asset in "$env:PACKAGE.zip", "$env:PACKAGE-setup.exe") {
             $hash = (Get-FileHash "dist/$asset" -Algorithm SHA256).Hash.ToLower()
-            "$hash  $asset" | Set-Content -Encoding ascii "dist/$asset.sha256"
+            "$hash  $asset`n" | Set-Content -NoNewline -Encoding ascii "dist/$asset.sha256"
           }
       - name: Check the zip
         shell: pwsh
@@ -168,10 +168,13 @@ jobs:
           path: dist
       - name: Draft release
         shell: bash
-        # Re-runnable: a draft left by a failed run is reused. A published release is never touched: create refuses its tag.
+        # Re-runnable: a draft left by a failed run is reused; a published release stops the run.
         run: |
-          drafts=$(gh release list --json tagName,isDraft --jq '.[] | select(.isDraft) | .tagName')
-          if grep -qxF -- "$TAG" <<< "$drafts"; then
+          releases=$(gh release list --limit 1000 --json tagName,isDraft --jq '.[] | "\(.tagName) \(.isDraft)"')
+          if grep -qxF -- "$TAG false" <<< "$releases"; then
+            echo "::error::$TAG is already published"
+            exit 1
+          elif grep -qxF -- "$TAG true" <<< "$releases"; then
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* --draft --title "$TAG" --generate-notes --verify-tag
