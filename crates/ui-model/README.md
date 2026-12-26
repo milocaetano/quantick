@@ -25,9 +25,9 @@ UI mechanics. `Adapter::update` is the same path for host/agent input.
 The existing frame surface host applies that response through domain ports;
 do not add another dispatcher or make a model reach into the application.
 
-`Surfaces::draw_all` drives overlays. Existing chrome owners call `draw_slot`
-with `Slot::{PaneHeader,TitleBar,Toolbar,MenuBar,TabStrip,StatusLine,HomeCanvas}`, a `ViewContext` containing
-their borrowed `Ui`, and explicit `SurfaceEnv` inputs. Forward the returned
+`Surfaces::draw_all` drives overlays with explicit `SurfaceEnv` inputs. Hosts of the
+other slots call `draw_slot_scoped`, `draw_slot_unscoped` or `draw_slot_unscoped_with_env`
+with the `Slot` and a `ViewContext` containing their borrowed `Ui`. Forward the returned
 response to the existing host effect application. Slot calls do not consume
 another slot's intents. Keyboard capture and capture hooks are registered by
 the same catalog; a view hook can stage an intent for its next paint.
@@ -79,8 +79,7 @@ facts directly into the view; an undeclared slot invokes neither closure nor
 sink. Both passes see the same state and view, and session intents deliver
 converted effects once. Borrowed geometry and application references stay on
 that stack, so the host can refresh them after the canvas without copying them
-into the model. Ordinary views continue through `draw_slot` with the same
-catalog membership check.
+into the model. Every slot call makes the same catalog membership check.
 
 Home uses `HomeCanvas` at the existing central-panel stage. Its only page-owned
 intent opens the market palette; the existing host applies that effect in the

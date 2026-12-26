@@ -318,12 +318,8 @@ fn canvas_popover_projection_is_consumed_by_one_paint() {
     let capsule = view.capsule;
     let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         assert!(
-            view.paint(
-                state,
-                &mut crate::surfaces::ViewContext { ctx, ui: None },
-                None
-            )
-            .is_none()
+            view.paint(state, &mut crate::surfaces::ViewContext { ctx, ui: None })
+                .is_none()
         );
     });
     assert!(

@@ -11,11 +11,7 @@ use quantick_ui_model::remove_chart::{Effects, Intent, Model, question};
 
 #[derive(Default)]
 pub(crate) struct View;
-impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "remove_chart"
-    }
-}
+impl super::View<Model> for View {}
 
 pub(crate) fn effects(answer: Effects) -> super::SurfaceResponse {
     super::SurfaceResponse {

@@ -8,11 +8,7 @@ pub(crate) type FeedNoticeSurface = super::Adapter<Model, View>;
 #[derive(Default)]
 pub(crate) struct FeedNoticeView;
 pub(crate) use FeedNoticeView as View;
-impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "feed_notice"
-    }
-}
+impl super::View<Model> for View {}
 pub(crate) fn effects((): ()) -> super::SurfaceResponse {
     super::SurfaceResponse::default()
 }

@@ -9,6 +9,8 @@ use quantick_ui_model::indicator_picker::{
     ActiveAction, ActiveEntry, Effect, Intent, Model, State, Status,
 };
 
+const ID: &str = "indicator-picker";
+
 #[cfg(test)]
 pub(crate) type IndicatorPickerSurface = super::Adapter<Model, View>;
 
@@ -25,9 +27,6 @@ impl super::View<Model> for View {
         }
     }
 
-    fn id(&self) -> &'static str {
-        "indicator-picker"
-    }
     #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         if quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PICKER")
@@ -52,7 +51,7 @@ impl super::View<Model> for View {
         if let Some(held) = self.keyboard.take() {
             crate::widgets::release_keys(ctx, held);
         }
-        let id = egui::Id::unique(self.id());
+        let id = egui::Id::unique(ID);
         let layer = egui::LayerId::new(egui::Order::Foreground, id);
         let escape = crate::popup::take_escape(ctx, id);
         let mut moved = false;
