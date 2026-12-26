@@ -518,8 +518,11 @@ fn a_position_never_moves_the_gutter() {
         tab.paper.market(Side::Buy);
         tab.paper.on_trade(&print(id, price));
         assert_eq!(gutter_after(&mut tab, 167_615), flat, "{words}");
-        let tag = tab.paper.account().position_tag();
-        assert_eq!(tag, Some(format!("SIM {words}")));
+        let tag = |on_axis| tab.paper.account().position_tag(on_axis);
+        assert_eq!(tag(true), Some(format!("SIM {words}")));
+        let average = ["167610", "167612.5"][usize::from(id == 3)];
+        let whole = format!(" @ {average}");
+        assert!(tag(false).is_some_and(|tag| tag.ends_with(&whole)));
     }
     let stop = Some(Decimal::new(1_676_125, 1));
     let account = tab.paper.account_mut();

@@ -14,7 +14,6 @@ use eframe::egui;
 use quantick_appearance::FontRole;
 use quantick_appearance::scene::{ScenePrim, TextMeasure as _};
 use quantick_chart::axis_scene::{self as scene, AxisLevel, GridLook, PriceAxis};
-use quantick_chart::bar_progress::BarProgressReading;
 use quantick_chart::pointer_compass as compass_scene;
 use quantick_chart::time_marks::{self, BarAt, TimeMark};
 use quantick_engine::civil::TzOffset;
@@ -48,13 +47,7 @@ pub(in crate::pane) struct GridPass<'a, 'b> {
 }
 pub(in crate::pane) struct LastPricePass<'a> {
     pub painter: &'a egui::Painter,
-    pub chart_rect: egui::Rect,
-    pub axis_x: f32,
-    pub scale: &'a PriceScale,
-    pub bar: &'a quantick_engine::Bar,
-    /// The forming bar's progress, printed under the price; `None` while off.
-    pub progress: Option<BarProgressReading>,
-    pub style: &'a ChartStyle,
+    pub last: &'a scene::LastPrice,
 }
 pub(in crate::pane) struct CrosshairPass<'a> {
     pub painter: &'a egui::Painter,
@@ -63,13 +56,15 @@ pub(in crate::pane) struct CrosshairPass<'a> {
     pub scale: &'a PriceScale,
     pub pointer: Option<egui::Pos2>,
     pub armed: bool,
+    /// An order label under the hand reads its own price where the tag would stand.
+    pub priced: bool,
 }
 pub(in crate::pane) struct PointerPass<'a> {
     pub painter: &'a egui::Painter,
     pub compass: &'a PointerCompass,
     pub axis_x: f32,
-    pub time_strip: egui::Rect,
-    pub divider_x: Option<f32>,
+    /// The candles' own part of the time row.
+    pub time_strip: quantick_chart::flow_geometry::FlowRect,
     pub tz: TzOffset,
 }
 
@@ -103,19 +98,12 @@ fn grid(p: &mut GridPass<'_, '_>) {
 }
 fn last_price(p: &mut LastPricePass<'_>) {
     let ctx = p.painter.ctx();
-    let (palette, surface) = (theme::axes(ctx), theme::get(ctx));
-    let axis = price_axis(p.chart_rect, p.axis_x, p.scale);
-    let measure = FontMeasure(ctx, &palette);
-    let (candles, theme) = (&p.style.candles, &surface.resolved);
-    let prims = scene::last_price(&axis, p.bar, p.progress, candles, theme, &measure);
     // A countdown changes with no print: ask for the frame its text turns on,
     // at most a quarter second away so a fast replay's clock keeps up.
-    if !prims.is_empty()
-        && let Some(ms) = p.progress.and_then(|reading| reading.repaint_after_ms())
-    {
+    if let Some(ms) = p.last.repaint_after_ms {
         ctx.request_repaint_after(std::time::Duration::from_millis(ms.unsigned_abs()));
     }
-    blit(p.painter, &palette, &prims);
+    blit(p.painter, &theme::axes(ctx), &p.last.prims);
 }
 fn crosshair(p: &mut CrosshairPass<'_>) {
     let (true, Some(pos)) = (p.armed, p.pointer) else {
@@ -126,7 +114,7 @@ fn crosshair(p: &mut CrosshairPass<'_>) {
     let axis = price_axis(p.chart_rect, p.axis_x, p.scale);
     let measure = FontMeasure(ctx, &palette);
     let (axes, surface) = (&palette.resolved, &surface.resolved);
-    let prims = scene::crosshair(&axis, [pos.x, pos.y], axes, surface, &measure);
+    let prims = scene::crosshair(&axis, ([pos.x, pos.y], p.priced), axes, surface, &measure);
     blit(p.painter, &palette, &prims);
 }
 fn pointer(p: &mut PointerPass<'_>) {
@@ -135,7 +123,6 @@ fn pointer(p: &mut PointerPass<'_>) {
         compass,
         axis_x,
         time_strip,
-        divider_x,
         tz,
     } = *p;
 
@@ -146,12 +133,10 @@ fn pointer(p: &mut PointerPass<'_>) {
         let prims = compass_scene::price_mark(axis_x, readout, &palette.resolved, &measure);
         blit(painter, &palette, &prims);
     }
-    if compass.time {
-        let (history_strip, _) = split_time_strip(time_strip, divider_x);
-        let strip = flow_rect(history_strip);
-        if let Some(layer) = compass_scene::time_mark(strip, &compass.readout, tz, &measure) {
-            scene_painter::paint_layers(painter, &[layer]);
-        }
+    if compass.time
+        && let Some(layer) = compass_scene::time_mark(time_strip, &compass.readout, tz, &measure)
+    {
+        scene_painter::paint_layers(painter, &[layer]);
     }
 }
 
@@ -164,8 +149,8 @@ pub(in crate::pane) struct TimeStripPass<'a> {
     pub start: usize,
     pub end: usize,
     pub total: usize,
-    /// The pointer's chip, as wide as its own text this frame.
-    pub chip: Option<quantick_chart::price_tag::TimeChip>,
+    /// The pointer's chip and the last price's, as wide as they are this frame.
+    pub chips: [Option<quantick_chart::price_tag::TimeChip>; 2],
     pub style: &'a ChartStyle,
     pub tz: TzOffset,
     pub candles_right: f32,
@@ -220,7 +205,7 @@ impl TimeStripPass<'_> {
         let strip = scene::TimeStrip {
             strip: flow_rect(self.strip),
             marks,
-            chip: self.chip,
+            chips: self.chips,
             style: self.style,
             pixels_per_point: ctx.pixels_per_point(),
             candles_right: self.candles_right,
@@ -269,26 +254,14 @@ pub(in crate::pane) struct AxisMarksPass<'a> {
     pub axis_x: f32,
     pub scale: &'a PriceScale,
     pub levels: &'a [super::super::PriceAxisLevel],
-    pub newest: Option<&'a quantick_engine::Bar>,
-    pub last_price_visible: bool,
-    pub progress: Option<BarProgressReading>,
-    pub style: &'a ChartStyle,
+    pub last: Option<&'a scene::LastPrice>,
 }
 impl AxisMarksPass<'_> {
     pub fn paint(&self, registry: &super::RenderRegistry) {
         self.draw_drawing_axis_tags();
-        if self.last_price_visible
-            && let Some(bar) = self.newest
-        {
-            registry.last_price(&mut LastPricePass {
-                painter: self.painter,
-                chart_rect: self.chart_rect,
-                axis_x: self.axis_x,
-                scale: self.scale,
-                bar,
-                progress: self.progress,
-                style: self.style,
-            });
+        if let Some(last) = self.last {
+            let painter = self.painter;
+            registry.last_price(&mut LastPricePass { painter, last });
         }
     }
     /// The trader's levels on the axis, each in its drawing's own colour.

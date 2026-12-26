@@ -111,7 +111,8 @@ impl LaneAxisLayout {
             .into_iter()
             .filter_map(|instant| {
                 let x = x_of(instant);
-                let lands = |&(left, right): &(f32, f32)| x - half <= right && left <= x + half;
+                let clear = half + self.gap;
+                let lands = |&(left, right): &(f32, f32)| x - clear <= right && left <= x + clear;
                 (label_fits(x, label_w, self.left, self.right) && !self.labelled.iter().any(lands))
                     .then(|| (x, ticks.label_at(instant)))
             })

@@ -356,21 +356,31 @@ fn the_armed_hint_sits_bottom_left_and_a_dodged_chip_keeps_its_notch() {
     );
 }
 
-/// Beside a closed price axis an order's chip stands inside the plot, ending at
-/// the strip, outlined: the last price stays the one filled tag.
+/// Beside a closed price axis a level is an arrow on the strip, whatever its state
+/// and whatever row is reserved. Only the aim, which has no tag to say its price,
+/// keeps an outlined chip that ends at the strip.
 #[test]
-fn a_chip_beside_a_closed_axis_ends_at_the_strip() {
+fn a_level_beside_a_closed_axis_is_an_arrow_and_the_aim_a_chip() {
     let frame = PaperFrame {
         chart: CHART,
         tag_right: 340.0,
         axis_x: 400.0,
         inside: true,
-        reserved_chip_y: None,
+        reserved_chip_y: Some(102.0),
         pointer: None,
     };
     let theme = dark();
+    let accent = theme.color(Token::Accent);
+    for state in [LevelState::Resting, LevelState::Pending, LevelState::Moving] {
+        let mut scene = PaperScene::new(&theme, &FixedMeasure, DESK, frame);
+        scene.level_chip(100.0, accent, "90", state);
+        assert_golden(
+            &scene.finish(),
+            &["polygon 396,100 400,93.5 405,93.5 405,106.5 400,106.5 #8ab4f8ff"],
+        );
+    }
     let mut scene = PaperScene::new(&theme, &FixedMeasure, DESK, frame);
-    scene.gutter_chip(100.0, theme.color(Token::Accent), "90");
+    scene.level_chip(100.0, accent, "90", LevelState::Aimed);
     assert_golden(
         &scene.finish(),
         &[

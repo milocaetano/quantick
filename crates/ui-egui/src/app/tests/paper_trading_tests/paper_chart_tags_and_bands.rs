@@ -143,8 +143,9 @@ fn an_order_writes_its_whole_price_on_the_axis_and_in_its_tag() {
 }
 
 /// A fill that leaves an average between two ticks does not move the plot,
-/// with the axis open or closed: the axis writes the average at the market's
-/// decimals, clear of the last price, and the tag beside it writes it whole.
+/// with the axis open or closed: the tag writes the average whole, and an open axis
+/// writes it at the market's decimals, clear of the last price; a closed one writes
+/// no price beside the tag.
 #[test]
 fn a_fractional_average_stands_on_the_axis_at_tick_and_whole_in_its_tag() {
     for open in [true, false] {
@@ -179,9 +180,14 @@ fn a_fractional_average_stands_on_the_axis_at_tick_and_whole_in_its_tag() {
             let at = texts.iter().position(|(text, _)| text == wanted);
             at.unwrap_or_else(|| panic!("open {open}: no {wanted:?} in {texts:?}"))
         };
+        let tag = texts[find("SIM LONG 2 @ 179807.5")].1;
+        if !open {
+            assert!(texts.iter().all(|(text, _)| text != "179808"), "{texts:?}");
+            continue;
+        }
         let chip = find("179808");
         let at = texts[chip].1;
-        assert!(texts[find("SIM LONG 2 @ 179807.5")].1.x < at.x - 100.0);
+        assert!(tag.x < at.x - 100.0);
         for (other, (text, centre)) in texts.iter().enumerate() {
             let off = *centre - at;
             let clear =

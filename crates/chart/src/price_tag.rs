@@ -3,11 +3,14 @@
 //! ask for, and the size a price tag's second line is set at so the chip stays
 //! inside it. The host lays the text out and paints; nothing here measures a
 //! glyph.
-use crate::constants::{AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, FOLLOW_QUIET_SECONDS};
+use crate::constants::{
+    AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, FOLLOW_QUIET_SECONDS, TIME_LABEL_FONT_PX,
+};
 use crate::flow_geometry::FlowRect;
 use crate::geometry::PriceScale;
 use crate::style::CandleStyle;
-use quantick_appearance::{AxisMetrics, ResolvedTheme, Token};
+use quantick_appearance::scene::{Align, Ink, ScenePrim, TextMeasure, TextRun};
+use quantick_appearance::{AxisMetrics, FontRole, PremultipliedRgba, ResolvedTheme, Token};
 use rust_decimal::Decimal;
 
 /// The last-price chip's colour over a bar rising (`up`) or falling. Dark
@@ -37,6 +40,9 @@ pub const TAG_PAD_X_PX: f32 = 3.0;
 /// Padding above and below a tag's text, in pixels.
 pub(crate) const TAG_PAD_Y_PX: f32 = 1.0;
 
+/// Corner radius of a tag.
+pub(crate) const TAG_ROUNDING: f32 = 2.0;
+
 /// What stays blank between the widest tag and the pane's edge, in pixels: a
 /// selected pane's 3 px border is painted over it, and the tag may not touch it.
 pub const TAG_EDGE_PX: f32 = 5.0;
@@ -63,6 +69,27 @@ pub const CLOSED_GRAB_PX: f32 = 12.0;
 
 /// How far into a closed gutter the ruler tick of a value reaches, in pixels.
 pub(crate) const RULER_TICK_PX: f32 = 3.0;
+
+/// How far a closed gutter's arrow points into the plot, and half its height.
+const ARROW_TIP_PX: f32 = 4.0;
+const ARROW_HALF_PX: f32 = 6.5;
+
+/// The arrow a price stands as on a closed gutter's strip at `axis_x`: it fills
+/// the strip and points at the price's row, inside the rows of `plot`.
+#[must_use]
+pub fn strip_arrow(axis_x: f32, y: f32, plot: FlowRect, ink: Ink) -> ScenePrim {
+    let right = axis_x + CLOSED_GUTTER_PX;
+    let [over, under] = [y - ARROW_HALF_PX, y + ARROW_HALF_PX];
+    let points = [
+        [axis_x - ARROW_TIP_PX, y],
+        [axis_x, over],
+        [right, over],
+        [right, under],
+        [axis_x, under],
+    ];
+    let inside = points.map(|[x, y]| [x, y.max(plot.top).min(plot.bottom)]);
+    ScenePrim::Polygon(inside.to_vec(), ink)
+}
 
 /// Whether `gutter`, as drawn, is closed. Half a point of slack: its width is
 /// read back off two screen coordinates.
@@ -97,26 +124,12 @@ impl PriceScale {
         (room < 0.0).then_some(-room)
     }
 
-    /// The width a tag's text has, in the gutter or inside the plot.
-    #[must_use]
-    pub(crate) fn text_room(&self) -> f32 {
-        self.inside_tags()
-            .map_or(self.tag_room(), |tags| tags - TAG_CLEAR_PX)
-    }
-
-    /// The right edge `plot` leaves to what is anchored there, the order tags:
-    /// its own, or while the gutter is closed clear of the price tags. A plot too
-    /// narrow for both keeps clear of the grab band. Paint and press both ask this.
+    /// The right edge `plot` leaves to what is pressed there, the order tags: its
+    /// own, or while the gutter is closed clear of the band it is scaled from.
+    /// Paint and press both ask this.
     #[must_use]
     pub fn clear_right(&self, plot: FlowRect) -> f32 {
-        let Some(tags) = self.inside_tags() else {
-            return plot.right;
-        };
-        let taken = if plot.right - plot.left > 2.0 * tags {
-            tags
-        } else {
-            CLOSED_GRAB_PX - CLOSED_GUTTER_PX
-        };
+        let taken = (self.inside_tags()).map_or(0.0, |_| CLOSED_GRAB_PX - CLOSED_GUTTER_PX);
         plot.right - taken
     }
 
@@ -126,6 +139,105 @@ impl PriceScale {
     pub fn tag_column(&self, left: f32, right: f32) -> (f32, f32) {
         self.inside_tags()
             .map_or((left, right), |tags| (left - tags, left))
+    }
+}
+
+/// What the time row keeps free left of its pane's edge for the corner button,
+/// and the height of the plates that stand in that row.
+const ROW_CHIP_EDGE_PX: f32 = 31.0;
+pub const ROW_PLATE_PX: f32 = 18.0;
+/// How far the time labels' digits stand above the middle of their row: the line
+/// they are centred by keeps room under them for tails no digit has.
+const DIGITS_RISE_PX: f32 = 0.7;
+/// Between the price and the bar's progress on the row's chip.
+const ROW_CHIP_GAP_PX: f32 = 6.0;
+
+/// The top and bottom of a plate centred on the digits written in the time row
+/// `top` to `bottom`, in whole device pixels, `scale` of them to a point.
+#[must_use]
+pub fn row_plate([top, bottom]: [f32; 2], scale: f32) -> [f32; 2] {
+    let height = (ROW_PLATE_PX * scale).round();
+    let middle = f32::midpoint(top, bottom) - DIGITS_RISE_PX;
+    let top = (middle * scale - height / 2.0).round();
+    [top, top + height]
+}
+
+/// The last price beside a closed gutter: a chip in the time row, where it covers
+/// no candle, just left of the pane's corner button.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowChip {
+    /// `[left, top, right, bottom]`.
+    pub bounds: [f32; 4],
+    pub prims: Vec<ScenePrim>,
+}
+
+impl RowChip {
+    /// Lay `price` and the bar's progress out in the time `row` of a pane, whose
+    /// edge its right one is, `fill` under `ink`, `scale` device pixels to a point.
+    /// A row too narrow drops the progress, then the chip.
+    #[must_use]
+    pub fn in_row(
+        row: FlowRect,
+        (price, progress): (String, Option<String>),
+        [fill, ink]: [PremultipliedRgba; 2],
+        scale: f32,
+        measure: &dyn TextMeasure,
+    ) -> Option<Self> {
+        let right = ((row.right - ROW_CHIP_EDGE_PX) * scale).round() / scale;
+        // One size, the time labels' own: two sizes on one line round to two feet.
+        let size = TIME_LABEL_FONT_PX;
+        let sized = |text: String| {
+            let width = measure.measure(&text, FontRole::ChartAxis, size)[0];
+            (text, width)
+        };
+        let price = sized(price);
+        let least = 2.0 * TAG_PAD_X_PX + price.1;
+        let room = right - row.left;
+        let progress =
+            (progress.map(sized)).filter(|(_, width)| least + ROW_CHIP_GAP_PX + width <= room);
+        let width = least + (progress.as_ref()).map_or(0.0, |(_, w)| w + ROW_CHIP_GAP_PX);
+        if width > room {
+            return None;
+        }
+        let left = ((right - width) * scale).floor() / scale;
+        let [top, bottom] = row_plate([row.top, row.bottom], scale).map(|at| at / scale);
+        let bounds = [left, top, right, bottom];
+        let ink = Ink::Rgba(ink);
+        let y = f32::midpoint(row.top, row.bottom);
+        let run = |x: f32, align, (text, _): (String, f32)| {
+            ScenePrim::Text(TextRun {
+                at: [x, y],
+                text,
+                ink,
+                align,
+                font: FontRole::ChartAxis,
+                size,
+            })
+        };
+        let mut prims = vec![
+            ScenePrim::Rect(bounds, TAG_ROUNDING, Ink::Rgba(fill)),
+            run(left + TAG_PAD_X_PX, Align::Left, price),
+        ];
+        prims.extend(progress.map(|line| run(right - TAG_PAD_X_PX, Align::Right, line)));
+        Some(Self { bounds, prims })
+    }
+
+    /// `strip`, a part of the time row, as far as `chip` leaves it to others.
+    #[must_use]
+    pub fn beside(chip: Option<&Self>, strip: FlowRect) -> FlowRect {
+        let Some(chip) = chip else { return strip };
+        let free = (chip.bounds[0] - TAG_PAD_X_PX).max(strip.left);
+        strip.with_right(strip.right.min(free))
+    }
+
+    /// The width a time label stands aside for.
+    #[must_use]
+    pub fn claim(&self) -> TimeChip {
+        let [left, _, right, _] = self.bounds;
+        TimeChip {
+            centre: f32::midpoint(left, right),
+            width: right - left,
+        }
     }
 }
 
