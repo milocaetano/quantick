@@ -79,8 +79,8 @@ read the number there, because it moves with every merge.
   tests use the first three. Outside tests and test-support modules, only the
   dev-only `guards` and `test-support` crates opt out of `unwrap_used`. At 3fa607dca, 84 attributes
   in 50 production files opted out of one of the other three, each with a
-  `reason`. Most crates now share `crates/engine/src/invariant.rs` instead. To
-  list them:
+  `reason`. Eleven crates share `crates/engine/src/invariant.rs`; `appearance`,
+  `control-local` and `workspace` keep their own. To list the attributes:
   `git grep -nE 'clippy::(expect_used|panic|unreachable)\b' -- 'crates/*/src/*.rs' ':!*_tests.rs' ':!*/tests.rs' ':!*/tests/*' ':!*test_support*' ':!crates/guards' ':!crates/test-support' | grep -v 'deny('`.
 - **Dependencies of one crate.** A crate's `Cargo.toml` entries are not its
   dependency count: dev-only entries, and normal ones re-listed with a test

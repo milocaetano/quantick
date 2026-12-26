@@ -34,8 +34,8 @@
 //!   reads the first line of the function around it.
 //!
 //! QuickJS is C, and does not build for wasm32: this crate is never linked by
-//! a crate on the wasm32 list. `CONSUMED_ONLY_BY` in
-//! `crates/guards/src/graph.rs` lets only the shell runtime link it.
+//! a crate on the wasm32 list. Its row in `RANK`
+//! (`crates/guards/src/graph.rs`) lets only the shell runtime link it.
 
 use std::cell::Cell;
 use std::ptr;
