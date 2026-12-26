@@ -100,7 +100,6 @@ fn defaults_are_off_and_bounded() {
         config.liquidity_correlation_ms,
         DEFAULT_LIQUIDITY_CORRELATION_MS
     );
-    assert!(config.show_legend);
     assert_eq!(config.palette, theme::PaletteChoice::Inherited);
     assert_eq!(config.max_visible_cells, 12_000);
     assert_eq!(config.max_aggression_primitives, 700);
@@ -470,7 +469,7 @@ fn only_a_native_tape_of_volume_dots_draws_prints_immediately() {
 fn each_visual_reset_keeps_the_other_layer_and_the_panes_mode() {
     let mut edited = HeatmapConfig::default();
     edited.enabled = true;
-    edited.show_legend = !edited.show_legend;
+    edited.show_gaps = !edited.show_gaps;
     edited.opacity = 0.3;
     edited.bubble_cluster_ms += 100;
     edited.volume_dots.enabled = true;
@@ -479,7 +478,7 @@ fn each_visual_reset_keeps_the_other_layer_and_the_panes_mode() {
 
     let mut l2 = edited.clone();
     l2.reset_l2_visuals();
-    assert_eq!(l2.show_legend, HeatmapConfig::default().show_legend);
+    assert_eq!(l2.show_gaps, HeatmapConfig::default().show_gaps);
     assert_eq!(l2.opacity, HeatmapConfig::default().opacity);
     assert!(l2.enabled, "capture stays");
     assert_eq!(l2.bubble_cluster_ms, edited.bubble_cluster_ms);

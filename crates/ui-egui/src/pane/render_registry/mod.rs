@@ -24,7 +24,7 @@ mod drawings_wiring_tests;
 mod paper;
 pub(super) use candles::CandlePass;
 pub(super) use drawings::DrawingPass;
-pub(super) use flow::{FlowPass, LegendPass, StripPass};
+pub(super) use flow::{FlowPass, StripPass};
 pub(super) use indicators::{IndicatorPanePass, OverlayPass};
 pub(super) use paper::{PaperPass, TradesPass};
 use quantick_chart::footprint_scene::{FootprintLod, LayerFrame, build_layer};
@@ -53,7 +53,6 @@ pub(super) enum Contribution {
     Overlay(for<'a, 'b> fn(&mut OverlayPass<'a, 'b>)),
     IndicatorPane(for<'a, 'b> fn(&mut IndicatorPanePass<'a, 'b>)),
     Aggressions(for<'a> fn(&mut FlowPass<'a>)),
-    Legend(for<'a> fn(&mut LegendPass<'a>)),
     Strip(for<'a> fn(&mut StripPass<'a>)),
     Seam(for<'a> fn(&mut DividerPass<'a>)),
     Backfill(for<'a> fn(&mut DividerPass<'a>)),
@@ -124,7 +123,6 @@ pass!(footprint, Footprint, FootprintPass<'_>);
 pass!(overlay, Overlay, OverlayPass<'_, '_>);
 pass!(indicator_pane, IndicatorPane, IndicatorPanePass<'_, '_>);
 pass!(aggressions, Aggressions, FlowPass<'_>);
-pass!(legend, Legend, LegendPass<'_>);
 pass!(strip, Strip, StripPass<'_>);
 pass!(seam, Seam, DividerPass<'_>);
 pass!(backfill, Backfill, DividerPass<'_>);

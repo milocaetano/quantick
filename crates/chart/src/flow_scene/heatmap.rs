@@ -392,7 +392,7 @@ fn gaps(
     for gap in shifted {
         // Same two questions the reductions answer, and for the same reason: a
         // coverage gap explains a hole in the *book*, so it belongs to the pane
-        // that draws one, and `show_gaps` reached only the legend until now.
+        // that draws one, so `show_gaps` alone does not decide.
         let lead = layout.tape_x(|tape| tape.lead_px(gap.lead_span));
         let pane_draws_book = if lead.is_some() || layout.in_lane(gap.x0) {
             style.lane_depth_layer

@@ -27,9 +27,9 @@ fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
     let settings =
         |(control, _): &(HeaderControl, egui::Rect)| matches!(control, HeaderControl::Settings(_));
     let keys: Vec<_> = band.iter().filter(|seen| settings(seen)).collect();
-    assert_eq!(keys[1].0, HeaderControl::Settings(PanelControl::Lights));
-    assert!(keys[0].1.right() < keys[1].1.left(), "{keys:?}");
-    let lamp = keys[1].1.center();
+    assert_eq!(keys[2].0, HeaderControl::Settings(PanelControl::Lights));
+    assert!(keys[1].1.right() < keys[2].1.left(), "{keys:?}");
+    let lamp = keys[2].1.center();
     assert!(!lit(h.state()));
     let press = [true, false].map(|down| vec![pointer_button(lamp, down)]);
     for (frames, on) in [(1, true), (60, false), (1, true), (1, false), (1, true)] {

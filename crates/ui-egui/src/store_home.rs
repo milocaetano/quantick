@@ -93,9 +93,9 @@ quantick_feed::hooks::declare_hooks![
     /// overwrite real setups when editing a knob.
     "QUANTICK_CANDLE_PRESETS",
     /// Layer visibility: a `version = 1` TOML with `[layers]` keyed by id (`heatmap`, `bubbles`,
-    /// `footprint`, `candle_aggression`, `live_strip`, `flow_legend`, `depth_gaps`, `grid`,
+    /// `footprint`, `candle_aggression`, `live_strip`, `depth_gaps`, `grid`,
     /// `last_price`, `crosshair`, `pointer_price`, `pointer_time`, `paper_trading`, `drawings`, …).
-    /// Sets canvas chrome without clicks: `flow_legend = false` hides the top-left key;
+    /// Sets canvas chrome without clicks:
     /// `book_status = false` hides the top-right badge. `bubbles = false` with `live_strip = true`
     /// exercises the formerly blank strip. The pointer compass axis switches `pointer_price` /
     /// `pointer_time` default **on**; set them false for bare axes, or right-click each axis

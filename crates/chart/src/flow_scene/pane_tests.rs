@@ -24,8 +24,8 @@ use super::context::TapeProjector;
 use super::heatmap::FlowFrame;
 use super::lane::past_tape_edge;
 use super::pane::{
-    BubblePass, DepthPass, KeptFlow, KeyPass, Outgoing, OutgoingTape, TapeMemory, bubble_layers,
-    depth_layers, flow_key, painted_bubbles,
+    BubblePass, DepthPass, KeptFlow, Outgoing, OutgoingTape, TapeMemory, bubble_layers,
+    depth_layers, painted_bubbles,
 };
 use super::uncovered::PENDING_DEPTH_LABEL;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -575,64 +575,6 @@ fn a_tape_just_held_without_volume_dots_keeps_its_prints() {
     assert!(
         held[0] > live[0],
         "it moved with the clock: {held:?} {live:?}"
-    );
-}
-
-/// The key is a pass of its own: it stands with the bubbles hidden, keeps to
-/// the candles beside FLOW's tick regions and leaves FLOW's executions to
-/// FLOW's own key, and the trader can silence it.
-#[test]
-fn the_key_stands_without_the_bubbles_and_silences_on_its_switch() {
-    // The depth map on, the history's bubbles hidden.
-    let shown = OrderflowRenderStyle {
-        depth_layer: true,
-        aggression_layer: false,
-        ..OrderflowRenderStyle::default()
-    };
-    let key = |style: &OrderflowRenderStyle, tick_regions, flow_replaces_history| {
-        flow_key(
-            KeyPass {
-                chart: rect(800.0, 400.0),
-                lane_width_px: 200.0,
-                style: style.clone(),
-                grouping_multiple: 1,
-                top_inset: 0.0,
-                flow_replaces_history,
-                tick_regions,
-            },
-            &FixedMeasure,
-        )
-    };
-    let (scene, footprint) = key(&shown, None, false).expect("the key stands");
-    assert_eq!(scene.clip, Some(rect(800.0, 400.0)));
-    assert!(!scene.axes, "the key resolves in the pane's own palette");
-    assert!(
-        footprint.left >= 0.0 && footprint.top >= 0.0 && footprint.right <= 800.0,
-        "the key lands inside its area: {footprint:?}"
-    );
-    let said: Vec<_> = texts(&scene.prims).collect();
-    assert!(
-        said.contains(&"liquidity") && said.contains(&"buy aggression"),
-        "the key names the depth and the tape's bubbles: {said:?}"
-    );
-    let (scene, _) = key(&shown, Some(&[]), true).expect("the key stands beside FLOW");
-    assert_eq!(
-        scene.clip,
-        Some(rect(600.0, 400.0)),
-        "it keeps to the candles"
-    );
-    let said: Vec<_> = texts(&scene.prims).collect();
-    assert!(
-        said.contains(&"liquidity") && !said.contains(&"buy aggression"),
-        "FLOW keys its own executions: {said:?}"
-    );
-    let silenced = OrderflowRenderStyle {
-        show_legend: false,
-        ..shown
-    };
-    assert!(
-        key(&silenced, None, false).is_none(),
-        "a silenced key draws nothing"
     );
 }
 
