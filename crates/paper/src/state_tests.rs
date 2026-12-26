@@ -101,6 +101,24 @@ fn a_legacy_file_with_only_the_folder_still_loads() {
 }
 
 #[test]
+fn a_file_from_a_newer_build_is_never_written_over() {
+    for (row, body) in [
+        ("the same shape", "trades_dir = \"D:/journals\"\n"),
+        ("a shape this build does not know", "trades_dir = [1, 2]\n"),
+    ] {
+        let path = scratch_path();
+        let newer = format!("version = {}\n{body}", FORMAT_VERSION + 1);
+        std::fs::write(&path, &newer).unwrap();
+        let mut state = load(&path);
+        assert_eq!(state, PaperState::default(), "{row}: opens on defaults");
+        state.cmd_trading_enabled = Some(false);
+        save(&path, &state);
+        clear_trades_dir(&path);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), newer, "{row}");
+    }
+}
+
+#[test]
 fn unknown_versions_and_garbage_degrade_to_no_choice() {
     let path = scratch_path();
     std::fs::write(&path, "version = 99\ntrades_dir = \"x\"\n").unwrap();

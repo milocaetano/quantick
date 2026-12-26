@@ -31,7 +31,7 @@ pub use color::PremultipliedRgba;
 pub use document::{
     AXIS_RESERVATION_RANGE, BookmapOverride, CANDLE_OUTLINE_WIDTH_RANGE, ChartAxes, ChartSurface,
     ColorValue, DARK_GROUND_MAX_LUMINANCE, Ground, LitFlowOverride, PaneCanvas, PremultipliedValue,
-    ResolvedTheme, ThemeDocument, TitleStripOverride,
+    ResolvedTheme, THEME_VERSION, ThemeDocument, TitleStripOverride,
 };
 pub use error::ThemeError;
 pub use palette::Token;

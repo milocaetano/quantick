@@ -22,7 +22,7 @@ use eframe::egui;
 
 use crate::canvas_layout::PaneIdAllocator;
 use crate::{paper_state::INSTRUMENTS, store_home::TRADER_FILES as FILES};
-use quantick_shell_runtime::store_home::restore_money;
+use quantick_shell_runtime::store_home::{load_paper_state, restore_money};
 
 pub(crate) mod alerts_runtime;
 mod arrangement_adapter;
@@ -257,7 +257,7 @@ impl QuantickApp {
         // Read before `config` is moved into the struct below: this seeds the
         // window's own copy of the span, which the trader then edits.
         let reach_span_minutes = config.history.reach_span_minutes;
-        let paper_state = crate::paper_state::load(&state_path);
+        let paper_state = load_paper_state(&state_path);
         let (trades_dir, consolidated) = crate::store_home::journal_home(
             config.paper.trades_dir.as_deref(),
             paper_state.trades_dir.as_deref(),
