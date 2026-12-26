@@ -16,7 +16,7 @@
 
 use super::frame_tail::settle_paper_panels_where;
 use super::layout_wiring::{draw_layout_delete_confirm as delete_confirm, draw_layout_strips};
-use super::{FrameCalls as _, GatewayPort as _, resolve_drawing_response};
+use super::{GatewayPort as _, frame_calls, resolve_drawing_response};
 use crate::shell::canvas::draw_canvas;
 use crate::strategy_desk;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
@@ -128,8 +128,8 @@ fn run_unpainted_stage(
     let painted = !app.presentation.native.unpainted;
     match stage {
         FrameStage::RecordFrameTime => app.health.frames.record_frame(now),
-        FrameStage::DrainSources => app.drain_tabs(),
-        FrameStage::ExpireHistoryNotes => app.expire_history_notes(now),
+        FrameStage::DrainSources => frame_calls::drain_tabs(app),
+        FrameStage::ExpireHistoryNotes => frame_calls::expire_history_notes(app, now),
         #[cfg(any(feature = "harness", test))]
         FrameStage::HistoryNoteHook => {
             app.chrome
@@ -142,18 +142,18 @@ fn run_unpainted_stage(
             });
         }
         #[cfg(any(feature = "harness", test))]
-        FrameStage::TakeMark => app.take_scenario_mark(),
+        FrameStage::TakeMark => frame_calls::take_scenario_mark(app),
         #[cfg(any(feature = "harness", test))]
         FrameStage::AnnotateHooks => super::demo_hooks::apply_control_annotate_hooks(app),
         #[cfg(any(feature = "harness", test))]
         FrameStage::EvidenceHook => super::demo_hooks::apply_control_evidence_hook(app, ctx),
-        FrameStage::GatewayService => app.service_gateway(ctx),
+        FrameStage::GatewayService => frame_calls::service_gateway(app, ctx),
         #[cfg(any(feature = "harness", test))]
         FrameStage::ScenarioHooks => {
             super::demo_hooks::apply_scenario_hooks(app.workspace_calls().bound())
         }
-        FrameStage::WindowHousekeeping => app.window_housekeeping(now, ctx),
-        FrameStage::IndicatorSurfaces => app.service_indicator_requests(),
+        FrameStage::WindowHousekeeping => frame_calls::window_housekeeping(app, now, ctx),
+        FrameStage::IndicatorSurfaces => frame_calls::service_indicator_requests(app),
         FrameStage::StrategyPopupRequests => surfaces::open_requested_strategy_popups(
             &mut app.runtime.tabs,
             &mut app.surfaces.strategy_popup,
@@ -167,7 +167,7 @@ fn run_unpainted_stage(
         FrameStage::BackgroundStrategyCleanup => {
             frame_upkeep::clean_up_unshown_strategies(&mut app.runtime.tabs, painted);
         }
-        FrameStage::PlayAlerts => app.play_alerts(),
+        FrameStage::PlayAlerts => frame_calls::play_alerts(app),
         FrameStage::BackgroundPaperPanels => {
             let (tabs, toast) = (&mut app.runtime.tabs, &mut app.surfaces.toast);
             let shown = frame_upkeep::shown_tabs(tabs, painted);
@@ -256,7 +256,7 @@ impl QuantickApp {
             #[cfg(any(feature = "harness", test))]
             FrameStage::WindowStartupHook => self.chrome.window_startup.apply(ctx),
             FrameStage::TabKeys => self.tab_keys_stage(ctx, scratch),
-            FrameStage::MarketKeys => self.handle_market_keys(ctx, now),
+            FrameStage::MarketKeys => frame_calls::handle_market_keys(self, ctx, now),
             FrameStage::MenuBar => self.draw_menu_bar(ui),
             FrameStage::HomeToolbar => super::home_wiring::stand_in_for_toolbar(self),
             FrameStage::Toolbar => super::chrome::toolbar::draw(self, ui),
@@ -268,11 +268,11 @@ impl QuantickApp {
             FrameStage::DrawingRail => self.draw_drawing_rail_stage(ui),
             FrameStage::Dock => self.draw_dock_stage(ui),
             FrameStage::PinnedInspector => self.draw_pinned_inspector_stage(ui, now),
-            FrameStage::FeedSwitch => self.apply_feed_switch(),
+            FrameStage::FeedSwitch => frame_calls::apply_feed_switch(self),
             FrameStage::HomeCanvas => draw_home_canvas_stage(self, ui, scratch),
             FrameStage::Canvas => self.draw_canvas_stage(ui, scratch),
             FrameStage::DrawingChrome => {
-                self.drawing_chrome(ctx, now, scratch.canvas.begin_text_edit)
+                frame_calls::drawing_chrome(self, ctx, now, scratch.canvas.begin_text_edit)
             }
             FrameStage::StrategyCleanup => self.active_tab_mut().apply_strategy_cleanup(),
             FrameStage::Tail => {
@@ -297,7 +297,7 @@ impl QuantickApp {
 
     fn draw_drawing_rail_stage(&mut self, ui: &mut egui::Ui) {
         let response = panels::draw_drawing_rail(ui, &mut self.surfaces, &mut self.runtime.tabs);
-        self.settle_drawing_rail(response);
+        frame_calls::settle_drawing_rail(self, response);
     }
 
     fn draw_pinned_inspector_stage(&mut self, ui: &mut egui::Ui, now: Instant) {
@@ -333,7 +333,7 @@ impl QuantickApp {
                 markets: markets.as_ref(),
             },
         );
-        self.apply_late_effects(late);
+        frame_calls::apply_late_effects(self, late);
     }
 
     fn draw_status_line(&mut self, ui: &mut egui::Ui, scratch: &mut FrameScratch) {
@@ -363,13 +363,13 @@ impl QuantickApp {
     fn draw_replay_browser_stage(&mut self, ui: &mut egui::Ui) {
         let (asked, tabs, config) = (&mut self.chrome.windows, &self.runtime.tabs, &self.config);
         let action = panels::draw_replay_browser(ui, &mut self.surfaces, tabs, config, asked);
-        self.settle_replay_browser(action);
+        frame_calls::settle_replay_browser(self, action);
     }
 
     fn draw_dock_stage(&mut self, ui: &mut egui::Ui) {
         let rail = strategy_desk::settle(self.surfaces.dock.tab(), self.as_window(), ui.ctx());
         let dock = panels::draw_dock(ui, &mut self.surfaces, &mut self.runtime, rail.as_ref());
-        self.settle_dock(ui, dock)
+        frame_calls::settle_dock(self, ui, dock)
     }
 
     /// The chart takes whatever the panels left.
@@ -471,7 +471,7 @@ impl QuantickApp {
             spawn,
             stages,
         );
-        self.settle_tail(tail)
+        frame_calls::settle_tail(self, tail)
     }
 }
 
@@ -485,7 +485,7 @@ impl QuantickApp {
 
     /// The health line, as the housekeeping stage emits it.
     pub(super) fn maybe_emit_summary(&mut self, now: Instant, ctx: &egui::Context) {
-        self.emit_summary(now, ctx);
+        frame_calls::emit_summary(self, now, ctx);
     }
 
     /// Exercise the real tail interpreter and recipient without unrelated frame IO.

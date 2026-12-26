@@ -6,10 +6,10 @@
 use quantick_control_handlers::workspace::{WorkspaceScopePort, WorkspaceWindowReading};
 use quantick_control_wire::settings_sections::SettingSwitch;
 
-use crate::app::control_host::ControlPort;
+use crate::app::ControlWindow;
 use crate::pane::PaneSide;
 
-impl WorkspaceScopePort for dyn ControlPort {
+impl WorkspaceScopePort for ControlWindow {
     fn workspace_window(&self) -> WorkspaceWindowReading<'_> {
         let health = self.health_reads();
         WorkspaceWindowReading {

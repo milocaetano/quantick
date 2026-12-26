@@ -47,7 +47,6 @@ pub(crate) mod screenshot;
 mod frame;
 mod frame_calls;
 pub(crate) use drawing_controller::resolve_drawing_response;
-use frame_calls::FrameCalls;
 mod frame_tail;
 mod window_health;
 use quantick_shell_runtime::health;

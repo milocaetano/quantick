@@ -524,10 +524,13 @@ fn the_bar_switch_hand_call_recuts_its_pane_and_toasts_a_refusal() {
         tab: u64::MAX,
         ..request
     };
-    app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
-        hand: vec![request.call(), gone.call()],
-        ..Default::default()
-    });
+    frame_calls::apply_late_effects(
+        &mut app,
+        quantick_ui_model::late_effects::LateEffects {
+            hand: vec![request.call(), gone.call()],
+            ..Default::default()
+        },
+    );
     assert_eq!(
         app.active_tab().pane(PaneSide::Time(0)).series.state.spec(),
         &request.config

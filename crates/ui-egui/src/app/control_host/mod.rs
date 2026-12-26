@@ -36,17 +36,11 @@ use quantick_shell_runtime::hand_calls::{Hand, HandResult};
 
 /// The window as the gateway holds it: every family at once, `'static`
 /// because the projection registry is keyed on the type it reads.
-pub(crate) type ControlWindow = dyn ControlPort;
+pub(crate) type ControlWindow = dyn GatewayPort;
 
 /// The gateway's access seat over this window.
 pub(crate) type ControlAccess =
     quantick_shell_runtime::control_hosting::gateway::ControlAccess<ControlWindow>;
-
-/// Every family together — what the gateway itself needs to dispatch any
-/// capability. Handlers never take this; they name their families.
-pub(crate) trait ControlPort: TabsPort + ChromePort + HealthPort + GatewayPort {}
-
-impl<T> ControlPort for T where T: TabsPort + ChromePort + HealthPort + GatewayPort + ?Sized {}
 
 impl Hand for ControlWindow {
     fn invoke(&mut self, call: Invoke) -> HandResult {
@@ -60,7 +54,7 @@ pub(crate) trait TabsPort {
 }
 
 /// The window's tab directory, which every tab-scoped family resolves by.
-impl quantick_control_handlers::TabDirectory for dyn ControlPort {
+impl quantick_control_handlers::TabDirectory for ControlWindow {
     fn active_tab_index(&self) -> usize {
         self.tab_reads().tabs().active_index()
     }
@@ -87,7 +81,9 @@ pub(crate) trait HealthPort {
 
 /// The gateway's own seat on the window, and the doors every in-window
 /// caller (the hotkey, the launch hooks, the tests) invokes an action by.
-pub(crate) trait GatewayPort {
+/// Over every family, since the gateway dispatches any capability; a handler
+/// or projector that only reads names its families instead.
+pub(crate) trait GatewayPort: TabsPort + ChromePort + HealthPort {
     /// Where the gateway lives between calls: taken out for the length of
     /// one action, so the action can borrow the window.
     fn gateway_slot(&mut self) -> &mut Option<ControlAccess>;

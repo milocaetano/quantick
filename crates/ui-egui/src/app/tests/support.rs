@@ -25,6 +25,9 @@ impl WorkspaceState<'_> {
 
 /// The window's test doors: its entry point and its read views.
 impl QuantickApp {
+    pub(crate) fn drain_tabs(&mut self) {
+        frame_calls::drain_tabs(self);
+    }
     /// Put `workspace`'s tabs and chrome on the window, as a launch does.
     pub(crate) fn restore_workspace(&mut self, workspace: Workspace) {
         let spawn = arrangement_adapter::spawn_feed;
