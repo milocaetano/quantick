@@ -312,21 +312,39 @@ impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
             Ok(read) => read,
             Err(end) => return end,
         };
-        // Sweep a span doubling from the cursor until it holds the page, so
-        // the sweep scales with the page, not the window.
-        let mut span = FIRST_REDUCTION_SPAN_MS;
-        let events = loop {
+        let base = self.capture().price_grouping;
+        let grouping =
+            EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), base, Decimal::ZERO);
+        // The sweep reports a change only after its window's start: start one
+        // instant early. `from_ms` is past `reduction_floor`, so the depth
+        // before it is kept.
+        let sweep_from = read.window.from_ms.saturating_sub(1);
+        // Walked once a page: a walk passes every run that ended after the
+        // window too.
+        let runs: Vec<_> = walk(self.runs_intersecting(sweep_from, window.until_ms)).collect();
+        // Few enough runs are swept at once. Else sweep a span doubling from
+        // the cursor until it holds the page, so the sweep scales with the
+        // page, not the window.
+        let needed = read.window.needed();
+        let mut span = if runs.len() <= needed.saturating_mul(4) {
+            i64::MAX
+        } else {
+            FIRST_REDUCTION_SPAN_MS
+        };
+        let mut events = loop {
             let until_ms = read
                 .window
                 .from_ms
                 .saturating_add(span)
                 .min(window.until_ms);
-            let events = reductions_in(self, read.window.from_ms, until_ms, multiple);
-            if events.len() >= read.window.needed() || until_ms == window.until_ms {
+            let events = reductions_in(self, &runs, sweep_from, until_ms, grouping);
+            if events.len() >= needed || until_ms == window.until_ms {
                 break events;
             }
             span = span.saturating_mul(2);
         };
+        events.truncate(needed);
+        label_reductions(self, &mut events, grouping);
         let items = events.iter().map(|event| (event.timestamp_ms, event));
         read.finish(page(items, read.window, visit), Resume::Point)
     }
@@ -540,33 +558,34 @@ fn reduction_floor<C: CaptureSettings>(
     retained_from_ms.max(depth_evicted_at.map(|ms| ms.saturating_add(1)))
 }
 
-/// Every reduction timestamped in `[from_ms, until_ms)`, labelled, unfiltered.
+/// `items` of one walk over the history; tests count the walks.
+fn walk<I>(items: I) -> I {
+    #[cfg(test)]
+    flow_read_tests::WALKS.with(|walks| walks.set(walks.get() + 1));
+    items
+}
+
+/// Every reduction of `runs` timestamped in `(sweep_from, until_ms)`,
+/// unfiltered, before [`label_reductions`].
 fn reductions_in<C: CaptureSettings>(
     history: &LiquidityHistory<C>,
-    from_ms: i64,
+    runs: &[&LiquidityRun],
+    sweep_from: i64,
     until_ms: i64,
-    multiple: u32,
+    grouping: EffectiveGrouping,
 ) -> Vec<LiquidityEvent> {
-    let base = history.capture().price_grouping;
-    let grouping =
-        EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), base, Decimal::ZERO);
-    // The sweep reports a change only after its window's start: start one
-    // instant early. `from_ms` is past `reduction_floor`, so the depth before
-    // it is kept.
-    let sweep_from = from_ms.saturating_sub(1);
-    let mut prices = history
-        .runs_intersecting(sweep_from, until_ms)
-        .map(|run| run.price_bucket);
+    let runs = runs.iter().copied().filter(|run| run.start_ms < until_ms);
+    let runs: Vec<_> = runs.collect();
+    let mut prices = runs.iter().map(|run| run.price_bucket);
     let Some(first) = prices.next() else {
         return Vec::new();
     };
     let (low, high) = prices.fold((first, first), |(low, high), price| {
         (low.min(price), high.max(price))
     });
-    let coverage: Vec<_> = history.coverage_segments().cloned().collect();
     let grouped = sweep_grouped_runs(
-        history.runs_intersecting(sweep_from, until_ms),
-        coverage.iter(),
+        runs,
+        history.coverage_segments(),
         grouping,
         GroupingWindow {
             start_ms: sweep_from,
@@ -577,14 +596,23 @@ fn reductions_in<C: CaptureSettings>(
         },
     );
     let mut events = interaction::liquidity_events(&grouped.transitions);
-    events.retain(|event| (from_ms..until_ms).contains(&event.timestamp_ms));
+    events.retain(|event| event.timestamp_ms > sweep_from && event.timestamp_ms < until_ms);
     events.sort_by_key(|event| (event.timestamp_ms, event.event_id));
+    events
+}
+
+/// Label `events`, in time order, against the prints near them.
+fn label_reductions<C: CaptureSettings>(
+    history: &LiquidityHistory<C>,
+    events: &mut [LiquidityEvent],
+    grouping: EffectiveGrouping,
+) {
     let Some((first_ms, last_ms)) = events
         .first()
         .zip(events.last())
         .map(|(first, last)| (first.timestamp_ms, last.timestamp_ms))
     else {
-        return events;
+        return;
     };
 
     // Raw clusters (one per print), so what lies near a reduction does not
@@ -592,9 +620,9 @@ fn reductions_in<C: CaptureSettings>(
     let reach = history.capture().liquidity_correlation_ms.max(0);
     let near_from = first_ms.saturating_sub(reach);
     let near_until = last_ms.saturating_add(reach);
-    let prints = history
-        .aggressions_since(near_from)
-        .filter(|print| print.timestamp_ms <= near_until);
+    let prints =
+        walk(history.aggressions_since(near_from)).filter(|print| print.timestamp_ms <= near_until);
+    let coverage: Vec<_> = history.coverage_segments().cloned().collect();
     let mut compatible: BTreeMap<(u64, u8, Decimal), Vec<AggressionCluster>> = BTreeMap::new();
     for cluster in cluster_aggressions(prints, &coverage, grouping, 0) {
         if let Some(generation) = cluster.generation {
@@ -608,15 +636,21 @@ fn reductions_in<C: CaptureSettings>(
                 .push(cluster);
         }
     }
-    for event in &mut events {
+    for event in events {
         let key = (event.generation, side_key(event.side), event.price_bucket);
         if let Some(clusters) = compatible.get_mut(&key) {
+            // One print each, in time order: read only those within reach.
+            let near = |ms: i64| clusters.partition_point(|print| print.timestamp_ms < ms);
+            let near = near(event.timestamp_ms.saturating_sub(reach))
+                ..near(event.timestamp_ms.saturating_add(reach).saturating_add(1));
+            #[cfg(test)]
+            flow_read_tests::COMPARED.with(|prints| prints.set(prints.get() + near.len()));
             // Alone: `correlate_liquidity` resets the clusters' allocation on
             // every call, so no reduction's label hangs on another's.
+            let clusters = &mut clusters[near];
             interaction::correlate_liquidity(std::slice::from_mut(event), clusters, reach);
         }
     }
-    events
 }
 
 #[cfg(test)]
