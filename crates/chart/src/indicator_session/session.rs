@@ -1,4 +1,7 @@
-use crate::indicator_session::{IndicatorEvent, IndicatorSource, SessionEffects, SlotId};
+use crate::indicator_session::stand_in::FailedFile;
+use crate::indicator_session::{
+    FileCheck, IndicatorEvent, IndicatorSource, SessionEffects, SlotId,
+};
 use quantick_indicators::{
     EvalError, IndicatorHost, InputSpec, InputValue, InstanceId, carry_by_name,
 };
@@ -38,6 +41,44 @@ pub(crate) struct SlotMirror {
     pub(crate) objects_revision: u64,
     /// The order-flow data kinds last told to the UI (none at first).
     pub(crate) reads: Vec<&'static str>,
+    /// The last good version, waiting for the file to fail over the history.
+    pub(crate) standby: Option<IndicatorSource>,
+    /// The file's version an older one stands in for, when it loads.
+    pub(crate) failed: Option<FailedFile>,
+    /// Whether the host was told that this load ran clean over the history.
+    pub(crate) proved: bool,
+    /// That an older version took the slot, until the host is told.
+    pub(crate) stood_in: Option<FileCheck>,
+}
+
+impl SlotMirror {
+    /// `source` behind `slot`, not published yet; `host_id` is its instance.
+    fn new(host_id: Option<InstanceId>, source: IndicatorSource, values: Vec<InputValue>) -> Self {
+        Self {
+            host_id,
+            source,
+            values,
+            known_rows: 0,
+            synced: false,
+            error_reported: false,
+            stale: None,
+            objects_revision: 0,
+            reads: Vec::new(),
+            standby: None,
+            failed: None,
+            proved: false,
+            stood_in: None,
+        }
+    }
+
+    /// The slot's instance was replaced and replayed the whole history, and its
+    /// title, plots and inputs may differ: the UI needs the whole slot again.
+    pub(crate) fn resync(&mut self) {
+        self.known_rows = 0;
+        self.synced = false;
+        self.error_reported = false;
+        self.objects_revision = 0;
+    }
 }
 
 impl IndicatorSession {
@@ -71,20 +112,7 @@ impl IndicatorSession {
                 // without touching a widget would write it back.
                 let values = indicator.input_values();
                 let host_id = host.add(indicator);
-                slots.insert(
-                    slot,
-                    SlotMirror {
-                        host_id: Some(host_id),
-                        source,
-                        values,
-                        known_rows: 0,
-                        synced: false,
-                        error_reported: false,
-                        stale: None,
-                        objects_revision: 0,
-                        reads: Vec::new(),
-                    },
-                );
+                slots.insert(slot, SlotMirror::new(Some(host_id), source, values));
             }
             Err(message) => {
                 let message = message.to_string();
@@ -96,20 +124,10 @@ impl IndicatorSession {
                 {
                     effects.event(event);
                 }
-                slots.insert(
-                    slot,
-                    SlotMirror {
-                        host_id: None,
-                        source,
-                        values: Vec::new(),
-                        known_rows: 0,
-                        synced: true,
-                        error_reported: true,
-                        stale: None,
-                        objects_revision: 0,
-                        reads: Vec::new(),
-                    },
-                );
+                // Its events are out, so nothing is left to publish.
+                let mut mirror = SlotMirror::new(None, source, Vec::new());
+                (mirror.synced, mirror.error_reported) = (true, true);
+                slots.insert(slot, mirror);
             }
         }
     }
@@ -119,6 +137,11 @@ impl IndicatorSession {
         (mut values, declared): (Vec<InputValue>, &[InputSpec]),
         effects: &mut impl SessionEffects,
     ) {
+        let ordered = match self.retry_file(slot, (&values, declared), effects) {
+            Ok(()) => return,
+            Err(ordered) => ordered,
+        };
+        let declared = ordered.as_deref().unwrap_or(declared);
         let host = &mut self.host;
         let slots = &mut self.slots;
         if let Some(mirror) = slots.get_mut(&slot) {
@@ -151,13 +174,7 @@ impl IndicatorSession {
                     // honesty rule forbids.
                     mirror.values = indicator.input_values();
                     host.replace(host_id, indicator);
-                    // Force a full Rebuilt on publish: the new
-                    // instance replayed the whole history, and
-                    // its descriptor may have changed too.
-                    mirror.known_rows = 0;
-                    mirror.synced = false;
-                    mirror.error_reported = false;
-                    mirror.objects_revision = 0;
+                    mirror.resync();
                 }
                 Err(message) => {
                     let message = message.to_string();
@@ -182,6 +199,8 @@ impl IndicatorSession {
         let host = &mut self.host;
         let slots = &mut self.slots;
         if let Some(mirror) = slots.get_mut(&slot) {
+            // Whatever failed before is no longer what the file holds.
+            mirror.failed = None;
             // A caller with durable provenance supplies only saved overrides:
             // an empty set adopts the edited defaults. Legacy callers retain
             // the effective values. Both bind defensively when inputs change.
@@ -213,13 +232,8 @@ impl IndicatorSession {
                     }
                     mirror.source = source;
                     mirror.values = values;
-                    // A reload can change the title, the plots
-                    // and the input set, so the UI needs the
-                    // whole slot again, not an append.
-                    mirror.known_rows = 0;
-                    mirror.synced = false;
-                    mirror.error_reported = false;
-                    mirror.objects_revision = 0;
+                    mirror.resync();
+                    mirror.proved = false;
                     // A good load is no longer stale.
                     mirror.stale = None;
                 }

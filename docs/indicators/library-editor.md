@@ -68,5 +68,13 @@ published on the chart; `numeric_inputs` is empty while that proof is pending.
 Use an idempotency key when creating a copy; the same key replays its first result.
 The journal records only editor status and revision, excluding private source.
 
+A source that ran without a fault over the history of the charts showing it is
+kept in `last-good`, inside the scripts folder. If the file no longer loads, or
+fails over a chart's history, that chart draws the kept version, also after a
+restart, marked stale with the file's error; the file itself is not changed. A
+version that fails on one chart is not kept, so that chart finds the one before
+it. A script that calls `strategy()` is never kept nor replaced by an older
+version. A version that ran clean and fails later on a live bar shows its error.
+
 External file saves retain the existing file-poll workflow. Bundled identities
 cannot be shadowed by a same-named user file; create a distinct editable copy.

@@ -7,16 +7,21 @@
 //! unreadable or oversized file is reported once, not every poll. The host
 //! sends the returned sources to the owning panes' workers through
 //! [`send_reload`], over the panes it lends as [`IndicatorPanes`].
+//!
+//! The same poll carries out what the workers said about the files they ran:
+//! the last version of a script that worked is kept for the next start.
 use crate::indicator_layout::{IndicatorLayout, IndicatorPanes, saved_inputs};
 use crate::indicator_manager::IndicatorManager;
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
-use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource};
+use quantick_chart::indicator_session::{FileCheck, IndicatorCommand, IndicatorSource};
+use quantick_chart::indicator_views::IndicatorViews;
 use quantick_indicators::javascript::JsScript;
 use quantick_indicators::script_runtime::{ScriptRuntime, is_javascript};
 use quantick_indicators::{InputSpec, InputValue, bind_by_name};
 use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
 use quantick_stores::script_library::{ScriptDocument, ScriptLibrary};
 use quantick_workspace::layout_store::LayoutStore;
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -183,6 +188,74 @@ fn order_saved_inputs(
     layout.orders.remember(name, declared.to_vec());
 }
 
+/// Carry out what the panes' workers said since the last poll about the
+/// files they ran.
+fn settle_checks(manager: &mut IndicatorManager, panes: &mut impl IndicatorPanes) {
+    let mut checked = BTreeSet::new();
+    for at in panes.addresses() {
+        let slots = panes.views_mut(at).map(IndicatorViews::take_checked);
+        let Some(pane) = panes.pane(at) else {
+            continue;
+        };
+        for slot in slots.unwrap_or_default() {
+            let owner = TabSlot {
+                workspace: panes.workspace(),
+                pane: pane.id,
+                tab: at.0,
+                side: at.1,
+                slot,
+            };
+            // Only a slot that follows a library file says anything about it.
+            let mut watches = manager.registry.script_files().iter();
+            let Some(&(_, index, _)) = watches.find(|(watching, ..)| *watching == owner) else {
+                continue;
+            };
+            checked.insert(index);
+            if let Some(FileCheck::StoodIn { declared }) = pane.views.file_check(slot) {
+                let name = &manager.script_library.entries()[index].name;
+                tracing::warn!(target: "quantick::app", schema_version = 1_u8,
+                    event_code = "INDICATOR_LAST_GOOD_SHOWN", script = %name, tab = owner.tab,
+                    pane = ?owner.side, action = "older_version_drawn_stale",
+                    "an indicator script's file does not work; drawing the last version that did");
+                // The view declares the older version's inputs, while the
+                // saved values are in the order of the file's.
+                if let Some(declared) = declared
+                    && manager.input_orders.get(name).is_none()
+                {
+                    manager.input_orders.remember(name, declared.clone());
+                }
+            }
+        }
+    }
+    for index in checked {
+        keep_last_good(manager, &*panes, index);
+    }
+}
+
+/// Keep the source every chart following library entry `index` ran clean. One
+/// that failed on a chart is not kept: that chart still draws the version
+/// before it, and must find it after a restart.
+fn keep_last_good(manager: &IndicatorManager, panes: &impl IndicatorPanes, index: usize) {
+    let watching = manager.registry.watching(index);
+    let mut checks = watching.filter_map(|owner| {
+        let pane = panes.pane((owner.tab, owner.side))?;
+        pane.views.file_check(owner.slot)
+    });
+    let Some(FileCheck::RanClean(source)) = checks.next() else {
+        return;
+    };
+    if !checks.all(|check| matches!(check, FileCheck::RanClean(other) if other == source)) {
+        return;
+    }
+    if let Err(error) = manager.script_library.keep_last_good(index, source) {
+        tracing::warn!(target: "quantick::app", schema_version = 1_u8,
+            event_code = "INDICATOR_LAST_GOOD_NOT_KEPT",
+            script = %manager.script_library.entries()[index].name, error = %error,
+            action = "older_copy_stays",
+            "cannot keep the last good version of an indicator script");
+    }
+}
+
 /// Reload every slot whose script file changed on disk since the last poll.
 pub fn reload_changed(
     manager: &mut IndicatorManager,
@@ -190,7 +263,12 @@ pub fn reload_changed(
     store: &LayoutStore,
     now: Instant,
 ) {
-    for (owner, name, text) in manager.poll_script_files(now) {
+    let last_poll = manager.last_script_poll;
+    let changed = manager.poll_script_files(now);
+    if manager.last_script_poll != last_poll {
+        settle_checks(manager, panes);
+    }
+    for (owner, name, text) in changed {
         let source = IndicatorSource::Script {
             name: name.clone(),
             text,

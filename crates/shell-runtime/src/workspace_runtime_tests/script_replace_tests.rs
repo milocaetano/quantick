@@ -809,3 +809,6 @@ fn the_charts_that_kept_the_old_version_are_counted_by_their_marks() {
         assert_eq!(focused.kept_old("other.js"), 0);
     }
 }
+
+#[path = "script_replace_tests/last_good_tests.rs"]
+mod last_good_tests;

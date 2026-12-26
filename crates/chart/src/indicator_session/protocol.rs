@@ -1,4 +1,4 @@
-use crate::indicator_session::IndicatorSource;
+use crate::indicator_session::{FileCheck, IndicatorSource};
 use quantick_indicators::{
     EvalError, FootprintBar, IndicatorDescriptor, InputSpec, InputValue, ObjectSnapshot,
     PreviewFrame, Rgba8,
@@ -50,6 +50,10 @@ pub enum IndicatorCommand {
         source: IndicatorSource,
         values: Vec<InputValue>,
     },
+    /// Lend a slot the last version of its script that ran clean over a
+    /// chart's history. It draws, marked stale, only while the slot's file does
+    /// not load or fails over this chart's history.
+    StandBy { slot: SlotId, good: IndicatorSource },
     /// Drop a slot.
     Remove(SlotId),
 }
@@ -130,6 +134,8 @@ pub enum IndicatorEvent {
         slot: SlotId,
         kinds: Vec<&'static str>,
     },
+    /// What replaying the history said about the slot's file: once per load.
+    Checked { slot: SlotId, check: FileCheck },
 }
 
 /// The superseding rule for commands parked behind a full queue: `newer`
