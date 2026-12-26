@@ -10,4 +10,4 @@ Start at [`../CONTRIBUTING.md`](../CONTRIBUTING.md). Each document here describe
 | Feeds, replay and plugins | [`plugins/PROTOCOL.md`](plugins/PROTOCOL.md), [`design/deal-recording.md`](design/deal-recording.md), [`market-replay.md`](market-replay.md), [`liquidity-map.md`](liquidity-map.md) |
 | Scripting and indicators | [`indicators/library-editor.md`](indicators/library-editor.md), [`strategy-describe.md`](strategy-describe.md) |
 | Appearance and chart surfaces | [`appearance.md`](appearance.md), [tab strip colour decision](ux/layout-appearance-2026-11-06/README.md), [`candle-appearance.md`](candle-appearance.md), [`ux/paper-trading.md`](ux/paper-trading.md), [`ux/strategy-anchors.md`](ux/strategy-anchors.md) |
-| Performance contracts | [`quality/live-envelope.md`](quality/live-envelope.md), [`quality/native-indicator-boundary.md`](quality/native-indicator-boundary.md) |
+| Performance contracts | [`quality/live-envelope.md`](quality/live-envelope.md) |

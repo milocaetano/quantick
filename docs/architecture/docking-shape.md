@@ -111,7 +111,7 @@ Some acts stay on an owner, for one of two reasons. Either no exact call exists:
 
 ## What is converted
 
-Every family. The guard needs no list of families or handler files, so a new file is held to the same rules with no row to add. It caps host traits in `control-handlers` and `HostEffect` arms, and refuses each token in `BANNED` in one folder's production code, outside the few files that ban excepts.
+Every family. The guard needs no list of families or handler files, so a new file is held to the same rules with no row to add. It caps host traits in `control-handlers`, `HostEffect` arms and the fields of `QuantickApp`, and refuses each token in `BANNED` in one folder's production code, outside the few files that ban excepts.
 
 The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOnly`): a rerun must not place his practice again. Nor does placing, sizing or folding a chart, or loading older candles, by hand, which never left one. An agent's are recorded.
 

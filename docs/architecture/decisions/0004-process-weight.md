@@ -1,7 +1,9 @@
 # ADR 0004: process weight, what to keep, merge or drop
 
-Status: accepted in part, 2026-12-13, amended 2026-12-20; both implemented (#1761, #1765, #2058); measured at `5d2dda253`.
+Status: accepted in part, 2026-12-13, amended 2026-12-20 and 2026-12-26; both implemented (#1761, #1765, #2058); measured at `5d2dda253`.
 
 An inventory of the guards and CI meta-jobs priced the friction each adds to a feature PR against what it catches. The trader accepted two steps. **Drop the telemetry:** delete `blast_radius`, `evidence` (replaced by `.gitignore` lines), the `read-cost` and `read-cost-ledger` jobs, the `edit-loop` workflow, and the code, baselines and docs only they use. **Merge the duplicates:** `single_consumer` into `graph`, `instruction_links` into `context`, `impl_spread` with `struct_width`, the two `extension_boundary` baselines, and `ui-free-exemptions.txt` into the `ui-free` baseline; each merged guard still fails every case either old guard failed. Not adopted: dropping `app_lines`, which stays with its baseline, job and docs; turning `size`, `test_modules` and `direct_paint` into baseline-free rules; weakening any other guard or raising any ratchet. Rejected: replacing the guards with clippy, which has none of the dependency, headless, size, cycle, language or generated-file rules, and dropping the migration ratchets (`window_reach`, `extension_boundary`, `ui_free`).
 
 2026-12-20, the trader: fold `ui_free` into `app_lines`, drop `window_reach`'s counts (the `extension_boundary` `!shape` stays), drop `direct_paint` and the `context` byte ratchet; its link check moves to `generated`.
+
+2026-12-26: `extension_boundary` is removed. It was about 1,400 lines with its own Rust lexer; no `!shape` line had changed since 2026-12-18, about 850 commits, and helpers could always grow outside its totals. The `docking` guard now caps the field count of `QuantickApp`. No longer held: field types, the shapes of `ChartState`, `IndicatorRegistry` and `IndicatorHost`, and the line totals of `QuantickApp` (778 of 800; `app_lines` and `size` still bound it) and `ChartState` (560 of 560; only `size` does).
