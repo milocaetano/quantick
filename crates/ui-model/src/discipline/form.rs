@@ -1,11 +1,11 @@
 //! The Discipline window's form: a draft of the rules wanted, edited as the
-//! trader types, and saved whole through the lock's one edit,
-//! [`LockHandle::set_rules`] - the command `trade.lock.set` runs too.
+//! trader types, and sent whole by [`RulesForm::save`], as `trade.lock.set`.
 //!
 //! The draft keeps each number as typed, so a half-typed value is never
 //! rewritten under the cursor; it is read, and refused in words, only when
 //! the trader saves.
 
+use super::change::{Change, NOT_SAVED, SAVE_UNREAD};
 use crate::error::ModelError;
 use quantick_paper::trading_lock::{
     LockHandle, LockMode, LockRule, LockRules, LossBasis, Preset, RULE_FIELDS,
@@ -43,6 +43,9 @@ pub struct RulesForm {
     /// Lock now was pressed: the window runs `trade.lock.lock_now` as the
     /// trader's hand, then clears it.
     pub lock_now: bool,
+    /// The draft was edited: the window drops what it said of an earlier
+    /// refusal, then clears it.
+    pub edited: bool,
     /// Each of [`RULE_FIELDS`]' numbers as typed, by key.
     texts: BTreeMap<&'static str, String>,
     /// Why the last save was refused, until the next edit.
@@ -73,6 +76,7 @@ impl RulesForm {
             draft: wanted.clone(),
             error: None,
             lock_now: false,
+            edited: false,
         }
     }
 
@@ -84,6 +88,7 @@ impl RulesForm {
             assets,
             ..preset.rules(self.draft.mode)
         });
+        self.touched();
     }
 
     /// The preset the draft is, `None` for a custom set (or a number that
@@ -182,7 +187,14 @@ impl RulesForm {
     /// Switch `rule` on or off.
     pub fn set_enabled(&mut self, rule: LockRule, on: bool) {
         *self.draft.switch_mut(rule) = on;
+        self.touched();
+    }
+
+    /// The trader edited the draft: an earlier refusal is past. The setters
+    /// call it; a widget editing a text or a flag in place calls it itself.
+    pub fn touched(&mut self) {
         self.error = None;
+        self.edited = true;
     }
 
     /// The text of the number keyed `key` in [`RULE_FIELDS`], for the
@@ -209,6 +221,7 @@ impl RulesForm {
 
     pub fn set_basis(&mut self, basis: LossBasis) {
         self.draft.daily_loss.basis = basis;
+        self.touched();
     }
 
     #[must_use]
@@ -218,6 +231,7 @@ impl RulesForm {
 
     pub fn set_mode(&mut self, mode: LockMode) {
         self.draft.mode = mode;
+        self.touched();
     }
 
     /// The draft as rules, every number read.
@@ -236,14 +250,30 @@ impl RulesForm {
         Ok(rules)
     }
 
-    /// Save the draft through the lock's edit; `true` once it is kept, else
-    /// [`Self::error`] says why.
-    pub fn save(&mut self, lock: &LockHandle) -> bool {
-        let saved = self.rules().and_then(|rules| {
-            lock.set_rules(rules)
-                .map_err(|error| ModelError::invalid(error.to_string()))
-        });
-        self.error = saved.err().map(|error| error.to_string());
-        self.error.is_none()
+    /// Send the draft's rules once through `send`; `true` when they were
+    /// taken, else [`Self::error`] says why. A refusal leaves the draft as
+    /// typed; an answer that did not read replaces it with the rules `lock`
+    /// holds.
+    pub fn save(
+        &mut self,
+        lock: &LockHandle,
+        send: impl FnOnce(LockRules) -> Result<(), ModelError>,
+    ) -> bool {
+        let rules = match self.rules() {
+            Ok(rules) => rules,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                return false;
+            }
+        };
+        match Change::of(lock, || send(rules)) {
+            Change::Done => return true,
+            Change::Refused(why) => self.error = Some(format!("{NOT_SAVED}: {why}")),
+            Change::Unread => {
+                *self = Self::open(lock);
+                self.error = Some(SAVE_UNREAD.to_owned());
+            }
+        }
+        false
     }
 }
