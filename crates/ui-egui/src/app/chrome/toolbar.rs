@@ -61,17 +61,17 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
     let capsule = crate::app::chrome::capsule::snapshot(app, ctx);
 
     let deal_recording = app.active_tab().deal_recording_view();
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     let deal_recording_menu =
         deal_recording.is_some() && app.chrome.harness.take_deal_recording_menu();
-    #[cfg(not(any(feature = "scenario-harness", test)))]
+    #[cfg(not(any(feature = "harness", test)))]
     let deal_recording_menu = false;
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     if app.chrome.harness.take_bars_menu() {
         let popup = crate::pane_header::menu_id(app.focused_pane().id);
         egui::Popup::open_id(ctx, popup);
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     super::discipline_window::harness(app, ctx);
     let scope = app.runtime.tabs.windows().presented().0;
     app.surfaces

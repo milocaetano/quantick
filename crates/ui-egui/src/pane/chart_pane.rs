@@ -345,7 +345,7 @@ impl ChartPane {
         areas
     }
 
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn first_indicator_pane_center(&self) -> Option<egui::Pos2> {
         self.frame
             .bands
@@ -532,12 +532,12 @@ impl ChartPane {
         // A drawing tool consumes the *primary button*, not the chart: pan, wheel zoom, pane
         // dividers and collapse chevrons keep working while one is armed (audit S2).
         let placement_id = self.interaction_id("drawing_placement");
-        #[cfg(any(feature = "drawing-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         let hand = self
             .gestures
             .parked_hand
             .map(|hand| (hand.constrain, hand.position));
-        #[cfg(not(any(feature = "drawing-harness", test)))]
+        #[cfg(not(any(feature = "harness", test)))]
         let hand: Option<(quantick_drawings::Constrain, quantick_drawings::Px)> = None;
         let options = gesture::PlacementOptions {
             tool: chrome
@@ -651,7 +651,7 @@ impl ChartPane {
 
     /// Where the chart-layer submenu button was painted — see
     /// [`PaneContextMenu::chart_layers_center`].
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn chart_layers_menu_center(&self) -> Option<egui::Pos2> {
         self.context_menu.chart_layers_center()
     }

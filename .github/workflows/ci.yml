@@ -16,8 +16,9 @@ name: CI
 #   rust-skip   Only when the mode is not build. Says why no Rust job ran.
 #   ci          Python lint, the default Linux build and the orderflow tests.
 #   linux-tests Every other workspace test on Linux, the CLI goldens among them.
-#   harness     The app and drawings tests on Linux, with every harness feature,
-#               and a check of each feature set.
+#   harness     The app and drawings tests on Linux, with the harness,
+#               and the capture binary. ci and windows-app-tests build the app
+#               without it.
 #   windows     The orderflow and local transport tests on Windows.
 #   windows-heavy-tests, windows-tests, windows-app-tests
 #               The rest of the Windows workspace tests.
@@ -267,11 +268,9 @@ jobs:
       - name: Test
         run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-broker-mt5 --exclude quantick-ui-egui --exclude quantick-drawings
 
-  # The app and drawings tests on Linux, built with every harness feature, then
-  # the capture binary and a check of each set. The features hide no
-  # test; windows-app-tests runs the app's with default features. It writes the
-  # Linux cache because its checks need the type-check of each library as well
-  # as the built one.
+  # The app and drawings tests on Linux, built with the harness, then the
+  # capture binary. The feature hides no test; windows-app-tests runs the app's
+  # without it. It writes the Linux cache.
   harness:
     needs: classify
     if: *full-ci
@@ -283,27 +282,9 @@ jobs:
           save-cache: "true"
           verbose-toolchain: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui -p quantick-drawings --features quantick-ui-egui/harness,quantick-drawings/drawing-harness
+        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui -p quantick-drawings --features quantick-ui-egui/harness,quantick-drawings/harness
       - name: Build the capture binary
         run: cargo build --config tools/ci/test-profile.toml -p quantick-ui-egui --features harness
-      - name: Check each app harness set
-        run: |
-          for set in \
-            quick-range-harness \
-            drawing-harness \
-            drawing-harness,quick-range-harness \
-            scenario-harness \
-            control-harness \
-            control-harness,quick-range-harness \
-            control-harness,drawing-harness \
-            scenario-harness,control-harness \
-            scenario-harness,drawing-harness \
-            scenario-harness,quick-range-harness
-          do
-            echo "::group::--features $set"
-            cargo check -p quantick-ui-egui --all-targets --features "$set"
-            echo "::endgroup::"
-          done
 
   # The orderflow tests, the slowest suite, and the local transport tests on
   # Windows. Format and clippy run on Linux in gate, the build in ci; this job

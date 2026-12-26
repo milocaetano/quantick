@@ -133,27 +133,24 @@ impl PaperTrading {
     /// constructor no longer knows how any of them are made.
     #[must_use]
     pub fn with_trades_dir(dir: PathBuf) -> Self {
-        #[cfg_attr(
-            not(any(feature = "scenario-harness", test)),
-            allow(clippy::let_and_return)
-        )]
+        #[cfg_attr(not(any(feature = "harness", test)), allow(clippy::let_and_return))]
         let host = Self {
             paper: TabPaper::new(crate::paper_account::with_trades_dir(dir)),
             report_window: crate::paper_report::ReportWindow::default(),
         };
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         let host = host.with_launch_hooks();
         host
     }
 
     /// Arm the report window's wheel probe (`QUANTICK_REPORT_SCROLL`).
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn arm_report_scroll_probe(&mut self, value: &str) {
         self.report_window.arm_scroll_probe(value);
     }
 
     /// Feed the armed wheel probe's input for this frame.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn push_report_scroll_probe(&mut self, input: &mut eframe::egui::RawInput) {
         self.report_window
             .push_scroll_probe(&self.paper.account().report, input);
@@ -163,7 +160,7 @@ impl PaperTrading {
     /// bracket, the forced previews, the order ladder demo, the strategy
     /// editor and the ruler notches. Compiled only with the scenario harness
     /// (or under test).
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn with_launch_hooks(mut self) -> Self {
         let var = quantick_feed::hooks::captured::var;
         let on = |name| var(name).is_some_and(|value| value == "1");
@@ -227,7 +224,7 @@ fn test_scratch_dir() -> PathBuf {
     crate::scratch::thread_dir("paper-host").join(NEXT.fetch_add(1, Ordering::Relaxed).to_string())
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks![
     "QUANTICK_CMD_PREVIEW",
     "QUANTICK_PAPER_ORDERS",

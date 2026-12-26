@@ -56,7 +56,7 @@ impl super::View<Model> for View {
     fn id(&self) -> &'static str {
         "toast"
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         let now = self.time(env.now);
         match quantick_feed::hooks::captured::var("QUANTICK_TOAST").as_deref() {
@@ -136,7 +136,7 @@ impl super::View<Model> for View {
         undo_clicked.then_some(Intent::Undo)
     }
 }
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_TOAST"];
 #[cfg(test)]
 #[path = "toast/tests.rs"]

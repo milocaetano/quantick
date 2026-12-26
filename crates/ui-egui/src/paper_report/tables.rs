@@ -193,7 +193,7 @@ pub(super) fn draw_trade_list(
             },
         );
     ui.add_space(6.0);
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     ui.ctx().data_mut(|data| {
         data.insert_temp(
             egui::Id::unique("report_trade_viewport"),

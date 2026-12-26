@@ -68,7 +68,7 @@ impl RailPaint<'_, '_> {
             *slot = Some((Tool::Drawing(recorded), response.rect));
         }
 
-        #[cfg(any(feature = "drawing-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         if self.requested_flyout.as_deref() == Some(family.id) {
             self.view.flyout_anchor = Some(response.rect);
             self.update(Intent::OpenFlyout(family.id));

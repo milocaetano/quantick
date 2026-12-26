@@ -2,14 +2,14 @@ use crate::frame_plan::HomeVisibility::{self, Always, Home, Market};
 use crate::frame_plan::StageScope::{self, Settle, Tick, Window};
 use crate::stage_registry::{dependency_pairs, hoisted};
 
-/// Every harness family compiled in: the capture build's plan.
+/// The harness compiled in: the capture build's plan.
 mod harness {
-    crate::frame_stages!(scenario: all(), control: all(), scripted: all());
+    crate::frame_stages!(harness: all());
 }
 
-/// No harness family: the plan a release build runs.
+/// No harness: the plan a release build runs.
 mod release {
-    crate::frame_stages!(scenario: any(), control: any(), scripted: any());
+    crate::frame_stages!(harness: any());
 }
 
 #[test]

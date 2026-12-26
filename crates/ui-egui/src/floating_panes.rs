@@ -43,13 +43,13 @@ pub(crate) struct FloatingPanes {
     /// egui never moves it back, and where it was last seen.
     pub(crate) placed: std::collections::BTreeMap<PaneSlot, (CanvasRect, SeenWindow)>,
     /// A pointer a capture holds the gesture at, in place of the hand's.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) pinned: Option<egui::Pos2>,
 }
 
 impl FloatingPanes {
     fn pointer(&self, ctx: &egui::Context) -> Option<egui::Pos2> {
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         if self.pinned.is_some() {
             return self.pinned;
         }
@@ -173,7 +173,7 @@ pub(crate) fn preview(
     let (area, at) = (model_rect(canvas), model_point(pointer));
     let window = model_rect(ctx.content_rect());
     let released = ctx.input(|input| !input.pointer.primary_down());
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     let released = released && floats.pinned.is_none();
     if released {
         floats.dropped = Some((held.slot(), held.release(state, area, window, at)));

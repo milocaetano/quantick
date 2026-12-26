@@ -1,5 +1,5 @@
 //! Default-off drawing demo stagers, timestamp projection, and drawing writes.
-#![cfg(any(feature = "drawing-harness", test))]
+#![cfg(any(feature = "harness", test))]
 
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::indicator_views::IndicatorViews;

@@ -16,16 +16,16 @@ pub(crate) use super::workspace_runtime::WorkspaceRuntime;
 pub(crate) use app_adapter::close_widget;
 pub(crate) use chrome_reads::{ChromeDrawn, ChromeReads};
 pub(crate) use quantick_shell_runtime::health::HealthReads;
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) use seat::ControlLaunch;
 pub(super) use seat::ControlState;
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) use seat::HOOKS;
 #[cfg(test)]
 pub(super) use seat::LaunchScenarios;
 #[cfg(test)]
 pub(crate) use seat::control_quick_range;
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(super) use seat::{CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, NotificationStep};
 pub(crate) use views::{TabReads, TabsMut};
 
@@ -99,7 +99,7 @@ pub(crate) trait GatewayPort {
     fn workspace_calls(&mut self) -> WorkspaceCalls<'_>;
     /// Export and import by path, past the dialog no scripted run can drive:
     /// no registered call takes a path, by design.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn workspace_file(&mut self) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_>;
     /// Tabs and panes, changed: the tab or pane an action targets, built by
     /// the owners [`Self::workspace_calls`] lends.
@@ -155,7 +155,7 @@ pub(crate) trait GatewayPort {
 
     /// A hook's action as an agent, `origin` saying which kind of hook, its
     /// failure reported where a scripted run sees it: nothing else would.
-    #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn run_hook_action(
         &mut self,
         call: Invoke,

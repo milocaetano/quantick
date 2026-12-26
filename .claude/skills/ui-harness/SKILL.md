@@ -13,8 +13,8 @@ Every user-visible surface (panel, layer, tab, popup, demo flow) is reachable fr
 
 Guards keep its names equal to the `declare_hooks!` lists; grep a name under `crates/` for its owner; `app/launch_hooks.rs` documents launch order.
 
-**Hooks require a harness feature.**
-`--features harness` enables all four families (`scenario-`, `control-`, `drawing-`, `quick-range-harness`).
+**Hooks require `--features harness`.**
+The old `scenario-`, `control-`, `drawing-` and `quick-range-harness` names are aliases of it.
 Default builds read only operator config captured by `crates/ui-egui/src/launch.rs`.
 Unregistered `QUANTICK_*` logs `UNKNOWN_HOOK` and disables session saving (`SAVES OFF` in the status line).
 

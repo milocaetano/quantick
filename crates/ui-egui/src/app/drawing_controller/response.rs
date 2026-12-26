@@ -47,7 +47,7 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
         DrawingAccess::new(&mut owners.runtime.tabs)
             .sync_inline(&mut owners.surfaces.drawing_chrome);
     }
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn place_text_note(&mut self) {
         let owners = self.0.workspace_calls().bound();
         let mut drawings = owners.drawings.with(&mut owners.surfaces.drawing_chrome);
