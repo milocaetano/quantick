@@ -16,7 +16,7 @@ use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
 use super::store;
-use super::{LockDay, RouteAsset, TradingLock};
+use super::{ClockTime, LockDay, RouteAsset, TradingLock};
 use crate::error::PaperError;
 
 /// What a route's ledger counts.
@@ -28,8 +28,8 @@ pub(super) enum Counted {
 }
 
 /// Counted while the saved day did not read: the ledger's key, what, and
-/// the time told then.
-pub(super) type Since = Vec<(String, Counted, i64)>;
+/// the time and local time of day told then.
+pub(super) type Since = Vec<(String, Counted, i64, ClockTime)>;
 
 /// One more read of the saved day, holding all it needs to run on any thread.
 #[derive(Debug)]
@@ -111,7 +111,9 @@ impl TradingLock {
                 return;
             }
             saved.rules = saved.rules.strictest(&day.rules);
-            for (key, counted, now_ms) in since {
+            for (key, counted, now_ms, time) in since {
+                // The cutoff was judged at every tell before this.
+                saved.trip_cutoff(time);
                 let rules = saved.rules.for_asset(RouteAsset::asset_of(&key)).clone();
                 let ledger = saved.routes.entry(key).or_default();
                 ledger.count(&rules, &counted, now_ms);

@@ -715,7 +715,7 @@ impl TradingLock {
         let rules = day.rules.for_asset(at.asset).clone();
         day.ledger_mut(at).count(&rules, &counted, self.now_ms);
         if let Some(since) = &mut self.since {
-            since.push((at.key(), counted, self.now_ms));
+            since.push((at.key(), counted, self.now_ms, self.time));
         }
         self.changed = true;
         self.trip_cutoff();
@@ -723,12 +723,8 @@ impl TradingLock {
 
     /// Keep the cutoff on every route whose day it holds now.
     fn trip_cutoff(&mut self) {
-        let Some(day) = &mut self.day else {
-            return;
-        };
-        for (key, route_day) in &mut day.routes {
-            let rules = day.rules.for_asset(RouteAsset::asset_of(key));
-            self.changed |= route_day.trip_cutoff(rules, self.time);
+        if let Some(day) = &mut self.day {
+            self.changed |= day.trip_cutoff(self.time);
         }
     }
 

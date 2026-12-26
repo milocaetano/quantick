@@ -210,6 +210,22 @@ fn an_agents_waiting_loosening_waits_again_once_the_day_reads() {
     assert!(hosted.handle.agent_loosening_waits());
 }
 
+/// The cutoff passed over the saved losing day before the win that came while
+/// it did not read: the win buys it back no more than if it had read.
+#[test]
+fn a_cutoff_the_saved_day_met_before_a_later_win_stands() {
+    let hidden = Hidden::new("trading-lock-day-cutoff", &only(LockRule::Cutoff), |lock| {
+        lose(lock, 0, 50)
+    });
+    let hosted = hidden.home.open();
+    hosted.handle.tell(at(200), today(), ClockTime::hm(12, 20));
+    (hosted.handle).record_close(Route::Sim, &closed(at(200), 1, 100));
+    hosted.handle.tell(at(201), today(), ClockTime::hm(12, 21));
+    hidden.back();
+    read_again(&hosted);
+    assert!(refused(&hosted.handle));
+}
+
 /// Asked while the day does not read, the wait is on disk too: the app may
 /// close before it ever does.
 #[test]

@@ -54,6 +54,17 @@ impl LockDay {
         self.routes.entry(at.key()).or_default()
     }
 
+    /// Keep the cutoff on every route whose day it holds at `time`; whether
+    /// it tripped on any now.
+    pub(super) fn trip_cutoff(&mut self, time: ClockTime) -> bool {
+        let mut tripped = false;
+        for (key, route_day) in &mut self.routes {
+            let rules = self.rules.for_asset(RouteAsset::asset_of(key));
+            tripped |= route_day.trip_cutoff(rules, time);
+        }
+        tripped
+    }
+
     /// What stands against any entry on `at` now: its own ledger's lock,
     /// else its route's bare ledger's - a day saved before assets, whose
     /// trades name no asset - which stands for every asset that date.
