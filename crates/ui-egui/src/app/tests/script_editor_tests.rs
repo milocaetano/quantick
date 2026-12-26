@@ -19,7 +19,7 @@ fn editor(app: &QuantickApp) -> &quantick_stores::script_editor::ScriptEditor {
     app.surfaces.script_editor.model_state.editor()
 }
 fn edit(app: &mut QuantickApp, action: Action) {
-    app.indicator_owners().script_editor(action).unwrap();
+    app.owners().script_editor(action).unwrap();
 }
 fn replace(app: &mut QuantickApp, source: &str) {
     let source = source.to_owned();
@@ -353,12 +353,12 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         replace(&mut app, &source);
         edit(&mut app, Action::Save);
         assert!(
-            app.indicator_owners()
+            app.owners()
                 .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(4))
                 .is_err()
         );
         assert!(
-            app.indicator_owners()
+            app.owners()
                 .script_library_state(0, 64)
                 .numeric_inputs
                 .is_empty()
@@ -381,18 +381,18 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         // The reload may have finished on the worker, but publication has not
         // been drained: its old declaration cannot authorize any input edit.
         assert!(
-            app.indicator_owners()
+            app.owners()
                 .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(4))
                 .is_err()
         );
         assert!(
-            app.indicator_owners()
+            app.owners()
                 .script_library_state(0, 64)
                 .numeric_inputs
                 .is_empty()
         );
         settle_indicators(&mut app);
-        app.indicator_owners()
+        app.owners()
             .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(4))
             .unwrap();
         settle_indicators(&mut app);
@@ -402,10 +402,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
             "the untouched first input adopts its new default"
         );
         assert_eq!(
-            app.indicator_owners()
-                .script_library_state(0, 64)
-                .numeric_inputs[1]
-                .value,
+            app.owners().script_library_state(0, 64).numeric_inputs[1].value,
             NumericValue::Int(4)
         );
     }
@@ -416,12 +413,12 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
     use quantick_control_wire::script_editor::NumericValue;
     let (mut app, _directory, _commands) = copy_fixture();
     assert!(
-        app.indicator_owners()
+        app.owners()
             .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
             .is_err()
     );
     validate_open_editor(&mut app, 0);
-    app.indicator_owners()
+    app.owners()
         .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
         .unwrap();
     settle_indicators(&mut app);
@@ -440,13 +437,13 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
         .unwrap();
     edit(&mut app, Action::Open { id: external.id });
     assert!(
-        app.indicator_owners()
+        app.owners()
             .script_library_state(0, 64)
             .numeric_inputs
             .is_empty()
     );
     assert!(
-        app.indicator_owners()
+        app.owners()
             .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(3))
             .is_err()
     );
@@ -461,19 +458,16 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
         "reading source never publishes a replacement"
     );
     assert!(
-        app.indicator_owners()
+        app.owners()
             .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(3))
             .is_err()
     );
     poll_external_reload(&mut app);
-    app.indicator_owners()
+    app.owners()
         .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(3))
         .unwrap();
     assert_eq!(
-        app.indicator_owners()
-            .script_library_state(0, 64)
-            .numeric_inputs[0]
-            .name,
+        app.owners().script_library_state(0, 64).numeric_inputs[0].name,
         "Factor"
     );
 }

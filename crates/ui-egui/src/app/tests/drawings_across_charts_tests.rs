@@ -217,7 +217,7 @@ fn a_selection_on_a_twin_does_not_cost_the_other_chart_its_drawing() {
     run_frame(&mut app, &ctx);
     let twin = app.runtime.tabs.active_id();
     quantick_control_handlers::workspace_book::set_tab_workspace(
-        &mut app.workspace_calls().owners(),
+        &mut app.owners(),
         twin,
         &workspace,
     )

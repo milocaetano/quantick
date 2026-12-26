@@ -7,7 +7,7 @@ use egui_phosphor::regular as icons;
 use quantick_paper::trading_lock::{LockRules, Preset};
 use quantick_ui_model::discipline::{self, Part, RulesForm, Tone};
 
-use crate::app::GatewayPort;
+use crate::app::{GatewayPort as _, QuantickApp};
 use quantick_control_handlers::trade_lock;
 use quantick_control_wire::windows::DISCIPLINE;
 use quantick_shell_runtime::hand_calls::{Hand as _, toast_refusal};
@@ -15,12 +15,11 @@ use quantick_shell_runtime::hand_calls::{Hand as _, toast_refusal};
 /// `QUANTICK_DISCIPLINE=card` and `QUANTICK_WINDOW`'s windows, before the
 /// toolbar draws so the card paints this frame.
 #[cfg(any(feature = "harness", test))]
-pub(in crate::app) fn harness(window: &mut impl GatewayPort, ctx: &egui::Context) {
-    let calls = window.workspace_calls().bound();
-    if calls.chrome.harness.take_discipline_card() {
+pub(in crate::app) fn harness(window: &mut QuantickApp, ctx: &egui::Context) {
+    if window.chrome.harness.take_discipline_card() {
         egui::Popup::open_id(ctx, crate::toolbar::discipline_signal::card_id());
     }
-    let acts = calls.chrome.harness.take_windows();
+    let acts = window.chrome.harness.take_windows();
     for act in acts {
         _ = quantick_shell_runtime::hand_calls::window_act(window.as_window(), act);
     }
@@ -30,14 +29,13 @@ pub(in crate::app) fn harness(window: &mut impl GatewayPort, ctx: &egui::Context
 /// what its Save asked for. Lock now and Save are the hand's
 /// `trade.lock.lock_now` and `trade.lock.set`, so they journal alike; without
 /// control access the form saves through the lock itself.
-pub(in crate::app) fn settle(window: &mut impl GatewayPort, ctx: &egui::Context) {
-    let calls = window.workspace_calls();
-    if calls.chrome.windows.remove(DISCIPLINE) {
-        calls.chrome.discipline = Some(RulesForm::open(&calls.runtime.lock.handle));
+pub(in crate::app) fn settle(window: &mut QuantickApp, ctx: &egui::Context) {
+    if window.chrome.windows.remove(DISCIPLINE) {
+        window.chrome.discipline = Some(RulesForm::open(&window.runtime.lock.handle));
     }
     unreadable(window, ctx);
-    let rules = draw(&mut window.workspace_calls().chrome.discipline, ctx);
-    let form = window.workspace_calls().chrome.discipline.as_mut();
+    let rules = draw(&mut window.chrome.discipline, ctx);
+    let form = window.chrome.discipline.as_mut();
     if form.is_some_and(|form| std::mem::take(&mut form.lock_now)) {
         let answer = window.as_window().invoke(trade_lock::lock_now());
         _ = toast_refusal(window.as_window(), answer);
@@ -49,16 +47,15 @@ pub(in crate::app) fn settle(window: &mut impl GatewayPort, ctx: &egui::Context)
         .as_window()
         .invoke(trade_lock::set_rules(rules))
         .is_ok();
-    let calls = window.workspace_calls();
-    let (form, lock) = (&mut calls.chrome.discipline, &calls.runtime.lock.handle);
+    let (form, lock) = (&mut window.chrome.discipline, &window.runtime.lock.handle);
     if called || form.as_mut().is_some_and(|form| form.save(lock)) {
         *form = None;
     }
 }
 
 /// The unreadable-rules banner; Restore is `trade.lock.restore_last_good`.
-fn unreadable(window: &mut impl GatewayPort, ctx: &egui::Context) {
-    let lock = window.workspace_calls().runtime.lock.handle.clone();
+fn unreadable(window: &mut QuantickApp, ctx: &egui::Context) {
+    let lock = window.runtime.lock.handle.clone();
     let Some(banner) = discipline::UnreadableBanner::read(&lock) else {
         return;
     };
@@ -70,7 +67,7 @@ fn unreadable(window: &mut impl GatewayPort, ctx: &egui::Context) {
         _ = lock.restore_last_good(quantick_paper::route::Actor::Trader);
     }
     if settings {
-        window.workspace_calls().chrome.discipline = Some(RulesForm::open(&lock));
+        window.chrome.discipline = Some(RulesForm::open(&lock));
     }
 }
 

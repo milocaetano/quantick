@@ -307,10 +307,7 @@ fn draft_uses_the_tool_selected_during_construction() {
         egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(800.0, 400.0)),
     ));
     app.active_tab_mut().flow_pane.frame.auto_range = Some((90.0, 110.0));
-    {
-        let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
-        crate::app::demo_hooks::apply_drawing_draft(o.runtime, o.surfaces)
-    };
+    crate::app::demo_hooks::apply_drawing_draft(&mut app.runtime, &mut app.surfaces);
     let pane = &app.active_tab().flow_pane;
     assert_eq!(pane.drawings.draft_len(), 2);
     let points = &pane.drawings.draft().unwrap().points;

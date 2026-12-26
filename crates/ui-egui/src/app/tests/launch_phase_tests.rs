@@ -302,13 +302,11 @@ fn the_alarm_badge_demo_places_its_region_and_arms_an_alarm_only_instance() {
     let (mut app, _commands) = app_with_history_and_launch(60, launch);
     assert!(app.active_tab().flow_pane.drawings.items().is_empty());
     let stage = |app: &mut QuantickApp| {
-        let o = crate::app::GatewayPort::workspace_calls(app).bound();
-        let alerts = &mut *o.audio.alerts;
         super::super::demo_hooks::apply_strategy_demo(
-            o.runtime,
-            o.surfaces,
-            &mut o.chrome.harness,
-            alerts,
+            &mut app.runtime,
+            &mut app.surfaces,
+            &mut app.chrome.harness,
+            &mut *app.audio.alerts,
         );
     };
     stage(&mut app);

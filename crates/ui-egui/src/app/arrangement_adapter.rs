@@ -35,6 +35,11 @@ use quantick_workspace::dock::DockTab;
 use quantick_workspace::market_list::RecentMarkets;
 use std::time::Instant;
 
+/// The surface-free owners over the window's workspace, lending its
+/// arrangement chrome; their owner is `shell-runtime`.
+pub(crate) type WorkspaceOwners<'a> =
+    quantick_shell_runtime::workspace_owners::WorkspaceOwners<'a, EguiShell, ArrangementLender<'a>>;
+
 /// The arrangement adapter over the window's tabs, lending its surfaces.
 pub(crate) type ArrangementAdapter<'a> =
     quantick_shell_runtime::arrangement_adapter::ArrangementAdapter<
