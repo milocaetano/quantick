@@ -70,7 +70,9 @@ The in-memory safety budgets are 500,000 liquidity runs, 1,000,000 aggression re
 | --- | --- | --- |
 | `QUANTICK_BOOK_DEPTH` | `1000` | Binance snapshot depth per side. Numeric values are clamped to `1`–`5000`; a missing or invalid value uses the default. Hyperliquid's public L2 coverage is fixed by the venue at up to 20 levels per side. |
 | `QUANTICK_BOOK_AUTOSTART` | unset | Set to `1` to show the L2 map on startup without clicking the chart toggle (development/ops convenience; same code path as the toggle; read only by a `--features harness` build). Capture itself needs no flag — it runs for every depth-capable feed. |
-| `QUANTICK_LOG_FORMAT` | `text` | Set to `json` for newline-delimited JSON diagnostic logs on stderr. |
+| `QUANTICK_LOG_FORMAT` | `text` | Set to `json` for newline-delimited JSON diagnostic logs on stderr and in the run's log file. |
 | `RUST_LOG` | `quantick=info` | Standard tracing filter; for example, use `quantick=debug` for deeper diagnostics. |
+
+Each run also writes its log to `Documents/Quantick/logs/quantick-<start>-<pid>.log`, and a panic adds `crash-<start>-<pid>.txt` beside it. The newest ten of each are kept, and `QUANTICK_DATA_DIR` moves the folder.
 
 JSON logs include stable fields such as `schema_version`, `event_code`, symbol, connection generation, update IDs, recovery action and health counters so synchronization and coverage gaps can be investigated without inferring state from prose.

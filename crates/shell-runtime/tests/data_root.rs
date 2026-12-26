@@ -54,6 +54,7 @@ fn a_data_root_holds_every_store_the_run_keeps() {
     under(&deals, "deals");
     under(&paper_home::indicators_dir(), "indicators");
     under(Path::new(&replay_home::resolve(None, None)), "replay");
+    under(&paper_home::logs_dir().unwrap(), "logs");
     assert_eq!(paper_home::shelf_dir().as_deref(), Some(root.path()));
 
     store_home::consolidate_once(false, &stores, none);

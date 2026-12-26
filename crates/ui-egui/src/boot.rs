@@ -118,6 +118,8 @@ pub(crate) fn run() -> eframe::Result {
     // `QUANTICK_LOG_FORMAT=json` asks for one JSON object per line.
     feed::log_sink::install_subscriber(
         startup.env.log_format == quantick_stores::launch_env::LogFormat::Json,
+        quantick_shell_runtime::paper_home::logs_dir(),
+        crate::launch::GIT_COMMIT,
     );
 
     // Immediately after the subscriber exists, so a mistyped hook is the first
