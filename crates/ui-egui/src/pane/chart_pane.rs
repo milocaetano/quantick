@@ -958,8 +958,9 @@ impl ChartPane {
         side: egui::Rect,
     ) -> Option<f32> {
         use quantick_chart::market_fold::{last_print_ms, seam_shown, tape_seam_x};
-        let shown = seam_shown(state.shown_view, chrome.link);
-        let owner = self.orderflow.as_ref().filter(|_| shown)?;
+        let owner = self.orderflow.as_ref()?;
+        let held_at = owner.book_held_at_ms();
+        let owner = seam_shown(state.shown_view, chrome.link, held_at).then_some(owner)?;
         let now = owner
             .cached_live_end_ms()
             .filter(|_| owner.tape_end().is_live())?;

@@ -3,7 +3,7 @@
 //!
 //! The pane paints the last published frame at its own slots, so a pan, a
 //! zoom or a worker behind the live edge leaves slots no cell can land in.
-//! None of them is ever bare canvas, which a trader reads as an empty book:
+//! None of them passes for an empty book:
 //! past the frame's newest book, the book is carried as it stands (a book
 //! is state that persists until it changes);
 //! a recorded bar the worker has not projected yet shows the heat an earlier
@@ -188,9 +188,9 @@ pub struct BookStart {
     pub from_ms: i64,
 }
 
-/// Whether the frame lost a stretch of book it once had.
-fn evicted(frame: &VisibleOrderflow) -> bool {
-    (frame.projection.gaps.iter()).any(|gap| gap.reason == HISTORY_EVICTED)
+/// Where the recorded book began, once the front of it was evicted.
+fn evicted_from(frame: &VisibleOrderflow) -> Option<i64> {
+    (frame.recorded_from_ms).filter(|_| frame.recorded_from_ms != frame.book_from_ms)
 }
 
 /// What a book starting on a bar's very edge may fall short of it by.
@@ -200,14 +200,15 @@ const SLOT_EPSILON: f64 = 1e-6;
 /// or no book was recorded.
 #[must_use]
 pub fn book_start(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Option<BookStart> {
-    let from_ms = frame.book_from_ms?;
+    let from_ms = frame.recorded_from_ms?;
     let on = layout.on_frame(frame, None);
     let gaps = || {
         let gaps = frame.projection.gaps.iter().map(std::borrow::Cow::Borrowed);
         gaps.filter_map(|gap| on.transform.gap(gap))
     };
-    // Once its oldest part is evicted, the book kept starts at that gap's end.
-    if evicted(frame) {
+    // The front of the book is gone from these bars: they say so instead. A bar
+    // that still holds its heat has no such gap and keeps its start.
+    if gaps().any(|gap| gap.reason == HISTORY_EVICTED) {
         return None;
     }
     let before = gaps()
@@ -221,7 +222,13 @@ pub fn book_start(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Opti
         Some(end) if end < 1.0 => {
             let slots = framed_slots(frame);
             let slot = slots.start + (end * frame.slot_count as f64 + SLOT_EPSILON) as usize;
-            on.slot_edge_x(slot.min(slots.end.saturating_sub(1)))
+            let slot = slot.min(slots.end.saturating_sub(1));
+            // Never beside a bar that opened after the book began.
+            let open = frame.opens.get(slot - slots.start + 1);
+            if open.is_some_and(|next| *next <= from_ms) {
+                return None;
+            }
+            on.slot_edge_x(slot)
         }
         Some(_) => return None,
         // The book is as old as the first bar cut from trades, and only the
@@ -249,8 +256,8 @@ pub(super) fn book_start_line(
 }
 
 /// The uncovered stretches as a layer of the depth pass: the carried book's
-/// rows, and a filled, captioned band for every stretch with none. `None`
-/// when the candles draw no depth or the frame covers the pane.
+/// rows, a filled, captioned band where one broke off, and nothing before the
+/// first. `None` when the candles draw no depth or the frame covers the pane.
 #[must_use]
 pub fn uncovered_depth(
     layout: ProjectedLayout<'_>,
@@ -282,19 +289,24 @@ pub fn uncovered_depth(
                 let fill = with_opacity(palette.muted_text, PENDING_VEIL_OPACITY);
                 let slots = layout.slots_within(0..layout.total_bars, rect);
                 let bare = paint_bars(&mut mesh, screen, slots, (layout, axis), &style);
-                for (bare, coming) in bare {
-                    let left = layout.slot_edge_x(bare.start).max(rect.left);
-                    let right = layout.slot_edge_x(bare.end).min(rect.right);
+                for (stretch, coming) in bare {
+                    let left = layout.slot_edge_x(stretch.start).max(rect.left);
+                    let right = layout.slot_edge_x(stretch.end).min(rect.right);
                     let bare = FlowRect {
                         left,
                         right,
                         ..rect
                     };
-                    // Bars that ended before the first book keep the background.
                     if coming {
                         prims.push(ScenePrim::Rect(corners(bare), 0.0, fill.into()));
-                    } else if style.show_gaps && evicted(frame) {
-                        no_book(&mut prims, bare, layout, &palette);
+                    } else if let Some(from) = evicted_from(frame).filter(|_| style.show_gaps) {
+                        // Bars that ended before the first book keep the background.
+                        let gone = stretch.clone().find(|slot| !screen.ended_by(*slot, from));
+                        if let Some(gone) = gone {
+                            let left = layout.slot_edge_x(gone).max(rect.left);
+                            let gone = FlowRect { left, ..bare };
+                            no_book(&mut prims, gone, layout, &palette);
+                        }
                     }
                 }
             }

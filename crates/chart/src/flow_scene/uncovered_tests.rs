@@ -1,4 +1,4 @@
-//! No slot of the candles' pane is ever bare canvas: across a scripted pan,
+//! No slot of the candles' pane passes for an empty book: across a scripted pan,
 //! a worker behind the live edge, the forward space and a book that stopped,
 //! every visible stretch has cells, a carried book or a labelled band — for a
 //! fine-tick (BTC-like) and a coarse-tick (WIN-like) book alike.
@@ -326,7 +326,8 @@ fn a_held_frame_reads_as_loading_on_both_edges() {
 
 /// Bars still being read carry the nearest book only back to where the book
 /// kept begins; the older ones keep the pane's own background, with no fill
-/// and no words, as do bars an earlier frame found no book for.
+/// and no words, as do bars an earlier frame found no book for. Bars whose
+/// book was recorded and evicted since are filled.
 #[test]
 fn bars_older_than_the_book_show_no_book_carried() {
     let asset = btc();
@@ -345,7 +346,6 @@ fn bars_older_than_the_book_show_no_book_carried() {
     empty.price_window = found_none.projection.price_window;
     found_none.projection = Arc::new(empty);
     assert!(slots > 1, "bars to go back to");
-    let mut screen = KeptScreen::default();
     let paint = |screen: &mut KeptScreen, published| {
         let ask = PaintAsk {
             first_slot: start,
@@ -357,12 +357,24 @@ fn bars_older_than_the_book_show_no_book_carried() {
             .open_paint(ask, Some(&Arc::new(published)))
             .expect("a frame")
     };
-    for (show_gaps, earlier) in [(true, false), (false, false), (true, true)] {
+    let gone = start + 2;
+    for (show_gaps, earlier, evicted) in [
+        (true, false, false),
+        (false, false, false),
+        (true, true, false),
+        (true, false, true),
+        (false, false, true),
+    ] {
+        let mut screen = KeptScreen::default();
         if earlier {
-            screen = KeptScreen::default();
             paint(&mut screen, found_none.clone());
         }
-        let shown = paint(&mut screen, held.clone());
+        let recorded = bars[if evicted { gone } else { book }].open_time;
+        let held = VisibleOrderflow {
+            recorded_from_ms: Some(recorded),
+            ..held.clone()
+        };
+        let shown = paint(&mut screen, held);
         assert_eq!(matches!(screen.shows(start), Shows::Drawn(_)), earlier);
         let layout = layout(&viewport, BARS, &shown);
         let left = |slot| layout.slot_edge_x(slot);
@@ -383,7 +395,8 @@ fn bars_older_than_the_book_show_no_book_carried() {
                 _ => None,
             })
             .collect();
-        assert_eq!(fills, [], "no slab where no book was recorded yet");
+        let filled = (evicted && show_gaps).then(|| (left(gone), left(book)));
+        assert_eq!(fills, Vec::from_iter(filled), "only what was recorded");
         assert_eq!(texts(&layer.prims).count(), 0, "no caption");
     }
 }
@@ -475,7 +488,7 @@ fn venue_bars_before_capture_read_as_no_book() {
         assert_eq!(kinds(shown, &frame), [Uncovered::BeforeBook]);
         let start = book_start(shown, &frame).expect("the book starts on screen");
         assert_eq!(start.x, shown.slot_edge_x(prefix));
-        assert_eq!(Some(start.from_ms), frame.book_from_ms);
+        assert_eq!(Some(start.from_ms), frame.recorded_from_ms);
         assert!(unexplained(shown, &frame).is_empty());
     }
 }
@@ -678,6 +691,33 @@ fn a_drag_from_the_live_edge_never_shows_a_bar_loading() {
     }
 }
 
+fn gap(x0: f64, x1: f64, reason: &str) -> GapPrimitive {
+    GapPrimitive {
+        from_generation: None,
+        to_generation: None,
+        x0,
+        x1,
+        reason: reason.to_owned(),
+        lead_span: None,
+    }
+}
+
+/// A frame of `slots` slots with `gaps` and a book recorded from 7 s on.
+fn gapped(gaps: Vec<GapPrimitive>, slots: usize) -> VisibleOrderflow {
+    let grouping = quantick_orderflow::EffectiveGrouping::resolve(
+        quantick_orderflow::DisplayGrouping::Native,
+        Decimal::ONE,
+        Decimal::from(100),
+    );
+    let mut projection = HeatmapProjection::empty(true, grouping);
+    projection.gaps = Arc::new(gaps);
+    VisibleOrderflow {
+        book_from_ms: Some(7_000),
+        recorded_from_ms: Some(7_000),
+        ..VisibleOrderflow::fixture(Arc::new(projection), slots)
+    }
+}
+
 /// The stretch before the first book is the pane's own background with one
 /// solid line at its end; a real interruption keeps its fill and its dashes.
 #[test]
@@ -685,26 +725,9 @@ fn the_stretch_before_the_book_draws_one_line_and_no_slab() {
     let viewport = viewport();
     let first = BARS - 20;
     let style = OrderflowRenderStyle::default();
-    let framed = |x1, reason: &str| {
-        let grouping = quantick_orderflow::EffectiveGrouping::resolve(
-            quantick_orderflow::DisplayGrouping::Native,
-            Decimal::ONE,
-            Decimal::from(100),
-        );
-        let mut projection = HeatmapProjection::empty(true, grouping);
-        projection.gaps = Arc::new(vec![GapPrimitive {
-            from_generation: None,
-            to_generation: None,
-            x0: 0.0,
-            x1,
-            reason: reason.to_owned(),
-            lead_span: None,
-        }]);
-        VisibleOrderflow {
-            first_bar_index: first,
-            book_from_ms: Some(7_000),
-            ..VisibleOrderflow::fixture(Arc::new(projection), 20)
-        }
+    let framed = |x1, reason: &str| VisibleOrderflow {
+        first_bar_index: first,
+        ..gapped(vec![gap(0.0, x1, reason)], 20)
     };
     let starts = framed(0.5, BEFORE_CAPTURE);
     let on = layout(&viewport, BARS, &starts);
@@ -731,17 +754,28 @@ fn the_stretch_before_the_book_draws_one_line_and_no_slab() {
     let prims = hovered.expect("the pointer brings out the reason").prims;
     let words: Vec<_> = texts(&prims).collect();
     assert!(words.contains(&"No book recorded yet"), "{words:?}");
-    // Retention took the first book away: its start is not on screen.
-    let mut evicted = framed(0.5, BEFORE_CAPTURE);
-    let mut gaps = evicted.projection.gaps.to_vec();
-    gaps.push(GapPrimitive {
-        x0: 0.5,
-        x1: 0.7,
-        reason: HISTORY_EVICTED.to_owned(),
-        ..gaps[0].clone()
-    });
-    Arc::make_mut(&mut evicted.projection).gaps = Arc::new(gaps);
-    assert_eq!(book_start(on, &evicted), None, "an evicted front");
+    // Retention took the front of the book. Its bar still holds its heat, so
+    // the start it names is the one recorded, never the cut.
+    let held = VisibleOrderflow {
+        book_from_ms: Some(9_000),
+        ..framed(0.5, BEFORE_CAPTURE)
+    };
+    assert_eq!(book_start(on, &held), Some(start), "a held bar");
+    let gaps = vec![
+        gap(0.0, 0.5, BEFORE_CAPTURE),
+        gap(0.5, 0.7, HISTORY_EVICTED),
+    ];
+    let gone = VisibleOrderflow {
+        first_bar_index: first,
+        ..gapped(gaps, 20)
+    };
+    assert_eq!(book_start(on, &gone), None, "an evicted front");
+    // The line would stand on a bar that opened after the book began.
+    let later = VisibleOrderflow {
+        opens: (0..20).map(|slot| slot * 500).collect(),
+        ..framed(0.5, BEFORE_CAPTURE)
+    };
+    assert_eq!(book_start(on, &later), None, "a later bar");
     for (case, frame) in [
         ("an interruption", framed(0.5, "sequence_gap")),
         ("no book on this slice yet", framed(1.0, BEFORE_CAPTURE)),
@@ -756,34 +790,19 @@ fn the_stretch_before_the_book_draws_one_line_and_no_slab() {
 #[test]
 fn a_book_begun_within_the_newest_bar_marks_both_sides() {
     let viewport = viewport();
-    let grouping = quantick_orderflow::EffectiveGrouping::resolve(
-        quantick_orderflow::DisplayGrouping::Native,
-        Decimal::ONE,
-        Decimal::from(100),
-    );
     let first = BARS - 9;
     let at = |x1: f64| {
-        let mut projection = HeatmapProjection::empty(true, grouping);
         // Nine bars and the tape: the last tenth is the tape's.
-        let gap = |x0, x1| GapPrimitive {
-            from_generation: None,
-            to_generation: None,
-            x0,
-            x1,
-            reason: BEFORE_CAPTURE.to_owned(),
-            lead_span: None,
-        };
-        projection.gaps = Arc::new(vec![gap(0.0, x1), gap(0.9, 0.91)]);
+        let gaps = vec![gap(0.0, x1, BEFORE_CAPTURE), gap(0.9, 0.91, BEFORE_CAPTURE)];
         VisibleOrderflow {
             first_bar_index: first,
-            book_from_ms: Some(7_000),
             live_edge: Some(quantick_orderflow::LiveEdge {
                 now_ms: 60_000,
                 window_ms: 60_000,
                 reference_ms: 60_000,
                 on_newest_bar: true,
             }),
-            ..VisibleOrderflow::fixture(Arc::new(projection), 10)
+            ..gapped(gaps, 10)
         }
     };
     let style = OrderflowRenderStyle::default();

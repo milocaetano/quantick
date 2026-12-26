@@ -219,7 +219,14 @@ fn the_seam_marks_a_closed_tape_that_is_on_screen() {
         (LaneView::TapeOnly, Some(Link::NoTransport), false),
         (LaneView::TapeOnly, None, true),
     ] {
-        assert_eq!(seam_shown(view, link), shown, "{view:?} {link:?}");
+        assert_eq!(seam_shown(view, link, None), shown, "{view:?} {link:?}");
+        // Heat that has stopped while its book goes on is said on any link.
+        let tape = view != LaneView::CandlesOnly;
+        assert_eq!(
+            seam_shown(view, link, Some(9_000)),
+            tape,
+            "{view:?} {link:?}, held"
+        );
     }
 }
 
@@ -275,7 +282,7 @@ fn a_link_delivering_prints_never_asks_for_the_window() {
 fn an_attempt_with_no_word_to_keep_holds_the_window_and_the_seam() {
     let state = state_printed_at(100_000);
     assert!(tape_hold(None, &state, || 15_000).is_some());
-    assert!(seam_shown(LaneView::TapeOnly, None));
+    assert!(seam_shown(LaneView::TapeOnly, None, None));
 }
 
 /// A transport blip, step by step: from Live it starts nothing, from Quiet it

@@ -107,10 +107,10 @@ fn nothing_coming(spoken: Option<Link>) -> bool {
 }
 
 /// Whether the tape on screen gets the seam: it shows beside or alone, and the
-/// link says nothing is coming. A hold leaves no tape on screen to mark.
+/// link says nothing is coming or its book is held ([`book_held_at`]).
 #[must_use]
-pub fn seam_shown(shown_view: LaneView, spoken: Option<Link>) -> bool {
-    shown_view.shows(LaneSide::Tape) && nothing_coming(spoken)
+pub fn seam_shown(shown_view: LaneView, spoken: Option<Link>, held_at: Option<i64>) -> bool {
+    shown_view.shows(LaneSide::Tape) && (nothing_coming(spoken) || held_at.is_some())
 }
 
 /// What holds the tape's window this frame: `None` on a link delivering prints, so
