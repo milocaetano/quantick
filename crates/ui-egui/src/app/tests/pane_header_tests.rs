@@ -40,7 +40,7 @@ fn flow_harness() -> (AppHarness, impl Sized) {
 
 fn set_flow_bars(app: &mut QuantickApp, spec: BarConfiguration) {
     let tab = app.active_tab_mut();
-    let command = SelectionCommand::Replace(spec.into());
+    let command = SelectionCommand::Replace(spec);
     (tab.flow_pane.spec)
         .update(command, BarInputAvailability::PRINTS)
         .unwrap();

@@ -348,6 +348,7 @@ fn build_dispatches_every_kind() {
         imbalance("volume", 1),
         imbalance("dollar", 1),
         TRADES.of(1),
+        RENKO.of(2),
     ] {
         let id = spec.id();
         let mut closed = Vec::new();

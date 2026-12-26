@@ -656,7 +656,7 @@ fn the_create_dialog_starts_on_the_focused_charts_time_interval() {
     ];
     for (row, spec, timeframe_ms) in rows {
         let (mut host, _, _) = host();
-        host.spec = spec.map(BarConfiguration::from);
+        host.spec = spec;
         assert_eq!(
             initial_creation(&host, 1).timeframe_ms,
             timeframe_ms,

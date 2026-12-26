@@ -6,7 +6,7 @@ use quantick_engine::bar_registry::{
 use rust_decimal::Decimal;
 
 fn header(identity: PaneIdentity, spec: BarConfiguration) -> PaneHeader {
-    PaneHeader::of(identity, spec.into())
+    PaneHeader::of(identity, spec)
 }
 
 fn expected(mark: Option<&'static str>, bars_text: &str) -> PaneHeader {
