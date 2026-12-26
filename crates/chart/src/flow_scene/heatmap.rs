@@ -5,6 +5,8 @@
 //! them into one mesh and a few marks; the per-frame cost is one clip and one
 //! mesh, whatever the book is doing.
 
+use std::cmp::Ordering;
+
 use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, Token};
@@ -202,11 +204,15 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle, clip: FlowRect)
         a.max(b) >= low - CLIP_MARGIN_PX && a.min(b) <= high + CLIP_MARGIN_PX
     };
     let slot_shown = |(x0, x1)| meets(layout.x(x0), layout.x(x1), clip.left, clip.right);
-    let row_shown = |(y0, y1)| {
+    let row_side = |(y0, y1)| {
         let (top, bottom) = (layout.y_unclamped(y0), layout.y_unclamped(y1));
-        meets(top, bottom, clip.top, clip.bottom)
+        if meets(top, bottom, clip.top, clip.bottom) {
+            Ordering::Equal
+        } else {
+            top.total_cmp(&clip.top)
+        }
     };
-    for cell in (frame.projection).shown_heat_cells(slot_shown, row_shown) {
+    for cell in (frame.projection).shown_heat_cells(slot_shown, row_side) {
         let cell = cell.as_ref();
         push_heat_cell(
             &mut mesh,

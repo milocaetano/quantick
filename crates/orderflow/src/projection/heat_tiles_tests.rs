@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::sync::Arc;
 
 use rust_decimal::Decimal;
@@ -132,14 +133,24 @@ fn joined_bands_paint_over_each_bar_what_its_tile_holds() {
             intensity: [0.2, 0.7][(bar / 3 + row) % 2],
             ..cell(0.0, 1.0)
         };
-        rows.map(band).collect()
+        // Both sides rest in the row the price is in.
+        let ask = |row: usize| (row == 4).then(|| (RestingSide::Ask, row));
+        rows.flat_map(|row| [Some((band(row).side, row)), ask(row)])
+            .flatten()
+            .map(|(side, row)| HeatmapCell { side, ..band(row) })
+            .collect()
     };
     projection.tiles = Arc::new(
         (0..BARS)
             .map(|bar| tile(slot(bar), 1.0, bands(bar)))
             .collect(),
     );
-    let row_shown = |(y0, _): (f64, f64)| y0 > 0.1;
+    // The rows at either end of the prices are off the pane.
+    let row_side = |(y0, _): (f64, f64)| match y0 {
+        y0 if y0 < 0.1 => Ordering::Less,
+        y0 if y0 > 0.8 => Ordering::Greater,
+        _ => Ordering::Equal,
+    };
     let over = |bands: Vec<HeatmapCell>, bar: usize| {
         let (left, right) = slot(bar);
         let bands = bands.into_iter();
@@ -148,10 +159,10 @@ fn joined_bands_paint_over_each_bar_what_its_tile_holds() {
         seen.collect::<Vec<_>>()
     };
     let each: Vec<_> = (projection.heat_cells().map(Cow::into_owned))
-        .filter(|band| row_shown((band.y0, band.y1)))
+        .filter(|band| row_side((band.y0, band.y1)).is_eq())
         .collect();
     projection.live_now_x = Some(1.0);
-    let joined: Vec<_> = (projection.shown_heat_cells(|_| true, row_shown))
+    let joined: Vec<_> = (projection.shown_heat_cells(|_| true, row_side))
         .map(Cow::into_owned)
         .collect();
     assert!(joined.len() < each.len() / 2, "{} bands", joined.len());
