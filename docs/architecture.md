@@ -77,8 +77,8 @@ read the number there, because it moves with every merge.
 - **Panics.** `[workspace.lints.clippy]` in `Cargo.toml` denies
   `unwrap_used`, `expect_used`, `panic` and `unreachable`; `clippy.toml` lets
   tests use the first three. Outside tests and test-support modules, only the
-  dev-only `guards` and `test-support` crates opt out of `unwrap_used`. At 3fa607dca, 84 attributes
-  in 50 production files opted out of one of the other three, each with a
+  dev-only `guards` and `test-support` crates opt out of `unwrap_used`. Some
+  attributes in production files opt out of one of the other three, each with a
   `reason`. Eleven crates share `crates/engine/src/invariant.rs`; `appearance`,
   `control-local` and `workspace` keep their own. To list the attributes:
   `git grep -nE 'clippy::(expect_used|panic|unreachable)\b' -- 'crates/*/src/*.rs' ':!*_tests.rs' ':!*/tests.rs' ':!*/tests/*' ':!*test_support*' ':!crates/guards' ':!crates/test-support' | grep -v 'deny('`.

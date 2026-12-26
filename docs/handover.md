@@ -22,7 +22,7 @@ after the tag. Nothing is published until a human does it.
 4. Publish: `gh release edit v0.1.0 --draft=false`. A failed run can be re-run; it finds the draft by tag and uploads over it. To discard: `gh release delete v0.1.0`,
    then `git push origin :refs/tags/v0.1.0`.
 
-Windows only; Linux and macOS users build from source. The workflow can only be exercised by a real tag push; its first run is the first proof.
+Windows only; Linux and macOS users build from source. The workflow can only be exercised by a real tag push.
 
 ## Four ways the build or CI breaks
 
