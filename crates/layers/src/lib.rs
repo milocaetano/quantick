@@ -12,6 +12,7 @@ mod persistence;
 mod recipe;
 mod state;
 
+pub use builtins::OrderflowSwitch;
 pub use descriptor::*;
 pub use document::*;
 pub use owners::*;

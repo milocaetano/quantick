@@ -69,6 +69,7 @@ pub(super) enum Contribution {
 }
 #[derive(Clone, Copy)]
 pub(super) struct Package {
+    /// Extension layers only: every registry already holds the built-in ones.
     pub layers: &'static [ChartLayer],
     pub contributions: &'static [Contribution],
 }
@@ -78,17 +79,9 @@ pub(super) struct RenderRegistry {
 }
 impl RenderRegistry {
     pub fn new(packages: &[Package]) -> Result<Self, RegistrationError> {
-        let mut layers: Vec<_> = packages
-            .iter()
-            .flat_map(|package| package.layers.iter().copied())
-            .collect();
-        // Preserve the published menu order; independent extensions follow it.
-        layers.sort_by_key(|layer| {
-            ChartLayer::ALL
-                .iter()
-                .position(|builtin| builtin == layer)
-                .unwrap_or(usize::MAX)
-        });
+        // The published menu order; independent extensions follow it.
+        let extensions = packages.iter().flat_map(|package| package.layers);
+        let layers = ChartLayer::ALL.into_iter().chain(extensions.copied());
         let layers = LayerRegistry::new(layers)?;
         let contributions = packages
             .iter()
@@ -147,7 +140,7 @@ const PACKAGES: &[Package] = &[
     indicators::PACKAGE,
     flow::PACKAGE,
     Package {
-        layers: &[ChartLayer::Footprint],
+        layers: &[],
         contributions: &[Contribution::Footprint(|pass| {
             if pass.footprint_visible {
                 let scene = build_layer(pass.frame, pass.lod);

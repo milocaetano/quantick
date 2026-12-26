@@ -1,7 +1,21 @@
 //! The built-in chart layers, each one descriptor registered in [`ALL`].
-use crate::{
-    ChartLayer, LayerDescriptor, LayerScope, LayerSource, OrderflowSwitch, Persistence, Requirement,
-};
+use crate::{ChartLayer, LayerDescriptor, LayerScope, LayerSource, Persistence, Requirement};
+
+/// The order-flow config switch a built-in layer delegates to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OrderflowSwitch {
+    Tape,
+    TapeDepth,
+    TapeBubbles,
+    Depth,
+    Bubbles,
+    Marks,
+    Gaps,
+    OverlapMerge,
+    TapeOnly,
+    NativeTape,
+    BboLines,
+}
 
 #[allow(non_upper_case_globals)]
 impl ChartLayer {
