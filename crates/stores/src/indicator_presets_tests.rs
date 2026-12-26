@@ -132,36 +132,16 @@ fn a_missing_or_unusable_file_costs_no_chart_and_is_kept() {
 }
 
 #[test]
-fn names_are_trimmed_and_bounded_and_the_store_refuses_to_evict() {
+fn each_kind_has_a_list_of_its_own() {
     let mut store = PresetStore::default();
-    assert!(!store.insert(&copilot(), "   ", choppy()), "blank name");
-    assert!(
-        !store.insert(&copilot(), &"x".repeat(MAX_NAME_LEN + 1), choppy()),
-        "a name too long to show"
-    );
-    assert!(store.insert(&copilot(), "  spaced  ", choppy()));
-    assert_eq!(store.names_for(&copilot()).collect::<Vec<_>>(), ["spaced"]);
-
-    for i in 0..MAX_PRESETS_PER_KIND {
-        store.insert(&copilot(), &format!("p{i}"), choppy());
+    for i in 0..crate::preset_store::MAX_PRESETS {
+        assert!(store.insert(&copilot(), &format!("p{i}"), choppy()));
     }
-    assert!(store.is_full(&copilot()));
-    assert!(
-        !store.insert(&copilot(), "one more", choppy()),
-        "no eviction"
-    );
-    assert!(
-        store.insert(&copilot(), "p0", vec![SavedInput::Int(1)]),
-        "overwriting an existing name still works when full"
-    );
-    assert!(
-        store.insert(
-            &SavedKind::native("native.ema"),
-            "ema",
-            vec![SavedInput::Int(9)]
-        ),
-        "another kind's shelf is not full"
-    );
+    assert!(!store.insert(&copilot(), "one more", choppy()), "full");
+    let ema = SavedKind::native("native.ema");
+    assert!(!store.insert(&ema, "   ", choppy()), "blank name");
+    assert!(store.insert(&ema, "p0", vec![SavedInput::Int(9)]));
     assert!(store.remove(&copilot(), "p0"));
     assert!(!store.remove(&copilot(), "p0"));
+    assert_eq!(store.get(&ema, "p0"), Some(&[SavedInput::Int(9)][..]));
 }

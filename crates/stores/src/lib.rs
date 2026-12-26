@@ -43,6 +43,7 @@ pub mod paths;
 pub mod plugins;
 #[cfg(test)]
 mod plugins_tests;
+pub mod preset_store;
 mod removed_looks;
 pub mod save_effects;
 #[cfg(test)]

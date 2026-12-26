@@ -48,21 +48,21 @@ const STORES: &[Store] = &[
     },
     Store {
         stem: "candle-presets",
-        format: crate::candle_presets::FORMAT,
+        format: crate::preset_store::FORMAT,
         load_then_save: |path| {
             let _ = crate::candle_presets::CandlePresetStore::load(path).save(path);
         },
     },
     Store {
         stem: "footprint-presets",
-        format: crate::footprint_presets::FORMAT,
+        format: crate::preset_store::FORMAT,
         load_then_save: |path| {
             let _ = crate::footprint_presets::PresetStore::load(path).save(path);
         },
     },
     Store {
         stem: "indicator-presets",
-        format: crate::indicator_presets::FORMAT,
+        format: crate::preset_store::FORMAT,
         load_then_save: |path| {
             let _ = crate::indicator_presets::PresetStore::load(path).save(path);
         },
