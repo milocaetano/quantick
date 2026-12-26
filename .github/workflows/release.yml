@@ -1,62 +1,181 @@
 name: Release
 
-# Only a pushed tag `v*` runs this. It never runs on a pull request or on main,
-# so it adds no PR-time job. It builds the Windows binary with the toolchain
-# `rust-toolchain.toml` pins, the same one every CI job uses, and leaves a DRAFT
-# release: a human reviews the assets and publishes it.
+# A pushed tag `v*` builds the Windows zip and installer, checks both, and
+# leaves a DRAFT release: a human reviews the assets and publishes it.
+# A manual run is a dry run: the same `package` job, whose token can only read,
+# and the files stay as a workflow artifact. Nothing here runs on a pull request
+# or a push to main, so it adds no PR-time job. The toolchain is the one
+# `rust-toolchain.toml` pins, the same one every CI job uses.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  windows-release:
+  package:
     runs-on: windows-latest
     timeout-minutes: 60
-    env:
-      TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - name: Tagged commit is on main with green CI
         # A tag from a branch or a red commit stops here, before any build.
+        if: github.event_name == 'push'
         shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
             || { echo "::error::$TAG is not on main"; exit 1; }
           ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=ci-ok&per_page=100" \
-            --jq '[.check_runs[].conclusion] | index("success")')
-          [ "$ok" != "null" ] || { echo "::error::no green ci-ok on $GITHUB_SHA"; exit 1; }
+            --jq 'any(.check_runs[]; .conclusion == "success")')
+          [ "$ok" = "true" ] || { echo "::error::no green ci-ok on $GITHUB_SHA"; exit 1; }
       - uses: ./.github/actions/rust-setup
         with:
           desktop-deps: "false"
           cache-key: windows
           verbose-toolchain: "true"
-      - name: Build
-        run: cargo build --release --locked -p quantick-ui-egui
-      - name: Package
+      - name: Version, which a tag must match
         shell: pwsh
         run: |
-          $name = "quantick-$env:TAG-windows-x86_64"
-          New-Item -ItemType Directory -Path $name | Out-Null
-          Copy-Item target/release/quantick-app.exe $name/
-          Copy-Item crates/ui-egui/config/feeds.toml $name/quantick.example.toml
-          Copy-Item LICENSE, README.md $name/
-          Compress-Archive -Path $name -DestinationPath "$name.zip"
-          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $name.zip" | Set-Content -Encoding ascii "$name.zip.sha256"
-          "ASSET=$name.zip" | Add-Content $env:GITHUB_ENV
-      - name: Draft release
-        shell: pwsh
-        # Re-runnable: gh release view skips drafts, so list them; a draft left by a failed run is reused.
-        run: |
-          $tags = gh release list --json tagName --jq ".[].tagName"
-          if ($tags -contains $env:TAG) {
-            gh release upload "$env:TAG" "$env:ASSET" "$env:ASSET.sha256" --clobber
-          } else {
-            gh release create "$env:TAG" "$env:ASSET" "$env:ASSET.sha256" --draft --title "$env:TAG" --generate-notes --verify-tag
+          $packages = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json -AsHashtable).packages
+          $version = ($packages | Where-Object { $_.name -eq "quantick-ui-egui" }).version
+          if (-not $version) { throw "cannot read the app version from Cargo.toml" }
+          if ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "tag $env:GITHUB_REF_NAME does not match Cargo.toml, whose version needs the tag v$version"
           }
+          "VERSION=$version" | Add-Content $env:GITHUB_ENV
+          "PACKAGE=quantick-v$version-windows-x86_64" | Add-Content $env:GITHUB_ENV
+      - name: Build
+        # The static C runtime: a clean Windows has no VC++ runtime to load.
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          QUANTICK_GIT_COMMIT: ${{ github.sha }}
+        run: cargo build --release --locked -p quantick-ui-egui -p quantick-mcp
+      - name: Package the zip
+        # The app looks for bridge/mt5 and tools/mt5 beside its executable.
+        shell: pwsh
+        run: |
+          $out = $env:PACKAGE
+          foreach ($folder in "dist", "$out/bridge/mt5", "$out/tools/mt5", "$out/licenses/ubuntu-fonts", "$out/licenses/egui-fonts", "$out/licenses/egui-phosphor") {
+            New-Item -ItemType Directory -Path $folder | Out-Null
+          }
+          Copy-Item target/release/quantick-app.exe, target/release/quantick-mcp.exe, LICENSE, README.md "$out/"
+          Copy-Item crates/ui-egui/config/feeds.toml "$out/quantick.example.toml"
+          Copy-Item bridge/mt5/*.py, bridge/mt5/*.mq5, bridge/mt5/*.md "$out/bridge/mt5/"
+          Copy-Item tools/mt5/export_session.py "$out/tools/mt5/"
+          Copy-Item crates/ui-egui/assets/fonts/*.txt "$out/licenses/ubuntu-fonts/"
+          # The other embedded fonts come from two crates, which carry their licences.
+          $packages = (cargo metadata --locked --format-version 1 | ConvertFrom-Json -AsHashtable).packages
+          $egui = Split-Path ($packages | Where-Object { $_.name -eq "epaint_default_fonts" }).manifest_path
+          $phosphor = Split-Path ($packages | Where-Object { $_.name -eq "egui-phosphor" }).manifest_path
+          Copy-Item "$egui/fonts/*.txt" "$out/licenses/egui-fonts/"
+          Copy-Item "$phosphor/LICENSE-*" "$out/licenses/egui-phosphor/"
+          Compress-Archive -Path $out -DestinationPath "dist/$out.zip"
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --version 6.7.1 --yes --no-progress }
+          & $iscc /Qp "/DVersion=$env:VERSION" "/DPackageDir=$PWD\$env:PACKAGE" "/O$PWD\dist" "/F$env:PACKAGE-setup" tools\release\quantick.iss
+          if ($LASTEXITCODE -ne 0) { throw "the installer did not compile" }
+          foreach ($asset in "$env:PACKAGE.zip", "$env:PACKAGE-setup.exe") {
+            $hash = (Get-FileHash "dist/$asset" -Algorithm SHA256).Hash.ToLower()
+            "$hash  $asset`n" | Set-Content -NoNewline -Encoding ascii "dist/$asset.sha256"
+          }
+      - name: Check the zip
+        shell: pwsh
+        run: |
+          Expand-Archive "dist/$env:PACKAGE.zip" unzipped
+          $root = "unzipped/$env:PACKAGE"
+          $expected = @(
+            "quantick-app.exe", "quantick-mcp.exe", "quantick.example.toml", "LICENSE", "README.md"
+            "bridge\mt5\PROTOCOL.md", "bridge\mt5\QuantickBridge.mq5", "bridge\mt5\README.md"
+            "tools\mt5\export_session.py"
+            "licenses\ubuntu-fonts\COPYRIGHT.txt", "licenses\ubuntu-fonts\UFL.txt"
+            "licenses\egui-fonts\egui-icons.txt", "licenses\egui-fonts\emoji-icon-font-mit-license.txt"
+            "licenses\egui-fonts\Hack-Regular.txt", "licenses\egui-fonts\OFL.txt", "licenses\egui-fonts\UFL.txt"
+            "licenses\egui-phosphor\LICENSE-APACHE", "licenses\egui-phosphor\LICENSE-MIT"
+          )
+          $expected += Get-ChildItem bridge/mt5/*.py | ForEach-Object { "bridge\mt5\$($_.Name)" }
+          $different = Compare-Object $expected @(Get-ChildItem $root -Recurse -File -Name)
+          if ($different) { throw "the zip does not hold the expected files (=> extra, <= missing): $($different | Out-String)" }
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          foreach ($exe in "quantick-app.exe", "quantick-mcp.exe") {
+            $imports = & $dumpbin /nologo /dependents "$root/$exe"
+            if (-not ($imports -match "^\s*kernel32\.dll")) { throw "dumpbin listed no imports for $exe" }
+            $runtime = $imports -match "^\s*(vcruntime|msvcp)"
+            if ($runtime) { throw "$exe needs the VC++ runtime: $runtime" }
+          }
+
+          $printed = & "$root/quantick-app.exe" --version
+          if ($printed -ne "quantick-app $env:VERSION $env:GITHUB_SHA") { throw "unexpected --version output: $printed" }
+      - name: Check the installer
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP "quantick-install"
+          $shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Quantick.lnk"
+          $entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Quantick_is1"
+
+          $setup = Start-Process "dist\$env:PACKAGE-setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$folder" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "the installer exited with $($setup.ExitCode)" }
+          $installed = @(Get-ChildItem $folder -Recurse -File -Name | Where-Object { $_ -notlike "unins*" })
+          $different = Compare-Object @(Get-ChildItem $env:PACKAGE -Recurse -File -Name) $installed
+          if ($different) { throw "the installed files are not the packaged ones (=> extra, <= missing): $($different | Out-String)" }
+          if (-not (Test-Path $entry)) { throw "no uninstall entry for this user" }
+          if (-not (Test-Path $shortcut)) { throw "no Start-menu shortcut" }
+          $startIn = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).WorkingDirectory
+          if ($startIn -ne $folder) { throw "the shortcut starts in '$startIn', not in $folder" }
+
+          $uninstall = Start-Process "$folder\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "the uninstaller exited with $($uninstall.ExitCode)" }
+          foreach ($left in $folder, $shortcut, $entry) {
+            if (Test-Path $left) { throw "the uninstaller left $left" }
+          }
+      - name: Keep the zip and the installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-release
+          path: dist
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  draft-release:
+    needs: package
+    # The only job that can write. A dry run never reaches it.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-release
+          path: dist
+      - name: Draft release
+        shell: bash
+        # Re-runnable: a draft left by a failed run is reused; a published release stops the run.
+        run: |
+          releases=$(gh release list --limit 1000 --json tagName,isDraft --jq '.[] | "\(.tagName) \(.isDraft)"')
+          if grep -qxF -- "$TAG false" <<< "$releases"; then
+            echo "::error::$TAG is already published"
+            exit 1
+          elif grep -qxF -- "$TAG true" <<< "$releases"; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --draft --title "$TAG" --generate-notes --verify-tag
+          fi

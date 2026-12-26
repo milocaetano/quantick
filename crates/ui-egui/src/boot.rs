@@ -58,6 +58,11 @@ fn run_dump_subcommand(argument: &str) -> bool {
         "--dump-ui-behaviour-matrix" => emit(Ok::<_, std::convert::Infallible>(
             quantick_shell_runtime::control_hosting::docs::ui_behaviour_matrix_markdown(),
         )),
+        "--version" => emit(Ok::<_, std::convert::Infallible>(format!(
+            "quantick-app {} {}\n",
+            env!("CARGO_PKG_VERSION"),
+            crate::launch::GIT_COMMIT.unwrap_or("unknown")
+        ))),
         _ => return false,
     }
     true
