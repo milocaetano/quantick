@@ -2,12 +2,11 @@
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::indicator_host::{Indicators, ScriptEditorPort};
 use crate::lend::Lend;
-use crate::script_tools::{SAVE_CAPABILITY_ID, SaveInput, ScriptRole};
 use crate::tabs::JournalAccess;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::journal::NewEvent;
-use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::command::Invoke;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::script_editor::{
     EVENT_KIND, EditorInput, EditorOperation, EditorResult, MAX_PAGE, SCRIPT_EDITOR,
@@ -79,56 +78,29 @@ pub fn run(
     Ok(host.script_library_state(input.offset, input.limit))
 }
 
-/// The calls the script panel's Run makes for `document`, its draft now
-/// `source`, each only once the one before it was accepted. A built-in is only
-/// added to the focused chart. An indicator is saved over its file with
-/// `script.save`, on file already or not: that call checks it over recent
-/// bars, refuses one that throws, reloads the charts running it and adds it to
-/// the focused one. `script.save` keeps a `strategy` in the strategy library,
-/// not in this file, so one is saved by the editor itself, then added.
+/// The first call the script panel's Run makes for `document`. Its own script
+/// is saved, and [`add_by_hand`] follows once the check of it is clean; a
+/// built-in is only added.
 #[must_use]
-pub fn run_by_hand(document: &ScriptDocument, source: &str, strategy: bool) -> Vec<Invoke> {
-    let id = document.id.clone();
-    let add = by_hand(EditorOperation::AddToChart { id });
+pub fn run_by_hand(document: &ScriptDocument) -> Invoke {
     if document.read_only {
-        return vec![add];
+        add_by_hand(document)
+    } else {
+        by_hand(EditorOperation::Save)
     }
-    let mut calls = save_by_hand(document, source, strategy, true);
-    if strategy {
-        calls.push(add);
-    }
-    calls
 }
 
-/// The calls that save `document`'s draft, now `source`, over its file, as
-/// Run does; an indicator also joins the focused chart when `attach`.
+/// The call that puts `document` on the focused chart, unless it is there.
 #[must_use]
-pub fn save_by_hand(
-    document: &ScriptDocument,
-    source: &str,
-    strategy: bool,
-    attach: bool,
-) -> Vec<Invoke> {
-    let source = source.to_owned();
-    if strategy {
-        let edit = EditorOperation::ReplaceSource { source };
-        return vec![by_hand(edit), by_hand(EditorOperation::Save)];
-    }
-    let save = SaveInput {
-        name: document.id.clone(),
-        source,
-        role: ScriptRole::Indicator,
-        replace: true,
-        attach,
-        tab_id: None,
-    };
-    vec![Invoke::new(CommandId::new(SAVE_CAPABILITY_ID), &save)]
+pub fn add_by_hand(document: &ScriptDocument) -> Invoke {
+    let id = document.id.clone();
+    by_hand(EditorOperation::AddToChart { id })
 }
 
 /// The UI behaviours these calls perform, joined into the matrix by the manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.source.edit",
-    title: "Read, copy, edit and run script source",
+    title: "Read, copy, edit, save, discard and run script source",
     keys: &[],
     mapping: Mapping::Capabilities(&["indicator.library.edit", "script.save"]),
 }];

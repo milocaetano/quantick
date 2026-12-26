@@ -85,6 +85,8 @@ pub enum ScriptEditorAction {
         source: String,
     },
     Save,
+    /// Back to the source on file.
+    Discard,
     Close,
 }
 

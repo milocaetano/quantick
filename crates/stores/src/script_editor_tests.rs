@@ -292,3 +292,59 @@ fn a_crlf_file_is_typed_in_lf_and_keeps_its_line_ends() {
         assert_eq!((document.source.as_str(), state.dirty), (held, dirty));
     }
 }
+/// A file changed since it was last read is not written over unseen: the save
+/// is refused once and the panel asks; the next one replaces it.
+#[test]
+fn a_save_over_a_change_nobody_saw_is_refused_once() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    let mut state = ScriptEditor::default();
+    state.reset(Some(ScriptDocument {
+        source: "plot(low)".into(),
+        ..document()
+    }));
+    let source = "plot(open)".to_owned();
+    let typed = ScriptEditorAction::Type { source };
+    state.dispatch(&mut library, typed).unwrap();
+    // The port holds `plot(close)` by now.
+    let refused = state.dispatch(&mut library, ScriptEditorAction::Save);
+    assert!(refused.unwrap_err().to_string().contains("save again"));
+    assert_eq!((library.saves, state.text().as_str()), (0, "plot(open)"));
+    assert!(state.saved_elsewhere() && state.unsaved().is_some());
+    state
+        .dispatch(&mut library, ScriptEditorAction::Save)
+        .unwrap();
+    assert_eq!(library.saves, 1);
+    assert!(!state.saved_elsewhere() && state.unsaved().is_none());
+}
+#[test]
+fn discard_goes_back_to_the_file_and_close_asks_only_for_that() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    let mut state = ScriptEditor::default();
+    let discard = |state: &mut ScriptEditor, library: &mut SavePort| {
+        state.dispatch(library, ScriptEditorAction::Discard)
+    };
+    assert!(
+        discard(&mut state, &mut library).is_err(),
+        "nothing is open"
+    );
+    state.reset(Some(document()));
+    let source = "plot(open)".to_owned();
+    let typed = ScriptEditorAction::Type { source };
+    state.dispatch(&mut library, typed).unwrap();
+    let refused = state.dispatch(&mut library, ScriptEditorAction::Close);
+    assert!(refused.unwrap_err().to_string().contains("not saved yet"));
+    assert_eq!(state.text(), "plot(open)");
+    discard(&mut state, &mut library).unwrap();
+    assert_eq!(state.text(), "plot(close)");
+    assert!(state.validation_pending(), "closing waits for no check");
+    state
+        .dispatch(&mut library, ScriptEditorAction::Close)
+        .unwrap();
+    assert!(state.document.is_none() && library.saves == 0);
+}

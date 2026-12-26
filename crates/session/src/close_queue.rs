@@ -66,6 +66,8 @@ pub struct CloseQuestion {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptQuestion {
     pub name: String,
+    /// What saving them does, one sentence each.
+    pub at_stake: Vec<String>,
     /// Why the save just asked for was refused.
     pub refusal: Option<String>,
 }
@@ -147,13 +149,10 @@ impl CloseQueue {
 
     /// The answer to [`CloseStep::ReadScript`]: the script whose unsaved edits
     /// the exit would lose, if any.
-    pub fn script_read(&mut self, unsaved: Option<String>) {
+    pub fn script_read(&mut self, unsaved: Option<ScriptQuestion>) {
         let unread = |request: &&mut Request| request.script == ScriptStep::Unread;
         if let Some(request) = self.request.as_mut().filter(unread) {
-            let refusal = None;
-            request.script = unsaved.map_or(ScriptStep::Settled, |name| {
-                ScriptStep::Asking(ScriptQuestion { name, refusal })
-            });
+            request.script = unsaved.map_or(ScriptStep::Settled, ScriptStep::Asking);
         }
     }
 
@@ -183,8 +182,8 @@ impl CloseQueue {
             request.script = match refusal {
                 None => ScriptStep::Settled,
                 refusal => ScriptStep::Asking(ScriptQuestion {
-                    name: asked.name.clone(),
                     refusal,
+                    ..asked.clone()
                 }),
             };
         }

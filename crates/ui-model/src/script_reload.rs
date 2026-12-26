@@ -101,19 +101,21 @@ pub fn send_reload(
 
 /// Before a save replaces the file of script `name`: note what order its
 /// saved values are in when no view says it, read off the file they were
-/// saved for. A file that does not load leaves the order unknown.
+/// saved for. A file that does not load leaves the order last remembered.
 pub fn note_order(
     layout: &mut IndicatorLayout<'_, impl IndicatorPanes>,
     name: &str,
     runtime: &'static dyn ScriptRuntime,
 ) {
-    layout.orders.forget_unless_running(layout.registry, name);
-    if !is_javascript(name) || layout.saved_order(name).is_some() {
+    let running = layout.registry.script_slots(name).next().is_some();
+    if !is_javascript(name) || (running && layout.saved_order(name).is_some()) {
         return;
     }
     let replaced = layout.library.index_of(name);
     let source = replaced.and_then(|index| layout.library.read(index)?.ok());
     let script = source.and_then(|source| JsScript::load(runtime, &source).ok());
+    // Its file was not watched while no slot ran it, so the file as it is now
+    // says what the values mean.
     if let Some(script) = script {
         let declared = script.declaration().inputs.clone();
         layout.orders.remember(name, declared);

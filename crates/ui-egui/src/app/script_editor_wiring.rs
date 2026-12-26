@@ -41,8 +41,9 @@ pub(super) fn panel(
     let entries = runtime.indicators.script_library.entries();
     let editor = &mut surfaces.script_editor;
     let open = editor.model_state.editor().document.as_ref();
-    let kept_old = open.map_or(0, |file| focused_editor_pane(runtime).kept_old(&file.id));
-    let response = crate::surfaces::script_editor::draw_panel(editor, ui, entries, kept_old);
+    let charts = open.map(|file| focused_editor_pane(runtime).charts(&file.id));
+    let charts = charts.unwrap_or_default();
+    let response = crate::surfaces::script_editor::draw_panel(editor, ui, entries, charts);
     let mut late = quantick_ui_model::late_effects::LateEffects::fold(response.model_effects);
     let actions = std::mem::take(&mut late.script_editor_actions);
     if !actions.is_empty() {

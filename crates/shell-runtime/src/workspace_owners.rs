@@ -33,6 +33,7 @@ use quantick_drawings::presets::PresetStore;
 use quantick_drawings::{DrawingTool, NewDrawing, PresetHost};
 use quantick_layers::LayerRegistry;
 use quantick_orderflow::{ConfigDoor, LaneSide};
+use quantick_session::close_queue::ScriptQuestion;
 use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 use quantick_session::tab_shell::TabShell;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
@@ -303,9 +304,14 @@ where
         quantick_stores::market_settings::commit_layouts(layouts)
             .map_err(|error| PersistError::failed(error.to_string()))
     }
-    fn unsaved_script(&self) -> Option<String> {
+    fn unsaved_script(&self) -> Option<ScriptQuestion> {
         let script = self.script_editor.editor().unsaved()?;
-        Some(script.id.clone())
+        let charts = crate::indicator_ops::focused_editor_pane(self.runtime).charts(&script.id);
+        Some(ScriptQuestion {
+            name: self.script_editor.name().to_owned(),
+            at_stake: self.script_editor.at_stake(charts),
+            refusal: None,
+        })
     }
     fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
         let pane = self.runtime.tabs.by_id(tab)?.focused_pane();

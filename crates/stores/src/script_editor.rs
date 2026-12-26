@@ -47,8 +47,6 @@ pub struct ScriptEditor {
     autosaved: bool,
     /// The source the file holds, as last read or written.
     on_file: String,
-    /// The source the panel's Run last sent to be saved.
-    ran: Option<String>,
     /// Something else saved the file while the draft had unsaved edits.
     saved_elsewhere: bool,
 }
@@ -64,7 +62,7 @@ impl ScriptEditor {
             ScriptEditorAction::Open { id } => {
                 if self.dirty || (self.pending && self.pending_edit) {
                     return Err(StoreError::invalid(
-                        "the source is not saved yet: Run it or discard the edits, then open",
+                        "the source is not saved yet: save it or discard the edits, then open",
                     ));
                 }
                 let document = library.read(&id)?;
@@ -73,7 +71,7 @@ impl ScriptEditor {
             ScriptEditorAction::Copy { id, new_id } => {
                 if self.dirty || (self.pending && self.pending_edit) {
                     return Err(StoreError::invalid(
-                        "the source is not saved yet: Run it or discard the edits, then copy",
+                        "the source is not saved yet: save it or discard the edits, then copy",
                     ));
                 }
                 let document = library.copy(&id, &new_id)?;
@@ -91,13 +89,22 @@ impl ScriptEditor {
                         "built-in scripts are read-only; create an editable copy",
                     ));
                 }
+                let file = if self.dirty {
+                    library.read(&document.id).ok().map(|file| file.source)
+                } else {
+                    None
+                };
                 // A file that already holds this source is not written again.
                 // Unless the idle save wrote it, `script.save` did and applies
                 // it, so validation has nothing left to publish.
-                let written = || {
-                    (library.read(&document.id)).is_ok_and(|file| file.source == document.source)
-                };
-                if self.dirty && written() {
+                let written = file.as_ref() == Some(&document.source);
+                if let Some(newer) = file.filter(|file| !written && *file != self.on_file) {
+                    self.follow(newer);
+                    return Err(StoreError::invalid(
+                        "something else saved this script meanwhile; save again to replace that version",
+                    ));
+                }
+                if self.dirty && written {
                     self.pending_edit &= self.autosaved;
                     // Checked again: a failed idle save left its error behind.
                     self.diagnostics = None;
@@ -114,15 +121,11 @@ impl ScriptEditor {
                 }
                 self.dirty = false;
             }
+            ScriptEditorAction::Discard => self.edit(self.on_file.clone(), true)?,
             ScriptEditorAction::Close => {
-                if self.pending && self.pending_edit {
+                if self.unsaved().is_some() {
                     return Err(StoreError::invalid(
-                        "wait for source validation before closing",
-                    ));
-                }
-                if self.dirty {
-                    return Err(StoreError::invalid(
-                        "the source is not saved yet: Run it or discard the edits, then close",
+                        "the source is not saved yet: save it or discard the edits, then close",
                     ));
                 }
                 self.reset(None);
@@ -195,10 +198,9 @@ impl ScriptEditor {
     pub fn saved_elsewhere(&self) -> bool {
         self.saved_elsewhere
     }
-    /// The panel's Run sends `source` to be saved: finding it on file later
-    /// is no outside save.
-    pub fn runs(&mut self, source: String) {
-        self.ran = Some(source);
+    /// The source on file was sent to the charts running it.
+    pub fn applied(&mut self) {
+        self.pending_edit = false;
     }
     /// The editor itself wrote `source` to the file.
     pub fn wrote(&mut self, source: String) {
@@ -207,12 +209,11 @@ impl ScriptEditor {
     }
     /// The file holds `source` now. A draft without edits follows it, and any
     /// check of the older text is dropped; one with edits stays and the
-    /// trader is asked, unless the panel's own Run wrote the file.
+    /// trader is asked.
     pub fn follow(&mut self, source: String) {
         let Some(document) = self.document.as_mut().filter(|_| source != self.on_file) else {
             return;
         };
-        let own = self.ran.as_ref() == Some(&source);
         self.on_file.clone_from(&source);
         if document.source == source {
             self.dirty = false;
@@ -223,7 +224,7 @@ impl ScriptEditor {
                 self.check_again();
             }
         } else if self.dirty {
-            self.saved_elsewhere = !own;
+            self.saved_elsewhere = true;
         } else {
             document.source = source;
             self.revision += 1;
@@ -235,7 +236,6 @@ impl ScriptEditor {
     fn reset(&mut self, document: Option<ScriptDocument>) {
         self.on_file = (document.as_ref()).map_or_else(String::new, |file| file.source.clone());
         self.by_call = false;
-        self.ran = None;
         self.saved_elsewhere = false;
         self.document = document;
         self.revision += 1;

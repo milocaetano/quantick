@@ -464,18 +464,26 @@ fn save_sentence(saving: &SaveEffects) -> String {
     }
 }
 
-/// The exit prompt's body when script `name` holds edits.
+/// What a question about the unsaved edits of script `name` opens with.
 #[must_use]
-pub fn exit_script_body(name: &str) -> String {
-    format!(
-        "{name} has edits that are not saved. \
-         If saving them fails, quantick stays open and says why."
-    )
+pub fn script_unsaved(name: &str) -> String {
+    format!("{name} has edits that are not saved.")
 }
 
-/// Why the exit prompt is up again: its save was refused.
+/// The exit prompt's body when script `name` holds edits, with what saving
+/// them does.
 #[must_use]
-pub fn exit_script_refused(reason: &str) -> String {
+pub fn exit_script_body(name: &str, at_stake: &[String]) -> String {
+    let last = "If saving them fails, quantick stays open and says why.";
+    let mut lines = vec![script_unsaved(name)];
+    lines.extend(at_stake.iter().cloned());
+    lines.push(last.to_owned());
+    lines.join("\n")
+}
+
+/// Why a question about a script's edits is still up: its save was refused.
+#[must_use]
+pub fn script_save_refused(reason: &str) -> String {
     format!("Not saved: {reason}")
 }
 

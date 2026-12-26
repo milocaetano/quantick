@@ -10,7 +10,7 @@ use quantick_stores::script_editor::ScriptEditor;
 use quantick_stores::script_library::{ScriptEditorAction, ScriptLibrary};
 use quantick_ui_model::Model as _;
 use quantick_ui_model::indicator_settings::{Change, Effects, Intent, Model, State};
-use quantick_ui_model::script_editor::{Effect, Intent as EditorIntent, State as EditorState};
+use quantick_ui_model::script_editor::{Charts, State as EditorState};
 use quantick_ui_model::script_editor_host::{self as editor_host, EditorHost as _};
 use quantick_workspace::indicator_document::SavedIndicator;
 
@@ -387,48 +387,24 @@ fn check(host: &mut ScriptEditorHost<'_, TestShell>, epoch: Instant, at: u64) {
     }
 }
 
-/// A script that declares `strategy()` runs by the editor's own save and the
-/// library's add, which take one; `script.save` would refuse it here.
-#[test]
-fn a_run_of_a_strategy_script_is_never_sent_as_an_indicator() {
-    let mut desk = desk_running();
-    let source = "strategy(\"mine\");\nplot(close[0], \"p\");\n".to_owned();
-    std::fs::write(desk.dir.join("indicators").join("line.js"), &source).unwrap();
-    let (mut state, mut compilation) = (EditorState::default(), None);
-    let mut host = ScriptEditorHost {
-        state: &mut state,
-        compilation: &mut compilation,
-        indicators: &mut desk.runtime.indicators,
-        tabs: &mut desk.runtime.tabs,
-        store: desk.runtime.workspace.files.layouts_mut(),
+/// The panel's host over the desk's owners.
+macro_rules! host {
+    ($desk:ident, $state:ident, $compilation:ident) => {
+        ScriptEditorHost {
+            state: &mut $state,
+            compilation: &mut $compilation,
+            indicators: &mut $desk.runtime.indicators,
+            tabs: &mut $desk.runtime.tabs,
+            store: $desk.runtime.workspace.files.layouts_mut(),
+        }
     };
-    let id = "line.js".to_owned();
-    editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
-    let run = || EditorIntent::Run {
-        source: source.clone(),
-    };
-    assert_eq!(host.update(run()), [], "its kind is not known yet");
-    check(&mut host, Instant::now(), 0);
-    assert_eq!(host.state.editor().diagnostics, None);
-    assert!(host.state.run_due());
-    let asked = host.update(run());
-    let [Effect::Hand(calls)] = &asked[..] else {
-        panic!("{asked:?}")
-    };
-    let ids: Vec<_> = calls.iter().map(|call| call.id).collect();
-    assert_eq!(ids, ["indicator.library.edit"; 3]);
-
-    // An agent's open of a script that is not there changes nothing here.
-    let id = "gone.js".to_owned();
-    editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap_err();
-    assert_eq!(host.update(run()), asked);
 }
 
-/// The script panel's Run on a script two charts run, with the draft still
-/// being typed and with the idle save already writing it: every chart moves to
-/// it by input name, and the check that ends last leaves them there.
+/// The panel's Save on a script two charts run, over a draft still being typed
+/// or one the idle save already wrote: every chart moves to it at once by input
+/// name, and the check that ends last leaves them there.
 #[test]
-fn a_run_from_the_panel_reloads_every_chart_by_name() {
+fn a_save_from_the_panel_reloads_every_chart_by_name() {
     for idle_save_first in [false, true] {
         let mut desk = desk_running();
         commit_on(&mut desk, FLOW, &[7, 3]);
@@ -436,16 +412,9 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
         assert_eq!(drawn(&mut desk, CONTEXT), [2107.0, 2407.0]);
         let (mut state, mut compilation) = (EditorState::default(), None);
         let epoch = Instant::now();
-        let mut host = ScriptEditorHost {
-            state: &mut state,
-            compilation: &mut compilation,
-            indicators: &mut desk.runtime.indicators,
-            tabs: &mut desk.runtime.tabs,
-            store: desk.runtime.workspace.files.layouts_mut(),
-        };
+        let mut host = host!(desk, state, compilation);
         let (id, source) = ("line.js".to_owned(), REORDERED.to_owned());
         editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
-        // Its kind is known once the check of the opened file ends.
         check(&mut host, epoch, 0);
         editor_host::apply(&mut host, ScriptEditorAction::ReplaceSource { source }).unwrap();
         if idle_save_first {
@@ -454,17 +423,7 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
             }
             assert!(host.compilation.is_some(), "saved, its check not read yet");
         }
-        let source = REORDERED.to_owned();
-        let asked = host.update(EditorIntent::Run { source });
-        let [Effect::Hand(calls)] = &asked[..] else {
-            panic!("{asked:?}")
-        };
-        let ids: Vec<_> = calls.iter().map(|call| call.id).collect();
-        assert_eq!(ids, ["script.save"]);
-        let sent = &calls[0].input;
-        let (name, draft) = (sent["name"].as_str(), sent["source"].as_str());
-        let replace = sent["replace"].as_bool().unwrap();
-        write_library_script(&mut desk.runtime, name.unwrap(), draft.unwrap(), replace).unwrap();
+        editor_host::apply(&mut host, ScriptEditorAction::Save).unwrap();
 
         let expected = [3, 1000, 7].map(InputValue::Int);
         let reads = |desk: &mut Desk| {
@@ -474,18 +433,7 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
             assert_eq!(drawn(desk, CONTEXT), [3107.0, 3407.0]);
         };
         reads(&mut desk);
-
-        let mut host = ScriptEditorHost {
-            state: &mut state,
-            compilation: &mut compilation,
-            indicators: &mut desk.runtime.indicators,
-            tabs: &mut desk.runtime.tabs,
-            store: desk.runtime.workspace.files.layouts_mut(),
-        };
-        editor_host::settle(&mut host, EditorIntent::Look(None));
-        // The idle save's draft reads as unsaved until its check ends.
-        assert_eq!(host.state.editor().dirty, idle_save_first);
-        assert!(!host.state.editor().saved_elsewhere());
+        let mut host = host!(desk, state, compilation);
         check(&mut host, epoch, 1400);
         assert!(!state.editor().dirty);
         reads(&mut desk);
@@ -493,8 +441,49 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
         let (editor, scale) = (state.editor(), NumericValue::Int(4));
         let focused = focused_editor_pane(&desk.runtime);
         let edited = focused.numeric_input(editor, false, "line.js", "Scale", &scale);
-        let (_, values) = edited.expect("the editor knows the version it ran");
+        let (_, values) = edited.expect("the editor knows the version it saved");
         assert_eq!(values, [4, 1000, 7].map(InputValue::Int));
+    }
+}
+
+/// A source with an error is on file, and the charts keep drawing the version
+/// before it and say so; the next good one clears that, its inputs still by
+/// name.
+#[test]
+fn a_broken_save_leaves_the_last_good_version_drawing_and_marked_stale() {
+    for shown in [true, false] {
+        let mut desk = desk_running();
+        commit_on(&mut desk, FLOW, &[7, 3]);
+        let before = drawn(&mut desk, FLOW);
+        let set = saved_set(&desk);
+        if !shown {
+            close_charts(&mut desk, &set);
+        }
+        let (mut state, mut compilation) = (EditorState::default(), None);
+        let id = "line.js".to_owned();
+        let mut host = host!(desk, state, compilation);
+        editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
+        let mut write = |desk: &mut Desk, source: &str| {
+            let source = source.to_owned();
+            let mut host = host!(desk, state, compilation);
+            editor_host::apply(&mut host, ScriptEditorAction::Type { source }).unwrap();
+            editor_host::apply(&mut host, ScriptEditorAction::Save).unwrap();
+        };
+        write(&mut desk, "plot(;");
+        let on_file = desk.dir.join("indicators").join("line.js");
+        assert_eq!(std::fs::read_to_string(on_file).unwrap(), "plot(;");
+        if shown {
+            assert_eq!(drawn(&mut desk, FLOW), before);
+            assert!(view(&mut desk, 0, FLOW).stale.is_some());
+            let charts = focused_editor_pane(&desk.runtime).charts("line.js");
+            assert_eq!((charts.on, charts.kept_old), (3, 1), "the one read so far");
+        }
+        write(&mut desk, REORDERED);
+        if shown {
+            assert_eq!(drawn(&mut desk, FLOW), [1037.0, 1067.0, 1097.0]);
+            assert!(view(&mut desk, 0, FLOW).stale.is_none());
+        }
+        assert_eq!(reopened(&mut desk), [3, 1000, 7].map(InputValue::Int));
     }
 }
 
@@ -791,7 +780,7 @@ fn a_batch_settles_success_and_refusal_before_the_next_request() {
         ("batch.js", "plot(high)")
     );
     assert_eq!(host.library().read("batch.js").unwrap(), open);
-    assert!(editor_host::apply(&mut host, ScriptEditorAction::Close).is_err());
+    editor_host::apply(&mut host, ScriptEditorAction::Close).expect("on file already");
 }
 
 /// A version that throws on one chart: the panel's footer reads that chart's
@@ -799,13 +788,14 @@ fn a_batch_settles_success_and_refusal_before_the_next_request() {
 #[test]
 fn the_charts_that_kept_the_old_version_are_counted_by_their_marks() {
     let mut desk = desk_running();
-    for (source, kept) in [(FIRST, 0), (THROWS_ON_CONTEXT, 1), (REORDERED, 0)] {
+    for (source, kept_old) in [(FIRST, 0), (THROWS_ON_CONTEXT, 1), (REORDERED, 0)] {
         save(&mut desk, source);
         for side in [FLOW, CONTEXT] {
             view(&mut desk, 0, side);
         }
         let focused = focused_editor_pane(&desk.runtime);
-        assert_eq!(focused.kept_old("line.js"), kept, "{source}");
-        assert_eq!(focused.kept_old("other.js"), 0);
+        let charts = Charts { on: 3, kept_old };
+        assert_eq!(focused.charts("line.js"), charts, "{source}");
+        assert_eq!(focused.charts("other.js"), Charts::default());
     }
 }

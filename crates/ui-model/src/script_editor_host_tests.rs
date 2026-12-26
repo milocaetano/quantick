@@ -64,6 +64,9 @@ impl EditorHost for Host {
     fn library(&mut self) -> &mut dyn ScriptLibraryPort {
         &mut self.library
     }
+    fn note_order(&mut self, id: &str) {
+        self.calls.push(format!("note {id}"));
+    }
     fn observe_saved(&mut self, document: &ScriptDocument) {
         self.calls.push(format!("observe {}", document.id));
     }
@@ -95,11 +98,13 @@ fn an_action_returns_its_result_and_a_dirty_save_is_observed() {
     assert!(host.calls.is_empty(), "opening and editing observe nothing");
     let saved = apply(&mut host, ScriptEditorAction::Save).unwrap();
     assert_eq!(saved.unwrap().source, closes("Edited", 2));
-    assert_eq!(host.calls, ["observe edited.js"]);
+    let publish = format!("publish {}", closes("Edited", 2));
+    let calls = ["note edited.js", "observe edited.js", &publish];
+    assert_eq!(host.calls, calls, "noted before the write, sent at once");
     assert_eq!(host.library.saves, 1);
     let id = "missing".to_owned();
     assert!(apply(&mut host, ScriptEditorAction::Open { id }).is_err());
-    assert_eq!(host.calls.len(), 1, "a refusal observes nothing");
+    assert_eq!(host.calls.len(), 3, "a refusal observes nothing");
 }
 
 #[test]
@@ -108,7 +113,8 @@ fn an_idle_save_validates_and_its_completion_publishes() {
     settle(&mut host, Intent::Tick(0));
     settle(&mut host, Intent::Tick(350));
     assert_eq!(host.library.saves, 1);
-    assert_eq!(host.calls, ["observe edited.js", "validate 2"]);
+    let calls = ["note edited.js", "observe edited.js", "validate 2"];
+    assert_eq!(host.calls, calls);
     let (sender, receiver) = sync_channel(1);
     let mut pending = Some((2, receiver));
     let document = host.state.editor().document.clone().unwrap();
@@ -152,25 +158,15 @@ fn the_editor_follows_an_outside_save_and_asks_over_unsaved_edits() {
     settle(&mut host, Intent::Look(None));
     assert_eq!(source(&host), "plot(low)");
     let (_, load) = host.state.notice().expect("the panel asks");
-    assert_eq!(load, Some("Load the saved version"));
+    assert_eq!(load, Some("Load that version"));
 
-    let checked = Intent::Failed {
-        revision: host.state.editor().revision,
-        error: "a check that ended".into(),
-    };
-    settle(&mut host, checked);
-    // The panel's own Run lands, with one more letter typed since.
-    let ran = "plot(low)".to_owned();
-    settle_nothing(host.update(Intent::Run { source: ran }));
+    // Saved over it, with one more letter typed since.
+    apply(&mut host, ScriptEditorAction::Save).unwrap();
     apply(&mut host, typed("plot(low) ")).unwrap();
     saved(&mut host, 3, "plot(low)");
     settle(&mut host, Intent::Look(None));
     let (_, answer) = host.state.notice().expect("one letter is not saved");
     assert_eq!(answer, Some("Discard edits"));
-}
-
-fn settle_nothing(effects: Vec<Effect>) {
-    assert!(matches!(effects.as_slice(), [Effect::Hand(_)]));
 }
 
 #[test]

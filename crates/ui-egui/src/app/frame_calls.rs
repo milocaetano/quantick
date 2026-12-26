@@ -9,6 +9,7 @@ use super::{GatewayPort as _, QuantickApp, resolve_drawing_response};
 use crate::surfaces::{HostEffect, SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
+use quantick_session::close_queue::CloseAnswer;
 use quantick_session::window_act::WindowAct;
 use quantick_shell_runtime::frame_upkeep::{HandJournal, record_hand_event, settle_auto_rolls};
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
@@ -245,6 +246,16 @@ pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: Su
     }
     let asked = super::alerts_runtime::after_dock(&mut app.runtime, &mut app.surfaces, ui);
     alert_invokes(app, asked);
+    let window = &app.chrome.window_menu.tab_workspace;
+    let (asking, script) = (window.asking(), window.close.script_question().is_some());
+    let panel = &mut app.surfaces.script_editor;
+    (panel.view).window_asks(&panel.model_state, ctx, asking, script);
+    if asking {
+        // One question at a time: the window's own replaces the panel's.
+        _ = panel.update(quantick_ui_model::script_editor::Intent::Leave(
+            CloseAnswer::Cancel,
+        ));
+    }
     let asked = super::script_editor_wiring::panel(&mut app.surfaces, &mut app.runtime, ui);
     hand_calls::run_until_refused(app.as_window(), asked);
     let Ok(response) = begun else { return };
