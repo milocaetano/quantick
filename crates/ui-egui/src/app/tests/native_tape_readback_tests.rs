@@ -194,8 +194,6 @@ fn summary_marks(output: &egui::FullOutput) -> Vec<egui::Shape> {
         .collect()
 }
 
-/// Every other disc a frame painted left of `x`: the candles' own per-print
-/// bubbles, and whatever the frame draws there with them switched off.
 fn regional_colours(app: &QuantickApp, context: bool) -> [egui::Color32; 2] {
     regional_colours_at_opacity(app, if context { 0.12 } else { 0.65 })
 }

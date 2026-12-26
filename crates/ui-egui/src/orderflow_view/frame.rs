@@ -113,8 +113,7 @@ impl OrderflowView {
     }
 
     /// Draw factual aggressive prints over the candles, as
-    /// [`pane::bubble_layers`] composes them. The canvas's key is not part of
-    /// this pass — see [`draw_legend`](Self::draw_legend). `inverted` is the
+    /// [`pane::bubble_layers`] composes them. `inverted` is the
     /// candles' own orientation; `tick_chart` says the candles are tick bars.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_aggressions(

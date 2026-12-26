@@ -1,6 +1,6 @@
 //! The help's pictures: each mark as the pane paints it, over a strip of its
 //! book on its own ground, in its own colours. Bubbles go through the chart's
-//! [`bubble`], so a picture cannot show a look the chart never draws.
+//! [`bubble`] in the tape's look; a Trail given another one is not pictured.
 
 use super::bubble::{BubbleMark, bubble, style_colors};
 use super::heatmap::palette_of;

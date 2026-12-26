@@ -26,16 +26,22 @@ pub struct MarkRow {
     pub on: bool,
 }
 
-/// The rows, under their two captions. A mark is on when its family draws on
-/// the candles or on the tape and its own switch is on; `grouping_multiple` is
-/// how many price steps one painted row of the book joins.
+/// The rows, under their two captions. A mark is on when something on the pane
+/// draws it: the candles or the tape with its own switch on, or, for trades,
+/// FLOW on the candles (`flow_on_candles`), which reads neither side's switch.
+/// `grouping_multiple` is how many price steps one painted row of the book joins.
 #[must_use]
 pub fn mark_rows(
     style: &OrderflowRenderStyle,
+    flow_on_candles: bool,
     grouping_multiple: u32,
 ) -> [(&'static str, Vec<MarkRow>); 2] {
     let depth = style.depth_layer || style.lane_depth_layer;
     let trades = style.aggression_layer || style.lane_aggression_layer;
+    let buys = flow_on_candles || trades && style.show_buy;
+    let sells = flow_on_candles || trades && style.show_sell;
+    // A bubble keeps its arc while either reduction is worked out.
+    let arcs = trades && style.show_unattributed;
     let row = |mark, name, says: &str, on| MarkRow {
         mark,
         name,
@@ -61,7 +67,7 @@ pub fn mark_rows(
                     Mark::Matched,
                     "Reduction matched to trades",
                     "Waiting size shrank at the price and time of a trade. A match, not proof. A notch in the book, an arc on the bubble.",
-                    depth && style.show_aligned,
+                    depth && (style.show_aligned || arcs),
                 ),
                 row(
                     Mark::Unattributed,
@@ -84,19 +90,19 @@ pub fn mark_rows(
                     Mark::Buy,
                     "Buys",
                     "Buyers took the sellers' price (ask).",
-                    trades && style.show_buy,
+                    buys,
                 ),
                 row(
                     Mark::Sell,
                     "Sells",
                     "Sellers took the buyers' price (bid).",
-                    trades && style.show_sell,
+                    sells,
                 ),
                 row(
                     Mark::Both,
                     "Buys and sells together",
                     "One bubble holding both. The slices show each side's share.",
-                    trades && style.show_buy && style.show_sell,
+                    buys && sells,
                 ),
             ],
         ),

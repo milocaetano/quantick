@@ -15,38 +15,61 @@ const ALL: [Mark; 7] = [
 #[test]
 fn every_mark_has_a_row_and_reads_off_when_nothing_draws_it() {
     type Edit = fn(&mut OrderflowRenderStyle);
-    let cases: [(&str, Edit, &[Mark]); 6] = [
-        ("everything on", |_| {}, &ALL),
+    let cases: [(&str, Edit, bool, &[Mark]); 9] = [
+        ("everything on", |_| {}, false, &ALL),
         (
             "own switches",
             |s| (s.show_liquidity, s.show_sell, s.show_unattributed) = (false, false, false),
+            false,
             &[Mark::Matched, Mark::Gap, Mark::Buy],
         ),
         (
-            "matched and gap off",
+            "the notch off keeps the arc",
             |s| (s.show_aligned, s.show_gaps, s.show_buy) = (false, false, false),
-            &[Mark::Heat, Mark::Unattributed, Mark::Sell],
+            false,
+            &[Mark::Heat, Mark::Matched, Mark::Unattributed, Mark::Sell],
+        ),
+        (
+            "both reductions off",
+            |s| (s.show_aligned, s.show_unattributed) = (false, false),
+            false,
+            &[Mark::Heat, Mark::Gap, Mark::Buy, Mark::Sell, Mark::Both],
+        ),
+        (
+            "FLOW draws the candles' trades whatever the tape's bubbles do",
+            |s| (s.aggression_layer, s.lane_aggression_layer) = (false, false),
+            true,
+            &ALL,
+        ),
+        (
+            "FLOW reads no side switch",
+            |s| (s.show_buy, s.show_sell) = (false, false),
+            true,
+            &ALL,
         ),
         (
             "no book",
             |s| (s.depth_layer, s.lane_depth_layer) = (false, false),
+            false,
             &[Mark::Buy, Mark::Sell, Mark::Both],
         ),
         (
             "no trades",
             |s| (s.aggression_layer, s.lane_aggression_layer) = (false, false),
+            false,
             &[Mark::Heat, Mark::Matched, Mark::Unattributed, Mark::Gap],
         ),
         (
             "the tape alone",
             |s| (s.depth_layer, s.aggression_layer) = (false, false),
+            false,
             &ALL,
         ),
     ];
-    for (name, edit, want) in cases {
+    for (name, edit, flow, want) in cases {
         let mut style = OrderflowRenderStyle::default();
         edit(&mut style);
-        let rows: Vec<_> = mark_rows(&style, 1)
+        let rows: Vec<_> = mark_rows(&style, flow, 1)
             .into_iter()
             .flat_map(|(_, rows)| rows)
             .collect();
@@ -62,7 +85,7 @@ fn every_mark_has_a_row_and_reads_off_when_nothing_draws_it() {
 #[test]
 fn the_words_keep_to_what_the_data_shows() {
     let words = |multiple| {
-        let [(_, book), (_, trades)] = mark_rows(&OrderflowRenderStyle::default(), multiple);
+        let [(_, book), (_, trades)] = mark_rows(&OrderflowRenderStyle::default(), false, multiple);
         let rows = book.into_iter().chain(trades);
         rows.map(|row| (row.name, row.says)).collect::<Vec<_>>()
     };

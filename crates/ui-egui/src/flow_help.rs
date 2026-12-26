@@ -41,6 +41,7 @@ pub(crate) fn show(ui: &egui::Ui, pane: &ChartPane) -> bool {
     );
     let frame = view.published().frame.as_deref();
     let multiple = frame.map_or(1, |frame| frame.projection.effective_grouping.multiple);
+    let flow = view.flow_execution_replaces_history();
     let id = egui::Id::unique(("flow_help", pane.id));
     let shown = egui::Popup::new(id, ctx.clone(), door, ui.layer_id())
         .open(true)
@@ -55,7 +56,7 @@ pub(crate) fn show(ui: &egui::Ui, pane: &ChartPane) -> bool {
                 .show(ui, |ui| {
                     ui.set_width(WIDTH_PX);
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    for (caption, rows) in mark_rows(&style, multiple) {
+                    for (caption, rows) in mark_rows(&style, flow, multiple) {
                         panel_chrome::caption(ui, caption);
                         for row in &rows {
                             draw_row(ui, row, &style, &palette);

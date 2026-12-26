@@ -8,7 +8,7 @@ use quantick_appearance::scene::{Ink, ScenePrim};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 
 fn marks() -> Vec<Mark> {
-    let rows = mark_rows(&OrderflowRenderStyle::default(), 1);
+    let rows = mark_rows(&OrderflowRenderStyle::default(), false, 1);
     let rows = rows.into_iter().flat_map(|(_, rows)| rows);
     rows.map(|row| row.mark).collect()
 }
