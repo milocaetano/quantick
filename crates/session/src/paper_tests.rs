@@ -13,7 +13,7 @@ use quantick_chart::geometry::PriceScale;
 use quantick_chart::price_tag::{CLOSED_GRAB_PX, CLOSED_GUTTER_PX};
 use quantick_chart::price_view::PriceView;
 use quantick_engine::{Side, Trade};
-use quantick_paper::desk::geometry::TAG_GAP_PX;
+use quantick_paper::desk::geometry::{TAG_GAP_PX, bracket_handle_rect};
 use quantick_paper::desk::{OpenTag, PaperDrag, TagKey};
 use quantick_paper::route::UNREAD_BLOCK;
 use quantick_paper::{PaperAccount, fake_broker};
@@ -115,6 +115,9 @@ fn an_order_label_keeps_the_pointers_price_off_a_closed_axis() {
         !takes(&paper, [900.0, entry], &closed),
         "none over the tape"
     );
+    let handle = bracket_handle_rect(tags.right, entry, false).center();
+    let handle = [handle.x, handle.y];
+    assert!(takes(&paper, handle, &closed), "over a handle's word");
 }
 
 /// C4: a reversal is one market order for twice the size — the long closes

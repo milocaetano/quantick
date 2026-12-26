@@ -622,9 +622,10 @@ impl Gesture {
         self.open_tags = open;
     }
 
-    /// Whether a label writes its line's price under `pointer`, or the line is in
-    /// the hand: an order's or a leg's open one, or the position's and a rung's,
-    /// which always do. `chart` is the tag band, as in [`Self::hover_cursor`].
+    /// Whether a label writes its line's price under `pointer`, the line is in the
+    /// hand, or a control stands there: an order's or a leg's open label, or the
+    /// position's and a rung's, which always do. `chart` is the tag band, as in
+    /// [`Self::hover_cursor`].
     #[must_use]
     pub fn label_reads_price(
         &self,
@@ -639,7 +640,8 @@ impl Gesture {
         let on_row = |price: Decimal| {
             tag_row_hit(pointer, axis.y(price.to_f64().unwrap_or_default()), chart)
         };
-        let mut rungs = (account.bracket_owners().into_iter())
+        let mut rungs = account
+            .bracket_owners()
             .filter_map(|owner| Some(account.bracket_owner(owner)?.2))
             .filter(Bracket::is_laddered)
             .flat_map(|bracket| {
@@ -652,6 +654,7 @@ impl Gesture {
             .flatten();
         self.active()
             || !self.open_tags.is_empty()
+            || self.control_at(account, pointer, chart, axis).is_some()
             || (account.venue().position()).is_some_and(|position| on_row(position.avg_price))
             || rungs.any(on_row)
     }
