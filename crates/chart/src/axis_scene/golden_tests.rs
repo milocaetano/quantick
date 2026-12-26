@@ -704,11 +704,14 @@ fn a_price_tag_on_the_last_rows_stops_at_the_plots_foot() {
             if last && scale.inside_tags().is_some() {
                 continue;
             }
-            let plate = prims.iter().find_map(|prim| match prim {
-                ScenePrim::Rect(plate, ..) | ScenePrim::Plate(plate, ..) => Some(*plate),
+            let ends = prims.iter().find_map(|prim| match prim {
+                ScenePrim::Rect(plate, ..) => Some(plate[3]),
+                ScenePrim::Plate(plate, _, _, edge) => {
+                    Some(plate[3] + edge.map_or(0.0, |edge| edge.width / 2.0))
+                }
                 _ => None,
             });
-            assert_eq!(plate.expect("a tag")[3], foot, "{tag}: {prims:?}");
+            assert_eq!(ends.expect("a tag"), foot, "{tag}: {prims:?}");
         }
         let ScenePrim::Dashed(line, ..) = &last(1000, progress)[0] else {
             panic!("the last price's line first");

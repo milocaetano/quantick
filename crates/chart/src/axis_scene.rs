@@ -507,6 +507,12 @@ fn price_tag_into(
     } else {
         axis_x + AXIS_LABEL_GAP_PX
     };
+    // Half the edge is painted outside the plate it outlines.
+    let edge = tag.edge.map(|ink| Stroke {
+        width: 1.0,
+        ink: Ink::Rgba(ink),
+    });
+    let foot = foot - edge.map_or(0.0, |edge| edge.width / 2.0);
     let y = price_tag::tag_row(y, height, size[1] + pad[1], foot);
     let at = [left, y - height / 2.0];
     let min = [at[0] - pad[0], at[1] - pad[1]];
@@ -518,16 +524,8 @@ fn price_tag_into(
     ];
     if tag.fill.a() > 0 {
         let fill = Ink::Rgba(tag.fill);
-        prims.push(match tag.edge {
-            Some(edge) => {
-                let ink = Ink::Rgba(edge);
-                ScenePrim::Plate(
-                    chip,
-                    [TAG_ROUNDING; 4],
-                    fill,
-                    Some(Stroke { width: 1.0, ink }),
-                )
-            }
+        prims.push(match edge {
+            Some(_) => ScenePrim::Plate(chip, [TAG_ROUNDING; 4], fill, edge),
             None => ScenePrim::Rect(chip, TAG_ROUNDING, fill),
         });
     }

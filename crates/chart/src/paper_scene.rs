@@ -289,10 +289,12 @@ impl<'a> PaperScene<'a> {
     ) {
         let chart = self.frame.chart;
         let [width, height] = self.measure.measure(text, FontRole::Monospace, TAG_FONT_PT);
-        // Never into the time row under the plot, as no price tag hangs there.
+        // Never into the time row under the plot, as no price tag hangs there, nor
+        // the half of its border painted outside it.
+        let outside = border.map_or(0.0, |border| border.width / 2.0);
         let reserved = self.frame.reserved_chip_y.filter(|_| !self.frame.inside);
         let chip_y = (self.desk.chip_y)(y, reserved, chart.top, chart.bottom)
-            .min(chart.bottom - height / 2.0 - 1.0);
+            .min(chart.bottom - height / 2.0 - 1.0 - outside);
         self.chip_rows.push(chip_y);
         let text_x = if self.frame.inside {
             self.frame.axis_x - 3.0 - width
