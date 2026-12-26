@@ -26,6 +26,8 @@ mod broker_log;
 mod capture_orders;
 mod journal;
 mod lock;
+#[cfg(test)]
+mod notice_tests;
 mod orders;
 mod other_account;
 mod readout;
