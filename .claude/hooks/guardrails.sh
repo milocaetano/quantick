@@ -168,7 +168,7 @@ command_text() {
                     if (c ~ /["\047]/) continue
                     if (q == "" && c == "#" && (i == 1 || before ~ /[ \t\n;|&(]/)) {
                         for (note = ""; (c = substr(s, i, 1)) != "\n"; i++) note = note c
-                        gsub(/["\047`]/, " ", note); gsub(/[;|&]/, " \002 ", note)
+                        gsub(/["\047`]/, "", note); gsub(/[;|&]/, " \002 ", note)
                         out = out (depth ? " \002 " : "\n") note
                         i--; last = "#"; continue
                     }
@@ -181,7 +181,7 @@ command_text() {
                         end = index(rest, "\n" mark "\n")
                         if (end) {
                             body = quoted(substr(rest, 1, end - 1)); gsub(/\\\n/, "", body)
-                            gsub(/["\047`]/, " ", body); gsub(/[;|&]/, " \002 ", body); gsub(/[(]/, "( ", body)
+                            gsub(/["\047]/, "", body); gsub(/`/, " ", body); gsub(/[;|&]/, " \002 ", body); gsub(/[(]/, "( ", body)
                             bodies = bodies body
                             s = substr(rest, end + length(mark) + 1); n = length(s); i = 0
                         }
@@ -412,7 +412,12 @@ owner_harm() {
                 if (pass == 1) { whole = l; while (gsub(/[$][(][^()]*[)]/, "$x", l)) ; }
             }
             text = l ~ /^ *((git|gh|echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/
-            if (writes_private(whole) || writes_private(l)) print "private"
+            # Each piece between separators too: some rules look at its end.
+            count = split(whole "\002" l, pieces, "\002"); pieces[++count] = whole; pieces[++count] = l
+            for (i = 1; i <= count; i++) {
+                piece = pieces[i]; sub(/ #.*/, "", piece)
+                if (writes_private(pieces[i]) || writes_private(piece)) print "private"
+            }
             # PowerShell has the path a write names on the next line, inside the bracket.
             inner = l ~ /[(] *$/ && (inner || l ~ ("(" write "(.* )?|" call ")[(]? *$"))
             inner_copy = l ~ /copy *[(] *$/
@@ -524,7 +529,13 @@ git_findings() {
         /^#([()]|all)$/ { print; next }
         {
             gits()
-            # Again without redirects: they may touch a flag or add words.
+            # Again without what brackets hold, whose words belong to another
+            # call, and without redirects, which may touch a flag or add words.
+            whole = $0; line = $0; more = 0
+            while (gsub(/[$<>]?[(][^()]*[)]/, "$x", line)) more = 1
+            if (more) { $0 = line; gits() }
+            if (gsub(/[0-9&]*[<>]+[&|]? *[^ ]*/, " ")) gits()
+            $0 = whole
             if (gsub(/[0-9&]*[<>]+[&|]? *[^ ]*/, " ")) gits()
             if ($1 == "popd" || ($1 == "cd" && $2 == "-")) print "#all"
             else if ($1 ~ /^(cd|pushd)$/) {
