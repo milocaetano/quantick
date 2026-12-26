@@ -66,10 +66,6 @@ fn tree(blocked: Option<&str>) -> ScratchDir {
         )
         .unwrap();
     }
-    if blocked != Some("docs") {
-        fs::create_dir_all(root.join("docs/ui-harness")).unwrap();
-        fs::write(root.join("docs/ui-harness/hook-prose.md"), "").unwrap();
-    }
     root
 }
 

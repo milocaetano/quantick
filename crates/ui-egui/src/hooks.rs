@@ -9,13 +9,12 @@
 //! `cfg(test)`, and its declaration is gated with it. A default binary
 //! therefore names, reads and registers configuration and nothing else.
 //!
-//! `docs/ui-harness/hook-prose.md`, written by hand, owns each hook's
-//! behavior and required feature; it is the one document a reader greps.
+//! A hook's row in its declaration carries its description; [`registry`] joins
+//! them for `--dump-hook-registry`.
 //!
-//! The guard checks declarations, source names and documented names for
-//! parity, reading source text, so a gated declaration still counts. Adding
-//! an owner requires a declaration slice, one registration in its family's
-//! table here and a row in the prose.
+//! The guard checks that every name the source reads is declared, reading
+//! source text, so a gated declaration still counts. Adding an owner requires
+//! a declaration slice and one registration in its family's table here.
 //!
 //! Historical drift included the unimplemented `QUANTICK_DRAWING_MANAGER`
 //! spelling alongside the real `QUANTICK_DRAWINGS_MANAGER`. Declaration
@@ -240,6 +239,16 @@ pub(crate) fn configuration_names() -> BTreeSet<&'static str> {
 #[cfg(test)]
 pub(crate) fn all() -> Vec<(&'static str, &'static HookSpec)> {
     quantick_feed::hooks::catalog(&owners())
+}
+
+/// The list of every hook with its owner and description, which only a harness
+/// build has: the refusal is the reason a default build prints none.
+pub(crate) fn registry() -> Result<String, &'static str> {
+    if cfg!(feature = "harness") {
+        Ok(quantick_feed::hooks::registry(&owners()))
+    } else {
+        Err("the hook list needs a `--features harness` build")
+    }
 }
 
 /// Every declared hook name.

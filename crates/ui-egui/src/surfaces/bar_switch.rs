@@ -184,7 +184,11 @@ pub(crate) fn effects(request: Option<BarSwitchRequest>) -> SurfaceResponse {
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_BAR_SWITCH"];
+quantick_feed::hooks::declare_hooks![
+    /// `=<digits>[letter]`: the **quick bar switch** over the focused chart, `<digits>` typed.
+    /// Sends `Intent::Open`, as the keystroke does
+    "QUANTICK_BAR_SWITCH"
+];
 
 #[cfg(test)]
 #[path = "tests/bar_switch.rs"]

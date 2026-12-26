@@ -500,50 +500,247 @@ fn flow_layer(desk: &mut impl Desk, layer: ChartLayer, visible: bool) {
 }
 
 quantick_operability::declare_hooks![
+    /// `=1`: L2 heatmap layer. For a screen that represents the user's real setup, enable the trio:
+    /// this, `QUANTICK_BUBBLES_AUTOSTART` and `QUANTICK_LIVE_STRIP_AUTOSTART`, with a preset from
+    /// `config/bubbles.toml` (never bare defaults)
     "QUANTICK_BOOK_AUTOSTART",
+    /// `=1`: aggression layer (bubbles + live-column footprint)
     "QUANTICK_BUBBLES_AUTOSTART",
+    /// `=<n>`: how many bubble primitives the whole frame may draw, split between the candles and
+    /// the tape by the tape's width share. The scripted way to photograph a **folded** mark — the
+    /// fold is the one bubble state a capture cannot otherwise arrange, because it needs a tape
+    /// dense enough to exhaust the real budget of 700, which is a market condition and not a
+    /// setting. `8` folds almost everything; a folded bubble wears a ring and, above 7 px radius, a
+    /// count under its centre. Calls the same setter the projection reads, so the picture is the
+    /// picture a busy session gives
     "QUANTICK_BUBBLE_BUDGET",
+    /// `=<flow|l2|bubbles|session|trading|trades|strategies>`: the dock open on that tab — `flow`
+    /// is the order-flow panel on its simple page, `l2` and `bubbles` the same panel scrolled to
+    /// that section, `trading` the ticket (with the CMD TRADING block), `trades` the ledger
     "QUANTICK_DOCK_TAB",
+    /// `=1`: opens `QUANTICK_LAYOUT=time+time+flow` with the **lower context chart collapsed to a
+    /// flat handle**. Stages the height through the same restore operation used for saved divider
+    /// state. The upper chart fills the remaining column and a click on the handle, or a drag up,
+    /// reopens the lower chart. Do not combine with the upper hook
     "QUANTICK_CONTEXT_LOWER_COLLAPSED",
+    /// `=1`: opens `QUANTICK_LAYOUT=time+time+flow` with the **upper context chart collapsed to a
+    /// flat handle**. Stages the height through the same restore operation used for saved divider
+    /// state. The lower chart fills the remaining column and a click on the handle, or a drag down,
+    /// reopens the upper chart. Do not combine with the lower hook
     "QUANTICK_CONTEXT_UPPER_COLLAPSED",
+    /// `=<id>`: which reading the ladder draws: `split` (default), `bidask`, `ladder`, `cluster`,
+    /// or `auto` — the last picking the richest the zoom can pay for, which makes it the one hook
+    /// that photographs the *whole* ladder by varying `QUANTICK_CANDLE_WIDTH` alone. Resolved
+    /// through `FootprintStyle::ALL` — the same registry the panel selector and the TOML read — so
+    /// a style that exists is reachable here by name; an unknown id is **logged and ignored**,
+    /// never silently swapped for the default, because a typo in a validation script must not
+    /// photograph the wrong style and call it a pass. **Mind the floors, which differ per style**:
+    /// `cluster` writes three quantities a row and needs **≥145 px** of candle (≥104 with
+    /// `cluster_show_total = false`), `ladder` ≥79, `split` and `bidask` draw from ~12. Below its
+    /// floor a style hands over and the legend says so (`cluster → bidask`) — so pair `cluster`
+    /// with `QUANTICK_CANDLE_WIDTH=150` or wider, and remember `detail_scale` multiplies every
+    /// floor
     "QUANTICK_FOOTPRINT_STYLE",
+    /// `=<token>`: pins what the History button's main click loads on a tab that has not pressed,
+    /// overriding what the workspace saved: `hours:N` (N more hours of traded time before the
+    /// oldest print, 1..=48) or `sessions:N` (back to the open of the Nth previous session, counted
+    /// from the live edge, 1..=10; `sessions:1` is Yesterday). The old tokens still parse: `page`
+    /// as `hours:2`, `previous-session` as `sessions:1`, `span` as
+    /// `QUANTICK_HISTORY_REACH_SPAN_MINUTES` rounded up to hours. A token this build does not know
+    /// is refused out loud (`HISTORY_REACH_HOOK_UNKNOWN`, with the grammar) and leaves the current
+    /// target alone. Pair it with `QUANTICK_LOAD_OLDER=1` to photograph a run in flight: the button
+    /// reads `Loading <target>… back to <ddd HH:MM> ✕` until the run ends
     "QUANTICK_HISTORY_REACH",
+    /// `=<n>`: what a legacy `span` token means, in minutes of traded time, for workspaces and
+    /// hooks written before the targets: read before `QUANTICK_HISTORY_REACH`, clamped to the hours
+    /// ceiling and rounded up to whole hours. A value that is not a whole number of minutes is
+    /// logged (`HISTORY_REACH_SPAN_HOOK_UNREADABLE`) and ignored. Read back over the control plane
+    /// as `history_reach_span_minutes` in the workspace summary
     "QUANTICK_HISTORY_REACH_SPAN_MINUTES",
+    /// indicator panes
     "QUANTICK_INDICATORS_AUTOSTART",
+    /// indicator scripts
     "QUANTICK_INDICATOR_SCRIPTS_AUTOSTART",
+    /// `=1`: the chart **upside down** — low prices at the top — through the very setter the axis
+    /// menu's "Inverted chart" checkbox calls (`PriceView::set_inverted`), on **both panes** of a
+    /// split layout so no surface is silently audited the right way up. The state is otherwise
+    /// reached by a long price-gutter drag to the flip threshold (`FLIP_SPAN_FACTOR`, 40 auto-fit
+    /// spans) plus a second pull, a gesture no scripted run can perform. Every price-mapped layer
+    /// turns over together — candles, wicks, axis labels, drawings, footprint, heatmap, bubbles,
+    /// live strip, paper lines, trade paint — so this is the frame that audits all of them at once.
+    /// Anything but `1` leaves the chart the right way up
     "QUANTICK_INVERTED",
+    /// `=<preset id>`: the canvas layout at launch: any id in `LAYOUT_PRESETS` (`flow`,
+    /// `time+flow`, `time+time+flow`, `charts-4`, …) or a name a config file may use. An unknown
+    /// name is logged as `LAYOUT_AUTOSTART_UNKNOWN`, with the accepted ids, and leaves the layout
+    /// alone
     "QUANTICK_LAYOUT",
+    /// `=<slot>[:<row>]`: a chart's **⋯ menu** open, or a row pressed (`minimize`, `maximize`,
+    /// `restore`, `remove`); `remove` on a chart the save holds raises the dialog. After
+    /// `QUANTICK_LAYOUT`; one-shot
     "QUANTICK_PANE_MENU",
+    /// `=1`: the focused pane's **delete confirmation** for its active shared layout. It names the
+    /// layout and drawing count; the file stays untouched unless Delete is pressed. Uses the same
+    /// `apply_strip_action(Delete)` as the strip's menu
     "QUANTICK_LAYOUT_DELETE",
+    /// `=1`: the focused pane's strip open with the **rename box** for its active layout on the
+    /// first frame. Only that pane edits; the others keep their labels. Pair with
+    /// `QUANTICK_LAYOUT_TAB` to choose the tab
     "QUANTICK_LAYOUT_RENAME",
+    /// `=<name>`: the focused pane's **layout** by name — selected when it exists, created empty
+    /// otherwise. Uses `switch_layout` / `create_layout`, like a tab of the strip and its `+`
     "QUANTICK_LAYOUT_TAB",
+    /// `=1`: every civil day in the ledger **folded shut**, one line per day with its date, trade
+    /// count and net (otherwise a click per day header). Pair with `QUANTICK_DOCK_TAB=trades`
     "QUANTICK_LEDGER_FOLD",
+    /// `=<n>`: the Trades dock **past its first page** of saved history: `n` pages of 50 revealed,
+    /// as "show older" clicks would. Pair with `QUANTICK_DOCK_TAB=trades` and a
+    /// `QUANTICK_TRADES_DIR` holding more than 50 saved trades
     "QUANTICK_LEDGER_PAGES",
+    /// `=<chart|all|SYMBOL>`: which instrument's saved history the Trades dock lists: `chart`
+    /// follows the chart (the default), `all` mixes every folder into one timeline, and any other
+    /// value is read as a symbol folder name — the way to photograph one market's history while the
+    /// chart shows another. A folder that does not exist simply lists nothing rather than falling
+    /// back to the chart, which is the honest answer to "show me WDOFUT" when no WDOFUT was ever
+    /// traded
     "QUANTICK_LEDGER_SCOPE",
+    /// `=1`: the focused pane's on-chart indicator legend **folded to its count puck** — the
+    /// healthy rows off the chart, the count and any errored or stale row still on it. Folding is
+    /// otherwise the chevron on the legend's first row, the View menu entry or Ctrl+L, none of
+    /// which a scripted run performs. Pair with `QUANTICK_INDICATORS_AUTOSTART=1`, or the pane has
+    /// no legend to fold. The fold is a **persisted** pane field (it rides in `SavedTab`, like the
+    /// bar rules), so point `QUANTICK_UI_STATE` at a scratchpad file first: with `save_on_exit` on,
+    /// a run under this hook otherwise leaves the trader's own legend folded on the next launch
     "QUANTICK_LEGEND_COLLAPSED",
+    /// `=1`: live strip
     "QUANTICK_LIVE_STRIP_AUTOSTART",
+    /// `=<name,name,name>`: one **layout per pane** in address order — flow first, then context
+    /// panes top to bottom (`Layout 1,levels`). Missing names create empty shared layouts; empty
+    /// entries leave a pane alone. Captures every visible pane's label naming its own layout. Uses
+    /// the same addressed `switch_pane_layout` as each strip's tab
     "QUANTICK_PANE_LAYOUTS",
+    /// `=1`: the canvas open with its **context column collapsed to its handle** on the canvas
+    /// edge, the state a trader reaches by dragging the divider past the pane's floor. A capture
+    /// cannot perform that drag, and the handle is the only affordance that brings the charts back,
+    /// so without this hook the whole collapsed state is invisible to anything but a hand. Pair
+    /// with `QUANTICK_LAYOUT=time+flow` or `time+time+flow` — a layout with no context column has
+    /// nothing to collapse. **Runs `layout.pane.collapse`, the state the drag reaches**, so the
+    /// picture is the picture the gesture gives; it does not prove the gesture is reachable, which
+    /// is what `a_divider_drag_holds_folds_or_opens_by_where_the_pointer_is` is for
     "QUANTICK_PANE_COLLAPSED",
+    /// `=1`: opens with the **right flow pane collapsed to its handle**. Pair with
+    /// `QUANTICK_LAYOUT=time+flow` or `time+time+flow`. Applies after the layout choice through
+    /// `set_flow_collapsed`, the same state transition as a rightward divider drag; a click or a
+    /// drag on the handle reopens it
     "QUANTICK_FLOW_PANE_COLLAPSED",
+    /// `=1`: opens the report's Dates popover without picking days; the month grid shows each day's
+    /// net, tinted by its sign. Uses the report open path and composes with report autostart.
+    /// `=<YYYY-MM-DD>`: the same, with that day picked, the report cut to it and the grid paged to
+    /// its month. A date that is not a real calendar day (`2026-02-30`, `2026-13-01`) is refused
+    /// and no calendar opens, instead of silently landing on a normalised neighbour
+    /// `=<days>`: a comma list of `YYYY-MM-DD` days and `YYYY-MM-DD..YYYY-MM-DD` spans (either way
+    /// round), e.g. `2026-11-12,2026-11-24..2026-11-25` — the sparse and Shift+click range states a
+    /// scripted run cannot otherwise reach. The selection chip and the support line read the days
+    /// back
     "QUANTICK_PAPER_CALENDAR",
+    /// `=1`: Trading performance; also `session:<key>` or `day:<YYYY-MM-DD>:<key>` via
+    /// `session.report.open`.
     "QUANTICK_PAPER_REPORT_AUTOSTART",
+    /// `=0`: collapses the report trade list for capture; any other value preserves its default
+    /// open state.
     "QUANTICK_PAPER_REPORT_LIST",
+    /// `=report:-20`: ordinary report/list wheel stages; grammar, limits, timing, logs and proven
+    /// enlarged fixture: `docs/ui-harness/report-scroll.md`.
     "QUANTICK_PAPER_REPORT_SCROLL",
+    /// `=low:high`: Hold the active tab's flow pane at finite ordered price bounds, through the
+    /// same `PriceView` setter as `chart.price_axis.set`. For example, `187400:187600` gives the
+    /// tape a manual Y range without changing the left pane or time window. Missing or invalid
+    /// values leave the existing framing unchanged. A price-axis double-click or
+    /// `chart.price_axis.set` with `mode.kind=auto` resumes automatic fitting.
     "QUANTICK_PRICE_RANGE",
+    /// `=1|0`: pins the View → progressive venue history switch for the run, overriding what the
+    /// workspace saved. Anything else is refused rather than guessed, so a typo leaves the trader's
+    /// own setting alone
     "QUANTICK_PROGRESSIVE_HISTORY",
+    /// `=1|paused`: recorded session playback from `QUANTICK_REPLAY_DIR`. `1` loads **and plays**;
+    /// `paused` loads and waits on the first print, which is what a person meets when they open a
+    /// recording and a state no other hook reaches
     "QUANTICK_REPLAY_AUTOSTART",
+    /// `=1`: the Market Replay browser open on **My sessions** — the list of recordings already on
+    /// disk, with the folder row above it. The window is one menu entry (or Ctrl+R) deep, so this
+    /// is the only way a capture reaches it
     "QUANTICK_REPLAY_BROWSER",
+    /// `=0|1`: whether opening a recording joins the **session day before it** (the tape sitting
+    /// beside it in the same folder) in front of its prints, already played, with the playhead
+    /// parked on the chosen day's first print. On by default, so a scratch folder holding two
+    /// consecutive days now opens with both on the chart — pin `0` for a capture that must show one
+    /// day only. Staged for the run, never written to the workspace, like `QUANTICK_REPLAY_DIR`.
+    /// Read back through the control plane's workspace summary (`replay_day_before`)
     "QUANTICK_REPLAY_DAY_BEFORE",
+    /// `=<YYYY-MM-DD>`: **which** recording `QUANTICK_REPLAY_AUTOSTART` opens, by day (or by file
+    /// stem). The scan lists sessions oldest first and a bare autostart takes the first, which is
+    /// the one day in a folder that can have nothing joined in front of it — so without this the
+    /// day-before join is a state no capture reaches. A day the folder does not hold opens the
+    /// browser on its list rather than photographing a different session. Goes through the list's
+    /// own selection, the same one a click sets
     "QUANTICK_REPLAY_SESSION",
+    /// `=<speed>`: the playback speed of the recording `QUANTICK_REPLAY_AUTOSTART` opens
     "QUANTICK_REPLAY_SPEED",
+    /// `=<on|off>`: whether the tape is on the canvas at all — the chip in the canvas's top-right
+    /// corner. `off` reserves no band, so the candles take the whole canvas and there is nothing to
+    /// right-click for `QUANTICK_CONTEXT_MENU=tape`; the tape's two layer switches are untouched,
+    /// so `on` returns the tape that was switched off. Calls the setter the chip calls; anything
+    /// but `on`/`off` leaves the tape alone rather than guessing
     "QUANTICK_TAPE",
+    /// `=<list>`: what the **tape** draws, now that it is switched apart from the candles:
+    /// comma-separated `heatmap`, `bubbles`, `no-heatmap`, `no-bubbles`, or `none` for a bare tape.
+    /// Each entry calls the setter the tape menu's checkbox calls, and an unlisted layer is left as
+    /// it was. The state the split exists for — `QUANTICK_BUBBLES_AUTOSTART=1` with
+    /// `QUANTICK_TAPE_LAYERS=no-bubbles`, or the reverse — is set here directly; use
+    /// `QUANTICK_CONTEXT_MENU=tape` when the menu itself is what needs photographing
     "QUANTICK_TAPE_LAYERS",
+    /// `=<n>`: a **starved tape**: `n` ms after the first print the tape stops being fed while the
+    /// book keeps arriving, so the aggression bubbles drift left of the lane's right edge and past
+    /// its window leave it empty. The state the axis caption under the tape exists for (`last print
+    /// 6 s back`, then `no print for 41 s`), and one no setting reaches — it is a market condition,
+    /// a book that keeps changing while nothing prints. Prints are withheld through the feed's own
+    /// `record_trade`, never forged into the caption, and only from the tape: the candles, the
+    /// indicators and the simulator keep every print, which is the contrast the capture is of. Pair
+    /// with `QUANTICK_BOOK_AUTOSTART=1` — with no book there is no second clock and nothing drifts
     "QUANTICK_TAPE_STARVE_AFTER_MS",
+    /// `=<auto|90s|2min|120000ms>`: how much market time the tape shows: `auto` follows the bars
+    /// (the default), a duration pins it. Accepts `s`, `m`/`min`, `ms` or bare milliseconds;
+    /// anything else is refused rather than guessed, so a typo photographs the default instead of
+    /// an invented window. This is what makes the "bubbles stay visible longer" state capturable at
+    /// all — otherwise it depends on how fast the bars happen to be closing
     "QUANTICK_TAPE_WINDOW",
+    /// `=1`: pins the View → *venue candles on charts cut by trades* switch on. Off by default; `0`
+    /// pins it off and anything else is logged and ignored: a tick, volume, dollar or imbalance
+    /// chart has always opened holding only the prints this session saw, and nothing goes in front
+    /// of them unasked. On, the venue's own 1-minute candles are installed unfolded in front of a
+    /// chart cut by trades — the only state in which a tick chart shows yesterday, and one no
+    /// capture reaches without a hand in the View menu. Sets the history setting the checkbox sets,
+    /// before the first tab opens
     "QUANTICK_VENUE_LEAD_IN",
+    /// `=<path>`: takes `Workspace → Export to file…` at startup, writing the whole cockpit — tabs,
+    /// chrome, indicators, layers, drawing colours, footprint, added symbols — to `<path>` as one
+    /// bundle. The path is *given* rather than picked because the OS file dialog is the one thing a
+    /// scripted run cannot drive; everything past it is the menu entry's own code, so the
+    /// status-line confirmation is on screen to capture. Point it at a scratchpad path.
     "QUANTICK_WORKSPACE_EXPORT",
+    /// `=<path>`: the same for `Workspace → Open from file…`: really replaces the cockpit from
+    /// `<path>`, so **point every store env var at scratchpad files first** or the run rewrites the
+    /// trader's real setup. A bundle that fails its check changes nothing and puts the reason on
+    /// the status line — which is how the refusal path is captured.
     "QUANTICK_WORKSPACE_IMPORT",
+    /// `=<surface>`: opens a workspace surface on the active tab: `cell`, `cell:colour`,
+    /// `cell:colour:ask=<word>`, `cell:colour:custom=<hex>`; `manage`, `manage:<face>=<name>` for
+    /// `delete`, `rename`, `colour` (`:ask=<word>`), `undo` (deletes it: scratch stores),
+    /// `focus=<row>`; `save_as`, `new`, `save_as:custom=<hex>`.
     "QUANTICK_WORKSPACE_MENU",
+    /// `=1`: takes `Workspace → Save workspace` at startup, through the menu entry's own path — the
+    /// save really happens, so the status-line confirmation is on screen to capture. Pair with
+    /// `QUANTICK_UI_STATE` pointed at a scratchpad.
     "QUANTICK_WORKSPACE_SAVE"
 ];
 

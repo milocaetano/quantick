@@ -63,7 +63,14 @@ fn hooked_reduced_motion() -> bool {
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_REDUCED_MOTION", "QUANTICK_FEED_PRESS_AT"];
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: **reduced motion**: the overlay's mark and every pulse stand still, as with Windows
+    /// client-area animation off. Read once at startup
+    "QUANTICK_REDUCED_MOTION",
+    /// `=<seconds>`: one press on **Reconnect**, that long after launch: the attempt state after a
+    /// real stall
+    "QUANTICK_FEED_PRESS_AT"
+];
 
 /// Whether `QUANTICK_FEED_PRESS_AT=<seconds>` is due: the press on Reconnect a
 /// capture has no pointer for, once per run.

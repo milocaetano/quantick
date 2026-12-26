@@ -157,4 +157,8 @@ pub(crate) fn play_detached(tab: &mut Tab, recording: quantick_feed::ReplayLink)
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_CANVAS_HOLD"];
+quantick_feed::hooks::declare_hooks![
+    /// `=<slot>:<x>,<y>`: Hold a floating pane by its title at canvas fractions x,y to show guides
+    /// and preview
+    "QUANTICK_CANVAS_HOLD"
+];

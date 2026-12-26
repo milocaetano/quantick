@@ -72,7 +72,16 @@ pub(super) fn fold_budget() -> usize {
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG", "QUANTICK_FRVP_FOLD_BUDGET"];
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: appends the layer's own inputs to its legend (`[w<candle px> row<base row px>
+    /// g<capture group> lvl<level> n<ladders>]`). The zoom-boundary bugs were all invisible from
+    /// outside — this is the chart telling you which number it decided on
+    "QUANTICK_FOOTPRINT_DEBUG",
+    /// `=<bars>`: how much a profile's fold spends per frame (default 1500 bars-worth of map
+    /// touches). `=1` advances one bar per frame, holding the filling state on screen for as long
+    /// as a capture needs; a non-positive or unparseable value is refused and the default stands
+    "QUANTICK_FRVP_FOLD_BUDGET"
+];
 
 /// The tape's share of one frame: the geometry every flow pass reads and the
 /// projection this frame got back from the book worker.

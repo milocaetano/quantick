@@ -20,7 +20,7 @@
 //! | [`graph`] | the crate graph runs one way, manifests inherit versions and lints, a crate with one consumer is signed for | `[single-consumer]` | rule |
 //! | [`headless`] | no UI toolkit, async, thread, wall clock or hash map below the shell layer (network is not scanned), no toolkit in `shell-runtime`, no clock or thread in `ui-egui` | `[headless]` | rule |
 //! | [`durable_write`] | the trader's files are written through the one durable helper | `[durable-write]` | rule |
-//! | [`generated`] | the hook document matches the hooks the code reads, and Markdown links resolve | none | rule |
+//! | [`generated`] | every hook the code reads is declared, and Markdown links resolve | none | rule |
 //!
 //! The crate has no dependencies, so `cargo test -p quantick-guards` builds nothing else.
 #![allow(

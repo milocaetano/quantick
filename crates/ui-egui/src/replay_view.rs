@@ -105,7 +105,13 @@ pub(crate) fn seek_track(ui: &mut egui::Ui, progress: f32, scrub: &mut Option<f3
 pub(crate) use quantick_replay::deals::thousands;
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_REPLAY_GET_DATA"];
+quantick_feed::hooks::declare_hooks![
+    /// the browser open on its **Get data** tab. `1` takes the chart's own instrument — what
+    /// clicking the tab does, look-up included — and any other value states the contract outright
+    /// (`WINQ26`). Both reach the calendar with no clicks; both need a MetaTrader terminal to
+    /// answer, so the frame is a spinner or a refusal without one
+    "QUANTICK_REPLAY_GET_DATA"
+];
 
 #[cfg(test)]
 mod tests;

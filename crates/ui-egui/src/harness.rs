@@ -166,4 +166,9 @@ impl Harness {
     }
 }
 
-quantick_feed::hooks::declare_hooks!["QUANTICK_STRESS_INPUT"];
+quantick_feed::hooks::declare_hooks![
+    /// `=<ms>`: a stress run's **scripted hand**: a pan, a wheel notch or a time-axis double click
+    /// per period, as real pointer events. Logs `STRESS_INPUT_SUMMARY`;
+    /// `tools/stress/replay_stress.py` grades it
+    "QUANTICK_STRESS_INPUT"
+];

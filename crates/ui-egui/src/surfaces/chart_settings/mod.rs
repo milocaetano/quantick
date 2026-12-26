@@ -97,4 +97,11 @@ pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
     )
 }
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_STYLE_PANEL", "QUANTICK_FOOTPRINT_PANEL"];
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: chart settings open on Candles (presets, Reset, body, colours, **the gap between
+    /// candles**, outline, wicks, canvas); also a double click on the candles
+    "QUANTICK_STYLE_PANEL",
+    /// `=1`: chart settings open on Footprint (style, band fineness, **the detail-zoom slider**,
+    /// imbalance thresholds, POC/badges, cluster knobs)
+    "QUANTICK_FOOTPRINT_PANEL"
+];

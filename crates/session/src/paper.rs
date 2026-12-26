@@ -123,8 +123,8 @@ pub struct TabPaper<A = PaperAccount> {
 
 /// The values a capture run's launch hooks carry, read by the host from its
 /// environment and told here, so the staging is decided without a window.
-/// Each field names the hook whose value it is; why each exists is the hook
-/// registry's (`docs/ui-harness/hook-prose.md`).
+/// Each field names the hook whose value it is; why each exists is
+/// its `declare_hooks!` row's.
 #[cfg(any(feature = "harness", feature = "test-support", test))]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CaptureHooks<'a> {
