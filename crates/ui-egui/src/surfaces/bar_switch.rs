@@ -5,15 +5,13 @@ use eframe::egui;
 pub(crate) use quantick_ui_model::bar_switch::BarSwitchRequest;
 use quantick_ui_model::bar_switch::{Intent, Model};
 
+const ID: &str = "bar_switch";
 const TOP_MARGIN_PX: f32 = 24.0;
 const WIDTH_PX: f32 = 260.0;
 
 #[derive(Default)]
 pub(crate) struct View;
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "bar_switch"
-    }
     fn paint_updated(
         &mut self,
         session: &mut quantick_ui_model::UpdateSession<'_, Model>,
@@ -24,8 +22,7 @@ impl super::View<Model> for View {
             return;
         };
         let ctx = target.context();
-        let id = self.id();
-        let query_id = egui::Id::unique(id).with("query");
+        let query_id = egui::Id::unique(ID).with("query");
         let idle = session.state().open().is_none() && !ctx.memory(|m| m.focused().is_some());
         let text = if idle { typed_text(ctx) } else { String::new() };
         let address_changed = session
@@ -48,7 +45,7 @@ impl super::View<Model> for View {
             return;
         }
         let typing = ctx.memory(|memory| memory.has_focus(query_id));
-        let escape = crate::popup::take_escape(ctx, egui::Id::unique(id));
+        let escape = crate::popup::take_escape(ctx, egui::Id::unique(ID));
         let (enter, down, up) = ctx.input(|input| {
             (
                 typing && input.key_pressed(egui::Key::Enter),
@@ -57,7 +54,7 @@ impl super::View<Model> for View {
             )
         });
         let mut window = egui::Window::new("Bars")
-            .id(egui::Id::unique(id))
+            .id(egui::Id::unique(ID))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)

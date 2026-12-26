@@ -2,8 +2,9 @@
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use crate::theme;
 use eframe::egui;
-use quantick_ui_model::indicator_preview::{Intent, Model, State, Target};
+use quantick_ui_model::indicator_preview::{Intent, Model, Target};
 
+const ID: &str = "indicator-preview-watermark";
 const WATERMARK_TOP_OFFSET_PX: f32 = 34.0;
 const WATERMARK_FONT_PX: f32 = 13.0;
 const WATERMARK_TEXT: &str = "PREVIEW — settings not applied";
@@ -12,10 +13,6 @@ const WATERMARK_TEXT: &str = "PREVIEW — settings not applied";
 pub(crate) struct View;
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "indicator-preview-watermark"
-    }
-
     #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _: &SurfaceEnv<'_>) -> Option<Intent> {
         Some(Intent::Force(
@@ -45,27 +42,20 @@ impl super::View<Model> for View {
                 focused_available,
             });
         }
-        self.paint(session.state(), target, Some(env));
-    }
-
-    fn paint(
-        &mut self,
-        state: &State,
-        target: &mut ViewContext<'_>,
-        env: Option<&SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
-        let env = env?;
-        let rect = match state.target {
+        let rect = match session.state().target {
             Target::None => None,
             Target::Preview => env.indicator_preview_area,
             Target::Focused => env.focused_chart_area,
-        }?;
+        };
+        let Some(rect) = rect else {
+            return;
+        };
         let ctx = target.context();
         let palette = theme::get(ctx);
         // A label-only layer introduces no pointer hit-test rectangle.
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Middle,
-            egui::Id::unique(self.id()),
+            egui::Id::unique(ID),
         ));
         let prims = quantick_appearance::chrome_scene::preview_watermark(
             crate::scene_painter::boxed(rect),
@@ -74,7 +64,6 @@ impl super::View<Model> for View {
             WATERMARK_FONT_PX,
         );
         crate::scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
-        None
     }
 }
 

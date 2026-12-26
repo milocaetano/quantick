@@ -1,6 +1,6 @@
 //! Title-control painting over cached state; viewport commands are host effects.
 use crate::scene_painter;
-use crate::surfaces::{HostEffect, SurfaceEnv, SurfaceResponse, ViewContext};
+use crate::surfaces::{HostEffect, SurfaceResponse, ViewContext};
 use crate::theme;
 use eframe::egui;
 use quantick_appearance::chrome_scene::{self, WindowButton};
@@ -26,15 +26,7 @@ pub(crate) struct View {
     pub kebab_pressed: bool,
 }
 impl crate::surfaces::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "title_bar"
-    }
-    fn paint(
-        &mut self,
-        state: &State,
-        target: &mut ViewContext<'_>,
-        _: Option<&SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
+    fn paint(&mut self, state: &State, target: &mut ViewContext<'_>) -> Option<Intent> {
         let state = state.snapshot.as_ref()?;
         let ui = target.ui.as_deref_mut()?;
         self.controls.clear();

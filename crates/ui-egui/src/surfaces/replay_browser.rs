@@ -128,9 +128,6 @@ impl View {
     }
 }
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "replay_browser"
-    }
     fn paint_updated(
         &mut self,
         session: &mut UpdateSession<'_, Model>,

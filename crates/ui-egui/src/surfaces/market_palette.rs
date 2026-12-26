@@ -18,6 +18,7 @@ use crate::theme;
 type Session<'a> = quantick_ui_model::UpdateSession<'a, Model>;
 use quantick_ui_model::market_palette::{Intent, Model, scene as palette_scene};
 
+const ID: &str = "market_palette";
 const WIDTH_PX: f32 = 640.0;
 const TOP_PX: f32 = 56.0;
 const ROW_PX: f32 = 36.0;
@@ -200,10 +201,6 @@ fn draw_footer(ui: &mut Ui, session: &mut Session<'_>, names: &[&str]) {
 }
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "market_palette"
-    }
-
     #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
         let query = quantick_feed::hooks::captured::var("QUANTICK_MARKET_PALETTE")?;
@@ -224,7 +221,7 @@ impl super::View<Model> for View {
         };
         let ctx = target.context();
         let colors = theme::get(ctx);
-        let id = egui::Id::unique(self.id());
+        let id = egui::Id::unique(ID);
         let Some(data) = env.markets.filter(|_| session.state().is_open()) else {
             return;
         };

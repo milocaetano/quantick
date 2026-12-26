@@ -221,16 +221,15 @@ pub(crate) trait View<M: quantick_ui_model::Model> {
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<M::Intent> {
         None
     }
-    fn id(&self) -> &'static str;
     /// Default single-stage views keep their existing input path. Interactive
     /// editors may emit bounded updates before painting dependent widgets.
     fn paint_updated(
         &mut self,
         session: &mut quantick_ui_model::UpdateSession<'_, M>,
         target: &mut ViewContext<'_>,
-        env: Option<&SurfaceEnv<'_>>,
+        _env: Option<&SurfaceEnv<'_>>,
     ) {
-        if let Some(intent) = self.paint(session.state(), target, env) {
+        if let Some(intent) = self.paint(session.state(), target) {
             session.update(intent);
         }
     }
@@ -246,12 +245,7 @@ pub(crate) trait View<M: quantick_ui_model::Model> {
         SurfaceResponse::default()
     }
     /// A view that paints in `paint_updated` or `paint_borrowed` asks nothing here.
-    fn paint(
-        &mut self,
-        _state: &M::State,
-        _target: &mut ViewContext<'_>,
-        _env: Option<&SurfaceEnv<'_>>,
-    ) -> Option<M::Intent> {
+    fn paint(&mut self, _state: &M::State, _target: &mut ViewContext<'_>) -> Option<M::Intent> {
         None
     }
 }
@@ -373,26 +367,6 @@ macro_rules! register_surfaces {
                 $(if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) { #[cfg(test)] self.trace_phase("capture", stringify!($field)); self.$field.capture_keyboard(ctx); })*
                 $(if !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) { #[cfg(test)] self.trace_phase("capture", stringify!($field)); self.$field.capture_keyboard(ctx); })*
             }
-            /// Route only entries belonging to this existing frame location.
-            pub fn draw_slot(&mut self, slot: quantick_ui_model::Slot, target: &mut ViewContext<'_>, env: &SurfaceEnv<'_>) -> SurfaceResponse {
-                let mut response = SurfaceResponse::default();
-                if matches!(slot, quantick_ui_model::Slot::LeadingOverlay | quantick_ui_model::Slot::Overlay) {
-                    #[cfg(any(feature = "harness", test))]
-                    if !self.hooks_applied {
-                        self.hooks_applied = true;
-                        $(if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
-                            #[cfg(test)] self.trace_phase("hook", stringify!($field));
-                            if let Some(intent) = self.$field.view.apply_env_hook(env) { response.merge(self.$field.update(intent)); }
-                        })*
-                        $(if !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
-                            #[cfg(test)] self.trace_phase("hook", stringify!($field));
-                            if let Some(intent) = self.$field.view.apply_env_hook(env) { response.merge(self.$field.update(intent)); }
-                        })*
-                    }
-                }
-                $(if self.$field.supports_pass(slot) && (slot != quantick_ui_model::Slot::Overlay || !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay)) { #[cfg(test)] self.trace_phase("paint", stringify!($field)); response.merge(self.$field.draw_in(target, env)); })*
-                response
-            }
 
             #[cfg(test)]
             fn trace_phase(&mut self, phase: &'static str, entry: &'static str) {
@@ -423,11 +397,25 @@ macro_rules! register_surfaces {
             }
 
             /// Draw overlay entries, preserving their catalog order and effect fold.
+            /// The first call runs every capture hook before anything paints.
             pub fn draw_all(&mut self, ctx: &egui::Context, env: &SurfaceEnv<'_>) -> SurfaceResponse {
+                let mut response = SurfaceResponse::default();
+                #[cfg(any(feature = "harness", test))]
+                if !self.hooks_applied {
+                    self.hooks_applied = true;
+                    $(if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
+                        #[cfg(test)] self.trace_phase("hook", stringify!($field));
+                        if let Some(intent) = self.$field.view.apply_env_hook(env) { response.merge(self.$field.update(intent)); }
+                    })*
+                    $(if !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
+                        #[cfg(test)] self.trace_phase("hook", stringify!($field));
+                        if let Some(intent) = self.$field.view.apply_env_hook(env) { response.merge(self.$field.update(intent)); }
+                    })*
+                }
                 let mut target = ViewContext { ctx, ui: None };
-                let mut response =
-                    self.draw_slot(quantick_ui_model::Slot::LeadingOverlay, &mut target, env);
-                response.merge(self.draw_slot(quantick_ui_model::Slot::Overlay, &mut target, env));
+                for slot in [quantick_ui_model::Slot::LeadingOverlay, quantick_ui_model::Slot::Overlay] {
+                    $(if self.$field.supports_pass(slot) && (slot != quantick_ui_model::Slot::Overlay || !self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay)) { #[cfg(test)] self.trace_phase("paint", stringify!($field)); response.merge(self.$field.draw_in(&mut target, env)); })*
+                }
                 response
             }
         }

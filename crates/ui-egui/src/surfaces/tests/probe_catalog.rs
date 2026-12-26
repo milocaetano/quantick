@@ -401,15 +401,15 @@ fn a_view_is_painted_by_its_own_slots_only_and_its_intent_runs_once() {
         assert_eq!(registry.draw_all(ctx, &env), SurfaceResponse::default());
         in_root(ctx, |target| {
             for slot in [Slot::PinnedInspector, Slot::DrawingChrome, Slot::StatusLine] {
-                let response = registry.draw_slot(slot, target, &env);
+                let response = registry.draw_slot_unscoped(slot, target);
                 assert_eq!(response, SurfaceResponse::default(), "{slot:?}");
             }
             assert_eq!(registry.second.view.painted, None);
-            let response = registry.draw_slot(Slot::Toolbar, target, &env);
+            let response = registry.draw_slot_unscoped(Slot::Toolbar, target);
             assert_eq!(response.model_effects, [asked(SECOND, 4)]);
             assert_eq!(registry.second.view.painted, Some(0));
             assert_eq!(registry.first.model_state, 0);
-            let response = registry.draw_slot(Slot::Toolbar, target, &env);
+            let response = registry.draw_slot_unscoped(Slot::Toolbar, target);
             assert_eq!(response, SurfaceResponse::default());
             assert_eq!(registry.second.view.painted, Some(4));
         });

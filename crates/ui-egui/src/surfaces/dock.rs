@@ -279,9 +279,6 @@ fn draw_session_tab(
 #[derive(Default)]
 pub(crate) struct View;
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "dock"
-    }
     fn paint_borrowed(
         &mut self,
         session: &mut UpdateSession<'_, Model>,

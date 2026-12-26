@@ -18,9 +18,6 @@ pub(crate) type AlertSurface = super::Adapter<Model, View>;
 pub(crate) struct View;
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "alerts"
-    }
     fn paint_updated(
         &mut self,
         session: &mut UpdateSession<'_, Model>,
