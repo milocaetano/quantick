@@ -631,7 +631,7 @@ fn script_editor_routes_its_editing_keys_and_never_saves_typing() {
     assert_eq!(on_file, written);
 }
 
-fn ask_to_switch(app: &mut QuantickApp) {
+pub(super) fn ask_to_switch(app: &mut QuantickApp) {
     let (symbol, workspace, target) = ("S".into(), "A".into(), "B".into());
     let question = quantick_session::switch_prompt::SwitchQuestion {
         tab: app.runtime.tabs.active_id(),

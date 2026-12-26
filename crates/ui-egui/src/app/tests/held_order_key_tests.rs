@@ -1,0 +1,168 @@
+//! One physical press of an order key is one command, however long it is held.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use quantick_paper::fake_broker::{Script, TradeMode, broker};
+
+use super::*;
+use crate::app::menu_bar::order_keys::OrderKeys;
+
+const SHIFT: egui::Modifiers = egui::Modifiers::SHIFT;
+
+/// The keys that send once a press.
+const ORDER_KEYS: [egui::Key; 4] = [egui::Key::B, egui::Key::S, egui::Key::R, egui::Key::F];
+
+/// A window on the simulator, or on a fake broker account, long one contract
+/// so a reversal and a flatten have something to act on.
+struct Held {
+    app: QuantickApp,
+    ctx: egui::Context,
+    script: Option<Rc<RefCell<Script>>>,
+    prints: u64,
+}
+
+impl Held {
+    fn new(route: Option<TradeMode>) -> Self {
+        let (mut app, _commands) = app_with_history(40);
+        let script = route.map(|mode| {
+            let (venue, script) = broker(mode);
+            app.active_tab_mut().paper.core_mut().attach_broker(venue);
+            script
+        });
+        let ctx = egui::Context::default();
+        let mut held = Self {
+            app,
+            ctx,
+            script,
+            prints: 1_000_000,
+        };
+        held.print();
+        held.app
+            .active_tab_mut()
+            .paper
+            .market(quantick_engine::Side::Buy);
+        held.print();
+        held
+    }
+
+    fn print(&mut self) {
+        super::paper_trading_tests::print(&mut self.app, &mut self.prints, "100");
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) {
+        run_frame_with_modifiers(&mut self.app, &self.ctx, events, SHIFT);
+    }
+
+    /// Every trading and window command the journal holds.
+    fn journaled(&self) -> usize {
+        let journal = self.app.control.control_access.as_ref().unwrap().journal();
+        let events = journal.read(1, 256, 1 << 20).events;
+        let named = |kind: &str| kind.starts_with("trade.") || kind.starts_with("window.");
+        events.iter().filter(|e| named(e.kind.as_str())).count()
+    }
+
+    /// What reached the fake broker: entries and flattens.
+    fn sent(&self) -> Option<u32> {
+        let script = self.script.as_ref()?.borrow();
+        Some(script.submits + script.flattens)
+    }
+
+    /// Runs `passes`, a print after each so nothing stays in flight to stop
+    /// the next order; answers the commands they gave, checked at the broker.
+    fn commands(&mut self, passes: impl IntoIterator<Item = Vec<egui::Event>>) -> usize {
+        let (journaled, sent) = (self.journaled(), self.sent());
+        for events in passes {
+            self.frame(events);
+            self.print();
+        }
+        let commands = self.journaled() - journaled;
+        if let (Some(before), Some(now)) = (sent, self.sent()) {
+            assert_eq!(
+                (now - before) as usize,
+                commands,
+                "journal and broker agree"
+            );
+        }
+        commands
+    }
+}
+
+fn press(key: egui::Key) -> Vec<egui::Event> {
+    vec![key_press_with(key, SHIFT)]
+}
+
+fn release(key: egui::Key) -> Vec<egui::Event> {
+    vec![key_release_with(key, SHIFT)]
+}
+
+/// Nine passes of the keyboard's auto-repeat.
+fn repeats(key: egui::Key) -> Vec<Vec<egui::Event>> {
+    let event = egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: true,
+        modifiers: SHIFT,
+    };
+    vec![vec![event]; 9]
+}
+
+#[test]
+fn a_held_order_key_sends_once_until_it_is_pressed_again() {
+    for route in [None, Some(TradeMode::Real)] {
+        for key in ORDER_KEYS {
+            let name = format!("{key:?} on {route:?}");
+            let mut held = Held::new(route);
+            held.frame(Vec::new());
+            assert_eq!(held.commands([press(key)]), 1, "{name}: the press");
+            assert_eq!(held.commands(repeats(key)), 0, "{name}: its repeats");
+            let again = [release(key), press(key)];
+            assert_eq!(held.commands(again), 1, "{name}: pressed again");
+            // Released and pressed again inside one pass, and twice in one.
+            let quick = [release(key), press(key)].concat();
+            assert_eq!(held.commands([quick.clone()]), 1, "{name}: quickly");
+            let twice = [quick.clone(), quick].concat();
+            assert_eq!(held.commands([twice]), 1, "{name}: two in one pass");
+            assert_eq!(held.app.surfaces.toolrail.tool(), Tool::Pointer, "{name}");
+        }
+    }
+}
+
+/// egui forgets the keys held down on both: the prompt takes the keyboard every
+/// pass, and a window that loses the focus hears no release.
+#[test]
+fn a_held_order_key_stays_held_under_a_prompt_and_across_a_focus_change() {
+    for key in ORDER_KEYS {
+        let mut held = Held::new(Some(TradeMode::Real));
+        super::script_editor_tests::ask_to_switch(&mut held.app);
+        held.frame(Vec::new());
+        assert_eq!(held.commands([press(key)]), 1, "{key:?}: under a prompt");
+        assert_eq!(held.commands(repeats(key)), 0, "{key:?}: under a prompt");
+
+        for (down, presses) in [(true, 0), (false, 1)] {
+            let mut held = Held::new(Some(TradeMode::Real));
+            // What the system says of the key as the focus arrives.
+            held.ctx
+                .add_plugin(OrderKeys::new(if down { |_| true } else { |_| false }));
+            held.frame(Vec::new());
+            let focus = |gained| vec![egui::Event::WindowFocused(gained)];
+            assert_eq!(held.commands([focus(false), focus(true)]), 0, "{key:?}");
+            let first = held.commands(repeats(key));
+            assert_eq!(first, presses, "{key:?}, down before the focus: {down}");
+            let again = [release(key), press(key)];
+            assert_eq!(held.commands(again), 1, "{key:?}: pressed again");
+        }
+    }
+}
+
+/// A key held since before the window opened or was first shown.
+#[test]
+fn an_order_key_held_before_the_first_pass_sends_nothing() {
+    for key in ORDER_KEYS {
+        let mut held = Held::new(None);
+        held.ctx.add_plugin(OrderKeys::new(|_| true));
+        held.frame(Vec::new());
+        assert_eq!(held.commands(repeats(key)), 0, "{key:?}");
+    }
+}
