@@ -7,8 +7,8 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Flattened, LockDay, LockRefusal, LockRule, LockRules, LockRulesState, ROUTES, RouteAsset,
-    RouteDay, budget, fmt,
+    Flattened, LockDay, LockRefusal, LockRule, LockRules, LockRulesState, NotSaved, ROUTES,
+    RouteAsset, RouteDay, budget, fmt,
 };
 
 /// The rules in force, what they make of each route's day, and the rules
@@ -20,19 +20,20 @@ pub struct LockReport {
     pub session_date: Option<String>,
     /// The rules judging today's entries, mode included.
     pub rules: LockRules,
-    /// The rules wanted, when they differ from today's: they take effect at
-    /// the next session date, never today.
+    /// The rules wanted from the next session date, when not today's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_rules: Option<LockRules>,
     /// When an edit made now takes effect; a set's answer names it for its
-    /// own rules (an agent's loosening waits).
+    /// own rules.
     pub edit_takes_effect: EditTakesEffect,
     /// SIM, DEMO and REAL, in that order: a row per asset traded or shown
     /// there, a locked one first; the route's own row without one.
     pub routes: Vec<RouteLockView>,
-    /// Whether the trader's rules file read; while `unreadable` every rule
-    /// is off but a saved day's (see `rules`).
+    /// Whether the trader's rules file read.
     pub rules_file: LockRulesState,
+    /// What the disk refused, if any.
+    #[serde(default, skip_serializing_if = "NotSaved::none")]
+    pub not_saved: NotSaved,
 }
 
 /// One route's day.
@@ -161,6 +162,7 @@ pub(super) fn of(
         },
         routes,
         rules_file: LockRulesState::Read,
+        not_saved: NotSaved::default(),
     }
 }
 

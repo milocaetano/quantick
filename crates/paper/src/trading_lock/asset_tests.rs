@@ -126,7 +126,7 @@ fn lock_now_refuses_that_asset_in_any_mode_and_survives_a_restart() {
 
     let text = toml::to_string(&day).expect("the day serializes");
     assert_eq!(toml::from_str::<LockDay>(&text).expect("reads back"), day);
-    store::save_day(&day_path, &day);
+    store::save_day(&day_path, &day).expect("saved");
     let warn = LockRules {
         mode: LockMode::Warn,
         ..LockRules::default()

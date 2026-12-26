@@ -54,6 +54,17 @@ fn write_rules(path: &std::path::Path, rules: &LockRules) {
     std::fs::write(path, toml::to_string(rules).expect("rules serialize")).expect("written");
 }
 
+/// Refuse every durable write of `path`: a folder holds the name it stages
+/// its temporary file under. Answers the folder; removing it lifts this.
+fn refuse_writes(path: &std::path::Path) -> std::path::PathBuf {
+    let mut staged = path.to_owned().into_os_string();
+    staged.push(".tmp");
+    let staged = std::path::PathBuf::from(staged);
+    std::fs::create_dir(&staged).expect("a folder where the write stages");
+    std::fs::write(staged.join("inside"), "x").expect("not empty");
+    staged
+}
+
 #[test]
 fn an_unreadable_rules_file_leaves_every_rule_off_and_says_so() {
     let home = Home::new("trading-lock-unreadable-state");
@@ -120,7 +131,7 @@ fn a_stored_limit_too_large_to_compute_reads_as_the_shipped_one() {
         routes: BTreeMap::new(),
         killed: false,
     };
-    store::save_day(&home.day, &day);
+    store::save_day(&home.day, &day).expect("saved");
 
     let hosted = home.open();
     let saved = hosted.handle.report();
@@ -396,11 +407,8 @@ fn rules_that_cannot_be_written_over_the_broken_file_leave_it_said() {
     let hosted = home.open();
     hosted.handle.tell(at(5), today(), ClockTime::hm(9, 0));
     // The file can be kept aside, but the durable write over it cannot
-    // stage its temporary file: a folder holds that name.
-    let mut staged = home.rules.clone().into_os_string();
-    staged.push(".tmp");
-    std::fs::create_dir(&staged).expect("a folder where the write stages");
-    std::fs::write(std::path::Path::new(&staged).join("inside"), "x").expect("not empty");
+    // stage its temporary file.
+    refuse_writes(&home.rules);
 
     hosted.handle.set_rules(profile()).expect("valid rules");
     hosted.save();
@@ -476,5 +484,111 @@ fn the_retired_risk_lock_becomes_the_mode_once_and_a_rules_file_wins() {
         reopened.save();
         reopened.adopt_retired_risk_lock(old);
         assert_eq!(home.open().handle.mode(""), other, "{row}: read only once");
+    }
+}
+
+/// How a write the disk refused is tried again once it can land.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Again {
+    /// The day changes: a close is counted.
+    DayChange,
+    /// The trader saves the same rules again.
+    SameRules,
+    Exit,
+}
+
+/// The lock on today under Standard, its rules saved, then `path` refusing
+/// writes.
+fn refused(home: &Home, path: &std::path::Path) -> (store::HostedLock, std::path::PathBuf) {
+    write_rules(&home.rules, &profile());
+    let hosted = home.open();
+    hosted.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
+    hosted.save();
+    assert_eq!(hosted.handle.report().not_saved, NotSaved::default());
+    (hosted, refuse_writes(path))
+}
+
+fn try_again(hosted: &store::HostedLock, again: Again) {
+    let wanted = hosted.handle.report().wanted().clone();
+    match again {
+        Again::DayChange => {
+            (hosted.handle).record_close(Route::Sim, &closed(OPEN_MS, 1, -1));
+            hosted.save();
+        }
+        Again::SameRules => {
+            hosted.handle.set_rules(wanted).expect("valid rules");
+            hosted.save();
+        }
+        Again::Exit => hosted.save_at_exit(),
+    }
+}
+
+#[test]
+fn rules_the_disk_refuses_stay_in_force_and_said_until_a_later_write_lands() {
+    let edited = loss_on(LossBasis::Net, 700);
+    for again in [Again::DayChange, Again::SameRules, Again::Exit] {
+        let home = Home::new("trading-lock-rules-refused");
+        let (hosted, staged) = refused(&home, &home.rules);
+        hosted.handle.set_rules(edited.clone()).expect("valid");
+        hosted.save();
+
+        let report = hosted.handle.report();
+        assert_eq!(report.rules, edited, "{again:?}: in force");
+        let why = report.not_saved.rules.expect("said");
+        let file = format!("{}: ", home.rules.display());
+        assert!(why.starts_with(&file) && why.len() > file.len(), "{why}");
+        assert_eq!(report.not_saved.day, None, "the day is on disk");
+        assert!(hosted.handle.files_fault());
+        let restarted = home.open().handle.report();
+        assert_eq!(*restarted.wanted(), profile(), "a restart: the old rules");
+
+        try_again(&hosted, again);
+        assert!(hosted.handle.report().not_saved.rules.is_some(), "still");
+        std::fs::remove_dir_all(&staged).expect("writes go again");
+        hosted.save();
+        assert_eq!(
+            store::load_rules(&home.rules),
+            profile(),
+            "{again:?}: a save with nothing changed writes nothing"
+        );
+        try_again(&hosted, again);
+        assert_eq!(hosted.handle.report().not_saved, NotSaved::default());
+        assert!(!hosted.handle.files_fault(), "{again:?}: the notice goes");
+        assert_eq!(*home.open().handle.report().wanted(), edited, "{again:?}");
+        assert_eq!(store::load_rules(&home.last_good()), edited, "the copy too");
+    }
+}
+
+/// A tripped lock takes no more entries, so nothing may change the day
+/// again: the refused write itself must be kept and tried again.
+#[test]
+fn a_tripped_day_the_disk_refuses_is_said_and_a_later_write_keeps_the_lock() {
+    for again in [Again::SameRules, Again::Exit] {
+        let home = Home::new("trading-lock-day-refused");
+        let (hosted, staged) = refused(&home, &home.day);
+        (hosted.handle).record_close(Route::Sim, &closed(OPEN_MS, 3, -1300));
+        hosted.save();
+
+        let locked = |hosted: &store::HostedLock| {
+            hosted.handle.tell(at(9), today(), ClockTime::hm(9, 30));
+            let entry = flat_entry(1, None);
+            matches!(
+                hosted.handle.judge(Route::Sim, Some(&entry)),
+                Verdict::Refuse(LockRefusal {
+                    rule: LockRule::DailyLoss | LockRule::AutoFlatten,
+                    ..
+                })
+            )
+        };
+        assert!(locked(&hosted), "{again:?}: tripped");
+        let not_saved = hosted.handle.report().not_saved;
+        assert!(not_saved.day.is_some(), "{again:?}: said");
+        assert_eq!(not_saved.rules, None, "the rules are on disk");
+        assert!(!locked(&home.open()), "a restart now forgets it");
+
+        std::fs::remove_dir_all(&staged).expect("writes go again");
+        try_again(&hosted, again);
+        assert_eq!(hosted.handle.report().not_saved, NotSaved::default());
+        assert!(locked(&home.open()), "{again:?}: a restart keeps the lock");
     }
 }

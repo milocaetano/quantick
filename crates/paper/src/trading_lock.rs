@@ -79,7 +79,7 @@ pub use edit::Preset;
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use report::{EditTakesEffect, LockReport, RouteLockView};
 pub use rule_fields::{RULE_FIELDS, RuleField};
-pub use rules_file::LockRulesState;
+pub use rules_file::{LockRulesState, NotSaved};
 
 /// Every route a day is kept for, in the order the read lists them.
 pub const ROUTES: [Route; 3] = [Route::Sim, Route::Demo, Route::Real];
@@ -593,6 +593,8 @@ pub struct TradingLock {
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
     last_good: Option<LockRules>,
+    /// What the store's last writes failed to keep.
+    not_saved: NotSaved,
 }
 
 impl TradingLock {
@@ -621,6 +623,7 @@ impl TradingLock {
             told: BTreeMap::new(),
             rules_file: LockRulesState::Read,
             last_good: None,
+            not_saved: NotSaved::default(),
         }
     }
 
@@ -888,6 +891,7 @@ impl TradingLock {
     pub fn report(&self) -> LockReport {
         LockReport {
             rules_file: self.rules_file.clone(),
+            not_saved: self.not_saved.clone(),
             ..report::of(
                 &self.wanted,
                 self.day.as_ref(),
@@ -990,9 +994,10 @@ impl TradingLock {
         self.want(rules)
     }
 
-    /// `rules` become the rules wanted, today's too while an edit is.
+    /// `rules` become the rules wanted, today's too while an edit is. The
+    /// same rules again are saved again while a file is behind.
     fn want(&mut self, rules: LockRules) -> Result<(), PaperError> {
-        if self.replaces_unreadable() || self.wanted != rules {
+        if self.replaces_unreadable() || self.wanted != rules || self.not_saved.any() {
             self.wanted = rules;
             self.rules_changed = true;
         }
@@ -1156,6 +1161,13 @@ impl LockHandle {
     #[must_use]
     pub fn rules_file(&self) -> LockRulesState {
         self.0.borrow().rules_file().clone()
+    }
+
+    /// Whether a file of the lock did not read or could not be written.
+    #[must_use]
+    pub fn files_fault(&self) -> bool {
+        let lock = self.0.borrow();
+        lock.rules_file != LockRulesState::Read || lock.not_saved.any()
     }
 
     /// [`TradingLock::restorable`].

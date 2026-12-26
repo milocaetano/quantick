@@ -10,9 +10,10 @@
 //! says so ([`super::LockRulesState::Unreadable`]). A number too large to
 //! compute with reads as the shipped one, with a warning. Every load and save of
 //! the rules that reads keeps a copy beside them ([`LAST_GOOD_FILE`]) to
-//! restore from, and the first save over a file that did not read keeps it
-//! aside first, stamped with the time the host told
-//! (`trading-lock.unreadable-<ms>.toml`). An agent's loosening
+//! restore from. A write the disk refuses leaves the lock as it stands and
+//! is said ([`super::NotSaved`]) until a later one lands. The first save
+//! over a file that did not read keeps it aside first, stamped with the time
+//! the host told (`trading-lock.unreadable-<ms>.toml`). An agent's loosening
 //! waiting for the next session date is marked beside them ([`WAIT_FILE`]),
 //! for its date only, so a restart that day adopts nothing; a file of its
 //! own, so a build that predates it still reads the day.
@@ -126,22 +127,29 @@ pub fn load_day(path: &Path) -> Option<LockDay> {
 }
 
 /// Write `day` over the saved one.
-pub fn save_day(path: &Path, day: &LockDay) {
+///
+/// # Errors
+///
+/// The file, and why it was not written; the saved one stands.
+pub fn save_day(path: &Path, day: &LockDay) -> Result<(), PaperError> {
     let file = DayFile {
         version: DAY_VERSION,
         day: day.clone(),
     };
-    write(path, &file);
+    write(path, &file).map(drop)
 }
 
 /// Write the trader's `rules` over the saved ones, and their copy beside
-/// them once they are written: whether they were.
-pub fn save_rules(path: &Path, rules: &LockRules) -> bool {
-    let text = write(path, rules);
-    if let Some(text) = &text {
-        write_text(&beside(path, "last-good"), text);
-    }
-    text.is_some()
+/// them once they are written.
+///
+/// # Errors
+///
+/// The file, and why it was not written; the saved one stands.
+pub fn save_rules(path: &Path, rules: &LockRules) -> Result<(), PaperError> {
+    let text = write(path, rules)?;
+    // The copy is only for a file that breaks later; a failure is logged.
+    let _ = write_text(&beside(path, "last-good"), &text);
+    Ok(())
 }
 
 /// The host's one lock and the two files it is kept in.
@@ -179,7 +187,7 @@ impl HostedLock {
                 if let Some(text) = text
                     && std::fs::read_to_string(&last_good).ok() != Some(text.clone())
                 {
-                    write_text(&last_good, &text);
+                    let _ = write_text(&last_good, &text);
                 }
                 TradingLock::new(wanted.unwrap_or_default(), saved)
             }
@@ -206,16 +214,20 @@ impl HostedLock {
         }
     }
 
-    /// Save what changed since the last save: the day, the rules.
+    /// Save what changed since the last save: the day, the rules; with
+    /// either, what the disk refused before. Nothing changed writes nothing,
+    /// so a disk that keeps refusing is not asked every frame.
     pub fn save(&self) {
+        self.handle.0.borrow_mut().retry_with_changes();
         if let Some(day) = self.handle.take_changed() {
-            save_day(&self.day, &day);
+            let mut saved = save_day(&self.day, &day);
             if self.handle.0.borrow().wait {
                 let session_date = day.session_date;
-                write(&self.wait, &WaitFile { session_date });
+                saved = saved.and(write(&self.wait, &WaitFile { session_date }).map(drop));
             } else if self.wait.exists() {
                 let _ = std::fs::remove_file(&self.wait);
             }
+            self.handle.0.borrow_mut().not_saved.day = refusal(saved);
         }
         let Some(rules) = self.handle.take_rules_changed() else {
             return;
@@ -229,8 +241,9 @@ impl HostedLock {
                         "it could not be kept aside to be replaced: {error}"
                     ))
                 }
-                Ok(()) => (!save_rules(&self.rules, &rules))
-                    .then(|| "the rules could not be written over it".to_owned()),
+                Ok(()) => save_rules(&self.rules, &rules)
+                    .err()
+                    .map(|_| "the rules could not be written over it".to_owned()),
             };
             if let Some(failed) = failed {
                 let path = self.rules.display().to_string();
@@ -240,8 +253,16 @@ impl HostedLock {
             }
             *self.unreadable.borrow_mut() = None;
         } else {
-            save_rules(&self.rules, &rules);
+            let saved = save_rules(&self.rules, &rules);
+            self.handle.0.borrow_mut().not_saved.rules = refusal(saved);
         }
+    }
+
+    /// [`Self::save`] as the app closes: what the disk refused before is
+    /// tried once more, changed since or not.
+    pub fn save_at_exit(&self) {
+        self.handle.0.borrow_mut().retry_not_saved();
+        self.save();
     }
 
     /// Read a sidecar's retired risk-per-trade switch, `refused`, into this
@@ -300,28 +321,25 @@ fn not_kept_aside(path: &Path, error: &str) {
     );
 }
 
+/// Why a write did not land, as the lock keeps it.
+fn refusal(saved: Result<(), PaperError>) -> Option<String> {
+    saved.err().map(|error| error.to_string())
+}
+
 /// Write `value` to `path` durably, answering the text written; a failure
 /// is logged and leaves the saved file as it was.
-fn write<T: Serialize>(path: &Path, value: &T) -> Option<String> {
-    let text =
-        toml::to_string_pretty(value).map_err(|error| warn_not_saved(path, &error.to_string()));
-    let text = text.ok()?;
-    write_text(path, &text).then_some(text)
+fn write<T: Serialize>(path: &Path, value: &T) -> Result<String, PaperError> {
+    let text = toml::to_string_pretty(value).map_err(|error| not_saved(path, &error))?;
+    write_text(path, &text).map(|()| text)
 }
 
-/// Write `text` to `path` durably; `false`, logged, when it was not.
-fn write_text(path: &Path, text: &str) -> bool {
-    if quantick_workspace::write_refusal::guard_write(path).is_err() {
-        return false;
-    }
-    let written = quantick_workspace::durable_file::replace(path, text);
-    if let Err(error) = &written {
-        warn_not_saved(path, &error.to_string());
-    }
-    written.is_ok()
+/// [`write`] for `text` itself.
+fn write_text(path: &Path, text: &str) -> Result<(), PaperError> {
+    quantick_workspace::durable_file::replace(path, text).map_err(|error| not_saved(path, &error))
 }
 
-fn warn_not_saved(path: &Path, error: &str) {
+/// Log that `path` was not written for `error`; the file and why.
+fn not_saved(path: &Path, error: &dyn std::fmt::Display) -> PaperError {
     tracing::warn!(
         target: "quantick::app",
         schema_version = 1_u8,
@@ -331,6 +349,7 @@ fn warn_not_saved(path: &Path, error: &str) {
         action = "not_saved",
         "could not save a trading lock file"
     );
+    PaperError::io(format!("{}: {error}", path.display()))
 }
 
 fn warn_unreadable(path: &Path, error: &str) {

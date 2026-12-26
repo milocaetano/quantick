@@ -395,6 +395,7 @@ impl eframe::App for QuantickApp {
         // Whatever the debounce was still holding: a level drawn a moment
         // before closing is a level the trader expects back.
         self.layout_adapter().flush_layouts();
+        self.runtime.lock.save_at_exit();
         let _ = self.runtime.alerts.core.flush();
         let access = self.control.control_access.iter_mut();
         access.for_each(|access| access.shutdown_for_exit());

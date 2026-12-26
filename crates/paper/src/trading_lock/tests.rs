@@ -520,7 +520,7 @@ fn a_restart_resumes_the_locked_day_from_its_own_file() {
     let mut before = TradingLock::new(store::load_rules(&rules_path), None);
     before.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
     lose_the_day(&mut before);
-    store::save_day(&day_path, &before.take_changed().expect("the day moved"));
+    store::save_day(&day_path, &before.take_changed().expect("the day moved")).expect("saved");
     assert_eq!(before.take_changed(), None, "saved once per change");
 
     let mut after = TradingLock::new(store::load_rules(&rules_path), store::load_day(&day_path));
