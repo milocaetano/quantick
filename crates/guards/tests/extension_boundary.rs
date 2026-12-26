@@ -4,12 +4,13 @@
 #[path = "../src/scratch_dir.rs"]
 mod scratch_dir;
 
+#[path = "../src/manifest_fixture.rs"]
+mod manifest_fixture;
+
 use std::fs;
 use std::process::Command;
 
-use quantick_guards::{
-    GUARDS, app_lines, docking, extension_boundary as boundary, graph, ui_test_lines,
-};
+use quantick_guards::{GUARDS, app_lines, docking, extension_boundary as boundary, graph};
 use scratch_dir::ScratchDir;
 
 const SOURCE: &str = "\
@@ -66,7 +67,7 @@ fn fixture() -> ScratchDir {
         fs::write(root.join(file), "# Fixture instructions\n").unwrap();
     }
     let write_sec = |section: &str, body: &str| {
-        quantick_guards::guard_manifest::write_section(
+        manifest_fixture::write_section(
             root.path(),
             quantick_guards::guard_manifest::MANIFEST_FILE,
             section,
@@ -76,10 +77,12 @@ fn fixture() -> ScratchDir {
     };
     write_sec("durable-write", "");
     write_sec("headless", "");
-    // The two ui-egui caps run beside this one in the CLI. A cap far above the
-    // fixture admits any specimen below.
-    write_sec(app_lines::POLICY.section, "crates/ui-egui 2000\n");
-    write_sec(ui_test_lines::POLICY.section, "crates/ui-egui 2000\n");
+    // The two ui-egui caps run beside this one in the CLI. Caps far above the
+    // fixture admit any specimen below.
+    write_sec(
+        app_lines::POLICY.section,
+        "crates/ui-egui production 2000\ncrates/ui-egui tests 2000\n",
+    );
     write_sec(graph::EXEMPTIONS_SECTION, "");
     // The docking counts run beside this one in the CLI; the fixture holds none.
     write_sec(docking::POLICY.section, "");
@@ -425,7 +428,7 @@ fn corrupt_or_unreadable_inputs_are_findings() {
     ] {
         let root = fixture();
         if path == boundary::BASELINE_FILE {
-            quantick_guards::guard_manifest::write_section(
+            manifest_fixture::write_section(
                 root.path(),
                 boundary::BASELINE_FILE,
                 boundary::POLICY.section,

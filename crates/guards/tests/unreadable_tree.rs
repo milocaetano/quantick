@@ -22,7 +22,6 @@ const WALKED: &[(&str, &[&str])] = &[
     ("docking", &["crates"]),
     ("size", &["crates"]),
     ("app-lines", &["crates/ui-egui"]),
-    ("ui-tests", &["crates/ui-egui"]),
     ("panic-hygiene", &["crates"]),
     ("cycle", &["crates"]),
     ("scratch", &["crates"]),

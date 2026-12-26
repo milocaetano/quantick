@@ -12,8 +12,7 @@
 //! | [`extension_boundary`] | the declared shapes of the window's roots and ports, and the lines of the two root types | `[extension-boundary]` | rule for shapes, cap for lines |
 //! | [`docking`] | the ways around the docking shape do not grow, and four calls stay in the files that own them | `[docking]` | cap over the uses kept on purpose; rule for the bans |
 //! | [`size`] | no production file passes 1,500 lines | none | rule |
-//! | [`app_lines`] | the production lines of `ui-egui` | `[app-lines]` | cap |
-//! | [`ui_test_lines`] | the test lines of `ui-egui` | `[ui-test-lines]` | cap |
+//! | [`app_lines`] | the production lines and the test lines of `ui-egui` | `[app-lines]` | cap |
 //! | [`panic_hygiene`] | no `Result<_, String>` and no inline test module in production code | none | rule |
 //! | [`cycle`] | no module cycle inside a crate | none | rule |
 //! | [`scratch`] | only a scratch module asks for the temporary directory | none | rule |
@@ -56,7 +55,6 @@ pub mod scratch_dir;
 pub mod size;
 #[cfg(test)]
 mod strategy_describe_tests;
-pub mod ui_test_lines;
 pub(crate) mod walk;
 #[cfg(test)]
 mod wire_reach_tests;
@@ -161,10 +159,6 @@ pub const GUARDS: &[Guard] = &[
     Guard {
         name: "app-lines",
         check: app_lines::check,
-    },
-    Guard {
-        name: "ui-tests",
-        check: ui_test_lines::check,
     },
     Guard {
         name: "panic-hygiene",

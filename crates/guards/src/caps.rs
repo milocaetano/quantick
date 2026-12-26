@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use crate::Finding;
-use crate::error::{GuardError, Unmeasured};
+use crate::error::GuardError;
 use crate::guard_manifest::{MANIFEST_FILE, read_section};
 
 /// Lines of a section another reader owns: the `!shape` declarations of
@@ -115,36 +115,6 @@ impl Policy {
             .filter_map(|(name, actual)| self.verdict(caps, name, *actual))
             .chain(unknown)
             .collect()
-    }
-
-    /// The whole check of a guard with the one cap `name`, which must be
-    /// recorded: a total that could not be taken, a section that would not
-    /// read, a missing cap, or [`Policy::against`].
-    pub fn check_one(
-        &self,
-        root: &Path,
-        name: &str,
-        measured: Result<usize, Unmeasured>,
-        unmeasured_remedy: &'static str,
-    ) -> Vec<Finding> {
-        let total = match measured {
-            Ok(total) => total,
-            Err(unmeasured) => {
-                return vec![Finding::new(format!("  {unmeasured}"), unmeasured_remedy)];
-            }
-        };
-        match self.read(root) {
-            Err(problem) => vec![self.unread(&problem)],
-            Ok(caps) if !caps.iter().any(|cap| cap.name == name) => {
-                let line = format!(
-                    "  {MANIFEST_FILE}: no `{name}` cap in [{}] — the total is {total}, and \
-                     nothing caps it",
-                    self.section
-                );
-                vec![Finding::new(line, self.section_remedy)]
-            }
-            Ok(caps) => self.against(&caps, &[(name.to_owned(), total)]),
-        }
     }
 }
 

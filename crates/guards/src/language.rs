@@ -49,12 +49,8 @@ const ALLOWED: &[&str] = &[
     // This guard itself: its word list and test fixtures are the mechanism, not prose.
     "crates/guards/src/language.rs",
     "crates/guards/src/language_tests.rs",
-    // The trader's own bug report, quoted verbatim in `input_ui_tests.rs`: exempt under the
-    // quotation rule.
-    "crates/ui-egui/src/app/tests/drawings_tests.rs",
+    // The trader's own bug report, quoted verbatim: exempt under the quotation rule.
     "crates/ui-egui/src/app/tests/input_ui_tests.rs",
-    // Holds no listed word today.
-    "crates/drawings/src/tools/fib.rs",
 ];
 
 /// Split an identifier or sentence into comparable words: on anything that is
