@@ -492,7 +492,9 @@ async fn a_too_old_execution_is_logged_and_left_off_the_tape_without_an_offline_
 
 /// What traded between the opening page and the first live print is read by id
 /// and handed over as history, so the chart opens with no gap. A venue that
-/// does not return it leaves the gap marked, never silent.
+/// does not return it leaves the gap marked, never silent. A print the socket
+/// heard from before the page's end stays off the tape, held or not: *load
+/// older* reads it in its place.
 #[tokio::test]
 async fn the_hole_before_the_first_live_print_is_filled_or_marked() {
     for (case, last, opening, filled, missing) in [
@@ -502,7 +504,7 @@ async fn the_hole_before_the_first_live_print_is_filled_or_marked() {
     ] {
         let (rest_url, rest) = paged_venue(last).await;
         let (go, gone) = oneshot::channel();
-        let (url, socket) = printing_socket(gone, vec![2_005, 2_006]).await;
+        let (url, socket) = printing_socket(gone, vec![998, 1_999, 2_005, 2_006]).await;
         let mut host = Host::start(BinanceMarket::Spot, rest_url, url);
         let ids = |trades: &[Trade]| trades.iter().map(|t| t.agg_id).collect::<Vec<_>>();
         let held = host.backfill().await;
@@ -528,6 +530,7 @@ async fn the_hole_before_the_first_live_print_is_filled_or_marked() {
         assert_eq!(history, filled.collect::<Vec<_>>(), "{case}");
         assert_eq!(tape, [2_005, 2_006], "{case}");
         assert_eq!(integrity.missing_messages, missing, "{case}");
+        assert_eq!(integrity.non_monotonic, 0, "{case}: 998 is no anomaly");
         host.stop().await;
         socket.abort();
         rest.abort();

@@ -341,13 +341,15 @@ impl BinanceLoop {
     /// drawn as the chart not being fed and stands stall detection down.
     async fn on_trade(&mut self, trade: Trade) -> ControlFlow<()> {
         if self.opening {
+            if !self.continuity.is_newer(&trade) {
+                // The stream started before the history was read. This print is
+                // held already, or older than the chart: *load older* reads it.
+                return ControlFlow::Continue(());
+            }
+            self.opening = false;
             self.close_opening_hole(&trade).await?;
         }
         let admission = self.admission.observe(trade.agg_id);
-        if self.opening && admission == TradeAdmission::Duplicate {
-            // The stream started before the history was read: no anomaly.
-            return ControlFlow::Continue(());
-        }
         if let Some(event) = self.continuity.observe(&trade) {
             send_or_break(&self.tx, FeedEvent::Continuity(event)).await?;
         }
@@ -369,7 +371,6 @@ impl BinanceLoop {
     /// first live trade past it. They reach the chart as history. What the
     /// venue does not return stays missing, and `next` marks it as a gap.
     async fn close_opening_hole(&mut self, next: &Trade) -> ControlFlow<()> {
-        self.opening = !self.continuity.is_newer(next);
         let missing = self.continuity.missing_before(next);
         let Some(missing) = missing.filter(|ids| ids.end - ids.start <= OPENING_PRINTS as u64)
         else {
