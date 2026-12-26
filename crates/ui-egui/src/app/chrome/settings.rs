@@ -6,7 +6,7 @@ use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_ui_model::settings_window::{Action, AgentNote, Effects, Facts, Intent, Model};
 use quantick_ui_model::{HostEffect, Slot};
 
-use crate::app::{control_host::NOT_INSTALLED, instant_now, workspace_calls::WorkspaceCalls};
+use crate::app::{GatewayPort as _, QuantickApp, control_host::NOT_INSTALLED, instant_now};
 use crate::surfaces::access_panel::AccessPanel;
 use crate::surfaces::{Adapter, ViewContext, settings_window::View, toast};
 
@@ -23,8 +23,8 @@ pub(in crate::app) fn open(
 
 /// Draw Settings, which is up, on the window that owns it; returns the calls
 /// its rows asked for, for the caller to run as the trader's hand.
-pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) -> Vec<Invoke> {
-    let readings = desk.owners_mut().readings();
+pub(in crate::app) fn draw(desk: &mut QuantickApp, ctx: &egui::Context) -> Vec<Invoke> {
+    let readings = desk.owners().readings();
     let access = desk.control.control_access.as_ref();
     let facts = Box::new(Facts {
         readings,
@@ -48,7 +48,7 @@ pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) -> Ve
 
 /// Carry out the Agent access acts, the window's own: the desk door a
 /// connection holds cannot reach them. [`draw`] returns the rest as calls.
-pub(in crate::app) fn settle(desk: &mut WorkspaceCalls, ctx: &egui::Context, action: Action) {
+pub(in crate::app) fn settle(desk: &mut QuantickApp, ctx: &egui::Context, action: Action) {
     match (action, desk.control.control_access.as_mut()) {
         (Action::OpenAgentAccess, Some(_)) => {
             (desk.surfaces.access_panel).update(quantick_ui_model::access_panel::Intent::Open);

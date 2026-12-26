@@ -5,7 +5,7 @@ use super::frame_tail::TailOutcome;
 #[cfg(test)]
 use super::paper_panel_effects::paper_panel_steps;
 use super::paper_panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
-use super::{GatewayPort, QuantickApp, resolve_drawing_response, workspace_calls::WorkspaceCalls};
+use super::{GatewayPort as _, QuantickApp, resolve_drawing_response};
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{HostEffect, SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::toolrail::ToolRailExt as _;
@@ -15,6 +15,7 @@ use quantick_shell_runtime::frame_upkeep::{HandJournal, record_hand_event, settl
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::error::ModelError;
+use quantick_ui_model::layout_ops::LayoutPanes as _;
 use quantick_ui_model::tab_layout::Tabs;
 use quantick_ui_model::tool_rail::Effect;
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
@@ -23,17 +24,19 @@ use quantick_workspace::workspace_commit::DeskWrite;
 use std::time::Instant;
 
 pub(super) fn expire_history_notes(app: &mut QuantickApp, now: Instant) {
-    for tab in app.workspace_calls().runtime.tabs.iter_mut() {
+    for tab in app.runtime.tabs.iter_mut() {
         tab.expire_history_note(now);
     }
 }
 
 pub(super) fn drain_tabs(app: &mut QuantickApp) {
-    app.workspace_calls().drain_sources();
+    // A reading arriving during the drain needs its market recorder already installed.
+    super::deal_recording_wiring::ensure(&mut app.runtime, &app.chrome, &app.config);
+    app.health.trades_since_summary += app.runtime.drain_tabs(&app.config);
 }
 
 pub(super) fn service_indicator_requests(app: &mut QuantickApp) {
-    let mut wiring = app.workspace_calls().bound().into_wiring();
+    let mut wiring = app.indicator_wiring();
     for call in wiring.service_indicator_requests() {
         _ = app.as_window().invoke(call);
     }
@@ -50,11 +53,10 @@ pub(super) fn service_gateway(app: &mut QuantickApp, ctx: &egui::Context) {
 
 /// The health line, from the counters over the bound workspace.
 pub(super) fn emit_summary(app: &mut QuantickApp, now: Instant, ctx: &egui::Context) {
-    let calls = app.workspace_calls();
-    let surface = calls.chrome.surface.as_ref();
+    let surface = app.chrome.surface.as_ref();
     let window = super::window_health::WindowReads { ctx, surface };
-    let runtime = calls.runtime.bound_mut(&calls.presentation.binding);
-    (calls.health).maybe_emit_summary(now, &window, runtime);
+    let runtime = app.runtime.bound_mut(&app.presentation.binding);
+    (app.health).maybe_emit_summary(now, &window, runtime);
 }
 
 pub(super) fn window_housekeeping(app: &mut QuantickApp, now: Instant, ctx: &egui::Context) {
@@ -70,19 +72,18 @@ pub(super) fn maintain_workspace(app: &mut QuantickApp, ctx: &egui::Context) {
 
 /// Rail shortcuts (Esc, 1, 2) and the drawing keys.
 pub(super) fn handle_market_keys(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
-    let calls = app.workspace_calls();
-    let surfaces = calls.surfaces;
-    let mut chrome = calls.drawings.with(&mut surfaces.drawing_chrome);
+    let surfaces = &mut app.surfaces;
+    let mut chrome = app.drawings.with(&mut surfaces.drawing_chrome);
     // The close or switch prompt, painted later this frame, answers Esc and Enter alone.
-    if calls.chrome.window_menu.tab_workspace.asking() {
+    if app.chrome.window_menu.tab_workspace.asking() {
         return chrome.observe_paste_keys(ctx);
     }
     surfaces.toolrail.handle_keys(ctx);
     let alerts_open = surfaces.alerts.is_open();
     let effects = chrome.handle_drawing_keys(
-        &mut DrawingAccess::new(&mut calls.runtime.tabs),
+        &mut DrawingAccess::new(&mut app.runtime.tabs),
         &mut surfaces.toolrail,
-        &mut *calls.audio.alerts,
+        &mut *app.audio.alerts,
         ctx,
         now,
         crate::dock::holds_pointer(&surfaces.dock.model_state, ctx, alerts_open),
@@ -103,8 +104,7 @@ pub(super) fn settle_tail(
         _ = hand_calls::window_act(app.as_window(), WindowAct::CloseReplay);
     }
     if let Some(reloaded) = reload {
-        let mut calls = app.workspace_calls();
-        (calls.owners_mut()).as_hand(|_, to| record_hand_event(to, HandJournal::Reload(&reloaded)));
+        (app.owners()).as_hand(|_, to| record_hand_event(to, HandJournal::Reload(&reloaded)));
     }
     unsupported
 }
@@ -114,7 +114,7 @@ pub(super) fn apply_late_effects(app: &mut QuantickApp, late: LateEffects) {
     hand_calls::run_all(app.as_window(), late.hand);
     alert_invokes(app, late.alert_invokes);
     if let Some(request) = late.alerts {
-        let wiring = app.workspace_calls().bound().into_wiring();
+        let wiring = app.indicator_wiring();
         super::alerts_runtime::apply_alert_request(wiring, *request);
     }
     for action in late.indicator_actions {
@@ -134,22 +134,21 @@ pub(super) fn apply_late_effects(app: &mut QuantickApp, late: LateEffects) {
     // shares, and reports a sound that could not be heard exactly as a
     // missed signal would.
     if let Some(cue) = late.test_alert
-        && let Some(note) = app.workspace_calls().audio.play(&[cue])
+        && let Some(note) = app.audio.play(&[cue])
     {
         quantick_control_handlers::notify::toast(app.as_window(), note);
     }
     if let Some(request) = late.arm_strategy {
-        let calls = app.workspace_calls();
-        let tabs = &mut calls.runtime.tabs;
+        let tabs = &mut app.runtime.tabs;
         let outcome = tabs.runtime_mut(tabs.active_index()).arm_strategy_instance(
-            &mut *calls.audio.alerts,
+            &mut *app.audio.alerts,
             request.side,
             request.drawing,
             &request.form,
             request.label,
         );
         let outcome = outcome.map_err(ModelError::from);
-        calls.surfaces.strategy_popup.update(SettleArm(outcome));
+        app.surfaces.strategy_popup.update(SettleArm(outcome));
     }
     if let Some(request) = late.market {
         apply_palette_intent(app, request);
@@ -158,7 +157,7 @@ pub(super) fn apply_late_effects(app: &mut QuantickApp, late: LateEffects) {
         app.layers().apply_footprint_change(change);
     }
     for (tab, side) in late.undo_drawing {
-        if let Some(tab) = app.workspace_calls().bound().runtime.tabs.by_id_mut(tab) {
+        if let Some(tab) = app.runtime.tabs.by_id_mut(tab) {
             tab.undo_drawing(side);
         }
     }
@@ -168,7 +167,7 @@ pub(super) fn apply_late_effects(app: &mut QuantickApp, late: LateEffects) {
 fn alert_invokes(app: &mut QuantickApp, invokes: Vec<quantick_control_wire::command::Invoke>) {
     for call in invokes {
         let answer = app.as_window().invoke(call);
-        app.workspace_calls().surfaces.alerts.settle_call(answer);
+        app.surfaces.alerts.settle_call(answer);
     }
 }
 
@@ -185,11 +184,8 @@ pub(super) fn settle_replay_browser(
     use crate::replay_view::ReplayAction::{Close, Control, Open};
     match action {
         Some(Open(request)) => {
-            let calls = app.workspace_calls();
-            calls
-                .runtime
-                .active_tab_mut()
-                .open_replay(calls.config, *request);
+            let (tab, config) = app.active_with_config();
+            tab.open_replay(config, *request);
         }
         Some(Close) => _ = hand_calls::window_act(app.as_window(), WindowAct::CloseReplay),
         Some(Control(control)) => {
@@ -198,11 +194,11 @@ pub(super) fn settle_replay_browser(
         }
         None => {}
     }
-    let browser = &mut app.workspace_calls().surfaces.replay_browser;
+    let browser = &mut app.surfaces.replay_browser;
     if let Some(pick) = browser.take_folder_change() {
         app.commit_desk(DeskWrite::ReplayFolder(pick));
     }
-    let browser = &mut app.workspace_calls().surfaces.replay_browser;
+    let browser = &mut app.surfaces.replay_browser;
     if let Some(enabled) = browser.take_day_before_change() {
         app.commit_desk(DeskWrite::ReplayDayBefore(enabled));
     }
@@ -214,10 +210,9 @@ pub(super) fn settle_replay_browser(
 /// clicked this frame is on disk this frame: rebuilding the pinned rail
 /// after a crash is not a thing anyone should have to do twice.
 pub(super) fn settle_drawing_rail(app: &mut QuantickApp, response: SurfaceResponse) {
-    let calls = app.workspace_calls();
-    let tab = calls.runtime.active_tab_mut();
+    let tab = app.runtime.active_tab_mut();
     let drawings = &mut tab.pane_mut(tab.focused_side()).drawings;
-    let chrome = &mut calls.surfaces.drawing_chrome;
+    let chrome = &mut app.surfaces.drawing_chrome;
     for effect in response.model_effects {
         if let HostEffect::ToolRail(effects) = effect {
             for effect in effects {
@@ -230,11 +225,11 @@ pub(super) fn settle_drawing_rail(app: &mut QuantickApp, response: SurfaceRespon
             }
         }
     }
-    let toolrail = &mut app.workspace_calls().surfaces.toolrail;
+    let toolrail = &mut app.surfaces.toolrail;
     if toolrail.take_favorites_change() {
         app.commit_desk(DeskWrite::Favorites);
     }
-    let toolrail = &mut app.workspace_calls().surfaces.toolrail;
+    let toolrail = &mut app.surfaces.toolrail;
     if let Some(on) = toolrail.take_magnet_request() {
         super::drawing_magnet::flip_rail_magnet(app, on);
     }
@@ -245,22 +240,19 @@ pub(super) fn settle_drawing_rail(app: &mut QuantickApp, response: SurfaceRespon
 /// ended.
 pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: SurfaceResponse) {
     let ctx = &ui.ctx().clone();
-    let calls = app.workspace_calls();
-    let tabs = &mut calls.runtime.tabs;
-    let mut begun = begin_paper_panel_effects(tabs, &mut calls.surfaces.replay_browser, response);
+    let tabs = &mut app.runtime.tabs;
+    let mut begun = begin_paper_panel_effects(tabs, &mut app.surfaces.replay_browser, response);
     if let Ok(effects) = begun.as_mut()
         && let Some(press) = effects.route.take()
     {
-        calls.runtime.route(calls.config).press(press);
+        app.runtime.route(&app.config).press(press);
     }
     if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
         hand_calls::run_all(app.as_window(), [quantick_control_wire::alerts::open()]);
     }
-    let calls = app.workspace_calls();
-    let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);
+    let asked = super::alerts_runtime::after_dock(&mut app.runtime, &mut app.surfaces, ui);
     alert_invokes(app, asked);
-    let calls = app.workspace_calls();
-    let asked = super::script_editor_wiring::panel(calls.surfaces, calls.runtime, ui);
+    let asked = super::script_editor_wiring::panel(&mut app.surfaces, &mut app.runtime, ui);
     hand_calls::run_until_refused(app.as_window(), asked);
     let Ok(response) = begun else { return };
     // The strategy editor is a window of the active tab's ticket, drawn
@@ -270,22 +262,21 @@ pub(super) fn settle_dock(app: &mut QuantickApp, ui: &mut egui::Ui, response: Su
     // it to close.
     #[cfg(test)]
     paper_panel_steps::record("strategy-editor");
-    let runtime = app.workspace_calls().bound().runtime;
-    runtime.active_tab_mut().paper.draw_strategy_editor(ctx);
+    app.active_tab_mut().paper.draw_strategy_editor(ctx);
     #[cfg(test)]
     paper_panel_steps::record("strategy-editor-settled");
-    let runtime = app.workspace_calls().runtime;
+    let runtime = &mut app.runtime;
     let close = finish_paper_panel_effects(&mut runtime.tabs, &mut runtime.workspace, response);
     if close {
         _ = hand_calls::window_act(app.as_window(), WindowAct::CloseReplay);
     }
-    let runtime = app.workspace_calls().runtime;
+    let runtime = &mut app.runtime;
     #[cfg(test)]
     paper_panel_steps::record("trades-picker-poll");
     runtime.paper_settings().poll_trades_dir_picker();
     #[cfg(test)]
     paper_panel_steps::record("bundle-picker-poll");
-    app.workspace_calls().into_bundle_adapter().poll_picker();
+    app.workspace_bundle_adapter().poll_picker();
 }
 
 /// Floating drawing controls are registered after the opaque central
@@ -299,42 +290,40 @@ pub(super) fn drawing_chrome(
     now: Instant,
     begin_text_edit: bool,
 ) {
-    let calls = app.workspace_calls();
-    let surfaces = calls.surfaces;
+    let surfaces = &mut app.surfaces;
     let open = surfaces.alerts.is_editing();
     surfaces
         .drawing_chrome
         .edit()
         .frame_facts(begin_text_edit, open);
-    let mut drawings = calls.drawings.with(&mut surfaces.drawing_chrome);
+    let mut drawings = app.drawings.with(&mut surfaces.drawing_chrome);
     let ask = drawings.draw_drawing_chrome(
         ctx,
-        &DrawingReadAccess::new(&calls.runtime.tabs),
+        &DrawingReadAccess::new(&app.runtime.tabs),
         &surfaces.toolrail,
-        &calls.runtime.alerts.core.book,
+        &app.runtime.alerts.core.book,
     );
-    resolve_drawing_response(app.as_window(), ask, now);
+    resolve_drawing_response(app, ask, now);
 }
 
 /// Every alarm raised this tick sounds, and the script alarms among them
 /// are journaled as the trader's hand.
 pub(super) fn play_alerts(app: &mut QuantickApp) {
-    let mut calls = app.workspace_calls();
-    let surfaces = &mut *calls.surfaces;
+    let surfaces = &mut app.surfaces;
     let (toast, popup) = (&mut surfaces.toast, &mut surfaces.agent_popup);
-    let (alerts, tabs) = (&mut calls.runtime.alerts, &mut calls.runtime.tabs);
-    let frame = alerts.deliver(tabs, calls.audio);
+    let (alerts, tabs) = (&mut app.runtime.alerts, &mut app.runtime.tabs);
+    let frame = alerts.deliver(tabs, &mut app.audio);
     super::alerts_runtime::notify(toast, popup, frame.notices);
     let scripts = frame.scripts;
     if !scripts.is_empty() {
         let scripts = HandJournal::ScriptAlarms(&scripts);
-        (calls.owners_mut()).as_hand(|_, to| record_hand_event(to, scripts));
+        (app.owners()).as_hand(|_, to| record_hand_event(to, scripts));
     }
 }
 
 #[cfg(any(feature = "harness", test))]
 pub(super) fn take_scenario_mark(app: &mut QuantickApp) {
-    let note = app.workspace_calls().control.scenarios.take_mark();
+    let note = app.control.scenarios.take_mark();
     if let Some(note) = note {
         app.take_mark((!note.is_empty()).then_some(note));
     }
@@ -342,7 +331,7 @@ pub(super) fn take_scenario_mark(app: &mut QuantickApp) {
 
 pub(super) fn apply_palette_intent(app: &mut QuantickApp, intent: PaletteIntent) {
     let outcome = hand_calls::market_palette(app.as_window(), intent);
-    let surfaces = app.workspace_calls().surfaces;
+    let surfaces = &mut app.surfaces;
     let (palette, toast) = (&mut surfaces.market_palette, &mut surfaces.toast);
     quantick_ui_model::market_palette::apply_palette_intent(
         outcome,
@@ -356,9 +345,9 @@ pub(super) fn apply_palette_intent(app: &mut QuantickApp, intent: PaletteIntent)
 pub(super) fn apply_feed_switch(app: &mut QuantickApp) {
     let settled = settle_auto_rolls(app.as_window());
     if !settled.is_empty() {
-        (app.workspace_calls().owners()).as_hand(|_, to| settled.journal(to));
+        (app.owners()).as_hand(|_, to| settled.journal(to));
     }
-    quantick_ui_model::frame_settlement::apply_feed_switch(&mut app.workspace_calls());
+    quantick_ui_model::frame_settlement::apply_feed_switch(app);
 }
 
 #[cfg(test)]
@@ -366,20 +355,19 @@ pub(super) fn settle_paper_response_test(
     app: &mut QuantickApp,
     response: crate::surfaces::SurfaceResponse,
 ) -> Result<(), Box<crate::surfaces::SurfaceResponse>> {
-    let owners = app.workspace_calls();
-    let tabs = &mut owners.runtime.tabs;
-    let paper = begin_paper_panel_effects(tabs, &mut owners.surfaces.replay_browser, response)?;
-    let close = finish_paper_panel_effects(tabs, &mut owners.runtime.workspace, paper);
+    let tabs = &mut app.runtime.tabs;
+    let paper = begin_paper_panel_effects(tabs, &mut app.surfaces.replay_browser, response)?;
+    let close = finish_paper_panel_effects(tabs, &mut app.runtime.workspace, paper);
     if close {
         _ = hand_calls::window_act(app.as_window(), WindowAct::CloseReplay);
     }
     Ok(())
 }
 
-impl quantick_ui_model::frame_settlement::IndicatorUpkeep for WorkspaceCalls<'_> {
+impl quantick_ui_model::frame_settlement::IndicatorUpkeep for QuantickApp {
     type View = egui::Context;
     fn reload_scripts(&mut self) {
-        let runtime = &mut *self.runtime;
+        let runtime = &mut self.runtime;
         let (panes, store) = (
             &mut Tabs(&mut runtime.tabs),
             runtime.workspace.files.layouts(),
@@ -388,20 +376,37 @@ impl quantick_ui_model::frame_settlement::IndicatorUpkeep for WorkspaceCalls<'_>
         reload(&mut runtime.indicators, panes, store, instant_now());
     }
     fn apply_pending_indicator_state(&mut self) {
-        self.layout().apply_pending_indicator_state();
+        self.layout_adapter().apply_pending_indicator_state();
     }
     fn maintain_layers(&mut self, ctx: &egui::Context) {
-        let settings = &mut self.surfaces.chart_settings.model_state;
         let pointer_down = ctx.input(|input| input.pointer.any_down());
-        quantick_shell_runtime::layer_wiring::LayerWiring::of(self.runtime, settings)
-            .maintain(pointer_down);
+        self.layers().maintain(pointer_down);
     }
 }
 
-impl WorkspaceCalls<'_> {
-    fn drain_sources(&mut self) {
-        // A reading arriving during the drain needs its market recorder already installed.
-        super::deal_recording_wiring::ensure(self.runtime, self.chrome, self.config);
-        self.health.trades_since_summary += self.runtime.drain_tabs(self.config);
+impl quantick_ui_model::frame_settlement::Host for QuantickApp {
+    fn switch_market(&mut self) -> bool {
+        let (tab, config) = self.active_with_config();
+        tab.maybe_switch_feed(config).selection_changed()
+    }
+    fn apply_spec(&mut self) {
+        self.active_tab_mut().apply_spec_changes();
+    }
+    fn follow_market(&mut self) {
+        self.layout_adapter().follow_market_changes(instant_now());
+    }
+    fn open_tabs(&self) -> usize {
+        self.runtime.tabs.len()
+    }
+    fn pending_layout(&mut self, index: usize) {
+        let id = self.runtime.tabs.id_at(index);
+        let tab = self.runtime.tabs.runtime_mut(index);
+        tab.apply_pending_layout(id, &self.config, &self.runtime.style, &mut self.pane_ids);
+    }
+    fn maintain_layouts(&mut self) {
+        self.layout_adapter().maintain_layouts();
+    }
+    fn maintain_workspaces(&mut self) {
+        self.owners().maintain();
     }
 }
