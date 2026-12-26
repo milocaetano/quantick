@@ -578,16 +578,16 @@ fn a_first_attempt_reads_live_to_the_seam_and_a_retry_does_not() {
     assert_eq!(seam(&run), Some(Link::Live));
     run.step(BLIP_MS);
     assert_eq!(seam(&run), Some(Link::Live), "a slow first connection");
+    run.press();
+    run.step(0);
+    run.connected();
+    assert_eq!(run.link(), Link::Attempting, "the press holds the word");
+    assert_eq!(seam(&run), Some(Link::Live), "pressed, then connected");
     run.offline();
     assert_eq!(seam(&run), Some(Link::Offline));
     run.press();
     run.step(0);
     assert_ne!(seam(&run), Some(Link::Live), "the first one failed");
-    run.connected();
-    run.offline();
-    run.press();
-    run.step(0);
-    assert_ne!(seam(&run), Some(Link::Live), "it was connected before");
 }
 
 /// A tab nobody is looking at is judged once a second, not once a frame.

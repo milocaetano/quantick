@@ -68,10 +68,7 @@ impl ConnectionTracker {
     /// has no live print that stopped, so it reads live: nothing to mark.
     #[must_use]
     pub fn seam_link(&self, now_ms: i64) -> Option<Link> {
-        let state = &self.state;
-        let first = [state.link, self.before_attempt] == [Link::Attempting; 2]
-            && state.last_connected_at.is_none()
-            && state.last_data_at.is_none();
+        let first = [self.state.link, self.before_attempt] == [Link::Attempting; 2];
         first
             .then_some(Link::Live)
             .or_else(|| self.spoken_link(now_ms))
