@@ -655,6 +655,46 @@ fn an_unclear_exit_filled_after_the_first_read_is_counted_then() {
     assert_eq!((points(&events), told(&events)), (dec(-200), 0));
 }
 
+/// The first read may come before the answer, with a deal that has no name:
+/// only the answer tells an older exit from this one.
+#[test]
+fn an_exit_answered_after_the_first_read_is_said_only_if_that_read_took_its_deal() {
+    let sure = Answered::Code(10009, 700);
+    let held = || json!([position(501, "buy", 2, 125_000, MAGIC)]);
+    let mut wrong = Vec::new();
+    // `order` is that of the deal without a name; 450 is an older exit.
+    for (answered, order, fills_later, said, booked) in [
+        (Answered::Code(10018, 0), 450, false, 0, 0),
+        (sure, 450, true, 0, -200),
+        (sure, 700, false, 1, 0),
+        (Answered::Code(10009, 0), 450, false, 1, 0),
+        (Answered::Code(10012, 0), 450, false, 1, 0),
+        (Answered::Never, 450, false, 1, 0),
+    ] {
+        let (mut venue, bridge, watches, close) = flattened_before_the_first_read(LOGIN);
+        let nameless = deal(840, order, 501, "sell", "out", "expert", 1, 124_900);
+        let mut read = first_read(&bridge, watches, vec![nameless]);
+        read["positions"] = held();
+        bridge.push(&read);
+        let events = venue.poll();
+        let early = (points(&events), told(&events));
+        answered.give(&bridge, &close);
+        let mut events = venue.poll();
+        for _ in 0..2 {
+            let deals = fills_later.then(|| fill(None));
+            let mut state = on(SYMBOL);
+            state.deals.extend(deals);
+            bridge.push(&state.line());
+            events.extend(venue.poll());
+        }
+        let got = (early, points(&events), told(&events));
+        if got != ((dec(0), 0), dec(booked), said) {
+            wrong.push(format!("{answered:?} order {order}: {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 /// Left before its answer came: said once when it comes, unless it was
 /// refused, and counted once if the trader comes back.
 #[test]
@@ -727,8 +767,12 @@ fn an_exit_of_a_position_with_no_price_is_said_once() {
             bridge.push(&read);
             let mut events = venue.poll();
             assert_eq!(told(&events), usize::from(!late), "{answered:?} {late}");
-            bridge.push(&on(SYMBOL).deal(fill(None)).line());
-            events.extend(venue.poll());
+            for ticket in [903, 904] {
+                let mut part = fill(None);
+                part["ticket"] = json!(ticket);
+                bridge.push(&on(SYMBOL).deal(part).closed(700, "filled").line());
+                events.extend(venue.poll());
+            }
             assert_eq!(told(&events), 1, "{answered:?} {late}: {events:?}");
             assert_eq!(points(&events), dec(0), "{answered:?} {late}");
         }

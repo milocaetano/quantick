@@ -854,7 +854,7 @@ impl BrokerCore {
                 },
             );
         }
-        events.extend(self.say_left_unread());
+        events.extend(self.say_uncounted());
         events
     }
 

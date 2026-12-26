@@ -68,7 +68,8 @@ impl BrokerCore {
         let read = self.state_reads != reads;
         events.extend(self.finish_exit(read));
         events.extend(read.then(|| self.say_dropped()).flatten());
-        events.extend(self.say_left_unread());
+        // Last: a surface with room for one notice shows that one.
+        events.extend(self.say_uncounted());
         events
     }
 
@@ -374,7 +375,6 @@ impl BrokerCore {
         let seen = self.deals.seen.len();
         // Logged out, a state lists nothing: no baseline for the log-in.
         let baseline = !self.deals.baselined && self.account.is_some();
-        let mut uncounted = false;
         if self.deals.baselined && self.account.is_some() {
             let mut news: Vec<_> = state.deals.iter().collect();
             news.retain(|deal| self.deals.seen.insert(deal.ticket));
@@ -382,8 +382,7 @@ impl BrokerCore {
         } else if baseline {
             self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
             // History, but for an exit sent before this read.
-            let news;
-            (news, uncounted) = self.unread_deals(&state.deals);
+            let news = self.unread_deals(&state.deals);
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
@@ -480,8 +479,6 @@ impl BrokerCore {
             self.reconcile(state);
         }
         self.has_state = true;
-        // Last: a surface with room for one notice shows that one.
-        events.extend(uncounted.then_some(NOT_COUNTED));
         events
     }
 
@@ -1033,7 +1030,7 @@ impl BrokerCore {
             let points = signed_points(side.opposite(), open, price, rest);
             events.push(unattributed(deal, side, rest, price, Some(points)));
         } else if rest > Decimal::ZERO && is_own_close {
-            events.extend(self.say_unpriced(deal));
+            events.extend(self.note_unpriced(deal));
         }
         if rest >= quantity {
             return;

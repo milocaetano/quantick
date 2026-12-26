@@ -409,7 +409,7 @@ impl BrokerCore {
         let mut events = self.give_up_absent(now_ms);
         events.extend(self.give_up_unticketed(now_ms));
         events.extend(self.give_up_unanswered());
-        events.extend(self.say_left_unread());
+        events.extend(self.say_uncounted());
         events
     }
 

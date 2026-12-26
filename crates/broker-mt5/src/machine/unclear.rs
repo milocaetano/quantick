@@ -1,5 +1,6 @@
 //! The closes sent, each kept by its request until it is settled: by an answer
-//! that says it did not go out, by its deals, or by its order's end. One that
+//! that says it did not go out, by its deals, or by its order's end; and until
+//! its account's deals are read, or its result would be taken as history. One that
 //! nothing else here follows is unclear: it may still fill, and beside a second
 //! close it would open the other side. Time settles nothing. What no close
 //! covers can go at once: with all of them filled it ends flat.
@@ -58,7 +59,11 @@ pub(super) struct SentClose {
     unread: bool,
     /// The position it closes and its price, if that was read.
     entry: Option<(u64, Decimal)>,
-    /// The trader heard that its result may not be counted.
+    /// The orders of deals without a name that the first read took as history:
+    /// one may be its. Its answer says.
+    maybe_its: BTreeSet<u64>,
+    /// Its result may not be counted, and the trader heard it.
+    uncounted: bool,
     told: bool,
 }
 
@@ -98,6 +103,8 @@ impl BrokerCore {
             ended: false,
             unread: !self.is_read(),
             entry: price.map(|price| (position, *price)),
+            maybe_its: BTreeSet::new(),
+            uncounted: false,
             told: false,
         };
         self.closes.insert(self.next_request, sent);
@@ -350,10 +357,8 @@ impl BrokerCore {
     }
 
     /// Of the first `deals` read here, those of a close sent before: the rest
-    /// is history. And whether the trader has to hear that one may not be
-    /// counted: it closes a position whose price was never read, or it is only
-    /// known by a name and a deal without one may be its or older.
-    pub(super) fn unread_deals<'a>(&mut self, deals: &'a [DealLine]) -> (Vec<&'a DealLine>, bool) {
+    /// is history. Marks the closes whose result they do not surely say.
+    pub(super) fn unread_deals<'a>(&mut self, deals: &'a [DealLine]) -> Vec<&'a DealLine> {
         let here = self.view_key();
         for sent in self.closes.values().filter(|sent| sent.of == here) {
             if let Some((position, price)) = sent.entry {
@@ -361,7 +366,10 @@ impl BrokerCore {
             }
         }
         let held = &self.recon.held;
-        let nameless = deals.iter().any(|deal| {
+        let own: Vec<_> = (deals.iter())
+            .filter_map(|deal| Some((self.sent_close(deal)?, deal)))
+            .collect();
+        let nameless = deals.iter().filter(|deal| {
             deal.reason == "expert"
                 && deal.entry != "in"
                 && deal.magic == self.config.magic
@@ -369,39 +377,39 @@ impl BrokerCore {
                 && !self.is_sent_close(deal)
                 && (held.is_empty() || held.contains_key(&deal.position_id))
         });
-        let mut own: Vec<_> = deals.iter().collect();
-        own.retain(|deal| self.is_sent_close(deal));
+        let nameless: BTreeSet<u64> = nameless.map(|deal| deal.order).collect();
         let priced = |deal: &DealLine| {
             held.contains_key(&deal.position_id)
                 && (wire::decimal(&deal.price).and(wire::decimal(&deal.volume))).is_some()
         };
-        let mut uncounted: Vec<_> = self.closes.iter().collect();
-        uncounted.retain(|(number, sent)| {
+        for (number, sent) in &mut self.closes {
+            if sent.of != here {
+                continue;
+            }
             let mut its = (own.iter())
-                .filter(|deal| self.sent_close(deal) == Some(**number))
+                .filter(|(of, _)| of == number)
+                .map(|(_, deal)| deal)
                 .peekable();
-            let missing = if its.peek().is_some() {
-                !its.all(|deal| priced(deal))
-            } else {
-                sent.took || (sent.ticket.is_none() && nameless)
-            };
-            sent.of == here && !sent.told && missing
-        });
-        let uncounted: Vec<u64> = uncounted.iter().map(|(number, _)| **number).collect();
-        for number in &uncounted {
-            if let Some(sent) = self.closes.get_mut(number) {
-                sent.told = true;
+            if its.peek().is_some() {
+                sent.uncounted |= !its.all(|deal| priced(deal));
+            } else if sent.took {
+                sent.uncounted = true;
+            } else if sent.ticket.is_none() {
+                sent.maybe_its.clone_from(&nameless);
             }
         }
-        (own, !uncounted.is_empty())
+        own.into_iter().map(|(_, deal)| deal).collect()
     }
 
-    /// `deal` is of a close whose position's price was never read: said once.
-    pub(super) fn say_unpriced(&mut self, deal: &DealLine) -> Option<VenueEvent> {
+    /// `deal` is of a close whose position's price was never read. The event
+    /// is for one no longer kept; the others wait for [`Self::say_uncounted`].
+    pub(super) fn note_unpriced(&mut self, deal: &DealLine) -> Option<VenueEvent> {
         let sent = self.sent_close(deal);
-        let sent = sent.and_then(|number| self.closes.get_mut(&number));
-        let told = sent.is_some_and(|sent| std::mem::replace(&mut sent.told, true));
-        (!told).then_some(NOT_COUNTED)
+        let Some(sent) = sent.and_then(|number| self.closes.get_mut(&number)) else {
+            return Some(NOT_COUNTED);
+        };
+        sent.uncounted = true;
+        None
     }
 
     /// The deals here are read: every close still followed has its own to come.
@@ -412,21 +420,26 @@ impl BrokerCore {
         }
     }
 
-    /// A close of an asset or account left before its deals were read counts
-    /// only if the trader comes back: said once its answer came, or never will.
-    pub(super) fn say_left_unread(&mut self) -> Option<VenueEvent> {
+    /// Say, once a close, that its result may not be counted: at the first
+    /// read it was not sure, or its asset or account was left before that and
+    /// counts it only if the trader comes back. Not before its answer: a
+    /// refused close has no result.
+    pub(super) fn say_uncounted(&mut self) -> Option<VenueEvent> {
         let here = self.view_key();
         let mut said = false;
         for (number, sent) in &mut self.closes {
-            let kept = (sent.of.as_ref()).is_none_or(|of| self.left.contains_key(of));
-            if sent.unread
-                && !sent.told
-                && sent.of != here
-                && !kept
-                && !self.requests.contains_key(number)
-            {
-                (sent.told, said) = (true, true);
+            if self.requests.contains_key(number) {
+                continue;
             }
+            let kept = (sent.of.as_ref()).is_none_or(|of| self.left.contains_key(of));
+            let left = sent.unread && sent.of != here && !kept;
+            let maybe_its = std::mem::take(&mut sent.maybe_its);
+            let taken_as_old = match sent.ticket {
+                Some(ticket) => maybe_its.contains(&ticket),
+                None => !maybe_its.is_empty(),
+            };
+            sent.uncounted |= left || taken_as_old;
+            said |= sent.uncounted && !std::mem::replace(&mut sent.told, sent.uncounted);
         }
         said.then_some(NOT_COUNTED)
     }
@@ -465,7 +478,7 @@ impl BrokerCore {
             sent.took = true;
             self.nameless = true;
         }
-        if sent.left <= Decimal::ZERO && !sent.unread {
+        if sent.left <= Decimal::ZERO && !sent.unread && !sent.uncounted {
             self.closes.remove(&number);
         }
     }
@@ -546,7 +559,8 @@ impl BrokerCore {
                 unfilled.push((*number, sent.left));
             }
             (sent.left, sent.ended) = (Decimal::ZERO, false);
-            sent.unread
+            // One said to be uncounted is not said again at its next deal.
+            sent.unread || sent.uncounted
         });
         for (number, left) in unfilled {
             self.ended_unfilled(number, left);
