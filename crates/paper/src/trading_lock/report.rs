@@ -13,7 +13,7 @@ use super::{
 
 // Its docs are published in `trade.lock.set`'s descriptor, which is near its
 // size limit.
-/// The rules in force and wanted, and what they make of each route's day.
+/// The rules and each route's day.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LockReport {
     /// `YYYY-MM-DD`; `None` until the host first told the date.
@@ -35,7 +35,7 @@ pub struct LockReport {
     /// What the disk refused, if any.
     #[serde(default, skip_serializing_if = "NotSaved::none")]
     pub not_saved: NotSaved,
-    /// Why the saved day did not read: today's losses and locks may be missing.
+    /// The saved day did not read: losses and locks may be missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_unread: Option<String>,
 }
@@ -97,8 +97,9 @@ fn v1_rule<S: serde::Serializer>(rule: &Option<LockRule>, wire: S) -> Result<S::
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EditTakesEffect {
-    /// On `session_date` itself: today is quiet ([`LockDay::quiet`]) and no
-    /// position is held, or no day was told yet.
+    /// On `session_date` itself: nothing happened today yet (no close, no
+    /// fired auto-flatten, no losing run) and no position is held, or no
+    /// day was told yet.
     Today,
     /// At the next session date: today already has activity or a position
     /// is held. A set answers it too for its own rules while they wait as
