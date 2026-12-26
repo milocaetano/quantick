@@ -196,7 +196,7 @@ fn a_progress_line_too_wide_for_the_gutter_is_set_smaller() {
         edge: None,
     };
     assert_golden(
-        &price_tag(500.0, 120.0, tag, &FixedMeasure),
+        &price_tag(500.0, [120.0, CHART.bottom], tag, &FixedMeasure),
         &[
             "rect 503,113.5 561,134.5 r2 #010203ff",
             "text \"104.00\" 506,114.5 TopLeft ChartAxis@11 #fafafaff",
@@ -657,8 +657,16 @@ fn a_price_tag_on_the_last_rows_stops_at_the_plots_foot() {
             close: Decimal::new(price, 1),
             ..bar(104, 104)
         };
-        let last =
-            |bar, progress| last_price(&axis, bar, progress, &candles, &theme, &FixedMeasure);
+        let last = |price, progress| {
+            last_price(
+                &axis,
+                &close(price),
+                progress,
+                &candles,
+                &theme,
+                &FixedMeasure,
+            )
+        };
         let color = PremultipliedRgba::from_rgb(240, 180, 60);
         let level = AxisLevel {
             y: 299.0,
@@ -668,16 +676,12 @@ fn a_price_tag_on_the_last_rows_stops_at_the_plots_foot() {
         let pointer = crate::pointer_compass::readout(Some([250.0, 299.0]), CHART, &scale, None)
             .expect("over the chart");
         for (tag, prims, foot) in [
-            ("one line", last(&close(1000), None), CHART.bottom),
-            ("two lines", last(&close(1000), progress), CHART.bottom),
-            (
-                "two that nearly fit",
-                last(&close(1005), progress),
-                CHART.bottom,
-            ),
+            ("one line", last(1000, None), CHART.bottom),
+            ("two lines", last(1000, progress), CHART.bottom),
+            ("two that nearly fit", last(1005, progress), CHART.bottom),
             (
                 "two that fit",
-                last(&close(1010), progress),
+                last(1010, progress),
                 270.0 + 5.5 + 10.0 + 1.0,
             ),
             (
@@ -706,7 +710,7 @@ fn a_price_tag_on_the_last_rows_stops_at_the_plots_foot() {
             });
             assert_eq!(plate.expect("a tag")[3], foot, "{tag}: {prims:?}");
         }
-        let ScenePrim::Dashed(line, ..) = &last(&close(1000), progress)[0] else {
+        let ScenePrim::Dashed(line, ..) = &last(1000, progress)[0] else {
             panic!("the last price's line first");
         };
         assert_eq!(line[1], [500.0, 300.0], "the line stays at its price");
