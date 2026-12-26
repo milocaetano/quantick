@@ -124,20 +124,10 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_answers_before_publicatio
             },
         }
         .into(),
-        IndicatorCommand::SetInputs {
-            slot: SlotId(0),
-            values: vec![InputValue::Int(2)],
-            declared: vec![],
-        }
-        .into(),
+        IndicatorCommand::set_inputs(SlotId(0), vec![InputValue::Int(2)]).into(),
         WorkerCommand::Flush(ack_tx),
         IndicatorCommand::Remove(SlotId(99)).into(),
-        IndicatorCommand::SetInputs {
-            slot: SlotId(0),
-            values: vec![InputValue::Int(3)],
-            declared: vec![],
-        }
-        .into(),
+        IndicatorCommand::set_inputs(SlotId(0), vec![InputValue::Int(3)]).into(),
         IndicatorCommand::PartialUpdated {
             partial: Some(one.into()),
         }
@@ -201,16 +191,8 @@ fn applying_effect_unwind_keeps_the_reached_subsets_in_the_actual_runtime_guard(
     let one = tests::trade(1);
     let partial = Bar::opened_by(&one);
     let commands = vec![
-        IndicatorCommand::SetInputs {
-            slot: SlotId(9),
-            values: vec![],
-            declared: vec![],
-        },
-        IndicatorCommand::SetInputs {
-            slot: SlotId(9),
-            values: vec![],
-            declared: vec![],
-        },
+        IndicatorCommand::set_inputs(SlotId(9), vec![]),
+        IndicatorCommand::set_inputs(SlotId(9), vec![]),
         IndicatorCommand::PartialUpdated {
             partial: Some(partial.clone().into()),
         },

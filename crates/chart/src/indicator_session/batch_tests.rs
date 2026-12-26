@@ -39,10 +39,8 @@ fn bars_and_partial(n_trades: u64, tick: u64) -> (Vec<Bar>, Option<Bar>) {
 fn set_inputs_coalesces_latest_wins_per_slot() {
     let a = SlotId(1);
     let b = SlotId(2);
-    let set = |slot, value| IndicatorCommand::SetInputs {
-        slot,
-        values: vec![quantick_indicators::InputValue::Int(value)],
-        declared: vec![],
+    let set = |slot, value| {
+        IndicatorCommand::set_inputs(slot, vec![quantick_indicators::InputValue::Int(value)])
     };
     let batch = [
         set(a, 10),
@@ -58,11 +56,7 @@ fn set_inputs_coalesces_latest_wins_per_slot() {
 }
 
 fn set(slot: u64, value: i64) -> IndicatorCommand {
-    IndicatorCommand::SetInputs {
-        slot: SlotId(slot),
-        values: vec![InputValue::Int(value)],
-        declared: vec![],
-    }
+    IndicatorCommand::set_inputs(SlotId(slot), vec![InputValue::Int(value)])
 }
 
 fn values(command: &IndicatorCommand) -> Option<(u64, i64)> {
