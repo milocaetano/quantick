@@ -1,0 +1,503 @@
+//! A close nobody answered may still fill. A flatten pressed by hand over it
+//! sends nothing until it is pressed again, and never later by itself.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use quantick_broker_mt5::Mt5Venue;
+use quantick_broker_mt5::fake::FakeBridgeHandle;
+use quantick_broker_mt5::machine::{CLOSE_PENDING, STALE_AFTER_MS};
+use quantick_engine::Side;
+use quantick_trading::broker::UNCLEAR_CLOSE;
+use quantick_trading::{
+    BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
+};
+use serde_json::{Value, json};
+use support::{
+    LOGIN, MAGIC, Snapshot, account, connected, deal, dec, log_in, notices, order, position, reply,
+};
+
+const POSITION: u64 = 77;
+const PRICE: i64 = 125_000;
+
+/// The venue over a net account the test fills by hand.
+struct Desk {
+    venue: Mt5Venue,
+    bridge: FakeBridgeHandle,
+    net: i64,
+    now: i64,
+    deals: u64,
+    /// The ids of the closes sent, in order.
+    closes: Vec<String>,
+}
+
+impl Desk {
+    fn long(net: i64) -> Self {
+        let (venue, bridge) = connected();
+        let mut desk = Self {
+            venue,
+            bridge,
+            net,
+            now: 0,
+            deals: 9_000,
+            closes: Vec::new(),
+        };
+        desk.state(Snapshot::new());
+        desk
+    }
+
+    /// Push what the account holds with what `beside` adds.
+    fn state(&mut self, mut beside: Snapshot) -> Vec<VenueEvent> {
+        if self.net != 0 {
+            let side = if self.net > 0 { "buy" } else { "sell" };
+            let held = position(POSITION, side, self.net.abs(), PRICE, MAGIC);
+            beside = beside.position(held);
+        }
+        self.bridge.push(&beside.line());
+        self.venue.poll()
+    }
+
+    /// `volume` of the close `id` sells; its deal comes with the next state.
+    fn sold(&mut self, id: &str, volume: i64) -> Value {
+        let entry = match self.net {
+            net if net <= 0 => "in",
+            net if net < volume => "inout",
+            _ => "out",
+        };
+        self.net -= volume;
+        self.deals += 1;
+        let ticket = self.deals;
+        let mut line = deal(
+            ticket, 501, POSITION, "sell", entry, "expert", volume, PRICE,
+        );
+        line["comment"] = json!(id);
+        line
+    }
+
+    fn fill(&mut self, id: &str, volume: i64) -> Vec<VenueEvent> {
+        let deal = self.sold(id, volume);
+        self.state(Snapshot::new().deal(deal))
+    }
+
+    /// The bridge answers what it is asked but the closes.
+    fn wait(&mut self, ms: i64) {
+        for _ in 0..ms / 1_000 {
+            self.now += 1_000;
+            self.venue.tick(self.now);
+            self.state(Snapshot::new());
+            self.note_sent();
+        }
+    }
+
+    /// The closes that went out since the last look.
+    fn note_sent(&mut self) -> usize {
+        let before = self.closes.len();
+        for line in self.bridge.take_sent() {
+            let id = line["id"].as_str().unwrap().to_owned();
+            match line["type"].as_str() {
+                Some("close") => self.closes.push(id),
+                Some("watch") => self.bridge.push(&reply(&id, 10009, "done", 0)),
+                _ => {}
+            }
+        }
+        self.closes.len() - before
+    }
+
+    fn press(&mut self, again: bool) -> (Vec<VenueEvent>, usize) {
+        let events = self.venue.flatten_by_hand(again);
+        (events, self.note_sent())
+    }
+
+    /// The first press, its close sent and never answered.
+    fn lost(net: i64) -> Self {
+        let mut desk = Self::long(net);
+        assert_eq!(desk.press(false), (Vec::new(), 1), "one press, no wait");
+        desk
+    }
+
+    fn unclear(&self) -> Vec<String> {
+        self.venue.unclear_closes()
+    }
+}
+
+fn blocked(sentence: &'static str) -> Vec<VenueEvent> {
+    vec![VenueEvent::Rejected(RejectReason::Blocked(sentence))]
+}
+
+fn warned() -> (Vec<VenueEvent>, usize) {
+    (blocked(UNCLEAR_CLOSE), 0)
+}
+
+fn second() -> (Vec<VenueEvent>, usize) {
+    (vec![VenueEvent::Notice(VenueNotice::SecondClose)], 1)
+}
+
+/// The case of #2534: long 2 ended short 2 with nobody asked.
+#[test]
+fn a_late_fill_ends_flat_unless_the_hand_pressed_again() {
+    for wait in [0, STALE_AFTER_MS + 2_000] {
+        let mut desk = Desk::lost(2);
+        desk.wait(wait);
+        assert_eq!(desk.press(false), warned(), "after {wait} ms");
+        desk.wait(3 * STALE_AFTER_MS);
+        assert_eq!(desk.closes.len(), 1, "nothing goes out by itself");
+        desk.fill("s1-2", 2);
+        assert!(desk.venue.position().is_none());
+        assert_eq!(desk.unclear(), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn the_second_press_sends_one_close_and_a_turn_is_said() {
+    for wait in [0, STALE_AFTER_MS + 2_000] {
+        let mut desk = Desk::lost(2);
+        desk.wait(wait);
+        assert_eq!(desk.press(false), warned());
+        assert_eq!(desk.press(true), second(), "after {wait} ms");
+        let (first, again) = (desk.closes[0].clone(), desk.closes[1].clone());
+        assert_eq!(desk.unclear(), [first.clone(), again.clone()]);
+
+        desk.bridge.push(&reply(&again, 10009, "done", 502));
+        desk.fill(&again, 2);
+        assert_eq!(desk.unclear(), [first.as_str()], "flat, the first may fill");
+        let turned = VenueNotice::CloseTurned {
+            side: Side::Sell,
+            quantity: dec(2),
+        };
+        assert_eq!(notices(&desk.fill(&first, 2)), [turned]);
+        assert_eq!(desk.note_sent(), 0, "nothing corrects it");
+        // Settled: one press closes what the late fill opened.
+        assert_eq!(desk.press(false).1, 1);
+    }
+}
+
+#[test]
+fn an_answer_or_an_order_state_settles_the_close() {
+    let unknown = json!({
+        "type": "reply", "id": "s1-2", "retcode": null, "unknown": true, "error": "not executed",
+    });
+    // Answered in time, and after it was given up on.
+    for wait in [0, STALE_AFTER_MS + 2_000] {
+        for answer in [reply("s1-2", 10006, "rejected", 0), unknown.clone()] {
+            let mut desk = Desk::lost(2);
+            desk.wait(wait);
+            assert_eq!(desk.press(false), warned());
+            desk.bridge.push(&answer);
+            desk.venue.poll();
+            assert_eq!(desk.press(false), (Vec::new(), 1), "{wait}: {answer}");
+        }
+        // Accepted late, then ended by the exchange with nothing filled.
+        let mut desk = Desk::lost(2);
+        desk.wait(wait);
+        desk.bridge.push(&reply("s1-2", 10009, "done", 501));
+        desk.venue.poll();
+        desk.state(Snapshot::new().closed(501, "canceled"));
+        assert_eq!(desk.press(false), (Vec::new(), 1), "{wait}: canceled");
+    }
+}
+
+/// An unclear answer is no answer.
+#[test]
+fn a_timeout_or_a_new_bridge_leaves_the_close_unclear() {
+    let mut desk = Desk::lost(2);
+    desk.bridge.push(&reply("s1-2", 10012, "timeout", 0));
+    desk.venue.poll();
+    assert_eq!(desk.press(false), warned());
+    assert_eq!(desk.press(true), second());
+
+    for bridge in ["bridge-1", "bridge-2"] {
+        let mut desk = Desk::lost(2);
+        assert_eq!(desk.press(false), warned());
+        desk.bridge.disconnect();
+        desk.venue.poll();
+        desk.bridge.connect(bridge);
+        desk.venue.poll();
+        desk.state(Snapshot::new());
+        desk.note_sent();
+        desk.closes.truncate(1);
+        assert_eq!(desk.press(false), warned(), "{bridge}");
+        assert_eq!(desk.press(true), second(), "{bridge}");
+    }
+}
+
+/// An order the terminal took is followed as before: a press waits for it, and
+/// once nobody knows its end the wait is over, not the close sent.
+#[test]
+fn an_accepted_close_is_waited_for_until_it_is_lost() {
+    let mut desk = Desk::lost(2);
+    desk.bridge.push(&reply("s1-2", 10009, "done", 501));
+    desk.venue.poll();
+    assert_eq!(desk.unclear(), Vec::<String>::new());
+    let waits = vec![VenueEvent::Notice(VenueNotice::ExitWaits)];
+    assert_eq!(desk.press(false), (waits, 0));
+    desk.wait(3 * STALE_AFTER_MS);
+    assert_eq!(desk.closes.len(), 1, "the waiting press was dropped");
+    assert!(!desk.venue.exit_waits());
+    assert_eq!(desk.press(false), warned());
+}
+
+/// Listed at work, it is no longer unseen: no press sends beside it.
+#[test]
+fn a_close_listed_as_working_holds_every_press() {
+    let mut desk = Desk::lost(2);
+    desk.wait(STALE_AFTER_MS + 2_000);
+    let mut line = order(501, "sell", "market", 2, PRICE, MAGIC);
+    desk.state(Snapshot::new().order(line.clone()));
+    assert_eq!(desk.unclear(), ["s1-2"], "no name, so not known as its own");
+    let (events, sent) = desk.press(true);
+    assert!(
+        matches!(events[..], [VenueEvent::Rejected(_)]),
+        "{events:?}"
+    );
+    assert_eq!(sent, 0);
+    line["comment"] = json!("s1-2");
+    desk.state(Snapshot::new().order(line));
+    assert_eq!(desk.unclear(), Vec::<String>::new());
+}
+
+#[test]
+fn a_partial_fill_leaves_the_rest_unclear() {
+    let mut desk = Desk::lost(2);
+    desk.fill("s1-2", 1);
+    assert_eq!(desk.press(false), warned());
+    let volume = |desk: &mut Desk| {
+        desk.venue.flatten_by_hand(true);
+        let sent = desk.bridge.take_sent();
+        sent.last().map(|line| line["volume"].clone())
+    };
+    assert_eq!(volume(&mut desk), Some(json!("1")), "what is open, no more");
+    // The rest of the first fills: nothing of it is left to wait for.
+    desk.fill("s1-2", 1);
+    assert_eq!(desk.unclear(), ["s1-3"]);
+
+    // The bridge sent less than was asked, as less was open: filled is over.
+    let mut desk = Desk::lost(2);
+    desk.state(Snapshot::new().closed(501, "filled"));
+    assert_eq!(desk.unclear(), ["s1-2"], "nothing says it is this one");
+    let part = desk.sold("s1-2", 1);
+    desk.state(Snapshot::new().deal(part).closed(501, "filled"));
+    assert_eq!(desk.unclear(), Vec::<String>::new());
+}
+
+/// A broker that keeps no comment: one candidate is it, two are nobody's.
+#[test]
+fn a_deal_without_a_name_settles_only_one_candidate() {
+    let mut desk = Desk::lost(2);
+    desk.fill("", 2);
+    assert_eq!(desk.unclear(), Vec::<String>::new());
+
+    let mut desk = Desk::lost(2);
+    desk.press(true);
+    desk.fill("", 2);
+    assert_eq!(desk.unclear().len(), 2);
+    // Its ticket names it after all.
+    desk.bridge.push(&reply("s1-3", 10009, "done", 501));
+    desk.venue.poll();
+    assert_eq!(desk.unclear(), ["s1-2"]);
+}
+
+#[test]
+fn another_symbol_or_account_has_its_own_closes() {
+    let mut desk = Desk::lost(2);
+    desk.venue.set_symbol("WDOZ26");
+    let mut other = Snapshot::new().position(position(88, "buy", 1, 5_000, MAGIC));
+    other.symbol = "WDOZ26".into();
+    desk.bridge.push(&other.line());
+    desk.venue.poll();
+    desk.note_sent();
+    assert_eq!(desk.unclear(), Vec::<String>::new());
+    assert_eq!(desk.press(false), (Vec::new(), 1), "one press there");
+    desk.venue.set_symbol("WINZ26");
+    desk.state(Snapshot::new());
+    desk.note_sent();
+    assert_eq!(desk.press(false), warned(), "still unclear here");
+
+    let mut desk = Desk::lost(2);
+    let held = position(POSITION, "buy", 2, PRICE, MAGIC);
+    let second = Snapshot::new()
+        .account(account(LOGIN + 1, "demo", "exchange"))
+        .position(held.clone());
+    log_in(&mut desk.venue, &desk.bridge, &second);
+    assert_eq!(desk.press(false), (Vec::new(), 1), "one press there");
+    log_in(
+        &mut desk.venue,
+        &desk.bridge,
+        &Snapshot::new().position(held),
+    );
+    assert_eq!(desk.press(false), warned(), "still unclear here");
+}
+
+/// What the lock and the other buttons send is as it was.
+#[test]
+fn only_a_flatten_by_hand_asks() {
+    let mut desk = Desk::lost(2);
+    desk.wait(STALE_AFTER_MS + 2_000);
+    assert_eq!(desk.venue.flatten(), Vec::new());
+    assert_eq!(desk.note_sent(), 1);
+
+    // A hand's flatten beside the lock's waiting one does not take it over.
+    let mut desk = Desk::long(2);
+    desk.venue.submit(OrderIntent::market(Side::Buy, dec(1)));
+    desk.venue.flatten();
+    desk.venue.flatten_by_hand(false);
+    desk.note_sent();
+    desk.wait(3 * STALE_AFTER_MS);
+    assert_eq!(
+        desk.closes.len(),
+        2,
+        "its rest still goes: {:?}",
+        desk.closes
+    );
+}
+
+/// With nothing lost, a flatten beside a resting target still closes the rest
+/// by itself: its own first part, not answered yet, is no unclear close.
+#[test]
+fn a_flatten_beside_a_target_closes_the_rest() {
+    let mut desk = Desk::long(3);
+    let target = order(620, "sell", "limit", 1, PRICE + 500, MAGIC);
+    desk.state(Snapshot::new().order(target));
+    desk.venue.flatten_by_hand(false);
+    let sent = desk.bridge.take_sent();
+    let ids: Vec<_> = (sent.iter())
+        .map(|line| line["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(sent[1]["volume"], json!("2"), "{sent:?}");
+    desk.bridge.push(&reply(&ids[0], 10009, "done", 620));
+    desk.venue.poll();
+    desk.bridge.push(&reply(&ids[1], 10009, "done", 501));
+    desk.venue.poll();
+    let part = desk.sold(&ids[1], 2);
+    desk.state(Snapshot::new().deal(part).closed(620, "canceled"));
+    desk.wait(3_000);
+    assert_eq!(desk.closes.len(), 1, "the last one goes");
+    let last = desk.closes[0].clone();
+    desk.fill(&last, 1);
+    assert!(desk.venue.position().is_none());
+    assert_eq!(desk.unclear(), Vec::<String>::new());
+}
+
+/// Nor is a turn with nothing lost the hand's to answer again: the flatten it
+/// pressed still waits, and closes what the target and the close opened.
+#[test]
+fn a_waiting_flatten_closes_a_turn_of_answered_closes() {
+    let mut desk = Desk::long(2);
+    let target = || order(620, "sell", "limit", 2, PRICE + 500, MAGIC);
+    desk.state(Snapshot::new().order(target()));
+    desk.venue.close(CloseAmount::All);
+    desk.note_sent();
+    let close = desk.closes[0].clone();
+    desk.bridge.push(&reply(&close, 10009, "done", 501));
+    desk.venue.poll();
+    desk.venue.flatten_by_hand(false);
+    let cancel = desk.bridge.take_sent();
+    let id = cancel[0]["id"].as_str().unwrap();
+    desk.bridge.push(&reply(id, 10036, "filled", 0));
+    desk.net = 0;
+    let hit = deal(
+        8_000,
+        620,
+        POSITION,
+        "sell",
+        "out",
+        "expert",
+        2,
+        PRICE + 500,
+    );
+    desk.state(Snapshot::new().deal(hit).closed(620, "filled"));
+    let said = notices(&desk.fill(&close, 2));
+    assert!(
+        matches!(said[..], [VenueNotice::CloseTurned { .. }]),
+        "{said:?}"
+    );
+    desk.wait(2 * STALE_AFTER_MS);
+    assert_eq!(desk.closes.len(), 2, "the flatten still closes");
+}
+
+/// The second press takes over from the flatten that already waits.
+#[test]
+fn a_second_press_leaves_nothing_to_go_by_itself() {
+    let mut desk = Desk::long(3);
+    let target = || Snapshot::new().order(order(620, "sell", "limit", 1, PRICE + 500, MAGIC));
+    desk.state(target());
+    desk.venue.flatten_by_hand(false);
+    let cancel = desk.bridge.take_sent();
+    desk.closes
+        .push(cancel[1]["id"].as_str().unwrap().to_owned());
+    assert_eq!(desk.press(false), warned());
+    assert_eq!(desk.press(true), second());
+    let id = cancel[0]["id"].as_str().unwrap();
+    desk.bridge.push(&reply(id, 10009, "done", 620));
+    let closes = desk.closes.clone();
+    for (ticket, close) in [501, 502].into_iter().zip(&closes) {
+        desk.bridge.push(&reply(close, 10009, "done", ticket));
+    }
+    desk.venue.poll();
+    desk.state(Snapshot::new().closed(620, "canceled"));
+    for close in &closes {
+        let mut part = desk.sold(close, 2);
+        part["order"] = json!(if *close == closes[0] { 501 } else { 502 });
+        desk.state(Snapshot::new().deal(part));
+    }
+    assert_eq!(desk.net, -1);
+    desk.wait(4 * STALE_AFTER_MS);
+    assert_eq!(desk.closes, closes, "nothing corrects it");
+}
+
+/// Pressed while flat, a flatten waits; the late fill it waited for drops it.
+#[test]
+fn a_flatten_pressed_while_flat_never_corrects_the_late_fill() {
+    let mut desk = Desk::lost(2);
+    desk.press(false);
+    desk.press(true);
+    let (first, again) = (desk.closes[0].clone(), desk.closes[1].clone());
+    desk.fill(&again, 2);
+    desk.press(false);
+    let said = notices(&desk.fill(&first, 2));
+    let turned = |notice: &VenueNotice| matches!(notice, VenueNotice::CloseTurned { .. });
+    assert!(said.iter().any(turned), "{said:?}");
+    assert!(!desk.venue.exit_waits());
+    desk.wait(4 * STALE_AFTER_MS);
+    assert_eq!(desk.closes.len(), 2, "nothing corrects it");
+}
+
+/// A deal with no name counts for the one close whose order it is of.
+#[test]
+fn a_deal_of_a_known_order_settles_no_other_close() {
+    let mut desk = Desk::lost(2);
+    desk.press(true);
+    let again = desk.closes[1].clone();
+    desk.bridge.push(&reply(&again, 10009, "done", 501));
+    desk.venue.poll();
+    desk.wait(3 * STALE_AFTER_MS);
+    desk.fill("", 2);
+    assert_eq!(desk.unclear(), ["s1-2"]);
+    let said = notices(&desk.fill("s1-2", 2));
+    assert!(
+        matches!(said[..], [VenueNotice::CloseTurned { .. }]),
+        "{said:?}"
+    );
+}
+
+/// The second press sends its close even with a target resting: the cancel
+/// goes first. Beside a second close on its way, nothing more goes.
+#[test]
+fn the_second_press_is_not_held_by_a_resting_order() {
+    let mut desk = Desk::long(2);
+    let target = || Snapshot::new().order(order(620, "sell", "limit", 2, PRICE + 500, MAGIC));
+    desk.state(target());
+    desk.venue.close(CloseAmount::All);
+    desk.bridge.take_sent();
+    assert_eq!(desk.press(false), warned());
+    desk.venue.flatten_by_hand(true);
+    let sent = desk.bridge.take_sent();
+    let kinds: Vec<_> = sent.iter().map(|line| line["type"].clone()).collect();
+    assert_eq!(kinds, ["cancel", "close"]);
+    desk.bridge
+        .push(&reply(sent[0]["id"].as_str().unwrap(), 10009, "done", 620));
+    desk.bridge
+        .push(&reply(sent[1]["id"].as_str().unwrap(), 10009, "done", 700));
+    desk.venue.poll();
+    assert_eq!(desk.press(false), warned());
+    assert_eq!(desk.press(true), (blocked(CLOSE_PENDING), 0));
+}

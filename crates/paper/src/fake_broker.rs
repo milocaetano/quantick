@@ -10,7 +10,7 @@ use std::rc::Rc;
 use quantick_engine::Trade;
 use quantick_sim::Simulator;
 pub use quantick_trading::TradeMode;
-use quantick_trading::broker::{Fact, HaltedAccount, SymbolReadout};
+use quantick_trading::broker::{Fact, HaltedAccount, SymbolReadout, UNCLEAR_CLOSE};
 use quantick_trading::reconcile::{Mismatch, ORDER_IN_DOUBT};
 use quantick_trading::{
     AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
@@ -58,6 +58,9 @@ pub struct Script {
     /// Every halt pressed, and whether a resume is refused.
     pub halts: u32,
     pub refuses_resume: bool,
+    /// The closes with no answer, and what each flatten by hand said of `again`.
+    pub unclear: Vec<String>,
+    pub by_hand: Vec<bool>,
     /// An exit waits for an order on its way.
     pub exit_waits: bool,
     /// The account named has nothing open: another login than the fills'.
@@ -264,6 +267,17 @@ impl BrokerVenue for FakeBroker {
     }
     fn exit_waits(&self) -> bool {
         self.script.borrow().exit_waits
+    }
+    fn unclear_closes(&self) -> Vec<String> {
+        self.script.borrow().unclear.clone()
+    }
+    fn flatten_by_hand(&mut self, again: bool) -> Vec<VenueEvent> {
+        let unclear = !self.script.borrow().unclear.is_empty();
+        self.script.borrow_mut().by_hand.push(again);
+        if unclear && !again {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked(UNCLEAR_CLOSE))];
+        }
+        self.flatten()
     }
     fn state_reads(&self) -> u64 {
         self.script.borrow().state_reads

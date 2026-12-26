@@ -50,6 +50,10 @@ pub(super) struct WaitingExit {
     seen: Option<i64>,
     /// What was sent of it so far.
     sent: Decimal,
+    /// Only a hand's flatten waits: it never goes out over an unclear close.
+    pub(super) by_hand: bool,
+    /// A close was already unclear at a press of it.
+    pub(super) unclear: bool,
 }
 
 /// One order or close that may still change the position by `left`.
@@ -58,6 +62,8 @@ pub(super) struct Unsettled {
     pub(super) side: Side,
     left: Decimal,
     pub(super) close: bool,
+    /// The close's request, while no ticket names it.
+    pub(super) request: Option<u64>,
 }
 
 impl Unsettled {
@@ -66,6 +72,7 @@ impl Unsettled {
             side,
             left,
             close: false,
+            request: None,
         }
     }
 
@@ -73,6 +80,13 @@ impl Unsettled {
         Self {
             close: true,
             ..Self::order(side, left)
+        }
+    }
+
+    fn of(self, request: u64) -> Self {
+        Self {
+            request: Some(request),
+            ..self
         }
     }
 }
@@ -95,7 +109,7 @@ pub(super) struct Loose {
     doubted: Vec<(Unsettled, i64)>,
     /// Closes accepted without a ticket, by request: what no deal accounts for
     /// yet, and when that has to be said.
-    unticketed: Vec<(u64, Side, Decimal, i64)>,
+    pub(super) unticketed: Vec<(u64, Side, Decimal, i64)>,
     /// The requests of those accepted since the deals were last read, given up
     /// on since or not.
     pub(super) unread_closes: BTreeSet<u64>,
@@ -133,9 +147,9 @@ impl BrokerCore {
             Unsettled::order(order.side, most)
         });
         let here = self.view_key();
-        let sent = (self.requests.values()).filter_map(move |request| match &request.pending {
+        let sent = (self.requests.iter()).filter_map(move |(number, sent)| match &sent.pending {
             Pending::Close { side, volume, of } if *of == here => {
-                Some(Unsettled::close(*side, *volume))
+                Some(Unsettled::close(*side, *volume).of(*number))
             }
             _ => None,
         });
@@ -156,6 +170,11 @@ impl BrokerCore {
     /// What can leave `open` now, whatever the unsettled orders do. Beside a
     /// torn read the smaller of the two positions is the sure one.
     pub(super) fn free_to_close(&self, open: &Position) -> Decimal {
+        self.free_beside(open, &[])
+    }
+
+    /// The same, as if the closes of the requests `beside` were never sent.
+    pub(super) fn free_beside(&self, open: &Position, beside: &[u64]) -> Decimal {
         let held = if self.torn {
             let booked = super::signed(open.side, self.recon.booked);
             open.quantity.min(booked).max(Decimal::ZERO)
@@ -163,6 +182,7 @@ impl BrokerCore {
             open.quantity
         };
         (self.unsettled())
+            .filter(|sent| sent.request.is_none_or(|of| !beside.contains(&of)))
             .filter(|sent| sent.side != open.side || is_whole(sent.left))
             .fold(held, |free, sent| free.saturating_sub(sent.left))
     }
@@ -231,6 +251,7 @@ impl BrokerCore {
             return vec![VenueEvent::Notice(VenueNotice::ExitWaits)];
         };
         exit.sent += sent;
+        exit.by_hand = false;
         (exit.pressed, exit.seen) = (now, now);
         if part.is_none() {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(EXIT_WAITS))];
@@ -279,6 +300,7 @@ impl BrokerCore {
         let quiet = in_reach && !watching && self.unsettled().next().is_none();
         let (reads, swept) = (self.state_reads, self.sweeps_here());
         let (open, unknown) = (self.may_be_open(), self.position_unknown());
+        let unclear = self.unclear().next().is_some();
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
@@ -305,8 +327,9 @@ impl BrokerCore {
             exit.doubt = true;
             return Vec::new();
         }
-        if unknown && !exit.orders {
-            // A Close has no size now, as when it is pressed.
+        if (unknown && !exit.orders) || (open && exit.by_hand && (exit.unclear || unclear)) {
+            // A Close has no size now, as when it is pressed. Over an unclear
+            // close, even one settled since, a hand presses again.
             let mut events = Vec::new();
             self.drop_exit(&mut events);
             return events;
@@ -423,7 +446,13 @@ impl BrokerCore {
     /// An own deal no known order explains. One that names its `request` is
     /// that one's alone. Without a name, and with another order in doubt on its
     /// side, it may be that one's, so it settles nothing here.
-    pub(super) fn fill_unticketed(&mut self, request: Option<u64>, side: Side, quantity: Decimal) {
+    pub(super) fn fill_unticketed(
+        &mut self,
+        request: Option<u64>,
+        side: Side,
+        quantity: Decimal,
+        deal: u64,
+    ) {
         let doubted = self.loose.doubted.iter().filter(|(of, _)| of.side == side);
         let closes = (self.loose.unticketed.iter()).filter(|(_, of, ..)| *of == side);
         if request.is_none() && doubted.count() > closes.count() {
@@ -433,6 +462,9 @@ impl BrokerCore {
         self.loose.unticketed.retain_mut(|(close, of, left, _)| {
             if *of == side && request.is_none_or(|request| request == *close) {
                 let part = filled.min(*left);
+                if let Some(sent) = self.closes.get_mut(close) {
+                    sent.count(deal, part);
+                }
                 *left -= part;
                 filled -= part;
             }
@@ -525,14 +557,14 @@ impl BrokerCore {
 
     /// The terminal's answer does not say whether `pending` went out: it may
     /// for as long as a request may.
-    pub(super) fn doubt_answer(&mut self, pending: &Pending) {
+    pub(super) fn doubt_answer(&mut self, number: u64, pending: &Pending) {
         let sent = match pending {
             Pending::Submit(id) => (self.entries.iter().chain(&self.working))
                 .find(|order| order.id == *id)
                 .map(|order: &Order| Unsettled::order(order.side, order.quantity)),
             Pending::Close { side, volume, of } if *of == self.view_key() => {
                 // Not a plain close: a flatten beside it waits.
-                Some(Unsettled::order(*side, *volume))
+                Some(Unsettled::order(*side, *volume).of(number))
             }
             _ => None,
         };

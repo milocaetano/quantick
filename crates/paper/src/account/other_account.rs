@@ -13,6 +13,9 @@ use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
 /// up is added to it.
 pub const EXIT_NOT_SENT: &str = "NOT sent to the broker";
 
+/// The title of the popup of a late close that opened the other side.
+pub const POSITION_TURNED: &str = "POSITION TURNED at the broker";
+
 /// What waits to be closed is known to this run alone.
 pub(super) const NOT_AFTER_A_RESTART: &str = " If Quantick is closed, this is not tried again.";
 
@@ -28,6 +31,10 @@ impl PaperAccount {
                 ..
             } => (*request == VenueRequest::Close, false),
             VenueNotice::CancelNotSent { .. } => (true, true),
+            VenueNotice::CloseTurned { .. } => {
+                (self.outbox.turned).push(format!("{}: {notice}.", self.symbol));
+                return false;
+            }
             _ => return false,
         };
         let tries_again = closes && self.lock_tries_again(notice, route);
@@ -152,9 +159,24 @@ impl PaperAccount {
         true
     }
 
-    /// What the popup has to show, once: the exits not sent and the lock's close
-    /// that did not go through, in one, as a later popup covers the one shown.
+    /// What the popup has to show, once, in one, as a later popup covers the
+    /// one shown: the position turned, the exits not sent and the lock's close
+    /// that did not go through.
     pub fn take_lock_close(&mut self) -> Option<LockCloseNotice> {
+        let turned = std::mem::take(&mut self.outbox.turned);
+        let unsent = self.take_unsent();
+        if turned.is_empty() {
+            return unsent;
+        }
+        let said = turned.into_iter().chain(unsent.map(|more| more.message));
+        Some(LockCloseNotice {
+            title: POSITION_TURNED.to_owned(),
+            message: said.collect::<Vec<_>>().join("\n"),
+            update: false,
+        })
+    }
+
+    fn take_unsent(&mut self) -> Option<LockCloseNotice> {
         let close = self.outbox.lock_close.take();
         let mut said = std::mem::take(&mut self.outbox.unsent_exits);
         let cancels = std::mem::take(&mut self.outbox.unsent_cancels);
