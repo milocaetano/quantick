@@ -6,7 +6,7 @@
 //! its route's day passed the limit by the overshoot. The lock fires once
 //! per route and date. While the route is due, an account holding a
 //! position or orders there cancels its in-flight entries and calls its own
-//! [`PaperAccount::flatten`] — the path every flatten button takes — once
+//! [`PaperAccount::flatten`], which asks no hand anything, once
 //! for that firing, never again while it is in flight or after: a flatten
 //! the venue refused is said, not resent. A broker route's flatten is
 //! claimed at the lock, since its one venue moves between tabs; a

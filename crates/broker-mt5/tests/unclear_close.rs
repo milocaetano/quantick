@@ -350,6 +350,41 @@ fn only_a_flatten_by_hand_asks() {
     );
 }
 
+/// Pressed while flat, a flatten waits; the late fill it waited for drops it.
+#[test]
+fn a_flatten_pressed_while_flat_never_corrects_the_late_fill() {
+    let mut desk = Desk::lost(2);
+    desk.press(false);
+    desk.press(true);
+    let (first, again) = (desk.closes[0].clone(), desk.closes[1].clone());
+    desk.fill(&again, 2);
+    desk.press(false);
+    let said = notices(&desk.fill(&first, 2));
+    let turned = |notice: &VenueNotice| matches!(notice, VenueNotice::CloseTurned { .. });
+    assert!(said.iter().any(turned), "{said:?}");
+    assert!(!desk.venue.exit_waits());
+    desk.wait(4 * STALE_AFTER_MS);
+    assert_eq!(desk.closes.len(), 2, "nothing corrects it");
+}
+
+/// A deal with no name counts for the one close whose order it is of.
+#[test]
+fn a_deal_of_a_known_order_settles_no_other_close() {
+    let mut desk = Desk::lost(2);
+    desk.press(true);
+    let again = desk.closes[1].clone();
+    desk.bridge.push(&reply(&again, 10009, "done", 501));
+    desk.venue.poll();
+    desk.wait(3 * STALE_AFTER_MS);
+    desk.fill("", 2);
+    assert_eq!(desk.unclear(), ["s1-2"]);
+    let said = notices(&desk.fill("s1-2", 2));
+    assert!(
+        matches!(said[..], [VenueNotice::CloseTurned { .. }]),
+        "{said:?}"
+    );
+}
+
 /// The second press sends its close even with a target resting: the cancel
 /// goes first. Beside a second close on its way, nothing more goes.
 #[test]

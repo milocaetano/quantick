@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use quantick_paper::account::UNCLEAR_CLOSE;
 use quantick_paper::fake_broker::{Script, TradeMode, broker};
-use quantick_trading::broker::UNCLEAR_CLOSE;
 
 use super::*;
 use crate::app::menu_bar::order_keys::OrderKeys;
@@ -189,6 +189,27 @@ fn a_held_flatten_never_answers_its_own_warning() {
     held.frame([release(egui::Key::F), press(egui::Key::F)].concat());
     held.frame([release(egui::Key::F), press(egui::Key::F)].concat());
     assert_eq!(presses(), [false, false]);
+}
+
+/// An Undo on screen gives way: a press that sends nothing says so at once.
+#[test]
+fn the_warning_is_shown_over_an_undo() {
+    let mut held = Held::new(Some(TradeMode::Real));
+    let script = held.script.clone().unwrap();
+    script.borrow_mut().unclear = vec!["s1-2".to_owned()];
+    held.frame(Vec::new());
+    let now = quantick_shell_runtime::metrics::instant_now();
+    let panes = vec![(1, quantick_chart_interaction::pane::PaneSide::Flow)];
+    crate::surfaces::toast::note_with_undo(&mut held.app.surfaces.toast, "Deleted", now, panes);
+    held.frame(press(egui::Key::F));
+    let shown = held.app.surfaces.toast.model_state.message();
+    assert!(
+        shown.is_some_and(|text| text.ends_with(UNCLEAR_CLOSE)),
+        "{shown:?}"
+    );
+    held.frame(release(egui::Key::F));
+    held.frame(press(egui::Key::F));
+    assert_eq!(script.borrow().by_hand, [false, true]);
 }
 
 /// A key held since before the window opened or was first shown.

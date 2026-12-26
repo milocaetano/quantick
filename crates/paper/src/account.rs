@@ -40,6 +40,7 @@ pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED};
 pub use orders::STRATEGIES_SIM_ONLY;
 pub use other_account::{EXIT_NOT_SENT, POSITION_TURNED};
+pub use quantick_trading::broker::UNCLEAR_CLOSE;
 pub use risk::RiskRefusal;
 pub use ticket_edit::{MoneyEdit, RiskEdit, RiskEditText};
 pub use venues::{BROKER_TRADES_FOLDER, PARKED_ENTRY_BLOCK, RECONNECTING_BLOCK};

@@ -52,6 +52,8 @@ pub(super) struct WaitingExit {
     sent: Decimal,
     /// Only a hand's flatten waits: it never goes out over an unclear close.
     pub(super) by_hand: bool,
+    /// A close was unclear while it waited.
+    pub(super) unclear: bool,
 }
 
 /// One order or close that may still change the position by `left`.
@@ -302,6 +304,7 @@ impl BrokerCore {
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
+        exit.unclear |= unclear;
         if in_reach {
             // Back in time: from here on it has no age.
             exit.seen = self.silence.clock;
@@ -325,9 +328,10 @@ impl BrokerCore {
             exit.doubt = true;
             return Vec::new();
         }
-        if (unknown && !exit.orders) || (open && unclear && exit.by_hand) {
+        if (unknown && !exit.orders) || (open && exit.unclear && exit.by_hand) {
             // A Close has no size now, as when it is pressed. Over an unclear
-            // close, a hand presses again.
+            // close, even one settled since, a hand presses
+            // again.
             let mut events = Vec::new();
             self.drop_exit(&mut events);
             return events;
@@ -476,9 +480,7 @@ impl BrokerCore {
         for (request, side, volume, until) in std::mem::take(&mut self.loose.unticketed) {
             if now_ms < until {
                 (self.loose.unticketed).push((request, side, volume, until));
-            } else if known_flat {
-                self.closes.remove(&request);
-            } else {
+            } else if !known_flat {
                 let of = self.view_key();
                 self.abandon(Pending::Close { side, volume, of }, &mut events);
             }

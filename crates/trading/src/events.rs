@@ -558,7 +558,7 @@ impl std::fmt::Display for VenueNotice {
                 };
                 write!(
                     f,
-                    "a late close turned the position: {side} {quantity} is open now and nothing was sent to correct it - check the terminal"
+                    "a late close opened the other side: {side} {quantity} is open now and nothing was sent to correct it - check the terminal"
                 )
             }
             Self::AdoptedAtConnect { net, orders } => write!(

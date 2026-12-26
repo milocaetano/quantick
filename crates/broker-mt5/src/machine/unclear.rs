@@ -13,7 +13,7 @@ use quantick_trading::broker::UNCLEAR_CLOSE;
 use quantick_trading::{VenueEvent, VenueNotice};
 use rust_decimal::Decimal;
 
-use super::exit::{is_whole, unsure};
+use super::exit::{Unsettled, is_whole, unsure};
 use super::left::AssetKey;
 use super::{BrokerCore, CLOSE_PENDING, ORDER_CROSSES, accepted};
 use crate::wire::{self, DealLine, Reply, State};
@@ -98,6 +98,7 @@ impl BrokerCore {
             let events = self.flatten();
             if let Some(exit) = &mut self.exit {
                 exit.by_hand = by_hand;
+                exit.unclear |= !unclear.is_empty();
             }
             return events;
         }
@@ -112,7 +113,13 @@ impl BrokerCore {
             }
             _ => None,
         };
-        if sized.is_some_and(|(.., free)| free <= Decimal::ZERO) {
+        // With no size to go by, anything still followed is in the way.
+        let followed = |sent: &Unsettled| sent.request.is_none_or(|of| !unclear.contains(&of));
+        let held = match sized {
+            Some((.., free)) => free <= Decimal::ZERO,
+            None => self.unsettled().any(|sent| followed(&sent)),
+        };
+        if held {
             let order = (self.unsettled()).any(|sent| !sent.close && sent.request.is_none());
             return Self::blocked(if order { ORDER_CROSSES } else { CLOSE_PENDING });
         }
@@ -161,7 +168,11 @@ impl BrokerCore {
     /// without a ticket, if there is one and nothing else it could be.
     pub(super) fn count_nameless(&mut self, deal: &DealLine, side: Side, quantity: Decimal) {
         let named = (deal.comment.as_deref()).is_some_and(|name| !name.trim().is_empty());
-        if named || self.sweeps_here() || self.in_doubt().next().is_some() {
+        if named
+            || self.is_sent_close(deal)
+            || self.sweeps_here()
+            || self.in_doubt().next().is_some()
+        {
             return;
         }
         let here = self.view_key();

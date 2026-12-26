@@ -1066,7 +1066,9 @@ impl BrokerCore {
         if turned {
             last.dropped = false;
         }
-        if turned
+        // A close that leaves its own side open turned the position, or added to
+        // one already turned.
+        if opened
             && is_own_close
             && let Some(open) = self.book.position()
         {
@@ -1075,6 +1077,9 @@ impl BrokerCore {
                 side,
                 quantity,
             }));
+            if self.exit.as_ref().is_some_and(|exit| exit.by_hand) {
+                self.drop_exit(events);
+            }
         }
         if self.book.position().is_none() {
             self.position_ticket = None;

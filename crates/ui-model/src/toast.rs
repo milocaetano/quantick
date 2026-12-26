@@ -34,6 +34,11 @@ pub enum Intent {
         message: Cow<'static, str>,
         now: i128,
     },
+    /// Shown at once, over an Undo too: the next press depends on it.
+    Warn {
+        message: Cow<'static, str>,
+        now: i128,
+    },
     NoteWithUndo {
         message: Cow<'static, str>,
         now: i128,
@@ -66,6 +71,14 @@ impl crate::Model for Model {
                         undo: Vec::new(),
                     });
                 }
+            }
+            Intent::Warn { message, now } => {
+                state.deferred = None;
+                state.pending = Some(Pending {
+                    message,
+                    shown_at: now,
+                    undo: Vec::new(),
+                });
             }
             Intent::NoteWithUndo { message, now, panes } => {
                 state.deferred = None;
