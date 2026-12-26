@@ -4,7 +4,7 @@
 use super::EngineRevisionKey;
 use quantick_orderflow::{
     HeatmapConfig, IntensityMode, LaneWindow, LiveLaneStyle, TickBubbleStyle, VolumeDotStyle,
-    engine::CaptureStatus,
+    config::test_support::flip_a_switch, engine::CaptureStatus,
 };
 use rust_decimal::Decimal;
 
@@ -47,7 +47,7 @@ fn every_kind_of_config_change_moves_the_engine_revision_key() {
         ..HeatmapConfig::default()
     };
     let changes: [Change; 9] = [
-        ("a switch", |c| c.show_gaps = !c.show_gaps),
+        ("a switch", flip_a_switch),
         ("a float", |c| c.opacity /= 2.0),
         ("a nested float", |c| c.bubbles.min_radius += 1.0),
         ("a wide float", |c| c.volume_dots.full_quantity += 1.0),

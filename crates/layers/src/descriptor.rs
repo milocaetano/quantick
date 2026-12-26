@@ -1,23 +1,8 @@
 //! The layer descriptor vocabulary, the registry that validates it and the
 //! block reasons policy reports.
-use crate::builtins;
+use crate::builtins::{self, OrderflowSwitch};
 
 pub use crate::constants::{MAX_LAYER_ID_BYTES, MAX_LAYER_LABEL_BYTES, MAX_LAYERS};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum OrderflowSwitch {
-    Tape,
-    TapeDepth,
-    TapeBubbles,
-    Depth,
-    Bubbles,
-    Marks,
-    Gaps,
-    OverlapMerge,
-    TapeOnly,
-    NativeTape,
-    BboLines,
-}
 
 /// The authority that already owns a requested visibility value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

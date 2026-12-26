@@ -29,6 +29,8 @@ mod lane;
 mod lane_fold;
 mod lane_view;
 mod palette;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod theme;
 mod tick_bubbles;
 mod viewport_bubbles;
@@ -87,6 +89,12 @@ pub struct VolumeDotStyle {
     /// tape's automatic size reference. Executions remain visible and factual;
     /// an oversized opening-containing dot is capped at the full radius.
     pub ignore_opening_burst_in_scale: bool,
+}
+
+exact::exact_fields! {
+    VolumeDotStyle {
+        tick_bubbles, enabled, full_quantity, auto_full, ignore_opening_burst_in_scale,
+    }
 }
 
 impl Default for VolumeDotStyle {
@@ -270,6 +278,21 @@ pub struct HeatmapConfig {
     /// setting and never persisted: the tab states it every frame. Never read
     /// by a projection or a painter.
     pub script_demand: bool,
+}
+
+exact::exact_fields! {
+    HeatmapConfig {
+        enabled, retention_ms, price_grouping, display_grouping, opacity, gamma,
+        show_aggressions, projection_demand, bubble_cluster_ms, bubble_dust_merge_ms,
+        bubble_region_rows, bubble_region_ms, bubble_candle_summary, volume_dots, bubbles,
+        live_lane, show_depth, show_liquidity, show_buy_aggressions, show_sell_aggressions,
+        show_aligned_depletion, show_unattributed_reductions, show_gaps,
+        min_unattributed_reduction, min_unattributed_pull_share, liquidity_correlation_ms,
+        palette, max_history_runs, max_history_bytes,
+        max_aggressions, max_visible_cells, max_aggression_primitives, intensity_mode,
+        // Last: a first difference here is the only one.
+        heat_profile, heat_colours, script_demand,
+    }
 }
 
 impl Default for HeatmapConfig {

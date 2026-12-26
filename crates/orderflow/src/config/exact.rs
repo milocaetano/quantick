@@ -2,8 +2,8 @@
 //! formatting either: floats and decimals compare by representation.
 use super::{
     BubbleDisplayScale, BubbleRenderMode, BubbleSizeReference, BubbleStyle, DisplayGrouping,
-    HeatmapConfig, HeatmapTheme, IntensityMode, LaneView, LaneWindow, LiveLaneStyle, MarketHold,
-    OldTapeFold, TickBubbleStyle, TickReferenceMode, ViewportBubbleScale, VolumeDotStyle,
+    HeatmapConfig, HeatmapTheme, IntensityMode, LaneView, LaneWindow, MarketHold, OldTapeFold,
+    TickBubbleStyle, TickReferenceMode, ViewportBubbleScale,
 };
 use rust_decimal::Decimal;
 
@@ -18,7 +18,7 @@ impl HeatmapConfig {
     }
 }
 
-trait Exact {
+pub(super) trait Exact {
     fn exact(&self, other: &Self) -> bool;
 }
 
@@ -57,44 +57,30 @@ pub(crate) trait FirstDifference {
     fn first_difference(&self, other: &Self) -> Option<&'static str>;
 }
 
-/// Every field by name: the destructuring has no `..`, so a field added to
-/// one of these structs does not compile until it is compared here too.
+/// Every field by name, in declaration order: the destructuring has no `..`,
+/// so a field added to a struct does not compile until its row names it too.
 macro_rules! exact_fields {
     ($($ty:ident { $($field:ident),+ $(,)? })+) => {$(
-        impl FirstDifference for $ty {
+        impl $crate::config::exact::FirstDifference for $ty {
             fn first_difference(&self, other: &Self) -> Option<&'static str> {
                 let $ty { $($field),+ } = self;
-                $(if !$field.exact(&other.$field) {
+                $(if !$crate::config::exact::Exact::exact($field, &other.$field) {
                     return Some(stringify!($field));
                 })+
                 None
             }
         }
 
-        impl Exact for $ty {
+        impl $crate::config::exact::Exact for $ty {
             fn exact(&self, other: &Self) -> bool {
-                self.first_difference(other).is_none()
+                $crate::config::exact::FirstDifference::first_difference(self, other).is_none()
             }
         }
     )+};
 }
+pub(super) use exact_fields;
 
 exact_fields! {
-    HeatmapConfig {
-        enabled, retention_ms, price_grouping, display_grouping, opacity, gamma,
-        show_aggressions, projection_demand, bubble_cluster_ms, bubble_dust_merge_ms,
-        bubble_region_rows, bubble_region_ms, bubble_candle_summary, volume_dots, bubbles,
-        live_lane, show_depth, show_liquidity, show_buy_aggressions, show_sell_aggressions,
-        show_aligned_depletion, show_unattributed_reductions, show_gaps,
-        min_unattributed_reduction, min_unattributed_pull_share, liquidity_correlation_ms,
-        palette, max_history_runs, max_history_bytes,
-        max_aggressions, max_visible_cells, max_aggression_primitives, intensity_mode,
-        // Last: a first difference here is the only one.
-        heat_profile, heat_colours, script_demand,
-    }
-    VolumeDotStyle {
-        tick_bubbles, enabled, full_quantity, auto_full, ignore_opening_burst_in_scale,
-    }
     TickBubbleStyle {
         reference_quantity, reference_mode, viewport_scale, zoom_regions, max_radius,
         label_min_radius, opacity,
@@ -109,11 +95,6 @@ exact_fields! {
         label_color, viewport_scale, display_scale,
     }
     BubbleDisplayScale { tape, candle }
-    LiveLaneStyle {
-        width_share, window, cluster_ms, radius_scale, show_marks, enabled, show_depth,
-        show_aggressions, native_tape, depth_time_averaging, forward_book_preview,
-        bbo_lines, stable_size, tape_only, fold_market_closed, market_hold, old_tape_fold, drag_close,
-    }
 }
 
 impl Exact for f32 {

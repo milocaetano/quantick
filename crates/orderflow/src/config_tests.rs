@@ -469,7 +469,7 @@ fn only_a_native_tape_of_volume_dots_draws_prints_immediately() {
 fn each_visual_reset_keeps_the_other_layer_and_the_panes_mode() {
     let mut edited = HeatmapConfig::default();
     edited.enabled = true;
-    edited.show_gaps = !edited.show_gaps;
+    test_support::flip_a_switch(&mut edited);
     edited.opacity = 0.3;
     edited.bubble_cluster_ms += 100;
     edited.volume_dots.enabled = true;
@@ -478,7 +478,8 @@ fn each_visual_reset_keeps_the_other_layer_and_the_panes_mode() {
 
     let mut l2 = edited.clone();
     l2.reset_l2_visuals();
-    assert_eq!(l2.show_gaps, HeatmapConfig::default().show_gaps);
+    let default_switch = test_support::a_switch(&HeatmapConfig::default());
+    assert_eq!(test_support::a_switch(&l2), default_switch);
     assert_eq!(l2.opacity, HeatmapConfig::default().opacity);
     assert!(l2.enabled, "capture stays");
     assert_eq!(l2.bubble_cluster_ms, edited.bubble_cluster_ms);

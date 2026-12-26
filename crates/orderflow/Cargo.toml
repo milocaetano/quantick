@@ -8,8 +8,9 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# The book worker's barrier and test constructor, for the tests of a crate
-# that drives it. A dev-dependency asks for it; nothing shipping does.
+# The book worker's barrier and test constructor, and a config switch to flip,
+# for the tests of a crate that drives them. A dev-dependency asks for it;
+# nothing shipping does.
 test-support = ["quantick-backpressure/test-support", "quantick-orderflow-core/test-support"]
 
 [dependencies]
