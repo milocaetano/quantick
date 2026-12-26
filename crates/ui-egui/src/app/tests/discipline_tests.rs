@@ -177,3 +177,19 @@ fn restore_puts_the_rules_back_only_when_the_app_does_or_has_no_control_access()
         }
     }
 }
+
+#[test]
+fn the_window_opens_clear_of_restore_which_puts_the_restored_rules_in_its_form() {
+    let dir = crate::scratch::ScratchDir::new("discipline-restore-form");
+    let (mut app, ctx) = broken_rules(dir.path(), App::Takes);
+    let form = app.chrome.discipline.as_mut().expect("open");
+    *form.text_mut("max_size.contracts") = "7".to_owned();
+    press(&mut app, &ctx, "Restore last rules");
+
+    let restored = app.runtime.lock.handle.report().wanted().clone();
+    assert_eq!(restored, Preset::Standard.rules(LockMode::Refuse));
+    let form = app.chrome.discipline.as_mut().expect("still open");
+    assert_eq!(form.text_mut("max_size.contracts"), "2", "as restored");
+    press(&mut app, &ctx, "Save");
+    assert_eq!(app.runtime.lock.handle.report().wanted(), &restored);
+}

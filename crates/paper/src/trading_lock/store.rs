@@ -7,7 +7,8 @@
 //! resumes the same day and the same rules. Anything unreadable is skipped
 //! with a warning: a day falls back to none, which starts the session date
 //! afresh under the rules wanted; rules fall back to all off, and the lock
-//! says so ([`super::LockRulesState::Unreadable`]). Every load and save of
+//! says so ([`super::LockRulesState::Unreadable`]). A number too large to
+//! compute with reads as the shipped one, with a warning. Every load and save of
 //! the rules that reads keeps a copy beside them ([`LAST_GOOD_FILE`]) to
 //! restore from, and the first save over a file that did not read keeps it
 //! aside first, stamped with the time the host told
@@ -73,9 +74,25 @@ pub fn read_rules(path: &Path) -> Result<Option<(LockRules, String)>, PaperError
         Err(error) => return Err(PaperError::io(error)),
     };
     match toml::from_str(&text) {
-        Ok(rules) => Ok(Some((rules, text))),
+        Ok(rules) => Ok(Some((computable(path, rules), text))),
         Err(error) => Err(PaperError::unreadable(one_line(&error.to_string()))),
     }
+}
+
+/// `rules` as read from `path`, the shipped number in the place of each the
+/// lock cannot compute with; every other rule stands as written.
+fn computable(path: &Path, mut rules: LockRules) -> LockRules {
+    if rules.replace_too_large() {
+        tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "TRADING_LOCK_NUMBER_TOO_LARGE",
+            path = %path.display(),
+            action = "shipped_number_used",
+            "a trading lock file holds a number too large to compute with"
+        );
+    }
+    rules
 }
 
 /// A parse error's first and last lines: where, and what.
@@ -93,7 +110,10 @@ fn one_line(error: &str) -> String {
 pub fn load_day(path: &Path) -> Option<LockDay> {
     let text = std::fs::read_to_string(path).ok()?;
     match toml::from_str::<DayFile>(&text) {
-        Ok(file) if file.version == DAY_VERSION => Some(file.day),
+        Ok(mut file) if file.version == DAY_VERSION => {
+            file.day.rules = computable(path, file.day.rules);
+            Some(file.day)
+        }
         Ok(file) => {
             warn_unreadable(path, &format!("day file version {}", file.version));
             None

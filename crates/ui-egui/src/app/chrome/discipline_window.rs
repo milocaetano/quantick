@@ -16,6 +16,12 @@ use quantick_control_wire::command::Invoke;
 use quantick_control_wire::windows::DISCIPLINE;
 use quantick_shell_runtime::hand_calls::{Hand as _, toast_refusal};
 
+/// How far down the unreadable-rules banner hangs.
+const BANNER_TOP: f32 = 96.0;
+/// Where the window first opens: clear of that banner's Restore, with room
+/// for the reason of a refusal. A window the trader moved stays.
+const DEFAULT_POSITION: [f32; 2] = [16.0, BANNER_TOP + 128.0];
+
 /// `QUANTICK_DISCIPLINE=card` and `QUANTICK_WINDOW`'s windows, before the
 /// toolbar draws so the card paints this frame.
 #[cfg(any(feature = "harness", test))]
@@ -87,7 +93,7 @@ fn unreadable(window: &mut QuantickApp, ctx: &egui::Context) {
         return;
     };
     let area = egui::Area::new(egui::Id::unique("lock-unreadable"));
-    let area = area.anchor(egui::Align2::CENTER_TOP, [0.0, 96.0]);
+    let area = area.anchor(egui::Align2::CENTER_TOP, [0.0, BANNER_TOP]);
     let shown = area.show(ctx, |ui| banner_body(ui, &banner, refused.as_deref()));
     let [restore, settings] = shown.inner;
     if restore {
@@ -103,7 +109,7 @@ fn unreadable(window: &mut QuantickApp, ctx: &egui::Context) {
         if let Change::Refused(why) = change {
             chrome.restore_refused = Some(format!("{}: {why}", discipline::NOT_RESTORED));
         } else if let Some(form) = &mut chrome.discipline {
-            form.error = None;
+            *form = RulesForm::open(&lock);
         }
     }
     if settings {
@@ -144,6 +150,7 @@ fn draw(window: &mut Option<RulesForm>, ctx: &egui::Context) -> bool {
     let (mut open, mut save) = (true, false);
     egui::Window::new("Discipline")
         .open(&mut open)
+        .default_pos(DEFAULT_POSITION)
         .collapsible(false)
         .resizable(false)
         .show(ctx, |ui| save = paint(ui, form));
