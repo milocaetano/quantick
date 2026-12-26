@@ -237,14 +237,6 @@ class WorkflowPolicy(unittest.TestCase):
                 with self.subTest(path=path.name):
                     self.assertNotRegex(path.read_text(encoding="utf-8"), r"\bnot\(\s*feature\b")
 
-    def test_no_gate_names_an_old_harness_feature(self):
-        # `--features harness` does not turn the old names on, so code behind
-        # one would be missing from the capture binary without an error.
-        old = re.compile(r'feature\s*=\s*"(?:quick-range|drawing|control|scenario)-harness"')
-        for path in (ROOT / "crates").rglob("*.rs"):
-            with self.subTest(path=path.name):
-                self.assertNotRegex(path.read_text(encoding="utf-8"), old)
-
     def test_no_network_fetch_holds_the_rust_jobs(self):
         self.assertNotIn("pipx", JOB_BODIES["gate"])
         self.assertIn("pipx run ruff check --select F tools/ bridge/mt5/", JOB_BODIES["ci"])

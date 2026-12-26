@@ -20,8 +20,6 @@ quantick-control-host = { path = "../control-host" }
 # The prepared requests and the observer contract this gateway serves.
 quantick-control-handlers = { path = "../control-handlers" }
 quantick-control-wire = { path = "../control-wire" }
-# `invariant`, the shared unwrap that names what it relies on.
-quantick-engine = { path = "../engine" }
 # Private descriptor publication for the local gateway (ADR 0001).
 quantick-control-local = { path = "../control-local" }
 # Bounded non-blocking queues between gateway workers and the application thread.

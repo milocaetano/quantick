@@ -42,6 +42,12 @@ pub struct ProtocolVersionRange {
 }
 
 impl ProtocolVersionRange {
+    /// The range this build speaks: the current version alone.
+    pub const CURRENT: Self = Self {
+        minimum: CURRENT_PROTOCOL_VERSION,
+        maximum: CURRENT_PROTOCOL_VERSION,
+    };
+
     pub const fn new(minimum: u32, maximum: u32) -> Result<Self, VersionRangeError> {
         if minimum == 0 || minimum > maximum {
             return Err(VersionRangeError);

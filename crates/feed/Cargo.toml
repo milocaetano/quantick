@@ -39,12 +39,6 @@ quantick-backpressure = { path = "../backpressure" }
 # The async runtimes and the background threads live at this level of the
 # graph, never below it. See `README.md`.
 tokio = { workspace = true }
-# Bounded non-blocking queues between the replay clock and its consumers.
-crossbeam-channel = { workspace = true }
-# The feed-shaped half of the TOML config: the provider vocabulary and the
-# MetaTrader listener settings are deserialized here because they describe
-# these adapters, not the chart.
-serde = { workspace = true }
 # The MT5 bridge speaks NDJSON.
 serde_json = { workspace = true }
 # Exact prices and quantities across the port; the venue crates speak it too.
@@ -52,9 +46,6 @@ rust_decimal = { workspace = true }
 tracing = { workspace = true }
 # The process's subscriber, installed over `log_sink`'s writer thread.
 tracing-subscriber = { workspace = true }
-# Locating the bridge's own installation under the user's data folder. The
-# clock-cache directory is *not* found this way — the application hands it in.
-dirs = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

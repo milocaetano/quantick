@@ -11,11 +11,6 @@ publish.workspace = true
 name = "quantick-mcp"
 path = "src/main.rs"
 
-[features]
-# The reference fakes (`fake`), for other crates' tests: enabled only from a
-# `[dev-dependencies]` entry, so no shipped build compiles them.
-fake = []
-
 [dependencies]
 quantick-control = { path = "../control" }
 quantick-control-local = { path = "../control-local" }
