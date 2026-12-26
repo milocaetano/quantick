@@ -11,8 +11,9 @@ use quantick_control_wire::chart::ViewportSnapshot;
 use quantick_control_wire::layers::LayerSnapshot;
 use quantick_control_wire::tape_view::TapeViewSnapshot;
 use quantick_drawings::{DrawingTool, Drawings};
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
-use quantick_engine::{Bar, BarSpec, Trade};
+use quantick_engine::{Bar, Trade};
 use quantick_layers::LayerBlock;
 use quantick_orderflow::tape_view::TapeEnd;
 use quantick_orderflow::{HeatmapConfig, LaneWindow, TickTuning};
@@ -79,14 +80,14 @@ pub struct FakeBubbles {
 impl FakePane {
     /// A tick-`ticks` pane fed `trades` live.
     pub fn with_trades(id: u64, ticks: u64, trades: impl IntoIterator<Item = Trade>) -> Self {
-        let mut state = ChartState::new(BarSpec::Tick(ticks));
+        let mut state = ChartState::new(TICK.of(ticks));
         for trade in trades {
             state.ingest_live(&trade);
         }
         Self {
             id,
             state,
-            spec: SpecSelector::new(BarSpec::Tick(ticks)),
+            spec: SpecSelector::new(TICK.of(ticks)),
             prefix: Vec::new(),
             pagination_revision: 0,
             visible_slots: None,

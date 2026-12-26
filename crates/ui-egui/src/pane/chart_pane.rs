@@ -26,11 +26,12 @@ use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
 use crate::plot_area::{PlotAreas, plot_split_with_metrics};
 use crate::scene_painter::{EguiRect, flow_rect, pixel_rect};
-use crate::state::{BarConfiguration, BarSpec};
+use crate::state::BarConfiguration;
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::indicator_views::PaneSizing;
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_feed::worker_threads::OsThreads;
 use quantick_stores::config::FeedCapabilities;
 
@@ -103,7 +104,7 @@ impl TabPane for ChartPane {
         Self::new(id, spec.into(), Some(OrderflowView::new(symbol)))
     }
     fn time(id: u64, interval_ms: i64) -> Self {
-        Self::new(id, BarSpec::Time(interval_ms.max(1)), None)
+        Self::new(id, TIME.of(interval_ms.max(1)), None)
     }
     fn reset_series_with(&mut self, keep_readings: bool) {
         self.core.reset_series_with(keep_readings);

@@ -17,7 +17,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use quantick_engine::{BarSpec, Side, Trade, bar_registry::BarConfiguration};
+use quantick_engine::bar_registry::definitions::TICK;
+use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
 use crate::anchored::{
@@ -93,7 +94,7 @@ fn trade(id: u64, ms: i64, price: i64, quantity: i64) -> Trade {
 /// A profile at a real B3 price, grouped by 10, four rows deep.
 fn profile_payload() -> FrvpPayload {
     let group = Decimal::from(10);
-    let mut builder = BarConfiguration::from(BarSpec::Tick(1)).build();
+    let mut builder = TICK.of(1).build();
     let mut footprint = quantick_engine::FootprintBuilder::new(group, 4096);
     let mut closed = Vec::new();
     for (index, &(price, quantity)) in [(95_010, 10), (95_020, 8), (95_000, 7), (94_990, 2)]
@@ -139,7 +140,7 @@ fn profile_payload() -> FrvpPayload {
 /// An anchored VWAP over a twelve-print tape cut as tick(3) bars, anchored
 /// on bar 1.
 fn vwap_payload() -> AvwapPayload {
-    let mut builder = BarConfiguration::from(BarSpec::Tick(3)).build();
+    let mut builder = TICK.of(3).build();
     let mut bars = Vec::new();
     let prints = [
         (100, 1),

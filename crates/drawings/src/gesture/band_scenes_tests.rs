@@ -6,8 +6,9 @@ use crate::gesture::PaneSeriesRead;
 use crate::{DrawingTool, PaneKey, PxRect, UNMEASURED};
 use quantick_chart::geometry::PriceScale;
 use quantick_chart::indicator_views::IndicatorViews;
-use quantick_chart::state::{BarSpec, ChartState, SpecSelector};
+use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_chart_interaction::viewport::Viewport;
+use quantick_engine::bar_registry::definitions::TICK;
 
 const HISTORY_RIGHT: f32 = 400.0;
 const TOTAL: usize = 100;
@@ -15,8 +16,8 @@ const TOTAL: usize = 100;
 /// `test` on a projection whose viewport shows `px_per_bar` a bar. The pass
 /// reads only the viewport: the series is empty.
 fn with_projection(px_per_bar: f32, test: impl FnOnce(&DrawingProjection<'_>)) {
-    let state = ChartState::new(BarSpec::Tick(50));
-    let spec = SpecSelector::new(BarSpec::Tick(50));
+    let state = ChartState::new(TICK.of(50));
+    let spec = SpecSelector::new(TICK.of(50));
     let indicators = IndicatorViews::new();
     let mut viewport = Viewport::new();
     viewport.set_px_per_bar(px_per_bar);

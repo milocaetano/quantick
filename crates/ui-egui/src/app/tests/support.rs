@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::OrderflowSwitch;
 
 /// The live window and its workspace files, read as a desk write reads them.
@@ -212,7 +213,7 @@ pub(super) fn test_app_with_workspace_and_launch(
         test_config(),
         "binance",
         "TESTUSDT",
-        BarSpec::Tick(50),
+        TICK.of(50),
         feed,
         workspace,
         with_control(launch),
@@ -233,7 +234,7 @@ pub(super) fn test_app_with_notices() -> (
         test_config(),
         "binance",
         "TESTUSDT",
-        BarSpec::Tick(50),
+        TICK.of(50),
         FeedHandle {
             events: evt_rx,
             book_events: book_rx,
@@ -326,10 +327,7 @@ pub(super) fn app_with_history_and_launch(
         false,
         &mut Default::default(),
     );
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(1));
+    app.active_tab_mut().flow_pane.spec.retain(TICK.of(1));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
     let trades: Vec<_> = (1..=count).map(trade).collect();
@@ -351,13 +349,7 @@ pub(super) fn app_without_depth() -> (QuantickApp, mpsc::Receiver<FeedCommand>) 
     let (feed, ends) = stub_feed_with(FeedCapabilities::none());
     // A quiet feed that is still alive: a dropped sender is a feed that ended.
     let _ = std::mem::ManuallyDrop::new(ends.events);
-    let app = QuantickApp::new(
-        test_config(),
-        "binance",
-        "TESTUSDT",
-        BarSpec::Tick(50),
-        feed,
-    );
+    let app = QuantickApp::new(test_config(), "binance", "TESTUSDT", TICK.of(50), feed);
     (app, ends.commands)
 }
 
@@ -410,7 +402,7 @@ pub(super) fn app_on(config: AppConfig, feed_id: &str, symbol: &str) -> Quantick
         config,
         feed_id,
         symbol,
-        BarSpec::Tick(50),
+        TICK.of(50),
         FeedHandle {
             events: evt_rx,
             book_events: book_rx,

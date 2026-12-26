@@ -26,10 +26,10 @@ use crate::bands;
 use crate::chart::PriceScale;
 use crate::orderflow_view::OrderflowView;
 use crate::plot_area::PlotAreas;
-use crate::state::BarSpec;
 use crate::toolrail::Tool;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::indicator_views::PaneSizing;
+use quantick_engine::bar_registry::definitions::TICK;
 
 use super::*;
 use crate::drawings;
@@ -73,14 +73,14 @@ fn print_at(index: u64) -> quantick_engine::Trade {
 
 /// A pane holding `count` of those prints, `per_bar` of them to a bar.
 fn pane_of_prints(count: u64, per_bar: u64) -> ChartPane {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(per_bar), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(per_bar), "TESTUSDT".to_owned());
     let trades: Vec<_> = (0..count).map(print_at).collect();
     pane.ingest_backfill(&trades);
     pane
 }
 
 fn pane_with_indicator(kind: &str, columns: Vec<Vec<f64>>) -> ChartPane {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     add_indicator_view(&mut pane, kind, columns);
     pane
 }
@@ -127,7 +127,7 @@ const TEST_PLOT: egui::Rect = egui::Rect {
 /// Build a pane holding one *overlay* indicator, with the projection a
 /// frame would have cached, so the pick can be asked where its line is.
 fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     let flow = pane.orderflow.as_mut().unwrap();
     assert!(flow.edit_config(quantick_session::pane_flow::test_support::wear_prints));
     // Plot rows map 1:1 onto bar slots, so the fixture needs the bars the
@@ -180,7 +180,7 @@ fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
 /// last — so a test can ask what time a slot is and get an answer that
 /// could only have come from that slot.
 fn pane_with_timed_bars(count: usize) -> ChartPane {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     let flow = pane.orderflow.as_mut().unwrap();
     assert!(flow.edit_config(quantick_session::pane_flow::test_support::wear_prints));
     pane.series.history_prefix = (0..count)
@@ -460,7 +460,7 @@ fn drag_across(
 }
 
 fn g6_badge_pane() -> (ChartPane, crate::strategy_anchors::StrategyAnchors) {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     let rectangle = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == quantick_drawings::RECTANGLE_TOOL_ID)

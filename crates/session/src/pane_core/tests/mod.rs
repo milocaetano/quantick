@@ -4,10 +4,10 @@
 
 pub(crate) use super::test_support::ChartPane;
 use super::*;
-use quantick_chart::state::BarSpec;
 use quantick_chart::viewport::Viewport;
 use quantick_drawings::gesture::SharedEdit;
 use quantick_drawings::{self as drawings, ChartPoint, DrawingScope};
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use rust_decimal::Decimal;
 
 mod alert_observation_tests;
@@ -33,7 +33,7 @@ fn print_at(index: u64) -> quantick_engine::Trade {
 
 /// A pane holding `count` of those prints, `per_bar` of them to a bar.
 pub(crate) fn pane_of_prints(count: u64, per_bar: u64) -> ChartPane {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(per_bar), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(per_bar), "TESTUSDT".to_owned());
     let trades: Vec<_> = (0..count).map(print_at).collect();
     pane.ingest_backfill(&trades);
     pane
@@ -115,7 +115,7 @@ fn drawing_gestures_lend_the_store_beside_the_panes_own_projection() {
 #[test]
 fn older_history_puts_an_off_series_mark_back_on_its_bar() {
     for as_prefix in [false, true] {
-        let mut pane = ChartPane::flow(1, BarSpec::Tick(1), "TESTUSDT".to_owned());
+        let mut pane = ChartPane::flow(1, TICK.of(1), "TESTUSDT".to_owned());
         pane.ingest_backfill(&(10..20).map(print_at).collect::<Vec<_>>());
         let line = drawings::DRAWING_TOOLS
             .into_iter()
@@ -152,7 +152,7 @@ fn a_recut_keeps_the_right_edge_time_and_the_marks() {
     pane.model.viewport.pan_pixels(20.0 * px, slots);
     let edge_ms = pane.right_edge_time().expect("scrolled off the live edge");
 
-    let mark = pane.begin_recut(|pane| pane.set_spec(BarSpec::Time(10_000)));
+    let mark = pane.begin_recut(|pane| pane.set_spec(TIME.of(10_000)));
     pane.finish_recut(mark);
 
     let edge_bar = pane.slot_at_time(edge_ms).expect("the edge is on the tape");
@@ -215,7 +215,7 @@ fn finish_prefix_indicators(pane: &mut ChartPane) {
 
 #[test]
 fn venue_prefix_shifts_the_pane_view_as_before() {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(1), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(1), "TESTUSDT".to_owned());
     pane.ingest_backfill(&(10..20).map(print_at).collect::<Vec<_>>());
     shared_mark_at(&mut pane, 4, 100.0);
     pane.model.viewport.pan_pixels(20.0, pane.slots());
@@ -284,7 +284,7 @@ fn venue_prefix_shifts_the_pane_view_as_before() {
 #[test]
 fn prefix_install_rejects_history_from_before_reset_or_recut() {
     for reset in [true, false] {
-        let mut pane = ChartPane::flow(1, BarSpec::Tick(1), "TESTUSDT".to_owned());
+        let mut pane = ChartPane::flow(1, TICK.of(1), "TESTUSDT".to_owned());
         pane.ingest_backfill(&(10..20).map(print_at).collect::<Vec<_>>());
         pane.install_history_prefix(pane_of_prints(2, 1).series_read().closed_bars());
         pane.receive_history(std::sync::Arc::new((2..10).map(print_at).collect()), true);
@@ -303,7 +303,7 @@ fn prefix_install_rejects_history_from_before_reset_or_recut() {
             assert_eq!(pane.slot_open_time(0), Some(TAPE_START_MS + 30_000));
             assert!(pane.series.history_prefix.is_empty());
         } else {
-            pane.set_spec(BarSpec::Tick(2));
+            pane.set_spec(TICK.of(2));
             assert!(
                 !pane.prepare_history(),
                 "the old candidate must be rejected"
@@ -314,7 +314,7 @@ fn prefix_install_rejects_history_from_before_reset_or_recut() {
                 std::thread::yield_now();
             }
             assert!(pane.install_history());
-            assert_eq!(pane.series.state.spec(), &BarSpec::Tick(2));
+            assert_eq!(pane.series.state.spec(), &TICK.of(2));
             assert_eq!(pane.series.state.trades().len(), 18);
             assert_eq!(pane.series.state.bars().len(), 9);
         }
@@ -324,8 +324,8 @@ fn prefix_install_rejects_history_from_before_reset_or_recut() {
 #[test]
 fn prefix_install_preserves_live_and_replay_results() {
     let trades: Vec<_> = (10..20).map(print_at).collect();
-    let mut live = ChartPane::flow(1, BarSpec::Tick(1), "TESTUSDT".to_owned());
-    let mut replay = ChartPane::flow(2, BarSpec::Tick(1), "TESTUSDT".to_owned());
+    let mut live = ChartPane::flow(1, TICK.of(1), "TESTUSDT".to_owned());
+    let mut replay = ChartPane::flow(2, TICK.of(1), "TESTUSDT".to_owned());
     for trade in &trades {
         live.ingest_live_trade(trade);
     }
@@ -410,7 +410,7 @@ fn a_note_spacing_reads_the_pane_zoom_and_its_band_scale() {
 /// pagination revision stays on an append and moves on a prepend.
 #[test]
 fn a_live_append_keeps_the_pagination_revision_and_a_prepend_moves_it() {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(1), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(1), "TESTUSDT".to_owned());
     pane.ingest_backfill(&(5..10).map(print_at).collect::<Vec<_>>());
     let before = pane.pagination_revision();
     pane.ingest_live_trade(&print_at(10));

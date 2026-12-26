@@ -1,6 +1,7 @@
 use super::bare_canvas::bare_app_with_history;
 use super::*;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_engine::bar_registry::definitions::TICK;
 
 /// Marina's ask: a level drawn on
 /// one chart shows on every chart of its market, at the same moment in market
@@ -132,10 +133,7 @@ fn a_shared_mark_is_dragged_from_the_other_chart() {
 fn a_source_reset_keeps_the_marks_and_re_anchors_them_by_market_time() {
     let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
     let ctx = egui::Context::default();
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(1));
+    app.active_tab_mut().flow_pane.spec.retain(TICK.of(1));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
     run_frame(&mut app, &ctx);
@@ -313,7 +311,7 @@ fn a_context_chart_recut_to_other_bars_puts_its_level_away_until_it_returns() {
         .state
         .spec();
 
-    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0))).set_spec(BarSpec::Tick(77));
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0))).set_spec(TICK.of(77));
     h.state_mut().active_tab_mut().apply_spec_changes();
     h.step();
     assert!(
@@ -469,7 +467,7 @@ fn a_twin_edit_does_not_move_a_chart_held_by_a_strategy() {
     h.step();
     let drawing = armed_rectangle(h.state_mut(), PaneSide::Time(0));
     h.step();
-    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0))).set_spec(BarSpec::Tick(77));
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0))).set_spec(TICK.of(77));
     h.state_mut().active_tab_mut().apply_spec_changes();
     h.step();
 
@@ -508,7 +506,7 @@ fn a_chart_whose_strategy_stopped_follows_its_bars() {
         .strategies_on(PaneSide::Time(0))
         .anchors)
         .disarm_all(quantick_strategy::DisarmReason::TimelineReset);
-    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0))).set_spec(BarSpec::Tick(77));
+    (h.state_mut().active_tab_mut().pane_mut(PaneSide::Time(0))).set_spec(TICK.of(77));
     h.state_mut().active_tab_mut().apply_spec_changes();
     h.step();
     let pane = h.state().active_tab().pane(PaneSide::Time(0));
@@ -615,7 +613,7 @@ fn moving_a_context_chart_moves_its_drawings_and_slots_with_it() {
     // Other bars, so the two charts hold two sets of drawings.
     app.active_tab_mut()
         .pane_mut(PaneSide::Time(1))
-        .set_spec(BarSpec::Tick(77));
+        .set_spec(TICK.of(77));
     app.active_tab_mut().apply_spec_changes();
     run_frame(&mut app, &ctx);
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));

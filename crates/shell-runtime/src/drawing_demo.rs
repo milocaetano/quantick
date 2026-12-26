@@ -3,9 +3,9 @@
 
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::indicator_views::IndicatorViews;
-use quantick_chart::state::BarKind;
 use quantick_drawings::gesture::{ParkedHand, pane_key};
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingTool, Drawings, Px};
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_session::tab_shell::TabShell;
 use quantick_ui_model::Model as _;
 use quantick_ui_model::drawing_chrome::scenario::{
@@ -321,7 +321,7 @@ pub fn stage_drawing_demo<S: TabShell>(
         let first = pane.slot_open_time(0);
         let base = close::<S>(pane, 0);
         apply_recut_marker(&mut pane.drawings, first, base);
-        let spec = *pane.spec.retained(BarKind::Tick);
+        let spec = *pane.spec.retained(TICK.id);
         let recut = demo_recut_count(spec.parameter())
             .and_then(|value| spec.with_parameter("count", value).ok());
         if let Some(recut) = recut {

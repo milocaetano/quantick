@@ -1,5 +1,6 @@
 use super::*;
-use quantick_engine::{BarSpec, Side};
+use quantick_engine::Side;
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use rust_decimal::Decimal;
 
 #[derive(Default)]
@@ -37,7 +38,7 @@ fn trade(id: u64) -> Trade {
 }
 
 fn displayed() -> ChartState {
-    let mut state = ChartState::new(BarSpec::Tick(3));
+    let mut state = ChartState::new(TICK.of(3));
     state.ingest_backfill(&(20..30).map(trade).collect::<Vec<_>>());
     state
 }
@@ -87,7 +88,7 @@ fn a_spec_change_restarts_pending_pages_and_source_cancel_rejects_late_results()
     publication.enqueue(Arc::new((1..20).map(trade).collect()));
     publication.poll(&state);
     let old_cancel = Arc::clone(&publication.active.as_ref().unwrap().cancelled);
-    state.set_spec(BarSpec::Time(5000));
+    state.set_spec(TIME.of(5000));
     assert!(!publication.poll(&state));
     assert!(old_cancel.load(Ordering::Relaxed));
     publication.runner.complete();
@@ -99,7 +100,7 @@ fn a_spec_change_restarts_pending_pages_and_source_cancel_rejects_late_results()
     publication.cancel();
     assert!(cancelled.load(Ordering::Relaxed));
     assert!(!publication.pending());
-    let empty = ChartState::new(BarSpec::Tick(3));
+    let empty = ChartState::new(TICK.of(3));
     assert!(publication.poll(&empty));
     assert!(publication.take_ready(&state).is_none());
 }

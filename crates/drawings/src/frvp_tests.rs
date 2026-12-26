@@ -4,7 +4,7 @@ use super::*;
 use crate::anchored::FrvpEmpty;
 use crate::anchored::RangeProfile as FrvpCache;
 use crate::{ChartPoint, DRAWING_TOOLS};
-use quantick_chart::state::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::test_support::dec;
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
@@ -30,7 +30,7 @@ fn frvp_tool() -> DrawingTool {
 
 /// Three closed tick-2 bars (six trades) plus a partial, footprints on.
 fn state_with_tape() -> ChartState {
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     state.set_footprint_enabled(true);
     state.set_footprint_group(dec("1"));
     for (i, price) in ["100", "101", "100", "102", "101", "103", "104"]
