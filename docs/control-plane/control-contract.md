@@ -369,10 +369,10 @@ human action.
 | Effect ID | Remote effect | Minimum permission |
 | --- | --- | --- |
 | `observe` | Reads or derives data without changing user-visible state | `observe` |
-| `annotate` | Adds reversible state or emits a bounded notification; cannot remove existing work or affect a position | `annotate` |
+| `annotate` | Adds reversible state; cannot remove existing work or affect a position | `annotate` |
 | `notify` | Interrupts the user with a popup, toast or sound | `annotate` |
 | `strategy.provider` | Sends chart context to an outside provider | `annotate.strategy_describe` |
-| `cockpit` | Rearranges the session without discarding work | `cockpit` |
+| `cockpit` | Rearranges the session; calls that overwrite or forget saved desk work also need `cockpit.desk` | `cockpit` |
 | `cockpit.recover`, `cockpit.indicators`, `cockpit.journal.delete`, `cockpit.alert.delete` | Can discard work; recovery can also close paper positions and disarm strategies | the permission of the same name |
 | `trade` | Can change orders, positions or trading settings | `trade` |
 
@@ -442,7 +442,8 @@ with independent `annotate.attention`, `annotate.chart`,
 `annotate.strategy_describe` scopes.
 `annotate.sound` is off by default and is required in addition to
 `annotate.notification` for audible output. The cockpit tier ships with its
-own `cockpit.*` subscopes.
+own `cockpit.*` subscopes; a tier that trades must define its subscopes before
+any connection may hold it.
 
 A `risk_reducing` descriptor flag may select a lighter confirmation policy, but
 does not lower the capability's effect. Observer, analyst, annotator and cockpit

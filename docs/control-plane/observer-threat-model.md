@@ -254,7 +254,7 @@ that wants the observer profile needs its own line here.
 | O-21 | Client keeps reading after revocation | Connection generation bound to token; close sockets; cancel waiters; clear resources | Mid-request and parked-wait revocation tests |
 | O-22 | Market-data volume or licensing is exceeded | Visible-window default, pagination, rate limits, no automatic full-history dump | Page-limit and rate tests |
 | O-23 | Client spoofs a human or another agent in audit records | Gateway constructs actor context after authentication; client controls only self-declared name and optional reason | Actor-field injection and cross-connection attribution tests |
-| O-24 | Observer telemetry or audit traffic evicts user marks and domain events | Separate bounded control audit storage; only semantic transitions enter the event journal; repetitive operational events are coalesced | Flood audit and reconnect telemetry, then prove a retained mark remains readable |
+| O-24 | Observer telemetry or audit traffic evicts user marks and domain events | Operational records go to the structured log; only semantic transitions enter the event journal | Flood audit and reconnect telemetry, then prove a retained mark remains readable |
 | O-25 | Attention, selection, scene, or evidence references bypass a denied module scope | Intersect the reference scope with every target scope; return only a redacted presence marker when any required scope is absent | Cross-scope cursor, selection, scene, mark, and evidence fixtures |
 
 ## 9. Security invariants
@@ -297,14 +297,15 @@ descriptor.
 
 Shipped, with no threat analysis in this document:
 
-- annotate actions and replay control traces;
-- cockpit state loss, filesystem import/export, and confirmation.
+- annotate actions, `strategy.provider`, and replay control traces;
+- cockpit state loss, filesystem import/export, and confirmation;
+- arming and disarming strategies, and idempotency.
 
 Not open to any connection; each needs its analysis here first:
 
-- orders, strategies, idempotency, and risk-reducing exceptions;
+- the `trade` permission: orders and risk-reducing exceptions;
 - any Streamable HTTP or remote transport;
-- broker credentials, live orders, account data, and emergency controls.
+- broker credentials, live orders, and emergency controls.
 
 ## References
 
