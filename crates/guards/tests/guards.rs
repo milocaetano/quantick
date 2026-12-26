@@ -18,7 +18,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 13] = [
+const TESTED: [&str; 12] = [
     "size",
     "language",
     "encoding",
@@ -27,7 +27,6 @@ const TESTED: [&str; 13] = [
     "scratch",
     "graph",
     "headless",
-    "extension-boundary",
     "app-lines",
     "durable-write",
     "panic-hygiene",
@@ -116,20 +115,20 @@ fn no_test_mints_a_temporary_path_outside_its_scratch_module() {
 /// The UI crate's production lines and test lines stay under their recorded caps.
 #[test]
 fn the_ui_crate_stays_within_its_absolute_ceilings() {
-    assert_clean(TESTED[9]);
+    assert_clean(TESTED[8]);
 }
 
 /// No production file returns a `Result<_, String>` or declares an inline
 /// `#[cfg(test)] mod x { .. }`.
 #[test]
 fn no_file_holds_a_string_error_or_an_inline_test_module() {
-    assert_clean(TESTED[11]);
+    assert_clean(TESTED[10]);
 }
 
-/// The ways around the docking shape do not grow.
+/// The ways around the docking shape and the fields of `QuantickApp` do not grow.
 #[test]
 fn the_ways_around_the_docking_shape_do_not_grow() {
-    assert_clean(TESTED[12]);
+    assert_clean(TESTED[11]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
@@ -353,10 +352,5 @@ fn the_crates_below_app_stay_headless() {
 /// The trader's files are replaced through `durable_file`, or signed for.
 #[test]
 fn the_traders_files_are_written_through_the_durable_helper() {
-    assert_clean(TESTED[10]);
-}
-
-#[test]
-fn protected_root_shapes_and_implementation_caps_hold() {
-    assert_clean(TESTED[8]);
+    assert_clean(TESTED[9]);
 }

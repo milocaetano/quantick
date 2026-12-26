@@ -17,17 +17,10 @@ pub enum GuardError {
     },
     /// A position in some input and what is wrong there: `<at>: <reason>`.
     Located {
-        /// A `path:line` or `line N` position.
+        /// A path or `path:line` position.
         at: String,
         /// What is wrong at that position.
         reason: String,
-    },
-    /// An inner error under the scope it surfaced in: `<scope>: <source>`.
-    Scoped {
-        /// The path or stage the inner error belongs to.
-        scope: String,
-        /// The inner failure.
-        source: Box<GuardError>,
     },
     /// The input breaks a rule of the guard; carries the rule's wording.
     Invalid(String),
@@ -50,19 +43,6 @@ impl GuardError {
         }
     }
 
-    /// `reason` at source line `line` (one-based).
-    pub fn at_line(line: usize, reason: impl fmt::Display) -> Self {
-        Self::located(format!("line {line}"), reason)
-    }
-
-    /// `source` surfaced in `scope`.
-    pub fn scoped(scope: impl fmt::Display, source: GuardError) -> Self {
-        Self::Scoped {
-            scope: scope.to_string(),
-            source: Box::new(source),
-        }
-    }
-
     /// A rule of the guard the input breaks.
     pub fn invalid(reason: impl Into<String>) -> Self {
         Self::Invalid(reason.into())
@@ -74,7 +54,6 @@ impl fmt::Display for GuardError {
         match self {
             Self::Unreadable { subject, source } => write!(f, "{subject} is unreadable: {source}"),
             Self::Located { at, reason } => write!(f, "{at}: {reason}"),
-            Self::Scoped { scope, source } => write!(f, "{scope}: {source}"),
             Self::Invalid(reason) => f.write_str(reason),
         }
     }
@@ -84,7 +63,6 @@ impl std::error::Error for GuardError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Unreadable { source, .. } => Some(source),
-            Self::Scoped { source, .. } => Some(source.as_ref()),
             Self::Located { .. } | Self::Invalid(_) => None,
         }
     }

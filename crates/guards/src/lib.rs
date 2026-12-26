@@ -3,14 +3,13 @@
 //!
 //! [`GUARDS`] is the registry, and the only list the binary and the tests read. *Rule* means a
 //! violation is a finding and there is no number to negotiate; a rule's section holds its signed
-//! exceptions, or the declared shapes for [`extension_boundary`]. *Cap* is a recorded number with
+//! exceptions. *Cap* is a recorded number with
 //! room above the tree, never raised, except a docking count, which an architecture move may edit.
 //! Every section is in `crates/guards/manifest.txt`.
 //!
 //! | Guard | What it enforces | Baseline | Kind |
 //! | --- | --- | --- | --- |
-//! | [`extension_boundary`] | the declared shapes of the window's roots and ports, and the lines of the two root types | `[extension-boundary]` | rule for shapes, cap for lines |
-//! | [`docking`] | the ways around the docking shape do not grow, and four calls stay in the files that own them | `[docking]` | cap over the uses kept on purpose; rule for the bans |
+//! | [`docking`] | the ways around the docking shape and the fields of `QuantickApp` do not grow, and four calls stay in the files that own them | `[docking]` | cap over the uses kept on purpose; rule for the bans |
 //! | [`size`] | no production file passes 1,500 lines | none | rule |
 //! | [`app_lines`] | the production lines and the test lines of `ui-egui` | `[app-lines]` | cap |
 //! | [`panic_hygiene`] | no `Result<_, String>` and no inline test module in production code | none | rule |
@@ -39,7 +38,6 @@ pub mod durable_write;
 pub mod encoding;
 pub mod error;
 pub mod exemption;
-pub mod extension_boundary;
 pub mod generated;
 pub mod graph;
 pub mod guard_manifest;
@@ -144,10 +142,6 @@ pub struct Guard {
 
 /// Every guard this crate runs.
 pub const GUARDS: &[Guard] = &[
-    Guard {
-        name: "extension-boundary",
-        check: extension_boundary::check,
-    },
     Guard {
         name: "docking",
         check: docking::check,

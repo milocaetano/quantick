@@ -71,9 +71,8 @@ pub fn production_source(source: &str) -> Vec<&str> {
 
 /// One flag per line of `source`: true where the line ships in the binary.
 ///
-/// The law itself, which the two views above derive from. [`crate::extension_boundary`] uses it
-/// directly, because it holds a line *number* and a filtered list of lines would destroy the
-/// numbering.
+/// The law itself, which the two views above derive from. [`crate::app_lines`] uses it directly,
+/// because it counts the lines on both sides.
 pub fn production_flags(source: &str) -> Vec<bool> {
     let lines: Vec<&str> = source.lines().collect();
     let mut flags = vec![true; lines.len()];

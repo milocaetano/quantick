@@ -11,18 +11,6 @@ use crate::Finding;
 use crate::error::GuardError;
 use crate::guard_manifest::{MANIFEST_FILE, read_section};
 
-/// Lines of a section another reader owns: the `!shape` declarations of
-/// [`crate::extension_boundary`]. Only these, so a typo still fails as a
-/// malformed cap rather than vanishing.
-pub const SHAPE_DIRECTIVE: &str = "!shape";
-
-/// What follows `name` on a manifest line opening with it and whitespace.
-pub fn directive<'a>(line: &'a str, name: &str) -> Option<&'a str> {
-    let rest = line.trim_start().strip_prefix(name)?;
-    rest.starts_with(char::is_whitespace)
-        .then(|| rest.trim_start())
-}
-
 /// One recorded cap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cap {
@@ -45,8 +33,8 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// Every cap of the section, in file order. Comments, blank lines and
-    /// [`SHAPE_DIRECTIVE`] lines are skipped; anything else must be
+    /// Every cap of the section, in file order. Comments and blank
+    /// lines are skipped; anything else must be
     /// `<name> <count>`, each name once, because a typo silently dropping a
     /// cap would leave its count unguarded and looking green.
     pub fn read(&self, root: &Path) -> Result<Vec<Cap>, GuardError> {
@@ -54,7 +42,7 @@ impl Policy {
         for line in read_section(root, MANIFEST_FILE, self.section)? {
             let at = format!("{MANIFEST_FILE}:{}", line.line + 1);
             let content = line.raw.split('#').next().unwrap_or("").trim();
-            if content.is_empty() || directive(&line.raw, SHAPE_DIRECTIVE).is_some() {
+            if content.is_empty() {
                 continue;
             }
             let (name, count) = content
@@ -81,7 +69,7 @@ impl Policy {
     }
 
     /// How one count stands against its cap: over it, or above zero with none.
-    pub fn verdict(&self, caps: &[Cap], name: &str, actual: usize) -> Option<Finding> {
+    fn verdict(&self, caps: &[Cap], name: &str, actual: usize) -> Option<Finding> {
         let unit = self.unit;
         let line = match caps.iter().find(|cap| cap.name == name) {
             Some(cap) if actual > cap.count => format!(
