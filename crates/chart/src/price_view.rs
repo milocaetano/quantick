@@ -1,8 +1,9 @@
 //! Manual price-axis control (vertical pan, zoom and orientation).
 //!
 //! By default the price axis auto-fits the visible bars, once: at the opening
-//! and at each act of the trader's on the time view. A vertical drag (pan) or
-//! a gutter drag (zoom) switches it to an explicit `(lo, hi)` range. The
+//! and at each act of the trader's on the time view or the bar rule. A vertical
+//! drag (pan) or a gutter drag (zoom) switches it to an explicit `(lo, hi)`
+//! range. The
 //! market changes neither span: it only slides the range, to keep the last
 //! price on screen while the pane follows live. The view also owns which way up the
 //! chart is: an expanding drag past [`FLIP_SPAN_FACTOR`] or the axis menu's
@@ -46,6 +47,8 @@ pub struct LiveFrame {
     pub bars: usize,
     /// When its oldest bar opened: history that arrives makes it older.
     pub oldest: Option<i64>,
+    /// That bar is on screen, or near it: older ones would show at once.
+    pub room: bool,
 }
 
 /// The auto-fit as it was last made, and where it slid since.
@@ -54,8 +57,9 @@ struct Fit {
     range: (f64, f64),
     view: u64,
     oldest: Option<i64>,
+    room: bool,
     /// Still growing to its bars: the chart opened on few, or history came
-    /// to a view held in the past.
+    /// to a view held in the past or with room for it.
     growing: bool,
     /// Part way through that growth.
     easing: bool,
@@ -199,8 +203,8 @@ impl PriceView {
     }
 
     /// Keep the fit the trader's last act made; the market never remakes it.
-    /// A chart still opening, or history filling a view held in the past,
-    /// eases it out to the bars that came, never in.
+    /// A chart still opening, or history filling a view held in the past or
+    /// not full yet, eases it out to the bars that came, never in.
     fn hold_fit(&mut self, auto: (f64, f64), price: f64, frame: LiveFrame, dt: f64) {
         let opening = frame.bars < FIT_OPENING_BARS;
         let Some(fit) = self.fit.as_mut().filter(|fit| fit.view == frame.view) else {
@@ -211,14 +215,15 @@ impl PriceView {
                 range: auto,
                 view: frame.view,
                 oldest: frame.oldest,
+                room: frame.room,
                 growing: opening,
                 easing: false,
             });
             self.follow.left(auto, price);
             return;
         };
-        fit.growing |= !frame.live && fit.oldest != frame.oldest;
-        fit.oldest = frame.oldest;
+        fit.growing |= (!frame.live || fit.room) && fit.oldest != frame.oldest;
+        (fit.oldest, fit.room) = (frame.oldest, frame.room);
         fit.easing = false;
         if !fit.growing || frame.busy || (frame.live && self.follow.is_waiting()) {
             return;

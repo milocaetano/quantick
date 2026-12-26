@@ -894,10 +894,14 @@ impl<S: TabShell> Tab<S> {
         }
     }
 
-    /// Re-cut the pane at `index` on `spec`, as every spec change does.
+    /// Re-cut the pane at `index` on `spec`, as every spec change does, and
+    /// fit the price to the new bars: the old scale may not hold them.
     fn recut_on_spec(&mut self, index: PaneIndex, spec: quantick_chart::state::BarConfiguration) {
         let reason = quantick_strategy::DisarmReason::BarSpecChanged;
-        self.recut_pane_with(index, reason, |pane| pane.set_spec(spec));
+        self.recut_pane_with(index, reason, |pane| {
+            pane.set_spec(spec);
+            pane.price_view.reset();
+        });
     }
 
     /// Apply one complete rule through the shared selector-and-recut path
