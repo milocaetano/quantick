@@ -96,6 +96,52 @@ fn an_unreadable_rules_file_leaves_every_rule_off_and_says_so() {
     assert!(home.set_aside().is_empty(), "nothing set aside yet");
 }
 
+/// A stored limit the day cannot be computed with, in the rules, an asset's
+/// section, the copy kept to restore or the saved day: the shipped number
+/// stands in for it and every other rule stays as written.
+#[test]
+fn a_stored_limit_too_large_to_compute_reads_as_the_shipped_one() {
+    let limited = |limit: Decimal, wins: Decimal| {
+        let mut rules = profile();
+        rules.max_size.contracts = Decimal::from(3);
+        let mut win = rules.clone();
+        rules.daily_loss.limit_points = limit;
+        win.daily_loss.limit_points = wins;
+        rules.assets.insert("WIN".to_owned(), win);
+        rules
+    };
+    let stored = limited(Decimal::MAX, Decimal::MIN);
+    let read = limited(Decimal::from(1000), Decimal::from(1000));
+    let home = Home::new("trading-lock-huge-limit");
+    write_rules(&home.rules, &stored);
+    let day = LockDay {
+        session_date: today().iso(),
+        rules: stored.clone(),
+        routes: BTreeMap::new(),
+        killed: false,
+    };
+    store::save_day(&home.day, &day);
+
+    let hosted = home.open();
+    let saved = hosted.handle.report();
+    assert_eq!(saved.rules, read, "the saved day");
+    assert_eq!(saved.next_rules, None, "the rules wanted");
+    hosted.handle.tell(OPEN_MS, today(), ClockTime::hm(9, 0));
+    let win = RouteAsset {
+        route: Route::Sim,
+        asset: "WIN",
+    };
+    hosted.handle.record_close(win, &closed(at(1), 1, -1000));
+    assert!(
+        matches!(hosted.handle.judge(win, None), Verdict::Refuse(_)),
+        "a day at the shipped limit is locked"
+    );
+
+    std::fs::write(&home.rules, BROKEN).expect("written");
+    write_rules(&home.last_good(), &stored);
+    assert_eq!(home.open().handle.restorable(), Some(read), "the copy");
+}
+
 #[test]
 fn a_missing_rules_file_reads_as_no_rules_and_no_warning() {
     let home = Home::new("trading-lock-missing-state");

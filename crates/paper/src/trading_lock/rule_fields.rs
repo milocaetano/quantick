@@ -12,6 +12,12 @@ use rust_decimal::Decimal;
 use super::{ClockTime, LockRule, LockRules, fmt};
 use crate::error::PaperError;
 
+/// The most a number in [`SUMMED`] may be, so the day's sums and the marks
+/// they place, at a 1e-8 size on a 1e-8 tick, stay within a `Decimal`.
+const MOST_POINTS: Decimal = Decimal::from_parts(3_567_587_328, 232, 0, false, 0);
+/// The numbers the lock adds up with a day's result.
+const SUMMED: [&str; 2] = ["daily_loss.limit_points", "auto_flatten.overshoot_points"];
+
 /// The least a number may be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Floor {
@@ -94,7 +100,7 @@ impl RuleField {
     pub fn text(&self, rules: &LockRules) -> String {
         match self.access {
             Access::Clock(get, _) => get(rules).to_string(),
-            _ => self.value(rules).normalize().to_string(),
+            _ => plain(self.value(rules)),
         }
     }
 
@@ -102,9 +108,21 @@ impl RuleField {
     ///
     /// # Errors
     ///
-    /// It does not read as this number's kind, in the trader's words.
+    /// It does not read as this number's kind, or it carries a mark that
+    /// could mean another number, in the trader's words.
     pub fn read(&self, rules: &mut LockRules, typed: &str) -> Result<(), PaperError> {
         let (label, typed) = (self.label, typed.trim());
+        let meant = match self.access {
+            Access::Clock(..) => Vec::new(),
+            _ => readings(typed),
+        };
+        if !meant.is_empty() {
+            let meant: Vec<_> = meant.into_iter().map(plain).collect();
+            let meant = meant.join(" or ");
+            return Err(PaperError::invalid(format!(
+                "the {label} '{typed}' could mean {meant} - type it plainly, as {meant}"
+            )));
+        }
         let read = match self.access {
             Access::Decimal(_, set) => Decimal::from_str(typed)
                 .map(|value| set(rules, value))
@@ -147,6 +165,71 @@ impl RuleField {
             fmt(value),
         )))
     }
+
+    /// Whether the lock cannot add this number up with a day's result.
+    fn too_large(&self, rules: &LockRules) -> bool {
+        SUMMED.contains(&self.key) && self.value(rules).abs() > MOST_POINTS
+    }
+
+    fn check_sum(&self, rules: &LockRules) -> Result<(), PaperError> {
+        if !self.too_large(rules) {
+            return Ok(());
+        }
+        Err(PaperError::invalid(format!(
+            "the {} must be at most {} {}, not {}",
+            self.label,
+            fmt(MOST_POINTS),
+            self.unit,
+            fmt(self.value(rules)),
+        )))
+    }
+}
+
+/// What `typed` could mean, when a thousands mark or a decimal comma leaves
+/// that open; empty for a plain number and for no number at all.
+fn readings(typed: &str) -> Vec<Decimal> {
+    let digits = typed.strip_prefix(['+', '-']).unwrap_or(typed);
+    let sign = if typed.starts_with('-') { "-" } else { "" };
+    let Some(last) = digits.rfind(['.', ',']) else {
+        return Vec::new();
+    };
+    let (whole, fraction) = (&digits[..last], &digits[last + 1..]);
+    let (mark, other) = match digits[last..].starts_with('.') {
+        true => ('.', ','),
+        false => (',', '.'),
+    };
+    let number = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    // "1.000" and "12,500,000" are grouped by thousands; "0.500" is not.
+    let grouped = |text: &str, mark: char| {
+        text.split_once(mark).is_some_and(|(first, rest)| {
+            number(first)
+                && first.len() <= 3
+                && !first.starts_with('0')
+                && rest.split(mark).all(|part| number(part) && part.len() == 3)
+        })
+    };
+    let thousands = grouped(digits, mark).then(|| digits.replace(mark, ""));
+    if thousands.is_none() && mark == '.' && !whole.contains(other) {
+        return Vec::new();
+    }
+    let decimal = (number(fraction) && (number(whole) || grouped(whole, other)))
+        .then(|| format!("{}.{fraction}", whole.replace(other, "")));
+    [thousands, decimal]
+        .into_iter()
+        .flatten()
+        .filter_map(|text| Decimal::from_str(&format!("{sign}{text}")).ok())
+        .collect()
+}
+
+/// `value` as [`RuleField::read`] takes it back: a fourth decimal keeps
+/// 1.125 from reading as 1125.
+fn plain(value: Decimal) -> String {
+    let text = value.normalize().to_string();
+    if readings(&text).is_empty() {
+        text
+    } else {
+        format!("{text}0")
+    }
 }
 
 impl LockRules {
@@ -177,6 +260,25 @@ impl LockRules {
         })
     }
 
+    /// Put the shipped number in the place of each one, an asset's included,
+    /// that the lock cannot compute with; whether there was any.
+    pub(super) fn replace_too_large(&mut self) -> bool {
+        let shipped = Self::default();
+        let mut replaced = false;
+        for field in &RULE_FIELDS {
+            if let Access::Decimal(get, set) = field.access
+                && field.too_large(self)
+            {
+                set(self, get(&shipped));
+                replaced = true;
+            }
+        }
+        for rules in self.assets.values_mut() {
+            replaced |= rules.replace_too_large();
+        }
+        replaced
+    }
+
     /// Why these rules cannot be kept, in the trader's words: each number
     /// within its row's range whether its rule is on or off, so switching one
     /// on never wakes a rule that judges nothing.
@@ -196,6 +298,7 @@ impl LockRules {
         }
         for field in &RULE_FIELDS {
             field.check_max(self)?;
+            field.check_sum(self)?;
         }
         for field in above_zero(false) {
             field.check_floor(self)?;
