@@ -1,5 +1,6 @@
 use super::*;
 use crate::event_test_support::pointer_button;
+use crate::scene_painter::flow_rect;
 
 /// The invariant the whole feature rests on: a band's drawings are
 /// projected through the range its *curve* was drawn with, which is the
@@ -92,8 +93,7 @@ fn the_armed_crosshair_keeps_the_price_tag_to_itself() {
                     painter,
                     compass: &decided,
                     axis_x: areas.chart.right(),
-                    time_strip: areas.time_strip,
-                    divider_x: pane.frame.lane_divider_x,
+                    time_strip: flow_rect(areas.time_strip),
                     tz: chrome.tz,
                 });
         }
