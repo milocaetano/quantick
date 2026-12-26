@@ -198,18 +198,26 @@ impl Write for FileAndStderr {
     }
 }
 
-/// `line` without the colour codes (`ESC [ ... m`) a console line carries.
+/// `line` without the terminal codes (`ESC [`, parameters, one final byte)
+/// that colour it on a console. A code cut short takes no text with it.
 fn without_colours(line: &[u8]) -> Vec<u8> {
     let mut plain = Vec::with_capacity(line.len());
-    let mut in_code = false;
-    for &byte in line {
-        match byte {
-            0x1b => in_code = true,
-            b'm' if in_code => in_code = false,
-            _ if in_code => {}
-            _ => plain.push(byte),
+    let mut rest = line;
+    while let Some(at) = rest.iter().position(|byte| *byte == 0x1b) {
+        plain.extend_from_slice(&rest[..at]);
+        rest = &rest[at + 1..];
+        if let Some(code) = rest.strip_prefix(b"[") {
+            let parameters = code
+                .iter()
+                .take_while(|byte| (0x20..=0x3f).contains(*byte))
+                .count();
+            rest = match code[parameters..].split_first() {
+                Some((0x40..=0x7e, after)) => after,
+                _ => &code[parameters..],
+            };
         }
     }
+    plain.extend_from_slice(rest);
     plain
 }
 
@@ -243,9 +251,9 @@ fn install(logs: Option<PathBuf>, commit: Option<&'static str>) -> LogSink {
 /// `logs`, never the thread that raised it. A crash report names `commit`, the
 /// one the binary was built from. The level is `RUST_LOG` (default
 /// `quantick=info`); `json` writes newline-delimited JSON that an operator or
-/// an AI diagnostic tool can parse without scraping prose. Deterministic cores emit nothing, so logging can
-/// never affect replay results. Once per process: a second call panics, as
-/// any second global subscriber does.
+/// an AI diagnostic tool can parse without scraping prose. Deterministic cores
+/// emit nothing, so logging can never affect replay results. Once per process:
+/// a second call panics, as any second global subscriber does.
 pub fn install_subscriber(json: bool, logs: Option<PathBuf>, commit: Option<&'static str>) {
     use tracing_subscriber::EnvFilter;
     let sink = install(logs, commit);

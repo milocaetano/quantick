@@ -170,3 +170,23 @@ fn lines_keep_their_order_and_drain_waits_for_them() {
     let expected: String = (0..50).map(|n| format!("{n}\n")).collect();
     assert_eq!(text(&got), expected);
 }
+
+#[test]
+fn a_line_in_the_file_loses_its_terminal_codes_and_no_text() {
+    for (console, file) in [
+        ("plain [m] text\n", "plain [m] text\n"),
+        (
+            "\u{1b}[2m12:00\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m up\n",
+            "12:00  INFO up\n",
+        ),
+        (
+            "bridge \u{1b}[2Jcleared\u{1b}[K more\n",
+            "bridge cleared more\n",
+        ),
+        ("cut \u{1b}[31\n", "cut \n"),
+        ("lone \u{1b}escape\u{1b}", "lone escape"),
+    ] {
+        let plain = without_colours(console.as_bytes());
+        assert_eq!(String::from_utf8(plain).unwrap(), file, "{console:?}");
+    }
+}
