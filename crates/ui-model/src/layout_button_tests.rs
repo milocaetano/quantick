@@ -93,6 +93,15 @@ fn a_long_name_is_cut_and_a_narrow_pane_shows_the_icon() {
     let icon = button(foot(159.0), "Layout 1", 1.0);
     assert_eq!((icon.name.as_ref(), icon.cut), (None, true));
     assert_eq!(icon.rect[2] - icon.rect[0], 22.0);
+    // Three letters are the least a cut name keeps.
+    for free_to in 120..190 {
+        let squeezed = Foot {
+            free_to: free_to as f32,
+            ..foot(400.0)
+        };
+        let name = button(squeezed, long, 1.0).name;
+        assert!(name.is_none_or(|cut| cut.chars().count() > 3), "{free_to}");
+    }
     let whole = button(foot(800.0), "Layout 1", 1.0);
     assert_eq!(whole.name.as_deref(), Some("Layout 1"));
     assert_eq!(whole.hover_text("Layout 1", "Layouts"), "Layouts");

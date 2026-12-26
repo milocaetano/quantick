@@ -18,6 +18,8 @@ const MOST_OF_PANE: f32 = 0.4;
 const MOST_PX: f32 = 140.0;
 /// A pane narrower than this shows the icon alone.
 const NAMED_FROM_PX: f32 = 160.0;
+/// The fewest letters a cut name keeps.
+const LEAST_LETTERS: usize = 3;
 /// The name stands this far into the icon's cell, whose glyph leaves air there,
 /// and this far from the plate's end.
 const NAME_OVERLAP_PX: f32 = 1.5;
@@ -207,12 +209,12 @@ fn glyph(at: [f32; 2], icon: &str, ink: Token) -> ScenePrim {
 }
 
 /// `name` whole in `room`, or its longest start that leaves room for "…"; `None`
-/// where not one letter does.
+/// where fewer than [`LEAST_LETTERS`] do, which name nothing.
 fn fitted(name: &str, room: f32, width: &dyn Fn(&str) -> f32) -> Option<String> {
     if name.is_empty() || width(name) <= room {
         return (!name.is_empty()).then(|| name.to_owned());
     }
-    let ends = name.char_indices().map(|(at, _)| at).skip(1);
+    let ends = name.char_indices().map(|(at, _)| at).skip(LEAST_LETTERS);
     let cuts: Vec<String> = ends
         .map(|end| format!("{}…", name[..end].trim_end()))
         .collect();
