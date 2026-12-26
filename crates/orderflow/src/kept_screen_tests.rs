@@ -25,6 +25,7 @@ fn frame(bars: std::ops::Range<i64>, newest: bool) -> Arc<VisibleOrderflow> {
     let tiles = bars.clone().enumerate().map(|(at, _)| HeatTile {
         slot: slot(at),
         stretch: 1.0,
+        summary: false,
         cells: Arc::new(vec![band()]),
     });
     projection.tiles = Arc::new(tiles.collect());
