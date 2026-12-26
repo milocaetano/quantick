@@ -323,7 +323,7 @@ fn draw_layer_capsules(
     let mut focus = None;
     let now_ms = tab.core.now.wall_ms;
     let seam_words = tab.core.connection.seam_line(&tab.core.symbol, now_ms);
-    let link = tab.core.connection.spoken_link(now_ms);
+    let link = tab.core.connection.seam_link(now_ms);
     for (pane, side) in tab.panes_with_sides_mut() {
         if !drawn(side) {
             continue;

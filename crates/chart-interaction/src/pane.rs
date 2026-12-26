@@ -253,7 +253,7 @@ impl Model {
     /// A new series: the time view from scratch, and no centring the old
     /// series asked for.
     pub fn reset_series_view(&mut self) {
-        self.viewport = Viewport::new();
+        self.viewport.reopen();
         self.live_centre = false;
     }
 

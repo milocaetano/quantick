@@ -31,8 +31,12 @@
 /// thin, never make them lie. (The old floor was 2 px; this doubles the
 /// history a window holds, with nothing merged to pay for it.)
 pub const MIN_PX_PER_BAR: f32 = 1.0;
-/// Pixels per bar a chart opens on.
+/// Pixels per bar a chart opens on, and an order-flow pane from a saved
+/// workspace, which keeps no zoom of its own.
 pub const DEFAULT_PX_PER_BAR: f32 = 8.0;
+/// Pixels per bar a new order-flow pane opens on: the trades loaded at the
+/// opening fill a maximised pane, and one screen shows the recent swings.
+pub const FLOW_OPENING_PX_PER_BAR: f32 = 16.0 / 3.0;
 /// Widest a candle slot can be, in pixels (max zoom-in).
 ///
 /// Sized for the footprint's widest style at the latest the trader can ask
@@ -221,6 +225,13 @@ impl Viewport {
     pub fn open_at_px_per_bar(&mut self, px: f32) {
         self.set_px_per_bar(px);
         self.opening_px_per_bar = self.px_per_bar;
+    }
+
+    /// The view of a new series: live, at the spacing the pane opened on.
+    pub fn reopen(&mut self) {
+        let opening = self.opening_px_per_bar;
+        *self = Self::new();
+        self.open_at_px_per_bar(opening);
     }
 
     /// Back to the spacing the pane opened on; the right edge stays put.

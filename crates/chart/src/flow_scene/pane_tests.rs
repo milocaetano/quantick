@@ -156,7 +156,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
         pass(None, true),
         [
             "clip 0,0 400,200 [quads x1]",
-            "clip 0,0 300,200 [rect x1, segment x23, text x2]",
+            "clip 0,0 300,200 []",
             "clip 0,0 400,200 [segment x24]",
             "clip 0,0 400,200 []",
         ]
@@ -165,7 +165,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
         pass(Some(&held), false),
         [
             "clip 0,0 300,200 [quads x1]",
-            "clip 0,0 300,200 [rect x1, segment x23, text x2]",
+            "clip 0,0 300,200 []",
             "clip 300,0 400,200 [quads x1]",
             "clip 0,0 400,200 [segment x24]",
             "clip 0,0 300,200 []",
@@ -269,6 +269,7 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
     use FrameStage::{BboLines, Coverage, HeatCells, LaneMarks, LiquidityEvents};
     let order = [
         HeatCells,
+        Coverage,
         Coverage,
         Coverage,
         HeatCells,

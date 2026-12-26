@@ -184,6 +184,7 @@ impl ChartPane {
             painter.ctx(),
         );
 
+        let book = flow.book_start(self.core.orderflow.as_ref());
         let AxisChips {
             compass,
             price: price_claims,
@@ -324,7 +325,14 @@ impl ChartPane {
         self.paper_hud_anchor = hud_anchor.map(|(rect, scale)| (pixel_rect(rect), scale));
         let heights = claims.heights().chain(chips.iter().copied());
         self.paint_strip_numbers(&frame, axis_x, area, heights, numbers);
-        self.paint_axis_marks(&frame, axis_x, &levels, time_chip, chrome, &time_marks);
+        self.paint_axis_marks(
+            &frame,
+            axis_x,
+            &levels,
+            (time_chip, book),
+            chrome,
+            &time_marks,
+        );
         let clock = layout
             .native_tape
             .then(|| layout.live_lane.map(|lane| (lane.end_ms, chrome.tz)))
@@ -945,7 +953,7 @@ impl ChartPane {
         frame: &DrawFrame<'_>,
         chrome: &PaneChrome<'_>,
     ) -> crate::pane::render_registry::StripMarks {
-        self.time_strip(frame, chrome, None).marks()
+        self.time_strip(frame, chrome, None, None).marks()
     }
 
     /// The time strip this frame, standing aside for the pointer's `chip`.
@@ -954,6 +962,7 @@ impl ChartPane {
         frame: &'s DrawFrame<'_>,
         chrome: &'s PaneChrome<'_>,
         chip: Option<TimeChip>,
+        book: Option<quantick_chart::flow_scene::uncovered::BookStart>,
     ) -> crate::pane::render_registry::TimeStripPass<'s> {
         crate::pane::render_registry::TimeStripPass {
             painter: frame.painter,
@@ -967,6 +976,7 @@ impl ChartPane {
             candles_right: (self.frame.candles_right).unwrap_or(frame.chart_rect.right()),
             viewport: &frame.view,
             series: self.series_read(),
+            book,
         }
     }
 
@@ -978,7 +988,10 @@ impl ChartPane {
         frame: &DrawFrame<'_>,
         axis_x: f32,
         levels: &[PriceAxisLevel],
-        time_chip: Option<TimeChip>,
+        (time_chip, book): (
+            Option<TimeChip>,
+            Option<quantick_chart::flow_scene::uncovered::BookStart>,
+        ),
         chrome: &PaneChrome<'_>,
         time_marks: &crate::pane::render_registry::StripMarks,
     ) {
@@ -1038,7 +1051,8 @@ impl ChartPane {
             self.layer_renderers
                 .feed_gaps(&mut divider(chrome.feed_gaps));
         }
-        self.time_strip(frame, chrome, time_chip).paint(time_marks);
+        self.time_strip(frame, chrome, time_chip, book)
+            .paint(time_marks);
     }
 
     /// Where the display day turns in view, or `None` with the separator

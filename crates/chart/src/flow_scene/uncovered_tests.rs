@@ -11,13 +11,16 @@ use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, Depth
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
 use quantick_orderflow::kept_screen::{KeptScreen, PaintAsk, Shows};
-use quantick_orderflow::projection::{BEFORE_CAPTURE, HeatmapProjection, gap_label};
+use quantick_orderflow::projection::{
+    BEFORE_CAPTURE, GapPrimitive, HISTORY_EVICTED, HeatmapProjection,
+};
 use rust_decimal::Decimal;
 
 use super::bubble_support::{kept_only, rect};
 use super::pane::{DepthPass, depth_layers};
 use super::uncovered::{
-    KeptHeat, PENDING_DEPTH_LABEL, Uncovered, uncovered_bands, uncovered_depth, uncovered_slots,
+    KeptHeat, PENDING_DEPTH_LABEL, Uncovered, book_start, book_start_line, uncovered_bands,
+    uncovered_depth, uncovered_slots,
 };
 use crate::flow_geometry::{ProjectedLayout, overscan, overscan_reach};
 use crate::viewport::Viewport;
@@ -322,9 +325,8 @@ fn a_held_frame_reads_as_loading_on_both_edges() {
 }
 
 /// Bars still being read carry the nearest book only back to where the book
-/// kept begins; the older ones are marked as having none, with no words, and
-/// show bare canvas where the marks are switched off. Bars an earlier frame
-/// found no book for are marked the same.
+/// kept begins; the older ones keep the pane's own background, with no fill
+/// and no words, as do bars an earlier frame found no book for.
 #[test]
 fn bars_older_than_the_book_show_no_book_carried() {
     let asset = btc();
@@ -381,8 +383,7 @@ fn bars_older_than_the_book_show_no_book_carried() {
                 _ => None,
             })
             .collect();
-        let marked = [(left(start).max(0.0), left(book))];
-        assert_eq!(fills, if show_gaps { &marked[..] } else { &[] });
+        assert_eq!(fills, [], "no slab where no book was recorded yet");
         assert_eq!(texts(&layer.prims).count(), 0, "no caption");
     }
 }
@@ -458,8 +459,8 @@ fn bars_newer_than_the_frame_carry_its_book_while_it_catches_up() {
     }
 }
 
-/// Venue bars before the first state bar never had a book: a labelled band,
-/// never an empty one.
+/// Venue bars before the first state bar never had a book: the pane's own
+/// background, and the book starts at the first bar cut from trades.
 #[test]
 fn venue_bars_before_capture_read_as_no_book() {
     for asset in [btc(), win()] {
@@ -471,8 +472,10 @@ fn venue_bars_before_capture_read_as_no_book() {
         let frame = frame(&mut engine, asset, (prefix, end));
         let mut shown = layout(&viewport, BARS, &frame);
         shown.prefix_len = prefix;
-        let before = Uncovered::NoBook(gap_label(BEFORE_CAPTURE));
-        assert_eq!(kinds(shown, &frame), [before]);
+        assert_eq!(kinds(shown, &frame), [Uncovered::BeforeBook]);
+        let start = book_start(shown, &frame).expect("the book starts on screen");
+        assert_eq!(start.x, shown.slot_edge_x(prefix));
+        assert_eq!(Some(start.from_ms), frame.book_from_ms);
         assert!(unexplained(shown, &frame).is_empty());
     }
 }
@@ -672,5 +675,134 @@ fn a_drag_from_the_live_edge_never_shows_a_bar_loading() {
                 "{row}: answered where it was asked, never with an older frame"
             );
         }
+    }
+}
+
+/// The stretch before the first book is the pane's own background with one
+/// solid line at its end; a real interruption keeps its fill and its dashes.
+#[test]
+fn the_stretch_before_the_book_draws_one_line_and_no_slab() {
+    let viewport = viewport();
+    let first = BARS - 20;
+    let style = OrderflowRenderStyle::default();
+    let framed = |x1, reason: &str| {
+        let grouping = quantick_orderflow::EffectiveGrouping::resolve(
+            quantick_orderflow::DisplayGrouping::Native,
+            Decimal::ONE,
+            Decimal::from(100),
+        );
+        let mut projection = HeatmapProjection::empty(true, grouping);
+        projection.gaps = Arc::new(vec![GapPrimitive {
+            from_generation: None,
+            to_generation: None,
+            x0: 0.0,
+            x1,
+            reason: reason.to_owned(),
+            lead_span: None,
+        }]);
+        VisibleOrderflow {
+            first_bar_index: first,
+            book_from_ms: Some(7_000),
+            ..VisibleOrderflow::fixture(Arc::new(projection), 20)
+        }
+    };
+    let starts = framed(0.5, BEFORE_CAPTURE);
+    let on = layout(&viewport, BARS, &starts);
+    let start = book_start(on, &starts).expect("on screen");
+    assert_eq!(
+        (start.x, start.from_ms),
+        (on.slot_edge_x(first + 10), 7_000)
+    );
+    let line = book_start_line(on, &starts, &style).expect("a line");
+    let pane = on.history_rect();
+    let [ScenePrim::Segment(ends, _)] = &line.prims[..] else {
+        panic!("one line: {:?}", line.prims);
+    };
+    assert_eq!(ends, &[[start.x, pane.top], [start.x, pane.bottom]]);
+    let background = |frame: &VisibleOrderflow| {
+        let context = super::context::RenderContext::new(&frame.projection, on, &style);
+        super::heatmap::heatmap_background(context.heat_frame(), None)
+            .map_or(0, |layer| layer.prims.len())
+    };
+    assert_eq!(background(&starts), 0, "no slab and no dashes");
+    let context = super::context::RenderContext::new(&starts.projection, on, &style);
+    let over = [start.x - 20.0, 100.0];
+    let hovered = super::heatmap::heatmap_background(context.heat_frame(), Some(over));
+    let prims = hovered.expect("the pointer brings out the reason").prims;
+    let words: Vec<_> = texts(&prims).collect();
+    assert!(words.contains(&"No book recorded yet"), "{words:?}");
+    // Retention took the first book away: its start is not on screen.
+    let mut evicted = framed(0.5, BEFORE_CAPTURE);
+    let mut gaps = evicted.projection.gaps.to_vec();
+    gaps.push(GapPrimitive {
+        x0: 0.5,
+        x1: 0.7,
+        reason: HISTORY_EVICTED.to_owned(),
+        ..gaps[0].clone()
+    });
+    Arc::make_mut(&mut evicted.projection).gaps = Arc::new(gaps);
+    assert_eq!(book_start(on, &evicted), None, "an evicted front");
+    for (case, frame) in [
+        ("an interruption", framed(0.5, "sequence_gap")),
+        ("no book on this slice yet", framed(1.0, BEFORE_CAPTURE)),
+    ] {
+        assert_eq!(book_start(on, &frame), None, "{case}");
+    }
+    assert!(background(&framed(0.5, "sequence_gap")) > 1);
+}
+
+/// Beside the tape a book that began within the newest bar starts at that
+/// bar's edge on the candles, and at its own instant on the tape.
+#[test]
+fn a_book_begun_within_the_newest_bar_marks_both_sides() {
+    let viewport = viewport();
+    let grouping = quantick_orderflow::EffectiveGrouping::resolve(
+        quantick_orderflow::DisplayGrouping::Native,
+        Decimal::ONE,
+        Decimal::from(100),
+    );
+    let first = BARS - 9;
+    let at = |x1: f64| {
+        let mut projection = HeatmapProjection::empty(true, grouping);
+        // Nine bars and the tape: the last tenth is the tape's.
+        let gap = |x0, x1| GapPrimitive {
+            from_generation: None,
+            to_generation: None,
+            x0,
+            x1,
+            reason: BEFORE_CAPTURE.to_owned(),
+            lead_span: None,
+        };
+        projection.gaps = Arc::new(vec![gap(0.0, x1), gap(0.9, 0.91)]);
+        VisibleOrderflow {
+            first_bar_index: first,
+            book_from_ms: Some(7_000),
+            live_edge: Some(quantick_orderflow::LiveEdge {
+                now_ms: 60_000,
+                window_ms: 60_000,
+                reference_ms: 60_000,
+                on_newest_bar: true,
+            }),
+            ..VisibleOrderflow::fixture(Arc::new(projection), 10)
+        }
+    };
+    let style = OrderflowRenderStyle::default();
+    for (case, x1, marks) in [("begun", 0.95, 1), ("no book yet", 1.0, 0)] {
+        let frame = at(x1);
+        let area = rect(WIDTH, 200.0);
+        let layout = ProjectedLayout::new(area, &viewport, BARS, first, 10, 100.0);
+        let start = book_start(layout, &frame).map(|start| start.x);
+        let edge = layout.slot_edge_x(BARS - 1);
+        assert_eq!(start, (marks == 1).then_some(edge), "{case}");
+        let context = super::context::RenderContext::new(&frame.projection, layout, &style);
+        let layer = super::heatmap::heatmap_background(context.heat_frame(), None);
+        let lines: Vec<_> = (layer.iter().flat_map(|layer| &layer.prims))
+            .filter_map(|prim| match prim {
+                ScenePrim::Segment([[x, _], _], _) => Some(*x),
+                _ => None,
+            })
+            .collect();
+        let expected = (marks == 1).then(|| layout.x(x1));
+        assert_eq!(lines, Vec::from_iter(expected), "{case}");
     }
 }

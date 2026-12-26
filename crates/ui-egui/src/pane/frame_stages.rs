@@ -198,6 +198,22 @@ impl<'a> FlowFrame<'a> {
         self.projection.is_some()
     }
 
+    /// Where the book starts on the candles, for the time strip to name;
+    /// `None` while the line there is not drawn.
+    pub(super) fn book_start(
+        &self,
+        owner: Option<&OrderflowView>,
+    ) -> Option<quantick_chart::flow_scene::uncovered::BookStart> {
+        let (owner, frame) = owner.zip(self.projection.as_deref())?;
+        let at = (self.rect, self.viewport, self.total);
+        (owner.depth_visible() && owner.cached_config().show_gaps).then(|| {
+            quantick_chart::flow_scene::uncovered::book_start(
+                owner.projected(at, frame, self.lane_width),
+                frame,
+            )
+        })?
+    }
+
     /// The oldest slot the depth map covers, asked only when `wanted` says a
     /// range profile is there to cut its paint at it.
     pub(super) fn first_heat_slot(&self, wanted: impl FnOnce() -> bool) -> Option<usize> {

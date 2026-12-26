@@ -568,6 +568,23 @@ fn a_blip_neither_blinks_the_seam_nor_rewinds_a_live_tape() {
     assert!(held(&run), "standing, nothing is coming");
 }
 
+/// A first opening has no live print that stopped, so the seam has nothing to
+/// mark; a dead feed's silent retry keeps it, and so does a standing attempt.
+#[test]
+fn a_first_opening_reads_live_to_the_seam_until_the_attempt_stands() {
+    let seam = |run: &Run| run.tracker.seam_link(run.now);
+    let mut run = Run::new();
+    assert_eq!(run.tracker.spoken_link(run.now), None);
+    assert_eq!(seam(&run), Some(Link::Live));
+    run.step(BLIP_MS);
+    assert_eq!(seam(&run), Some(Link::Attempting));
+    run.connected();
+    run.offline();
+    run.press();
+    run.step(0);
+    assert_ne!(seam(&run), Some(Link::Live), "it was connected before");
+}
+
 /// A tab nobody is looking at is judged once a second, not once a frame.
 #[test]
 fn a_background_tab_is_observed_once_a_second() {

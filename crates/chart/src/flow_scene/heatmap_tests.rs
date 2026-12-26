@@ -429,15 +429,20 @@ fn a_held_book_clamped_to_the_lane_opening_is_drawn_from_the_divider() {
             .filter(|prim| matches!(prim, ScenePrim::Rect(_, _, ink) if *ink == fill.into()))
             .count();
         assert_eq!(
-            fills, 2,
-            "the stretch before capture and the pending one are filled"
+            fills, 1,
+            "only the pending stretch is filled: before the book the canvas shows"
         );
-        // Filled like any gap, so its reason comes out anywhere over it, and
-        // nowhere else.
+        let starts = rest.prims.iter().filter(|prim| {
+            matches!(prim, ScenePrim::Segment([[x0, top], [x1, bottom]], _)
+                if x0 == x1 && (x0 - layout.x(0.95)).abs() < 0.01
+                    && (*top, *bottom) == (chart.top, chart.bottom))
+        });
+        assert_eq!(starts.count(), 1, "one solid line where the book starts");
+        // Its reason comes out anywhere over it, and nowhere else.
         let reasons = (0..=chart.width() as i32)
             .filter(|x| {
                 let scene = draw(layout, Some([*x as f32, 200.0]));
-                texts(&scene.prims).any(|text| text == "L2 unavailable before capture")
+                texts(&scene.prims).any(|text| text == "No book recorded yet")
             })
             .count();
         let stretch = layout.x(0.95) - divider;

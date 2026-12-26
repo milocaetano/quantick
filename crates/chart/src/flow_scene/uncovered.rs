@@ -8,8 +8,9 @@
 //! is state that persists until it changes);
 //! a recorded bar the worker has not projected yet shows the heat an earlier
 //! frame drew for it, or its neighbour's book carried ([`KeptScreen`]);
-//! and where no book exists — venue bars before capture, a gap open at the
-//! edge — the band says why.
+//! where the book broke off, a gap open at the edge, the band says why;
+//! and before the first book the pane keeps its own background, one line
+//! standing where the book starts ([`BookStart`]).
 
 use std::ops::Range;
 
@@ -18,10 +19,10 @@ use quantick_appearance::scene::{Align, Quads, ScenePrim};
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, heat_fill_parts};
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::kept_screen::KeptScreen;
-use quantick_orderflow::projection::{BEFORE_CAPTURE, MarketTransform, gap_label};
+use quantick_orderflow::projection::{BEFORE_CAPTURE, HISTORY_EVICTED, MarketTransform, gap_label};
 
 use super::heatmap::{
-    DEPTH_CAPTION_OFFSET, GAP_DASH_PX, corners, fill_unread, palette_of, read_layout,
+    DEPTH_CAPTION_OFFSET, GAP_DASH_PX, corners, fill_unread, palette_of, read_layout, start_line,
     text_with_shadow,
 };
 use super::kept_bars::{hand_over, paint_bars};
@@ -52,6 +53,8 @@ pub enum Uncovered {
     /// light veil before any bar has one, or no book where they ended before
     /// the one kept begins ([`KeptScreen`]).
     Pending,
+    /// No book was recorded yet: the pane's own background.
+    BeforeBook,
     /// No book exists here; the label says why.
     NoBook(&'static str),
 }
@@ -106,11 +109,7 @@ pub fn uncovered_bands(
     };
     let edge = |slot: usize| layout.slot_edge_x(slot);
     let stretches = [
-        (
-            f32::NEG_INFINITY,
-            edge(prefix),
-            Uncovered::NoBook(gap_label(BEFORE_CAPTURE)),
-        ),
+        (f32::NEG_INFINITY, edge(prefix), Uncovered::BeforeBook),
         (edge(prefix), edge(first), Uncovered::Pending),
         (edge(end), edge(newest_bar), newer_bars),
         (edge(newest_bar), f32::INFINITY, newest),
@@ -175,10 +174,78 @@ fn framed_slots(frame: &VisibleOrderflow) -> Range<usize> {
 /// What the frame's newest book says past its edge: carried, or the reason
 /// there is none, a gap still open at the edge.
 fn newest_book(frame: &VisibleOrderflow) -> Uncovered {
-    if let Some(gap) = frame.gap_at_newest() {
-        return Uncovered::NoBook(gap_label(&gap.reason));
+    match frame.gap_at_newest() {
+        Some(gap) if gap.reason == BEFORE_CAPTURE => Uncovered::BeforeBook,
+        Some(gap) => Uncovered::NoBook(gap_label(&gap.reason)),
+        None => Uncovered::CarriedBook,
     }
-    Uncovered::CarriedBook
+}
+
+/// Where the first book stands on the candles' pane, and since when.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BookStart {
+    pub x: f32,
+    pub from_ms: i64,
+}
+
+/// Whether the frame lost a stretch of book it once had.
+fn evicted(frame: &VisibleOrderflow) -> bool {
+    (frame.projection.gaps.iter()).any(|gap| gap.reason == HISTORY_EVICTED)
+}
+
+/// What a book starting on a bar's very edge may fall short of it by.
+const SLOT_EPSILON: f64 = 1e-6;
+
+/// The start of the book on the candles' pane; `None` while it is off screen
+/// or no book was recorded.
+#[must_use]
+pub fn book_start(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Option<BookStart> {
+    let from_ms = frame.book_from_ms?;
+    let on = layout.on_frame(frame, None);
+    let gaps = || {
+        let gaps = frame.projection.gaps.iter().map(std::borrow::Cow::Borrowed);
+        gaps.filter_map(|gap| on.transform.gap(gap))
+    };
+    // Once its oldest part is evicted, the book kept starts at that gap's end.
+    if evicted(frame) {
+        return None;
+    }
+    let before = gaps()
+        .filter(|gap| gap.reason == BEFORE_CAPTURE && gap.lead_span.is_none())
+        .map(|gap| gap.x1)
+        .reduce(f64::max);
+    let first = framed_slots(frame).start;
+    let x = match before {
+        // A frame that ends before the book does not show where it starts.
+        // The bar it starts in shows its book over the bar's whole slot.
+        Some(end) if end < 1.0 => {
+            let slots = framed_slots(frame);
+            let slot = slots.start + (end * frame.slot_count as f64 + SLOT_EPSILON) as usize;
+            on.slot_edge_x(slot.min(slots.end.saturating_sub(1)))
+        }
+        Some(_) => return None,
+        // The book is as old as the first bar cut from trades, and only the
+        // venue's own candles stand before it.
+        None if first > 0 && first == layout.prefix_len && !gaps().any(|gap| gap.x0 <= 0.0) => {
+            layout.slot_edge_x(first)
+        }
+        None => return None,
+    };
+    let pane = layout.history_rect();
+    (x > pane.left && x < pane.right).then_some(BookStart { x, from_ms })
+}
+
+/// The one line at [`book_start`].
+#[must_use]
+pub(super) fn book_start_line(
+    layout: ProjectedLayout<'_>,
+    frame: &VisibleOrderflow,
+    style: &OrderflowRenderStyle,
+) -> Option<SceneLayer> {
+    let start = (style.depth_layer && style.show_gaps).then(|| book_start(layout, frame))??;
+    let pane = layout.history_rect();
+    let line = start_line(start.x, pane, &palette_of(&style.sanitized()));
+    Some(layer(pane, vec![line]))
 }
 
 /// The uncovered stretches as a layer of the depth pass: the carried book's
@@ -223,13 +290,15 @@ pub fn uncovered_depth(
                         right,
                         ..rect
                     };
+                    // Bars that ended before the first book keep the background.
                     if coming {
                         prims.push(ScenePrim::Rect(corners(bare), 0.0, fill.into()));
-                    } else if style.show_gaps {
+                    } else if style.show_gaps && evicted(frame) {
                         no_book(&mut prims, bare, layout, &palette);
                     }
                 }
             }
+            Uncovered::BeforeBook => {}
             Uncovered::CarriedBook if previewed => {}
             Uncovered::CarriedBook => {
                 for cell in frame.newest_book_cells() {

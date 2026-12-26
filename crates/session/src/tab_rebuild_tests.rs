@@ -188,7 +188,11 @@ fn a_finer_spec_follows_the_same_market_time_forward() {
     tab.apply_spec_changes();
     tab.apply_spec_changes();
     let slots = tab.flow_pane.slots();
-    tab.flow_pane.model.viewport.pan_pixels(5.0 * 8.0, slots); // back to bar 4 of 10
+    let spacing = tab.flow_pane.model.viewport.px_per_bar();
+    tab.flow_pane
+        .model
+        .viewport
+        .pan_pixels(5.0 * spacing, slots); // back to bar 4 of 10
     let was_showing = tab
         .flow_pane
         .right_edge_time()
@@ -219,7 +223,11 @@ fn a_rebuild_keeps_the_view_on_the_market_time_it_was_showing() {
     let mut tab = tab_with_history(400);
     // Pan back to bar 200 of 400 and remember what the edge was showing.
     let slots = tab.flow_pane.slots();
-    tab.flow_pane.model.viewport.pan_pixels(200.0 * 8.0, slots);
+    let spacing = tab.flow_pane.model.viewport.px_per_bar();
+    tab.flow_pane
+        .model
+        .viewport
+        .pan_pixels(200.0 * spacing, slots);
     assert!(!tab.flow_pane.model.viewport.follows_live());
     let was_showing = tab
         .flow_pane
