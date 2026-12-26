@@ -51,11 +51,13 @@ is reported to the coordinator, never routed around.
 | Writing, moving or deleting `cedro.txt` or `quantick-real.toml` | reading them, and launching with `QUANTICK_CONFIG=<path>` |
 
 The directory is the payload's `cwd`, followed through `cd`, `pushd`, `( )` and
-`git -C`; one held in a variable, or not there yet, counts as no move. Not
-covered: a name built at run time or held in a script's own variable, a
-private file piped into `rm`, other ways to drop changes (`git checkout
--f`, `git switch -f`, `git stash`), `core.hooksPath`, and shell commands run
-through the Monitor tool.
+`git -C`; one held in a variable, or not there yet, counts as no move, and a
+`cd` inside quotes counts as both moved and not. The words of a denied command
+are denied in a commit message too: put the message in a file. Not covered: a
+name built at run time or held in a script's own variable, a private file piped
+into `rm`, other ways to drop changes (`git checkout -f`, `git switch -f`,
+`git stash`), `core.hooksPath`, and shell commands run through the Monitor
+tool.
 
 ## Full CI at the exact head
 
@@ -95,18 +97,26 @@ Both host configurations resolve `guardrails.sh` from the git root where the
 session started, so a branch editing the script tests it with
 `guardrails_test.sh`; the hook changes for sessions started after it merges.
 
-`pr-gate` splits the command into shell statements, unwrapping wrappers and
-nested shells, and rescans the flattened rest, so a quoted commit message
-passes. `gh api` merges and branch or file writes are refused outright. Not
-detected, by design: `gh`, `pr` or `api` spelled with quotes, `$`, escapes,
-globs or a path (only a command naming `gh` before `pr` or `api` is read), a
-program read from a file, a command word built at run time, aliases and
-functions defined earlier in the session (`git -c alias.*` too), and a misread
-inside a `git` statement's own text; text piped into a
-shell or interpreter (`echo … | sh`, `python -c`) is caught only by the
-flattened scan. The gate is a guard rail, not a security boundary; GitHub's
-protections own enforcement. `worktree-guard` likewise does not see writes
-driven from a shell.
+`pr-gate` matches the command's text; it does not work out what the shell would
+run. It drops quotes and escapes, breaks the text into rough lines at `;`, `|`,
+`&`, brackets, backticks and line breaks, and looks for the denied spellings
+anywhere in a line. It does this twice: once keeping quoted text on its line, so
+no argument is cut off, and once ignoring quotes, so whatever a quoted text
+could run is a line of its own. Nothing is left out, so wrappers, nested shells
+and here-documents need no rules of their own.
+
+`gh pr merge` anywhere in the text means the whole command must be the one
+allowed form. A `gh` group that `gh` does not ship (an alias or an extension),
+`xargs gh` and a `gh pr` subcommand held in a variable are denied. The one
+exception is a line that starts with `git commit`, `log` or `tag`, which
+may name a merge.
+
+Not detected: a call where neither the raw word `gh` or `git` nor `merge` is
+there to see, a program read from a file, a command word built at run
+time, and aliases and functions defined earlier in the session (`git -c alias.*`
+too). The gate is a guard rail, not a security boundary; GitHub's protections
+own enforcement. `worktree-guard` likewise does not see writes driven from a
+shell.
 
 ## Fail-open by design, except the deadline
 
@@ -116,8 +126,7 @@ query. One exception: the harness lets a command through when a hook outlives
 its timeout, so `pr-gate` runs its deep check under its own 7 s deadline
 (`QUANTICK_GATE_DEADLINE` sets 1 to 50 s; the test suite uses 50) and denies with "Retry it" when the
 check is not done; the settings timeout is 60 s, so the gate decides. Only a
-command naming `gh` before `pr` or `api` runs under that
-deadline. The other rules ask GitHub nothing, so they run without it.
+command naming `gh` or `merge` runs under that deadline. The other rules ask GitHub nothing, so they run without it.
 
 ## Overrides
 
@@ -127,12 +136,10 @@ deadline. The other rules ask GitHub nothing, so they run without it.
 - `.claude/GOAL.md` is always allowed because it is untracked working state.
   It is never archived. Skills, settings, and hooks are tracked artifacts and
   receive the normal worktree protection.
-- `pr-gate` has **no override**. It matches the gated command at the start of
-  *any* statement, so a command that writes the workflow out unquoted is
-  denied too: an `echo … && gh pr merge …` line, or a heredoc body that a
-  shell on the same line may read. Keep the phrase out of the *command*:
-  `git commit -F <file>` with the message in a file, or prose written through
-  the file tools rather than a shell redirect.
+- `pr-gate` has **no override**. A command whose text spells a denied one is
+  denied too, an `echo` or a here-document included. Keep the phrase out of the
+  *command*: `git commit -F <file>`, `gh pr create --body-file <file>`, and
+  prose written through the file tools rather than a shell redirect.
 
 ## Tests
 

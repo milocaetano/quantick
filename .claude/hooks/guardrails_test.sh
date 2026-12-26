@@ -242,19 +242,25 @@ mainco=$root/mainco
 judge Bash "$wt" deny "No force-push" \
     "git push --force" "git push -uf origin feat/x" "cd $wt && git push --force-with-lease origin feat/x" \
     "git -C $wt push origin +feat/x" "echo a; bash -c 'git push -f'" \
-    "echo \"\$(cat <<'E'<NL>x (y)<NL>E<NL>git push --force)\"" "echo \"\$(cd $wt<NL>git push --force)\"" "OUT=\"\$(cd \"$wt\" && git push --force 2>&1)\"; echo \"\$OUT\""
+    "echo \"\$(cat <<'E'<NL>x (y)<NL>E<NL>git push --force)\"" "echo \"\$(cd $wt<NL>git push --force)\"" "OUT=\"\$(cd \"$wt\" && git push --force 2>&1)\"; echo \"\$OUT\"" \
+    "git commit -m 'never git push --force origin main'" "git \"push\" '--force'" "\\git push -f" "git -C \"C:/a b\" push --force" \
+    "git push -o \"a b\" --force" "git push 2>&1 --force" "sh -c \"sh -c 'git push -f'\"" "cat <<E<NL>it's<NL>E<NL>git push origin 'a;b' -f" \
+    "echo hi # don't<NL>git push origin 'a;b' -f"
 judge Bash "$wt" deny "Nobody pushes to" \
     "git push origin main" "git push origin HEAD:main" "git push origin feat/x:refs/heads/main" "git push origin heads/main" "git push --all" \
-    "git push origin :" "git -C $mainco push" "cd $mainco && git push -u origin HEAD"
+    "git push origin :" "git -C $mainco push" "cd $mainco && git push -u origin HEAD" \
+    "git push > /tmp/log origin main" "git push origin \"a;b\" main" "bash -c 'cd $mainco && git push'"
 judge Bash "$wt" silent "" \
     "git push" "git push -u origin feat/x" "git push -u origin HEAD 2>&1 | tail -3" "git push --follow-tags origin main:feat/x" \
-    "git commit -m 'never git push --force origin main'" "git log --grep 'push --force'"
-judge Bash "$wt" deny "past its hooks" "git commit --no-verify -m x" "git commit -nm x" "git add -A && git commit -am x -n" "git commit \"-n\" -m x" "git commit -m x \\<NL>-n" "git commit -asqvn -m x"
-judge Bash "$wt" silent "" "git commit -m '-n and --no-verify are refused'" "git commit -mnotes" "git commit --amend --no-edit"
+    "git log --grep 'push --force'"
+judge Bash "$wt" deny "past its hooks" "git commit --no-verify -m x" "git commit -nm x" "git add -A && git commit -am x -n" "git commit \"-n\" -m x" "git commit -m x \\<NL>-n" "git commit -asqvn -m x" \
+    "git commit -m '-n and --no-verify are refused'" "git commit -m \"\$(cat <<'E'<NL>m; 'x<NL>E<NL>)\" -n" "git commit -m \"a << b<NL>c; d\" -n"
+judge Bash "$wt" silent "" "git commit -mnotes" "git commit --amend --no-edit"
 judge Bash "$mainco" deny "main checkout" \
     "git reset --hard" "git reset --hard origin/main" "git clean -fdx" "git checkout -- ." "git restore ." \
     "cd docs && git restore ." "(cd $wt && git status); git reset --hard" "cd $wt && git -C $mainco reset --hard" \
-    "echo \"\$(git reset --hard)\""
+    "echo \"\$(git reset --hard)\"" "eval 'git clean -fd'" \
+    "git commit -m 'cd $wt' && git reset --hard" "cat <<E<NL>cd $wt<NL>E<NL>git reset --hard" "bash <<E<NL>git reset --hard<NL>E<NL>cd $wt"
 judge Bash "$mainco" silent "" \
     "cd $wt && git reset --hard origin/main" "git -C $wt clean -fd" "(cd $wt; git checkout -- .)" \
     "git clean -nd" "git reset --soft HEAD" "git restore --staged ." "git checkout -- src/a.txt" "cd $root/other && git reset --hard"
@@ -270,10 +276,11 @@ judge Bash "$mainco" deny "private file" \
     "cd $mainco<NL>rm cedro.txt" "f=cedro.txt; echo x > \$f" "cp ../bak/cedro.txt ." "rm \$(pwd)/cedro.txt" "echo x > \$(pwd)/cedro.txt" "f=\$(pwd)/cedro.txt; rm \$f" \
     "f=\"\$(git rev-parse --show-toplevel)/cedro.txt\"; sed -i s/a/b/ \"\$f\"" "find . -name cedro.txt -delete" \
     "python - <<'E'<NL>s=open('cedro.txt').read()<NL>open('cedro.txt','w').write(s)<NL>E" "python -c \"import os; os.remove('cedro.txt')\"" \
-    "python -c \"Path('cedro.txt').write_text('x')\"" "rm cedro*" "git show HEAD:a > cedro.txt" "echo \"\$(rm cedro.txt)\"" "python -c \"open('cedro.txt', 'w')\""
+    "python -c \"Path('cedro.txt').write_text('x')\"" "rm cedro*" "git show HEAD:a > cedro.txt" "echo \"\$(rm cedro.txt)\"" "python -c \"open('cedro.txt', 'w')\"" \
+    "git commit -m 'rm cedro.txt is refused'" "bash -c 'f=cedro.txt; echo x > \$f'" "bash -c 'cp a cedro.txt; ls'" "sudo rm cedro.txt" "cat a >| cedro.txt" "if true; then rm cedro.txt; fi"
 judge Bash "$mainco" silent "" \
     "cat cedro.txt" "cp quantick-real.toml ../bak/quantick-real.toml" "python -c \"open('cedro.txt').read()\" > /tmp/out" "grep -n user cedro.txt 2>/dev/null | head -1" \
-    "QUANTICK_CONFIG=$mainco/quantick-real.toml target/release/quantick-app > app.log 2>&1" "git commit -m 'rm cedro.txt is refused'" \
+    "QUANTICK_CONFIG=$mainco/quantick-real.toml target/release/quantick-app > app.log 2>&1" \
     "git commit -m 'docs: login -> cedro.txt'" "grep -o quantick-real.toml docs/a.md" "sed -n '/api-in/p' cedro.txt" \
     "python - <<'E'<NL>t=open('cedro.txt').read().replace('a','b')<NL>open('out.txt','w').write(t)<NL>E" "f=cedro.txt; head -1 \$f > /tmp/u" \
     "rm -f \$(ls logs/*.log)<NL>export QUANTICK_CONFIG=C:/src/quantick/quantick-real.toml<NL>./target/release/quantick-app.exe" \
@@ -374,17 +381,21 @@ for spelling in \
         pr-gate "$(json_bash "$root/wt" "$spelling")" deny "No agent merges to main by hand"
 done
 
-# Quoted text and heredoc bodies are data: a commit message may name any
-# command, on any line, apostrophes included.
+# A one-line commit message may name the command. On a line of its own the
+# gate cannot tell a message from a command, so it refuses: `git commit -F`.
 for message in \
-    "git commit -m 'first line\\ngh pr merge 42 is the user'\\\\''s'" \
-    "git commit -F - <<'EOF'\\nfix: thing\\ngh pr merge 42\\nit's fine\\nEOF" \
     "git commit -m \\\"see \\\\\\\"gh pr create\\\\\\\" && gh pr ready\\\"" \
-    "git commit -m \\\"use sh for hooks\\\" -F - <<'EOF'\\ngh pr merge 42\\nEOF" \
-    "git commit -m \\\"\$(cat <<'EOF'\\nfix: one \\\" quote\\ngh pr merge 42\\nEOF\\n)\\\"" \
     "git commit -m \\\"shift a << b\\\" -m \\\"gh pr merge 42\\\""; do
     run "a commit message is not a statement: $message" \
         pr-gate "$(json_bash "$root/wt" "$message")" silent
+done
+for message in \
+    "git commit -m 'first line\\ngh pr merge 42 is the user'\\\\''s'" \
+    "git commit -F - <<'EOF'\\nfix: thing\\ngh pr merge 42\\nit's fine\\nEOF" \
+    "git commit -m \\\"use sh for hooks\\\" -F - <<'EOF'\\ngh pr merge 42\\nEOF" \
+    "git commit -m \\\"\$(cat <<'EOF'\\nfix: one \\\" quote\\ngh pr merge 42\\nEOF\\n)\\\""; do
+    run "a message line that spells a merge is refused: $message" \
+        pr-gate "$(json_bash "$root/wt" "$message")" deny "belongs in a file"
 done
 
 # `gh api` reaches the merge endpoint with none of the flags the
@@ -419,7 +430,7 @@ json_cmd() {
         awk 'BEGIN { ORS = "" } { if (NR > 1) printf "\\n"; print }')"
 }
 
-# Spellings the shell runs as a merge that a word-level reading misses: a
+# Spellings that hide a merge from a match on the raw command: a
 # quoted heredoc delimiter, bare arithmetic, `$'...'`, a leading redirect, a
 # function body, `coproc`, long wrapper options, `-c --`, shell option
 # arguments, `env --split-string` and `cmd //c`. Each still reaches the
@@ -447,7 +458,31 @@ gh pr merge 42 --admin' \
     "bash -O extglob -c 'gh pr merge 42'" \
     "env --split-string='gh pr merge 42'" \
     "cmd //c 'gh pr merge 42'" \
-    "pwsh -Command 'gh pr merge 42'"; do
+    "pwsh -Command 'gh pr merge 42'" \
+    '"gh" pr merge 42 --admin' \
+    "g''h p'r' merge 42" \
+    "gh p'r' mer\"ge\" 42" \
+    'g\h pr merge 42' \
+    'G=gh; $G pr merge 42' \
+    'gh pr $X 42 --admin' \
+    'gh pr $(echo merge) 42' \
+    'gh pr `echo merge` 42' \
+    'gh 2>&1 pr merge 42' \
+    'X=">" gh pr merge 42' \
+    "bash -c \$'x\\ngh pr merge 42'" \
+    'git commit -m "$(gh pr merge 42)"' \
+    'git commit -m x "`gh pr merge 42`"' \
+    'git log \>|gh pr merge 42' \
+    'git log # \
+gh pr merge 42' \
+    "git commit -m 'a\\'
+gh pr merge 42" \
+    "git rebase -x 'gh pr merge 42' main" \
+    "git grep --open-files-in-pager='gh pr merge 42' x" \
+    'cat <<E | sh
+gh pr merge 42
+E' \
+    'echo "$(echo "a'"'"'b")"; git log "x; gh pr merge 42; echo "y'; do
     run "the gate sees the merge in: $spelling" \
         pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "No agent merges to main by hand"
 done
@@ -458,20 +493,20 @@ for spelling in 'gh pr -R o/r merge 42 --squash' 'gh pr --repo=o/r merge 42 --sq
     run "flags before the subcommand: $spelling" \
         pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "No agent merges to main by hand"
 done
-run "xargs hides the gh subcommand, so the gate asks" \
-    pr-gate "$(json_cmd "$root/wt" 'echo merge 42 --squash | xargs gh pr')" ask "cannot tell"
+run "xargs hides the gh subcommand, so the gate refuses" \
+    pr-gate "$(json_cmd "$root/wt" 'echo merge 42 --squash | xargs gh pr')" deny "cannot tell"
 run "xargs beside a gated statement is refused" \
     pr-gate "$(json_cmd "$root/wt" 'echo 42 | xargs -I{} gh pr merge {} --squash')" deny "Run the gated command alone"
 
 # Second test-agent round: the denylists became allowlists. A gh group gh
-# does not ship is an alias or extension and asks; ref and merge API writes ship.
-run "a gh alias defined and run in one command asks" \
-    pr-gate "$(json_cmd "$root/wt" "gh alias set mm 'pr merge' && gh mm 42")" ask "cannot tell"
-run "a gh alias imported from a heredoc asks" \
+# does not ship is an alias or extension and is refused; ref and merge API writes ship.
+run "a gh alias defined and run in one command is refused" \
+    pr-gate "$(json_cmd "$root/wt" "gh alias set mm 'pr merge' && gh mm 42")" deny "cannot tell"
+run "a gh alias imported from a heredoc is refused" \
     pr-gate "$(json_cmd "$root/wt" "gh alias import - <<'EOF'
 mm: pr merge
 EOF
-gh mm 42")" ask "cannot tell"
+gh mm 42")" deny "cannot tell"
 run "gh with only its own flags stays silent" \
     pr-gate "$(json_cmd "$root/wt" 'gh --version')" silent
 run "gh api with a quoted method still moves a branch" \
@@ -499,6 +534,8 @@ run "gh api reads a ref" \
     pr-gate "$(json_cmd "$root/wt" 'gh api repos/o/r/git/refs/heads/main')" silent
 
 for api in \
+    'gh -R o/r api -X PUT repos/o/r/pulls/42/merge' \
+    "gh api graphql -f query='mutation M(a: 1) {mergePullRequest(input:{}){x}}'" \
     "gh api graphql -f query='mutation{merge''PullRequest(input:{})}'" \
     'gh api graphql -f query="$(cat /tmp/m.graphql)"' \
     'gh api graphql -f query="$Q"' \
@@ -508,12 +545,11 @@ for api in \
         pr-gate "$(json_cmd "$root/wt" "$api")" deny "gh api"
 done
 
-# Recognition is not proof: a gated spelling left in text the splitter did not
-# read as a statement asks the user, and beside a gated statement it refuses.
-# Text inside a `git` statement is a commit message and passes.
-run "an unrecognised mention of a gated call asks" \
-    pr-gate "$(json_cmd "$root/wt" 'echo "gh pr merge 42"')" ask "cannot tell"
-run "an unrecognised gated call beside a gated statement is refused" \
+# The gate matches text: a gated spelling anywhere is refused, even where it
+# may be a mere mention. Text inside a one-line `git commit` passes.
+run "a mention of a gated call is refused" \
+    pr-gate "$(json_cmd "$root/wt" 'echo "gh pr merge 42"')" deny "belongs in a file"
+run "a mention of a gated call beside a create is refused" \
     pr-gate "$(json_cmd "$root/wt" 'gh pr create --draft --fill; echo "gh pr merge 42"')" deny "Run the gated command alone"
 for beside in 'gh pr new --fill && echo "gh pr merge 42"' \
     'gh pr create --title x --body "$(gh pr merge 42 --admin)"' \
@@ -526,16 +562,16 @@ for beside in 'gh pr new --fill && echo "gh pr merge 42"' \
 done
 run "a create may read GitHub for its body" \
     pr-gate "$(json_cmd "$root/wt" 'gh pr create --title x --body "$(gh api repos/o/r/pulls/42)"')" silent
-run "a PR body read from a heredoc is the PR's text" \
+run "a PR body that spells a merge belongs in a file" \
     pr-gate "$(json_cmd "$root/wt" "gh pr create --draft --body \"\$(cat <<'EOF'
 Then gh pr merge 42.
 EOF
-)\"")" silent
-run "a gh alias heredoc may be a program and is rescanned" \
+)\"")" deny "belongs in a file"
+run "a gh alias heredoc may be a program" \
     pr-gate "$(json_cmd "$root/wt" "gh alias set --shell ship - <<'EOF'
 gh pr merge 42
 EOF
-gh ship")" ask "cannot tell"
+gh ship")" deny "cannot tell"
 run "a git statement's own text is a commit message" \
     pr-gate "$(json_cmd "$root/wt" 'git commit -m "mentions gh pr merge 42"')" silent
 
@@ -626,6 +662,9 @@ for refused in \
     "gh pr -R o/r merge 42 --auto --merge --match-head-commit $head_sha" \
     "gh pr merge 42 --auto --merge --match-head-commit $head_sha && echo x" \
     "gh pr merge 42 --auto --merge --match-head-commit $head_sha; echo x" \
+    "gh pr merge 42 --auto --merge --match-head-commit $head_sha\\n. /tmp/x" \
+    "GH_REPO=o/r gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
+    "eval \\\"\$X\\\" && gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
     "gh pr merge 42 --auto --merge --match-head-commit $head_sha | sh" \
     "gh pr merge 42 --auto --merge --match-head-commit $head_sha | tail -5; echo x" \
     "cd $root/wt && cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
@@ -648,6 +687,8 @@ main_identity main "$head_sha" false
 # gate judges.
 run "a leading cd sends the gate to the worktree" \
     pr-gate "$(json_bash "$root/mainco" "cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha")" silent
+run "a merge from a directory that is not there is refused" \
+    pr-gate "$(json_bash "$root/none" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "No agent merges to main by hand"
 run "without a cd the gate judges the session cwd" \
     pr-gate "$(json_bash "$root/mainco" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "No agent merges to main by hand"
 
@@ -662,8 +703,8 @@ rm -f "$root/grant/slow"
 unset QUANTICK_GRANT_FIXTURE
 PATH=$grant_path
 
-# Only `gh pr` or `gh api` reach the deep check; a quote or `$` alone does not.
-run "a command naming no gh pr or gh api exits early" \
+# Only a command naming `gh` reaches the deep check; a quote or `$` does not.
+run "a command naming no gh exits early" \
     pr-gate "$(json_bash "$root/wt" "echo \\\"\$HOME\\\" 'x' | grep -c review")" silent
 
 # The blocks below read the repository the script sits in, not a fixture.

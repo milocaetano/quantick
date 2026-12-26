@@ -11,9 +11,9 @@
 #                     but head-pinned auto-merge into main; `ci-ok` holds that
 #                     until CI is green. Fails closed at its own deadline.
 #
-# What `shell_statements` can and cannot see is listed where it is defined and
-# in README.md; every spelling it claims has a case in guardrails_test.sh, and
-# every spelling it does not is written down rather than half-handled.
+# pr-gate matches the command's text (`command_text`, `powershell_text`); it
+# does not work out what the shell would run, and it denies when unsure. What
+# it cannot see is listed in README.md.
 #
 # Every mode filters the tool payload itself rather than relying on the hook
 # config's `if` matcher: a matcher that silently fails to match would leave a
@@ -102,13 +102,6 @@ deny() {
     exit 0
 }
 
-# Neither a denial nor a silent pass: the gate could not determine something it
-# is supposed to check, and says so where a human will read it.
-ask() {
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":%s}}\n' "$1"
-    exit 0
-}
-
 # Raw JSON string `$1`, the payload's `command`, as the shell reads it: the
 # escapes undone, so quotes and line breaks are real before anything splits.
 json_command() {
@@ -125,7 +118,8 @@ json_command() {
                 else if (e == "r") out = out ""
                 else if (e == "u") {
                     h = tolower(substr(s, i + 1, 4))
-                    if (h == "0026") out = out "&"
+                    if (h == "000a") out = out "\n"
+                    else if (h == "0026") out = out "&"
                     else if (h == "003c") out = out "<"
                     else if (h == "003e") out = out ">"
                     else if (h == "0027") out = out "\047"
@@ -138,384 +132,68 @@ json_command() {
         }'
 }
 
-# Every statement the command `$1` would run, one per line, each starting at
-# its command word. This is what the gate matches, so a gated command is seen
-# wherever the shell would run it and nowhere it is merely mentioned:
-#
-#   split on `&&`, `||`, `;`, `|`, `&`, `(`, `)`, a backtick and a line break,
-#     but never inside quotes (`$'...'` too), arithmetic `((...))` or a
-#     redirect such as `>|`, `>&` or `&>`, so a commit message naming
-#     `gh pr merge` stays one statement that runs `git`;
-#   a heredoc body is data, inside `"$(cat <<EOF ...)"` too, unless a shell
-#     or `source` named unquoted on the same line could read it; it is printed
-#     as `#data <owner> <body>` for the caller's fallback;
-#   control-flow keywords, `{`, `!`, `function NAME`, `coproc`, leading
-#     redirects, the wrappers `time`, `nohup`, `winpty`, `exec`, `command`,
-#     `builtin`, `sudo`, `env`, `timeout`, `nice`, `stdbuf` with their options,
-#     option arguments and duration, and `VAR=value` words are stripped;
-#   a command word spelled with quotes, `$'...'`, as a path or with `.exe` is
-#     reduced to its lower-case name, `gh`'s flags before its subcommand move
-#     after it, and `gh pr new` reads as `gh pr create`;
-#   `bash -c '...'` (any shell, any option cluster with `c`), `env -S`,
-#     `cmd /c`, `pwsh -c` and `eval` are unwrapped and their script split the
-#     same way.
-#
-# Beside the statements it prints what `deny_git_harm` judges: `#cd <dir>`,
-# `#(` and `#)` to follow the working directory, and what `judge_git` finds.
-#
-# This is recognition, not proof: `pr_gate` asks rather than passes when a
-# gated spelling survives in text this did not recognise as a statement.
-shell_statements() {
-    printf '%s' "$1" | awk '
-        function trim(t) { sub(/^[ \t]+/, "", t); sub(/[ \t]+$/, "", t); return t }
-        # Lower-cased: Windows resolves `GH.exe` to `gh.exe`.
-        function base(w) {
-            w = tolower(w)
-            sub(/^.*[\/\\]/, "", w)
-            if (substr(w, length(w) - 3) == ".exe") w = substr(w, 1, length(w) - 4)
-            return w
-        }
-        function is_shell(w) { return w ~ /^(sh|bash|dash|zsh|ksh|ash)$/ }
-        # The character that closes quote state `q`; `$` is `$'"'"'...'"'"'`.
-        function closer(q) { return q == "$" ? "\047" : q }
-        # Split `t` into words[1..nw], quotes kept, quote-aware.
-        function words_of(t,    i, n, c, q, w, nw) {
-            delete words
-            n = length(t); q = ""; w = ""; nw = 0
+# Bash command `$1` as plain text for the rules below, one line per rough
+# statement: split on `;`, `|`, `&`, brackets, backticks and line breaks, with
+# quotes and escapes dropped. No text is ever left out, so a rule can only see
+# too much. `$2` says which of two readings to print, and rules use both:
+#   words  what stands in quotes stays on its line, so no argument is cut off;
+#          here-document bodies follow at the end, after `#all`, as `- <line>`
+#   split  quotes count for nothing, so whatever a quoted text could run
+#          starts a line of its own
+# Brackets outside quotes print as `#(` and `#)`.
+command_text() {
+    printf '%s' "$1" | awk -v split_all="$([ "$2" = split ] && echo 1)" '
+        { s = s $0 "\n" }
+        END {
+            n = length(s); q = ""
             for (i = 1; i <= n; i++) {
-                c = substr(t, i, 1)
-                if (q != "") {
-                    if (q != "\047" && c == "\\" && i < n) { w = w c substr(t, ++i, 1); continue }
-                    if (c == closer(q)) q = ""
-                    w = w c; continue
-                }
-                if (c == "\\" && i < n) { w = w c substr(t, ++i, 1); continue }
-                if (c == "$" && substr(t, i + 1, 1) == "\047") { q = "$"; w = w c "\047"; i++; continue }
-                if (c == "\047" || c == "\"") { q = c; w = w c; continue }
-                if (c == " " || c == "\t") { if (w != "") words[++nw] = w; w = ""; continue }
-                w = w c
-            }
-            if (w != "") words[++nw] = w
-            return nw
-        }
-        # What the shell passes for word `w`: quotes removed, escapes applied.
-        # `$'"'"'...'"'"'` keeps only what its escapes spell literally.
-        function unquote(w,    i, n, c, q, out) {
-            n = length(w); q = ""; out = ""
-            for (i = 1; i <= n; i++) {
-                c = substr(w, i, 1)
-                if (q == "\047") { if (c == q) q = ""; else out = out c; continue }
-                if (q == "$") {
-                    if (c == "\\" && i < n) { out = out substr(w, ++i, 1); continue }
-                    if (c == "\047") q = ""; else out = out c
+                c = substr(s, i, 1); two = substr(s, i, 2); before = last; last = ""
+                if (c == "\\" && q != "\047") {
+                    c = substr(s, ++i, 1)
+                    if (c == "\n" || c ~ /["\047]/) continue
+                    if (q == "$" && c ~ /[nrt]/) c = " "
+                    if (c ~ /[;|&()`]/) c = split_all ? "\n" : " "
+                    out = out (c ~ /[A-Za-z0-9]/ ? "\\" : "") c
                     continue
                 }
-                if (q == "\"") {
-                    if (c == "\\" && i < n && index("\"\\$`", substr(w, i + 1, 1))) { out = out substr(w, ++i, 1); continue }
-                    if (c == q) q = ""; else out = out c
-                    continue
+                if (split_all) { if (c ~ /["\047]/) continue }
+                else {
+                    if (q == "" && two == "$\047") { q = "$"; i++; continue }
+                    if (q == "" && c ~ /["\047]/) { q = c; continue }
+                    if (q != "" && c == (q == "$" ? "\047" : q)) { q = ""; continue }
+                    if (c ~ /["\047]/) continue
+                    if (q == "" && c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;|&()]/)) {
+                        for (out = out "\n"; (c = substr(s, i, 1)) != "\n"; i++) out = out (c ~ /["\047`]/ ? " " : c)
+                        i--; continue
+                    }
+                    if (two == "<<" && substr(s, i + 2, 1) != "<" && before != "<") {
+                        mark = substr(s, i + 2); tabs = sub(/^-/, "", mark); sub(/^[ \t]+/, "", mark)
+                        sub(/[ \t\n;&|<>()].*/, "", mark); gsub(/[\\"\047]/, "", mark)
+                    }
+                    if (c == "\n" && mark != "") {
+                        rest = substr(s, i); if (tabs) gsub(/\n\t+/, "\n", rest)
+                        end = index(rest, "\n" mark "\n")
+                        if (end) {
+                            body = substr(rest, 1, end - 1); gsub(/["\047`;|&]/, " ", body); gsub(/[(]/, "( ", body)
+                            bodies = bodies body
+                            s = substr(rest, end + length(mark) + 1); n = length(s); i = 0
+                        }
+                        mark = ""
+                        if (end) continue
+                    }
                 }
-                if (c == "\\" && i < n) { out = out substr(w, ++i, 1); continue }
-                if (c == "$" && substr(w, i + 1, 1) == "\047") { q = "$"; i++; continue }
-                if (c == "\047" || c == "\"") { q = c; continue }
+                last = c
+                if (c == "\t") c = " "
+                # `>|`, `>&`, `<&` and `&>` are redirects, not separators.
+                else if (c ~ /[|&]/ && (before ~ /[<>]/ || two == "&>")) c = c
+                else if (c ~ /[;|&`\n]/) c = q == "" ? "\n" : " "
+                else if (c == "(") c = q == "" ? "\n#(\n" : "( "
+                else if (c == ")" && q == "") c = "\n#)\n"
                 out = out c
             }
-            return out
-        }
-        function is_redirect(w) { return w ~ /^[0-9]*(&?>>?|>[|&]|<&?|<>|&>>?)/ }
-        # Print what the git call whose arguments start at words[j] destroys:
-        # `#force`, `#push-main` and `#no-verify` outright, `#push <dir>` when
-        # the branch checked out there names the target, `#discard <dir>` when
-        # it throws away the changes of the checkout there.
-        function judge_git(j, nw,    w, dir, verb, pos, n, staged, tree) {
-            dir = "."; w = ""
-            for (; j <= nw && (w = unquote(words[j])) ~ /^-/; j++) {
-                if (w == "-C" || w == "--work-tree") dir = unquote(words[++j])
-                else if (w ~ /^--work-tree=/) dir = substr(w, 13)
-                else if (w ~ /^(-c|--git-dir|--namespace|--config-env)$/) j++
-            }
-            verb = w; pos = 0; n = 0; staged = 0; tree = 0
-            for (j++; j <= nw; j++) {
-                if (is_redirect(words[j])) { if (words[j] ~ /[<>&]$/) j++; continue }
-                w = unquote(words[j])
-                if (verb == "push") {
-                    if (w ~ /^--for/ || w ~ /^-[a-zA-Z]*f/) print "#force"
-                    else if (w ~ /^--(all|branches|mirror)$/) print "#push-main"
-                    else if (w ~ /^(-o|--push-option|--receive-pack|--exec|--repo)$/) j++
-                    else if (w !~ /^-/ && ++pos > 1) {
-                        if (sub(/^\+/, "", w)) print "#force"
-                        if (w == "HEAD" || w == "@") { print "#push " dir; continue }
-                        sub(/^.*:/, "", w); sub(/^(refs\/)?heads\//, "", w)
-                        if (w == "main" || w == "" || w == "*") print "#push-main"
-                    }
-                } else if (verb == "commit") {
-                    if (w ~ /^--no-veri/ || w ~ /^-[^-mFCctSu]*n/) print "#no-verify"
-                    else if (w ~ /^-[^-mFCctSu]*[mFCct]$/ || w ~ /^--(message|file|author|date|trailer)$/) j++
-                } else if (verb == "reset") { if (w ~ /^--ha/) n = 1 }
-                else if (verb == "clean") { if (w ~ /^--f/ || w ~ /^-[^-e]*f/) n = 1 }
-                else if (verb == "checkout" || verb == "restore") {
-                    if (w ~ /^(\.\/?|:\/|\*)$/) n = 1
-                    if (w ~ /^(--staged|-S)$/) staged = 1
-                    if (w ~ /^(--worktree|-W|-SW|-WS)$/) tree = 1
-                }
-            }
-            if (verb == "push" && pos < 2) print "#push " dir
-            if (n && !(verb == "restore" && staged && !tree)) print "#discard " dir
-        }
-        # The words after words[j] as one script, for an unwrapped wrapper.
-        function tail_from(j, nw,    rest) {
-            rest = ""
-            for (; j <= nw; j++) rest = rest " " words[j]
-            return rest
-        }
-        # Judge what a double-quoted `$( )` or backtick in `t` runs. Its
-        # statements print as `#in <statement>`, for `owner_harm` alone.
-        function judge_quoted(t, depth,    i, j, n, c, q, p) {
-            n = length(t); q = ""
-            for (i = 1; i <= n; i++) {
-                c = substr(t, i, 1)
-                if (q != "\047" && c == "\\") { i++; continue }
-                if (q == "" && (c == "\047" || c == "\"")) { q = c; continue }
-                if (c == q) { q = ""; continue }
-                if (q != "\"") continue
-                if (c == "`") { for (j = i + 1; j <= n && substr(t, j, 1) != "`"; j++) ; i++ }
-                else if (c == "$" && substr(t, i + 1, 1) == "(" && substr(t, i + 2, 1) != "(") {
-                    p = 1; i += 2
-                    for (j = i; j <= n; j++) {
-                        c = substr(t, j, 1)
-                        if (c == "(") p++
-                        else if (c == ")" && --p == 0) break
-                    }
-                } else continue
-                quoted++; print "#("
-                split_all(substr(t, i, j - i), depth + 1)
-                print "#)"; quoted--
-                i = j
-            }
-        }
-        # Print statement `t` from its command word, or split what it unwraps.
-        function emit(t, depth,    nw, k, w, b, o, cmd, j, rest, opts, sub_n, via_xargs) {
-            t = trim(t)
-            if (t == "") return
-            if (depth < 8) judge_quoted(t, depth)
-            nw = words_of(t)
-            k = 1; via_xargs = 0
-            while (k <= nw) {
-                w = unquote(words[k]); b = base(w)
-                if (w ~ /^(\{|!|if|then|else|elif|do|while|until|coproc)$/) { k++; continue }
-                if (w == "function") { k += 2; continue }
-                if (is_redirect(words[k])) {
-                    k += (words[k] ~ /[<>&]$/) ? 2 : 1
-                    continue
-                }
-                if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { k++; continue }
-                if (b ~ /^(time|nohup|winpty|exec|command|builtin|sudo|env|timeout|nice|stdbuf|xargs)$/) {
-                    if (b == "xargs") via_xargs = 1
-                    k++
-                    while (k <= nw && words[k] ~ /^-/) {
-                        o = words[k]; k++
-                        if (o == "--") break
-                        if (b == "env" && (o ~ /^-S/ || o ~ /^--split-string/)) {
-                            if (o == "-S" || o == "--split-string") rest = unquote(words[k++])
-                            else { rest = o; sub(/^(-S|--split-string=)/, "", rest); rest = unquote(rest) }
-                            if (depth < 8) split_all(rest tail_from(k, nw), depth + 1)
-                            return
-                        }
-                        if (o ~ /^--(unset|chdir|signal|kill-after|user|group|adjustment|input|output|error|prompt|other-user|close-from|host|max-args|max-lines|max-procs|max-chars|delimiter|arg-file|replace|eof)$/) k++
-                        else if ((b == "xargs" && o ~ /^-[InLPsdEa]$/) ||
-                            (b == "env" && o ~ /^-[uCP]$/) || (b == "exec" && o == "-a") ||
-                            (b == "sudo" && o ~ /^-[ugCDhprtU]$/) || (b == "timeout" && o ~ /^-[sk]$/) ||
-                            (b == "nice" && o == "-n") || (b == "stdbuf" && o ~ /^-[ioe]$/)) k++
-                    }
-                    if (b == "timeout" && k <= nw) k++
-                    continue
-                }
-                break
-            }
-            # Nothing but assignments: the statement itself, as written.
-            if (k > nw) { print (quoted ? "#in " : "") t; return }
-            cmd = base(unquote(words[k]))
-            if (cmd == "git") judge_git(k + 1, nw)
-            if (cmd == "cd" || cmd == "pushd") print "#cd " unquote(words[k + (words[k + 1] == "--") + 1])
-            if (depth < 8 && is_shell(cmd)) {
-                for (j = k + 1; j <= nw; j++) {
-                    if (words[j] ~ /^-[A-Za-z]*c[A-Za-z]*$/) {
-                        if (words[j + 1] == "--") j++
-                        if (j < nw) split_all(unquote(words[j + 1]), depth + 1)
-                        return
-                    }
-                    if (words[j] ~ /^([-+]o|[-+]O|--rcfile|--init-file)$/) { j++; continue }
-                    if (words[j] !~ /^[-+]/) break
-                }
-            }
-            # Windows shells: `cmd /c ...` and `pwsh -c ...` run their rest.
-            if (depth < 8 && cmd == "cmd")
-                for (j = k + 1; j <= nw; j++)
-                    if (tolower(unquote(words[j])) ~ /^\/\/?[ck]$/) { split_all(unquote(tail_from(j + 1, nw)), depth + 1); return }
-            if (depth < 8 && cmd ~ /^(pwsh|powershell)$/)
-                for (j = k + 1; j <= nw; j++)
-                    if (tolower(words[j]) ~ /^-(c|command)$/) { split_all(unquote(tail_from(j + 1, nw)), depth + 1); return }
-            if (depth < 8 && cmd == "eval") {
-                rest = ""
-                for (j = k + 1; j <= nw; j++) rest = rest " " unquote(words[j])
-                split_all(rest, depth + 1)
-                return
-            }
-            # `gh -R o/r pr merge` runs `gh pr merge`: its flags move behind
-            # the subcommand, kept, so a pinned form still sees them.
-            # So do flags between `pr` and `merge`: gh reads `gh pr -R o/r merge`
-            # the same way. The subcommand words are unquoted, so `gh "pr"
-            # merge` reads as what it runs; every other argument stays as
-            # written, quotes kept.
-            rest = cmd; opts = ""; j = k + 1
-            for (sub_n = 0; sub_n < 2 && j <= nw; sub_n++) {
-                # `gh api` has no subcommand: its flags stay where they are.
-                while (cmd == "gh" && rest != "gh api" && j <= nw && words[j] ~ /^-/) {
-                    opts = opts " " words[j]
-                    if (words[j] ~ /^(-R|--repo|--hostname)$/ && j < nw) opts = opts " " words[++j]
-                    j++
-                }
-                if (j > nw) break
-                w = words[j++]
-                if (unquote(w) !~ /[ \t]/) w = unquote(w)
-                # gh'"'"'s own alias for `gh pr create`.
-                if (cmd == "gh" && sub_n == 1 && w == "new" && rest == "gh pr") w = "create"
-                rest = rest " " w
-            }
-            rest = rest opts
-            for (; j <= nw; j++) rest = rest " " words[j]
-            # `xargs gh pr` takes its subcommand from stdin, which no reading
-            # of the command can see.
-            if (via_xargs && cmd == "gh") print "#unknown"
-            # A gh group gh does not ship is an alias or an extension, either
-            # of which may run `pr merge`; `gh alias` and `gh extension`
-            # define them. None can be read here.
-            if (cmd == "gh" && rest !~ /^gh( --?[a-z]|$)/ && (rest !~ /^gh (auth|browse|codespace|gist|issue|org|pr|project|release|repo|cache|run|workflow|label|secret|variable|ssh-key|gpg-key|api|search|status|config|completion|help|version|ruleset|attestation|preview|agent-task)( |$)/))
-                print "#unknown"
-            print (quoted ? "#in " : "") rest
-        }
-        # Record a heredoc opened at `s[i]` by the statement `owner`; return
-        # the index after its delimiter word, which is unquoted as the shell does.
-        function heredoc(s, i, n, depth, owner,    j, ds, dw, c, q) {
-            j = i + 2; ds = 0
-            if (substr(s, j, 1) == "-") { ds = 1; j++ }
-            while (substr(s, j, 1) == " " || substr(s, j, 1) == "\t") j++
-            dw = ""; q = ""
-            for (; j <= n; j++) {
-                c = substr(s, j, 1)
-                if (q != "") { if (c == q) q = ""; dw = dw c; continue }
-                if (c == "\\" && j < n) { dw = dw c substr(s, ++j, 1); continue }
-                if (c == "\047" || c == "\"") { q = c; dw = dw c; continue }
-                if (c ~ /[ \t\n;&|<>()]/) break
-                dw = dw c
-            }
-            dw = unquote(dw)
-            if (dw != "") {
-                hdn[depth]++
-                delim[depth, hdn[depth]] = dw; dstrip[depth, hdn[depth]] = ds
-                downer[depth, hdn[depth]] = owner
-            }
-            return j
-        }
-        # Skip the pending heredoc bodies after the newline at `s[i]`, printing
-        # each as `#data <owner> <body>`.
-        function skip_bodies(s, i, n, depth,    d, e, line, body) {
-            for (d = 1; d <= hdn[depth]; d++) {
-                body = ""
-                while (i < n) {
-                    e = index(substr(s, i + 1), "\n")
-                    line = e ? substr(s, i + 1, e - 1) : substr(s, i + 1)
-                    i = e ? i + e : n
-                    if (dstrip[depth, d]) sub(/^\t+/, "", line)
-                    if (line == delim[depth, d]) break
-                    body = body " " line
-                }
-                print "#data " downer[depth, d] body
-            }
-            hdn[depth] = 0
-            return i
-        }
-        # The command word a statement in progress would run, for a heredoc.
-        function owner_of(t,    nw, k) {
-            nw = words_of(trim(t))
-            for (k = 1; k <= nw && unquote(words[k]) ~ /^([A-Za-z_][A-Za-z0-9_]*=|\{|!|if|then|do|while|until)/; k++) ;
-            if (k > nw) return "-"
-            # `gh` with its subcommand: `gh pr create` reads text, `gh alias set` a program.
-            if (base(unquote(words[k])) == "gh" && k < nw) return "gh " tolower(unquote(words[k + 1]))
-            return base(unquote(words[k]))
-        }
-        # Arithmetic: return the index of the `)` closing the `((` at `s[i]`.
-        function arith_end(s, i, n,    j, p) {
-            p = 0
-            for (j = i; j <= n; j++) {
-                if (substr(s, j, 1) == "(") p++
-                else if (substr(s, j, 1) == ")" && --p == 0) return j
-            }
-            return n
-        }
-        function split_all(s, depth,    n, i, c, q, cur, uq, line_shell, j) {
-            n = length(s); q = ""; cur = ""; uq = ""; line_shell = 0; hdn[depth] = 0
-            for (i = 1; i <= n; i++) {
-                c = substr(s, i, 1)
-                if (q == "\047") { if (c == q) q = ""; cur = cur (c == "\n" ? " " : c); continue }
-                if (q == "$") {
-                    if (c == "\\" && i < n) { cur = cur c substr(s, ++i, 1); continue }
-                    if (c == "\047") q = ""
-                    cur = cur (c == "\n" ? " " : c); continue
-                }
-                if (q == "\"") {
-                    # A line continuation joins, inside quotes as outside.
-                    if (c == "\\" && substr(s, i + 1, 1) == "\n") { i++; continue }
-                    if (c == "\\" && i < n) { cur = cur c substr(s, ++i, 1); continue }
-                    # `"$(cat <<EOF ...)"`: the body is the message, never
-                    # quotes. Only inside an open `$(`: a quoted `a << b` is text.
-                    if (substr(s, i, 2) == "<<" && substr(s, i, 3) != "<<<" && cur ~ /\$\([^)]*$/) {
-                        j = heredoc(s, i, n, depth, owner_of(cur)); cur = cur substr(s, i, j - i); i = j - 1; continue
-                    }
-                    if (c == "\n" && hdn[depth] > 0) { i = skip_bodies(s, i, n, depth); cur = cur ";"; continue }
-                    if (c == q) q = ""
-                    # Inside an open `$(` a line break ends a statement.
-                    cur = cur (c != "\n" ? c : cur ~ /\$\([^)]*$/ ? ";" : " "); continue
-                }
-                if (c == "\\" && i < n) {
-                    if (substr(s, i + 1, 1) == "\n") { i++; continue }
-                    cur = cur c substr(s, ++i, 1); uq = uq " "; continue
-                }
-                if (c == "$" && substr(s, i + 1, 1) == "\047") { q = "$"; cur = cur c "\047"; uq = uq " "; i++; continue }
-                if (c == "\047" || c == "\"") { q = c; cur = cur c; uq = uq " "; continue }
-                # Arithmetic is one word: `$((1<<1))` and `((a<<2))` open no heredoc.
-                if (substr(s, i, 3) == "$((" || (substr(s, i, 2) == "((" && trim(cur) == "")) {
-                    j = arith_end(s, i + (c == "$"), n)
-                    cur = cur substr(s, i, j - i + 1); uq = uq " "; i = j; continue
-                }
-                if (c == "#" && (cur == "" || cur ~ /[ \t]$/)) {
-                    while (i < n && substr(s, i + 1, 1) != "\n") i++
-                    continue
-                }
-                if (substr(s, i, 2) == "<<" && substr(s, i, 3) != "<<<") {
-                    j = heredoc(s, i, n, depth, owner_of(cur)); cur = cur substr(s, i, j - i); i = j - 1; continue
-                }
-                # `>|`, `>&`, `<&` and `&>` are redirects, not separators.
-                if ((c == "|" || c == "&") && cur ~ /[<>]$/ || (c == "&" && substr(s, i + 1, 1) == ">")) {
-                    cur = cur c; uq = uq c; continue
-                }
-                if (c ~ /[;|&()`\n]/) {
-                    if (uq ~ /(^|[ \/\\])(sh|bash|dash|zsh|ksh|ash|source|\.)(\.exe)?([ \t]|$)/) line_shell = 1
-                    emit(cur, depth); cur = ""; uq = ""
-                    if (c == "(" || c == ")") print "#" c
-                    if (c == "\n") {
-                        # A body a shell may read is commands; any other is data.
-                        if (hdn[depth] > 0 && !line_shell) i = skip_bodies(s, i, n, depth)
-                        hdn[depth] = 0; line_shell = 0
-                    }
-                    continue
-                }
-                cur = cur c; uq = uq c
-            }
-            emit(cur, depth)
-        }
-        { s = s (NR > 1 ? "\n" : "") $0 }
-        END { split_all(s, 0) }'
+            if (bodies != "") { gsub(/\n/, "\n- ", bodies); out = out "\n#all" bodies }
+            print out
+        }' | grep -v '^ *$'
 }
 
 # The directory the command operates on. The payload's `cwd` is the session's,
@@ -670,7 +348,7 @@ powershell_gated() {
         END { exit !(hit || (commit && skip)) }'
 }
 
-# Reads statements, one per line, and prints `kill` when they stop a process
+# Reads rough statements, one per line, and prints `kill` when they stop a process
 # picked by the app's name or folder and `private` when they write, move or
 # delete one of the owner's private files: by a shell command, a redirect or a
 # script's call, the file named there or in a variable set earlier.
@@ -680,30 +358,33 @@ owner_harm() {
             # Named bare, or in a folder that is or may be the repository
             # root: a copy under the same name elsewhere is not the file.
             file = "([^ >]*(quantick|[.]|[$][^ /]*|[})])/)?" name "([^a-z0-9._-]|$)"
-            cmd = "^ *([$][a-z_]+ *= *)?(cmd /c )?"
+            cmd = "(^|[^a-z0-9_.-])"
             write = cmd "(rm|del|erase|unlink|shred|truncate|tee|mv|move|ren|rename|ri|mi|rni|sc|ac|clc|ni|(remove|move|rename|new)-item|(set|add|clear)-content|out-file|tee-object)([.]exe)? "
             copy = cmd "(cp|mv|move|copy|copy-item|move-item|cpi|install|ln)([.]exe)? "
             call = "(remove|unlink|rename|replace|move|delete|rm|rmsync|(write|append)(file|all)[a-z]*) *[(]"
         }
         {
-            l = tolower($0); sub(/^#in /, "", l)
-            script = l ~ /^#data / && l !~ /^#data (cat|tee|git|gh|-)( |$)/
-            if (l ~ /^#/ && !script) next
+            if (/^#([()]|all)$/) next
+            l = tolower($0)
             gsub(/["\047]/, "", l); gsub(/[,\t]/, " ", l); gsub(/\\/, "/", l)
-            for (v in held) gsub("[$][{]?(env:)?" v "[}]?([^a-z0-9_]|$)", "cedro.txt ", l)
-            if (l ~ ("^ *(export )?[$]?(env:)?[a-z_][a-z0-9_]* *= *([$][(].*[)]/|(join|resolve)-path .*)?[^ ]*" name " *$")) {
-                v = l; sub(/ *=.*/, "", v); sub(/^ *(export )?[$]?(env:)?/, "", v); held[v] = 1
+            for (pass = 1; pass <= 2; pass++) {
+                for (v in held) gsub("[$][{]?(env:)?" v "[}]?([^a-z0-9_]|$)", "cedro.txt ", l)
+                more = l
+                while (match(more, "(^| )[$]?(env:)?[a-z_][a-z0-9_]* *= *([$] *[(].*[)] */|(join|resolve)-path .*)?[^ ]*" name "( |$)")) {
+                    v = substr(more, RSTART, RLENGTH); more = substr(more, RSTART + RLENGTH)
+                    sub(/ *=.*/, "", v); sub(/^ *[$]?(env:)?/, "", v); held[v] = 1
+                }
             }
             # Bash reads `$(pwd)/<file>` as a line of its own after the bracket.
             tail = rest-- > 0 && l ~ ("^/?" name " *$")
             if (tail && holder != "") held[holder] = 1
             text = l ~ /^ *((git|gh|echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/
-            if (l ~ ("(^|[^-=])> *" file) || l ~ (write "(.* )?" file) || (inner && l ~ ("(^|[ (])" file)) || (tail && holder == "") ||
+            if (l ~ ("(^|[^-=])>[|&]? *" file) || l ~ (write "(.* )?" file) || (inner && l ~ ("(^|[ (])" file)) || (tail && holder == "") ||
                 (inner_copy && l ~ ("^ *[^ ]+ +" file)) ||
                 l ~ (copy ".* " file " *(-[a-z]+ *)*([0-9*]*>.*)?$") ||
                 l ~ (copy ".*" name " +(-destination +)?([.]|[^ ]*quantick)/?( +-[a-z]+)* *$") ||
-                l ~ ("^ *(curl|wget|sort|iwr|invoke-webrequest) .*(-o|--output|-outfile) *" file) || l ~ ("(-destination|of=) *" file) ||
-                l ~ ("^ *(sed|perl) (.* )?-[a-z]*i[^ ]* (.* )?" file) || l ~ ("^ *find ([^ ]*quantick|[.]|[$][^ ]*)/? .*" name ".*(-delete|-exec +(rm|mv|sh|sed) )") ||
+                l ~ (cmd "(curl|wget|sort|iwr|invoke-webrequest) .*(-o|--output|-outfile) *" file) || l ~ ("(-destination|of=) *" file) ||
+                l ~ (cmd "(sed|perl) (.* )?-[a-z]*i[^ ]* (.* )?" file) || l ~ (cmd "find ([^ ]*quantick|[.]|[$][^ ]*)/? .*" name ".*(-delete|-exec +(rm|mv|sh|sed) )") ||
                 l ~ (call "[^)]*" file) || l ~ ("copy[a-z0-9]* *[(] *[^ )]+ +" file) ||
                 l ~ (name " +(mode=)?[wa]b?[+]?( |[)]|$)") || l ~ (name " *[)][.](write_|unlink|rename|replace)")) print "private"
             # PowerShell has the path a write names on the next line, inside the bracket.
@@ -711,7 +392,6 @@ owner_harm() {
             inner_copy = l ~ /copy *[(] *$/
             if (l ~ /^ *[a-z_][a-z0-9_]*=[$]$/) { rest = 2; holder = l; gsub(/[ =$]/, "", holder) }
             else if (l ~ /[$]$/ && (l ~ write || l ~ copy || l ~ /> *[$]$/ || l ~ /^ *(sed|perl) (.* )?-[a-z]*i/)) { rest = 2; holder = "" }
-            if (script) next
             if (text) next
 
             # grep and awk pick a process only out of a process list.
@@ -733,7 +413,7 @@ owner_harm() {
 }
 
 # Deny stopping the owner's app by name and changing his private files. `$1`
-# is what `shell_statements` or `powershell_text` read in the command.
+# is what `command_text` or `powershell_text` read in the command.
 deny_owner_harm() {
     case "$(printf '%s\n' "$1" | owner_harm)" in
         *private*) deny '"This changes a private file of the owner. Read it if you must; ask him to change it himself."' ;;
@@ -741,91 +421,165 @@ deny_owner_harm() {
     esac
 }
 
+# Directory `$2` as seen from directory `$1`; one this cannot read is `$1`.
+directory_from() {
+    to=$2
+    case "$to" in *\\*) to=$(normalize_path "$to") ;; esac
+    case "$to" in
+        /* | ?:/*) ;;
+        '~'*) to="$HOME${to#?}" ;;
+        *) to="$1/$to" ;;
+    esac
+    [ -d "$to" ] || to=$1
+}
+
+# What the git calls in text `$1` destroy, one finding per line: `force`,
+# `push-main` and `no-verify` outright; `push <dir>` when the branch checked
+# out there names the target; `discard <dir>` when it throws away the changes
+# of the checkout there. `cd <dir>` moves, `also <dir>` may have moved, and
+# brackets pass through.
+git_findings() {
+    printf '%s\n' "$1" | awk '
+        function bare(w) { gsub(/[\\)]/, "", w); return w }
+        function judge(j,    w, dir, take, opts, verb, pos, loose, n, staged, tree) {
+            dir = "."
+            for (; j <= NF; j++) {
+                w = bare($j)
+                if (w ~ /^-/) {
+                    opts = 1; take = w == "-C" || w == "--work-tree"
+                    if (take) dir = ""
+                    if (w ~ /^--work-tree=/) dir = substr($j, 13)
+                }
+                else if (w ~ /^(push|commit|reset|clean|checkout|restore)$/) { verb = w; break }
+                else if (!opts) return
+                else if (take) dir = dir (dir == "" ? "" : " ") $j
+            }
+            if (dir == "") dir = "."
+            for (j++; j <= NF; j++) {
+                w = bare($j)
+                if (w ~ /[<>]/) { if (w ~ /[<>&|]$/) j++; continue }
+                if (verb == "push") {
+                    if (w ~ /^--for/ || w ~ /^-[a-zA-Z]*f/ || w ~ /^\+/) print "force"
+                    if (w ~ /^--(al|br|mi)/) print "push-main"
+                    if (w ~ /^(-o|--push-option|--receive-pack|--exec|--repo)/) loose = 1
+                    if (w ~ /^-/) continue
+                    pos++
+                    if (w ~ /[$]/ || w == "HEAD" || w == "@") print "push " dir
+                    sub(/^.*:/, "", w); sub(/^(refs\/)?heads\//, "", w)
+                    if (w == "main" || w == "" || w == "*") print "push-main"
+                }
+                else if (verb == "commit") { if (w ~ /^--no-veri/ || w ~ /^-[^-mFCctSu]*n/) print "no-verify" }
+                else if (verb == "reset") { if (w ~ /^--ha/) n = 1 }
+                else if (verb == "clean") { if (w ~ /^--f/ || w ~ /^-[^-e]*f/) n = 1 }
+                else {
+                    if (w ~ /^(\.\/?|:\/|\*)$/) n = 1
+                    if (w ~ /^(--staged|-S)$/) staged = 1
+                    if (w ~ /^(--worktree|-W|-SW|-WS)$/) tree = 1
+                }
+            }
+            if (verb == "push" && (pos < 2 || loose)) print "push " dir
+            if (n && !(verb == "restore" && staged && !tree)) print "discard " dir
+        }
+        /^#([()]|all)$/ { print; next }
+        {
+            if ($1 ~ /^(cd|pushd)$/) {
+                to = $0; sub(/^ *(cd|pushd) *(-- +)?/, "", to); sub(/ *[0-9]*[<>].*/, "", to); sub(/ +$/, "", to)
+                print "cd " to
+            }
+            for (i = 1; i <= NF; i++) {
+                w = bare($i)
+                if (i > 1 && w ~ /^(cd|pushd)$/) print "also " $(i + 1 + ($(i + 1) == "--"))
+                if (tolower($i) ~ /(^|[\/\\])git([.]exe)?$/ || w ~ /^[$][A-Za-z0-9_{}]+$/) judge(i + 1)
+            }
+        }'
+}
+
 # Deny a push that rewrites or writes `main`, a commit past its hooks and a
-# command that throws away the main checkout's changes, in statements `$1`.
+# command that throws away the main checkout's changes, in text `$1`. `dirs`
+# holds every directory, `|` between them, the command may be in by then.
 deny_git_harm() {
-    here=$(normalize_path "$(json_string_field cwd)")
-    outer=
-    while IFS= read -r line; do
-        case "$line" in
-            '#cd '* | '#push '* | '#discard '*)
-                to=${line#* }
-                case "$to" in *\\*) to=$(normalize_path "$to") ;; esac
-                case "$to" in
-                    /* | ?:/*) ;;
-                    '~'*) to="$HOME${to#?}" ;;
-                    *) to="$here/$to" ;;
-                esac
-                # A directory this cannot read is judged as the one before it.
-                [ -d "$to" ] || to=$here
-                ;;
-        esac
-        case "$line" in
-            '#cd '*) here=$to ;;
-            '#(') outer="$here
+    dirs=$(normalize_path "$(json_string_field cwd)")
+    seen=$dirs outer=
+    while read -r finding where; do
+        case "$finding" in
+            '#(') outer="$dirs
 $outer" ;;
-            '#)') [ -z "$outer" ] || { here=${outer%%"
+            '#)') [ -z "$outer" ] || { dirs=${outer%%"
 "*}; outer=${outer#*"
 "}; } ;;
-            '#force') deny '"No force-push: add a new commit on top, or push the work to a new branch."' ;;
-            '#push '*)
-                case "$(git -C "$to" symbolic-ref --quiet --short HEAD 2>/dev/null) $(git -C "$to" rev-parse --abbrev-ref '@{push}' 2>/dev/null)" in
-                    "$MAIN_BRANCH "* | *"/$MAIN_BRANCH") line='#push-main' ;;
+            '#all') dirs=$seen ;;
+            force) deny '"No force-push: add a new commit on top, or push the work to a new branch. Text that only mentions one belongs in a file."' ;;
+            no-verify) deny '"No commit past its hooks: run it without `--no-verify` or `-n` and fix what the hook reports. A message that mentions them belongs in a file: `git commit -F <file>`."' ;;
+            cd | also | push | discard)
+                moved=
+                IFS='|'
+                for from in ${dirs:-/}; do
+                    unset IFS
+                    directory_from "$from" "$where"
+                    moved="$moved|$to"
+                    [ "$finding" != discard ] || ! in_main_checkout "$to" ||
+                        deny '"This throws away changes in the main checkout, where the owner keeps his files. Run it in your own worktree, as `git -C <worktree path> ...` with the path written out."'
+                    [ "$finding" = push ] || continue
+                    case "$(git -C "$to" symbolic-ref --quiet --short HEAD 2>/dev/null) $(git -C "$to" rev-parse --abbrev-ref '@{push}' 2>/dev/null)" in
+                        "$MAIN_BRANCH "* | *"/$MAIN_BRANCH") finding=push-main ;;
+                    esac
+                done
+                unset IFS
+                case "$finding" in
+                    cd) dirs=${moved#|} ;;
+                    also) dirs="$dirs$moved" ;;
                 esac
-                ;;
-            '#no-verify') deny '"No commit past its hooks: run it without `--no-verify` or `-n` and fix what the hook reports."' ;;
-            '#discard '*)
-                in_main_checkout "$to" &&
-                    deny '"This throws away changes in the main checkout, where the owner keeps his files. Run it in your own worktree, as `git -C <worktree path> ...` with the path written out."'
+                seen="$seen|$dirs"
                 ;;
         esac
-        [ "$line" != '#push-main' ] ||
+        [ "$finding" != push-main ] ||
             deny "\"Nobody pushes to \`$MAIN_BRANCH\`: push your task branch by name, \`git push -u origin <prefix>/<slug>\`, and open a PR.\""
     done <<EOF
-$1
+$(git_findings "$1")
 EOF
 }
 
 # --- pr-gate ----------------------------------------------------------------
 
-# True when statements `$1` run `$2`.
-has_statement() {
-    printf '%s\n' "$1" | grep -qE "^$2([[:space:]]|\$)"
-}
-
-# True when statements `$1`, outside those already judged and outside `git`
-# statements and the heredocs `git` or `gh pr|issue|release|gist` read as
-# text (a commit message, a PR body; `gh alias` and `gh extension` input may
-# be a program and is rescanned), still spell a gated call once flattened.
-# See its use in `pr_gate`.
-unknown_gated() {
-    # `#unknown`: the splitter met a `gh` whose subcommand comes from stdin.
-    printf '%s\n' "$1" | grep -qx '#unknown' && return 0
-    printf '%s\n' "$1" |
-        grep -vE '^(git( |$)|#data (git|gh (pr|issue|release|gist)) |#in |gh pr (merge|ready|create)( |$)|gh api( |$))' |
-        tr -d "'\"\\\\\$\`{}," | tr 'A-Z\t' 'a-z ' |
-        sed 's/[0-9]*>>* *\/dev\/null//g; s/[0-9]*>&[0-9]//g' |
-        grep -qE 'gh +pr +merge|gh +api.*(/merge|graphql)'
-}
-
-# True when a `gh api` statement in `$1` merges or enqueues a PR, or writes a
-# branch or a file: a PUT to REST `pulls/<n>/merge`, or a GraphQL call
-# (`graphql`, `/graphql` or a URL) naming the merge, auto-merge or enqueue
-# mutations, or taking its query from a file or an expansion the gate cannot
-# read. Matched with quotes removed, so `merge''PullRequest` is the mutation
-# it spells. Reads stay ungated.
-api_ships_pr() {
+# What the gh calls in text `$1`, both readings of the command, may do:
+#   merge  run `gh pr merge`, or a `gh pr` subcommand this cannot read
+#   api    merge or enqueue a PR, or write a branch or a file, through
+#          `gh api`: REST `pulls/<n>/merge`, `git/refs`, `merges`, `contents/`
+#          with a writing method or field, or a GraphQL call that names such a
+#          mutation or takes its query from a file or a variable
+#   other  run a group gh does not ship, which is an alias or an extension
+#          that may merge, or take its subcommand from `xargs`
+# A `git commit`, `log` or `tag` line only mentions what it names: anything its quotes could run is a line of its own in the `split`
+# reading.
+gh_findings() {
     printf '%s\n' "$1" | awk '
-        /^gh api([ \t]|$)/ {
-            s = tolower($0); gsub(/["\047\\]/, "", s)
-            if (s ~ /[ \t](https?:\/\/[^ \t]*)?\/?graphql([ \t?]|$)/ && s ~ /mergepullrequest|enablepullrequestautomerge|enqueuepullrequest|mergebranch|updaterefs?[^a-z]|deleteref|createcommitonbranch|--input|query=@|\$/) hit = 1
-            if (s ~ /pulls\/[^\/ \t]+\/merge/ && s ~ /(-x|--method)[= ]?["\047]?put/) hit = 1
-            # Moving a branch ref, merging branches server-side or committing
-            # a file through the API ships code past every PR check: any write
-            # to `git/refs`, `merges` or `contents/`.
-            if (s ~ /(git\/refs|\/merges)([\/ \t?]|$)|\/contents\// && s ~ /(-x|--method)[= ]?(post|put|patch|delete)|(^| )(-f|--field|--raw-field|--input)( |=|$)/) hit = 1
+        BEGIN {
+            opts = "( +-[^ ]+( +[^- ][^ ]*)*)* +"
+            gh = "(^|[^a-z0-9_-])gh([.]exe)?"
+            any = "(" gh "|[$][a-z0-9_{}]+)" opts
+            shipped = "^(auth|browse|codespace|gist|issue|org|pr|project|release|repo|cache|run|workflow|label|secret|variable|ssh-key|gpg-key|api|search|status|config|completion|help|version|ruleset|attestation|preview|agent-task)$"
         }
-        END { exit !hit }'
+        function judge(l,    word) {
+            if (l ~ any "pr" opts "merge" || l ~ gh opts "pr" opts "[^ ]*[$*?[{]" || l ~ gh opts "pr *$") print "merge"
+            if (l ~ any "api( |$)") {
+                if (l ~ /graphql/ && l ~ /mergepullrequest|enablepullrequestautomerge|enqueuepullrequest|mergebranch|updaterefs?[^a-z]|deleteref|createcommitonbranch|--input|query=@|[$]/) print "api"
+                if (l ~ /pulls\/[^\/ ]+\/merge|git\/refs|\/merges|\/contents\// && l ~ /(-x|--method)[= ]*(post|put|patch|delete|[$])/) print "api"
+                if (l ~ /git\/refs|\/merges|\/contents\// && l ~ / (-f|--field|--raw-field|--input)/) print "api"
+            }
+            if (l ~ "(^|[^a-z0-9_-])xargs (.*[ /])?gh([.]exe)?( |$)") print "other"
+            while (match(l, gh " +")) {
+                l = substr(l, RSTART + RLENGTH); word = l
+                sub(/^((-r|--repo|--hostname) +[^ ]+ +|-[^ ]+ +)*/, "", word); sub(/ .*/, "", word); sub(/[.,:)]+$/, "", word)
+                if (word != "" && word !~ /^([-(]|[0-9&]*[<>])/ && word !~ shipped) print "other"
+            }
+        }
+        {
+            l = tolower($0); gsub(/\\/, "", l); gsub(/[$][{]?ifs[}]?/, " ", l)
+            if (l ~ /^ *git (commit|log|tag) / && l !~ /#/) next
+            judge(l)
+            # `gh 2>&1 pr merge` is a merge too.
+            if (gsub(/[0-9&]*[<>]+[&|]? *[^ ]+/, " ", l)) judge(l)
+        }'
 }
 
 # The PR number of the one merge an agent may run into `main`, or failure:
@@ -866,13 +620,14 @@ GATE_DEADLINE_SECONDS=7
 # a spawn costs tens of milliseconds on Windows and every shell call comes here.
 # It may only match too much, which costs time; a miss would skip the rule. A
 # line break is still the two characters `\n` here.
-# `has_gh`: `gh` (or `gh.exe`, or `gh` and a JSON `\t`) before `pr` or `api`.
+# `has_gh`: the word `gh`, or `merge` however `gh` is spelled.
 # `has_git`: a git command `deny_git_harm` judges.
 # `has_harm`: a way to stop a process, or the name of a private file.
 classify() {
     has_gh= has_git= has_harm=
     case "$1" in
-        *[gG][hH][[:space:].\\]*[pP][rR]* | *[gG][hH][[:space:].\\]*[aA][pP][iI]*) has_gh=1 ;;
+        [gG][hH][!a-zA-Z0-9]* | *[!a-zA-Z0-9][gG][hH][!a-zA-Z0-9]* | *\\[nrt][gG][hH][!a-zA-Z0-9]* | \
+            *[mM][eE][rR][gG][eE]*) has_gh=1 ;;
     esac
     case "$1" in
         *[gG][iI][tT]*push* | *[gG][iI][tT]*commit*--no-v* | *[gG][iI][tT]*commit*\\[nrt]-*n* | \
@@ -928,58 +683,32 @@ pr_gate_deep() {
             exit 0
             ;;
     esac
-    gate_lines=$(shell_statements "$command")
-    [ -z "$has_harm" ] || deny_owner_harm "$gate_lines"
-    [ -z "$has_git" ] || deny_git_harm "$gate_lines"
+    set -f
+    gate_words=$(command_text "$command" words)
+    gate_split=$(command_text "$command" split)
+    if [ -n "$has_harm" ]; then
+        deny_owner_harm "$gate_words"
+        [ "$gate_split" = "$gate_words" ] || deny_owner_harm "$gate_split"
+    fi
+    [ -z "$has_git" ] || deny_git_harm "$gate_words"
     [ -n "$has_gh" ] || exit 0
 
-    # `gh api` reaches the endpoint behind `gh pr merge` with none of the
-    # flags this gate reads, so it never carries it.
-    api_ships_pr "$gate_lines" &&
-        deny '"`gh api` does not merge or enqueue a PR, or write a branch or a file, past this gate; push the branch and use `gh pr merge <number> --auto`, which it checks."'
-
-    # Recognition is not proof. Text the splitter did not read as a gated
-    # statement, flattened (quotes, escapes, `$`, braces and commas removed,
-    # lower-cased), still spelling a gated call means the gate cannot tell what
-    # runs, and unknown is not a pass: ask. Statements it already judged, and
-    # `git` statements with their heredocs, whose text is a commit message, are
-    # not rescanned. Beside a recognised gated statement it is a refusal, since
-    # the two cannot share one check.
-    gate_unknown=
-    unknown_gated "$gate_lines" && gate_unknown=1
-
-    # Tested most-restrictive first, and that order is the rule. Creating a PR
-    # or marking it ready is free; both are read only so that nothing
-    # unreadable runs beside them.
-    if has_statement "$gate_lines" "gh pr merge"; then
-        gate_action=merge
-    elif has_statement "$gate_lines" "gh pr (create|ready)"; then
-        gate_action=free
-    elif [ -n "$gate_unknown" ]; then
-        ask "\"pr-gate cannot tell whether this command runs \`gh pr merge\` or a \`gh api\` merge. Run a gated command as its own plain statement; approve only if the text merely mentions one.\""
-    else
-        exit 0
-    fi
-    [ -z "$gate_unknown" ] ||
-        deny '"Run the gated command alone: something beside it spells another gated call the gate cannot read, and the two cannot share one check."'
-    if [ "$gate_action" = free ]; then
-        # A quoted `$( )` in a title or body runs too.
-        gate_nested=$(printf '%s\n' "$gate_lines" | sed -n 's/^#in //p')
-        if has_statement "$gate_nested" "gh pr merge" || api_ships_pr "$gate_nested"; then
-            deny '"Run the gated command alone: this one runs inside the text of another command."'
-        fi
-        exit 0
-    fi
+    gate_findings=$(gh_findings "$gate_words
+$gate_split")
+    case "$gate_findings" in
+        '') exit 0 ;;
+        *api*) deny '"`gh api` does not merge or enqueue a PR, or write a branch or a file, past this gate; push the branch and use `gh pr merge <number> --auto`, which it checks. Run the gated command alone."' ;;
+        *other*) deny '"pr-gate cannot tell whether this `gh` call merges: it is an alias, an extension or fed by `xargs`. Run the gated command alone, as a plain `gh` command; text that only mentions `gh` belongs in a file (`--body-file`, `git commit -F`)."' ;;
+    esac
 
     dir=$(effective_dir "$command" "$(normalize_path "$(json_string_field cwd)")")
-    [ -d "$dir" ] || exit 0
     gate_head=$(git -C "$dir" rev-parse HEAD 2>/dev/null)
 
     # No agent merges to `main` by hand: after handoff it enables auto-merge
     # pinned to the reviewed HEAD, and GitHub merges once `ci-ok` passes.
     # Refused before any network call.
     gate_pr=$(pinned_auto_merge "$command" "$gate_head") ||
-        deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>` with the sha written out; no immediate merge, --admin, --no-verify, alternate repository or chained command."'
+        deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>` with the sha written out; no immediate merge, --admin, --no-verify, alternate repository or chained command. Run the gated command alone; text that only mentions it belongs in a file (`--body-file`, `git commit -F`)."'
 
     # The ruleset's required `ci-ok` holds the auto-merge until full CI is
     # green, so the merge owes only its own PR's identity here.
