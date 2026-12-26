@@ -300,16 +300,18 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
 
     let prices = |out: egui::FullOutput| {
         let texts = painted_text(&out).into_iter();
-        texts.filter(|text| text.parse::<f64>().is_ok()).count()
+        let prices = texts.filter(|text| text.parse::<f64>().is_ok());
+        prices.collect::<std::collections::BTreeSet<_>>()
     };
     let mut at = |spot| {
         let events = vec![egui::Event::PointerMoved(spot)];
         prices(run_frame_with_events(&mut app, &ctx, events))
     };
     let [strip_shows, chart_shows] = [strip.center(), wide.center()].map(&mut at);
+    let only_on_the_strip = strip_shows.difference(&chart_shows).count();
     assert!(
-        strip_shows >= chart_shows + 3,
-        "{strip_shows} against {chart_shows}"
+        only_on_the_strip >= 3,
+        "{strip_shows:?} against {chart_shows:?}"
     );
 
     app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
