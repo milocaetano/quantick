@@ -36,7 +36,7 @@ fn the_last_price_leaves_a_live_chip_its_room_in_a_narrow_strip() {
             texts,
             [ink; 2],
             1.0,
-            &quantick_appearance::testkit::FixedMeasure,
+            &quantick_appearance::scene::testkit::FixedMeasure,
         )
     };
     let free = chip(None).expect("a wide row holds it");
