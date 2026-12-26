@@ -81,8 +81,8 @@ pub(crate) trait HealthPort {
 
 /// The gateway's own seat on the window, and the doors every in-window
 /// caller (the hotkey, the launch hooks, the tests) invokes an action by.
-/// Over every family, since the gateway dispatches any capability; a handler
-/// or projector that only reads names its families instead.
+/// It brings every family, since the gateway dispatches any capability; name
+/// the narrower ports where they are enough.
 pub(crate) trait GatewayPort: TabsPort + ChromePort + HealthPort {
     /// Where the gateway lives between calls: taken out for the length of
     /// one action, so the action can borrow the window.
