@@ -7,7 +7,7 @@ use quantick_control_handlers::deal_recorder::{DealRecorder, DealRecordingPort};
 use quantick_control_handlers::desk::DeskOwner;
 use quantick_control_handlers::settings::SettingsOwner;
 use quantick_control_wire::settings_sections::{
-    DeskAct, SettingSwitch, SettingsAct, SettingsReadings,
+    SettingSwitch, SettingsAct, SettingsReadings, SettingsSection,
 };
 use quantick_orderflow::ConfigDoor;
 use quantick_session::tab_shell::TabShell;
@@ -71,29 +71,23 @@ where
     S::Flow: ConfigDoor,
     C: WindowChrome<S> + ThemeChrome + ArrangementChrome<S>,
 {
-    fn act(&mut self, act: DeskAct) -> bool {
-        match act {
-            DeskAct::OpenSettings(section) => {
-                self.chrome.open_settings(section);
-                true
-            }
-            DeskAct::Save(reason) => self.commit_desk(DeskWrite::Save(reason)),
-            DeskAct::Forget { saved_only: true } => self.commit_desk(DeskWrite::ForgetSavedDesk),
-            DeskAct::Forget { saved_only: false } => self.commit_desk(DeskWrite::Forget),
-            DeskAct::PickExport => {
-                let free = !self.runtime.workspace.picker_mut().is_open();
-                self.runtime.open_export();
-                free
-            }
-            DeskAct::PickImport => {
-                let home = self.runtime.home.home;
-                let picker = self.runtime.workspace.picker_mut();
-                let free = !picker.is_open();
-                workspace_picker::open_import(picker, home);
-                free
-            }
-            DeskAct::SetReopen(reopen) => self.commit_desk(DeskWrite::SetReopen(reopen)),
-        }
+    fn commit(&mut self, write: DeskWrite) -> bool {
+        self.commit_desk(write)
+    }
+    fn open_settings(&mut self, section: SettingsSection) {
+        self.chrome.open_settings(section);
+    }
+    fn pick_export(&mut self) -> bool {
+        let free = !self.runtime.workspace.picker_mut().is_open();
+        self.runtime.open_export();
+        free
+    }
+    fn pick_import(&mut self) -> bool {
+        let home = self.runtime.home.home;
+        let picker = self.runtime.workspace.picker_mut();
+        let free = !picker.is_open();
+        workspace_picker::open_import(picker, home);
+        free
     }
     fn reopens_on_launch(&self) -> bool {
         self.runtime.workspace.files.session().save_on_exit()

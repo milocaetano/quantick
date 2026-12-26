@@ -10,7 +10,7 @@ use crate::layout_strip::StripAction::Create;
 use quantick_control_handlers::trade::market_by_ticket;
 use quantick_control_wire::alerts::open as open_alerts;
 use quantick_control_wire::local_invoke::ActionOrigin;
-use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_session::tab::layout::pick;
 use serde_json::{Value, json};
 
@@ -58,7 +58,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
         ),
         // The desk door; its pickers would raise a native dialog.
         (
-            MenuCommand::Desk(DeskAct::OpenSettings(SettingsSection::Display)),
+            MenuCommand::settings(SettingsSection::Display),
             "settings.open",
             json!({ "section": SettingsSection::Display }),
             |a| format!("{:?}", a.surfaces.settings_window.model_state.shown()),

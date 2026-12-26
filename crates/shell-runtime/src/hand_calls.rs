@@ -9,7 +9,6 @@
 
 use quantick_control::error::ControlError;
 use quantick_control_handlers::OpenTabs;
-use quantick_control_handlers::desk;
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::market_palette::{self, MarketPalette};
 use quantick_control_handlers::market_tab::MarketTabHost;
@@ -22,7 +21,6 @@ use quantick_control_handlers::workspace_book::Workspaces;
 use quantick_control_wire::appearance::APPEARANCE_CAPABILITY_ID;
 use quantick_control_wire::command::Invoke;
 use quantick_control_wire::layers::layer_call;
-use quantick_control_wire::settings_sections::DeskAct;
 use quantick_control_wire::workspace::fold_context;
 use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
@@ -137,14 +135,6 @@ pub fn layer_calls(
     choices
         .drain(..)
         .map(move |(layer, on)| layer_call(at, layer, on))
-}
-
-/// One desk act, through its call.
-///
-/// # Errors
-/// The call's own refusal.
-pub fn desk_act<H: Hand + ?Sized>(host: &mut H, act: DeskAct) -> Result<(), ControlError> {
-    host.invoke(desk::by_hand(act)).map(drop)
 }
 
 /// One call a Settings row asked for, a refusal toasted. Answers the refusal's

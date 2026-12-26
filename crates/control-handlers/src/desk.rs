@@ -33,19 +33,25 @@ use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 use quantick_control_wire::settings_sections::{
-    DeskAct, SettingsAct, SettingsResult, SettingsSection, SettingsSetInput,
+    SettingsAct, SettingsResult, SettingsSection, SettingsSetInput,
 };
 use quantick_control_wire::workspace::DESK_SAVE_CAPABILITY_ID;
 use quantick_operability::{ExclusionClass, Mapping, Source, UiBehaviour};
+use quantick_workspace::workspace_commit::DeskWrite;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// The window's Settings rows, its tabs' deal recorders and its desk acts.
 pub trait DeskOwner: SettingsOwner + DealRecordingPort {
-    /// Carry out one desk act. The answer is the act's one fact: a write
-    /// reached the disk, or a dialog came up (not one already up).
-    fn act(&mut self, act: DeskAct) -> bool;
+    /// Run one desk write; `true` once it reached the disk.
+    fn commit(&mut self, write: DeskWrite) -> bool;
+    /// Bring Settings up on `section`.
+    fn open_settings(&mut self, section: SettingsSection);
+    /// Raise the export dialog; `false` when a dialog is already up.
+    fn pick_export(&mut self) -> bool;
+    /// Raise the import dialog; `false` when a dialog is already up.
+    fn pick_import(&mut self) -> bool;
     /// Whether the next launch reopens the last tabs.
     fn reopens_on_launch(&self) -> bool;
 }
@@ -69,25 +75,43 @@ fn plain(id: &'static str) -> Invoke {
     Invoke::new(CommandId::<DeskInput>::new(id), &DeskInput {})
 }
 
-/// The call that runs `act` as the trader's hand.
+/// `desk.save`.
 #[must_use]
-pub fn by_hand(act: DeskAct) -> Invoke {
-    match act {
-        DeskAct::Save(_) => plain(DESK_SAVE_CAPABILITY_ID),
-        DeskAct::Forget { .. } => plain(DESK_FORGET_CAPABILITY_ID),
-        DeskAct::PickExport => plain(DESK_EXPORT_CAPABILITY_ID),
-        DeskAct::PickImport => plain(DESK_IMPORT_CAPABILITY_ID),
-        DeskAct::SetReopen(reopen) => {
-            let input = DeskReopenInput { reopen };
-            Invoke::new(CommandId::new(DESK_REOPEN_CAPABILITY_ID), &input)
-        }
-        DeskAct::OpenSettings(section) => {
-            let input = SettingsOpenInput {
-                section: Some(section),
-            };
-            Invoke::new(CommandId::new(SETTINGS_OPEN_CAPABILITY_ID), &input)
-        }
-    }
+pub fn save() -> Invoke {
+    plain(DESK_SAVE_CAPABILITY_ID)
+}
+
+/// `desk.forget`.
+#[must_use]
+pub fn forget() -> Invoke {
+    plain(DESK_FORGET_CAPABILITY_ID)
+}
+
+/// `desk.export`.
+#[must_use]
+pub fn export() -> Invoke {
+    plain(DESK_EXPORT_CAPABILITY_ID)
+}
+
+/// `desk.import`.
+#[must_use]
+pub fn import() -> Invoke {
+    plain(DESK_IMPORT_CAPABILITY_ID)
+}
+
+/// `desk.reopen_on_launch.set`.
+#[must_use]
+pub fn set_reopen(reopen: bool) -> Invoke {
+    let input = DeskReopenInput { reopen };
+    Invoke::new(CommandId::new(DESK_REOPEN_CAPABILITY_ID), &input)
+}
+
+/// `settings.open` on `section`.
+#[must_use]
+pub fn open_settings(section: SettingsSection) -> Invoke {
+    let section = Some(section);
+    let input = SettingsOpenInput { section };
+    Invoke::new(CommandId::new(SETTINGS_OPEN_CAPABILITY_ID), &input)
 }
 
 /// The call that runs one Settings row as the trader's hand.
@@ -256,7 +280,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsOpenInput {
         if section == SettingsSection::AgentAccess && !trader {
             return Err(agent_access_refused());
         }
-        app.lend().act(DeskAct::OpenSettings(section));
+        app.lend().open_settings(section);
         Ok(SettingsOpenResult { section })
     }
 }
@@ -360,13 +384,13 @@ impl<H: Lend<Desk> + ?Sized, const FORGET: bool> Call<H> for Wrote<FORGET> {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<DeskWriteResult, ControlError> {
-        let (act, kind) = if FORGET {
-            let saved_only = !cx.by_hand();
-            (DeskAct::Forget { saved_only }, DESK_FORGOTTEN_EVENT_KIND)
-        } else {
-            (DeskAct::Save("control"), DESK_SAVED_EVENT_KIND)
+        let (write, kind) = match (FORGET, cx.by_hand()) {
+            (false, _) => (DeskWrite::Save("control"), DESK_SAVED_EVENT_KIND),
+            // Only the trader's own reset clears a file that holds no desk.
+            (true, true) => (DeskWrite::Forget, DESK_FORGOTTEN_EVENT_KIND),
+            (true, false) => (DeskWrite::ForgetSavedDesk, DESK_FORGOTTEN_EVENT_KIND),
         };
-        let written = app.lend().act(act);
+        let written = app.lend().commit(write);
         if written {
             let payload = json!({ "written": true });
             cx.access.record_event(event(kind, cx.actor, payload));
@@ -404,12 +428,12 @@ impl<H: Lend<Desk> + ?Sized, const IMPORT: bool> Call<H> for Picked<IMPORT> {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<DeskPickResult, ControlError> {
-        let act = if IMPORT {
-            DeskAct::PickImport
+        let mut desk = app.lend();
+        let opened = if IMPORT {
+            desk.pick_import()
         } else {
-            DeskAct::PickExport
+            desk.pick_export()
         };
-        let opened = app.lend().act(act);
         if opened {
             let payload = json!({ "capability": <Self as Call<H>>::SPEC.spec.id });
             cx.access
@@ -444,7 +468,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for DeskReopenInput {
                 written: false,
             });
         }
-        let written = desk.act(DeskAct::SetReopen(reopen));
+        let written = desk.commit(DeskWrite::SetReopen(reopen));
         if written {
             let payload = json!({ "reopen": reopen, "written": true });
             cx.access
