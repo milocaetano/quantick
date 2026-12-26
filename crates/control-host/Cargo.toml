@@ -17,8 +17,6 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
-# The engine's test fixture bar (`seventh_bar.rs`, included by path) parses a decimal.
-rust_decimal = { workspace = true }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The reference host and registry the contract tests run against.

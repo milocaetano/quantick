@@ -3531,7 +3531,6 @@ dependencies = [
  "crossbeam-channel",
  "quantick-control",
  "quantick-test-support",
- "rust_decimal",
  "schemars",
  "serde",
  "serde_json",
