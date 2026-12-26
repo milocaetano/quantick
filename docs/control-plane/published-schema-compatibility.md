@@ -16,8 +16,7 @@ generator owner, version and SHA-256 over the original Git blob bytes.
 
 The files were copied with `git show SOURCE_COMMIT:SOURCE_PATH`, without parsing
 or rendering them. The source core and application schema catalogs were checked
-against the complete `*.schema.json` inventory at that commit. This is a
-historical main baseline, not a claim that the campaign candidate is on main.
+against the complete `*.schema.json` inventory at that commit.
 
 Each release directory holds its manifest and `schemas.jsonl`, one line per
 document with its original filename and schema. Rendering a line as two-space
@@ -95,12 +94,6 @@ to match the incompatible candidate.
 
 ## Scope and limits
 
-This change preserves all existing generated JSON fixtures and runtime
-request/result/error/permission behavior. Rust additions compile only in tests. It adds no
-runtime validation, per-request cost, dependency, product capability or policy
-relaxation. Every touched path is test/CI-only or rare documentation tooling;
-there is no per-trade, per-depth or per-frame performance claim to benchmark.
-
 The ids in `chart.summary`'s `panes[].settings` map and the words of a choice are
 data to a schema, so the comparison cannot see one removed or renamed, or an id
 change between a switch and a word. The test
@@ -112,8 +105,7 @@ JSON Schemas, and are not release-comparison inputs. Schema compatibility does
 not prove retry metadata, idempotency/retry behavior, consent behavior or every
 runtime invariant. For example, request payload float rejection is enforced by
 runtime validation, not fully expressed by the payload schema. Existing
-registry, codec and runtime tests remain necessary; this change neither fixes
-nor claims to verify unrelated retry metadata. The existing conservative
+registry, codec and runtime tests remain necessary. The existing conservative
 compatibility policy defines what this gate can detect.
 
 ## Reproduce the evidence
@@ -129,11 +121,3 @@ cargo test -p quantick-control-handlers --lib observer_capability_catalog_is_reg
 ```
 
 Both new suites are unignored and run in normal `cargo test --workspace` and CI.
-Before every commit, run `cargo fmt --all -- --check`,
-`cargo clippy --workspace --all-targets`, `cargo build --workspace`, then
-`cargo test --workspace` in that order. Run `cargo test -p quantick-guards`
-after each group of edits.
-
-[Issue #333](https://github.com/milocaetano/quantick/issues/333) and
-[PR #339](https://github.com/milocaetano/quantick/pull/339) retain the source
-requests and acceptance results.

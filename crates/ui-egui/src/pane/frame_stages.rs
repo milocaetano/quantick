@@ -17,7 +17,6 @@ use crate::indicators::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON};
 use crate::scene_painter::{flow_rect, premultiplied};
 use eframe::egui;
 use quantick_chart::flow_geometry::{FlowWindow, FlowWindowInputs};
-use quantick_chart::flow_scene::legend::legend_tick_regions;
 use quantick_chart::indicator_scene::{PaneFrame, PlotX};
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
@@ -37,8 +36,7 @@ use super::PaneFootprint;
 use super::draw_frame::DrawFrame;
 use super::frame_layout::{CandleDress, FrameStart};
 use super::render_registry::{
-    CandlePass, FlowPass, FootprintPass, IndicatorPanePass, LegendPass, OverlayPass,
-    RenderRegistry, StripPass,
+    CandlePass, FlowPass, FootprintPass, IndicatorPanePass, OverlayPass, RenderRegistry, StripPass,
 };
 
 /// Whether `QUANTICK_FOOTPRINT_DEBUG=1` asks the footprint legend for its own
@@ -314,39 +312,6 @@ impl<'a> FlowFrame<'a> {
             self.renderers
                 .aggressions(&mut self.pass(owner, projection));
         }
-    }
-
-    /// The canvas's key, in a pass of its own so the bubble switch cannot
-    /// take it down with them. Returns where it landed, for the chrome.
-    pub(super) fn legend(
-        &self,
-        owner: Option<&OrderflowView>,
-        legend_inset: f32,
-    ) -> Option<egui::Rect> {
-        let mut bounds = None;
-        let tick_regions = owner.and_then(|owner| {
-            legend_tick_regions(
-                owner.flow_execution_replaces_history(),
-                owner.flow_config().volume_dots.tick_bubbles.is_some(),
-                self.regional.as_ref().map(|(_, drawing)| &drawing.plan),
-            )
-        });
-        if let Some(owner) = owner
-            && let Some(projection) = self.projection.as_deref()
-        {
-            self.renderers.legend(&mut LegendPass {
-                owner,
-                painter: self.painter,
-                rect: self.rect,
-                projection,
-                background: self.background,
-                lane_width: self.lane_width,
-                legend_inset,
-                tick_regions,
-                bounds: &mut bounds,
-            });
-        }
-        bounds
     }
 
     /// The live strip: the book right now plus the forming bar's aggression

@@ -478,7 +478,6 @@ fn the_plates_and_keys_say_their_words_in_the_tooltip() {
     set_view(&mut h, LaneView::TapeOnly);
     h.run_steps(40);
     let texts = painted_text(&frame(&mut h));
-    assert_eq!(h.state().active_tab().flow_pane.frame.flow_legend, None);
     let over = texts
         .iter()
         .any(|text| text.starts_with("prints to ") || text == "Buy");

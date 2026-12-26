@@ -1,4 +1,4 @@
-# command: env -u QUANTICK_BUBBLES cargo test -p quantick-app live_envelope -- --nocapture --test-threads=1
+# command: env -u QUANTICK_BUBBLES cargo test -p quantick-chart live_envelope -- --nocapture --test-threads=1
 # host: DESKTOP-BTVJFFR (i5-12400F, Windows 11 Pro); run at commit 5311d6f7 of feat/live-workload-envelope
 running 5 tests
 test live_envelope::envelope_doc_tests::grouping_matches_the_documents_rendering ... ok

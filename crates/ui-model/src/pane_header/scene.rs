@@ -16,7 +16,7 @@ use quantick_chart::pane_header::{
     SideSegment, key_dot_inset, mark_px, sample_diameter_px,
 };
 use quantick_chart_interaction::pane_ask::PaneAsk;
-use quantick_workspace::orderflow_panel::{LIGHTS_NAME, OrderFlowPanel, PanelControl};
+use quantick_workspace::orderflow_panel::{HELP_NAME, LIGHTS_NAME, OrderFlowPanel, PanelControl};
 
 /// The mark: 11.5 pt monospace with .12 em of letter spacing.
 pub const MARK_SIZE: f32 = 11.5;
@@ -322,7 +322,8 @@ pub fn bars_control(
     prims
 }
 
-/// The icon font's gear, and its bulb unlit and lit.
+/// The icon font's question mark, gear, and bulb unlit and lit.
+const HELP_GLYPH: &str = "\u{E3E8}";
 const GEAR_GLYPH: &str = "\u{E270}";
 const LAMP_GLYPHS: [&str; 2] = ["\u{E2DC}", "\u{E63C}"];
 /// The gear's name, on its tooltip.
@@ -337,6 +338,8 @@ pub struct BandKey {
     glyphs: [&'static str; 2],
     /// On, it lights in the lamp's yellow; else it sinks into a well.
     lights: bool,
+    /// Its ink at rest.
+    rest: Token,
     offered: fn(&ResolvedTheme) -> bool,
     is_on: fn(&OrderFlowPanel) -> bool,
     pub press: KeyPress,
@@ -352,13 +355,25 @@ pub enum KeyPress {
 }
 
 /// The band's bare keys, left to right, ending at its right edge. The band's
-/// width, paint and press all read these rows; the gear stays the first.
+/// width, paint and press all read these rows. The help comes first, so the gear
+/// and the lamp keep their place.
 pub const BAND_KEYS: &[BandKey] = &[
+    BandKey {
+        control: PanelControl::Help,
+        name: HELP_NAME,
+        glyphs: [HELP_GLYPH; 2],
+        lights: false,
+        rest: Token::FlowKeyUnlitInk,
+        offered: |_| true,
+        is_on: OrderFlowPanel::help_open,
+        press: KeyPress::Set(OrderFlowPanel::set_help),
+    },
     BandKey {
         control: PanelControl::Gear,
         name: GEAR_NAME,
         glyphs: [GEAR_GLYPH; 2],
         lights: false,
+        rest: Token::FlowGearInk,
         offered: |_| true,
         is_on: OrderFlowPanel::is_open,
         press: KeyPress::Ask(PaneAsk::ToggleFlowSettings),
@@ -368,6 +383,7 @@ pub const BAND_KEYS: &[BandKey] = &[
         name: LIGHTS_NAME,
         glyphs: LAMP_GLYPHS,
         lights: true,
+        rest: Token::FlowGearInk,
         offered: ResolvedTheme::has_lit_flow,
         is_on: OrderFlowPanel::lights_on,
         press: KeyPress::Set(OrderFlowPanel::set_lights),
@@ -414,20 +430,22 @@ impl BandKey {
         scale: f32,
     ) -> Vec<ScenePrim> {
         let glyph = self.glyphs[usize::from(on)];
-        bare_key(rect, glyph, pressed, hovered, on && self.lights, scale)
+        let lit = on && self.lights;
+        bare_key(rect, glyph, (pressed, hovered), lit, self.rest, scale)
     }
 }
 
-/// A bare key on the flow band (the settings gear or the ground's lamp):
-/// optional pressed well and top shade lip, and centred glyph, in the lamp's
-/// yellow when `lit`. No glow: at this size it would hide the bulb's shape.
+/// A bare key on the flow band (the help, the settings gear or the ground's
+/// lamp): optional pressed well and top shade lip, and centred glyph, in `rest`
+/// ink until hovered or pressed and in the lamp's yellow when `lit`. No glow:
+/// at this size it would hide the bulb's shape.
 #[must_use]
 pub fn bare_key(
     rect: [f32; 4],
     glyph: &str,
-    pressed: bool,
-    hovered: bool,
+    (pressed, hovered): (bool, bool),
     lit: bool,
+    rest: Token,
     font_scale: f32,
 ) -> Vec<ScenePrim> {
     let mut prims = Vec::with_capacity(3);
@@ -437,7 +455,7 @@ pub fn bare_key(
     } else if pressed || hovered {
         Token::FlowKeyUpInk.into()
     } else {
-        Token::FlowGearInk.into()
+        rest.into()
     };
     if pressed {
         prims.push(ScenePrim::Rect(

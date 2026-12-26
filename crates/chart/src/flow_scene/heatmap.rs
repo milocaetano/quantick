@@ -5,6 +5,8 @@
 //! them into one mesh and a few marks; the per-frame cost is one clip and one
 //! mesh, whatever the book is doing.
 
+use std::cmp::Ordering;
+
 use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, Token};
@@ -111,7 +113,7 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     // is cut at it rather than dropped.
     let clip = layout.layer_clip(style.depth_layer, style.lane_depth_layer)?;
     let mut prims = vec![];
-    let mesh = heat_mesh(frame, &style);
+    let mesh = heat_mesh(frame, &style, clip);
     if !mesh.0.is_empty() {
         prims.push(ScenePrim::Quads(mesh));
     }
@@ -155,7 +157,7 @@ pub(super) fn gap_layer(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Opti
 pub(super) fn fading_bands(frame: FlowFrame<'_>) -> Option<SceneLayer> {
     let style = frame.style.sanitized().painting(frame.projection);
     let clip = (frame.layout).layer_clip(style.depth_layer, style.lane_depth_layer)?;
-    let mesh = heat_mesh(frame, &style);
+    let mesh = heat_mesh(frame, &style, clip);
     (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
 }
 
@@ -176,13 +178,16 @@ pub(super) fn arriving_veil(frame: FlowFrame<'_>, weight: f32) -> Option<SceneLa
     (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
 }
 
-/// One mesh of every cell's fill, its glow and the current book's preview.
-fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
+/// How far past the clip a sealed bar's band is still built: more than a
+/// glow and the least height of a row can bring back inside.
+const CLIP_MARGIN_PX: f32 = 8.0;
+
+/// One mesh of the fill, the glow and the current book's preview of every
+/// cell `clip` may show.
+fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle, clip: FlowRect) -> Quads {
     let layout = frame.layout;
     let previews = style.live_lane.forward_book_preview;
     let mut mesh = Quads::default();
-    mesh.0
-        .reserve(frame.projection.heat_cell_count().saturating_mul(2));
     // Only a zoom-out asks where the frame's own bands begin.
     let read_from = layout.transform.opens_before().then(|| {
         (frame.projection.cells.iter())
@@ -195,7 +200,19 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         unpainted.rest();
     }
     let mut rows = vec![];
-    for cell in frame.projection.heat_cells() {
+    let meets = |a: f32, b: f32, low: f32, high: f32| {
+        a.max(b) >= low - CLIP_MARGIN_PX && a.min(b) <= high + CLIP_MARGIN_PX
+    };
+    let slot_shown = |(x0, x1)| meets(layout.x(x0), layout.x(x1), clip.left, clip.right);
+    let row_side = |(y0, y1)| {
+        let (top, bottom) = (layout.y_unclamped(y0), layout.y_unclamped(y1));
+        if meets(top, bottom, clip.top, clip.bottom) {
+            Ordering::Equal
+        } else {
+            top.total_cmp(&clip.top)
+        }
+    };
+    for cell in (frame.projection).shown_heat_cells(slot_shown, row_side) {
         let cell = cell.as_ref();
         push_heat_cell(
             &mut mesh,
@@ -392,7 +409,7 @@ fn gaps(
     for gap in shifted {
         // Same two questions the reductions answer, and for the same reason: a
         // coverage gap explains a hole in the *book*, so it belongs to the pane
-        // that draws one, and `show_gaps` reached only the legend until now.
+        // that draws one, so `show_gaps` alone does not decide.
         let lead = layout.tape_x(|tape| tape.lead_px(gap.lead_span));
         let pane_draws_book = if lead.is_some() || layout.in_lane(gap.x0) {
             style.lane_depth_layer

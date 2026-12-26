@@ -295,6 +295,8 @@ fn key_look(shapes: &[egui::Shape], key: egui::Rect) -> KeyLook {
     }
 }
 
+#[path = "flow_help_tests.rs"]
+mod flow_help_tests;
 #[path = "flow_lights_tests.rs"]
 mod flow_lights_tests;
 

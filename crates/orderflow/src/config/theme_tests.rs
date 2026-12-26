@@ -82,7 +82,6 @@ fn render_style_sanitizes_non_finite_geometry() {
             label_min_radius: f32::NAN,
             ..BubbleStyle::default()
         },
-        legend_max_width: f32::NAN,
         ..OrderflowRenderStyle::default()
     }
     .sanitized();
@@ -92,5 +91,4 @@ fn render_style_sanitizes_non_finite_geometry() {
     assert!(style.bubbles.min_radius.is_finite());
     assert!(style.bubbles.max_radius >= style.bubbles.min_radius);
     assert!(style.bubbles.label_min_radius.is_finite());
-    assert!(style.legend_max_width.is_finite());
 }

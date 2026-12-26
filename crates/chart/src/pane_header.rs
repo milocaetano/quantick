@@ -576,17 +576,17 @@ pub struct HeaderFit {
 /// then the gear's end.
 pub const FLOW_CONTROLS_PX: f32 = 2.0 * SEGMENT_BARE_PX + SEGMENT_GAP_PX + GEAR_END_PX;
 
-/// What a band offering this many bare keys adds right of the gear, the first
-/// of them: each other key, as bare as the gear, and the gap before it.
+/// What a band offering this many bare keys adds to the gear's: each other
+/// key, as bare as the gear, and the gap beside it.
 #[must_use]
-pub fn keys_after_gear_px(keys: usize) -> f32 {
+pub fn more_keys_px(keys: usize) -> f32 {
     keys.saturating_sub(1) as f32 * (SEGMENT_GAP_PX + GEAR_KEY_PX)
 }
 
 /// The band's bare controls, this many bare keys at its right end.
 #[must_use]
 pub fn flow_controls_px(keys: usize) -> f32 {
-    FLOW_CONTROLS_PX + keys_after_gear_px(keys)
+    FLOW_CONTROLS_PX + more_keys_px(keys)
 }
 
 impl HeaderControl {

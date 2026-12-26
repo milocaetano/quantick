@@ -60,7 +60,7 @@ Crate names are the folder names with a `quantick-` prefix. Unit tests sit besid
 
 ## The crate map
 
-Quantick is a workspace of small crates in [`crates/`](crates/). One rule shapes it: **a higher crate may use a lower one, never the reverse**, and the guards enforce it. Each crate's rank is `RANK` in [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs); [AGENTS.md](AGENTS.md) says what each crate owns.
+Quantick is a workspace of small crates in [`crates/`](crates/). One rule shapes it: **a higher crate may use a lower one, never the reverse**, and the guards enforce it. Each crate has one row in `RANK` in [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs): its rank, whether it is headless, whether CI checks it for wasm32, and who may link it. A new crate adds that row, its `Cargo.toml` member line and its name in `CLAUDE.md`; [AGENTS.md](AGENTS.md) says what each crate owns.
 
 ## Where to change X
 
@@ -74,7 +74,7 @@ A feature docks at a port, and [the files it touches](docs/architecture/docking-
 
 ## Your first change: add an indicator
 
-A bundled script is a new file plus one registration line; [other additions touch more](docs/architecture/docking-shape.md#what-each-addition-costs). Scripts are JavaScript only ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)), so a JavaScript indicator is the smallest real change:
+A bundled script is a new file plus one registration line; [other additions touch more](docs/architecture/docking-shape.md#what-each-addition-costs). Scripts are JavaScript only ([ADR 0005](docs/architecture/decisions/0005-javascript-is-the-only-script-language.md)), so a JavaScript indicator is the smallest real change:
 
 1. Create `crates/ui-egui/scripts/<name>.js`. Copy `renko_poc_flip.js` and change the logic; the script API is `crates/indicators/src/quantick.d.ts`.
 2. Add one `(name, include_str!(...))` pair to `EMBEDDED_SCRIPTS` in `crates/stores/src/script_library/catalog.rs`. The menu title comes from the script's `indicator("...")` line.
@@ -101,7 +101,7 @@ Everything in the repository is English: code, comments, messages, UI text, docs
 | Bars, the engine or a golden file | `cargo test -p quantick-engine`; review the golden diff by eye, never regenerate to make red go away |
 | A bundled script | `cargo test -p quantick-shell-runtime -p quantick-stores` |
 | A feed decoder | its crate's tests; the [fuzz targets](fuzz/README.md) if you touched a parser |
-| MetaTrader files in `bridge/mt5` or `tools/mt5` | `python3 bridge/mt5/tests/test_*.py` and `python3 tools/mt5/test_export_session.py` |
+| MetaTrader files in `bridge/mt5` or `tools/mt5` | `for f in bridge/mt5/tests/test_*.py; do python3 "$f"; done` and `python3 tools/mt5/test_export_session.py` |
 | Hooks or CI scripts | `sh .claude/hooks/guardrails_test.sh` and `python3 -m unittest discover tools/ci` |
 | Only prose | nothing local; CI checks it |
 
@@ -117,7 +117,7 @@ A failing guard names the file, the rule and the fix. The common ones:
 | language | text outside English landed | translate it; proper names and recorded fixtures are exempt |
 | string errors | a `Result<_, String>` in production | return a typed error |
 
-Some limits are **caps** with room above them: `ui-egui`'s production lines and its test lines. The `[docking]` counts, `QuantickApp`'s fields among them, have no room, and only an architecture move edits one. All caps, allowlists and exemptions live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections. An ordinary change edits nothing there: a number that fell needs no commit, and a cap is not raised. At a cap, move code below `ui-egui`, or a test to the crate that owns the behaviour. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
+Some limits are **caps** with room above them: `ui-egui`'s production lines and its test lines. The `[docking]` counts, `QuantickApp`'s fields among them, have no room, and only an architecture move edits one. Caps and allowlists live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections; what is said of a whole crate is on its `RANK` row. An ordinary change edits nothing there: a number that fell needs no commit, and a cap is not raised. At a cap, move code below `ui-egui`, or a test to the crate that owns the behaviour. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
 
 ## What CI runs
 

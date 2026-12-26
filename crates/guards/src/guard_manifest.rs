@@ -1,7 +1,7 @@
 //! Single hand-parsed manifest for all guard baselines, allowlists and exemptions.
 //!
 //! All caps (`[app-lines]`, `[docking]`, ...) and signed exception
-//! lists (`[durable-write]`, `[headless]`, `[single-consumer]`) live in
+//! lists (`[durable-write]`, `[headless]`) live in
 //! [`MANIFEST_FILE`] under `[section]` headers.
 
 use std::collections::BTreeMap;
