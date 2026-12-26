@@ -202,9 +202,9 @@ pub async fn run_trades_with_reconnect(
             backoff.reset();
         }
         match result {
-            Ok(()) => {
-                crate::invariant::broken("the open-ended trade session never returns success")
-            }
+            Ok(()) => quantick_engine::invariant::broken(
+                "the open-ended trade session never returns success",
+            ),
             Err(TradeSessionError::ConsumerClosed) => {
                 info!(target: "quantick::feed", symbol, "trade consumer gone; stopping Hyperliquid feed");
                 return;

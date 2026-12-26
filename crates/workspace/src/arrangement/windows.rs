@@ -3,7 +3,7 @@
 //! The arrangement retains every runtime. These lists order presentations, so
 //! transferring a tab never removes, clones, closes or reconstructs a runtime.
 use super::TabId;
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowId(pub u64);

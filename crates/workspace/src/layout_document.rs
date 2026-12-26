@@ -34,7 +34,7 @@
 //! indicators they had.
 //!
 use crate::indicator_document::SavedIndicator;
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 #[path = "layout_persistence.rs"]
 mod persistence;
 use serde::{Deserialize, Serialize};

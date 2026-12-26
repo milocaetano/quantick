@@ -1,7 +1,7 @@
 //! Layout-session decisions and read-only pane membership.
 use crate::indicator_document::{SavedIndicator, SavedKind};
-use crate::invariant::Invariant;
 use crate::layout_document::{LayoutBook, LayoutError, LayoutId};
+use quantick_engine::invariant::Invariant;
 use std::collections::{BTreeMap, BTreeSet};
 use std::{cell::Cell, rc::Rc};
 

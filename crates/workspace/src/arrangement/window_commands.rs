@@ -4,7 +4,7 @@ use super::{
     tab_drag::Gesture,
     windows::{TransferTarget, WindowError, WindowId},
 };
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 
 pub enum WindowCommand {
     Reorder {
@@ -115,7 +115,7 @@ impl<R: TabRuntime> Arrangement<R> {
                         window,
                         position,
                     } => (tab, TransferTarget::Window(window), position),
-                    _ => crate::invariant::broken("non-transfer commands handled above"),
+                    _ => quantick_engine::invariant::broken("non-transfer commands handled above"),
                 };
                 let transfer = if let Some(token) = gesture.active() {
                     if token.tab() != tab {

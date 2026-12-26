@@ -9,6 +9,7 @@ pub mod civil;
 pub mod display;
 pub mod fixture;
 pub mod golden;
+pub mod invariant;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 pub mod trade_tape;

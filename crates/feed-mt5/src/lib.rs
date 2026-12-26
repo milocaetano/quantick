@@ -94,8 +94,6 @@
 //! empirically on B3 `WIN$N`, 2026-07-23: every tick flagged BUY, `flags =
 //! 1080`). Re-verify any broker with `tools/mt5/record_ticks.py`.
 
-mod invariant;
-
 pub mod bridge_log;
 pub mod deals;
 pub mod depth;

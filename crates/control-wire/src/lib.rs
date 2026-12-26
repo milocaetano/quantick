@@ -29,7 +29,6 @@ macro_rules! schema_module {
 
 mod capability_spec;
 pub mod command;
-pub mod held;
 pub mod local_invoke;
 /// The checks `define_capability!` runs on the types it declares, shared with
 /// the integration tests.

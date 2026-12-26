@@ -19,8 +19,6 @@
 //! application, never binds a listener, and knows nothing about MCP, egui or
 //! the domain crates.
 
-mod invariant;
-
 pub mod client;
 pub mod discovery;
 mod retry;

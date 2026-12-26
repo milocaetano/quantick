@@ -31,12 +31,12 @@ use quantick_control_host::authority::{
     DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec, TRANSIENT,
 };
 use quantick_control_wire::canvas::REARRANGE_STALE;
-use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::readback::{
     EVERY_OPTIONAL_TEST, Expect, Readback, UNKNOWN_OUTCOME_TEST, snapshot,
 };
 use quantick_control_wire::{chart, workspace};
 use quantick_engine::bar_registry::definitions::TIME;
+use quantick_engine::invariant::Invariant as _;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::canvas_layout::{self, LayoutPreset};
 use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};

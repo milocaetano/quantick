@@ -7,10 +7,10 @@ use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::alerts::MODULE_ID;
-use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::script_alarms::{
     self as wire, FIRED_EVENT_KIND, History, Input, ScriptAlarm,
 };
+use quantick_engine::invariant::Invariant as _;
 use quantick_stores::script_alarms::{ScriptAlarmEntry, ScriptAlarmLog};
 
 use crate::JournalAccess;

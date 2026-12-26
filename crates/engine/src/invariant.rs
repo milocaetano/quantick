@@ -1,5 +1,8 @@
 //! Held invariants: the one audited place an established value fails loudly.
-//! The wire shapes and the crates that link them share it.
+//!
+//! Each call names the invariant it relies on. Anything that can fail on input or on saved data
+//! returns a typed error instead and never comes here. It lives in this crate because every
+//! crate above rank 0 may link it; `appearance`, at rank 0, keeps its own copy.
 
 /// A value the surrounding code has just established: absence is a bug,
 /// reported loudly with `what`.

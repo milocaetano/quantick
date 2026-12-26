@@ -5,8 +5,8 @@
 //! decisions store no runtime, clock, worker or UI type; [`Arrangement`] owns
 //! the runtimes in physical order and applies the decided effects to them.
 
-use crate::invariant::Invariant;
 use crate::lifetime::WorkspaceId;
+use quantick_engine::invariant::Invariant;
 
 mod host;
 mod restore;

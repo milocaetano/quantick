@@ -23,11 +23,11 @@
 //! reads a clock.
 use crate::arrangement_document::{LAYOUT_UNRECORDED, SavedTab};
 use crate::indicator_document::SavedIndicator;
-use crate::invariant::Invariant;
 use crate::layout_document::{LayoutBook, LayoutId};
 use crate::market_settings::DrawingKey;
 use crate::workspace_colour::{self, ColourOutcome, ColourTaken, Colours, WorkspaceColour};
 use crate::workspace_recipe::{FACTORY_SUMMARY, PaneRecipe, WorkspaceRecipe};
+use quantick_engine::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

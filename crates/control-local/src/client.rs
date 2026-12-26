@@ -8,7 +8,7 @@
 //! start the application: with no descriptor there is no instance, and the
 //! report says so with a next step instead of inventing one (ADR 0001 §1).
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::{
     collections::BTreeSet,
     io::Write as _,

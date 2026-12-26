@@ -11,7 +11,7 @@ use quantick_control_wire::bubble_scale::{
     BUBBLE_SCALE, BubbleScaleInput, BubbleScaleResult, BubbleScaleTarget,
     DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
 };
-use quantick_control_wire::held::Invariant as _;
+use quantick_engine::invariant::Invariant as _;
 use quantick_orderflow::ConfigDoor;
 use quantick_session::pane_stack::StackPane;
 

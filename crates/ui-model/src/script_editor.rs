@@ -3,8 +3,8 @@ use crate::error::ModelError;
 use crate::script_problems::{Found, Problems};
 use quantick_control_handlers::script_editor::{run_by_hand, save_by_hand};
 use quantick_control_wire::command::Invoke;
-use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::script_editor::{EditorOperation, by_hand};
+use quantick_engine::invariant::Invariant as _;
 use quantick_indicators::InputSpec;
 use quantick_stores::{
     script_editor::ScriptEditor,
@@ -401,7 +401,7 @@ impl crate::Model for Model {
                         editor.complete(revision, Some(error.to_string()), vec![]);
                         vec![]
                     }
-                    Intent::ActionSettled { .. } => quantick_control_wire::held::broken(
+                    Intent::ActionSettled { .. } => quantick_engine::invariant::broken(
                         "ActionSettled is matched in the outer arm before this inner match",
                     ),
                 }

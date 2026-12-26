@@ -4,7 +4,7 @@ use crate::JournalAccess;
 use crate::annotate::{Annotate, AnnotateOwner, AnnotatedPane, annotation_author};
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::Lend;
-use quantick_control_wire::held::Invariant as _;
+use quantick_engine::invariant::Invariant as _;
 pub mod wire;
 use quantick_control::{annotation::parse_price, error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;

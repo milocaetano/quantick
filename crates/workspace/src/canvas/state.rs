@@ -625,7 +625,7 @@ impl CanvasState {
             .filter(|index| matches!(self.floating[*index].host, FloatHost::OsWindow { .. }))
             .ok_or_else(|| self.missing_or(slot, CanvasRefusal::NotInOsWindow(slot)))?;
         let FloatHost::OsWindow { rect, .. } = self.floating[index].host else {
-            crate::invariant::broken("filtered to an OS window above");
+            quantick_engine::invariant::broken("filtered to an OS window above");
         };
         let size = CanvasRect::new(0.0, 0.0, rect.w.min(canvas.w), rect.h.min(canvas.h));
         self.floating[index].host = FloatHost::Canvas {

@@ -53,12 +53,12 @@ use quantick_control_host::{
     wire::{acting_author, actor_kind_name, chart_resolved_anchor},
 };
 use quantick_control_wire::command::{CommandId, Invoke};
-use quantick_control_wire::held::Invariant as _;
 use quantick_drawings::{
     ChartPoint, DrawingAuthor, DrawingBand, DrawingEffect, DrawingId, DrawingIntent, DrawingTool,
     Drawings, NewDrawing, PaneKey, Placement, PlacementFailure, PositionMeasured, position_plan,
     update,
 };
+use quantick_engine::invariant::Invariant as _;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::marker::PhantomData;

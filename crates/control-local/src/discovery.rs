@@ -6,7 +6,7 @@
 //! directory is private to the current user on every platform; a descriptor
 //! that fails that check is an issue, never a candidate.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},

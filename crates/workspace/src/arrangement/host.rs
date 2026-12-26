@@ -3,8 +3,8 @@ use super::{
     ArrangementError, ArrangementLifecycle, Command, Effect, RestoreMode, RestoreStep, TabFacts,
     TabId, Topology, Transition,
 };
-use crate::invariant::Invariant;
 use crate::orderflow_panel::AssetFolds;
+use quantick_engine::invariant::Invariant;
 use std::ops::Index;
 mod windows;
 
@@ -222,7 +222,7 @@ impl<R: TabRuntime> Arrangement<R> {
             .validate_transition(&plan, &Entries(&self.runtimes))
             .invariant("current opening plan");
         let Effect::Append { id } = plan.effect() else {
-            crate::invariant::broken("opening needs append effect")
+            quantick_engine::invariant::broken("opening needs append effect")
         };
         self.runtimes.push(TabEntry { id, runtime });
         self.lifecycle

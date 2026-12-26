@@ -24,7 +24,7 @@
 //! which is what lets a second, fake source drive the whole interface in tests
 //! without MetaTrader, Python, or a network.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

@@ -49,7 +49,7 @@ use quantick_control_host::rate::TokenBucket;
 use quantick_control_local::discovery::publish_descriptor;
 #[cfg(feature = "test-support")]
 use quantick_control_local::discovery::publish_descriptor_in;
-use quantick_control_wire::held::Invariant as _;
+use quantick_engine::invariant::Invariant as _;
 
 // Everything the gateway thread shares with the UI-thread host, named rather
 // than globbed: the options it was started with, the channels and counters it
