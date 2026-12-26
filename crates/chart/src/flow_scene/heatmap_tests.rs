@@ -1,6 +1,7 @@
 //! The depth layers' scenes: which marks a coverage gap draws, where the
 //! book's current row previews, and what each pane's switch lets through.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use quantick_appearance::scene::{ScenePrim, texts};
@@ -893,8 +894,8 @@ fn a_tiled_band_paints_where_the_band_placed_on_the_window_does() {
 }
 
 /// Skipping the bars and rows outside the pane skips nothing it shows:
-/// tiled bands paint in the pane what the same bands, placed on the window
-/// and never skipped, paint there.
+/// tiled bands, joined or not, cover each row of the pane as the same bands do
+/// placed on the window, which are never skipped.
 #[test]
 fn skipped_bands_never_show() {
     const BARS: u32 = 40;
@@ -931,13 +932,18 @@ fn skipped_bands_never_show() {
         let mut tiled = projection();
         tiled.price_window = PriceWindow::new(Decimal::from(100), Decimal::from(200));
         let mut placed = tiled.clone();
-        let tiles = (0..BARS).map(|bar| quantick_orderflow::projection::HeatTile {
-            slot: slot(bar),
-            stretch: 1.0,
-            summary: false,
-            cells: Arc::new((0..ROWS).map(|at| row([0.0, 1.0], at)).collect()),
-        });
-        tiled.tiles = Arc::new(tiles.collect());
+        let bars = |summary| {
+            (0..BARS).map(move |bar| quantick_orderflow::projection::HeatTile {
+                slot: slot(bar),
+                stretch: 1.0,
+                summary,
+                // Up the prices, as a summary lists them.
+                cells: Arc::new((0..ROWS).rev().map(|at| row([0.0, 1.0], at)).collect()),
+            })
+        };
+        tiled.tiles = Arc::new(bars(false).collect());
+        let mut joined = tiled.clone();
+        joined.tiles = Arc::new(bars(true).collect());
         let bars = (0..BARS).map(slot);
         let cells = bars.flat_map(|(x0, x1)| (0..ROWS).map(move |at| row([x0, x1], at)));
         placed.cells = Arc::new(cells.collect());
@@ -947,21 +953,24 @@ fn skipped_bands_never_show() {
             let moved = MarketTransform::IDENTITY.onto_axis(projection, axis);
             let layout = layout.with_transform(moved);
             let scene = heatmap_background(frame(projection, layout, &style), None);
-            let mut quads = quad_rects(&scene.expect("a pane draws a layer"));
-            quads.retain(|[left, top, right, bottom]| {
-                *left < chart.right
-                    && *right > chart.left
-                    && *top < chart.bottom
-                    && *bottom > chart.top
-            });
-            quads
+            let mut covered = BTreeMap::new();
+            for [left, top, right, bottom] in quad_rects(&scene.expect("a pane draws a layer")) {
+                let width = right.min(chart.right) - left.max(chart.left);
+                if width > 0.0 && top < chart.bottom && bottom > chart.top {
+                    let row = [top, bottom].map(|edge| (edge * 100.0).round() as i32);
+                    *covered.entry(row).or_insert(0.0) += width;
+                }
+            }
+            covered
         };
-        let (tiled, placed) = (shown(&tiled), shown(&placed));
-        assert!(!tiled.is_empty(), "{name}: the bands paint");
-        assert_eq!(tiled.len(), placed.len(), "{name}");
-        for (tiled, placed) in tiled.iter().zip(&placed) {
-            let near = tiled.iter().zip(placed).all(|(a, b)| (a - b).abs() < 1e-3);
-            assert!(near, "{name}: {tiled:?} != {placed:?}");
+        let placed = shown(&placed);
+        assert!(!placed.is_empty(), "{name}: the bands paint");
+        for (form, tiled) in [("apart", shown(&tiled)), ("joined", shown(&joined))] {
+            assert!(tiled.keys().eq(placed.keys()), "{name}, {form}: the rows");
+            for (row, width) in &tiled {
+                let gap: f32 = width - placed[row];
+                assert!(gap.abs() < 0.05, "{name}, {form}: {gap} px of row {row:?}");
+            }
         }
     }
 }
