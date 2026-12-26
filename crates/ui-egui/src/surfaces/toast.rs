@@ -141,9 +141,9 @@ quantick_feed::hooks::declare_hooks![
     /// `=plain|undo`: the **acknowledgement toast** on screen: `plain` for an act with no way back
     /// (a workspace save), `undo` for one that has (a drawing delete), which is the state that
     /// paints the Undo button. Both are answers to something the trader just did, so a run that
-    /// performs no delete photographs neither. Goes through `note` / `note_with_undo`, the two
-    /// entry points the application itself uses; an unrecognised value raises nothing rather than
-    /// guessing, so a typo cannot photograph the wrong state and call it a pass
+    /// performs no delete photographs neither. Sends `Intent::Note` / `Intent::NoteWithUndo`,
+    /// the lane's own two intents; an unrecognised value raises nothing rather than
+    /// guessing, so a typo cannot photograph the wrong state and call it a pass.
     /// `=paper`: a **simulator acknowledgement** in that same lane, posted through
     /// `PaperTrading::show_toast` — the panel's own door. The `plain` and `undo` values raise a
     /// message *in* the lane; this one proves the route to it: the panel's outbox, the drain every

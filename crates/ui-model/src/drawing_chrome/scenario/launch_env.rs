@@ -113,7 +113,7 @@ quantick_operability::declare_hooks![
     "QUANTICK_AVWAP_DEMO",
     /// `=1`: one of every registered drawing placed on the flow pane once it has bars, the last one
     /// selected so the inspector is on screen too. The pencil, which declares no anchor count of
-    /// its own, gets a short freehand path
+    /// its own, gets a short freehand path.
     /// `=bands`: the same set, plus a level on each indicator pane's own value and a diagonal
     /// across it — the band projection under test. Pair with `QUANTICK_INDICATORS_AUTOSTART=1`
     "QUANTICK_DRAWINGS_DEMO",
@@ -124,7 +124,7 @@ quantick_operability::declare_hooks![
     /// `=<tool id>`: selects that tool's demo object and centres the viewport on it. Selection is
     /// what puts an object's handles on screen, so this is the only way to photograph the grab
     /// points of a tool that is not last in the registry (`parallel-channel` for its corner and
-    /// rail handles)
+    /// rail handles).
     /// It is also the hook that reaches the context bar, which is up for as long as something is
     /// selected — and it reaches a different bar per tool, which is the thing worth photographing,
     /// since the bar is built from the selected object's capabilities
@@ -153,10 +153,10 @@ quantick_operability::declare_hooks![
     "QUANTICK_DRAWING_DRAFT",
     /// `=1`: one fixed-range volume profile placed on the flow pane once it has bars. When the pane
     /// carries a venue history prefix the range straddles the seam, so the partial-coverage label
-    /// ("profile from N of M bars") is on screen — the honesty surface this hook photographs
+    /// ("profile from N of M bars") is on screen — the honesty surface this hook photographs.
     /// `=compare`: two adjacent profiles over the same stretch of liquidity map, one per
     /// over-heatmap mode (outline vs always-fill) — the silhouette decision's before/after in a
-    /// single frame
+    /// single frame.
     /// `=stress`: stages 25 000 venue candles and a whole-time-pane profile in its bounded `loading
     /// N of M bars` state; pair with `QUANTICK_FRVP_FOLD_BUDGET=1` to hold it for capture
     "QUANTICK_FRVP_DEMO",

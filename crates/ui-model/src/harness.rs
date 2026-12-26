@@ -850,11 +850,11 @@ quantick_operability::declare_hooks![
     /// `=axis`: the **price axis's own context menu** (the Inverted chart toggle, and the pointer
     /// compass's price half), via the same scripted right-click path as `chart`/`tape` — the click
     /// lands on the gutter rect the draw published (`price_gutter`), never on a guessed pixel.
-    /// `scale` is an alias
+    /// `scale` is an alias.
     /// `=time`: the **time axis's own context menu** (the pointer compass's time half), the gutter
     /// menu's twin. Lands on the *candles'* segment of the bottom strip, published as `time_strip`
     /// — past the lane divider the strip is the tape's rolling window and carries no menu. `clock`
-    /// is an alias
+    /// is an alias.
     /// `=<chart|chart-layers|tape|indicator>`: opens the named pane's right-click menu through
     /// `raw_input_hook`; `indicator` targets the first non-price pane, and unavailable or unknown
     /// targets open nothing.
@@ -898,8 +898,8 @@ quantick_operability::declare_hooks![
     /// hooked press is one run**, not one page: it waits until the run and its rebuild end before
     /// pressing again. Waits up to `LOAD_OLDER_HOOK_FRAMES` (~10 s) for a first block, then gives
     /// up and logs `LOAD_OLDER_AUTOSTART_GAVE_UP`. On MetaTrader it needs a bridge that declares
-    /// `history_paging`; on a feed that cannot page the button never takes a press
-    /// while a run pages the chart holds still and the button is the cancel (a click or Esc stops
+    /// `history_paging`; on a feed that cannot page the button never takes a press.
+    /// While a run pages the chart holds still and the button is the cancel (a click or Esc stops
     /// the run and keeps what arrived), so a capture mid-run photographs the loading label and the
     /// unchanged bars; the rebuild lands once, when the run ends. A press during the opening fill
     /// reads `Queued <target>… ✕` until the fill ends
@@ -960,10 +960,10 @@ quantick_operability::declare_hooks![
     /// strategy armed on it — the on-chart state badge, in `armed`. The rectangle covers the
     /// chart's middle on purpose: pair with `QUANTICK_CONTEXT_MENU=chart` and the scripted
     /// right-click lands *on* it, opening the per-drawing menu (name, rename, the strategy seat,
-    /// lock/hide/delete) instead of the bare layer menu
+    /// lock/hide/delete) instead of the bare layer menu.
     /// `=popup`: the same rectangle with the **arming dialog** open over it — preset picker, side,
     /// quantity, the force band, the projection multipliers, re-arm, save-preset. The form is the
-    /// surface a screenshot of "how do I configure the bot" needs
+    /// surface a screenshot of "how do I configure the bot" needs.
     /// `=alarm`: the arming dialog with its **alarm section unfolded** — the checkbox, the
     /// on-close/share choice and its share spinner, the once-per-bar/cooldown choice and its
     /// seconds, the sound picker — grouped *system* / *standard alarms* / *nature alarms*, with its
@@ -971,7 +971,8 @@ quantick_operability::declare_hooks![
     /// clip (`cuckoo`) with the cut ticked, so the row that exists only for a clip is on screen.
     /// The section folds itself away while the checkbox is clear (right for a trader, useless for a
     /// capture), so `popup` alone can never photograph it; the scene also picks the share gate
-    /// *and* the cooldown, so the controls that exist only under a choice are all on screen at once
+    /// *and* the cooldown, so the controls that exist only under a choice are all on screen
+    /// at once.
     /// `=alarm-sounds`: the same dialog with the **sound picker dropped open** — the three headings
     /// (*system*, *standard alarms*, *nature alarms*) and every sound under them, the current one
     /// lit. A combo's list exists only while it is open and opening it is a click, so this is the
@@ -979,7 +980,7 @@ quantick_operability::declare_hooks![
     /// `Popup::open_id` on the frame the dialog appears, on the id `ComboBox` derives for it
     /// (`surfaces/strategy_popup.rs`, `alarm_controls`) — if a capture shows the picker closed,
     /// that derivation is the first suspect, and the first click elsewhere closes it as it would
-    /// for a trader
+    /// for a trader.
     /// `=alarm-badge`: an **alarm-only** instance armed on the region wearing a standing `signal
     /// (preview)` mark — the badge that says "this places nothing" and the provisional label
     /// together. Both are states a real tape reaches only when a force bar happens to be
@@ -990,7 +991,7 @@ quantick_operability::declare_hooks![
     /// and is not clamped into view, while the shared demo region is ±3 % of price — far wider than
     /// the few hundred points a tick chart shows — so at the default zoom that corner, and with it
     /// the badge, sits off the top of the canvas. The hook reaches the *state* (assert it through
-    /// the instance, or pan to the corner); it does not frame the badge on its own
+    /// the instance, or pan to the corner); it does not frame the badge on its own.
     /// `=ended-badge`: an armed instance whose region's drawn span no longer reaches the next bar —
     /// the badge clause `region ended — stretch it right`. A live tape reaches it only by walking
     /// past a hand-drawn right edge, which is minutes of market a capture cannot wait out, so the
@@ -998,7 +999,7 @@ quantick_operability::declare_hooks![
     /// answer. Deliberately **not** a staged state — the instance stays armed and its alarm stays
     /// live, so the menu's Re-arm reads exactly as it does on a real chart. Same framing caveat as
     /// `alarm-badge`: the badge paints at the region's top-left corner, off-canvas at the default
-    /// zoom
+    /// zoom.
     /// `=paused-badge`: an armed instance whose region lost its footing on the series
     /// (`off_series`) — the badge clause saying the bot is paused and why. A real chart reaches it
     /// only through a re-cut that strands an anchor, which nothing scripted can provoke on cue.
@@ -1007,7 +1008,7 @@ quantick_operability::declare_hooks![
     /// `=1`: a venue candle prefix in front of the bars cut from prints, delivered through the
     /// feed's own reply path — the finished seam divider, deterministic and with no venue involved.
     /// The seam otherwise needs a real venue to serve a real quarter of history, which no scripted
-    /// capture can wait on
+    /// capture can wait on.
     /// `=partial`: the same prefix with the run left open: the mid-load frame progressive delivery
     /// exists to produce — part of the history drawn, the "loading venue history" indicator still
     /// up. It lasts a few seconds once, at a moment nothing controls, so this hook is the only way

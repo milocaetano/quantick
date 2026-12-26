@@ -128,8 +128,8 @@ quantick_feed::hooks::declare_hooks![
     "QUANTICK_INSTRUMENTS",
     /// `=<toml>`: the `layouts.toml` store: the layouts and what each holds. It receives every
     /// drawing/FRVP/AVWAP/strategy demo and `QUANTICK_LAYOUT_TAB` edit after a second. Set, it also
-    /// moves `market-settings.toml`, `alerts.toml` and the workspace list beside its file, unless
-    /// `QUANTICK_MARKET_SETTINGS` names its own. **Use a scratch file.**
+    /// moves `alerts.toml`, the workspace list and, unless `QUANTICK_MARKET_SETTINGS` names its own
+    /// file, `market-settings.toml` beside its file. **Use a scratch file.**
     "QUANTICK_LAYOUTS",
     /// `=<toml>`: the store that holds the drawings per market; left unset, a run with
     /// `QUANTICK_LAYOUTS` keeps it beside that file, so a migration on a copy never reaches the

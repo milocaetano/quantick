@@ -637,7 +637,7 @@ quantick_operability::declare_hooks![
     /// net, tinted by its sign. Uses the report open path and composes with report autostart.
     /// `=<YYYY-MM-DD>`: the same, with that day picked, the report cut to it and the grid paged to
     /// its month. A date that is not a real calendar day (`2026-02-30`, `2026-13-01`) is refused
-    /// and no calendar opens, instead of silently landing on a normalised neighbour
+    /// and no calendar opens, instead of silently landing on a normalised neighbour.
     /// `=<days>`: a comma list of `YYYY-MM-DD` days and `YYYY-MM-DD..YYYY-MM-DD` spans (either way
     /// round), e.g. `2026-11-12,2026-11-24..2026-11-25` — the sparse and Shift+click range states a
     /// scripted run cannot otherwise reach. The selection chip and the support line read the days
