@@ -576,7 +576,7 @@ fn the_settings_hook_finds_indicators_on_the_flow_pane_while_the_time_pane_has_f
     app.chrome
         .harness
         .arm_settings_autostart(0, crate::indicator_panel::SettingsTab::Style);
-    app.service_indicator_requests();
+    frame_calls::service_indicator_requests(app);
 
     let dialog = app
         .surfaces
@@ -633,7 +633,7 @@ fn legend_actions_land_on_their_own_pane_not_the_focused_one() {
         PaneSide::Time(0),
         crate::indicator_legend::LegendAction::ToggleHidden(slot),
     );
-    app.service_indicator_requests();
+    frame_calls::service_indicator_requests(app);
     assert!(
         app.active_tab()
             .time_pane()

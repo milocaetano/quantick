@@ -512,10 +512,13 @@ fn an_alert_command_by_hand_is_journaled_like_the_agents() {
         .clone();
     spec.id = quantick_alerts::AlertId(0);
     let create = quantick_alerts::AlertCommand::Create(spec);
-    app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
-        alert_invokes: vec![quantick_control_handlers::alerts::invoke(create)],
-        ..Default::default()
-    });
+    frame_calls::apply_late_effects(
+        &mut app,
+        quantick_ui_model::late_effects::LateEffects {
+            alert_invokes: vec![quantick_control_handlers::alerts::invoke(create)],
+            ..Default::default()
+        },
+    );
     let journal = app.control.control_access.as_ref().unwrap().journal();
     let events: Vec<_> = (journal.read(1, 256, 1 << 20).events.into_iter())
         .filter(|event| event.kind.as_str() == schema::CHANGED_EVENT)
@@ -534,10 +537,13 @@ fn an_alert_command_by_hand_is_journaled_like_the_agents() {
         id: quantick_alerts::AlertId(999),
         expected_revision: 0,
     };
-    app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
-        alert_invokes: vec![quantick_control_handlers::alerts::invoke(delete)],
-        ..Default::default()
-    });
+    frame_calls::apply_late_effects(
+        &mut app,
+        quantick_ui_model::late_effects::LateEffects {
+            alert_invokes: vec![quantick_control_handlers::alerts::invoke(delete)],
+            ..Default::default()
+        },
+    );
     let refused = app.surfaces.alerts.model_state.error();
     assert!(refused.is_some(), "the refusal reaches the editor");
 }

@@ -160,7 +160,10 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
         assert_eq!(refused(|a| a.apply_toolbar_action(trade)), None);
     }
     for action in [Control(ReplayControl::Pause), Close] {
-        assert_eq!(refused(|a| a.settle_replay_browser(Some(action))), None);
+        assert_eq!(
+            refused(|a| frame_calls::settle_replay_browser(a, Some(action))),
+            None
+        );
     }
     assert_eq!(refused(|a| a.apply_tab_action(TabAction::New)), None);
     assert_eq!(refused(|a| flip_rail_magnet(a, true)), None);
@@ -209,7 +212,7 @@ fn acts_that_toast_a_refusal_say_its_words() {
     };
     let mut asked = Some(SurfaceResponse::effect_if(true, PaperPanel(bell)));
     let toast = refused(|a| {
-        let dock = |ui: &mut egui::Ui| a.settle_dock(ui, asked.take().unwrap());
+        let dock = |ui: &mut egui::Ui| frame_calls::settle_dock(a, ui, asked.take().unwrap());
         let mut pass = ctx.run_ui(Default::default(), dock);
         pass.textures_delta.clear();
     });

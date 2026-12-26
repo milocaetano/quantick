@@ -311,7 +311,7 @@ fn an_idle_frame_commit_allocates_nothing() {
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let before = crate::work_meter::tally();
         for _ in 0..1000 {
-            app.maintain_workspace(ctx);
+            frame_calls::maintain_workspace(&mut app, ctx);
         }
         let work = crate::work_meter::tally().since(before);
         assert_eq!(work.allocs, 0);
