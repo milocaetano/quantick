@@ -2,6 +2,12 @@ use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
+/// A star toggled by hand: the rail's effect, settled as its frame stage does.
+fn star(app: &mut QuantickApp) {
+    let response = app.surfaces.toolrail.toggle_favorite(starrable_tool());
+    frame_calls::settle_drawing_rail(app, response);
+}
+
 /// A star clicked is a star kept, on the frame it was clicked. Waiting for
 /// a clean exit means one crash — or one session that ends any other way —
 /// costs the trader the rail they curated. Unstarring is a choice too, and
@@ -15,7 +21,7 @@ fn starring_and_unstarring_a_tool_reach_the_disk_on_the_spot() {
         .files
         .set_ui_state_path(scratch_ui_state("star-written"));
     for (row, written) in [("star", vec!["measure".to_owned()]), ("unstar", Vec::new())] {
-        app.surfaces.toolrail.toggle_favorite(starrable_tool());
+        star(&mut app);
         run_frame(&mut app, &ctx);
         assert_eq!(
             ui_state::load(app.runtime.workspace.files.ui_state_path()).favorite_tools,
@@ -37,7 +43,7 @@ fn the_next_session_opens_on_the_stars_the_last_one_left() {
         .workspace
         .files
         .set_ui_state_path(scratch_ui_state("star-next-session"));
-    app.surfaces.toolrail.toggle_favorite(starrable_tool());
+    star(&mut app);
     run_frame(&mut app, &ctx);
 
     // A second session reading the same file, restoring as startup does.
@@ -122,6 +128,7 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
             crate::surfaces::HostEffect::ToolRail(vec![Effect::SetAllHidden(false)]),
             crate::surfaces::HostEffect::ToolRail(vec![Effect::SetManagerOpen(false)]),
             crate::surfaces::HostEffect::ToolRail(vec![Effect::SetAllLocked(true)]),
+            crate::surfaces::HostEffect::ToolRail(vec![Effect::RequestMagnet(true)]),
         ]
     );
     assert!(
@@ -129,11 +136,6 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         "a queued magnet request is unconfirmed"
     );
     frame_calls::settle_drawing_rail(&mut app, response);
-    assert_eq!(
-        app.surfaces.toolrail.take_magnet_request(),
-        None,
-        "the request settles once"
-    );
     let tab = app
         .runtime
         .tabs
@@ -275,7 +277,7 @@ fn launch_case(case: &str, env: Env, workspace: Workspace) {
     }
     let path = scratch_ui_state(&format!("launch-favorites-{case}"));
     app.runtime.workspace.files.set_ui_state_path(path.clone());
-    app.surfaces.toolrail.toggle_favorite(starrable_tool());
+    star(&mut app);
     run_frame(&mut app, &ctx);
     assert_eq!(path.exists(), !staged, "only ordinary stars reach disk");
     if path.exists() {

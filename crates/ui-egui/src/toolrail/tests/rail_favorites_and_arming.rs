@@ -56,15 +56,14 @@ fn the_magnet_is_a_rail_toggle_that_starts_off() {
         .center();
     // A click asks; the window answers through `annotate.magnet.set`, the
     // operation that journals, so a hand and a script leave the same event.
-    click_at(&mut rail, &mut drawings, &ctx, screen, button);
+    let asked = click_at(&mut rail, &mut drawings, &ctx, screen, button);
     assert!(!rail.magnet(), "the rail asks rather than flipping itself");
-    assert_eq!(rail.take_magnet_request(), Some(true));
-    assert_eq!(rail.take_magnet_request(), None, "one click, one request");
+    assert_eq!(asked, [Effect::RequestMagnet(true)], "one click, one request");
     rail.model_state.switch_rail_magnet(true);
-    click_at(&mut rail, &mut drawings, &ctx, screen, button);
+    let asked = click_at(&mut rail, &mut drawings, &ctx, screen, button);
     assert_eq!(
-        rail.take_magnet_request(),
-        Some(false),
+        asked,
+        [Effect::RequestMagnet(false)],
         "the same button asks to turn it back off"
     );
 }
@@ -86,9 +85,10 @@ fn starring_from_the_flyout_pins_without_arming_or_closing() {
         .iter()
         .find_map(|(tool, rect)| (*tool == members[1]).then_some(*rect))
         .expect("every flyout row carries a star");
-    click_at(&mut rail, &mut drawings, &ctx, screen, star.center());
+    let asked = click_at(&mut rail, &mut drawings, &ctx, screen, star.center());
 
     assert!(rail.is_favorite(members[1]), "the star click pinned");
+    assert_eq!(asked, [Effect::FavoritesChanged], "one star click, one save");
     assert_eq!(rail.tool(), Tool::Pointer, "starring armed nothing");
     assert!(
         rail.model_state.flyout.is_some(),

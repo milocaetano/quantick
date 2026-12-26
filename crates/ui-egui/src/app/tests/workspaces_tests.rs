@@ -143,6 +143,25 @@ fn a_workspace_save_carries_the_pick_that_was_made() {
     );
 }
 
+/// The folder and the day-before tick one browser pass asked for are both on
+/// disk when it settles, beside each other.
+#[test]
+fn a_replay_folder_and_a_day_before_tick_reach_the_disk_on_the_spot() {
+    let (mut app, _evt, _cmd, _book) = test_app();
+    let path = scratch_ui_state("replay-choices");
+    app.runtime.workspace.files.set_ui_state_path(path.clone());
+    let asked = quantick_ui_model::replay_browser::Effects {
+        folder_change: Some(Some("D:/tape".to_owned())),
+        day_before_change: Some(false),
+        ..Default::default()
+    };
+    frame_calls::settle_replay_browser(&mut app, (None, asked));
+    let file = ui_state::load(&path);
+    assert_eq!(file.replay_folder.as_deref(), Some("D:/tape"));
+    assert_eq!(file.replay_day_before, Some(false));
+    let _ = std::fs::remove_file(path);
+}
+
 /// The gesture the trader asked for: drag the properties popup somewhere
 /// useful, take the hand off it, and the cockpit has kept it — with no trip
 /// through the Workspace menu, because nobody arranging a chart mid-session

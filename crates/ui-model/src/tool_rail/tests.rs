@@ -196,63 +196,54 @@ fn toolrail_has_one_owner_for_host_and_view_inputs() {
 }
 
 #[test]
-fn toolrail_favorites_acknowledgment_and_magnet_settlement_are_once() {
+fn one_pass_saves_the_pins_once_and_asks_for_the_magnet_once() {
     let mut rail = crate::Adapter::<Model, (), Vec<Effect>>::new((), |effects| effects);
     let tool = DRAWING_TOOLS[0];
-    rail.update(Intent::RestoreFavorites(vec![tool.id().to_owned()]));
-    assert!(
-        !rail.model_state.favorites_changed,
+    assert_eq!(
+        rail.update(Intent::RestoreFavorites(vec![tool.id().to_owned()])),
+        [Effect::UnknownFavorites(Vec::new())],
         "restoration does not request a save"
     );
+    let mut pass = Vec::new();
     rail.with_updates(
-        |_| {},
+        |effects| pass.extend(effects),
         |_, session| {
+            session.update(Intent::RequestMagnet);
             session.update(Intent::ToggleFavorite(tool));
+            session.update(Intent::SetAllHidden(true));
             session.update(Intent::ToggleFavorite(tool));
             assert_eq!(session.state().favorites, vec![tool]);
-            assert!(session.state().favorites_changed);
             session.update(Intent::RequestMagnet);
+            session.update(Intent::SetAllHidden(false));
+            session.update(Intent::SetAllLocked(true));
+            session.update(Intent::SetAllLocked(true));
             assert!(
                 !session.state().magnet,
                 "a request is not a control confirmation"
             );
-            assert_eq!(session.state().magnet_request, Some(true));
         },
     );
-    let mut saves = Vec::new();
-    let mut requests = Vec::new();
-    for _ in 0..2 {
-        if rail.model_state.favorites_changed {
-            saves.push(rail.model_state.favorites.clone());
-            rail.update(Intent::AcknowledgeFavorites);
-        }
-        if let Some(request) = rail.model_state.magnet_request {
-            requests.push(request);
-            rail.update(Intent::AcknowledgeMagnet);
-        }
-    }
-    assert_eq!(saves, vec![vec![tool]], "one dirty batch produces one save");
-    assert_eq!(requests, vec![true], "one request reaches the host once");
-    assert!(
-        !rail.model_state.magnet,
-        "acknowledgment cannot confirm a control operation"
+    assert_eq!(
+        Effect::settled(pass),
+        [
+            Effect::SetAllHidden(true),
+            Effect::SetAllHidden(false),
+            Effect::SetAllLocked(true),
+            Effect::SetAllLocked(true),
+            Effect::FavoritesChanged,
+            Effect::RequestMagnet(true),
+        ],
+        "hide and lock land as asked, then one save, then one magnet call"
     );
+    assert!(!rail.model_state.magnet, "a request confirms nothing");
     rail.update(Intent::ConfirmMagnet(true));
-    rail.with_updates(
-        |_| {},
-        |_, session| {
-            assert!(
-                session.state().magnet,
-                "control settlement reaches the next view"
-            );
-            assert_eq!(session.state().magnet_request, None);
-            session.update(Intent::RequestMagnet);
-            assert_eq!(session.state().magnet_request, Some(false));
-            assert!(
-                session.state().magnet,
-                "the next request still awaits confirmation"
-            );
-        },
+    assert_eq!(
+        rail.update(Intent::RequestMagnet),
+        [Effect::RequestMagnet(false)]
+    );
+    assert!(
+        rail.model_state.magnet,
+        "the next request still awaits confirmation"
     );
 }
 
