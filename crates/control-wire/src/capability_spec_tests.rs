@@ -484,10 +484,6 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
             generated_schema::<crate::canvas::CanvasResult>(),
         ),
         (
-            "indicator-library-editor-input-v1.schema.json",
-            generated_schema::<crate::script_editor::EditorInput>(),
-        ),
-        (
             "indicator-library-editor-result-v1.schema.json",
             generated_schema::<crate::script_editor::EditorResult>(),
         ),
@@ -521,15 +517,20 @@ fn migrated_capabilities_emit_byte_identical_released_schemas() {
     }
 }
 
-/// These results grew by optional fields since v0.1.0 (the viewport's "Show
-/// trades" choice, the order-flow help): each must stay a compatible version 1
-/// of what the release published, not its bytes.
+/// These grew since v0.1.0, the results by optional fields (the viewport's
+/// "Show trades" choice, the order-flow help) and the script editor's input by
+/// `discard`: each must stay a compatible version 1 of what the release
+/// published, not its bytes.
 #[test]
-fn grown_results_stay_compatible_with_their_release() {
+fn grown_schemas_stay_compatible_with_their_release() {
     use quantick_control::schema::{SchemaDirection, generated_schema, require_compatible_version};
 
     let released = unpack(&read_pack("v0.1.0"));
     let cases = [
+        (
+            "indicator-library-editor-input-v1.schema.json",
+            generated_schema::<crate::script_editor::EditorInput>(),
+        ),
         (
             "chart-time-axis-reset-result-v1.schema.json",
             generated_schema::<crate::time_axis::TimeAxisResetResult>(),
@@ -560,9 +561,9 @@ fn grown_results_stay_compatible_with_their_release() {
             .get(file)
             .unwrap_or_else(|| panic!("missing released schema {file}"));
         let published: serde_json::Value = serde_json::from_str(text).expect("released json");
-        let compatibility =
-            require_compatible_version(SchemaDirection::Output, 1, &published, 1, &schema)
-                .unwrap_or_else(|err| panic!("{file} broke its release: {err:?}"));
+        let direction = SchemaDirection::of_file_name(file);
+        let compatibility = require_compatible_version(direction, 1, &published, 1, &schema)
+            .unwrap_or_else(|err| panic!("{file} broke its release: {err:?}"));
         assert!(!compatibility.is_breaking(), "{file}: {compatibility:?}");
     }
 }
