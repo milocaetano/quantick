@@ -666,7 +666,10 @@ impl ChartPane {
         };
         let past = |strip| flow_rect(self.frame.past_button(strip));
         let row = past(frame.areas.time_strip.with_max_x(gutter.right()));
-        let held = super::lane_rail::held_tape_strip(self).map(past);
+        // A jump-to-live chip keeps its room: the tape's, or the candles' own.
+        let away = !self.model.viewport.follows_live();
+        let held = super::lane_rail::held_tape_strip(self);
+        let held = held.or(away.then_some(frame.areas.time_strip)).map(past);
         let progress = (chrome.price_tag).reading(|at| self.series.state.bar_progress_at(at));
         Some(LastPrice::of(
             &axis,

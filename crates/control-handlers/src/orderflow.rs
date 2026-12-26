@@ -1078,7 +1078,11 @@ fn project_footprint<P: OrderflowPort + ?Sized>(
             tab_id: WireU64::new(tab_id),
             panes: panes
                 .iter()
-                .map(|entry| (entry, entry.pane.footprint_words()))
+                .map(|entry| {
+                    // A pane that is not drawn keeps the words of its last draw.
+                    let words = entry.pane.footprint_words();
+                    (entry, words.filter(|_| entry.pane.footprint_visible()))
+                })
                 .map(|(entry, words)| PaneFootprintSnapshot {
                     pane_id: WireU64::new(entry.pane.pane_id()),
                     side: entry.side,

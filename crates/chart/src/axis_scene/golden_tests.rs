@@ -422,7 +422,7 @@ fn the_books_start_is_named_beside_the_last_prices_chip() {
             width: 40.0,
         })
     };
-    for (pointer, named) in [(None, true), (chip(420.0), false)] {
+    let strip = |pointer, last| {
         let strip = TimeStrip {
             strip: FlowRect {
                 left: 0.0,
@@ -431,7 +431,7 @@ fn the_books_start_is_named_beside_the_last_prices_chip() {
                 bottom: 322.0,
             },
             marks: &[],
-            chips: [pointer, chip(480.0)],
+            chips: [pointer, last],
             style: &ChartStyle::default(),
             pixels_per_point: 1.0,
             candles_right: 500.0,
@@ -439,6 +439,14 @@ fn the_books_start_is_named_beside_the_last_prices_chip() {
             tz: quantick_engine::civil::TzOffset::new(0),
             free_from: 0.0,
         };
+        time_strip(&strip, &dark(), &FixedMeasure)
+    };
+    // Slid until the two touch, whatever the chip's edge rounds to.
+    for tenth in 0..200 {
+        let last = chip(460.0 + tenth as f32 * 0.1);
+        assert_eq!(strip(None, last).len(), 3, "{last:?}");
+    }
+    for (pointer, named) in [(None, true), (chip(420.0), false)] {
         let mut lines = vec!["segment 0,300 500,300 w1 #1b202ba6"];
         lines.extend(
             named
@@ -449,7 +457,7 @@ fn the_books_start_is_named_beside_the_last_prices_chip() {
                 .into_iter()
                 .flatten(),
         );
-        assert_golden(&time_strip(&strip, &dark(), &FixedMeasure), &lines);
+        assert_golden(&strip(pointer, chip(480.0)), &lines);
     }
 }
 

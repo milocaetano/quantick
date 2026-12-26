@@ -35,6 +35,8 @@ pub struct Foot {
     pub plot: PixelRect,
     /// The candles' part of the time row.
     pub time: Option<PixelRect>,
+    /// Where that part is free to: the last price's chip, or its own end.
+    pub free_to: f32,
 }
 
 /// The layout button of one chart.
@@ -77,10 +79,15 @@ impl LayoutButton {
         let around = NAME_PAD_PX - NAME_OVERLAP_PX;
         let wide = pane.right - pane.left;
         let most = (wide * MOST_OF_PANE).min(MOST_PX);
-        // Beside a tape the candles' jump-to-live chip ends their part of the row.
+        // The candles' jump-to-live chip ends their part of the row.
         let live = LIVE_CHIP_WIDTH_PX + 2.0 * LIVE_CHIP_MARGIN_PX;
         let own = foot.time.filter(|time| time.right - time.left >= 1.0);
-        let free = own.map_or(most, |time| time.right - live - left / scale);
+        let beside = if marked {
+            GAP_PX + (bottom - top) / scale
+        } else {
+            0.0
+        };
+        let free = own.map_or(most, |_| foot.free_to - live - beside - left / scale);
         let room = most.min(free) - cell / scale - around;
         let width = |text: &str| {
             measure.measure(text, FontRole::Body, LAYOUT_LABEL_SIZE_PX / font_scale)[0]

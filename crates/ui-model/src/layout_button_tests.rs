@@ -29,6 +29,7 @@ fn foot(wide: f32) -> Foot {
         pane: rect(10.0, 0.0, 10.0 + wide, 426.0),
         plot: rect(10.0, 0.0, wide - 40.0, 300.0),
         time: Some(rect(10.0, 400.0, wide - 20.0, 426.0)),
+        free_to: wide - 20.0,
     }
 }
 
@@ -97,17 +98,26 @@ fn a_long_name_is_cut_and_a_narrow_pane_shows_the_icon() {
     assert_eq!(whole.hover_text("Layout 1", "Layouts"), "Layouts");
 }
 
-/// Candles squeezed beside a tape keep the room of their jump-to-live chip; a pane
-/// whose candles are closed has none to keep.
+/// Candles squeezed beside a tape or the last price's chip keep the room of their
+/// jump-to-live chip, clear of the button and its mark; a pane whose candles are closed
+/// has none to keep.
 #[test]
 fn the_name_leaves_the_live_chip_its_room() {
     let squeezed = |right: f32| Foot {
         time: Some(rect(10.0, 400.0, right, 426.0)),
+        free_to: right,
         ..foot(800.0)
     };
-    for right in [130.0, 150.0, 170.0] {
-        let button = button(squeezed(right), "Layout 1", 1.0);
-        assert!(button.rect[2] <= right - 68.0 + 1.0, "{right}: {button:?}");
+    for free_to in [130.0, 150.0, 170.0, 190.0] {
+        let priced = Foot {
+            time: Some(rect(10.0, 400.0, 210.0, 426.0)),
+            ..squeezed(free_to)
+        };
+        for foot in [squeezed(free_to), priced] {
+            let button = button(foot, "Layout 1", 1.0);
+            let end = button.bounds()[2];
+            assert!(end <= free_to - 68.0 + 1.0, "{free_to}: {button:?}");
+        }
     }
     let closed = button(squeezed(10.0), "Layout 1", 1.0);
     assert_eq!(closed.name.as_deref(), Some("Layout 1"));

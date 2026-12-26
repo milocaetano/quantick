@@ -165,6 +165,8 @@ fn the_footprint_scope_carries_what_the_last_frame_said() {
         legend: "footprint · marks".to_owned(),
         warning: Some("Only the strongest 24 zones are marked".to_owned()),
     });
+    assert_eq!(read(&port), (None, None), "its layer is off");
+    port.footprint_shown = true;
     let words = port.words.clone().expect("just set");
     assert_eq!(read(&port), (Some(words.legend), words.warning));
     assert!(revision(&port) != before);

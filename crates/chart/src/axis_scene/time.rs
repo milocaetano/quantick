@@ -85,8 +85,8 @@ pub fn time_strip(
         let (first, last) = (left + width / 2.0, right - width / 2.0);
         let centre = start.x.min(last).max(first);
         let chip = TimeChip { centre, width };
-        let claimed = |chip: &Option<TimeChip>| time_claimed(*chip, centre, width);
-        let fits = first <= last && !strip.chips.iter().any(claimed);
+        // Already clear of the last price: asked of touching edges, rounding would answer.
+        let fits = first <= last && !time_claimed(strip.chips[0], centre, width);
         fits.then_some((start.x, words, chip))
     });
     if let Some((x, words, chip)) = &book {
