@@ -89,7 +89,7 @@ If no port fits your feature, say so in the PR rather than editing across the ap
 3. **Run** `sh tools/verify.sh --no-ci`.
 4. **Commit** in English, conventional style, imperative: `feat: add a Stochastic RSI script`. Also `fix:`, `docs:`, `test:`, `refactor:`.
 5. **Open a pull request** and fill in the template. `Closes #N` links the issue.
-6. **CI runs.** A PR merges by itself once the required `ci-ok` check is green. Never force-push a branch under review.
+6. **CI runs.** After review passes, the agent arms head-pinned squash auto-merge on its own PR; it lands once the required `ci-ok` check is green. Never force-push a branch under review.
 
 Everything in the repository is English: code, comments, messages, UI text, docs and commit messages.
 
