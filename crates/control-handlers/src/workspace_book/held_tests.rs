@@ -13,8 +13,8 @@ use crate::tabs::TabDirectory;
 pub(in crate::workspace_book) struct Held<'o, O: ?Sized>(pub &'o mut O);
 
 impl<O: WorkspaceOwner + ?Sized> Lend<Workspaces> for Held<'_, O> {
-    fn lend(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
-        Some(Box::new(Held(&mut *self.0)))
+    fn lend(&mut self) -> Box<dyn WorkspaceOwner + '_> {
+        Box::new(Held(&mut *self.0))
     }
 }
 

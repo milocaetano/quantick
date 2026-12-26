@@ -65,18 +65,6 @@ impl<S: TabShell + 'static, C> DealRecordingPort for WorkspaceOwners<'_, S, C> {
     }
 }
 
-/// The desk lent to a call: this window's, always.
-impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>>
-    for Option<Box<dyn DeskOwner + 'a>>
-where
-    S::Flow: ConfigDoor,
-    C: WindowChrome<S> + ThemeChrome + ArrangementChrome<S> + 'a,
-{
-    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        Some(Box::new(owners))
-    }
-}
-
 /// `settings.open` and the `desk.*` calls land on the same acts as the `⋮` rows.
 impl<S: TabShell + 'static, C> DeskOwner for WorkspaceOwners<'_, S, C>
 where

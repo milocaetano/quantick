@@ -44,8 +44,6 @@ pub const WIDGET_TAPE_PRINTS: usize = 20_000;
 /// The most rows Big Trades keeps.
 pub const BIG_TRADES_MAX_ROWS: usize = 200;
 
-const UNAVAILABLE: &str = "widget panes are unavailable here";
-
 /// What Depth says on a feed with no order book.
 pub const DEPTH_NOT_PROVIDED: &str = "feed does not provide an order book";
 
@@ -319,11 +317,18 @@ pub fn read(state: WidgetState, market: String, scene: &WidgetScene) -> WidgetRe
     }
 }
 
-/// The widget family: every call borrows the window's panes, when it has any.
+/// The widget family: every call borrows the window's panes.
 pub struct Widgets;
 
 impl Family for Widgets {
-    type Lent<'a> = Option<Box<dyn WidgetOwner + 'a>>;
+    type Lent<'a> = Box<dyn WidgetOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: WidgetOwner + 'a> From<T> for Box<dyn WidgetOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
 }
 
 /// The widget panes' owner: the panes beside the tab they paint for.
@@ -336,9 +341,6 @@ pub trait WidgetOwner {
 /// Why a widget pane call refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WidgetError {
-    /// The window lends no widget panes.
-    #[error("{}", UNAVAILABLE)]
-    Unavailable,
     /// No pane has the id; `known` lists the ids there are.
     #[error("unknown widget '{id}'; known: {}", .known.join(", "))]
     Unknown { id: String, known: Vec<String> },
@@ -356,13 +358,13 @@ impl From<OwnerFault> for WidgetError {
 /// [`WidgetOwner::widget`] on the panes the window lends.
 ///
 /// # Errors
-/// Why not, or a window that lends no panes.
+/// Why not.
 pub fn widget<H: Lend<Widgets> + ?Sized>(
     app: &mut H,
     id: &str,
     open: Option<bool>,
 ) -> Result<WidgetRead, WidgetError> {
-    app.lend().ok_or(WidgetError::Unavailable)?.widget(id, open)
+    app.lend().widget(id, open)
 }
 
 /// `spec` in `registry` by id, or the ids there are.

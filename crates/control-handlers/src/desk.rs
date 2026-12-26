@@ -41,11 +41,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// The refusal of a host without a desk.
-pub fn unavailable() -> ControlError {
-    ControlError::invalid_request("the desk is unavailable")
-}
-
 /// The window's Settings rows, its tabs' deal recorders and its desk acts.
 pub trait DeskOwner: SettingsOwner + DealRecordingPort {
     /// Carry out one desk act. The answer is the act's one fact: a write
@@ -55,12 +50,18 @@ pub trait DeskOwner: SettingsOwner + DealRecordingPort {
     fn reopens_on_launch(&self) -> bool;
 }
 
-/// The desk family: every call borrows the window's [`DeskOwner`], when it
-/// has a desk.
+/// The desk family: every call borrows the window's [`DeskOwner`].
 pub struct Desk;
 
 impl Family for Desk {
-    type Lent<'a> = Option<Box<dyn DeskOwner + 'a>>;
+    type Lent<'a> = Box<dyn DeskOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: DeskOwner + 'a> From<T> for Box<dyn DeskOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
 }
 
 /// A call that takes nothing.
@@ -100,10 +101,6 @@ pub fn row_by_hand(act: SettingsAct) -> Invoke {
         SettingsAct::RecordDeals(on) => input.record_deals = Some(on),
     }
     Invoke::new(CommandId::new(SETTINGS_SET_CAPABILITY_ID), &input)
-}
-
-fn desk_act<H: Lend<Desk> + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, ControlError> {
-    Ok(app.lend().ok_or_else(unavailable)?.act(act))
 }
 
 pub const DESK_EXPORT_CAPABILITY_ID: &str = "desk.export";
@@ -259,7 +256,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsOpenInput {
         if section == SettingsSection::AgentAccess && !trader {
             return Err(agent_access_refused());
         }
-        desk_act(app, DeskAct::OpenSettings(section))?;
+        app.lend().act(DeskAct::OpenSettings(section));
         Ok(SettingsOpenResult { section })
     }
 }
@@ -297,7 +294,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsSetInput {
         let acts = (zone.map(SettingsAct::Timezone).into_iter())
             .chain(switches)
             .chain(asked.record_deals.map(SettingsAct::RecordDeals));
-        let mut desk = app.lend().ok_or_else(unavailable)?;
+        let mut desk = app.lend();
         for act in acts {
             desk.settle(act);
         }
@@ -329,7 +326,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for AppearanceOpen {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<AppearanceOpenResult, ControlError> {
-        (app.lend().ok_or_else(unavailable)?).settle(SettingsAct::OpenAppearance);
+        app.lend().settle(SettingsAct::OpenAppearance);
         Ok(AppearanceOpenResult { opened: true })
     }
 }
@@ -369,7 +366,7 @@ impl<H: Lend<Desk> + ?Sized, const FORGET: bool> Call<H> for Wrote<FORGET> {
         } else {
             (DeskAct::Save("control"), DESK_SAVED_EVENT_KIND)
         };
-        let written = desk_act(app, act)?;
+        let written = app.lend().act(act);
         if written {
             let payload = json!({ "written": true });
             cx.access.record_event(event(kind, cx.actor, payload));
@@ -412,7 +409,7 @@ impl<H: Lend<Desk> + ?Sized, const IMPORT: bool> Call<H> for Picked<IMPORT> {
         } else {
             DeskAct::PickExport
         };
-        let opened = desk_act(app, act)?;
+        let opened = app.lend().act(act);
         if opened {
             let payload = json!({ "capability": <Self as Call<H>>::SPEC.spec.id });
             cx.access
@@ -439,14 +436,15 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for DeskReopenInput {
         cx: &mut CallCx<'_, A>,
     ) -> Result<DeskReopenResult, ControlError> {
         let DeskReopenInput { reopen } = input;
-        if app.lend().ok_or_else(unavailable)?.reopens_on_launch() == reopen {
+        let mut desk = app.lend();
+        if desk.reopens_on_launch() == reopen {
             return Ok(DeskReopenResult {
                 reopen,
                 changed: false,
                 written: false,
             });
         }
-        let written = desk_act(app, DeskAct::SetReopen(reopen))?;
+        let written = desk.act(DeskAct::SetReopen(reopen));
         if written {
             let payload = json!({ "reopen": reopen, "written": true });
             cx.access

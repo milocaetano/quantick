@@ -45,7 +45,8 @@ pub use calls::{READBACKS, register};
 use quantick_control_wire::workspace_calls::*;
 pub use switch::{menu_prompt, prompt_answer};
 
-pub(crate) fn unavailable() -> ControlError {
+/// The refusal of an owner that holds no book or no menu.
+fn unavailable() -> ControlError {
     ControlError::invalid_request("the workspaces are unavailable")
 }
 
@@ -148,12 +149,18 @@ pub trait WorkspaceOwner: TabDirectory {
 }
 
 /// The workspace book family: every call borrows the window's
-/// [`WorkspaceOwner`]; `None` for a host without workspaces, which answers
-/// unavailable.
+/// [`WorkspaceOwner`].
 pub struct Workspaces;
 
 impl Family for Workspaces {
-    type Lent<'a> = Option<Box<dyn WorkspaceOwner + 'a>>;
+    type Lent<'a> = Box<dyn WorkspaceOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: WorkspaceOwner + 'a> From<T> for Box<dyn WorkspaceOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
 }
 
 /// Every workspace's colour in `book`, `Default` first, as the snapshot reads

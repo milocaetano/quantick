@@ -227,7 +227,7 @@ fn one_display_name_per_layout_in_cell_header_scene_and_read() {
         .cloned()
         .collect();
     assert_eq!(cells.len(), LAYOUT_PRESETS.len());
-    let read = layout_picker(app.as_window()).unwrap();
+    let read = layout_picker(app.as_window());
     assert!(read.open);
     for (cell, preset) in cells.iter().zip(LAYOUT_PRESETS) {
         assert_eq!(cell.id, format!("toolbar.layout_popover.{}", preset.id));
@@ -249,7 +249,7 @@ fn one_display_name_per_layout_in_cell_header_scene_and_read() {
             .label
             .contains(&format!("Changed to {}", target.label))
     );
-    let read = layout_picker(app.as_window()).unwrap();
+    let read = layout_picker(app.as_window());
     assert_eq!(read.current_id.as_deref(), Some(target.id));
     assert_eq!(read.undo_id.as_deref(), Some(current.id));
 }

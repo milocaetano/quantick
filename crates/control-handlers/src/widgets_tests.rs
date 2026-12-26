@@ -256,9 +256,8 @@ fn a_hook_list_opens_only_the_panes_the_registry_knows() {
     assert_eq!(deck.open_ids(), ["big_trades", "depth"]);
 }
 
-/// A window that lends recording panes when `lends` says so.
+/// A window that lends recording panes.
 struct Window {
-    lends: bool,
     asked: Vec<String>,
 }
 
@@ -272,25 +271,17 @@ impl WidgetOwner for Panes<'_> {
 }
 
 impl Lend<Widgets> for Window {
-    fn lend(&mut self) -> Option<Box<dyn WidgetOwner + '_>> {
-        let panes: Box<dyn WidgetOwner + '_> = Box::new(Panes(&mut self.asked));
-        self.lends.then_some(panes)
+    fn lend(&mut self) -> Box<dyn WidgetOwner + '_> {
+        Box::new(Panes(&mut self.asked))
     }
 }
 
 #[test]
-fn a_widget_call_reaches_the_lent_panes_and_a_window_without_them_refuses() {
-    let mut window = Window {
-        lends: true,
-        asked: Vec::new(),
-    };
+fn a_widget_call_reaches_the_lent_panes() {
+    let mut window = Window { asked: Vec::new() };
     let reached = widget(&mut window, "tape", Some(true))
         .unwrap_err()
         .to_string();
     assert_eq!(reached, "recorded");
     assert_eq!(window.asked, ["tape Some(true)"]);
-    window.lends = false;
-    let refused = widget(&mut window, "tape", None).unwrap_err().to_string();
-    assert_eq!(refused, "widget panes are unavailable here");
-    assert_eq!(window.asked.len(), 1);
 }

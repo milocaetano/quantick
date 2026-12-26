@@ -188,19 +188,6 @@ where
     }
 }
 
-/// The palette lent to a call: this window's, always.
-impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>>
-    for Option<Box<dyn MarketPaletteOwner + 'a>>
-where
-    S::Pane: PaneRecordRead,
-    S::Flow: ConfigDoor,
-    C: WindowChrome<S> + ArrangementChrome<S> + 'a,
-{
-    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        Some(Box::new(owners))
-    }
-}
-
 /// The palette's tab moves, over the workspace's own arrangement.
 impl<S: TabShell + 'static, C> MarketTabs for &mut WorkspaceOwners<'_, S, C>
 where
@@ -299,26 +286,6 @@ impl<S: TabShell + 'static, C: WindowChrome<S>> WidgetOwner for WorkspaceOwners<
     fn widget(&mut self, id: &str, open: Option<bool>) -> Result<WidgetRead, WidgetError> {
         let reads = (&*self.config, self.runtime.tz);
         self.chrome.widget(&mut self.runtime.tabs, reads, id, open)
-    }
-}
-
-/// The panes lent to a widget call: this window's, always.
-impl<'a, S: TabShell + 'static, C: WindowChrome<S> + 'a> From<WorkspaceOwners<'a, S, C>>
-    for Option<Box<dyn WidgetOwner + 'a>>
-{
-    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        Some(Box::new(owners))
-    }
-}
-
-/// The canvas lent to a call: this window's, always.
-impl<'a, S: TabShell + 'static, C: WindowChrome<S> + 'a> From<WorkspaceOwners<'a, S, C>>
-    for Option<Box<dyn CanvasOwner + 'a>>
-where
-    S::Flow: ConfigDoor,
-{
-    fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
-        Some(Box::new(owners))
     }
 }
 

@@ -39,8 +39,6 @@ use quantick_stores::symbol_catalog::{CatalogRefusal, SymbolCatalog};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-pub(super) use crate::contract_roll::UNAVAILABLE;
-
 /// The new tab's id, or why it did not open.
 pub type TabOpening = Result<u64, OwnerFault>;
 
@@ -56,19 +54,23 @@ pub trait MarketPaletteOwner {
     fn show_market_palette(&mut self, query: &str, target: Option<SwitchTarget>);
 }
 
-/// The palette family: every call borrows the window's
-/// [`MarketPaletteOwner`]; `None` for a window without one, which every call
-/// answers as unavailable.
+/// The palette family: every call borrows the window's [`MarketPaletteOwner`].
 pub struct MarketPalette;
 
 impl Family for MarketPalette {
-    type Lent<'a> = Option<Box<dyn MarketPaletteOwner + 'a>>;
+    type Lent<'a> = Box<dyn MarketPaletteOwner + 'a>;
 }
 
-/// The markets listed now; none where the window lends no palette.
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: MarketPaletteOwner + 'a> From<T> for Box<dyn MarketPaletteOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
+}
+
+/// The markets listed now.
 pub fn listed_markets<H: Lend<MarketPalette> + ?Sized>(app: &mut H) -> MarketSnapshot {
-    (Lend::<MarketPalette>::lend(app))
-        .map_or_else(MarketSnapshot::default, |owner| owner.listed_markets())
+    app.lend().listed_markets()
 }
 
 /// The open tabs as the palette moves them, lent for one call.
@@ -87,7 +89,7 @@ pub trait MarketTabs {
 /// tab, which a recording refuses.
 ///
 /// # Errors
-/// The refusal, or a host without a palette.
+/// The active tab is a recording and `switch` asked for its market.
 pub fn show<H: MarketTabHost + Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     query: &str,
@@ -95,9 +97,7 @@ pub fn show<H: MarketTabHost + Lend<MarketPalette> + ?Sized>(
 ) -> Result<(), ControlError> {
     let target = switch.then(|| crate::market_switch::target(app));
     let target = target.transpose().map_err(crate::invalid)?;
-    let mut palette = (Lend::<MarketPalette>::lend(app))
-        .ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))?;
-    palette.show_market_palette(query, target);
+    app.lend().show_market_palette(query, target);
     Ok(())
 }
 
@@ -132,9 +132,7 @@ fn open<H: Lend<MarketPalette> + ?Sized>(
         .map_err(|error| MarketError::owner(error.to_string()))?;
     let (feed, symbol) = (choice.feed_id.as_str(), choice.symbol.as_str());
     if let Some(tab) = focus_target(&snapshot.open, feed, symbol, &choice.bar, &choice.workspace) {
-        if let Some(mut palette) = app.lend() {
-            palette.market_tabs().focus_tab(tab.position - 1);
-        }
+        app.lend().market_tabs().focus_tab(tab.position - 1);
         let (tab, focused) = (tab.tab_id, Some(tab.position));
         return Ok(Opened {
             choice,
@@ -143,10 +141,7 @@ fn open<H: Lend<MarketPalette> + ?Sized>(
         });
     }
     let bar = named_bar(&choice)?;
-    let tab = (app.lend())
-        .ok_or(MarketError::Unavailable)?
-        .market_tabs()
-        .open_tab(&choice, bar)?;
+    let tab = app.lend().market_tabs().open_tab(&choice, bar)?;
     Ok(Opened {
         choice,
         tab,
@@ -207,7 +202,7 @@ fn remove<H: Lend<MarketPalette> + ?Sized>(
     feed: &str,
     symbol: &str,
 ) -> Result<(), CatalogRefusal> {
-    let mut palette = app.lend().ok_or_else(unavailable)?;
+    let mut palette = app.lend();
     let check = palette.market_catalog().check_remove(feed, symbol);
     check.map_err(|error| CatalogRefusal::Rule(error.to_string()))?;
     if let Some(reason) = tab_refusal(&palette.listed_markets().open, feed, symbol) {
@@ -220,19 +215,13 @@ fn remove<H: Lend<MarketPalette> + ?Sized>(
 /// catalog refuses it; nothing is written then.
 ///
 /// # Errors
-/// The catalog's refusal, its failed sidecar write, or a host without a
-/// palette.
+/// The catalog's refusal, or its failed sidecar write.
 fn add<H: Lend<MarketPalette> + ?Sized>(
     app: &mut H,
     feed: &str,
     symbol: &str,
 ) -> Result<(), CatalogRefusal> {
-    let mut palette = app.lend().ok_or_else(unavailable)?;
-    palette.market_catalog().add(feed, symbol)
-}
-
-fn unavailable() -> CatalogRefusal {
-    CatalogRefusal::Rule(UNAVAILABLE.to_owned())
+    app.lend().market_catalog().add(feed, symbol)
 }
 
 /// A catalog refusal as a call answers it, never a plain ok, as the edit is
@@ -360,13 +349,6 @@ pub fn register<H: MarketTabHost + Lend<MarketPalette> + ?Sized, A: JournalAcces
     dock_call::<MarketListInput, H, A>(registry)
 }
 
-/// The palette's own lend, unavailable when the window has none.
-fn lent<H: Lend<MarketPalette> + ?Sized>(
-    app: &mut H,
-) -> Result<Box<dyn MarketPaletteOwner + '_>, ControlError> {
-    (app.lend()).ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))
-}
-
 /// `market.open`: open a market, or focus the tab that shows it so.
 impl<H: Lend<MarketPalette> + ?Sized> Call<H> for MarketOpenInput {
     type Input = Self;
@@ -473,7 +455,7 @@ impl<H: Lend<MarketPalette> + ?Sized> Call<H> for MarketListInput {
                 "a query starting with > lists the palette's commands, not markets",
             ));
         }
-        let listing = list_markets(&lent(app)?.listed_markets().world(), &query);
+        let listing = list_markets(&listed_markets(app).world(), &query);
         Ok(listed(&listing))
     }
 }

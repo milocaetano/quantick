@@ -106,39 +106,14 @@ lends!(
     crate::replay::ReplayTransportPort,
     crate::trade::PaperOwner,
     crate::window_act::WindowOwner,
+    crate::canvas::owner::CanvasOwner,
+    crate::desk::DeskOwner,
+    crate::market_palette::MarketPaletteOwner,
+    crate::widgets::WidgetOwner,
+    crate::workspace_book::WorkspaceOwner,
 );
 
-impl<'a> From<Unreached> for Option<Box<dyn crate::workspace_book::WorkspaceOwner + 'a>> {
-    fn from(never: Unreached) -> Self {
-        match never {}
-    }
-}
-
-impl<'a> From<Unreached> for Option<Box<dyn crate::canvas::owner::CanvasOwner + 'a>> {
-    fn from(never: Unreached) -> Self {
-        match never {}
-    }
-}
-
-impl<'a> From<Unreached> for Option<Box<dyn crate::desk::DeskOwner + 'a>> {
-    fn from(never: Unreached) -> Self {
-        match never {}
-    }
-}
-
-impl<'a> From<Unreached> for Option<Box<dyn crate::market_palette::MarketPaletteOwner + 'a>> {
-    fn from(never: Unreached) -> Self {
-        match never {}
-    }
-}
-
-impl<'a> From<Unreached> for Option<Box<dyn crate::widgets::WidgetOwner + 'a>> {
-    fn from(never: Unreached) -> Self {
-        match never {}
-    }
-}
-
-impl<'a> From<Unreached> for Option<crate::home_tab::HomeTab<'a>> {
+impl From<Unreached> for crate::home_tab::HomeTab<'_> {
     fn from(never: Unreached) -> Self {
         match never {}
     }
