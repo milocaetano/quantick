@@ -1,5 +1,6 @@
 use super::*;
 use quantick_appearance::scene::{self, Ink};
+use quantick_engine::bar_registry::definitions::{TICK, TIME, VOLUME};
 
 const AT: Option<i64> = Some(5_000);
 
@@ -439,7 +440,6 @@ fn the_seams_line_shows_once_the_empty_part_has_room() {
 /// bar is forming, just closed or still at the print before it.
 #[test]
 fn the_tape_clock_reads_the_newest_print_on_every_bar_rule() {
-    use quantick_engine::bar_registry::definitions::{TICK, TIME, VOLUME};
     use quantick_engine::{Side, Trade};
     for spec in [TICK.of(2), TIME.of(60_000), VOLUME.of(2)] {
         let mut state = ChartState::new(spec);

@@ -18,7 +18,9 @@ use quantick_chart::indicator_session::IndicatorWorker;
 use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
 use quantick_engine::Trade;
-use quantick_engine::bar_registry::definitions::{TICK, TIME};
+#[cfg(test)]
+use quantick_engine::bar_registry::definitions::TICK;
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_layers::ChartLayer;
 use quantick_orderbook::DepthEvent;
 use quantick_orderflow::{ConfigDoor, HeatmapConfig};
