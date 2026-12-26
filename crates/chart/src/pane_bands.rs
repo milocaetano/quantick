@@ -74,6 +74,15 @@ pub fn live_chip_rect(history_strip: FlowRect) -> FlowRect {
     }
 }
 
+/// What the last price may take of the time `row` while a jump-to-live chip stands in
+/// `strip`, a part of it: the chip keeps its room at the strip's near end.
+#[must_use]
+pub fn past_live_chip(row: FlowRect, strip: Option<FlowRect>) -> FlowRect {
+    let room = LIVE_CHIP_WIDTH_PX + 2.0 * LIVE_CHIP_MARGIN_PX;
+    let left = strip.map_or(row.left, |strip| strip.left + room);
+    FlowRect { left, ..row }
+}
+
 #[cfg(test)]
 #[path = "pane_bands_tests.rs"]
 mod pane_bands_tests;

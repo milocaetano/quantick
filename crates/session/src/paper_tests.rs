@@ -13,8 +13,8 @@ use quantick_chart::geometry::PriceScale;
 use quantick_chart::price_tag::{CLOSED_GRAB_PX, CLOSED_GUTTER_PX};
 use quantick_chart::price_view::PriceView;
 use quantick_engine::{Side, Trade};
-use quantick_paper::desk::PaperDrag;
 use quantick_paper::desk::geometry::TAG_GAP_PX;
+use quantick_paper::desk::{OpenTag, PaperDrag, TagKey};
 use quantick_paper::route::UNREAD_BLOCK;
 use quantick_paper::{PaperAccount, fake_broker};
 use quantick_strategy::runner::StrategyPort;
@@ -89,17 +89,32 @@ fn an_order_label_keeps_the_pointers_price_off_a_closed_axis() {
         bottom: 400.0,
     };
     let row = closed.y(95.0);
-    let takes = |paper: &TabPaper, y: f32, scale: &PriceScale| {
-        paper.label_takes_pointer_price([780.0, y], tags, scale)
+    let takes = |paper: &TabPaper, at: [f32; 2], scale: &PriceScale| {
+        paper.label_takes_pointer_price(at, tags, scale)
     };
-    assert!(takes(&paper, row, &closed), "over the order's line");
-    assert!(!takes(&paper, row - 60.0, &closed), "away from it");
+    let id = paper.working_orders()[0].id;
+    let over = [780.0, row];
+    assert!(!takes(&paper, over, &closed), "no label is open");
+    paper.desk.gesture.open_tags = vec![OpenTag {
+        key: TagKey::Order(id),
+        cancel: true,
+    }];
+    assert!(takes(&paper, over, &closed), "over its open label");
+    assert!(!takes(&paper, over, &open), "an open axis has its column");
+    paper.desk.gesture.open_tags.clear();
+    paper.desk.gesture.drag = PaperDrag::Order(id);
+    let away = [780.0, row - 60.0];
+    assert!(takes(&paper, away, &closed), "while it is dragged");
+    paper.desk.gesture.drag = PaperDrag::None;
+
+    paper.market(Side::Buy);
+    paper.on_trade(&print(1, 100));
+    let entry = closed.y(100.0);
+    assert!(takes(&paper, [780.0, entry], &closed), "a position's label");
     assert!(
-        !takes(&paper, row, &open),
-        "an open axis has its own column"
+        !takes(&paper, [900.0, entry], &closed),
+        "none over the tape"
     );
-    paper.desk.gesture.drag = PaperDrag::Order(paper.working_orders()[0].id);
-    assert!(takes(&paper, row - 60.0, &closed), "while it is dragged");
 }
 
 /// C4: a reversal is one market order for twice the size — the long closes

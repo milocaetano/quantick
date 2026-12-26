@@ -676,11 +676,12 @@ impl ChartPane {
             axis_x: gutter.left(),
             scale: &frame.scale,
         };
-        let row = frame.areas.time_strip.with_max_x(gutter.right());
+        let row = flow_rect(frame.areas.time_strip.with_max_x(gutter.right()));
+        let held = super::lane_rail::held_tape_strip(self).map(flow_rect);
         let progress = (chrome.price_tag).reading(|at| self.series.state.bar_progress_at(at));
         Some(LastPrice::of(
             &axis,
-            flow_rect(row),
+            quantick_chart::pane_bands::past_live_chip(row, held),
             (bar, progress),
             &chrome.style.candles,
             &surface.resolved,
@@ -1083,7 +1084,7 @@ impl ChartPane {
         Some(turns.collect())
     }
 
-    /// `TabPaper::label_takes_pointer_price`, for the pane that feeds the paper input.
+    /// `TabPaper::label_takes_pointer_price`, where the pointer feeds the paper input.
     fn label_takes_price(
         &self,
         chart: egui::Rect,
@@ -1092,7 +1093,8 @@ impl ChartPane {
     ) -> bool {
         let candles = crate::bands::drawing_area(chart, self.frame.candles_right);
         let tags = order_tag_band(flow_rect(candles), flow_rect(chart), Some(scale));
-        let hand = self.hover_pos.filter(|_| chrome.paper_takes_input);
+        let feeds = chrome.paper_takes_input && chrome.toolrail.tool().drawing_tool().is_none();
+        let hand = self.hover_pos.filter(|_| feeds);
         hand.is_some_and(|at| (chrome.paper).label_takes_pointer_price([at.x, at.y], tags, scale))
     }
 

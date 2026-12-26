@@ -133,10 +133,10 @@ fn pointer(p: &mut PointerPass<'_>) {
         let prims = compass_scene::price_mark(axis_x, readout, &palette.resolved, &measure);
         blit(painter, &palette, &prims);
     }
-    if compass.time {
-        if let Some(layer) = compass_scene::time_mark(time_strip, &compass.readout, tz, &measure) {
-            scene_painter::paint_layers(painter, &[layer]);
-        }
+    if compass.time
+        && let Some(layer) = compass_scene::time_mark(time_strip, &compass.readout, tz, &measure)
+    {
+        scene_painter::paint_layers(painter, &[layer]);
     }
 }
 

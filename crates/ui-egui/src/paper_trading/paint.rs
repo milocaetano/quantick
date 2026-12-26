@@ -161,7 +161,8 @@ impl PaperTrading {
                 let scene = &mut ctx.scene;
                 scene.level_line(entry_y, color, false, POSITION_LINE_WIDTH_PX, false, false);
                 scene.gutter_chip(entry_y, color, &ctx.prices.axis(position.avg_price));
-                let side_text = self.paper.account().position_tag().unwrap_or_default();
+                let on_axis = ctx.scale.inside_tags().is_none();
+                let side_text = account.position_tag(on_axis).unwrap_or_default();
                 let points = (account.venue().mark_price())
                     .map(|mark| position.open_points(mark))
                     .map(|open| {

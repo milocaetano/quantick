@@ -814,14 +814,15 @@ impl PaperAccount {
         ))
     }
 
-    /// The position's words on the chart: its chip, and the average entry
-    /// when it stands between two ticks of the axis (`SIM LONG 2 @ 167612.5`).
+    /// The position's words on the chart: its chip, and the average entry when
+    /// the axis does not write it: it stands between two ticks
+    /// (`SIM LONG 2 @ 167612.5`), or the axis writes no prices (not `on_axis`).
     #[must_use]
-    pub fn position_tag(&self) -> Option<String> {
+    pub fn position_tag(&self, on_axis: bool) -> Option<String> {
         let chip = self.position_chip()?;
         let price = self.venue().position()?.avg_price;
         let average = self.prices().average(price);
-        Some(if average == self.prices().axis(price) {
+        Some(if on_axis && average == self.prices().axis(price) {
             chip
         } else {
             format!("{chip} @ {average}")

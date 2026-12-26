@@ -62,9 +62,15 @@ pub(super) fn live_chip(pane: &ChartPane, history_strip: egui::Rect) -> Option<e
 /// candles' chip shape: `None` while the tape follows live, without a native
 /// tape, or without a lane strip. Its click is the tape's double click.
 pub(super) fn tape_live_chip(pane: &ChartPane) -> Option<egui::Rect> {
-    let strip = pane.frame.lane_time_strip?;
+    let strip = held_tape_strip(pane)?;
+    Some(live_chip_rect(pane.frame.time_text(strip)).egui())
+}
+
+/// The tape's time strip, while its jump-to-live chip stands in it.
+pub(super) fn held_tape_strip(pane: &ChartPane) -> Option<egui::Rect> {
+    let strip = pane.frame.lane_time_strip?.egui();
     let held = pane.tape_modes().1 && !pane.orderflow.as_ref()?.tape_end().is_live();
-    held.then(|| live_chip_rect(pane.frame.time_text(strip.egui())).egui())
+    held.then_some(strip)
 }
 
 /// Where the divider takes the pointer; `None` without a divider to move.

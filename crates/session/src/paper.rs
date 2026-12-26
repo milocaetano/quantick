@@ -327,7 +327,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.desk.gesture.active()
     }
 
-    /// Whether the label under `pointer`, or of the line in the hand, stands where
+    /// Whether an open label under `pointer`, or the line in the hand, stands where
     /// a closed axis of `scale` would write the pointer's price. That label reads
     /// its own price and holds the cancel mark, so the pointer's tag stands aside.
     /// `tags` is the band the labels anchor in ([`order_tag_band`]).
@@ -342,8 +342,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let [x, y] = pointer;
         let min = Point::new(tags.left, tags.top);
         let tags = Bounds::from_min_max(min, Point::new(tags.right, tags.bottom));
-        let over = || gesture.hover_cursor(self.core(), Point::new(x, y), tags, &Axis(scale));
-        scale.inside_tags().is_some() && (gesture.active() || over().is_some())
+        scale.inside_tags().is_some()
+            && gesture.label_reads_price(self.core(), Point::new(x, y), tags, &Axis(scale))
     }
 
     /// Whether the ruler spent this frame's wheel travel: one wheel, one
