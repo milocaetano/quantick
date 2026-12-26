@@ -368,9 +368,10 @@ impl BrokerCore {
         let here = self.view_key();
         let mut may_be = (self.closes.values_mut())
             .filter(|sent| sent.of == here && sent.side == side && sent.ticket.is_none());
-        if let (Some(sent), None) = (may_be.next(), may_be.next()) {
+        let (first, second) = (may_be.next(), may_be.next());
+        self.nameless |= first.is_some();
+        if let (Some(sent), None) = (first, second) {
             sent.count(deal.ticket, quantity);
-            self.nameless = true;
         }
     }
 

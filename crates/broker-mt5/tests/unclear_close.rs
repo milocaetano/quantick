@@ -948,3 +948,34 @@ fn a_close_listed_with_no_ticket_answered_is_counted_once() {
     let (closing, covered, _) = first_press(&mut desk);
     assert_eq!((closing, covered), (1, 2));
 }
+
+/// A nameless fill that may be of two closes is nobody's: the rest that waits
+/// is dropped, and that is said.
+#[test]
+fn a_fill_that_is_nobodys_never_ends_the_wait_unsaid() {
+    let mut desk = part_lost(4, 1);
+    let first = desk.closes[0].clone();
+    desk.bridge.push(&reply(&first, 10009, "done", 0));
+    desk.venue.poll();
+    desk.venue.close(CloseAmount::Partial(dec(2)));
+    desk.note_sent();
+    let second = desk.closes[1].clone();
+    desk.bridge.push(&reply(&second, 10012, "timeout", 0));
+    desk.venue.poll();
+    desk.state(Snapshot::new().order(order(501, "sell", "market", 1, PRICE, MAGIC)));
+    let (events, sent) = desk.press(false);
+    let part = VenueNotice::ClosedBeside {
+        closing: dec(1),
+        covered: dec(2),
+    };
+    assert_eq!((notices(&events), sent), (vec![part], 0));
+    let mut said = notices(&desk.fill("", 1));
+    for _ in 0..4 * STALE_AFTER_MS / 1_000 {
+        desk.now += 1_000;
+        said.extend(notices(&desk.venue.tick(desk.now)));
+        said.extend(notices(&desk.state(Snapshot::new())));
+        desk.note_sent();
+    }
+    assert_eq!(desk.closes.len(), 2);
+    assert!(said.contains(&VenueNotice::ExitDropped), "{said:?}");
+}
