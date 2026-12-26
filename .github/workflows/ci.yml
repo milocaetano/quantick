@@ -353,7 +353,7 @@ jobs:
           # job still runs and fails rather than skipping, because a branch
           # rule reads a skipped required check as passing.
           if [ "$UNLABELLED_DRAFT" = true ]; then
-            echo "::notice::Draft without the full-ci label: the full jobs did not run, so ci-ok is red on this run. Mark the PR ready, or add the full-ci label, for the full verdict."
+            echo "::notice::Draft without the full-ci label: this run skips the full jobs, so ci-ok is red unless this head already passed full CI. Mark the PR ready, or add the full-ci label, for the full verdict."
           fi
           if echo "$NEEDS" | jq -e 'any(.[]; .result == "failure")' >/dev/null; then
             echo "A job this run needs failed." >&2
