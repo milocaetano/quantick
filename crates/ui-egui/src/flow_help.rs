@@ -18,7 +18,7 @@ const ROW_GAP_PX: f32 = 5.0;
 /// The room kept between the popup and the window's bottom edge.
 const EDGE_PX: f32 = 24.0;
 /// How strongly a mark that is off reads.
-const OFF_OPACITY: f32 = 0.45;
+const OFF_OPACITY: f32 = 0.65;
 
 /// The popup of `pane`, while it is open, under its painted key. Answers
 /// whether Esc or a press outside it and its key closes it.
