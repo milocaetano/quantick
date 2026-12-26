@@ -29,9 +29,5 @@ proptest = { workspace = true }
 # This crate's own integration tests drive the reference host.
 quantick-control = { path = ".", features = ["fake"] }
 
-[[example]]
-name = "export_schemas"
-required-features = ["fake"]
-
 [lints]
 workspace = true

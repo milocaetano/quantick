@@ -56,7 +56,7 @@ pub const MEAN_TRADES_PER_S: u64 = 55;
 pub const DEPTH_UPDATES_PER_S: u64 = 1_000;
 
 /// Depth events one frame drains from the feed, at most. The tab's own drain
-/// budget reads this (`crate::tab`'s `BOOK_DRAIN_BUDGET`), so the book queue
+/// budget reads this (`quantick_session`'s `tab::BOOK_DRAIN_BUDGET`), so the book queue
 /// below is sized from the figure the drain actually uses.
 pub const BURST_DEPTH_UPDATES_PER_FRAME: usize = 2_048;
 
