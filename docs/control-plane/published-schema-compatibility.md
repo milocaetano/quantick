@@ -7,42 +7,29 @@ the current snapshots therefore cannot hide a same-version breaking change.
 
 ## Released source and integrity
 
-[`schemas/control/released/v1/manifest.json`](../../schemas/control/released/v1/manifest.json)
-records all 56 JSON Schema documents published at original main commit
-`a808b2d87b36d73041027e4d20c053544b454a96` in
-<https://github.com/milocaetano/quantick>: 10 core schemas and 46 application
-schemas. Each record identifies its filename, original repository path,
-generator owner, version and SHA-256 over the original Git blob bytes.
+[`schemas/control/released/v0.1.0/manifest.json`](../../schemas/control/released/v0.1.0/manifest.json)
+records all 413 JSON Schema documents the `v0.1.0` tag published, at commit
+`cf686b020e9b6d8c8897ef1e72dc7d866fde3b5c`: 10 core schemas and 403
+application schemas, call schemas and version 2 documents included. Each record
+identifies its filename, original repository path, generator owner, version and
+SHA-256 over the original Git blob bytes. A document is core when the tag's
+`public_schema_documents()` names it, application otherwise. The tag's CI ran
+the snapshot tests, which hold every committed file equal to its generator.
 
-The files were copied with `git show SOURCE_COMMIT:SOURCE_PATH`, without parsing
-or rendering them. The source core and application schema catalogs were checked
-against the complete `*.schema.json` inventory at that commit.
-
-Each release directory holds its manifest and `schemas.jsonl`, one line per
+The release directory holds its manifest and `schemas.jsonl`, one line per
 document with its original filename and schema. Rendering a line as two-space
 pretty JSON with a trailing newline gives back the published file byte for
 byte, which the manifest's SHA-256 per file proves on every test run.
 
 The manifest itself has the pinned raw-byte SHA-256
-`fff12d5cc40eb0219ae336693b7aaea2e3f52695964d5da3a99b71c04ee87079`.
+`5945559131f00a735e13683c91226659304a7b8f37ced6ef1e99d7019fbd124d`.
 The shared test helper verifies that digest, source identity, each unpacked
 document's digest, and that the pack and directory hold nothing else. Removing a
 manifest entry, losing a packed schema or editing it fails before compatibility
 is evaluated.
 Repository LF normalization keeps raw-byte checks portable across Windows and CI.
 
-[`schemas/control/released/v0.1.0/manifest.json`](../../schemas/control/released/v0.1.0/manifest.json)
-records all 413 JSON Schema documents the `v0.1.0` tag published, at commit
-`cf686b020e9b6d8c8897ef1e72dc7d866fde3b5c`: 10 core schemas and 403
-application schemas, call schemas and version 2 documents included. It was
-built the same way, `git show v0.1.0:SOURCE_PATH` per file, so each unpacked
-document is the tag's Git blob byte for byte; the tag's CI ran the snapshot
-tests, which hold every committed file equal to its generator. A document is
-core when the tag's `public_schema_documents()` names it, application otherwise.
-Its manifest also records `source_tag` and has the pinned raw-byte SHA-256
-`5945559131f00a735e13683c91226659304a7b8f37ced6ef1e99d7019fbd124d`.
-
-Treat both directories as immutable release evidence. The existing
+Treat the directory as immutable release evidence. The existing
 `regenerate_public_contracts` and `regenerate_observer_schemas` regeneration
 tests (ignored; run by name) write directly under `schemas/control`, where git ignores every file not already committed; neither writes
 the release directory or manifest. A future release needs its own explicitly
@@ -72,7 +59,7 @@ successor-document fixture proves that adding v2 can coexist with v1 while
 replacing the v1 route fails coverage.
 
 Identity includes the versioned filename. Adding a v2 document does not excuse
-removing a retained v1 route. This gate protects the retained v1 set; new release
+removing a retained v1 route. This gate protects the retained set; new release
 baselines require deliberate registration. The existing snapshot tests still
 cover the full current generated set and retain their original regeneration
 behavior.
