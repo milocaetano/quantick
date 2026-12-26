@@ -47,7 +47,7 @@ The chart exposes these settings:
 | Setting | Default | Range / behavior |
 | --- | ---: | --- |
 | L2 heatmap | Hidden | Display-only; the recorder runs whenever the feed can stream depth, so reopening the map shows the whole retained window |
-| Retention | 30 minutes | 1–1,440 minutes |
+| Retention | 10 hours | 1–1,440 minutes |
 | Display range | Auto / 128 rows | Native, `2×`, `5×`, `10×`, `25×`, `50×`, custom multiple or adaptive-to-zoom; changing it reprojects immediately without resetting history |
 | Base capture bucket | auto from price | Sized to ~`price / 65000` (1/2/5·10^k) on the first snapshot; any positive value can be set by hand. Changing the base resolution requires a fresh snapshot and resets retained L2 history |
 | Theme | Bookmap | Bookmap, High contrast or Color blind |
@@ -62,7 +62,7 @@ The chart exposes these settings:
 
 The `?` left of the gear opens a popup naming each mark, with the ones switched off dimmed (`orderflow.settings.help.set`).
 
-The in-memory safety budgets are 500,000 liquidity runs (approximately 64 MiB), 100,000 aggression records, 12,000 projected visible cells/events and 700 projected bubbles. Old history is pruned and excess render primitives are dropped within those limits; the associated counters are emitted in diagnostic logs. All book state lives on a dedicated thread: the UI forwards depth events and latest-wins projection requests through a channel and only draws the newest published frame, so a dense-book projection can never block a frame. Projections rebuild at the ~220 ms depth cadence, are regrouped in a deterministic sweep and submitted in batched meshes. The paint order is `gap → heatmap → liquidity response → candle → aggression`.
+The in-memory safety budgets are 500,000 liquidity runs, 1,000,000 aggression records, approximately 160 MiB of retained history, 12,000 projected visible cells/events and 700 projected bubbles. Old history is pruned and excess render primitives are dropped within those limits; the associated counters are emitted in diagnostic logs. All book state lives on a dedicated thread: the UI forwards depth events and latest-wins projection requests through a channel and only draws the newest published frame, so a dense-book projection can never block a frame. Projections rebuild at the ~220 ms depth cadence, are regrouped in a deterministic sweep and submitted in batched meshes. The paint order is `gap → heatmap → liquidity response → candle → aggression`.
 
 ## L2 and logging environment variables
 

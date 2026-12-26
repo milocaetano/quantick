@@ -28,7 +28,7 @@ WDOU26 session recorded on this host ([tape-rates.txt](live-envelope/tape-rates.
 | `BURST_TRADES_PER_FRAME` | 512 | measured | busiest 16 ms window (one 60 fps frame): 267 prints (2026-08-17); doubled, rounded up to a power of two. The p99 frame holds 6–7 |
 | `MEAN_TRADES_PER_S` | 55 | measured | session means are 41.1–53.4 (WINV26) and 3.5 (WDOU26); rounded up |
 | `DEPTH_UPDATES_PER_S` | 1,000 | **derived** | no recording carries a book. Binance publishes `depth@100ms` (10/s); the feed-side depth channel holds 8,192 events; the drain takes up to 2,048 per frame. A hundredfold headroom over Binance, driven synthetically by the burst test |
-| `BURST_DEPTH_UPDATES_PER_FRAME` | 2,048 | derived | the per-frame depth drain budget; `crate::tab`'s `BOOK_DRAIN_BUDGET` now reads this constant |
+| `BURST_DEPTH_UPDATES_PER_FRAME` | 2,048 | derived | the per-frame depth drain budget; `quantick_session`'s `tab::BOOK_DRAIN_BUDGET` now reads this constant |
 | `SESSION_HOURS` | 10 | measured | first to last print spans 9.47–9.52 h (09:00–18:31 local); rounded up |
 | `RETAINED_SESSIONS` | 2 | derived | the day on screen plus the day before, which the replay browser and the MetaTrader session recovery join in front of the live tape |
 | `RETAINED_TRADES_PER_PANE` | 3,960,000 | derived | `MEAN_TRADES_PER_S × 3,600 × SESSION_HOURS × RETAINED_SESSIONS` |
