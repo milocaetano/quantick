@@ -52,7 +52,7 @@ pub(super) struct WaitingExit {
     sent: Decimal,
     /// Only a hand's flatten waits: it never goes out over an unclear close.
     pub(super) by_hand: bool,
-    /// A close was unclear while it waited.
+    /// A close was already unclear when it was pressed.
     pub(super) unclear: bool,
 }
 
@@ -304,7 +304,6 @@ impl BrokerCore {
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
-        exit.unclear |= unclear;
         if in_reach {
             // Back in time: from here on it has no age.
             exit.seen = self.silence.clock;
@@ -328,10 +327,9 @@ impl BrokerCore {
             exit.doubt = true;
             return Vec::new();
         }
-        if (unknown && !exit.orders) || (open && exit.unclear && exit.by_hand) {
+        if (unknown && !exit.orders) || (open && exit.by_hand && (exit.unclear || unclear)) {
             // A Close has no size now, as when it is pressed. Over an unclear
-            // close, even one settled since, a hand presses
-            // again.
+            // close, even one settled since, a hand presses again.
             let mut events = Vec::new();
             self.drop_exit(&mut events);
             return events;

@@ -350,6 +350,33 @@ fn only_a_flatten_by_hand_asks() {
     );
 }
 
+/// With nothing lost, a flatten beside a resting target still closes the rest
+/// by itself: its own first part, not answered yet, is no unclear close.
+#[test]
+fn a_flatten_beside_a_target_closes_the_rest() {
+    let mut desk = Desk::long(3);
+    let target = order(620, "sell", "limit", 1, PRICE + 500, MAGIC);
+    desk.state(Snapshot::new().order(target));
+    desk.venue.flatten_by_hand(false);
+    let sent = desk.bridge.take_sent();
+    let ids: Vec<_> = (sent.iter())
+        .map(|line| line["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(sent[1]["volume"], json!("2"), "{sent:?}");
+    desk.bridge.push(&reply(&ids[0], 10009, "done", 620));
+    desk.venue.poll();
+    desk.bridge.push(&reply(&ids[1], 10009, "done", 501));
+    desk.venue.poll();
+    let part = desk.sold(&ids[1], 2);
+    desk.state(Snapshot::new().deal(part).closed(620, "canceled"));
+    desk.wait(3_000);
+    assert_eq!(desk.closes.len(), 1, "the last one goes");
+    let last = desk.closes[0].clone();
+    desk.fill(&last, 1);
+    assert!(desk.venue.position().is_none());
+    assert_eq!(desk.unclear(), Vec::<String>::new());
+}
+
 /// Pressed while flat, a flatten waits; the late fill it waited for drops it.
 #[test]
 fn a_flatten_pressed_while_flat_never_corrects_the_late_fill() {
