@@ -16,9 +16,9 @@ use crate::versioned_store;
 
 /// Most presets one list takes: a name list is a menu, not a database.
 pub const MAX_PRESETS: usize = 24;
-/// Longest a preset name may be, in characters, as the name fields count them.
+/// Longest a preset name may be, in characters.
 pub const MAX_NAME_LEN: usize = 40;
-/// Shared by every presets file; unknown versions are ignored.
+/// Shared by every presets file: a kind that changes its layout needs its own.
 pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(1);
 
 /// `name` as a list keeps it, trimmed; `None` when blank or over-long.

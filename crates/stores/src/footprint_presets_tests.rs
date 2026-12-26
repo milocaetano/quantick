@@ -41,3 +41,15 @@ fn a_missing_or_unusable_file_costs_no_chart_and_is_kept() {
         |path| PresetStore::default().save(path).unwrap(),
     );
 }
+
+#[test]
+fn an_over_full_file_lists_its_first_names() {
+    let path = default_path();
+    let rows: String = (0..MAX_PRESETS + 2)
+        .map(|index| format!("[presets.p{index:02}]\n"))
+        .collect();
+    std::fs::write(&path, format!("version = 1\n{rows}")).unwrap();
+    let store = PresetStore::load(&path);
+    assert_eq!(store.names().count(), MAX_PRESETS);
+    assert_eq!(store.names().last(), Some("p23"));
+}

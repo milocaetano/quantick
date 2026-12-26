@@ -145,3 +145,20 @@ fn each_kind_has_a_list_of_its_own() {
     assert!(!store.remove(&copilot(), "p0"));
     assert_eq!(store.get(&ema, "p0"), Some(&[SavedInput::Int(9)][..]));
 }
+
+#[test]
+fn an_over_full_file_is_kept_whole_and_takes_no_new_name() {
+    let path = default_path();
+    let count = crate::preset_store::MAX_PRESETS + 2;
+    let rows: String = (0..count)
+        .map(|index| {
+            format!("[[presets]]\nname = \"p{index:02}\"\nkind = \"native_ema\"\ninputs = []\n")
+        })
+        .collect();
+    std::fs::write(&path, format!("version = 1\n{rows}")).unwrap();
+    let ema = SavedKind::native("native.ema");
+    let mut store = PresetStore::load(&path);
+    assert_eq!(store.names_for(&ema).count(), count);
+    assert!(!store.insert(&ema, "one more", choppy()));
+    assert!(store.insert(&ema, "p25", choppy()), "overwriting works");
+}
