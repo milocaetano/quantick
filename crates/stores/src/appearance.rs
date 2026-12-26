@@ -1,6 +1,7 @@
 //! Theme persistence. A file is validated whole before replacing active state.
 
 use crate::StoreError;
+use crate::versioned_store;
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -79,7 +80,7 @@ pub fn apply_and_save(
 /// Appending keeps staging distinct even when the selected destination ends in .tmp.
 /// create_new never truncates a pre-existing staging file owned by another writer.
 fn write_candidate(path: &Path, source: &str) -> std::io::Result<()> {
-    quantick_workspace::write_refusal::guard_write(path).map_err(std::io::Error::other)?;
+    versioned_store::guard(path)?;
     let mut name = path
         .file_name()
         .ok_or_else(|| std::io::Error::other("theme destination has no filename"))?
@@ -147,6 +148,7 @@ impl AppearanceStore {
         let (state, load_failed) = match load_selected(&path, builtin_choice) {
             Ok(state) => (state, false),
             Err(error) => {
+                versioned_store::keep_if_newer(&path, "Theme", quantick_appearance::THEME_VERSION);
                 tracing::warn!(%error, "appearance could not be loaded; retaining Dark");
                 (Appearance::default(), true)
             }
@@ -183,9 +185,12 @@ impl AppearanceStore {
     }
     pub fn writes_enabled(&self) -> bool {
         quantick_workspace::write_refusal::writes_refused().is_none()
+            && !versioned_store::refused(&self.path)
     }
     /// A native choice never overwrites an authored input file. Once selected,
     /// the sibling becomes the active store for subsequent explicit saves too.
+    /// Refused while a newer build's file is the active one: the sibling would
+    /// hide it from that build's next launch.
     pub fn apply_builtin(
         &mut self,
         builtin: quantick_appearance::Builtin,
@@ -194,6 +199,7 @@ impl AppearanceStore {
         if !persist {
             return self.apply_candidate(builtin.source(), false);
         }
+        versioned_store::guard(&self.path).map_err(AppearanceError::Io)?;
         let previous = std::mem::replace(&mut self.path, self.choice_path.clone());
         let result = self.apply_candidate(builtin.source(), true);
         if result.is_err() {

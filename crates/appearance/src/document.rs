@@ -70,6 +70,9 @@ impl ColorValue {
     }
 }
 
+/// The theme format version this build reads and writes.
+pub const THEME_VERSION: u32 = 1;
+
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThemeDocument {
@@ -138,10 +141,13 @@ impl ThemeDocument {
         &self,
         fallback: Option<&ResolvedTheme>,
     ) -> Result<ResolvedTheme, ThemeError> {
-        if self.version != 1 {
+        if self.version != THEME_VERSION {
             return Err(ThemeError::new(
                 "version",
-                format!("unsupported theme version {}; expected 1", self.version),
+                format!(
+                    "unsupported theme version {}; expected {THEME_VERSION}",
+                    self.version
+                ),
             ));
         }
         if self.name.trim().is_empty()

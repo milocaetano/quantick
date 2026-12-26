@@ -273,3 +273,33 @@ fn saves_off_gate_refuses_the_entire_theme_change() {
     assert_eq!(state.resolved(), &ResolvedTheme::default());
     assert_eq!(std::fs::read_to_string(path).unwrap(), DARK);
 }
+
+#[test]
+fn a_theme_from_a_newer_build_is_never_written_over_or_hidden() {
+    let newer = format!(
+        "version = {}\nname = 'Future'\nunknown_key = 1\n",
+        quantick_appearance::THEME_VERSION + 1
+    );
+    for file in [THEME_FILE, "appearance.toml.choice.toml"] {
+        let scratch = ScratchDir::new("appearance-newer");
+        let written = scratch.path().join(file);
+        std::fs::write(&written, &newer).unwrap();
+        let mut store = AppearanceStore::open(scratch.path().join(THEME_FILE));
+        assert_eq!(store.builtin(), Some(Builtin::Dark), "{file}");
+        assert!(store.load_failed() && !store.writes_enabled(), "{file}");
+
+        assert!(store.apply_candidate(LIGHT, true).is_err(), "{file}");
+        assert!(
+            store.apply_builtin(Builtin::Light, true).is_err(),
+            "{file}: a saved choice beside it would hide it"
+        );
+        store.apply_builtin(Builtin::Light, false).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&written).unwrap(), newer, "{file}");
+        let files = std::fs::read_dir(scratch.path()).unwrap().count();
+        assert_eq!(files, 1, "{file}: nothing written beside it");
+        let notice = crate::versioned_store::notice(&written).expect("the trader is told");
+        assert!(notice.contains("a newer quantick wrote it"), "{notice}");
+        assert!(notice.contains(file), "{notice}");
+    }
+}

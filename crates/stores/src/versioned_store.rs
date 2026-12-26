@@ -249,6 +249,16 @@ pub(crate) fn open_with<T>(
     }
 }
 
+/// Deal with `path` only when its file names a version newer than `current`:
+/// it stays in place, its path is refused and the trader is told. For a store
+/// whose own loader decides what every other unusable file means.
+pub fn keep_if_newer(path: &Path, store: &str, current: u32) {
+    let parse = |text: &str| parse_versioned::<toml::Table>(text, &Format::only(current));
+    if let Err(Unusable::Newer(version)) = read(path, parse) {
+        let _: Opened<()> = keep_newer(path, store, version);
+    }
+}
+
 /// Leave a file a newer quantick wrote exactly where it is and refuse every
 /// write to its path: moving it aside would break that build's next launch.
 fn keep_newer<T>(path: &Path, store: &str, version: u32) -> Opened<T> {
@@ -353,7 +363,7 @@ pub fn notices_line() -> Option<String> {
 
 /// Whether writes to `path` are refused: its file stays in place (it could
 /// not be moved aside, or a newer quantick wrote it), so a write would destroy it.
-fn refused(path: &Path) -> bool {
+pub(crate) fn refused(path: &Path) -> bool {
     SET_ASIDE
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
