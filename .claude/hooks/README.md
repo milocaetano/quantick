@@ -45,10 +45,10 @@ is reported to the coordinator, never routed around.
 | Denied | Still allowed |
 | --- | --- |
 | `git push` with force in any form, or to `main` | a push to a task branch |
-| `git commit --no-verify` or `-n` | the same words in the message |
+| `git commit --no-verify` or `-n` | the same words in a message file, `git commit -F <file>` |
 | `git reset --hard`, `git clean -f`, `git checkout -- .`, `git restore .` in the main checkout | the same in a linked worktree or another repository |
 | Stopping a process picked by the name or folder `quantick*` | stopping one by its number |
-| Writing, moving or deleting `cedro.txt` or `quantick-real.toml` | reading them, and launching with `QUANTICK_CONFIG=<path>` |
+| Writing, moving, deleting or publishing `cedro.txt` or `quantick-real.toml` | reading them, and launching with `QUANTICK_CONFIG=<path>` |
 
 The directory is the payload's `cwd`, followed through `cd`, `pushd`, `( )` and
 `git -C`; one held in a variable, or not there yet, counts as no move, and a
@@ -100,23 +100,23 @@ session started, so a branch editing the script tests it with
 `pr-gate` matches the command's text; it does not work out what the shell would
 run. It drops quotes and escapes, breaks the text into rough lines at `;`, `|`,
 `&`, brackets, backticks and line breaks, and looks for the denied spellings
-anywhere in a line. It does this twice: once keeping quoted text on its line, so
-no argument is cut off, and once ignoring quotes, so whatever a quoted text
-could run is a line of its own. Nothing is left out, so wrappers, nested shells
-and here-documents need no rules of their own.
+anywhere in a line. It does this twice: once keeping text in quotes, `$( )` and
+backticks on its line, so no argument is cut off, and once ignoring quotes, so
+whatever a quoted text could run is a line of its own. Wrappers, nested shells
+and here-documents therefore need no rules of their own.
 
 `gh pr merge` anywhere in the text means the whole command must be the one
 allowed form. A `gh` group that `gh` does not ship (an alias or an extension),
 `xargs gh` and a `gh pr` subcommand held in a variable are denied. The one
-exception is a line that starts with `git commit`, `log` or `tag`, which
-may name a merge.
+exception is a line that starts with `git commit`, `log` or `tag`: it may name a
+merge, as long as the message has no line break, bracket, `;`, `|` or `&`.
 
 Not detected: a call where neither the raw word `gh` or `git` nor `merge` is
-there to see, a program read from a file, a command word built at run
-time, and aliases and functions defined earlier in the session (`git -c alias.*`
-too). The gate is a guard rail, not a security boundary; GitHub's protections
-own enforcement. `worktree-guard` likewise does not see writes driven from a
-shell.
+there to see, a program read from a file, a command word or argument list built
+at run time or by another program, aliases and functions defined earlier in the
+session (`git -c alias.*` too), and a directory set by `env -C`. The gate is a
+guard rail, not a security boundary; GitHub's protections own enforcement.
+`worktree-guard` likewise does not see writes driven from a shell.
 
 ## Fail-open by design, except the deadline
 

@@ -134,13 +134,14 @@ json_command() {
 
 # Bash command `$1` as plain text for the rules below, one line per rough
 # statement: split on `;`, `|`, `&`, brackets, backticks and line breaks, with
-# quotes and escapes dropped. No text is ever left out, so a rule can only see
-# too much. `$2` says which of two readings to print, and rules use both:
-#   words  what stands in quotes stays on its line, so no argument is cut off;
-#          here-document bodies follow at the end, after `#all`, as `- <line>`
+# quotes and escapes dropped. `$2` says which of two readings to print:
+#   words  what stands in quotes, `$( )` or backticks stays on its line, so no
+#          argument is cut off; a quoted `<` or `>` prints as the byte \001, so
+#          it is never taken for a redirect; here-document bodies follow at the
+#          end, after `#all`, as `- <line>`
 #   split  quotes count for nothing, so whatever a quoted text could run
 #          starts a line of its own
-# Brackets outside quotes print as `#(` and `#)`.
+# Brackets of a subshell print as `#(` and `#)`.
 command_text() {
     printf '%s' "$1" | awk -v split_all="$([ "$2" = split ] && echo 1)" '
         { s = s $0 "\n" }
@@ -153,20 +154,22 @@ command_text() {
                     if (c == "\n" || c ~ /["\047]/) continue
                     if (q == "$" && c ~ /[nrt]/) c = " "
                     if (c ~ /[;|&()`]/) c = split_all ? "\n" : " "
+                    if (c ~ /[<>]/ && !split_all) c = "\001"
                     out = out (c ~ /[A-Za-z0-9]/ ? "\\" : "") c
                     continue
                 }
                 if (split_all) { if (c ~ /["\047]/) continue }
                 else {
                     if (q == "" && two == "$\047") { q = "$"; i++; continue }
+                    if (q == "" && two == "$\"") continue
                     if (q == "" && c ~ /["\047]/) { q = c; continue }
                     if (q != "" && c == (q == "$" ? "\047" : q)) { q = ""; continue }
                     if (c ~ /["\047]/) continue
                     if (q == "" && c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;|&()]/)) {
-                        for (out = out "\n"; (c = substr(s, i, 1)) != "\n"; i++) out = out (c ~ /["\047`]/ ? " " : c)
+                        for (out = out (depth ? " " : "\n"); (c = substr(s, i, 1)) != "\n"; i++) out = out (c ~ /["\047`]/ ? " " : c)
                         i--; continue
                     }
-                    if (two == "<<" && substr(s, i + 2, 1) != "<" && before != "<") {
+                    if (two == "<<" && substr(s, i + 2, 1) != "<" && before != "<" && (q == "" || depth)) {
                         mark = substr(s, i + 2); tabs = sub(/^-/, "", mark); sub(/^[ \t]+/, "", mark)
                         sub(/[ \t\n;&|<>()].*/, "", mark); gsub(/[\\"\047]/, "", mark)
                     }
@@ -174,7 +177,7 @@ command_text() {
                         rest = substr(s, i); if (tabs) gsub(/\n\t+/, "\n", rest)
                         end = index(rest, "\n" mark "\n")
                         if (end) {
-                            body = substr(rest, 1, end - 1); gsub(/["\047`;|&]/, " ", body); gsub(/[(]/, "( ", body)
+                            body = substr(rest, 1, end - 1); gsub(/["\047`;|&]/, " ", body); gsub(/[<>]/, "\001", body); gsub(/[(]/, "( ", body)
                             bodies = bodies body
                             s = substr(rest, end + length(mark) + 1); n = length(s); i = 0
                         }
@@ -186,9 +189,25 @@ command_text() {
                 if (c == "\t") c = " "
                 # `>|`, `>&`, `<&` and `&>` are redirects, not separators.
                 else if (c ~ /[|&]/ && (before ~ /[<>]/ || two == "&>")) c = c
-                else if (c ~ /[;|&`\n]/) c = q == "" ? "\n" : " "
-                else if (c == "(") c = q == "" ? "\n#(\n" : "( "
-                else if (c == ")" && q == "") c = "\n#)\n"
+                else if (c ~ /[;|&\n]/) c = q == "" && !depth ? "\n" : " "
+                else if (c ~ /[<>]/ && q != "" && !depth) c = "\001"
+                else if (c == "`") {
+                    if (split_all) c = "\n"
+                    else if (q ~ /[$\047]/) c = " "
+                    else if (tick && tick == depth) { c = ")"; depth--; tick = 0 }
+                    else if (!tick) { c = "$( "; opened[++depth] = q; tick = depth }
+                    else c = " "
+                }
+                # `$( )`, `<( )` and what they hold belong to the statement
+                # around them; a bracket counts in the quotes it was opened in.
+                else if (c == "(") {
+                    if (!split_all && q !~ /[$\047]/ && (depth ? q == opened[depth] : before ~ /[$<>]/)) opened[++depth] = q
+                    c = q == "" && !depth ? "\n#(\n" : "( "
+                }
+                else if (c == ")") {
+                    if (depth && q == opened[depth] && depth != tick) depth--
+                    else if (q == "" && !depth) c = "\n#)\n"
+                }
                 out = out c
             }
             if (bodies != "") { gsub(/\n/, "\n- ", bodies); out = out "\n#all" bodies }
@@ -367,31 +386,30 @@ owner_harm() {
             if (/^#([()]|all)$/) next
             l = tolower($0)
             gsub(/["\047]/, "", l); gsub(/[,\t]/, " ", l); gsub(/\\/, "/", l)
+            # `$(pwd)/<file>` is a path like `$x/<file>`. What the brackets run
+            # is judged in the `split` reading.
+            while (gsub(/[$][(][^()]*[)]/, "$x", l)) ;
             for (pass = 1; pass <= 2; pass++) {
                 for (v in held) gsub("[$][{]?(env:)?" v "[}]?([^a-z0-9_]|$)", "cedro.txt ", l)
                 more = l
-                while (match(more, "(^| )[$]?(env:)?[a-z_][a-z0-9_]* *= *([$] *[(].*[)] */|(join|resolve)-path .*)?[^ ]*" name "( |$)")) {
+                while (match(more, "(^| )[$]?(env:)?[a-z_][a-z0-9_]* *= *((join|resolve)-path .*)?[^ ]*" name "( |$)")) {
                     v = substr(more, RSTART, RLENGTH); more = substr(more, RSTART + RLENGTH)
                     sub(/ *=.*/, "", v); sub(/^ *[$]?(env:)?/, "", v); held[v] = 1
                 }
             }
-            # Bash reads `$(pwd)/<file>` as a line of its own after the bracket.
-            tail = rest-- > 0 && l ~ ("^/?" name " *$")
-            if (tail && holder != "") held[holder] = 1
             text = l ~ /^ *((git|gh|echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/
-            if (l ~ ("(^|[^-=])>[|&]? *" file) || l ~ (write "(.* )?" file) || (inner && l ~ ("(^|[ (])" file)) || (tail && holder == "") ||
+            if (l ~ ("(^|[^-=])>[|&]? *" file) || l ~ (write "(.* )?" file) || (inner && l ~ ("(^|[ (])" file)) ||
                 (inner_copy && l ~ ("^ *[^ ]+ +" file)) ||
                 l ~ (copy ".* " file " *(-[a-z]+ *)*([0-9*]*>.*)?$") ||
                 l ~ (copy ".*" name " +(-destination +)?([.]|[^ ]*quantick)/?( +-[a-z]+)* *$") ||
                 l ~ (cmd "(curl|wget|sort|iwr|invoke-webrequest) .*(-o|--output|-outfile) *" file) || l ~ ("(-destination|of=) *" file) ||
-                l ~ (cmd "(sed|perl) (.* )?-[a-z]*i[^ ]* (.* )?" file) || l ~ (cmd "find ([^ ]*quantick|[.]|[$][^ ]*)/? .*" name ".*(-delete|-exec +(rm|mv|sh|sed) )") ||
+                l ~ (cmd "(sed|perl) (.* )?-(-in-place|[a-z]*i)[^ ]* (.* )?" file) ||
+                l ~ (cmd "(git (.* )?add|gh gist|curl) (.*[ =@])?" file) || l ~ (cmd "find ([^ ]*quantick|[.]|[$][^ ]*)/? .*" name ".*(-delete|-exec +(rm|mv|sh|sed) )") ||
                 l ~ (call "[^)]*" file) || l ~ ("copy[a-z0-9]* *[(] *[^ )]+ +" file) ||
                 l ~ (name " +(mode=)?[wa]b?[+]?( |[)]|$)") || l ~ (name " *[)][.](write_|unlink|rename|replace)")) print "private"
             # PowerShell has the path a write names on the next line, inside the bracket.
             inner = l ~ /[(] *$/ && (inner || l ~ ("(" write "(.* )?|" call ")[(]? *$"))
             inner_copy = l ~ /copy *[(] *$/
-            if (l ~ /^ *[a-z_][a-z0-9_]*=[$]$/) { rest = 2; holder = l; gsub(/[ =$]/, "", holder) }
-            else if (l ~ /[$]$/ && (l ~ write || l ~ copy || l ~ /> *[$]$/ || l ~ /^ *(sed|perl) (.* )?-[a-z]*i/)) { rest = 2; holder = "" }
             if (text) next
 
             # grep and awk pick a process only out of a process list.
@@ -440,13 +458,16 @@ directory_from() {
 # brackets pass through.
 git_findings() {
     printf '%s\n' "$1" | awk '
-        function bare(w) { gsub(/[\\)]/, "", w); return w }
+        function bare(w) { gsub(/[\\)\001]/, "", w); return w }
         function judge(j,    w, dir, take, opts, verb, pos, loose, n, staged, tree) {
-            dir = "."
+            # A quoted redirect may have added words: do not trust their count.
+            dir = "."; loose = /\001/
             for (; j <= NF; j++) {
                 w = bare($j)
                 if (w ~ /^-/) {
                     opts = 1; take = w == "-C" || w == "--work-tree"
+                    # A second `-C` starts from the first.
+                    if (take && dir != ".") print "also " dir
                     if (take) dir = ""
                     if (w ~ /^--work-tree=/) dir = substr($j, 13)
                 }
@@ -457,7 +478,7 @@ git_findings() {
             if (dir == "") dir = "."
             for (j++; j <= NF; j++) {
                 w = bare($j)
-                if (w ~ /[<>]/) { if (w ~ /[<>&|]$/) j++; continue }
+                if (w == "") continue
                 if (verb == "push") {
                     if (w ~ /^--for/ || w ~ /^-[a-zA-Z]*f/ || w ~ /^\+/) print "force"
                     if (w ~ /^--(al|br|mi)/) print "push-main"
@@ -482,14 +503,16 @@ git_findings() {
         }
         /^#([()]|all)$/ { print; next }
         {
-            if ($1 ~ /^(cd|pushd)$/) {
-                to = $0; sub(/^ *(cd|pushd) *(-- +)?/, "", to); sub(/ *[0-9]*[<>].*/, "", to); sub(/ +$/, "", to)
+            gsub(/[0-9&]*[<>]+[&|]? *[^ ]*/, " ")
+            if ($1 == "popd" || ($1 == "cd" && $2 == "-")) print "#all"
+            else if ($1 ~ /^(cd|pushd)$/) {
+                to = $0; sub(/^ *(cd|pushd) *((-[LPe@]+|--) +)*/, "", to); sub(/ +$/, "", to)
                 print "cd " to
             }
             for (i = 1; i <= NF; i++) {
                 w = bare($i)
                 if (i > 1 && w ~ /^(cd|pushd)$/) print "also " $(i + 1 + ($(i + 1) == "--"))
-                if (tolower($i) ~ /(^|[\/\\])git([.]exe)?$/ || w ~ /^[$][A-Za-z0-9_{}]+$/) judge(i + 1)
+                if (tolower($i) ~ /(^|[^a-z0-9_.-])git([.]exe)?$/ || w ~ /^[$][A-Za-z0-9_{}]+$/) judge(i + 1)
             }
         }'
 }
@@ -549,36 +572,49 @@ EOF
 #          mutation or takes its query from a file or a variable
 #   other  run a group gh does not ship, which is an alias or an extension
 #          that may merge, or take its subcommand from `xargs`
-# A `git commit`, `log` or `tag` line only mentions what it names: anything its quotes could run is a line of its own in the `split`
-# reading.
+# A `git commit`, `log` or `tag` line only mentions what it names: anything its
+# quotes could run is a line of its own in the `split` reading. A command with
+# a `\` before a line break gets no such trust, since a comment or a quoted
+# text may end where the reading joins the lines.
 gh_findings() {
-    printf '%s\n' "$1" | awk '
+    case "$command" in
+        *'\
+'*) joined=1 ;;
+        *) joined= ;;
+    esac
+    printf '%s\n' "$1" | awk -v joined="$joined" '
         BEGIN {
             opts = "( +-[^ ]+( +[^- ][^ ]*)*)* +"
             gh = "(^|[^a-z0-9_-])gh([.]exe)?"
             any = "(" gh "|[$][a-z0-9_{}]+)" opts
+            redirect = "[0-9&]*[<>]+[&|]? *[^ ]*"
             shipped = "^(auth|browse|codespace|gist|issue|org|pr|project|release|repo|cache|run|workflow|label|secret|variable|ssh-key|gpg-key|api|search|status|config|completion|help|version|ruleset|attestation|preview|agent-task)$"
         }
         function judge(l,    word) {
+            # `gh 2>&1 pr merge` is a merge too.
+            word = l
+            if (gsub(redirect, " ", word)) judge(word)
             if (l ~ any "pr" opts "merge" || l ~ gh opts "pr" opts "[^ ]*[$*?[{]" || l ~ gh opts "pr *$") print "merge"
             if (l ~ any "api( |$)") {
                 if (l ~ /graphql/ && l ~ /mergepullrequest|enablepullrequestautomerge|enqueuepullrequest|mergebranch|updaterefs?[^a-z]|deleteref|createcommitonbranch|--input|query=@|[$]/) print "api"
-                if (l ~ /pulls\/[^\/ ]+\/merge|git\/refs|\/merges|\/contents\// && l ~ /(-x|--method)[= ]*(post|put|patch|delete|[$])/) print "api"
+                if (l ~ /pulls\/.*\/merge|git\/refs|\/merges|\/contents\// && l ~ /(-x|--method)[= ]*(post|put|patch|delete|[$])/) print "api"
                 if (l ~ /git\/refs|\/merges|\/contents\// && l ~ / (-f|--field|--raw-field|--input)/) print "api"
             }
             if (l ~ "(^|[^a-z0-9_-])xargs (.*[ /])?gh([.]exe)?( |$)") print "other"
             while (match(l, gh " +")) {
                 l = substr(l, RSTART + RLENGTH); word = l
                 sub(/^((-r|--repo|--hostname) +[^ ]+ +|-[^ ]+ +)*/, "", word); sub(/ .*/, "", word); sub(/[.,:)]+$/, "", word)
-                if (word != "" && word !~ /^([-(]|[0-9&]*[<>])/ && word !~ shipped) print "other"
+                # A redirect target may be quoted words, so nothing may follow it.
+                if (word ~ /^[0-9&]*[<>]/) { word = l; gsub(redirect, "", word); if (word ~ /[^ ]/) print "other" }
+                else if (word != "" && word !~ /^[-(]/ && word !~ shipped) print "other"
             }
         }
         {
-            l = tolower($0); gsub(/\\/, "", l); gsub(/[$][{]?ifs[}]?/, " ", l)
-            if (l ~ /^ *git (commit|log|tag) / && l !~ /#/) next
-            judge(l)
-            # `gh 2>&1 pr merge` is a merge too.
-            if (gsub(/[0-9&]*[<>]+[&|]? *[^ ]+/, " ", l)) judge(l)
+            l = tolower($0); gsub(/[$][{]?ifs[}]?/, " ", l)
+            if (!joined && l ~ /^ *git (commit|log|tag) /) next
+            # `\n` may be a line break to `printf`, or an escaped letter.
+            printed = l; gsub(/\\[nrt]/, " ", printed); gsub(/\\/, "", printed); judge(printed)
+            if (gsub(/\\/, "", l) && l != printed) judge(l)
         }'
 }
 
@@ -591,6 +627,8 @@ gh_findings() {
 # `--admin` and `--no-verify` among them, is refused.
 pinned_auto_merge() {
     [ -n "$2" ] || return 1
+    case "$1" in *"
+"*) return 1 ;; esac
     pin=$(bare_statement "$1" |
         sed 's/[[:space:]]*\(2>&1[[:space:]]*\)\{0,1\}|[[:space:]]*tail\([[:space:]]\{1,\}-n\{0,1\}[[:space:]]*-\{0,1\}[0-9]\{1,\}\)\{0,1\}[[:space:]]*$//; s/[[:space:]]\{1,\}2>&1[[:space:]]*$//')
     case "$pin" in
@@ -698,7 +736,8 @@ $gate_split")
     case "$gate_findings" in
         '') exit 0 ;;
         *api*) deny '"`gh api` does not merge or enqueue a PR, or write a branch or a file, past this gate; push the branch and use `gh pr merge <number> --auto`, which it checks. Run the gated command alone."' ;;
-        *other*) deny '"pr-gate cannot tell whether this `gh` call merges: it is an alias, an extension or fed by `xargs`. Run the gated command alone, as a plain `gh` command; text that only mentions `gh` belongs in a file (`--body-file`, `git commit -F`)."' ;;
+        *merge*) ;;
+        *) deny '"pr-gate cannot tell whether this `gh` call merges: the word after `gh` is not one of its commands, so it may be an alias or an extension, or `xargs` feeds it. Run the gated command alone, as a plain `gh` command; text that only mentions `gh` belongs in a file (`--body-file`, `git commit -F`)."' ;;
     esac
 
     dir=$(effective_dir "$command" "$(normalize_path "$(json_string_field cwd)")")
@@ -708,7 +747,7 @@ $gate_split")
     # pinned to the reviewed HEAD, and GitHub merges once `ci-ok` passes.
     # Refused before any network call.
     gate_pr=$(pinned_auto_merge "$command" "$gate_head") ||
-        deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>` with the sha written out; no immediate merge, --admin, --no-verify, alternate repository or chained command. Run the gated command alone; text that only mentions it belongs in a file (`--body-file`, `git commit -F`)."'
+        deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>` with the sha written out; no immediate merge, --admin, --no-verify, alternate repository or chained command. Run the gated command alone; the gate cannot tell a mention from a call, so text that names it belongs in a file (`--body-file`, `git commit -F`)."'
 
     # The ruleset's required `ci-ok` holds the auto-merge until full CI is
     # green, so the merge owes only its own PR's identity here.
