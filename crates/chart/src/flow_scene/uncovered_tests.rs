@@ -770,12 +770,21 @@ fn the_stretch_before_the_book_draws_one_line_and_no_slab() {
         ..gapped(gaps, 20)
     };
     assert_eq!(book_start(on, &gone), None, "an evicted front");
-    // The line would stand on a bar that opened after the book began.
+    // The book kept starts at 10 s, on a bar opened after the one recorded at
+    // 7 s was dropped whole: the line would name an older day's book there.
+    let opens: Arc<[i64]> = (0..20).map(|slot| slot * 1_000).collect();
     let later = VisibleOrderflow {
-        opens: (0..20).map(|slot| slot * 500).collect(),
+        opens: Arc::clone(&opens),
+        book_from_ms: Some(10_000),
         ..framed(0.5, BEFORE_CAPTURE)
     };
     assert_eq!(book_start(on, &later), None, "a later bar");
+    // Nothing dropped: a book that began just before the bar opened is named.
+    let ahead = VisibleOrderflow {
+        opens,
+        ..framed(0.5, BEFORE_CAPTURE)
+    };
+    assert_eq!(book_start(on, &ahead), Some(start), "between two bars");
     for (case, frame) in [
         ("an interruption", framed(0.5, "sequence_gap")),
         ("no book on this slice yet", framed(1.0, BEFORE_CAPTURE)),

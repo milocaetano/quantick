@@ -387,7 +387,8 @@ impl TextMeasure for Eighty {
     }
 }
 
-/// The dash always stands; each line rides its own casing plate while the
+/// The dash stands once nothing is coming, and a book held on a first attempt
+/// is said without it; each line rides its own casing plate while the
 /// side is tall enough, and the plates drop on a short side.
 #[test]
 fn the_seam_dashes_and_plates_its_lines_while_the_side_has_room() {
@@ -398,7 +399,9 @@ fn the_seam_dashes_and_plates_its_lines_while_the_side_has_room() {
         (plate + 1.0, &["book held at 01:02:03"][..]),
         (1.0, &[][..]),
     ] {
-        let prims = seam_scene(200.0, [0.0, 0.0, 300.0, height], lines, &Eighty);
+        let scene = |link| seam_scene(200.0, [0.0, 0.0, 300.0, height], Some(link), lines, &Eighty);
+        let prims = scene(Link::Quiet);
+        assert_eq!(scene(Link::Live), prims[1..], "{height}: words, no dash");
         let dash = Stroke {
             width: 1.0,
             ink: Token::Amber.into(),

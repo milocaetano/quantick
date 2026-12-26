@@ -892,7 +892,7 @@ impl ChartPane {
                 .and_then(|tape| tape.book_held_at_ms());
             let line = chrome.seam_words.as_deref();
             let words = quantick_chart::market_fold::seam_words(line, held, chrome.tz);
-            crate::pane_header::draw_tape_seam(ui, side_rect, x, words.lines());
+            crate::pane_header::draw_tape_seam(ui, side_rect, x, chrome.link, words.lines());
         }
     }
 

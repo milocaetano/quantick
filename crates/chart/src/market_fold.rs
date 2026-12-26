@@ -210,12 +210,13 @@ const SEAM_DASH_PX: f32 = 4.0;
 const SEAM_GAP_PX: f32 = 5.0;
 
 /// The tape's seam on a side `[left, top, right, bottom]`: an amber dash at the
-/// last print `x`, then its lines, each on a casing plate that keeps it
+/// last print `x` once the `spoken` link says nothing is coming, then its lines, each on a casing plate that keeps it
 /// readable over heat, where [`seam_plates`] finds them room.
 #[must_use]
 pub fn seam_scene(
     x: f32,
     [_, top, right, bottom]: [f32; 4],
+    spoken: Option<Link>,
     lines: [Option<&str>; 2],
     text: &dyn TextMeasure,
 ) -> Vec<ScenePrim> {
@@ -232,7 +233,7 @@ pub fn seam_scene(
         top..=bottom,
         sizes.map(|size| size.map(|[width, _]| width)),
     );
-    let mut prims = vec![seam];
+    let mut prims = Vec::from_iter(nothing_coming(spoken).then_some(seam));
     for ((line, size), corner) in lines.into_iter().zip(sizes).zip(corners) {
         let (Some(line), Some([width, height]), Some((left, top))) = (line, size, corner) else {
             continue;

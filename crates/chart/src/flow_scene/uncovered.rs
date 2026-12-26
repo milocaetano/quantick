@@ -223,9 +223,10 @@ pub fn book_start(layout: ProjectedLayout<'_>, frame: &VisibleOrderflow) -> Opti
             let slots = framed_slots(frame);
             let slot = slots.start + (end * frame.slot_count as f64 + SLOT_EPSILON) as usize;
             let slot = slot.min(slots.end.saturating_sub(1));
-            // Never beside a bar that opened after the book began.
-            let open = frame.opens.get(slot - slots.start + 1);
-            if open.is_some_and(|next| *next <= from_ms) {
+            // The recorded start is on an older bar: a cut inside a disconnect
+            // drops that book and marks no gap for it.
+            let open = frame.opens.get(slot - slots.start);
+            if evicted_from(frame).is_some() && open.is_some_and(|open| *open > from_ms) {
                 return None;
             }
             on.slot_edge_x(slot)
