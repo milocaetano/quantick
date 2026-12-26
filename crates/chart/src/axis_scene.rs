@@ -337,12 +337,12 @@ fn last_price_color(
 }
 
 /// The crosshair's two rules through the pointer and its price tag on the
-/// axis; nothing while the pointer is off the chart.
+/// axis, unless `priced` is off; nothing while the pointer is off the chart.
 ///
 /// The rules wear the pane's `surface` palette and the tag the axis's.
 pub fn crosshair(
     axis: &PriceAxis<'_>,
-    pointer: [f32; 2],
+    (pointer, priced): ([f32; 2], bool),
     axes: &ResolvedTheme,
     surface: &ResolvedTheme,
     measure: &dyn TextMeasure,
@@ -363,6 +363,9 @@ pub fn crosshair(
         segment([x, chart.top], [x, chart.bottom], 1.0, ink),
         segment([chart.left, y], [axis_x, y], 1.0, ink),
     ];
+    if !priced {
+        return prims;
+    }
     let tag = Tag {
         text: price_text(scale.price_at(y), scale.decimals()),
         second: None,

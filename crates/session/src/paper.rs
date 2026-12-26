@@ -27,7 +27,7 @@ use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
 use quantick_paper::account::{AccountEnv, TimelineReset};
 use quantick_paper::desk::geometry::{self, Bounds, Point};
-use quantick_paper::desk::{CmdTradingSettings, Desk, TradeBar};
+use quantick_paper::desk::{CmdTradingSettings, Desk, PriceAxis, TradeBar};
 use quantick_paper::format::PositionSummary;
 use quantick_paper::risk_sizing::RiskState;
 #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
@@ -77,6 +77,24 @@ pub fn order_tag_band(candles: FlowRect, plot: FlowRect, scale: Option<&PriceSca
         top: band.top(),
         right: band.right(),
         bottom: band.bottom(),
+    }
+}
+
+/// The chart's scale, as the desk's price axis: the one price-to-pixel law,
+/// lent rather than copied.
+pub struct Axis<'a>(pub &'a PriceScale);
+
+impl PriceAxis for Axis<'_> {
+    fn y(&self, price: f64) -> f32 {
+        self.0.y(price)
+    }
+
+    fn price_at(&self, y: f32) -> f64 {
+        self.0.price_at(y)
+    }
+
+    fn is_inverted(&self) -> bool {
+        self.0.is_inverted()
     }
 }
 
@@ -307,6 +325,25 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     #[must_use]
     pub fn gesture_active(&self) -> bool {
         self.desk.gesture.active()
+    }
+
+    /// Whether the label under `pointer`, or of the line in the hand, stands where
+    /// a closed axis of `scale` would write the pointer's price. That label reads
+    /// its own price and holds the cancel mark, so the pointer's tag stands aside.
+    /// `tags` is the band the labels anchor in ([`order_tag_band`]).
+    #[must_use]
+    pub fn label_takes_pointer_price(
+        &self,
+        pointer: [f32; 2],
+        tags: FlowRect,
+        scale: &PriceScale,
+    ) -> bool {
+        let gesture = &self.desk.gesture;
+        let [x, y] = pointer;
+        let min = Point::new(tags.left, tags.top);
+        let tags = Bounds::from_min_max(min, Point::new(tags.right, tags.bottom));
+        let over = || gesture.hover_cursor(self.core(), Point::new(x, y), tags, &Axis(scale));
+        scale.inside_tags().is_some() && (gesture.active() || over().is_some())
     }
 
     /// Whether the ruler spent this frame's wheel travel: one wheel, one

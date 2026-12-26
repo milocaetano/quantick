@@ -853,7 +853,9 @@ impl ChartPane {
                 pointer_scale,
                 bar,
                 [price_on, time_on],
-                chrome.toolrail.tool() == crate::toolrail::Tool::Crosshair || chrome.paper.aiming(),
+                chrome.toolrail.tool() == Tool::Crosshair
+                    || chrome.paper.aiming()
+                    || self.label_takes_price(chart_rect, pointer_scale, chrome),
             )
         };
         // The candles' own segment of the time axis: past the lane divider the
@@ -1081,6 +1083,19 @@ impl ChartPane {
         Some(turns.collect())
     }
 
+    /// `TabPaper::label_takes_pointer_price`, for the pane that feeds the paper input.
+    fn label_takes_price(
+        &self,
+        chart: egui::Rect,
+        scale: &PriceScale,
+        chrome: &PaneChrome<'_>,
+    ) -> bool {
+        let candles = crate::bands::drawing_area(chart, self.frame.candles_right);
+        let tags = order_tag_band(flow_rect(candles), flow_rect(chart), Some(scale));
+        let hand = self.hover_pos.filter(|_| chrome.paper_takes_input);
+        hand.is_some_and(|at| (chrome.paper).label_takes_pointer_price([at.x, at.y], tags, scale))
+    }
+
     /// The last marks on the canvas: the jump-to-live chip, the empty-view
     /// notice, the crosshair, the pointer compass and the status badge, in that
     /// order so each sits on top of the ones before it.
@@ -1121,7 +1136,8 @@ impl ChartPane {
                     axis_x,
                     scale: pointer_scale,
                     pointer: self.hover_pos.map(pos),
-                    armed: chrome.toolrail.tool() == crate::toolrail::Tool::Crosshair,
+                    armed: chrome.toolrail.tool() == Tool::Crosshair,
+                    priced: !self.label_takes_price(chart_rect, pointer_scale, chrome),
                 });
         }
         // Last of the canvas marks: what the pointer asks for is on top.

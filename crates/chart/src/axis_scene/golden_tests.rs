@@ -212,7 +212,7 @@ fn crosshair_rules_cross_at_the_pointer_and_tag_its_price() {
     let theme = light();
     let prims = crosshair(
         &axis(&scale),
-        [250.0, 75.0],
+        ([250.0, 75.0], true),
         &theme,
         theme.bookmap(),
         &FixedMeasure,
@@ -226,7 +226,13 @@ fn crosshair_rules_cross_at_the_pointer_and_tag_its_price() {
             "text \"107.50\" 506,69.5 TopLeft ChartAxis@11 #202020ff",
         ],
     );
-    let outside = crosshair(&axis(&scale), [501.0, 75.0], &theme, &theme, &FixedMeasure);
+    let outside = crosshair(
+        &axis(&scale),
+        ([501.0, 75.0], true),
+        &theme,
+        &theme,
+        &FixedMeasure,
+    );
     assert!(outside.is_empty(), "a pointer off the chart draws no cross");
 }
 
@@ -300,7 +306,7 @@ fn every_price_text_takes_the_decimals_of_the_scale_it_stands_on() {
             ),
             (
                 "crosshair tag",
-                crosshair(&axis, middle, &theme, &theme, measure),
+                crosshair(&axis, (middle, true), &theme, &theme, measure),
             ),
             ("level tag", level_tags(&axis, [level], &theme, measure)),
             (
@@ -591,7 +597,7 @@ fn a_closed_gutter_rules_its_strip_and_takes_its_tags_inside_the_plot() {
             "text \"105.00\" 464,144.5 TopLeft ChartAxis@11 #f0b43cff",
         ],
     );
-    let cross = crosshair(&axis, [250.0, 75.0], &theme, &theme, &FixedMeasure);
+    let cross = crosshair(&axis, ([250.0, 75.0], true), &theme, &theme, &FixedMeasure);
     assert_golden(
         &cross[2..],
         &[
@@ -687,7 +693,7 @@ fn a_price_tag_on_the_last_rows_stops_at_the_plots_foot() {
             ),
             (
                 "the crosshair's",
-                crosshair(&axis, [250.0, 299.0], &theme, &theme, &FixedMeasure),
+                crosshair(&axis, ([250.0, 299.0], true), &theme, &theme, &FixedMeasure),
                 CHART.bottom,
             ),
             (

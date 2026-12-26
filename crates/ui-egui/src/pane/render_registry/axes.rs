@@ -56,6 +56,8 @@ pub(in crate::pane) struct CrosshairPass<'a> {
     pub scale: &'a PriceScale,
     pub pointer: Option<egui::Pos2>,
     pub armed: bool,
+    /// An order label under the hand reads its own price where the tag would stand.
+    pub priced: bool,
 }
 pub(in crate::pane) struct PointerPass<'a> {
     pub painter: &'a egui::Painter,
@@ -112,7 +114,7 @@ fn crosshair(p: &mut CrosshairPass<'_>) {
     let axis = price_axis(p.chart_rect, p.axis_x, p.scale);
     let measure = FontMeasure(ctx, &palette);
     let (axes, surface) = (&palette.resolved, &surface.resolved);
-    let prims = scene::crosshair(&axis, [pos.x, pos.y], axes, surface, &measure);
+    let prims = scene::crosshair(&axis, ([pos.x, pos.y], p.priced), axes, surface, &measure);
     blit(p.painter, &palette, &prims);
 }
 fn pointer(p: &mut PointerPass<'_>) {

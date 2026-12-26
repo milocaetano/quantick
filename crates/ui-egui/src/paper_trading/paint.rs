@@ -22,7 +22,6 @@ use quantick_paper::desk::leg_tag::{AimLeg, LegPaint, aim_leg_text, leg_tag_text
 use quantick_paper::desk::{AimPaint, CmdPreview, PaperDrag, TagKey};
 use quantick_paper::format::{aim_label, order_tag_text, rung_tag_text};
 
-use super::input::Axis;
 use super::paint_ctx::{
     DESK, PaintCtx, bounds, bracket_handle_rect, clamp_tag_center, cmd_preview_layout,
     handles_visible, pos,
@@ -30,6 +29,7 @@ use super::paint_ctx::{
 use super::{Leg, PaperTrading, kind_word, side_word};
 use crate::chart::PriceScale;
 use crate::{scene_painter, theme};
+use quantick_session::paper::Axis;
 
 impl PaperTrading {
     /// Paint the simulated lines and their in-plot tags: pending orders

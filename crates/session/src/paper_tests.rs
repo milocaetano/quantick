@@ -9,9 +9,11 @@
 use std::path::PathBuf;
 
 use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::geometry::PriceScale;
 use quantick_chart::price_tag::{CLOSED_GRAB_PX, CLOSED_GUTTER_PX};
 use quantick_chart::price_view::PriceView;
 use quantick_engine::{Side, Trade};
+use quantick_paper::desk::PaperDrag;
 use quantick_paper::desk::geometry::TAG_GAP_PX;
 use quantick_paper::route::UNREAD_BLOCK;
 use quantick_paper::{PaperAccount, fake_broker};
@@ -65,6 +67,39 @@ fn a_closed_axis_takes_the_order_tags_up_to_its_grab_band() {
         let found = order_tag_band(across(candles), plot, scale);
         assert_eq!(found, across(band), "candles end at {candles}");
     }
+}
+
+/// On a closed axis the pointer's price tag would cover an order label's price and
+/// cancel mark, so it stands aside over the line and while the line is held.
+#[test]
+fn an_order_label_keeps_the_pointers_price_off_a_closed_axis() {
+    let mut paper = flat();
+    paper.seed(&print(0, 100));
+    let limit = quantick_trading::OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::from(95));
+    let events = paper.account.venue_mut().submit(limit);
+    paper.account.handle_events(events);
+    let mut view = PriceView::new();
+    let open = view.scale((90.0, 110.0), 0.0, 400.0);
+    assert!(view.set_axis_open(false));
+    let closed = view.scale((90.0, 110.0), 0.0, 400.0);
+    let tags = FlowRect {
+        left: 0.0,
+        top: 0.0,
+        right: 796.0,
+        bottom: 400.0,
+    };
+    let row = closed.y(95.0);
+    let takes = |paper: &TabPaper, y: f32, scale: &PriceScale| {
+        paper.label_takes_pointer_price([780.0, y], tags, scale)
+    };
+    assert!(takes(&paper, row, &closed), "over the order's line");
+    assert!(!takes(&paper, row - 60.0, &closed), "away from it");
+    assert!(
+        !takes(&paper, row, &open),
+        "an open axis has its own column"
+    );
+    paper.desk.gesture.drag = PaperDrag::Order(paper.working_orders()[0].id);
+    assert!(takes(&paper, row - 60.0, &closed), "while it is dragged");
 }
 
 /// C4: a reversal is one market order for twice the size — the long closes
