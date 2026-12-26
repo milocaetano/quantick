@@ -36,6 +36,9 @@ pub struct LiveFrame {
     /// drawing half placed, a menu or a text field open. The axis stands
     /// still under him, and for [`FOLLOW_QUIET_SECONDS`] after.
     pub busy: bool,
+    /// Of that, he holds something on the pane, an open menu aside: not even
+    /// the fit a new bar rule owes is made.
+    pub held: bool,
     /// The host's monotonic clock, in seconds.
     pub now: f64,
     /// The plot's height, in points.
@@ -44,7 +47,8 @@ pub struct LiveFrame {
     pub view: u64,
     /// The bars the series holds.
     pub bars: usize,
-    /// When its oldest bar opened: history that arrives makes it older.
+    /// When its oldest bar opened, a forming one included: history that
+    /// arrives makes it older.
     pub oldest: Option<i64>,
     /// That bar is on screen, or near it: older ones would show at once.
     pub room: bool,
@@ -62,6 +66,9 @@ struct Fit {
     growing: bool,
     /// Part way through that growth.
     easing: bool,
+    /// The history an owed fit waited for is here: fit it, whole, once his
+    /// hand is off the pane.
+    due: bool,
 }
 
 /// The vertical price view: auto-fit or a manual price range, either way up.
@@ -81,6 +88,8 @@ pub struct PriceView {
     /// Which closed trades the pane paints; persisted as pane settings.
     trades: TradeDisplay,
     fit: Option<Fit>,
+    /// He chose another bar rule and the pane still has room for its history.
+    owed: bool,
     follow: PriceFollow,
     /// The decimals this axis writes the shown symbol's prices in.
     decimals: u32,
@@ -99,6 +108,7 @@ impl Default for PriceView {
             flip_on_drag: true,
             trades: TradeDisplay::default(),
             fit: None,
+            owed: false,
             follow: PriceFollow::default(),
             decimals: 0,
             gutter: GutterFit::default(),
@@ -185,6 +195,8 @@ impl PriceView {
         }
         if self.manual.is_none() {
             self.hold_fit(auto, price, frame, dt);
+        } else {
+            self.owed = false;
         }
         if frame.live {
             let shift = (self.follow).step(self.resolve(auto), price, frame.height, dt);
@@ -203,7 +215,8 @@ impl PriceView {
 
     /// Keep the fit the trader's last act made; the market never remakes it.
     /// A chart still opening, or history filling a view held in the past or
-    /// not full yet, eases it out to the bars that came, never in.
+    /// not full yet, eases it out to the bars that came, never in; where he
+    /// chose another bar rule, that history is fitted at once.
     fn hold_fit(&mut self, auto: (f64, f64), price: f64, frame: LiveFrame, dt: f64) {
         let opening = frame.bars < FIT_OPENING_BARS;
         let Some(fit) = self.fit.as_mut().filter(|fit| fit.view == frame.view) else {
@@ -217,18 +230,28 @@ impl PriceView {
                 room: frame.room,
                 growing: opening,
                 easing: false,
+                due: false,
             });
+            self.owed &= frame.room;
             self.follow.left(auto, price);
             return;
         };
-        fit.growing |= if frame.live {
+        let filled = if frame.live {
             let bars = fit.oldest.zip(frame.oldest);
             fit.room && bars.is_some_and(|(held, came)| came < held)
         } else {
             fit.oldest != frame.oldest
         };
+        fit.growing |= filled;
+        fit.due |= filled && self.owed;
         (fit.oldest, fit.room) = (frame.oldest, frame.room);
         fit.easing = false;
+        self.owed &= frame.room;
+        if fit.due && !frame.held {
+            (fit.range, fit.growing, fit.due) = (auto, opening, false);
+            self.follow.left(auto, price);
+            return;
+        }
         if !fit.growing || frame.busy || (frame.live && self.follow.is_waiting()) {
             return;
         }
@@ -398,6 +421,13 @@ impl PriceView {
         self.manual = None;
         self.fit = None;
         self.follow.forget();
+    }
+
+    /// Fit the bars of a rule the trader just chose, now and whole again when
+    /// their history comes: until the pane is full or he frames it himself.
+    pub fn fit_new_rule(&mut self) {
+        self.reset();
+        self.owed = true;
     }
 
     /// Forget everything measured against the bars on screen (the manual
