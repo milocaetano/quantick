@@ -195,8 +195,7 @@ fn has_label_room(chart: FlowRect, y: f32, height: f32, claims: impl Iterator<It
 }
 
 /// The last price of `bar` and the row its tag stands on, `None` off the chart.
-#[must_use]
-pub fn last_price_row(
+fn last_price_row(
     chart: FlowRect,
     scale: &PriceScale,
     bar: &quantick_engine::Bar,
