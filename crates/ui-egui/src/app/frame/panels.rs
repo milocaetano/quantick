@@ -16,6 +16,7 @@ use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceRespo
 use crate::surfaces::{Surfaces, ViewContext};
 use quantick_shell_runtime::frame_upkeep;
 use quantick_stores::config::AppConfig;
+use quantick_ui_model::replay_browser::Effects;
 use quantick_ui_model::tool_rail::{Facts, Intent};
 
 /// The browser window and, while the *active* tab plays a session, its
@@ -28,7 +29,7 @@ pub(super) fn draw_replay_browser(
     tabs: &ArrangementHost,
     config: &AppConfig,
     asked: &mut std::collections::BTreeSet<&'static str>,
-) -> Option<ReplayAction> {
+) -> (Option<ReplayAction>, Effects) {
     let ctx = &ui.ctx().clone();
     for intent in quantick_ui_model::replay_browser::asked(asked) {
         surfaces.replay_browser.dispatch(intent);

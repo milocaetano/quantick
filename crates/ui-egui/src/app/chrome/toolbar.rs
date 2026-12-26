@@ -121,20 +121,19 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui) {
     let mut actions = Vec::new();
     for effect in response.model_effects {
         if let quantick_ui_model::HostEffect::ChromeToolbar(effects) = effect {
-            for effect in effects.0 {
-                use quantick_ui_model::chrome_toolbar::Effect;
-                match effect {
-                    Effect::Action(ToolbarAction::ToggleLayoutPopover) => {
+            for action in effects.0 {
+                match action {
+                    ToolbarAction::ToggleLayoutPopover => {
                         app.surfaces
                             .canvas_popovers
                             .update(quantick_ui_model::canvas_popovers::Intent::ToggleLayout);
                     }
-                    Effect::Action(ToolbarAction::ToggleAddMenu) => {
+                    ToolbarAction::ToggleAddMenu => {
                         app.surfaces
                             .canvas_popovers
                             .update(quantick_ui_model::canvas_popovers::Intent::ToggleAdd);
                     }
-                    Effect::Action(action) => actions.push(action),
+                    action => actions.push(action),
                 }
             }
         }
@@ -184,8 +183,28 @@ impl QuantickApp {
                 Some(Err(edit)) => self.indicator_wiring().apply_indicator_edit(edit),
                 None => {}
             },
-            // Ran above, or a menu toggle the toolbar's draw carries out.
-            _ => {}
+            // `draw` and the capsule's `settle` carry these out before this.
+            ToolbarAction::ToggleWindowMenu
+            | ToolbarAction::ToggleLayoutPopover
+            | ToolbarAction::ToggleAddMenu
+            | ToolbarAction::ToggleWorkspaceMenu
+            | ToolbarAction::SaveWorkspace
+            | ToolbarAction::RevertWorkspace
+            | ToolbarAction::UndoRevertWorkspace => {}
+            // Ran above, as the call `invoke` names.
+            ToolbarAction::SetLayout(_)
+            | ToolbarAction::LoadHistory(_)
+            | ToolbarAction::CancelHistory
+            | ToolbarAction::LoadOlderCandles
+            | ToolbarAction::SwitchMarket
+            | ToolbarAction::PaperBuy
+            | ToolbarAction::PaperSell
+            | ToolbarAction::PaperClose
+            | ToolbarAction::PaperReverse
+            | ToolbarAction::LockNow
+            | ToolbarAction::ToggleDock
+            | ToolbarAction::OpenIndicatorSettings(_)
+            | ToolbarAction::OpenDiscipline => {}
         }
     }
 }

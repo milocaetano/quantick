@@ -161,7 +161,7 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
     }
     for action in [Control(ReplayControl::Pause), Close] {
         assert_eq!(
-            refused(|a| frame_calls::settle_replay_browser(a, Some(action))),
+            refused(|a| frame_calls::settle_replay_browser(a, (Some(action), Default::default()))),
             None
         );
     }

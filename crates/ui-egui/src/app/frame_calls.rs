@@ -6,7 +6,6 @@ use super::frame_tail::TailOutcome;
 use super::paper_panel_effects::paper_panel_steps;
 use super::paper_panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use super::{GatewayPort as _, QuantickApp, resolve_drawing_response};
-use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{HostEffect, SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
@@ -16,6 +15,7 @@ use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::layout_ops::LayoutPanes as _;
+use quantick_ui_model::replay_browser::Effects;
 use quantick_ui_model::tab_layout::Tabs;
 use quantick_ui_model::tool_rail::Effect;
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
@@ -174,12 +174,11 @@ fn alert_invokes(app: &mut QuantickApp, invokes: Vec<quantick_control_wire::comm
 /// What the replay browser asked for. A folder the trader just pointed it
 /// at is written down on the frame they pointed it, not at exit: "it
 /// forgot my folder again" must not be one crash away. The same for the
-/// tick that decides whether yesterday is on the chart: the browser owns
-/// the setting, so there is one place to pick the change up. A transport
-/// act runs its call as the trader's hand; opening a file has none.
+/// tick that decides whether yesterday is on the chart. A transport act
+/// runs its call as the trader's hand; opening a file has none.
 pub(super) fn settle_replay_browser(
     app: &mut QuantickApp,
-    action: Option<crate::replay_view::ReplayAction>,
+    (action, asked): (Option<crate::replay_view::ReplayAction>, Effects),
 ) {
     use crate::replay_view::ReplayAction::{Close, Control, Open};
     match action {
@@ -194,12 +193,10 @@ pub(super) fn settle_replay_browser(
         }
         None => {}
     }
-    let browser = &mut app.surfaces.replay_browser;
-    if let Some(pick) = browser.take_folder_change() {
+    if let Some(pick) = asked.folder_change {
         app.commit_desk(DeskWrite::ReplayFolder(pick));
     }
-    let browser = &mut app.surfaces.replay_browser;
-    if let Some(enabled) = browser.take_day_before_change() {
+    if let Some(enabled) = asked.day_before_change {
         app.commit_desk(DeskWrite::ReplayDayBefore(enabled));
     }
 }
@@ -210,28 +207,24 @@ pub(super) fn settle_replay_browser(
 /// clicked this frame is on disk this frame: rebuilding the pinned rail
 /// after a crash is not a thing anyone should have to do twice.
 pub(super) fn settle_drawing_rail(app: &mut QuantickApp, response: SurfaceResponse) {
-    let tab = app.runtime.active_tab_mut();
-    let drawings = &mut tab.pane_mut(tab.focused_side()).drawings;
-    let chrome = &mut app.surfaces.drawing_chrome;
+    let mut pass = Vec::new();
     for effect in response.model_effects {
         if let HostEffect::ToolRail(effects) = effect {
-            for effect in effects {
-                match effect {
-                    Effect::SetAllHidden(hidden) => drawings.set_all_hidden(hidden),
-                    Effect::SetAllLocked(locked) => drawings.set_all_locked(locked),
-                    Effect::SetManagerOpen(open) => chrome.edit().set_manager_open(open),
-                    Effect::UnknownFavorites(_) => {}
-                }
-            }
+            pass.extend(effects);
         }
     }
-    let toolrail = &mut app.surfaces.toolrail;
-    if toolrail.take_favorites_change() {
-        app.commit_desk(DeskWrite::Favorites);
-    }
-    let toolrail = &mut app.surfaces.toolrail;
-    if let Some(on) = toolrail.take_magnet_request() {
-        super::drawing_magnet::flip_rail_magnet(app, on);
+    for effect in Effect::settled(pass) {
+        let tab = app.runtime.active_tab_mut();
+        let drawings = &mut tab.pane_mut(tab.focused_side()).drawings;
+        let chrome = &mut app.surfaces.drawing_chrome;
+        match effect {
+            Effect::SetAllHidden(hidden) => drawings.set_all_hidden(hidden),
+            Effect::SetAllLocked(locked) => drawings.set_all_locked(locked),
+            Effect::SetManagerOpen(open) => chrome.edit().set_manager_open(open),
+            Effect::FavoritesChanged => _ = app.commit_desk(DeskWrite::Favorites),
+            Effect::RequestMagnet(on) => super::drawing_magnet::flip_rail_magnet(app, on),
+            Effect::UnknownFavorites(_) => {}
+        }
     }
 }
 

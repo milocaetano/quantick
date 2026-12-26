@@ -22,12 +22,10 @@ pub(crate) trait ToolRailExt {
     #[cfg(test)]
     fn is_favorite(&self, tool: DrawingTool) -> bool;
     #[cfg(test)]
-    fn toggle_favorite(&mut self, tool: DrawingTool);
-    fn take_favorites_change(&mut self) -> bool;
+    fn toggle_favorite(&mut self, tool: DrawingTool) -> crate::surfaces::SurfaceResponse;
     fn set_favorites(&mut self, ids: &[String]) -> Vec<String>;
     fn repeat(&self) -> bool;
     fn magnet(&self) -> bool;
-    fn take_magnet_request(&mut self) -> Option<bool>;
     fn magnet_painted(&self) -> bool;
     fn handle_keys(&mut self, ctx: &egui::Context);
     #[cfg(test)]
@@ -96,13 +94,8 @@ impl ToolRailExt for ToolRail {
         self.model_state.favorites.contains(&tool)
     }
     #[cfg(test)]
-    fn toggle_favorite(&mut self, tool: DrawingTool) {
-        self.update(Intent::ToggleFavorite(tool));
-    }
-    fn take_favorites_change(&mut self) -> bool {
-        let changed = self.model_state.favorites_changed;
-        self.update(Intent::AcknowledgeFavorites);
-        changed
+    fn toggle_favorite(&mut self, tool: DrawingTool) -> crate::surfaces::SurfaceResponse {
+        self.update(Intent::ToggleFavorite(tool))
     }
     fn set_favorites(&mut self, ids: &[String]) -> Vec<String> {
         let response = self.update(Intent::RestoreFavorites(ids.to_vec()));
@@ -126,11 +119,6 @@ impl ToolRailExt for ToolRail {
     }
     fn magnet(&self) -> bool {
         self.model_state.magnet
-    }
-    fn take_magnet_request(&mut self) -> Option<bool> {
-        let request = self.model_state.magnet_request;
-        self.update(Intent::AcknowledgeMagnet);
-        request
     }
     fn magnet_painted(&self) -> bool {
         self.model_state.magnet_painted(self.view.last_stage)

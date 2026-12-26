@@ -35,11 +35,9 @@ pub struct State {
     pub speed: f32,
     pub autoplay: bool,
     pub day_before: bool,
-    pub day_before_dirty: bool,
     pub day_before_stored: Option<bool>,
     pub tab: BrowserTab,
     pub stored: Option<String>,
-    pub folder_dirty: bool,
     pub offered_symbols: Vec<String>,
     market_current: Option<String>,
     market_catalogue: Vec<String>,
@@ -60,11 +58,9 @@ impl Default for State {
             speed: 1.0,
             autoplay: false,
             day_before: true,
-            day_before_dirty: false,
             day_before_stored: None,
             tab: BrowserTab::Sessions,
             stored: None,
-            folder_dirty: false,
             offered_symbols: Vec::new(),
             market_current: None,
             market_catalogue: Vec::new(),
@@ -152,8 +148,10 @@ impl State {
     fn choose_folder(&mut self) -> Effects {
         let folder = self.folder.trim();
         self.stored = (!folder.is_empty()).then(|| folder.to_owned());
-        self.folder_dirty = true;
-        self.scan(ScanSelection::First)
+        Effects {
+            folder_change: Some(self.stored.clone()),
+            ..self.scan(ScanSelection::First)
+        }
     }
 
     fn load_selected(&mut self) -> Effects {
@@ -199,8 +197,6 @@ pub enum Intent {
     Rescan,
     SetDayBefore(bool),
     StageDayBefore(bool),
-    TakeFolderChange,
-    TakeDayBeforeChange,
     Select(usize),
     SelectDay(String),
     SelectPath(PathBuf),
@@ -265,6 +261,16 @@ impl Effects {
             ..Self::default()
         }
     }
+
+    /// Take in a later update's effects: its choices replace these, while the
+    /// first loaded session stays the one to open.
+    pub fn merge(&mut self, later: Self) {
+        self.open_loaded = self.open_loaded.or(later.open_loaded);
+        self.folder_change = later.folder_change.or(self.folder_change.take());
+        self.day_before_change = later.day_before_change.or(self.day_before_change);
+        self.selected_day = later.selected_day.or(self.selected_day);
+        self.load_started |= later.load_started;
+    }
 }
 
 pub struct Model;
@@ -306,26 +312,13 @@ impl crate::Model for Model {
                 if state.day_before != enabled || state.day_before_stored != Some(enabled) {
                     state.day_before = enabled;
                     state.day_before_stored = Some(enabled);
-                    state.day_before_dirty = true;
+                    return Effects {
+                        day_before_change: Some(enabled),
+                        ..Effects::default()
+                    };
                 }
             }
             Intent::StageDayBefore(enabled) => state.day_before = enabled,
-            Intent::TakeFolderChange => {
-                if std::mem::take(&mut state.folder_dirty) {
-                    return Effects {
-                        folder_change: Some(state.stored.clone()),
-                        ..Effects::default()
-                    };
-                }
-            }
-            Intent::TakeDayBeforeChange => {
-                if std::mem::take(&mut state.day_before_dirty) {
-                    return Effects {
-                        day_before_change: state.day_before_stored,
-                        ..Effects::default()
-                    };
-                }
-            }
             Intent::Select(index) => state.selected = Some(index),
             Intent::SelectDay(day) => {
                 return Effects {

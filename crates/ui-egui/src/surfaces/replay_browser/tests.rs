@@ -123,7 +123,7 @@ mod lifecycle {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let (response, _, _) = frame(browser, ctx, vec![], false);
-            if let Some(ReplayAction::Open(request)) = take_action(browser, response) {
+            if let Some(ReplayAction::Open(request)) = take_action(browser, response).0 {
                 return request;
             }
             assert!(
@@ -196,7 +196,7 @@ mod lifecycle {
         for _ in 0..3 {
             let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
             assert!(
-                take_action(&mut browser, response).is_none(),
+                take_action(&mut browser, response).0.is_none(),
                 "one load produces one Open"
             );
         }
@@ -208,7 +208,7 @@ mod lifecycle {
         let deadline = Instant::now() + Duration::from_secs(10);
         while browser.is_loading() {
             let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
-            assert!(take_action(&mut browser, response).is_none());
+            assert!(take_action(&mut browser, response).0.is_none());
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -286,7 +286,7 @@ mod lifecycle {
         land(&mut browser, csv(&root, "WINJ26", "2026-03-13"));
         let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
         assert!(
-            take_action(&mut browser, response).is_none(),
+            take_action(&mut browser, response).0.is_none(),
             "downloads do not start playback"
         );
         assert!(
@@ -315,7 +315,7 @@ mod lifecycle {
         browser.dispatch(Intent::SelectSessions);
         land(&mut browser, csv(&root, "WINJ26", "2026-03-16"));
         let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
-        assert!(take_action(&mut browser, response).is_none());
+        assert!(take_action(&mut browser, response).0.is_none());
         assert_eq!(
             browser.model_state.library.as_ref().unwrap().sessions.len(),
             3
@@ -333,7 +333,7 @@ mod lifecycle {
         browser.dispatch(Intent::SetOpen(false));
         land(&mut browser, chosen.clone());
         let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
-        assert!(take_action(&mut browser, response).is_none());
+        assert!(take_action(&mut browser, response).0.is_none());
         assert_eq!(browser.model_state.selected_entry().unwrap().path, chosen);
         assert_eq!(browser.model_state.tab, BrowserTab::Sessions);
     }
@@ -414,11 +414,17 @@ mod lifecycle {
             ctx.memory(|memory| memory.focused().is_some()),
             "the folder field received actual pointer focus"
         );
-        let (_, output, _) = frame(
+        let (response, output, _) = frame(
             browser,
             &ctx,
             vec![crate::event_test_support::key_press(egui::Key::Enter)],
             false,
+        );
+        let chosen = Some(Some(root.display().to_string()));
+        assert_eq!(
+            take_action(browser, response).1.folder_change,
+            chosen,
+            "the Enter frame hands its choice to the host"
         );
         assert_eq!(
             browser.model_state.library.as_ref().unwrap().sessions.len(),
@@ -431,17 +437,16 @@ mod lifecycle {
             text_position(&output, &row).is_some(),
             "the newly scanned row paints in the Enter frame"
         );
-        browser.dispatch(Intent::ChooseFolder);
+        let again = browser.dispatch(Intent::ChooseFolder);
         assert_eq!(
             browser.model_state.library.as_ref().unwrap().sessions.len(),
             2,
             "folder commit settles before its caller paints"
         );
         assert_eq!(
-            browser.take_folder_change(),
-            Some(Some(root.display().to_string()))
+            again.folder_change, chosen,
+            "the same folder chosen again is saved again"
         );
-        assert_eq!(browser.take_folder_change(), None);
         LaunchReplay(browser).open_get_data("WINJ26");
         assert_eq!(browser.model_state.tab, BrowserTab::GetData);
         assert_eq!(browser.view.io.get_data.symbol, "WINJ26");
@@ -466,14 +471,47 @@ mod lifecycle {
         browser.dispatch(Intent::PickerStarted);
         sender.send(Some(root.to_path_buf())).unwrap();
         drop(sender);
-        frame(browser, &ctx, vec![], false);
-        assert!(!browser.model_state.picker_pending);
-        assert_eq!(
-            browser.take_folder_change(),
-            Some(Some(root.display().to_string())),
-            "native picker completion chooses and scans once"
-        );
-        assert_eq!(browser.take_folder_change(), None);
+        for (written, why) in [
+            (chosen, "native picker completion chooses and scans once"),
+            (None, "a quiet frame asks for nothing"),
+        ] {
+            let (response, _, _) = frame(browser, &ctx, vec![], false);
+            assert!(!browser.model_state.picker_pending);
+            assert_eq!(
+                take_action(browser, response).1.folder_change,
+                written,
+                "{why}"
+            );
+        }
+    }
+
+    /// The day-before tick on either tab reaches the host on its own frame.
+    #[test]
+    fn a_day_before_tick_on_either_tab_is_handed_to_the_host_once() {
+        let root = crate::scratch::ScratchDir::new("registered-replay-tick");
+        for (tab, label) in [
+            (BrowserTab::Sessions, "with the day before"),
+            (BrowserTab::GetData, "The day before, as a full tape"),
+        ] {
+            let mut browser = browser(&root);
+            source(&mut browser);
+            browser.model_state.tab = tab;
+            browser.dispatch(Intent::SetOpen(true));
+            let ctx = egui::Context::default();
+            for _ in 0..2 {
+                frame(&mut browser, &ctx, vec![], false);
+            }
+            let (_, output, _) = frame(&mut browser, &ctx, vec![], false);
+            let at = text_position(&output, label).expect("the tick is painted");
+            let mut written = Vec::new();
+            for pressed in [true, false] {
+                let (response, _, _) = frame(&mut browser, &ctx, pointer(at, pressed), false);
+                written.extend(take_action(&mut browser, response).1.day_before_change);
+            }
+            let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
+            written.extend(take_action(&mut browser, response).1.day_before_change);
+            assert_eq!(written, [true], "{tab:?}");
+        }
     }
 
     #[test]
@@ -506,14 +544,14 @@ mod lifecycle {
         ));
         assert!(
             matches!(
-                take_action(&mut browser, response),
+                take_action(&mut browser, response).0,
                 Some(ReplayAction::Open(_))
             ),
             "successful load wins over simultaneous transport"
         );
         let (response, _, _) = frame(&mut browser, &ctx, vec![key(false)], false);
         assert!(
-            take_action(&mut browser, response).is_none(),
+            take_action(&mut browser, response).0.is_none(),
             "losing transport never escapes in a later frame"
         );
     }
@@ -559,7 +597,7 @@ mod lifecycle {
         let (response, _, _) = frame(&mut browser, &ctx, pointer(button, false), false);
         assert!(
             matches!(
-                take_action(&mut browser, response),
+                take_action(&mut browser, response).0,
                 Some(ReplayAction::Control(ReplayControl::Pause))
             ),
             "paint reads the playback state the pass was bound with"
@@ -567,7 +605,7 @@ mod lifecycle {
         bind(&mut browser, Some(link));
         let (response, _, _) = frame(&mut browser, &ctx, vec![key(true)], true);
         assert!(
-            take_action(&mut browser, response).is_none(),
+            take_action(&mut browser, response).0.is_none(),
             "a focused text field owns Space"
         );
         ctx.memory_mut(|memory| {
@@ -580,7 +618,7 @@ mod lifecycle {
         bind(&mut browser, Some(link));
         let (response, _, _) = frame(&mut browser, &ctx, vec![key(true)], false);
         assert!(matches!(
-            take_action(&mut browser, response),
+            take_action(&mut browser, response).0,
             Some(ReplayAction::Control(ReplayControl::TogglePlay))
         ));
     }
@@ -608,7 +646,7 @@ mod lifecycle {
         );
         let (response, _, without_transport) = frame(&mut browser, &ctx, vec![key(true)], false);
         assert!(
-            take_action(&mut browser, response).is_none(),
+            take_action(&mut browser, response).0.is_none(),
             "missing input cannot replay the prior tab's transport"
         );
         assert!(

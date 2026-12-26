@@ -161,18 +161,22 @@ pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
         model_effects: vec![HostEffect::ReplayBrowser(effects)],
     }
 }
-/// Consume the completed payload once. Successful loading precedes transport input.
+fn merge(asked: &mut Effects, response: SurfaceResponse) {
+    for effect in response.model_effects {
+        if let HostEffect::ReplayBrowser(effects) = effect {
+            asked.merge(effects);
+        }
+    }
+}
+/// Consume the completed payload once, beside what the pass asked for.
+/// Successful loading precedes transport input.
 pub(crate) fn take_action(
     browser: &mut ReplayBrowser,
     response: SurfaceResponse,
-) -> Option<ReplayAction> {
-    let mut open = None;
-    for effect in response.model_effects {
-        if let HostEffect::ReplayBrowser(effects) = effect {
-            open = open.or(effects.open_loaded);
-        }
-    }
-    let action = open.and_then(|(speed, autoplay)| {
+) -> (Option<ReplayAction>, Effects) {
+    let mut asked = Effects::default();
+    merge(&mut asked, response);
+    let action = asked.open_loaded.and_then(|(speed, autoplay)| {
         browser.view.io.loader.take().map(|session| {
             ReplayAction::Open(Box::new(ReplayRequest {
                 session: Arc::new(session),
@@ -185,7 +189,7 @@ pub(crate) fn take_action(
         })
     });
     let transport = browser.view.transport.take();
-    action.or(transport)
+    (action.or(transport), asked)
 }
 pub(crate) trait ReplayBrowserExt {
     fn initialize(&mut self, stored: Option<&str>, day_before: Option<bool>);
@@ -196,8 +200,6 @@ pub(crate) trait ReplayBrowserExt {
     fn day_before(&self) -> bool;
     fn is_loading(&self) -> bool;
     fn download_provider(&self) -> quantick_stores::config::ProviderKind;
-    fn take_folder_change(&mut self) -> Option<Option<String>>;
-    fn take_day_before_change(&mut self) -> Option<bool>;
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>);
     #[cfg(test)]
     fn browser_is_open(&self) -> bool;
@@ -224,23 +226,7 @@ impl ReplayBrowserExt for ReplayBrowser {
     fn dispatch(&mut self, intent: Intent) -> Effects {
         let mut result = Effects::default();
         self.with_updates(
-            |response| {
-                for effect in response.model_effects {
-                    if let HostEffect::ReplayBrowser(effect) = effect {
-                        if effect.folder_change.is_some() {
-                            result.folder_change = effect.folder_change;
-                        }
-                        if effect.day_before_change.is_some() {
-                            result.day_before_change = effect.day_before_change;
-                        }
-                        if effect.selected_day.is_some() {
-                            result.selected_day = effect.selected_day;
-                        }
-                        result.load_started |= effect.load_started;
-                        result.open_loaded = result.open_loaded.or(effect.open_loaded);
-                    }
-                }
-            },
+            |response| merge(&mut result, response),
             |view, session| dispatch(session, &mut view.io, intent),
         );
         result
@@ -256,12 +242,6 @@ impl ReplayBrowserExt for ReplayBrowser {
     }
     fn download_provider(&self) -> quantick_stores::config::ProviderKind {
         self.view.io.get_data.provider()
-    }
-    fn take_folder_change(&mut self) -> Option<Option<String>> {
-        self.dispatch(Intent::TakeFolderChange).folder_change
-    }
-    fn take_day_before_change(&mut self) -> Option<bool> {
-        self.dispatch(Intent::TakeDayBeforeChange).day_before_change
     }
     fn bind_pass(&mut self, link: Option<&ReplayView>, market: &MarketMenu<'_>) {
         self.view.pass_link = link.cloned();
