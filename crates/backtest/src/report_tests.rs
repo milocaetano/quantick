@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TICK;
 
 #[test]
 fn an_absent_ratio_never_prints_as_zero() {
@@ -82,12 +83,7 @@ fn every_run_names_the_limit_fill_rule_it_ran_on() {
         (LimitFills::TouchWithoutTick, "no --tick-size"),
     ];
     for (fills, expected) in rows {
-        let outcome = RunOutcome::from_sessions(
-            "ema-cross(9/21)",
-            crate::bars::BarSpec::Tick(10),
-            fills,
-            Vec::new(),
-        );
+        let outcome = RunOutcome::from_sessions("ema-cross(9/21)", TICK.of(10), fills, Vec::new());
         let text = render_run(&outcome);
         let second = text.lines().nth(1).unwrap_or_default();
         assert!(

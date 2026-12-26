@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::OrderflowSwitch;
 
 /// `QUANTICK_POINTER` parks the mouse over the candles, which is the only
@@ -617,10 +618,7 @@ fn a_rebuilt_chart_still_paints_itself() {
         .viewport
         .pan_pixels(200.0 * 8.0, slots);
 
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(40));
+    app.active_tab_mut().flow_pane.spec.retain(TICK.of(40));
     let armed = painted_text(&run_frame(&mut app, &ctx));
     // Under the slot's second, the bars control alone says so: no words yet.
     assert!(

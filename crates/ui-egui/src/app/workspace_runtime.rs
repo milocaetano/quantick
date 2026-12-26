@@ -28,7 +28,7 @@ pub(super) fn open(
     let opening = (trades_dir, reach_span_minutes);
     let runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, config);
     // Only a capture build stages the account route.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     let runtime = WorkspaceRuntime {
         stage: crate::paper_trading::account_route::staged,
         ..runtime

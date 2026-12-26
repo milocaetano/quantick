@@ -70,7 +70,7 @@ pub use port::FeedPort;
 pub use replay::{ReplayLink, ReplayOptions, ReplayRequest};
 
 /// Default number of recent trades to backfill so the chart opens populated,
-/// when `QUANTICK_BACKFILL` is unset. One Binance REST page.
+/// when `QUANTICK_BACKFILL` is unset and the venue names no depth of its own.
 pub const DEFAULT_BACKFILL_TARGET: usize = 1000;
 
 /// A command from the UI to the feed thread.
@@ -334,9 +334,9 @@ pub struct FeedHandle {
 }
 
 /// The initial backfill depth: `QUANTICK_BACKFILL` if it parses to a positive
-/// integer, else [`DEFAULT_BACKFILL_TARGET`].
+/// integer, else the venue's own `default`.
 #[must_use]
-pub fn initial_backfill_target() -> usize {
+pub fn initial_backfill_target(default: usize) -> usize {
     // The override compiles only with the `harness` feature (or under test).
     #[cfg(any(test, feature = "harness"))]
     if let Some(target) = crate::hooks::captured::var("QUANTICK_BACKFILL")
@@ -345,7 +345,7 @@ pub fn initial_backfill_target() -> usize {
     {
         return target;
     }
-    DEFAULT_BACKFILL_TARGET
+    default
 }
 
 /// Configure the feed host, once, from the application's composition root

@@ -35,7 +35,7 @@ pub(crate) const GIT_COMMIT: Option<&str> = option_env!("QUANTICK_GIT_COMMIT");
 #[derive(Default)]
 pub(crate) struct LaunchConfig {
     pub env: LaunchEnv,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub window: window::WindowHooks,
 }
 
@@ -44,7 +44,7 @@ impl LaunchConfig {
     pub fn capture(mut lookup: impl FnMut(&str) -> Option<OsString>) -> Self {
         Self {
             env: LaunchEnv::capture(&mut lookup),
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             window: window::WindowHooks::capture(&mut lookup),
         }
     }
@@ -78,7 +78,7 @@ impl LaunchConfig {
     /// The size the window opens at: the saved one, floored; or, in a build
     /// with the scenario harness, the size a validation run asked for.
     pub fn window_size(&self, saved: Option<[f32; 2]>) -> [f32; 2] {
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         if let Some(size) = self.window.requested_size() {
             return size;
         }

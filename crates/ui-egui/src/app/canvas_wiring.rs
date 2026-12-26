@@ -68,7 +68,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     );
     floats.held = floats.held.or(lift);
     let monitor = |rect| crate::floating_panes::monitor_of(rect, ctx.pixels_per_point());
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     let hooked = {
         let var = quantick_feed::hooks::captured::var;
         let (open, acts) = quantick_shell_runtime::canvas_hooks::canvas_hooks(
@@ -88,7 +88,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
         }
         acts
     };
-    #[cfg(not(any(feature = "scenario-harness", test)))]
+    #[cfg(not(any(feature = "harness", test)))]
     let hooked = Vec::new();
     let mut acts: Vec<_> = (windows.into_iter())
         .filter_map(|(slot, events)| window_act(slot, (events.moved, events.closed)))
@@ -98,7 +98,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     acts.extend(opens.map(|slot| CanvasCommand::Restore { slot }));
     let calls = acts.into_iter().chain(hooked).map(by_hand);
     hand::run_all(app.as_window(), calls);
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     {
         let tab = app.active_tab_mut();
         tab.ui.hold_from_hook(&tab.canvas);
@@ -259,5 +259,5 @@ pub(super) fn add_from_menu(app: &mut QuantickApp, ctx: &egui::Context) {
     hand::run_all(app.as_window(), picked.map(by_hand));
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_ADD_MENU", "QUANTICK_CANVAS_ACTS"];

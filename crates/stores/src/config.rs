@@ -7,6 +7,7 @@
 //! file is a hard error, never silently ignored.
 
 use crate::StoreError;
+use quantick_engine::bar_registry::definitions::TICK;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -73,7 +74,7 @@ pub const FACTORY_TICK_SIZE: u64 = 50;
 
 #[must_use]
 pub fn factory_flow_spec() -> quantick_chart::state::BarConfiguration {
-    quantick_chart::state::BarSpec::Tick(FACTORY_TICK_SIZE).into()
+    TICK.of(FACTORY_TICK_SIZE)
 }
 
 pub use quantick_workspace::arrangement_document::DeclaredLayout;

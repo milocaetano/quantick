@@ -12,7 +12,7 @@ use quantick_paper::route::{RoutePress, RouteTone, RowState, Sheet};
 
 /// The scene the launch asked for (`QUANTICK_ACCOUNT_*`), over a fake
 /// bridge whose position opens at the chart's first print, `mark`.
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) fn staged(
     mark: Option<rust_decimal::Decimal>,
     config: &quantick_stores::config::AppConfig,
@@ -137,7 +137,7 @@ fn draw_row(
     row.press(response.clicked(), response.is_pointer_button_down_on())
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks![
     "QUANTICK_ACCOUNT_HOLD",
     "QUANTICK_ACCOUNT_LIST",

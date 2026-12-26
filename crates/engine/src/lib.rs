@@ -1,6 +1,6 @@
 //! quantick-engine: raw trades in, alternative bars out. Headless and deterministic (no UI,
 //! network, async or wall clock): same trades in, same bars out. [`bar_registry`] holds the
-//! definitions ([`BarSpec`] adapts the enum); [`fixture`] feeds golden tests.
+//! definitions; [`fixture`] feeds golden tests.
 
 pub mod bar_registry;
 pub mod bar_selection;
@@ -28,7 +28,6 @@ mod price_grid;
 mod profile;
 mod profile_fold;
 mod renko;
-mod spec;
 pub mod threshold;
 mod tick;
 mod time;
@@ -37,6 +36,10 @@ mod trade;
 mod volume;
 
 pub use bar::Bar;
+pub use bar_registry::{
+    DECIMAL_PARAM_FLOOR, DEFAULT_TIME_INTERVAL_MS, MAX_TIME_INTERVAL_MS, MIN_TIME_INTERVAL_MS,
+    fmt_time_interval, parse_time_interval,
+};
 pub use builder::{BarBuilder, BarBuilderDiagnostics, BarProgress, DealCounterInput};
 pub use deals::{DealBarBuilder, DealSample, READING_MAX_AGE_MS};
 pub use dollar::{DollarBarBuilder, DollarMeasure};
@@ -49,10 +52,6 @@ pub use price_grid::PriceGrid;
 pub use profile::{ValueArea, VolumeProfile};
 pub use profile_fold::ProfileFold;
 pub use renko::{MAX_BRICKS_PER_PRINT, RenkoBarBuilder, STEP_EVIDENCE_DISTANCES};
-pub use spec::{
-    BarKind, BarSpec, BarSpecError, DECIMAL_PARAM_FLOOR, DEFAULT_TIME_INTERVAL_MS,
-    MAX_TIME_INTERVAL_MS, MIN_TIME_INTERVAL_MS, fmt_time_interval, parse_time_interval,
-};
 pub use threshold::{Measure, ThresholdBarBuilder};
 pub use tick::{TickBarBuilder, TickMeasure};
 pub use time::TimeBarBuilder;

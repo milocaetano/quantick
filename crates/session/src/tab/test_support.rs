@@ -15,9 +15,12 @@ use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
 use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::indicator_session::IndicatorWorker;
-use quantick_chart::state::{BarConfiguration, BarSpec};
+use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
 use quantick_engine::Trade;
+#[cfg(test)]
+use quantick_engine::bar_registry::definitions::TICK;
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_layers::ChartLayer;
 use quantick_orderbook::DepthEvent;
 use quantick_orderflow::{ConfigDoor, HeatmapConfig};
@@ -190,7 +193,7 @@ impl TabPane for TestPane {
         open(id, spec.into(), Some(flow))
     }
     fn time(id: u64, interval_ms: i64) -> Self {
-        open(id, BarSpec::Time(interval_ms.max(1)).into(), None)
+        open(id, TIME.of(interval_ms.max(1)), None)
     }
     fn reset_series_with(&mut self, keep_readings: bool) {
         self.0.reset_series_with(keep_readings);
@@ -387,7 +390,7 @@ fn open_tab(feed_id: &str, symbol: &str) -> TestTab {
         0,
         feed_id.to_owned(),
         symbol.to_owned(),
-        BarSpec::Tick(50),
+        TICK.of(50),
         FakePort::default(),
         dir,
         crate::tab_core::test_now(),
@@ -409,7 +412,7 @@ pub fn tab_on(config: &AppConfig, feed_id: &str, symbol: &str) -> TestTab {
 /// `Tick(1)` bars settled, the feed drained.
 pub fn tab_with_history(count: u64) -> TestTab {
     let mut tab = tab();
-    tab.flow_pane.spec.retain(BarSpec::Tick(1));
+    tab.flow_pane.spec.retain(TICK.of(1));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
     let trades = (1..=count).map(trade).collect();

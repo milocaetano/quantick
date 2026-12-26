@@ -2,6 +2,7 @@
 //! band ask before they draw.
 
 use quantick_chart::style::ChartStyle;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::{ConfigDoor, LaneView};
 use quantick_sources::config::FeedCapabilities;
@@ -75,11 +76,7 @@ fn the_tape_view_takes_the_band_away_and_gives_it_back() {
 
 #[test]
 fn the_strip_and_the_lane_marks_each_keep_the_projection_alive() {
-    let mut pane = TestPane::flow(
-        1,
-        quantick_chart::state::BarSpec::Tick(50),
-        "TESTUSDT".to_owned(),
-    );
+    let mut pane = TestPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     _ = pane.layers.set(ChartLayer::LiveStrip, false);
     pane.orderflow
         .as_mut()

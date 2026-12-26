@@ -212,7 +212,7 @@ impl super::View<Model> for View {
         }
         self.send(sent)
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
         let asked = quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE");
         self.send((asked.as_deref() == Some("1")).then_some(Command::Open))
@@ -226,5 +226,5 @@ pub(crate) fn effects(effect: Effects) -> SurfaceResponse {
     };
     SurfaceResponse { model_effects }
 }
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_STRATEGY_DESCRIBE"];

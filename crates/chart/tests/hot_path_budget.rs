@@ -30,8 +30,9 @@ use quantick_chart::flow_execution::{
 };
 use quantick_chart::state::ChartState;
 use quantick_chart::viewport::Viewport;
+use quantick_engine::bar_registry::definitions;
 use quantick_engine::work_meter::{self, Counting, Tally};
-use quantick_engine::{BarSpec, Side, Trade};
+use quantick_engine::{Side, Trade};
 use quantick_orderflow::projection::flow_tape::{
     FlowChunk, FlowRequest, FlowRunner, FlowSession, FlowTapeFrame, FlowWorkerCache,
 };
@@ -298,7 +299,7 @@ fn a_drawn_flow_frame_holds_to_budget() {
     let history: Vec<Trade> = (0..HISTORY_PRINTS)
         .map(|_| tape.next(HISTORY_PACE))
         .collect();
-    let mut state = ChartState::new(BarSpec::Tick(TICKS_PER_BAR));
+    let mut state = ChartState::new(definitions::TICK.of(TICKS_PER_BAR));
     state.ingest_backfill(&history);
     drop(history);
     let mut session = FlowSession::<InlineWorker>::default();

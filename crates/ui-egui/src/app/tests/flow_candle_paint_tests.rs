@@ -1,6 +1,7 @@
 //! Actual FLOW frame layering respects generic barcolor and configured candle paint.
 use super::*;
 use quantick_chart::indicator_session::IndicatorEvent;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_indicators::{IndicatorDescriptor, PreviewFrame, Rgba8};
 
 fn painted_bodies(output: &egui::FullOutput, colour: egui::Color32) -> Vec<(usize, egui::Rect)> {
@@ -31,10 +32,7 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
         false,
         &mut Default::default(),
     );
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(5));
+    app.active_tab_mut().flow_pane.spec.retain(TICK.of(5));
     app.active_tab_mut().apply_spec_changes();
     let trades = (1..=23)
         .map(|id| {
@@ -434,10 +432,7 @@ fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_cand
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     native_split(&mut app);
     // The price wrap inside tick(25) bars supplies real upper/lower wicks.
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(25));
+    app.active_tab_mut().flow_pane.spec.retain(TICK.of(25));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
     let mut h = app_harness(app, TEST_WINDOW);

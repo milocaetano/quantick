@@ -2,7 +2,7 @@
 //! captures, previews, warms and saves, with the provider at a fixture endpoint.
 use super::http::{endpoint, settings};
 use super::*;
-use quantick_chart::state::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestShell, TestTab, trade};
 use quantick_session::tab_core::Now;
@@ -25,7 +25,7 @@ fn tabs() -> Tabs {
     };
     let dir = crate::scratch::thread_dir("strategy-describe-tab");
     let (feed, symbol, port) = ("binance".into(), "TESTUSDT".into(), FakePort::default());
-    let tab = Tab::new(0, feed, symbol, BarSpec::Tick(50), port, dir, now);
+    let tab = Tab::new(0, feed, symbol, TICK.of(50), port, dir, now);
     Arrangement::new(WorkspaceId(1), TabId(0), tab)
 }
 

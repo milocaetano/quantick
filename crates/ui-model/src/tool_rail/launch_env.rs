@@ -1,7 +1,7 @@
 //! The drawing rail's opt-in launch hooks, read once at startup into a
 //! [`RailLaunch`] the host applies to the rail's [`State`].
 //!
-//! Only `drawing-harness` builds (and tests) compile it, so a default build
+//! Only `harness` builds (and tests) compile it, so a default build
 //! reads none of these names. A value that is not Unicode reads as unset; so
 //! does a tool, switch, dock or scroll that does not parse. Favorites and the
 //! flyout take the value as given: a list naming nothing known still replaces

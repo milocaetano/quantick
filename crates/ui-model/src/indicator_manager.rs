@@ -15,7 +15,7 @@ use quantick_chart::indicator_registry::{
     IndicatorAttachment, IndicatorHost, IndicatorRegistry, TabSlot,
 };
 use quantick_chart::indicator_session::SlotId;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::indicator_views::legend::LegendAction;
@@ -29,7 +29,7 @@ use quantick_workspace::lifetime::WorkspaceId;
 
 use crate::indicator_layout::IndicatorEdit;
 use crate::indicator_settings::Intent;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use crate::indicator_settings::SettingsTab;
 use crate::input_orders::InputOrders;
 
@@ -203,7 +203,7 @@ impl IndicatorManager {
 
     /// The indexed launch request's settings: the focused pane's view at
     /// `index`, else the flow pane's, opened on `request`'s tab.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub fn autostart(
         &self,
         tab: u64,
@@ -233,7 +233,7 @@ impl IndicatorManager {
 
     /// A deferred launch opens the flow pane's first view with editable
     /// inputs, once requested and while no dialog is open.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub fn first_editable(
         &self,
         tab: u64,
@@ -249,7 +249,7 @@ impl IndicatorManager {
         Some(Intent::open_on(target, view))
     }
 
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn slot_at(&self, tab: u64, side: PaneSide, pane: u64, view: &IndicatorView) -> TabSlot {
         TabSlot {
             workspace: self.registry.workspace(),

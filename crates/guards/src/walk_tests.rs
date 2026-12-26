@@ -8,12 +8,11 @@ fn folder(entries: Vec<io::Result<(&str, Kind)>>) -> Entries {
         .collect())
 }
 
-fn walked(read: &dyn Fn(&str) -> Entries, links: Links) -> (Vec<String>, Vec<String>) {
+fn walked(read: &dyn Fn(&str) -> Entries) -> (Vec<String>, Vec<String>) {
     let mut listing = Listing::default();
     descend(
         read,
         "crates",
-        links,
         &outside_target,
         &|path| path.ends_with(".rs"),
         &mut listing,
@@ -38,7 +37,7 @@ fn a_nested_folder_that_cannot_be_listed_is_missed_and_the_rest_is_still_read() 
         "crates/locked" => Err(denied()),
         other => panic!("walked {other}"),
     };
-    let (files, missed) = walked(&read, Links::Follow);
+    let (files, missed) = walked(&read);
     assert_eq!(files, ["crates/open/a.rs", "crates/z.rs"]);
     assert_eq!(
         missed,
@@ -49,7 +48,7 @@ fn a_nested_folder_that_cannot_be_listed_is_missed_and_the_rest_is_still_read() 
 #[test]
 fn an_entry_that_fails_is_missed_and_its_siblings_are_still_read() {
     let read = |_: &str| folder(vec![Ok(("a.rs", Kind::File)), Err(denied())]);
-    let (files, missed) = walked(&read, Links::Follow);
+    let (files, missed) = walked(&read);
     assert_eq!(files, ["crates/a.rs"]);
     assert_eq!(missed, ["crates/: an entry could not be read: denied"]);
 }
@@ -63,15 +62,11 @@ fn a_folder_nobody_enters_is_not_listed() {
         ]),
         other => panic!("walked {other}"),
     };
-    assert_eq!(walked(&read, Links::Follow), (vec![], vec![]));
+    assert_eq!(walked(&read), (vec![], vec![]));
 }
 
 #[test]
-fn a_link_is_skipped_or_refused_as_the_guard_asks() {
+fn a_link_left_unresolved_is_skipped() {
     let read = |_: &str| folder(vec![Ok(("linked", Kind::Link))]);
-    assert_eq!(walked(&read, Links::Skip), (vec![], vec![]));
-    assert_eq!(
-        walked(&read, Links::Refuse).1,
-        ["crates/linked: unsupported source symlink"]
-    );
+    assert_eq!(walked(&read), (vec![], vec![]));
 }

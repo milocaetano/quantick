@@ -80,11 +80,11 @@ const BUTTON_GAP_PX: f32 = 10.0;
 #[must_use]
 pub fn popup_open_from_env() -> bool {
     // A capture hook: compiled only with the scenario harness (or under test).
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     {
         popup_open_from(quantick_feed::hooks::captured::var("QUANTICK_FEED_POPUP").as_deref())
     }
-    #[cfg(not(any(feature = "scenario-harness", test)))]
+    #[cfg(not(any(feature = "harness", test)))]
     {
         false
     }
@@ -98,7 +98,7 @@ pub fn popup_open_from_env() -> bool {
 /// builds a `QuantickApp` reads exactly this variable in its constructor. The
 /// failure would land on that neighbour, on a green branch, at random.
 #[must_use]
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 fn popup_open_from(value: Option<&str>) -> bool {
     value == Some("1")
 }
@@ -323,7 +323,7 @@ pub fn draw_popup(
     (action, popup)
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_FEED_POPUP"];
 
 #[cfg(test)]

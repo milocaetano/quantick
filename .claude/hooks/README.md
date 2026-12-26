@@ -15,13 +15,12 @@ trust in its `/hooks` screen
 | Mode | Event | Acts on | Effect |
 | --- | --- | --- | --- |
 | `worktree-guard` | `PreToolUse` | `Edit`, `Write`, `NotebookEdit`, `apply_patch` | Denies a write to tracked source, or a new file beside it, in the main checkout, whatever it has checked out. Untracked files, ignored files and folders git tracks nothing of stay writable. Always denies `cedro.txt` and `quantick-real.toml`. |
-| `pr-gate` | `PreToolUse` | `Bash`, `PowerShell`, `exec_command` | Denies destructive commands (see *Destructive commands*). Merge is only head-pinned auto-merge into `main`. `gh pr ready` names the PR number and wants full CI at the exact head, except on an `implement` branch. `gh pr create` is free. Fails closed at a 7 s deadline. |
+| `pr-gate` | `PreToolUse` | `Bash`, `PowerShell`, `exec_command` | Denies destructive commands (see *Destructive commands*). Merge is only head-pinned auto-merge into `main`. `gh pr create` and `gh pr ready` are free. Fails closed at a 7 s deadline. |
 
 ## Where the gate sits
 
-Opening a PR, draft or not, is free. `gh pr ready` must name the PR number and
-wants full CI green at the exact HEAD, except on an `implement` branch (see
-*Full CI at the exact head*). No agent merges by hand: after handoff it may run
+Opening a PR, draft or not, and marking it ready are free. No agent merges by
+hand: after handoff it may run
 `gh pr merge <n> --auto --merge|--squash --match-head-commit <reviewed HEAD>`
 on its own open non-draft PR into `main`, and the ruleset's required `ci-ok`
 holds the merge until CI is green. Any other merge form (immediate,
@@ -34,7 +33,7 @@ directory without spaces), the directory the gate judges, and a trailing
 be quoted. A second `cd`, `;`, `||`, `$`, another pipe or any other word is
 refused.
 
-The PowerShell tool's text is matched, not parsed: `gh pr merge|ready`, a
+The PowerShell tool's text is matched, not parsed: `gh pr merge`, a
 writing `gh api`, `git push` and the git commands below are denied there in
 any form and belong in the Bash tool, `cd <worktree> && <command>`. A denial
 is reported to the coordinator, never routed around.
@@ -87,12 +86,8 @@ have concluded `success`. Skipped is no verdict, with one exception: a green
 `rust-skip` from the same run as the latest `gate` excuses a job beside `gate`
 with no verdict or one cancelled by a superseded run, never a red or running
 job, a missing `gate`, or a newer run whose `gate` built Rust. Exit 2 means
-GitHub could not answer, and the gate turns that into `ask`, never a pass; a
-commit GitHub has never seen is not green.
-
-`pr-gate` calls it for `gh pr ready` against the local HEAD. The denial names
-the way through: `gh pr edit <pr> --add-label full-ci`, wait for the full jobs, retry. A merge
-owes no such check here: the ruleset's required `ci-ok` holds auto-merge.
+GitHub could not answer, never a pass; a commit GitHub has never seen is not
+green. CI's `classify` and `ci-ok` call it; no hook does.
 
 ## What the gate reads
 
@@ -102,7 +97,7 @@ session started, so a branch editing the script tests it with
 
 `pr-gate` splits the command into shell statements, unwrapping wrappers and
 nested shells, and rescans the flattened rest, so a quoted commit message
-passes. `gh api` merge, draft and ref writes are refused outright. Not
+passes. `gh api` merges and branch or file writes are refused outright. Not
 detected, by design: `gh`, `pr` or `api` spelled with quotes, `$`, escapes,
 globs or a path (only a command naming `gh` before `pr` or `api` is read), a
 program read from a file, a command word built at run time, aliases and
@@ -139,22 +134,6 @@ deadline. The other rules ask GitHub nothing, so they run without it.
   `git commit -F <file>` with the message in a file, or prose written through
   the file tools rather than a shell redirect.
 
-## Declaring a tier
-
-`implement` declares its tier by writing **the branch's own name and
-`implement`** into `mission-tier` (a legacy name) in the worktree's
-git dir, so it is per-branch and never committed:
-
-```sh
-cd "$WT" && echo "$(git branch --show-current) implement" > "$(git rev-parse --absolute-git-dir)/mission-tier"
-```
-
-The file holds **`<branch> <tier>`**, so a reused worktree never inherits a
-tier. A declaration naming another branch, a detached head, a one-field file
-and any word but `implement` all declare nothing. The tier does one thing: an
-`implement` branch goes ready without the full-CI check, since `ci-ok` holds
-its auto-merge.
-
 ## Tests
 
 ```sh
@@ -163,8 +142,7 @@ sh .claude/hooks/guardrails_test.sh
 
 Builds throwaway git repos under a temp dir, exercises every mode including
 the fail-open paths, and reports zero failures when intact; CI runs it in
-`gate`. It also requires this file and the `implement` skill to write the tier
-file exactly as `guardrails.sh` reads it.
+`gate`.
 
 ## If a hook does not fire
 

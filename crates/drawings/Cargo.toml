@@ -40,7 +40,9 @@ quantick-chart-interaction = { path = "../chart-interaction", features = ["test-
 # The shorthands and the inert preset host a dependent crate's tests build on.
 test-support = []
 # The parked hand: a pointer for a run with nobody at the mouse.
-drawing-harness = []
+harness = []
+# The old name, kept for old commands; code names `harness` only.
+drawing-harness = ["harness"]
 
 [lints]
 workspace = true

@@ -1,6 +1,6 @@
 //! The drawing response crosses the gateway between two borrows of its owners.
 use super::{DrawingAccess, DrawingEffects, apply_effects};
-use crate::app::{GatewayPort, TabsPort};
+use crate::app::GatewayPort;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_control_wire::command::Invoke;
 use quantick_ui_model::drawing_chrome::route::{self, DrawingHost, Parts};
@@ -9,7 +9,7 @@ use std::time::Instant;
 /// The window's owners as the router's host.
 struct Window<'a, A: ?Sized>(&'a mut A);
 
-pub(crate) fn resolve_drawing_response<A: GatewayPort + TabsPort + ?Sized>(
+pub(crate) fn resolve_drawing_response<A: GatewayPort + ?Sized>(
     app: &mut A,
     ask: crate::surfaces::drawing_chrome::DrawingChromeAsk,
     now: Instant,
@@ -17,7 +17,7 @@ pub(crate) fn resolve_drawing_response<A: GatewayPort + TabsPort + ?Sized>(
     route::resolve(&mut Window(app), ask, now);
 }
 
-impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
+impl<A: GatewayPort + ?Sized> DrawingHost for Window<'_, A> {
     type Desk<'a>
         = DrawingAccess<'a>
     where
@@ -47,7 +47,7 @@ impl<A: GatewayPort + TabsPort + ?Sized> DrawingHost for Window<'_, A> {
         DrawingAccess::new(&mut owners.runtime.tabs)
             .sync_inline(&mut owners.surfaces.drawing_chrome);
     }
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn place_text_note(&mut self) {
         let owners = self.0.workspace_calls().bound();
         let mut drawings = owners.drawings.with(&mut owners.surfaces.drawing_chrome);

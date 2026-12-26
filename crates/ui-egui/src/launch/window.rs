@@ -1,7 +1,7 @@
 //! The window hooks: a validation run's requested size, and a maximised
-//! first frame. Compiled only with `scenario-harness` (or under test); the
+//! first frame. Compiled only with `harness` (or under test); the
 //! composition root captures them beside the configuration.
-#![cfg(any(feature = "scenario-harness", test))]
+#![cfg(any(feature = "harness", test))]
 
 use eframe::egui;
 use std::ffi::OsString;

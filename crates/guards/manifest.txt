@@ -3,23 +3,11 @@
 # Parser: crates/guards/src/guard_manifest.rs.
 
 [app-lines]
-# Cap on the production lines of crates/ui-egui, as one `crates/ui-egui <cap>` entry, with room above the crate.
-# Over it, code moves below the shell. The rule is in crates/guards/src/app_lines.rs.
-crates/ui-egui 52000
-
-[extension-boundary]
-# Implementation-line caps for the ChartState and QuantickApp root types, and the
-# normalized declarations of the root and port shapes, one `!shape` line each.
-# The caps carry a little room; amendment notes sit beside the shape they changed; the rule is in crates/guards/src/extension_boundary.rs.
-!shape ChartState	pub|struct |spec : BarConfiguration|timeline_revision : u64|series_revision : u64|builder : Box < dyn BarBuilder >|trades : TradeTape|backfill_trade_count : usize|backfill_done : bool|bars : Vec < Bar >|partial : Option < Bar >|backfill_boundary : Option < usize >|footprints : FootprintSeries|price_grid : PriceGrid|tape_reference_price : Option < Decimal >|footprint_enabled : bool|deal_samples : Vec < DealSample >|readings_held : bool|venue_lead : venue_lead :: VenueLead
-!shape IndicatorHost	pub|trait |fn pane_id ( & self ) -> u64 ;|fn add ( & mut self , source : IndicatorSource ) -> SlotId ;|fn remove ( & mut self , slot : SlotId ) ;
-!shape IndicatorRegistry	pub|struct |workspace : WorkspaceId|slot_kinds : Vec < ( TabSlot , SavedKind ) >|operator_slots : BTreeSet < TabSlot >|script_files : Vec < ( TabSlot , usize , SystemTime ) >|pending_hidden : Vec < TabSlot >|pending_styles : Vec < ( TabSlot , StyleOverride ) >|pending_mouse_vertical_lines : Vec < TabSlot >
-# #505: layer_actions removed from QuantickApp; the layer session owns pending effects.
-# #526 V3 (5708762825/5709474928): ArrangementHost owns order; core owns selection and IDs.
-!shape QuantickApp	pub|struct |runtime : workspace_runtime :: WorkspaceRuntime|presentation : workspace_runtime :: WindowPresentation|chrome : chrome :: ChromeState|pane_ids : PaneIdAllocator|added_symbols : AddedSymbols|config : AppConfig|control : control_host :: ControlState|surfaces : crate :: surfaces :: Surfaces|drawings : drawing_controller :: DrawingController|audio : replay_and_history :: AlertState|health : health :: HealthCounters
-# #526 G5: DrawingController owns chrome/editor state and presets; pane stores stay distinct.
-ChartState 560
-QuantickApp 800
+# Caps on the lines of crates/ui-egui, with room above the crate, as size.rs splits production from test code.
+# `tests` leaves out blank lines, `use` statements and `mod x;` declarations.
+# Over a cap, code or tests move below the shell. The rule is in crates/guards/src/app_lines.rs.
+crates/ui-egui production 52000
+crates/ui-egui tests 78500
 
 [docking]
 # The ways around the docking shape, counted over production code: one `<token> <count>` entry each.
@@ -29,12 +17,8 @@ QuantickApp 800
 # docs/architecture/docking-shape.md. One of each is the target shape itself: `HostEffect::Hand` and `StandardHost`.
 host_effect_arm 10
 host_trait 5
-
-[ui-test-lines]
-# Cap on the test lines of crates/ui-egui, as one `crates/ui-egui <cap>` entry, with room above the crate: the lines of
-# test files and `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
-# Over it, tests move to the crate that owns the behaviour. The rule is in crates/guards/src/ui_test_lines.rs.
-crates/ui-egui 78500
+# The fields of `QuantickApp`. A feature adds none: its state goes to the owner behind a port.
+quantick_app_field 11
 
 [durable-write]
 # Signed raw file writes in stores, paper, workspace and ui-egui: `<path> <call> <reason>`, no count.

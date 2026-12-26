@@ -2,9 +2,9 @@
 
 use super::ControlAccess;
 
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) use quantick_shell_runtime::control_hosting::launch::ControlLaunch;
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) use quantick_shell_runtime::control_hosting::launch::{
     CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, LaunchScenarios, NotificationStep,
 };
@@ -12,7 +12,7 @@ pub(crate) use quantick_shell_runtime::control_hosting::launch::{
 /// The ordinary local gateway and its opt-in launch scenarios.
 pub(crate) struct ControlState {
     pub(crate) control_access: Option<ControlAccess>,
-    #[cfg(any(feature = "control-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) scenarios: LaunchScenarios,
 }
 
@@ -29,7 +29,7 @@ pub(crate) fn control_quick_range(
         .control(app.runtime.tabs.id_at(app.runtime.tabs.active_index()))
 }
 
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 impl ControlState {
     pub(crate) fn apply_launch(
         &mut self,
@@ -72,7 +72,7 @@ impl ControlState {
     }
 }
 
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks![
     "QUANTICK_CONTROL_ANNOTATE",
     "QUANTICK_CONTROL_EVIDENCE",

@@ -16,7 +16,7 @@ impl super::View<Model> for View {
         "indicator-preview-watermark"
     }
 
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _: &SurfaceEnv<'_>) -> Option<Intent> {
         Some(Intent::Force(
             quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PREVIEW")
@@ -82,7 +82,7 @@ pub(crate) fn effects(_: ()) -> SurfaceResponse {
     SurfaceResponse::default()
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_INDICATOR_PREVIEW"];
 
 #[cfg(test)]

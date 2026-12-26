@@ -170,7 +170,7 @@ the two counts below. `quiet_ms` used to be called `tick_lag_ms` and read as how
 far the pump trails the terminal, which it never was: the clock behind it
 advances whether or not a newer tick exists, so on a quiet market it counts the
 quiet and during a stall it counts the stall. On the quantick side the tape's own
-age appears as `tape_newest_print_age_ms` in `APP_HEALTH_SUMMARY`, and on the
+age appears as `tape_age_ms` in `APP_HEALTH_SUMMARY`, and on the
 chart as the caption under the tape.
 
 ## Why a late tape says who is late
@@ -302,10 +302,10 @@ Both sides speak structured logs:
   socket is the reason a chart is late.
 - **quantick (stderr, `QUANTICK_LOG_FORMAT=json`)**: `MT5_*` events. The
   feed's own — `MT5_LISTENING`, `MT5_SESSION_BUSY`, `MT5_HELLO_OK` and the
-  rest — are tabulated in `crates/feed-mt5/src/lib.rs`. The app layer emits a
+  rest — are tabulated in `crates/feed-mt5/src/lib.rs`. The feed host emits a
   few more around them, notably `MT5_ENDPOINT_RESOLVED` (which port this
   symbol got, and whether it came from `[metatrader.ports]`); those live in
-  `crates/ui-egui/src/feed/metatrader.rs`. The execution bridge's own lines
+  `crates/feed/src/metatrader/mod.rs`. The execution bridge's own lines
   (`EXEC_REQUEST_ANSWERED`: each request's kind, retcode and comment) arrive
   as `MT5_EXEC_BRIDGE_SAID`, and every broker refusal, unclear answer and
   notice the account handles is logged once as `BROKER_ORDER_REFUSED` or

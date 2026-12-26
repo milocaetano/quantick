@@ -15,14 +15,9 @@ use scratch_dir::ScratchDir;
 
 /// Every folder each guard starts a walk from.
 const WALKED: &[(&str, &[&str])] = &[
-    (
-        "extension-boundary",
-        &["crates/ui-egui/src", "crates/chart/src"],
-    ),
     ("docking", &["crates"]),
     ("size", &["crates"]),
     ("app-lines", &["crates/ui-egui"]),
-    ("ui-tests", &["crates/ui-egui"]),
     ("panic-hygiene", &["crates"]),
     ("cycle", &["crates"]),
     ("scratch", &["crates"]),
@@ -190,16 +185,6 @@ fn link(from: &Path, to: &Path) {
             .unwrap();
         assert!(made.status.success(), "{made:?}");
     }
-}
-
-#[test]
-fn a_linked_source_folder_is_refused_by_the_extension_boundary() {
-    let root = tree(None);
-    let elsewhere = ScratchDir::new("linked-source");
-    link(&root.join("crates/ui-egui/src/linked"), elsewhere.path());
-    let refused = "crates/ui-egui/src/linked: unsupported source symlink";
-    let found = lines("extension-boundary", root.path());
-    assert!(found.iter().any(|line| line == refused), "{found:#?}");
 }
 
 /// A link to nowhere is resolved only when a guard would look behind it: build

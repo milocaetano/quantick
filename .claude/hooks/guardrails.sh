@@ -7,12 +7,9 @@
 #                     the owner's private files.
 #   pr-gate           PreToolUse on Bash|PowerShell. Denies destructive
 #                     commands (see `deny_owner_harm` and `deny_git_harm`), a
-#                     `gh api` merge or un-draft, and every `gh pr merge` but
-#                     head-pinned auto-merge into main; `ci-ok` holds that
-#                     until CI is green. `gh pr ready` names its PR and,
-#                     outside an `implement` branch, wants full CI (every job
-#                     in FULL_CI_CHECKS) green at the exact HEAD, read by the
-#                     sibling `full_ci.sh`. Fails closed at its own deadline.
+#                     `gh api` merge or branch write, and every `gh pr merge`
+#                     but head-pinned auto-merge into main; `ci-ok` holds that
+#                     until CI is green. Fails closed at its own deadline.
 #
 # What `shell_statements` can and cannot see is listed where it is defined and
 # in README.md; every spelling it claims has a case in guardrails_test.sh, and
@@ -35,14 +32,6 @@ set -u
 # The branch that is never worked on directly, and the base every branch is
 # cut from.
 MAIN_BRANCH="main"
-
-# What ceremony a branch declared, written by the `implement` skill into the
-# per-branch git dir as `<branch> implement` and never committed. The name
-# predates the retired `mission` skill. A declaration naming another branch
-# is no declaration, so a reused worktree cannot inherit one.
-TIER_FILE_NAME="mission-tier"
-# The one tier the file may hold. Anything else is no declaration at all.
-IMPLEMENT_TIER="implement"
 
 mode="${1:-}"
 input=$(cat)
@@ -565,45 +554,6 @@ bare_statement() {
     printf '%s' "$bare_command"
 }
 
-# The tier declared for worktree `$1`, or nothing when none is declared or the
-# declaration is not `$IMPLEMENT_TIER`. The file's contents never leave this
-# function: an unrecognised tier is reported as no tier at all, so a corrupt or
-# hostile file can neither reach `deny`'s JSON nor widen anything.
-declared_tier() {
-    tier_git_dir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
-    tier_file=$tier_git_dir/$TIER_FILE_NAME
-    [ -f "$tier_file" ] || return 1
-
-    tier_branch=$(git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null) || return 1
-    [ -n "$tier_branch" ] || return 1
-
-    tier_line=$(head -n 1 "$tier_file" 2>/dev/null |
-        tr -d '\r' |
-        tr '\t' ' ' |
-        sed 's/^ *//; s/ *$//; s/  */ /g')
-
-    # Exactly two fields. One field is an older format that named no branch, so
-    # a reused worktree would inherit its tier.
-    case "$tier_line" in
-        *' '*' '*) return 1 ;;
-        *' '*) ;;
-        *) return 1 ;;
-    esac
-
-    tier_for=${tier_line% *}
-    tier=$(printf '%s' "${tier_line##* }" | tr 'A-Z' 'a-z')
-
-    # A detached head reads as `HEAD`, which names no branch and would match
-    # every later detached checkout.
-    [ "$tier_branch" != "HEAD" ] || return 1
-
-    # A declaration belongs to one branch.
-    [ "$tier_for" = "$tier_branch" ] || return 1
-
-    [ "$tier" = "$IMPLEMENT_TIER" ] || return 1
-    printf '%s' "$tier"
-}
-
 # --- worktree-guard ---------------------------------------------------------
 
 # The owner's private files in the repository root: his broker login and his
@@ -715,8 +665,8 @@ powershell_gated() {
         $0 ~ "(^|[^a-z0-9_-])git" opts "reset .*--ha" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "clean .*-[a-z-]*f" { hit = 1 }
         $0 ~ "(^|[^a-z0-9_-])git" opts "(checkout|restore)( .*)? (\\./?|:/|\\*)( |$)" { hit = 1 }
-        $0 ~ "(^|[^a-z0-9_-])gh" opts "pr" opts "(merge|ready)( |$)" { hit = 1 }
-        $0 ~ "(^|[^a-z0-9_-])gh" opts "api .*(merge( |$)|graphql|draft| -x| -f|--method|--field|--raw-field|--input)" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])gh" opts "pr" opts "merge( |$)" { hit = 1 }
+        $0 ~ "(^|[^a-z0-9_-])gh" opts "api .*(merge( |$)|graphql| -x| -f|--method|--field|--raw-field|--input)" { hit = 1 }
         END { exit !(hit || (commit && skip)) }'
 }
 
@@ -838,15 +788,6 @@ EOF
 
 # --- pr-gate ----------------------------------------------------------------
 
-# The statement among `shell_statements` output `$1` that runs `$2`, or
-# nothing. A flag the gate reads must come from the statement it matched
-# rather than from anywhere else on the line.
-gh_statement() {
-    printf '%s\n' "$1" |
-        grep -E "^$2([[:space:]]|$)" |
-        head -n 1
-}
-
 # True when statements `$1` run `$2`.
 has_statement() {
     printf '%s\n' "$1" | grep -qE "^$2([[:space:]]|\$)"
@@ -864,49 +805,27 @@ unknown_gated() {
         grep -vE '^(git( |$)|#data (git|gh (pr|issue|release|gist)) |#in |gh pr (merge|ready|create)( |$)|gh api( |$))' |
         tr -d "'\"\\\\\$\`{}," | tr 'A-Z\t' 'a-z ' |
         sed 's/[0-9]*>>* *\/dev\/null//g; s/[0-9]*>&[0-9]//g' |
-        grep -qE 'gh +pr +(merge|ready)|gh +api.*(/merge|graphql|draft)'
+        grep -qE 'gh +pr +merge|gh +api.*(/merge|graphql)'
 }
 
-# True when a `gh api` statement in `$1` merges, enqueues or un-drafts a PR: a
-# PUT to REST `pulls/<n>/merge`; a `draft=` field, or a PATCH with `--input`,
-# on `pulls/<n>`; or a GraphQL call (`graphql`, `/graphql` or a URL) naming
-# the merge, auto-merge, enqueue or ready mutations, or taking its query from
-# a file or an expansion the gate cannot read. Matched with quotes removed, so
-# `merge''PullRequest` is the mutation it spells. Reads stay ungated.
+# True when a `gh api` statement in `$1` merges or enqueues a PR, or writes a
+# branch or a file: a PUT to REST `pulls/<n>/merge`, or a GraphQL call
+# (`graphql`, `/graphql` or a URL) naming the merge, auto-merge or enqueue
+# mutations, or taking its query from a file or an expansion the gate cannot
+# read. Matched with quotes removed, so `merge''PullRequest` is the mutation
+# it spells. Reads stay ungated.
 api_ships_pr() {
     printf '%s\n' "$1" | awk '
         /^gh api([ \t]|$)/ {
             s = tolower($0); gsub(/["\047\\]/, "", s)
-            if (s ~ /[ \t](https?:\/\/[^ \t]*)?\/?graphql([ \t?]|$)/ && s ~ /mergepullrequest|enablepullrequestautomerge|enqueuepullrequest|markpullrequestreadyforreview|mergebranch|updaterefs?[^a-z]|deleteref|createcommitonbranch|--input|query=@|\$/) hit = 1
-            pull = s ~ /pulls\/[^\/ \t"\047?]+([ \t"\047?]|$)/
+            if (s ~ /[ \t](https?:\/\/[^ \t]*)?\/?graphql([ \t?]|$)/ && s ~ /mergepullrequest|enablepullrequestautomerge|enqueuepullrequest|mergebranch|updaterefs?[^a-z]|deleteref|createcommitonbranch|--input|query=@|\$/) hit = 1
             if (s ~ /pulls\/[^\/ \t]+\/merge/ && s ~ /(-x|--method)[= ]?["\047]?put/) hit = 1
-            if (pull && s ~ /(-f|--field|--raw-field)[= ]?["\047]?draft=/) hit = 1
-            if (pull && s ~ /--input/ && s ~ /(-x|--method)[= ]?["\047]?patch/) hit = 1
             # Moving a branch ref, merging branches server-side or committing
             # a file through the API ships code past every PR check: any write
             # to `git/refs`, `merges` or `contents/`.
             if (s ~ /(git\/refs|\/merges)([\/ \t?]|$)|\/contents\// && s ~ /(-x|--method)[= ]?(post|put|patch|delete)|(^| )(-f|--field|--raw-field|--input)( |=|$)/) hit = 1
         }
         END { exit !hit }'
-}
-
-# The statement with its quoted spans blanked out, so an argument is read from
-# what the command *does* rather than from what a title or a body says.
-#
-# Not a shell parser: what it cannot understand it leaves in place, and
-# anything left in place is read as an argument, which errs towards gating.
-unquoted_arguments() {
-    printf '%s' "$1" | sed 's/"[^"]*"/ /g; s/'"'"'[^'"'"']*'"'"'/ /g'
-}
-
-# The PR number the statement names, or nothing.
-#
-# Exactly one whole word of digits, or none: with two, the operand cannot be
-# told from a flag's value, and the gate would check the wrong PR.
-pr_number() {
-    number_words=$(unquoted_arguments "$1" | tr -s ' \t' '\n\n' | grep -E '^[0-9]+$')
-    [ "$(printf '%s\n' "$number_words" | grep -c '[0-9]')" -eq 1 ] || return 0
-    printf '%s' "$number_words"
 }
 
 # The PR number of the one merge an agent may run into `main`, or failure:
@@ -1014,10 +933,10 @@ pr_gate_deep() {
     [ -z "$has_git" ] || deny_git_harm "$gate_lines"
     [ -n "$has_gh" ] || exit 0
 
-    # `gh api` reaches the endpoints behind `gh pr merge` and `gh pr ready`
-    # with none of the flags this gate reads, so it never carries them.
+    # `gh api` reaches the endpoint behind `gh pr merge` with none of the
+    # flags this gate reads, so it never carries it.
     api_ships_pr "$gate_lines" &&
-        deny '"`gh api` does not merge, enqueue or un-draft a PR past this gate; use `gh pr merge` or `gh pr ready <number>`, which it checks."'
+        deny '"`gh api` does not merge or enqueue a PR, or write a branch or a file, past this gate; push the branch and use `gh pr merge <number> --auto`, which it checks."'
 
     # Recognition is not proof. Text the splitter did not read as a gated
     # statement, flattened (quotes, escapes, `$`, braces and commas removed,
@@ -1030,24 +949,23 @@ pr_gate_deep() {
     unknown_gated "$gate_lines" && gate_unknown=1
 
     # Tested most-restrictive first, and that order is the rule. Creating a PR
-    # is free; it is read only so that nothing unreadable runs beside it.
+    # or marking it ready is free; both are read only so that nothing
+    # unreadable runs beside them.
     if has_statement "$gate_lines" "gh pr merge"; then
         gate_action=merge
-    elif has_statement "$gate_lines" "gh pr ready"; then
-        gate_action=ready
-    elif has_statement "$gate_lines" "gh pr create"; then
-        gate_action=create
+    elif has_statement "$gate_lines" "gh pr (create|ready)"; then
+        gate_action=free
     elif [ -n "$gate_unknown" ]; then
-        ask "\"pr-gate cannot tell whether this command runs \`gh pr merge|ready\` or a \`gh api\` merge or un-draft. Run a gated command as its own plain statement; approve only if the text merely mentions one.\""
+        ask "\"pr-gate cannot tell whether this command runs \`gh pr merge\` or a \`gh api\` merge. Run a gated command as its own plain statement; approve only if the text merely mentions one.\""
     else
         exit 0
     fi
     [ -z "$gate_unknown" ] ||
         deny '"Run the gated command alone: something beside it spells another gated call the gate cannot read, and the two cannot share one check."'
-    if [ "$gate_action" = create ]; then
+    if [ "$gate_action" = free ]; then
         # A quoted `$( )` in a title or body runs too.
         gate_nested=$(printf '%s\n' "$gate_lines" | sed -n 's/^#in //p')
-        if has_statement "$gate_nested" "gh pr (merge|ready)" || api_ships_pr "$gate_nested"; then
+        if has_statement "$gate_nested" "gh pr merge" || api_ships_pr "$gate_nested"; then
             deny '"Run the gated command alone: this one runs inside the text of another command."'
         fi
         exit 0
@@ -1060,40 +978,15 @@ pr_gate_deep() {
     # No agent merges to `main` by hand: after handoff it enables auto-merge
     # pinned to the reviewed HEAD, and GitHub merges once `ci-ok` passes.
     # Refused before any network call.
-    if [ "$gate_action" = merge ]; then
-        gate_pr=$(pinned_auto_merge "$command" "$gate_head") ||
-            deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>` with the sha written out; no immediate merge, --admin, --no-verify, alternate repository or chained command."'
+    gate_pr=$(pinned_auto_merge "$command" "$gate_head") ||
+        deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>` with the sha written out; no immediate merge, --admin, --no-verify, alternate repository or chained command."'
 
-        # The ruleset's required `ci-ok` holds the auto-merge until full CI is
-        # green, so the merge owes only its own PR's identity here.
-        gate_identity=$(cd "$dir" && gh pr view "$gate_pr" --json baseRefName,headRefName,headRefOid,state,isDraft,isCrossRepository \
-            --jq '[.baseRefName,.headRefName,.headRefOid,.state,(.isDraft|tostring),(.isCrossRepository|tostring)] | join(" ")' 2>/dev/null)
-        [ "$gate_identity" = "$MAIN_BRANCH $(git -C "$dir" symbolic-ref --quiet --short HEAD 2>/dev/null) $gate_head OPEN false false" ] ||
-            deny '"Auto-merge names the open, non-draft PR from this branch into main, its head at this reviewed HEAD, after a fetch."'
-        exit 0
-    fi
-
-    # An `implement` branch opens non-draft, and `ci-ok` holds its auto-merge.
-    [ -n "$gate_head" ] || exit 0
-    [ "$(declared_tier "$dir")" != "$IMPLEMENT_TIER" ] || exit 0
-
-    gate_pr=$(pr_number "$(gh_statement "$gate_lines" "gh pr ready")")
-    [ -n "$gate_pr" ] || deny '"Name the PR number explicitly."'
-
-    # Draft pushes run only `gate`, so readiness is where full CI is owed:
-    # every FULL_CI_CHECKS verdict at the exact reviewed HEAD (or, for a
-    # prose-only head, `gate` with its `rust-skip`), read from the sibling
-    # script that owns the list.
-    full_ci_script="$(dirname "$0")/full_ci.sh"
-    [ -f "$full_ci_script" ] ||
-        ask '"Full CI at the exact head cannot be verified because full_ci.sh is not beside the gate."'
-    full_ci_reason=$(sh "$full_ci_script" verify "$dir" 2>&1 >/dev/null)
-    full_ci_status=$?
-    if [ "$full_ci_status" -eq 2 ]; then
-        ask "\"Full CI at the exact head could not be read from GitHub; unknown is not green. $full_ci_reason\""
-    elif [ "$full_ci_status" -ne 0 ]; then
-        deny "\"Full final-head CI gates \`gh pr ready\`: $full_ci_reason Run full CI on this head with \`gh pr edit $gate_pr --add-label full-ci\`, wait for every full-CI job to pass, then retry.\""
-    fi
+    # The ruleset's required `ci-ok` holds the auto-merge until full CI is
+    # green, so the merge owes only its own PR's identity here.
+    gate_identity=$(cd "$dir" && gh pr view "$gate_pr" --json baseRefName,headRefName,headRefOid,state,isDraft,isCrossRepository \
+        --jq '[.baseRefName,.headRefName,.headRefOid,.state,(.isDraft|tostring),(.isCrossRepository|tostring)] | join(" ")' 2>/dev/null)
+    [ "$gate_identity" = "$MAIN_BRANCH $(git -C "$dir" symbolic-ref --quiet --short HEAD 2>/dev/null) $gate_head OPEN false false" ] ||
+        deny '"Auto-merge names the open, non-draft PR from this branch into main, its head at this reviewed HEAD, after a fetch."'
     exit 0
 }
 

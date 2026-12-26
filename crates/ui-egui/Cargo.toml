@@ -14,26 +14,20 @@ path = "src/main.rs"
 
 [features]
 default = []
-# Every capture, demo, automation and fault hook compiles only under one of
-# these (or `cfg(test)`); a default build reads no harness `QUANTICK_*` at all.
-# `harness` is the whole set, which is what capture workflows build with.
-harness = ["quick-range-harness", "drawing-harness", "control-harness", "scenario-harness"]
-quick-range-harness = []
-drawing-harness = [
-    "quantick-drawings/drawing-harness",
-    "quantick-session/drawing-harness",
-    "quantick-shell-runtime/drawing-harness",
-    "quantick-ui-model/drawing-harness",
-]
-control-harness = ["quantick-shell-runtime/control-harness"]
-# Launch scenarios, scripted menus and pointers, demo stagers, store isolation
-# for captures, and the feed's fault injection.
-scenario-harness = [
+# Every capture, demo, automation and fault hook compiles only under `harness`
+# (or `cfg(test)`); a default build reads no harness `QUANTICK_*` at all.
+harness = [
+    "quantick-drawings/harness",
     "quantick-feed/harness",
-    "quantick-ui-model/scenario-harness",
-    "quantick-session/scenario-harness",
-    "quantick-shell-runtime/scenario-harness",
+    "quantick-session/harness",
+    "quantick-shell-runtime/harness",
+    "quantick-ui-model/harness",
 ]
+# Old names, kept for old commands; code names `harness` only.
+quick-range-harness = ["harness"]
+drawing-harness = ["harness"]
+control-harness = ["harness"]
+scenario-harness = ["harness"]
 
 [dependencies]
 quantick-ui-model = { path = "../ui-model" }
@@ -87,7 +81,7 @@ egui-phosphor = { workspace = true }
 
 [dev-dependencies]
 # The recording alert sink, the wall-clock pin and the layouts redirect.
-quantick-shell-runtime = { path = "../shell-runtime", features = ["test-support", "scenario-harness", "drawing-harness"] }
+quantick-shell-runtime = { path = "../shell-runtime", features = ["test-support", "harness"] }
 tokio = { workspace = true }
 # Drives the whole app frame by frame: input, the clock, widget lookup by label.
 egui_kittest = { workspace = true }
@@ -115,7 +109,7 @@ tracing-subscriber = { workspace = true }
 # status-bar tests build.
 quantick-operability = { path = "../operability" }
 quantick-paper = { path = "../paper", features = ["test-support"] }
-quantick-ui-model = { path = "../ui-model", features = ["test-support", "scenario-harness", "drawing-harness"] }
+quantick-ui-model = { path = "../ui-model", features = ["test-support", "harness"] }
 # The gate clock the worker tests park a real worker on, and the ledger
 # schedules; the same fixture the crate proves itself with.
 quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
@@ -134,7 +128,7 @@ quantick-feed = { path = "../feed", features = ["harness"] }
 # The time-less `ChartPoint::at` the drawing tests place anchors with.
 quantick-chart-interaction = { path = "../chart-interaction", features = ["test-support"] }
 # The placement shorthands and the inert preset host the drawing tests use.
-quantick-drawings = { path = "../drawings", features = ["test-support", "drawing-harness"] }
+quantick-drawings = { path = "../drawings", features = ["test-support", "harness"] }
 # The indicator worker's probes, counters and barrier the pane tests read.
 quantick-chart = { path = "../chart", features = ["test-support"] }
 # The book worker's barrier and test constructor the view tests use.

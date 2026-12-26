@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TIME;
 
 #[test]
 fn opening_drawing_ownership_keeps_the_annotation_hook_pending_until_adoption() {
@@ -543,7 +544,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_an_extra_pane() {
         .set_layout(CanvasLayout::TimeTimeAndFlow);
     frames(&mut app, 5);
     app.active_tab_mut()
-        .set_pane_bar_spec(2, crate::state::BarSpec::Time(1_000))
+        .set_pane_bar_spec(2, TIME.of(1_000))
         .unwrap();
     frames(&mut app, 3);
     let side = PaneSide::Time(1);
@@ -603,7 +604,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_its_timeframe() {
     let tab = app.runtime.tabs.active_id();
     let side = PaneSide::Time(0);
     app.active_tab_mut()
-        .set_pane_bar_spec(1, crate::state::BarSpec::Time(1_000))
+        .set_pane_bar_spec(1, TIME.of(1_000))
         .unwrap();
     frames(&mut app, 3);
     save_tab_to(&mut app.workspace_calls().owners(), tab).unwrap();
@@ -615,7 +616,7 @@ fn workspace_revert_and_undo_keep_a_pending_drawing_on_its_timeframe() {
         .clone()
         .unwrap();
     app.active_tab_mut()
-        .set_pane_bar_spec(1, crate::state::BarSpec::Time(2_000))
+        .set_pane_bar_spec(1, TIME.of(2_000))
         .unwrap();
     frames(&mut app, 3);
     let edited_key = app

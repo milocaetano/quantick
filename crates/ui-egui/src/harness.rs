@@ -8,10 +8,10 @@
 //! [`Harness`] and asks it through the owner's named methods (reached by
 //! `Deref`), never its fields.
 //!
-//! The whole module compiles only with `scenario-harness` (or under test): a
+//! The whole module compiles only with `harness` (or under test): a
 //! default build has no harness, no hook value and no scripted frame stage.
 
-#![cfg(any(feature = "scenario-harness", test))]
+#![cfg(any(feature = "harness", test))]
 
 use eframe::egui;
 use quantick_feed::hooks::CapturedInputs as ScenarioInputs;

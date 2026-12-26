@@ -12,7 +12,7 @@ use quantick_drawings::{ChartPoint, DrawingBand, NewDrawing};
 
 // Gated inside the file (`#![cfg]`), so the file itself says it is harness.
 mod launch;
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) use HOOKS as QUICK_RANGE_HOOKS;
 
 pub(crate) const BAR_ID: &str = "quick_range_context_bar";
@@ -46,7 +46,7 @@ struct Geometry {
 pub(crate) struct View {
     geometry: Option<Geometry>,
     action_rects: [Option<egui::Rect>; ACTION_COUNT],
-    #[cfg(any(feature = "quick-range-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     rejected_launch: Option<String>,
 }
 
@@ -287,20 +287,20 @@ impl Read<'_> {
     }
 }
 
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_ui_model::drawing_chrome::quick_range::Staging;
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use std::ffi::OsString;
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 type Staged = ([ChartPoint; 2], NewDrawing);
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 #[derive(Default)]
 pub(crate) struct QuickRangeLaunch {
     requested: Option<core::DemoRequest>,
     rejected: Option<String>,
 }
 
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 impl QuickRangeLaunch {
     pub fn capture(mut lookup: impl FnMut(&str) -> Option<OsString>) -> Self {
         let Some(value) =
@@ -326,7 +326,7 @@ impl QuickRangeLaunch {
     }
 }
 
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 impl QuickRange<'_> {
     /// Construction queues only the input; the drawing launch phase applies it.
     pub fn queue_launch(&mut self, input: QuickRangeLaunch) {
@@ -367,5 +367,5 @@ impl QuickRange<'_> {
     }
 }
 
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks!["QUANTICK_QUICK_RANGE_DEMO"];
