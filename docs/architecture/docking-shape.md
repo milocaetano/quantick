@@ -94,7 +94,7 @@ The caller decides what becomes of the answer, and the code shows which it chose
 The other names a reader meets are not second paths:
 
 - `HostEffect::Hand` carries an `Invoke` from a surface that is still painting; the frame hands it to `run_all` once painting ends.
-- `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `window_act` and `desk_act` always have a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
+- `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `window_act` always has a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
 - An agent's request and a replayed trace are not the hand; nor is a launch hook, except those that act as the hand, such as the ones named under [launch hooks](#why-a-command-travels-this-path). Hooks that run a call as an agent go through `run_hook_action` to `control_action`; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
 
 Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.

@@ -16,7 +16,7 @@ use quantick_control_wire::settings_sections::{SettingSwitch, SettingsReadings};
 struct FakeHost {
     section: Option<SettingsSection>,
     saves: usize,
-    /// The `saved_only` of each forget.
+    /// Whether each forget was held to a saved desk.
     forgets: Vec<bool>,
     exports: usize,
     imports: usize,
@@ -65,38 +65,31 @@ impl SettingsOwner for Door<'_> {
 }
 
 impl DeskOwner for Door<'_> {
-    fn act(&mut self, act: DeskAct) -> bool {
+    fn commit(&mut self, write: DeskWrite) -> bool {
         let host = &mut *self.0;
-        match act {
-            DeskAct::OpenSettings(section) => {
-                host.section = Some(section);
-                true
-            }
-            DeskAct::Save(_) => {
+        match write {
+            DeskWrite::Save(reason) => {
+                assert_eq!(reason, "control");
                 host.saves += 1;
-                !host.write_fails
             }
-            DeskAct::Forget { saved_only } => {
-                host.forgets.push(saved_only);
-                !host.write_fails
-            }
-            DeskAct::PickExport => {
-                host.exports += 1;
-                host.exports == 1
-            }
-            DeskAct::PickImport => {
-                host.imports += 1;
-                true
-            }
-            DeskAct::SetReopen(reopen) => {
-                host.reopen = if host.write_fails {
-                    host.reopen
-                } else {
-                    reopen
-                };
-                !host.write_fails
-            }
+            DeskWrite::Forget => host.forgets.push(false),
+            DeskWrite::ForgetSavedDesk => host.forgets.push(true),
+            DeskWrite::SetReopen(_) if host.write_fails => {}
+            DeskWrite::SetReopen(reopen) => host.reopen = reopen,
+            other => panic!("no desk call writes {other:?}"),
         }
+        !host.write_fails
+    }
+    fn open_settings(&mut self, section: SettingsSection) {
+        self.0.section = Some(section);
+    }
+    fn pick_export(&mut self) -> bool {
+        self.0.exports += 1;
+        self.0.exports == 1
+    }
+    fn pick_import(&mut self) -> bool {
+        self.0.imports += 1;
+        true
     }
     fn reopens_on_launch(&self) -> bool {
         self.0.reopen

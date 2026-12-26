@@ -9,9 +9,9 @@
 use std::path::PathBuf;
 
 use eframe::egui;
-use quantick_control_handlers::{trade, trade_kill, trade_position};
+use quantick_control_handlers::{desk, trade, trade_kill, trade_position};
 use quantick_control_wire::command::Invoke;
-use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_control_wire::workspace::apply_preset;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
@@ -57,7 +57,6 @@ pub(in crate::app) enum MenuCommand {
     Strip(StripAction),
     /// `attention.mark.create`.
     TakeMark,
-    Desk(DeskAct),
     /// Open this desk file over the live cockpit. No call: an agent is refused
     /// an arbitrary file.
     OpenRecentDesk(PathBuf),
@@ -73,8 +72,8 @@ impl MenuCommand {
         Self::Window(act)
     }
 
-    pub(in crate::app) const fn settings(section: SettingsSection) -> Self {
-        Self::Desk(DeskAct::OpenSettings(section))
+    pub(in crate::app) fn settings(section: SettingsSection) -> Self {
+        Self::Invoke(desk::open_settings(section))
     }
 
     /// Whether this changes or trades the chart on screen, so means nothing
@@ -126,10 +125,11 @@ pub(super) fn read_shortcuts(
     }
     let pressed =
         |shortcut: &egui::KeyboardShortcut| ctx.input_mut(|input| input.consume_shortcut(shortcut));
+    let menu = pressed(&WINDOW_MENU_SHORTCUT);
+    commands.extend(menu.then_some(MenuCommand::ToggleWindowMenu));
+    let settings = pressed(&SETTINGS_SHORTCUT);
+    commands.extend(settings.then(|| MenuCommand::settings(SettingsSection::Display)));
     let mut read = |shortcut, command| commands.extend(pressed(shortcut).then_some(command));
-    read(&WINDOW_MENU_SHORTCUT, MenuCommand::ToggleWindowMenu);
-    let display = MenuCommand::settings(SettingsSection::Display);
-    read(&SETTINGS_SHORTCUT, display);
     let replay = WindowAct::Open(quantick_control_wire::windows::REPLAY_BROWSER);
     read(&REPLAY_SHORTCUT, MenuCommand::window(replay));
     read(&DOCK_SHORTCUT, MenuCommand::window(WindowAct::ToggleDock));
@@ -169,7 +169,7 @@ pub(super) fn read_shortcuts(
     let mark = pressed(&crate::surfaces::access_panel::MARK_SHORTCUT);
     commands.extend(mark.then_some(MenuCommand::TakeMark));
     let save = pressed(&SAVE_WORKSPACE_SHORTCUT);
-    commands.extend(save.then_some(MenuCommand::Desk(DeskAct::Save("shortcut"))));
+    commands.extend(save.then(|| MenuCommand::Invoke(desk::save())));
     // After the desk's Ctrl+Shift+S: a logical match ignores an extra Shift.
     let save_to = chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT);
     commands.extend(save_to.then_some(MenuCommand::Workspace(WorkspaceCommand::SaveTo)));
