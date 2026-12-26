@@ -9,8 +9,6 @@ use quantick_layers::ChartLayer;
 use quantick_session::tab_shell::TabShell;
 use quantick_ui_model::pane_menu_apply::{MenuWindow, PaneMenuWrite, apply_menu};
 
-use crate::metrics::instant_now;
-
 use super::WorkspaceRuntime;
 
 impl<S: TabShell> WorkspaceRuntime<S> {
@@ -51,14 +49,14 @@ impl<S: TabShell> WorkspaceRuntime<S> {
         S::Flow: quantick_orderflow::ConfigDoor,
     {
         let index = tab_index(&self.tabs, Some(WireU64::new(tab)))?;
-        let settings = self.workspace.files.canvas_settings();
+        let actions = &mut self.workspace.files.layers_mut().actions;
         let tab = self.tabs.runtime_mut(index);
         let mut panes = std::iter::once(&mut tab.flow_pane).chain(&mut tab.time_panes);
         let pane = panes
             .find(|held| held.id == pane)
             .ok_or_else(|| ControlError::invalid_request(UNKNOWN_PANE))?;
         let seat = (&mut tab.core.market.strategies, &mut *tab.paper);
-        let window = MenuWindow::new(settings, seat, presets, false, instant_now());
+        let window = MenuWindow::new(actions, seat, presets, false);
         let side = pane.axis_side();
         let missed = apply_menu(PaneMenuWrite::of(&mut **pane, side), window, choice).missed;
         Ok((index, missed))

@@ -10,7 +10,7 @@ use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control_wire::command::Invoke;
 use quantick_control_wire::orderflow_settings::toggle_by_hand;
 use quantick_control_wire::window_menu::RowId;
-use quantick_control_wire::windows;
+use quantick_control_wire::{drawing_autosave, indicator_guide, windows};
 use quantick_session::window_act::WindowAct;
 use quantick_workspace::dock::DockTab;
 
@@ -26,13 +26,17 @@ pub const fn of_pane_ask(ask: PaneAsk, focused: bool) -> Option<WindowAct> {
     }
 }
 
-/// The call an ask for the order-flow panel of tab `tab_id` stands for, if it
-/// is one: a layer opens the panel as it was left, its page on top, and the
-/// gear or the key closes it when it is `open`. Looking is not enabling, so
-/// no layer moves.
+/// The call an ask of the pane `(tab_id, pane_id)` stands for, if it is one.
+/// Of the tab's order-flow panel: a layer opens it as it was left, its page on
+/// top, and the gear or the key closes it when it is `open`. Looking is not
+/// enabling, so no layer moves.
 #[must_use]
-pub fn flow_settings_call(ask: PaneAsk, tab_id: u64, open: bool) -> Option<Invoke> {
+pub fn pane_ask_call(ask: PaneAsk, (tab_id, pane_id): (u64, u64), open: bool) -> Option<Invoke> {
     match ask {
+        PaneAsk::IndicatorGuide { slot, enabled } => {
+            Some(indicator_guide::set(tab_id, pane_id, slot, enabled))
+        }
+        PaneAsk::DrawingAutosave(on) => Some(drawing_autosave::set((tab_id, pane_id), on)),
         PaneAsk::LayerTab(_) => Some(toggle_by_hand(tab_id, false)),
         PaneAsk::ToggleFlowSettings => Some(toggle_by_hand(tab_id, open)),
         _ => None,

@@ -5,7 +5,7 @@ use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
 use quantick_workspace::dock::DockTab;
 
-use super::{flow_settings_call, of_pane_ask, window_act_of_row};
+use super::{of_pane_ask, pane_ask_call, window_act_of_row};
 
 #[test]
 fn a_pane_ask_maps_to_its_act_only_where_the_act_means_that_pane() {
@@ -35,7 +35,7 @@ fn a_pane_ask_maps_to_its_act_only_where_the_act_means_that_pane() {
 }
 
 #[test]
-fn an_order_flow_panel_ask_maps_to_the_call_that_leaves_the_panel_as_asked() {
+fn a_pane_ask_maps_to_the_call_that_does_what_it_asks() {
     let (open, close) = ("orderflow.settings.open", "orderflow.settings.close");
     let tab = serde_json::json!({ "tab_id": "4" });
     let toggle = PaneAsk::ToggleFlowSettings;
@@ -53,10 +53,29 @@ fn an_order_flow_panel_ask_maps_to_the_call_that_leaves_the_panel_as_asked() {
             false,
             Some((open, tab)),
         ),
+        (
+            PaneAsk::IndicatorGuide {
+                slot: 7,
+                enabled: true,
+            },
+            false,
+            Some((
+                "indicator.mouse_vertical_line.set",
+                serde_json::json!({ "tab_id": "4", "pane_id": "9", "slot_id": "7", "enabled": true }),
+            )),
+        ),
+        (
+            PaneAsk::DrawingAutosave(false),
+            false,
+            Some((
+                "chart.drawings.autosave.set",
+                serde_json::json!({ "tab_id": "4", "pane_id": "9", "on": false }),
+            )),
+        ),
         (PaneAsk::FootprintSettings, false, None),
     ];
     for (ask, shown, call) in rows {
-        let asked = flow_settings_call(ask, 4, shown).map(|call| (call.id, call.input));
+        let asked = pane_ask_call(ask, (4, 9), shown).map(|call| (call.id, call.input));
         assert_eq!(asked, call, "{ask:?}, open {shown}");
     }
 }

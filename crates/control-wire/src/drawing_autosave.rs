@@ -1,4 +1,5 @@
 //! The chart context menu's Save drawing preference, independent of workspace Save.
+use crate::command::{CommandId, Invoke};
 use crate::readback::{EVERY_OPTIONAL_TEST, Expect, journal};
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS};
@@ -53,4 +54,19 @@ crate::define_capability! {
         ("chart-drawings-autosave-input-v1.schema.json", Input),
         ("chart-drawings-autosave-result-v1.schema.json", Output),
     ],
+}
+
+/// `chart.drawings.autosave.set` by name, with the input it decodes.
+pub const DRAWING_AUTOSAVE_COMMAND: CommandId<Input> =
+    CommandId::new(DRAWING_AUTOSAVE_CAPABILITY_ID);
+
+/// Turn drawing autosave `on` or off for the pane `pane_id` of tab `tab_id`.
+#[must_use]
+pub fn set((tab_id, pane_id): (u64, u64), on: bool) -> Invoke {
+    let input = Input {
+        tab_id: WireU64::new(tab_id),
+        pane_id: WireU64::new(pane_id),
+        on: Some(on),
+    };
+    Invoke::new(DRAWING_AUTOSAVE_COMMAND, &input)
 }

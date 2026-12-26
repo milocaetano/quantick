@@ -34,7 +34,7 @@ fn disclosure(double_clicked: bool) -> Intent {
 #[test]
 fn each_intent_that_only_opens_something_becomes_its_ask() {
     let layer = ChartLayer::ALL[0];
-    let rows: [(&str, Intent, Option<PaneAsk>); 11] = [
+    let rows: [(&str, Intent, Option<PaneAsk>); 12] = [
         (
             "candle double click",
             double_click(None, Some(CanvasHit::Candle)),
@@ -69,6 +69,11 @@ fn each_intent_that_only_opens_something_becomes_its_ask() {
             "indicator hide row",
             menu(MenuIntent::ToggleIndicatorHidden(7)),
             Some(PaneAsk::HideIndicator(7)),
+        ),
+        (
+            "save drawing row",
+            menu(MenuIntent::SetDrawingAutosave(false)),
+            Some(PaneAsk::DrawingAutosave(false)),
         ),
         (
             "price inversion row",

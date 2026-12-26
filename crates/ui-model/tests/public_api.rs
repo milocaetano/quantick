@@ -316,14 +316,11 @@ fn a_canvas_menu_choice_lands_on_the_pane_and_the_next_read_shows_it() {
     let mut actions = LayerActions::default();
     let mut strategies = TabStrategies::default();
     let mut paper = TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new()));
-    let mut market_host =
-        MarketSettingsStore::new(MarketSettings::default(), PathBuf::new(), false);
     let window = MenuWindow::new(
-        (&mut market_host, &mut actions),
+        &mut actions,
         (&mut strategies, &mut paper),
         &NullPresetHost,
         false,
-        Instant::now(),
     );
     let outcome = apply_menu(pane.write(), window, choice);
     assert!(!outcome.missed, "the pane owns the choice");

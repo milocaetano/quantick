@@ -106,6 +106,40 @@ fn the_footprint_entry_opens_the_footprint_window() {
     );
 }
 
+/// Save drawing clicked and `chart.drawings.autosave.set` called by name leave
+/// the same market settings in memory and, at once, in the file.
+#[test]
+fn save_drawing_by_hand_and_by_name_store_the_same() {
+    let stored = [true, false].map(|by_hand| {
+        let (mut app, _commands) = app_with_history(8);
+        let ctx = egui::Context::default();
+        frames(&mut app, &ctx, 4);
+        if by_hand {
+            click(&mut app, &egui::Context::default(), "Save drawing");
+        } else {
+            let tab = app.runtime.tabs.active_id().to_string();
+            let pane = app.active_tab().flow_pane.id.to_string();
+            app.control_action(
+                "chart.drawings.autosave.set",
+                1,
+                quantick_control_wire::local_invoke::ActionOrigin::Human,
+                serde_json::json!({ "tab_id": tab, "pane_id": pane, "on": false }),
+            )
+            .expect("the pane has a drawing scope");
+        }
+        let layout = &app.active_tab().flow_pane.layout;
+        let key = layout.drawings_key.clone().expect("a drawing scope");
+        let market = app.runtime.workspace.files.layouts().market();
+        let text = std::fs::read_to_string(market.path()).expect("written before the answer");
+        let saved = quantick_stores::market_settings::parse_settings(&text).expect("it parses");
+        assert!(!market.drawing_autosave(&key), "by hand: {by_hand}");
+        assert!(!saved.drawing_autosave(&key), "by hand: {by_hand}");
+        assert!(!market.owes_write(), "by hand: {by_hand}");
+        saved
+    });
+    assert_eq!(stored[0], stored[1]);
+}
+
 /// A secondary click at `at`, a frame for the press and one for the release.
 fn right_click(h: &mut AppHarness, at: egui::Pos2) {
     let down = vec![egui::Event::PointerMoved(at), secondary_button(at, true)];

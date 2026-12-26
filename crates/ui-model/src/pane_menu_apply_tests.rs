@@ -4,6 +4,7 @@
 //! what only the app can carry out comes back in the outcome.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use super::*;
 use quantick_backpressure::worker::test_threads::TestThreads;
@@ -116,7 +117,6 @@ impl Pane {
             gestures: &mut self.gestures,
             price_view: &mut self.price_view,
             series: self.series.read(&self.spec),
-            drawings_key: self.drawings_key.as_ref(),
         }
     }
 
@@ -167,7 +167,6 @@ struct AnchoredRectangle(Option<quantick_strategy::anchors::AnchoredInstance<Dra
 /// The window's hosts, owned here.
 struct Window {
     actions: LayerActions,
-    market: MarketSettingsStore,
     strategies: TabStrategies<DrawingId>,
     paper: TabPaper,
 }
@@ -176,7 +175,6 @@ impl Window {
     fn new() -> Self {
         Self {
             actions: LayerActions::default(),
-            market: MarketSettingsStore::new(MarketSettings::default(), PathBuf::new(), false),
             strategies: TabStrategies::default(),
             paper: TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new())),
         }
@@ -185,12 +183,10 @@ impl Window {
     fn hosts(&mut self) -> MenuWindow<'_, PaperAccount> {
         MenuWindow {
             layer_actions: &mut self.actions,
-            market: &mut self.market,
             strategies: &mut self.strategies,
             paper: &mut self.paper,
             presets: &NullPresetHost,
             repeat: false,
-            now: Instant::now(),
         }
     }
 
@@ -485,31 +481,6 @@ fn bar_progress_intent_lands_on_layer_actions() {
 }
 
 #[test]
-fn autosave_intent_writes_only_with_a_drawings_key() {
-    let key = DrawingKey::of_pane("binance", "TESTUSDT".to_owned(), None);
-    let mut pane = Pane::on("time:5m", None);
-    let mut window = Window::new();
-    apply(
-        &mut pane,
-        &mut window,
-        [MenuIntent::SetDrawingAutosave(false)],
-    );
-    assert!(
-        window.market.drawing_autosave(&key),
-        "a pane with no key has nowhere to write"
-    );
-    assert!(!window.market.owes_write());
-
-    pane.drawings_key = Some(key.clone());
-    apply(
-        &mut pane,
-        &mut window,
-        [MenuIntent::SetDrawingAutosave(false)],
-    );
-    assert!(!window.market.drawing_autosave(&key));
-}
-
-#[test]
 fn lane_window_and_flow_opening_land_on_the_flow_door() {
     let mut pane = Pane::on("tick:50", flow());
     let mut window = Window::new();
@@ -700,6 +671,7 @@ fn ask_type_intents_write_nothing_and_queue_the_ask() {
             MenuIntent::OpenDiscipline,
             MenuIntent::OpenLayerSettings(layer),
             MenuIntent::ToggleIndicatorHidden(3),
+            MenuIntent::SetDrawingAutosave(false),
         ],
     );
     assert_eq!(
@@ -709,6 +681,7 @@ fn ask_type_intents_write_nothing_and_queue_the_ask() {
             PaneAsk::Discipline,
             PaneAsk::LayerTab(layer),
             PaneAsk::HideIndicator(3),
+            PaneAsk::DrawingAutosave(false),
         ]
     );
     assert!(!outcome.arm_pointer && !outcome.begin_text_edit && outcome.objects.is_none());

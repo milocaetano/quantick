@@ -69,8 +69,8 @@ pub enum MenuIntent {
     SetFlipOnDrag(bool),
     /// Switch the forming bar's progress on the market's last-price tag.
     SetBarProgress(bool),
-    /// Persist drawings independently of workspace configuration. Has its own
-    /// capability, `chart.drawings.autosave.set`, which writes before it answers.
+    /// Persist drawings independently of workspace configuration. The window
+    /// runs it as `chart.drawings.autosave.set`, which writes before it answers.
     #[serde(skip)]
     SetDrawingAutosave(bool),
     SetIgnoreFlowOpening(bool),
@@ -529,6 +529,7 @@ impl MenuIntent {
             Self::OpenDiscipline => PaneAsk::Discipline,
             Self::OpenLayerSettings(layer) => PaneAsk::LayerTab(*layer),
             Self::ToggleIndicatorHidden(slot) => PaneAsk::HideIndicator(*slot),
+            Self::SetDrawingAutosave(on) => PaneAsk::DrawingAutosave(*on),
             _ => return None,
         })
     }

@@ -19,6 +19,8 @@ pub enum PaneAsk {
     IndicatorPicker,
     /// Switch this slot's mouse-following vertical line.
     IndicatorGuide { slot: u64, enabled: bool },
+    /// Save the asking pane's drawings as they change (`true`), or hold them.
+    DrawingAutosave(bool),
     /// The chart settings window on its Footprint tab.
     FootprintSettings,
     /// The flow pane's settings panel on the section that configures this layer.

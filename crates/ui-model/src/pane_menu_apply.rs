@@ -14,7 +14,6 @@
 
 use std::borrow::BorrowMut;
 use std::ops::DerefMut;
-use std::time::Instant;
 
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::indicator_views::IndicatorViews;
@@ -80,8 +79,6 @@ pub struct PaneMenuWrite<'a, F> {
     pub price_view: &'a mut PriceView,
     /// The bars a re-armed strategy warms up on.
     pub series: PaneSeriesRead<'a>,
-    /// Where the pane's drawings are filed; `None` before the pane has a market.
-    pub drawings_key: Option<&'a DrawingKey>,
 }
 
 impl<'a, F> PaneMenuWrite<'a, F> {
@@ -103,41 +100,34 @@ impl<'a, F> PaneMenuWrite<'a, F> {
                 LaneSide::Trail | LaneSide::Tape => &mut core.price_view,
             },
             series: core.series.read(&core.spec),
-            drawings_key: core.layout.drawings_key.as_ref(),
         }
     }
 }
 
-/// The window's hosts a choice writes. `now` is passed in so this crate reads
-/// no clock.
+/// The window's hosts a choice writes.
 pub struct MenuWindow<'a, A> {
     pub layer_actions: &'a mut LayerActions,
-    pub market: &'a mut MarketSettingsStore,
     pub strategies: &'a mut TabStrategies<DrawingId>,
     pub paper: &'a mut TabPaper<A>,
     pub presets: &'a dyn PresetHost,
     /// The tool rail keeps a placing tool armed after it places.
     pub repeat: bool,
-    pub now: Instant,
 }
 
 impl<'a, A> MenuWindow<'a, A> {
     /// The window as a named call lends it, its hosts in one call.
     pub fn new(
-        (market, layer_actions): (&'a mut MarketSettingsStore, &'a mut LayerActions),
+        layer_actions: &'a mut LayerActions,
         (strategies, paper): (&'a mut TabStrategies<DrawingId>, &'a mut TabPaper<A>),
         presets: &'a dyn PresetHost,
         repeat: bool,
-        now: Instant,
     ) -> Self {
         Self {
             layer_actions,
-            market,
             strategies,
             paper,
             presets,
             repeat,
-            now,
         }
     }
 }
@@ -213,11 +203,6 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
         MenuIntent::SetTradeScope(scope) => _ = pane.price_view.trades_mut().set_scope(scope),
         MenuIntent::SetBarProgress(on) => window.layer_actions.bar_progress = Some(on),
         MenuIntent::LockMark(pick) => window.paper.pick_lock_mark(pick),
-        MenuIntent::SetDrawingAutosave(on) => {
-            if let Some(key) = pane.drawings_key {
-                window.market.set_drawing_autosave(key, on, window.now);
-            }
-        }
         MenuIntent::SetIgnoreFlowOpening(ignore) => match flow {
             Some(flow) => _ = flow.pane_mut().set_ignore_flow_opening(ignore),
             None => outcome.missed = true,
@@ -226,6 +211,7 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
         MenuIntent::OpenFootprintSettings
         | MenuIntent::OpenDiscipline
         | MenuIntent::OpenLayerSettings(_)
+        | MenuIntent::SetDrawingAutosave(_)
         | MenuIntent::ToggleIndicatorHidden(_) => {}
         MenuIntent::SetLaneWindow(lane) => match flow {
             Some(flow) => flow.pane_mut().set_live_lane_window(lane),

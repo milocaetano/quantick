@@ -7,10 +7,10 @@ use quantick_chart::indicator_session::SlotId;
 use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_control_handlers::canvas::by_hand;
-use quantick_control_wire::{command::Invoke, indicator_guide};
+use quantick_control_wire::command::Invoke;
 use quantick_shell_runtime::hand_calls as hand;
 use quantick_stores::candle_settings::ChartSettingsTab;
-use quantick_ui_model::command::{flow_settings_call, of_pane_ask};
+use quantick_ui_model::command::{of_pane_ask, pane_ask_call};
 use quantick_workspace::canvas::{
     CanvasCommand, WidgetSpec, add_menu, drop_act, lifted, slot_seat, window_act,
 };
@@ -156,9 +156,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
 
 /// The one drain of the active tab's pane asks, in the frame that raised
 /// them. An act that means the focused pane is taken only from that pane;
-/// every other ask keeps the side that asked. Answers the guide switches
-/// and order-flow panel asks as the calls the window invokes through its
-/// gateway.
+/// every other ask keeps the side that asked. Answers the asks
+/// [`pane_ask_call`] knows as the calls the window invokes through its gateway.
 pub(super) fn settle_pane_asks(app: &mut QuantickApp) -> Vec<Invoke> {
     let (tab_id, tab) = (app.runtime.tabs.active_id(), app.active_tab_mut());
     let focused = tab.focused_side();
@@ -181,7 +180,7 @@ pub(super) fn settle_pane_asks(app: &mut QuantickApp) -> Vec<Invoke> {
             _ = hand::window_act(app.as_window(), act);
             continue;
         }
-        invokes.extend(flow_settings_call(ask, tab_id, open));
+        invokes.extend(pane_ask_call(ask, (tab_id, pane_id), open));
         match ask {
             PaneAsk::IndicatorSettings(slot) => {
                 app.indicator_wiring().apply_indicator_legend_action(
@@ -196,9 +195,6 @@ pub(super) fn settle_pane_asks(app: &mut QuantickApp) -> Vec<Invoke> {
                 LegendAction::ToggleHidden(SlotId(slot)),
             ),
             PaneAsk::IndicatorPicker => app.indicator_wiring().open_indicator_picker_on(side),
-            PaneAsk::IndicatorGuide { slot, enabled } => {
-                invokes.push(indicator_guide::set(tab_id, pane_id, slot, enabled));
-            }
             PaneAsk::FootprintSettings => app
                 .layers()
                 .settings_host()
@@ -208,7 +204,11 @@ pub(super) fn settle_pane_asks(app: &mut QuantickApp) -> Vec<Invoke> {
                 Some(StyleTarget { tab_id, pane_id }),
             ),
             // Always an act or a call, above.
-            PaneAsk::Discipline | PaneAsk::LayerTab(_) | PaneAsk::ToggleFlowSettings => {}
+            PaneAsk::Discipline
+            | PaneAsk::LayerTab(_)
+            | PaneAsk::ToggleFlowSettings
+            | PaneAsk::IndicatorGuide { .. }
+            | PaneAsk::DrawingAutosave(_) => {}
         }
     }
     invokes.append(&mut app.runtime.indicators.hand_calls);
@@ -218,10 +218,11 @@ pub(super) fn settle_pane_asks(app: &mut QuantickApp) -> Vec<Invoke> {
 /// The order-flow panel's key: the gear's click, wherever focus sits. With no
 /// flow pane shown it is silent, where the call refuses.
 pub(super) fn toggle_flow_settings(app: &mut QuantickApp) {
-    let (id, tab) = (app.runtime.tabs.active_id(), app.active_tab());
+    let tab = app.active_tab();
     if crate::orderflow_panel::flow_pane_shown(tab) {
         let open = tab.tape().settings_panel.is_open();
-        let call = flow_settings_call(PaneAsk::ToggleFlowSettings, id, open);
+        let at = (app.runtime.tabs.active_id(), tab.flow_pane.id);
+        let call = pane_ask_call(PaneAsk::ToggleFlowSettings, at, open);
         hand::run_all(app.as_window(), call);
     }
 }

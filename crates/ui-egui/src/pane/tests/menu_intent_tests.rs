@@ -145,37 +145,14 @@ fn arm_strategy(pane: &mut ChartPane, drawing: DrawingId) {
 }
 
 #[test]
-fn save_drawing_menu_click_and_readback_use_the_scoped_preference() {
+fn a_click_on_save_drawing_asks_the_window() {
     let (mut pane, _) = pane_with_rectangle();
-    let key = quantick_stores::market_settings::DrawingKey::of_pane(
-        "binance",
-        "TESTUSDT".to_owned(),
-        None,
-    )
-    .in_scope(quantick_workspace::market_settings::DrawingScope {
-        workspace: 1,
-        layout: quantick_workspace::layout_document::LayoutId(1),
-    });
-    pane.layout.drawings_key = Some(key.clone());
     let intents = click_entry(&mut pane, &egui::Context::default(), "Save drawing");
-    assert!(
-        intents
-            .iter()
-            .any(|intent| matches!(intent, PaneMenuIntent::SetDrawingAutosave(false)))
+    apply(&mut pane, intents);
+    assert_eq!(
+        pane.model.take_asks(),
+        [quantick_chart_interaction::pane_ask::PaneAsk::DrawingAutosave(false)]
     );
-    with_strategies(|strategies| {
-        with_chrome_over(Tool::Pointer, strategies, |chrome| {
-            pane.apply_menu_intents(intents, chrome);
-            assert!(!chrome.market.drawing_autosave(&key));
-            let (_, _, view) = pane.menu_parts(
-                chrome.capabilities,
-                chrome.style,
-                chrome.strategies.pane(pane.id),
-                chrome.market,
-            );
-            assert!(!view.drawing_autosave);
-        })
-    });
 }
 
 #[test]

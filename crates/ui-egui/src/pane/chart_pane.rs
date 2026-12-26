@@ -773,12 +773,10 @@ impl ChartPane {
         }
         let window = MenuWindow {
             layer_actions: chrome.layers,
-            market: chrome.market,
             strategies: chrome.strategies,
             paper: &mut **chrome.paper,
             presets: chrome.presets,
             repeat: chrome.toolrail.repeat(),
-            now: quantick_shell_runtime::metrics::instant_now(),
         };
         let outcome = apply_menu(self.menu_write(), window, choice);
         if outcome.arm_pointer {

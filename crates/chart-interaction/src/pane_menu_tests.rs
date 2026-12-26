@@ -692,7 +692,7 @@ fn a_chart_without_the_flow_panel_offers_no_l2_or_bubbles_door() {
 
 #[test]
 fn save_drawing_checkbox_reads_the_preference_and_emits_an_explicit_choice() {
-    let mut model = Model::default();
+    let model = Model::default();
     let mut facts = facts();
     for on in [true, false] {
         facts.drawing_autosave = on;
@@ -713,16 +713,6 @@ fn save_drawing_checkbox_reads_the_preference_and_emits_an_explicit_choice() {
         };
         assert_eq!(*checked, on);
         assert_eq!(*choice, MenuIntent::SetDrawingAutosave(!on));
-        assert_eq!(
-            update(
-                &mut model,
-                Intent::Menu {
-                    choice: choice.clone(),
-                    drawing: None
-                }
-            ),
-            [Effect::Menu(MenuIntent::SetDrawingAutosave(!on))]
-        );
     }
 }
 /// Every choice a check or select row offers, in every menu, travels the
