@@ -142,6 +142,20 @@ fn every_supported_version_opens_as_the_current_golden_document() {
 }
 
 #[test]
+fn an_empty_preset_file_keeps_its_bytes() {
+    for (stem, empty) in [
+        ("candle-presets", "version = 1\n\n[presets]\n"),
+        ("footprint-presets", "version = 1\n\n[presets]\n"),
+        ("indicator-presets", "version = 1\npresets = []\n"),
+    ] {
+        let store = STORES.iter().find(|store| store.stem == stem).unwrap();
+        let path = written(&format!("{stem}-empty"), empty);
+        (store.load_then_save)(&path);
+        assert_eq!(read(&path), empty, "{stem}");
+    }
+}
+
+#[test]
 fn a_file_from_a_newer_build_is_never_set_aside_or_written_over() {
     for store in STORES {
         let row = format!("{}-newer", store.stem);

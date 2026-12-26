@@ -1,6 +1,16 @@
 version = 1
 
 [[presets]]
+name = "zeta"
+
+[presets.kind.native]
+id = "native.cvd"
+
+[[presets.inputs]]
+type = "bool"
+value = true
+
+[[presets]]
 name = "fast"
 
 [presets.kind.native]
@@ -9,3 +19,27 @@ id = "native.ema"
 [[presets.inputs]]
 type = "int"
 value = 9
+
+[[presets]]
+name = "fast"
+
+[presets.kind.native]
+id = "native.ema"
+
+[[presets.inputs]]
+type = "int"
+value = 21
+
+[[presets]]
+name = "choppy day"
+
+[presets.kind.script]
+name = "mine.js"
+
+[[presets.inputs]]
+type = "int"
+value = 120
+
+[[presets.inputs]]
+type = "float"
+value = 4.5
