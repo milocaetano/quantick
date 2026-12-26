@@ -16,7 +16,7 @@ use quantick_chart::flow_execution::{
 };
 use quantick_chart::state::ChartState;
 use quantick_chart::viewport::Viewport;
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::definitions;
 use quantick_orderflow::projection::flow_tape::{
     FlowChunk, FlowRequest, FlowRunner, FlowSession, FlowWorkerCache,
 };
@@ -236,7 +236,7 @@ fn live_flow_frames_at(ticks: u64) {
     let history: Vec<Trade> = (0..HISTORY_PRINTS)
         .map(|_| tape.next(HISTORY_PACE))
         .collect();
-    let mut state = ChartState::new(BarSpec::Tick(ticks));
+    let mut state = ChartState::new(definitions::TICK.of(ticks));
     state.ingest_backfill(&history);
     drop(history);
     let mut session = FlowSession::<InlineWorker>::default();

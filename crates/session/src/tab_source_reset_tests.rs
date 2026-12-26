@@ -2,10 +2,10 @@
 //! and how a split's venue prefix meets the bars the tape built.
 
 use quantick_chart::loading::LoadingTask;
-use quantick_chart::state::BarSpec;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{ChartPoint, DrawingTool};
+use quantick_engine::bar_registry::definitions::{DOLLAR, IMBALANCE, TICK, TIME, VOLUME};
 use quantick_sources::config::{
     BackfillState, FeedCapabilities, MetaTraderSettings, ProviderKind, TapeBackfill,
 };
@@ -138,7 +138,7 @@ fn history_tab() -> TestTab {
         }),
         ..FakePort::default()
     });
-    tab.flow_pane.spec.retain(BarSpec::Tick(1));
+    tab.flow_pane.spec.retain(TICK.of(1));
     tab.apply_spec_changes();
     let trades = (0..200)
         .map(|minute: i64| {
@@ -355,14 +355,13 @@ fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
 /// same bars as the same trades all heard live, under every rule.
 #[test]
 fn an_opening_cuts_the_bars_the_live_tape_cuts() {
-    use quantick_engine::ImbalanceUnit;
     let whole = prints(1..=9_300);
     for spec in [
-        BarSpec::Tick(50),
-        BarSpec::Time(60_000),
-        BarSpec::Volume(Decimal::from(37)),
-        BarSpec::Dollar(Decimal::from(5_000)),
-        BarSpec::Imbalance(ImbalanceUnit::Trades, 50),
+        TICK.of(50),
+        TIME.of(60_000),
+        VOLUME.of(Decimal::from(37)),
+        DOLLAR.of(Decimal::from(5_000)),
+        IMBALANCE.of(50),
     ] {
         let cut = |events: Vec<FeedEvent>| {
             let mut tab = tab();

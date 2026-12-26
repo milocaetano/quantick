@@ -3,10 +3,14 @@
 
 use super::*;
 use crate::DRAWING_TOOLS;
-use quantick_chart::state::{BarSpec, ChartState, SpecSelector};
+use quantick_chart::state::{ChartState, SpecSelector};
+use quantick_engine::bar_registry::{
+    BarConfiguration,
+    definitions::{TICK, TIME},
+};
 
 /// One print a second, from print `from` up to but not including `to`.
-fn tape(spec: BarSpec, from: i64, to: i64) -> ChartState {
+fn tape(spec: BarConfiguration, from: i64, to: i64) -> ChartState {
     let mut state = ChartState::new(spec);
     for print in from..to {
         state.ingest_live(&quantick_engine::Trade {
@@ -69,8 +73,8 @@ fn dragged_bar(gestures: &PaneGestures) -> f32 {
 /// for the anchors the hand is moving alike.
 #[test]
 fn a_recut_moves_a_body_drag_with_the_store() {
-    let spec = SpecSelector::new(BarSpec::Tick(2));
-    let state = tape(BarSpec::Tick(2), 0, 20);
+    let spec = SpecSelector::new(TICK.of(2));
+    let state = tape(TICK.of(2), 0, 20);
     let (mut drawings, mut gestures) = grabbed_line(ChartPoint::at_time(12.5, 50.0, Some(12_000)));
 
     marks(&mut drawings, &mut gestures, &state, &spec).reanchor(20);
@@ -85,8 +89,8 @@ fn a_recut_moves_a_body_drag_with_the_store() {
 /// shorter tape could not reach back on its own bar.
 #[test]
 fn older_bars_shift_the_drag_and_resettle_an_off_series_mark() {
-    let spec = SpecSelector::new(BarSpec::Tick(1));
-    let short = tape(BarSpec::Tick(1), 10, 20);
+    let spec = SpecSelector::new(TICK.of(1));
+    let short = tape(TICK.of(1), 10, 20);
     let (mut drawings, mut gestures) = grabbed_line(ChartPoint::at_time(0.5, 50.0, Some(5_000)));
     marks(&mut drawings, &mut gestures, &short, &spec).reanchor(10);
     assert!(
@@ -95,7 +99,7 @@ fn older_bars_shift_the_drag_and_resettle_an_off_series_mark() {
     );
     let before = dragged_bar(&gestures);
 
-    let long = tape(BarSpec::Tick(1), 0, 20);
+    let long = tape(TICK.of(1), 0, 20);
     marks(&mut drawings, &mut gestures, &long, &spec).shift_bars(10);
 
     assert!(!drawings.items()[0].off_series);
@@ -115,10 +119,10 @@ fn a_recut_keeps_a_projected_anchor_past_the_end_of_a_tick_chart() {
         ..ChartPoint::at_time(21.5, 50.0, Some(time_ms))
     };
     for (spec, time_ms, what) in [
-        (BarSpec::Tick(2), 19_500, "inside the newest bar's step"),
-        (BarSpec::Tick(2), 21_000, "a step past it at the new pace"),
-        (BarSpec::Tick(2), 13_000, "a time the tape has reached"),
-        (BarSpec::Time(2_000), 21_000, "a time chart's clock"),
+        (TICK.of(2), 19_500, "inside the newest bar's step"),
+        (TICK.of(2), 21_000, "a step past it at the new pace"),
+        (TICK.of(2), 13_000, "a time the tape has reached"),
+        (TIME.of(2_000), 21_000, "a time chart's clock"),
     ] {
         let state = tape(spec, 0, 20);
         let spec = SpecSelector::new(spec);

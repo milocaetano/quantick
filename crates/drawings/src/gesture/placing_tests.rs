@@ -7,8 +7,9 @@ use crate::chart::PriceScale;
 use crate::gesture::{Bands, PaneSeriesRead};
 use crate::{NullPresetHost, pos2};
 use quantick_chart::indicator_views::IndicatorViews;
-use quantick_chart::state::{BarSpec, ChartState, SpecSelector};
+use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_chart_interaction::viewport::Viewport;
+use quantick_engine::bar_registry::definitions::TICK;
 
 fn with_projection(test: impl FnOnce(&DrawingProjection<'_>, &Bands)) {
     with_prints(&[50; 10], test);
@@ -16,8 +17,8 @@ fn with_projection(test: impl FnOnce(&DrawingProjection<'_>, &Bands)) {
 
 /// [`with_projection`] over a tick:10 tape of one print at each of `prices`.
 fn with_prints(prices: &[i64], test: impl FnOnce(&DrawingProjection<'_>, &Bands)) {
-    let spec = SpecSelector::new(BarSpec::Tick(10));
-    let mut state = ChartState::new(BarSpec::Tick(10));
+    let spec = SpecSelector::new(TICK.of(10));
+    let mut state = ChartState::new(TICK.of(10));
     for (agg_id, price) in (0..).zip(prices) {
         state.ingest_live(&quantick_engine::Trade {
             agg_id,

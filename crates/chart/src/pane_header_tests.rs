@@ -1,8 +1,11 @@
 use super::*;
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::{
+    BarConfiguration,
+    definitions::{TICK, TIME, VOLUME},
+};
 use rust_decimal::Decimal;
 
-fn header(identity: PaneIdentity, spec: BarSpec) -> PaneHeader {
+fn header(identity: PaneIdentity, spec: BarConfiguration) -> PaneHeader {
     PaneHeader::of(identity, spec.into())
 }
 
@@ -16,15 +19,15 @@ fn expected(mark: Option<&'static str>, bars_text: &str) -> PaneHeader {
 #[test]
 fn the_flow_pane_is_marked_and_writes_its_bars_in_full() {
     assert_eq!(
-        header(PaneIdentity::OrderFlow, BarSpec::Tick(2000)),
+        header(PaneIdentity::OrderFlow, TICK.of(2000)),
         expected(Some("ORDER FLOW"), "Tick · 2000")
     );
     assert_eq!(
-        header(PaneIdentity::OrderFlow, BarSpec::Time(60_000)),
+        header(PaneIdentity::OrderFlow, TIME.of(60_000)),
         expected(Some("ORDER FLOW"), "Time · 1m")
     );
     assert_eq!(
-        header(PaneIdentity::OrderFlow, BarSpec::Volume(Decimal::from(50))),
+        header(PaneIdentity::OrderFlow, VOLUME.of(Decimal::from(50))),
         expected(Some("ORDER FLOW"), "Volume · 50.0")
     );
 }
@@ -34,15 +37,15 @@ fn the_flow_pane_is_marked_and_writes_its_bars_in_full() {
 #[test]
 fn a_time_pane_writes_its_bars_in_full_like_every_pane() {
     assert_eq!(
-        header(PaneIdentity::Time, BarSpec::Time(60_000)),
+        header(PaneIdentity::Time, TIME.of(60_000)),
         expected(None, "Time · 1m")
     );
     assert_eq!(
-        header(PaneIdentity::Time, BarSpec::Time(300_000)),
+        header(PaneIdentity::Time, TIME.of(300_000)),
         expected(None, "Time · 5m")
     );
     assert_eq!(
-        header(PaneIdentity::Time, BarSpec::Tick(4)),
+        header(PaneIdentity::Time, TICK.of(4)),
         expected(None, "Tick · 4")
     );
 }

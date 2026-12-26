@@ -24,8 +24,9 @@ const CLEAR_OF_THE_ROWS_X: f32 = 400.0;
 /// 95015.
 fn grouped_cache(rows: &[(i64, i64)], group: Decimal) -> FrvpCache {
     use crate::anchored::{ProfileInputs, ProfileRequest};
-    use quantick_engine::{BarSpec, Side, Trade, bar_registry::BarConfiguration};
-    let mut builder = BarConfiguration::from(BarSpec::Tick(1)).build();
+    use quantick_engine::bar_registry::definitions::TICK;
+    use quantick_engine::{Side, Trade};
+    let mut builder = TICK.of(1).build();
     let mut footprint = quantick_engine::FootprintBuilder::new(group, 4096);
     let mut closed = Vec::new();
     for &(price, quantity) in rows {

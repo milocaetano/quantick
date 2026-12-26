@@ -223,7 +223,7 @@ fn the_seam_marks_a_closed_tape_that_is_on_screen() {
 }
 
 fn state_printed_at(at: i64) -> ChartState {
-    let mut state = ChartState::new(quantick_engine::BarSpec::Tick(100));
+    let mut state = ChartState::new(TICK.of(100));
     state.ingest_live(&quantick_engine::Trade {
         agg_id: 1,
         timestamp_ms: at,
@@ -253,7 +253,7 @@ fn only_a_link_with_nothing_coming_holds_the_window() {
             assert_eq!(hold.window_end_ms(160_000), 106_750, "{link:?}");
         }
     }
-    let empty = ChartState::new(quantick_engine::BarSpec::Tick(100));
+    let empty = ChartState::new(TICK.of(100));
     let quiet = Some(Link::Quiet);
     assert_eq!(tape_hold(quiet, &empty, || 15_000), None, "no print yet");
 }
@@ -439,12 +439,9 @@ fn the_seams_line_shows_once_the_empty_part_has_room() {
 /// bar is forming, just closed or still at the print before it.
 #[test]
 fn the_tape_clock_reads_the_newest_print_on_every_bar_rule() {
-    use quantick_engine::{BarSpec, Side, Trade};
-    for spec in [
-        BarSpec::Tick(2),
-        BarSpec::Time(60_000),
-        BarSpec::Volume(2.into()),
-    ] {
+    use quantick_engine::bar_registry::definitions::{TICK, TIME, VOLUME};
+    use quantick_engine::{Side, Trade};
+    for spec in [TICK.of(2), TIME.of(60_000), VOLUME.of(2)] {
         let mut state = ChartState::new(spec);
         assert_eq!(last_print_ms(&state), None, "{spec:?}");
         for (id, at) in [(1, 1_000), (2, 2_500), (3, 61_000), (4, 61_700)] {

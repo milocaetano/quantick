@@ -4,7 +4,10 @@ use crate::test_support::{FakeAccess, FakeTab, FakeWindow};
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::CAPABILITY_VERSION;
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::{
+    BarConfiguration,
+    definitions::{TICK, TIME},
+};
 use quantick_session::script_strategies::{ArmSpec, ScriptArm, SignalAction};
 use quantick_session::strategies::TabStrategies;
 use serde_json::{Value, json};
@@ -31,7 +34,7 @@ struct Pane {
 }
 
 impl Pane {
-    fn new(id: u64, spec: BarSpec) -> Self {
+    fn new(id: u64, spec: BarConfiguration) -> Self {
         Self {
             id,
             state: ChartState::new(spec),
@@ -131,8 +134,8 @@ fn every_desk_action_has_a_call() {
         library: scratch.path().display().to_string(),
         strategies: TabStrategies::default(),
         panes: vec![
-            Pane::new(FLOW, BarSpec::Tick(4)),
-            Pane::new(CONTEXT, BarSpec::Time(60_000)),
+            Pane::new(FLOW, TICK.of(4)),
+            Pane::new(CONTEXT, TIME.of(60_000)),
         ],
     };
     let mut access = FakeAccess::default();
@@ -258,7 +261,7 @@ fn an_ended_script_is_armed_again_through_its_call() {
     let mut window = Window {
         library: String::new(),
         strategies: TabStrategies::default(),
-        panes: vec![Pane::new(FLOW, BarSpec::Tick(4))],
+        panes: vec![Pane::new(FLOW, TICK.of(4))],
     };
     let mut access = FakeAccess::default();
     arm_steady(&mut window, FLOW);
@@ -304,7 +307,7 @@ fn script_action_set_reads_back_through_list() {
     let mut window = Window {
         library: scratch.path().display().to_string(),
         strategies: TabStrategies::default(),
-        panes: vec![Pane::new(FLOW, BarSpec::Tick(4))],
+        panes: vec![Pane::new(FLOW, TICK.of(4))],
     };
     let mut access = FakeAccess::default();
     arm_steady(&mut window, FLOW);

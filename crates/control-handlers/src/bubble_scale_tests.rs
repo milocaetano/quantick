@@ -3,10 +3,13 @@
 
 use super::*;
 use crate::test_support::FakeDoor;
-use quantick_chart::state::BarSpec;
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_wire::bubble_scale::BubbleScaleResult;
+use quantick_engine::bar_registry::{
+    BarConfiguration,
+    definitions::{TICK, TIME},
+};
 use quantick_orderflow::{HeatmapConfig, LaneView};
 use quantick_session::pane_stack::TabPane;
 use quantick_session::tab::test_support::TestPane;
@@ -261,7 +264,7 @@ impl AddressedPanePort for Window {
 /// about that pane's own bars and config.
 #[test]
 fn the_range_is_checked_before_the_window_resolves_the_pane() {
-    let flow = |spec: BarSpec| {
+    let flow = |spec: BarConfiguration| {
         let mut pane = TestPane::flow(2, spec, "BTC".into());
         let door = flow_door::of(&mut pane).unwrap();
         door.edit_config(&mut |config| draw(config, ALL));
@@ -276,12 +279,12 @@ fn the_range_is_checked_before_the_window_resolves_the_pane() {
     assert_eq!(window.set("tape", "2").unwrap_err(), flow_door::no_view());
     assert_eq!(window.lookups, 1, "the pane refused after it");
 
-    window.pane = flow(BarSpec::Time(60_000));
+    window.pane = flow(TIME.of(60_000));
     let refused = window.set("candle", "2").unwrap_err();
     let precondition = refused.context.violated_precondition.unwrap();
     assert_eq!(precondition.as_str(), TICK_CHART_PRECONDITION);
 
-    window.pane = flow(BarSpec::Tick(50));
+    window.pane = flow(TICK.of(50));
     let set = window.set("candle", "2").unwrap();
     assert_eq!((set.scale.as_str(), set.changed), ("2", true));
 }

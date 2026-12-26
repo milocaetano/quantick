@@ -20,7 +20,6 @@ use crate::pane;
 use crate::pane::PaneSide;
 use crate::plot_area::plot_split;
 use crate::scene_painter::EguiRect as _;
-use crate::state::BarSpec;
 use crate::statusbar;
 use crate::style::CandlePreset;
 use crate::surfaces::drawing_chrome::inline_editor::INLINE_TEXT_HINT;

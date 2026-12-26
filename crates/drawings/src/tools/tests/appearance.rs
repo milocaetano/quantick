@@ -227,8 +227,9 @@ fn light_enlarged_fib_labels_follow_ambient_font_without_changing_levels() {
 #[test]
 fn light_enlarged_profile_status_uses_ambient_font_and_ink() {
     use crate::anchored::{ProfileInputs, ProfileRequest, RangeProfile};
-    use quantick_engine::{BarSpec, Side, Trade, bar_registry::BarConfiguration};
-    let mut builder = BarConfiguration::from(BarSpec::Tick(1)).build();
+    use quantick_engine::bar_registry::definitions::TICK;
+    use quantick_engine::{Side, Trade};
+    let mut builder = TICK.of(1).build();
     let mut bars = Vec::new();
     builder.push_into(
         &Trade {

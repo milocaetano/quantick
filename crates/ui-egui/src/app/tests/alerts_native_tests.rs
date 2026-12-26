@@ -8,6 +8,7 @@ use quantick_alerts::{
 };
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_engine::bar_registry::definitions::TICK;
 use std::{cell::RefCell, rc::Rc};
 
 /// A command through the alert owner's flush path, as a control call makes it.
@@ -52,7 +53,7 @@ pub(super) fn spec(app: &QuantickApp) -> AlertSpec {
 pub(super) fn ready(app: &mut QuantickApp) {
     let tab = app.active_tab_mut();
     tab.link.feed_connection = quantick_sources::feed_event::FeedConnectionState::Connected;
-    tab.flow_pane.spec.retain(BarSpec::Tick(1));
+    tab.flow_pane.spec.retain(TICK.of(1));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
 }

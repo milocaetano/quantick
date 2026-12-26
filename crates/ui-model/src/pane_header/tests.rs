@@ -3,13 +3,13 @@
 use super::*;
 use crate::Model as _;
 use quantick_chart::pane_header::{LayerToggle, SideRefusal};
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_orderflow::{LaneView, LiveLaneStyle};
 
 fn flow() -> Snapshot {
     Snapshot {
         identity: PaneIdentity::OrderFlow,
-        bars: BarSpec::Tick(2000).into(),
+        bars: TICK.of(2000),
         flow: Some(FlowHeaderState::of(
             &LiveLaneStyle::default(),
             Some(1.0),
@@ -111,18 +111,12 @@ fn every_pane_reads_its_own_bars_without_a_click() {
     let mut flow_state = State::default();
     let mut time_state = State::default();
     Model::update(&mut flow_state, Intent::Refresh(flow()));
-    Model::update(
-        &mut time_state,
-        Intent::Refresh(Snapshot::time(BarSpec::Tick(4).into())),
-    );
+    Model::update(&mut time_state, Intent::Refresh(Snapshot::time(TICK.of(4))));
     assert_eq!(flow_state.header.as_ref().unwrap().mark, Some("ORDER FLOW"));
     assert_eq!(flow_state.header.as_ref().unwrap().bars_text, "Tick · 2000");
     assert_eq!(time_state.header.as_ref().unwrap().bars_text, "Tick · 4");
     assert_eq!(time_state.header.as_ref().unwrap().mark, None);
-    Model::update(
-        &mut time_state,
-        Intent::Refresh(Snapshot::time(BarSpec::Tick(8).into())),
-    );
+    Model::update(&mut time_state, Intent::Refresh(Snapshot::time(TICK.of(8))));
     assert_eq!(flow_state.header.as_ref().unwrap().bars_text, "Tick · 2000");
 }
 

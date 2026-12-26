@@ -1,5 +1,6 @@
 use super::loading::{parse, parse_with_additions};
 use super::*;
+use quantick_engine::bar_registry::definitions::{TICK, TIME, TRADES};
 
 /// Every shipped feed names its tab code; a feed without one tags its
 /// tabs with its name's initials, and an unknown id with the id's.
@@ -276,7 +277,7 @@ fn the_shipped_default_opens_two_charts_with_the_flow_pane_on_tick_bars() {
     );
     assert_eq!(
         config.startup_spec_for(&config.default_feed),
-        Some(quantick_chart::state::BarSpec::Tick(50).into()),
+        Some(TICK.of(50)),
         "and the flow chart reads the tape by tick, not by the clock"
     );
 }
@@ -1102,10 +1103,7 @@ fn declared_layout_and_bars_are_read_and_resolved() {
         config.feeds[0].default_layout,
         Some(DeclaredLayout::TimeAndFlow)
     );
-    assert_eq!(
-        config.startup_spec_for("b"),
-        Some(quantick_chart::state::BarSpec::Time(300_000).into())
-    );
+    assert_eq!(config.startup_spec_for("b"), Some(TIME.of(300_000)));
     assert_eq!(config.startup_spec_for("nope"), None);
 
     // Absent, both fields change nothing — the factory defaults stand,
@@ -1182,10 +1180,7 @@ fn trades_bars_and_deal_recording_are_metatrader_only() {
         let saved = ok.records_by_default(Some(!feed_asks), "f");
         assert_eq!(saved, !feed_asks, "a saved choice outranks the feed");
         if key.starts_with("default_bars") {
-            assert_eq!(
-                ok.startup_spec_for("f"),
-                Some(quantick_chart::state::BarSpec::Trades(2000).into())
-            );
+            assert_eq!(ok.startup_spec_for("f"), Some(TRADES.of(2000)));
         }
     }
 }

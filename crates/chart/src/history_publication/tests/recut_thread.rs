@@ -1,7 +1,8 @@
 use super::*;
 use crate::history_publication::HistoryPublication;
 use quantick_backpressure::worker::{barrier::WORKER_REPLY_WAIT, test_threads::TestThreads};
-use quantick_engine::{BarSpec, Side, Trade};
+use quantick_engine::bar_registry::definitions::TICK;
+use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 use std::time::{Duration, Instant};
 
@@ -17,7 +18,7 @@ fn trade(id: u64) -> Trade {
 
 #[test]
 fn a_recut_on_the_host_thread_publishes_the_older_pages_under_the_display() {
-    let mut displayed = ChartState::new(BarSpec::Tick(3));
+    let mut displayed = ChartState::new(TICK.of(3));
     displayed.ingest_backfill(&(20..30).map(trade).collect::<Vec<_>>());
     let mut publication = HistoryPublication::<RecutThread<TestThreads>>::default();
     publication.enqueue(Arc::new((1..20).map(trade).collect()));

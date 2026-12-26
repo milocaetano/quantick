@@ -7,7 +7,8 @@
 //! where a bar has no prints to give.
 
 use quantick_chart::pane_series::PaneSeriesRead;
-use quantick_chart::state::{BarSpec, ChartState, SpecSelector};
+use quantick_chart::state::{ChartState, SpecSelector};
+use quantick_engine::bar_registry::definitions;
 use quantick_engine::test_support::flat_bar;
 use quantick_engine::{Side, Trade, fixture};
 use quantick_indicators::javascript::{JsIndicator, JsScript};
@@ -40,13 +41,13 @@ fn script() -> JsIndicator {
 /// feed marked inside the third bar, and the forming bar.
 fn bars() -> (Vec<FootprintBar>, FootprintBar) {
     let trades: Vec<Trade> = fixture::parse_trades(TRADES).expect("the fixture parses");
-    let mut state = ChartState::new(BarSpec::Tick(3));
+    let mut state = ChartState::new(definitions::TICK.of(3));
     state.print_ranges_mut().want(true);
     trades.iter().for_each(|trade| state.ingest_live(trade));
     state
         .print_ranges_mut()
         .note_gaps(&[(1_700_000_000_650, 1_700_000_000_690)], None);
-    let spec = SpecSelector::new(BarSpec::Tick(3));
+    let spec = SpecSelector::new(definitions::TICK.of(3));
     let prefix = [flat_bar(1_699_999_940_000, 1_699_999_999_999)];
     let series = PaneSeriesRead {
         history_prefix: &prefix,
@@ -116,7 +117,7 @@ fn a_preview_without_the_prints_reads_not_given_and_an_unknown_gap() {
 #[test]
 fn past_the_limit_the_first_prints_arrive_and_total_counts_every_one() {
     let count = MAX_PRINTS + 52;
-    let mut state = ChartState::new(BarSpec::Tick(count as u64));
+    let mut state = ChartState::new(definitions::TICK.of(count as u64));
     state.print_ranges_mut().want(true);
     for id in 0..=count as u64 {
         state.ingest_live(&Trade {
@@ -127,7 +128,7 @@ fn past_the_limit_the_first_prints_arrive_and_total_counts_every_one() {
             side: if id % 2 == 0 { Side::Buy } else { Side::Sell },
         });
     }
-    let spec = SpecSelector::new(BarSpec::Tick(count as u64));
+    let spec = SpecSelector::new(definitions::TICK.of(count as u64));
     let series = PaneSeriesRead {
         history_prefix: &[],
         state: &state,

@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 use quantick_chart::health_summary::WindowGeometry;
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
-use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_handlers::TabDirectory as _;
 use quantick_control_handlers::desk::row_by_hand;
@@ -26,6 +25,7 @@ use quantick_control_wire::settings_sections::{
     SettingRow, SettingSwitch, SettingsAct, SettingsResult, SettingsSetInput,
 };
 use quantick_drawings::presets::PresetStore;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::{ChartLayer, LayerRegistry, apply_states};
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
 use quantick_session::canvas_model::CanvasModel;
@@ -107,15 +107,7 @@ fn tab_in(dir: &ScratchDir, name: &str, first: u64) -> TestTab {
         wall_ms: 0,
     };
     let (feed, symbol, port) = ("binance".into(), "TESTUSDT".into(), FakePort::default());
-    let mut tab = Tab::new(
-        first,
-        feed,
-        symbol,
-        BarSpec::Tick(50),
-        port,
-        dir.join(name),
-        now,
-    );
+    let mut tab = Tab::new(first, feed, symbol, TICK.of(50), port, dir.join(name), now);
     (tab.time_panes).extend([1, 2].map(|n| TestPane::time(first + n, 60_000)));
     tab.set_layout(CanvasLayout::TimeTimeAndFlow);
     tab
