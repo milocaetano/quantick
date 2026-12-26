@@ -12,7 +12,8 @@
 //! from, the folds themselves, and which base a chart is after. [`feed_event`]
 //! is what a feed says to the chart it serves, [`link_request`] what a tab
 //! asks of its feed, and [`seams`] where its tape
-//! resumes and which silences it marks. All are headless — no runtime,
+//! resumes and which silences it marks. [`drain_time`] is how long a tab's
+//! drains took, over its newest live prints. All are headless — no runtime,
 //! no thread, no clock — so the config document in `quantick-stores` and the
 //! feed host in `quantick-feed` share them without the first linking the
 //! second's network stack.
@@ -25,6 +26,7 @@ pub mod candle_series;
 pub mod candles;
 pub mod config;
 pub mod day_reference;
+pub mod drain_time;
 pub mod error;
 pub mod feed_event;
 pub mod history_reach;
