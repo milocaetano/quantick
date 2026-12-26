@@ -837,10 +837,11 @@ fn a_deal_known_by_its_ticket_settles_no_other_close() {
     );
 }
 
-/// Away and back while the bridge is silent: it was not told, and does not
-/// repeat its deals by itself. It is asked, so the older ones stay history.
+/// Away and back while the bridge is silent: it was not told, an empty state
+/// passes for the first read and the whole window looks new. The exit is known
+/// by its ticket; an older deal of its position is not priced from it.
 #[test]
-fn after_a_silence_the_bridge_is_asked_for_the_deals_again() {
+fn an_older_deal_read_late_is_not_priced_by_the_exit() {
     let (mut venue, bridge, _, close) = flattened_before_the_first_read(LOGIN);
     bridge.push(&reply(&close, 10009, "Request executed", 700));
     venue.poll();
@@ -848,13 +849,10 @@ fn after_a_silence_the_bridge_is_asked_for_the_deals_again() {
     venue.tick(200 + EXIT_WAITS_MS + STALE_AFTER_MS);
     let _ = venue.set_symbol(OTHER);
     let _ = venue.set_symbol(SYMBOL);
-    bridge.take_sent();
     bridge.push(&on(SYMBOL).line());
     venue.poll();
-    let watches = ids(&bridge.take_sent());
-    assert_eq!(watches.len(), 2, "none, then this one");
     let old = deal(840, 440, 501, "sell", "out", "expert", 1, 124_000);
-    bridge.push(&first_read(&bridge, watches, vec![old, fill(None)]));
+    bridge.push(&on(SYMBOL).deal(old).deal(fill(None)).line());
     assert_eq!(points(&venue.poll()), dec(-200));
 }
 

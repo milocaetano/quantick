@@ -360,12 +360,10 @@ impl BrokerCore {
     /// is history. Marks the closes whose result they do not surely say.
     pub(super) fn unread_deals<'a>(&mut self, deals: &'a [DealLine]) -> Vec<&'a DealLine> {
         let here = self.view_key();
-        for sent in self.closes.values().filter(|sent| sent.of == here) {
-            if let Some((position, price)) = sent.entry {
-                self.recon.held.entry(position).or_insert(price);
-            }
-        }
-        let held = &self.recon.held;
+        let closed = (self.closes.values())
+            .filter(|sent| sent.of == here)
+            .filter_map(|sent| Some(sent.entry?.0));
+        let held: BTreeSet<u64> = self.recon.held.keys().copied().chain(closed).collect();
         let own: Vec<_> = (deals.iter())
             .filter_map(|deal| Some((self.sent_close(deal)?, deal)))
             .collect();
@@ -375,11 +373,11 @@ impl BrokerCore {
                 && deal.magic == self.config.magic
                 && self.named_by(deal).is_none()
                 && !self.is_sent_close(deal)
-                && (held.is_empty() || held.contains_key(&deal.position_id))
+                && (held.is_empty() || held.contains(&deal.position_id))
         });
         let nameless: BTreeSet<u64> = nameless.map(|deal| deal.order).collect();
         let priced = |deal: &DealLine| {
-            held.contains_key(&deal.position_id)
+            held.contains(&deal.position_id)
                 && (wire::decimal(&deal.price).and(wire::decimal(&deal.volume))).is_some()
         };
         for (number, sent) in &mut self.closes {
@@ -399,6 +397,18 @@ impl BrokerCore {
             }
         }
         own.into_iter().map(|(_, deal)| deal).collect()
+    }
+
+    /// The entry price of the position `deal` closes, as last seen. One left
+    /// since is known by its close alone, for the deals of that close: an older
+    /// deal of it is history.
+    pub(super) fn entry_price(&self, deal: &DealLine) -> Option<Decimal> {
+        let held = self.recon.held.get(&deal.position_id).copied();
+        held.or_else(|| {
+            let sent = self.closes.get(&self.sent_close(deal)?)?;
+            let (position, price) = sent.entry?;
+            (position == deal.position_id).then_some(price)
+        })
     }
 
     /// The price of the position `deal` closes was never read: mark the close

@@ -46,9 +46,8 @@ impl BrokerCore {
             self.link = LinkState::Up;
             events.push(VenueEvent::Notice(VenueNotice::LinkRestored));
             self.ask_halt_again();
-            if self.deals.reread.is_some() || !self.deals.baselined {
-                // Its answer went with the requests given up on; or another
-                // asset is shown since, and the bridge was not told.
+            if self.deals.reread.is_some() {
+                // Its answer went with the requests given up on.
                 self.read_again();
             }
         }
@@ -1031,7 +1030,7 @@ impl BrokerCore {
             // Of a position never read: closed, at a result nobody knows.
             events.push(unattributed(deal, side, rest, price, None));
         } else if rest > Decimal::ZERO
-            && let Some(&open) = self.recon.held.get(&deal.position_id)
+            && let Some(open) = self.entry_price(deal)
         {
             let points = signed_points(side.opposite(), open, price, rest);
             events.push(unattributed(deal, side, rest, price, Some(points)));
