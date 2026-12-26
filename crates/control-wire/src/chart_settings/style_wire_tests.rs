@@ -39,7 +39,7 @@ fn canonical_style_geometry_roundtrips_and_refuses_noncanonical_inputs() {
     }
 }
 
-fn toml_style() -> StyleFile {
+pub(in crate::chart_settings) fn toml_style() -> StyleFile {
     // The persisted chart default covers every decimal field, including fractions.
     serde_json::from_value(json!({
         "candles": {"outline_only":false,"bull_fill":[1,2,3],"bear_fill":[4,5,6],

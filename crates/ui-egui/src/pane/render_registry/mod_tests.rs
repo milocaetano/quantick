@@ -44,8 +44,15 @@ fn new_package_reaches_production_discovery_operation_and_persistence() {
     let mut pane = installed();
     let style = ChartStyle::default();
     let catalog = pane.layers.registry();
-    let columns = quantick_chart::side_columns::extension_layers().count();
-    assert_eq!(catalog.layers().len(), ChartLayer::ALL.len() + columns + 1);
+    let added = [LAYER]
+        .into_iter()
+        .chain(quantick_chart::side_columns::extension_layers());
+    let expected: Vec<_> = ChartLayer::ALL.into_iter().chain(added).collect();
+    assert_eq!(
+        catalog.layers(),
+        expected,
+        "every built-in layer in menu order, then the new ones"
+    );
     let discovered = catalog.resolve("test_probe").unwrap();
     assert_eq!(discovered.label(), "Probe");
     assert!(!pane.layer_visible(discovered, &style));

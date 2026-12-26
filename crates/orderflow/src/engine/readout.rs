@@ -148,6 +148,6 @@ fn nearest<'a>(
     let cut = levels
         .next()
         .and_then(|_| near.last())
-        .map(BookLevel::price);
+        .map(|level| level.price());
     (near, cut.or(furthest.copied()))
 }
