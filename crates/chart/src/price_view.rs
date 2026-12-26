@@ -3,10 +3,9 @@
 //! By default the price axis auto-fits the visible bars, once: at the opening
 //! and at each act of the trader's on the time view or the bar rule. A vertical
 //! drag (pan) or a gutter drag (zoom) switches it to an explicit `(lo, hi)`
-//! range. The
-//! market changes neither span: it only slides the range, to keep the last
-//! price on screen while the pane follows live. The view also owns which way up the
-//! chart is: an expanding drag past [`FLIP_SPAN_FACTOR`] or the axis menu's
+//! range. The market changes neither span: it only slides the range, to keep the
+//! last price on screen while the pane follows live. The view also owns which way
+//! up the chart is: an expanding drag past [`FLIP_SPAN_FACTOR`] or the axis menu's
 //! "Inverted chart" toggle flips it. Whether the drag may flip at all is the
 //! pane's "Flip on drag" choice ([`PriceView::flips_on_drag`]).
 
