@@ -51,6 +51,8 @@ pub(crate) fn show(ui: &egui::Ui, pane: &ChartPane) -> bool {
         .accessible_name(HELP_NAME)
         .show(|ui| {
             let room = ctx.content_rect().bottom() - door.bottom() - EDGE_PX;
+            // An area offers only its default height; the window has more.
+            ui.set_max_height(room);
             egui::ScrollArea::vertical()
                 .max_height(room)
                 .show(ui, |ui| {
@@ -58,6 +60,7 @@ pub(crate) fn show(ui: &egui::Ui, pane: &ChartPane) -> bool {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     for (caption, rows) in mark_rows(&style, flow, multiple) {
                         panel_chrome::caption(ui, caption);
+                        ui.add_space(ROW_GAP_PX);
                         for row in &rows {
                             draw_row(ui, row, &style, &palette);
                             ui.add_space(ROW_GAP_PX);

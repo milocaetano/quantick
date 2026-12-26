@@ -8,11 +8,14 @@ fn key(h: &AppHarness, control: HeaderControl) -> egui::Rect {
     painted.iter().find(|(seen, _)| *seen == control).unwrap().1
 }
 
-/// Whether the popup's words are on screen.
+/// Whether the popup is on screen, down to its last row: it does not scroll
+/// where the window has the room.
 fn told(h: &mut AppHarness) -> bool {
-    h.run_steps(2);
-    flat_shapes(h.output()).iter().any(|shape| {
-        matches!(shape, egui::Shape::Text(text) if text.galley.job.text == "Unattributed L2 reduction")
+    h.run_steps(3);
+    h.output().shapes.iter().any(|shape| {
+        matches!(&shape.shape, egui::Shape::Text(text)
+            if text.galley.job.text == "Buys and sells together"
+                && shape.clip_rect.contains_rect(shape.shape.visual_bounding_rect()))
     })
 }
 
