@@ -1,7 +1,7 @@
 # Candle appearance
 
-Open **🎨 candle** from the chart toolbar to tune candle rendering without
-changing bars, feeds or order-book capture. The default **Order flow** preset
+Double-click a candle, or pick **Appearance…** in Settings, to tune candle
+rendering without changing bars, feeds or order-book capture. The default **Order flow** preset
 uses a low-opacity body and a strong directional outline so liquidity and
 aggression remain visible.
 

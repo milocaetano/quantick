@@ -74,7 +74,7 @@ A feature docks at a port, and [the files it touches](docs/architecture/docking-
 
 ## Your first change: add an indicator
 
-A bundled script is a new file plus one registration line; [other additions touch more](docs/architecture/docking-shape.md#what-each-addition-costs). Scripts are JavaScript only ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)), so a JavaScript indicator is the smallest real change:
+A bundled script is a new file plus one registration line; [other additions touch more](docs/architecture/docking-shape.md#what-each-addition-costs). Scripts are JavaScript only ([ADR 0005](docs/architecture/decisions/0005-javascript-is-the-only-script-language.md)), so a JavaScript indicator is the smallest real change:
 
 1. Create `crates/ui-egui/scripts/<name>.js`. Copy `renko_poc_flip.js` and change the logic; the script API is `crates/indicators/src/quantick.d.ts`.
 2. Add one `(name, include_str!(...))` pair to `EMBEDDED_SCRIPTS` in `crates/stores/src/script_library/catalog.rs`. The menu title comes from the script's `indicator("...")` line.
@@ -101,7 +101,7 @@ Everything in the repository is English: code, comments, messages, UI text, docs
 | Bars, the engine or a golden file | `cargo test -p quantick-engine`; review the golden diff by eye, never regenerate to make red go away |
 | A bundled script | `cargo test -p quantick-shell-runtime -p quantick-stores` |
 | A feed decoder | its crate's tests; the [fuzz targets](fuzz/README.md) if you touched a parser |
-| MetaTrader files in `bridge/mt5` or `tools/mt5` | `python3 bridge/mt5/tests/test_*.py` and `python3 tools/mt5/test_export_session.py` |
+| MetaTrader files in `bridge/mt5` or `tools/mt5` | `for f in bridge/mt5/tests/test_*.py; do python3 "$f"; done` and `python3 tools/mt5/test_export_session.py` |
 | Hooks or CI scripts | `sh .claude/hooks/guardrails_test.sh` and `python3 -m unittest discover tools/ci` |
 | Only prose | nothing local; CI checks it |
 

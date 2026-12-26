@@ -81,12 +81,13 @@ impl VisibleOrderflow {
     pub fn newest_book_cells(&self) -> impl Iterator<Item = Cow<'_, HeatmapCell>> {
         let cells = &self.projection;
         let current = cells.cells.iter().any(|cell| cell.current_book);
-        let latest = cells
-            .heat_cells()
+        // The current rows are in no bar's tile.
+        let bands = || cells.heat_cells_of(move |_| !current);
+        let latest = bands()
             .filter(|cell| cell.lead_span.is_none())
             .map(|cell| cell.x1)
             .fold(f64::NEG_INFINITY, f64::max);
-        cells.heat_cells().filter(move |cell| {
+        bands().filter(move |cell| {
             if current {
                 cell.current_book
             } else {

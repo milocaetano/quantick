@@ -241,8 +241,8 @@ fn the_report_row_is_the_number_the_app_lines_cap_holds() {
     );
 }
 
-/// The single-consumer list is printed, not only counted: every crate the
-/// exemption file signs for appears as a row naming its one consumer.
+/// The single-consumer list is printed, not only counted: every crate a `RANK`
+/// row signs for appears as a row naming its one consumer.
 #[test]
 fn the_report_names_every_single_consumer_crate() {
     let report = run_report();

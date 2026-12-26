@@ -24,7 +24,7 @@ PASS: cite the line that proves it, or say why the diff cannot reach the questio
    Every behaviour the diff adds is a named call with a typed request, a typed result and a typed error - never a `String` standing in for a failure - and calling it twice is safe.
    Evidence is the call site in the registry the UI reads; a click handler as the only entry is FAIL.
 4. **Can agents test it and understand it?**
-   Name the test that fails without the diff, runnable alone with `cargo test -p <crate> <name>`, below `app`, with an error-path fixture; an expectation derived from the code under test is FAIL.
+   Name the test that fails without the diff, runnable alone with `cargo test -p <crate> <name>`, below `ui-egui`, with an error-path fixture; an expectation derived from the code under test is FAIL.
    Hunt: `SystemTime`, `Instant`, `HashMap` iteration, `rand`, env reads, thread timing.
 5. **Is it extensible?**
    The next variant - feed, bar type, indicator, tool - is added, not patched in.
