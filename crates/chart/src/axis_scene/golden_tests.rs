@@ -788,8 +788,9 @@ fn a_closed_gutter_writes_the_last_price_in_the_time_row() {
         assert_eq!(chip(&closed, right - 10.0), None);
 
         let (open, shut) = (mark(&scale(), 0.0), mark(&closed, 0.0));
-        assert_eq!((open.y, shut.y), (Some(150.0), Some(150.0)));
-        assert!(open.claims.len() > shut.claims.len(), "an arrow is one row");
+        assert_eq!(open.claims[0], 150.0);
+        assert!(open.claims.len() > 1, "the tag's second line");
+        assert_eq!(shut.claims, [150.0], "an arrow is one row");
         assert!(open.repaint_after_ms.is_some() && shut.repaint_after_ms.is_some());
         let [
             ScenePrim::Dashed(..),

@@ -744,7 +744,8 @@ impl ChartPane {
         // The last-price chip's row, which the paper chips dodge: at the instant
         // a market order fills the entry *is* the last price, and two chips on
         // one pixel mangle the only persistent position statement.
-        let reserved_chip_y = self.frame.last_price.as_ref().and_then(|last| last.y);
+        let reserved_chip_y =
+            (self.frame.last_price.as_ref()).and_then(|last| last.claims.first().copied());
         // Tags anchor in the band the input pass tests their ✕ against.
         let candles = crate::bands::drawing_area(chart_rect, self.frame.candles_right);
         // Hover affordances paint only on the pane whose pointer feeds the paper input, and

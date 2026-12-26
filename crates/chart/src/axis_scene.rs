@@ -261,9 +261,8 @@ pub fn last_price(
 /// What one frame shows of the newest bar's close, and what stands aside for it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LastPrice {
-    /// The row of its line, `None` while it is off the plot.
-    pub y: Option<f32>,
-    /// The heights its mark takes on the price axis.
+    /// The heights its mark takes on the price axis, its price's own first; none
+    /// while it is off the plot.
     pub claims: Vec<f32>,
     /// Its number in the time row, while a closed gutter has no tag for it.
     pub chip: Option<RowChip>,
@@ -288,15 +287,14 @@ impl LastPrice {
         let reading = (bar, progress);
         let place = (axis.scale, row);
         let chip = last_price_chip(place, reading, candles, surface, pixels_per_point, measure);
-        let y = last_price_row(axis.chart, axis.scale, bar).map(|(_, y)| y);
+        let row = last_price_row(axis.chart, axis.scale, bar);
         // The tag grows down a row for the progress; a closed gutter's arrow never.
         let two_lines = progress.is_some() && axis.scale.inside_tags().is_none();
-        let claims = |y| crate::pointer_compass::tag_claims(axis.chart, y, two_lines, measure);
+        let claims = |(_, y)| crate::pointer_compass::tag_claims(axis.chart, y, two_lines, measure);
         let mut prims = last_price(axis, bar, progress, candles, surface, measure);
         prims.extend(chip.iter().flat_map(|chip| chip.prims.iter().cloned()));
         Self {
-            y,
-            claims: y.into_iter().flat_map(claims).collect(),
+            claims: row.into_iter().flat_map(claims).collect(),
             repaint_after_ms: (progress.filter(|_| !prims.is_empty()))
                 .and_then(|reading| reading.repaint_after_ms()),
             chip,

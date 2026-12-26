@@ -201,7 +201,9 @@ fn beside_a_closed_axis_the_plate_ends_at_the_strip_outlined() {
     let drawn = scene(&paper, &low, Some(Px::new(GUTTER.min.x - 8.0, CHART.max.y)));
     let foot = (drawn.shapes.iter())
         .filter_map(|shape| match shape {
-            MarkShape::Rect { rect, .. } if rect.right == GUTTER.min.x => Some(rect.bottom),
+            MarkShape::Rect { rect, stroke, .. } if rect.right == GUTTER.min.x => {
+                Some(rect.bottom + stroke.width / 2.0)
+            }
             _ => None,
         })
         .fold(f32::MIN, f32::max);
