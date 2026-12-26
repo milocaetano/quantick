@@ -16,22 +16,9 @@ use crate::projection::{
 ///
 /// `marks` are the frame's marks as the painter would draw them. A sealed
 /// published tape (`facts` with a seal) is read from its cells instead, only
-/// where they can have changed.
-pub fn project_tape_frame<'a>(
-    marks: impl Into<Cow<'a, [AggressionPrimitive]>>,
-    memory: Option<&mut TapeDotMemory>,
-    style: &OrderflowRenderStyle,
-    geometry: TapeDotGeometry,
-    time: Option<(LiveEdge, i64)>,
-    prices: Option<PriceWindow>,
-    facts: Option<&TapeFacts>,
-) -> Option<TapeDotFrame> {
-    project_tape_frame_with_overlay(marks, memory, style, geometry, time, prices, facts, None)
-}
-
-/// [`project_tape_frame`] for a frame carrying accepted prints beside its
-/// published tape ([`crate::engine::VisibleOrderflow::tape_overlay`]): the
-/// overlay supersedes the cells it touches.
+/// where they can have changed. An `overlay` carries accepted prints beside the
+/// published tape ([`crate::engine::VisibleOrderflow::tape_overlay`]) and
+/// supersedes the cells it touches.
 #[allow(clippy::too_many_arguments)]
 pub fn project_tape_frame_with_overlay<'a>(
     marks: impl Into<Cow<'a, [AggressionPrimitive]>>,
@@ -101,7 +88,7 @@ pub fn project_tape_frame_with_overlay<'a>(
     })
 }
 
-/// The past counterpart of [`project_tape_frame`]: the frame of a tape held
+/// The past counterpart of [`project_tape_frame_with_overlay`]: the frame of a tape held
 /// at a past instant, from the groups `memory` keeps and the cells the worker
 /// read for `tape`, when it has any there.
 #[must_use]

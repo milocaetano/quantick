@@ -295,13 +295,6 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         }
     }
 
-    /// Changes whenever [`Self::heat_scale_at`] may answer differently for
-    /// an instant under the same settings: a scale step added or dropped.
-    #[must_use]
-    pub fn heat_scale_revision(&self) -> u64 {
-        self.heat_scales.revision()
-    }
-
     /// Changes whenever a past instant may read another scale: what heat
     /// already coloured is kept on.
     #[must_use]

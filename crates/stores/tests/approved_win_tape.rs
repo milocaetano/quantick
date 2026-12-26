@@ -20,7 +20,7 @@
 //! golden: the path the app draws, which keeps the published tape and lays
 //! the accepted prints beside it (`with_pending_overlay`,
 //! `project_tape_frame_with_overlay`), and the complete path, which folds the
-//! whole pending tape every frame (`with_pending_tape`, `project_tape_frame`).
+//! whole pending tape every frame (`with_pending_tape`, no overlay).
 //! Every decision is the engine's, the chart crate's or the shipped preset's;
 //! this file only calls them in the order the app does, so a change to that
 //! app glue has to be mirrored here or this test stops watching it. The clock
@@ -55,7 +55,7 @@ use quantick_orderflow::heat_profile::OWN_RAMP_HEAT_PROFILE;
 use quantick_orderflow::pane_tape::PaneTape;
 use quantick_orderflow::projection::{
     AggressionPrimitive, TapeDotFrame, TapeDotGeometry, TapeDotMemory, TapeHorizontalGeometry,
-    draws_bubble, project_tape_frame, project_tape_frame_with_overlay,
+    draws_bubble, project_tape_frame_with_overlay,
 };
 use quantick_orderflow::{
     DotRungMemory, HeatmapConfig, LiveEdge, PaneGeometry, PriceWindow, lane_bars, lane_time_ticks,
@@ -166,9 +166,16 @@ impl Path {
                 facts,
                 frame.tape_overlay.as_deref(),
             ),
-            Self::Complete => {
-                project_tape_frame(marks, Some(memory), style, geometry, time, prices, facts)
-            }
+            Self::Complete => project_tape_frame_with_overlay(
+                marks,
+                Some(memory),
+                style,
+                geometry,
+                time,
+                prices,
+                facts,
+                None,
+            ),
         }
     }
 }

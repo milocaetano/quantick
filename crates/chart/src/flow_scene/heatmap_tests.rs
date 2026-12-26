@@ -214,7 +214,6 @@ fn the_strip_previews_the_last_known_book_through_a_lull() {
         let mut style = OrderflowRenderStyle {
             depth_layer: true,
             lane_depth_layer: true,
-            edge_glow: 0.0,
             ..OrderflowRenderStyle::default()
         };
         style.live_lane.depth_time_averaging = averaging;
@@ -239,7 +238,6 @@ fn a_kept_book_says_how_old_it_is_on_the_strip_and_on_the_tape() {
     let mut style = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
-        edge_glow: 0.0,
         ..OrderflowRenderStyle::default()
     };
     style.live_lane.forward_book_preview = true;
@@ -302,7 +300,6 @@ fn a_gliding_strip_rests_on_the_colour_a_plain_strip_paints() {
     let mut style = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
-        edge_glow: 0.0,
         ..OrderflowRenderStyle::default()
     };
     style.live_lane.forward_book_preview = true;
@@ -377,7 +374,6 @@ fn a_lane_without_the_forward_preview_keeps_the_strip_empty() {
         let mut style = OrderflowRenderStyle {
             depth_layer: true,
             lane_depth_layer: true,
-            edge_glow: 0.0,
             ..OrderflowRenderStyle::default()
         };
         style.live_lane.depth_time_averaging = averaging;
@@ -836,8 +832,8 @@ fn a_walking_price_paints_no_band_of_ground_over_the_tape() {
 }
 
 /// Each row is a historical cell's price span on a 100 px tall chart: a row
-/// of 4 px or more paints 1 px short with no glow, leaving a seam per price
-/// level; a 2 px row keeps its full height and its glow.
+/// of 4 px or more paints 1 px short, leaving a seam per price level; a
+/// 2 px row keeps its full height.
 #[test]
 fn a_tall_heat_row_leaves_a_seam_and_a_short_one_paints_whole() {
     let viewport = Viewport::new();
@@ -845,7 +841,6 @@ fn a_tall_heat_row_leaves_a_seam_and_a_short_one_paints_whole() {
     let style = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
-        edge_glow: 0.5,
         ..OrderflowRenderStyle::default()
     };
     for (name, y1, seamed) in [
@@ -865,21 +860,8 @@ fn a_tall_heat_row_leaves_a_seam_and_a_short_one_paints_whole() {
         let scene = heatmap_background(frame(&projection, layout, &style), None)
             .expect("a pane draws a layer");
         let quads = quad_rects(&scene);
-        if seamed {
-            assert_eq!(
-                quads,
-                [[left, top, right, bottom - 1.0]],
-                "{name}: 1 px short, no glow"
-            );
-        } else {
-            assert_eq!(quads.len(), 2, "{name}: the glow, then the fill");
-            assert_eq!(
-                quads[1],
-                [left, top, right, bottom],
-                "{name}: the fill keeps its height"
-            );
-            assert!(quads[0][1] < top, "{name}: the glow spreads past the row");
-        }
+        let painted = if seamed { bottom - 1.0 } else { bottom };
+        assert_eq!(quads, [[left, top, right, painted]], "{name}");
     }
 }
 
@@ -948,7 +930,6 @@ fn skipped_bands_never_show() {
         let style = OrderflowRenderStyle {
             depth_layer: true,
             min_cell_height: least,
-            edge_glow: 1.0,
             ..OrderflowRenderStyle::default()
         };
         let slot = |bar: u32| {

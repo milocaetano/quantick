@@ -458,7 +458,7 @@ impl HeatmapConfig {
     /// fixed size: a stable lane, no automatic full size, a fixed reference.
     #[must_use]
     pub fn native_dots(&self) -> (bool, bool) {
-        let native = self.native_tape() && self.volume_dots.enabled;
+        let native = self.immediate_tape();
         let fixed = native
             && self.live_lane.stable_size
             && !self.volume_dots.auto_full

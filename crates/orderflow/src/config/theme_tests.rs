@@ -75,7 +75,6 @@ fn render_style_sanitizes_non_finite_geometry() {
     let style = OrderflowRenderStyle {
         heat_opacity: f32::NAN,
         min_cell_height: f32::INFINITY,
-        edge_glow: -1.0,
         bubbles: BubbleStyle {
             min_radius: f32::NAN,
             max_radius: -4.0,
@@ -87,7 +86,6 @@ fn render_style_sanitizes_non_finite_geometry() {
     .sanitized();
     assert_eq!(style.heat_opacity, 1.0);
     assert_eq!(style.min_cell_height, 1.5);
-    assert_eq!(style.edge_glow, 0.0);
     assert!(style.bubbles.min_radius.is_finite());
     assert!(style.bubbles.max_radius >= style.bubbles.min_radius);
     assert!(style.bubbles.label_min_radius.is_finite());
