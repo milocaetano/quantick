@@ -755,7 +755,7 @@ fn a_closed_gutter_writes_the_last_price_in_the_time_row() {
         let chip = |scale: &PriceScale, left: f32| mark(scale, left).chip;
         let texts = |chip: &RowChip| {
             let texts = quantick_appearance::scene::texts(&chip.prims);
-            texts.map(|run| run.text.clone()).collect::<Vec<_>>()
+            texts.map(str::to_owned).collect::<Vec<_>>()
         };
         assert_eq!(chip(&scale(), 0.0), None, "the open gutter has its tag");
         let full = chip(&closed, 0.0).expect("room for all of it");
