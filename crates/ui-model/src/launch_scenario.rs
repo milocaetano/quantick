@@ -33,7 +33,6 @@ pub enum Op {
     Budget(usize),
     Starve(i64),
     Native(&'static str),
-    CollapseLegend,
     Call(Invoke),
     PaneLayouts(String),
     RenameLayout,
@@ -219,9 +218,6 @@ impl Scenario<'_> {
                 desk.apply(Op::Native(id));
             }
         }
-        if self.one("QUANTICK_LEGEND_COLLAPSED") {
-            desk.apply(Op::CollapseLegend);
-        }
     }
     pub fn layout(&self, desk: &mut impl Desk) {
         if let Some(name) = self
@@ -300,16 +296,6 @@ impl Scenario<'_> {
                 started,
                 action = if started { "load_first_session" } else { "open_browser" },
                 "market replay autostart"
-            );
-        }
-        if values::one(self.var("QUANTICK_REPLAY_BROWSER").as_deref()) {
-            browser.dispatch(crate::replay_browser::Intent::OpenBrowser);
-            tracing::info!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "REPLAY_BROWSER_AUTOSTART",
-                folder = browser.state().folder.as_str(),
-                "opened the session browser"
             );
         }
         if let Some(value) = self.var("QUANTICK_REPLAY_GET_DATA") {
@@ -604,14 +590,6 @@ quantick_operability::declare_hooks![
     /// back to the chart, which is the honest answer to "show me WDOFUT" when no WDOFUT was ever
     /// traded
     "QUANTICK_LEDGER_SCOPE",
-    /// `=1`: the focused pane's on-chart indicator legend **folded to its count puck** — the
-    /// healthy rows off the chart, the count and any errored or stale row still on it. Folding is
-    /// otherwise the chevron on the legend's first row, the View menu entry or Ctrl+L, none of
-    /// which a scripted run performs. Pair with `QUANTICK_INDICATORS_AUTOSTART=1`, or the pane has
-    /// no legend to fold. The fold is a **persisted** pane field (it rides in `SavedTab`, like the
-    /// bar rules), so point `QUANTICK_UI_STATE` at a scratchpad file first: with `save_on_exit` on,
-    /// a run under this hook otherwise leaves the trader's own legend folded on the next launch
-    "QUANTICK_LEGEND_COLLAPSED",
     /// `=1`: live strip
     "QUANTICK_LIVE_STRIP_AUTOSTART",
     /// `=<name,name,name>`: one **layout per pane** in address order — flow first, then context
@@ -666,10 +644,6 @@ quantick_operability::declare_hooks![
     /// `paused` loads and waits on the first print, which is what a person meets when they open a
     /// recording and a state no other hook reaches
     "QUANTICK_REPLAY_AUTOSTART",
-    /// `=1`: the Market Replay browser open on **My sessions** — the list of recordings already on
-    /// disk, with the folder row above it. The window is one menu entry (or Ctrl+R) deep, so this
-    /// is the only way a capture reaches it
-    "QUANTICK_REPLAY_BROWSER",
     /// `=0|1`: whether opening a recording joins the **session day before it** (the tape sitting
     /// beside it in the same folder) in front of its prints, already played, with the playhead
     /// parked on the chosen day's first print. On by default, so a scratch folder holding two

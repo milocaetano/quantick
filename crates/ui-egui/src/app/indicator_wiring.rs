@@ -71,8 +71,8 @@ impl IndicatorWiring<'_> {
     }
 
     /// Hook requests are resolved at their original frame phase; a pane's
-    /// are asks its canvas settles. Answers the hook's guide switch, as the
-    /// call the window invokes through its gateway.
+    /// are asks its canvas settles. Answers the legend's calls, which the
+    /// window invokes through its gateway.
     pub(super) fn service_indicator_requests(
         &mut self,
     ) -> Vec<quantick_control_wire::command::Invoke> {
@@ -94,22 +94,6 @@ impl IndicatorWiring<'_> {
                     self.surfaces.indicator_settings.update(intent);
                 }
                 self.harness.settings_autostart_opened();
-            }
-        }
-        #[cfg(any(feature = "harness", test))]
-        if let Some(index) = self.harness.indicator_mouse_line() {
-            let flow = &self.runtime.active_tab().flow_pane;
-            let target = flow
-                .indicators
-                .all()
-                .get(index)
-                .map(|view| (flow.id, view.slot));
-            if let Some((pane_id, slot)) = target {
-                self.harness.indicator_mouse_line_opened();
-                let tab_id = self.runtime.tabs.active_id();
-                return vec![quantick_control_wire::indicator_guide::set(
-                    tab_id, pane_id, slot.0, true,
-                )];
             }
         }
         std::mem::take(&mut self.runtime.indicators.hand_calls)

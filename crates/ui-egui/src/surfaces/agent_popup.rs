@@ -5,8 +5,6 @@
 use eframe::egui;
 
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
-#[cfg(any(feature = "harness", test))]
-use quantick_control_wire::notify::AgentPopup;
 use crate::theme;
 use quantick_ui_model::agent_popup::{Intent, Model, State};
 
@@ -72,37 +70,11 @@ impl super::View<Model> for View {
             None
         }
     }
-
-    /// The real popup arrives over the control plane from a connected
-    /// assistant, so a scripted capture has no way to raise one — which is
-    /// exactly the case `ui-harness` says a hook must cover. It goes through
-    /// the same model intent used by `quantick_notify`.
-    #[cfg(any(feature = "harness", test))]
-    fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
-        if quantick_feed::hooks::captured::var("QUANTICK_AGENT_POPUP").is_some_and(|value| value == "1") {
-            Some(Intent::Show(AgentPopup {
-                title: "Assistant".to_string(),
-                message: "Volume at 108k is three times the session median.".to_string(),
-                author: "capture".to_string(),
-            }))
-        } else {
-            None
-        }
-    }
 }
 
 pub(crate) fn effects((): ()) -> SurfaceResponse {
     SurfaceResponse::default()
 }
-
-#[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks![
-    /// `=1`: the **assistant's popup** on screen at launch. The real one arrives over the control
-    /// plane from a connected assistant (`quantick_notify`), so a capture with no agent attached
-    /// cannot raise one, and this is the only way to photograph the window, its attribution line
-    /// and its Dismiss button. Sends `Intent::Show`, the intent that shows a notification
-    "QUANTICK_AGENT_POPUP"
-];
 
 #[cfg(test)]
 #[path = "agent_popup/tests.rs"]
