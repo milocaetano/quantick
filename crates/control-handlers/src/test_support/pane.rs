@@ -231,17 +231,12 @@ pub(super) fn fake_viewport(pane: &FakePane) -> ViewportSnapshot {
         visible_start_slot: WireU64::new(start as u64),
         visible_end_slot_exclusive: WireU64::new(end as u64),
         pixels_per_bar: CanonicalDecimal::new("8").expect("canonical"),
-        right_edge_bar: CanonicalDecimal::new("0").expect("canonical"),
         follows_live: true,
         price_auto_fit: true,
-        price_axis_inverted: false,
         price_axis_flip_on_drag: Some(pane.flip_on_drag),
         price_axis_open: Some(pane.axis_open),
-        price_follows_live: None,
-        trades: None,
-        price_range: None,
-        chart_width_px: None,
         tape: pane.tape.as_ref().and_then(|tape| tape.frame.clone()),
+        ..ViewportSnapshot::unavailable()
     }
 }
 
