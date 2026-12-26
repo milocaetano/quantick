@@ -83,6 +83,9 @@ fn a_control_is_named_by_what_it_is() {
         ),
         (HeaderControl::Sample(BubbleSample::Tape), "sample.tape"),
         (HeaderControl::Sample(BubbleSample::Candle), "sample.candle"),
+        (HeaderControl::Settings(PanelControl::Help), "help"),
+        (HeaderControl::Settings(PanelControl::Gear), "settings"),
+        (HeaderControl::TapeWindow, "tape.window"),
     ] {
         assert_eq!(control.id_in_header(), id);
     }
