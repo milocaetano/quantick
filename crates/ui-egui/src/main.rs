@@ -29,6 +29,7 @@ mod dock;
 mod drawings;
 mod feed_notice;
 mod floating_panes;
+mod flow_help;
 mod footprint_panel;
 mod harness;
 mod hooks;

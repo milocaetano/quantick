@@ -1,7 +1,7 @@
 //! Live FLOW frames as the app paints them, measured headless: a BTC-shaped
 //! tape (the recorded Binance spot minutes, replayed as a random walk), the
 //! chart's FLOW session with its worker run inline and timed apart, the
-//! cached drawing with its labels, the caption's sphere check, and egui's
+//! cached drawing with its labels, and egui's
 //! own tessellation of what was painted. Run by name:
 //! `cargo test -p quantick-ui-egui --release --bin quantick-app live_flow_frames -- --ignored --nocapture`
 //!
@@ -12,7 +12,7 @@
 //! handling.
 use super::*;
 use quantick_chart::flow_execution::{
-    FlowChartView, FlowExecutionGeometry, place_flow_chrome, project_styled_flow_executions,
+    FlowChartView, FlowExecutionGeometry, project_styled_flow_executions,
 };
 use quantick_chart::state::ChartState;
 use quantick_chart::viewport::Viewport;
@@ -354,15 +354,6 @@ fn live_flow_frames_at(ticks: u64) {
                 candles.rect_filled(HISTORY.shrink(450.0), 0.0, egui::Color32::GRAY);
                 super::draw_flow_perimeters(&painter, HISTORY, &frame, &drawing.plan);
                 drawing.paint_labels(&painter);
-                let caption = [
-                    [HISTORY.left() + 8.0, HISTORY.top() + 28.0],
-                    [HISTORY.left() + 328.0, HISTORY.top() + 72.0],
-                ];
-                std::hint::black_box(place_flow_chrome(
-                    [HISTORY.min.into(), HISTORY.max.into()],
-                    caption,
-                    &drawing.plan.regions,
-                ));
                 drawn = Some(drawing);
             },
         );

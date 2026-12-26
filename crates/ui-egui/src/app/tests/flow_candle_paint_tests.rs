@@ -2,7 +2,6 @@
 use super::*;
 use quantick_chart::indicator_session::IndicatorEvent;
 use quantick_indicators::{IndicatorDescriptor, PreviewFrame, Rgba8};
-use quantick_layers::OrderflowSwitch;
 
 fn painted_bodies(output: &egui::FullOutput, colour: egui::Color32) -> Vec<(usize, egui::Rect)> {
     output
@@ -427,67 +426,6 @@ fn assert_footprint_layering(
     }).collect();
     assert_eq!(outlines.len(), 4, "each closed candle outline paints once");
     assert!(outlines.iter().all(|index| *index < first_region));
-}
-
-#[test]
-fn flow_legend_puts_no_key_on_the_tape_and_preserves_depth_and_hide_switches() {
-    let (mut app, _commands) = app_with_history(200);
-    native_split(&mut app);
-    let mut h = app_harness(app, TEST_WINDOW);
-    let keys = |output: &egui::FullOutput| {
-        output
-            .shapes
-            .iter()
-            .filter_map(|shape| {
-                let egui::Shape::Text(text) = &shape.shape else {
-                    return None;
-                };
-                let label = text.galley.job.text.clone();
-                ([
-                    "Buy",
-                    "Sell",
-                    "buy aggression",
-                    "sell aggression",
-                    "liquidity",
-                ]
-                .contains(&label.as_str()))
-                .then_some((label, text.pos))
-            })
-            .collect::<Vec<_>>()
-    };
-    let frame = flow_frame(&mut h);
-    let app = h.state_mut();
-    let divider = app.active_tab().flow_pane.frame.lane_divider_x.unwrap();
-    // The tape wears no Buy/Sell key: its bubbles' colours are the key.
-    let shown: Vec<_> = keys(&frame)
-        .into_iter()
-        .filter(|(label, _)| label != "liquidity")
-        .collect();
-    assert!(shown.is_empty(), "no aggression key on the pane: {shown:?}");
-    app.active_tab_mut().tape_mut().set_enabled(true, 10);
-    let depth = flow_frame(&mut h);
-    assert!(
-        keys(&depth)
-            .iter()
-            .any(|(label, pos)| label == "liquidity" && pos.x < divider)
-    );
-    let legend = |h: &mut AppHarness, on| {
-        let tape = h.state_mut().active_tab_mut().tape_mut();
-        tape.switch_layer(OrderflowSwitch::Legend, on);
-    };
-    legend(&mut h, false);
-    assert!(keys(&flow_frame(&mut h)).is_empty());
-    legend(&mut h, true);
-    h.state_mut().active_tab_mut().flow_pane.set_layer_visible(
-        ChartLayer::TapeChart,
-        false,
-        &mut Default::default(),
-    );
-    assert!(
-        keys(&flow_frame(&mut h))
-            .iter()
-            .all(|(label, _)| label != "Buy" && label != "Sell")
-    );
 }
 
 #[test]

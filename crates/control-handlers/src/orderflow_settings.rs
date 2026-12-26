@@ -5,7 +5,8 @@
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_workspace::orderflow_panel::{
-    AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
+    AssetFolds, HELP_DESCRIPTION, HELP_NAME, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel,
+    PanelControl, PanelSection,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -14,9 +15,9 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
 use quantick_control_wire::orderflow_settings::{
-    CLOSE, CLOSE_CAPABILITY_ID, LIGHTS, LIGHTS_CAPABILITY_ID, OPEN, OPEN_CAPABILITY_ID, SECTION,
-    SECTION_CAPABILITY_ID, SettingsCloseInput, SettingsLightsInput, SettingsOpenInput,
-    SettingsResult, SettingsSectionInput,
+    CLOSE, CLOSE_CAPABILITY_ID, HELP, HELP_CAPABILITY_ID, LIGHTS, LIGHTS_CAPABILITY_ID, OPEN,
+    OPEN_CAPABILITY_ID, SECTION, SECTION_CAPABILITY_ID, SettingsCloseInput, SettingsHelpInput,
+    SettingsLightsInput, SettingsOpenInput, SettingsResult, SettingsSectionInput,
 };
 use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
 
@@ -38,6 +39,7 @@ pub fn read(
         bubbles_open: folds.section_open(asset, PanelSection::Bubbles),
         lights_on: panel.lights_on() && lights_offered,
         lights_saved: panel.lights_on(),
+        help_open: panel.help_open(),
         changed,
     }
 }
@@ -64,6 +66,9 @@ pub struct TabSettingsSnapshot {
     /// The lights as saved with the tab, whatever the theme paints.
     #[serde(default)]
     pub lights_saved: bool,
+    /// The help popup, what each mark means, is open.
+    #[serde(default)]
+    pub help_open: bool,
 }
 
 impl TabSettingsSnapshot {
@@ -85,6 +90,7 @@ impl TabSettingsSnapshot {
             bubbles_open: read.bubbles_open,
             lights_on: read.lights_on,
             lights_saved: read.lights_saved,
+            help_open: read.help_open,
         }
     }
 }
@@ -129,6 +135,14 @@ pub fn scene_row(
             None,
             LIGHTS_CAPABILITY_ID,
             Some(LIGHTS_DESCRIPTION),
+        ),
+        PanelControl::Help => (
+            HELP_NAME,
+            SceneRoleDto::Toggle,
+            panel.help_open(),
+            None,
+            HELP_CAPABILITY_ID,
+            Some(HELP_DESCRIPTION),
         ),
     }
 }
@@ -268,6 +282,29 @@ impl<H: Lend<OrderflowSettings> + ?Sized> Call<H> for SettingsLightsInput {
     }
 }
 
+impl<H: Lend<OrderflowSettings> + ?Sized> Call<H> for SettingsHelpInput {
+    type Input = Self;
+    type Answer = SettingsResult;
+
+    const SPEC: CallSpec = CallSpec::traced(HELP);
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _cx: &mut CallCx<'_, A>,
+    ) -> Result<SettingsResult, ControlError> {
+        let mut owner = host.lend();
+        let seat = owner.panel_seat(input.tab_id.get())?;
+        if input.on && !seat.flow_shown {
+            return Err(ControlError::invalid_request(
+                "the tab is not showing its flow pane, so it has no marks to explain",
+            ));
+        }
+        let changed = seat.panel.set_help(input.on);
+        Ok(answer(input.tab_id, &seat, changed))
+    }
+}
+
 fn answer(tab: WireU64, seat: &PanelSeat<'_>, changed: bool) -> SettingsResult {
     let panel = (&*seat.panel, seat.lights_offered);
     read(tab, seat.asset, panel, seat.folds, changed)
@@ -281,7 +318,8 @@ where
     dock_call::<SettingsOpenInput, _, _>(registry)?;
     dock_call::<SettingsCloseInput, _, _>(registry)?;
     dock_call::<SettingsSectionInput, _, _>(registry)?;
-    dock_call::<SettingsLightsInput, _, _>(registry)
+    dock_call::<SettingsLightsInput, _, _>(registry)?;
+    dock_call::<SettingsHelpInput, _, _>(registry)
 }
 
 use quantick_operability::{Mapping, Source, UiBehaviour};

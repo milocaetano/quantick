@@ -757,6 +757,7 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
         vec![
             "side.trail",
             "side.tape",
+            "help",
             "settings",
             "layer.bubbles",
             "layer.heatmap",

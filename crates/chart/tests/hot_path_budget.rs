@@ -3,7 +3,7 @@
 //! | Path | Unit | What runs |
 //! | --- | --- | --- |
 //! | `chart.frame.flow_session` | frame | `flow_execution::project_styled_flow_executions`: the session's request, admission and capture, the worker's own work subtracted |
-//! | `chart.frame.flow_plan` | frame | `FlowPresentation::styled` over the published frame and `place_flow_chrome` for the caption |
+//! | `chart.frame.flow_plan` | frame | `FlowPresentation::styled` over the published frame |
 //!
 //! The scene is derived from `ui-egui`'s ignored live FLOW bench
 //! (`pane/tests/flow_live_bench.rs`), cut down to one counted
@@ -26,8 +26,7 @@ use std::str::FromStr as _;
 use std::sync::Arc;
 
 use quantick_chart::flow_execution::{
-    FlowChartView, FlowExecutionGeometry, FlowPresentation, place_flow_chrome,
-    project_styled_flow_executions,
+    FlowChartView, FlowExecutionGeometry, FlowPresentation, project_styled_flow_executions,
 };
 use quantick_chart::state::ChartState;
 use quantick_chart::viewport::Viewport;
@@ -69,7 +68,7 @@ const FRAME_SESSION: Budget = Budget {
     bytes: 160.0,
     copy_bytes: 128.0,
 };
-/// The sphere plan and the caption's place. Calibrated at `d5b0f95f`: 3.0
+/// The sphere plan. Calibrated at `d5b0f95f`: 3.0
 /// allocations, 33,367 bytes and 48,960 copy bytes per frame (816 regions).
 const FRAME_PLAN: Budget = Budget {
     path: "chart.frame.flow_plan",
@@ -98,8 +97,6 @@ const TICKS_PER_BAR: u64 = 50;
 const PX_PER_BAR: f32 = 8.0;
 /// The bench's candle pane, in logical points: left, top, right, bottom.
 const HISTORY: [f32; 4] = [40.0, 120.0, 970.0, 1300.0];
-/// The caption panel `place_flow_chrome` places.
-const CAPTION: [[f32; 2]; 2] = [[48.0, 148.0], [368.0, 192.0]];
 /// The "Crypto default" look.
 const TICK: quantick_orderflow::TickBubbleStyle =
     quantick_orderflow::TickBubbleStyle::at_least(1.0);
@@ -366,11 +363,7 @@ fn a_drawn_flow_frame_holds_to_budget() {
             Some(TICK),
             |dot| geometry.point(dot).map(|(x, y)| [x, y]),
         );
-        std::hint::black_box(place_flow_chrome(
-            [[HISTORY[0], HISTORY[1]], [HISTORY[2], HISTORY[3]]],
-            CAPTION,
-            &plan.regions,
-        ));
+        std::hint::black_box(&plan.regions);
         let planned = work_meter::tally().since(before);
         if measured {
             session_work = add(

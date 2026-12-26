@@ -224,3 +224,37 @@ fn off_clears_lights_saved_under_another_theme() {
     let opened = call::<SettingsOpenInput>(&mut tab, &json!({"tab_id": "1"})).expect("opened");
     assert_eq!(read(&opened)[..2], [false, true], "saved, but not painted");
 }
+
+/// The help opens only over a flow pane on screen, closes from anywhere,
+/// reads back in the result, the snapshot and the scene, and is never saved.
+#[test]
+fn the_help_opens_over_a_shown_flow_pane_and_reads_back() {
+    let on = json!({"tab_id": "1", "on": true});
+    let off = json!({"tab_id": "1", "on": false});
+    let mut tab = Tab::showing_flow(true);
+    for (input, open, changed) in [
+        (&on, true, true),
+        (&on, true, false),
+        (&off, false, true),
+        (&off, false, false),
+        (&on, true, true),
+    ] {
+        let result = call::<SettingsHelpInput>(&mut tab, input).expect("taken");
+        assert_eq!(result["help_open"], open);
+        assert_eq!(result["changed"], changed);
+        assert_eq!(result["open"], false, "the settings panel stays shut");
+    }
+    let row = TabSettingsSnapshot::read(WireU64::new(1), BTC, (&tab.panel, true), &tab.folds);
+    assert!(row.help_open);
+    let scene = scene_row(PanelControl::Help, &tab.panel, &tab.folds, BTC);
+    assert_eq!((scene.0, scene.2), (HELP_NAME, true));
+    assert_eq!(scene.4, HELP_CAPABILITY_ID);
+    let saved = serde_json::to_value(&tab.panel).unwrap();
+    assert!(saved.get("help").is_none(), "{saved}");
+
+    let mut hidden = Tab::showing_flow(false);
+    let refused = call::<SettingsHelpInput>(&mut hidden, &on).expect_err("refused");
+    assert!(refused.message.contains("not showing its flow pane"));
+    assert!(!hidden.panel.help_open());
+    assert!(call::<SettingsHelpInput>(&mut hidden, &off).is_ok());
+}

@@ -18,8 +18,8 @@ pub mod execution;
 pub mod heatmap;
 mod kept_bars;
 pub mod lane;
-pub mod legend;
 pub mod liquidity_events;
+pub mod mark_swatch;
 pub mod pane;
 pub mod preview;
 pub mod strip_glide;
@@ -49,7 +49,7 @@ mod kept_rule_tests;
 #[cfg(test)]
 mod lane_tests;
 #[cfg(test)]
-mod legend_tests;
+mod mark_swatch_tests;
 #[cfg(test)]
 mod pane_tests;
 #[cfg(test)]

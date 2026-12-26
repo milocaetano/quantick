@@ -17,7 +17,7 @@ use quantick_orderflow::engine::VisibleOrderflow;
 
 use crate::chart::PriceScale;
 use crate::live_strip;
-use crate::scene_painter::{EguiRect as _, FontMeasure, flow_rect, paint_layers};
+use crate::scene_painter::{FontMeasure, flow_rect, paint_layers};
 use crate::viewport::Viewport;
 use quantick_chart::indicator_scene::primitive_count as primitives;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
@@ -144,39 +144,6 @@ impl OrderflowView {
         paint_layers(painter, &layers);
         clock.ended(FrameStage::Paint, Some(primitives(&layers)));
         self.record_stages(clock.laps());
-    }
-
-    /// Draw the canvas's compact visual key, as [`pane::flow_key`] composes it.
-    ///
-    /// Its own pass, not a tail of the bubbles: the legend is chrome about
-    /// what the canvas is showing — it names the depth layers too — so hiding
-    /// the bubbles must not take it down, and hiding it must not take the
-    /// bubbles down. The trader switches it from the canvas's right-click
-    /// menu (`ChartLayer::FlowLegend`).
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw_legend(
-        &self,
-        painter: &egui::Painter,
-        chart_rect: egui::Rect,
-        frame: &VisibleOrderflow,
-        canvas_background: egui::Color32,
-        lane_width_px: f32,
-        top_inset_px: f32,
-        tick_regions: Option<&[quantick_chart::flow_execution::FlowRegionVisual]>,
-    ) -> Option<egui::Rect> {
-        let pass = pane::KeyPass {
-            chart: flow_rect(chart_rect),
-            lane_width_px,
-            style: self.style(painter, canvas_background),
-            grouping_multiple: frame.projection.effective_grouping.multiple,
-            top_inset: top_inset_px,
-            flow_replaces_history: self.flow_execution_replaces_history(),
-            tick_regions,
-        };
-        let theme = crate::theme::get(painter.ctx());
-        let (key, footprint) = pane::flow_key(pass, &FontMeasure(painter.ctx(), &theme))?;
-        paint_layers(painter, std::slice::from_ref(&key));
-        Some(footprint.egui().intersect(painter.clip_rect()))
     }
 
     /// Paint the live strip [`live_strip::strip_scene`] lays out. `bar_open_ms`
