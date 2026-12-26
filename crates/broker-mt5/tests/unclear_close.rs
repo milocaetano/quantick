@@ -863,3 +863,14 @@ fn a_press_while_the_deals_are_read_again_only_warns() {
     let (closing, covered, _) = first_press(&mut desk);
     assert_eq!((closing, covered), (1, 1), "of the 2 left");
 }
+
+/// A broker that keeps no comment: whose fill it was is a guess, and no part
+/// is sized by one.
+#[test]
+fn a_guessed_fill_leaves_no_part_free() {
+    let mut desk = part_lost(5, 2);
+    desk.fill("", 1);
+    assert_eq!(desk.unclear().len(), 1, "one of 2 is left");
+    assert_eq!(desk.press(false), warned());
+    assert_eq!(desk.press(true), second());
+}

@@ -506,6 +506,9 @@ impl BrokerCore {
             }
             !left.is_zero()
         });
+        if request.is_none() && filled < quantity {
+            self.note_guess();
+        }
     }
 
     fn give_up_unticketed(&mut self, now_ms: i64) -> Vec<VenueEvent> {
