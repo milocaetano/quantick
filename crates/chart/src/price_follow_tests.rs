@@ -501,16 +501,27 @@ fn a_new_bar_rule_fits_its_history_the_moment_it_comes() {
         }
     }
 
-    let mut pane = Pane::placed(true);
-    pane.view.fit_new_rule();
-    pane.frame(1_000.0, few, menu);
-    assert!(pane.view.set_manual_range(FRAME.0, FRAME.1));
     let filled = LiveFrame {
         oldest: Some(-900),
         ..menu
     };
-    assert!(!pane.frame(1_000.0, wide, filled));
-    assert_eq!(pane.range(), FRAME, "his own framing");
+    let ends: [(&str, Gesture, _); 2] = [
+        (
+            "his own framing",
+            |p| _ = p.view.set_manual_range(FRAME.0, FRAME.1),
+            FRAME,
+        ),
+        ("another market", |p| p.view.forget_framing(), few),
+    ];
+    for (name, end, left) in ends {
+        let mut pane = Pane::placed(true);
+        pane.view.fit_new_rule();
+        pane.frame(1_000.0, few, menu);
+        end(&mut pane);
+        pane.frame(1_000.0, few, menu);
+        assert!(!pane.frame(1_000.0, wide, filled), "{name}");
+        assert_eq!(pane.range(), left, "{name}");
+    }
 }
 
 /// The held fit is the same on the bars' axis and on the native tape's, whose

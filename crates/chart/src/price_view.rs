@@ -436,6 +436,7 @@ impl PriceView {
     /// not about these bars, so they stay.
     pub fn forget_framing(&mut self) {
         self.reset();
+        self.owed = false;
         self.flip_parked = false;
         self.gutter.rebuild();
     }
