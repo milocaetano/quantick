@@ -414,6 +414,36 @@ fn a_waiting_flatten_closes_a_turn_of_answered_closes() {
     assert_eq!(desk.closes.len(), 2, "the flatten still closes");
 }
 
+/// The second press takes over from the flatten that already waits.
+#[test]
+fn a_second_press_leaves_nothing_to_go_by_itself() {
+    let mut desk = Desk::long(3);
+    let target = || Snapshot::new().order(order(620, "sell", "limit", 1, PRICE + 500, MAGIC));
+    desk.state(target());
+    desk.venue.flatten_by_hand(false);
+    let cancel = desk.bridge.take_sent();
+    desk.closes
+        .push(cancel[1]["id"].as_str().unwrap().to_owned());
+    assert_eq!(desk.press(false), warned());
+    assert_eq!(desk.press(true), second());
+    let id = cancel[0]["id"].as_str().unwrap();
+    desk.bridge.push(&reply(id, 10009, "done", 620));
+    let closes = desk.closes.clone();
+    for (ticket, close) in [501, 502].into_iter().zip(&closes) {
+        desk.bridge.push(&reply(close, 10009, "done", ticket));
+    }
+    desk.venue.poll();
+    desk.state(Snapshot::new().closed(620, "canceled"));
+    for close in &closes {
+        let mut part = desk.sold(close, 2);
+        part["order"] = json!(if *close == closes[0] { 501 } else { 502 });
+        desk.state(Snapshot::new().deal(part));
+    }
+    assert_eq!(desk.net, -1);
+    desk.wait(4 * STALE_AFTER_MS);
+    assert_eq!(desk.closes, closes, "nothing corrects it");
+}
+
 /// Pressed while flat, a flatten waits; the late fill it waited for drops it.
 #[test]
 fn a_flatten_pressed_while_flat_never_corrects_the_late_fill() {

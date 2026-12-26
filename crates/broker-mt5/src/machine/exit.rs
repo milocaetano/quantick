@@ -52,7 +52,7 @@ pub(super) struct WaitingExit {
     sent: Decimal,
     /// Only a hand's flatten waits: it never goes out over an unclear close.
     pub(super) by_hand: bool,
-    /// A close was already unclear when it was pressed.
+    /// A close was already unclear at a press of it.
     pub(super) unclear: bool,
 }
 

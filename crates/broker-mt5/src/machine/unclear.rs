@@ -123,6 +123,9 @@ impl BrokerCore {
             let order = (self.unsettled()).any(|sent| !sent.close && sent.request.is_none());
             return Self::blocked(if order { ORDER_CROSSES } else { CLOSE_PENDING });
         }
+        if let Some(exit) = &mut self.exit {
+            exit.unclear = true;
+        }
         self.cancel_resting();
         let mut events = match sized {
             Some((ticket, side, volume)) => {
