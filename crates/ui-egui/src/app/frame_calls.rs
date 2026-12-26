@@ -367,7 +367,7 @@ pub(super) fn settle_paper_response_test(
 impl quantick_ui_model::frame_settlement::IndicatorUpkeep for QuantickApp {
     type View = egui::Context;
     fn reload_scripts(&mut self) {
-        let runtime = &mut *self.runtime;
+        let runtime = &mut self.runtime;
         let (panes, store) = (
             &mut Tabs(&mut runtime.tabs),
             runtime.workspace.files.layouts(),
