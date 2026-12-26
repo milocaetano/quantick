@@ -11,12 +11,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use quantick_engine::civil::{ClockPrecision, TzOffset, fmt_clock};
-use quantick_operability::drain_time::DrainTime;
 use quantick_replay::Session;
 use quantick_replay::clock::{Playback, position_at_fraction};
 use quantick_replay::format::FileHeader;
 use quantick_sources::config::{FeedCapabilities, ProviderKind};
 use quantick_sources::day_reference::VenueQuote;
+use quantick_sources::drain_time::DrainTime;
 use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedIntegrity, FeedNotice};
 use quantick_sources::link_port::{LinkPort, Pull};
 use quantick_sources::notice_report::{NoticeAction, RollNote};

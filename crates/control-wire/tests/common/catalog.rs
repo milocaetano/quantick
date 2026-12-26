@@ -39,7 +39,7 @@ const ROUND_TRIPS: &[WireType] = entries! {
     bubble_save: SaveChangesInput SwitchedScreen SaveChangesResult;
     bubble_scale: BubbleScaleTarget;
     canvas: CanvasEdge CanvasCorner CanvasRectDto;
-    chart: ChartSnapshot ChartPaneSnapshot BarProgressSnapshot TradeScopeSnapshot
+    chart: BarSpecDto ChartSnapshot ChartPaneSnapshot BarProgressSnapshot TradeScopeSnapshot
         TradeDisplaySnapshot ViewportSnapshot ChartCoverage VenueCandleState VenueCandleStatus
         BarStateDto BarSnapshot BarProvenance ChartWindowQuery ChartWindowRange ChartWindowPage
         ChartBarPage ChartWindowInput;

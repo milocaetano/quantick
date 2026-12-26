@@ -1,6 +1,7 @@
 //! Chart summary and append-only paginated bar-window projections.
 
-use quantick_control_host::wire::{BarSpecDto, DecimalRange};
+use quantick_control_host::wire::DecimalRange;
+use quantick_engine::bar_registry::BarConfiguration;
 use quantick_stores::pane_setting::PaneSettingValues;
 
 use quantick_control::{
@@ -33,6 +34,26 @@ pub const PRICE_DECIMAL_PLACES: u32 = 10;
 pub const PIXEL_DECIMAL_PLACES: u32 = 3;
 
 pub const OMITTED_WINDOW_MODULE_IDS: [&str; 3] = ["drawings", "indicators", "orderflow"];
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BarSpecDto {
+    pub kind: String,
+    pub parameter: CanonicalDecimal,
+    pub parameter_unit: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub imbalance_unit: Option<String>,
+}
+
+impl From<&BarConfiguration> for BarSpecDto {
+    fn from(spec: &BarConfiguration) -> Self {
+        Self {
+            kind: spec.id().to_owned(),
+            parameter: canonical_decimal(spec.parameter()),
+            parameter_unit: spec.definition().parameter.unit.to_owned(),
+            imbalance_unit: spec.choice().map(str::to_owned),
+        }
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ChartSnapshot {
@@ -649,3 +670,7 @@ pub struct ChartWindowInput {
 #[cfg(test)]
 #[path = "chart_tests.rs"]
 mod venue_lead_label_tests;
+
+#[cfg(test)]
+#[path = "wire_bar_tests.rs"]
+mod bar_wire_tests;
