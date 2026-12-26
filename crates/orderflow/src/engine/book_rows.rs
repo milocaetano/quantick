@@ -30,11 +30,12 @@ pub struct SideRows {
 
 impl BookRows {
     /// The rows of `step` that `window` touches, or every row without one;
-    /// `None` for no step to sum by.
+    /// `None` for no step to sum by. `tick` is the market's price step, if known.
     pub(super) fn of(
         book: &OrderBook,
         window: Option<(Decimal, Decimal)>,
         step: Decimal,
+        tick: Option<Decimal>,
     ) -> Option<Self> {
         if step <= Decimal::ZERO {
             return None;
@@ -46,6 +47,8 @@ impl BookRows {
                 Bound::Excluded(row_of(high, step) + step),
             )
         });
+        // A row one tick high is one level, whole wherever the reading ends.
+        let single = tick.is_some_and(|tick| step <= tick);
         let partial = book.coverage() != Some(BookCoverage::Full);
         let (bids, asks) = (book.bids(), book.asks());
         let last = [bids.keys().next(), asks.keys().next_back()];
@@ -53,8 +56,13 @@ impl BookRows {
         Some(Self {
             step,
             sides: [
-                side_rows(bids.range(window).rev(), last_bid, step, BookSide::Bid),
-                side_rows(asks.range(window), last_ask, step, BookSide::Ask),
+                side_rows(
+                    bids.range(window).rev(),
+                    last_bid,
+                    (step, single),
+                    BookSide::Bid,
+                ),
+                side_rows(asks.range(window), last_ask, (step, single), BookSide::Ask),
             ],
         })
     }
@@ -64,21 +72,21 @@ fn row_of(price: Decimal, step: Decimal) -> Decimal {
     (price / step).floor() * step
 }
 
-/// Sum `levels`, nearest first, of a side the source reports up to `last`.
+/// Sum `levels`, nearest first, of a side the source reports up to `last`, into
+/// rows of `step`, each a `single` level or able to hold several.
 fn side_rows<'a>(
     mut levels: impl Iterator<Item = (&'a Decimal, &'a Decimal)>,
     last: Option<Decimal>,
-    step: Decimal,
+    (step, single): (Decimal, bool),
     side: BookSide,
 ) -> SideRows {
     let mut rows: Vec<(Decimal, Decimal)> = Vec::new();
-    let (mut shared, mut read_to) = (false, None);
+    let mut read_to = None;
     for (&price, &size) in levels.by_ref().take(LEVELS_PER_SIDE) {
         read_to = Some(price);
         match rows.last_mut() {
             Some((row, sum)) if *row <= price && price < *row + step => {
                 *sum += size;
-                shared = true;
             }
             _ => rows.push((row_of(price, step), size)),
         }
@@ -86,13 +94,12 @@ fn side_rows<'a>(
     let known_to = read_to.filter(|_| levels.next().is_some()).or(last);
     let known_to = known_to.map(|price| {
         let row = row_of(price, step);
-        // Rows that hold several levels may hold more past the last one read; a
-        // book with one level a row has that row whole.
-        if shared {
+        // More may rest in that row past the last level read.
+        if !single {
             rows.pop_if(|(last, _)| *last == row);
         }
         // The edge nearer the touch, or the far one where the row was kept.
-        if shared == (side == BookSide::Bid) {
+        if single == (side == BookSide::Ask) {
             row + step
         } else {
             row

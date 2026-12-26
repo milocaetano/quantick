@@ -1,85 +1,93 @@
 use super::*;
 use quantick_engine::test_support::dec;
+use quantick_orderbook::{BookLevel, BookSnapshot};
 
-fn sum(side: BookSide, prices: &[&str], last: Option<&str>) -> (Vec<(String, String)>, String) {
-    let levels: Vec<_> = (prices.iter())
-        .map(|price| (dec(price), Decimal::TWO))
-        .collect();
-    let read = side_rows(
-        levels.iter().map(|(price, size)| (price, size)),
-        last.map(dec),
-        Decimal::ONE,
-        side,
-    );
-    let rows = (read.rows.iter())
-        .map(|(row, size)| (row.normalize().to_string(), size.to_string()))
-        .collect();
-    let known_to = read
-        .known_to
-        .map_or_else(String::new, |edge| edge.normalize().to_string());
-    (rows, known_to)
+type Rows = [&'static [(&'static str, &'static str)]; 2];
+
+fn book(coverage: BookCoverage, bids: &[&str], asks: &[&str]) -> OrderBook {
+    let levels = |prices: &[&str]| {
+        (prices.iter())
+            .map(|price| BookLevel::new(dec(price), Decimal::TWO).expect("a valid level"))
+            .collect()
+    };
+    let mut book = OrderBook::new();
+    let snapshot = BookSnapshot::new(1, levels(bids), levels(asks), coverage);
+    book.install_snapshot(snapshot).expect("a valid book");
+    book
 }
 
 #[test]
-fn a_side_sums_its_rows_and_ends_at_the_last_whole_one() {
-    use BookSide::{Ask, Bid};
-    let split_bids = ["99.5", "99.0", "98.5", "98.2"];
-    let split_asks = ["101.0", "101.5", "102.2", "102.5"];
-    // (what, side, levels, last reported) to (rows, known to)
-    for (what, side, levels, last, rows, known_to) in [
+fn a_side_sums_its_whole_rows_and_ends_where_a_row_may_go_on() {
+    let window = BookCoverage::Window { levels_per_side: 4 };
+    let bids = ["99.5", "99.0", "98.5", "98.2"];
+    let asks = ["101.0", "101.5", "102.2", "102.5"];
+    let every: Rows = [&[("99", "4"), ("98", "4")], &[("101", "4"), ("102", "4")]];
+    let whole: Rows = [&[("99", "4")], &[("101", "4")]];
+    let ticks: Rows = [&[("99", "2"), ("98", "2")], &[("101", "2"), ("102", "2")]];
+    let one = [["99", "98"], ["101", "102"]];
+    // (what, book, view, tick) to (rows, known to)
+    for (what, book, view, tick, rows, known_to) in [
         (
             "a whole book has no end",
-            Bid,
-            &split_bids[..],
+            book(BookCoverage::Full, &bids, &asks),
             None,
-            &[("99", "4"), ("98", "4")][..],
-            "",
+            "0.1",
+            every,
+            [None, None],
         ),
         (
-            "a bid row that may go on",
-            Bid,
-            &split_bids,
-            Some("98.2"),
-            &[("99", "4")],
-            "99",
+            "a cut row is left out",
+            book(window, &bids, &asks),
+            None,
+            "0.1",
+            whole,
+            [Some("99"), Some("102")],
         ),
         (
-            "an ask row that may go on",
-            Ask,
-            &split_asks,
-            Some("102.5"),
-            &[("101", "4")],
-            "102",
+            "the view's edges cut no row",
+            book(BookCoverage::Full, &bids, &asks),
+            Some(("98.4", "102.3")),
+            "0.1",
+            every,
+            [None, None],
         ),
         (
-            "one bid a row",
-            Bid,
-            &["99", "98"],
-            Some("98"),
-            &[("99", "2"), ("98", "2")],
-            "98",
+            "nor hide that the last may go on",
+            book(window, &bids, &asks),
+            Some(("98.0", "98.3")),
+            "0.1",
+            [&[], &[]],
+            [Some("99"), Some("102")],
         ),
         (
-            "one ask a row",
-            Ask,
-            &["101", "102"],
-            Some("102"),
-            &[("101", "2"), ("102", "2")],
-            "103",
+            "a row of one tick is whole",
+            book(window, &one[0], &one[1]),
+            None,
+            "1",
+            ticks,
+            [Some("98"), Some("103")],
         ),
         (
-            "an end out of view",
-            Bid,
-            &split_bids,
-            Some("90.5"),
-            &[("99", "4"), ("98", "4")],
-            "91",
+            "one level a row proves nothing",
+            book(window, &one[0], &one[1]),
+            None,
+            "0.1",
+            [&[("99", "2")], &[("101", "2")]],
+            [Some("99"), Some("102")],
         ),
-        ("nothing in view", Ask, &[], Some("102"), &[], "103"),
     ] {
-        let read = sum(side, levels, last);
-        let rows = (rows.iter()).map(|(row, size)| ((*row).to_owned(), (*size).to_owned()));
-        assert_eq!(read, (rows.collect(), known_to.to_owned()), "{what}");
+        let view = view.map(|(low, high)| (dec(low), dec(high)));
+        let read = BookRows::of(&book, view, Decimal::ONE, Some(dec(tick))).expect("a step");
+        for ((side, rows), known_to) in read.sides.iter().zip(rows).zip(known_to) {
+            let rows: Vec<_> = (rows.iter())
+                .map(|(row, size)| (dec(row), dec(size)))
+                .collect();
+            assert_eq!(
+                (&side.rows, side.known_to),
+                (&rows, known_to.map(dec)),
+                "{what}"
+            );
+        }
     }
 }
 
@@ -91,7 +99,7 @@ fn a_book_deeper_than_one_reading_is_unknown_past_it() {
     let read = side_rows(
         levels.iter().map(|(price, size)| (price, size)),
         None,
-        Decimal::ONE,
+        (Decimal::ONE, false),
         BookSide::Bid,
     );
     // The last level read stands at 795.3.

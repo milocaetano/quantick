@@ -100,7 +100,7 @@ impl BookEngine {
         let book = self.history.book();
         let shown = self.config.depth_visible() && book.is_initialized();
         let step = self.stats.effective_grouping;
-        shown.then(|| BookRows::of(book, self.view.price_window, step))?
+        shown.then(|| BookRows::of(book, self.view.price_window, step, self.venue_price_step))?
     }
 
     /// Cut the bounded ladder for [`Self::published`]: the best-first levels
