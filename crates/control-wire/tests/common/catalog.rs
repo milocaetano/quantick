@@ -80,7 +80,7 @@ const ROUND_TRIPS: &[WireType] = entries! {
     native_window: WindowState;
     notify: NotifyInput NotifyResult;
     opening_scale: OpeningScaleTarget;
-    orderflow_settings: SettingsSection;
+    orderflow_settings: SettingsSection TabSettingsSnapshot;
     price_axis: PriceAxisMode;
     recovery: RecoveryInput RecoveryResult;
     scene: SceneReadInput SceneSnapshot ActiveSurfaceDto SceneControlSnapshot SceneRoleDto

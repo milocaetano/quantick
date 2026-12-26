@@ -18,6 +18,7 @@ use quantick_control_wire::orderflow_settings::{
     CLOSE, CLOSE_CAPABILITY_ID, HELP, HELP_CAPABILITY_ID, LIGHTS, LIGHTS_CAPABILITY_ID, OPEN,
     OPEN_CAPABILITY_ID, SECTION, SECTION_CAPABILITY_ID, SettingsCloseInput, SettingsHelpInput,
     SettingsLightsInput, SettingsOpenInput, SettingsResult, SettingsSectionInput,
+    TabSettingsSnapshot,
 };
 use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
 
@@ -29,9 +30,8 @@ pub fn read(
     asset: &str,
     (panel, lights_offered): (&OrderFlowPanel, bool),
     folds: &AssetFolds,
-    changed: bool,
-) -> SettingsResult {
-    SettingsResult {
+) -> TabSettingsSnapshot {
+    TabSettingsSnapshot {
         tab_id,
         asset: asset.to_owned(),
         open: panel.is_open(),
@@ -40,7 +40,6 @@ pub fn read(
         lights_on: panel.lights_on() && lights_offered,
         lights_saved: panel.lights_on(),
         help_open: panel.help_open(),
-        changed,
     }
 }
 
@@ -48,52 +47,6 @@ pub fn read(
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SettingsSnapshot {
     pub tabs: Vec<TabSettingsSnapshot>,
-}
-
-/// One tab's panel and its asset's folds, whether or not anything painted them.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct TabSettingsSnapshot {
-    pub tab_id: WireU64,
-    /// The asset whose sections these are.
-    pub asset: String,
-    pub open: bool,
-    pub l2_open: bool,
-    pub bubbles_open: bool,
-    /// The flow pane paints lit now: the lights are saved on and the theme
-    /// authors a lit surface (Light).
-    #[serde(default)]
-    pub lights_on: bool,
-    /// The lights as saved with the tab, whatever the theme paints.
-    #[serde(default)]
-    pub lights_saved: bool,
-    /// The help popup, what each mark means, is open; hiding the flow pane
-    /// closes it.
-    #[serde(default)]
-    pub help_open: bool,
-}
-
-impl TabSettingsSnapshot {
-    /// What `panel` and `folds` say now about `asset`, under a theme that
-    /// does or does not offer the lights.
-    #[must_use]
-    pub fn read(
-        tab_id: WireU64,
-        asset: &str,
-        (panel, lights_offered): (&OrderFlowPanel, bool),
-        folds: &AssetFolds,
-    ) -> Self {
-        let read = read(tab_id, asset, (panel, lights_offered), folds, false);
-        Self {
-            tab_id: read.tab_id,
-            asset: read.asset,
-            open: read.open,
-            l2_open: read.l2_open,
-            bubbles_open: read.bubbles_open,
-            lights_on: read.lights_on,
-            lights_saved: read.lights_saved,
-            help_open: read.help_open,
-        }
-    }
 }
 
 /// One panel control in the scene, as a [`SceneRow`].
@@ -308,7 +261,10 @@ impl<H: Lend<OrderflowSettings> + ?Sized> Call<H> for SettingsHelpInput {
 
 fn answer(tab: WireU64, seat: &PanelSeat<'_>, changed: bool) -> SettingsResult {
     let panel = (&*seat.panel, seat.lights_offered);
-    read(tab, seat.asset, panel, seat.folds, changed)
+    SettingsResult {
+        panel: read(tab, seat.asset, panel, seat.folds),
+        changed,
+    }
 }
 
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
