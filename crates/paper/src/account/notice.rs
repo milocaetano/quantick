@@ -5,7 +5,7 @@
 use quantick_trading::broker::UNCLEAR_CLOSE;
 use quantick_trading::{RejectReason, VenueNotice};
 
-/// What a toast asks of the trader, least severe first.
+/// What a toast asks of the trader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
     /// Something to know: it waits behind an Undo on screen.

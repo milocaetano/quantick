@@ -178,18 +178,20 @@ fn settlement_pick_keeps_the_watched_message_and_names_the_first_background_mark
             Some("ETHUSDT · SIM: a"),
         ),
     ];
+    // The watched tab warns, the others only tell: neither takes the other's kind.
+    let kind = |index| if index == 1 { ToastKind::FlattenAgain } else { ToastKind::Note };
     for (name, settled, watched, background) in rows {
         let mut drained = 0;
         let iter = settled.iter().map(|&(index, symbol, message)| {
             drained += 1;
             let words = message.to_owned();
-            (index, symbol, AccountNotice { kind: ToastKind::FlattenAgain, words })
+            (index, symbol, AccountNotice { kind: kind(index), words })
         });
         let (got_watched, got_background) = pick_settlement(1, iter);
-        let said = |words: Option<&str>| words.map(|words| (ToastKind::FlattenAgain, words.to_owned()));
+        let said = |index, words: Option<&str>| words.map(|words| (kind(index), words.to_owned()));
         let got = |notice: Option<AccountNotice>| notice.map(|notice| (notice.kind, notice.words));
-        assert_eq!(got(got_watched), said(watched), "{name}: watched");
-        assert_eq!(got(got_background), said(background), "{name}: background");
+        assert_eq!(got(got_watched), said(1, watched), "{name}: watched");
+        assert_eq!(got(got_background), said(0, background), "{name}: background");
         assert_eq!(drained, settled.len(), "{name}: every tab is settled");
     }
 }
