@@ -388,6 +388,8 @@ fn run_saves_first_and_adds_only_a_script_whose_check_is_clean() {
     let (revision, document, _) = due(&mut state, 2000);
     complete(&mut state, revision, document, None);
     assert!(!state.run_due());
+    carry_out(&mut state, &mut library, Intent::Run);
+    assert!(!state.footer(NOWHERE).contains("Not added"), "run again");
     let (mut state, mut library) = (State::default(), Library::default());
     let id = "builtin".to_owned();
     action(&mut state, &mut library, ScriptEditorAction::Open { id });

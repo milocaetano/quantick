@@ -53,6 +53,8 @@ pub(crate) struct Window {
     /// Enter or Space pressed a button and is still down: its repeats press
     /// nothing else.
     holding: bool,
+    /// The window's own question took the keyboard from the panel.
+    behind: bool,
 }
 /// The panel as last painted.
 struct Painted {
@@ -98,6 +100,20 @@ impl super::View<Model> for View {
 impl View {
     fn window(&mut self, ctx: &egui::Context) -> &mut Window {
         self.windows.entry(ctx.viewport_id()).or_default()
+    }
+    /// Note whether the window's own question is up, over the script when
+    /// `script`. The source has the keyboard again once it leaves, whichever
+    /// way it was answered.
+    pub fn window_asks(&mut self, state: &State, ctx: &egui::Context, asking: bool, script: bool) {
+        let window = self.window(ctx);
+        if asking {
+            window.behind |= script || window.painted.as_ref().is_some_and(|last| last.focused);
+        } else if std::mem::take(&mut window.behind)
+            && let Some(document) = &state.editor().document
+        {
+            let source = source_id(ctx.viewport_id(), &document.id);
+            ctx.memory_mut(|memory| memory.request_focus(source));
+        }
     }
     /// Forget every window but the `open` ones.
     pub fn keep_windows(&mut self, open: &[egui::ViewportId]) {

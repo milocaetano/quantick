@@ -437,25 +437,34 @@ fn a_held_enter_opens_the_question_and_never_answers_it() {
     assert_eq!(panel.text().lines().count(), 2);
 }
 
-/// Quitting takes the panel's question down and asks its own, which saves a
-/// source with an error too; cancelled, the text is still there.
+/// Quitting takes the panel's question down and asks its own. Cancelled, by
+/// key or by mouse, the text is still there and has the keyboard.
 #[test]
 fn quitting_replaces_the_panel_s_question() {
-    let mut panel = Panel::typed(BROKEN);
-    panel.click("×");
-    close_requested_frame(&mut panel.app, &panel.ctx);
-    panel.frame(vec![]);
-    assert!(!panel.asking());
-    let queue = &panel.app.chrome.window_menu.tab_workspace.close;
-    let prompt = quantick_control_handlers::workspace_book::close_prompt(queue).unwrap();
-    assert!(
-        prompt
-            .body
-            .starts_with("my-ema has edits that are not saved.")
-    );
-    panel.key(egui::Key::Escape, egui::Modifiers::NONE);
-    assert_eq!(panel.text(), BROKEN);
-    assert_eq!(panel.on_file(), BASE);
+    for by_mouse in [false, true] {
+        let mut panel = Panel::typed(BROKEN);
+        panel.click("×");
+        close_requested_frame(&mut panel.app, &panel.ctx);
+        let output = panel.frame(vec![]);
+        assert!(!panel.asking());
+        let queue = &panel.app.chrome.window_menu.tab_workspace.close;
+        let prompt = quantick_control_handlers::workspace_book::close_prompt(queue).unwrap();
+        assert!(
+            prompt
+                .body
+                .starts_with("my-ema has edits that are not saved.")
+        );
+        if by_mouse {
+            let cancel = painted_text_center(&output, "Cancel").unwrap();
+            click_sized(&mut panel.app, &panel.ctx, TEST_WINDOW, cancel);
+        } else {
+            panel.key(egui::Key::Escape, egui::Modifiers::NONE);
+        }
+        assert!(!panel.app.chrome.window_menu.tab_workspace.asking());
+        assert_eq!(panel.text(), BROKEN);
+        assert_eq!(panel.on_file(), BASE);
+        panel.assert_back_in_the_source("the window's Cancel");
+    }
 }
 
 /// The hand's Ctrl+S and an agent's calls leave the same bytes, the line ends
@@ -495,7 +504,7 @@ fn the_hand_and_an_agent_write_the_same_file() {
 }
 
 /// A built-in has no Save, and typing at it lights the row that says why
-/// instead of a message at the foot of the window.
+/// with nothing else said.
 #[test]
 fn a_built_in_says_why_it_is_not_typed_in() {
     let mut panel = Panel::new();

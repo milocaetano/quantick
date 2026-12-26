@@ -492,6 +492,8 @@ fn by_the_hand(state: &mut State, intent: Intent) -> Vec<Invoke> {
         Intent::Save => vec![by_hand(EditorOperation::Save)],
         Intent::Run => {
             state.run_waits = !document.read_only;
+            // This one is not stopped yet.
+            state.said = state.said.filter(|(_, said)| *said != Said::RunStopped);
             vec![run_by_hand(document)]
         }
         Intent::Checked => {
