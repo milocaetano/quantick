@@ -394,9 +394,22 @@ shell_statements() {
                 print "#unknown"
             print (quoted ? "#in " : "") rest
         }
+        # True when a `<<` right after `t` may be no heredoc: the tail of a
+        # `<<<`, or a shift inside an open `((`, `[` or `${`.
+        function maybe_shift(t,    i, n) {
+            if (t ~ /<$/ || t ~ /(\[[^]]*|\$\{[^}]*)$/) return 1
+            while (i = index(t, "((")) {
+                t = substr(t, i); n = length(t) + 1
+                if (arith_end(t " ", 1, n) == n) return 1
+                t = substr(t, 2)
+            }
+            return 0
+        }
         # Record a heredoc opened at `s[i]` by the statement `owner`; return
         # the index after its delimiter word, which is unquoted as the shell does.
+        # One in doubt sets `doubt`, and the `strict` reading opens none there.
         function heredoc(s, i, n, depth, owner,    j, ds, dw, c, q) {
+            if (maybe_shift(substr(s, 1, i - 1))) { doubt = 1; if (strict) return i + 2 }
             j = i + 2; ds = 0
             if (substr(s, j, 1) == "-") { ds = 1; j++ }
             while (substr(s, j, 1) == " " || substr(s, j, 1) == "\t") j++
@@ -418,18 +431,21 @@ shell_statements() {
             return j
         }
         # Skip the pending heredoc bodies after the newline at `s[i]`, printing
-        # each as `#data <owner> <body>`.
-        function skip_bodies(s, i, n, depth,    d, e, line, body) {
+        # each as `#data <owner> <body>`. A body with no end line is in doubt
+        # too: the `strict` reading skips nothing for it.
+        function skip_bodies(s, i, n, depth,    d, e, line, body, from, ended) {
+            from = i
             for (d = 1; d <= hdn[depth]; d++) {
-                body = ""
+                body = ""; ended = 0
                 while (i < n) {
                     e = index(substr(s, i + 1), "\n")
                     line = e ? substr(s, i + 1, e - 1) : substr(s, i + 1)
                     i = e ? i + e : n
                     if (dstrip[depth, d]) sub(/^\t+/, "", line)
-                    if (line == delim[depth, d]) break
+                    if (line == delim[depth, d]) { ended = 1; break }
                     body = body " " line
                 }
+                if (!ended) { doubt = 1; if (strict) { hdn[depth] = 0; return from } }
                 print "#data " downer[depth, d] body
             }
             hdn[depth] = 0
@@ -515,7 +531,12 @@ shell_statements() {
             emit(cur, depth)
         }
         { s = s (NR > 1 ? "\n" : "") $0 }
-        END { split_all(s, 0) }'
+        # After a doubtful heredoc the command is read again, strictly, and both
+        # readings are judged: the second can add a refusal, never lift one.
+        END {
+            split_all(s, 0)
+            if (doubt) { strict = 1; print "#again"; split_all(s, 0) }
+        }'
 }
 
 # The directory the command operates on. The payload's `cwd` is the session's,
@@ -762,6 +783,7 @@ deny_git_harm() {
         esac
         case "$line" in
             '#cd '*) here=$to ;;
+            '#again') here=$(normalize_path "$(json_string_field cwd)"); outer= ;;
             '#(') outer="$here
 $outer" ;;
             '#)') [ -z "$outer" ] || { here=${outer%%"
