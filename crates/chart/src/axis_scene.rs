@@ -11,7 +11,7 @@ use crate::candle_pixels::crisp_or_point as crisp;
 use crate::constants::{AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX};
 use crate::flow_geometry::FlowRect;
 use crate::geometry::{PriceScale, nice_ticks};
-use crate::price_tag::{self, TAG_PAD_Y_PX, claimed, price_text};
+use crate::price_tag::{self, RowChip, TAG_PAD_Y_PX, TAG_ROUNDING, claimed, price_text};
 use crate::style::{CandleStyle, ChartStyle};
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Inheritance, PremultipliedRgba, ResolvedTheme, Token};
@@ -31,9 +31,6 @@ pub const LAST_PRICE_DASH_PX: f32 = 4.0;
 
 /// See [`LAST_PRICE_DASH_PX`].
 pub const LAST_PRICE_GAP_PX: f32 = 4.0;
-
-/// Corner radius of a tag.
-const TAG_ROUNDING: f32 = 2.0;
 
 /// Where the price axis stands this frame.
 #[derive(Debug, Clone, Copy)]
@@ -64,7 +61,7 @@ pub struct GridLook<'a> {
 /// it, and where it would be cut by the pane's edge; the line is drawn
 /// either way, since a gridline under a chip is still the grid. A closed
 /// gutter writes no label: each line ends in a short ruler tick on the strip,
-/// and [`strip_numbers`] writes the prices while the trader is on the pane.
+/// and [`strip_numbers`] writes the prices while the pointer is on the strip.
 pub fn grid(
     axis: &PriceAxis<'_>,
     look: &GridLook<'_>,
@@ -133,8 +130,8 @@ pub fn grid(
 }
 
 /// The grid's prices over the plot's right edge, ending at a closed gutter's
-/// strip: the numbers [`grid`] leaves out there, written while the trader is on
-/// the pane. They take no width and stand aside where a label of the grid does.
+/// strip: the numbers [`grid`] leaves out there, written while the pointer is on
+/// the strip. They take no width and stand aside where a label of the grid does.
 /// Each stands on a plate of `ground`, the colour the plot is painted on, in the
 /// axis ink moved as far as it takes to read there: the order-flow plot is dark
 /// under a light theme too. Nothing beside an open gutter, which holds its own.
@@ -213,7 +210,8 @@ pub fn last_price_row(
 
 /// The dashed last-price line across the chart and the chip it ends in,
 /// carrying the forming bar's `progress` under the price when that is on.
-/// Nothing when the close is off the pane.
+/// Nothing when the close is off the pane. Beside a closed gutter the line ends
+/// in an arrow on the strip, and the number is in the time row ([`LastPrice`]).
 ///
 /// `surface` is the pane's own palette: the chip wears its candle colours.
 pub fn last_price(
@@ -232,11 +230,7 @@ pub fn last_price(
     let Some((price, y)) = last_price_row(chart, scale, bar) else {
         return Vec::new();
     };
-    // Same predicate the candle uses, so the chip and the bar it reports can
-    // never disagree about direction; the colours are the theme's choice.
-    let up = crate::style::is_bullish(bar);
-    let [r, g, b] = price_tag::last_price_rgb(surface, candles, up);
-    let color = PremultipliedRgba::from_rgb(r, g, b);
+    let color = last_price_color(bar, candles, surface);
     // Runs through the live strip when one is shown (`axis_x` then sits past
     // it): the depth silhouette is read against this exact line.
     let mut prims = vec![ScenePrim::Dashed(
@@ -248,17 +242,101 @@ pub fn last_price(
         LAST_PRICE_DASH_PX,
         LAST_PRICE_GAP_PX,
     )];
-    let inside = scale.inside_tags().is_some();
+    if scale.inside_tags().is_some() {
+        prims.push(price_tag::strip_arrow(axis_x, y, chart, color.into()));
+        return prims;
+    }
     let tag = Tag {
         text: price_text(price, scale.decimals()),
-        second: progress.map(|reading| (reading.tag_text(), scale.text_room())),
+        second: progress.map(|reading| (reading.tag_text(), scale.tag_room())),
         fill: color,
         ink: surface.color(Token::ChipInk),
-        inside,
+        inside: false,
         edge: None,
     };
     price_tag_into(&mut prims, axis_x, [y, chart.bottom], tag, measure);
     prims
+}
+
+/// What one frame shows of the newest bar's close, and what stands aside for it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LastPrice {
+    /// The row of its line, `None` while it is off the plot.
+    pub y: Option<f32>,
+    /// The heights its mark takes on the price axis.
+    pub claims: Vec<f32>,
+    /// Its number in the time row, while a closed gutter has no tag for it.
+    pub chip: Option<RowChip>,
+    /// The line, its mark and the chip.
+    pub prims: Vec<ScenePrim>,
+    /// When the bar's progress next reads otherwise, while it is shown.
+    pub repaint_after_ms: Option<i64>,
+}
+
+impl LastPrice {
+    /// The close of `bar` on `axis`, its `progress` with it, over a time `row` that
+    /// reaches the pane's own right edge.
+    pub fn of(
+        axis: &PriceAxis<'_>,
+        row: FlowRect,
+        (bar, progress): (&quantick_engine::Bar, Option<BarProgressReading>),
+        candles: &CandleStyle,
+        surface: &ResolvedTheme,
+        pixels_per_point: f32,
+        measure: &dyn TextMeasure,
+    ) -> Self {
+        let reading = (bar, progress);
+        let place = (axis.scale, row);
+        let chip = last_price_chip(place, reading, candles, surface, pixels_per_point, measure);
+        let y = last_price_row(axis.chart, axis.scale, bar).map(|(_, y)| y);
+        // The tag grows down a row for the progress; a closed gutter's arrow never.
+        let two_lines = progress.is_some() && axis.scale.inside_tags().is_none();
+        let claims = |y| crate::pointer_compass::tag_claims(axis.chart, y, two_lines, measure);
+        let mut prims = last_price(axis, bar, progress, candles, surface, measure);
+        prims.extend(chip.iter().flat_map(|chip| chip.prims.iter().cloned()));
+        Self {
+            y,
+            claims: y.into_iter().flat_map(claims).collect(),
+            repaint_after_ms: (progress.filter(|_| !prims.is_empty()))
+                .and_then(|reading| reading.repaint_after_ms()),
+            chip,
+            prims,
+        }
+    }
+}
+
+/// The last price of `bar` and its `progress` in the time `row` under a closed
+/// gutter's plot, in the colours of the tag an open one wears; nothing beside an
+/// open gutter. It stands there whatever part of the chart is in view.
+fn last_price_chip(
+    (scale, row): (&PriceScale, FlowRect),
+    (bar, progress): (&quantick_engine::Bar, Option<BarProgressReading>),
+    candles: &CandleStyle,
+    surface: &ResolvedTheme,
+    pixels_per_point: f32,
+    measure: &dyn TextMeasure,
+) -> Option<RowChip> {
+    scale.inside_tags()?;
+    let price = price_text(bar.close.to_f64()?, scale.decimals());
+    let texts = (price, progress.map(|reading| reading.tag_text()));
+    let inks = [
+        last_price_color(bar, candles, surface),
+        surface.color(Token::ChipInk),
+    ];
+    RowChip::in_row(row, texts, inks, pixels_per_point, measure)
+}
+
+/// The colour of `bar`'s last price. Same predicate the candle uses, so the chip
+/// and the bar it reports can never disagree about direction; the colours are the
+/// theme's choice.
+fn last_price_color(
+    bar: &quantick_engine::Bar,
+    candles: &CandleStyle,
+    surface: &ResolvedTheme,
+) -> PremultipliedRgba {
+    let up = crate::style::is_bullish(bar);
+    let [r, g, b] = price_tag::last_price_rgb(surface, candles, up);
+    PremultipliedRgba::from_rgb(r, g, b)
 }
 
 /// The crosshair's two rules through the pointer and its price tag on the

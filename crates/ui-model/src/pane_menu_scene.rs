@@ -5,7 +5,7 @@
 use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
 use quantick_appearance::{FontFamily, FontRole, Token};
 use quantick_chart::geometry::PixelRect;
-use quantick_chart::price_tag::TAG_EDGE_PX;
+use quantick_chart::price_tag::{TAG_EDGE_PX, row_plate};
 use quantick_workspace::canvas::{CanvasState, PaneMenuItem, PaneSlot, pane_menu};
 
 /// Hover patch corner radius shared by the ⋯ door, menu rows and strip restore.
@@ -67,7 +67,7 @@ pub fn menu_button(rect: [f32; 4], highlighted: bool, glyph: &str, ink: Ink) -> 
 /// nothing of the chart is laid out, whatever the width of its price axis.
 pub const CORNER_PX: f32 = 30.0;
 /// The corner button's plate, and the radius it shares with the price tags.
-const PLATE_PX: [f32; 2] = [22.0, 18.0];
+const PLATE_WIDTH_PX: f32 = 22.0;
 const PLATE_ROUNDING_PX: f32 = 2.0;
 /// The plate's edge under the pointer.
 const PLATE_EDGE_PX: f32 = 1.0;
@@ -105,12 +105,12 @@ impl CornerButton {
         // Whole pixels either side of the brackets: every extent of one parity.
         let even = |extent: f32, like: f32| extent - (extent - like).rem_euclid(2.0);
         let [_, top, right, bottom] = self.cell;
-        let height = px(PLATE_PX[1]);
-        let width = even(px(PLATE_PX[0]), height);
+        let [top, foot] = row_plate([top, bottom], pixels_per_point);
+        let height = foot - top;
+        let width = even(px(PLATE_WIDTH_PX), height);
         let right = px(right - TAG_EDGE_PX);
         let left = right - width;
-        let top = (f32::midpoint(top, bottom) * pixels_per_point - height / 2.0).round();
-        let plate = [left, top, right, top + height];
+        let plate = [left, top, right, foot];
         let (fill, ink) = if pressed {
             (Token::Accent, Token::ChipInk)
         } else {
@@ -119,7 +119,7 @@ impl CornerButton {
         let mut prims = Vec::with_capacity(10);
         if hovered && !pressed {
             let edge = least(PLATE_EDGE_PX);
-            let within = [left + edge, top + edge, right - edge, top + height - edge];
+            let within = [left + edge, top + edge, right - edge, foot - edge];
             prims.push(rect(plate, PLATE_ROUNDING_PX, Token::Accent));
             let radius = PLATE_ROUNDING_PX - edge / pixels_per_point;
             prims.push(rect(within, radius, fill));

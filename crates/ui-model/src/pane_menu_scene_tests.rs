@@ -291,3 +291,30 @@ fn the_corner_button_reads_in_both_themes() {
         }
     }
 }
+
+/// Beside a closed axis the last price stands in the time row next to the button:
+/// one row, one height, and never a shared pixel, on any screen.
+#[test]
+fn the_last_price_in_the_time_row_lines_up_with_the_corner_button() {
+    use quantick_chart::price_tag::RowChip;
+    let (state, slot) = split();
+    let time = time_row(PANE[2] - CORNER_PX);
+    let button = corner_button(PANE, time, true, slot, &state).expect("offered");
+    let theme = quantick_appearance::ResolvedTheme::default();
+    let inks = [Token::Buy, Token::ChipInk].map(|token| theme.color(token));
+    let row = quantick_chart::flow_geometry::FlowRect {
+        left: PANE[0],
+        top: time.top,
+        right: PANE[2],
+        bottom: time.bottom,
+    };
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
+        let text = ("179725".to_owned(), Some("00:40".to_owned()));
+        let chip = RowChip::in_row(row, text, inks, scale, &FixedMeasure).expect("room");
+        let plate = hull(&button.prims(false, false, scale));
+        assert!(chip.bounds[2] <= button.cell[0], "at {scale}: {chip:?}");
+        for side in [1, 3] {
+            assert!((chip.bounds[side] - plate[side]).abs() < 1e-3, "at {scale}");
+        }
+    }
+}

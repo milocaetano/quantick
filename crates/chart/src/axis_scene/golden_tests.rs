@@ -332,6 +332,7 @@ fn time_strip_rules_its_top_and_steps_its_labels_aside_for_the_chip() {
         mark(60.0, "09:30"),
         mark(200.0, "10:00"),
         mark(340.0, "10:30"),
+        mark(470.0, "11:00"),
     ];
     let strip = FlowRect {
         left: 0.0,
@@ -339,10 +340,13 @@ fn time_strip_rules_its_top_and_steps_its_labels_aside_for_the_chip() {
         right: 500.0,
         bottom: 322.0,
     };
-    let chip = Some(TimeChip {
-        centre: 205.0,
-        width: 40.0,
-    });
+    let chip = |centre| {
+        Some(TimeChip {
+            centre,
+            width: 40.0,
+        })
+    };
+    let chips = [chip(205.0), chip(480.0)];
     let dark_strip: &[&str] = &[
         "segment 0,300 500,300 w1 #1b202ba6",
         "text \"09:30\" 60,311 Centre ChartAxis@10 TextMuted*1",
@@ -359,7 +363,7 @@ fn time_strip_rules_its_top_and_steps_its_labels_aside_for_the_chip() {
             &TimeStrip {
                 strip,
                 marks: &marks,
-                chip,
+                chips,
                 style: &style,
                 pixels_per_point: ppp,
             },
@@ -516,8 +520,8 @@ fn light_grid_aligns_at_each_dpi_without_moving_prices_or_excluded_grids() {
 }
 
 /// Beside a closed gutter the grid writes no number, only a ruler tick on the
-/// strip, and every tag ends at the strip: the last price filled, the crosshair's
-/// and a level's outlined on the ground.
+/// strip, the last price is an arrow that fills it, and the crosshair's tag and a
+/// level's end at it, outlined on the ground.
 #[test]
 fn a_closed_gutter_rules_its_strip_and_takes_its_tags_inside_the_plot() {
     let scale = scale().with_tag_room(-60.0);
@@ -571,8 +575,7 @@ fn a_closed_gutter_rules_its_strip_and_takes_its_tags_inside_the_plot() {
         &last_price(&axis, &bar(104, 105), None, &candles, &theme, &FixedMeasure),
         &[
             "dashed 0,150 500,150 w1 #397b6f8c 4/4",
-            "rect 461,143.5 500,156.5 r2 #68e0c9ff",
-            "text \"105.00\" 464,144.5 TopLeft ChartAxis@11 #0e121aff",
+            "polygon 496,150 500,143.5 505,143.5 505,156.5 500,156.5 #68e0c9ff",
         ],
     );
     let level = AxisLevel {
@@ -639,7 +642,7 @@ fn a_closed_axis_number_reads_on_the_ground_it_stands_on() {
 
 /// No price tag hangs into the time row under its plot: on the plot's last rows
 /// it stands with its foot on the last one, its line still at its price, and a tag
-/// that fits is not moved.
+/// that fits is not moved. Beside a closed gutter the last price has no tag.
 #[test]
 fn a_price_tag_on_the_last_rows_stops_at_the_plots_foot() {
     let theme = dark();
@@ -693,6 +696,10 @@ fn a_price_tag_on_the_last_rows_stops_at_the_plots_foot() {
                 CHART.bottom,
             ),
         ] {
+            let last = tag.starts_with("one") || tag.starts_with("two");
+            if last && scale.inside_tags().is_some() {
+                continue;
+            }
             let plate = prims.iter().find_map(|prim| match prim {
                 ScenePrim::Rect(plate, ..) | ScenePrim::Plate(plate, ..) => Some(*plate),
                 _ => None,
@@ -703,5 +710,90 @@ fn a_price_tag_on_the_last_rows_stops_at_the_plots_foot() {
             panic!("the last price's line first");
         };
         assert_eq!(line[1], [500.0, 300.0], "the line stays at its price");
+    }
+}
+
+/// Beside a closed gutter the last price covers no candle: its line and arrow are
+/// all it paints on the plot, and the number stands in the time row, clear of the
+/// corner button's place and in the open tag's colours. A row too narrow drops the
+/// counter first, and an open gutter has no chip.
+#[test]
+fn a_closed_gutter_writes_the_last_price_in_the_time_row() {
+    let closed = scale().with_tag_room(-60.0);
+    let progress = Some(BarProgressReading::Remaining {
+        length_ms: 60_000,
+        remaining_ms: 40_000,
+    });
+    let row = |left: f32| FlowRect {
+        left,
+        top: 300.0,
+        right: 505.0,
+        bottom: 322.0,
+    };
+    let candles = CandlePreset::OrderFlow.style();
+    let newest = bar(104, 105);
+    for theme in [dark(), light()] {
+        let mark = |scale: &PriceScale, left: f32| {
+            let reading = (&newest, progress);
+            LastPrice::of(
+                &axis(scale),
+                row(left),
+                reading,
+                &candles,
+                &theme,
+                1.5,
+                &FixedMeasure,
+            )
+        };
+        let chip = |scale: &PriceScale, left: f32| mark(scale, left).chip;
+        let texts = |chip: &RowChip| {
+            let texts = quantick_appearance::scene::texts(&chip.prims);
+            texts.map(|run| run.text.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(chip(&scale(), 0.0), None, "the open gutter has its tag");
+        let full = chip(&closed, 0.0).expect("room for all of it");
+        assert_eq!(texts(&full), ["105.00", "00:40"]);
+        let [left, top, right, bottom] = full.bounds;
+        assert_eq!((top, bottom, right), (302.0, 320.0, 474.0));
+        let beside = RowChip::beside(Some(&full), row(0.0));
+        assert!(beside.right < left, "the row's other marks end before it");
+
+        let open_tag = last_price(
+            &axis(&scale()),
+            &newest,
+            None,
+            &candles,
+            &theme,
+            &FixedMeasure,
+        );
+        let fill = |prims: &[ScenePrim]| {
+            let fill = prims.iter().find_map(|prim| match prim {
+                ScenePrim::Rect(_, _, ink) => Some(*ink),
+                _ => None,
+            });
+            fill.expect("a plate")
+        };
+        assert_eq!(fill(&full.prims), fill(&open_tag));
+
+        let short = chip(&closed, left + 5.0).expect("room for the price");
+        assert_eq!(texts(&short), ["105.00"]);
+        assert_eq!(short.bounds[2], right);
+        assert_eq!(chip(&closed, right - 10.0), None);
+
+        let (open, shut) = (mark(&scale(), 0.0), mark(&closed, 0.0));
+        assert_eq!((open.y, shut.y), (Some(150.0), Some(150.0)));
+        assert!(open.claims.len() > shut.claims.len(), "an arrow is one row");
+        assert!(open.repaint_after_ms.is_some() && shut.repaint_after_ms.is_some());
+        let [
+            ScenePrim::Dashed(..),
+            ScenePrim::Polygon(arrow, _),
+            chip @ ..,
+        ] = &shut.prims[..]
+        else {
+            panic!("a line and an arrow first: {shut:?}");
+        };
+        assert_eq!(chip, full.prims, "and no plate on the plot");
+        let tip = arrow.iter().map(|at| at[0]).fold(f32::MAX, f32::min);
+        assert_eq!(tip, 496.0, "four points into the plot");
     }
 }

@@ -9,8 +9,10 @@
 use std::path::PathBuf;
 
 use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::price_tag::{CLOSED_GRAB_PX, CLOSED_GUTTER_PX};
 use quantick_chart::price_view::PriceView;
 use quantick_engine::{Side, Trade};
+use quantick_paper::desk::geometry::TAG_GAP_PX;
 use quantick_paper::route::UNREAD_BLOCK;
 use quantick_paper::{PaperAccount, fake_broker};
 use quantick_strategy::runner::StrategyPort;
@@ -33,11 +35,11 @@ fn print(agg_id: u64, price: i64) -> Trade {
     }
 }
 
-/// A closed axis takes its price tags' width off the band's right, whether the
-/// candles or the whole plot hold it; candles ending short of them, an open axis
-/// and no scale at all change nothing.
+/// A tag ends flush at the band a closed axis is scaled from, whether the candles
+/// or the whole plot hold it; candles ending short of it, an open axis and no
+/// scale at all change nothing.
 #[test]
-fn a_closed_axis_keeps_the_order_tags_clear_of_its_price_tags() {
+fn a_closed_axis_takes_the_order_tags_up_to_its_grab_band() {
     let across = |right: f32| FlowRect {
         left: 0.0,
         top: 0.0,
@@ -48,8 +50,8 @@ fn a_closed_axis_keeps_the_order_tags_clear_of_its_price_tags() {
     let open = view.scale((90.0, 110.0), 0.0, 400.0);
     assert!(view.set_axis_open(false));
     let closed = view.scale((90.0, 110.0), 0.0, 400.0);
-    let clear = 800.0 - closed.inside_tags().expect("a closed axis's tags");
-    assert!((500.0..800.0).contains(&clear), "{clear}");
+    // What stays between a tag and the end of its band.
+    let clear = 800.0 - (CLOSED_GRAB_PX - CLOSED_GUTTER_PX) + TAG_GAP_PX;
     let plot = across(800.0);
     for (candles, scale, band) in [
         (800.0, Some(&open), 800.0),

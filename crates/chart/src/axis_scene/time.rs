@@ -36,14 +36,14 @@ pub struct TimeStrip<'a> {
     pub strip: FlowRect,
     /// The labels, as `time_marks::strip_marks` laid them out.
     pub marks: &'a [TimeMark],
-    /// The pointer's chip, which a label stands aside for.
-    pub chip: Option<TimeChip>,
+    /// The pointer's chip and the last price's, which a label stands aside for.
+    pub chips: [Option<TimeChip>; 2],
     pub style: &'a ChartStyle,
     pub pixels_per_point: f32,
 }
 
 /// The strip's top rule and its labels, centred on their marks; a label
-/// that would share pixels with the pointer's chip is left out.
+/// that would share pixels with a chip is left out.
 pub fn time_strip(
     strip: &TimeStrip<'_>,
     theme: &ResolvedTheme,
@@ -63,7 +63,7 @@ pub fn time_strip(
     let y = (area.top + area.bottom) / 2.0;
     for mark in strip.marks {
         let label = measure.measure(&mark.text, FontRole::ChartAxis, size)[0];
-        if time_claimed(strip.chip, mark.x, label) {
+        if (strip.chips.iter()).any(|chip| time_claimed(*chip, mark.x, label)) {
             continue;
         }
         prims.push(text(

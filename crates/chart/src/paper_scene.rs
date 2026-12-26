@@ -100,8 +100,9 @@ pub struct PaperFrame {
     pub tag_right: f32,
     /// Left edge of the price axis: lines run to it, chips sit past it.
     pub axis_x: f32,
-    /// The price gutter is closed: a chip ends at `axis_x`, inside the plot, and
-    /// is outlined, so the last price stays the one filled tag.
+    /// The price gutter is closed: a level is an arrow on its strip, its tag says
+    /// the price, and only the aim's chip stands inside the plot, ending at `axis_x`
+    /// and outlined.
     pub inside: bool,
     /// The last-price chip's row, which every gutter chip dodges.
     pub reserved_chip_y: Option<f32>,
@@ -252,6 +253,12 @@ impl<'a> PaperScene<'a> {
     /// The gutter chip of a level that is `state`: a light chart fills one
     /// under the hand, or the aim, in its side's colour (`paper::level_chip`).
     pub fn level_chip(&mut self, y: f32, color: PremultipliedRgba, text: &str, state: LevelState) {
+        if self.frame.inside && state != LevelState::Aimed {
+            let (axis_x, plot) = (self.frame.axis_x, self.frame.chart);
+            let arrow = crate::price_tag::strip_arrow(axis_x, y, plot, color.into());
+            self.prims.push(arrow);
+            return self.chip_rows.push(y);
+        }
         if self.frame.inside {
             return self.hollow_gutter_chip(y, color, text);
         }
@@ -283,7 +290,8 @@ impl<'a> PaperScene<'a> {
         let chart = self.frame.chart;
         let [width, height] = self.measure.measure(text, FontRole::Monospace, TAG_FONT_PT);
         // Never into the time row under the plot, as no price tag hangs there.
-        let chip_y = (self.desk.chip_y)(y, self.frame.reserved_chip_y, chart.top, chart.bottom)
+        let reserved = self.frame.reserved_chip_y.filter(|_| !self.frame.inside);
+        let chip_y = (self.desk.chip_y)(y, reserved, chart.top, chart.bottom)
             .min(chart.bottom - height / 2.0 - 1.0);
         self.chip_rows.push(chip_y);
         let text_x = if self.frame.inside {

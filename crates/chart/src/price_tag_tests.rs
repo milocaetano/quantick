@@ -121,10 +121,10 @@ fn a_price_never_takes_more_decimals_than_a_price_can_hold() {
     assert_eq!(price_text(1.5, u32::MAX), widest);
 }
 
-/// Whatever the plot's width, what is anchored at its clear edge never reaches
-/// the band a closed axis is scaled from; an open axis takes nothing.
+/// Whatever the plot's width, what is anchored at its clear edge ends where the
+/// band a closed axis is scaled from starts; an open axis takes nothing.
 #[test]
-fn a_closed_gutter_keeps_the_order_tags_clear_of_its_tags_and_its_grab_band() {
+fn a_closed_gutter_keeps_the_order_tags_clear_of_its_grab_band() {
     let across = |left: f32, right: f32| FlowRect {
         left,
         top: 0.0,
@@ -137,10 +137,9 @@ fn a_closed_gutter_keeps_the_order_tags_clear_of_its_tags_and_its_grab_band() {
         let (plot, strip) = (across(0.0, width), across(width, width + CLOSED_GUTTER_PX));
         assert_eq!(open.clear_right(plot), width, "{width}: open");
         let clear = closed.clear_right(plot);
-        assert!(clear <= grab_left(strip), "{width}: {clear}");
+        assert!((clear - grab_left(strip)).abs() < 1e-3, "{width}: {clear}");
         assert!(in_closed_grab(strip, grab_left(strip)) && !in_closed_grab(strip, clear - 0.1));
     }
-    assert_eq!(closed.clear_right(across(0.0, 900.0)), 840.0);
     let gutter = across(900.0, 960.0);
     assert_eq!((is_closed(gutter), grab_left(gutter)), (false, 900.0));
     assert!(!in_closed_grab(gutter, 959.0), "an open gutter is no plot");

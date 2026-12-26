@@ -60,12 +60,13 @@ pub use wire::{
 };
 
 /// The band the order tags, their ✕ and the bracket handles anchor in: the
-/// desk's own ([`geometry::tag_band`]), kept clear of the price tags that stand
-/// inside `plot` while the axis of `scale` is closed. Paint and press both ask
-/// this with the same `candles` and `plot`.
+/// desk's own ([`geometry::tag_band`]), ending where a tag's own right edge meets the
+/// band a closed axis of `scale` is scaled from. Paint and press both ask this with
+/// the same `candles` and `plot`.
 #[must_use]
 pub fn order_tag_band(candles: FlowRect, plot: FlowRect, scale: Option<&PriceScale>) -> FlowRect {
-    let plot = plot.with_right(scale.map_or(plot.right, |scale| scale.clear_right(plot)));
+    let clear = scale.map_or(plot.right, |scale| scale.clear_right(plot));
+    let plot = plot.with_right(plot.right.min(clear + geometry::TAG_GAP_PX));
     let desk = |rect: FlowRect| {
         let min = Point::new(rect.left, rect.top);
         Bounds::from_min_max(min, Point::new(rect.right, rect.bottom))

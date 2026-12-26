@@ -179,17 +179,28 @@ fn the_live_price_is_painted_over_a_level_and_not_under_it() {
     assert_eq!(levels.len(), 1, "one level to be covered or not");
 
     let painted = painted_with_tool(&pane, Tool::Pointer, |pane, painter, chrome| {
+        let surface = theme::get(painter.ctx());
+        let axis = quantick_chart::axis_scene::PriceAxis {
+            chart: flow_rect(TEST_PLOT),
+            axis_x: TEST_PLOT.right(),
+            scale: &scale,
+        };
+        let last = quantick_chart::axis_scene::LastPrice::of(
+            &axis,
+            flow_rect(TEST_PLOT),
+            (&bar, None),
+            &chrome.style.candles,
+            &surface.resolved,
+            1.0,
+            &crate::scene_painter::FontMeasure(painter.ctx(), &surface),
+        );
         crate::pane::render_registry::AxisMarksPass {
             painter,
             chart_rect: TEST_PLOT,
             axis_x: TEST_PLOT.right(),
             scale: &scale,
             levels: &levels,
-            newest: Some(&bar),
-            last_price_visible: pane
-                .layer_visible(quantick_layers::ChartLayer::LastPrice, chrome.style),
-            progress: None,
-            style: chrome.style,
+            last: Some(&last),
         }
         .paint(pane.layer_renderers);
     });

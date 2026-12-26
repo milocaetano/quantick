@@ -251,7 +251,8 @@ impl PaperTrading {
                     quantity: part.quantity.or(preview.quantity),
                 };
                 let even = !laddered && preview.ruler_ticks > 0;
-                let text = aim_leg_text(&aim, slice.as_deref(), even, pnl);
+                let price = (ctx.scale.inside_tags()).map(|_| ctx.prices.axis(level));
+                let text = aim_leg_text(&aim, price.as_deref(), slice.as_deref(), even, pnl);
                 let paper = outlined_tag(ctx.theme, LevelState::Moving);
                 ctx.scene.chip_tag(y, color, &text, false, paper);
             }
@@ -436,7 +437,8 @@ impl PaperTrading {
         scene.level_chip(y, color, &ctx.prices.axis(shown), state_of(dragging));
         let open = gesture.open_tag(TagKey::Leg(paint.owner, paint.leg));
         let pnl = self.paper.account().symbol_pnl();
-        let text = leg_tag_text(paint, shown, open.is_some(), dragging, pnl, ctx.prices);
+        let prices = (ctx.prices, ctx.scale.inside_tags().is_none());
+        let text = leg_tag_text(paint, shown, open.is_some(), dragging, pnl, prices);
         let close = open.is_some_and(|tag| tag.cancel);
         scene.chip_tag(y, color, &text, close, paint.pending || outlined);
     }

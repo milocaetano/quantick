@@ -55,7 +55,7 @@ fn stand(pane: &ChartPane, chart: egui::Rect, side: LaneSide) -> RailStand {
 /// while following live.
 pub(super) fn live_chip(pane: &ChartPane, history_strip: egui::Rect) -> Option<egui::Rect> {
     let away = !pane.model.viewport.follows_live();
-    away.then(|| live_chip_rect(flow_rect(history_strip)).egui())
+    away.then(|| live_chip_rect(pane.frame.time_text(history_strip)).egui())
 }
 
 /// The tape's own jump-to-live chip at the live end of its time strip, the
@@ -64,7 +64,7 @@ pub(super) fn live_chip(pane: &ChartPane, history_strip: egui::Rect) -> Option<e
 pub(super) fn tape_live_chip(pane: &ChartPane) -> Option<egui::Rect> {
     let strip = pane.frame.lane_time_strip?;
     let held = pane.tape_modes().1 && !pane.orderflow.as_ref()?.tape_end().is_live();
-    held.then(|| live_chip_rect(flow_rect(strip.egui())).egui())
+    held.then(|| live_chip_rect(pane.frame.time_text(strip.egui())).egui())
 }
 
 /// Where the divider takes the pointer; `None` without a divider to move.
