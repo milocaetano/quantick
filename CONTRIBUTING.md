@@ -60,7 +60,7 @@ Crate names are the folder names with a `quantick-` prefix. Unit tests sit besid
 
 ## The crate map
 
-Quantick is a workspace of small crates in [`crates/`](crates/). One rule shapes it: **a higher crate may use a lower one, never the reverse**, and the guards enforce it. Each crate's rank is `RANK` in [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs); [AGENTS.md](AGENTS.md) says what each crate owns.
+Quantick is a workspace of small crates in [`crates/`](crates/). One rule shapes it: **a higher crate may use a lower one, never the reverse**, and the guards enforce it. Each crate has one row in `RANK` in [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs): its rank, whether it is headless, whether CI checks it for wasm32, and who may link it. A new crate adds that row, its `Cargo.toml` member line and its name in `CLAUDE.md`; [AGENTS.md](AGENTS.md) says what each crate owns.
 
 ## Where to change X
 
@@ -117,7 +117,7 @@ A failing guard names the file, the rule and the fix. The common ones:
 | language | text outside English landed | translate it; proper names and recorded fixtures are exempt |
 | string errors | a `Result<_, String>` in production | return a typed error |
 
-Some limits are **caps** with room above them: `ui-egui`'s production lines and its test lines. The `[docking]` counts, `QuantickApp`'s fields among them, have no room, and only an architecture move edits one. All caps, allowlists and exemptions live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections. An ordinary change edits nothing there: a number that fell needs no commit, and a cap is not raised. At a cap, move code below `ui-egui`, or a test to the crate that owns the behaviour. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
+Some limits are **caps** with room above them: `ui-egui`'s production lines and its test lines. The `[docking]` counts, `QuantickApp`'s fields among them, have no room, and only an architecture move edits one. Caps and allowlists live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections; what is said of a whole crate is on its `RANK` row. An ordinary change edits nothing there: a number that fell needs no commit, and a cap is not raised. At a cap, move code below `ui-egui`, or a test to the crate that owns the behaviour. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
 
 ## What CI runs
 
