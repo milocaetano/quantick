@@ -87,7 +87,8 @@ impl LayoutButton {
         } else {
             0.0
         };
-        let free = own.map_or(most, |_| foot.free_to - live - beside - left / scale);
+        let kept = live + beside + GAP_PX;
+        let free = own.map_or(most, |_| foot.free_to - kept - left / scale);
         let room = most.min(free) - cell / scale - around;
         let width = |text: &str| {
             measure.measure(text, FontRole::Body, LAYOUT_LABEL_SIZE_PX / font_scale)[0]

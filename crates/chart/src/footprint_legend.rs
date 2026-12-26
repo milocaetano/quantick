@@ -86,7 +86,9 @@ pub fn warning_text(facts: &LegendFacts<'_>) -> Option<String> {
         && facts.level >= DetailLevel::Profile
     {
         let drawn = facts.drawn_style;
-        lines.push(format!("Footprint style at this zoom: {asked} → {drawn}"));
+        lines.push(format!(
+            "Footprint drawn as {drawn}: no room for {asked} at this zoom"
+        ));
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
 }

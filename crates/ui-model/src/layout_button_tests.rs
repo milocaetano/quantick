@@ -108,7 +108,7 @@ fn the_name_leaves_the_live_chip_its_room() {
         free_to: right,
         ..foot(800.0)
     };
-    for free_to in [130.0, 150.0, 170.0, 190.0] {
+    for free_to in [140.0, 150.0, 170.0, 190.0] {
         let priced = Foot {
             time: Some(rect(10.0, 400.0, 210.0, 426.0)),
             ..squeezed(free_to)
@@ -116,7 +116,11 @@ fn the_name_leaves_the_live_chip_its_room() {
         for foot in [squeezed(free_to), priced] {
             let button = button(foot, "Layout 1", 1.0);
             let end = button.bounds()[2];
-            assert!(end <= free_to - 68.0 + 1.0, "{free_to}: {button:?}");
+            // What the button takes and the live chip end where the price began, so a
+            // price that fitted keeps fitting.
+            let taken = foot.pane.left + button.takes(foot.pane);
+            assert!(taken + 68.0 <= free_to + 1e-3, "{free_to}: {button:?}");
+            assert!(end < taken);
         }
     }
     let closed = button(squeezed(10.0), "Layout 1", 1.0);

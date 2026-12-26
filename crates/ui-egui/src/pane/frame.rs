@@ -20,6 +20,7 @@ use quantick_chart::price_tag::RowChip;
 use quantick_ui_model::layout_button::Foot;
 
 use crate::bands::Bands;
+use crate::scene_painter::EguiRect as _;
 
 /// The geometry the last draw published. See the module docs.
 ///

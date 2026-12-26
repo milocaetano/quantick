@@ -76,7 +76,7 @@ fn the_warning_mark_follows_what_the_footprint_leaves_out() {
     pane.model.viewport.set_px_per_bar(40.0);
     h.run_steps(3);
     let warning = words(&h).warning.expect("a swapped style");
-    assert!(warning.contains("cluster → bidask"), "{warning}");
+    assert!(warning.contains("drawn as bidask"), "{warning}");
     let (at, button) = (mark(&h).expect("lit"), foot(&h, PaneSide::Flow).rect);
     assert!(at.x > button.right() && button.y_range().contains(at.y));
 

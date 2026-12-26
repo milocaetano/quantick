@@ -86,6 +86,6 @@ fn only_missing_data_or_a_swapped_style_warns() {
         "Footprint cut short: too many rows for one screen\n\
          Footprint hidden on bars with coarser rows\n\
          Only the strongest 24 zones are marked\n\
-         Footprint style at this zoom: cluster → bidask"
+         Footprint drawn as bidask: no room for cluster at this zoom"
     );
 }
