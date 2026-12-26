@@ -115,14 +115,35 @@ impl PaperAccount {
         events
     }
 
-    /// The window painted `message`. A toast still waiting is not on screen.
+    /// The window painted `message`. A toast still waiting is not on screen,
+    /// and another one took the warning's place.
     pub fn toast_painted(&mut self, message: &str) {
         if let Some(warned) = &mut self.asked_flatten.warned
             && self.outbox.toast.is_none()
-            && message == warned.toast
         {
-            warned.painted = true;
+            warned.painted = message == warned.toast;
         }
+    }
+
+    /// `message` as the one toast says it: while the trader's warning holds, a
+    /// fill or a refusal does not take it off the screen.
+    pub(super) fn with_warning(&mut self, message: String) -> String {
+        let unclear = (self.broker()).map_or_else(Vec::new, |broker| broker.unclear_closes());
+        let asked = &mut self.asked_flatten;
+        let Some(warned) = (asked.warned.as_mut()).filter(|warned| {
+            warned.hand == TradeOrigin::Trader
+                && warned.symbol == self.symbol
+                && warned.closes.iter().any(|close| unclear.contains(close))
+                && (0..WARNING_HOLDS_MS).contains(&asked.now_ms.saturating_sub(warned.at_ms))
+        }) else {
+            return message;
+        };
+        warned.toast = if message.ends_with(FLATTEN_AGAIN) {
+            message
+        } else {
+            format!("{message} - an earlier close may still fill: {FLATTEN_AGAIN}")
+        };
+        warned.toast.clone()
     }
 }
 

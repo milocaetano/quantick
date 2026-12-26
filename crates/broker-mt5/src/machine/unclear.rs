@@ -129,7 +129,7 @@ impl BrokerCore {
         let unclear: Vec<u64> = self.unclear().collect();
         if unclear.is_empty() || !self.may_be_open() {
             // Beside an exit that waits for another, it stays that one's.
-            let by_hand = self.exit.as_ref().is_none_or(|exit| exit.by_hand);
+            let by_hand = self.is_a_hands();
             let events = self.flatten();
             if let Some(exit) = &mut self.exit {
                 exit.by_hand = by_hand;
@@ -147,7 +147,7 @@ impl BrokerCore {
             // With no size to go by, anything still followed is in the way.
             let followed = |sent: &Unsettled| sent.request.is_none_or(|of| !beside.contains(&of));
             if !all_answered {
-                return Self::blocked(UNCLEAR_CLOSE);
+                return self.only_warn();
             } else if let Some(sent) = self.unsettled().find(followed) {
                 return Self::blocked(if sent.is_order() {
                     ORDER_CROSSES
@@ -163,11 +163,11 @@ impl BrokerCore {
         let closing = self.uncovered(&open, &beside);
         let doubted = beside.is_empty() && self.size_in_doubt();
         if closing <= Decimal::ZERO || doubted {
-            return Self::blocked(if all_answered {
-                CLOSE_PENDING
+            return if all_answered {
+                Self::blocked(CLOSE_PENDING)
             } else {
-                UNCLEAR_CLOSE
-            });
+                self.only_warn()
+            };
         }
         if beside.is_empty() {
             return self.close_uncovered(&open, ticket, closing, unclear);
@@ -182,6 +182,15 @@ impl BrokerCore {
         let mut events = self.say_if_changing();
         events.push(VenueEvent::Notice(VenueNotice::SecondClose));
         events
+    }
+
+    /// Nothing goes out, and a Close that waits does not send it either.
+    fn only_warn(&mut self) -> Vec<VenueEvent> {
+        let hands = self.is_a_hands();
+        if let Some(exit) = self.exit.as_mut().filter(|_| hands) {
+            (exit.by_hand, exit.unclear) = (true, true);
+        }
+        Self::blocked(UNCLEAR_CLOSE)
     }
 
     /// The first press: close what no close covers, at once but for what an
@@ -207,10 +216,9 @@ impl BrokerCore {
         }
         let orders = self.unsettled().any(|sent| sent.is_order());
         let waits = self.torn || orders || self.reads_once_more();
-        let before = self.exit.as_ref();
         // Another's waiting exit stays that one's.
-        if before.map_or(waits, |exit| exit.by_hand) {
-            let sent = before.map_or(Decimal::ZERO, |exit| exit.sent);
+        if self.is_a_hands() && (waits || self.exit_waits()) {
+            let sent = self.exit.as_ref().map_or(Decimal::ZERO, |exit| exit.sent);
             let sent = sent.saturating_add(free);
             let mut exit = WaitingExit::pressed_at(self.silence.clock, sent);
             (exit.by_hand, exit.unclear) = (true, true);
@@ -284,7 +292,12 @@ impl BrokerCore {
         if open.side != over.side || rests || self.size_in_doubt() {
             return false;
         }
-        let rest = self.uncovered(&open, &[]).saturating_sub(over.unfilled);
+        let held = self.uncovered(&open, &[]);
+        if held < Decimal::ZERO {
+            // The closes cover more than is open: a fill is not told apart.
+            return false;
+        }
+        let rest = held.saturating_sub(over.unfilled);
         if rest > Decimal::ZERO {
             self.send_close(ticket, open.side.opposite(), rest);
         }

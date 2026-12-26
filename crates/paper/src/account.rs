@@ -476,7 +476,7 @@ impl PaperAccount {
     /// Post an acknowledgement to the one outbox slot ([`AccountResponse::toast`]);
     /// this module owns no lane and no clock.
     pub fn set_toast(&mut self, message: String) {
-        self.outbox.toast = Some(message);
+        self.outbox.toast = Some(self.with_warning(message));
     }
 
     /// The acknowledgement waiting, if any, left where it is.

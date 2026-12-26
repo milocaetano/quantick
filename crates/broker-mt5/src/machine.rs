@@ -774,6 +774,9 @@ impl BrokerCore {
         if self.exit_must_wait() {
             let events = self.exit_in_parts();
             self.exit_takes_orders();
+            if let Some(exit) = &mut self.exit {
+                (exit.by_hand, exit.over) = (false, None);
+            }
             return events;
         }
         self.close_whatever_is_open()

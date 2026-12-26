@@ -238,6 +238,13 @@ impl BrokerCore {
         }
     }
 
+    /// The exit that waits is a hand's from here on, or already was: its own
+    /// flatten, or a Close, which is only ever pressed. A flatten that is not
+    /// a hand's is the lock's to finish.
+    pub(super) fn is_a_hands(&self) -> bool {
+        (self.exit.as_ref()).is_none_or(|exit| exit.by_hand || !exit.orders)
+    }
+
     /// `order` is cancelled; what it filled before may not be read yet.
     pub(super) fn note_cancelled(&mut self, order: &Order) {
         let left = self.ids.left.get(&order.id).copied().unwrap_or_default();
@@ -274,8 +281,6 @@ impl BrokerCore {
             return vec![VenueEvent::Notice(VenueNotice::ExitWaits)];
         };
         exit.sent += sent;
-        exit.by_hand = false;
-        exit.over = None;
         (exit.pressed, exit.seen) = (now, now);
         if part.is_none() {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(EXIT_WAITS))];
@@ -729,7 +734,10 @@ impl BrokerCore {
         let known = self.close_tickets.contains(&line.ticket)
             || (self.ids.order(line.ticket).is_some() && !self.ids.adopted.contains(&line.ticket));
         if let Some(side) = side.filter(|_| !known) {
-            self.loose.unclaimed.push(Unsettled::order(side, quantity));
+            let named = (line.comment.as_deref()).and_then(|name| self.request_number(name));
+            let own = named.filter(|number| self.closes.contains_key(number));
+            let listed = Unsettled::order(side, quantity);
+            (self.loose.unclaimed).push(own.map_or(listed, |close| listed.of(close)));
         }
     }
 }

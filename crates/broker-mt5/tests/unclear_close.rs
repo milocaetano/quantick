@@ -892,3 +892,59 @@ fn a_guessed_fill_leaves_no_part_free() {
     desk.venue.poll();
     assert_eq!(desk.press(false), warned());
 }
+
+/// A Close pressed while the hand's flatten waits leaves it the hand's: the
+/// covered part is not sent by the app. Nor when the Close came first.
+#[test]
+fn a_close_pressed_beside_a_waiting_flatten_sends_no_covered_part() {
+    for close_first in [false, true] {
+        let mut desk = part_lost(3, 1);
+        let resting = desk.closes[0].clone();
+        desk.bridge.push(&reply(&resting, 10009, "done", 501));
+        desk.venue.poll();
+        let listed = || order(501, "sell", "market", 1, PRICE, MAGIC);
+        if close_first {
+            desk.venue.submit(OrderIntent::market(Side::Buy, dec(1)));
+            desk.venue.close(CloseAmount::All);
+        } else {
+            desk.press(false);
+            desk.venue.close(CloseAmount::Partial(dec(1)));
+        }
+        desk.note_sent();
+        assert_eq!(desk.closes.len(), 2, "the free part went out");
+        for _ in 0..7 {
+            desk.now += 1_000;
+            desk.venue.tick(desk.now);
+            desk.state(Snapshot::new().order(listed()));
+            desk.note_sent();
+        }
+        desk.press(false);
+        let sent = desk.closes.len();
+        let part = desk.sold(&resting, 1);
+        desk.state(Snapshot::new().deal(part));
+        desk.wait(4 * STALE_AFTER_MS);
+        assert_eq!(desk.closes.len(), sent, "close first: {close_first}");
+        let late = desk.closes[1].clone();
+        desk.fill(&late, 2);
+        assert_eq!(desk.net, 0);
+    }
+}
+
+/// Accepted without a ticket and listed under its name, a close is counted
+/// once: the free part goes at once.
+#[test]
+fn a_close_listed_with_no_ticket_answered_is_counted_once() {
+    let mut desk = part_lost(6, 3);
+    let first = desk.closes[0].clone();
+    desk.bridge.push(&reply(&first, 10009, "done", 0));
+    desk.venue.poll();
+    desk.venue.close(CloseAmount::Partial(dec(2)));
+    desk.note_sent();
+    let mut line = order(501, "sell", "market", 3, PRICE, MAGIC);
+    line["comment"] = json!(first);
+    for _ in 0..2 {
+        desk.state(Snapshot::new().order(line.clone()));
+    }
+    let (closing, covered, _) = first_press(&mut desk);
+    assert_eq!((closing, covered), (1, 2));
+}

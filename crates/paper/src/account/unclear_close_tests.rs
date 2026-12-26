@@ -156,6 +156,40 @@ fn a_part_closed_says_what_still_waits() {
     assert_eq!(presses(&script), [false, false]);
 }
 
+/// The free part fills at once, as a rule: its toast says what still waits,
+/// and a press counts only while that is on screen.
+#[test]
+fn the_fill_of_the_free_part_keeps_the_warning_on_screen() {
+    let dir = ScratchDir::new("unclear-close-kept");
+    let (mut account, script) = unclear(&dir);
+    script.borrow_mut().free_part = Some((Decimal::ONE, Decimal::ONE));
+    let mut screen = None;
+    account.flatten_by_hand();
+    frame(&mut account, &mut screen, NOW + 16);
+    frame(&mut account, &mut screen, NOW + 32);
+    account.set_toast("REAL closed: LONG 1 for 0 pts".to_owned());
+    frame(&mut account, &mut screen, NOW + 200);
+    assert_eq!(
+        screen.as_deref(),
+        Some(
+            "REAL closed: LONG 1 for 0 pts - an earlier close may still fill: flatten again to send another"
+        )
+    );
+    frame(&mut account, &mut screen, NOW + 216);
+    // Another window's notice took the slot: warn again.
+    account.toast_painted("SIM: something else");
+    account.flatten_by_hand();
+    frame(&mut account, &mut screen, NOW + 232);
+    frame(&mut account, &mut screen, NOW + 248);
+    account.flatten_by_hand();
+    assert_eq!(presses(&script), [false, false, true]);
+    // Nothing unclear any more: a toast is only itself.
+    account.flatten_by_hand();
+    script.borrow_mut().unclear.clear();
+    account.set_toast("REAL: plain".to_owned());
+    assert_eq!(account.take_toast().as_deref(), Some("REAL: plain"));
+}
+
 /// An agent reads its answer, not the screen: a call of the same tick is no
 /// second one.
 #[test]
