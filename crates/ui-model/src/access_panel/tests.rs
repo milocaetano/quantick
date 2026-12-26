@@ -9,13 +9,14 @@ fn access_panel_lifecycle_and_switch_presentation_follow_supplied_facts() {
     assert!(!state.open);
     assert_eq!(Model::update(&mut state, Intent::Open), Effects::default());
     assert!(state.open);
-    for (phase, identity_available, switch, menu, status) in [
+    for (phase, identity_available, switch, menu, status, scope_edit) in [
         (
             Phase::Disabled,
             false,
             (false, false),
             "Local agent access…",
             "Off",
+            (true, None),
         ),
         (
             Phase::Disabled,
@@ -23,6 +24,7 @@ fn access_panel_lifecycle_and_switch_presentation_follow_supplied_facts() {
             (false, true),
             "Local agent access…",
             "Off",
+            (true, None),
         ),
         (
             Phase::Enabling,
@@ -30,6 +32,7 @@ fn access_panel_lifecycle_and_switch_presentation_follow_supplied_facts() {
             (true, true),
             "Local agent access: enabling…",
             "Enabling…",
+            (false, Some("Scopes change once access settles.")),
         ),
         (
             Phase::Enabled,
@@ -37,6 +40,10 @@ fn access_panel_lifecycle_and_switch_presentation_follow_supplied_facts() {
             (true, true),
             "Local agent access: on",
             "On — reading only",
+            (
+                true,
+                Some("A scope change restarts access; clients reconnect."),
+            ),
         ),
         (
             Phase::Disabling,
@@ -44,6 +51,7 @@ fn access_panel_lifecycle_and_switch_presentation_follow_supplied_facts() {
             (false, false),
             "Local agent access: disabling…",
             "Disabling and revoking clients…",
+            (false, Some("Scopes change once access settles.")),
         ),
     ] {
         let facts = Facts {
@@ -60,6 +68,7 @@ fn access_panel_lifecycle_and_switch_presentation_follow_supplied_facts() {
         assert_eq!(state.facts.switch_state(), switch);
         assert_eq!(state.facts.menu_label(), menu);
         assert_eq!(state.facts.status(), status);
+        assert_eq!(state.facts.scope_edit(), scope_edit, "{phase:?}");
     }
     assert_eq!(Model::update(&mut state, Intent::Close), Effects::default());
     assert!(!state.open);

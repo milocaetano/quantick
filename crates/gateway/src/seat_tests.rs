@@ -12,12 +12,18 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, bounded};
 use quantick_control::envelope::RequestEnvelope;
 use quantick_control::error::codes;
+use quantick_control::id::ModuleId;
 use quantick_control::id::{
     CapabilityId, ConnectionId, InstanceId, PermissionId, ProfileId, RequestId,
 };
+use quantick_control::registry::ModuleDescriptor;
 use quantick_control::system::BuildIdentity;
+use quantick_control_handlers::observer::ObserverContract;
 use quantick_control_handlers::observer::{PreparedAction, PreparedDispatch, PreparedRequest};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::evidence::EvidenceStore;
 use quantick_control_host::journal::EventJournal;
+use quantick_control_host::projection::ProjectionRegistry;
 use quantick_control_host::rate::TokenBucket;
 use serde_json::Value;
 
@@ -459,37 +465,120 @@ fn dropping_the_seat_stops_its_gateway() {
 }
 
 #[test]
-fn permission_edits_wait_for_access_to_be_off() {
+fn permission_edits_wait_out_a_transition() {
     let mut seat = seat();
     let initial = seat.scopes().clone();
-    let (running, _gateway) = runtime(0);
-    for phase in [
-        AccessState::Enabling,
-        AccessState::Disabling(None),
-        AccessState::Enabled(running),
-    ] {
+    for phase in [AccessState::Enabling, AccessState::Disabling(None)] {
         seat.state = phase;
-        seat.request_permission(chart(), false, true);
-        assert_eq!(seat.scopes(), &initial, "a running grant cannot change");
+        assert_eq!(seat.request_permission(chart(), false, true), Door::Open);
+        assert_eq!(
+            seat.scopes(),
+            &initial,
+            "a grant mid-transition cannot change"
+        );
     }
     seat.state = AccessState::Disabled;
     seat.configured_scopes.clear();
-    seat.request_permission(chart(), true, true);
+    assert_eq!(seat.request_permission(chart(), true, true), Door::Open);
     assert_eq!(
         seat.scopes(),
         &BTreeSet::from([chart()]),
         "an edit inserts no floors"
     );
-    seat.request_permission(
-        PermissionId::new("unknown.permission").unwrap(),
-        true,
-        false,
-    );
+    let unknown = PermissionId::new("unknown.permission").unwrap();
+    assert_eq!(seat.request_permission(unknown, true, false), Door::Open);
     assert_eq!(
         seat.scopes(),
         &BTreeSet::from([chart()]),
         "only an offered permission"
     );
-    seat.request_permission(chart(), false, true);
+    assert_eq!(seat.request_permission(chart(), false, true), Door::Open);
     assert!(seat.scopes().is_empty());
+}
+
+/// What a real start leaves behind, over an empty contract and a private
+/// descriptor directory.
+fn opener(directory: PathBuf) -> super::Opener {
+    let mut projections = ProjectionRegistry::new(Arc::new(FixedClock));
+    for name in ["chart", "interaction", "health", "scene"] {
+        let descriptor = ModuleDescriptor {
+            id: ModuleId::new(name).unwrap(),
+            title: name.to_owned(),
+            description: name.to_owned(),
+        };
+        projections
+            .register_module(descriptor, |_: &()| 0_u64)
+            .unwrap();
+    }
+    let contract: ObserverContract<(), ()> = ObserverContract::new(
+        &projections,
+        Arc::new(ActionRegistry::new()),
+        EvidenceStore::new(),
+        BUILD,
+    )
+    .unwrap();
+    super::Opener {
+        contract: Arc::new(contract),
+        options: crate::GatewayOptions {
+            descriptor_directory: Some(directory),
+            ..crate::GatewayOptions::default()
+        },
+        wake: Arc::new(|| {}),
+    }
+}
+
+struct FixedClock;
+impl quantick_control_host::clock::HostClock for FixedClock {
+    fn unix_ms(&self) -> i64 {
+        0
+    }
+    fn monotonic(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+#[test]
+fn a_grant_edit_while_on_restarts_access_under_the_new_grant() {
+    let directory = crate::scratch::ScratchDir::new("seat-reopen");
+    let (mut seat, gateway) = enabled();
+    seat.last_opener = Some(opener(directory.join("instances")));
+    let alice = connection(7);
+    connect(&mut seat, &alice);
+    assert_eq!(
+        seat.request_permission(chart(), true, true),
+        Door::Open,
+        "an edit that changes nothing leaves access alone"
+    );
+    assert!(seat.is_enabled());
+    assert_eq!(seat.request_permission(chart(), false, true), Door::Closed);
+    assert!(seat.scopes().is_empty());
+    assert!(seat.is_revoked(&alice), "every client reconnects");
+    assert!(matches!(
+        gateway.commands.try_recv(),
+        Ok(GatewayCommand::Shutdown)
+    ));
+    seat.lifecycle_tx
+        .send(LifecycleEvent::Stopped { generation: 1 })
+        .unwrap();
+    assert_eq!(seat.poll_lifecycle(), Door::Closed);
+    assert!(
+        matches!(seat.state(), AccessState::Enabling),
+        "the stop starts access again"
+    );
+    assert!(seat.reopen.is_none());
+    assert_eq!(seat.shutdown_for_exit(), Door::Closed);
+}
+
+#[test]
+fn turning_access_off_cancels_a_pending_restart() {
+    let (mut seat, _gateway) = enabled();
+    let directory = crate::scratch::ScratchDir::new("seat-reopen-cancel");
+    seat.last_opener = Some(opener(directory.join("instances")));
+    assert_eq!(seat.request_permission(chart(), false, true), Door::Closed);
+    assert_eq!(seat.request_disable(), Door::Closed);
+    seat.lifecycle_tx
+        .send(LifecycleEvent::Stopped { generation: 1 })
+        .unwrap();
+    assert_eq!(seat.poll_lifecycle(), Door::Closed);
+    assert!(seat.is_disabled(), "off stays off");
 }

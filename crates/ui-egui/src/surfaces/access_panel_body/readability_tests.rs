@@ -5,6 +5,7 @@ use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use eframe::egui;
 use quantick_gateway::AccessState;
+use quantick_ui_model::access_panel::Phase;
 
 fn native_frame(
     access: &mut ControlAccess,
@@ -296,14 +297,13 @@ fn permission_guidance_and_locked_endpoint_are_reachable_by_wheel() {
             access.seat_mut_for_test().put_state(AccessState::Enabling);
             let original = access.seat_mut_for_test().scopes().clone();
             let expected = [
-                "Current grants are read-only",
+                "Scopes change once access settles.",
                 "Still reading only:",
                 "Objects an assistant",
                 "Changes which charts",
-                "Disable access before changing scopes;",
                 "Cancel and keep access off",
             ];
-            let mut visible = [false; 6];
+            let mut visible = [false; 5];
             for frame in 0..120 {
                 let events = if frame > 5 && frame % 6 == 0 {
                     // The panel opens centred (`crate::popup`).
@@ -349,7 +349,7 @@ fn permission_guidance_and_locked_endpoint_are_reachable_by_wheel() {
                 }
             }
             assert_eq!(
-                visible, [true; 6],
+                visible, [true; 5],
                 "every full paragraph and endpoint: {expected:?}"
             );
             assert_eq!(access.seat_mut_for_test().scopes(), &original);

@@ -571,13 +571,15 @@ impl<W: ?Sized + 'static> ControlAccess<W> {
     }
 
     /// A checkbox requests precisely one membership edit; launch configuration
-    /// keeps its separate normalization rules and permission floors.
+    /// keeps its separate normalization rules and permission floors. While
+    /// access is on, the edit restarts it under the new grant.
     pub fn request_permission(&mut self, permission: PermissionId, selected: bool) {
         let offered = self
             .contract
             .selectable_permissions()
             .any(|item| item.id == permission);
-        self.seat.request_permission(permission, selected, offered);
+        let door = self.seat.request_permission(permission, selected, offered);
+        self.settle_door(door);
     }
 
     pub fn request_disable(&mut self) {
