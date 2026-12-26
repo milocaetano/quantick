@@ -337,7 +337,11 @@ fn the_armed_hint_sits_bottom_left_and_a_dodged_chip_keeps_its_notch() {
     scene.armed_hint("click a price");
     scene.level_chip(100.0, theme.color(Token::Accent), "90", LevelState::Moving);
     assert_eq!(scene.chip_rows(), [116.0], "the row it was dodged to");
-    let mut low = PaperScene::new(&theme, &FixedMeasure, DESK, frame);
+    let undodged = PaperFrame {
+        reserved_chip_y: None,
+        ..frame
+    };
+    let mut low = PaperScene::new(&theme, &FixedMeasure, DESK, undodged);
     low.gutter_chip(CHART.bottom, theme.color(Token::Accent), "80");
     let whole = CHART.bottom - 11.0 / 2.0 - 1.0;
     assert_eq!(low.chip_rows(), [whole], "never into the time row");
