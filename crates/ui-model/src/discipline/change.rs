@@ -11,11 +11,10 @@ pub const NOT_SAVED: &str = "Nothing was saved";
 /// What the banner says before the reason of a refused Restore.
 pub const NOT_RESTORED: &str = "Nothing was restored";
 /// What the form says over the rules read back after an unread answer.
-pub const SAVE_UNREAD: &str =
-    "The app's answer could not be read. These are the rules the lock holds now.";
+pub const SAVE_UNREAD: &str = "The app's answer could not be read. These are the rules now saved.";
 /// What the toast says when Restore landed and its answer did not read.
 pub const RESTORE_UNREAD: &str =
-    "The app's answer could not be read, but your last rules are back.";
+    "The app's answer could not be read, but your last rules are saved again.";
 
 /// How a change sent to the lock went.
 #[derive(Debug, Clone, PartialEq, Eq)]

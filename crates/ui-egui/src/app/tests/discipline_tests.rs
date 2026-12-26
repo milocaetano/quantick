@@ -47,6 +47,8 @@ enum App {
     Refuses,
     /// Control access is not installed.
     NoAccess,
+    /// Control access has no identity to sign a call with.
+    NoIdentity,
     Takes,
 }
 
@@ -73,6 +75,10 @@ fn broken_rules(dir: &std::path::Path, answers: App) -> (QuantickApp, egui::Cont
             std::fs::create_dir(trace(dir)).unwrap();
         }
         App::NoAccess => _ = app.gateway_slot().take(),
+        App::NoIdentity => {
+            let access = app.gateway_slot().as_mut().expect("installed");
+            access.seat_mut_for_test().forget_identity();
+        }
         App::Takes => {}
     }
     app.chrome.windows.insert("discipline");
@@ -107,7 +113,7 @@ fn lock_rows(app: &QuantickApp) -> Vec<String> {
 
 #[test]
 fn save_keeps_the_rules_only_when_the_app_takes_them_or_has_no_control_access() {
-    for answers in [App::Refuses, App::NoAccess, App::Takes] {
+    for answers in [App::Refuses, App::NoAccess, App::NoIdentity, App::Takes] {
         let dir = crate::scratch::ScratchDir::new("discipline-save");
         let (mut app, ctx) = broken_rules(dir.path(), answers);
         let form = app.chrome.discipline.as_mut().expect("open");
@@ -121,7 +127,7 @@ fn save_keeps_the_rules_only_when_the_app_takes_them_or_has_no_control_access() 
         assert_eq!(says(&mut app, &ctx, REFUSED), refused, "{answers:?}");
         let rows: &[&str] = match answers {
             App::Takes => &[CHANGED_EVENT_KIND],
-            App::Refuses | App::NoAccess => &[],
+            App::Refuses | App::NoAccess | App::NoIdentity => &[],
         };
         assert_eq!(lock_rows(&app), rows, "{answers:?}");
         if !refused {
@@ -146,7 +152,7 @@ fn save_keeps_the_rules_only_when_the_app_takes_them_or_has_no_control_access() 
 
 #[test]
 fn restore_puts_the_rules_back_only_when_the_app_does_or_has_no_control_access() {
-    for answers in [App::Refuses, App::NoAccess, App::Takes] {
+    for answers in [App::Refuses, App::NoAccess, App::NoIdentity, App::Takes] {
         let dir = crate::scratch::ScratchDir::new("discipline-restore");
         let (mut app, ctx) = broken_rules(dir.path(), answers);
         app.chrome.discipline = None;
@@ -160,7 +166,7 @@ fn restore_puts_the_rules_back_only_when_the_app_does_or_has_no_control_access()
         assert_eq!(banner, refused, "{answers:?}: the banner stands");
         let rows: &[&str] = match answers {
             App::Takes => &[RESTORED_EVENT_KIND],
-            App::Refuses | App::NoAccess => &[],
+            App::Refuses | App::NoAccess | App::NoIdentity => &[],
         };
         assert_eq!(lock_rows(&app), rows, "{answers:?}");
         if refused {
