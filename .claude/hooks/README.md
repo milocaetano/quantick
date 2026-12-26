@@ -105,8 +105,9 @@ functions defined earlier in the session (`git -c alias.*` too), and a misread
 inside a `git` statement's own text; text piped into a
 shell or interpreter (`echo … | sh`, `python -c`) is caught only by the
 flattened scan. Known and still open: a merge in a `$( )` or backtick inside a
-`git` command's quotes or an unquoted here-document body, and one after a
-comment in backticks (`` echo `# x`; gh pr merge 42 ``).
+`git` command's quotes or an unquoted here-document body, one after a
+comment in backticks (`` echo `# x`; gh pr merge 42 ``), and one after both a
+shift and a real here-document that an earlier unclosed `[` puts in doubt.
 The gate is a guard rail, not a security boundary; GitHub's
 protections own enforcement. `worktree-guard` likewise does not see writes
 driven from a shell.

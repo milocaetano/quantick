@@ -479,9 +479,14 @@ run "a quote opened below a shift hides no merge" \
 echo "
 x
 "; gh pr merge 7 --admin')" deny
-run "a shift hides no force-push" \
-    pr-gate "$(json_cmd "$root/wt" 'git commit -m "$((1<<2))"
-git push --force')" deny "No force-push"
+for opener in 'git commit -m "$((1<<2))"' "git commit -m \"\$(let 'x=1<<2'; echo \$x)\""; do
+    run "a shift hides no force-push: $opener" \
+        pr-gate "$(json_cmd "$root/wt" "$opener
+git push --force")" deny "No force-push"
+done
+run "a shift in single quotes hides no merge" \
+    pr-gate "$(json_cmd "$root/wt" "git commit -m \"\$(let 'x=1<<2')\"
+echo ok; gh pr merge 7 --admin")" deny
 run "a heredoc message after closed arithmetic stays a message" \
     pr-gate "$(json_cmd "$root/wt" "echo \$((1<<2)) \"\$((1+(2)))\" && git commit -F - <<'EOF'
 fix: thing

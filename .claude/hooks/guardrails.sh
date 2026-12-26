@@ -422,6 +422,8 @@ shell_statements() {
                 if (c ~ /[ \t\n;&|<>()]/) break
                 dw = dw c
             }
+            # An end word whose quote never closes swallowed the lines below.
+            if (q != "") { doubt = 1; if (strict) return i + 2 }
             dw = unquote(dw)
             if (dw != "") {
                 hdn[depth]++
