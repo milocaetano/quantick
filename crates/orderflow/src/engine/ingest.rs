@@ -6,6 +6,7 @@ use quantick_orderbook::{DepthEvent, DepthResyncReason, DepthStatus};
 use rust_decimal::Decimal;
 
 use super::auto_base::{capture_base, snapshot_reference_price};
+use super::book_rows::snapshot_ends;
 use super::{BookEngine, CaptureStatus};
 use crate::HistoryStatus;
 use crate::rebuild_cause::Invalidation;
@@ -123,6 +124,7 @@ impl BookEngine {
                 // Read once: the helper walks every level on both sides (a full Binance
                 // snapshot is five thousand a side); a snapshot with no levels keeps the last price.
                 self.reference_price = snapshot_reference_price(&snapshot).or(self.reference_price);
+                self.snapshot_ends = snapshot_ends(&snapshot);
                 // Size the bucket before the capture's first snapshot: from the stated tick,
                 // else the asset price; skipped once the user picks a base by hand.
                 if self.auto_base

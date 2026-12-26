@@ -2,9 +2,11 @@ use super::*;
 use quantick_engine::test_support::dec;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 
+/// A book and where its snapshot was cut.
+type Read = (OrderBook, [Option<Decimal>; 2]);
 type Rows = [&'static [(&'static str, &'static str)]; 2];
 
-fn book(coverage: BookCoverage, bids: &[&str], asks: &[&str]) -> OrderBook {
+fn book(coverage: BookCoverage, bids: &[&str], asks: &[&str]) -> Read {
     let levels = |prices: &[&str]| {
         (prices.iter())
             .map(|price| BookLevel::new(dec(price), Decimal::TWO).expect("a valid level"))
@@ -12,12 +14,13 @@ fn book(coverage: BookCoverage, bids: &[&str], asks: &[&str]) -> OrderBook {
     };
     let mut book = OrderBook::new();
     let snapshot = BookSnapshot::new(1, levels(bids), levels(asks), coverage);
+    let cut = snapshot_ends(&snapshot);
     book.install_snapshot(snapshot).expect("a valid book");
-    book
+    (book, cut)
 }
 
 /// `book` after one update of absolute sizes.
-fn changed(mut book: OrderBook, bids: &[(&str, i64)], asks: &[(&str, i64)]) -> OrderBook {
+fn changed((mut book, cut): Read, bids: &[(&str, i64)], asks: &[(&str, i64)]) -> Read {
     let levels = |changes: &[(&str, i64)]| {
         (changes.iter())
             .map(|(price, size)| BookLevel::new(dec(price), Decimal::from(*size)).expect("valid"))
@@ -25,7 +28,7 @@ fn changed(mut book: OrderBook, bids: &[(&str, i64)], asks: &[(&str, i64)]) -> O
     };
     let delta = BookDelta::new(2, 2, levels(bids), levels(asks));
     book.apply_delta(&delta).expect("a valid book");
-    book
+    (book, cut)
 }
 
 #[test]
@@ -124,7 +127,8 @@ fn a_side_sums_its_rows_and_is_known_to_where_a_row_may_go_on() {
         ),
     ] {
         let view = view.map(|(low, high)| (dec(low), dec(high)));
-        let read = BookRows::of(&book, view, Decimal::ONE, Some(dec(tick))).expect("a step");
+        let read =
+            BookRows::of((&book.0, book.1), view, Decimal::ONE, Some(dec(tick))).expect("a step");
         for ((side, rows), known_to) in read.sides.iter().zip(rows).zip(known_to) {
             let rows: Vec<_> = (rows.iter())
                 .map(|(row, size)| (dec(row), dec(size)))

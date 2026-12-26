@@ -37,8 +37,6 @@ pub struct OrderBook {
     asks: BTreeMap<Decimal, Decimal>,
     last_update_id: Option<u64>,
     coverage: Option<BookCoverage>,
-    /// Where a [`BookCoverage::Limited`] snapshot was cut, bids then asks.
-    snapshot_ends: [Option<Decimal>; 2],
 }
 
 impl OrderBook {
@@ -65,21 +63,6 @@ impl OrderBook {
         let next_asks = build_side(BookSide::Ask, &asks)?;
         validate_not_crossed(&next_bids, &next_asks)?;
 
-        self.snapshot_ends = match coverage {
-            // A side with fewer levels than asked for came whole.
-            BookCoverage::Limited { levels_per_side } => [
-                next_bids
-                    .keys()
-                    .next()
-                    .filter(|_| bids.len() >= levels_per_side),
-                next_asks
-                    .keys()
-                    .next_back()
-                    .filter(|_| asks.len() >= levels_per_side),
-            ]
-            .map(Option::<&Decimal>::copied),
-            BookCoverage::Full | BookCoverage::Window { .. } => [None; 2],
-        };
         self.bids = next_bids;
         self.asks = next_asks;
         self.last_update_id = Some(last_update_id);
@@ -165,19 +148,6 @@ impl OrderBook {
     #[must_use]
     pub fn coverage(&self) -> Option<BookCoverage> {
         self.coverage
-    }
-
-    /// The far price each side is complete to, bids then asks; `None` for no
-    /// end. Past it only levels that changed since the snapshot are known.
-    #[must_use]
-    pub fn known_ends(&self) -> [Option<Decimal>; 2] {
-        match self.coverage {
-            Some(BookCoverage::Window { .. }) => {
-                [self.bids.keys().next(), self.asks.keys().next_back()]
-                    .map(Option::<&Decimal>::copied)
-            }
-            _ => self.snapshot_ends,
-        }
     }
 
     /// All bids, ordered from lowest to highest price.

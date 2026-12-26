@@ -3,7 +3,7 @@
 //! which on a fine tick is a small part of the view.
 use std::ops::Bound;
 
-use quantick_orderbook::{BookSide, OrderBook};
+use quantick_orderbook::{BookCoverage, BookSide, BookSnapshot, OrderBook};
 use rust_decimal::Decimal;
 
 /// The most levels summed on a side, so a batch never walks a whole deep book.
@@ -30,9 +30,10 @@ pub struct SideRows {
 
 impl BookRows {
     /// The rows of `step` that `window` touches, or every row without one;
-    /// `None` for no step to sum by. `tick` is the market's price step, if known.
+    /// `None` for no step to sum by. `cut` is where the book's snapshot ended,
+    /// see [`snapshot_ends`]; `tick` is the market's price step, if known.
     pub(super) fn of(
-        book: &OrderBook,
+        (book, cut): (&OrderBook, [Option<Decimal>; 2]),
         window: Option<(Decimal, Decimal)>,
         step: Decimal,
         tick: Option<Decimal>,
@@ -50,7 +51,14 @@ impl BookRows {
         // A row one tick high is one level, whole wherever the reading ends.
         let single = tick.is_some_and(|tick| step <= tick);
         let (bids, asks) = (book.bids(), book.asks());
-        let [last_bid, last_ask] = book.known_ends();
+        // A sliding window ends at its last level.
+        let [last_bid, last_ask] = match book.coverage() {
+            Some(BookCoverage::Window { .. }) => [
+                bids.keys().next().copied(),
+                asks.keys().next_back().copied(),
+            ],
+            _ => cut,
+        };
         // No side rests past the other's touch, however far the price ran.
         let last_bid = last_bid.map(|end| asks.keys().next().map_or(end, |&ask| end.min(ask)));
         let last_ask = last_ask.map(|end| bids.keys().next_back().map_or(end, |&bid| end.max(bid)));
@@ -67,6 +75,20 @@ impl BookRows {
             ],
         })
     }
+}
+
+/// The far price each side of a `snapshot` is complete to, bids then asks. Past
+/// it only levels that changed since are known; `None` for a side that came whole.
+pub(super) fn snapshot_ends(snapshot: &BookSnapshot) -> [Option<Decimal>; 2] {
+    let BookCoverage::Limited { levels_per_side } = snapshot.coverage() else {
+        return [None; 2];
+    };
+    let cut = [snapshot.bids(), snapshot.asks()].map(|side| {
+        let prices = side.iter().map(|level| level.price());
+        prices.filter(|_| side.len() >= levels_per_side)
+    });
+    let [bids, asks] = cut;
+    [bids.min(), asks.max()]
 }
 
 fn row_of(price: Decimal, step: Decimal) -> Decimal {

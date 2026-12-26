@@ -64,6 +64,8 @@ pub struct BookEngine {
     last_snapshot_observed_ms: Option<i64>,
     /// The instrument tick a feed stated, if any; a tape-derived grid defers to it.
     venue_price_step: Option<Decimal>,
+    /// Where the last snapshot was cut, bids then asks.
+    snapshot_ends: [Option<Decimal>; 2],
     /// The last price the book was seen around, for sizing a bucket when no
     /// tick is known; the tape can name a grid long before, or without, a depth snapshot.
     reference_price: Option<f64>,
@@ -106,6 +108,7 @@ impl BookEngine {
             config,
             auto_base: true,
             venue_price_step: None,
+            snapshot_ends: [None; 2],
             reference_price: None,
             status: CaptureStatus::Disabled,
             generation_floor: 0,
