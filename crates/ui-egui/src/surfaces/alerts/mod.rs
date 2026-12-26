@@ -221,6 +221,6 @@ quantick_feed::hooks::declare_hooks![
     /// `=manager/editor/history/editor-message/editor-notifications`: Opens manager/history or
     /// focused-chart editor via normal Create; Message/Notifications modes select existing
     /// subviews. Replay-autostart editor fixtures wait for replay and price. Defaults off;
-    /// `scenario-harness` only.
+    /// `harness` only.
     "QUANTICK_ALERTS"
 ];

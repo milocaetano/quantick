@@ -15,7 +15,6 @@ A harness build's `quantick-app --dump-hook-registry` prints the same list.
 `app/launch_hooks.rs` documents launch order.
 
 **Hooks require `--features harness`.**
-The old `scenario-`, `control-`, `drawing-` and `quick-range-harness` names are aliases of it.
 Default builds read only operator config captured by `crates/ui-egui/src/launch.rs`.
 Unregistered `QUANTICK_*` logs `UNKNOWN_HOOK` and disables session saving (`SAVES OFF` in the status line).
 

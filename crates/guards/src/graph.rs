@@ -140,23 +140,23 @@ pub const RANK: &[Crate] = &[
         .one_consumer("only the shell runtime opens sockets, behind `ControlAccess`"),
     Crate::new("ui-model", 7, Headless, Wasm),
     Crate::new("control-handlers", 6, Headless, Wasm),
-    Crate::new("backtest", 5, Unscanned, Wasm).consumed_only_by(Named(&[])),
     Crate::new("control-wire", 5, Headless, Wasm),
     Crate::new("session", 5, Headless, Wasm).test_features(&["test-support"]),
+    Crate::new("backtest", 4, Unscanned, Wasm).consumed_only_by(Named(&[])),
     Crate::new("drawings", 4, Headless, Wasm).writes_files(),
-    // QuickJS is C and does not build for wasm32, so no `Wasm` crate may link it; the core reaches
-    // JavaScript through the `ScriptRuntime` port in `indicators`.
-    Crate::new("script-js", 4, Headless, Native)
-        .consumed_only_by(Named(&["shell-runtime"]))
-        .one_consumer("the shell injects the engine, the core keeps the `ScriptRuntime` port"),
     Crate::new("stores", 4, Headless, Wasm).writes_files(),
     Crate::new("chart", 3, Headless, Wasm),
     Crate::new("feed", 3, Unscanned, Native).consumed_only_by(Shell),
     Crate::new("paper", 3, Headless, Wasm).writes_files(),
+    // QuickJS is C and does not build for wasm32, so no `Wasm` crate may link it; the core reaches
+    // JavaScript through the `ScriptRuntime` port in `indicators`.
+    Crate::new("script-js", 3, Headless, Native)
+        .consumed_only_by(Named(&["shell-runtime"]))
+        .one_consumer("the shell injects the engine, the core keeps the `ScriptRuntime` port"),
     Crate::new("strategy", 3, Headless, Wasm).writes_files(),
     Crate::new("alerts", 2, Headless, Wasm),
     Crate::new("broker-mt5", 2, Unscanned, Native)
-        .consumed_only_by(Named(FEED_HOSTS))
+        .consumed_only_by(Named(&["ui-egui", "feed"]))
         .one_consumer("an execution venue behind the trading port, run by the feed host"),
     Crate::new("chart-interaction", 2, Headless, Wasm),
     Crate::new("feed-binance", 2, Unscanned, Native).one_consumer(VENUE),
@@ -192,8 +192,8 @@ pub const RANK: &[Crate] = &[
 /// Why every `feed-*` crate has one consumer.
 const VENUE: &str = "a venue adapter: the feed host is the only runtime a venue may run in";
 
-/// The crates that may link a `feed-*` venue or the broker venue.
-const FEED_HOSTS: &[&str] = &["ui-egui", "feed"];
+/// The crates that may link a `feed-*` venue.
+const FEED_HOSTS: &[&str] = &["feed"];
 
 /// The crate whose shipped sibling dependencies are capped.
 const TOP_OF_THE_GRAPH: &str = "ui-egui";
