@@ -18,7 +18,7 @@ use quantick_control_wire::workspace::{MODULE_ID, WorkspaceColourDto, WorkspaceC
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::close_queue::{
-    CloseAnswer, CloseQuestion, CloseQueue, CloseScope, CloseStep,
+    CloseAnswer, CloseQuestion, CloseQueue, CloseScope, CloseStep, ScriptQuestion,
 };
 use quantick_session::prompt::Prompt;
 use quantick_session::workspace_menu::{NameDialogMode, WorkspaceCommand, WorkspaceMenuState};
@@ -132,7 +132,7 @@ pub trait WorkspaceOwner: TabDirectory {
     }
     /// The script open in the script panel, when the panel holds edits its
     /// file does not.
-    fn unsaved_script(&self) -> Option<String> {
+    fn unsaved_script(&self) -> Option<ScriptQuestion> {
         None
     }
     /// Close a market tab; `false` when it is its window's last. With `close`
@@ -798,8 +798,8 @@ pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
         return Some(Prompt {
             id: "exit_script_prompt".to_owned(),
             title: text::EXIT_TITLE.to_owned(),
-            body: text::exit_script_body(&asked.name),
-            note: (asked.refusal.as_deref()).map(text::exit_script_refused),
+            body: text::exit_script_body(&asked.name, &asked.at_stake),
+            note: (asked.refusal.as_deref()).map(text::script_save_refused),
             buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
             enter: Some(CloseAnswer::BUTTONS.len() - 1),
             escape: 0,

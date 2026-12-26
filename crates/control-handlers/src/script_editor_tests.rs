@@ -2,6 +2,7 @@
 use super::*;
 use crate::test_support::FakeWindow;
 use crate::test_support::call_as_assistant;
+use quantick_control_wire::script_editor::ScriptEditorAction;
 use serde_json::{Value, json};
 
 fn call(window: &mut FakeWindow, input: &Value) -> Result<Value, ControlError> {
@@ -34,33 +35,33 @@ fn the_owners_refusal_is_typed() {
     assert_eq!(error.message, IndicatorRefusal::ScriptNotOpen.reason());
 }
 
+/// The panel's calls and an agent's are one call with one owner action: a
+/// built-in is only added, any other script is saved first.
 #[test]
-fn run_saves_a_library_script_and_only_adds_a_built_in() {
+fn the_hand_and_an_agent_reach_the_owner_with_the_same_action() {
     let document = |read_only| ScriptDocument {
         id: "ema.js".into(),
         title: "EMA".into(),
         source: "old".into(),
         read_only,
     };
-    let edit = |operation: Value| {
-        let input = json!({ "operation": operation, "offset": 0, "limit": 1 });
-        ("indicator.library.edit", input)
-    };
-    let add = edit(json!({"action": "add_to_chart", "id": "ema.js"}));
-    let save = json!({"name": "ema.js", "source": "new", "role": "indicator",
-        "replace": true, "attach": true, "tab_id": null});
-    let strategy = vec![
-        edit(json!({"action": "replace_source", "source": "new"})),
-        edit(json!({"action": "save"})),
-        add.clone(),
-    ];
-    for (read_only, declares_strategy, expected) in [
-        (true, false, vec![add]),
-        (false, false, vec![("script.save", save)]),
-        (false, true, strategy),
+    let add = json!({"action": "add_to_chart", "id": "ema.js"});
+    assert_eq!(run_by_hand(&document(true)).input["operation"], add);
+    assert_eq!(add_by_hand(&document(false)).input["operation"], add);
+    let save = run_by_hand(&document(false));
+    for (by_the_hand, action) in [
+        (save, ScriptEditorAction::Save),
+        (
+            by_hand(EditorOperation::Discard),
+            ScriptEditorAction::Discard,
+        ),
+        (by_hand(EditorOperation::Close), ScriptEditorAction::Close),
     ] {
-        let calls = run_by_hand(&document(read_only), "new", declares_strategy);
-        let calls: Vec<_> = calls.into_iter().map(|c| (c.id, c.input)).collect();
-        assert_eq!(calls, expected, "{read_only} {declares_strategy}");
+        let mut window = FakeWindow::new(Vec::new());
+        assert_eq!(by_the_hand.id, "indicator.library.edit");
+        call(&mut window, &by_the_hand.input).unwrap();
+        let name = by_the_hand.input["operation"]["action"].clone();
+        call(&mut window, &json!({ "operation": { "action": name } })).unwrap();
+        assert_eq!(window.indicators.actions, [action.clone(), action]);
     }
 }

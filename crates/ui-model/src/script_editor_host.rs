@@ -11,7 +11,7 @@
 use crate::error::ModelError;
 use crate::indicator_layout::{PaneAt, PaneReads, saved_inputs_for, view_at};
 use crate::input_orders::InputOrders;
-use crate::script_editor::{Declared, Effect, Intent};
+use crate::script_editor::{Charts, Declared, Effect, Intent};
 use crate::script_problems::Found;
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_views::IndicatorView;
@@ -53,6 +53,9 @@ pub trait EditorHost {
     fn update(&mut self, intent: Intent) -> Vec<Effect>;
     /// The library actions and saves dispatch against.
     fn library(&mut self) -> &mut dyn ScriptLibraryPort;
+    /// A save is about to replace the file of script `id`: note what order its
+    /// saved input values are in.
+    fn note_order(&mut self, id: &str);
     /// An editor save happened: suppress its file-watcher reload.
     fn observe_saved(&mut self, document: &ScriptDocument);
     /// Reload every pane running `document` with its validated source.
@@ -81,12 +84,18 @@ pub fn apply(
 ) -> Result<Option<ScriptDocument>, ModelError> {
     for effect in host.update(Intent::Action(action)) {
         if let Effect::Dispatch { mut editor, action } = effect {
+            if matches!(action, ScriptEditorAction::Save)
+                && let Some(document) = editor.unsaved()
+            {
+                host.note_order(&document.id);
+            }
             let result = editor
                 .dispatch(host.library(), action)
                 .map_err(|error| ModelError::host(error.to_string()));
             for effect in host.update(Intent::ActionSettled { editor, result }) {
                 match effect {
                     Effect::ObserveSaved(document) => host.observe_saved(&document),
+                    Effect::Publish(document) => host.publish(&document),
                     Effect::ActionResult(result) => return result,
                     _ => quantick_engine::invariant::broken("action settlement effect"),
                 }
@@ -105,6 +114,7 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
     for effect in host.update(intent) {
         let next = match effect {
             Effect::Save { revision, document } => {
+                host.note_order(&document.id);
                 let result = host
                     .library()
                     .save(&document)
@@ -265,17 +275,22 @@ impl<P: PaneReads> FocusedPane<'_, P> {
         owners.find(|owner| owner.workspace == workspace && owner.tab == tab && owner.pane == pane)
     }
 
-    /// How many charts of this workspace still draw an older version of script
-    /// `id` than its file holds, by their own stale marks.
-    pub fn kept_old(&self, id: &str) -> usize {
+    /// The charts of this workspace running script `id`; those that still draw
+    /// an older version than its file holds say so by their own stale marks.
+    pub fn charts(&self, id: &str) -> Charts {
         let here = self.panes.workspace();
-        let stale = |owner: &TabSlot| {
-            owner.workspace == here
-                && view_at(&self.panes, *owner).is_some_and(|view| view.stale.is_some())
+        let stale =
+            |owner: &TabSlot| view_at(&self.panes, *owner).is_some_and(|view| view.stale.is_some());
+        let on = self.registry.script_slots(id);
+        let on: Vec<_> = on.filter(|owner| owner.workspace == here).collect();
+        let count = |owners: &mut dyn Iterator<Item = &TabSlot>| {
+            let charts: BTreeSet<_> = owners.map(|owner| (owner.tab, owner.pane)).collect();
+            charts.len()
         };
-        let kept = self.registry.script_slots(id).filter(stale);
-        let charts: BTreeSet<_> = kept.map(|owner| (owner.tab, owner.pane)).collect();
-        charts.len()
+        Charts {
+            on: count(&mut on.iter()),
+            kept_old: count(&mut on.iter().filter(|owner| stale(owner))),
+        }
     }
 
     fn view(&self, target: TabSlot) -> Option<&IndicatorView> {

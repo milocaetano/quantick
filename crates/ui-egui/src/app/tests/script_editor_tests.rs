@@ -15,6 +15,8 @@ use quantick_workspace::arrangement::{
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
+mod leaving_tests;
+
 fn editor(app: &QuantickApp) -> &quantick_stores::script_editor::ScriptEditor {
     app.surfaces.script_editor.model_state.editor()
 }
@@ -127,6 +129,14 @@ fn values(app: &QuantickApp) -> Vec<Vec<f64>> {
     app.active_tab().flow_pane.indicators.all()[0]
         .columns
         .clone()
+}
+/// Whether input `name` of the open script takes `value`.
+fn sets(app: &mut QuantickApp, name: &str, value: i64) -> bool {
+    let value = quantick_control_wire::script_editor::NumericValue::Int(value);
+    let mut owners = app.owners();
+    owners
+        .set_script_numeric_input("my-ema.js", name, value)
+        .is_ok()
 }
 fn saved_flow_indicators(
     app: &QuantickApp,
@@ -273,28 +283,6 @@ fn script_editor_live_update() {
     assert_eq!(app.active_tab().flow_pane.indicators.all()[0].slot, slot);
 }
 #[test]
-fn script_editor_manual_save_waits_for_validation() {
-    let (mut app, _directory, _commands) = copy_fixture();
-    compile_edit(&mut app, &drawing("Double", "close[0] * 2"), 0);
-    let good = values(&app);
-    replace(&mut app, &drawing("Unknown", "unknown_value"));
-    edit(&mut app, Action::Save);
-    replace(&mut app, &drawing("Unknown", "other_unknown_value"));
-    app.runtime.indicators.last_script_poll = Instant::now() - Duration::from_secs(2);
-    assert!(
-        app.runtime
-            .indicators
-            .poll_script_files(Instant::now())
-            .is_empty()
-    );
-    assert_eq!(values(&app), good);
-    editor_frame(&mut app, 1000);
-    editor_frame(&mut app, 1350);
-    finish_validation(&mut app, 1351);
-    assert!(editor(&app).diagnostics.is_some());
-    assert_eq!(values(&app), good);
-}
-#[test]
 fn script_library_end_to_end() {
     let (mut app, directory, _commands) = copy_fixture();
     let original =
@@ -352,11 +340,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         let source = two(declaration, 5);
         replace(&mut app, &source);
         edit(&mut app, Action::Save);
-        assert!(
-            app.owners()
-                .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(4))
-                .is_err()
-        );
+        assert!(!sets(&mut app, "Factor", 4));
         assert!(
             app.owners()
                 .script_library_state(0, 64)
@@ -380,11 +364,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         editor_frame(&mut app, 500);
         // The reload may have finished on the worker, but publication has not
         // been drained: its old declaration cannot authorize any input edit.
-        assert!(
-            app.owners()
-                .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(4))
-                .is_err()
-        );
+        assert!(!sets(&mut app, "Factor", 4));
         assert!(
             app.owners()
                 .script_library_state(0, 64)
@@ -392,9 +372,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
                 .is_empty()
         );
         settle_indicators(&mut app);
-        app.owners()
-            .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(4))
-            .unwrap();
+        assert!(sets(&mut app, "Factor", 4));
         settle_indicators(&mut app);
         assert_eq!(
             values(&app)[0][39],
@@ -410,17 +388,10 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
 
 #[test]
 fn script_editor_initial_and_reopened_source_require_current_validation() {
-    use quantick_control_wire::script_editor::NumericValue;
     let (mut app, _directory, _commands) = copy_fixture();
-    assert!(
-        app.owners()
-            .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
-            .is_err()
-    );
+    assert!(!sets(&mut app, "Length", 4));
     validate_open_editor(&mut app, 0);
-    app.owners()
-        .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
-        .unwrap();
+    assert!(sets(&mut app, "Length", 4));
     settle_indicators(&mut app);
     let previous_output: Vec<_> = values(&app)
         .into_iter()
@@ -442,11 +413,7 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
             .numeric_inputs
             .is_empty()
     );
-    assert!(
-        app.owners()
-            .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(3))
-            .is_err()
-    );
+    assert!(!sets(&mut app, "Length", 3));
     validate_open_editor(&mut app, 1000);
     assert_eq!(
         values(&app)
@@ -457,15 +424,9 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
         previous_output,
         "reading source never publishes a replacement"
     );
-    assert!(
-        app.owners()
-            .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(3))
-            .is_err()
-    );
+    assert!(!sets(&mut app, "Length", 3));
     poll_external_reload(&mut app);
-    app.owners()
-        .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(3))
-        .unwrap();
+    assert!(sets(&mut app, "Factor", 3));
     assert_eq!(
         app.owners().script_library_state(0, 64).numeric_inputs[0].name,
         "Factor"
@@ -528,7 +489,7 @@ fn script_editor_survives_workspace_layout_frame_stages() {
 }
 
 #[test]
-fn script_editor_rejected_paste_restores_visible_buffer_and_external_open_refreshes_it() {
+fn script_editor_rejected_paste_restores_visible_buffer() {
     let (mut app, _directory, _commands) = copy_fixture();
     compile_edit(&mut app, CLOSE_LINE, 0);
     let ctx = egui::Context::default();
@@ -562,17 +523,6 @@ fn script_editor_rejected_paste_restores_visible_buffer_and_external_open_refres
             .any(|text| text.contains("source exceeds 256 KiB")),
         "real ReplaceSource refusal reached the toast"
     );
-    let mut document = editor(&app).document.clone().unwrap();
-    document.source = HIGH_LINE.into();
-    app.runtime
-        .indicators
-        .script_library
-        .save(&document)
-        .unwrap();
-    edit(&mut app, Action::Open { id: document.id });
-    let output = run_frame(&mut app, &ctx);
-    assert!(painted_text_center(&output, HIGH_LINE).is_some());
-    assert!(painted_text_center(&output, CLOSE_LINE).is_none());
 }
 
 /// A held Shift or Ctrl is no keystroke: the editor stays open and keeps the keys.
@@ -779,9 +729,10 @@ fn no_key_reaches_the_source_behind_a_close_or_switch_prompt() {
     }
 }
 
-/// The window's close asks while the panel holds edits. Its save goes through
-/// the check Run makes: one refused keeps the app and shows why. One something
-/// else made while the prompt was up leaves nothing to save, and the app goes.
+/// The window's close asks while the panel holds edits. Its save writes a
+/// source with an error too; one refused keeps the app and shows why. One
+/// something else made while the prompt was up leaves nothing to save, and the
+/// app goes.
 #[test]
 fn closing_the_window_asks_about_unsaved_script_edits() {
     for by_other in [false, true] {
@@ -794,16 +745,21 @@ fn closing_the_window_asks_about_unsaved_script_edits() {
         };
         let on_file = || std::fs::read_to_string(directory.join("my-ema.js")).unwrap();
         let written = on_file();
-        let refused = "indicator(\"Line\"); plot(missing);";
+        let broken = "indicator(\"Line\"); plot(missing);";
         for (source, answer, saved) in [
             (CLOSE_LINE, egui::Key::Escape, false),
-            (refused, egui::Key::Enter, false),
-            (HIGH_LINE, egui::Key::Enter, true),
+            (HIGH_LINE, egui::Key::Enter, false),
+            (broken, egui::Key::Enter, true),
         ] {
             let typed = source.to_owned();
             edit(&mut app, Action::Type { source: typed });
             close_requested_frame(&mut app, &ctx);
-            assert!(prompt(&app).unwrap().body.starts_with("my-ema.js"));
+            assert!(prompt(&app).unwrap().body.starts_with("my-ema has edits"));
+            let refused = answer == egui::Key::Enter && !saved;
+            if refused {
+                // Another program wrote the file since it was last read.
+                std::fs::write(directory.join("my-ema.js"), CLOSE_LINE).unwrap();
+            }
             if saved && by_other {
                 edit(&mut app, Action::Save);
             }
@@ -811,7 +767,8 @@ fn closing_the_window_asks_about_unsaved_script_edits() {
             let mut windows = output.viewport_output.values();
             let closed = windows.any(|w| w.commands.contains(&egui::ViewportCommand::Close));
             assert_eq!(closed, saved, "{source}");
-            assert_eq!(on_file(), if saved { source } else { &written });
+            let kept = if refused { CLOSE_LINE } else { &written };
+            assert_eq!(on_file(), if saved { source } else { kept });
             let refused = prompt(&app).map(|prompt| prompt.note.unwrap());
             let asks_again = answer == egui::Key::Enter && !saved;
             assert_eq!(refused.is_some(), asks_again, "{source}: {refused:?}");
@@ -869,7 +826,14 @@ fn only_the_kill_switch_fires_while_a_control_of_the_panel_has_the_keyboard() {
     show_every_control(&mut app, &ctx);
     let stops = panel_stops(&ctx);
     let widen = egui_phosphor::regular::CORNERS_OUT;
-    for text in [&run_button(), widen, "×", "Discard edits", "Make a copy"] {
+    for text in [
+        &run_button(),
+        "Save",
+        widen,
+        "×",
+        "Discard edits",
+        "Make a copy",
+    ] {
         control(&mut app, &ctx, text);
     }
     assert!(
@@ -911,18 +875,13 @@ fn only_the_kill_switch_fires_while_a_control_of_the_panel_has_the_keyboard() {
 }
 
 /// A focused control still answers its own keys, and the app's shortcuts,
-/// orders among them, are back once the focus leaves the panel or it closes.
+/// orders among them, are back once the focus leaves the panel.
 #[test]
 fn the_shortcuts_are_back_once_the_panel_lets_the_keyboard_go() {
     let shift = egui::Modifiers::SHIFT;
     let ctrl = held_ctrl();
     let toggled = "window.surface.acted ";
-    for leaving in [
-        "Esc",
-        "a click on the chart",
-        "the close button",
-        "a field outside",
-    ] {
+    for leaving in ["Esc", "a click on the chart", "a field outside"] {
         let ctx = egui::Context::default();
         let (mut app, _directory, _commands) = copy_fixture();
         show_every_control(&mut app, &ctx);
@@ -937,6 +896,8 @@ fn the_shortcuts_are_back_once_the_panel_lets_the_keyboard_go() {
             app.surfaces.script_editor.model_state.maximized,
             "Space presses it"
         );
+        let up = key_release_with(egui::Key::Space, egui::Modifiers::NONE);
+        run_frame_with_events(&mut app, &ctx, vec![up]);
         let narrow = control(&mut app, &ctx, egui_phosphor::regular::CORNERS_IN);
         focus(&mut app, narrow);
         run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Tab)]);
@@ -960,18 +921,6 @@ fn the_shortcuts_are_back_once_the_panel_lets_the_keyboard_go() {
             }
             "a click on the chart" => {
                 click_sized(&mut app, &ctx, TEST_WINDOW, egui::pos2(400.0, 400.0));
-            }
-            "the close button" => {
-                // Unsaved edits refuse the close, so Enter discards them first.
-                for button in ["Discard edits", "×"] {
-                    let button = control(&mut app, &ctx, button);
-                    focus(&mut app, button);
-                    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Enter)]);
-                    if editor(&app).document.is_some() {
-                        validate_open_editor(&mut app, 60_000);
-                    }
-                }
-                assert!(editor(&app).document.is_none(), "Enter presses the button");
             }
             _ => {
                 let inside = panel_stops(&ctx);

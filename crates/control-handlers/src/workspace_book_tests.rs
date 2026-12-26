@@ -30,13 +30,13 @@ struct FakeHost {
     /// The book as the workspaces file last took it.
     persisted: Option<WorkspaceBook>,
     /// The script the script panel holds edits of.
-    unsaved_script: Option<String>,
+    unsaved_script: Option<ScriptQuestion>,
 }
 
 crate::test_support::fake_tab_directory!(FakeHost, |host| host.tabs);
 
 impl WorkspaceOwner for FakeHost {
-    fn unsaved_script(&self) -> Option<String> {
+    fn unsaved_script(&self) -> Option<ScriptQuestion> {
         self.unsaved_script.clone()
     }
     fn workspace_book(&mut self) -> Option<&mut WorkspaceBook> {
@@ -1319,13 +1319,21 @@ fn an_exit_asks_per_pending_tab_and_keeps_every_tab() {
     assert!(host.closed.is_empty(), "an exit closes no tab");
 }
 
+fn edits_of(name: &str) -> ScriptQuestion {
+    ScriptQuestion {
+        name: name.to_owned(),
+        at_stake: vec!["Saving updates 2 charts.".to_owned()],
+        refusal: None,
+    }
+}
+
 /// The script panel's edits are asked about after the tabs, workspace autosave
 /// on or off; a refused save shows its reason and keeps the tabs unsettled.
 #[test]
 fn an_exit_asks_about_the_script_panel_s_edits() {
     for autosaves in [false, true] {
         let (mut host, mut access, actor) = if autosaves { autosaving() } else { parts() };
-        host.unsaved_script = Some("line.js".into());
+        host.unsaved_script = Some(edits_of("line"));
         let mut menu = WorkspaceMenuState::default();
         let tab = WorkspaceCommand::Close(CloseScope::Tabs, vec![2]);
         row(&mut host, &mut access, &actor, &mut menu, tab);
@@ -1337,8 +1345,8 @@ fn an_exit_asks_about_the_script_panel_s_edits() {
             (prompt.title.as_str(), prompt.note),
             ("Close quantick", None)
         );
-        // True of an indicator, checked first, and of a strategy, which is not.
-        let body = "line.js has edits that are not saved. \
+        let body = "line has edits that are not saved.\n\
+                    Saving updates 2 charts.\n\
                     If saving them fails, quantick stays open and says why.";
         assert_eq!(prompt.body, body);
         assert!(menu.asking(), "the window's keys stand down for it");
@@ -1349,11 +1357,11 @@ fn an_exit_asks_about_the_script_panel_s_edits() {
         let save = || WorkspaceCommand::AnswerClose(CloseAnswer::Save);
         row(&mut host, &mut access, &actor, &mut menu, save());
         assert!(menu.close.owes_script_save() && close_prompt(&menu.close).is_none());
-        let refused = WorkspaceCommand::ScriptSaved(Some("line 2 throws".into()));
+        let refused = WorkspaceCommand::ScriptSaved(Some("the disk is full".into()));
         row(&mut host, &mut access, &actor, &mut menu, refused);
         assert!(!menu.close.take_exit(), "the app stays open");
         let note = close_prompt(&menu.close).unwrap().note;
-        assert_eq!(note.as_deref(), Some("Not saved: line 2 throws"));
+        assert_eq!(note.as_deref(), Some("Not saved: the disk is full"));
 
         row(&mut host, &mut access, &actor, &mut menu, save());
         let saved = WorkspaceCommand::ScriptSaved(None);
@@ -1366,15 +1374,15 @@ fn an_exit_asks_about_the_script_panel_s_edits() {
 /// ones saved by then are not.
 #[test]
 fn an_exit_looks_at_the_script_once_the_tabs_are_answered() {
-    for (at_first, by_then) in [(None, Some("line.js")), (Some("line.js"), None)] {
+    for (at_first, by_then) in [(None, Some("line")), (Some("line"), None)] {
         let (mut host, mut access, actor) = parts();
         edit(&mut host, 1);
-        host.unsaved_script = at_first.map(str::to_owned);
+        host.unsaved_script = at_first.map(edits_of);
         let mut menu = WorkspaceMenuState::default();
         let exit = WorkspaceCommand::Close(CloseScope::App, vec![1, 2]);
         row(&mut host, &mut access, &actor, &mut menu, exit);
         assert_eq!(close_prompt(&menu.close).unwrap().title, "Close SYM1");
-        host.unsaved_script = by_then.map(str::to_owned);
+        host.unsaved_script = by_then.map(edits_of);
         let discard = || WorkspaceCommand::AnswerClose(CloseAnswer::CloseWithoutSaving);
         row(&mut host, &mut access, &actor, &mut menu, discard());
         let asked = menu.close.script_question().map(|asked| &*asked.name);
