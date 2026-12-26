@@ -64,13 +64,17 @@ impl ConnectionTracker {
         }
     }
 
-    /// The link as the tape's seam reads it. A first opening has no word yet
-    /// and no live print that stopped, so it reads live: nothing to mark.
+    /// The link as the tape's seam reads it. A first attempt, however long,
+    /// has no live print that stopped, so it reads live: nothing to mark.
     #[must_use]
     pub fn seam_link(&self, now_ms: i64) -> Option<Link> {
         let state = &self.state;
-        let opening = state.last_connected_at.is_none() && state.last_data_at.is_none();
-        self.spoken_link(now_ms).or(opening.then_some(Link::Live))
+        let first = [state.link, self.before_attempt] == [Link::Attempting; 2]
+            && state.last_connected_at.is_none()
+            && state.last_data_at.is_none();
+        first
+            .then_some(Link::Live)
+            .or_else(|| self.spoken_link(now_ms))
     }
 
     /// The overlay's words, or `None` when it is not up. Formats only then.

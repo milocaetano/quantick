@@ -568,16 +568,21 @@ fn a_blip_neither_blinks_the_seam_nor_rewinds_a_live_tape() {
     assert!(held(&run), "standing, nothing is coming");
 }
 
-/// A first opening has no live print that stopped, so the seam has nothing to
-/// mark; a dead feed's silent retry keeps it, and so does a standing attempt.
+/// A first attempt has no live print that stopped, so the seam has nothing to
+/// mark however long it takes; one after a failure or a lost link keeps it.
 #[test]
-fn a_first_opening_reads_live_to_the_seam_until_the_attempt_stands() {
+fn a_first_attempt_reads_live_to_the_seam_and_a_retry_does_not() {
     let seam = |run: &Run| run.tracker.seam_link(run.now);
     let mut run = Run::new();
     assert_eq!(run.tracker.spoken_link(run.now), None);
     assert_eq!(seam(&run), Some(Link::Live));
     run.step(BLIP_MS);
-    assert_eq!(seam(&run), Some(Link::Attempting));
+    assert_eq!(seam(&run), Some(Link::Live), "a slow first connection");
+    run.offline();
+    assert_eq!(seam(&run), Some(Link::Offline));
+    run.press();
+    run.step(0);
+    assert_ne!(seam(&run), Some(Link::Live), "the first one failed");
     run.connected();
     run.offline();
     run.press();
