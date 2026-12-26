@@ -5,7 +5,7 @@
 //! settles the form is `quantick_ui_model::discipline`'s.
 
 use quantick_control_wire::trade_lock::{CHANGED_EVENT_KIND, RESTORED_EVENT_KIND};
-use quantick_paper::trading_lock::store::{HostedLock, beside, save_rules};
+use quantick_paper::trading_lock::store::{HostedLock, beside, load_rules, save_rules};
 use quantick_paper::trading_lock::{LockMode, LockRules, LockRulesState, Preset};
 use quantick_shell_runtime::hand_calls::Hand as _;
 
@@ -65,7 +65,7 @@ fn broken_rules(dir: &std::path::Path, answers: App) -> (QuantickApp, egui::Cont
     let (mut app, _commands) = app_with_history(4);
     let rules = dir.join("trading-lock.toml");
     let standard = Preset::Standard.rules(LockMode::Refuse);
-    assert!(save_rules(&beside(&rules, "last-good"), &standard));
+    save_rules(&beside(&rules, "last-good"), &standard).expect("saved");
     std::fs::write(&rules, "[max_size]\nenabled = \"yes\"\n").unwrap();
     app.runtime.lock = HostedLock::open(rules, dir.join("day.toml"));
     match answers {
@@ -192,4 +192,31 @@ fn the_window_opens_clear_of_restore_which_puts_the_restored_rules_in_its_form()
     assert_eq!(form.text_mut("max_size.contracts"), "2", "as restored");
     press(&mut app, &ctx, "Save");
     assert_eq!(app.runtime.lock.handle.report().wanted(), &restored);
+}
+
+#[test]
+fn rules_saved_but_refused_by_the_disk_are_said_once_the_window_closed_and_written_at_exit() {
+    let dir = crate::scratch::ScratchDir::new("discipline-disk");
+    let (mut app, ctx) = broken_rules(dir.path(), App::Takes);
+    let rules = dir.path().join("trading-lock.toml");
+    let standard = Preset::Standard.rules(LockMode::Refuse);
+    save_rules(&rules, &standard).expect("saved");
+    app.runtime.lock = HostedLock::open(rules.clone(), dir.path().join("day.toml"));
+    run_frame(&mut app, &ctx);
+    // The durable write stages its temporary file under this name.
+    let staged = dir.path().join("trading-lock.toml.tmp");
+    std::fs::create_dir_all(staged.join("inside")).unwrap();
+
+    let form = app.chrome.discipline.as_mut().expect("open");
+    *form.text_mut("max_size.contracts") = "7".to_owned();
+    press(&mut app, &ctx, "Save");
+    app.runtime.drain_tabs(&app.config);
+    assert!(app.chrome.discipline.is_none(), "closed");
+    assert!(says(&mut app, &ctx, "in use but not saved to disk"));
+    assert_eq!(load_rules(&rules), standard, "the file is behind");
+
+    std::fs::remove_dir_all(&staged).unwrap();
+    eframe::App::on_exit(&mut app, None);
+    assert_eq!(load_rules(&rules).max_size.contracts, 7.into());
+    assert!(!says(&mut app, &ctx, "not saved to disk"), "gone");
 }

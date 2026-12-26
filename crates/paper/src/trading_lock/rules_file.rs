@@ -1,5 +1,5 @@
-//! Whether the trader's rules file read, and putting back the last rules
-//! that did.
+//! Whether the trader's rules file read, putting back the last rules that
+//! did, and what the disk refused to keep ([`NotSaved`]).
 //!
 //! Contract: a rules file that is there but does not read leaves every rule
 //! off (from the next session when a saved day already stands under its
@@ -39,6 +39,31 @@ pub enum LockRulesState {
     },
 }
 
+// Written again with the next change, at the next set of the rules, even the
+// same ones, and at exit. The docs below are published in `trade.lock.set`'s
+// descriptor, which is near its size limit.
+/// In use but not on disk: each names its file and the error.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(inline)]
+pub struct NotSaved {
+    /// A restart brings the old rules back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<String>,
+    /// A restart forgets today's unsaved losses and locks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
+}
+
+impl NotSaved {
+    pub(super) fn any(&self) -> bool {
+        self.rules.is_some() || self.day.is_some()
+    }
+
+    pub(super) fn none(&self) -> bool {
+        !self.any()
+    }
+}
+
 impl TradingLock {
     /// Whether the trader's rules file read.
     #[must_use]
@@ -76,6 +101,19 @@ impl TradingLock {
     pub(super) fn unreadable_still(&mut self, path: String, reason: String) {
         let last_good = self.last_good.take();
         self.unreadable(path, reason, last_good);
+    }
+
+    /// The next save writes again what the disk refused.
+    pub(super) fn retry_not_saved(&mut self) {
+        self.changed |= self.not_saved.day.is_some();
+        self.rules_changed |= self.not_saved.rules.is_some();
+    }
+
+    /// [`Self::retry_not_saved`] when that save writes something anyway.
+    pub(super) fn retry_with_changes(&mut self) {
+        if self.changed || self.rules_changed {
+            self.retry_not_saved();
+        }
     }
 
     /// Any set replaces a file that did not read, even with the rules it

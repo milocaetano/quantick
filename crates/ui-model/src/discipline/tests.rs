@@ -475,3 +475,30 @@ fn a_restore_is_judged_by_the_lock_not_by_the_answer() {
     let change = Change::of(&lost, || restore(&lost).and_then(|()| unread()));
     assert_eq!(change, Change::Unread);
 }
+
+#[test]
+fn the_banner_says_what_the_disk_refused_and_what_a_restart_would_do() {
+    let mut report = lock(&Preset::Standard.rules(LockMode::Refuse), "").report();
+    report.not_saved.rules = Some("home/trading-lock.toml: Access is denied".to_owned());
+    let banner = UnreadableBanner::of(&report).expect("a banner");
+    assert_eq!(
+        banner.text,
+        "Trading lock rules are in use but not saved to disk — a restart would bring the old \
+         ones back.\nhome/trading-lock.toml: Access is denied.\nQuantick tries again when you \
+         press Save in the lock settings, at the lock's next change, and when it closes."
+    );
+    assert!(!banner.restore, "nothing to restore: only the settings");
+
+    report.next_rules = Some(LockRules::default());
+    report.not_saved.day = Some("home/trading-lock-day.toml: Access is denied".to_owned());
+    let banner = UnreadableBanner::of(&report).expect("a banner");
+    let starts: Vec<_> = banner.text.lines().step_by(2).collect();
+    assert_eq!(
+        starts,
+        [
+            unreadable::NEXT_RULES_NOT_SAVED,
+            unreadable::DAY_NOT_SAVED,
+            unreadable::TRIED_AGAIN
+        ]
+    );
+}

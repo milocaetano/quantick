@@ -262,7 +262,7 @@ fn the_day_flattens_once_past_the_limit_and_a_restart_keeps_it() {
     assert_eq!(handle.check_flatten(Route::Demo), None, "DEMO lost nothing");
     assert_eq!(handle.flatten_due(Route::Demo), None);
     let saved = handle.take_changed().expect("the fired state is saved");
-    store::save_day(&day_path, &saved);
+    store::save_day(&day_path, &saved).expect("saved");
     drop(seat);
     assert_eq!(
         handle.report().routes[0].open_points,
