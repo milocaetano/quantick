@@ -91,7 +91,7 @@ pub struct CornerButton {
 
 impl CornerButton {
     /// The plate and its brackets, on whole device pixels: the plate ends where
-    /// the price tags do and is centred on the time labels' row. It wears what
+    /// the price tags do and is centred on the time labels' digits. It wears what
     /// the crosshair's price tag does, edged under the pointer and filled while
     /// `pressed`.
     #[must_use]

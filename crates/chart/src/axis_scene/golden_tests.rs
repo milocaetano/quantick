@@ -745,7 +745,7 @@ fn a_closed_gutter_writes_the_last_price_in_the_time_row() {
                 reading,
                 &candles,
                 &theme,
-                1.5,
+                1.0,
                 &FixedMeasure,
             )
         };
@@ -758,7 +758,7 @@ fn a_closed_gutter_writes_the_last_price_in_the_time_row() {
         let full = chip(&closed, 0.0).expect("room for all of it");
         assert_eq!(texts(&full), ["105.00", "00:40"]);
         let [left, top, right, bottom] = full.bounds;
-        assert_eq!((top, bottom, right), (302.0, 320.0, 474.0));
+        assert_eq!((top, bottom, right), (301.0, 319.0, 474.0));
         let beside = RowChip::beside(Some(&full), row(0.0));
         assert!(beside.right < left, "the row's other marks end before it");
 

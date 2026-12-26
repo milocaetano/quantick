@@ -144,15 +144,19 @@ impl PriceScale {
 /// and the height of the plates that stand in that row.
 const ROW_CHIP_EDGE_PX: f32 = 31.0;
 pub const ROW_PLATE_PX: f32 = 18.0;
+/// How far the time labels' digits stand above the middle of their row: the line
+/// they are centred by keeps room under them for tails no digit has.
+const DIGITS_RISE_PX: f32 = 0.7;
 /// Between the price and the bar's progress on the row's chip.
 const ROW_CHIP_GAP_PX: f32 = 6.0;
 
-/// The top and bottom of a plate centred on the time row `top` to `bottom`, in
-/// whole device pixels, `scale` of them to a point.
+/// The top and bottom of a plate centred on the digits written in the time row
+/// `top` to `bottom`, in whole device pixels, `scale` of them to a point.
 #[must_use]
 pub fn row_plate([top, bottom]: [f32; 2], scale: f32) -> [f32; 2] {
     let height = (ROW_PLATE_PX * scale).round();
-    let top = (f32::midpoint(top, bottom) * scale - height / 2.0).round();
+    let middle = f32::midpoint(top, bottom) - DIGITS_RISE_PX;
+    let top = (middle * scale - height / 2.0).round();
     [top, top + height]
 }
 
