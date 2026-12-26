@@ -3,14 +3,14 @@
 
 use super::test_support::{tab, tab_with_history};
 use quantick_chart::loading::LoadingTask;
-use quantick_chart::state::BarSpec;
 use quantick_drawings::{ChartPoint, DrawingTool};
 use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_engine::bar_registry::definitions::{IMBALANCE, TICK, TRADES};
 
 #[test]
 fn bar_spec_change_defers_one_frame_and_shows_the_rebuild() {
     let mut tab = tab();
-    tab.flow_pane.spec.retain(BarSpec::Tick(100));
+    tab.flow_pane.spec.retain(TICK.of(100));
     tab.flow_pane.drawings.place(
         DrawingTool::by_id("horizontal-line").expect("registered tool"),
         ChartPoint::at_time(1.0, 100.0, None),
@@ -20,12 +20,12 @@ fn bar_spec_change_defers_one_frame_and_shows_the_rebuild() {
     assert!(tab.loading.is_active(LoadingTask::BarRebuild));
     assert_eq!(
         tab.flow_pane.series.state.spec(),
-        &BarSpec::Tick(50),
+        &TICK.of(50),
         "the arming frame must paint the overlay before the rebuild runs"
     );
 
     tab.apply_spec_changes();
-    assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(100));
+    assert_eq!(tab.flow_pane.series.state.spec(), &TICK.of(100));
     assert_eq!(
         tab.flow_pane.drawings.items().len(),
         1,
@@ -39,10 +39,10 @@ fn a_deal_count_change_recuts_the_bars() {
     use quantick_engine::{DealSample, Side, Trade};
 
     let mut tab = tab();
-    tab.flow_pane.spec.set(BarSpec::Trades(20));
+    tab.flow_pane.spec.set(TRADES.of(20));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
-    assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Trades(20));
+    assert_eq!(tab.flow_pane.series.state.spec(), &TRADES.of(20));
 
     // A reading every four prints of one contract, forty deals apart: a
     // rate of ten deals per contract from the second reading on.
@@ -76,10 +76,10 @@ fn a_deal_count_change_recuts_the_bars() {
     );
 
     // The trader types a new count: the selector settles, the bars re-cut.
-    tab.flow_pane.spec.retain(BarSpec::Trades(40));
+    tab.flow_pane.spec.retain(TRADES.of(40));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
-    assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Trades(40));
+    assert_eq!(tab.flow_pane.series.state.spec(), &TRADES.of(40));
     assert_eq!(
         tab.flow_pane.series.state.bars().len(),
         2,
@@ -90,19 +90,19 @@ fn a_deal_count_change_recuts_the_bars() {
 #[test]
 fn a_still_moving_selector_keeps_deferring_the_rebuild() {
     let mut tab = tab();
-    tab.flow_pane.spec.retain(BarSpec::Tick(100));
+    tab.flow_pane.spec.retain(TICK.of(100));
     tab.apply_spec_changes();
-    tab.flow_pane.spec.retain(BarSpec::Tick(200)); // the drag continues
+    tab.flow_pane.spec.retain(TICK.of(200)); // the drag continues
     tab.apply_spec_changes();
     assert_eq!(
         tab.flow_pane.series.state.spec(),
-        &BarSpec::Tick(50),
+        &TICK.of(50),
         "no rebuild mid-gesture"
     );
     assert!(tab.loading.is_active(LoadingTask::BarRebuild));
 
     tab.apply_spec_changes();
-    assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(200));
+    assert_eq!(tab.flow_pane.series.state.spec(), &TICK.of(200));
     assert!(!tab.loading.is_active(LoadingTask::BarRebuild));
 }
 
@@ -123,9 +123,7 @@ fn switching_only_the_imbalance_unit_recuts_the_series() {
     tab.flow_pane
         .spec
         .update(
-            quantick_engine::bar_selection::SelectionCommand::Select(
-                quantick_chart::state::BarKind::Imbalance.label(),
-            ),
+            quantick_engine::bar_selection::SelectionCommand::Select(IMBALANCE.id),
             quantick_engine::bar_selection::BarInputAvailability::ALL,
         )
         .unwrap();
@@ -133,7 +131,7 @@ fn switching_only_the_imbalance_unit_recuts_the_series() {
     tab.apply_spec_changes();
     assert_eq!(
         tab.flow_pane.series.state.spec(),
-        &BarSpec::Imbalance(quantick_chart::state::ImbalanceUnit::Trades, 100),
+        &IMBALANCE.of(100),
         "the kind switch lands on the default trades unit first"
     );
 
@@ -155,7 +153,10 @@ fn switching_only_the_imbalance_unit_recuts_the_series() {
     tab.apply_spec_changes();
     assert_eq!(
         tab.flow_pane.series.state.spec(),
-        &BarSpec::Imbalance(quantick_chart::state::ImbalanceUnit::Volume, 100),
+        &IMBALANCE
+            .of(100)
+            .with_choice("imbalance_unit", "volume")
+            .unwrap(),
         "a unit-only change rebuilds the series"
     );
 }
@@ -166,7 +167,7 @@ fn switching_only_the_imbalance_unit_recuts_the_series() {
 fn a_rebuild_leaves_a_live_view_at_the_live_edge() {
     let mut tab = tab_with_history(400);
     assert!(tab.flow_pane.model.viewport.follows_live());
-    tab.flow_pane.spec.retain(BarSpec::Tick(40));
+    tab.flow_pane.spec.retain(TICK.of(40));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
     assert!(tab.flow_pane.model.viewport.follows_live());
@@ -184,17 +185,21 @@ fn a_rebuild_leaves_a_live_view_at_the_live_edge() {
 #[test]
 fn a_finer_spec_follows_the_same_market_time_forward() {
     let mut tab = tab_with_history(400);
-    tab.flow_pane.spec.retain(BarSpec::Tick(40));
+    tab.flow_pane.spec.retain(TICK.of(40));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
     let slots = tab.flow_pane.slots();
-    tab.flow_pane.model.viewport.pan_pixels(5.0 * 8.0, slots); // back to bar 4 of 10
+    let spacing = tab.flow_pane.model.viewport.px_per_bar();
+    tab.flow_pane
+        .model
+        .viewport
+        .pan_pixels(5.0 * spacing, slots); // back to bar 4 of 10
     let was_showing = tab
         .flow_pane
         .right_edge_time()
         .expect("a bar under the edge");
 
-    tab.flow_pane.spec.retain(BarSpec::Tick(1));
+    tab.flow_pane.spec.retain(TICK.of(1));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
     assert_eq!(tab.flow_pane.series.state.bars().len(), 400);
@@ -219,7 +224,11 @@ fn a_rebuild_keeps_the_view_on_the_market_time_it_was_showing() {
     let mut tab = tab_with_history(400);
     // Pan back to bar 200 of 400 and remember what the edge was showing.
     let slots = tab.flow_pane.slots();
-    tab.flow_pane.model.viewport.pan_pixels(200.0 * 8.0, slots);
+    let spacing = tab.flow_pane.model.viewport.px_per_bar();
+    tab.flow_pane
+        .model
+        .viewport
+        .pan_pixels(200.0 * spacing, slots);
     assert!(!tab.flow_pane.model.viewport.follows_live());
     let was_showing = tab
         .flow_pane
@@ -227,7 +236,7 @@ fn a_rebuild_keeps_the_view_on_the_market_time_it_was_showing() {
         .expect("a bar under the edge");
 
     // Coarsen: 400 trades become 10 bars, so index 200 no longer exists.
-    tab.flow_pane.spec.retain(BarSpec::Tick(40));
+    tab.flow_pane.spec.retain(TICK.of(40));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
     assert_eq!(tab.flow_pane.series.state.bars().len(), 10);

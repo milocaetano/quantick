@@ -879,9 +879,15 @@ impl KeptScreen {
     #[must_use]
     pub fn before_book(&self, slot: usize) -> bool {
         let from = self.frames.first().and_then(|kept| kept.frame.book_from_ms);
+        from.is_some_and(|from| self.ended_by(slot, from))
+    }
+
+    /// Whether the bar the global slot `slot` draws ended by `at_ms`.
+    #[must_use]
+    pub fn ended_by(&self, slot: usize, at_ms: i64) -> bool {
         let next = (slot + 1).checked_sub(self.first_slot);
         let end = next.and_then(|next| self.opens.get(next));
-        from.zip(end).is_some_and(|(from, end)| *end <= from)
+        end.is_some_and(|end| *end <= at_ms)
     }
 
     /// Every requested bar's picture: a kept frame's, else the nearest bar's

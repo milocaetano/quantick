@@ -9,16 +9,17 @@ Every user-visible surface (panel, layer, tab, popup, demo flow) is reachable fr
 
 ## Hooks
 
-**Grep** `docs/ui-harness/hook-prose.md` (one hand-written row per hook) for the surface you need; read it whole only for an inventory or coverage audit.
+**List** them with `python tools/ci/hook_declarations.py <word>...`: no build, one line per hook (name, owner, description) holding every word; without words only for an inventory or coverage audit.
+A harness build's `quantick-app --dump-hook-registry` prints the same list.
 
-Guards keep its names equal to the `declare_hooks!` lists; grep a name under `crates/` for its owner; `app/launch_hooks.rs` documents launch order.
+`app/launch_hooks.rs` documents launch order.
 
-**Hooks require a harness feature.**
-`--features harness` enables all four families (`scenario-`, `control-`, `drawing-`, `quick-range-harness`).
+**Hooks require `--features harness`.**
+The old `scenario-`, `control-`, `drawing-` and `quick-range-harness` names are aliases of it.
 Default builds read only operator config captured by `crates/ui-egui/src/launch.rs`.
 Unregistered `QUANTICK_*` logs `UNKNOWN_HOOK` and disables session saving (`SAVES OFF` in the status line).
 
-**Adding one** — a new surface gets its `QUANTICK_<SURFACE>_AUTOSTART=1` hook in the same commit: read the var, call the manual toggle's function, default off; add the name to that module's `crate::hooks::declare_hooks![…]` and a row to `hook-prose.md`.
+**Adding one** — a new surface gets its `QUANTICK_<SURFACE>_AUTOSTART=1` hook in the same commit: read the var, call the manual toggle's function, default off; add the name to that module's `declare_hooks![…]` with its description as `///` lines above it, saying what no grep can: the defect invisible without it.
 Read ownership:
 
 - a hook the window owns (menu opened, pointer parked, demo staged, history page asked, a frame budget) → `crates/ui-egui/src/harness.rs`: one `Harness` field, one `Harness::capture` line, one accessor named for its purpose;

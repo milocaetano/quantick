@@ -15,10 +15,10 @@ use eframe::egui;
 use crate::drawings;
 use crate::toolrail::ToolRail;
 
-#[cfg(any(feature = "drawing-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use super::DrawingAccess;
 use super::{DrawingController, DrawingControllerAccess, DrawingReadAccess};
-#[cfg(any(feature = "drawing-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_ui_model::drawing_chrome::execute::DrawingDesk as _;
 
 /// The slice the drawing chrome reads, assembled from the pieces of the
@@ -229,7 +229,7 @@ impl DrawingControllerAccess<'_> {
         asks
     }
 
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn place_text_note(&mut self, host: &mut DrawingAccess<'_>) -> bool {
         let Some(tool) = crate::surfaces::drawing_chrome::launch::NotePlacement::tool() else {
             return false;
@@ -256,7 +256,7 @@ impl DrawingControllerAccess<'_> {
         }
         placed
     }
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn begin_inline_text_edit(
         &mut self,
         host: &mut DrawingAccess<'_>,

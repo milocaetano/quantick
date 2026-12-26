@@ -21,14 +21,13 @@ fn the_lines_draw_exactly_when_the_layer_reads_back_drawn() {
 }
 
 use OrderflowSwitch as S;
-const SWITCHES: [OrderflowSwitch; 12] = [
+const SWITCHES: [OrderflowSwitch; 11] = [
     S::Tape,
     S::TapeDepth,
     S::TapeBubbles,
     S::Depth,
     S::Bubbles,
     S::Marks,
-    S::Legend,
     S::Gaps,
     S::OverlapMerge,
     S::TapeOnly,

@@ -1,5 +1,6 @@
 use super::*;
-use quantick_engine::{BarSpec, Side};
+use quantick_engine::Side;
+use quantick_engine::bar_registry::definitions::{TICK, TIME, VOLUME};
 use rust_decimal::Decimal;
 
 fn trade(id: u64) -> Trade {
@@ -14,11 +15,7 @@ fn trade(id: u64) -> Trade {
 
 #[test]
 fn recut_matches_the_serial_engine_with_footprints_and_a_live_tail() {
-    for spec in [
-        BarSpec::Tick(3),
-        BarSpec::Time(5000),
-        BarSpec::Volume(Decimal::from(3)),
-    ] {
+    for spec in [TICK.of(3), TIME.of(5000), VOLUME.of(Decimal::from(3))] {
         let mut displayed = ChartState::new(spec);
         displayed.set_footprint_enabled(true);
         displayed.ingest_backfill(&(10..20).map(trade).collect::<Vec<_>>());
@@ -44,7 +41,7 @@ fn recut_matches_the_serial_engine_with_footprints_and_a_live_tail() {
 
 #[test]
 fn cancellation_discards_a_partial_recut_without_touching_the_display() {
-    let mut displayed = ChartState::new(BarSpec::Tick(3));
+    let mut displayed = ChartState::new(TICK.of(3));
     displayed.ingest_backfill(&(10..20).map(trade).collect::<Vec<_>>());
     let mut polls = 0;
     assert!(

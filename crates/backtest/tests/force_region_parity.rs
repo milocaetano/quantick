@@ -13,9 +13,9 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use quantick_backtest::bars::BarSpec;
 use quantick_backtest::run::run_session;
 use quantick_backtest::strategies::ForceRegion;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::{Side, Trade};
 use quantick_replay::format::{self, ParseOptions, UtcOffset, WriteHeader};
 use quantick_replay::session::Session;
@@ -116,7 +116,7 @@ fn every_run() -> String {
                     },
                 );
                 for session in &sessions {
-                    let run = run_session(session, BarSpec::Tick(4), &mut strategy);
+                    let run = run_session(session, TICK.of(4), &mut strategy);
                     writeln!(out, "{side:?} {on_break:?} {rearm:?}: {run:?}")
                         .expect("a String takes every write");
                 }

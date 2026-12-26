@@ -9,9 +9,8 @@ publish.workspace = true
 [features]
 # The fake window and its tabs, open to app's controller tests.
 test-support = []
-scenario-harness = []
-# The drawing demos' launch capture and the shared synthetic venue prefix.
-drawing-harness = []
+# The launch scenarios, the scripted hook values and the drawing demos.
+harness = []
 
 [dependencies]
 thiserror = { workspace = true }

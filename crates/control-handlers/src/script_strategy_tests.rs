@@ -3,7 +3,7 @@ use crate::strategy_desk::tests::{Handler, docked};
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing};
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use serde_json::{Value, json};
 
 /// A folder with no script in it; every library also lists the bundled ones.
@@ -24,8 +24,8 @@ impl Pane {
     fn new(id: u64) -> Self {
         Self {
             id,
-            state: ChartState::new(BarSpec::Tick(1)),
-            spec: SpecSelector::new(BarSpec::Tick(1)),
+            state: ChartState::new(TICK.of(1)),
+            spec: SpecSelector::new(TICK.of(1)),
             drawings: Drawings::default(),
         }
     }
@@ -347,7 +347,7 @@ fn an_unreadable_folder_still_lists_and_arms_the_bundled_scripts() {
 #[test]
 fn the_warmup_carries_each_closed_bar_s_footprint_poc() {
     use quantick_engine::{Side as TradeSide, Trade};
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     state.set_footprint_enabled(true);
     let print = |id: u64, price: u32, quantity: u32| Trade {
         agg_id: id,
@@ -360,7 +360,7 @@ fn the_warmup_carries_each_closed_bar_s_footprint_poc() {
     for trade in [print(1, 101, 1), print(2, 100, 3), print(3, 100, 1)] {
         state.ingest_live(&trade);
     }
-    let spec = SpecSelector::new(BarSpec::Tick(2));
+    let spec = SpecSelector::new(TICK.of(2));
     let series = PaneSeriesRead {
         history_prefix: &[],
         state: &state,
@@ -379,7 +379,7 @@ fn the_warmup_carries_each_closed_bar_s_footprint_poc() {
 #[test]
 fn a_script_warms_on_every_closed_bar_the_chart_shows() {
     use quantick_engine::{Side as TradeSide, Trade};
-    let mut state = ChartState::new(BarSpec::Tick(1));
+    let mut state = ChartState::new(TICK.of(1));
     for id in 1..=700 {
         state.ingest_live(&Trade {
             agg_id: id,
@@ -389,7 +389,7 @@ fn a_script_warms_on_every_closed_bar_the_chart_shows() {
             side: TradeSide::Buy,
         });
     }
-    let spec = SpecSelector::new(BarSpec::Tick(1));
+    let spec = SpecSelector::new(TICK.of(1));
     let prefix = [state.bars()[0].clone()];
     let series = PaneSeriesRead {
         history_prefix: &prefix,

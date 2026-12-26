@@ -1,5 +1,5 @@
-//! Headless demo-staging operations for `scenario-harness` builds.
-#![cfg(any(feature = "scenario-harness", test))]
+//! Headless demo-staging operations for `harness` builds.
+#![cfg(any(feature = "harness", test))]
 
 use quantick_alerts::delivery::AlertSink;
 use quantick_chart_interaction::pane::PaneSide;

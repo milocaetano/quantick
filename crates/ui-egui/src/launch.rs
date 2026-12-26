@@ -35,7 +35,7 @@ pub(crate) const GIT_COMMIT: Option<&str> = option_env!("QUANTICK_GIT_COMMIT");
 #[derive(Default)]
 pub(crate) struct LaunchConfig {
     pub env: LaunchEnv,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub window: window::WindowHooks,
 }
 
@@ -44,7 +44,7 @@ impl LaunchConfig {
     pub fn capture(mut lookup: impl FnMut(&str) -> Option<OsString>) -> Self {
         Self {
             env: LaunchEnv::capture(&mut lookup),
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             window: window::WindowHooks::capture(&mut lookup),
         }
     }
@@ -78,7 +78,7 @@ impl LaunchConfig {
     /// The size the window opens at: the saved one, floored; or, in a build
     /// with the scenario harness, the size a validation run asked for.
     pub fn window_size(&self, saved: Option<[f32; 2]>) -> [f32; 2] {
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         if let Some(size) = self.window.requested_size() {
             return size;
         }
@@ -110,26 +110,67 @@ pub(crate) fn persistence_refusal(
         hooks = %names,
         action = "store_writes_refused",
         "this build reads none of these; nothing is saved this session. \
-         Check the spelling against docs/ui-harness/hook-prose.md; \
-         harness hooks need a `--features harness` build"
+         Check the spelling against a `--features harness` build's \
+         `--dump-hook-registry`; harness hooks need such a build"
     );
     Some(quantick_workspace::write_refusal::WritesRefused { hooks: unknown })
 }
 
 quantick_feed::hooks::declare_hooks![
+    /// Binance REST depth size
     "QUANTICK_BOOK_DEPTH",
+    /// `=<bubbles.toml>`: bubble preset override without touching tracked config
     "QUANTICK_BUBBLES",
+    /// `=<toml>`: full feed/symbol config override (use a scratchpad toml; **never** edit the
+    /// user's root `quantick.toml`)
     "QUANTICK_CONFIG",
+    /// `=<1|screenshot>`: exact values; `screenshot` also ticks `observe.evidence` and
+    /// `observe.screenshot`. Observer access **enabled on the first frame** through the panel
+    /// button's own `enable`: a fresh token and loopback port, and a real descriptor published in
+    /// the private runtime directory (`%LOCALAPPDATA%\Quantick\control\instances` on Windows),
+    /// removed again on a clean exit. Pair with `QUANTICK_CONTROL_PANEL=1` to photograph the
+    /// enabled state; connect a client (the `quantick-control-local` client or the MCP adapter) to
+    /// photograph the clients list. A run killed mid-way leaves a stale descriptor behind, which
+    /// discovery reports as an issue rather than an instance
     "QUANTICK_CONTROL_ACCESS",
+    /// `=<dir>`: the folder that stands in for `Documents/Quantick` for one run, in every build:
+    /// cockpit stores, trading lock and day, paper state, journal (`<dir>/paper-trades`), deals,
+    /// replay folder and broker clock cache. Nothing is rescued or consolidated into it. **Set it
+    /// on every test or harness launch**; the per-file hooks then only seed or move single files.
     "QUANTICK_DATA_DIR",
+    /// `=<dir>`: redirects deal files to capture scratch
     "QUANTICK_DEALS_DIR",
+    /// startup feed: a feed id from the config; `QUANTICK_DEFAULT_SYMBOL` names its symbol
     "QUANTICK_DEFAULT_FEED",
+    /// startup symbol on `QUANTICK_DEFAULT_FEED`
     "QUANTICK_DEFAULT_SYMBOL",
+    /// `=<dir>`: where the `.js` script library is scanned from, default `./indicators` beside the
+    /// working directory. Scanned once at startup, so it decides the session's indicator menu:
+    /// point it at a fixture folder to photograph the menu, the attach dialog or a load error
+    /// against known scripts. A loaded file-backed script still follows its file, reloading on
+    /// save.
     "QUANTICK_INDICATORS_DIR",
+    /// `=json`: **newline-delimited JSON on stderr** instead of the human format, one object per
+    /// event with the span list flattened in. What makes a validation run's log readable by
+    /// something other than a person: `APP_HEALTH_SUMMARY`, `APP_SLOW_FRAMES` and every feed event
+    /// become fields to filter on rather than prose to scrape, which is how a capture proves a
+    /// frame budget held rather than asserting it. Any value other than `json` (case-insensitive)
+    /// leaves the human format alone.
     "QUANTICK_LOG_FORMAT",
+    /// the folder recorded sessions are played from (deterministic tape → deterministic screen). It
+    /// is **per-run**: without the hook the browser opens on the trader's stored pick, else
+    /// `Documents/Quantick/replay`, and a run under the hook never rewrites that pick — so pointing
+    /// a validation run at a scratch folder is safe, unlike the workspace and paper-state files
+    /// beside it
     "QUANTICK_REPLAY_DIR",
+    /// `=<dir>`: the strategy library `strategy.script.*` reads per call; default `./strategies`.
     "QUANTICK_STRATEGIES_DIR",
+    /// paper-trading journal location (point at scratch — and note the absent-default is the user's
+    /// documents folder, `Documents/Quantick/paper-trades`, so an unhooked run touches real
+    /// history)
     "QUANTICK_TRADES_DIR",
+    /// `=<toml>`: appearance file override (all builds); read once, never automatically rewritten.
+    /// Use a scratch copy for captures. See `docs/appearance.md`.
     "QUANTICK_THEME"
 ];
 

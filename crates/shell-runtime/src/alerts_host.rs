@@ -4,8 +4,8 @@
 //! and the window's side of an alert request over the layout adapter.
 //!
 //! What a delivery shows (the toast and the popup) is the window's: it gets
-//! the notices back. What a request reveals (the dock) is reached through
-//! [`AlertChrome`].
+//! the notices back. What a request reveals (the dock) is the window's too,
+//! lent to [`RequestAdapter`] as a closure.
 
 use std::time::Instant;
 
@@ -135,29 +135,24 @@ pub fn context<S: TabShell>(
     }
 }
 
-/// The window's chrome an alert request reaches beyond the layout's.
-pub trait AlertChrome {
-    /// Show the dock, collapsed, so the manager has its edge.
-    fn reveal_dock(&mut self);
-}
-
 /// The window's side of an alert request: the layout ports a target resolves
-/// through, and the chrome the manager opens on.
+/// through, and the dock the manager opens beside.
 pub struct RequestAdapter<'a, S, C, D>
 where
     S: TabShell + 'static,
     C: LayoutChrome<S>,
-    D: AlertChrome,
+    D: FnMut(),
 {
     pub layout: LayoutAdapter<'a, S, C>,
-    pub dock: D,
+    /// Show the dock, collapsed, so the manager has its edge.
+    pub reveal_dock: D,
 }
 
 impl<S, C, D> RequestHost for RequestAdapter<'_, S, C, D>
 where
     S: TabShell + 'static,
     C: LayoutChrome<S>,
-    D: AlertChrome,
+    D: FnMut(),
 {
     fn alert_resolve_target(
         &mut self,
@@ -166,7 +161,7 @@ where
         self.layout.resolve_alert_target(selector)
     }
     fn reveal_dock(&mut self) {
-        self.dock.reveal_dock();
+        (self.reveal_dock)();
     }
     fn shown_panes(&self) -> Vec<ShownPane> {
         let tabs = &*self.layout.tabs;

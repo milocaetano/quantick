@@ -13,11 +13,12 @@ Check every PR for:
 1. **Determinism**: engine paths gain no wall clock, randomness or
    iteration-order-dependent output (`HashMap` iteration feeding output).
    Same trades in, same bars out.
-2. **Headless below `ui-egui`**: no crate below `ui-egui` gains UI, network, async or
-   a wall clock. `CLAUDE.md` lists the headless crates.
+2. **Headless below the shell**: no crate `CLAUDE.md` lists as headless gains
+   UI, network, async or a wall clock. `feed`, `feed-*`, `broker-mt5` and
+   `gateway` are its stated exception.
 3. **Rank guard**: every new dependency edge points to a lower rank in `RANK`
    (`crates/guards/src/graph.rs`). There is no reverse edge, nothing depends
-   on a leaf (`ui-egui`, `backtest`, `mcp`, `guards`), and `guards` has no
+   on a leaf (`ui-egui`, `backtest`, `mcp`, `cli`, `guards`), and `guards` has no
    dependencies.
 4. **Schema contract**: files under `schemas/` stay byte-identical, unless the
    PR body declares the contract change and the diff shows its producer and
@@ -25,7 +26,7 @@ Check every PR for:
 5. **Tests prove behaviour**: each behaviour change has a test that fails
    without it. No test is weakened, deleted or rewritten just to pass.
 6. **No guard or hook loosened**: nothing in `crates/guards/`, its baselines,
-   `.claude/hooks/`, `.github/` (workflows, this file, CODEOWNERS), the lint
+   `.claude/hooks/`, `.github/` (workflows, this file), the lint
    levels or required checks is relaxed, skipped or bypassed without a stated
    reason.
 7. **English only**: identifiers, comments, messages, docs, test names and

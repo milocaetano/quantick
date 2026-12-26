@@ -37,7 +37,7 @@ impl TitleBarState {
 
 /// `QUANTICK_MENU`'s press: the `⋮` button and the history caret are the two
 /// rects the strip publishes; every later step is a row its own draw records.
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(super) fn push_scripted_menu(
     app: &mut super::QuantickApp,
     ctx: &egui::Context,

@@ -1,4 +1,5 @@
 use crate::panel_test_support::TestPass as _;
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 
 use super::*;
 use quantick_sources::history_reach;
@@ -417,7 +418,7 @@ fn a_window_that_opens_on_the_timeframe_alone_focuses_it() {
     let (feed, _ends) = stub_feed();
     let mut config = test_config();
     config.feeds[0].default_layout = Some(quantick_stores::config::DeclaredLayout::Time);
-    let mut app = QuantickApp::new(config, "binance", "TESTUSDT", BarSpec::Tick(50), feed);
+    let mut app = QuantickApp::new(config, "binance", "TESTUSDT", TICK.of(50), feed);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
 
@@ -509,7 +510,7 @@ fn an_unfoldable_interval_drops_the_prefix_and_still_draws() {
     app.active_tab_mut()
         .pane_mut(PaneSide::Time(0))
         .spec
-        .retain(crate::state::BarSpec::Time(90_000));
+        .retain(TIME.of(90_000));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
 
@@ -648,7 +649,7 @@ fn a_run_stops_the_moment_the_venue_says_its_record_ends() {
         test_config(),
         "binance",
         "TESTUSDT",
-        BarSpec::Tick(1),
+        TICK.of(1),
         FeedHandle {
             events: evt_rx,
             book_events: book_rx,

@@ -1,9 +1,9 @@
-use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::drawing_model::ChartPoint;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::gesture::{SharedEdit, SharedInteraction};
 use quantick_drawings::{DRAWING_TOOLS, DrawingId};
 use quantick_engine::DealSample;
+use quantick_engine::bar_registry::definitions::{TICK, TIME, TRADES};
 use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
 use quantick_sources::config::FeedCapabilities;
 use quantick_strategy::presets::StoredPreset;
@@ -22,7 +22,7 @@ const MINUTE_MS: i64 = 60_000;
 fn stack_of(context: usize) -> (ChartPane, Vec<ChartPane>) {
     let charts = (0..context).map(|slot| ChartPane::time(200 + slot as u64, MINUTE_MS));
     (
-        ChartPane::flow(FLOW, BarSpec::Tick(50), String::new()),
+        ChartPane::flow(FLOW, TICK.of(50), String::new()),
         charts.collect(),
     )
 }
@@ -239,8 +239,8 @@ fn reading(time_ms: i64, session_deals: u64) -> DealSample {
 #[test]
 fn retained_readings_reach_every_pane_and_name_the_panes_cutting_by_deals() {
     let (mut flow, mut charts) = stack_of(2);
-    charts[0].series.state.set_spec(BarSpec::Trades(20));
-    charts[1].spec.set(BarSpec::Trades(20));
+    charts[0].series.state.set_spec(TRADES.of(20));
+    charts[1].spec.set(TRADES.of(20));
     let batch = [reading(1_000, 100), reading(2_000, 140)];
     let stack = PaneStackMut {
         flow: &mut flow,
@@ -416,17 +416,14 @@ fn a_spec_already_cut_is_unchanged() {
         flow: &mut flow,
         context: &mut charts,
     };
-    assert_eq!(
-        stack.select_bar_spec(0, BarSpec::Tick(50).into(), counting()),
-        Ok(None)
-    );
+    assert_eq!(stack.select_bar_spec(0, TICK.of(50), counting()), Ok(None));
 }
 
 /// `trades` asks for readings the pane holds, not only a feed that counts.
 #[test]
 fn deal_count_input_follows_the_panes_readings() {
     let (mut flow, mut charts) = stack_of(0);
-    let trades = BarSpec::Trades(20).into();
+    let trades = TRADES.of(20);
     let refused = PaneStackMut {
         flow: &mut flow,
         context: &mut charts,
@@ -452,7 +449,7 @@ fn a_missing_pane_selects_nothing() {
         flow: &mut flow,
         context: &mut charts,
     }
-    .select_bar_spec(2, BarSpec::Tick(9).into(), counting());
+    .select_bar_spec(2, TICK.of(9), counting());
     assert_eq!(selected, Ok(None));
     let settled = PaneStackMut {
         flow: &mut flow,
@@ -466,7 +463,7 @@ fn a_missing_pane_selects_nothing() {
 #[test]
 fn a_settled_selector_names_the_rebuild() {
     let (mut flow, mut charts) = stack_of(1);
-    charts[0].spec.set(BarSpec::Time(2 * MINUTE_MS));
+    charts[0].spec.set(TIME.of(2 * MINUTE_MS));
     let mut settle = |index| {
         PaneStackMut {
             flow: &mut flow,
@@ -476,7 +473,7 @@ fn a_settled_selector_names_the_rebuild() {
     };
     assert_eq!(settle(0), None, "the flow pane cuts what it selects");
     assert_eq!(settle(1), None, "pending: this frame paints the overlay");
-    assert_eq!(settle(1), Some(BarSpec::Time(2 * MINUTE_MS).into()));
+    assert_eq!(settle(1), Some(TIME.of(2 * MINUTE_MS)));
 }
 
 /// A gesture that opened on another pane's mark, as the actor reports it.

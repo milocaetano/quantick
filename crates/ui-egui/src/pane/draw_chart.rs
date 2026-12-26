@@ -184,6 +184,7 @@ impl ChartPane {
             painter.ctx(),
         );
 
+        let book = flow.book_start(self.core.orderflow.as_ref());
         let AxisChips {
             compass,
             price: price_claims,
@@ -300,9 +301,6 @@ impl ChartPane {
         let guide_x = layout.indicator_guide_x;
         history.indicator_panes(&mut self.core.indicators, guide_x, grid, tape);
         flow.aggressions(self.core.orderflow.as_ref());
-        self.frame.flow_legend = flow
-            .legend(self.core.orderflow.as_ref(), self.legend_inset(chrome))
-            .map(pixel_rect);
         flow.strip(
             self.core.orderflow.as_mut(),
             &frame,
@@ -330,7 +328,14 @@ impl ChartPane {
         self.paper_hud_anchor = hud_anchor.map(|(rect, scale)| (pixel_rect(rect), scale));
         let heights = claims.heights().chain(chips.iter().copied());
         self.paint_strip_numbers(&frame, axis_x, area, heights, numbers);
-        self.paint_axis_marks(&frame, axis_x, &levels, time_chip, chrome, &time_marks);
+        self.paint_axis_marks(
+            &frame,
+            axis_x,
+            &levels,
+            (time_chip, book),
+            chrome,
+            &time_marks,
+        );
         let clock = layout
             .native_tape
             .then(|| layout.live_lane.map(|lane| (lane.end_ms, chrome.tz)))
@@ -360,7 +365,6 @@ impl ChartPane {
         chrome: &PaneChrome<'_>,
     ) -> FrameStart {
         self.paper_hud_anchor = None;
-        self.frame.flow_legend = None;
         // Published before anything can return early, so an empty pane still
         // says where it is.
         self.frame.area = Some(pixel_rect(area));
@@ -638,23 +642,6 @@ impl ChartPane {
         } else {
             levels.clear();
         }
-    }
-
-    /// Where the flow legend starts: below everything already stacked at
-    /// the canvas's top-left corner — the chart header, the position HUD
-    /// while a position is open, and one row per indicator chip — so nothing
-    /// there prints over anything else.
-    ///
-    /// The HUD's row counts only where the HUD paints: on the focused pane —
-    /// exactly the condition this pane caches its anchor under, later in the
-    /// same draw. The anchor is not readable yet this frame (it is written
-    /// after the paper layer), so the condition is restated here rather than
-    /// read back.
-    fn legend_inset(&self, chrome: &PaneChrome<'_>) -> f32 {
-        let hud_here = chrome.paper_hud_here && chrome.paper.account().position_chip().is_some();
-        quantick_orderflow::config::theme::LEGEND_HEADER_CLEARANCE_PX
-            + crate::indicator_legend::hud_offset_px(hud_here)
-            + crate::indicator_legend::stack_height_px(self.indicators.all(), self.legend_collapsed)
     }
 
     /// Which band the next anchor lands in, said the way the split view
@@ -948,7 +935,7 @@ impl ChartPane {
         frame: &DrawFrame<'_>,
         chrome: &PaneChrome<'_>,
     ) -> crate::pane::render_registry::StripMarks {
-        self.time_strip(frame, chrome, None).marks()
+        self.time_strip(frame, chrome, None, None).marks()
     }
 
     /// The time strip this frame, standing aside for the pointer's `chip`.
@@ -957,6 +944,7 @@ impl ChartPane {
         frame: &'s DrawFrame<'_>,
         chrome: &'s PaneChrome<'_>,
         chip: Option<TimeChip>,
+        book: Option<quantick_chart::flow_scene::uncovered::BookStart>,
     ) -> crate::pane::render_registry::TimeStripPass<'s> {
         crate::pane::render_registry::TimeStripPass {
             painter: frame.painter,
@@ -970,6 +958,7 @@ impl ChartPane {
             candles_right: (self.frame.candles_right).unwrap_or(frame.chart_rect.right()),
             viewport: &frame.view,
             series: self.series_read(),
+            book,
         }
     }
 
@@ -981,7 +970,10 @@ impl ChartPane {
         frame: &DrawFrame<'_>,
         axis_x: f32,
         levels: &[PriceAxisLevel],
-        time_chip: Option<TimeChip>,
+        (time_chip, book): (
+            Option<TimeChip>,
+            Option<quantick_chart::flow_scene::uncovered::BookStart>,
+        ),
         chrome: &PaneChrome<'_>,
         time_marks: &crate::pane::render_registry::StripMarks,
     ) {
@@ -1041,7 +1033,8 @@ impl ChartPane {
             self.layer_renderers
                 .feed_gaps(&mut divider(chrome.feed_gaps));
         }
-        self.time_strip(frame, chrome, time_chip).paint(time_marks);
+        self.time_strip(frame, chrome, time_chip, book)
+            .paint(time_marks);
     }
 
     /// Where the display day turns in view, or `None` with the separator

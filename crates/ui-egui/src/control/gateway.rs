@@ -7,7 +7,7 @@ use quantick_control_handlers::semantic::{SelectionIdentity, SemanticSource, Sem
 use quantick_control_wire::{interaction::SelectionSnapshot, scene::SceneSnapshot};
 use quantick_shell_runtime::control_hosting::gateway::{GatewayWindow, semantic};
 
-use crate::app::{ControlWindow, control_host::ControlPort};
+use crate::app::ControlWindow;
 use crate::shell::EguiShell;
 
 use super::interaction::{selection_identity, selection_snapshot};
@@ -21,7 +21,7 @@ pub(crate) fn repaint(ctx: &eframe::egui::Context) -> impl Fn() + Send + Sync + 
 /// The access over this window.
 pub(crate) type ControlAccess = crate::app::control_host::ControlAccess;
 
-impl GatewayWindow for dyn ControlPort {
+impl GatewayWindow for ControlWindow {
     type Shell = EguiShell;
     fn control_tabs(&self) -> &crate::app::arrangement_host::ArrangementHost {
         self.tab_reads().tabs()

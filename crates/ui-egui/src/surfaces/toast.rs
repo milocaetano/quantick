@@ -56,7 +56,7 @@ impl super::View<Model> for View {
     fn id(&self) -> &'static str {
         "toast"
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         let now = self.time(env.now);
         match quantick_feed::hooks::captured::var("QUANTICK_TOAST").as_deref() {
@@ -136,8 +136,23 @@ impl super::View<Model> for View {
         undo_clicked.then_some(Intent::Undo)
     }
 }
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_TOAST"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=plain|undo`: the **acknowledgement toast** on screen: `plain` for an act with no way back
+    /// (a workspace save), `undo` for one that has (a drawing delete), which is the state that
+    /// paints the Undo button. Both are answers to something the trader just did, so a run that
+    /// performs no delete photographs neither. Sends `Intent::Note` / `Intent::NoteWithUndo`,
+    /// the lane's own two intents; an unrecognised value raises nothing rather than
+    /// guessing, so a typo cannot photograph the wrong state and call it a pass.
+    /// `=paper`: a **simulator acknowledgement** in that same lane, posted through
+    /// `PaperTrading::show_toast` — the panel's own door. The `plain` and `undo` values raise a
+    /// message *in* the lane; this one proves the route to it: the panel's outbox, the drain every
+    /// tab goes through, and the eight-second clock the surface owns. It is the only way to
+    /// photograph a paper acknowledgement at all — the paper demo trades inside the first second of
+    /// a launch and the message is gone eight seconds later, so a run without this hook shows an
+    /// empty lane and cannot tell that from a defect
+    "QUANTICK_TOAST"
+];
 #[cfg(test)]
 #[path = "toast/tests.rs"]
 mod tests;

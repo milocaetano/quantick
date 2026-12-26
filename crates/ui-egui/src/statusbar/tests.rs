@@ -175,3 +175,15 @@ fn the_trimmed_segments_are_gone_and_the_rest_stays() {
         assert!(painted.contains(kept), "{kept:?} is missing: {painted}");
     }
 }
+
+/// Slow frames warn on a running market, not while the first chart loads.
+#[test]
+fn slow_frames_warn_only_once_the_market_speaks() {
+    let model = |feed_arrival_ms| StatusModel {
+        frame_avg_ms: Some(50.0),
+        feed_arrival_ms,
+        ..super::native_layout_tests::model(false)
+    };
+    assert!(warns_slow(&model(Some(120))));
+    assert!(!warns_slow(&model(None)));
+}

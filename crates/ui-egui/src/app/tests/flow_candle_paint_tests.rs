@@ -1,8 +1,8 @@
 //! Actual FLOW frame layering respects generic barcolor and configured candle paint.
 use super::*;
 use quantick_chart::indicator_session::IndicatorEvent;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_indicators::{IndicatorDescriptor, PreviewFrame, Rgba8};
-use quantick_layers::OrderflowSwitch;
 
 fn painted_bodies(output: &egui::FullOutput, colour: egui::Color32) -> Vec<(usize, egui::Rect)> {
     output
@@ -32,10 +32,7 @@ fn flow_keeps_configured_fills_indicator_alpha_and_one_candle_pass_beneath_bubbl
         false,
         &mut Default::default(),
     );
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(5));
+    app.active_tab_mut().flow_pane.spec.retain(TICK.of(5));
     app.active_tab_mut().apply_spec_changes();
     let trades = (1..=23)
         .map(|id| {
@@ -430,76 +427,12 @@ fn assert_footprint_layering(
 }
 
 #[test]
-fn flow_legend_puts_no_key_on_the_tape_and_preserves_depth_and_hide_switches() {
-    let (mut app, _commands) = app_with_history(200);
-    native_split(&mut app);
-    let mut h = app_harness(app, TEST_WINDOW);
-    let keys = |output: &egui::FullOutput| {
-        output
-            .shapes
-            .iter()
-            .filter_map(|shape| {
-                let egui::Shape::Text(text) = &shape.shape else {
-                    return None;
-                };
-                let label = text.galley.job.text.clone();
-                ([
-                    "Buy",
-                    "Sell",
-                    "buy aggression",
-                    "sell aggression",
-                    "liquidity",
-                ]
-                .contains(&label.as_str()))
-                .then_some((label, text.pos))
-            })
-            .collect::<Vec<_>>()
-    };
-    let frame = flow_frame(&mut h);
-    let app = h.state_mut();
-    let divider = app.active_tab().flow_pane.frame.lane_divider_x.unwrap();
-    // The tape wears no Buy/Sell key: its bubbles' colours are the key.
-    let shown: Vec<_> = keys(&frame)
-        .into_iter()
-        .filter(|(label, _)| label != "liquidity")
-        .collect();
-    assert!(shown.is_empty(), "no aggression key on the pane: {shown:?}");
-    app.active_tab_mut().tape_mut().set_enabled(true, 10);
-    let depth = flow_frame(&mut h);
-    assert!(
-        keys(&depth)
-            .iter()
-            .any(|(label, pos)| label == "liquidity" && pos.x < divider)
-    );
-    let legend = |h: &mut AppHarness, on| {
-        let tape = h.state_mut().active_tab_mut().tape_mut();
-        tape.switch_layer(OrderflowSwitch::Legend, on);
-    };
-    legend(&mut h, false);
-    assert!(keys(&flow_frame(&mut h)).is_empty());
-    legend(&mut h, true);
-    h.state_mut().active_tab_mut().flow_pane.set_layer_visible(
-        ChartLayer::TapeChart,
-        false,
-        &mut Default::default(),
-    );
-    assert!(
-        keys(&flow_frame(&mut h))
-            .iter()
-            .all(|(label, _)| label != "Buy" && label != "Sell")
-    );
-}
-
-#[test]
 fn theme_switches_keep_bookmap_candles_translucent_beneath_bubbles_and_time_candles_solid() {
     let (mut app, _commands) = app_with_history(1400);
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     native_split(&mut app);
     // The price wrap inside tick(25) bars supplies real upper/lower wicks.
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(crate::state::BarSpec::Tick(25));
+    app.active_tab_mut().flow_pane.spec.retain(TICK.of(25));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
     let mut h = app_harness(app, TEST_WINDOW);

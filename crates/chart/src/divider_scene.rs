@@ -1,7 +1,7 @@
 //! The provenance marks across a candle pane as paint lists: the dashed seam
 //! where venue candles give way to bars built from prints, the solid rule
-//! where backfilled prints give way to live ones, and a dashed mark at every
-//! feed gap.
+//! where backfilled prints give way to live ones, and a small mark at the foot
+//! of the pane at every feed gap.
 //!
 //! Every position, colour and string is decided here; the window's scene
 //! painter only blits the list. Each colour is resolved from the theme the
@@ -11,7 +11,7 @@ use crate::viewport::Viewport;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, ResolvedTheme, Token};
 
-/// Dash length, in pixels, of the venue seam and the gap marks. Long enough to
+/// Dash length, in pixels, of the venue seam. Long enough to
 /// read as deliberate beside the solid backfill divider, short enough not to
 /// be mistaken for one.
 pub const SEAM_DASH_PX: f32 = 5.0;
@@ -30,8 +30,16 @@ pub const SEAM_LABEL_PT: f32 = 11.0;
 /// from the top of the pane.
 pub const SEAM_LABEL_INSET_PX: f32 = 4.0;
 
+/// Height of a feed gap's mark, just over its caption's line.
+const GAP_MARK_PX: f32 = SEAM_LABEL_PT + SEAM_LABEL_INSET_PX;
+
+/// The room a gap caption needs right of its mark: "3599 s gap" at
+/// [`SEAM_LABEL_PT`]. Closer than that to the pane's edge, where the live
+/// strip would cover it, the caption stands left of the mark.
+const GAP_CAPTION_ROOM_PX: f32 = 96.0;
+
 /// How far a gap caption stands above the pane's bottom: above the footer and
-/// backfill captions, away from the top overlays and flow legend.
+/// backfill captions, away from the top overlays.
 const GAP_CAPTION_BOTTOM_CLEARANCE_PX: f32 = 3.0 * SEAM_LABEL_PT;
 
 /// Where the pane's bars stand this frame.
@@ -133,7 +141,7 @@ pub fn backfill(
     ]
 }
 
-/// A dashed mark at the first bar after each gap, captioned with how long
+/// A small mark at the first bar after each gap, captioned with how long
 /// nothing was heard. `gaps` yields each gap's resumption time and its
 /// duration label; `bars` are the trade-derived bars after the venue prefix.
 #[must_use]
@@ -159,13 +167,22 @@ pub fn feed_gaps(
         let Some(x) = frame.edge(slot) else {
             continue;
         };
-        frame.dashed(x, line, &mut prims);
-        // Right of its line, opposite the venue seam's caption.
-        let at = [x + SEAM_LABEL_INSET_PX, pane.bottom - clearance];
+        let foot = pane.bottom - clearance;
+        let mark = Stroke {
+            width: 1.0,
+            ink: line,
+        };
+        let top = (foot - GAP_MARK_PX).max(pane.top);
+        prims.push(ScenePrim::Segment([[x, top], [x, foot]], mark));
+        let (dx, align) = if x + GAP_CAPTION_ROOM_PX > pane.right {
+            (-SEAM_LABEL_INSET_PX, Align::BottomRight)
+        } else {
+            (SEAM_LABEL_INSET_PX, Align::BottomLeft)
+        };
         prims.push(caption(
-            at,
+            [x + dx, foot],
             format!("{duration} gap"),
-            Align::BottomLeft,
+            align,
             label,
         ));
     }

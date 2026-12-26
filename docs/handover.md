@@ -1,6 +1,6 @@
 # Maintainer handover
 
-For someone taking over the repository: releasing, and what breaks the build. Build, run, test and where to change code are in [onboarding.md](onboarding.md). Extra suites: `cargo test -p quantick-guards`, `sh .claude/hooks/guardrails_test.sh`, `cargo deny check bans licenses advisories`, and the fuzz targets in [fuzz/README.md](../fuzz/README.md) (**Linux/macOS**). The MT5 bridge (`bridge/mt5`, `plugins/metatrader`) needs a MetaTrader 5 terminal on **Windows** and is the one part CI cannot exercise end to end.
+For someone taking over the repository: releasing, and what breaks the build. Build, run, test and where to change code are in [CONTRIBUTING.md](../CONTRIBUTING.md). Extra suites: `cargo test -p quantick-guards`, `sh .claude/hooks/guardrails_test.sh`, `cargo deny check bans licenses advisories`, and the fuzz targets in [fuzz/README.md](../fuzz/README.md) (**Linux/macOS**). The MT5 bridge (`bridge/mt5`, `plugins/metatrader`) needs a MetaTrader 5 terminal on **Windows** and is the one part CI cannot exercise end to end.
 
 ## Releasing
 

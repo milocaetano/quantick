@@ -163,7 +163,7 @@ impl LiquidityResponseSection<'_> {
     }
 }
 
-/// Retention, intensity scale, the legend switch and the capture bucket.
+/// Retention, intensity scale and the capture bucket.
 ///
 /// The capture bucket is edited as a draft and applied only by its button,
 /// because applying it restarts capture.
@@ -204,7 +204,6 @@ impl ScaleHistorySection<'_> {
             let maximum = Decimal::from_f64(maximum.max(0.000_000_01)).unwrap_or(Decimal::ONE);
             config.intensity_mode = IntensityMode::Fixed(maximum);
         }
-        ui.checkbox(&mut config.show_legend, "show chart legend");
         ui.collapsing("advanced · capture resolution", |ui| {
             ui.horizontal(|ui| {
                 ui.label("base price bucket");

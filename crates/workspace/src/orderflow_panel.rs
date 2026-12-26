@@ -91,12 +91,20 @@ pub enum PanelControl {
     Close,
     /// The lamp right of the gear: the flow pane's ground, white while lit.
     Lights,
+    /// The `?` left of the gear: what each mark of the pane means.
+    Help,
 }
 
 /// The lamp's name, on its tooltip and in the scene.
 pub const LIGHTS_NAME: &str = "Light";
 /// What the lamp does, in the words the scene carries.
 pub const LIGHTS_DESCRIPTION: &str = "Switches the order-flow pane, Trail and Tape, between the dark ground and the white one. The L2 colours stay.";
+
+/// The `?`'s name, on its tooltip, its popup and in the scene.
+pub const HELP_NAME: &str = "What the marks mean";
+/// What the `?` does, in the words the scene carries.
+pub const HELP_DESCRIPTION: &str =
+    "Opens a popup naming each mark of the order-flow pane, the ones switched off dimmed.";
 
 impl PanelControl {
     /// The control's stable name inside its pane's header.
@@ -107,6 +115,7 @@ impl PanelControl {
             Self::Section(section) => format!("settings.{}", section.id()),
             Self::Close => "settings.close".to_owned(),
             Self::Lights => "lights".to_owned(),
+            Self::Help => "help".to_owned(),
         }
     }
 }
@@ -184,6 +193,9 @@ pub struct OrderFlowPanel {
     /// surface, where the theme authors one.
     #[serde(default, skip_serializing_if = "is_false")]
     lights: bool,
+    /// The help popup is open. A saved tab never opens on it.
+    #[serde(skip)]
+    help: bool,
     #[serde(skip)]
     requested: Option<PanelSection>,
     /// The section kept at the top, and the frames that may still take.
@@ -197,6 +209,7 @@ impl Default for OrderFlowPanel {
             open: false,
             width: PANEL_DEFAULT_WIDTH_PX,
             lights: false,
+            help: false,
             requested: None,
             landing: None,
         }
@@ -229,6 +242,17 @@ impl OrderFlowPanel {
     /// Switch the flow pane's lights; answers whether they changed.
     pub fn set_lights(&mut self, on: bool) -> bool {
         std::mem::replace(&mut self.lights, on) != on
+    }
+
+    /// Whether the help popup is open.
+    #[must_use]
+    pub const fn help_open(&self) -> bool {
+        self.help
+    }
+
+    /// Open or close the help popup; answers whether that moved it.
+    pub fn set_help(&mut self, open: bool) -> bool {
+        std::mem::replace(&mut self.help, open) != open
     }
 
     /// Open the panel, on `section` if one is named: the next frame expands it

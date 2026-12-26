@@ -142,23 +142,6 @@ impl ChartLayer {
         default_on: true,
         projection_demand: true,
     });
-    pub const FlowLegend: Self = Self(&LayerDescriptor {
-        id: "flow_legend",
-        label: "chart legend",
-        hint: "the key naming visible flow layers, or the compact buy/sell key above a tape-only \
-                 plot. Hiding the key leaves the layers drawing. The same switch as the L2 \
-                 panel's 'show chart legend'",
-        source: LayerSource::Orderflow(OrderflowSwitch::Legend),
-        scope: LayerScope::FlowPane,
-        persistence: Persistence::Layers,
-        requirement: Requirement::None,
-        on_tape: false,
-        needs_tape: false,
-        needs_depth: false,
-        capture_gates_visibility: false,
-        default_on: true,
-        projection_demand: false,
-    });
     pub const DepthGaps: Self = Self(&LayerDescriptor {
         id: "depth_gaps",
         label: "L2 gap boundaries",
@@ -425,7 +408,7 @@ impl ChartLayer {
         projection_demand: false,
     });
 }
-pub const ALL: [ChartLayer; 26] = [
+pub const ALL: [ChartLayer; 25] = [
     ChartLayer::TapeChart,
     ChartLayer::TapeHeatmap,
     ChartLayer::TapeBubbles,
@@ -434,7 +417,6 @@ pub const ALL: [ChartLayer; 26] = [
     ChartLayer::Footprint,
     ChartLayer::LiveStrip,
     ChartLayer::LaneMarks,
-    ChartLayer::FlowLegend,
     ChartLayer::DepthGaps,
     ChartLayer::BubbleOverlapMerge,
     ChartLayer::TapeOnly,

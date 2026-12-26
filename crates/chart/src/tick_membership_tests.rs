@@ -1,10 +1,11 @@
-use crate::state::{BarSpec, ChartState};
+use crate::state::ChartState;
+use quantick_engine::bar_registry::definitions::{TICK, VOLUME};
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
 #[test]
 fn same_millisecond_and_restarted_ids_keep_exact_tick_membership() {
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     for _ in 0..5 {
         state.ingest_live(&Trade {
             agg_id: 1,
@@ -21,7 +22,7 @@ fn same_millisecond_and_restarted_ids_keep_exact_tick_membership() {
     assert_eq!(members.opening_ordinals().collect::<Vec<_>>(), [0]);
     state.set_footprint_enabled(true);
     assert_eq!(state.tick_membership().unwrap().range(1), Some(2..4));
-    state.set_spec(BarSpec::Tick(3));
+    state.set_spec(TICK.of(3));
     assert_eq!(state.tick_membership().unwrap().range(1), Some(3..5));
     assert_eq!(
         state
@@ -41,7 +42,7 @@ fn partial_close_refold_prepend_and_source_reset_keep_canonical_membership() {
         quantity: Decimal::ONE,
         side: Side::Buy,
     };
-    let mut state = ChartState::new(BarSpec::Tick(3));
+    let mut state = ChartState::new(TICK.of(3));
     state.ingest_live(&print);
     state.ingest_live(&print);
     assert_eq!(state.tick_membership().unwrap().locate(1), Some((0, 1)));
@@ -56,12 +57,12 @@ fn partial_close_refold_prepend_and_source_reset_keep_canonical_membership() {
     state.prepend_history(std::slice::from_ref(&print));
     assert!(state.series_revision() > epoch);
     assert_eq!(state.tick_membership().unwrap().range(1), Some(3..5));
-    state.set_spec(BarSpec::Volume(Decimal::from(3)));
+    state.set_spec(VOLUME.of(Decimal::from(3)));
     assert!(state.tick_membership().is_none());
-    state.set_spec(BarSpec::Tick(3));
+    state.set_spec(TICK.of(3));
     assert_eq!(state.tick_membership().unwrap().range(1), Some(3..5));
     let epoch = state.series_revision();
-    state.reset_series(BarSpec::Tick(3));
+    state.reset_series(TICK.of(3));
     assert!(state.series_revision() > epoch);
     assert!(state.tick_membership().unwrap().range(0).is_none());
     assert_eq!(
@@ -72,7 +73,7 @@ fn partial_close_refold_prepend_and_source_reset_keep_canonical_membership() {
 
 #[test]
 fn earlier_prepended_history_reanchors_the_rebuilt_source_epoch() {
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     let mut print = Trade {
         agg_id: 1,
         timestamp_ms: 1050,
@@ -104,7 +105,7 @@ fn earlier_prepended_history_reanchors_the_rebuilt_source_epoch() {
             .collect::<Vec<_>>(),
         [0]
     );
-    state.set_spec(BarSpec::Tick(3));
+    state.set_spec(TICK.of(3));
     assert_eq!(
         state
             .tick_membership()
@@ -117,7 +118,7 @@ fn earlier_prepended_history_reanchors_the_rebuilt_source_epoch() {
 
 #[test]
 fn nonpositive_prefix_keeps_tick_membership_but_first_positive_print_nominates_the_day() {
-    let mut state = ChartState::new(BarSpec::Tick(2));
+    let mut state = ChartState::new(TICK.of(2));
     for (timestamp_ms, quantity) in [(1000, 0), (1001, -2), (1100, 5), (1101, 6)] {
         state.ingest_live(&Trade {
             agg_id: 1,
@@ -128,7 +129,7 @@ fn nonpositive_prefix_keeps_tick_membership_but_first_positive_print_nominates_t
         });
     }
     for tick_size in [2, 3] {
-        state.set_spec(BarSpec::Tick(tick_size));
+        state.set_spec(TICK.of(tick_size));
         let membership = state.tick_membership().unwrap();
         assert_eq!(membership.opening_windows(), &[1100]);
         assert_eq!(membership.opening_ordinals().collect::<Vec<_>>(), [2]);

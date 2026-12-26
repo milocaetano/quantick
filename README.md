@@ -25,7 +25,7 @@
 
 > **Status:** in active development and used daily on crypto and Brazilian (B3) futures. APIs still change. **Orders are paper by default**; routing to a MetaTrader 5 account exists but is off until enabled in configuration.
 
-**New to the code?** Read [docs/onboarding.md](docs/onboarding.md) first: the crate map, one command each to build, run and test, and where to change what.
+**New to the code?** Read [CONTRIBUTING.md](CONTRIBUTING.md) first: how to build, run and test, the crate map, and where to change what.
 
 ## What it is
 
@@ -34,7 +34,7 @@ Quantick is a desktop program for reading order flow: who traded, at what price,
 - **Bars that measure activity, not the clock.** A 1-minute bar at the open and one at lunch can hold fifty times different trading. Tick, deal, volume, dollar, imbalance and Renko bars close on activity, so delta stays comparable bar to bar (Ané & Geman, 2000; López de Prado, *Advances in Financial Machine Learning*). Time bars from seconds to monthly are there too.
 - **Order flow in the book.** The [L2 liquidity heatmap](docs/liquidity-map.md) shows resting depth over time. Aggression bubbles mark the prints that hit it, sized by volume, and the footprint splits each bar by price into buy and sell volume. A tape lists the prints as they arrive.
 - **Replay.** [Market replay](docs/market-replay.md) plays a recorded session back print by print at up to 50x. Replay is a data source like a live venue, so the chart does not know the difference.
-- **Scripted indicators.** Scripts run on the activity bars, written in JavaScript ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)). The bundled ones are in [`crates/ui-egui/scripts`](crates/ui-egui/scripts); your own go in your indicators folder. Drawings, workspaces and themes round out the chart.
+- **Scripted indicators.** Scripts run on the activity bars, written in JavaScript ([ADR 0005](docs/architecture/decisions/0005-javascript-is-the-only-script-language.md)). The bundled ones are in [`crates/ui-egui/scripts`](crates/ui-egui/scripts); your own go in your indicators folder. Drawings, workspaces and themes round out the chart.
 - **Paper trading and backtest.** A simulated account places, brackets and cancels orders against the live or replayed tape and journals every close. The backtest harness reads recorded sessions and reports performance from the same fill logic.
 - **MetaTrader 5.** A bridge expert advisor feeds B3 and other MT5 instruments in; routing real orders exists but stays off until you enable it.
 - **Drivable by an agent.** A local MCP server lets Claude Code, Codex or any MCP client read the chart, and act on it only at the permission level you grant: [crates/mcp/README.md](crates/mcp/README.md).
@@ -126,7 +126,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 
 ## Documentation
 
-[docs/onboarding.md](docs/onboarding.md) first, then [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/architecture/decisions/); [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks; [docs/README.md](docs/README.md) indexes the rest, including [paper trading](docs/ux/paper-trading.md), the [control plane](docs/control-plane/) and the [MetaTrader 5 bridge](bridge/mt5/README.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) first, then [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/architecture/decisions/); [docs/README.md](docs/README.md) indexes the rest, including [paper trading](docs/ux/paper-trading.md), the [control plane](docs/control-plane/) and the [MetaTrader 5 bridge](bridge/mt5/README.md).
 
 ## What an agent can and cannot do
 

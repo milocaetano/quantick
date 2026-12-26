@@ -1,7 +1,7 @@
 //! Single hand-parsed manifest for all guard baselines, allowlists and exemptions.
 //!
-//! All caps (`[app-lines]`, `[ui-test-lines]`, ...) and signed exception
-//! lists (`[durable-write]`, `[headless]`, `[single-consumer]`) live in
+//! All caps (`[app-lines]`, `[docking]`, ...) and signed exception
+//! lists (`[durable-write]`, `[headless]`) live in
 //! [`MANIFEST_FILE`] under `[section]` headers.
 
 use std::collections::BTreeMap;
@@ -80,42 +80,8 @@ pub fn read_section(
     Ok(out)
 }
 
-/// Create or replace a single `[section]` in `file` under `root` (preserving
-/// any other sections already present in `file`).
-pub fn write_section(root: &Path, file: &str, section: &str, body: &str) -> Result<(), GuardError> {
-    let path = root.join(file);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| GuardError::unwritable(parent.display(), e))?;
-    }
-    let existing = fs::read_to_string(&path).unwrap_or_default();
-    let mut out = String::with_capacity(existing.len() + body.len() + section.len() + 8);
-    let mut found = false;
-    let mut skipping = false;
-    for raw in existing.lines() {
-        if let Some(name) = section_header(raw) {
-            if name == section {
-                found = true;
-                skipping = true;
-                out.push_str(raw);
-                out.push('\n');
-                out.push_str(body);
-                if !body.is_empty() && !body.ends_with('\n') {
-                    out.push('\n');
-                }
-                continue;
-            }
-            skipping = false;
-        }
-        if !skipping {
-            out.push_str(raw);
-            out.push('\n');
-        }
-    }
-    if !found {
-        out.push_str(&format!("[{section}]\n{body}"));
-        if !body.is_empty() && !body.ends_with('\n') {
-            out.push('\n');
-        }
-    }
-    fs::write(&path, out).map_err(|e| GuardError::unwritable(path.display(), e))
-}
+#[cfg(test)]
+#[path = "manifest_fixture.rs"]
+mod manifest_fixture;
+#[cfg(test)]
+pub(crate) use manifest_fixture::write_section;

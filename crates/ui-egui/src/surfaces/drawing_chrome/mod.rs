@@ -9,14 +9,14 @@
 mod adapter;
 pub(crate) use adapter::DrawingChromeExt;
 pub(crate) mod context_bar;
-// `launch` is a drawing-harness scenario, gated inside its own file (`#![cfg]`).
+// `launch` is a harness scenario, gated inside its own file (`#![cfg]`).
 pub(crate) mod inline_editor;
 pub(crate) mod inspector;
 pub(crate) mod launch;
 pub(crate) mod manager;
 pub(crate) mod object_row;
 mod quick_range;
-#[cfg(any(feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) use quick_range::{QUICK_RANGE_HOOKS, QuickRangeLaunch};
 
 #[cfg(test)]
@@ -191,7 +191,7 @@ pub(crate) struct View {
     bar: context_bar::ContextBarState,
     #[cfg(test)]
     manager_rects: Vec<(usize, &'static str, egui::Rect)>,
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     rejected_tab: Option<String>,
 }
 /// Delivery stays with the adapter transaction; host operations return their effects.
@@ -339,7 +339,7 @@ impl Chrome<'_> {
     /// there is no chart to place against and no bar to place at: the hook
     /// waits for a laid-out pane rather than firing once into an empty one
     /// and photographing nothing.
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub fn note_text_note_placed(&mut self) {
         self.emit(Intent::Scenario(
             quantick_ui_model::drawing_chrome::scenario::Intent::NotePlaced(true),
@@ -358,7 +358,7 @@ impl Chrome<'_> {
     /// object over; refused for one that holds no words or is locked, because
     /// an editor that opened and then dropped every keystroke would be worse
     /// than none.
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub fn begin_inline_text_edit(
         &mut self,
         tab: u64,
@@ -449,9 +449,7 @@ impl Chrome<'_> {
         env: &DrawingEnv<'_>,
         current_owner: Option<QuickRangeOwner>,
     ) -> DrawingChromeAsk {
-        if self.quick_range().owner().is_some() {
-            self.quick_range().reconcile(current_owner);
-        }
+        self.quick_range().reconcile(current_owner);
         self.quick_range().note_selection(
             env.facts.tab,
             env.facts.pane_id,
@@ -603,12 +601,10 @@ fn gesture_settled(ctx: &egui::Context) -> bool {
 ///
 /// Here rather than in `app.rs` because the fields are here: a hook that
 /// stops matching its field stops compiling.
-#[cfg(any(feature = "quick-range-harness", feature = "drawing-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) fn apply_launch_hooks(owner: &mut Owner) {
     let mut chrome = owner.edit();
-    #[cfg(any(feature = "quick-range-harness", test))]
     chrome.quick_range().apply_launch();
-    #[cfg(any(feature = "drawing-harness", test))]
     chrome.apply_launch();
 }
 

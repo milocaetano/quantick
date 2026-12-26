@@ -28,7 +28,7 @@ impl super::View<Model> for View {
     fn id(&self) -> &'static str {
         "indicator-picker"
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         if quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PICKER")
             .is_some_and(|v| v == "1")
@@ -254,8 +254,12 @@ fn draw_active(ui: &mut egui::Ui, entries: &[ActiveEntry], intents: &mut Vec<Int
     }
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_INDICATOR_PICKER"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: Open the centered searchable indicator library on the focused chart at launch, through
+    /// the toolbar surface owner.
+    "QUANTICK_INDICATOR_PICKER"
+];
 
 pub(crate) fn effects(effects: Vec<Effect>) -> SurfaceResponse {
     SurfaceResponse::effect_if(

@@ -54,6 +54,7 @@ fn run_dump_subcommand(argument: &str) -> bool {
             emit(crate::control::inventory::capability_inventory_markdown());
         }
         "--dump-retry-matrix" => emit(crate::control::retry_matrix::retry_matrix_markdown()),
+        "--dump-hook-registry" => emit(crate::hooks::registry()),
         "--dump-ui-behaviour-matrix" => emit(Ok::<_, std::convert::Infallible>(
             quantick_shell_runtime::control_hosting::docs::ui_behaviour_matrix_markdown(),
         )),
@@ -84,26 +85,25 @@ pub(crate) fn run() -> eframe::Result {
 
     // The composition root: every launch input is read here, once, before a
     // thread, a window or an owner exists. Configuration is always read;
-    // each harness family's scenario inputs exist only in a build with its
-    // feature.
+    // the scenario inputs exist only in a `harness` build.
     let startup = crate::launch::LaunchConfig::capture(|name| std::env::var_os(name));
     quantick_shell_runtime::operator_home::install_at_launch(&startup.env, std::env::var_os);
     // `describe` and `window` are set once the config and the native options
     // exist; a field no harness feature captured stays at its default.
     let mut launch = crate::app::AppLaunch {
-        #[cfg(feature = "scenario-harness")]
+        #[cfg(feature = "harness")]
         scenario: crate::hooks::capture_scenario(|name| std::env::var_os(name)),
-        #[cfg(feature = "drawing-harness")]
+        #[cfg(feature = "harness")]
         toolrail: quantick_ui_model::tool_rail::launch_env::RailLaunch::capture(|name| {
             std::env::var_os(name)
         }),
-        #[cfg(feature = "control-harness")]
+        #[cfg(feature = "harness")]
         control: crate::app::control_host::ControlLaunch::capture(|name| std::env::var_os(name)),
-        #[cfg(feature = "quick-range-harness")]
+        #[cfg(feature = "harness")]
         quick_range: crate::surfaces::drawing_chrome::QuickRangeLaunch::capture(|name| {
             std::env::var_os(name)
         }),
-        #[cfg(feature = "drawing-harness")]
+        #[cfg(feature = "harness")]
         drawing_chrome:
             quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch::capture(
                 |name| std::env::var_os(name),
@@ -195,7 +195,7 @@ pub(crate) fn run() -> eframe::Result {
 
     let options = startup.native_options(opening.workspace.window);
     launch.describe = describe;
-    #[cfg(feature = "scenario-harness")]
+    #[cfg(feature = "harness")]
     {
         launch.window = startup.window.into_window_state();
     }

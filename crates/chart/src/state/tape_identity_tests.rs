@@ -11,6 +11,10 @@
 //! each alone and all of them repeated past three chunk boundaries.
 
 use super::*;
+use quantick_engine::bar_registry::{
+    BarConfiguration,
+    definitions::{DOLLAR, IMBALANCE, TICK, TIME, TRADES, VOLUME},
+};
 use quantick_engine::fixture::parse_trades;
 use quantick_engine::trade_tape::CHUNK_TRADES;
 
@@ -107,19 +111,19 @@ fn tapes() -> Vec<Vec<Trade>> {
     tapes
 }
 
-fn specs() -> Vec<BarSpec> {
+fn specs() -> Vec<BarConfiguration> {
     vec![
-        BarSpec::Tick(3),
-        BarSpec::Tick(50),
-        BarSpec::Volume(Decimal::from(5)),
-        BarSpec::Dollar(Decimal::from(500)),
-        BarSpec::Time(1_000),
-        BarSpec::Imbalance(ImbalanceUnit::Trades, 8),
+        TICK.of(3),
+        TICK.of(50),
+        VOLUME.of(Decimal::from(5)),
+        DOLLAR.of(Decimal::from(500)),
+        TIME.of(1_000),
+        IMBALANCE.of(8),
     ]
 }
 
 /// A chart on `spec` with the footprint as asked, before any print.
-fn chart(spec: &BarSpec, footprint: bool) -> ChartState {
+fn chart(spec: &BarConfiguration, footprint: bool) -> ChartState {
     let mut state = ChartState::new(*spec);
     state.set_footprint_enabled(footprint);
     state
@@ -132,7 +136,7 @@ fn every_way_in_shows_what_a_contiguous_tape_showed() {
         // The long tape crosses chunks; one spec with the ladder on and one
         // without is enough there, and keeps the test quick.
         let specs = if long {
-            vec![BarSpec::Tick(50), BarSpec::Time(1_000)]
+            vec![TICK.of(50), TIME.of(1_000)]
         } else {
             specs()
         };
@@ -197,7 +201,7 @@ fn every_way_in_shows_what_a_contiguous_tape_showed() {
                 if long {
                     // Rebuilt from the tape: a spec switch, then the footprint
                     // turned on after the fact.
-                    let mut switched = chart(&BarSpec::Tick(7), false);
+                    let mut switched = chart(&TICK.of(7), false);
                     switched.ingest_backfill(older);
                     for trade in rest {
                         switched.ingest_live(trade);
@@ -253,7 +257,7 @@ fn deal_tape() -> (Vec<Trade>, Vec<DealSample>) {
 /// `interleaved`, all first otherwise, as a rebuild does — then the prints
 /// folded in order, the first `backfilled` of them as history.
 fn deal_oracle(
-    spec: &BarSpec,
+    spec: &BarConfiguration,
     tape: &[Trade],
     readings: &[DealSample],
     interleaved: bool,
@@ -309,7 +313,7 @@ fn deal_oracle(
 #[test]
 fn deal_bars_on_a_chunked_tape_show_what_a_contiguous_tape_showed() {
     let (tape, readings) = deal_tape();
-    let spec = BarSpec::Trades(500);
+    let spec = TRADES.of(500);
     for footprint in [false, true] {
         let what = format!("footprint {footprint}, {} prints", tape.len());
         let rebuilt = deal_oracle(&spec, &tape, &readings, false, tape.len(), footprint);
@@ -367,7 +371,7 @@ fn deal_bars_on_a_chunked_tape_show_what_a_contiguous_tape_showed() {
             "seeded from another chart's tape and readings: {what}"
         );
 
-        let mut switched = chart(&BarSpec::Tick(7), false);
+        let mut switched = chart(&TICK.of(7), false);
         switched.observe_deals_batch(&readings);
         switched.ingest_backfill(&tape);
         switched.set_spec(spec);

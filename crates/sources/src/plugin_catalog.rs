@@ -1,8 +1,5 @@
-//! Headless provider plugin catalog port.
-//!
-//! Defines the [`PluginCatalogSource`] trait and [`PluginCatalogEntry`] so
-//! today's offline local catalog and a future remote registry share one
-//! contract without pulling network or filesystem I/O into `quantick-sources`.
+//! Headless provider plugin catalog: [`PluginCatalogEntry`], what discovery
+//! shows of a plugin, and [`StaticPluginCatalog`], an offline list of them.
 
 use serde::{Deserialize, Serialize};
 
@@ -44,19 +41,7 @@ impl From<&PluginManifest> for PluginCatalogEntry {
     }
 }
 
-/// Port for searching and describing available provider plugins.
-///
-/// Implemented by offline local-manifest catalogs today and future remote
-/// registries later, keeping discovery callers independent of transport.
-pub trait PluginCatalogSource {
-    /// Return catalog entries matching `query` (empty query returns all).
-    fn search(&self, query: &str) -> Vec<PluginCatalogEntry>;
-
-    /// Look up a single plugin entry by its exact kebab-case `id`.
-    fn describe(&self, id: &str) -> Option<PluginCatalogEntry>;
-}
-
-/// In-memory [`PluginCatalogSource`] backed by a static list of entries.
+/// In-memory plugin catalog backed by a static list of entries.
 #[derive(Debug, Clone, Default)]
 pub struct StaticPluginCatalog {
     entries: Vec<PluginCatalogEntry>,
@@ -68,10 +53,10 @@ impl StaticPluginCatalog {
     pub fn new(entries: Vec<PluginCatalogEntry>) -> Self {
         Self { entries }
     }
-}
 
-impl PluginCatalogSource for StaticPluginCatalog {
-    fn search(&self, query: &str) -> Vec<PluginCatalogEntry> {
+    /// Return catalog entries matching `query` (empty query returns all).
+    #[must_use]
+    pub fn search(&self, query: &str) -> Vec<PluginCatalogEntry> {
         let needle = query.trim().to_ascii_lowercase();
         if needle.is_empty() {
             return self.entries.clone();
@@ -88,7 +73,9 @@ impl PluginCatalogSource for StaticPluginCatalog {
             .collect()
     }
 
-    fn describe(&self, id: &str) -> Option<PluginCatalogEntry> {
+    /// Look up a single plugin entry by its exact kebab-case `id`.
+    #[must_use]
+    pub fn describe(&self, id: &str) -> Option<PluginCatalogEntry> {
         self.entries.iter().find(|entry| entry.id == id).cloned()
     }
 }

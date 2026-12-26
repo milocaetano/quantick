@@ -1,6 +1,6 @@
 //! Opt-in drawing-chrome launch scenarios and the note placement policy.
 //! Normal editing stays on the ordinary owner; only scripted requests live here.
-#![cfg(any(feature = "drawing-harness", test))]
+#![cfg(any(feature = "harness", test))]
 
 use super::Chrome;
 use quantick_ui_model::drawing_chrome::scenario;

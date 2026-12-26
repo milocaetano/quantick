@@ -7,6 +7,7 @@ use quantick_backpressure::progress::{
 };
 use quantick_backpressure::worker::test_threads::TestThreads;
 use quantick_engine::Side;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameLaps, FrameStage, StageMarks};
 use quantick_orderflow::interaction::AggressionCluster;
@@ -1392,7 +1393,7 @@ fn a_look_that_leaves_the_past_keeps_the_held_tape_until_it_is_replaced() {
 fn flow_takes_the_candles_over_only_once_it_has_them_all() {
     let prints = hour_of_prints();
     let (mut view, stall, now) = recorded_tape(&prints, (false, false));
-    let mut state = quantick_chart::state::ChartState::new(quantick_engine::BarSpec::Tick(2));
+    let mut state = quantick_chart::state::ChartState::new(TICK.of(2));
     prints.iter().for_each(|print| state.ingest_live(print));
     let project = |view: &mut OrderflowPane<TestThreads>| {
         view.project_flow_executions(&state, 0..360, (640.0, 400.0), (90.0, 210.0), (0.0, 1.0));

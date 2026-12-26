@@ -40,6 +40,7 @@ use crate::timeline::{BarTimeline, SlotSpan};
 use crate::{HeatmapConfig, LiquidityHistory};
 
 pub(super) mod bar_dots;
+mod coarse_rows;
 mod growing;
 mod marks;
 mod pieces;
@@ -47,6 +48,7 @@ mod reductions;
 mod standing;
 mod strongest;
 mod tiles;
+pub(super) use coarse_rows::CoarseRows;
 pub(super) use marks::{MarkAsk, SettledMarks};
 pub(crate) use pieces::{BookRead, PIECE_RUNS, ReadyBars};
 pub(super) use reductions::Handed;
@@ -128,6 +130,8 @@ pub(super) struct HeatAsk<'a> {
     pub(super) key: HeatKey<'a>,
     /// The most bands one sealed bar's tile keeps ([`tiles`]).
     pub(super) tile_cap: usize,
+    /// The rows a bar beside a tape is drawn on.
+    pub(super) coarse: CoarseRows,
     /// The history's epoch and the settings a closed bar reads
     /// ([`settled_settings`]): what every block, tile and mark keys on.
     pub(super) epoch: CacheEpoch,
@@ -648,7 +652,7 @@ impl HeatBlocks {
             .find_map(|(_, block)| block.held_from_ms)
             .or(held_from_ms);
         if lane_form {
-            // A sealed bar's summary is coloured and capped once, in its
+            // A sealed bar's summary is coloured once, in its
             // tile: a seal builds the new bar's alone, never every bar's.
             let tiled_slots: BTreeSet<usize> = tiled.iter().map(|(slot, _)| slot.index).collect();
             heat.drafts.extend(
@@ -659,6 +663,7 @@ impl HeatBlocks {
             if let Some(standing) = &standing {
                 (heat.drafts).extend(standing.bands(ask.timeline, &slots, &mut rows));
             }
+            heat.drafts = ask.coarse.merge(std::mem::take(&mut heat.drafts));
             for (slot, block) in &tiled {
                 let (tile, dropped) =
                     (self.tiles).summary_tile(slot, block, ask, restarted, &mut self.stats);

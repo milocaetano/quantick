@@ -17,32 +17,35 @@
 
 /// One hook, declared where it is read.
 ///
-/// A named struct rather than a bare `&str` so a later field — a surface, a
-/// deprecation, a since-version — is added here and not at a hundred and
-/// twenty-nine call sites. It deliberately does **not** carry the hook's value
-/// grammar: `docs/ui-harness/hook-prose.md` already states it, and a second
-/// copy kept by hand in the code is exactly the duplicated truth the registry
-/// exists to end.
+/// Its description is written once, above its name in [`declare_hooks!`];
+/// [`registry`] prints it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HookSpec {
     /// The environment variable, exactly as the application reads it.
     pub name: &'static str,
+    /// What the hook reaches and the values it takes. Empty without this
+    /// crate's `harness` feature, so a default binary carries no description.
+    pub description: &'static str,
 }
 
 impl HookSpec {
-    /// Declare a hook by the name the application reads.
+    /// Declare a hook by the name the application reads, with its description.
     #[must_use]
-    pub const fn new(name: &'static str) -> Self {
-        Self { name }
+    pub const fn new(name: &'static str, description: &'static str) -> Self {
+        Self { name, description }
     }
 }
 
 /// Declare the launch hooks a module reads.
 ///
-/// One line where the reads are:
+/// One row per hook where the reads are, its description above its name; a row
+/// without a description does not compile:
 ///
 /// ```ignore
-/// crate::hooks::declare_hooks!["QUANTICK_TOAST"];
+/// crate::hooks::declare_hooks![
+///     /// `=plain|undo`: the acknowledgement toast on screen
+///     "QUANTICK_TOAST"
+/// ];
 /// ```
 ///
 /// A macro rather than a hand-written `const` in forty files because that is
@@ -56,10 +59,28 @@ impl HookSpec {
 /// target — `pub` and `pub(crate)` reach the same set of callers.
 #[macro_export]
 macro_rules! declare_hooks {
-    ($($name:literal),+ $(,)?) => {
+    ($($(#[doc = $line:literal])+ $name:literal),+ $(,)?) => {
         /// The launch hooks this module reads; see `quantick-ui-egui`'s `hooks`.
         pub const HOOKS: &[$crate::hooks::HookSpec] =
-            &[$($crate::hooks::HookSpec::new($name)),+];
+            &[$($crate::hooks::HookSpec::new($name, $crate::hook_description!($($line)+))),+];
+    };
+}
+
+/// A [`declare_hooks!`] row's description, one source line to a line.
+#[cfg(feature = "harness")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! hook_description {
+    ($($line:literal)+) => { concat!($($line, "\n"),+) };
+}
+
+/// Dropped: a default build must carry no description text.
+#[cfg(not(feature = "harness"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! hook_description {
+    ($($line:literal)+) => {
+        ""
     };
 }
 
@@ -73,6 +94,18 @@ pub fn catalog<'a>(owners: &[(&'a str, &'a [HookSpec])]) -> Vec<(&'a str, &'a Ho
         .flat_map(|(path, specs)| specs.iter().map(move |spec| (*path, spec)))
         .collect();
     out.sort_by_key(|(_, spec)| spec.name);
+    out
+}
+
+/// The list `quantick-app --dump-hook-registry` prints: one line per hook, in
+/// name order, with its owner and its description.
+#[must_use]
+pub fn registry(owners: &[(&str, &[HookSpec])]) -> String {
+    let mut out = String::new();
+    for (path, spec) in catalog(owners) {
+        let words: Vec<&str> = spec.description.split_whitespace().collect();
+        out.push_str(&format!("{} ({path}): {}\n", spec.name, words.join(" ")));
+    }
     out
 }
 

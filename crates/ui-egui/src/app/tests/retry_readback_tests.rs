@@ -501,6 +501,12 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
             Moves,
             |app, _| json!({ "tab_id": app.runtime.tabs.active_id().to_string() }),
         ),
+        ("orderflow.settings.help.set", 1, Moves, |app, _| {
+            json!({
+                "tab_id": app.runtime.tabs.active_id().to_string(),
+                "on": true,
+            })
+        }),
         // Live: the theme this row applies.
         ("orderflow.settings.lights.set", 1, Moves, |app, _| {
             // Only a theme that authors a lit flow pane offers the lights.

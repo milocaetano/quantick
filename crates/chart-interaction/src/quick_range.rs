@@ -297,6 +297,9 @@ pub enum Event {
     Reconcile,
     /// The owning pane is gone, or its tab left the front of its window.
     PaneRemoved(u64),
+    /// The secondary button is up in the window showing this tab. A gesture
+    /// still held there missed its release, as when its tab changed window.
+    ButtonUp(u64),
     /// What `tab` has selected. Several windows each show a tab, so only the
     /// owning tab's own new selection releases the range.
     Selection {
@@ -513,6 +516,11 @@ impl QuickRangeModel {
         let mut result = Transition::default();
         match event {
             Event::PaneRemoved(pane) if self.context().is_some_and(|c| c.owner.pane == pane) => {
+                self.state = State::Idle;
+            }
+            Event::ButtonUp(tab)
+                if self.held() && self.context().is_some_and(|c| c.owner.tab == tab) =>
+            {
                 self.state = State::Idle;
             }
             Event::Selection { tab, selected } => {

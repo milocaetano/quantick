@@ -9,7 +9,12 @@ pull request.
 
 from pathlib import Path
 import re
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import run_job_tests as split  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -164,10 +169,11 @@ class WorkflowPolicy(unittest.TestCase):
                      "sh .claude/hooks/guardrails_test.sh",
                      "python3 -m unittest discover tools/ci",
                      "command: check bans licenses advisories\n",
-                     "cargo check --target wasm32-unknown-unknown",
+                     "crates=$(cargo run -q -p quantick-guards -- --wasm-crates)\n"
+                     "          cargo check --target wasm32-unknown-unknown $crates\n",
                      "cargo test --target wasm32-wasip1 -p quantick-engine --test '*'\n",
                      "        run: cargo check --manifest-path fuzz/Cargo.toml --target-dir target/fuzz\n",
-                     f"        run: cargo test {profile} -p quantick-broker-mt5\n"):
+                     "        run: python3 tools/ci/run_job_tests.py\n"):
             with self.subTest(step=step):
                 self.assertTrue(step in gate, step)
         # Format, then the compile verdict, come before everything else.
@@ -217,13 +223,13 @@ class WorkflowPolicy(unittest.TestCase):
                       "github.ref == 'refs/heads/main' }}", RUST_SETUP)
         self.assertIn('cache-on-failure: "false"', RUST_SETUP)
 
-    def test_the_app_is_tested_with_and_without_the_harness_features(self):
-        # Linux tests it with them, Windows without.
-        self.assertIn(" -p quantick-ui-egui -p quantick-drawings --features quantick-ui-egui/harness,"
-                      "quantick-drawings/drawing-harness", scalar(JOB_BODIES["harness"], "run"))
-        windows = scalar(JOB_BODIES["windows-app-tests"], "run")
-        self.assertIn(" -p quantick-ui-egui ", windows)
-        self.assertNotIn("--features", windows)
+    def test_the_app_is_tested_with_and_without_the_harness(self):
+        # Linux tests it with the harness, Windows without.
+        for crate in ("ui-egui", "drawings"):
+            linux = split.command(split.JOB_OF[split.LINUX][crate])
+            self.assertIn(f"quantick-{crate}/harness", linux[-1].split(","))
+            windows = split.JOB_OF[split.WINDOWS].get(crate, split.REST[split.WINDOWS])
+            self.assertNotIn("--features", split.command(windows))
         # A test only a build without a feature has would run on no Linux job.
         # `not(any(feature = ..., test))` is fine: no test build compiles it.
         for crate in ("ui-egui", "drawings"):
@@ -231,16 +237,27 @@ class WorkflowPolicy(unittest.TestCase):
                 with self.subTest(path=path.name):
                     self.assertNotRegex(path.read_text(encoding="utf-8"), r"\bnot\(\s*feature\b")
 
+    def test_no_gate_names_an_old_harness_feature(self):
+        # `--features harness` does not turn the old names on, so code behind
+        # one would be missing from the capture binary without an error.
+        old = re.compile(r'feature\s*=\s*"(?:quick-range|drawing|control|scenario)-harness"')
+        for path in (ROOT / "crates").rglob("*.rs"):
+            with self.subTest(path=path.name):
+                self.assertNotRegex(path.read_text(encoding="utf-8"), old)
+
     def test_no_network_fetch_holds_the_rust_jobs(self):
         self.assertNotIn("pipx", JOB_BODIES["gate"])
         self.assertIn("pipx run ruff check --select F tools/ bridge/mt5/", JOB_BODIES["ci"])
 
-    def test_the_guard_tests_run_on_linux_and_windows(self):
-        # crates/guards/tests/guards.rs runs every registered guard.
-        linux = scalar(JOB_BODIES["linux-tests"], "run")
-        self.assertIn(" --workspace ", linux)
-        self.assertNotIn("--exclude quantick-guards", linux)
-        self.assertIn(" -p quantick-guards ", scalar(JOB_BODIES["windows-heavy-tests"], "run"))
+    def test_every_job_in_the_split_runs_its_tests(self):
+        # A row naming a job that never runs the script, or one of the other
+        # platform, would drop the crate.
+        listed = {(job, platform) for platform, rows in split.JOB_OF.items()
+                  for job in (split.REST[platform], *rows.values())}
+        line = "      - name: Test\n        run: python3 tools/ci/run_job_tests.py\n"
+        self.assertEqual(listed, {(name, scalar(body, "runs-on")) for name, body in JOB_BODIES.items()
+                                  if (body + "\n").count(line) == 1})
+        self.assertEqual(len(listed), WORKFLOW.count("run_job_tests.py\n"))
 
     def test_fmt_runs_once_on_linux(self):
         linux_fmt = [name for name, body in JOB_BODIES.items()
@@ -298,13 +315,12 @@ class WorkflowPolicy(unittest.TestCase):
                     self.assertEqual(on_main or not expression(FULL_PREDICATE, fixture),
                                      expression(drift, fixture))
         # None of the crates it leaves to other jobs is one the drift step tests.
-        command = scalar(JOB_BODIES["linux-tests"], "run")
-        self.assertIn(" --workspace ", command)
         for crate in ("control", "operability", "control-wire", "control-handlers"):
-            self.assertNotIn(f"--exclude quantick-{crate} ", command + " ")
+            self.assertNotIn(crate, split.JOB_OF[split.LINUX])
 
     def test_every_test_job_compiles_with_the_ci_profile(self):
         # A job without it compiles for minutes longer and stays green.
+        self.assertIn("tools/ci/test-profile.toml", split.command("ci"))
         for name in RUST_JOBS:
             for command in re.findall(r"run: (cargo (?:test|build) .*)", JOB_BODIES[name]):
                 if command == "cargo build --workspace":

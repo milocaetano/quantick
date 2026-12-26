@@ -58,12 +58,12 @@ pub trait ArrangementChrome<S: TabShell>: LayoutChrome<S> {
     /// acts on as a hand does.
     fn workspace_menu(&mut self) -> &mut WorkspaceMenuState;
     /// The scripted footprint hook: new tabs open with the footprint on.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     fn harness_footprint(&self) -> bool {
         false
     }
     /// The scripted zoom hook: new tabs open at this candle width.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     fn harness_candle_width(&self) -> Option<f32> {
         None
     }
@@ -103,11 +103,11 @@ impl<S: TabShell, T: ArrangementChrome<S> + ?Sized> ArrangementChrome<S> for &mu
     fn workspace_menu(&mut self) -> &mut WorkspaceMenuState {
         (**self).workspace_menu()
     }
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     fn harness_footprint(&self) -> bool {
         (**self).harness_footprint()
     }
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     fn harness_candle_width(&self) -> Option<f32> {
         (**self).harness_candle_width()
     }
@@ -228,7 +228,7 @@ where
         // The scripted footprint/zoom hooks reach tabs opened later too: the
         // replay tab a validation run autostarts is the tab the run means,
         // and it does not exist yet when the boot hooks fire.
-        #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+        #[cfg(any(feature = "harness", feature = "test-support", test))]
         {
             let (footprint, width) = (
                 self.chrome.harness_footprint(),

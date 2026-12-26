@@ -7,7 +7,7 @@ use quantick_alerts::{
     AlertCommand, AlertId, AlertSpec, AlertStatus, Expiration, Frequency, Notification, Operator,
     Predicate, TargetRef, Unavailable,
 };
-use quantick_chart::state::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_session::HistoryPolicy;
 use quantick_session::pane_alerts::Observer as _;
 use quantick_session::tab::Tab;
@@ -50,17 +50,9 @@ impl Desk {
         };
         let (feed, symbol) = ("binance".into(), "TESTUSDT".into());
         let port = FakePort::default();
-        let mut tab: TestTab = Tab::new(
-            0,
-            feed,
-            symbol,
-            BarSpec::Tick(50),
-            port,
-            dir.join("tab"),
-            now,
-        );
+        let mut tab: TestTab = Tab::new(0, feed, symbol, TICK.of(50), port, dir.join("tab"), now);
         tab.link.feed_connection = FeedConnectionState::Connected;
-        tab.flow_pane.spec.retain(BarSpec::Tick(1));
+        tab.flow_pane.spec.retain(TICK.of(1));
         tab.apply_spec_changes();
         tab.apply_spec_changes();
         let alerts = Runtime::new(dir.join("alerts.toml"), 0);

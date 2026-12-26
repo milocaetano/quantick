@@ -25,6 +25,7 @@ use quantick_control_handlers::window_act::WindowOwner;
 use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_control_wire::drawing_magnet::RailMagnetPort;
 use quantick_control_wire::notify::AgentPopup;
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_control_wire::strategy_describe::{Command, Status};
 use quantick_control_wire::widget::WidgetRead;
 use quantick_control_wire::workspace::LayoutPickerResult;
@@ -53,8 +54,11 @@ use crate::arrangement_adapter::ArrangementChrome;
 use crate::indicator_ops;
 use crate::layout_adapter::LayoutChrome;
 
-/// What the window, palette and canvas owners need of the window's painted chrome.
+/// What the window, palette, canvas and desk owners need of the window's painted chrome.
 pub trait WindowChrome<S: TabShell> {
+    /// Bring the Settings window up on `section`, on the window that last
+    /// held Settings or Help, else the main window.
+    fn open_settings(&mut self, section: SettingsSection);
     /// Show the panels dock, or hide it.
     fn toggle_dock(&mut self);
     /// Open `tab` in the panels dock.

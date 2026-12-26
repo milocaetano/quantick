@@ -7,9 +7,9 @@ use super::workspace_runtime::WorkspaceRuntime;
 
 /// Ensure every tab owns a recorder for its current feed and symbol.
 pub(super) fn ensure(runtime: &mut WorkspaceRuntime, chrome: &ChromeState, config: &AppConfig) {
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     let scripted = chrome.harness.deal_recording_default();
-    #[cfg(not(any(feature = "scenario-harness", test)))]
+    #[cfg(not(any(feature = "harness", test)))]
     let scripted = None;
     quantick_shell_runtime::deal_recording::ensure(
         &mut runtime.tabs,

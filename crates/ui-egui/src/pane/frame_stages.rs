@@ -17,7 +17,6 @@ use crate::indicators::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON};
 use crate::scene_painter::{flow_rect, premultiplied};
 use eframe::egui;
 use quantick_chart::flow_geometry::{FlowWindow, FlowWindowInputs};
-use quantick_chart::flow_scene::legend::legend_tick_regions;
 use quantick_chart::indicator_scene::{PaneFrame, PlotX};
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
@@ -37,14 +36,13 @@ use super::PaneFootprint;
 use super::draw_frame::DrawFrame;
 use super::frame_layout::{CandleDress, FrameStart};
 use super::render_registry::{
-    CandlePass, FlowPass, FootprintPass, IndicatorPanePass, LegendPass, OverlayPass,
-    RenderRegistry, StripPass,
+    CandlePass, FlowPass, FootprintPass, IndicatorPanePass, OverlayPass, RenderRegistry, StripPass,
 };
 
 /// Whether `QUANTICK_FOOTPRINT_DEBUG=1` asks the footprint legend for its own
 /// inputs (scenario harness only; a shipping build never does).
 fn footprint_debug() -> bool {
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     {
         static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *DEBUG.get_or_init(|| {
@@ -52,7 +50,7 @@ fn footprint_debug() -> bool {
                 .is_some_and(|value| value == "1")
         })
     }
-    #[cfg(not(any(feature = "scenario-harness", test)))]
+    #[cfg(not(any(feature = "harness", test)))]
     false
 }
 
@@ -63,16 +61,25 @@ fn footprint_debug() -> bool {
 pub(super) fn fold_budget() -> usize {
     static BUDGET: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *BUDGET.get_or_init(|| {
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         let explicit = quantick_feed::hooks::captured::var("QUANTICK_FRVP_FOLD_BUDGET");
-        #[cfg(not(any(feature = "scenario-harness", test)))]
+        #[cfg(not(any(feature = "harness", test)))]
         let explicit: Option<String> = None;
         quantick_drawings::frvp::fold_budget(explicit.as_deref())
     })
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG", "QUANTICK_FRVP_FOLD_BUDGET"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: appends the layer's own inputs to its legend (`[w<candle px> row<base row px>
+    /// g<capture group> lvl<level> n<ladders>]`). The zoom-boundary bugs were all invisible from
+    /// outside — this is the chart telling you which number it decided on
+    "QUANTICK_FOOTPRINT_DEBUG",
+    /// `=<bars>`: how much a profile's fold spends per frame (default 1500 bars-worth of map
+    /// touches). `=1` advances one bar per frame, holding the filling state on screen for as long
+    /// as a capture needs; a non-positive or unparseable value is refused and the default stands
+    "QUANTICK_FRVP_FOLD_BUDGET"
+];
 
 /// The tape's share of one frame: the geometry every flow pass reads and the
 /// projection this frame got back from the book worker.
@@ -198,6 +205,22 @@ impl<'a> FlowFrame<'a> {
         self.projection.is_some()
     }
 
+    /// Where the book starts on the candles, for the time strip to name;
+    /// `None` while the line there is not drawn.
+    pub(super) fn book_start(
+        &self,
+        owner: Option<&OrderflowView>,
+    ) -> Option<quantick_chart::flow_scene::uncovered::BookStart> {
+        let (owner, frame) = owner.zip(self.projection.as_deref())?;
+        let at = (self.rect, self.viewport, self.total);
+        (owner.depth_visible() && owner.cached_config().show_gaps).then(|| {
+            quantick_chart::flow_scene::uncovered::book_start(
+                owner.projected(at, frame, self.lane_width),
+                frame,
+            )
+        })?
+    }
+
     /// The oldest slot the depth map covers, asked only when `wanted` says a
     /// range profile is there to cut its paint at it.
     pub(super) fn first_heat_slot(&self, wanted: impl FnOnce() -> bool) -> Option<usize> {
@@ -305,39 +328,6 @@ impl<'a> FlowFrame<'a> {
             self.renderers
                 .aggressions(&mut self.pass(owner, projection));
         }
-    }
-
-    /// The canvas's key, in a pass of its own so the bubble switch cannot
-    /// take it down with them. Returns where it landed, for the chrome.
-    pub(super) fn legend(
-        &self,
-        owner: Option<&OrderflowView>,
-        legend_inset: f32,
-    ) -> Option<egui::Rect> {
-        let mut bounds = None;
-        let tick_regions = owner.and_then(|owner| {
-            legend_tick_regions(
-                owner.flow_execution_replaces_history(),
-                owner.flow_config().volume_dots.tick_bubbles.is_some(),
-                self.regional.as_ref().map(|(_, drawing)| &drawing.plan),
-            )
-        });
-        if let Some(owner) = owner
-            && let Some(projection) = self.projection.as_deref()
-        {
-            self.renderers.legend(&mut LegendPass {
-                owner,
-                painter: self.painter,
-                rect: self.rect,
-                projection,
-                background: self.background,
-                lane_width: self.lane_width,
-                legend_inset,
-                tick_regions,
-                bounds: &mut bounds,
-            });
-        }
-        bounds
     }
 
     /// The live strip: the book right now plus the forming bar's aggression
