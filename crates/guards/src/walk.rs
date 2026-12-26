@@ -26,8 +26,6 @@ pub(crate) enum Links {
     Follow,
     /// Leave it out: what it points at is not this tree's.
     Skip,
-    /// Miss it: the guard cannot vouch for a source reached twice.
-    Refuse,
 }
 
 /// A path the walk, or the guard reading what it found, could not look at.
@@ -84,7 +82,7 @@ pub(crate) fn files(
     let mut listing = Listing::default();
     let wanted = |path: &str| enter(path) || keep(path);
     let read = |dir: &str| read_folder(root, dir, links, &wanted);
-    descend(&read, dir, links, enter, keep, &mut listing);
+    descend(&read, dir, enter, keep, &mut listing);
     listing.files.sort();
     listing
 }
@@ -93,18 +91,11 @@ pub(crate) fn files(
 pub(crate) fn folders(root: &Path, dir: &str) -> (Vec<String>, Vec<Missed>) {
     let mut missed = Vec::new();
     let read = |dir: &str| read_folder(root, dir, Links::Follow, &|_| true);
-    let folders = level(&read, dir, Links::Follow, &mut missed)
+    let folders = level(&read, dir, &mut missed)
         .into_iter()
         .filter_map(|(path, folder)| folder.then_some(path))
         .collect();
     (folders, missed)
-}
-
-/// Whether nothing is at `relative`: a deleted file holds nothing to check. A
-/// dangling link is still there, and still unread.
-pub(crate) fn absent(root: &Path, relative: &str) -> bool {
-    fs::symlink_metadata(root.join(relative))
-        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
 /// Every folder but build output, which is no one's writing.
@@ -164,15 +155,14 @@ fn read_folder(root: &Path, dir: &str, links: Links, wanted: &dyn Fn(&str) -> bo
 fn descend(
     read: &dyn Fn(&str) -> Entries,
     dir: &str,
-    links: Links,
     enter: &dyn Fn(&str) -> bool,
     keep: &dyn Fn(&str) -> bool,
     listing: &mut Listing,
 ) {
-    for (path, folder) in level(read, dir, links, &mut listing.missed) {
+    for (path, folder) in level(read, dir, &mut listing.missed) {
         if folder {
             if enter(&path) {
-                descend(read, &path, links, enter, keep, listing);
+                descend(read, &path, enter, keep, listing);
             }
         } else if keep(&path) {
             listing.files.push(path);
@@ -184,7 +174,6 @@ fn descend(
 fn level(
     read: &dyn Fn(&str) -> Entries,
     dir: &str,
-    links: Links,
     missed: &mut Vec<Missed>,
 ) -> Vec<(String, bool)> {
     let mut miss = |path: String, reason: String| missed.push(Missed { path, reason });
@@ -219,9 +208,6 @@ fn level(
         match kind {
             Kind::Folder => found.push((path, true)),
             Kind::File => found.push((path, false)),
-            Kind::Link if links == Links::Refuse => {
-                miss(path, "unsupported source symlink".to_owned());
-            }
             Kind::Link => {}
         }
     }

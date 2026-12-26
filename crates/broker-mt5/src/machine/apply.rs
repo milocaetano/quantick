@@ -28,6 +28,8 @@ const CANCEL_NOT_SENT: VenueEvent = VenueEvent::Notice(VenueNotice::NotSent {
     request: VenueRequest::Cancel,
 });
 
+pub(super) const NOT_COUNTED: VenueEvent = VenueEvent::Notice(VenueNotice::CloseNotCounted);
+
 impl BrokerCore {
     /// Fold one line from the bridge into the venue.
     pub fn on_line(&mut self, line: &str) -> Vec<VenueEvent> {
@@ -184,7 +186,7 @@ impl BrokerCore {
     /// Take an own order out of the working list or the in-flight entries.
     fn remove_own(&mut self, id: OrderId) -> Option<Order> {
         self.ids.retired.insert(id);
-        self.doubts.sent.remove(&id);
+        self.doubts.end(id);
         self.forget_submit(id);
         if let Some(index) = self.working.iter().position(|order| order.id == id) {
             return Some(self.working.remove(index));
@@ -210,7 +212,7 @@ impl BrokerCore {
         if reply.unknown {
             if let Pending::Submit(id) = request.pending {
                 // Never executed, and never will be: it is not live.
-                self.doubts.sent.remove(&id);
+                self.doubts.end(id);
             }
             let not_sent = (request.pending.request())
                 .map(|request| VenueEvent::Notice(VenueNotice::NotSent { request }));
@@ -369,6 +371,7 @@ impl BrokerCore {
         let seen = self.deals.seen.len();
         // Logged out, a state lists nothing: no baseline for the log-in.
         let baseline = !self.deals.baselined && self.account.is_some();
+        let mut uncounted = false;
         if self.deals.baselined && self.account.is_some() {
             let mut news: Vec<_> = state.deals.iter().collect();
             news.retain(|deal| self.deals.seen.insert(deal.ticket));
@@ -377,12 +380,14 @@ impl BrokerCore {
             self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
             // History, but for an exit sent before this read.
             let mut news: Vec<_> = state.deals.iter().collect();
-            news.retain(|deal| self.close_tickets.contains(&deal.order));
+            news.retain(|deal| self.is_unread_close(deal));
+            uncounted = self.close_not_counted(&state.deals);
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
         if self.account.is_some() {
+            self.loose.unread_closes.clear();
             // Beside no account, a list says nothing: what was read last stays.
             self.foreign = ForeignExposure::default();
             self.apply_positions(&state.positions);
@@ -471,6 +476,8 @@ impl BrokerCore {
             self.reconcile(state);
         }
         self.has_state = true;
+        // Last: a surface with room for one notice shows that one.
+        events.extend(uncounted.then_some(NOT_COUNTED));
         events
     }
 
@@ -550,6 +557,7 @@ impl BrokerCore {
             .known_account
             .as_ref()
             .is_some_and(|known| !known.same_account(&facts));
+        let uncounted = changed && self.leaves_unread_close();
         if changed {
             self.drop_exit(events);
             events.extend(self.cancels_not_sent());
@@ -565,6 +573,7 @@ impl BrokerCore {
         if !facts.margin_mode.nets() && (changed || !was_refused) {
             events.push(VenueEvent::Notice(VenueNotice::AccountRefused(NOT_NETTING)));
         }
+        events.extend(uncounted.then_some(NOT_COUNTED));
         self.known_account = Some(facts.clone());
         self.account = Some(facts);
         changed
@@ -793,7 +802,7 @@ impl BrokerCore {
         let loose = self.may_be_loose(side);
         let id = (self.entries.iter())
             .filter(|order| order.side == side && self.ids.ticket(order.id).is_none())
-            .filter(|order| named.is_none_or(|tag| self.may_be_tagged(order.id, tag)))
+            .filter(|order| named.is_none_or(|tag| self.doubts.may_be_tagged(order.id, tag)))
             .find(|order| self.may_be_answered_by_deal(order.id, loose))?
             .id;
         self.forget_submit(id);
@@ -924,12 +933,12 @@ impl BrokerCore {
                 self.closing.remove(&deal.order);
             }
         }
-        let request = (deal.comment.as_deref()).and_then(|id| self.request_number(id));
+        let request = self.named_by(deal);
         let mut order = self.ids.order(deal.order);
         if order.is_none()
             && !is_close
             && deal.magic == self.config.magic
-            && !self.is_doubted(deal.comment.as_deref())
+            && !(deal.comment.as_deref()).is_some_and(|tag| self.doubts.is_doubted(tag))
         {
             let named = deal.comment.as_deref().filter(|_| request.is_some());
             order = self.claim_unticketed_entry(side, deal.order, named);

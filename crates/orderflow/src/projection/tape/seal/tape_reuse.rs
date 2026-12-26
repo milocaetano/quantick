@@ -272,8 +272,9 @@ pub(in crate::projection) fn live_reductions(
     from_ms: i64,
 ) -> Vec<LiquidityEvent> {
     let mut events = handed.since(from_ms);
+    let end_ms = timeline.timestamp_range().map(|(_, end_ms)| end_ms);
     events.extend(reductions_after_handed(
-        (history, timeline),
+        (history, end_ms),
         prices,
         settled,
         coverage,
@@ -282,18 +283,18 @@ pub(in crate::projection) fn live_reductions(
     events
 }
 
-/// The live half's reductions from `from_ms` the book showed after the
-/// settled half was cut.
-fn reductions_after_handed(
-    (history, timeline): (&LiquidityHistory, &BarTimeline),
+/// The live half's reductions from `from_ms` and before `end_ms` the book
+/// showed after the settled half was cut.
+pub(in crate::projection) fn reductions_after_handed(
+    (history, end_ms): (&LiquidityHistory, Option<i64>),
     prices: PriceWindow,
     settled: &SettledProjection,
     coverage: &[CoverageSegment],
     from_ms: i64,
 ) -> Vec<LiquidityEvent> {
-    let (Some(through_ms), Some((_, end_ms)), true) = (
+    let (Some(through_ms), Some(end_ms), true) = (
         settled.live_events_through_ms,
-        timeline.timestamp_range(),
+        end_ms,
         evidence_on(history.config(), coverage),
     ) else {
         return Vec::new();
@@ -349,8 +350,9 @@ pub(in crate::projection) fn match_native(
         None => (&[][..], inputs.live_from_ms, &no_share),
     };
     let settled = inputs.settled;
+    let end_ms = (inputs.timeline.timestamp_range()).map(|(_, end_ms)| end_ms);
     let after_handed = reductions_after_handed(
-        (inputs.history, inputs.timeline),
+        (inputs.history, end_ms),
         inputs.prices,
         settled,
         inputs.coverage,

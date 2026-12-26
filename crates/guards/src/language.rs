@@ -39,8 +39,8 @@ const KEYWORDS: &[&str] = &[
 /// state is out of scope.
 const SCANNED_DIRS: &[&str] = &["crates", "docs", ".claude/skills", ".claude/hooks"];
 
-/// Extensions worth scanning inside those directories. `.txt` covers the guard manifest and raise
-/// files under `crates/guards/`, whose comments are the signed justifications.
+/// Extensions worth scanning inside those directories. `.txt` covers
+/// `crates/guards/manifest.txt`, whose comments are the signed justifications.
 const SCANNED_EXTS: &[&str] = &["rs", "md", "html", "toml", "txt"];
 
 /// Paths that already carried non-English prose when the rule began, grandfathered because the rule
@@ -49,12 +49,8 @@ const ALLOWED: &[&str] = &[
     // This guard itself: its word list and test fixtures are the mechanism, not prose.
     "crates/guards/src/language.rs",
     "crates/guards/src/language_tests.rs",
-    // The trader's own bug report, quoted verbatim in `input_ui_tests.rs`: exempt under the
-    // quotation rule.
-    "crates/ui-egui/src/app/tests/drawings_tests.rs",
+    // The trader's own bug report, quoted verbatim: exempt under the quotation rule.
     "crates/ui-egui/src/app/tests/input_ui_tests.rs",
-    // Holds no listed word today.
-    "crates/drawings/src/tools/fib.rs",
 ];
 
 /// Split an identifier or sentence into comparable words: on anything that is
@@ -84,9 +80,7 @@ pub fn words(line: &str) -> Vec<String> {
     out
 }
 
-/// Whether a workspace-relative path is one this guard reads. The single owner of that question,
-/// called by the walker and by [`check_file`], so the suite and the edit-time hook cannot disagree
-/// about what is in scope.
+/// Whether a workspace-relative path is one this guard reads.
 fn in_scope(relative: &str) -> bool {
     SCANNED_DIRS
         .iter()
@@ -97,8 +91,7 @@ fn in_scope(relative: &str) -> bool {
             .is_some_and(|(_, ext)| SCANNED_EXTS.contains(&ext))
 }
 
-/// The per-file half of the scan, shared with [`check_file`] so the
-/// whole-repo run and the edit-time hook read the same file the same way.
+/// The per-file half of the scan.
 fn inspect(root: &Path, relative: &str) -> Vec<Finding> {
     if ALLOWED.contains(&relative) {
         return Vec::new();
@@ -144,15 +137,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
         }
     }
     findings
-}
-
-/// The same check for one file. A path outside the scanned directories, or
-/// with an extension the guard does not read, reports nothing.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) || walk::absent(root, relative) {
-        return Vec::new();
-    }
-    inspect(root, relative)
 }
 
 #[cfg(test)]

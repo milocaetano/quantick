@@ -3465,7 +3465,6 @@ dependencies = [
  "quantick-replay",
  "quantick-session",
  "quantick-stores",
- "rust_decimal",
  "serde_json",
  "thiserror 2.0.19",
 ]
@@ -3834,6 +3833,15 @@ dependencies = [
  "rodio",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "quantick-plugin-conformance"
+version = "0.1.0"
+dependencies = [
+ "quantick-plugin-protocol",
+ "quantick-test-support",
+ "serde_json",
 ]
 
 [[package]]

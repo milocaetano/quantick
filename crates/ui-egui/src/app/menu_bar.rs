@@ -31,6 +31,7 @@ pub(in crate::app) use menus::{MenuDoor, WindowMenuState};
 mod commands;
 mod help_window;
 mod menus;
+pub(in crate::app) mod order_keys;
 mod workspace_dialogs;
 mod workspace_rows;
 
@@ -432,6 +433,14 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             None
         }
         MenuCommand::Desk(act) => desk_act(window, act).err(),
+        MenuCommand::OpenRecentDesk(path) => {
+            (window.workspace_bundle_adapter()).import_workspace_from(&path);
+            None
+        }
+        MenuCommand::RevealDesk => {
+            window.workspace_bundle_adapter().reveal_cockpit_home();
+            None
+        }
         MenuCommand::ToggleWindowMenu => {
             app.chrome.window_menu.toggle(viewport, true);
             None

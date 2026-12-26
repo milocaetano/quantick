@@ -16,10 +16,11 @@
 use crate::indicator_session::{
     IndicatorCommand, IndicatorEvent, IndicatorSource, IndicatorWorker, SlotId,
 };
-use crate::state::{BarSpec, ChartState};
+use crate::state::ChartState;
 use quantick_backpressure::envelope::*;
 use quantick_backpressure::progress::{Counts, Phase, WorkerProgress, test_support::Gate};
 use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
+use quantick_engine::bar_registry::{BarConfiguration, definitions::TICK};
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent};
 use quantick_orderflow::HeatmapConfig;
@@ -102,7 +103,11 @@ pub(super) struct Rig {
 }
 
 impl Rig {
-    pub(super) fn new(spec: BarSpec, indicators: WorkerProgress, book: WorkerProgress) -> Self {
+    pub(super) fn new(
+        spec: BarConfiguration,
+        indicators: WorkerProgress,
+        book: WorkerProgress,
+    ) -> Self {
         let rig = Self {
             state: ChartState::new(spec),
             indicators: IndicatorWorker::start::<TestThreads>(
@@ -373,7 +378,7 @@ pub(super) fn play(
 fn inside_the_envelope_every_print_arrives_and_no_queue_fills() {
     // tick:1 is the command-heaviest chart there is: every print closes a bar,
     // so every print is one indicator command as well as one book command.
-    let mut rig = Rig::new(BarSpec::Tick(1), monotonic(), monotonic());
+    let mut rig = Rig::new(TICK.of(1), monotonic(), monotonic());
     let mut tape = Tape::default();
     let mut depth = play(
         &mut rig,
@@ -435,7 +440,7 @@ fn inside_the_envelope_every_print_arrives_and_no_queue_fills() {
 fn above_the_envelope_a_stalled_worker_parks_and_folds_and_loses_nothing() {
     let (indicator_gate, book_gate) = (Gate::new(), Gate::new());
     let mut rig = Rig::new(
-        BarSpec::Tick(50),
+        TICK.of(50),
         WorkerProgress::with_clock(indicator_gate.clone()),
         WorkerProgress::with_clock(book_gate.clone()),
     );

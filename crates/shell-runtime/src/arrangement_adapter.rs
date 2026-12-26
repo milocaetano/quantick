@@ -7,6 +7,7 @@
 use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
 use quantick_control_handlers::owner_fault::OwnerFault;
+use quantick_control_wire::settings_sections::SwitchValues;
 use quantick_engine::civil::TzOffset;
 use quantick_session::HistorySettings;
 use quantick_session::pane_layers::FlowLayers;
@@ -57,12 +58,12 @@ pub trait ArrangementChrome<S: TabShell>: LayoutChrome<S> {
     /// acts on as a hand does.
     fn workspace_menu(&mut self) -> &mut WorkspaceMenuState;
     /// The scripted footprint hook: new tabs open with the footprint on.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     fn harness_footprint(&self) -> bool {
         false
     }
     /// The scripted zoom hook: new tabs open at this candle width.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     fn harness_candle_width(&self) -> Option<f32> {
         None
     }
@@ -102,11 +103,11 @@ impl<S: TabShell, T: ArrangementChrome<S> + ?Sized> ArrangementChrome<S> for &mu
     fn workspace_menu(&mut self) -> &mut WorkspaceMenuState {
         (**self).workspace_menu()
     }
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     fn harness_footprint(&self) -> bool {
         (**self).harness_footprint()
     }
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     fn harness_candle_width(&self) -> Option<f32> {
         (**self).harness_candle_width()
     }
@@ -126,7 +127,7 @@ pub struct ArrangementAdapter<'a, S: TabShell + 'static, C: ArrangementChrome<S>
     pub workspace: &'a mut WorkspaceStore,
     pub indicators: &'a mut IndicatorManager,
     pub tz: &'a mut TzOffset,
-    pub show_perf: &'a mut bool,
+    pub switches: &'a mut SwitchValues,
     pub record_deals: &'a mut Option<bool>,
     pub history: &'a mut HistorySettings,
     pub surface: &'a mut StripSurface,
@@ -227,7 +228,7 @@ where
         // The scripted footprint/zoom hooks reach tabs opened later too: the
         // replay tab a validation run autostarts is the tab the run means,
         // and it does not exist yet when the boot hooks fire.
-        #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+        #[cfg(any(feature = "harness", feature = "test-support", test))]
         {
             let (footprint, width) = (
                 self.chrome.harness_footprint(),
@@ -334,7 +335,8 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> ArrangementAdapter<'_, S, C
         self.tabs.set_panel_folds(chrome.orderflow_folds.clone());
         let rail = quantick_ui_model::tool_rail::rail_dock(chrome.rail_dock);
         self.chrome.set_rail(rail, chrome.rail_visible);
-        *self.show_perf = chrome.perf_readings;
+        *self.switches =
+            SwitchValues::of(|switch| chrome.switch(switch.id()).unwrap_or(switch.row().default));
         *self.record_deals = chrome.record_deals;
         self.history.restore_saved(
             chrome.progressive_history,
@@ -371,7 +373,7 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> ArrangementAdapter<'_, S, C
                 toolrail: chrome.toolrail,
                 tz: &*self.tz,
                 dock: chrome.dock,
-                show_perf: *self.show_perf,
+                switches: &*self.switches,
                 record_deals: *self.record_deals,
                 history: &*self.history,
                 inspector: chrome.inspector,

@@ -31,7 +31,7 @@ pub fn show_stack<P: StackPane>(stack: &mut ContextStack, column: Option<CanvasR
 
 impl TabCanvas {
     /// Fold the upper or the lower of two stacked charts, as a launch hook asks.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn fold_context_pane(&mut self, upper: bool) {
         self.on_stack(|stack| stack.fold_one(upper));
     }

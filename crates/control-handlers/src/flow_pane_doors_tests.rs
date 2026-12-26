@@ -2,7 +2,7 @@
 use quantick_orderflow::ConfigDoor;
 use quantick_session::pane_flow::test_support::pane;
 
-use crate::bubble_pane::{AssetSave, BubbleLook};
+use crate::bubble_pane::BubbleLook;
 use crate::orderflow::OrderflowEngine;
 
 #[test]
@@ -32,5 +32,5 @@ fn a_preset_is_worn_through_the_bubble_door_and_an_unknown_one_is_refused() {
     BubbleLook::wear_preset(&mut pane, name, &theme).expect("a stored preset is worn");
     assert_eq!(pane.look().look_name(), name);
     assert!(BubbleLook::wear_preset(&mut pane, "no such look", &theme).is_err());
-    assert_eq!(AssetSave::asset_key(&pane), None, "no tab bound an asset");
+    assert_eq!(BubbleLook::asset_key(&pane), None, "no tab bound an asset");
 }

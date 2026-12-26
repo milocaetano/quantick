@@ -62,15 +62,25 @@ Crate names are the folder names with a `quantick-` prefix. Unit tests sit besid
 
 Quantick is a workspace of small crates in [`crates/`](crates/). One rule shapes it: **a higher crate may use a lower one, never the reverse**, and the guards enforce it. Each crate's rank is `RANK` in [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs); [AGENTS.md](AGENTS.md) says what each crate owns.
 
+## Where to change X
+
+A feature docks at a port, and [the files it touches](docs/architecture/docking-shape.md#what-each-addition-costs) depend on the kind; [new-extension](.claude/skills/new-extension/SKILL.md) has the port for each. Three places it does not cover:
+
+| To change | Go to |
+| --- | --- |
+| A toolbar button | a `ToolbarAction` and the call it sends in `crates/ui-model/src/chrome/toolbar.rs` ([how it runs](docs/architecture/docking-shape.md)), the button in `crates/ui-egui/src/toolbar.rs`, its key in the call's `BEHAVIOURS` row in `crates/control-handlers` |
+| A trading-lock rule | `crates/paper/src/trading_lock.rs` and its numbers in `trading_lock/rule_fields.rs` |
+| Painting | a headless scene in `crates/chart/src/*_scene.rs` emitting `appearance::scene::ScenePrim`; `crates/ui-egui/src/scene_painter.rs` blits it; colours in `crates/appearance/themes/dark.toml` |
+
 ## Your first change: add an indicator
 
-A feature is **a new file plus one registration line**, not edits spread through the app. Scripts are JavaScript only ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)), so a JavaScript indicator is the smallest real change:
+A bundled script is a new file plus one registration line; [other additions touch more](docs/architecture/docking-shape.md#what-each-addition-costs). Scripts are JavaScript only ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)), so a JavaScript indicator is the smallest real change:
 
 1. Create `crates/ui-egui/scripts/<name>.js`. Copy `renko_poc_flip.js` and change the logic; the script API is `crates/indicators/src/quantick.d.ts`.
 2. Add one `(name, include_str!(...))` pair to `EMBEDDED_SCRIPTS` in `crates/stores/src/script_library/catalog.rs`. The menu title comes from the script's `indicator("...")` line.
 3. Run `cargo test -p quantick-stores`, then `cargo run --release -p quantick-ui-egui` and add it from the **INDICATORS** menu; the `script.check` call reports a script's errors by line.
 
-Every other kind of feature (bar type, native indicator, feed, UI surface, control call) has its port in [new-extension](.claude/skills/new-extension/SKILL.md). If no port fits, say so in the PR rather than editing across the app.
+If no port fits your feature, say so in the PR rather than editing across the app.
 
 ## Making a change
 
@@ -107,7 +117,7 @@ A failing guard names the file, the rule and the fix. The common ones:
 | language | text outside English landed | translate it; proper names and recorded fixtures are exempt |
 | string errors | a `Result<_, String>` in production | return a typed error |
 
-Some limits are **caps** with room above them: `ui-egui`'s production lines, its test lines and the two root types. All caps, allowlists and exemptions live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections. An ordinary change edits nothing there: a number that fell needs no commit, and a cap is not raised. At a cap, move code below `ui-egui`, or a test to the crate that owns the behaviour. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
+Some limits are **caps** with room above them: `ui-egui`'s production lines and its test lines. The `[docking]` counts, `QuantickApp`'s fields among them, have no room, and only an architecture move edits one. All caps, allowlists and exemptions live in one manifest (`crates/guards/manifest.txt`) under `[policy]` sections. An ordinary change edits nothing there: a number that fell needs no commit, and a cap is not raised. At a cap, move code below `ui-egui`, or a test to the crate that owns the behaviour. `cargo run -q -p quantick-guards -- --report` prints how big each part is today. Terms are in the [glossary](docs/glossary.md).
 
 ## What CI runs
 

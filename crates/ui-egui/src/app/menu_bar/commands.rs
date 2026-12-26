@@ -6,6 +6,8 @@
 //! recorded. Most are named calls run as the trader's hand, so a click and an
 //! agent reach the same handler.
 
+use std::path::PathBuf;
+
 use eframe::egui;
 use quantick_control_handlers::{trade, trade_kill, trade_position};
 use quantick_control_wire::command::Invoke;
@@ -20,6 +22,7 @@ use crate::surfaces::Surfaces;
 use crate::widgets::{hold_keys, release_keys};
 use quantick_layers::ChartLayer;
 
+use super::order_keys::{hear_order_keys, take_order_press};
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,
     PAPER_BUY_SHORTCUT, PAPER_CANCEL_SHORTCUT, PAPER_FLATTEN_SHORTCUT, PAPER_KILL_SHORTCUT,
@@ -55,6 +58,12 @@ pub(in crate::app) enum MenuCommand {
     /// `attention.mark.create`.
     TakeMark,
     Desk(DeskAct),
+    /// Open this desk file over the live cockpit. No call: an agent is refused
+    /// an arbitrary file.
+    OpenRecentDesk(PathBuf),
+    /// Show where the desk is kept, in the system file manager. No call: an
+    /// agent is refused starting a process.
+    RevealDesk,
     /// `F10`: open or close the `⋮` window menu.
     ToggleWindowMenu,
 }
@@ -105,6 +114,7 @@ pub(super) fn read_shortcuts(
     chart_on_screen: bool,
     commands: &mut Vec<MenuCommand>,
 ) {
+    hear_order_keys(ctx);
     // First, so a surface that leaves the kill switch key in the frame, as
     // the script source does, never reads as one that took no key.
     let kill = ctx.input_mut(|input| input.consume_shortcut(&PAPER_KILL_SHORTCUT));
@@ -169,7 +179,8 @@ pub(super) fn read_shortcuts(
     commands.extend(kill.then(trip));
     // Trading hotkeys, swallowed only while no text field owns the
     // keyboard. Market entries use the ticket's quantity and offsets,
-    // exactly like the toolbar buttons they twin.
+    // exactly like the toolbar buttons they twin. A held key sends once,
+    // but cancelling, which only reduces risk, still repeats.
     if chart_on_screen && !ctx.egui_wants_keyboard_input() {
         let market = trade::market_by_ticket;
         for (shortcut, call) in [
@@ -177,12 +188,12 @@ pub(super) fn read_shortcuts(
             (PAPER_SELL_SHORTCUT, market(quantick_engine::Side::Sell)),
             (PAPER_REVERSE_SHORTCUT, trade::reverse()),
             (PAPER_FLATTEN_SHORTCUT, trade::flatten()),
-            (PAPER_CANCEL_SHORTCUT, trade_position::cancel_all()),
         ] {
-            if pressed(&shortcut) {
-                commands.push(MenuCommand::Trade(call));
-            }
+            let sends = take_order_press(ctx, &shortcut);
+            commands.extend(sends.then_some(MenuCommand::Trade(call)));
         }
+        let cancel = pressed(&PAPER_CANCEL_SHORTCUT);
+        commands.extend(cancel.then(|| MenuCommand::Trade(trade_position::cancel_all())));
     }
 }
 

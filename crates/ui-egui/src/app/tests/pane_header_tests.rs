@@ -5,12 +5,12 @@
 //! `quantick-orderflow` and `quantick-workspace`'s `orderflow_panel`.
 use super::candle_aggression::context_harness;
 use super::*;
-use crate::state::BarSpec;
 use quantick_chart::pane_header::{BubbleSample, HeaderControl, LayerToggle};
 use quantick_control_wire::bubble_scale::BubbleScaleTarget;
 use quantick_control_wire::orderflow_settings::{
     CLOSE_CAPABILITY_ID, OPEN_CAPABILITY_ID, SECTION_CAPABILITY_ID,
 };
+use quantick_engine::bar_registry::{BarConfiguration, definitions::TICK};
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
 use quantick_orderflow::{LaneSide, LaneView};
 use quantick_workspace::orderflow_panel::PanelSection;
@@ -32,15 +32,15 @@ const VIEW_KEYS: egui::Modifiers = egui::Modifiers::CTRL.plus(egui::Modifiers::S
 /// and focused.
 fn flow_harness() -> (AppHarness, impl Sized) {
     let (mut h, events, commands) = context_harness();
-    set_flow_bars(h.state_mut(), BarSpec::Tick(2000));
+    set_flow_bars(h.state_mut(), TICK.of(2000));
     h.state_mut().active_tab_mut().focus = PaneSide::Flow;
     h.run_steps(2);
     (h, (events, commands))
 }
 
-fn set_flow_bars(app: &mut QuantickApp, spec: BarSpec) {
+fn set_flow_bars(app: &mut QuantickApp, spec: BarConfiguration) {
     let tab = app.active_tab_mut();
-    let command = SelectionCommand::Replace(spec.into());
+    let command = SelectionCommand::Replace(spec);
     (tab.flow_pane.spec)
         .update(command, BarInputAvailability::PRINTS)
         .unwrap();

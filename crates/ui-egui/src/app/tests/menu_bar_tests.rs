@@ -1,7 +1,7 @@
 //! The `⋮` window menu and the strip beside it, operated the way a trader does.
 use super::*;
 
-use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::{SettingSwitch, SettingsSection};
 use quantick_control_wire::window_menu::KEBAB_CONTROL;
 
 fn kebab(app: &QuantickApp) -> egui::Rect {
@@ -145,7 +145,8 @@ fn a_switch_row_flips_the_setting_it_names() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
-    let before = app.health.show_perf;
+    let perf = SettingSwitch::PerfReadings;
+    let before = app.runtime.switches.on(perf);
     let display = SettingsSection::Display;
     let (menu, settings) = (
         &mut app.chrome.window_menu,
@@ -161,7 +162,7 @@ fn a_switch_row_flips_the_setting_it_names() {
     let switch = egui::pos2(window.right() - 22.0, row.y);
     click_sized(&mut app, &ctx, TEST_WINDOW, switch);
     run_frame(&mut app, &ctx);
-    assert_eq!(app.health.show_perf, !before);
+    assert_eq!(app.runtime.switches.on(perf), !before);
 }
 
 #[test]
@@ -503,7 +504,7 @@ fn manage_clients_with_agent_access_off_opens_its_panel_in_the_same_frame() {
     );
 }
 
-fn open_bundle_menu(
+pub(super) fn open_bundle_menu(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     size: egui::Vec2,
@@ -515,7 +516,7 @@ fn open_bundle_menu(
     click_bundle_label(app, ctx, size, &output, "Desk")
 }
 
-fn click_bundle_label(
+pub(super) fn click_bundle_label(
     app: &mut QuantickApp,
     ctx: &egui::Context,
     size: egui::Vec2,

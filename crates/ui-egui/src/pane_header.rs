@@ -15,8 +15,8 @@ use quantick_chart::pane_header::layer_glyph::{self, GLYPH_BOX};
 use quantick_chart::pane_header::{
     CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide, FlowHeaderState, GEAR_END_PX,
     GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, HeaderControl, HeaderIntent, HeaderWidths,
-    INDICATORS_LABEL, LAMP_END_PX, LayerToggle, PaneHeader, SEGMENT_GAP_PX, SEGMENT_GLYPH_PX,
-    SEGMENT_HEIGHT_PX, SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment, flow_controls_px, flow_fit,
+    INDICATORS_LABEL, LayerToggle, PaneHeader, SEGMENT_GAP_PX, SEGMENT_GLYPH_PX, SEGMENT_HEIGHT_PX,
+    SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment, flow_controls_px, flow_fit, keys_after_gear_px,
     mark_px, sample_fraction, sample_value_text, section_layer, segment_px, side_word,
     side_words_px,
 };
@@ -115,9 +115,10 @@ pub fn draw_marked(
     let inner = strip.shrink2(CONTENT_PADDING);
     let inner = inner.with_max_x(inner.right() - quantick_workspace::canvas::PANE_MENU_BUTTON_PX);
     let inner = inner.with_min_x((inner.left() + FRAME_PX).min(inner.right()));
-    let lamp = palette.resolved.has_lit_flow().then_some(row.lights_on);
-    let lamp_px = lamp.map_or(0.0, |_| LAMP_END_PX);
-    let bare_controls_px = row.flow.map_or(0.0, |_| flow_controls_px(lamp.is_some()));
+    let keys = header_scene::band_keys(row.keys, &palette.resolved);
+    let key_count = keys.clone().count();
+    let after_gear_px = keys_after_gear_px(key_count);
+    let bare_controls_px = row.flow.map_or(0.0, |_| flow_controls_px(key_count));
     let word_widths = [LaneSide::Trail, LaneSide::Tape].map(|side| {
         let word = row
             .flow
@@ -161,7 +162,7 @@ pub fn draw_marked(
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         left += mark_px(size[0]) + GROUP_GAP_PX;
     }
-    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX + lamp_px);
+    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX + after_gear_px);
     if let Some(dots) = row.chip.as_ref().filter(|_| fit.chip) {
         let ink = palette.flow_ink();
         loading::draw_chip(ui, chip_right, strip, dots, fit.chip_words, ink);
@@ -179,11 +180,11 @@ pub fn draw_marked(
         let room = inner.with_min_x(left);
         side_control(&band, room, salt, segments, words, painted, &mut intent);
         let height = palette.layout(SEGMENT_HEIGHT_PX);
-        let mut key_left = inner.right() - lamp_px - GEAR_KEY_PX;
-        for key in header_scene::band_keys(row.settings_open, lamp) {
+        let mut key_left = inner.right() - after_gear_px - GEAR_KEY_PX;
+        for key in keys {
             let rect = key_rect(key_left, GEAR_KEY_PX, inner, height);
             key_left = rect.right() + SEGMENT_GAP_PX;
-            bare_key(&band, rect, salt, &key, painted, &mut intent);
+            bare_key(&band, rect, salt, key, painted, &mut intent);
         }
     }
     intent
@@ -428,20 +429,20 @@ fn bare_key(
     ui: &egui::Ui,
     rect: egui::Rect,
     salt: u64,
-    key: &header_scene::BandKey,
+    (key, on): (&header_scene::BandKey, bool),
     painted: &mut PaintedControls,
     intent: &mut Option<Intent>,
 ) {
     let palette = theme::get(ui.ctx());
     let id = ui.scope_id().with(("pane_band_key", key.name, salt));
     let response = ui.interact(rect, id, egui::Sense::click());
-    let pressed = key.sunk || response.is_pointer_button_down_on();
+    let pressed = key.sunk(on) || response.is_pointer_button_down_on();
     let font_scale = palette.body_font(SEGMENT_GLYPH_PX).size / SEGMENT_GLYPH_PX;
-    let prims = key.prims(boxed(rect), pressed, response.hovered(), font_scale);
+    let prims = key.prims(on, boxed(rect), pressed, response.hovered(), font_scale);
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     record(ui, HeaderControl::Settings(key.control), rect, painted);
     if response.clicked() {
-        *intent = Some(Intent::Request(key.press));
+        *intent = Some(Intent::Request(key.click(on)));
     }
     let gear = key.control == PanelControl::Gear;
     let shortcut = gear.then_some(shortcuts::ORDERFLOW_SETTINGS_SHORTCUT);

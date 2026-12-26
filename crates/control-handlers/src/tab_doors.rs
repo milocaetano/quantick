@@ -35,7 +35,7 @@ use quantick_stores::footprint_config::FootprintConfig;
 use quantick_workspace::arrangement_document::DeclaredLayout;
 use quantick_workspace::canvas_layout::{CanvasLayout, LayoutPreset, ResizeContextPair};
 
-use crate::analysis::{AnalysisPane, AnalysisPaneEntry, AnalysisTab, drawing_selection};
+use crate::analysis::{AnalysisPane, AnalysisTab, drawing_selection};
 use crate::attention::MarkTab;
 use crate::chart::tab_pane::PaneRead;
 use crate::chart::{ChartTab, ChartTabPane};
@@ -342,16 +342,10 @@ where
     }
 }
 
-impl<S: TabShell> AnalysisTab for Tab<S>
-where
-    S::Pane: AnalysisPane,
-{
-    fn analysis_panes(&self) -> Vec<AnalysisPaneEntry<'_>> {
+impl<S: TabShell> AnalysisTab for Tab<S> {
+    fn analysis_panes(&self) -> Vec<AnalysisPane<'_>> {
         self.panes()
-            .map(|(pane, side)| AnalysisPaneEntry {
-                side: pane_side_dto(side),
-                pane,
-            })
+            .map(|(pane, side)| AnalysisPane::of(pane, side))
             .collect()
     }
 }

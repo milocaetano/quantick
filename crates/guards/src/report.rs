@@ -8,14 +8,13 @@
 //! [`size::measure`] and strips test items with [`size::production_source`], so its totals agree
 //! with the guards that ration them.
 //!
-//! It measures and enforces nothing; the ratchet rows only repeat what the guards enforce
-//! elsewhere. A number that earns a ceiling earns it in a guard, never here.
+//! It measures and enforces nothing. A number that earns a ceiling earns it in a guard, never here.
 
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use crate::{graph, headless, size};
+use crate::{docking, graph, headless, size};
 
 /// How many of the largest production files the report names: roughly where this repository's tail
 /// flattens.
@@ -73,7 +72,7 @@ pub fn render(root: &Path) -> Rendered {
     let mut out = String::new();
     crates_section(&mut out, &sizes.counts);
     largest_files_section(&mut out, &sizes.counts);
-    let failures = ratchets_section(&mut out, root);
+    let failures = docking_section(&mut out, root);
     sites_section(&mut out, &scanned);
     // The architecture invariants as numbers a merge can be diffed on: how wide and deep the graph
     // is, and whether the headless rule holds.
@@ -96,12 +95,11 @@ pub fn render(root: &Path) -> Rendered {
     }
 }
 
-/// The report, and every ratchet measurement it could not take.
+/// The report, and every measurement it could not take.
 pub struct Rendered {
     /// The `label<TAB>value` table.
     pub table: String,
-    /// One reason per ratchet whose walk failed, in registry order, each opening with the ratchet's
-    /// name. Kept out of the table because a reason carries operating-system text and absolute
+    /// One reason per measurement that failed, opening with its row's name. Kept out of the table because a reason carries operating-system text and absolute
     /// paths, which would break the byte-identical property; the table carries the count, as
     /// `scan.failed`, and `failed` in place of each missing number.
     pub failures: Vec<String>,
@@ -113,7 +111,7 @@ fn row(out: &mut String, label: impl AsRef<str>, value: impl std::fmt::Display) 
 }
 
 /// The crate a workspace-relative path belongs to: the directory immediately
-/// under `crates/`, which is how both baselines already spell paths.
+/// under `crates/`, which is how the manifest spells paths.
 fn crate_of(path: &str) -> Option<&str> {
     path.strip_prefix("crates/")?.split('/').next()
 }
@@ -161,48 +159,23 @@ fn largest_files_section(out: &mut String, counts: &[(String, usize)]) {
     }
 }
 
-/// Each ratchet's signed `!budget`, the recorded ceilings it caps, and what
-/// the files it tracks weigh today.
+/// What each counted way around the docking shape measures today; its cap is in the manifest.
 ///
-/// Three numbers, because the budget caps the *recorded* total and not the measured one: the gap
-/// between recorded and measured is what `--tighten` can write off.
-///
-/// The registry is the only list, so a ratchet added to [`crate::GUARDS`] appears here without an
-/// edit.
-///
-/// Returns the reason for every measurement that failed. Such a row reads `failed`, never a number:
-/// `0` is the one value that looks best.
-fn ratchets_section(out: &mut String, root: &Path) -> Vec<String> {
-    let mut failures = Vec::new();
-    for ratchet in crate::ratchets() {
-        let name = ratchet.name;
-        match ratchet.policy.baseline(root) {
-            Ok(baseline) => {
-                match &baseline.budget {
-                    Some(budget) => row(out, format!("ratchet.{name}.budget"), budget.allowed),
-                    // Not silently zero: a missing directive is a cap that stopped existing, and a
-                    // `0` would read as a ratchet holding the line.
-                    None => row(out, format!("ratchet.{name}.budget"), "absent"),
-                }
-                row(out, format!("ratchet.{name}.recorded"), baseline.recorded());
+/// Returns the reason when the counts could not be taken. The row then reads
+/// `failed`, never `0`: the value that looks best.
+fn docking_section(out: &mut String, root: &Path) -> Vec<String> {
+    match docking::inventory(root) {
+        Ok(counts) => {
+            for (label, count) in counts {
+                row(out, format!("docking.{label}"), count);
             }
-            // The report describes the tree and does not fail on it; the guards already turn an
-            // unparsable baseline into a finding with a remedy.
-            Err(_) => {
-                row(out, format!("ratchet.{name}.budget"), "unparsed");
-                row(out, format!("ratchet.{name}.recorded"), "unparsed");
-            }
+            Vec::new()
         }
-        let label = format!("ratchet.{name}.measured");
-        match (ratchet.measured)(root) {
-            Ok(total) => row(out, label, total),
-            Err(reason) => {
-                row(out, label, "failed");
-                failures.push(format!("{name}: {reason}"));
-            }
+        Err(reason) => {
+            row(out, "docking", "failed");
+            vec![format!("docking: {reason}")]
         }
     }
-    failures
 }
 
 /// The counted sites, in the fixed order [`SITES`] lists them.

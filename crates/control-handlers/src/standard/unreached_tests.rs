@@ -2,14 +2,15 @@
 //! the standard families dock against, so the contract's descriptors and
 //! schemas build headless. Every method is the empty match; none can run.
 
+use quantick_appearance::orderflow::OrderflowAppearance;
 use quantick_chart::loading::LoadingTracker;
 use quantick_chart_interaction::drawing_model::DrawingId;
 use quantick_control::system::{BuildIdentity, BuiltBy};
 use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_host::journal::NewEvent;
-use quantick_drawings::{DrawingTool, Drawings, PresetHost};
-use quantick_engine::bar_registry::BarConfiguration;
+use quantick_drawings::PresetHost;
 use quantick_session::strategy_reading::ArmedReading;
+use quantick_session::tab::test_support::TestPane;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::{AutoRoll, Recovery};
 use quantick_sources::sync::Desync;
@@ -17,9 +18,8 @@ use quantick_sources::timing::FeedLatency;
 use quantick_stores::appearance::AppearanceStore;
 use quantick_stores::config::AppConfig;
 
-use crate::analysis::{AnalysisPaneEntry, AnalysisTab};
-use crate::bubble_pane::{AssetSave, BubbleLook, BubblePane, BubbleTheme, TickSpherePane};
-use crate::bubble_scale::{BubbleScalePane, BubbleScalePort};
+use crate::analysis::{AnalysisPane, AnalysisTab};
+use crate::bubble_pane::BubbleTheme;
 use crate::chart::{ChartPort, ChartTab, ChartTabPane};
 use crate::feed_source::FeedSnapshot;
 use crate::health::{FrameReading, HealthScopePort, HealthTab, PaneHealthRead};
@@ -34,14 +34,11 @@ use crate::workspace::{
     WorkspaceWindowReading,
 };
 use crate::{JournalAccess, OpenTabs, TabDirectory};
-use quantick_control_wire::bubble_scale::BubbleScaleTarget;
-use quantick_control_wire::chart::ViewportSnapshot;
 use quantick_control_wire::health::{DrainTimeSnapshot, FeedIntegritySnapshot};
 use quantick_control_wire::interaction::{CursorSnapshot, SelectionSnapshot};
-use quantick_control_wire::opening_scale::OpeningScaleTarget;
 use quantick_control_wire::scene::SceneSnapshot;
 
-/// The host, its tab, pane, workspace, lent calls, access and lens at once.
+/// The host, its tab, workspace, lent calls, access and lens at once.
 pub(crate) enum Unreached {}
 
 impl BuiltBy for Unreached {
@@ -204,8 +201,8 @@ impl OpenTabs for Unreached {
 }
 
 impl crate::addressed_pane::AddressedPanePort for Unreached {
-    type Pane = Unreached;
-    fn addressed_pane(&mut self, _: WireU64, _: WireU64) -> Result<&mut Unreached, ControlError> {
+    type Pane = TestPane;
+    fn addressed_pane(&mut self, _: WireU64, _: WireU64) -> Result<&mut TestPane, ControlError> {
         match *self {}
     }
 }
@@ -229,7 +226,7 @@ impl WorkspaceScopePort for Unreached {
 impl crate::market_windows::NativeWindowHost for Unreached {}
 
 impl AnalysisTab for Unreached {
-    fn analysis_panes(&self) -> Vec<AnalysisPaneEntry<'_>> {
+    fn analysis_panes(&self) -> Vec<AnalysisPane<'_>> {
         match *self {}
     }
 }
@@ -354,8 +351,8 @@ impl crate::appearance::AppearanceRead for Unreached {
     }
 }
 
-impl BubbleTheme<()> for Unreached {
-    fn bubble_theme(&self) {
+impl BubbleTheme<OrderflowAppearance> for Unreached {
+    fn bubble_theme(&self) -> OrderflowAppearance {
         match *self {}
     }
 }
@@ -380,83 +377,6 @@ impl OrderflowPort for Unreached {
 
 impl DrawingGestures for Unreached {
     fn drawing_gesture_on(&self, _: &str, _: &str, _: &str) -> bool {
-        match *self {}
-    }
-}
-
-impl crate::axis_pane::AxisPane for Unreached {
-    fn frame_price_range(&mut self, _: f64, _: f64) {
-        match *self {}
-    }
-    fn fit_prices(&mut self) {
-        match *self {}
-    }
-    fn reset_time_strip(&mut self, _: bool) -> bool {
-        match *self {}
-    }
-    fn show_live_overview(&mut self) -> bool {
-        match *self {}
-    }
-    fn centre_live(&mut self, _: bool, _: bool) -> bool {
-        match *self {}
-    }
-    fn framing(&self) -> ViewportSnapshot {
-        match *self {}
-    }
-    fn native_tape(&mut self) -> Option<&mut dyn crate::axis_pane::NativeTape> {
-        match *self {}
-    }
-}
-
-impl BubblePane for Unreached {
-    type Theme = ();
-    fn tick_sphere_pane(&self) -> TickSpherePane {
-        match *self {}
-    }
-    fn bubble_look(&mut self) -> Option<&mut dyn BubbleLook<()>> {
-        match *self {}
-    }
-    fn asset_save(&mut self) -> Option<&mut dyn AssetSave> {
-        match *self {}
-    }
-}
-
-impl BubbleScalePort for Unreached {
-    fn bubble_scale_pane(&self) -> Result<BubbleScalePane, ControlError> {
-        match *self {}
-    }
-    fn set_bubble_scale(
-        &mut self,
-        _: BubbleScaleTarget,
-        _: f32,
-    ) -> Result<(bool, f32), ControlError> {
-        match *self {}
-    }
-}
-
-impl crate::flow_door::FlowConfigPane for Unreached {
-    fn flow_door(&mut self) -> Option<&mut dyn quantick_orderflow::ConfigDoor> {
-        match *self {}
-    }
-}
-
-impl crate::opening_scale::OpeningScalePort for Unreached {
-    fn tick_flow_active(&self) -> Result<bool, ControlError> {
-        match *self {}
-    }
-    fn set_opening_scale(&mut self, _: OpeningScaleTarget, _: bool) -> Result<bool, ControlError> {
-        match *self {}
-    }
-}
-
-impl crate::pane_marks::PaneMarks for Unreached {
-    fn marks(&mut self) -> &mut Drawings<DrawingTool> {
-        match *self {}
-    }
-    fn marks_bars(&self) -> BarConfiguration {
-        match *self {}
-    }
-    fn restamp_mark(&mut self, _: usize) {
         match *self {}
     }
 }

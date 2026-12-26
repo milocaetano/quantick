@@ -815,7 +815,7 @@ impl<S: TabShell> Tab<S> {
 
     /// The main click: load back to this tab's last target (yesterday until
     /// it has pressed), as `QUANTICK_LOAD_OLDER` presses it.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn request_older_history(&mut self, config: &AppConfig) -> Press {
         self.run_session(Some(config), Act::PressMainHistory);
         self.core
@@ -826,19 +826,14 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Put one sentence about the last press where the trader is looking.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn raise_history_note(&mut self, text: impl Into<String>) {
         self.run_session(None, Act::RaiseNote(text.into()));
     }
 
     /// Hand the tab one candle-history reply directly, as the feed drain does:
     /// the `QUANTICK_VENUE_HISTORY_DEMO` hook's one door in.
-    #[cfg(any(
-        feature = "drawing-harness",
-        feature = "scenario-harness",
-        feature = "test-support",
-        test
-    ))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn deliver_ohlcv_slice(
         &mut self,
         tab_id: u64,

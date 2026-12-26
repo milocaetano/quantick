@@ -58,7 +58,7 @@ pub(crate) use indicators::FakeIndicators;
 pub(crate) use indicators::rebuilt;
 pub use pane::FakePane;
 #[cfg(test)]
-pub(crate) use pane::{FakeBubbles, FakeDoor, FakeTape, FlowPane, lane_starts};
+pub(crate) use pane::{FakeBubbles, FakeDoor, FakeTape, lane_starts};
 #[cfg(test)]
 pub(crate) use paper::{DeskWindow, NoDesk, PaperDesk};
 pub use tab::FakeTab;

@@ -12,17 +12,13 @@ default = []
 # redirect the shell's tests use. Named only from a `[dev-dependencies]` table; the graph guard
 # refuses it anywhere else, so a shipped build never carries it.
 test-support = ["quantick-workspace/test-support", "quantick-gateway/test-support"]
-# The control plane's launch hooks: scoped grants, local reads and the
-# harness's own capture.
-control-harness = []
-# The drawing harness demo stagers (gallery, draft, FRVP, AVWAP).
-drawing-harness = [
-    "quantick-drawings/drawing-harness",
-    "quantick-session/drawing-harness",
-    "quantick-ui-model/drawing-harness",
+# The launch scenarios, the control plane's launch hooks and the drawing demo
+# stagers.
+harness = [
+    "quantick-drawings/harness",
+    "quantick-session/harness",
+    "quantick-ui-model/harness",
 ]
-# The launch scenarios' hook that names the layout a pane opens on.
-scenario-harness = ["quantick-session/scenario-harness", "quantick-ui-model/scenario-harness"]
 
 [dependencies]
 quantick-alerts = { path = "../alerts" }
@@ -93,8 +89,8 @@ quantick-paper = { path = "../paper", features = ["test-support"] }
 quantick-test-support = { path = "../test-support" }
 # The exit reasons the order tests read.
 quantick-trading = { path = "../trading" }
-quantick-drawings = { path = "../drawings", features = ["drawing-harness"] }
-quantick-ui-model = { path = "../ui-model", features = ["scenario-harness", "drawing-harness"] }
+quantick-drawings = { path = "../drawings", features = ["harness"] }
+quantick-ui-model = { path = "../ui-model", features = ["harness"] }
 toml = { workspace = true }
 
 [lints]

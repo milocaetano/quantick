@@ -12,6 +12,8 @@ use quantick_control::{
     wire::{CanonicalDecimal, WireU64, canonical_decimal, wire_usize},
 };
 
+use rust_decimal::Decimal;
+
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
@@ -185,6 +187,31 @@ pub struct ViewportSnapshot {
     pub chart_width_px: Option<CanonicalDecimal>,
     /// The native tape's own time frame; absent without a native tape.
     pub tape: Option<crate::tape_view::TapeViewSnapshot>,
+}
+
+impl ViewportSnapshot {
+    /// The framing of a pane no window has laid out. A new field states its
+    /// absence here; a real pane's snapshot still names every field.
+    #[must_use]
+    pub fn unavailable() -> Self {
+        Self {
+            geometry_available: false,
+            visible_start_slot: WireU64::new(0),
+            visible_end_slot_exclusive: WireU64::new(0),
+            pixels_per_bar: canonical_decimal(Decimal::ZERO),
+            right_edge_bar: canonical_decimal(Decimal::ZERO),
+            follows_live: false,
+            price_auto_fit: false,
+            price_axis_inverted: false,
+            price_axis_flip_on_drag: None,
+            price_axis_open: None,
+            trades: None,
+            price_follows_live: None,
+            price_range: None,
+            chart_width_px: None,
+            tape: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

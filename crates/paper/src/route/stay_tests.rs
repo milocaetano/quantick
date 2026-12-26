@@ -1,6 +1,7 @@
 //! The venue stays with the asset it has something open on: what the other
 //! charts do meanwhile, what the tab may not do, and what always frees it.
 
+use quantick_trading::broker::{Fact, SymbolReadout};
 use quantick_trading::reconcile::{Mismatch, MismatchKind, ORDER_IN_DOUBT};
 
 use super::*;
@@ -307,6 +308,41 @@ fn a_visit_for_a_result_ends_when_it_is_read_and_after_a_second_at_most() {
         desk.frame(&mut tabs, LIVE, 5_000 + EXIT_READ_MS);
         assert!(tabs.accounts[&2].broker_routed(), "never longer");
         assert_eq!(tabs.accounts[&1].leave_block().is_none(), read);
+    }
+}
+
+/// Where the venue does not know, the desk holds: a result that may be unread
+/// keeps its tab and stops entries elsewhere, and the venue goes nowhere on a
+/// guess. The same facts known let it go.
+#[test]
+fn what_the_venue_does_not_know_holds_entries_and_moves_nothing() {
+    let read = |own_open, exit_unread, fill_to_fetch| SymbolReadout {
+        own_open,
+        exit_unread,
+        fill_to_fetch,
+    };
+    for (name, wdo_open, fill, moves, back) in [
+        ("exposure on WDO", Fact::Unknown, Fact::No, false, false),
+        ("a fill on WIN", Fact::Yes, Fact::Unknown, true, false),
+        ("both known", Fact::Yes, Fact::Yes, true, true),
+    ] {
+        let (mut desk, mut tabs, script) = win_and_wdo();
+        script.borrow_mut().readouts = BTreeMap::from([
+            ("WINZ26".to_owned(), read(Fact::No, Fact::Unknown, fill)),
+            ("WDOZ26".to_owned(), read(wdo_open, Fact::No, Fact::No)),
+        ]);
+        show(&mut desk, &mut tabs, 2, 2_000);
+        show(&mut desk, &mut tabs, 2, 2_000 + EXIT_READ_MS);
+        assert_eq!(tabs.accounts[&2].broker_routed(), moves, "{name}");
+        assert!(tabs.accounts[&1].leave_block().is_some(), "{name}");
+        let why = if moves {
+            UNREAD_ENTRY_BLOCK
+        } else {
+            HELD_ENTRY_BLOCK
+        };
+        assert_eq!(tabs.active().entry_block(), Some(why), "{name}");
+        desk.frame(&mut tabs, LIVE, 5_000);
+        assert_eq!(tabs.accounts[&1].broker_routed(), back || !moves, "{name}");
     }
 }
 

@@ -626,12 +626,10 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
             json!({})
         }),
         // Live: flips the perf readings from what they read now.
-        (
-            "settings.set",
-            1,
-            Moves,
-            |app, _| json!({ "perf_readings": !app.health.show_perf }),
-        ),
+        ("settings.set", 1, Moves, |app, _| {
+            let perf = quantick_control_wire::settings_sections::SettingSwitch::PerfReadings;
+            json!({ "perf_readings": !app.runtime.switches.on(perf) })
+        }),
         // Live: a dialog held up, see `desk_dialog_up`.
         ("desk.export", 1, Stays, desk_dialog_up),
         ("desk.import", 1, Stays, desk_dialog_up),

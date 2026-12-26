@@ -12,7 +12,7 @@ use quantick_paper::route::{RoutePress, RouteTone, RowState, Sheet};
 
 /// The scene the launch asked for (`QUANTICK_ACCOUNT_*`), over a fake
 /// bridge whose position opens at the chart's first print, `mark`.
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) fn staged(
     mark: Option<rust_decimal::Decimal>,
     config: &quantick_stores::config::AppConfig,
@@ -137,9 +137,18 @@ fn draw_row(
     row.press(response.clicked(), response.is_pointer_button_down_on())
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks![
+    /// `=<0..1>`: the REAL row **held** at that fraction, never arming; stages a REAL account over
+    /// the fake bridge.
     "QUANTICK_ACCOUNT_HOLD",
+    /// `=1`: the Trading panel's **account list** open under `Account`. Needs `[broker.metatrader]
+    /// enabled`; opening it builds the broker venue: use a scratch `exec_port` or
+    /// `QUANTICK_ACCOUNT_ROUTE`.
     "QUANTICK_ACCOUNT_LIST",
+    /// `=<demo|real|lost|sim|idle>`: a **broker route staged over the fake bridge** at the first
+    /// print: an account with an own protected long and buy limit, armed as a trader would (`demo`,
+    /// `real`); `lost` then drops the link; `sim` stays on the simulator; `idle` neither arms nor
+    /// stands the tape in for a live one, so a replay shows the selector locked.
     "QUANTICK_ACCOUNT_ROUTE"
 ];

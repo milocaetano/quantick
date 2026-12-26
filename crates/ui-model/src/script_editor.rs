@@ -138,17 +138,17 @@ impl State {
     }
 }
 /// Whether the script panel takes the keyboard this frame: it was on screen
-/// last frame, and its source holds the focus or, nothing being focused, the
-/// pointer rests on it with no dialog or popup `covered` over it there.
-/// `source_focused` is `None` when nothing is focused.
+/// last frame, and any control in it holds the focus or, nothing being focused,
+/// the pointer rests on it with no dialog or popup `covered` over it there.
+/// `panel_focused` is `None` when nothing is focused.
 #[must_use]
 pub fn owns_keys(
     on_screen: bool,
-    source_focused: Option<bool>,
+    panel_focused: Option<bool>,
     pointer_over: bool,
     covered: bool,
 ) -> bool {
-    on_screen && source_focused.unwrap_or(pointer_over && !covered)
+    on_screen && panel_focused.unwrap_or(pointer_over && !covered)
 }
 /// What a checked script declares.
 #[derive(Debug, Clone, Default, PartialEq)]

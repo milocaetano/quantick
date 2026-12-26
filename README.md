@@ -25,7 +25,7 @@
 
 > **Status:** in active development and used daily on crypto and Brazilian (B3) futures. APIs still change. **Orders are paper by default**; routing to a MetaTrader 5 account exists but is off until enabled in configuration.
 
-**New to the code?** Read [docs/onboarding.md](docs/onboarding.md) first: the crate map, one command each to build, run and test, and where to change what.
+**New to the code?** Read [CONTRIBUTING.md](CONTRIBUTING.md) first: how to build, run and test, the crate map, and where to change what.
 
 ## What it is
 
@@ -126,7 +126,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 
 ## Documentation
 
-[docs/onboarding.md](docs/onboarding.md) first, then [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/architecture/decisions/); [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks; [docs/README.md](docs/README.md) indexes the rest, including [paper trading](docs/ux/paper-trading.md), the [control plane](docs/control-plane/) and the [MetaTrader 5 bridge](bridge/mt5/README.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) first, then [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/architecture/decisions/); [docs/README.md](docs/README.md) indexes the rest, including [paper trading](docs/ux/paper-trading.md), the [control plane](docs/control-plane/) and the [MetaTrader 5 bridge](bridge/mt5/README.md).
 
 ## What an agent can and cannot do
 

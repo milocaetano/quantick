@@ -193,7 +193,7 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
     }
 
     /// See [`LayoutOps::pane_layouts_hook`], on the active tab.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn apply_pane_layouts_hook(&mut self, names: &str) {
         let tab = self.tabs.active_id();
         for ((tab, side), id) in self.ops().pane_layouts_hook(tab, names) {

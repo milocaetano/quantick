@@ -1,6 +1,7 @@
 //! The settings surface must describe the projection currently being painted.
 use crate::event_test_support::{key_press_with, pointer_button};
 use crate::panel_test_support::TestPass as _;
+use quantick_engine::bar_registry::definitions::TICK;
 
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
@@ -26,7 +27,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
                 1,
                 "metatrader-b3".into(),
                 "WINV26".into(),
-                crate::state::BarSpec::Tick(50),
+                TICK.of(50),
                 quantick_feed::FeedHandle {
                     events,
                     book_events,

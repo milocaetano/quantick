@@ -4,6 +4,7 @@
 //! Each case is a hook table fed through `fixed_env`, never the process
 //! environment.
 use super::*;
+use quantick_engine::bar_registry::definitions::TICK;
 
 type Env = &'static [(&'static str, &'static str)];
 
@@ -93,7 +94,7 @@ fn stress_without_a_flow_anchor_retries_then_uses_the_real_delivery_path() {
     assert!(app.active_tab().time_pane().unwrap().slots() >= 12);
     let flow = std::mem::replace(
         &mut app.active_tab_mut().flow_pane.series.state,
-        crate::state::ChartState::new(crate::state::BarSpec::Tick(1)),
+        crate::state::ChartState::new(TICK.of(1)),
     );
     {
         let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
@@ -179,10 +180,7 @@ fn demo_case(case: &str, env: Env) {
                     ChartPoint::at_time(132.5, 104.4, Some(14_300))
                 );
             } else {
-                assert_eq!(
-                    pane.spec.retained(crate::state::BarKind::Tick).parameter(),
-                    2_u64.into()
-                );
+                assert_eq!(pane.spec.retained(TICK.id).parameter(), 2_u64.into());
                 assert!(
                     pane.drawings.items().iter().any(|drawing| drawing
                         .points
@@ -367,7 +365,7 @@ fn demo_case(case: &str, env: Env) {
                 app.active_tab()
                     .flow_pane
                     .spec
-                    .retained(crate::state::BarKind::Tick)
+                    .retained(TICK.id)
                     .parameter(),
                 1_u64.into()
             );

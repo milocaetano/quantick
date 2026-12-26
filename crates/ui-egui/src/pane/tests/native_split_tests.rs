@@ -8,7 +8,7 @@ use crate::orderflow_view::LiveLane;
 use crate::pane::ChartPane;
 use crate::pane::frame_layout::{FrameLayout, Series};
 use crate::price_view::PriceView;
-use crate::state::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_session::pane_stack::TabPane;
 
 const LANE_PX: f32 = 350.0;
@@ -32,7 +32,7 @@ pub(super) fn bar(low: i64, high: i64, close: i64) -> Bar {
 /// one axis includes both sources, and manual Y still belongs to the trader.
 #[test]
 fn a_native_split_pane_fits_the_shared_axis_to_visible_candles_and_tape() {
-    let pane = ChartPane::flow(1, BarSpec::Tick(50), "WINV26".to_owned());
+    let pane = ChartPane::flow(1, TICK.of(50), "WINV26".to_owned());
     let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1_000.0, 600.0));
     let chart = pane
         .plot_areas(rect, quantick_stores::config::FeedCapabilities::none())

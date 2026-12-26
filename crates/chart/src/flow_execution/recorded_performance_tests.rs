@@ -1,7 +1,8 @@
 //! Real worker/canonical capture timings; UI painting and GPU work are excluded.
 use crate::state::ChartState;
 use quantick_backpressure::worker::test_threads::TestThreads;
-use quantick_engine::{BarSpec, Trade};
+use quantick_engine::Trade;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_orderflow::projection::flow_tape::{
     FlowChunk, FlowRequest, FlowSession, FlowTapeFrame, FlowThread,
 };
@@ -150,7 +151,7 @@ fn recorded_flow_actual_worker_cold_enable_comparison() {
         .to_f64()
         .unwrap()
         + 5.0;
-    let mut state = ChartState::new(BarSpec::Tick(TICKS as u64));
+    let mut state = ChartState::new(TICK.of(TICKS as u64));
     state.ingest_backfill(&trades);
     let baseline = measure(&state, (low, high), true);
     let current = measure(&state, (low, high), false);

@@ -20,10 +20,10 @@ pub(super) struct ChromeState {
     /// launch and named. See [`crate::harness`] for what belongs here and why
     /// the trunk asks it rather than holding its flags. Exists only with the
     /// scenario harness (or under test).
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(super) harness: crate::harness::Harness,
     /// Ordinary startup window command, consumed on the first frame.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(super) window_startup: crate::launch::window::WindowStartupState,
     /// Saved override for recording deal counters; `None` follows feed config.
     pub(super) record_deals: Option<bool>,
@@ -58,13 +58,13 @@ pub(super) struct ChromeState {
 impl ChromeState {
     /// The chrome a window opens with. The scenario hooks are captured here,
     /// at the point of construction they always were.
-    #[cfg_attr(not(any(feature = "scenario-harness", test)), allow(unused_variables))]
+    #[cfg_attr(not(any(feature = "harness", test)), allow(unused_variables))]
     pub(super) fn new(launch: &mut super::AppLaunch) -> Self {
         Self {
             title_bar: Default::default(),
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             harness: crate::harness::Harness::capture(&launch.scenario),
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             window_startup: std::mem::take(&mut launch.window),
             record_deals: None,
             feed_drawn: Default::default(),

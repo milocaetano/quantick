@@ -19,9 +19,8 @@ pub struct Snapshot {
     pub flow: Option<FlowHeaderState>,
     pub chip: Option<[Dot; 3]>,
     pub slot: Option<(String, bool)>,
-    pub settings_open: bool,
-    /// The flow pane is on its white ground.
-    pub lights_on: bool,
+    /// Which of the band's bare keys are on, as their rows read them.
+    pub keys: scene::KeyStates,
 }
 
 impl Snapshot {
@@ -32,8 +31,7 @@ impl Snapshot {
             flow: None,
             chip: None,
             slot: None,
-            settings_open: false,
-            lights_on: false,
+            keys: scene::KeyStates::default(),
         }
     }
 }

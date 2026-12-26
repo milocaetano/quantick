@@ -37,7 +37,7 @@ pub use shared::{
     SharedPointer, SharedSource, selection_side,
 };
 
-#[cfg(any(feature = "drawing-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use crate::Constrain;
 use crate::{ChartPoint, DrawingTool, Px, PxRect};
 
@@ -82,7 +82,7 @@ pub const FREEHAND_MAX_POINTS: usize = 512;
 
 /// A pointer and a modifier for a run with nobody at the keyboard; see
 /// [`PaneGestures::parked_hand`].
-#[cfg(any(feature = "drawing-harness", test))]
+#[cfg(any(feature = "harness", test))]
 #[derive(Debug, Clone, Copy)]
 pub struct ParkedHand {
     pub position: Px,
@@ -214,7 +214,7 @@ pub struct PaneGestures {
     /// `QUANTICK_DRAWING_DRAFT` harness hook, so a click-free launch reaches
     /// the half-placed preview. Read exactly where the real pointer and
     /// modifier are, so everything downstream runs the code a hand runs.
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub parked_hand: Option<ParkedHand>,
     /// The last screen position a freehand stroke recorded, for decimation.
     pub freehand_last_position: Option<Px>,

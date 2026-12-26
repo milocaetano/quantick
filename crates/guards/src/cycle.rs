@@ -455,38 +455,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
     violations
 }
 
-/// The same verdict for the crate one edited file belongs to — what the
-/// edit-time hook calls after a write.
-///
-/// The unit is the whole crate, not the file: the edge an edit adds can close a loop through
-/// modules the file never mentions.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    let Some(crate_name) = crate_of(relative) else {
-        return Vec::new();
-    };
-    let crate_path = format!("crates/{crate_name}");
-    let mut unreadable = Vec::new();
-    let cycles = measure_crate(root, &crate_path, &mut unreadable);
-    let mut violations: Vec<Finding> = unreadable
-        .into_iter()
-        .map(|line| Finding::new(line, UNMEASURED_REMEDY))
-        .collect();
-    violations.extend(detailed(&crate_path, &cycles));
-    violations
-}
-
-/// The crate a workspace-relative path belongs to, if it is Rust source
-/// this guard measures.
-fn crate_of(relative: &str) -> Option<String> {
-    let rest = relative.strip_prefix("crates/")?;
-    let (name, inside) = rest.split_once('/')?;
-    let inside = inside.strip_prefix("src/")?;
-    if !inside.ends_with(".rs") {
-        return None;
-    }
-    Some(name.to_owned())
-}
-
 #[cfg(test)]
 #[path = "cycle_tests.rs"]
 mod cycle_tests;

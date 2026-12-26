@@ -1,6 +1,6 @@
 # How a capability docks
 
-Every capability is one named call. An agent reaches it through the gateway and the trader's hand through the window, and both run the same handler, so they get the same checks, the same refusals and the same journal row. The guard `crates/guards/src/docking.rs` keeps the older ways from coming back.
+Every capability is one named call. An agent reaches it through the gateway and the trader's hand through the window, and both run the same handler, so they get the same checks, the same refusals and the same journal row. The guard `crates/guards/src/docking.rs` keeps the ways around it from growing.
 
 ## Dock one
 
@@ -9,11 +9,15 @@ Every capability is one named call. An agent reaches it through the gateway and 
 3. **Dock it** in the family's free `register` fn with `dock_call`. What the spec cannot say (a version, a schema, a posture) goes in the call's `PUBLISH`.
 4. **Send it by hand** as an `Invoke`: a surface returns `HostEffect::Hand(invoke)`, a menu row or shortcut records `MenuCommand::Invoke`, and window code calls `Hand::invoke`, or `hand_calls::run_all` when a refusal should be toasted. If the hand may do what an agent may not, check `cx.by_hand()` in the call and test both.
    Every one of these is the same path; see [One path from the hand](#one-path-from-the-hand).
-5. **List what an agent reads**: `READBACKS` beside the call. A `BEHAVIOURS` row only for a hotkey, menu row, tool or button, for an act that takes several calls, or for an exclusion.
+5. **List what an agent reads**: a `READBACKS` row in the family's wire or handler file. A `BEHAVIOURS` row only for a hotkey, menu row, tool or button, for an act that takes several calls, or for an exclusion.
 
 A drawing tool an agent can place needs none of these steps: add one row to the table in `crates/control-handlers/src/annotate/tools.rs`, which gives it the id, the call, the matrix row and the readback, and add the tool to the test its `proof` names. The tool itself is still its own file in `crates/drawings/src/tools/`, named in `register_drawing_tools!`.
 
 A pane setting kept on the price view or the footprint needs none of these steps either: add one row to `PANE_SETTINGS` in `crates/stores/src/pane_setting.rs`, and to `SETTABLE_SETTINGS` beside it for a price-view switch an agent may set. An agent then reads it by id in `chart.summary` `panes[].settings` with no other file to edit; do not add a typed wire field for it.
+
+An on/off switch in the Settings window needs none of these steps either: add one row to `setting_switches!` in `crates/control-wire/src/settings_sections.rs`, and name it in the description of `settings.set` in `crates/control-handlers/src/desk.rs`, which an agent reads. The row gives it its line on the page, its name in `settings.set` and in the answer, its saved value and its row of the behaviour matrix. The desk saves it by name, only while it is off its default; the three switches that had a field in the file before the table keep it. The code that acts on it reads `switches.on(..)`, and an agent reads it from the answer of a `settings.set` that names nothing. A switch whose value belongs to another owner, as the two history switches do, also adds that owner to `shown_switches` and to `settle`.
+
+A bare key at the right end of the order-flow band, beside the gear and the lamp, is one row of `BAND_KEYS` in `crates/ui-model/src/pane_header/scene.rs`. With its state on `OrderFlowPanel` and its call already docked, a key that sets the panel directly, as the lamp does, costs 3 source files (8 before the table): that row, the `PanelControl` variant and state in `crates/workspace/src/orderflow_panel.rs`, and the `scene_row` arm an agent reads in `crates/control-handlers/src/orderflow_settings.rs`. A key that sends its call, as the gear does and a new one should unless [What stays, and why](#what-stays-and-why) excuses it, costs 6 (11 before): a new `PaneAsk` adds `pane_ask.rs`, `command.rs` and `canvas_wiring.rs`.
 
 A new family also needs:
 
@@ -24,6 +28,57 @@ A new family also needs:
 - one `+ Lend<MyFamily>` line in `StandardHost` (`crates/control-handlers/src/standard.rs`), the list of what the whole registry needs.
 
 It needs no host trait. One blanket impl in `crates/control-handlers/src/lend.rs` lends every family from any window that lends its calls. `alerts.rs` is a whole family to copy; `script_alarms.rs` is one call.
+
+## What each addition costs
+
+Production files, tests aside; paths are under `crates/`, here and in the next section.
+
+| Addition | Edits | Where to check |
+| --- | --- | --- |
+| A call on an owner that already has the operation | 2 files, 4 edits: the wire block (input, answer, id, spec) and the readback row in `control-wire`; `impl Call` and the `dock_call` line in `control-handlers`. A `BEHAVIOURS` row too when the hand reaches it | `chart.price_axis.open.set`, in the `price_axis.rs` of both crates |
+| An on/off Settings switch | 2 files, saving included (11 before the table): its row in `setting_switches!` in `control-wire/src/settings_sections.rs`, and its name in the description of `settings.set` in `control-handlers/src/desk.rs`; plus the behaviour it sets, which reads `switches.on(..)` from `WorkspaceRuntime` | `PerfReadings` |
+| Any other Settings row on state the window owns, on the existing `settings.set` call | 8 files in 5 crates: `control-wire` (`settings_sections.rs`), `control-handlers` (`settings.rs`, `desk.rs`), `shell-runtime` (the field, `workspace_owners.rs`, `workspace_owners/desk.rs`), `ui-model` (`settings_window.rs`), `ui-egui` (`app.rs`). Saving it adds 3 files: `arrangement_adapter.rs`, `tab_record.rs`, `arrangement_document.rs` | `git grep -nE 'record_deals\|RecordDeals' -- 'crates/*.rs'` |
+| A new call on state the window owns | the first row, plus a method on the owner port, its impl under `shell-runtime/src/workspace_owners/`, the field lent in `workspace_owners.rs` and in `ui-egui/src/app.rs` | the same grep |
+| A bare key on the order-flow band whose call exists | 3 files when it sets the panel directly, 6 when it sends the call; [Dock one](#dock-one) names them | `BAND_KEYS` in `ui-model/src/pane_header/scene.rs` |
+| A toolbar button whose call exists | 3 files: a `ToolbarAction` variant and its `invoke` arm in `ui-model/src/chrome/toolbar.rs`, the button in `ui-egui/src/toolbar.rs` or under `toolbar/`, its key in the call's `BEHAVIOURS` row in `control-handlers` | `git grep -n LockNow -- crates` |
+| A pane setting on the price view or footprint | 1 file, `stores/src/pane_setting.rs`: the setting and its entry in `PANE_SETTINGS` (and `SETTABLE_SETTINGS`), plus the behaviour it sets | `PRICE_AXIS` |
+| A bar type | a definition file and one `register!` line in `engine/src/bar_registry/definitions/`; a new `BarBuilder` is its own file, exported in `lib.rs` | `definitions/renko.rs`, `renko.rs` |
+
+## Why a command travels this path
+
+One layer switch from a pane's menu, line numbers at `d951514d0`:
+
+| Step | Where | What it is for |
+| --- | --- | --- |
+| The menu's choice becomes a typed call | `ui-egui/src/app/canvas_wiring.rs:183`, `control-wire/src/layers.rs:55` | the input type and the id cannot disagree |
+| `run_all` sends it as `Human` | `shell-runtime/src/hand_calls.rs:57`, `ui-egui/src/app/control_host/mod.rs:52` | a refusal reaches the toast |
+| `invoke_local_action` calls `prepare` | `shell-runtime/src/control_hosting/gateway/local_action.rs:82` and `:111` | the one entry for every origin |
+| Look up, validate | `control-handlers/src/local_invoke.rs:127` and `:158` | an unknown id or a bad input stops here |
+| Resolve | `local_invoke.rs:160` | "the bar under the pointer" becomes a named bar; only `dock_resolved` calls change their input |
+| Write the intent | `local_invoke.rs:204` | the trace has the act before it happens; only for a traced call on a replaying tab |
+| Run | `control-handlers/src/layers.rs:131` | refuse a blocked layer, journal the result |
+| Lend the owner | `layers.rs:144`, `lend.rs:33`, `shell-runtime/src/workspace_owners/style.rs:105` | the window is borrowed for one call |
+| Finish | `local_invoke.rs:239` | check the answer, write the result line |
+
+The hand, MCP and a replay share it from `invoke_local_action` on: an agent's request enters at `gateway.rs:335`, after its permission check, and a replayed trace at `local_action.rs:55`.
+
+**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`, the only line this prints: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Other `impl` headers name `Lend` only as a bound. On 2026-12-26, of the traits declared in production code, 163 have one production impl, and tests implement 123 of those; in `control-handlers`, 68 and 60. Of those 68, `shell-runtime` and `ui-egui` implement 41, for types `control-handlers` cannot name. It implements the other 27 itself: 22 have a fake that runs a handler without a window or a session tab, and `Aliased`, `IndicatorOwner`, `StandardHost`, `TradeDesk` and `WorkerReadPort` name a set of bounds or hide a type parameter. A file counts as test code by its path, so an inline `#[cfg(test)]` item counts as production. To count them again, from the repository root:
+
+```sh
+git ls-files 'crates/*.rs' | perl -ne '
+chomp; $test = m{(_tests?|/tests)\.rs$|/fake|/tests/|_tests/|test_support|test-support|/benches/} ? 1 : 0;
+open F, $_; { local $/; $s = <F> }
+unless ($test) { $home{$1} = $_ while $s =~ /^\s*(?:pub(?:\(.*?\))? )?trait (\w+)/mg }
+while ($s =~ /^\s*(?:unsafe )?impl\b([^{;]*?)\sfor\s/mg) {
+  $h = $1; $h =~ s/->//g; 1 while $h =~ s/<[^<>]*>//g;
+  if ($h =~ /(\w+)\s*$/) { $n{$1}[$test]++; $at{$1} = $_ unless $test } }
+END { for $c ("", "control-handlers/") {
+  @one = grep { $home{$_} =~ /$c/ && $n{$_}[0] == 1 } keys %home;
+  printf "%s %d, in tests too %d\n", $c, scalar @one, scalar grep { $n{$_}[1] } @one }
+  printf "implemented there too %d\n", scalar grep { $at{$_} =~ /control-handlers/ } @one }'
+```
+
+**Launch hooks.** At `6c455343d`, 165 `QUANTICK_*` names are declared with `declare_hooks!`. The 14 in `ui-egui/src/launch.rs` are operator settings that every build reads; the other 151 exist only in harness builds, for scripted captures. 14 of the 151 run a registered call as an agent, through `run_hook_action`: 12 as `Op::Call` in `ui-model/src/launch_scenario.rs`, and `QUANTICK_CONTROL_ANNOTATE` and `QUANTICK_CONTROL_NOTIFY`. Others act as the hand, among them `QUANTICK_CONTROL_MARK`, `QUANTICK_CANVAS_ACTS`, `QUANTICK_WINDOW`, `QUANTICK_DISCIPLINE=window`, `QUANTICK_STRATEGY_DESCRIBE` and a row picked by `QUANTICK_PANE_MENU`. `QUANTICK_CONTROL_EVIDENCE` runs a registered read. Most others set a path, a fault, a budget, scripted input or what the first frames show; each row describes its hook.
 
 ## One path from the hand
 
@@ -39,8 +94,8 @@ The caller decides what becomes of the answer, and the code shows which it chose
 The other names a reader meets are not second paths:
 
 - `HostEffect::Hand` carries an `Invoke` from a surface that is still painting; the frame hands it to `run_all` once painting ends.
-- `window_act`, `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `desk_act` always has a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
-- An agent's request and a replayed trace are not the hand; nor is a launch hook, except `QUANTICK_CONTROL_MARK`, which marks as the human through `Hand::invoke`. Other hooks go through `run_hook_action` to `control_action` as an agent; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
+- `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `window_act` and `desk_act` always have a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
+- An agent's request and a replayed trace are not the hand; nor is a launch hook, except those that act as the hand, such as the ones named under [launch hooks](#why-a-command-travels-this-path). Hooks that run a call as an agent go through `run_hook_action` to `control_action`; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
 
 Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.
 
@@ -56,13 +111,13 @@ Some acts stay on an owner, for one of two reasons. Either no exact call exists:
 
 ## What is converted
 
-Every family. The guard needs no list of families or handler files, so a new file is held to the same rules with no row to add. Three of the older ways are finished: a `lent_host!` host trait, a `UiCommand` variant and a handler registered by hand. The guard refuses them in all production code, and no raise lifts that. It also refuses each token in `SCOPED` in one folder's production code, outside the few files that ban excepts.
+Every family. The guard needs no list of families or handler files, so a new file is held to the same rules with no row to add. It caps host traits in `control-handlers`, `HostEffect` arms and the fields of `QuantickApp`, and refuses each token in `BANNED` in one folder's production code, outside the few files that ban excepts.
 
 The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOnly`): a rerun must not place his practice again. Nor does placing, sizing or folding a chart, or loading older candles, by hand, which never left one. An agent's are recorded.
 
 ## What stays, and why
 
-**Owner ports named `*Host`.** `MarketTabHost`, `ScriptStrategyHost` and `StrategyDeskHost` lend one tab by index beside plain reads, and `NativeWindowHost` has default bodies for a shell with one window. None is a per-family copy of the lend. `StandardHost` is not one of them: it only names the bounds the whole registry needs, so the guard does not count it.
+**Owner ports named `*Host`.** `MarketTabHost`, `ScriptStrategyHost` and `StrategyDeskHost` lend one tab by index beside plain reads, and `NativeWindowHost` has default bodies for a shell with one window. None is a per-family copy of the lend. `StandardHost` is not one of them: it only names the bounds the whole registry needs, and the cap has room for it.
 
 **Edits an owner makes while it paints.** A drag or a typed value changes state on every frame it moves: chart style, footprint and indicator settings, a chart pane's pan and zoom, the order-flow panel's width, folds and close button. The owner applies them directly. A call for each frame would flood the trace and could land a frame late.
 
@@ -80,7 +135,6 @@ The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOn
 - A pane header's white or dark ground lamp, because its call would add a trace row to a hand press and flip the ground one frame later.
 - Reconnect and Reload in the feed notice. They run before the frame settles paper orders, and a call would run after.
 - Workspace rows, which open prompts and already journal as the hand through the same operations the calls use.
-- Reset startup desk in the window menu, because `desk.forget` adds a journal row the click does not leave and writes only when a desk is saved.
 - Show where the desk is saved, which opens the system file manager; the threat model refuses an agent starting a process.
 - Open a recent desk, which reads a file by path; the threat model refuses an agent an arbitrary file.
 - Arming a drawn strategy from its popup (`HostEffect::StrategyPopup`). `strategy.script.arm` arms a script, not a preset form on a drawing, and `strategy.desk.arm` and `.duplicate` only act on a strategy that already exists.

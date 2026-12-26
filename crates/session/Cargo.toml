@@ -57,11 +57,10 @@ tracing = { workspace = true }
 # only from a `[dev-dependencies]` table; the graph guard refuses it anywhere
 # else, so nothing shipping carries it.
 test-support = ["quantick-backpressure/test-support", "quantick-orderflow/test-support", "quantick-indicators/test-support"]
-# A capture run's staging on the tab's paper (`paper::CaptureHooks`). The
-# shell's scenario harness asks for it; a default build links no hook text.
-scenario-harness = []
-# The tab's candle-delivery door the drawing harness's demo history uses.
-drawing-harness = []
+# A capture run's staging on the tab's paper (`paper::CaptureHooks`) and the
+# candle-delivery door its demo history uses. The shell's `harness` asks for
+# it; a default build links no hook text.
+harness = []
 
 [dev-dependencies]
 quantick-engine = { path = "../engine", features = ["test-support"] }

@@ -17,8 +17,7 @@ use crate::deal_recorder::DealRecordingPort;
 use crate::lend::{Family, Lend};
 use crate::settings::{
     APPEARANCE_OPEN_CAPABILITY_ID, SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID,
-    SettingsOpenInput, SettingsOpenResult, SettingsOwner, SettingsResult, SettingsSetInput,
-    offered_zone,
+    SettingsOpenInput, SettingsOpenResult, SettingsOwner, offered_zone,
 };
 use quantick_control::{
     envelope::{ActorContext, ActorKind},
@@ -33,7 +32,9 @@ use quantick_control_host::authority::{
 use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
-use quantick_control_wire::settings_sections::{DeskAct, SettingsAct, SettingsSection};
+use quantick_control_wire::settings_sections::{
+    DeskAct, SettingsAct, SettingsResult, SettingsSection, SettingsSetInput,
+};
 use quantick_control_wire::workspace::DESK_SAVE_CAPABILITY_ID;
 use quantick_operability::{ExclusionClass, Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
@@ -72,7 +73,7 @@ fn plain(id: &'static str) -> Invoke {
 pub fn by_hand(act: DeskAct) -> Invoke {
     match act {
         DeskAct::Save(_) => plain(DESK_SAVE_CAPABILITY_ID),
-        DeskAct::Forget => plain(DESK_FORGET_CAPABILITY_ID),
+        DeskAct::Forget { .. } => plain(DESK_FORGET_CAPABILITY_ID),
         DeskAct::PickExport => plain(DESK_EXPORT_CAPABILITY_ID),
         DeskAct::PickImport => plain(DESK_IMPORT_CAPABILITY_ID),
         DeskAct::SetReopen(reopen) => {
@@ -95,9 +96,7 @@ pub fn row_by_hand(act: SettingsAct) -> Invoke {
     match act {
         SettingsAct::OpenAppearance => return plain(APPEARANCE_OPEN_CAPABILITY_ID),
         SettingsAct::Timezone(zone) => input.timezone_offset_minutes = Some(zone.minutes()),
-        SettingsAct::PerfReadings(on) => input.perf_readings = Some(on),
-        SettingsAct::ProgressiveHistory(on) => input.progressive_history = Some(on),
-        SettingsAct::VenueLeadIn(on) => input.venue_lead_in = Some(on),
+        SettingsAct::Switch(switch, on) => input.set_switch(switch, on),
         SettingsAct::RecordDeals(on) => input.record_deals = Some(on),
     }
     Invoke::new(CommandId::new(SETTINGS_SET_CAPABILITY_ID), &input)
@@ -292,17 +291,14 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsSetInput {
             .timezone_offset_minutes
             .map(offered_zone)
             .transpose()?;
-        let acts = [
-            zone.map(SettingsAct::Timezone),
-            asked.perf_readings.map(SettingsAct::PerfReadings),
-            asked
-                .progressive_history
-                .map(SettingsAct::ProgressiveHistory),
-            asked.venue_lead_in.map(SettingsAct::VenueLeadIn),
-            asked.record_deals.map(SettingsAct::RecordDeals),
-        ];
+        let switches = asked
+            .switches()
+            .map(|(switch, on)| SettingsAct::Switch(switch, on));
+        let acts = (zone.map(SettingsAct::Timezone).into_iter())
+            .chain(switches)
+            .chain(asked.record_deals.map(SettingsAct::RecordDeals));
         let mut desk = app.lend().ok_or_else(unavailable)?;
-        for act in acts.into_iter().flatten() {
+        for act in acts {
             desk.settle(act);
         }
         Ok(SettingsResult::from(desk.readings()))
@@ -368,7 +364,8 @@ impl<H: Lend<Desk> + ?Sized, const FORGET: bool> Call<H> for Wrote<FORGET> {
         cx: &mut CallCx<'_, A>,
     ) -> Result<DeskWriteResult, ControlError> {
         let (act, kind) = if FORGET {
-            (DeskAct::Forget, DESK_FORGOTTEN_EVENT_KIND)
+            let saved_only = !cx.by_hand();
+            (DeskAct::Forget { saved_only }, DESK_FORGOTTEN_EVENT_KIND)
         } else {
             (DeskAct::Save("control"), DESK_SAVED_EVENT_KIND)
         };

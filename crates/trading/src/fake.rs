@@ -304,6 +304,10 @@ impl TradingVenue for FakeVenue {
         &self.book
     }
 
+    fn position_unknown(&self) -> bool {
+        false
+    }
+
     fn working_orders(&self) -> &[Order] {
         &self.resting
     }

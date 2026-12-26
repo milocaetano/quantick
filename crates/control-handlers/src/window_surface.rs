@@ -46,14 +46,11 @@ pub fn open_act(id: &str, windows: &[windows::Window]) -> Result<WindowAct, Cont
         })
 }
 
-/// The call that runs `act` as the trader's hand, or the act back when no
-/// call carries it (the desk's files).
-///
-/// # Errors
-/// The act itself, for the caller to hand to the owner.
-pub fn by_hand(act: WindowAct) -> Result<Invoke, WindowAct> {
+/// The call that runs `act` as the trader's hand.
+#[must_use]
+pub fn by_hand(act: WindowAct) -> Invoke {
     let plain = |spec: Spec| Invoke::new(CommandId::<SurfaceInput>::new(spec.id), &SurfaceInput {});
-    Ok(match act {
+    match act {
         WindowAct::ToggleDock => plain(DOCK_TOGGLE),
         WindowAct::ToggleToolbox => plain(TOOLRAIL_VISIBLE_TOGGLE),
         WindowAct::CloseReplay => plain(REPLAY_CLOSE),
@@ -88,8 +85,7 @@ pub fn by_hand(act: WindowAct) -> Result<Invoke, WindowAct> {
             };
             Invoke::new(CommandId::new(INDICATOR_SETTINGS.id), &input)
         }
-        other => return Err(other),
-    })
+    }
 }
 
 /// The dock tab `panel` names.

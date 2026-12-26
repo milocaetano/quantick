@@ -15,14 +15,13 @@ Each case is a commit you can open with `git show`. A gate that stops serving a 
 | Gate | The failure it prevents | A case | Where |
 | --- | --- | --- | --- |
 | Trading lock | An order breaks the trader's own day rules: largest position, daily loss limit, pause after losing closes, a stop on every entry. Breaking entries are refused before they are sent. | `9a2ec0a42`: Shift+R, the menu, the HUD and the position card could each reverse a position past the lock; the account now measures a reverse's opening leg against it. | `crates/paper/src/trading_lock.rs`, `crates/paper/src/account/lock.rs`, `crates/control-handlers/src/trade_lock.rs` |
-| Review before merge | An agent's PR leaves draft or merges with no recorded review of its exact diff. | `0ce8a52e4` (#1244): four `gh` command shapes slipped past the gate; each was closed. | `.claude/hooks/README.md`, `.claude/hooks/guardrails.sh` |
+| Merge form | An agent merges by hand, or arms auto-merge on a head other than the one it checked. | `0ce8a52e4` (#1244): four `gh` command shapes slipped past the gate; each was closed. | `.claude/hooks/README.md`, `.claude/hooks/guardrails.sh` |
 | `ci-ok` | A change merges with a failed or skipped job; a skipped check passes a branch rule. The one required check passes only when every full CI job passed at the exact head. | `8f4110456`: `ci-ok` runs on every event. | `.github/workflows/ci.yml`, `.claude/hooks/full_ci.sh` |
 | cargo-deny | A dependency with a known advisory or an unwanted license enters the build, checked per PR and daily. | `4ad151c97` (#1239): `url` 2.5.8 overflowed the stack on nested `blob:` URLs (RUSTSEC-2026-0592). | `deny.toml`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
 | Trader-approved goldens | What the trader reads on a chart he approved changes without him. | `eadc48088` (#1849): the cyan depth colour from #1838 reached the WIN tape goldens only after his approval of 2026-12-16. | `crates/stores/tests/approved_win_tape.rs`, `crates/stores/tests/approved_win_tape/` |
 | Engine goldens and determinism | The same trades give different bars, so chart, backtest and bot disagree, also on wasm32. | `a4b6a8fec` (#1773): the portable-core claim became a run of the golden fixtures. | `crates/engine/tests/golden_*.rs`, `crates/engine/tests/fixtures/`, `.github/workflows/ci.yml` |
 | Dependency direction, cycles, headless | The core grows a reverse edge, an import loop, a clock or a UI call. | `6db6367c7` (#1943): the `control` error and wire modules shared a cycle. | `crates/guards/src/graph.rs`, `crates/guards/src/cycle.rs`, `crates/guards/src/headless.rs` |
-| Size and app-lines caps | Files and the UI crate grow a few lines at a time; no file passes 1,500 lines and the UI crate has a cap with room that is not raised. | [ADR 0004](architecture/decisions/0004-process-weight.md): 141 signed raises in the 30 days to 2026-12-13. | `crates/guards/src/size.rs`, `crates/guards/src/app_lines.rs`, `crates/guards/manifest.txt` |
-| UI test cap | The UI crate's app-driven tests grow with every feature instead of moving to the owning headless crate. The total has a cap with room that is not raised. | | `crates/guards/src/ui_test_lines.rs`, `crates/guards/manifest.txt` |
+| Size and app-lines caps | Files, the UI crate and its app-driven tests grow a few lines at a time instead of moving to the owning crate; no file passes 1,500 lines, and the UI crate has a production cap and a test cap with room that are not raised. | [ADR 0004](architecture/decisions/0004-process-weight.md): 141 signed raises in the 30 days to 2026-12-13. | `crates/guards/src/size.rs`, `crates/guards/src/app_lines.rs`, `crates/guards/manifest.txt` |
 | Panic rules | A bad input panics mid-session. Clippy denies `unwrap_used`, `expect_used`, `panic` and `unreachable`; `panic_hygiene` keeps out `Result<_, String>` and inline test modules. | `7a0417ee8` (#1961): an undeclared startup feed became a `StoreError`. | `Cargo.toml` `[workspace.lints.clippy]`, `crates/guards/src/panic_hygiene.rs` |
 | Warnings and `unsafe` denied | A lint ignored once becomes the norm; unchecked memory access in a trading app. | | `Cargo.toml` `[workspace.lints]` |
 | Fuzz targets | A malformed exchange message crashes a decoder. PRs type-check them; every target runs daily. | | `fuzz/fuzz_targets/`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
@@ -52,20 +51,16 @@ Each workflow is a directory under `.claude/skills/` with a `SKILL.md`, invoked 
 | --- | --- |
 | `implement` | The default path. It writes a plan of about 200 tokens and a `/goal` line; the goal then builds, takes one independent review sized by risk, gets a test agent for anything user-visible, and delivers a ready PR with green CI. |
 | `issue` | Turns an idea into an issue with scope, acceptance criteria, labels and board placement. `/issue start <N>` hands one to `/implement`. |
-| `new-extension` | `CLAUDE.md`'s docking rule at build time: a feature designed as a new file plus one registration line. |
+| `new-extension` | `CLAUDE.md`'s docking rule at build time: the port and registration for each kind of feature. |
 | `ui-harness` | Every user-visible surface reachable from a fresh launch by environment hooks alone, and the QA pass on it: drive each surface, ask the control plane what is on screen, read captures against a defect checklist. |
 | `trader-ux-review` | The harness's screenshots, judged by trader personas: does this cost attention, clicks or trust while the market moves? |
 | `ai-review` | A diff read for modularity, decoupling and agent legibility, posted to the PR as resolvable threads. |
 
 `ui-harness` is the *operable without a hand* rule applied to development: the control plane lets an agent operate the app, the harness hooks let it test it, and a mouse-only capability fails both.
 
-## The review marker
-
-`code-review-ok` is keyed on a hash of the change the review covered, not a timestamp or the head commit, and a hook writes it from the reviewer's verdict line, never the implementing agent. A rebase that leaves the change alone keeps the review; one that lands on upstream edits to the same files stales it. The key proves a review covered this change, not that the review was good.
-
 ## What this does not claim
 
-No human reviews each PR: the maintainer delegated that to agents, and each PR records its independent agent review. No agent merges to `main` by hand; GitHub auto-merges once CI passes. The gates catch classes of failure — drift, unreviewed changes, untested surfaces, mouse-only capabilities — not all failure, and the process is only as good as the acceptance criteria a plan writes down. Cost is managed by policy, not measured per PR: the review level is sized by risk, and the token telemetry was removed in #1761.
+No human reviews each PR: the maintainer delegated that to agents, and each PR records its independent agent review. No agent merges to `main` by hand; GitHub auto-merges once CI passes. The gates catch classes of failure — drift, untested surfaces, mouse-only capabilities — not all failure, and the process is only as good as the acceptance criteria a plan writes down. Cost is managed by policy, not measured per PR: the review level is sized by risk, and the token telemetry was removed in #1761.
 
 ## Why the rules read the way they do
 
@@ -75,4 +70,4 @@ No human reviews each PR: the maintainer delegated that to agents, and each PR r
 
 **Lint levels live in `[workspace.lints]` and the toolchain is pinned.** A command-line flag is in force only when somebody types it, so a session's narrow `cargo clippy -p <crate>` once checked at a laxer level than CI, and the red arrived late on code that was clean locally. In the manifest the level applies to every cargo invocation. `rust-toolchain.toml` does the same one layer down: an unpinned `stable` made a toolchain release look like a regression. Both buy one property: a red means the change is wrong.
 
-**`guards` has an empty manifest by design.** The guards read files and count lines; inside a large crate, the cheapest question waits for the biggest build, and a ratchet that is expensive to consult gets consulted late, when its finding costs most.
+**`guards` has an empty manifest by design.** The guards read files and count lines; inside a large crate, the cheapest question waits for the biggest build, and a guard that is expensive to consult gets consulted late, when its finding costs most.

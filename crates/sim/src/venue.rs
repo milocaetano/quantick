@@ -138,6 +138,10 @@ impl TradingVenue for Simulator {
         Simulator::book(self)
     }
 
+    fn position_unknown(&self) -> bool {
+        false
+    }
+
     fn working_orders(&self) -> &[Order] {
         self.orders()
     }

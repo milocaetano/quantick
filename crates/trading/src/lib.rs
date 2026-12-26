@@ -34,6 +34,7 @@
 pub mod broker;
 mod command;
 mod costs;
+pub mod doubt;
 mod drawdown;
 mod events;
 mod fill;
@@ -48,6 +49,8 @@ pub mod reconcile;
 mod venue;
 mod wire;
 
+#[cfg(any(test, feature = "fake"))]
+pub mod conduct;
 #[cfg(any(test, feature = "fake"))]
 pub mod fake;
 

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 #[path = "tool_rail/favorites_popup.rs"]
 mod favorites_popup;
 pub use favorites_popup::{FavoritesPopup, POPUP_HOLD_S, PopupInput};
-#[cfg(any(feature = "drawing-harness", test))]
+#[cfg(any(feature = "harness", test))]
 #[path = "tool_rail/launch_env.rs"]
 pub mod launch_env;
 #[path = "tool_rail/scene.rs"]

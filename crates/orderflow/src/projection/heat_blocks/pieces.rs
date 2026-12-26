@@ -8,13 +8,14 @@
 //! what one whole build leaves. Owner: [`HeatBlocks::assemble`].
 use std::ops::Range;
 
-use super::{HeatAsk, HeatBlocks, SlotSpan};
+use super::bar_dots::READ_RUNS;
+use super::{BarKey, HeatAsk, HeatBlocks, SlotSpan};
 
 /// The closed runs one build may read: about 30 ms of a full-depth BTC book.
 pub(crate) const PIECE_RUNS: usize = 20_000;
 
 /// The longest stretch of the book read at once.
-const STRETCH_MS: i64 = 30_000;
+pub(super) const STRETCH_MS: i64 = 30_000;
 
 /// The bars of a window whose book is read, as positions in it; empty, at
 /// the first to be read, while not even that one is.
@@ -87,7 +88,12 @@ impl HeatBlocks {
                 (slot.end_ms, slot.end_ms)
             });
         }
-        if left.iter().map(|&(from, to)| runs(from, to)).sum::<usize>() <= whole {
+        // The bars' dots are matched as their book is read.
+        let mut dots = self.dots_left(ask, slots);
+        let matching = (dots.iter().flatten())
+            .map(|&(_, from_ms, to_ms)| runs(from_ms, to_ms) / READ_RUNS)
+            .sum::<usize>();
+        if left.iter().map(|&(from, to)| runs(from, to)).sum::<usize>() + matching <= whole {
             return None;
         }
         self.stats.pieces_read = self.stats.pieces_read.saturating_add(1);
@@ -111,6 +117,10 @@ impl HeatBlocks {
                     &mut self.stats,
                 );
                 left[at].0 = to_ms;
+                spent += self.match_read(ask, &mut dots[at], left[at], usize::MAX);
+            }
+            if left[at].0 >= left[at].1 {
+                spent += self.match_read(ask, &mut dots[at], left[at], most.saturating_sub(spent));
             }
         }
         // What a tape is handed is copied as it is read, not all at once.
@@ -121,7 +131,7 @@ impl HeatBlocks {
         {
             self.log_read(ask, open_ms.saturating_sub(1));
         }
-        let read = |at: &usize| left[*at].0 >= left[*at].1;
+        let read = |at: &usize| left[*at].0 >= left[*at].1 && dots[*at].is_none();
         let drawn: Vec<usize> = order.iter().copied().take_while(|at| read(at)).collect();
         // A bar just opened holds no book to show alone.
         let bare = |at: &usize| left[*at].1 <= slots[*at].start_ms;
@@ -132,5 +142,35 @@ impl HeatBlocks {
         let first = drawn.iter().copied().min()?;
         let count = drawn.len();
         Some(first..first + count)
+    }
+
+    /// Match what is `left` of a bar's dots, as far as its `book` is read,
+    /// for about `most` runs' cost; what it cost.
+    fn match_read(
+        &mut self,
+        ask: &HeatAsk<'_>,
+        left: &mut Option<(BarKey, i64, i64)>,
+        (book_ms, book_end_ms): (i64, i64),
+        most: usize,
+    ) -> usize {
+        let mut spent = 0;
+        while let Some((span, from_ms, end_ms)) = left.as_mut()
+            && spent < most
+        {
+            let to_ms = match book_ms < book_end_ms {
+                true => (*end_ms).min(book_ms),
+                false => *end_ms,
+            };
+            if *from_ms >= to_ms {
+                break;
+            }
+            let (cost, through_ms) = self.read_dots(ask, *span, to_ms);
+            spent += cost.max(1);
+            *from_ms = through_ms;
+            if through_ms >= *end_ms {
+                *left = None;
+            }
+        }
+        spent
     }
 }

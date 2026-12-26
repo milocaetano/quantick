@@ -1,5 +1,6 @@
 use super::*;
 use crate::event_test_support::secondary_button;
+use quantick_engine::bar_registry::definitions::TICK;
 
 /// A chart that has never been configured follows the window's setup —
 /// which is what keeps one chart behaving like a global preference —
@@ -9,7 +10,7 @@ use crate::event_test_support::secondary_button;
 #[test]
 fn a_chart_follows_the_window_until_it_is_configured_itself() {
     use quantick_stores::footprint_config::{FootprintConfig, FootprintStyle};
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     let window = FootprintConfig::default();
     assert_eq!(pane.footprint_config(&window), &window, "virgin follows");
 
@@ -37,7 +38,7 @@ fn a_chart_follows_the_window_until_it_is_configured_itself() {
 /// `draw_chart` feeds into `set_footprint_enabled`.
 #[test]
 fn a_range_profile_drawing_wants_the_footprint_ladders() {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     assert!(!pane.wants_range_profile(), "empty store wants nothing");
 
     let frvp = quantick_drawings::DRAWING_TOOLS
@@ -77,7 +78,7 @@ fn a_range_profile_drawing_wants_the_footprint_ladders() {
 #[test]
 fn a_range_profile_wants_the_ladders_without_asking_for_the_layer() {
     let style = crate::style::ChartStyle::default();
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     let frvp = quantick_drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == quantick_drawings::frvp::TOOL_ID)
@@ -146,7 +147,7 @@ fn a_tape_that_is_off_publishes_no_divider_for_anything_to_hang_off() {
 #[test]
 fn the_drawing_band_stops_at_the_live_lane() {
     let chart = egui::Rect::from_min_max(egui::pos2(60.0, 80.0), egui::pos2(1_000.0, 700.0));
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
 
     pane.frame.lane_divider_x = None;
     assert_eq!(
@@ -181,7 +182,7 @@ fn ingesting_prints_hands_the_tape_grid_to_the_order_flow_engine() {
     // the engine willing, and the ladder still draws the wrong rows if
     // nothing carries the answer between them. Nothing else in the suite
     // would notice that call going missing.
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(1000), "WINV26".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(1000), "WINV26".to_owned());
     assert!(
         pane.orderflow.is_some(),
         "a flow pane is the one that owns the engine under test",
@@ -225,7 +226,7 @@ fn backfilled_history_hands_the_tape_grid_over_too() {
     // History arrives as one batch before the first live print, so a chart
     // wired only on the live path draws its whole first screen on the
     // wrong rows and then quietly corrects itself.
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(1000), "WDOU26".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(1000), "WDOU26".to_owned());
     let history: Vec<quantick_engine::Trade> = [
         "5216.0", "5216.5", "5217.0", "5216.5", "5215.5", "5217.5", "5218.0", "5217.0", "5216.0",
         "5215.5",
@@ -330,7 +331,7 @@ fn dragging_the_time_strip_zooms_the_pane_it_belongs_to() {
     for (label, mut pane) in [
         (
             "flow",
-            ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned()),
+            ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned()),
         ),
         ("time", ChartPane::time(2, 60_000)),
     ] {

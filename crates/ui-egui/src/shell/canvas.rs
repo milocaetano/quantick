@@ -36,6 +36,7 @@ use crate::theme;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header};
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
+use quantick_ui_model::pane_header::scene::key_states;
 use quantick_ui_model::{canvas_chrome_scene, layout_dialogs::handle_row};
 
 pub(crate) mod tree;
@@ -372,11 +373,9 @@ fn draw_flow_header(
         flow: pane.flow_header_state(),
         chip,
         slot,
-        settings_open: pane
-            .orderflow
-            .as_ref()
-            .is_some_and(|tape| tape.settings_panel.is_open()),
-        lights_on: pane.surface() == quantick_appearance::ChartSurface::LitFlow,
+        keys: (pane.orderflow.as_ref())
+            .map(|tape| key_states(&tape.settings_panel))
+            .unwrap_or_default(),
     };
     chrome.surfaces.pane_header.update_scoped(
         pane.id,

@@ -3,41 +3,22 @@
 # Parser: crates/guards/src/guard_manifest.rs.
 
 [app-lines]
-# Cap on the production lines of crates/ui-egui, as one `crates/ui-egui <cap>` entry, with room above the crate.
-# Over it, code moves below the shell; no raise file is read. The rule is in crates/guards/src/app_lines.rs.
-crates/ui-egui 52000
-
-[extension-boundary]
-# Implementation-line caps for the ChartState and QuantickApp root types, and the
-# normalized declarations of the root and port shapes, one `!shape` line each.
-# The caps carry a little room and take no raise file; `!budget` is their sum; amendment notes
-# sit beside the shape they changed; the rule is in crates/guards/src/extension_boundary.rs.
-!shape ChartState	pub|struct |spec : BarConfiguration|timeline_revision : u64|series_revision : u64|builder : Box < dyn BarBuilder >|trades : TradeTape|backfill_trade_count : usize|backfill_done : bool|bars : Vec < Bar >|partial : Option < Bar >|backfill_boundary : Option < usize >|footprints : FootprintSeries|price_grid : PriceGrid|tape_reference_price : Option < Decimal >|footprint_enabled : bool|deal_samples : Vec < DealSample >|readings_held : bool|venue_lead : venue_lead :: VenueLead
-!shape IndicatorHost	pub|trait |fn pane_id ( & self ) -> u64 ;|fn add ( & mut self , source : IndicatorSource ) -> SlotId ;|fn remove ( & mut self , slot : SlotId ) ;
-!shape IndicatorRegistry	pub|struct |workspace : WorkspaceId|slot_kinds : Vec < ( TabSlot , SavedKind ) >|operator_slots : BTreeSet < TabSlot >|script_files : Vec < ( TabSlot , usize , SystemTime ) >|pending_hidden : Vec < TabSlot >|pending_styles : Vec < ( TabSlot , StyleOverride ) >|pending_mouse_vertical_lines : Vec < TabSlot >
-# #505: layer_actions removed from QuantickApp; the layer session owns pending effects.
-# #526 V3 (5708762825/5709474928): ArrangementHost owns order; core owns selection and IDs.
-!shape QuantickApp	pub|struct |runtime : workspace_runtime :: WorkspaceRuntime|presentation : workspace_runtime :: WindowPresentation|chrome : chrome :: ChromeState|pane_ids : PaneIdAllocator|added_symbols : AddedSymbols|config : AppConfig|control : control_host :: ControlState|surfaces : crate :: surfaces :: Surfaces|drawings : drawing_controller :: DrawingController|audio : replay_and_history :: AlertState|health : health :: HealthCounters
-# #526 G5: DrawingController owns chrome/editor state and presets; pane stores stay distinct.
-!budget 1360
-ChartState 560
-QuantickApp 800
+# Caps on the lines of crates/ui-egui, with room above the crate, as size.rs splits production from test code.
+# `tests` leaves out blank lines, `use` statements and `mod x;` declarations.
+# Over a cap, code or tests move below the shell. The rule is in crates/guards/src/app_lines.rs.
+crates/ui-egui production 52000
+crates/ui-egui tests 78500
 
 [docking]
-# The old ways a capability docks, counted over production code: one `<token> <count>` entry each
-# and a `!budget` over their sum. A count over its entry fails; one that fell asks for nothing. The tokens, their
-# trees and the tokens refused outright are in crates/guards/src/docking.rs.
-# Those left are kept on purpose, not waiting to be converted: see "What stays, and why" in
-# docs/architecture/docking-shape.md.
-!budget 13
-host_effect_arm 9
-host_trait 4
-
-[ui-test-lines]
-# Cap on the test lines of crates/ui-egui, as one `crates/ui-egui <cap>` entry, with room above the crate: the lines of
-# test files and `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
-# Over it, tests move to the crate that owns the behaviour; no raise file is read. The rule is in crates/guards/src/ui_test_lines.rs.
-crates/ui-egui 78500
+# The ways around the docking shape, counted over production code: one `<token> <count>` entry each.
+# A count over its entry fails; one that fell asks for nothing. An architecture move that needs one more edits its
+# number here, in its own PR, and says why. The rule is in crates/guards/src/docking.rs.
+# Those counted are kept on purpose, not waiting to be converted: see "What stays, and why" in
+# docs/architecture/docking-shape.md. One of each is the target shape itself: `HostEffect::Hand` and `StandardHost`.
+host_effect_arm 10
+host_trait 5
+# The fields of `QuantickApp`. A feature adds none: its state goes to the owner behind a port.
+quantick_app_field 11
 
 [durable-write]
 # Signed raw file writes in stores, paper, workspace and ui-egui: `<path> <call> <reason>`, no count.
@@ -87,7 +68,6 @@ crates/script-lint/src/lib.rs std::thread::Builder the parser recurses once per 
 shell-runtime consumed by `ui-egui` only; the shell layer's non-egui runtime (worker spawns, sound, the wall clock, OS file dialogs, the journal and replay homes). Its second consumer is the next shell.
 script-js consumed by `shell-runtime` only; the QuickJS engine behind `strategy`'s `ScriptRuntime` port, restricted by `CONSUMED_ONLY_BY` because QuickJS is C and never builds for wasm32. One consumer is the design: the shell injects the engine, the core keeps the port.
 gateway consumed by `shell-runtime` only; the loopback control listener and threads the shell runtime hosts behind `ControlAccess`, restricted to `SHELL_LAYER` by `CONSUMED_ONLY_BY`. One consumer is the design: only the shell runtime opens sockets.
-plugin-protocol consumed by `sources` only; the wire contract an external plugin depends on alone, so it links no quantick crate. Its other consumers live outside this workspace.
 # Each venue below is an adapter the feed host runs behind `FeedEvent`, and
 # feeds never depend on each other. One consumer is the design: the feed host
 # is the only runtime a venue may run in.

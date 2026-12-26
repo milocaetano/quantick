@@ -2,6 +2,7 @@ use super::*;
 use crate::drawings::StyleColor32;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
+use quantick_engine::bar_registry::definitions::TICK;
 
 /// A test app whose chart-layers file is `path`, with the feed's other ends
 /// kept open beside it.
@@ -686,13 +687,7 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
         ..FeedCapabilities::none()
     });
     // A broker-quoted instrument: prices, no traded size, no book.
-    let mut app = QuantickApp::new(
-        test_config(),
-        "binance",
-        "TESTUSDT",
-        BarSpec::Tick(50),
-        feed,
-    );
+    let mut app = QuantickApp::new(test_config(), "binance", "TESTUSDT", TICK.of(50), feed);
 
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);

@@ -6,7 +6,7 @@ use quantick_appearance::color::rgba_unmultiplied;
 use quantick_appearance::scene::{
     Align, Ink, ScenePrim, Span, Spans, Stroke, TextMeasure, TextRun,
 };
-use quantick_appearance::{BOLD_STRIKE_PX, FontRole, Token};
+use quantick_appearance::{BOLD_STRIKE_PX, FontRole, ResolvedTheme, Token};
 use quantick_chart::flow_band::plate_word;
 use quantick_chart::flow_scene::style_sample::LAMP_LIT;
 use quantick_chart::pane_header::HeaderIntent;
@@ -15,7 +15,8 @@ use quantick_chart::pane_header::{
     MARK_RULE_HEIGHT_PX, MARK_RULE_PX, SEGMENT_GLYPH_PX, SEGMENT_WORD_GAP_PX, SegmentInk,
     SideSegment, key_dot_inset, mark_px, sample_diameter_px,
 };
-use quantick_workspace::orderflow_panel::{LIGHTS_NAME, PanelControl};
+use quantick_chart_interaction::pane_ask::PaneAsk;
+use quantick_workspace::orderflow_panel::{LIGHTS_NAME, OrderFlowPanel, PanelControl};
 
 /// The mark: 11.5 pt monospace with .12 em of letter spacing.
 pub const MARK_SIZE: f32 = 11.5;
@@ -327,54 +328,94 @@ const LAMP_GLYPHS: [&str; 2] = ["\u{E2DC}", "\u{E63C}"];
 /// The gear's name, on its tooltip.
 pub const GEAR_NAME: &str = "Order flow settings";
 
-/// One bare key at the flow band's right end: what it shows and what a press
-/// asks the pane for.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// One bare key at the flow band's right end: a row of [`BAND_KEYS`].
+#[derive(Debug, Clone, Copy)]
 pub struct BandKey {
     pub control: PanelControl,
     pub name: &'static str,
-    pub glyph: &'static str,
-    /// Sunk into a well: the gear while its panel is open.
-    pub sunk: bool,
-    pub lit: bool,
-    pub press: HeaderIntent,
+    /// Its icon while off, then while on.
+    glyphs: [&'static str; 2],
+    /// On, it lights in the lamp's yellow; else it sinks into a well.
+    lights: bool,
+    offered: fn(&ResolvedTheme) -> bool,
+    is_on: fn(&OrderFlowPanel) -> bool,
+    pub press: KeyPress,
+}
+
+/// What carries out a press on a band key.
+#[derive(Debug, Clone, Copy)]
+pub enum KeyPress {
+    /// The window opens or closes something.
+    Ask(PaneAsk),
+    /// The panel takes the state the press asks for, with no call and no trace row.
+    Set(fn(&mut OrderFlowPanel, bool) -> bool),
+}
+
+/// The band's bare keys, left to right, ending at its right edge. The band's
+/// width, paint and press all read these rows; the gear stays the first.
+pub const BAND_KEYS: &[BandKey] = &[
+    BandKey {
+        control: PanelControl::Gear,
+        name: GEAR_NAME,
+        glyphs: [GEAR_GLYPH; 2],
+        lights: false,
+        offered: |_| true,
+        is_on: OrderFlowPanel::is_open,
+        press: KeyPress::Ask(PaneAsk::ToggleFlowSettings),
+    },
+    BandKey {
+        control: PanelControl::Lights,
+        name: LIGHTS_NAME,
+        glyphs: LAMP_GLYPHS,
+        lights: true,
+        offered: ResolvedTheme::has_lit_flow,
+        is_on: OrderFlowPanel::lights_on,
+        press: KeyPress::Set(OrderFlowPanel::set_lights),
+    },
+];
+
+/// Whether each of [`BAND_KEYS`] is on, in their order.
+pub type KeyStates = [bool; BAND_KEYS.len()];
+
+#[must_use]
+pub fn key_states(panel: &OrderFlowPanel) -> KeyStates {
+    std::array::from_fn(|at| (BAND_KEYS[at].is_on)(panel))
+}
+
+/// The keys `theme` offers, each with whether it is on.
+pub fn band_keys(
+    states: KeyStates,
+    theme: &ResolvedTheme,
+) -> impl Iterator<Item = (&'static BandKey, bool)> + Clone {
+    (BAND_KEYS.iter().zip(states)).filter(|(key, _)| (key.offered)(theme))
 }
 
 impl BandKey {
-    /// The key's prims in `rect`; `pressed` is `sunk` or a held pointer.
+    /// Whether the key stands in its well, `on` or not.
+    #[must_use]
+    pub const fn sunk(&self, on: bool) -> bool {
+        on && !self.lights
+    }
+
+    /// What a click on the key asks for: the state it is not in.
+    #[must_use]
+    pub const fn click(&self, on: bool) -> HeaderIntent {
+        HeaderIntent::SetKey(self.control, !on)
+    }
+
+    /// The key's prims in `rect`; `pressed` is [`Self::sunk`] or a held pointer.
     #[must_use]
     pub fn prims(
         &self,
+        on: bool,
         rect: [f32; 4],
         pressed: bool,
         hovered: bool,
         scale: f32,
     ) -> Vec<ScenePrim> {
-        bare_key(rect, self.glyph, pressed, hovered, self.lit, scale)
+        let glyph = self.glyphs[usize::from(on)];
+        bare_key(rect, glyph, pressed, hovered, on && self.lights, scale)
     }
-}
-
-/// The band's bare keys, left to right, ending at its right edge: the gear,
-/// then the ground's lamp where the theme has two grounds (`lamp` says
-/// whether it is lit).
-pub fn band_keys(settings_open: bool, lamp: Option<bool>) -> impl Iterator<Item = BandKey> {
-    let lamp = lamp.map(|on| BandKey {
-        control: PanelControl::Lights,
-        name: LIGHTS_NAME,
-        glyph: LAMP_GLYPHS[usize::from(on)],
-        sunk: false,
-        lit: on,
-        press: HeaderIntent::SetLights(!on),
-    });
-    let gear = BandKey {
-        control: PanelControl::Gear,
-        name: GEAR_NAME,
-        glyph: GEAR_GLYPH,
-        sunk: settings_open,
-        lit: false,
-        press: HeaderIntent::ToggleSettings,
-    };
-    [gear].into_iter().chain(lamp)
 }
 
 /// A bare key on the flow band (the settings gear or the ground's lamp):

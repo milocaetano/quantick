@@ -39,8 +39,7 @@ const ALLOWED: &[&str] = &[];
 /// Written split so the guard's own source does not match it.
 const NEEDLE: &str = concat!("temp_", "dir(");
 
-/// Whether a workspace-relative path is one this guard reads. The single owner of that question,
-/// called by the walker and by [`check_file`], so the two cannot disagree about scope.
+/// Whether a workspace-relative path is one this guard reads.
 fn in_scope(relative: &str) -> bool {
     relative.starts_with("crates/")
         && relative.ends_with(".rs")
@@ -49,7 +48,7 @@ fn in_scope(relative: &str) -> bool {
         && !ALLOWED.contains(&relative)
 }
 
-/// The per-file half of the scan, shared with [`check_file`].
+/// The per-file half of the scan.
 fn inspect(root: &Path, relative: &str) -> Vec<Finding> {
     // A file that will not read is reported rather than skipped: silence would answer "clean" for a
     // file nobody opened.
@@ -97,15 +96,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
         findings.extend(inspect(root, relative));
     }
     findings
-}
-
-/// The same check for one file. A path outside `crates/`, a scratch module,
-/// or a non-Rust file reports nothing.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) {
-        return Vec::new();
-    }
-    inspect(root, relative)
 }
 
 #[cfg(test)]

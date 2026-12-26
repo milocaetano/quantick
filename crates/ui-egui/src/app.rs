@@ -12,7 +12,7 @@
 //! [`ChartPane`], not to the window. The market feeding that pane — channels,
 //! connection state, notices, history counters — is still owned here.
 
-#[cfg(any(feature = "drawing-harness", feature = "quick-range-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use quantick_shell_runtime::metrics::instant_now;
 #[cfg(test)]
@@ -47,7 +47,6 @@ pub(crate) mod screenshot;
 mod frame;
 mod frame_calls;
 pub(crate) use drawing_controller::resolve_drawing_response;
-use frame_calls::FrameCalls;
 mod frame_tail;
 mod window_health;
 use quantick_shell_runtime::health;
@@ -72,7 +71,7 @@ use quantick_feed::FeedHandle;
 use quantick_stores::config::AppConfig;
 use quantick_stores::symbols_file::{self, AddedSymbols};
 use quantick_stores::ui_state::set_aside_notices;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use replay_and_history::context_menu_point;
 
 use quantick_stores::bubble_asset_store::open_asset_bubbles;
@@ -107,17 +106,17 @@ pub struct QuantickApp {
 pub(crate) struct AppLaunch {
     pub describe: quantick_shell_runtime::strategy_describe::Worker,
     pub control_access: Option<control_host::ControlAccess>,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub scenario: quantick_feed::hooks::CapturedInputs,
-    #[cfg(any(feature = "control-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub control: control_host::ControlLaunch,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub window: crate::launch::window::WindowStartupState,
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub toolrail: quantick_ui_model::tool_rail::launch_env::RailLaunch,
-    #[cfg(any(feature = "quick-range-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub quick_range: crate::surfaces::drawing_chrome::QuickRangeLaunch,
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub drawing_chrome:
         quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch,
 }
@@ -175,7 +174,6 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
             layers: crate::pane::registered_layers,
             spawn: arrangement_adapter::spawn_feed,
             pane_ids: self.pane_ids,
-            show_perf: &mut self.health.show_perf,
             record_deals: &mut self.chrome.record_deals,
             strip: &mut self.chrome.title_bar.surface,
             replay: &self.surfaces.replay_browser.model_state,
@@ -204,7 +202,7 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
                 audio: self.audio,
                 seat: &mut self.control.control_access,
                 context: self.presentation.context.as_ref(),
-                #[cfg(any(feature = "scenario-harness", test))]
+                #[cfg(any(feature = "harness", test))]
                 harness: &self.chrome.harness,
             },
         }
@@ -241,7 +239,7 @@ impl GatewayPort for QuantickApp {
             audio: &mut self.audio,
         }
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn workspace_file(&mut self) -> arrangement_adapter::WorkspaceBundleAdapter<'_> {
         self.workspace_bundle_adapter()
     }
@@ -269,7 +267,7 @@ impl QuantickApp {
     }
 
     /// The pane the chrome speaks for: the active tab's focused pane (§11).
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(super) fn focused_pane(&self) -> &ChartPane {
         self.active_tab().focused_pane()
     }
@@ -347,7 +345,7 @@ impl QuantickApp {
             config,
             control: control_host::ControlState {
                 control_access: launch.control_access,
-                #[cfg(any(feature = "control-harness", test))]
+                #[cfg(any(feature = "harness", test))]
                 scenarios: Default::default(),
             },
             surfaces: crate::surfaces::Surfaces::with_describe_provider(launch.describe),
@@ -391,20 +389,20 @@ impl QuantickApp {
         // Install staged drawing inputs before applying the remaining legacy
         // hooks and the captured rail inputs. `launch_hooks` owns their
         // construction-phase order after workspace restoration.
-        #[cfg(any(feature = "quick-range-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         app.surfaces
             .drawing_chrome
             .quick_range()
             .queue_launch(launch.quick_range);
-        #[cfg(any(feature = "drawing-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         (app.surfaces.drawing_chrome.edit()).queue_launch(launch.drawing_chrome);
         launch_hooks::apply_launch_phase(
             &mut app,
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             &launch.scenario,
-            #[cfg(any(feature = "control-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             launch.control,
-            #[cfg(any(feature = "drawing-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             launch.toolrail,
         );
         // One toast: a later note would replace an earlier one.
@@ -466,7 +464,7 @@ impl eframe::App for QuantickApp {
     /// state to fake one would be a second activation path that drifts from
     /// the first. So the hook supplies the click itself, on the pane it names,
     /// and every line after that is the code a trader's own click runs.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         let chart_layers = self.active_tab().flow_pane.chart_layers_menu_center();
         if self

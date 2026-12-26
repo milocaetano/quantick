@@ -27,6 +27,8 @@ use quantick_control_wire::{
     interaction::{CursorSnapshot, SelectionSnapshot},
     scene::SceneSnapshot,
 };
+use quantick_orderflow::ConfigDoor;
+use quantick_session::pane_stack::StackPane;
 
 use crate::{
     JournalAccess, OpenTabs, TabDirectory,
@@ -39,7 +41,6 @@ use crate::{
     axis_pane::AxisPane,
     bubble_pane::{BubblePane, BubbleTheme},
     bubble_preset::PaneTheme,
-    bubble_scale::BubbleScalePort,
     canvas::Canvas,
     chart::{ChartPort, ChartTab},
     chart_context::ArmedTab,
@@ -48,7 +49,6 @@ use crate::{
     drawing_magnet::RailMagnet,
     drawing_position::DrawingDefaults,
     feed_source::FeedSnapshot,
-    flow_door::FlowConfigPane,
     health::{HealthScopePort, HealthTab},
     home_tab::Home,
     indicator_host::Indicators,
@@ -101,10 +101,9 @@ standard_host! {
     > + AddressedPanePort<
         Pane: AxisPane
                   + BubblePane
-                  + BubbleScalePort
-                  + FlowConfigPane
                   + OpeningScalePort
-                  + PaneMarks,
+                  + PaneMarks
+                  + StackPane<Flow: ConfigDoor>,
     > + Lend<Alerts>
     + Lend<Annotate>
     + Lend<Appearance>

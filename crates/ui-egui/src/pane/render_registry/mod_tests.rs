@@ -1,7 +1,7 @@
 //! An additive package: no edits to built-in identities, policy or dispatch.
 use super::*;
 use crate::{pane::ChartPane, style::ChartStyle};
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::LayerActions;
 use quantick_layers::{
     LayerDescriptor, LayerScope, LayerSource, LayerState, Persistence, Requirement,
@@ -29,7 +29,7 @@ const PACKAGE: Package = Package {
     contributions: &[],
 };
 fn installed() -> ChartPane {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(100), "TEST".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(100), "TEST".to_owned());
     install(&mut pane);
     pane
 }

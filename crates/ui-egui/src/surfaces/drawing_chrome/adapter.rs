@@ -39,7 +39,7 @@ pub(crate) trait DrawingChromeExt {
     fn inspector_pin_rect(&self) -> Option<egui::Rect>;
     #[cfg(test)]
     fn manager_action_rects(&self) -> &[(usize, &'static str, egui::Rect)];
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn scenario(
         &mut self,
         intent: quantick_ui_model::drawing_chrome::scenario::Intent,
@@ -134,7 +134,7 @@ impl DrawingChromeExt for Owner {
     fn manager_action_rects(&self) -> &[(usize, &'static str, egui::Rect)] {
         &self.view.manager_rects
     }
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn scenario(
         &mut self,
         intent: quantick_ui_model::drawing_chrome::scenario::Intent,

@@ -7,7 +7,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 ## Architecture
 
 - **Dependency direction is one-way.** `ui-egui` → `indicators` → `engine`; `sim` → `trading` → `engine`; `control-local`, `control-host` → `control`; every edge points to a lower `RANK` (`guards/src/graph.rs`). No module cycles (`guards/src/cycle.rs`).
-- **Leaves stay leaves** — nothing links `ui-egui`, `backtest`, `mcp`, `cli`, `guards`; `test-support` is dev-only.
+- **Leaves stay leaves** — nothing links `ui-egui`, `backtest`, `mcp`, `cli`, `guards`; `test-support` and `plugin-conformance` are dev-only.
 - **Everything below the shell layer is headless** — no UI, no network, no async, no wall clock. That is `ui-model`, `alerts`, `cli`, `appearance`, `backpressure`, `chart`, `chart-interaction`, `drawings`, `engine`, `orderbook`, `orderflow`, `orderflow-core`, `trading`, `control`, `control-*`, `operability`, `indicators`, `plugin-protocol`, `replay`, `session`, `sim`, `sources`, `stores`, `paper`, `layers`, `workspace`, `strategy`, `script-js` and `script-lint`, and binds third-party crates; `guards/src/headless.rs` scans all but network. `replay` and `strategy` are told the time, never read it. `backtest` and `mcp` are headless, except `backtest`'s stderr stopwatch.
 - **`feed`, `feed-*`, `broker-mt5` and `gateway` are the exception** — `feed` owns the runtimes, threads and clock, the venues stamp arrival; neither crosses `FeedEvent`. `gateway` owns the loopback control listener; only typed requests, statuses and lifecycle events cross. `platform` binds OS windows, dialogs and sound: safe calls, no egui or domain. Only `shell-runtime` links `gateway`; only it and `ui-egui` link `feed` and `platform`. `control-local` dials only loopback.
 - **`feed-binance`, `feed-hyperliquid`, `feed-mt5` and `feed-plugin` never depend on each other**. A feed produces trades.
@@ -26,7 +26,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 
 ## Keeping the trunk small
 
-- **A capability docks as a new file plus one registration line** — not a field, an init, a draw call and a hotkey in `QuantickApp`. No port to dock against? Build one: `.claude/skills/new-extension/SKILL.md`.
+- **A capability docks at a port, in the files `docs/architecture/docking-shape.md` lists for its kind** — not a field, an init, a draw call and a hotkey in `QuantickApp`. No port to dock against? Build one: `.claude/skills/new-extension/SKILL.md`.
 - **Copy the target shape, not the code beside it** — an act by hand goes through `Hand::invoke` (`shell-runtime/src/hand_calls.rs`) to its `control-handlers` call, the same one MCP reaches through the loopback gateway; `ui-egui` imports `control-handlers` only to implement its host ports or call pure reads, and keeps painting, widgets and input. Owner tests decide; `ui-egui` tests wiring only.
 - **Caps have room** — `guards` bans a file over 1,500 production lines and caps `ui-egui`. At a cap, move code below the shell; never raise it. A `SKILL.md` states each rule once; detail goes to `references/`.
 

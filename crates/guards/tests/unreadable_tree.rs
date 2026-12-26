@@ -15,14 +15,9 @@ use scratch_dir::ScratchDir;
 
 /// Every folder each guard starts a walk from.
 const WALKED: &[(&str, &[&str])] = &[
-    (
-        "extension-boundary",
-        &["crates/ui-egui/src", "crates/chart/src"],
-    ),
     ("docking", &["crates"]),
     ("size", &["crates"]),
     ("app-lines", &["crates/ui-egui"]),
-    ("ui-tests", &["crates/ui-egui"]),
     ("panic-hygiene", &["crates"]),
     ("cycle", &["crates"]),
     ("scratch", &["crates"]),
@@ -70,10 +65,6 @@ fn tree(blocked: Option<&str>) -> ScratchDir {
             root.join("crates/guards/manifest.txt"),
         )
         .unwrap();
-    }
-    if blocked != Some("docs") {
-        fs::create_dir_all(root.join("docs/ui-harness")).unwrap();
-        fs::write(root.join("docs/ui-harness/hook-prose.md"), "").unwrap();
     }
     root
 }
@@ -156,13 +147,15 @@ fn an_entry_that_cannot_be_read_is_a_finding_in_every_guard() {
     assert!(silent.is_empty(), "reported nothing: {silent:#?}");
 }
 
-/// The two guards that read files outside the encoding guard's reach, or that
-/// draw a conclusion from the names a file holds.
+/// The guards that read files outside the encoding guard's reach, or that draw
+/// a conclusion from the names a file holds, and the text files two guards read.
 #[test]
 fn a_file_that_does_not_decode_is_a_finding_where_its_words_are_read() {
     let readable = tree(None);
     for (guard, file) in [
         ("language", "docs/page.md"),
+        ("language", "crates/engine/page.txt"),
+        ("encoding", "crates/engine/page.txt"),
         ("generated", "crates/ui-model/src/page.rs"),
     ] {
         let root = tree(None);
@@ -190,16 +183,6 @@ fn link(from: &Path, to: &Path) {
     }
 }
 
-#[test]
-fn a_linked_source_folder_is_refused_by_the_extension_boundary() {
-    let root = tree(None);
-    let elsewhere = ScratchDir::new("linked-source");
-    link(&root.join("crates/ui-egui/src/linked"), elsewhere.path());
-    let refused = "crates/ui-egui/src/linked: unsupported source symlink";
-    let found = lines("extension-boundary", root.path());
-    assert!(found.iter().any(|line| line == refused), "{found:#?}");
-}
-
 /// A link to nowhere is resolved only when a guard would look behind it: build
 /// output is nobody's, and any other name may hide a source.
 #[test]
@@ -214,24 +197,6 @@ fn a_dangling_link_is_a_finding_unless_its_name_is_skipped() {
         let names = |link: &str| found.iter().any(|line| line.contains(link));
         assert!(names("crates/engine/: an entry could not be read: linked"));
         assert!(!names("target: "), "{guard}: {found:#?}");
-    }
-}
-
-/// A deleted file holds nothing to check; one that is there and cannot be read
-/// was not checked.
-#[test]
-fn a_deleted_file_that_is_not_rust_has_no_findings() {
-    let root = tree(None);
-    fs::create_dir(root.join("crates/engine/folder.txt")).unwrap();
-    for guard in GUARDS {
-        let named = |path: &str| {
-            let found = (guard.check_file)(root.path(), path);
-            found.iter().any(|finding| finding.line.contains(path))
-        };
-        assert!(!named("docs/gone.md"), "{}", guard.name);
-        assert!(!named("crates/engine/gone.txt"), "{}", guard.name);
-        let reads = ["language", "encoding"].contains(&guard.name);
-        assert_eq!(named("crates/engine/folder.txt"), reads, "{}", guard.name);
     }
 }
 

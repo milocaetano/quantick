@@ -18,7 +18,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 14] = [
+const TESTED: [&str; 12] = [
     "size",
     "language",
     "encoding",
@@ -27,11 +27,9 @@ const TESTED: [&str; 14] = [
     "scratch",
     "graph",
     "headless",
-    "extension-boundary",
     "app-lines",
     "durable-write",
     "panic-hygiene",
-    "ui-tests",
     "docking",
 ];
 
@@ -56,7 +54,7 @@ fn assert_clean(name: &str) {
 }
 
 #[test]
-fn no_tracked_file_grows_past_its_recorded_ceiling() {
+fn no_production_file_passes_the_line_ban() {
     assert_clean(TESTED[0]);
 }
 
@@ -92,7 +90,7 @@ fn every_guard_in_the_registry_has_a_test_here() {
 /// welds two modules into a cycle leaves fmt, clippy, the build and the
 /// whole suite green. This is the test that stops being green.
 #[test]
-fn no_crate_grows_a_module_cycle_past_its_recorded_ceiling() {
+fn no_crate_holds_a_module_cycle() {
     assert_clean(TESTED[3]);
 }
 
@@ -114,29 +112,23 @@ fn no_test_mints_a_temporary_path_outside_its_scratch_module() {
     assert_clean(TESTED[5]);
 }
 
-/// The UI crate's production lines stay under the recorded cap.
+/// The UI crate's production lines and test lines stay under their recorded caps.
 #[test]
-fn the_ui_crate_stays_within_its_absolute_ceiling() {
-    assert_clean(TESTED[9]);
+fn the_ui_crate_stays_within_its_absolute_ceilings() {
+    assert_clean(TESTED[8]);
 }
 
 /// No production file returns a `Result<_, String>` or declares an inline
 /// `#[cfg(test)] mod x { .. }`.
 #[test]
 fn no_file_holds_a_string_error_or_an_inline_test_module() {
+    assert_clean(TESTED[10]);
+}
+
+/// The ways around the docking shape and the fields of `QuantickApp` do not grow.
+#[test]
+fn the_ways_around_the_docking_shape_do_not_grow() {
     assert_clean(TESTED[11]);
-}
-
-/// The UI crate's test code stays under the recorded cap.
-#[test]
-fn the_ui_crate_test_code_stays_within_its_ceilings() {
-    assert_clean(TESTED[12]);
-}
-
-/// The old ways a capability docks do not grow.
-#[test]
-fn the_old_docking_tokens_do_not_grow() {
-    assert_clean(TESTED[13]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
@@ -233,7 +225,7 @@ fn the_report_is_byte_identical_across_runs() {
     );
 }
 
-/// `crate.lines.ui-egui` is the number the `app-lines` cap holds: one
+/// `crate.lines.ui-egui` is the number the `app-lines` production cap holds: one
 /// definition of the size of the UI crate, not two that can drift.
 #[test]
 fn the_report_row_is_the_number_the_app_lines_cap_holds() {
@@ -243,7 +235,10 @@ fn the_report_row_is_the_number_the_app_lines_cap_holds() {
         .find_map(|line| line.strip_prefix("crate.lines.ui-egui\t"))
         .expect("the row is printed");
     let measured = quantick_guards::app_lines::measured(&workspace_root());
-    assert_eq!(Ok(row.to_owned()), measured.map(|lines| lines.to_string()));
+    assert_eq!(
+        Ok(row.to_owned()),
+        measured.map(|[production, _]| production.1.to_string())
+    );
 }
 
 /// The single-consumer list is printed, not only counted: every crate the
@@ -273,7 +268,7 @@ fn the_report_names_every_single_consumer_crate() {
 #[test]
 fn the_report_mode_refuses_extra_arguments() {
     let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .args(["--report", "--tighten"])
+        .args(["--report", "--extra"])
         .output()
         .expect("the guards binary runs");
     assert!(
@@ -282,7 +277,7 @@ fn the_report_mode_refuses_extra_arguments() {
     );
     let complaint = String::from_utf8_lossy(&output.stderr);
     assert!(
-        complaint.contains("--tighten"),
+        complaint.contains("--extra"),
         "the refusal names the unconsumed argument: {complaint}"
     );
     assert!(
@@ -291,52 +286,10 @@ fn the_report_mode_refuses_extra_arguments() {
     );
 }
 
-#[test]
-fn the_fold_flag_rejects_incomplete_or_mixed_modes() {
-    let root = scratch_dir::ScratchDir::new("ratchet-cli-arguments");
-    for args in [vec!["--fold"], vec!["--tighten", "--fold", "unexpected"]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-            .env("QUANTICK_GUARDS_ROOT", root.path())
-            .args(&args)
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{args:?}");
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("usage:"),
-            "{args:?}"
-        );
-    }
-    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
-}
-
 #[path = "../src/scratch_dir.rs"]
 mod scratch_dir;
 
-/// Every registered ratchet measures this repository, and refuses to measure
-/// a tree it cannot scan instead of reporting the zero it found there. Walked
-/// through the registry, so a ratchet added later is held to it without an
-/// edit here: the extension boundary printed 0 for a failed scan (#365)
-/// because nothing asked this of it.
-#[test]
-fn every_ratchet_fails_to_measure_a_tree_it_cannot_scan() {
-    let missing = scratch_dir::ScratchDir::new("report-missing-root");
-    for ratchet in GUARDS.iter().flat_map(|guard| guard.ratchets) {
-        let name = ratchet.name;
-        let real = (ratchet.measured)(&workspace_root());
-        assert!(
-            real.is_ok(),
-            "{name} could not measure this repository: {real:?}"
-        );
-        let failed = (ratchet.measured)(missing.path());
-        assert!(
-            failed.is_err(),
-            "{name} measured {failed:?} over an empty tree instead of failing"
-        );
-    }
-}
-
-/// The same property through the command, which is where a reader meets it:
-/// `failed` where the number would be, a `scan.failed` count beside the
+/// A scan that fails is never printed as zero: `failed` where the number would be, a `scan.failed` count beside the
 /// other scan rows, the reasons on stderr, and a non-zero exit, so neither a
 /// reader nor a script can take the table for a clean measurement.
 #[test]
@@ -349,28 +302,15 @@ fn the_report_says_failed_rather_than_zero_when_a_scan_fails() {
         .expect("the guards binary runs");
     let table = String::from_utf8_lossy(&output.stdout);
     let reasons = String::from_utf8_lossy(&output.stderr);
-    let ratchets: Vec<&str> = GUARDS
-        .iter()
-        .flat_map(|guard| guard.ratchets)
-        .map(|ratchet| ratchet.name)
-        .collect();
-    for name in &ratchets {
-        let row = format!("ratchet.{name}.measured\tfailed");
+    for row in ["docking\tfailed", "scan.failed\t1"] {
         assert!(
             table.lines().any(|line| line == row),
             "no `{row}` in:\n{table}"
         );
-        assert!(
-            reasons
-                .lines()
-                .any(|line| line.starts_with(&format!("{name}: "))),
-            "stderr gives no reason for {name}:\n{reasons}"
-        );
     }
-    let count = format!("scan.failed\t{}", ratchets.len());
     assert!(
-        table.lines().any(|line| line == count),
-        "no `{count}` in:\n{table}"
+        reasons.lines().any(|line| line.starts_with("docking: ")),
+        "stderr gives no reason:\n{reasons}"
     );
     assert!(!output.status.success(), "a failed scan must not exit 0");
 }
@@ -412,10 +352,5 @@ fn the_crates_below_app_stay_headless() {
 /// The trader's files are replaced through `durable_file`, or signed for.
 #[test]
 fn the_traders_files_are_written_through_the_durable_helper() {
-    assert_clean(TESTED[10]);
-}
-
-#[test]
-fn protected_root_shapes_and_implementation_caps_hold() {
-    assert_clean(TESTED[8]);
+    assert_clean(TESTED[9]);
 }

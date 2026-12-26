@@ -1,9 +1,12 @@
 use super::*;
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::{
+    BarConfiguration,
+    definitions::{TICK, TIME, VOLUME},
+};
 use rust_decimal::Decimal;
 
-fn header(identity: PaneIdentity, spec: BarSpec) -> PaneHeader {
-    PaneHeader::of(identity, spec.into())
+fn header(identity: PaneIdentity, spec: BarConfiguration) -> PaneHeader {
+    PaneHeader::of(identity, spec)
 }
 
 fn expected(mark: Option<&'static str>, bars_text: &str) -> PaneHeader {
@@ -16,15 +19,15 @@ fn expected(mark: Option<&'static str>, bars_text: &str) -> PaneHeader {
 #[test]
 fn the_flow_pane_is_marked_and_writes_its_bars_in_full() {
     assert_eq!(
-        header(PaneIdentity::OrderFlow, BarSpec::Tick(2000)),
+        header(PaneIdentity::OrderFlow, TICK.of(2000)),
         expected(Some("ORDER FLOW"), "Tick · 2000")
     );
     assert_eq!(
-        header(PaneIdentity::OrderFlow, BarSpec::Time(60_000)),
+        header(PaneIdentity::OrderFlow, TIME.of(60_000)),
         expected(Some("ORDER FLOW"), "Time · 1m")
     );
     assert_eq!(
-        header(PaneIdentity::OrderFlow, BarSpec::Volume(Decimal::from(50))),
+        header(PaneIdentity::OrderFlow, VOLUME.of(Decimal::from(50))),
         expected(Some("ORDER FLOW"), "Volume · 50.0")
     );
 }
@@ -34,15 +37,15 @@ fn the_flow_pane_is_marked_and_writes_its_bars_in_full() {
 #[test]
 fn a_time_pane_writes_its_bars_in_full_like_every_pane() {
     assert_eq!(
-        header(PaneIdentity::Time, BarSpec::Time(60_000)),
+        header(PaneIdentity::Time, TIME.of(60_000)),
         expected(None, "Time · 1m")
     );
     assert_eq!(
-        header(PaneIdentity::Time, BarSpec::Time(300_000)),
+        header(PaneIdentity::Time, TIME.of(300_000)),
         expected(None, "Time · 5m")
     );
     assert_eq!(
-        header(PaneIdentity::Time, BarSpec::Tick(4)),
+        header(PaneIdentity::Time, TICK.of(4)),
         expected(None, "Tick · 4")
     );
 }
@@ -329,8 +332,8 @@ fn the_band_measures_its_parts() {
     assert_eq!(side_words_px([30.0, 40.0]), 28.0 + 38.0);
     assert_eq!(FLOW_CONTROLS_PX, 40.0 + 4.0 + 8.0 + 20.0);
     // The lamp, where a theme offers it, is one more bare key and its gap.
-    assert_eq!(flow_controls_px(false), FLOW_CONTROLS_PX);
-    assert_eq!(flow_controls_px(true), FLOW_CONTROLS_PX + 4.0 + GEAR_KEY_PX);
+    assert_eq!(flow_controls_px(1), FLOW_CONTROLS_PX);
+    assert_eq!(flow_controls_px(2), FLOW_CONTROLS_PX + 4.0 + GEAR_KEY_PX);
     assert_eq!(GEAR_END_PX, 8.0 + 20.0);
     assert_eq!(SEGMENT_HEIGHT_PX, 3.0 + 14.0 + 3.0);
     assert_eq!(mark_px(70.0), 70.0 + 8.0 + 1.0);
@@ -505,10 +508,6 @@ fn a_header_press_that_only_opens_something_is_its_ask() {
         (
             HeaderIntent::OpenLayerSettings(LayerToggle::Bubbles),
             Some(PaneAsk::LayerTab(ChartLayer::Bubbles)),
-        ),
-        (
-            HeaderIntent::ToggleSettings,
-            Some(PaneAsk::ToggleFlowSettings),
         ),
         (HeaderIntent::SetLayer(LayerToggle::Bubbles, true), None),
     ];

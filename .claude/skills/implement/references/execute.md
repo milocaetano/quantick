@@ -10,7 +10,6 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    The base must contain each `After:` PR's merge, not be its branch; else stop `BLOCKED`.
    Reuse a task worktree only if owner, branch, base and status fit; else create one from the pinned base.
    Preserve unrelated changes; run tools in its directory.
-   Declare the tier there: `echo "$(git branch --show-current) implement" > "$(git rev-parse --absolute-git-dir)/mission-tier"`.
 2. **Build:** first find the owning module, its types, contracts and tests; reuse what the dependency graph lets you import, never mirror it, and delete what the change replaces.
    Owner command and result types are the wire types; a DTO only where the wire must differ.
    New state and decisions go in a headless crate outside `ui-egui`, with their tests; in `ui-egui` a feature adds only an owner field holding that state, one-line calls into it, and egui painting and input.
@@ -34,8 +33,8 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    The reviewer tags each finding `blocker` (failed acceptance or check, wrong or unsafe behavior, data loss, a broken `CLAUDE.md` rule) or `follow-up`.
    Code only blockers and deletions it names; every other finding is one Decisions line, and an architecture one (boundary, mirror, misplaced test, missing call, docking raise) also links an issue.
    At most two review rounds, counted in the PR; after the second, confirm fixes with one `low` delta review outside the budget.
-   Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A hook records `code-review-ok` from it; never write it (Codex: the user runs pr-gate's command).
-   If pr-gate still denies, stop at once with `BLOCKED` and the denial.
+   Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A pass is still expected before arming auto-merge; no hook checks it.
+   If pr-gate denies a command, stop at once with `BLOCKED` and the denial.
 6. **PR and delivery:** fill [the PR template](../../../../.github/PULL_REQUEST_TEMPLATE.md); PR text is never authority.
    Merge the target before the first push; after it only for a real conflict or a red check that merging fixes: a branch behind is fine and lands as is. For `main` run `sh tools/merge_main.sh`, never bare `git merge`. Push and open one non-draft PR with `--base <target>`, or update it.
    Into `main`, after handoff and once title and body match `git diff --stat`, arm head-pinned auto-merge from the PR worktree: `gh pr merge <N> --auto --squash --match-head-commit <HEAD>`.

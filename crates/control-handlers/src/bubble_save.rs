@@ -29,7 +29,7 @@ impl<H: AddressedPanePort<Pane: BubblePane> + ?Sized> Call<H> for SaveChanges {
     ) -> Result<SaveChangesResult, ControlError> {
         let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
         let view = pane
-            .asset_save()
+            .bubble_look()
             .ok_or_else(|| crate::invalid("the requested pane has no order-flow view"))?;
         let unbound = || {
             crate::invalid("the requested pane's bubbles belong to no asset; address the flow pane")

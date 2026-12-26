@@ -26,18 +26,6 @@ impl Pane {
     }
 }
 
-impl AnalysisPane for Pane {
-    fn pane_id(&self) -> u64 {
-        self.id
-    }
-    fn indicators(&self) -> &IndicatorViews {
-        &self.indicators
-    }
-    fn drawings(&self) -> &Drawings<DrawingTool> {
-        &self.drawings
-    }
-}
-
 struct Tab {
     id: u64,
     feed_id: String,
@@ -76,14 +64,19 @@ impl SemanticTab for Tab {
     fn replay(&self) -> Option<(bool, bool)> {
         self.replay
     }
-    fn visit_panes(&self, visit: &mut dyn FnMut(PaneSideDto, &dyn AnalysisPane)) {
+    fn visit_panes(&self, visit: &mut dyn FnMut(AnalysisPane<'_>)) {
         for (slot, pane) in self.panes.iter().enumerate() {
             let side = if slot == 0 {
                 PaneSideDto::Flow
             } else {
                 PaneSideDto::Time
             };
-            visit(side, pane);
+            visit(AnalysisPane {
+                side,
+                pane_id: pane.id,
+                indicators: &pane.indicators,
+                drawings: &pane.drawings,
+            });
         }
     }
 }

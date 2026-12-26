@@ -7,7 +7,7 @@
 //! the market palette and the active tab's canvas (`window`), and the
 //! indicators, scripts and source editor (`indicators`). They reach the
 //! window only through its chrome ports ([`LayoutChrome`],
-//! [`ArrangementChrome`], [`TradingChrome`], [`ThemeChrome`], [`DeskChrome`],
+//! [`ArrangementChrome`], [`TradingChrome`], [`ThemeChrome`],
 //! [`WindowChrome`], [`HandChrome`]); the window lends them, with the few
 //! fields of its own a desk write records, and converts its calls into these owners.
 
@@ -70,7 +70,6 @@ mod indicators;
 mod style;
 mod trading;
 mod window;
-pub use desk::DeskChrome;
 pub use indicators::{ScriptEditorHost, apply_indicator_edit, apply_settings_change};
 pub use style::{ThemeChrome, sync_appearance};
 pub use trading::TradingChrome;
@@ -91,7 +90,6 @@ pub struct WorkspaceOwners<'a, S: TabShell + 'static, C> {
     pub layers: fn() -> LayerRegistry,
     pub spawn: SpawnFeed<S>,
     pub pane_ids: &'a mut PaneIdAllocator,
-    pub show_perf: &'a mut bool,
     pub record_deals: &'a mut Option<bool>,
     pub strip: &'a mut StripSurface,
     pub replay: &'a ReplayState,
@@ -115,7 +113,7 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwners<'_, S, C> {
             workspace: &mut runtime.workspace,
             indicators: &mut runtime.indicators,
             tz: &mut runtime.tz,
-            show_perf: &mut *self.show_perf,
+            switches: &mut runtime.switches,
             record_deals: &mut *self.record_deals,
             history: &mut runtime.history,
             surface: &mut *self.strip,
@@ -130,11 +128,6 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> WorkspaceOwners<'_, S, C> {
     {
         let replay = self.replay;
         self.arrangement().commit_desk(replay, write)
-    }
-
-    /// The workspace file owner over the same workspace, lending the chrome.
-    pub fn bundle(&mut self) -> WorkspaceBundleAdapter<'_, S, &mut C> {
-        self.reborrow().into_bundle()
     }
 }
 
@@ -191,29 +184,6 @@ where
 }
 
 impl<'a, S: TabShell + 'static, C> WorkspaceOwners<'a, S, C> {
-    /// The same owners over a shorter borrow, lending the chrome by reference.
-    pub fn reborrow(&mut self) -> WorkspaceOwners<'_, S, &mut C> {
-        WorkspaceOwners {
-            runtime: &mut *self.runtime,
-            config: &mut *self.config,
-            added_symbols: &mut *self.added_symbols,
-            presets: &mut *self.presets,
-            layers: self.layers,
-            spawn: self.spawn,
-            pane_ids: &mut *self.pane_ids,
-            show_perf: &mut *self.show_perf,
-            record_deals: &mut *self.record_deals,
-            strip: &mut *self.strip,
-            replay: self.replay,
-            chart_settings: &mut *self.chart_settings,
-            popovers: self.popovers,
-            indicator_picker: &mut *self.indicator_picker,
-            script_editor: &mut *self.script_editor,
-            compilation: &mut *self.compilation,
-            chrome: &mut self.chrome,
-        }
-    }
-
     /// The workspace file owner over the whole of these owners' borrow.
     pub fn into_bundle(self) -> WorkspaceBundleAdapter<'a, S, C>
     where
@@ -229,7 +199,7 @@ impl<'a, S: TabShell + 'static, C> WorkspaceOwners<'a, S, C> {
                 workspace: &mut runtime.workspace,
                 indicators: &mut runtime.indicators,
                 tz: &mut runtime.tz,
-                show_perf: self.show_perf,
+                switches: &mut runtime.switches,
                 record_deals: self.record_deals,
                 history: &mut runtime.history,
                 surface: self.strip,

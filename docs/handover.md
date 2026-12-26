@@ -1,6 +1,6 @@
 # Maintainer handover
 
-For someone taking over the repository: releasing, and what breaks the build. Build, run, test and where to change code are in [onboarding.md](onboarding.md). Extra suites: `cargo test -p quantick-guards`, `sh .claude/hooks/guardrails_test.sh`, `cargo deny check bans licenses advisories`, and the fuzz targets in [fuzz/README.md](../fuzz/README.md) (**Linux/macOS**). The MT5 bridge (`bridge/mt5`, `plugins/metatrader`) needs a MetaTrader 5 terminal on **Windows** and is the one part CI cannot exercise end to end.
+For someone taking over the repository: releasing, and what breaks the build. Build, run, test and where to change code are in [CONTRIBUTING.md](../CONTRIBUTING.md). Extra suites: `cargo test -p quantick-guards`, `sh .claude/hooks/guardrails_test.sh`, `cargo deny check bans licenses advisories`, and the fuzz targets in [fuzz/README.md](../fuzz/README.md) (**Linux/macOS**). The MT5 bridge (`bridge/mt5`, `plugins/metatrader`) needs a MetaTrader 5 terminal on **Windows** and is the one part CI cannot exercise end to end.
 
 ## Releasing
 
@@ -43,7 +43,7 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    `cargo test -p quantick-control -p quantick-control-handlers`, which CI runs
    in the `linux-tests` job of [ci.yml](../.github/workflows/ci.yml).
 4. **A dependency advisory or duplicate appears.** `cargo deny check bans
-   licenses advisories` runs in the `ci` job; the daily `advisories` job in
+   licenses advisories` runs in the `gate` job; the daily `advisories` job in
    [supply-chain.yml](../.github/workflows/supply-chain.yml) catches new
    advisories against unchanged code. Fix by bumping in `Cargo.lock`; an
    `ignore` in [deny.toml](../deny.toml) needs a reason and a tracking issue.
@@ -76,7 +76,7 @@ them. What the repository itself defines:
 | Guards in CI | `gate` job in [ci.yml](../.github/workflows/ci.yml) | runs every guard over the PR merged into its target |
 | Which CI jobs run | `classify` job and `tools/ci/` in [ci.yml](../.github/workflows/ci.yml); policy test `tools/ci/test_workflow_policy.py` | prose-only PRs skip the Rust jobs |
 | Merge readiness | `ci-ok` job, the one aggregate check | all full jobs green |
-| Agent PR gate | `.claude/hooks/guardrails.sh`, [hooks/README.md](../.claude/hooks/README.md) | worktree use, review marker, head-pinned auto-merge |
+| Agent PR gate | `.claude/hooks/guardrails.sh`, [hooks/README.md](../.claude/hooks/README.md) | worktree use, destructive commands, head-pinned auto-merge |
 | Supply chain | `deny.toml`, `supply-chain.yml` | advisories, bans, licences |
 | Review | One independent agent review per PR, at a level sized by risk ([execute.md](../.claude/skills/implement/references/execute.md)) | acceptance, checks and size, recorded in the PR body |
 | Merge | GitHub auto-merge, armed on the PR with `gh pr merge <n> --auto --match-head-commit <sha>` | lands on `main` when protections pass |

@@ -15,7 +15,7 @@ use eframe::egui;
 use crate::bands::{self, Bands};
 use crate::chart::PriceScale;
 use crate::drawings::{self, Drawings};
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use crate::scene_painter::EguiRect;
 use quantick_chart::geometry::PixelRect;
 use quantick_drawings::{ChartPoint, DrawingBand};
@@ -117,7 +117,7 @@ impl PaneContextMenu {
 
     /// Where the chart-layer submenu button was painted, for the scripted
     /// pointer event that opens the real egui menu during capture.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn chart_layers_center(&self) -> Option<egui::Pos2> {
         self.chart_layers_rect.map(|rect| rect.egui().center())
     }

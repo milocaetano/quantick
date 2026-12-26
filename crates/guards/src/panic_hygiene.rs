@@ -26,9 +26,9 @@ use std::fs;
 use std::path::Path;
 
 use crate::Finding;
+use crate::error::Unmeasured;
 use crate::lex;
 use crate::lex::{closing_bracket, is_ident, skip_space, words};
-use crate::ratchet::Unmeasured;
 use crate::size;
 use crate::walk::{self, Links, Missed};
 
@@ -63,7 +63,7 @@ pub const UNMEASURED_REMEDY: &str = "String errors and inline test modules could
     a path under crates/ could not be listed, read or decoded. Fix the path the finding names. \
     Until then the guard is not reporting a clean tree; it is reporting that it could not look.";
 
-/// Both verdicts on one file, shared by the scan and the edit-time hook.
+/// Both verdicts on one file.
 fn findings_of(root: &Path, path: &str, source: &str) -> Vec<Finding> {
     let errors = if counted(root, path) {
         sites_of(source)
@@ -265,22 +265,6 @@ pub fn check(root: &Path) -> Vec<Finding> {
     } else {
         let unmeasured = Unmeasured { missed };
         vec![Finding::new(format!("  {unmeasured}"), UNMEASURED_REMEDY)]
-    }
-}
-
-/// The edit-time question: one scanned file against both bans.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !scanned(relative) {
-        return Vec::new();
-    }
-    match fs::read(root.join(relative)).map(String::from_utf8) {
-        Ok(Ok(source)) => findings_of(root, relative, &source),
-        // A deleted file holds nothing.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        _ => vec![Finding::new(
-            format!("  {relative}: could not be read as UTF-8"),
-            UNMEASURED_REMEDY,
-        )],
     }
 }
 

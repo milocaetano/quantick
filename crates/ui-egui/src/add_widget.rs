@@ -26,7 +26,7 @@ pub(crate) struct AddMenu {
     pub(crate) door: Option<Rect>,
     pub(crate) drawn: Vec<DrawnControl>,
     /// The launch hooks were read.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) hooked: bool,
 }
 

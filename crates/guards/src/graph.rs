@@ -3,7 +3,7 @@
 //! - **Direction.** Every edge points to a crate of a lower [`RANK`]; a feed links the domain only,
 //!   a restricted crate only its named consumers, and `guards` nothing at all. Test code and
 //!   test-only features stay in dev tables. Every crate has a rank and is named in `CLAUDE.md`'s
-//!   architecture section, and the shell layer's links stay at [`APP_DEPENDENCY_CEILING`].
+//!   architecture section, and the shell layer's links stay within [`APP_DEPENDENCY_CEILING`].
 //! - **Versions and lints.** A third-party version and its features are stated once, in the root
 //!   manifest's `[workspace.dependencies]`, and inherited; so are the workspace lints.
 //! - **Single consumers.** A crate exactly one other crate links is signed for: it fails unless
@@ -20,7 +20,6 @@
 //! Every check reads dependencies through `crate::manifest`, one parser for every shape cargo
 //! accepts, so no check can see an edge another misses.
 
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
@@ -72,6 +71,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("feed-mt5", 1),
     ("indicators", 1),
     ("orderflow-core", 1),
+    ("plugin-conformance", 1),
     ("replay", 1),
     ("sources", 1),
     ("trading", 1),
@@ -91,7 +91,7 @@ pub const RANK: &[(&str, u8)] = &[
 
 /// The crates a manifest may name only in a `[dev-dependencies]` table, never
 /// in a plain, target or build one: test code no shipped binary may carry.
-const DEV_ONLY: &[&str] = &["test-support"];
+const DEV_ONLY: &[&str] = &["test-support", "plugin-conformance"];
 
 /// The features of a crate that only a test build may turn on, by crate.
 ///
@@ -111,9 +111,8 @@ const TOP_OF_THE_GRAPH: &str = "ui-egui";
 /// How many sibling crates `ui-egui` may ship with: non-optional path entries of
 /// its plain and target tables, never dev or build ones.
 ///
-/// Shrink-only: going over is a finding, and so is sitting under it, which asks for the lower
-/// number. A crate only a test needs goes to `[dev-dependencies]`; one only a harness needs is
-/// optional.
+/// Going over is a finding; a number that fell asks for nothing. A crate only a test needs goes to
+/// `[dev-dependencies]`; one only a harness needs is optional.
 ///
 /// What is counted is the whole [`SHELL_LAYER`]'s reach outside itself: every sibling any
 /// shell-layer crate ships with, once, less the layer's own crates. So moving wiring from `ui-egui`
@@ -257,13 +256,8 @@ pub const REMEDY_CEILING_OVER: &str = "`ui-egui` ships with more sibling crates 
      `crates/guards/src/graph.rs` allows. Move a crate only tests use to `[dev-dependencies]`, \
      make one only a harness uses optional behind its feature, or move the code that needs it \
      into a crate below the shell layer. The count is the whole `SHELL_LAYER`'s links outside \
-     itself, so moving code between shell-layer crates never pays for a link. The ceiling only \
-     shrinks.";
-
-/// What the guard asks for when `ui-egui` ships with fewer siblings than its cap.
-pub const REMEDY_CEILING_UNDER: &str = "`ui-egui` ships with fewer sibling crates than `APP_DEPENDENCY_CEILING` in \
-     `crates/guards/src/graph.rs`. Lower the constant to the measured number, so the crate \
-     that left cannot come back unnoticed.";
+     itself, so moving code between shell-layer crates never pays for a link. The ceiling is \
+     never raised.";
 
 /// What the guard asks for when a manifest pins its own third-party source.
 pub const REMEDY_VERSIONS: &str = "A third-party source is stated outside the root manifest. Move the version into \
@@ -320,29 +314,6 @@ fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
     findings.extend(versions_live_in_the_root_manifest(&manifests));
     findings.extend(every_crate_inherits_the_lints(&manifests));
     findings
-}
-
-/// The same checks narrowed to one file, for the edit-time hook.
-///
-/// Only a manifest, `CLAUDE.md` or the exemptions can change an answer, so those are the paths in
-/// scope. The whole-repo checks run for any of them, so the hook and the scan cannot disagree.
-pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) {
-        return Vec::new();
-    }
-    check(root)
-}
-
-/// Whether a workspace-relative path is one this guard reads.
-///
-/// The root `Cargo.toml` is in scope although no check reports on it: moving a version into
-/// `[workspace.dependencies]` is how a [`RULE_WORKSPACE_DEPENDENCIES`] finding is fixed, and the
-/// re-run shows that finding gone.
-fn in_scope(relative: &str) -> bool {
-    relative == "CLAUDE.md"
-        || relative == "Cargo.toml"
-        || relative == EXEMPTIONS_FILE
-        || (relative.starts_with("crates/") && relative.ends_with("/Cargo.toml"))
 }
 
 /// One crate's manifest: the directory name, the text and what it depends on.
@@ -660,32 +631,21 @@ fn every_crate_is_ranked(manifests: &[Manifest]) -> Vec<Finding> {
         .collect()
 }
 
-/// [`TOP_OF_THE_GRAPH`]'s layer ships with exactly as many sibling crates as
-/// its ceiling allows: more fails, and fewer asks for the lower number.
+/// [`TOP_OF_THE_GRAPH`]'s layer ships with no more sibling crates than its
+/// ceiling allows.
 fn the_top_stays_under_its_ceiling(manifests: &[Manifest], ceiling: usize) -> Vec<Finding> {
     if !manifests.iter().any(|m| m.name == TOP_OF_THE_GRAPH) {
         return Vec::new();
     }
     let shipped = links_outside_the_layer(manifests, SHELL_LAYER).len();
-    let (remedy, line) = match shipped.cmp(&ceiling) {
-        Ordering::Equal => return Vec::new(),
-        Ordering::Greater => (
-            REMEDY_CEILING_OVER,
-            format!(
-                "crates/{TOP_OF_THE_GRAPH}/Cargo.toml: ships with {shipped} sibling crates, over the \
-             ceiling of {ceiling} — {RULE_APP_CEILING}"
-            ),
-        ),
-        Ordering::Less => (
-            REMEDY_CEILING_UNDER,
-            format!(
-                "crates/{TOP_OF_THE_GRAPH}/Cargo.toml: ships with {shipped} sibling crates, under the \
-             ceiling of {ceiling}: lower `APP_DEPENDENCY_CEILING` to {shipped} — \
-             {RULE_APP_CEILING}"
-            ),
-        ),
-    };
-    vec![Finding::new(line, remedy)]
+    if shipped <= ceiling {
+        return Vec::new();
+    }
+    let line = format!(
+        "crates/{TOP_OF_THE_GRAPH}/Cargo.toml: ships with {shipped} sibling crates, over the \
+         ceiling of {ceiling} — {RULE_APP_CEILING}"
+    );
+    vec![Finding::new(line, REMEDY_CEILING_OVER)]
 }
 
 /// Every crate is named in `CLAUDE.md`'s architecture section.

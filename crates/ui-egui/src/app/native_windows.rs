@@ -101,6 +101,7 @@ pub(super) fn present(app: &mut QuantickApp, window: WindowId) {
 /// One tick, painted after or not: what the last one owed when no paint
 /// settled it, the sources and workers, then what was asked of the windows.
 pub(super) fn tick(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
+    app.presentation.native.pump.ticked();
     let focused = app.runtime.tabs.windows().focused();
     present(app, focused);
     let hidden = std::mem::replace(&mut app.presentation.native.unpainted, true);
@@ -223,6 +224,8 @@ pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     native.positions.retain(|id, _| live.window(*id).is_some());
     native.observed.retain(|id, _| live.window(*id).is_some());
     native.placements.retain(|id, _| live.window(*id).is_some());
+    let open: Vec<_> = live.windows().iter().map(|w| viewport(w.id)).collect();
+    app.surfaces.script_editor.view.keep_windows(&open);
 }
 
 /// The close or switch prompt in the `focused` window, which takes every key: the answer given.

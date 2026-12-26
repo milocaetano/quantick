@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TIME;
 
 /// The market clock `chart.summary` reads a pane's time rule on, per tab.
 fn summary_clocks(app: &QuantickApp) -> Vec<(u64, Option<i64>)> {
@@ -17,9 +18,7 @@ fn summary_clocks(app: &QuantickApp) -> Vec<(u64, Option<i64>)> {
 fn a_background_tab_summary_reads_its_trades_time_not_a_stopped_clock() {
     let (mut app, _events, _commands, _book) = test_app();
     let first = app.runtime.tabs.active_id();
-    app.active_tab_mut()
-        .flow_pane
-        .set_spec(quantick_engine::BarSpec::Time(60_000));
+    app.active_tab_mut().flow_pane.set_spec(TIME.of(60_000));
     app.active_tab_mut().ingest_live_trade_at(&trade(1), 10_000);
     app.active_tab_mut().update_tape_clock_at(10_000);
     app.active_tab_mut().update_tape_clock_at(17_000);

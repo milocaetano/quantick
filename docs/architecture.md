@@ -15,8 +15,8 @@ dependency edge must point to a strictly lower rank, so no cycle can form; the
 
 ## Where a feature goes
 
-A feature is a new file plus one registration line, not edits spread through
-`ui-egui`. The recipe for each kind is
+A feature docks at a port; [what each addition costs](architecture/docking-shape.md#what-each-addition-costs)
+lists the files per kind. The recipes are in
 [.claude/skills/new-extension/SKILL.md](../.claude/skills/new-extension/SKILL.md);
 [CONTRIBUTING.md](../CONTRIBUTING.md#your-first-change-add-an-indicator) walks
 through one.

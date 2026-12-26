@@ -10,13 +10,14 @@ use crate::appearance::{Appearance, AppearancePort};
 use crate::deal_recorder::DealRecorder;
 use crate::test_support::run_call;
 use crate::test_support::{FakeAccess, FakeWindow};
-use quantick_control_wire::settings_sections::SettingsReadings;
+use quantick_control_wire::settings_sections::{SettingSwitch, SettingsReadings};
 
 #[derive(Default)]
 struct FakeHost {
     section: Option<SettingsSection>,
     saves: usize,
-    forgets: usize,
+    /// The `saved_only` of each forget.
+    forgets: Vec<bool>,
     exports: usize,
     imports: usize,
     reopen: bool,
@@ -62,9 +63,7 @@ impl SettingsOwner for Door<'_> {
         let readings = &mut self.0.readings;
         match act {
             SettingsAct::Timezone(zone) => readings.timezone = zone,
-            SettingsAct::PerfReadings(on) => readings.show_perf = on,
-            SettingsAct::ProgressiveHistory(on) => readings.progressive_history = on,
-            SettingsAct::VenueLeadIn(on) => readings.venue_lead_in = on,
+            SettingsAct::Switch(switch, on) => readings.switches.set(switch, on),
             SettingsAct::RecordDeals(on) => readings.record_deals = on,
             SettingsAct::OpenAppearance => {}
         }
@@ -84,8 +83,8 @@ impl DeskOwner for Door<'_> {
                 host.saves += 1;
                 !host.write_fails
             }
-            DeskAct::Forget => {
-                host.forgets += 1;
+            DeskAct::Forget { saved_only } => {
+                host.forgets.push(saved_only);
                 !host.write_fails
             }
             DeskAct::PickExport => {
@@ -169,13 +168,25 @@ fn forget_reaches_the_host_and_journals_what_it_wrote() {
     let (mut host, mut access, actor) = parts();
     let answer = run_call::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["written"], true);
-    assert_eq!(host.forgets, 1);
+    assert_eq!(host.forgets, [true]);
     assert_eq!(access.events[0].kind.as_str(), DESK_FORGOTTEN_EVENT_KIND);
 
     host.write_fails = true;
     let answer = run_call::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["written"], false, "nothing left to forget");
     assert_eq!(access.events.len(), 1, "nothing journaled");
+}
+
+/// The trader's own Reset also clears a file that holds no saved desk; no
+/// other hand reaches that.
+#[test]
+fn only_the_traders_own_hand_forgets_past_a_saved_desk() {
+    let (mut host, mut access, mut actor) = parts();
+    for kind in [ActorKind::Agent, ActorKind::Automation, ActorKind::HumanUi] {
+        actor.actor_kind = kind;
+        run_call::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
+    }
+    assert_eq!(host.forgets, [true, true, false]);
 }
 
 #[test]
@@ -247,9 +258,9 @@ fn settings_set_settles_each_named_row_and_answers_what_the_rows_show() {
         host.settled,
         [
             SettingsAct::Timezone(TzOffset::new(60)),
-            SettingsAct::PerfReadings(true),
-            SettingsAct::ProgressiveHistory(false),
-            SettingsAct::VenueLeadIn(true),
+            SettingsAct::Switch(SettingSwitch::PerfReadings, true),
+            SettingsAct::Switch(SettingSwitch::ProgressiveHistory, false),
+            SettingsAct::Switch(SettingSwitch::VenueLeadIn, true),
         ]
     );
     let expected = json!({ "timezone_offset_minutes": 60, "timezone_label": "UTC+01:00",

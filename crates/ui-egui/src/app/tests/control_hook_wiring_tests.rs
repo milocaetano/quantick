@@ -4,6 +4,7 @@
 //! each case is a hook table fed through `fixed_env`, never the process
 //! environment.
 use super::*;
+use quantick_engine::bar_registry::definitions::TICK;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -223,11 +224,7 @@ fn recipient(case: &str, env: Env, recorded: &RecordedEvents) {
                     .items()
                     .is_empty()
             );
-            empty
-                .active_tab_mut()
-                .flow_pane
-                .spec
-                .retain(crate::state::BarSpec::Tick(1));
+            empty.active_tab_mut().flow_pane.spec.retain(TICK.of(1));
             empty.active_tab_mut().apply_spec_changes();
             empty.active_tab_mut().apply_spec_changes();
             sender

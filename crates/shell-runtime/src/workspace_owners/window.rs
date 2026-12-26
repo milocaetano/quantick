@@ -25,6 +25,7 @@ use quantick_control_handlers::window_act::WindowOwner;
 use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_control_wire::drawing_magnet::RailMagnetPort;
 use quantick_control_wire::notify::AgentPopup;
+use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_control_wire::strategy_describe::{Command, Status};
 use quantick_control_wire::widget::WidgetRead;
 use quantick_control_wire::workspace::LayoutPickerResult;
@@ -47,15 +48,17 @@ use quantick_workspace::canvas::{Drawn, LayoutPreset};
 use quantick_workspace::canvas_layout::recipe_canvas;
 use quantick_workspace::dock::DockTab;
 use quantick_workspace::market_list::RecentMarkets;
-use quantick_workspace::workspace_commit::DeskWrite;
 
 use super::{WorkspaceOwners, live_recipe};
 use crate::arrangement_adapter::ArrangementChrome;
 use crate::indicator_ops;
 use crate::layout_adapter::LayoutChrome;
 
-/// What the window, palette and canvas owners need of the window's painted chrome.
+/// What the window, palette, canvas and desk owners need of the window's painted chrome.
 pub trait WindowChrome<S: TabShell> {
+    /// Bring the Settings window up on `section`, on the window that last
+    /// held Settings or Help, else the main window.
+    fn open_settings(&mut self, section: SettingsSection);
     /// Show the panels dock, or hide it.
     fn toggle_dock(&mut self);
     /// Open `tab` in the panels dock.
@@ -128,9 +131,6 @@ where
                 pane.legend_collapsed = !pane.legend_collapsed;
             }
             WindowAct::OpenIndicatorSettings(slot) => return self.open_indicator_settings(slot),
-            WindowAct::ResetStartupDesk => return self.commit_desk(DeskWrite::Forget),
-            WindowAct::OpenRecentDesk(path) => self.bundle().import_workspace_from(&path),
-            WindowAct::RevealDesk => self.bundle().reveal_cockpit_home(),
         }
         true
     }
