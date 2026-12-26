@@ -1,4 +1,3 @@
-use crate::indicator_session::stand_in::FailedFile;
 use crate::indicator_session::{
     FileCheck, IndicatorEvent, IndicatorSource, SessionEffects, SlotId,
 };
@@ -49,6 +48,13 @@ pub(crate) struct SlotMirror {
     pub(crate) proved: bool,
     /// That an older version took the slot, until the host is told.
     pub(crate) stood_in: Option<FileCheck>,
+}
+
+/// The file's version that failed over the history, while an older one draws.
+pub(crate) struct FailedFile {
+    pub(crate) source: IndicatorSource,
+    pub(crate) inputs: Vec<InputSpec>,
+    pub(crate) values: Vec<InputValue>,
 }
 
 impl SlotMirror {

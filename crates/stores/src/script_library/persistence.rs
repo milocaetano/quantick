@@ -43,7 +43,7 @@ pub(super) fn validate_id(id: &str) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub(super) fn write_source(path: &Path, source: &str, exclusive: bool) -> Result<(), StoreError> {
+fn write_source(path: &Path, source: &str, exclusive: bool) -> Result<(), StoreError> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(StoreError::invalid("source exceeds 256 KiB"));
     }

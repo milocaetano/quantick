@@ -1,4 +1,4 @@
-use crate::indicator_session::{FileCheck, IndicatorSource};
+use crate::indicator_session::IndicatorSource;
 use quantick_indicators::{
     EvalError, FootprintBar, IndicatorDescriptor, InputSpec, InputValue, ObjectSnapshot,
     PreviewFrame, Rgba8,
@@ -72,6 +72,18 @@ impl IndicatorCommand {
             None => Self::Reload { slot, source },
         }
     }
+}
+
+/// What replaying the chart's history said about a slot's file, for the host,
+/// which owns the files and the saved settings.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FileCheck {
+    /// This source ran over every bar without a fault.
+    RanClean(String),
+    /// The file is broken and an older version draws. `declared` is what the
+    /// file's own inputs are, which its saved values are ordered by; `None`
+    /// when it does not load.
+    StoodIn { declared: Option<Vec<InputSpec>> },
 }
 
 /// Delta events back to the UI. Bounded cost per event: only [`Rebuilt`]

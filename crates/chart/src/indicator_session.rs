@@ -11,10 +11,11 @@ mod stand_in;
 mod worker;
 pub use batch::{Applying, Publishing};
 pub use flow_join::{BookJoin, FlowJoin};
-pub use protocol::{IndicatorCommand, IndicatorEvent, SlotId, fold_parked, unloaded_script_events};
+pub use protocol::{
+    FileCheck, IndicatorCommand, IndicatorEvent, SlotId, fold_parked, unloaded_script_events,
+};
 pub use session::IndicatorSession;
 pub use source::IndicatorSource;
-pub use stand_in::FileCheck;
 pub use worker::{IndicatorWorker, ScriptTitle, WorkerCommand};
 
 use quantick_indicators::script_runtime::ScriptRuntime;

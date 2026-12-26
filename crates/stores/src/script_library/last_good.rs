@@ -3,7 +3,7 @@
 //! when the file itself no longer works. The script's own file is never
 //! written here.
 
-use super::persistence::{read_source, write_source};
+use super::persistence::read_source;
 use super::{ScriptLibrary, ScriptOrigin};
 use crate::StoreError;
 use std::path::PathBuf;
@@ -62,17 +62,9 @@ impl ScriptLibrary {
             return Ok(false);
         }
         std::fs::create_dir_all(self.directory.join(FOLDER))
-            .map_err(|e| StoreError::io("cannot create the last good versions folder", e))?;
-        let temporary = path.with_added_extension("saving");
-        // Left by a write that was cut short: without this none could follow.
-        let _ = std::fs::remove_file(&temporary);
-        write_source(&temporary, source, true)?;
-        let replaced = std::fs::rename(&temporary, &path)
-            .map_err(|e| StoreError::io("cannot replace the last good version", e));
-        if replaced.is_err() {
-            let _ = std::fs::remove_file(&temporary);
-        }
-        replaced.map(|()| true)
+            .and_then(|()| crate::atomic_write::atomic_write(&path, source))
+            .map_err(|e| StoreError::io(format!("cannot write {}", path.display()), e))?;
+        Ok(true)
     }
 }
 

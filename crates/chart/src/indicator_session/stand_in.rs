@@ -7,28 +7,9 @@
 //! takes over from a file that ran clean and failed later on a live bar, and
 //! never stands in for a script that may be a strategy.
 
-use super::session::SlotMirror;
-use super::{IndicatorSession, IndicatorSource, SessionEffects, SlotId};
+use super::session::{FailedFile, SlotMirror};
+use super::{FileCheck, IndicatorSession, IndicatorSource, SessionEffects, SlotId};
 use quantick_indicators::{InputSpec, InputValue, carry_by_name};
-
-/// What replaying the chart's history said about a slot's file, for the host,
-/// which owns the files and the saved settings.
-#[derive(Debug, Clone, PartialEq)]
-pub enum FileCheck {
-    /// This source ran over every bar without a fault.
-    RanClean(String),
-    /// The file is broken and an older version draws. `declared` is what the
-    /// file's own inputs are, which its saved values are ordered by; `None`
-    /// when it does not load.
-    StoodIn { declared: Option<Vec<InputSpec>> },
-}
-
-/// The file's version that failed over the history, while an older one draws.
-pub(crate) struct FailedFile {
-    source: IndicatorSource,
-    inputs: Vec<InputSpec>,
-    values: Vec<InputValue>,
-}
 
 /// Whether `text` calls `strategy(`, read as text because it may not load. A
 /// comment saying so counts too: the error is then shown, never an old order rule.

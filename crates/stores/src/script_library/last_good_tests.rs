@@ -37,8 +37,6 @@ fn the_same_text_is_not_written_again_and_a_newer_one_is() {
     assert!(!library.keep_last_good(index, "one").unwrap());
     let written = std::fs::metadata(&path).unwrap().modified().unwrap();
     assert_eq!(written, long_ago);
-    // A write cut short earlier leaves its temporary file.
-    std::fs::write(path.with_added_extension("saving"), "hal").unwrap();
     assert!(library.keep_last_good(index, "two").unwrap());
     assert_eq!(library.last_good(index).as_deref(), Some("two"));
 }
