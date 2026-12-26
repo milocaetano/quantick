@@ -738,6 +738,9 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
 /// assistant asked about "the second glyph" has to count the way the trader does.
 #[test]
 fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
+    use quantick_chart::pane_header::{CapsuleSide, HeaderControl, SideSegment};
+    use quantick_ui_model::pane_header::scene::{KeyStates, band_keys};
+
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(12);
     run_frame(&mut app, &ctx);
@@ -748,21 +751,19 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
         .filter_map(|id| id.strip_prefix(&prefix).map(str::to_owned))
         .filter(|id| !id.starts_with("sample."))
         .collect();
-    assert_eq!(
-        listed,
-        vec![
-            "side.trail",
-            "side.tape",
-            "help",
-            "settings",
-            "layer.bubbles",
-            "layer.heatmap",
-            "layer.footprint",
-            "tape.window",
-            "layer.tape_bubbles",
-            "layer.tape_heatmap",
-        ]
-    );
+    let flow = app.active_tab().flow_pane.flow_header_state();
+    let sides = SideSegment::pair(&flow.expect("the flow pane has a flow header"));
+    let keys = band_keys(KeyStates::default(), app.runtime.appearance.resolved());
+    let capsule = |side: CapsuleSide| side.toggles().iter().copied().map(HeaderControl::Layer);
+    let owned: Vec<String> = (sides.into_iter())
+        .map(|segment| HeaderControl::Side(segment.side))
+        .chain(keys.map(|(key, _)| HeaderControl::Settings(key.control)))
+        .chain(capsule(CapsuleSide::Candles))
+        .chain([HeaderControl::TapeWindow])
+        .chain(capsule(CapsuleSide::Tape))
+        .map(HeaderControl::id_in_header)
+        .collect();
+    assert_eq!(listed, owned);
 }
 
 #[test]

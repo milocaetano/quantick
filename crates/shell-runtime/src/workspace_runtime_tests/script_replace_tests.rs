@@ -751,11 +751,7 @@ fn an_overlay_off_the_layout_keeps_its_values_by_name() {
     };
     let values = [8, 4].map(InputValue::Int).to_vec();
     let pane = desk.runtime.tabs.runtime_mut(0).pane_mut(side);
-    (pane.indicator_worker).send(IndicatorCommand::SetInputs {
-        slot,
-        values,
-        declared: vec![],
-    });
+    (pane.indicator_worker).send(IndicatorCommand::set_inputs(slot, values));
     assert_eq!(input_values(&mut desk), [8, 4].map(InputValue::Int));
     save(&mut desk, REORDERED);
     assert_eq!(input_values(&mut desk), [4, 1000, 8].map(InputValue::Int));

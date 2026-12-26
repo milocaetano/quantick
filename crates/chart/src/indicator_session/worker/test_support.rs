@@ -1,12 +1,25 @@
 //! The indicator worker's test-side reach: its heap probe, its update
-//! counter and its barrier, for this crate's tests and, under the
+//! counter, its barrier and an input command, for this crate's tests and, under the
 //! `test-support` feature, for the tests of a crate that drives it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use super::{IndicatorWorker, WorkerCommand, WorkerProgress};
+use super::{IndicatorCommand, IndicatorWorker, WorkerCommand, WorkerProgress};
+use crate::indicator_session::SlotId;
 use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
+use quantick_indicators::InputValue;
 use quantick_indicators::javascript::fake::FAKE_RUNTIME;
 use std::sync::mpsc::Receiver;
+
+impl IndicatorCommand {
+    /// `values` for `slot`, bound by position.
+    pub fn set_inputs(slot: SlotId, values: Vec<InputValue>) -> Self {
+        Self::SetInputs {
+            slot,
+            values,
+            declared: vec![],
+        }
+    }
+}
 
 impl IndicatorWorker {
     /// The ordinary endpoint and its loop, unstarted, so a fixture can
