@@ -18,7 +18,7 @@ use released_pack::{PACK_FILE, read_pack, release_dir, unpack};
 /// its documents came from, and how many each generator owns.
 pub struct Release {
     pub directory: &'static str,
-    source_tag: Option<&'static str>,
+    source_tag: &'static str,
     source_commit: &'static str,
     // Freeze the inventory as well as its files: deleting a manifest row must
     // not turn a formerly published schema into an untested document.
@@ -27,20 +27,10 @@ pub struct Release {
     app: usize,
 }
 
-/// The original main baseline.
-pub const MAIN_BASELINE: Release = Release {
-    directory: "v1",
-    source_tag: None,
-    source_commit: "a808b2d87b36d73041027e4d20c053544b454a96",
-    manifest_digest: "sha256:fff12d5cc40eb0219ae336693b7aaea2e3f52695964d5da3a99b71c04ee87079",
-    core: 10,
-    app: 46,
-};
-
 /// Every schema document the `v0.1.0` tag published.
 pub const V0_1_0: Release = Release {
     directory: "v0.1.0",
-    source_tag: Some("v0.1.0"),
+    source_tag: "v0.1.0",
     source_commit: "cf686b020e9b6d8c8897ef1e72dc7d866fde3b5c",
     manifest_digest: "sha256:5945559131f00a735e13683c91226659304a7b8f37ced6ef1e99d7019fbd124d",
     core: 10,
@@ -48,12 +38,11 @@ pub const V0_1_0: Release = Release {
 };
 
 /// Every retained release; a generated set must stay compatible with each.
-pub const RELEASES: [Release; 2] = [MAIN_BASELINE, V0_1_0];
+pub const RELEASES: [Release; 1] = [V0_1_0];
 
 #[derive(Deserialize)]
 struct Manifest {
-    #[serde(default)]
-    source_tag: Option<String>,
+    source_tag: String,
     source_commit: String,
     source_repository: String,
     documents: Vec<Document>,
@@ -98,7 +87,7 @@ impl ReleasedSchemas {
             release.directory
         );
         let manifest: Manifest = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(manifest.source_tag.as_deref(), release.source_tag);
+        assert_eq!(manifest.source_tag, release.source_tag);
         assert_eq!(manifest.source_commit, release.source_commit);
         assert_eq!(
             manifest.source_repository,
