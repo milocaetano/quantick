@@ -829,8 +829,6 @@ impl ChartPane {
             right,
             total,
             scale,
-            closed,
-            partial,
             ..
         } = frame;
         // What the compass will say, decided once, before either axis labels
@@ -1006,8 +1004,6 @@ impl ChartPane {
             history_rect,
             total,
             scale,
-            closed,
-            partial,
             cw,
             ..
         } = frame;
