@@ -569,6 +569,28 @@ fn a_blip_neither_blinks_the_seam_nor_rewinds_a_live_tape() {
     assert!(held(&run), "standing, nothing is coming");
 }
 
+/// A first attempt has no live print that stopped, so the seam has nothing to
+/// mark however long it takes; one after a failure or a lost link keeps it.
+#[test]
+fn a_first_attempt_reads_live_to_the_seam_and_a_retry_does_not() {
+    let seam = |run: &Run| run.tracker.seam_link(run.now);
+    let mut run = Run::new();
+    assert_eq!(run.tracker.spoken_link(run.now), None);
+    assert_eq!(seam(&run), Some(Link::Live));
+    run.step(BLIP_MS);
+    assert_eq!(seam(&run), Some(Link::Live), "a slow first connection");
+    run.press();
+    run.step(0);
+    run.connected();
+    assert_eq!(run.link(), Link::Attempting, "the press holds the word");
+    assert_eq!(seam(&run), Some(Link::Live), "pressed, then connected");
+    run.offline();
+    assert_eq!(seam(&run), Some(Link::Offline));
+    run.press();
+    run.step(0);
+    assert_ne!(seam(&run), Some(Link::Live), "the first one failed");
+}
+
 /// A tab nobody is looking at is judged once a second, not once a frame.
 #[test]
 fn a_background_tab_is_observed_once_a_second() {

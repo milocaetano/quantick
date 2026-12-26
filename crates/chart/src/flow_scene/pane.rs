@@ -29,7 +29,9 @@ use super::kept_bars::{marks_band, marks_layout};
 use super::lane::{averaged_book_label, feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events, tape_pt_per_s};
 use super::strip_glide::StripGlide;
-use super::uncovered::{KeptHeat, replaced_heat, uncovered_depth, uncovered_slots};
+use super::uncovered::{
+    KeptHeat, book_start_line, replaced_heat, uncovered_depth, uncovered_slots,
+};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 
@@ -126,6 +128,8 @@ pub(super) fn named_depth_layers(
     };
     let uncovered = uncovered_depth(layout, pass.frame, pass.style, kept);
     layers.mark(marks, FrameStage::Coverage, uncovered, depth);
+    let start = book_start_line(layout, pass.frame, pass.style);
+    layers.mark(marks, FrameStage::Coverage, start, depth);
     let replaced = replaced_heat(layout, pass.frame, pass.style, kept);
     layers.mark(marks, FrameStage::Coverage, replaced, depth);
     if let Some(heat) = pass.kept.held {

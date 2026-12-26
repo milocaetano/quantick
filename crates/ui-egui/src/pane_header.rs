@@ -475,12 +475,18 @@ fn clipped_child(
     child
 }
 
-/// The tape's seam: a dashed line at the last print, and its plated lines after it.
-pub fn draw_tape_seam(ui: &egui::Ui, side: egui::Rect, x: f32, lines: [Option<&str>; 2]) {
+/// The tape's seam ([`quantick_chart::market_fold::seam_scene`]), clipped to its side.
+pub fn draw_tape_seam(
+    ui: &egui::Ui,
+    side: egui::Rect,
+    x: f32,
+    link: Option<quantick_chart::connection_state::Link>,
+    lines: [Option<&str>; 2],
+) {
     let palette = theme::get(ui.ctx());
     let bounds = [side.left(), side.top(), side.right(), side.bottom()];
     let measure = FontMeasure(ui.ctx(), &palette);
-    let prims = quantick_chart::market_fold::seam_scene(x, bounds, lines, &measure);
+    let prims = quantick_chart::market_fold::seam_scene(x, bounds, link, lines, &measure);
     let painter = ui.painter().with_clip_rect(side);
     scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
 }

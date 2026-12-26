@@ -171,6 +171,8 @@ pub(in crate::pane) struct TimeStripPass<'a> {
     pub candles_right: f32,
     pub viewport: &'a crate::viewport::Viewport,
     pub series: quantick_drawings::gesture::PaneSeriesRead<'a>,
+    /// Where the book starts on the candles, while that is on screen.
+    pub book: Option<quantick_chart::flow_scene::uncovered::BookStart>,
 }
 impl TimeStripPass<'_> {
     /// The strip's labels this frame, measured in the font they are written in.
@@ -221,6 +223,9 @@ impl TimeStripPass<'_> {
             chip: self.chip,
             style: self.style,
             pixels_per_point: ctx.pixels_per_point(),
+            candles_right: self.candles_right,
+            book: self.book,
+            tz: self.tz,
         };
         let prims = scene::time_strip(&strip, &palette.resolved, &FontMeasure(ctx, &palette));
         blit(self.painter, &palette, &prims);

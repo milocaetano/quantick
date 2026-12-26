@@ -4,11 +4,12 @@ use super::{axis_ink, axis_rule, label_size, segment, text};
 use crate::candle_pixels::crisp_or_point as crisp;
 use crate::constants::TIME_LABEL_FONT_PX;
 use crate::flow_geometry::FlowRect;
+use crate::flow_scene::uncovered::BookStart;
 use crate::indicator_scene::SceneLayer;
 use crate::price_tag::{TimeChip, time_claimed};
 use crate::style::ChartStyle;
 use crate::time_marks::{
-    TimeMark,
+    TimeMark, fmt_time,
     lane_axis::{LaneAxisLayout, TAPE_CLOCK_FORMAT},
 };
 use quantick_appearance::scene::{Align, Ink, ScenePrim, TextMeasure};
@@ -40,10 +41,19 @@ pub struct TimeStrip<'a> {
     pub chip: Option<TimeChip>,
     pub style: &'a ChartStyle,
     pub pixels_per_point: f32,
+    /// Where the candles end; the strip past it is the tape's.
+    pub candles_right: f32,
+    /// Where the book starts, which the strip names, and the zone it is in.
+    pub book: Option<BookStart>,
+    pub tz: TzOffset,
 }
 
-/// The strip's top rule and its labels, centred on their marks; a label
-/// that would share pixels with the pointer's chip is left out.
+/// The book-start tick's height.
+const BOOK_TICK_PX: f32 = 6.0;
+
+/// The strip's top rule and its labels, centred on their marks, and the time
+/// the book starts under its line. A label that would share pixels with that
+/// time or with the pointer's chip is left out, the time only for the chip.
 pub fn time_strip(
     strip: &TimeStrip<'_>,
     theme: &ResolvedTheme,
@@ -61,9 +71,31 @@ pub fn time_strip(
     let ink = axis_ink(theme);
     let size = time_label_size(theme);
     let y = (area.top + area.bottom) / 2.0;
+    let book = strip.book.and_then(|start| {
+        let words = format!("book from {}", fmt_time(start.from_ms, strip.tz));
+        let width = measure.measure(&words, FontRole::ChartAxis, LANE_AXIS_FONT_PX)[0];
+        let right = strip.candles_right.min(area.right);
+        let (first, last) = (area.left + width / 2.0, right - width / 2.0);
+        let centre = start.x.min(last).max(first);
+        let chip = TimeChip { centre, width };
+        let fits = first <= last && !time_claimed(strip.chip, centre, width);
+        fits.then_some((start.x, words, chip))
+    });
+    if let Some((x, words, chip)) = &book {
+        let tick = [[*x, rule_y], [*x, rule_y + BOOK_TICK_PX]];
+        prims.push(segment(tick[0], tick[1], width, ink));
+        prims.push(text(
+            [chip.centre, y],
+            words.clone(),
+            ink,
+            Align::Centre,
+            LANE_AXIS_FONT_PX,
+        ));
+    }
+    let named = book.map(|(_, _, chip)| chip);
     for mark in strip.marks {
         let label = measure.measure(&mark.text, FontRole::ChartAxis, size)[0];
-        if time_claimed(strip.chip, mark.x, label) {
+        if time_claimed(strip.chip, mark.x, label) || time_claimed(named, mark.x, label) {
             continue;
         }
         prims.push(text(

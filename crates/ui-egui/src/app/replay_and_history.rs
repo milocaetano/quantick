@@ -116,9 +116,9 @@ impl Harness {
     /// on the projection margin.
     ///
     /// And the view is *rebuilt* under both hooks by anything that re-cuts the
-    /// series: `ChartPane::reset_series` hands back a fresh `Viewport`, which a
+    /// series: `ChartPane::reset_series` reopens the `Viewport`, which a
     /// replay autostart does before its first frame. A zoom set at boot was
-    /// therefore thrown away, and every scripted capture of a recorded session
+    /// once thrown away there, and every scripted capture of a recorded session
     /// photographed the default zoom rather than the one it asked for.
     ///
     /// A run with neither variable set does nothing here.

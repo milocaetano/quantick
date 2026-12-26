@@ -7,15 +7,17 @@
 
 use std::cmp::Ordering;
 
-use quantick_appearance::color::PremultipliedRgba;
+use quantick_appearance::color::{PremultipliedRgba, with_opacity};
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, Token};
 use quantick_orderbook::BookSide;
-use quantick_orderflow::config::painting::GAP_HOVER_PX;
+use quantick_orderflow::config::painting::{GAP_EDGE_EPSILON, GAP_HOVER_PX};
 use quantick_orderflow::config::theme::{
     OrderflowRenderStyle, Palette, heat_fill_parts, quantize_heat,
 };
-use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, book_age_caption};
+use quantick_orderflow::projection::{
+    BEFORE_CAPTURE, CARRIED_BOOK_ALPHA, GapMarks, book_age_caption,
+};
 use quantick_orderflow::{HeatmapCell, HeatmapProjection};
 
 use super::strip_glide::StripGlide;
@@ -389,8 +391,23 @@ fn level_seam(rect: FlowRect) -> Option<FlowRect> {
     })
 }
 
+/// The opacity, of 255, of the line where the book starts.
+const BOOK_START_OPACITY: u8 = 110;
+
+/// The one mark where the book starts: a thin line down `pane` at `x`.
+pub(super) fn start_line(
+    x: f32,
+    pane: FlowRect,
+    palette: &Palette<PremultipliedRgba>,
+) -> ScenePrim {
+    let ink = with_opacity(palette.muted_text, BOOK_START_OPACITY);
+    ScenePrim::Segment([[x, pane.top], [x, pane.bottom]], stroke(1.0, ink))
+}
+
 /// The coverage gaps: a fill, a dashed boundary each side, and the reason
-/// beside the pointer over one.
+/// beside the pointer over one. The stretch before the first book keeps the
+/// pane's own background, and on the tape one line stands where the book
+/// starts; the candles' line is [`super::uncovered::book_start_line`]'s.
 fn gaps(
     prims: &mut Vec<ScenePrim>,
     frame: FlowFrame<'_>,
@@ -406,6 +423,21 @@ fn gaps(
     let mut cluster: Option<GapCluster> = None;
     // The reasons, drawn over every mark.
     let mut words = Vec::new();
+    let mut say_at = |rect: FlowRect, over: bool, reason: &str| {
+        if let Some([x, y]) = pointer
+            && (rect.left..=rect.right).contains(&x)
+            && (rect.top..=rect.bottom).contains(&y)
+            && (over || rect.right - x <= GAP_HOVER_PX)
+        {
+            let label = quantick_orderflow::projection::gap_label(reason);
+            let at = [x - GAP_HOVER_PX, y - GAP_HOVER_PX];
+            let ink = palette.muted_text;
+            text_with_shadow(&mut words, at, Align::BottomRight, label, ink);
+        }
+    };
+    // Where the stretch before the first book ends on the tape: several gaps
+    // may cover it, and only the last one ends at the book.
+    let mut book_from: Option<f32> = None;
     for gap in shifted {
         // Same two questions the reductions answer, and for the same reason: a
         // coverage gap explains a hole in the *book*, so it belongs to the pane
@@ -429,6 +461,22 @@ fn gaps(
         }
         .intersect(pane);
         if !rect.is_positive() {
+            continue;
+        }
+        if gap.reason == BEFORE_CAPTURE {
+            // No fill says it, so the pointer does.
+            say_at(rect, true, &gap.reason);
+            // One that ends on the tape may start among the candles.
+            let rect = rect.intersect(layout.lane_rect());
+            if rect.is_positive() {
+                // Open to the end, no book has started.
+                let end = if gap.x1 < 1.0 {
+                    rect.right
+                } else {
+                    f32::INFINITY
+                };
+                book_from = Some(book_from.map_or(end, |x| x.max(end)));
+            }
             continue;
         }
         // Against its own pane, not the chart: a gap cut short by the divider
@@ -495,24 +543,15 @@ fn gaps(
             }
         }
         // The marks carry no words; the reason reads beside the pointer over one.
-        if let Some([x, y]) = pointer
-            && (rect.left..=rect.right).contains(&x)
-            && (rect.top..=rect.bottom).contains(&y)
-            && (marks.fill || rect.right - x <= GAP_HOVER_PX)
-        {
-            let label = quantick_orderflow::projection::gap_label(&gap.reason);
-            let at = [x - GAP_HOVER_PX, y - GAP_HOVER_PX];
-            text_with_shadow(
-                &mut words,
-                at,
-                Align::BottomRight,
-                label,
-                palette.muted_text,
-            );
-        }
+        say_at(rect, marks.fill, &gap.reason);
     }
     if let Some(done) = cluster {
         done.close(prims, boundary);
+    }
+    let lane = layout.lane_rect();
+    let on_lane = |x: &f32| *x > lane.left && lane.right - x >= GAP_EDGE_EPSILON;
+    if let Some(x) = book_from.filter(on_lane) {
+        prims.push(start_line(x, lane, &palette));
     }
     prims.append(&mut words);
 }

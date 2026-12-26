@@ -33,6 +33,8 @@ pub struct VisibleOrderflow {
     /// The first instant whose book is still kept, none before any is: no
     /// bar that ended by it has a book to read.
     pub book_from_ms: Option<i64>,
+    /// Where the recorded book began, kept or evicted since; it never moves.
+    pub recorded_from_ms: Option<i64>,
     /// Accepted prints `projection` does not hold yet, beside it.
     pub tape_overlay: Option<Arc<crate::projection::TapeOverlay>>,
 }
@@ -52,6 +54,7 @@ impl VisibleOrderflow {
             on_newest_bar: true,
             volume_dots: None,
             book_from_ms: None,
+            recorded_from_ms: None,
             tape_overlay: None,
         }
     }

@@ -384,6 +384,13 @@ fn draw_content(ui: &mut egui::Ui, model: &StatusModel) -> bool {
     sim_clicked
 }
 
+/// Whether slow frames are worth a warning: the first ones are slow while the
+/// chart loads, so none before the market has said anything.
+fn warns_slow(model: &StatusModel) -> bool {
+    let running = model.replay.is_some() || model.feed_arrival_ms.is_some();
+    running && (model.frame_avg_ms).is_some_and(|avg| avg > metrics::SLOW_FRAME_MS)
+}
+
 /// Machinery cells share the same wrapping flow as the provenance and content.
 fn draw_machinery(ui: &mut egui::Ui, model: &StatusModel, tz: TzOffset) -> bool {
     let palette = theme::get(ui.ctx());
@@ -398,9 +405,7 @@ fn draw_machinery(ui: &mut egui::Ui, model: &StatusModel, tz: TzOffset) -> bool 
         return clicked;
     }
     ui.separator();
-    let slow = model
-        .frame_avg_ms
-        .is_some_and(|avg| avg > metrics::SLOW_FRAME_MS);
+    let slow = warns_slow(model);
     let fps_color = if slow {
         palette.warn()
     } else {

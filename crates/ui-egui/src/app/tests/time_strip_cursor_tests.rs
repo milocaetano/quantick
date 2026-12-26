@@ -1,7 +1,6 @@
 //! The time strip carries one cursor at a time, and its double-click resets
 //! the spacing of the axis it sits under.
 use super::*;
-use quantick_chart_interaction::viewport::DEFAULT_PX_PER_BAR;
 
 fn strip_app() -> (AppHarness, egui::Rect, egui::Rect) {
     strip_app_with(AppLaunch::default())
@@ -90,13 +89,14 @@ fn holding_the_time_strip_swaps_the_arrow_for_the_crosshair() {
 fn double_clicking_the_time_strip_resets_the_bar_spacing() {
     let (mut h, history, _) = strip_app();
     let viewport = &mut h.state_mut().active_tab_mut().flow_pane.model.viewport;
-    viewport.set_px_per_bar(3.0 * DEFAULT_PX_PER_BAR);
+    let opened = viewport.px_per_bar();
+    viewport.set_px_per_bar(3.0 * opened);
     h.step();
     click_at(&mut h, history.center());
     click_at(&mut h, history.center());
     h.step();
     let viewport = &h.state().active_tab().flow_pane.model.viewport;
-    assert_eq!(viewport.px_per_bar(), DEFAULT_PX_PER_BAR);
+    assert_eq!(viewport.px_per_bar(), opened);
 }
 
 #[test]

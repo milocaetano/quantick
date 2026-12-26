@@ -342,8 +342,8 @@ impl GapPrimitive {
 
     /// Whether this gap has no left boundary to mark: the stretch with no
     /// kept book across the chart begins at the viewport, not at a moment
-    /// coverage ended. It is filled like any gap, so it never reads as an
-    /// empty book; in a native tape's inset it keeps both boundaries.
+    /// coverage ended. Before the first book it keeps the pane's background and
+    /// one line marks its end; in a native tape's inset it keeps both boundaries.
     #[must_use]
     pub fn marks_boundary_only(&self) -> bool {
         self.precedes_capture() && self.lead_span.is_none()

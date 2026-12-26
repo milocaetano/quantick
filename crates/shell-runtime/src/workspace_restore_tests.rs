@@ -5,6 +5,7 @@
 
 use quantick_chart::state::BarConfiguration;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_chart_interaction::viewport::{DEFAULT_PX_PER_BAR, FLOW_OPENING_PX_PER_BAR};
 use quantick_engine::bar_registry::definitions::{DOLLAR, TICK};
 use quantick_engine::civil::TzOffset;
 use quantick_session::tab::test_support::FakePort;
@@ -159,6 +160,11 @@ fn the_recent_list_is_checked_against_the_disk() {
 #[test]
 fn a_restored_workspace_puts_the_tab_and_chrome_back() {
     let mut desk = Desk::new();
+    let spacing = desk.tabs[0].flow_pane.model.viewport.px_per_bar();
+    assert_eq!(
+        spacing, FLOW_OPENING_PX_PER_BAR,
+        "a new flow pane's spacing"
+    );
     let saved = SavedTab {
         split_fraction: Some(0.4),
         focus: Some(SavedFocus::Flow),
@@ -180,6 +186,10 @@ fn a_restored_workspace_puts_the_tab_and_chrome_back() {
     assert_eq!(tab.canvas.layout, CanvasLayout::TimeAndFlow);
     assert!((tab.canvas.split_fraction - 0.4).abs() < f32::EPSILON);
     assert_eq!(tab.focused_side(), PaneSide::Flow, "the saved focus");
+    assert_eq!(
+        tab.flow_pane.model.viewport.px_per_bar(),
+        DEFAULT_PX_PER_BAR
+    );
     let dollars = DOLLAR.of(rust_decimal::Decimal::from(250_000));
     assert_eq!(tab.flow_pane.series.state.spec(), &dollars);
     assert!(tab.link.auto_roll.armed_for("TESTUSDT"));
