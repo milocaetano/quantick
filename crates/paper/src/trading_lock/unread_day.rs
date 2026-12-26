@@ -7,8 +7,8 @@
 //! ([`super::store::HostedLock::day_to_read`]) and hands back what it found
 //! ([`DayRead`]). A day that reads takes those closes in order, as if it had
 //! read at the start, and keeps every lock either day held. A damaged one is
-//! kept aside first and its place is free. The next session date owes the
-//! file nothing. No order waits on any of this.
+//! kept aside first and its place is free. From the next session date it is
+//! an earlier day's: nothing waits on it, and it is kept aside too. No order waits on any of this.
 
 use std::path::PathBuf;
 
@@ -77,7 +77,7 @@ impl TradingLock {
     pub(super) fn day_does_not_read(&mut self, why: &str) {
         self.day_unread = Some(format!(
             "{why}; Quantick tries again every few seconds, and until it reads \
-             nothing that happened since the start is saved"
+             no loss or lock since the start is saved"
         ));
         self.since.get_or_insert_default();
     }

@@ -210,6 +210,48 @@ fn an_agents_waiting_loosening_waits_again_once_the_day_reads() {
     assert!(hosted.handle.agent_loosening_waits());
 }
 
+/// Asked while the day does not read, the wait is on disk too: the app may
+/// close before it ever does.
+#[test]
+fn a_loosening_an_agent_asks_while_the_day_does_not_read_waits_over_a_restart() {
+    let hidden = Hidden::new("trading-lock-day-wait-restart", &profile(), |_| {});
+    let hosted = hidden.open();
+    (hosted.handle)
+        .set_rules_by(LockRules::default(), Actor::Agent)
+        .expect("waits");
+    hosted.save_at_exit();
+    hidden.back();
+    let restarted = hidden.open();
+    let flat = restarted.handle.seat();
+    flat.tell_open(Route::Sim, None);
+    (restarted.handle).tell(at(11), today(), ClockTime::hm(9, 11));
+    assert_eq!(restarted.handle.report().rules, profile());
+    assert!(restarted.handle.agent_loosening_waits());
+}
+
+/// Midnight passes while the damaged day cannot be copied: the new day does
+/// not go over the only record of the old one either.
+#[test]
+fn a_new_date_keeps_a_day_that_never_read_aside_before_replacing_it() {
+    let home = Home::new("trading-lock-day-roll");
+    std::fs::write(&home.day, DAMAGED).expect("damaged");
+    let hosted = home.open();
+    hosted.handle.tell(at(1), today(), ClockTime::hm(9, 0));
+    hosted.handle.tell(at(900), tomorrow(), ClockTime::hm(0, 0));
+    let aside = store::beside(&home.day, &format!("unreadable-{}", at(900)));
+    let staged = refuse_writes(&aside);
+    hosted.save();
+    let left = std::fs::read_to_string(&home.day).expect("still there");
+    assert_eq!(left, DAMAGED);
+    assert!(hosted.handle.report().not_saved.day.is_some(), "said");
+
+    std::fs::remove_dir_all(staged).expect("writes go again");
+    hosted.save_at_exit();
+    assert_eq!(std::fs::read_to_string(aside).expect("kept"), DAMAGED);
+    let saved = store::read_day(&home.day).expect("reads").expect("a day");
+    assert_eq!(saved.session_date, tomorrow().iso());
+}
+
 #[test]
 fn a_day_of_an_earlier_date_adds_nothing_and_a_new_date_ends_the_notice() {
     let lost = |lock: &LockHandle| lose(lock, 0, 1300);

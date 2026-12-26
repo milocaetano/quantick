@@ -183,6 +183,9 @@ pub struct HostedLock {
     unreadable: RefCell<Option<String>>,
     /// It was kept aside, and only its replacement is still to land.
     kept_aside: Cell<bool>,
+    /// The saved day did not read and is still there: kept aside before a
+    /// new date's day replaces it.
+    day_to_keep: Cell<bool>,
     /// The time told when the day that does not read was last read again.
     day_read_ms: Cell<Option<i64>>,
 }
@@ -222,6 +225,7 @@ impl HostedLock {
             }
         };
         lock.wait = waits;
+        let day_to_keep = Cell::new(day_fault.is_some());
         if let Some(error) = day_fault {
             warn_unreadable(&day, &error.to_string());
             lock.day_does_not_read(&format!("{}: {error}", day.display()));
@@ -234,6 +238,7 @@ impl HostedLock {
             wait,
             unreadable,
             kept_aside: Cell::new(false),
+            day_to_keep,
             day_read_ms: Cell::new(None),
         }
     }
@@ -262,6 +267,7 @@ impl HostedLock {
 
     /// Take what a [`DayRetry`] found.
     pub fn join_day(&self, read: DayRead) {
+        self.day_to_keep.set(matches!(read, DayRead::Unread(_)));
         self.handle.0.borrow_mut().join_day(read);
     }
 
@@ -270,16 +276,15 @@ impl HostedLock {
     /// so a disk that keeps refusing is not asked every frame.
     pub fn save(&self) {
         self.handle.0.borrow_mut().retry_with_changes();
-        // A day dropped here is saved once the file's place is free: that
-        // counts as a change.
-        if let Some(day) = self.handle.take_changed()
-            && self.day_retry().is_none()
-        {
-            let mut saved = save_day(&self.day, &day);
+        if let Some(day) = self.handle.take_changed() {
+            // A day not written here is saved once the file's place is free:
+            // that counts as a change.
+            let held = self.day_retry().is_some();
+            let mut saved = if held { Ok(()) } else { self.replace_day(&day) };
             if self.handle.0.borrow().wait {
                 let session_date = day.session_date;
                 saved = saved.and(write(&self.wait, &WaitFile { session_date }).map(drop));
-            } else if self.wait.exists() {
+            } else if !held && self.wait.exists() {
                 let _ = std::fs::remove_file(&self.wait);
             }
             self.handle.0.borrow_mut().not_saved.day = refusal(saved);
@@ -296,6 +301,16 @@ impl HostedLock {
             _ => *broken = None,
         }
         self.handle.0.borrow_mut().not_saved.rules = refused;
+    }
+
+    /// Write `day` over the saved one, an earlier date's that never read
+    /// kept aside first.
+    fn replace_day(&self, day: &LockDay) -> Result<(), PaperError> {
+        if self.day_to_keep.get() {
+            keep_aside(&self.day, self.handle.0.borrow().now_ms)?;
+            self.day_to_keep.set(false);
+        }
+        save_day(&self.day, day)
     }
 
     /// Write `rules` over the saved ones; a file that did not read is kept
