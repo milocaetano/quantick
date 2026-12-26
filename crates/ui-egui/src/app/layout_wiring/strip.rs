@@ -7,9 +7,9 @@ use crate::pane::PaneSide;
 use eframe::egui;
 use quantick_control_handlers::layout::OPEN_STRIP_CAPABILITY_ID;
 use quantick_ui_model::layout_dialogs::{Effects, Intent, StripAction, StripFrame, strip_rect};
-use quantick_ui_model::layout_strip::{StripModel, dialog_requests};
+use quantick_ui_model::layout_strip::{PaneStrip, StripModel, dialog_requests};
 
-/// Draw every docked chart's layout label or open strip and apply their addressed
+/// Draw every docked chart's layout button and open strip and apply their addressed
 /// actions after the shared catalogue borrow is released, the calls among
 /// them as the trader's hand.
 pub(in crate::app) fn draw_layout_strips(window: &mut QuantickApp, ui: &mut eframe::egui::Ui) {
@@ -48,23 +48,35 @@ fn pane_strip_actions(
     app: &mut LayoutAdapter<'_>,
     ui: &eframe::egui::Ui,
 ) -> (Vec<(u64, PaneSide, StripAction)>, Vec<Effects>) {
-    let (ctx, tab_id) = (ui.ctx().clone(), app.tabs.active_id());
+    let ctx = ui.ctx().clone();
     let tab = &app.tabs[app.active];
     let docked = tab.panes().filter_map(|(pane, side)| {
-        // A chart that floats has no strip, and its info line no label to clear.
-        crate::layout_strip::note_label(&ctx, (tab_id, side), 0.0);
+        // A chart that floats has no strip and no button.
         let chart = pane.frame.chart_rect.filter(|_| pane.frame.docked)?;
-        Some((side, pane.id, strip_rect(chart)))
+        let strip = strip_rect(chart, pane.frame.time_strip);
+        Some((side, pane.id, strip))
     });
     let strips = app.reads().strips(docked);
-    let palettes = Vec::from_iter(strips.iter().map(|s| tab.pane(s.at.1).palette(&ctx)));
     let (dialogs, book) = (&mut app.chrome.dialogs, app.store.book());
+    let named = |strip: PaneStrip| {
+        let pane = tab.pane(strip.at.1);
+        let name = (book.get(strip.active)).map_or("", |layout| layout.name.as_str());
+        let words = pane.presentation.footprint.lod.words.as_ref();
+        let warning = words.and_then(|words| words.warning.clone());
+        let button = crate::layout_strip::button(&ctx, pane.frame.foot()?, name, warning.is_some());
+        Some((strip, button, name, warning.unwrap_or_default()))
+    };
+    let feet = Vec::from_iter(strips.into_iter().filter_map(named));
     let frames = tab.panes().map(|(pane, _)| &pane.frame);
     let axes = frames.flat_map(|f| [f.price_gutter, f.time_strip, f.lane_time_strip]);
     let menu = egui::Popup::is_any_open(&ctx);
     let frame = ctx.input(|input| StripFrame {
         now: input.time,
-        strips: strips.iter().map(|s| (s.at, s.rect, s.active)).collect(),
+        strips: feet
+            .iter()
+            .map(|(s, ..)| (s.at, s.rect, s.active))
+            .collect(),
+        buttons: feet.iter().map(|(s, b, ..)| (s.at, b.pressed())).collect(),
         axes: axes.flatten().collect(),
         pointer: input.pointer.latest_pos().map(Into::into),
         press: input.pointer.press_origin().map(Into::into),
@@ -73,22 +85,34 @@ fn pane_strip_actions(
         menu,
     });
     dialogs.update(Intent::StripFrame(frame));
-    let menus = &mut app.tabs.runtime_mut(app.active).ui.menus;
+    let tab = app.tabs.runtime_mut(app.active);
+    // The time row keeps clear of the button from its next draw.
+    tab.panes_mut().for_each(|pane| pane.frame.button_px = 0.0);
+    for (strip, button, ..) in &feet {
+        let frame = &mut tab.pane_mut(strip.at.1).frame;
+        frame.button_px = frame.area.map_or(0.0, |area| button.takes(area));
+    }
+    let menus = &mut tab.ui.menus;
     let (mut addressed, mut requests) = (Vec::new(), Vec::new());
-    for (strip, palette) in strips.into_iter().zip(&palettes) {
-        let open = dialogs.model_state.strip_open(strip.at);
-        let name = (book.get(strip.active)).map_or("", |layout| layout.name.as_str());
+    for (strip, button, name, warning) in &feet {
+        let foot = crate::layout_strip::Foot {
+            strip,
+            button,
+            name,
+            warning,
+            open: dialogs.model_state.strip_open(strip.at),
+        };
         let (actions, rect) = dialogs.with_updates(
             |response| requests.extend(dialog_requests(response.model_effects)),
             |_, session| {
-                let model = StripModel::of(book, session.state(), &strip);
-                crate::layout_strip::draw_foot(ui, (&strip, name, open), palette, model, session)
+                let model = StripModel::of(book, session.state(), strip);
+                crate::layout_strip::draw_foot(ui, &foot, model, session)
             },
         );
         let id = format!("layout_strip.{}", strip.pane);
         menus
             .publish(id, name, rect, Some(OPEN_STRIP_CAPABILITY_ID))
-            .selected = open;
+            .selected = foot.open;
         addressed.extend(dialogs.model_state.take_strip(strip.at, actions));
     }
     (addressed, requests)

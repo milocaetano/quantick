@@ -79,6 +79,17 @@ impl LaneAxisLayout {
         }
     }
 
+    /// The same strip while its left end is taken up to `free_from`: the clock
+    /// keeps off it, and a window caption it would cover yields.
+    #[must_use]
+    pub fn past(mut self, free_from: f32) -> Self {
+        if free_from > self.left {
+            self.window_x = self.window_x.filter(|x| *x >= free_from);
+            self.labelled.push((self.left, free_from - self.gap));
+        }
+        self
+    }
+
     /// The tape's own clock under a tape-only pane: round instants of the
     /// window ending at `end_ms`, as `(centre x, text)` oldest first, at their
     /// place on the strip with the newest at the live edge, none crossing the

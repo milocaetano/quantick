@@ -412,6 +412,9 @@ impl<S: TabShell> OrderflowPanePort for OrderflowPaneRead<'_, S> {
     fn footprint_config(&self) -> &FootprintConfig {
         self.pane.presentation.footprint.config.resolve(self.window)
     }
+    fn footprint_words(&self) -> Option<&quantick_chart::footprint_legend::FootprintWords> {
+        self.pane.presentation.footprint.lod.words.as_ref()
+    }
     fn opening_scale(&self) -> OpeningScaleSnapshot {
         let view = self.pane.orderflow.as_ref();
         OpeningScaleSnapshot {

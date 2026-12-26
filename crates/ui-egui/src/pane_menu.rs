@@ -173,7 +173,7 @@ pub(crate) fn button(
 }
 
 /// Paints the corner button [`pane_menu_scene::corner_button`] offers in `area`, for the chart
-/// `pane` with its `time` row there. It has a layer of its own, as the layout label has: no press
+/// `pane` with its `time` row there. It has a layer of its own, as the layout button has: no press
 /// on it reaches the chart.
 pub(crate) fn corner_button(
     ui: &egui::Ui,

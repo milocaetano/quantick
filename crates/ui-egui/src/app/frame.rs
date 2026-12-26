@@ -416,7 +416,7 @@ impl QuantickApp {
                 };
                 let lines = draw_canvas(tab, popup_tab, ui, area, &mut chrome);
                 // Each docked chart published its rectangle during the canvas
-                // draw. Lay its layout label or open strip over it now, while
+                // draw. Lay its layout button or open strip over it now, while
                 // those exact same-frame rectangles are available.
                 draw_layout_strips(self, ui);
                 super::canvas_wiring::finish_canvas(self, ui, lines);

@@ -24,6 +24,7 @@ pub mod key_presses;
 pub mod late_effects;
 #[cfg(any(feature = "harness", test))]
 pub mod launch_scenario;
+pub mod layout_button;
 pub mod layout_ops;
 pub mod layout_picker;
 pub mod layout_strip;

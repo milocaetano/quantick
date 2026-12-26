@@ -361,6 +361,7 @@ impl ChartPane {
     ) -> FrameStart {
         self.paper_hud_anchor = None;
         self.frame.last_price = None;
+        self.core.presentation.footprint.lod.words = None;
         // Published before anything can return early, so an empty pane still
         // says where it is.
         self.frame.area = Some(pixel_rect(area));
@@ -663,8 +664,12 @@ impl ChartPane {
             axis_x: gutter.left(),
             scale: &frame.scale,
         };
-        let row = flow_rect(frame.areas.time_strip.with_max_x(gutter.right()));
-        let held = super::lane_rail::held_tape_strip(self).map(flow_rect);
+        let past = |strip| flow_rect(self.frame.past_button(strip));
+        let row = past(frame.areas.time_strip.with_max_x(gutter.right()));
+        // A jump-to-live chip keeps its room: the tape's, or the candles' own.
+        let away = !self.tape_modes().0 && !self.model.viewport.follows_live();
+        let held = super::lane_rail::held_tape_strip(self);
+        let held = held.or(away.then_some(frame.areas.time_strip)).map(past);
         let progress = (chrome.price_tag).reading(|at| self.series.state.bar_progress_at(at));
         Some(LastPrice::of(
             &axis,
@@ -775,7 +780,10 @@ impl ChartPane {
         // A closed tape leaves its strip to the rail: no labels.
         let closed = orderflow.cached_config().live_lane.shown_view() == LaneView::CandlesOnly;
         let lane_strip = split_time_strip(frame.areas.time_strip, self.frame.lane_divider_x).1;
-        let lane_strip = (lane_strip.filter(|_| !closed)).map(|at| self.frame.time_text(at).egui());
+        let lane_strip = lane_strip.filter(|_| !closed);
+        // Its left end stays the tape's own, which the clock is laid out from.
+        let free_from = lane_strip.map_or(0.0, |at| self.frame.past_button(at).left());
+        let lane_strip = lane_strip.map(|at| self.frame.time_text(at).egui().with_min_x(at.left()));
         let clock = clock.map(|(end_ms, tz)| {
             let geometry = quantick_orderflow::projection::TapeHorizontalGeometry::resolve(
                 // The tape's own width: beside a narrow axis its strip ends sooner,
@@ -792,6 +800,7 @@ impl ChartPane {
             window_ms: orderflow.live_lane_window_ms(frame.closed),
             tape_age: orderflow.tape_age(),
             clock,
+            free_from,
         }
         .paint();
         Some(reserved_span_ms(frame.closed))
@@ -975,6 +984,7 @@ impl ChartPane {
             viewport: &frame.view,
             series: self.series_read(),
             book,
+            free_from: self.frame.past_button(frame.areas.time_strip).left(),
         }
     }
 

@@ -13,8 +13,7 @@
 #               for, picked again every frame. Three columns up close, two
 #               below that, a shape once digits stop fitting. The layer already
 #               changed *how much* it says as you zoom; this changes *which
-#               reading* says it, so one wheel walks the whole ladder. The
-#               legend always names what it landed on ("auto → cluster").
+#               reading* says it, so one wheel walks the whole ladder.
 #
 #
 #   "split"   — volume profile on the right, the winning side's delta bar on
@@ -28,8 +27,8 @@
 #               the cell shaded by how much volume it holds, the candle beside
 #               the box rather than behind it. Needs the deepest zoom — three
 #               quantities per row is half again the candle width two need —
-#               and above that it hands over to "bidask", which the legend
-#               announces rather than degrading in silence.
+#               and above that it hands over to "bidask", which a
+#               warning mark at the chart's foot says.
 #
 # Also reachable without a click: QUANTICK_FOOTPRINT_STYLE=<id>.
 #style = "split"

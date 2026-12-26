@@ -158,6 +158,8 @@ pub(in crate::pane) struct TimeStripPass<'a> {
     pub series: quantick_drawings::gesture::PaneSeriesRead<'a>,
     /// Where the book starts on the candles, while that is on screen.
     pub book: Option<quantick_chart::flow_scene::uncovered::BookStart>,
+    /// Where the layout button leaves the row free from.
+    pub free_from: f32,
 }
 impl TimeStripPass<'_> {
     /// The strip's labels this frame, measured in the font they are written in.
@@ -211,6 +213,7 @@ impl TimeStripPass<'_> {
             candles_right: self.candles_right,
             book: self.book,
             tz: self.tz,
+            free_from: self.free_from,
         };
         let prims = scene::time_strip(&strip, &palette.resolved, &FontMeasure(ctx, &palette));
         blit(self.painter, &palette, &prims);
@@ -229,6 +232,8 @@ pub(in crate::pane) struct LaneTimeAxisPass<'a> {
         quantick_engine::civil::TzOffset,
         quantick_orderflow::projection::TapeHorizontalGeometry,
     )>,
+    /// Where the layout button leaves the strip free from.
+    pub free_from: f32,
 }
 impl LaneTimeAxisPass<'_> {
     pub fn paint(&self) {
@@ -242,6 +247,7 @@ impl LaneTimeAxisPass<'_> {
             window_ms: self.window_ms,
             tape_age: self.tape_age,
             clock: self.clock,
+            free_from: self.free_from,
         };
         let layer = scene::lane_axis(&lane, &palette.resolved, &FontMeasure(ctx, &palette));
         scene_painter::paint_layers(self.painter, std::slice::from_ref(&layer));

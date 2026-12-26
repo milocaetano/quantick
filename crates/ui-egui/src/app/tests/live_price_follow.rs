@@ -137,7 +137,7 @@ fn work_elsewhere_leaves_the_price_followed() {
     run_price(&mut h, 101, Decimal::ONE, |h| assert_shown(h, "elsewhere"));
 }
 
-/// The pointer resting on the layout label, or on the strip it opens, is no
+/// The pointer resting on the layout button, or on the strip it opens, is no
 /// hand on the chart either: the price never leaves the pane under it.
 #[test]
 fn a_pointer_resting_on_the_layout_label_or_strip_leaves_the_price_followed() {
