@@ -523,7 +523,10 @@ fn a_restart_resumes_the_locked_day_from_its_own_file() {
     store::save_day(&day_path, &before.take_changed().expect("the day moved")).expect("saved");
     assert_eq!(before.take_changed(), None, "saved once per change");
 
-    let mut after = TradingLock::new(store::load_rules(&rules_path), store::load_day(&day_path));
+    let mut after = TradingLock::new(
+        store::load_rules(&rules_path),
+        store::read_day(&day_path).expect("reads"),
+    );
     after.tell(at(46), today(), ClockTime::hm(9, 0));
     before.tell(at(46), today(), ClockTime::hm(9, 0));
     assert_eq!(after.report(), before.report());
@@ -536,7 +539,10 @@ fn unreadable_files_leave_every_rule_off_and_no_day() {
     let path = dir.path().join("broken.toml");
     std::fs::write(&path, "max_size = \"two\"\nunknown = 1\n").expect("written");
     assert_eq!(store::load_rules(&path), LockRules::default());
-    assert_eq!(store::load_day(&path), None);
+    assert!(matches!(
+        store::read_day(&path),
+        Err(PaperError::Unreadable(_))
+    ));
     assert_eq!(
         store::load_rules(&dir.path().join("missing.toml")),
         LockRules::default()

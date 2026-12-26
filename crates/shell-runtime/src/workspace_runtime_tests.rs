@@ -27,6 +27,8 @@ use quantick_control_wire::settings_sections::{
 use quantick_drawings::presets::PresetStore;
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::{ChartLayer, LayerRegistry, apply_states};
+use quantick_paper::route::Route;
+use quantick_paper::trading_lock::Verdict;
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
 use quantick_session::canvas_model::CanvasModel;
 use quantick_session::pane_stack::TabPane as _;
@@ -509,6 +511,33 @@ fn a_drain_tells_the_broker_the_time_before_the_prints_that_waited() {
     desk.runtime.drain_tabs(&test_config());
     crate::metrics::pin_wall_clock(None);
     assert_eq!(script.borrow().prints_at, [Some(restored); 2]);
+}
+
+/// A saved day that could not be opened at the start is read again beside the
+/// frames and joins the day; the frames never write over it.
+#[test]
+fn a_lock_day_that_opens_late_is_read_beside_the_frames() {
+    let mut desk = Desk::new();
+    desk.runtime.drain_tabs(&test_config());
+    let handle = &desk.runtime.lock.handle;
+    handle.trip_day().expect("a day is told");
+    desk.runtime.lock.save();
+    let (day, hidden) = (desk.dir.join(DAY_FILE), desk.dir.join("hidden.toml"));
+    std::fs::rename(&day, &hidden).unwrap();
+    std::fs::create_dir(&day).unwrap();
+    desk.runtime.lock = HostedLock::open(desk.dir.join(RULES_FILE), day.clone());
+    let unread = |desk: &Desk| desk.runtime.lock.handle.report().day_unread.is_some();
+    assert!(unread(&desk));
+    std::fs::remove_dir(&day).unwrap();
+    std::fs::rename(&hidden, &day).unwrap();
+    let deadline = Instant::now() + std::time::Duration::from_secs(30);
+    while unread(&desk) {
+        assert!(Instant::now() < deadline, "never read again");
+        desk.runtime.drain_tabs(&test_config());
+        std::thread::yield_now();
+    }
+    let refused = desk.runtime.lock.handle.judge(Route::Sim, None);
+    assert!(matches!(refused, Verdict::Refuse(_)), "the kill switch");
 }
 
 /// Something open at the broker keeps the tab open and on its asset, and the

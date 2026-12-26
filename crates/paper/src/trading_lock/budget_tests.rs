@@ -272,7 +272,7 @@ fn the_day_flattens_once_past_the_limit_and_a_restart_keeps_it() {
 
     let restarted = LockHandle::new(TradingLock::new(
         Preset::Standard.rules(LockMode::Refuse),
-        store::load_day(&day_path),
+        store::read_day(&day_path).expect("reads"),
     ));
     restarted.tell(at(30), today(), ClockTime::hm(9, 0));
     let seat = restarted.seat();

@@ -14,6 +14,7 @@ use quantick_chart::indicator_session::SlotId;
 use quantick_paper::PaperAccount;
 use quantick_paper::route::{BrokerSession, RouteCall, Staged};
 use quantick_paper::trading_lock::store::HostedLock;
+use quantick_paper::trading_lock::{DayRead, DayRetry};
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::config::AppConfig;
@@ -28,6 +29,7 @@ use quantick_workspace::lifetime::{
     LifetimeError, ResourceError, WorkspaceId, WorkspaceLifetime, WorkspaceView,
 };
 
+use crate::latest_read::{LatestRead, Read};
 use crate::metrics::{instant_now, wall_clock_ms};
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_store::WorkspaceStore;
@@ -69,10 +71,20 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub broker: BrokerSession,
     /// The trading lock every tab's account answers to, and its files.
     pub lock: HostedLock,
+    /// Its saved day read again, while it does not read.
+    pub lock_day: LatestRead<DayRetry>,
     /// What a capture staged for the route.
     pub stage: RouteStage,
     /// Where this run's cockpit lives.
     pub home: CockpitHome,
+}
+
+impl Read for DayRetry {
+    type Found = DayRead;
+
+    fn run(&self) -> DayRead {
+        self.read()
+    }
 }
 
 impl<S: TabShell> WorkspaceRuntime<S> {
@@ -133,6 +145,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             ),
             broker: broker_session(config, path),
             lock,
+            lock_day: LatestRead::default(),
             stage: |_, _| Some((None, None)),
             home,
         }
@@ -153,6 +166,14 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             date,
             quantick_paper::trading_lock::ClockTime::from_ms(now, self.tz),
         );
+        if let Some(read) = self.lock.day_to_read()
+            && self.lock_day.wanted().is_none()
+        {
+            self.lock_day.ask(read);
+        }
+        if let Some(found) = self.lock_day.poll() {
+            self.lock.join_day(found);
+        }
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {
             let (venue, symbol) = quantick_ui_model::tab_layout::market_of(tab);
             let asset = config.market_asset(venue, symbol);

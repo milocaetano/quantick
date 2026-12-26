@@ -11,8 +11,9 @@ use super::{
     RouteAsset, RouteDay, budget, fmt,
 };
 
-/// The rules in force, what they make of each route's day, and the rules
-/// the next session date starts with when the trader changed them.
+// Its docs are published in `trade.lock.set`'s descriptor, which is near its
+// size limit.
+/// The rules and each route's day.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LockReport {
     /// `YYYY-MM-DD`; `None` until the host first told the date.
@@ -34,6 +35,9 @@ pub struct LockReport {
     /// What the disk refused, if any.
     #[serde(default, skip_serializing_if = "NotSaved::none")]
     pub not_saved: NotSaved,
+    /// The saved day did not read: losses and locks may be missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_unread: Option<String>,
 }
 
 /// One route's day.
@@ -163,6 +167,7 @@ pub(super) fn of(
         routes,
         rules_file: LockRulesState::Read,
         not_saved: NotSaved::default(),
+        day_unread: None,
     }
 }
 

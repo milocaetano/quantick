@@ -4,7 +4,8 @@
 //! which actions it offers come from the lock's read
 //! ([`LockRulesState::Unreadable`]); the app paints them. It also stands
 //! while the disk refuses the rules or the day ([`NotSaved`]): a restart
-//! would lose them, and the window that saved the rules has closed.
+//! would lose them, and the window that saved the rules has closed; and
+//! while the saved day did not read.
 
 use quantick_paper::trading_lock::{LockHandle, LockReport, LockRulesState, NotSaved};
 
@@ -15,11 +16,15 @@ pub const TITLE: &str = "Trading lock is OFF — the rules file could not be rea
 pub const TITLE_TODAY: &str =
     "Trading lock rules file could not be read — today's rules still stand.";
 /// The headline while the rules in use are not in their file.
-pub const RULES_NOT_SAVED: &str = "Trading lock rules are in use but not saved to disk — a restart would bring the old ones back.";
+pub const RULES_NOT_SAVED: &str =
+    "Trading lock rules are in use but not saved to disk — a restart would lose them.";
 /// The same for rules that wait for the next session.
-pub const NEXT_RULES_NOT_SAVED: &str = "Trading lock rules for the next session are not saved to disk — a restart would bring the old ones back.";
+pub const NEXT_RULES_NOT_SAVED: &str =
+    "Trading lock rules for the next session are not saved to disk — a restart would lose them.";
 /// The headline while the day is not in its file.
 pub const DAY_NOT_SAVED: &str = "Today's losses and locks are not saved to disk — a restart could forget them and let entries through.";
+/// The headline while the saved day did not read.
+pub const DAY_UNREAD: &str = "Today's losses and locks may be missing — the file that keeps them could not be read, so entries the lock would refuse could go through.";
 /// When a refused write is tried again.
 pub const TRIED_AGAIN: &str = "Quantick tries again when you press Save in the lock settings, at the lock's next change, and when it closes.";
 /// The action that puts back the last rules that read.
@@ -48,11 +53,14 @@ impl UnreadableBanner {
     }
 
     /// The banner `report` calls for: `None` while the rules file reads or
-    /// there is none, and the disk took every write.
+    /// there is none, the saved day did, and the disk took every write.
     #[must_use]
     pub fn of(report: &LockReport) -> Option<Self> {
         let (unreadable, restore) = unreadable(report).unzip();
         let mut parts: Vec<String> = unreadable.into_iter().collect();
+        if let Some(why) = &report.day_unread {
+            parts.push(format!("{DAY_UNREAD}\n{why}."));
+        }
         let NotSaved { rules, day } = &report.not_saved;
         if let Some(why) = rules {
             let title = match report.next_rules {

@@ -70,6 +70,7 @@ mod report;
 mod rule_fields;
 mod rules_file;
 pub mod store;
+mod unread_day;
 
 #[cfg(test)]
 mod tests;
@@ -80,6 +81,9 @@ pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use report::{EditTakesEffect, LockReport, RouteLockView};
 pub use rule_fields::{RULE_FIELDS, RuleField};
 pub use rules_file::{LockRulesState, NotSaved};
+pub use unread_day::{DayRead, DayRetry};
+
+use unread_day::{Counted, Since};
 
 /// Every route a day is kept for, in the order the read lists them.
 pub const ROUTES: [Route; 3] = [Route::Sim, Route::Demo, Route::Real];
@@ -595,6 +599,11 @@ pub struct TradingLock {
     last_good: Option<LockRules>,
     /// What the store's last writes failed to keep.
     not_saved: NotSaved,
+    /// Why the saved day did not read, until it does or the date moves on.
+    day_unread: Option<String>,
+    /// What was counted since the start, while the saved day may still read
+    /// (`unread_day.rs`).
+    since: Option<Since>,
 }
 
 impl TradingLock {
@@ -624,6 +633,8 @@ impl TradingLock {
             rules_file: LockRulesState::Read,
             last_good: None,
             not_saved: NotSaved::default(),
+            day_unread: None,
+            since: None,
         }
     }
 
@@ -672,6 +683,11 @@ impl TradingLock {
             self.trip_cutoff();
             return;
         }
+        if self.day.is_some() {
+            // The saved day that did not read is an earlier date's now.
+            self.day_unread = None;
+            self.since = None;
+        }
         self.day = Some(LockDay {
             session_date: iso,
             rules: self.wanted.clone(),
@@ -688,29 +704,27 @@ impl TradingLock {
 
     /// Count one close journaled on `at` (a partial exit is one), at the time last told.
     pub fn record_close<'a>(&mut self, at: impl Into<RouteAsset<'a>>, trade: &ClosedTrade) {
-        let now_ms = self.now_ms;
-        self.count_on(at.into(), |day, rules| day.record(rules, trade, now_ms));
+        self.count_on(at.into(), Counted::Close(trade.clone()));
     }
 
     /// Count on `at`'s ledger under its rules, if a day runs, and keep the cutoff.
-    fn count_on(&mut self, at: RouteAsset<'_>, count: impl FnOnce(&mut RouteDay, &LockRules)) {
+    fn count_on(&mut self, at: RouteAsset<'_>, counted: Counted) {
         let Some(day) = &mut self.day else {
             return;
         };
         let rules = day.rules.for_asset(at.asset).clone();
-        count(day.ledger_mut(at), &rules);
+        day.ledger_mut(at).count(&rules, &counted, self.now_ms);
+        if let Some(since) = &mut self.since {
+            since.push((at.key(), counted, self.now_ms, self.time));
+        }
         self.changed = true;
         self.trip_cutoff();
     }
 
     /// Keep the cutoff on every route whose day it holds now.
     fn trip_cutoff(&mut self) {
-        let Some(day) = &mut self.day else {
-            return;
-        };
-        for (key, route_day) in &mut day.routes {
-            let rules = day.rules.for_asset(RouteAsset::asset_of(key));
-            self.changed |= route_day.trip_cutoff(rules, self.time);
+        if let Some(day) = &mut self.day {
+            self.changed |= day.trip_cutoff(self.time);
         }
     }
 
@@ -892,6 +906,7 @@ impl TradingLock {
         LockReport {
             rules_file: self.rules_file.clone(),
             not_saved: self.not_saved.clone(),
+            day_unread: self.day_unread.clone(),
             ..report::of(
                 &self.wanted,
                 self.day.as_ref(),
@@ -1070,7 +1085,7 @@ impl LockHandle {
 
     /// Count points no round trip carries (an unattributed broker close): never the losing run.
     pub fn record_unattributed<'a>(&self, at: impl Into<RouteAsset<'a>>, points: Decimal) {
-        (self.0.borrow_mut()).count_on(at.into(), |day, rules| day.count_points(rules, points));
+        (self.0.borrow_mut()).count_on(at.into(), Counted::Points(points));
     }
 
     /// [`TradingLock::judge`].
@@ -1167,7 +1182,7 @@ impl LockHandle {
     #[must_use]
     pub fn files_fault(&self) -> bool {
         let lock = self.0.borrow();
-        lock.rules_file != LockRulesState::Read || lock.not_saved.any()
+        lock.rules_file != LockRulesState::Read || lock.not_saved.any() || lock.day_unread.is_some()
     }
 
     /// [`TradingLock::restorable`].
