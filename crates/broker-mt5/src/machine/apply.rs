@@ -118,11 +118,11 @@ impl BrokerCore {
             );
         } else {
             // The old process may still be sending what it was asked.
-            let asked: Vec<Pending> = (self.requests.values())
-                .map(|request| request.pending.clone())
+            let asked: Vec<_> = (self.requests.iter())
+                .map(|(number, request)| (*number, request.pending.clone()))
                 .collect();
-            for pending in &asked {
-                self.doubt_answer(pending);
+            for (number, pending) in &asked {
+                self.doubt_answer(*number, pending);
             }
             self.abandon_unanswered(&mut events);
         }
@@ -199,6 +199,7 @@ impl BrokerCore {
         let Some(number) = (reply.id.as_deref()).and_then(|id| self.request_number(id)) else {
             return Vec::new();
         };
+        self.close_answered(number, reply);
         // A reply nobody is waiting for — a repeat of one already handled —
         // changes nothing but a doubt about its order. That is the other half
         // of the bridge's memory.
@@ -229,7 +230,7 @@ impl BrokerCore {
         let unticketed = ok && reply.order == 0;
         let unsure = unsure(reply);
         if unsure || (unticketed && matches!(request.pending, Pending::Close { .. })) {
-            self.doubt_answer(&request.pending);
+            self.doubt_answer(number, &request.pending);
         }
         match request.pending {
             Pending::Watch => {}
@@ -439,6 +440,7 @@ impl BrokerCore {
             self.apply_closed_orders(&gone, &mut events);
         }
         self.settle_doubts(state);
+        self.settle_closes(state);
         self.note_absent(&state.orders);
         self.note_torn(!baseline && self.deals.seen.len() != seen);
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
@@ -934,6 +936,7 @@ impl BrokerCore {
             }
         }
         let request = self.named_by(deal);
+        let is_own_close = is_close || self.is_sent_close(deal);
         let mut order = self.ids.order(deal.order);
         if order.is_none()
             && !is_close
@@ -953,7 +956,8 @@ impl BrokerCore {
             return;
         }
         if order.is_none() && !is_close && deal.reason == "expert" {
-            self.fill_unticketed(request, side, quantity);
+            self.fill_unticketed(request, side, quantity, deal.ticket);
+            self.count_nameless(deal, side, quantity);
         }
         let (role, exit) = match deal.reason.as_str() {
             "sl" => (FillRole::StopLoss, ExitReason::StopLoss),
@@ -1061,6 +1065,16 @@ impl BrokerCore {
         }
         if turned {
             last.dropped = false;
+        }
+        if turned
+            && is_own_close
+            && let Some(open) = self.book.position()
+        {
+            let quantity = open.quantity;
+            events.push(VenueEvent::Notice(VenueNotice::CloseTurned {
+                side,
+                quantity,
+            }));
         }
         if self.book.position().is_none() {
             self.position_ticket = None;

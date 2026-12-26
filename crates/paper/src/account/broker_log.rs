@@ -25,6 +25,8 @@ pub(crate) enum BrokerLog {
     },
     /// The venue said something about itself: its link, its account.
     Notice(String),
+    /// A close left the other side open.
+    Turned(String),
 }
 
 /// The line `event` earns, or `None` for an event that is no refusal and
@@ -34,6 +36,9 @@ pub(crate) fn broker_log(event: &VenueEvent) -> Option<BrokerLog> {
         VenueEvent::Rejected(reason) => (reason, false),
         VenueEvent::BracketDropped { reason } => (reason, true),
         VenueEvent::Notice(VenueNotice::Acknowledged { .. }) => return None,
+        VenueEvent::Notice(notice @ VenueNotice::CloseTurned { .. }) => {
+            return Some(BrokerLog::Turned(notice.to_string()));
+        }
         VenueEvent::Notice(notice) => return Some(BrokerLog::Notice(notice.to_string())),
         _ => return None,
     };
@@ -108,6 +113,15 @@ pub(crate) fn log_broker_event(event: &VenueEvent, route: &str, symbol: &str) {
             symbol,
             notice = %notice,
             "the broker said"
+        ),
+        Some(BrokerLog::Turned(notice)) => tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "BROKER_POSITION_TURNED",
+            route,
+            symbol,
+            notice = %notice,
+            "a late close opened the other side"
         ),
         None => {}
     }

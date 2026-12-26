@@ -215,6 +215,23 @@ impl Venues {
         }
     }
 
+    /// [`BrokerVenue::flatten_by_hand`] on the venue shown; the simulator loses
+    /// no answer.
+    pub(super) fn flatten_by_hand(&mut self, again: bool) -> Vec<VenueEvent> {
+        if let Some(why) = self.waits() {
+            return standby_refusal(why);
+        }
+        let shown = self.broker_shown();
+        let Some(broker) = self.broker.as_mut().filter(|_| shown) else {
+            return self.sim.flatten();
+        };
+        if let Some(refused) = broker.refused() {
+            return refused;
+        }
+        let events = broker.venue.flatten_by_hand(again);
+        broker.keep(events)
+    }
+
     /// Carry out `command`; an entry is held as [`Self::submit`] holds it, the
     /// rest as [`Self::act`] does.
     pub(crate) fn dispatch(&mut self, command: Command) -> Vec<VenueEvent> {
@@ -850,6 +867,7 @@ impl PaperAccount {
     /// Hand the attached broker the time before waiting prints drain: one of
     /// them may order a flatten, which must not leave already expired.
     pub fn tell_broker_time(&mut self, now_ms: i64) {
+        self.asked_flatten.now_ms = now_ms;
         if let Some(guarded) = self.venue.broker.as_mut() {
             guarded.venue.clock(now_ms);
         }
@@ -868,6 +886,7 @@ impl PaperAccount {
         let mut events = broker.poll();
         events.extend(broker.tick(now_ms));
         notices.extend(notices_of(&events));
+        self.asked_flatten.tick(now_ms, &notices);
         guarded.note_open(&events);
         guarded.note_read();
         if route.is_broker() {
@@ -925,6 +944,7 @@ impl PaperAccount {
     /// Stamp the simulator's orders placed from now on, and the positions and
     /// round trips they open, with `origin`; a broker records none.
     pub fn set_origin(&mut self, origin: TradeOrigin) {
+        self.asked_flatten.hand = origin.clone();
         self.venue.sim.set_origin(origin);
     }
 

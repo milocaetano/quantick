@@ -309,7 +309,8 @@ Both sides speak structured logs:
   (`EXEC_REQUEST_ANSWERED`: each request's kind, retcode and comment) arrive
   as `MT5_EXEC_BRIDGE_SAID`, and every broker refusal, unclear answer and
   notice the account handles is logged once as `BROKER_ORDER_REFUSED` or
-  `BROKER_ANSWER_UNCLEAR` (retcode, comment, request kind) or `BROKER_NOTICE`.
+  `BROKER_ANSWER_UNCLEAR` (retcode, comment, request kind) or `BROKER_NOTICE`;
+  a late close that opened the other side is `BROKER_POSITION_TURNED`.
 
 No terminal at hand? Replay the committed real recording against a running
 quantick instead:

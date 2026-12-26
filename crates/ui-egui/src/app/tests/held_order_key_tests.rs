@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use quantick_paper::fake_broker::{Script, TradeMode, broker};
+use quantick_trading::broker::UNCLEAR_CLOSE;
 
 use super::*;
 use crate::app::menu_bar::order_keys::OrderKeys;
@@ -161,6 +162,33 @@ fn a_held_order_key_stays_held_under_a_prompt_and_across_a_focus_change() {
             assert_eq!(held.commands(again), 1, "{key:?}: pressed again");
         }
     }
+}
+
+/// Over a close with no answer, a held key warns once: only a new press, with
+/// the warning painted, sends another close.
+#[test]
+fn a_held_flatten_never_answers_its_own_warning() {
+    let mut held = Held::new(Some(TradeMode::Real));
+    let script = held.script.clone().unwrap();
+    script.borrow_mut().unclear = vec!["s1-2".to_owned()];
+    let presses = || std::mem::take(&mut script.borrow_mut().by_hand);
+    held.frame(Vec::new());
+    held.frame(press(egui::Key::F));
+    assert_eq!(presses(), [false]);
+    for events in repeats(egui::Key::F) {
+        held.frame(events);
+    }
+    assert_eq!(presses(), Vec::<bool>::new(), "its repeats are no press");
+    let shown = held.app.surfaces.toast.model_state.message();
+    assert!(shown.is_some_and(|text| text.ends_with(UNCLEAR_CLOSE)));
+    held.frame([release(egui::Key::F), press(egui::Key::F)].concat());
+    assert_eq!(presses(), [true]);
+    assert_eq!(script.borrow().flattens, 1);
+
+    // The next pass comes before the warning was ever painted.
+    held.frame([release(egui::Key::F), press(egui::Key::F)].concat());
+    held.frame([release(egui::Key::F), press(egui::Key::F)].concat());
+    assert_eq!(presses(), [false, false]);
 }
 
 /// A key held since before the window opened or was first shown.

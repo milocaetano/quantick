@@ -452,6 +452,10 @@ pub enum VenueNotice {
     /// A close the broker accepted before the account's deals were read, whose
     /// result they do not surely say: it may be on no round trip or day.
     CloseNotCounted,
+    /// A second close was sent over one that may still fill.
+    SecondClose,
+    /// A close filled over what was open: `quantity` on `side` is open now.
+    CloseTurned { side: Side, quantity: Decimal },
     /// Own exposure at the broker in the first state, taken as the baseline.
     AdoptedAtConnect { net: Decimal, orders: usize },
 }
@@ -544,6 +548,19 @@ impl std::fmt::Display for VenueNotice {
             Self::CloseNotCounted => f.write_str(
                 "the result of a close may NOT be counted, nor be in the day's loss: it could not be read for certain from the account's deals - check the terminal",
             ),
+            Self::SecondClose => f.write_str(
+                "a second close was sent - the first may still fill too, check the terminal",
+            ),
+            Self::CloseTurned { side, quantity } => {
+                let side = match side {
+                    Side::Buy => "LONG",
+                    Side::Sell => "SHORT",
+                };
+                write!(
+                    f,
+                    "a late close turned the position: {side} {quantity} is open now and nothing was sent to correct it - check the terminal"
+                )
+            }
             Self::AdoptedAtConnect { net, orders } => write!(
                 f,
                 "own exposure at the broker at connect, taken as the starting point: net {net}, {orders} working order(s)"

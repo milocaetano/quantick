@@ -230,7 +230,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             }
             TradeCommand::Close => TradeOutcome::sent(self.core_mut().close_position()),
             TradeCommand::Reverse => self.reverse(),
-            TradeCommand::Flatten => TradeOutcome::sent(self.core_mut().flatten()),
+            TradeCommand::Flatten => TradeOutcome::sent(self.core_mut().flatten_by_hand()),
             // Every venue, every chart: the route session's (`BrokerSession::kill`).
             TradeCommand::Kill { .. } => TradeOutcome::refused(KILL_ELSEWHERE.to_owned()),
         }

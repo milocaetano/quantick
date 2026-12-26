@@ -135,6 +135,11 @@ pub(super) fn settle_active_paper_panel(
     now: Instant,
 ) {
     let active = tabs.active_id();
+    // Still what this pass painted: the notes below are for the next one.
+    if let Some(painted) = toast.model_state.message() {
+        let tab = tabs.runtime_mut(tabs.active_index());
+        tab.paper.toast_painted(painted);
+    }
     settle_paper_panels_where(tabs, toast, now, |id| id == active);
 }
 

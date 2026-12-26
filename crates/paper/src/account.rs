@@ -31,6 +31,7 @@ mod other_account;
 mod readout;
 mod risk;
 mod ticket_edit;
+mod unclear_close;
 mod venues;
 
 pub use auto_flatten::LockCloseNotice;
@@ -38,7 +39,7 @@ pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
 pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED};
 pub use orders::STRATEGIES_SIM_ONLY;
-pub use other_account::EXIT_NOT_SENT;
+pub use other_account::{EXIT_NOT_SENT, POSITION_TURNED};
 pub use risk::RiskRefusal;
 pub use ticket_edit::{MoneyEdit, RiskEdit, RiskEditText};
 pub use venues::{BROKER_TRADES_FOLDER, PARKED_ENTRY_BLOCK, RECONNECTING_BLOCK};
@@ -121,6 +122,8 @@ pub struct AccountResponse {
     pub(crate) unsent_exits: Vec<String>,
     /// Cancels not sent while the lock's close was followed, for it too.
     pub(crate) unsent_cancels: Vec<String>,
+    /// Closes that turned the position to the other side, for it too.
+    pub(crate) turned: Vec<String>,
 }
 
 /// The scripted demo's only state: how many prints it has seen.
@@ -285,6 +288,8 @@ pub struct PaperAccount {
     /// The auto-flatten this account already sent its flatten for, by when
     /// it fired (`auto_flatten.rs`).
     flattened_for: Option<i64>,
+    /// The first press of a flatten over a close with no answer.
+    asked_flatten: unclear_close::AskedFlatten,
     /// How the trader wants the lock's price-axis marks drawn; shared by
     /// every tab and remembered in the sidecar.
     lock_mark: crate::trading_lock::MarkDisplay,
@@ -414,6 +419,7 @@ impl PaperAccount {
             outbox: AccountResponse::default(),
             lock: None,
             flattened_for: None,
+            asked_flatten: unclear_close::AskedFlatten::default(),
             lock_mark: crate::trading_lock::MarkDisplay::default(),
         }
     }
@@ -694,7 +700,8 @@ impl PaperAccount {
         events
     }
 
-    /// Close the position and cancel every pending order.
+    /// Close the position and cancel every pending order: the trading lock's
+    /// way, and "Flatten first". A press is [`Self::flatten_by_hand`].
     pub fn flatten(&mut self) -> Vec<VenueEvent> {
         let events = self.venue.act(|venue| venue.flatten());
         self.handle_events(events.clone());
