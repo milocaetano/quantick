@@ -1,5 +1,5 @@
 //! Tab-strip pixels and hit rectangles over the cached registered model.
-use crate::surfaces::{HostEffect, SurfaceEnv, SurfaceResponse, ViewContext};
+use crate::surfaces::{HostEffect, SurfaceResponse, ViewContext};
 use quantick_ui_model::chrome_tab_strip::{Effects, Intent, Model, State};
 #[derive(Default)]
 pub(crate) struct View {
@@ -7,12 +7,7 @@ pub(crate) struct View {
     pub root: Option<std::sync::Arc<crate::theme::Palette>>,
 }
 impl crate::surfaces::View<Model> for View {
-    fn paint(
-        &mut self,
-        state: &State,
-        target: &mut ViewContext<'_>,
-        _: Option<&SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
+    fn paint(&mut self, state: &State, target: &mut ViewContext<'_>) -> Option<Intent> {
         let snapshot = state.snapshot.as_ref()?;
         let ui = target.ui.as_deref_mut()?;
         self.drawn.allow_close_last = snapshot.allow_close_last;

@@ -40,13 +40,13 @@ impl crate::surfaces::View<Model> for View {
         &mut self,
         session: &mut UpdateSession<'_, Model>,
         target: &mut ViewContext<'_>,
-        env: Option<&SurfaceEnv<'_>>,
+        _: Option<&SurfaceEnv<'_>>,
     ) {
         if let Some([first, second]) = self.staged.take() {
             session.update(first);
             self.painted = Some(*session.state());
             session.update(second);
-        } else if let Some(intent) = self.paint(session.state(), target, env) {
+        } else if let Some(intent) = self.paint(session.state(), target) {
             session.update(intent);
         }
     }
@@ -81,12 +81,7 @@ impl crate::surfaces::View<Model> for View {
             model_effects: vec![asked(RETURNED, i64::from(observed))],
         }
     }
-    fn paint(
-        &mut self,
-        state: &i64,
-        target: &mut ViewContext<'_>,
-        _: Option<&SurfaceEnv<'_>>,
-    ) -> Option<i64> {
+    fn paint(&mut self, state: &i64, target: &mut ViewContext<'_>) -> Option<i64> {
         (self.painted, self.rect) = (None, None);
         if !self.enabled {
             return None;

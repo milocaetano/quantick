@@ -227,9 +227,9 @@ pub(crate) trait View<M: quantick_ui_model::Model> {
         &mut self,
         session: &mut quantick_ui_model::UpdateSession<'_, M>,
         target: &mut ViewContext<'_>,
-        env: Option<&SurfaceEnv<'_>>,
+        _env: Option<&SurfaceEnv<'_>>,
     ) {
-        if let Some(intent) = self.paint(session.state(), target, env) {
+        if let Some(intent) = self.paint(session.state(), target) {
             session.update(intent);
         }
     }
@@ -245,12 +245,7 @@ pub(crate) trait View<M: quantick_ui_model::Model> {
         SurfaceResponse::default()
     }
     /// A view that paints in `paint_updated` or `paint_borrowed` asks nothing here.
-    fn paint(
-        &mut self,
-        _state: &M::State,
-        _target: &mut ViewContext<'_>,
-        _env: Option<&SurfaceEnv<'_>>,
-    ) -> Option<M::Intent> {
+    fn paint(&mut self, _state: &M::State, _target: &mut ViewContext<'_>) -> Option<M::Intent> {
         None
     }
 }

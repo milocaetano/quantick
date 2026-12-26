@@ -60,7 +60,24 @@ impl super::View<Model> for View {
         }
         self.keys = Some(crate::widgets::hold_keys(ctx));
     }
-    fn paint(
+    fn paint_updated(
+        &mut self,
+        session: &mut quantick_ui_model::UpdateSession<'_, Model>,
+        target: &mut ViewContext<'_>,
+        env: Option<&SurfaceEnv<'_>>,
+    ) {
+        if let Some(intent) = self.paint_window(session.state(), target, env) {
+            session.update(intent);
+        }
+    }
+    #[cfg(any(feature = "harness", test))]
+    fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
+        let asked = quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE");
+        self.send((asked.as_deref() == Some("1")).then_some(Command::Open))
+    }
+}
+impl View {
+    fn paint_window(
         &mut self,
         state: &State,
         target: &mut ViewContext<'_>,
@@ -210,11 +227,6 @@ impl super::View<Model> for View {
             }
         }
         self.send(sent)
-    }
-    #[cfg(any(feature = "harness", test))]
-    fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<Intent> {
-        let asked = quantick_feed::hooks::captured::var("QUANTICK_STRATEGY_DESCRIBE");
-        self.send((asked.as_deref() == Some("1")).then_some(Command::Open))
     }
 }
 /// A command the window sent, as the trader's `strategy.describe.*` call.

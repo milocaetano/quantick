@@ -15,7 +15,6 @@ impl crate::surfaces::View<Model> for View {
         &mut self,
         state: &State,
         target: &mut crate::surfaces::ViewContext<'_>,
-        _: Option<&crate::surfaces::SurfaceEnv<'_>>,
     ) -> Option<Intent> {
         let popovers = self.popovers.take()?;
         let state = state.snapshot.as_ref()?;

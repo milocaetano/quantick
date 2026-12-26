@@ -4,7 +4,7 @@
 
 use eframe::egui;
 
-use super::{SurfaceEnv, SurfaceResponse, ViewContext};
+use super::{SurfaceResponse, ViewContext};
 use crate::theme;
 use quantick_ui_model::agent_popup::{Intent, Model, State};
 
@@ -22,12 +22,7 @@ const SPACING_PX: f32 = 6.0;
 pub(crate) struct View;
 
 impl super::View<Model> for View {
-    fn paint(
-        &mut self,
-        state: &State,
-        target: &mut ViewContext<'_>,
-        _env: Option<&SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
+    fn paint(&mut self, state: &State, target: &mut ViewContext<'_>) -> Option<Intent> {
         let ctx = target.context();
         let palette = theme::get(ctx);
         let mut open = true;

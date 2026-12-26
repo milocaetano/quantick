@@ -83,16 +83,11 @@ impl super::View<Model> for View {
         if let Some(env) = env {
             session.update(Intent::Tick(self.time(env.now)));
         }
-        if let Some(intent) = self.paint(session.state(), target, env) {
+        if let Some(intent) = self.paint(session.state(), target) {
             session.update(intent);
         }
     }
-    fn paint(
-        &mut self,
-        state: &State,
-        target: &mut ViewContext<'_>,
-        _: Option<&SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
+    fn paint(&mut self, state: &State, target: &mut ViewContext<'_>) -> Option<Intent> {
         #[cfg(test)]
         {
             self.undo_rect = None;

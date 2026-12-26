@@ -118,12 +118,7 @@ struct FakeView {
     actions: Vec<ScriptEditorAction>,
 }
 impl crate::surfaces::View<Model> for FakeView {
-    fn paint(
-        &mut self,
-        _: &State,
-        _: &mut crate::surfaces::ViewContext<'_>,
-        _: Option<&SurfaceEnv<'_>>,
-    ) -> Option<Intent> {
+    fn paint(&mut self, _: &State, _: &mut crate::surfaces::ViewContext<'_>) -> Option<Intent> {
         Some(Intent::Requests {
             actions: std::mem::take(&mut self.actions),
         })
