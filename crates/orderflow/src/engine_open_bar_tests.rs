@@ -750,13 +750,11 @@ fn an_eviction_inside_the_open_bar_keeps_its_heat() {
             let (whole, kept) = (free.build(&ask), capped.build(&ask));
             assert_eq!(last_bar(&kept, 1), last_bar(&whole, 1), "step {step}");
             assert!(!marks_eviction(&kept), "step {step}: the bar is whole");
-            let recorded = [&free, &capped].map(|book| {
-                let frame = book.session.engine.last_frame.as_ref();
-                frame.expect("a frame").recorded_from_ms
-            });
-            assert!(recorded[0].is_some());
+            let frame = capped.session.engine.last_frame.as_ref();
+            // The first book ends as it opens; the one 700 ms on is kept.
             assert_eq!(
-                recorded[0], recorded[1],
+                frame.expect("a frame").recorded_from_ms,
+                Some(START_MS + 700),
                 "step {step}: a cut moves no start"
             );
             let open_ms = capped.session.bars[0].open_time;
