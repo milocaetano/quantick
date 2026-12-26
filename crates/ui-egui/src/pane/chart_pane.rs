@@ -347,6 +347,10 @@ impl ChartPane {
             axis.axis_metrics(self.frame.axis_metrics, !panes.is_empty()),
         );
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
+        areas.close_marks = (self.frame.column_places.iter())
+            .filter_map(|place| quantick_chart::side_columns::close_mark(place.rect))
+            .map(|mark| mark.egui())
+            .collect();
         // A sub-pane ends with the candles: nothing under the tape takes the pointer.
         let candles = bands::drawing_area(areas.chart, self.frame.candles_right);
         for slot in &mut areas.indicator_panes {

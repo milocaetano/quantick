@@ -1,5 +1,4 @@
-//! The live strip: a narrow column between the chart body and the price
-//! gutter showing the forming bar's aggression histogram.
+//! The `candle` column, the live strip: the forming bar's aggression histogram.
 //!
 //! Buys grow rightward from the strip's centre, sells leftward, on the bubbles'
 //! square-root area rule, normalized by the forming bar's own biggest bucket.
@@ -22,10 +21,48 @@ use crate::flow_geometry::FlowRect;
 use crate::geometry::PriceScale;
 use crate::indicator_scene::SceneLayer;
 
+use super::{ColumnFacts, ColumnInputs, SideColumn};
+
 pub use crate::constants::{
     HISTOGRAM_ALPHA, HISTOGRAM_MAX_HALF_FRAC, LIVE_STRIP_WIDTH_PX, STRIP_BORDER_ALPHA,
     STRIP_ROW_INSET_PX, TOUCH_MARKER_STROKE_PX,
 };
+
+/// The live strip under its built-in layer, so a saved switch and the layer
+/// menu's "live strip" row keep meaning it.
+pub(super) const COLUMN: SideColumn = SideColumn {
+    layer: quantick_layers::ChartLayer::LiveStrip,
+    name: "candle",
+    width_px: LIVE_STRIP_WIDTH_PX,
+    scene,
+};
+
+fn scene(inputs: &ColumnInputs<'_>) -> [SceneLayer; 2] {
+    let published = inputs.facts.published;
+    strip_scene(&StripInputs {
+        strip: inputs.rect,
+        scale: inputs.scale,
+        background: inputs.background,
+        colors: inputs.colors,
+        rows: &rows(&inputs.facts),
+        bucket_width: published.frame.as_deref().map_or_else(
+            || published.base_price_grouping,
+            |frame| frame.projection.effective_grouping.bucket_width,
+        ),
+        book: published.ladder.as_deref().map(|ladder| Touch {
+            best_bid: ladder.best_bid.map(|level| level.price()),
+            best_ask: ladder.best_ask.map(|level| level.price()),
+        }),
+    })
+}
+
+/// The forming bar's rows this frame: see [`forming_rows`].
+#[must_use]
+pub fn rows(facts: &ColumnFacts<'_>) -> Vec<HistogramRow> {
+    let footprint = facts.forming.filter(|_| facts.native_tape);
+    let grouping = facts.published.base_price_grouping;
+    forming_rows(facts.frame, grouping, facts.bar_open_ms, footprint)
+}
 
 /// One histogram row: the forming bar's aggression at one price bucket,
 /// both sides together because the drawing mirrors them around one centre.
@@ -330,9 +367,9 @@ fn histogram_rects(inputs: &StripInputs<'_>) -> Vec<ScenePrim> {
 }
 
 #[cfg(test)]
-#[path = "live_strip_tests.rs"]
-mod live_strip_tests;
+#[path = "candle_tests.rs"]
+mod candle_tests;
 
 #[cfg(test)]
-#[path = "live_strip_inline_tests.rs"]
-mod live_strip_inline_tests;
+#[path = "candle_marks_tests.rs"]
+mod candle_marks_tests;

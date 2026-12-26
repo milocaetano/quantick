@@ -1,7 +1,7 @@
 //! The paint passes of the order-flow view, over the frame the core's
 //! projection request answered — the
 //! depth map behind the candles, the bubbles over them, the key, the
-//! book's status badge and the live strip beside the price axis.
+//! book's status badge and the side columns beside the candles.
 //!
 //! Each pass hands its frame, its [`ProjectedLayout`] and the pane's state
 //! to [`quantick_chart::flow_scene::pane`], which composes the layers, and
@@ -11,12 +11,12 @@ use eframe::egui;
 use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_chart::flow_scene::lane::lane_boundary;
 use quantick_chart::flow_scene::pane;
+use quantick_chart::side_columns::{ColumnInputs, ColumnPlace};
 use quantick_engine::BarFootprint;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
 
 use crate::chart::PriceScale;
-use crate::live_strip;
 use crate::scene_painter::{FontMeasure, flow_rect, paint_layers};
 use crate::viewport::Viewport;
 use quantick_chart::indicator_scene::primitive_count as primitives;
@@ -145,44 +145,31 @@ impl OrderflowView {
         self.record_stages(clock.laps());
     }
 
-    /// Paint the live strip [`live_strip::strip_scene`] lays out. `bar_open_ms`
-    /// is the forming bar's open time (`None` hides the histogram); `scale` is
-    /// the chart's own price scale, so everything lines up 1:1 with the chart.
-    pub fn draw_live_strip(
+    /// Paint each side column in its place. `scale` is the chart's own price
+    /// scale, so everything lines up 1:1 with the chart; `bar_open_ms` is the
+    /// forming bar's open and `forming` its ladder.
+    pub fn draw_columns(
         &mut self,
         painter: &egui::Painter,
-        strip: egui::Rect,
+        places: &[ColumnPlace],
         scale: &PriceScale,
         canvas_background: egui::Color32,
-        bar_open_ms: Option<i64>,
-        forming: Option<&BarFootprint>,
+        (bar_open_ms, forming): (Option<i64>, Option<&BarFootprint>),
     ) {
-        let palette = crate::theme::get(painter.ctx());
         self.sync_published();
-        let rows = self.live_strip_rows(bar_open_ms, forming);
-        let published = self.published();
-        let book = published.ladder.as_ref().map(|ladder| live_strip::Touch {
-            best_bid: ladder.best_bid.map(|level| level.price()),
-            best_ask: ladder.best_ask.map(|level| level.price()),
-        });
-        let bucket_width = published
-            .frame
-            .as_deref()
-            .map_or(published.base_price_grouping, |f| {
-                f.projection.effective_grouping.bucket_width
+        let palette = crate::theme::get(painter.ctx());
+        let style = self.style(painter, canvas_background);
+        let (config, appearance) = (self.cached_config(), &palette.resolved.orderflow);
+        for place in places {
+            let layers = (place.column.scene)(&ColumnInputs {
+                rect: place.rect,
+                scale,
+                background: crate::scene_painter::premultiplied(canvas_background),
+                colors: config.palette.bubble_rgb(appearance),
+                style: &style,
+                facts: self.column_facts(bar_open_ms, forming),
             });
-        let layers = live_strip::strip_scene(&live_strip::StripInputs {
-            strip: flow_rect(strip),
-            scale,
-            background: crate::scene_painter::premultiplied(canvas_background),
-            colors: self
-                .cached_config()
-                .palette
-                .bubble_rgb(&palette.resolved.orderflow),
-            rows: &rows,
-            bucket_width,
-            book,
-        });
-        paint_layers(painter, &layers);
+            paint_layers(painter, &layers);
+        }
     }
 }

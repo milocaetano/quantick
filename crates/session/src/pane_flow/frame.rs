@@ -1,5 +1,5 @@
 //! The pane's per-frame reads: the projection request the pane sends every
-//! frame, the native tape's held end and clock, the live strip's rows and
+//! frame, the native tape's held end and clock, what the side columns read and
 //! FLOW's execution capture. The painters that draw the answers are app's.
 use std::cell::Ref;
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_chart::flow_scene::bubbles::PaintedBubbles;
 use quantick_chart::flow_scene::pane::{self, BubblePass, KeptFlow, TapeMemory};
-use quantick_chart::live_strip::{HistogramRow, forming_rows};
+use quantick_chart::side_columns::ColumnFacts;
 use quantick_chart::state::ChartState;
 use quantick_engine::BarFootprint;
 use quantick_orderflow::book_worker::BookCommand;
@@ -455,16 +455,19 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         )
     }
 
-    /// The live strip's rows: see [`forming_rows`].
-    pub fn live_strip_rows(
-        &self,
+    /// What the side columns read this frame.
+    pub fn column_facts<'a>(
+        &'a self,
         bar_open_ms: Option<i64>,
-        forming: Option<&BarFootprint>,
-    ) -> Vec<HistogramRow> {
-        let frame = self.last_frame().map(|f| &*f.projection);
-        let footprint = forming.filter(|_| self.config.native_tape());
-        let grouping = self.published.base_price_grouping;
-        forming_rows(frame, grouping, bar_open_ms, footprint)
+        forming: Option<&'a BarFootprint>,
+    ) -> ColumnFacts<'a> {
+        ColumnFacts {
+            frame: self.last_frame().map(|frame| &*frame.projection),
+            published: &self.published,
+            native_tape: self.config.native_tape(),
+            bar_open_ms,
+            forming,
+        }
     }
 
     pub fn reset_flow_executions(&mut self) {

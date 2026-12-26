@@ -391,6 +391,7 @@ fn time_strip_rules_its_top_and_steps_its_labels_aside_for_the_chip() {
                 candles_right: 380.0,
                 book,
                 tz: quantick_engine::civil::TzOffset::new(0),
+                reserved_from: None,
             },
             &theme,
             &FixedMeasure,

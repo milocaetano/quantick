@@ -330,24 +330,21 @@ impl<'a> FlowFrame<'a> {
         }
     }
 
-    /// The live strip: the book right now plus the forming bar's aggression
-    /// histogram, beside the axis the price labels live on. Its own rect, so
-    /// chart layers never bleed into it. The histogram follows `partial`
-    /// (not its visible filter): the strip reports the bar forming now even
-    /// while the user pans through history.
+    /// The side columns, each in its own place, so chart layers never bleed
+    /// into one. They follow `partial` (not its visible filter): a column
+    /// reports the bar forming now even while the user pans through history.
     pub(super) fn strip(
         &self,
         owner: Option<&mut OrderflowView>,
         frame: &DrawFrame<'_>,
+        places: &[quantick_chart::side_columns::ColumnPlace],
         forming: Option<&quantick_engine::BarFootprint>,
     ) {
-        if let Some(owner) = owner
-            && let Some(strip) = frame.areas.live_strip
-        {
+        if let Some(owner) = owner.filter(|_| !places.is_empty()) {
             self.renderers.strip(&mut StripPass {
                 owner,
                 painter: self.painter,
-                rect: strip,
+                places,
                 scale: &frame.scale,
                 background: self.background,
                 partial_time: frame.partial.map(|bar| bar.open_time),

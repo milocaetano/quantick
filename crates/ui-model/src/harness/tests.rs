@@ -29,7 +29,7 @@ fn every_strategy_demo_token_names_its_scene_and_a_typo_stages_nothing() {
 /// pane's menu photographs a defect that is not there.
 #[test]
 fn every_context_menu_token_names_its_pane_or_opens_nothing() {
-    use ContextMenuPane::{Axis, Chart, Indicator, Tape, Time};
+    use ContextMenuPane::{Axis, Chart, Columns, Indicator, Tape, Time};
     for (token, pane, layers) in [
         ("chart", Some(Chart), false),
         ("candles", Some(Chart), false),
@@ -43,6 +43,7 @@ fn every_context_menu_token_names_its_pane_or_opens_nothing() {
         ("clock", Some(Time), false),
         ("indicator", Some(Indicator), false),
         ("study", Some(Indicator), false),
+        ("columns", Some(Columns), false),
         ("tiem", None, false),
         ("legend", None, false),
         ("", None, false),

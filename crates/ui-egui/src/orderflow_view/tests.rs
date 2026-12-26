@@ -6,6 +6,7 @@ use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::{BubbleSizeReference, BubbleStyle};
 
 use crate::chart::PriceScale;
+use crate::scene_painter::flow_rect;
 use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_stores::bubble_presets::{BubblePreset, PresetSource, embedded};
@@ -466,23 +467,33 @@ fn the_pointer_and_the_paint_keep_the_last_known_book_through_a_lull() {
     }
 }
 
-/// Wiring: the strip `strip_scene` lays out paints into its own rect, and a
-/// published book reaches it (no "no book" caption). The look is pinned by
-/// `quantick_chart::live_strip`'s own tests.
+/// Wiring: every side column paints inside the strip, and a published book
+/// reaches it (no "no book" caption). The looks are pinned by
+/// `quantick_chart::side_columns`' own tests.
 #[test]
-fn the_live_strip_paints_into_its_rect() {
+fn the_side_columns_paint_into_their_strip() {
     let ctx = egui::Context::default();
     let mut view = OrderflowView::new("BTCUSDT");
     view.set_enabled(true, 10);
     view.handle_depth_event(snapshot_event(10));
+    view.handle_depth_event(DepthEvent::Status {
+        symbol: "BTCUSDT".to_owned(),
+        generation: 10,
+        status: quantick_orderbook::DepthStatus::Synchronized {
+            last_update_id: 10,
+            bid_levels: 1,
+            ask_levels: 1,
+        },
+    });
     view.flush_for_test();
-    let strip = egui::Rect::from_min_max(egui::pos2(300.0, 20.0), egui::pos2(384.0, 420.0));
+    let strip = egui::Rect::from_min_max(egui::pos2(300.0, 20.0), egui::pos2(456.0, 420.0));
+    let places = quantick_chart::side_columns::places(flow_rect(strip), |_| true);
     let scale = PriceScale::from_range(95.0, 105.0, strip.top(), strip.bottom());
-    // A bare painter, so every shape out is one the strip painted.
+    // A bare painter, so every shape out is one a column painted.
     let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let painter = egui::Painter::new(ctx.clone(), egui::LayerId::background(), strip);
         let background = egui::Color32::BLACK;
-        view.draw_live_strip(&painter, strip, &scale, background, Some(0), None);
+        view.draw_columns(&painter, &places, &scale, background, (Some(0), None));
     });
     let shapes: Vec<_> = output.shapes.iter().map(|clipped| &clipped.shape).collect();
     assert!(!shapes.is_empty());

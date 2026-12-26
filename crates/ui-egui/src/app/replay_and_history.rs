@@ -53,6 +53,10 @@ pub(crate) fn context_menu_point(pane: ContextMenuPane, flow: &ChartPane) -> Opt
             price_gutter: frame.price_gutter,
             time_strip: frame.time_strip,
             indicator_center: flow.first_indicator_pane_center().map(Into::into),
+            columns_door: frame
+                .column_row
+                .as_ref()
+                .map(|row| crate::scene_painter::pixel_rect(row.door.egui())),
             chart: frame.chart_rect,
             lane_divider_x: frame.lane_divider_x,
         },

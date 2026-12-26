@@ -185,6 +185,8 @@ impl ChartPane {
         );
 
         self.frame.last_price = self.last_price(&frame, chrome);
+        let columns = super::side_columns::lay_out(self, &frame, chrome.capabilities);
+        (self.frame.column_places, self.frame.column_row) = columns;
         let book = flow.book_start(self.core.orderflow.as_ref());
         let AxisChips {
             compass,
@@ -304,6 +306,7 @@ impl ChartPane {
         flow.strip(
             self.core.orderflow.as_mut(),
             &frame,
+            &self.frame.column_places,
             self.core.series.state.partial_footprint(),
         );
 
@@ -361,6 +364,8 @@ impl ChartPane {
     ) -> FrameStart {
         self.paper_hud_anchor = None;
         self.frame.last_price = None;
+        self.frame.column_places.clear();
+        self.frame.column_row = None;
         // Published before anything can return early, so an empty pane still
         // says where it is.
         self.frame.area = Some(pixel_rect(area));
@@ -975,6 +980,7 @@ impl ChartPane {
             viewport: &frame.view,
             series: self.series_read(),
             book,
+            reserved_from: self.frame.column_row.as_ref().map(|row| row.door.left),
         }
     }
 
@@ -1043,6 +1049,7 @@ impl ChartPane {
         }
         self.time_strip(frame, chrome, time_chip, book)
             .paint(time_marks);
+        super::side_columns::paint(self, painter);
     }
 
     /// Where the display day turns in view, or `None` with the separator

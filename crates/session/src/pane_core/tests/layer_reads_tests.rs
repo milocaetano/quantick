@@ -3,7 +3,7 @@
 
 use quantick_chart::indicator_session::IndicatorSource;
 use quantick_chart::indicator_views::{MAX_PANES, PaneSizing};
-use quantick_chart::live_strip::LIVE_STRIP_WIDTH_PX;
+use quantick_chart::side_columns::candle::LIVE_STRIP_WIDTH_PX;
 use quantick_chart::style::ChartStyle;
 use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::ChartLayer;

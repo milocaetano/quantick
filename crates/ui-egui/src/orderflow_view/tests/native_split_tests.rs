@@ -372,7 +372,9 @@ fn the_live_strip_shows_the_forming_candle_beside_a_native_tape() {
     view.set_replay_clock_at(13_000, Some(forming.close_time), None);
     let _ = frame(&mut view, &closed, Some(&forming), 40.0);
 
-    let rows = view.live_strip_rows(Some(forming.open_time), ladder.partial());
+    let rows = quantick_chart::side_columns::candle::rows(
+        &view.column_facts(Some(forming.open_time), ladder.partial()),
+    );
     assert!(!rows.is_empty(), "the strip draws the forming candle");
     let buy: Decimal = rows.iter().map(|row| row.buy).sum();
     let sell: Decimal = rows.iter().map(|row| row.sell).sum();

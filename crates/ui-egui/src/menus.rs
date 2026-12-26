@@ -38,6 +38,18 @@ pub(crate) fn button<'a, R>(
     egui::InnerResponse::new(inner.map(|shown| shown.inner), response)
 }
 
+/// The menu a painted `door` opens beside `place`: a click toggles it, a right
+/// click opens it.
+pub(crate) fn from_door(door: &egui::Response, place: egui::Rect, add: impl FnOnce(&mut egui::Ui)) {
+    let command = if door.secondary_clicked() {
+        Some(egui::SetOpenCommand::Bool(true))
+    } else {
+        door.clicked().then_some(egui::SetOpenCommand::Toggle)
+    };
+    let placed = door.clone().with_new_rect(place);
+    show(below(&placed).open_memory(command), door.rect, false, add);
+}
+
 /// The context menu `response` opens, or moves, on a secondary click, at the pointer.
 pub(crate) fn context_menu(
     response: &egui::Response,

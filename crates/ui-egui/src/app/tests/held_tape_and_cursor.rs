@@ -78,7 +78,7 @@ fn the_cursor_reads_the_live_tape_unmoved_by_the_strip() {
         run_frame(&mut app, &ctx);
     }
     assert!(app.active_tab().tape().tape_end().is_live(), "a live tape");
-    let strip = crate::live_strip::LIVE_STRIP_WIDTH_PX;
+    let strip = quantick_chart::side_columns::candle::LIVE_STRIP_WIDTH_PX;
     let pane = &app.active_tab().flow_pane;
     let divider = pane.frame.lane_divider_x.expect("the divider");
     assert_eq!(
@@ -153,6 +153,68 @@ fn the_cursor_over_a_held_band_reports_the_held_instant_not_live() {
     }
 }
 
+/// Wiring: a click on "+ columns" opens the list, a tick there stands the next
+/// column, and a pointed column's close mark takes it away; each is the call the
+/// layer menu sends. A column of the list alone adds no row to that menu.
+#[test]
+fn the_column_list_and_the_close_mark_switch_the_columns() {
+    let ctx = egui::Context::default();
+    let mut app = recorded_book(&ctx);
+    let click = |app: &mut QuantickApp, at: egui::Pos2| {
+        for pressed in [true, false] {
+            run_frame_with_events(app, &ctx, press_at(at, pressed));
+        }
+    };
+    let settle = |app: &mut QuantickApp| {
+        for _ in 0..3 {
+            app.active_tab_mut().tape_mut().flush_for_test();
+            run_frame(app, &ctx);
+        }
+        run_frame(app, &ctx)
+    };
+    let flow = &mut app.active_tab_mut().flow_pane;
+    flow.set_layer_visible(ChartLayer::Heatmap, true, &mut Default::default());
+    flow.set_layer_visible(ChartLayer::LiveStrip, true, &mut Default::default());
+    settle(&mut app);
+    let names = |app: &QuantickApp| -> Vec<_> {
+        let places = &app.active_tab().flow_pane.frame.column_places;
+        places.iter().map(|place| place.column.name).collect()
+    };
+    assert_eq!(names(&app), ["candle"]);
+
+    let row = app.active_tab().flow_pane.frame.column_row.clone();
+    click(&mut app, row.expect("a door").door.egui().center());
+    let open = settle(&mut app);
+    let texts = painted_texts_at(&open);
+    let (_, tick) = (texts.iter())
+        .find(|(text, _)| text == "book now")
+        .unwrap_or_else(|| panic!("the list names every column: {texts:?}"));
+    click(&mut app, *tick);
+    let ticked = painted_texts_at(&settle(&mut app));
+    assert_eq!(names(&app), ["book now", "candle"]);
+    let still = |(text, at): &(String, egui::Pos2)| text == "book now" && at == tick;
+    assert!(ticked.iter().any(still), "the list stays under the pointer");
+    let row = app.active_tab().flow_pane.frame.column_row.clone();
+    click(&mut app, row.expect("a door").door.egui().center());
+    let shut = painted_texts_at(&settle(&mut app));
+    assert!(!shut.iter().any(still), "a second click shuts it: {shut:?}");
+
+    let place = app.active_tab().flow_pane.frame.column_places[1];
+    let mark = quantick_chart::side_columns::close_mark(place.rect)
+        .expect("a mark")
+        .egui();
+    run_frame_with_events(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(mark.center())],
+    );
+    click(&mut app, mark.center());
+    settle(&mut app);
+    assert_eq!(names(&app), ["book now"]);
+    let pane = &app.active_tab().flow_pane;
+    assert!(!pane.layers.requested(ChartLayer::LiveStrip), "one switch");
+}
+
 /// With the live strip on the trail, a drag that previews the tape closed and then
 /// comes back keeps one chart under the hand: the strip stays off the gutter while
 /// the close is only shown, so the chart neither narrows nor resets the drag, and
@@ -168,7 +230,7 @@ fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_
     let pane = &h.state().active_tab().flow_pane;
     let chart = pane.frame.chart_rect.expect("the canvas laid out").egui();
     let open = pane.frame.lane_divider_x.expect("the divider");
-    let strip = crate::live_strip::LIVE_STRIP_WIDTH_PX;
+    let strip = quantick_chart::side_columns::candle::LIVE_STRIP_WIDTH_PX;
     assert_eq!(
         pane.frame.candles_right,
         Some(open - strip),

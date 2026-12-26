@@ -241,6 +241,6 @@ pub mod blocks {
     );
     pub const DEPTH_MAP_HIDDEN: LayerBlock = LayerBlock::new(
         "the_depth_map_it_reports_on_is_hidden",
-        "the badge reports on the depth map, which is hidden",
+        "it reads the depth map, which is hidden: switch the L2 heatmap on",
     );
 }

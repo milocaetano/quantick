@@ -4,7 +4,9 @@ use std::sync::Arc;
 use quantick_orderbook::BookLevel;
 use rust_decimal::Decimal;
 
-use super::{BookEngine, BookLadder, BookPublished, LADDER_LEVELS_PER_SIDE, OrderflowHealth};
+use super::{
+    BookEngine, BookLadder, BookPublished, BookRows, LADDER_LEVELS_PER_SIDE, OrderflowHealth,
+};
 use crate::HistoryStatus;
 
 impl BookEngine {
@@ -88,8 +90,24 @@ impl BookEngine {
             past_tape: self.view.held.as_ref().map(|held| Arc::clone(held.shown())),
             tape_retained_from_ms: self.history.tape_retained_from_ms(),
             ladder: self.ladder(),
+            rows: self.book_rows().map(Arc::new),
             rebuilds: Arc::new(self.rebuilds.clone()),
         }
+    }
+
+    /// The book in view by the depth map's rows, while that map is shown.
+    fn book_rows(&self) -> Option<BookRows> {
+        let book = self.history.book();
+        let shown = self.config.depth_visible() && book.is_initialized();
+        let step = self.stats.effective_grouping;
+        shown.then(|| {
+            BookRows::of(
+                (book, self.snapshot_ends),
+                self.view.price_window,
+                step,
+                self.venue_price_step,
+            )
+        })?
     }
 
     /// Cut the bounded ladder for [`Self::published`]: the best-first levels

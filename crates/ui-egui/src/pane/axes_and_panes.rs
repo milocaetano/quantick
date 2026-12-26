@@ -274,6 +274,7 @@ pub(super) fn handle_axis_gestures(
         let entries = time_axis_entries(&pane.layer_read(), chrome.capabilities, chrome.style);
         axis_menu(pane, ui, &entries, chrome);
     });
+    super::side_columns::handle(pane, ui, chrome);
     // Jump-to-live (audit F6): panned into history, the way back is one click at the axis' live
     // end. Registered after the strip gesture so the click is the chip's, not a zoom-drag's.
     live_chip(pane, ui, pane.shown_live_chip(), false);
@@ -334,7 +335,7 @@ pub(super) fn handle_axis_gestures(
 }
 
 /// One axis's own menu, drawn and applied like the canvas menu's.
-fn axis_menu(
+pub(super) fn axis_menu(
     pane: &mut ChartPane,
     ui: &mut egui::Ui,
     entries: &[Entry],

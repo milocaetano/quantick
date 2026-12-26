@@ -15,6 +15,7 @@ Dock at a port, as `CLAUDE.md` asks; [what each addition costs](../../../docs/ar
 | Bar/aggregation type | `BarBuilder` + `BarDefinition` (`crates/engine/src/bar_registry.rs`) | a file under `bar_registry/definitions/` plus one `register!` line in its `mod.rs` |
 | Indicator | `Indicator` trait (commit/preview + rollback) | a `.js` script (data only; `script.api`, `script.check`, `script.save`), else a native file under `crates/indicators/src/native/` plus one `pub use` and one `NATIVES` entry (stable id like `native.sma`, the menu label printed verbatim, a `fn() -> Box<dyn Indicator>`) — nothing in `ui-egui` |
 | Chart layer / overlay | `LayerDescriptor` (`persistence` keeps the switch) + render `Package` | descriptor in `crates/layers/src/builtins.rs`; module in `ui-egui/src/pane/render_registry/` plus one `PACKAGES` entry |
+| Side column beside the candles | `SideColumn` (`crates/chart/src/side_columns.rs`): its own `LayerDescriptor` and scene | a file under `side_columns/` plus one `COLUMNS` entry |
 | Panel / dock tab | dock tab set | new `ui-egui` module, one tab registration |
 | Any UI surface (popup, toast, panel, chrome slot) — the default | `ui-model` `Model` + `ui-egui` `View` | model file in `crates/ui-model/src/`, view file in `crates/ui-egui/src/surfaces/`, one `surface_catalog!` line |
 | Control call | `crate::call::Call` (exemplar `strategy_desk.rs`) | a wire block and readback, one `impl Call` and its `dock_call` line ([references/control-call.md](references/control-call.md)) |

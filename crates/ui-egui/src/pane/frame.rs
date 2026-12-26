@@ -68,6 +68,14 @@ pub struct PaneFrame {
     /// The tape's segment of the time strip, past the lane divider: where
     /// the tape's time axis lives, and so whether the pane has one.
     pub lane_time_strip: Option<PixelRect>,
+    /// The side columns shown and where the last draw stood them.
+    pub column_places: Vec<quantick_chart::side_columns::ColumnPlace>,
+    /// "+ columns" and the columns' names in the time row, as last written.
+    pub column_row: Option<quantick_chart::side_columns::ColumnRow>,
+    /// What of the columns the pointer is over this frame.
+    pub(super) column_hover: super::side_columns::Hover,
+    /// Where the door stood when it opened the columns' list.
+    pub(super) column_list: egui::Rect,
     /// The newest close as this frame shows it; `None` with its layer off.
     pub last_price: Option<LastPrice>,
     /// The automatic tape window at the last draw — the recent bars' typical
@@ -131,6 +139,10 @@ impl Default for PaneFrame {
             price_gutter: None,
             time_strip: None,
             lane_time_strip: None,
+            column_places: Vec::new(),
+            column_row: None,
+            column_hover: Default::default(),
+            column_list: egui::Rect::NOTHING,
             last_price: None,
             lane_reference_ms: None,
             auto_range: None,
@@ -159,6 +171,8 @@ impl PaneFrame {
         self.price_gutter = None;
         self.time_strip = None;
         self.lane_time_strip = None;
+        self.column_places.clear();
+        self.column_row = None;
         self.lane_reference_ms = None;
         self.auto_range = None;
         self.chart_height = 1.0;

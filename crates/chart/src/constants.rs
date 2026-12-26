@@ -74,7 +74,7 @@ pub(crate) const AXIS_STEP_EPSILON: f64 = 1e-6;
 /// Decimals a compact readout shows below the smallest abbreviation unit.
 pub(crate) const COMPACT_VALUE_DECIMALS: usize = 2;
 
-// Live strip (`live_strip.rs`).
+// Side columns (`side_columns/`).
 
 /// Width of the strip, in pixels.
 pub const LIVE_STRIP_WIDTH_PX: f32 = 84.0;

@@ -42,6 +42,7 @@ Production files, tests aside; paths are under `crates/`, here and in the next s
 | A bare key on the order-flow band whose call exists | 3 files when it sets the panel directly, 6 when it sends the call; [Dock one](#dock-one) names them | `BAND_KEYS` in `ui-model/src/pane_header/scene.rs` |
 | A toolbar button whose call exists | 3 files: a `ToolbarAction` variant and its `invoke` arm in `ui-model/src/chrome/toolbar.rs`, the button in `ui-egui/src/toolbar.rs` or under `toolbar/`, its key in the call's `BEHAVIOURS` row in `control-handlers` | `git grep -n LockNow -- crates` |
 | A pane setting on the price view or footprint | 1 file, `stores/src/pane_setting.rs`: the setting and its entry in `PANE_SETTINGS` (and `SETTABLE_SETTINGS`), plus the behaviour it sets | `PRICE_AXIS` |
+| A side column beside the candles | 2 files: its own under `chart/src/side_columns/` (layer, name, width, scene) and one `COLUMNS` entry in `side_columns.rs`; the saved switch, the list row, the close mark and `layers.visibility.set` follow. A fact no column reads yet also adds a field to `ColumnFacts` | `book_now.rs` |
 | A bar type | a definition file and one `register!` line in `engine/src/bar_registry/definitions/`; a new `BarBuilder` is its own file, exported in `lib.rs` | `definitions/renko.rs`, `renko.rs` |
 
 ## Why a command travels this path

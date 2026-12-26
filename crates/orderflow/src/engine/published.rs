@@ -218,6 +218,8 @@ pub struct BookPublished {
     /// Current book around the spread; `None` while capture is off or the
     /// book has no snapshot yet; behind `Arc` so the per-frame clone stays cheap.
     pub ladder: Option<Arc<BookLadder>>,
+    /// All of the book in view by the depth map's rows, as and when `ladder` is.
+    pub rows: Option<Arc<super::BookRows>>,
     /// Why each projection was rebuilt, counted by cause.
     pub rebuilds: Arc<crate::rebuild_cause::RebuildRecord>,
 }
@@ -235,6 +237,7 @@ impl BookPublished {
             past_tape: None,
             tape_retained_from_ms: None,
             ladder: None,
+            rows: None,
             rebuilds: Arc::default(),
         }
     }

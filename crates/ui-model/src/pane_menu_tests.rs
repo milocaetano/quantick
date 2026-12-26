@@ -8,7 +8,7 @@ use quantick_chart::state::ChartState;
 use quantick_chart_interaction::pane_menu::{BAR_PROGRESS_LABEL, LockMarkFact, lock_mark_entries};
 use quantick_drawings::{ChartPoint, DrawingAuthor, PaneKey};
 use quantick_engine::bar_registry::BUILTIN_BARS;
-use quantick_layers::LayerState;
+use quantick_layers::{LayerRegistry, LayerState};
 use quantick_orderflow::HeatmapConfig;
 use quantick_session::series::PaneSeries;
 use quantick_sources::config::ProviderKind;
@@ -95,6 +95,22 @@ fn capabilities() -> FeedCapabilities {
 
 fn labels(entries: &[Entry]) -> Vec<String> {
     entries.iter().map(|entry| entry.label.clone()).collect()
+}
+
+#[test]
+fn a_column_without_a_menu_row_of_its_own_stays_out_of_the_layer_menu() {
+    let mut pane = Pane::new();
+    let extended = ChartLayer::ALL
+        .into_iter()
+        .chain(side_columns::extension_layers());
+    pane.layers = LayerState::new(LayerRegistry::new(extended).expect("columns register"));
+    let menu = facts(&pane.read(), &Model::default()).layers;
+    let listed = |layer: ChartLayer| menu.iter().any(|row| row.layer == layer);
+    assert!(listed(ChartLayer::LiveStrip));
+    assert!(!side_columns::extension_layers().any(listed));
+    // No order-flow pane here, so no column has anything to show.
+    let read = pane.layer_read();
+    assert!(column_entries(&read, capabilities(), &pane.style, &[]).is_none());
 }
 
 #[test]
