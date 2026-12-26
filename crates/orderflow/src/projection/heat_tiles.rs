@@ -10,9 +10,11 @@
 //! [`HeatmapProjection::heat_cells`] lists a frame's bands, placed, in paint
 //! order. Owner: the settled half's build (`heat_blocks`).
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::sync::Arc;
 
 use super::{HeatmapCell, HeatmapProjection, SettledProjection};
+use crate::history::RestingSide;
 
 /// One sealed bar's bands and the slot this frame draws the bar in.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,23 +56,36 @@ impl HeatmapProjection {
         placed(&self.tiles, &self.cells)
     }
 
-    /// [`Self::heat_cells`] in the same order, but for the tiles no
-    /// `slot_shown` and, in the others, the bands no `row_shown`: a frame
-    /// holds screens of bars and of rows past the ones a painter shows, and
-    /// placing a band copies it.
-    pub fn shown_heat_cells<'a>(
-        &'a self,
-        slot_shown: impl Fn((f64, f64)) -> bool + 'a,
-        row_shown: impl Fn((f64, f64)) -> bool + Copy + 'a,
-    ) -> impl Iterator<Item = Cow<'a, HeatmapCell>> {
-        (self.tiles.iter())
-            .filter(move |tile| slot_shown(tile.slot))
-            .flat_map(move |tile| {
+    /// What paints as [`Self::heat_cells`] does where the painter looks: the
+    /// tiles no `slot_shown` and, in the others, the bands no `row_shown` are
+    /// left out, as placing a band copies it. Beside a tape, where each band
+    /// fills its bar, equal bands of neighbouring bars come as one, a row
+    /// after the other: over any bar the bands keep their order.
+    pub fn shown_heat_cells(
+        &self,
+        slot_shown: impl Fn((f64, f64)) -> bool,
+        row_shown: impl Fn((f64, f64)) -> bool,
+    ) -> impl Iterator<Item = Cow<'_, HeatmapCell>> {
+        let shown = || self.tiles.iter().filter(|tile| slot_shown(tile.slot));
+        let whole = |tile: &HeatTile| {
+            tile.stretch == 1.0
+                && tile
+                    .cells
+                    .iter()
+                    .all(|cell| (cell.x0, cell.x1) == (0.0, 1.0))
+        };
+        let bands = if self.live_now_x.is_some() && shown().all(whole) {
+            joined(shown(), row_shown)
+        } else {
+            let mut bands = Vec::new();
+            for tile in shown() {
                 let rows = tile.cells.iter();
-                rows.filter(move |cell| row_shown((cell.y0, cell.y1)))
-                    .filter_map(move |cell| tile.place(cell).map(Cow::Owned))
-            })
-            .chain(self.cells.iter().map(Cow::Borrowed))
+                let rows = rows.filter(|cell| row_shown((cell.y0, cell.y1)));
+                bands.extend(rows.filter_map(|cell| tile.place(cell)));
+            }
+            bands
+        };
+        (bands.into_iter().map(Cow::Owned)).chain(self.cells.iter().map(Cow::Borrowed))
     }
 
     /// How many bands [`Self::heat_cells`] can list, before a slot's end cuts
@@ -91,6 +106,53 @@ impl SettledProjection {
     pub fn heat_cells(&self) -> impl DoubleEndedIterator<Item = Cow<'_, HeatmapCell>> {
         placed(&self.tiles, &self.cells)
     }
+}
+
+/// One price row of [`joined`]: its bands so far, the newest last.
+struct Row {
+    at: RowKey,
+    shown: bool,
+    runs: Vec<HeatmapCell>,
+}
+
+/// A row's place in a tile: up the prices, then by side.
+type RowKey = (Reverse<u64>, RestingSide);
+
+/// The bands of `tiles`, each filling its bar, that `row_shown`: a row after
+/// the other, a band held through neighbouring bars at one strength as one.
+fn joined<'a>(
+    tiles: impl Iterator<Item = &'a HeatTile>,
+    row_shown: impl Fn((f64, f64)) -> bool,
+) -> Vec<HeatmapCell> {
+    let mut rows: Vec<Row> = Vec::new();
+    for tile in tiles {
+        let (left, right) = tile.slot;
+        // Both lists climb the same prices, so one walk pairs them.
+        let mut next = 0;
+        for cell in tile.cells.iter() {
+            let at = (Reverse(cell.y0.to_bits()), cell.side);
+            next += rows[next..].iter().take_while(|row| row.at < at).count();
+            if rows.get(next).is_none_or(|row| row.at != at) {
+                let shown = row_shown((cell.y0, cell.y1));
+                let runs = Vec::new();
+                rows.insert(next, Row { at, shown, runs });
+            }
+            let row = &mut rows[next];
+            if !row.shown {
+                continue;
+            }
+            let paint = |band: &HeatmapCell| (band.y1, band.intensity, band.alpha);
+            match row.runs.last_mut() {
+                Some(run) if run.x1 == left && paint(run) == paint(cell) => run.x1 = right,
+                _ => row.runs.push(HeatmapCell {
+                    x0: left,
+                    x1: right,
+                    ..cell.clone()
+                }),
+            }
+        }
+    }
+    rows.into_iter().flat_map(|row| row.runs).collect()
 }
 
 fn placed<'a>(

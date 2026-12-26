@@ -111,3 +111,55 @@ impl SettledProjection {
         joined
     }
 }
+
+/// Beside a tape equal bands of neighbouring bars paint as one, and over
+/// every bar the bands shown are its own, in its own order, a row or a bar
+/// without a band included.
+#[test]
+fn joined_bands_paint_over_each_bar_what_its_tile_holds() {
+    const BARS: usize = 12;
+    const ROWS: usize = 9;
+    let grouping = EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, Decimal::ONE);
+    let mut projection = HeatmapProjection::empty(true, grouping);
+    let slot = |bar: usize| (bar as f64 / 13.0, (bar + 1) as f64 / 13.0);
+    let bands = |bar: usize| {
+        let rows = (0..ROWS).filter(|row| bar != 5 && (row + bar / 4) % 5 != 0);
+        let band = |row: usize| HeatmapCell {
+            // Up the prices, as a tile lists them.
+            y0: (ROWS - 1 - row) as f64 / ROWS as f64,
+            y1: (ROWS - row) as f64 / ROWS as f64,
+            side: [RestingSide::Bid, RestingSide::Ask][usize::from(row > 4)],
+            intensity: [0.2, 0.7][(bar / 3 + row) % 2],
+            ..cell(0.0, 1.0)
+        };
+        rows.map(band).collect()
+    };
+    projection.tiles = Arc::new(
+        (0..BARS)
+            .map(|bar| tile(slot(bar), 1.0, bands(bar)))
+            .collect(),
+    );
+    let row_shown = |(y0, _): (f64, f64)| y0 > 0.1;
+    let over = |bands: Vec<HeatmapCell>, bar: usize| {
+        let (left, right) = slot(bar);
+        let bands = bands.into_iter();
+        let bands = bands.filter(|band| band.x0 <= left && band.x1 >= right);
+        let seen = bands.map(|band| (band.y0.to_bits(), band.side, band.intensity));
+        seen.collect::<Vec<_>>()
+    };
+    let each: Vec<_> = (projection.heat_cells().map(Cow::into_owned))
+        .filter(|band| row_shown((band.y0, band.y1)))
+        .collect();
+    projection.live_now_x = Some(1.0);
+    let joined: Vec<_> = (projection.shown_heat_cells(|_| true, row_shown))
+        .map(Cow::into_owned)
+        .collect();
+    assert!(joined.len() < each.len() / 2, "{} bands", joined.len());
+    for bar in 0..BARS {
+        assert_eq!(
+            over(joined.clone(), bar),
+            over(each.clone(), bar),
+            "bar {bar}"
+        );
+    }
+}
