@@ -143,8 +143,9 @@ fn an_order_writes_its_whole_price_on_the_axis_and_in_its_tag() {
 }
 
 /// A fill that leaves an average between two ticks does not move the plot,
-/// with the axis open or closed: the axis writes the average at the market's
-/// decimals, clear of the last price, and the tag beside it writes it whole.
+/// with the axis open or closed: the tag writes the average whole, and an open axis
+/// writes it at the market's decimals, clear of the last price; a closed one writes
+/// no price beside the tag.
 #[test]
 fn a_fractional_average_stands_on_the_axis_at_tick_and_whole_in_its_tag() {
     for open in [true, false] {
@@ -179,9 +180,14 @@ fn a_fractional_average_stands_on_the_axis_at_tick_and_whole_in_its_tag() {
             let at = texts.iter().position(|(text, _)| text == wanted);
             at.unwrap_or_else(|| panic!("open {open}: no {wanted:?} in {texts:?}"))
         };
+        let tag = texts[find("SIM LONG 2 @ 179807.5")].1;
+        if !open {
+            assert!(texts.iter().all(|(text, _)| text != "179808"), "{texts:?}");
+            continue;
+        }
         let chip = find("179808");
         let at = texts[chip].1;
-        assert!(texts[find("SIM LONG 2 @ 179807.5")].1.x < at.x - 100.0);
+        assert!(tag.x < at.x - 100.0);
         for (other, (text, centre)) in texts.iter().enumerate() {
             let off = *centre - at;
             let clear =
@@ -217,17 +223,12 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
         let frame = &app.active_tab().flow_pane.frame;
         let area = frame.area.unwrap().egui();
         let plot = frame.chart_area.unwrap().egui();
-        let (mut stood, mut gave_way) = (0, 0);
         for up in 0..40 {
             let at = egui::pos2(plot.center().x, plot.bottom() - up as f32);
             let onto = vec![egui::Event::PointerMoved(at)];
             run_frame_with_events(&mut app, &ctx, onto);
             let out = run_frame(&mut app, &ctx);
-            let Some(button) = drawn(&app, &id) else {
-                gave_way += 1;
-                continue;
-            };
-            stood += 1;
+            let button = drawn(&app, &id).unwrap_or_else(|| panic!("{open} {up}: no button"));
             assert_eq!(button.max, area.max, "{open}: the corner");
             for shape in &out.shapes {
                 let seen = shape
@@ -237,6 +238,8 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
                 let near = button.intersect(seen);
                 let words = match &shape.shape {
                     egui::Shape::Text(text) => text.galley.text().parse::<f64>().is_ok(),
+                    // Whole inside the button is its own plate.
+                    egui::Shape::Rect(_) if button.contains_rect(seen) => false,
                     egui::Shape::Rect(_) => seen.height() < 40.0 && seen.width() < 120.0,
                     _ => false,
                 };
@@ -246,7 +249,6 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
                 );
             }
         }
-        assert!(stood > 20 && gave_way > 0, "{open}: {stood} {gave_way}");
 
         let orders = |app: &QuantickApp| app.active_tab().paper.working_orders().len();
         let mode = |app: &QuantickApp| app.active_tab().canvas.state.mode(slot);

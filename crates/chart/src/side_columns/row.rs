@@ -20,7 +20,7 @@ const CLOSE_ARM_PX: f32 = 3.5;
 
 /// Where the row's words may stand.
 pub struct ColumnRowInputs<'a> {
-    /// The candles' segment of the time row.
+    /// The candles' segment of the time row, as far as the last price leaves it.
     pub strip: FlowRect,
     pub candles_right: f32,
     pub places: &'a [ColumnPlace],
@@ -90,16 +90,20 @@ pub fn row_prims(row: &ColumnRow, hovered: bool, theme: &ResolvedTheme) -> Vec<S
     row.words.iter().enumerate().map(word).collect()
 }
 
-/// The close mark's box, in the top right corner of a column.
+/// The close mark's box, in the top right corner of a column; `None` in one too
+/// narrow to hold it.
 #[must_use]
-pub fn close_mark(column: FlowRect) -> FlowRect {
+pub fn close_mark(column: FlowRect) -> Option<FlowRect> {
+    if column.width() < CLOSE_PX + 2.0 * CLOSE_INSET_PX {
+        return None;
+    }
     let (right, top) = (column.right - CLOSE_INSET_PX, column.top + CLOSE_INSET_PX);
-    FlowRect {
+    Some(FlowRect {
         left: right - CLOSE_PX,
         top,
         right,
         bottom: top + CLOSE_PX,
-    }
+    })
 }
 
 /// The close mark, its cross brighter under the pointer.

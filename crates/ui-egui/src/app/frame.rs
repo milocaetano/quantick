@@ -149,17 +149,15 @@ fn run_unpainted_stage(
         FrameStage::EvidenceHook => super::demo_hooks::apply_control_evidence_hook(app, ctx),
         FrameStage::GatewayService => frame_calls::service_gateway(app, ctx),
         #[cfg(any(feature = "harness", test))]
-        FrameStage::ScenarioHooks => {
-            super::demo_hooks::apply_scenario_hooks(app.workspace_calls().bound())
-        }
+        FrameStage::ScenarioHooks => super::demo_hooks::apply_scenario_hooks(app),
         FrameStage::WindowHousekeeping => frame_calls::window_housekeeping(app, now, ctx),
         FrameStage::IndicatorSurfaces => frame_calls::service_indicator_requests(app),
         FrameStage::StrategyPopupRequests => surfaces::open_requested_strategy_popups(
             &mut app.runtime.tabs,
             &mut app.surfaces.strategy_popup,
         ),
-        FrameStage::IndicatorMaintenance => maintain_indicators(&mut app.workspace_calls(), ctx),
-        FrameStage::LayoutSwitches => apply_layout_switches(&mut app.workspace_calls()),
+        FrameStage::IndicatorMaintenance => maintain_indicators(app, ctx),
+        FrameStage::LayoutSwitches => apply_layout_switches(app),
         FrameStage::MirrorLoadingWaits => {
             panels::mirror_loading_waits(&app.surfaces.replay_browser, &mut app.runtime.tabs);
         }

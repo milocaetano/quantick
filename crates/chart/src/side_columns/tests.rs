@@ -159,7 +159,9 @@ fn the_door_stands_left_of_the_columns_and_gives_way_as_the_row_narrows() {
 }
 
 #[test]
-fn the_close_mark_stays_inside_its_column() {
+fn the_close_mark_stays_inside_its_column_or_is_not_there() {
     let column = strip(416.0, 500.0);
-    assert_eq!(close_mark(column).intersect(column), close_mark(column));
+    let mark = close_mark(column).expect("room for a mark");
+    assert_eq!(mark.intersect(column), mark);
+    assert_eq!(close_mark(strip(400.0, 416.0)), None);
 }

@@ -476,6 +476,15 @@ fn the_side_columns_paint_into_their_strip() {
     let mut view = OrderflowView::new("BTCUSDT");
     view.set_enabled(true, 10);
     view.handle_depth_event(snapshot_event(10));
+    view.handle_depth_event(DepthEvent::Status {
+        symbol: "BTCUSDT".to_owned(),
+        generation: 10,
+        status: quantick_orderbook::DepthStatus::Synchronized {
+            last_update_id: 10,
+            bid_levels: 1,
+            ask_levels: 1,
+        },
+    });
     view.flush_for_test();
     let strip = egui::Rect::from_min_max(egui::pos2(300.0, 20.0), egui::pos2(456.0, 420.0));
     let places = quantick_chart::side_columns::places(flow_rect(strip), |_| true);

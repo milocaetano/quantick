@@ -194,7 +194,9 @@ fn the_column_list_and_the_close_mark_switch_the_columns() {
     assert_eq!(names(&app), ["book now", "candle"]);
 
     let place = app.active_tab().flow_pane.frame.column_places[1];
-    let mark = quantick_chart::side_columns::close_mark(place.rect).egui();
+    let mark = quantick_chart::side_columns::close_mark(place.rect)
+        .expect("a mark")
+        .egui();
     run_frame_with_events(
         &mut app,
         &ctx,

@@ -82,7 +82,7 @@ pub(in crate::app) fn settle(
             }
             ToolbarAction::ToggleWorkspaceMenu => workspace_clicked = true,
             action => match action.workspace_command() {
-                Some(command) => drop(app.workspace_calls().owners().workspace_row(command)),
+                Some(command) => drop(app.owners().workspace_row(command)),
                 None => rest.push(action),
             },
         }

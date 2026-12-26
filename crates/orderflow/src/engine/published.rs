@@ -191,10 +191,15 @@ pub struct BookLadder {
     /// Lowest ask of the whole book, same contract as `best_bid`.
     pub best_ask: Option<BookLevel>,
     /// Bid levels best-first (descending price), at most
-    /// [`LADDER_LEVELS_PER_SIDE`], clipped to the last known view window.
+    /// [`LADDER_LEVELS_PER_SIDE`], clipped to the depth map's rows in the last
+    /// known view window.
     pub bids: Vec<BookLevel>,
     /// Ask levels best-first (ascending price), same bounds as `bids`.
     pub asks: Vec<BookLevel>,
+    /// The last price each side, bids then asks, is known to: past it the
+    /// ladder was cut or the source reports nothing, which is not an empty
+    /// book. `None` where the side is known to its end or not at all.
+    pub known_to: [Option<Decimal>; 2],
 }
 
 /// One immutable snapshot of everything the UI reads between frames.

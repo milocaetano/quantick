@@ -236,4 +236,7 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   reduction marker is filtered by the book's scale at its own time, and a
   bar at the window's left edge reads the prints before it, so a marker
   does not appear or vanish on a pan or a zoom; only the frame's safety cap
-  (`dropped_liquidity_events`) reads the window.
+  (`dropped_liquidity_events`) reads the window. Beside a native tape a
+  reduction's match with a print stays on the tape: on the candles it is
+  drawn as the settled half will draw it (`on_candles`), so it never flashes
+  on the bar the tape is leaving.

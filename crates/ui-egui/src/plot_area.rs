@@ -54,6 +54,7 @@ pub fn plot_split_with_metrics(
         chart,
         indicator_panes,
         capsules: [None; 2],
+        close_marks: Vec::new(),
         pane_gutters,
         live_strip: (strip_width > 0.0).then(|| {
             egui::Rect::from_min_max(
@@ -103,6 +104,8 @@ pub struct PlotAreas {
     pub indicator_panes: Vec<crate::indicators::PaneSlot>,
     /// The layer capsules floating over the chart, as last painted.
     pub capsules: [Option<egui::Rect>; 2],
+    /// Where each side column shows its close mark, as last laid out.
+    pub close_marks: Vec<egui::Rect>,
     /// The gutter band beside each pane, in the same order: where that pane's
     /// value labels are drawn and where its own zoom gesture lives.
     pub pane_gutters: Vec<egui::Rect>,

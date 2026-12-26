@@ -44,8 +44,7 @@ fn a_menu_switch_journals_what_the_control_call_does() {
         app.control_action(id, 1, ActionOrigin::Human, input)
             .unwrap_or_else(|error| panic!("{id}: {error:?}"));
     };
-    let menu =
-        |app: &mut QuantickApp, command| app.workspace_calls().owners().workspace_row(command);
+    let menu = |app: &mut QuantickApp, command| app.owners().workspace_row(command);
 
     call(&mut app, "workspace.save_as", json!({ "name": "Scalp" }));
     call(&mut app, "tab.workspace.set", json!({ "name": "Default" }));
@@ -83,8 +82,7 @@ fn the_cell_menu_in_a_torn_off_window_acts_on_that_windows_tab() {
     assert!(menu.chip_menu_on(second));
     assert!(!menu.chip_menu_on(first), "the main window's tab");
 
-    let menu =
-        |app: &mut QuantickApp, command| app.workspace_calls().owners().workspace_row(command);
+    let menu = |app: &mut QuantickApp, command| app.owners().workspace_row(command);
     menu(&mut app, WorkspaceCommand::BeginNew);
     let dialog = app.chrome.window_menu.tab_workspace.dialog.as_mut();
     dialog.expect("the name comes first").name = "Blank".to_owned();
@@ -317,7 +315,7 @@ fn the_cell_menu_stays_open_on_a_tab_on_another_workspace() {
         let tab = app.runtime.tabs.active_id();
         let name = app.book().list().last().unwrap().name.clone();
         assert_ne!(name, "Default");
-        set_tab_workspace(&mut app.workspace_calls().owners(), tab, &name).unwrap();
+        set_tab_workspace(&mut app.owners(), tab, &name).unwrap();
         app.chrome.window_menu.tab_workspace.toggle_chip_menu(tab);
         let ctx = egui::Context::default();
         for frame in 0..12 {

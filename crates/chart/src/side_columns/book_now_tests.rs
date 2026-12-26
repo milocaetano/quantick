@@ -35,13 +35,20 @@ fn published(bids: Vec<BookLevel>, asks: Vec<BookLevel>) -> BookPublished {
             best_ask: asks.first().copied(),
             bids,
             asks,
+            known_to: [None; 2],
         })),
         ..BookPublished::initial()
     }
 }
 
-/// The column's caption, its bars as `(top, bottom, length)`, and its lines.
-type Drawn = (Option<String>, Vec<(f32, f32, f32)>, Vec<f32>);
+/// The column's caption, its bars as `(top, bottom, length)`, the shaded spans
+/// and the lines at a side's end, all in whole pixels up and down.
+type Drawn = (
+    Option<String>,
+    Vec<(f32, f32, f32)>,
+    Vec<[f32; 2]>,
+    Vec<f32>,
+);
 
 fn draw(published: &BookPublished, inverted: bool) -> Drawn {
     let scale = PriceScale::from_range(90.0, 110.0, 0.0, 400.0).with_inverted(inverted);
@@ -67,17 +74,20 @@ fn draw(published: &BookPublished, inverted: bool) -> Drawn {
         ScenePrim::Text(run) => Some(run.text.clone()),
         _ => None,
     });
-    let (mut bars, mut lines) = (Vec::new(), Vec::new());
+    let (mut bars, mut shaded, mut lines) = (Vec::new(), Vec::new(), Vec::new());
     for prim in &rows.prims {
         match prim {
-            ScenePrim::Rect([left, top, right, bottom], ..) => {
-                bars.push((*top, *bottom, right - left));
+            ScenePrim::Rect([_, top, _, bottom], _, Ink::Token(..)) => {
+                shaded.push([top.round(), bottom.round()]);
             }
-            ScenePrim::Dashed(points, ..) => lines.push(points[0][1]),
+            ScenePrim::Rect([left, top, right, bottom], ..) => {
+                bars.push((top.round(), bottom.round(), right - left));
+            }
+            ScenePrim::Dashed(points, ..) => lines.push(points[0][1].round()),
             other => panic!("an unexpected mark: {other:?}"),
         }
     }
-    (caption, bars, lines)
+    (caption, bars, shaded, lines)
 }
 
 #[test]
@@ -87,8 +97,8 @@ fn each_row_sums_the_levels_resting_in_it_and_the_biggest_reaches_furthest() {
         side(&[("101.0", "16")]),
     );
     let room = (RECT.width() - STRIP_ROW_INSET_PX) * HISTOGRAM_MAX_HALF_FRAC;
-    let (caption, bars, lines) = draw(&book, false);
-    assert_eq!((caption, lines), (None, vec![]));
+    let (caption, bars, shaded, lines) = draw(&book, false);
+    assert_eq!((caption, shaded, lines), (None, vec![], vec![]));
     let spans: Vec<_> = bars
         .iter()
         .map(|(top, bottom, _)| (*top, *bottom))
@@ -98,7 +108,7 @@ fn each_row_sums_the_levels_resting_in_it_and_the_biggest_reaches_furthest() {
     for (share, expected) in shares.into_iter().zip([0.25, 0.5, 1.0]) {
         assert!((share - expected).abs() < 1e-4, "{share} for {expected}");
     }
-    let (_, turned, _) = draw(&book, true);
+    let (_, turned, ..) = draw(&book, true);
     assert_eq!(
         (turned[2].0, turned[2].1),
         (220.0, 240.0),
@@ -113,26 +123,83 @@ fn a_book_that_is_not_live_says_so_and_draws_no_size() {
         error_class: "test",
     };
     let words = Some("no live book".to_owned());
-    assert_eq!(draw(&book, false), (words.clone(), vec![], vec![]));
+    assert_eq!(draw(&book, false), (words.clone(), vec![], vec![], vec![]));
     book.status = CaptureStatus::Live {
         generation: 1,
         last_update_id: 1,
     };
     book.ladder = None;
-    assert_eq!(draw(&book, false), (words, vec![], vec![]));
+    assert_eq!(draw(&book, false), (words, vec![], vec![], vec![]));
 }
 
 #[test]
-fn a_side_cut_at_the_most_levels_marks_where_its_reading_ends() {
-    let tenth = |index: usize| dec("100") - Decimal::new(index as i64, 1);
-    let bids = |count| (0..count).map(|index| level(tenth(index), "1")).collect();
-    let (_, whole, lines) = draw(&published(bids(LADDER_LEVELS_PER_SIDE - 1), vec![]), false);
-    assert_eq!(lines, [], "a side under the cap is read to its end");
-    let (_, cut, lines) = draw(&published(bids(LADDER_LEVELS_PER_SIDE), vec![]), false);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(
-        cut.len() + 1,
-        whole.len(),
-        "the row the cut fell in is left out"
-    );
+fn past_the_price_a_side_is_known_to_the_column_is_shaded_and_no_cut_row_drawn() {
+    let split = side(&[("99.5", "3"), ("98.5", "1"), ("98.0", "1")]);
+    let alone = side(&[("99", "3"), ("98", "1")]);
+    let one_row = side(&[("98.5", "1"), ("98.0", "1")]);
+    // (what, bids, known to, inverted) to (bars, shaded, line, caption)
+    for (what, bids, known_to, inverted, bars, shaded, line, caption) in [
+        (
+            "a cut row goes",
+            &split,
+            "98.0",
+            false,
+            1,
+            [240.0, 400.0],
+            240.0,
+            None,
+        ),
+        (
+            "a row of one level stays",
+            &alone,
+            "98",
+            false,
+            2,
+            [240.0, 400.0],
+            240.0,
+            None,
+        ),
+        (
+            "over an inverted axis",
+            &alone,
+            "98",
+            true,
+            2,
+            [0.0, 160.0],
+            160.0,
+            None,
+        ),
+        (
+            "no whole row",
+            &one_row,
+            "98.0",
+            false,
+            0,
+            [240.0, 400.0],
+            240.0,
+            Some("zoom in to read"),
+        ),
+        (
+            "an end above the view",
+            &vec![],
+            "120",
+            false,
+            0,
+            [0.0, 400.0],
+            -200.0,
+            None,
+        ),
+    ] {
+        let mut book = published(bids.clone(), vec![]);
+        let mut ladder = book.ladder.as_deref().cloned().expect("a ladder");
+        ladder.known_to = [Some(dec(known_to)), None];
+        book.ladder = Some(Arc::new(ladder));
+        let drawn = draw(&book, inverted);
+        assert_eq!(drawn.0.as_deref(), caption, "{what}");
+        assert_eq!(
+            (drawn.1.len(), drawn.2, drawn.3),
+            (bars, vec![shaded], vec![line]),
+            "{what}"
+        );
+    }
 }

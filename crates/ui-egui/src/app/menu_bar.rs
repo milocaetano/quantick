@@ -244,7 +244,7 @@ impl QuantickApp {
         if let TabAction::Close(index) = action {
             let tab = (index < self.runtime.tabs.len()).then(|| self.runtime.tabs.id_at(index));
             let close = WorkspaceCommand::Close(CloseScope::Tabs, Vec::from_iter(tab));
-            self.workspace_calls().owners().workspace_row(close);
+            self.owners().workspace_row(close);
             return;
         }
         let asked = self.arrangement_adapter().apply_tab_action(action);
@@ -405,7 +405,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
         MenuCommand::Window(act) => window_act(window, act).err(),
         MenuCommand::Invoke(c) => window.invoke(c).err(),
         MenuCommand::Workspace(row) => {
-            let owner = |w: &mut ControlWindow, r| w.workspace_calls().owners().workspace_row(r);
+            let owner = |w: &mut ControlWindow, r| w.owners().workspace_row(r);
             workspace_row(window, row, owner);
             None
         }
@@ -420,12 +420,12 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
         }
         MenuCommand::ToggleContextCharts => toggle_context_charts(window),
         MenuCommand::SwitchLayoutIndex(index) => {
-            let call = window.workspace_calls().layout().switch_call_at(index);
+            let call = window.layout_adapter().switch_call_at(index);
             let call = call.map_err(|error| ControlError::invalid_request(error.to_string()));
             call.and_then(|c| window.invoke(c)).err()
         }
         MenuCommand::Strip(action) => {
-            let call = window.workspace_calls().layout().apply_strip_action(action);
+            let call = window.layout_adapter().apply_strip_action(action);
             call.and_then(|c| window.invoke(c).err())
         }
         MenuCommand::TakeMark => {

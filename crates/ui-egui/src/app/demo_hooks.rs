@@ -1,9 +1,7 @@
 //! The harness demo stagers: frame-phase scenarios that stage a state a
 //! screenshot needs and no click can reach.
 //!
-//! Not methods on the app: the frame calls each at its phase with only the
-//! owners it stages; the two control hooks, which also run calls, borrow theirs
-//! through [`WorkspaceCalls`] beside the `GatewayPort` they name. The file
+//! Not methods on the app: the frame calls each at its phase. The file
 //! compiles only with `harness` (or under test), so a default build has no demo
 //! stage at all. The gated drawing owner captures its requests at executable
 //! startup and chooses geometry and consumption; its adapters below project
@@ -17,8 +15,8 @@
 use crate::toolrail::ToolRailExt as _;
 use quantick_shell_runtime::demo_staging::{StrategyStageOutcome, stage_strategy_demo};
 
-use super::workspace_calls::WorkspaceCalls;
 use super::workspace_runtime::WorkspaceRuntime;
+use super::{GatewayPort as _, QuantickApp};
 use eframe::egui;
 use quantick_shell_runtime::drawing_demo;
 
@@ -36,23 +34,14 @@ use quantick_shell_runtime::drawing_demo;
 /// rasterise and the hook takes the next frame, giving up after
 /// [`super::control_host::CONTROL_EVIDENCE_HOOK_FRAMES`] rather than hanging a capture run on a
 /// surface that never presents.
-pub(super) fn apply_control_evidence_hook<D>(desk: &mut D, ctx: &egui::Context)
-where
-    D: super::GatewayPort,
-{
-    if !desk
-        .workspace_calls()
-        .bound()
-        .control
-        .scenarios
-        .has_evidence()
-    {
+pub(super) fn apply_control_evidence_hook(desk: &mut QuantickApp, ctx: &egui::Context) {
+    if !desk.control.scenarios.has_evidence() {
         return;
     }
     // Access is taken *before* the request is, so a frame that finds it
     // borrowed leaves the hook pending rather than dropping it silently.
     let lent = super::control_host::lend_gateway(desk, |access, desk| {
-        let control = desk.workspace_calls().bound().control;
+        let control = &mut desk.control;
         let capture = control.prepare_evidence(access)?;
         if capture.screenshot_not_granted {
             tracing::warn!(
@@ -65,7 +54,7 @@ where
             let reads = super::window_health::WindowReads { ctx, surface: None };
             access.service_screenshot(desk.as_window(), &reads);
         }
-        let control = desk.workspace_calls().bound().control;
+        let control = &mut desk.control;
         let (scopes, wants_screenshot) = match control
             .scenarios
             .finish_evidence(capture, access.has_screenshot())
@@ -127,27 +116,20 @@ where
 
 /// Launch scenarios run the label and notification handlers as a trusted
 /// local agent: traced on a replay, never through remote-grant admission.
-pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) {
+pub(super) fn apply_control_annotate_hooks(desk: &mut QuantickApp) {
     let remote = quantick_control_wire::local_invoke::ActionOrigin::Remote;
-    let owners = desk.workspace_calls().bound();
-    if owners.control.scenarios.has_annotation() {
-        let pane = owners.runtime.active_tab().drawing_pane();
+    if desk.control.scenarios.has_annotation() {
+        let pane = desk.active_tab().drawing_pane();
         let slot = pane.slots().saturating_sub(1);
         let anchor = pane
             .slot_open_time(slot)
             .zip(pane.closed_bar(slot).map(|bar| bar.close));
         let anchor = anchor.filter(|_| pane.layout.drawing_scope_ready());
-        if let Some(call) = owners.control.scenarios.annotation_at(anchor) {
+        if let Some(call) = desk.control.scenarios.annotation_at(anchor) {
             _ = desk.run_hook_action(call, remote);
         }
     }
-    match desk
-        .workspace_calls()
-        .bound()
-        .control
-        .scenarios
-        .notification()
-    {
+    match desk.control.scenarios.notification() {
         Some(super::control_host::NotificationStep::Ready(call)) => {
             _ = desk.run_hook_action(call, remote);
         }
@@ -162,36 +144,31 @@ pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) 
 }
 
 /// Scripted views, the drawing demos and pending history requests, in
-/// the order a launch composes them: the frame lends the owners once, and
-/// each stage takes only the ones it acts on.
-pub(super) fn apply_scenario_hooks(owners: WorkspaceCalls<'_>) {
-    owners
-        .chrome
+/// the order a launch composes them.
+pub(super) fn apply_scenario_hooks(app: &mut QuantickApp) {
+    app.chrome
         .harness
-        .apply_scripted_view(&mut owners.runtime.tabs);
-    apply_drawing_demo(owners.runtime, owners.surfaces);
-    owners
-        .chrome
+        .apply_scripted_view(&mut app.runtime.tabs);
+    apply_drawing_demo(&mut app.runtime, &mut app.surfaces);
+    app.chrome
         .harness
-        .apply_load_older(&mut owners.runtime.tabs, owners.config);
-    owners
-        .chrome
+        .apply_load_older(&mut app.runtime.tabs, &app.config);
+    app.chrome
         .harness
-        .apply_load_older_candles(&mut owners.runtime.tabs, owners.config);
-    apply_drawing_draft(owners.runtime, owners.surfaces);
-    apply_venue_history_demo(&mut owners.chrome.harness, owners.runtime);
-    apply_frvp_demo(owners.runtime, owners.surfaces);
-    apply_avwap_demo(owners.runtime, owners.surfaces);
+        .apply_load_older_candles(&mut app.runtime.tabs, &app.config);
+    apply_drawing_draft(&mut app.runtime, &mut app.surfaces);
+    apply_venue_history_demo(&mut app.chrome.harness, &mut app.runtime);
+    apply_frvp_demo(&mut app.runtime, &mut app.surfaces);
+    apply_avwap_demo(&mut app.runtime, &mut app.surfaces);
     apply_strategy_demo(
-        owners.runtime,
-        owners.surfaces,
-        &mut owners.chrome.harness,
-        &mut *owners.audio.alerts,
+        &mut app.runtime,
+        &mut app.surfaces,
+        &mut app.chrome.harness,
+        &mut *app.audio.alerts,
     );
-    owners
-        .chrome
+    app.chrome
         .harness
-        .apply_replay_restart(&mut owners.runtime.tabs);
+        .apply_replay_restart(&mut app.runtime.tabs);
 }
 
 /// The `QUANTICK_VENUE_HISTORY_DEMO` hook: a venue candle prefix in front

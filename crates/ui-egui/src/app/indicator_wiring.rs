@@ -19,6 +19,17 @@ pub(crate) struct IndicatorWiring<'a> {
     pub(super) harness: &'a mut crate::harness::Harness,
 }
 
+impl super::QuantickApp {
+    pub(super) fn indicator_wiring(&mut self) -> IndicatorWiring<'_> {
+        IndicatorWiring {
+            runtime: self.runtime.bound_mut(&self.presentation.binding),
+            surfaces: &mut self.surfaces,
+            #[cfg(any(feature = "harness", test))]
+            harness: &mut self.chrome.harness,
+        }
+    }
+}
+
 impl IndicatorWiring<'_> {
     /// Open the indicator library on the pane at `side`. Focus moves there first:
     /// every indicator command lands on the focused pane (§11), so the library

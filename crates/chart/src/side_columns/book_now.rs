@@ -2,9 +2,9 @@
 //!
 //! One bar per row of the depth map's own price step, from the left edge, on
 //! the bubbles' square-root area rule against the biggest row in the column.
-//! Only published levels are drawn. Where a side reached the most levels the
-//! published ladder carries, its last row may be cut, so it is left out and a
-//! line marks where the reading ends.
+//! Only published levels are drawn. Where a side is known only to a price, a
+//! line marks it, the prices past it are shaded, and a last row that may be
+//! cut there is left out.
 use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
@@ -17,7 +17,7 @@ use quantick_layers::{
 };
 use quantick_orderbook::{BookLevel, BookSide};
 use quantick_orderflow::config::theme::heat_fill_parts;
-use quantick_orderflow::engine::{BookLadder, CaptureStatus, LADDER_LEVELS_PER_SIDE};
+use quantick_orderflow::engine::{BookLadder, CaptureStatus};
 use quantick_orderflow::projection::normalized_area_size;
 
 use super::{ColumnInputs, SideColumn};
@@ -32,6 +32,9 @@ const BOOK_NOW_WIDTH_PX: f32 = 72.0;
 /// here: a second colour scale beside the map's would disagree with it.
 const BAR_HEAT: f32 = 0.45;
 
+/// How strongly the prices past a side's known end are shaded.
+const UNKNOWN_ALPHA: f32 = 0.12;
+
 pub(super) const COLUMN: SideColumn = SideColumn {
     layer: ChartLayer(&LAYER),
     name: "book now",
@@ -43,7 +46,8 @@ const LAYER: LayerDescriptor = LayerDescriptor {
     id: "column_book_now",
     label: "book now",
     hint: "the size resting in the order book this instant, by price, as bars beside the \
-           candles. Longer is bigger, against the biggest row in the column",
+           candles. Longer is bigger, against the biggest row in the column. Prices this book \
+           does not reach are shaded",
     source: LayerSource::Local,
     scope: LayerScope::FlowPane,
     persistence: Persistence::Layers,
@@ -56,22 +60,23 @@ const LAYER: LayerDescriptor = LayerDescriptor {
     projection_demand: false,
 };
 
-/// One side's rows at `step`, by lower price edge, and the price its reading
-/// ends at when it holds as many levels as a ladder carries.
-fn rows(levels: &[BookLevel], step: Decimal) -> (BTreeMap<Decimal, Decimal>, Option<Decimal>) {
+/// One side's rows at `step`, by lower price edge, without the one the side's
+/// `known_to` price falls in: past it more may rest there. Where every level
+/// has a row to itself, that row holds all of its size and stays.
+fn rows(
+    levels: &[BookLevel],
+    known_to: Option<Decimal>,
+    step: Decimal,
+) -> BTreeMap<Decimal, Decimal> {
     let row = |price: Decimal| (price / step).floor() * step;
     let mut rows = BTreeMap::new();
     for level in levels {
         *rows.entry(row(level.price())).or_insert(Decimal::ZERO) += level.quantity();
     }
-    let cut = levels
-        .last()
-        .filter(|_| levels.len() >= LADDER_LEVELS_PER_SIDE);
-    let end = cut.map(|level| level.price());
-    if let Some(price) = end {
+    if let Some(price) = known_to.filter(|_| rows.len() < levels.len()) {
         rows.remove(&row(price));
     }
-    (rows, end)
+    rows
 }
 
 fn scene(inputs: &ColumnInputs<'_>) -> [SceneLayer; 2] {
@@ -99,19 +104,20 @@ fn scene(inputs: &ColumnInputs<'_>) -> [SceneLayer; 2] {
             },
         ),
     ];
-    if ladder.is_none() {
+    let (caption, bars) = match ladder {
+        Some(ladder) if step > Decimal::ZERO => bars(inputs, ladder, step),
+        _ => (Some("no live book"), Vec::new()),
+    };
+    if let Some(caption) = caption {
         frame.push(ScenePrim::Text(TextRun {
             at: [f32::midpoint(strip.left, strip.right), strip.top + 10.0],
-            text: "no live book".to_owned(),
+            text: caption.to_owned(),
             ink: Ink::Token(Token::TextMuted, 0.6),
             align: Align::Centre,
             font: FontRole::ChartLabel,
             size: 10.0,
         }));
     }
-    let bars = ladder
-        .filter(|_| step > Decimal::ZERO)
-        .map_or_else(Vec::new, |ladder| bars(inputs, ladder, step));
     [
         SceneLayer {
             clip: None,
@@ -126,57 +132,89 @@ fn scene(inputs: &ColumnInputs<'_>) -> [SceneLayer; 2] {
     ]
 }
 
-fn bars(inputs: &ColumnInputs<'_>, ladder: &BookLadder, step: Decimal) -> Vec<ScenePrim> {
+/// The bars, and what to say where levels rest in view but no whole row does.
+fn bars(
+    inputs: &ColumnInputs<'_>,
+    ladder: &BookLadder,
+    step: Decimal,
+) -> (Option<&'static str>, Vec<ScenePrim>) {
     let strip = inputs.rect;
     let left = strip.left + STRIP_ROW_INSET_PX;
     let room = (strip.right - left) * HISTOGRAM_MAX_HALF_FRAC;
     let y = |price: Decimal| inputs.scale.y(price.to_f64().unwrap_or(f64::NAN));
+    // Ordered on screen, not by price: an inverted scale turns them over.
+    let boxed = |[a, b]: [f32; 2], left: f32, right: f32| {
+        let rect = FlowRect {
+            left,
+            top: a.min(b),
+            right,
+            bottom: a.max(b),
+        }
+        .intersect(strip);
+        let drawn = a.is_finite() && b.is_finite() && rect.is_positive();
+        drawn.then_some([rect.left, rect.top, rect.right, rect.bottom])
+    };
+    let [bids_to, asks_to] = ladder.known_to;
+    // Bids run down the price axis and asks up it, so past a side's end is
+    // where a price without bound that way lands.
+    let (down, up) = if inputs.scale.is_inverted() {
+        (strip.top, strip.bottom)
+    } else {
+        (strip.bottom, strip.top)
+    };
     let sides = [
-        (BookSide::Bid, rows(&ladder.bids, step)),
-        (BookSide::Ask, rows(&ladder.asks, step)),
+        (
+            BookSide::Bid,
+            rows(&ladder.bids, bids_to, step),
+            bids_to,
+            down,
+        ),
+        (
+            BookSide::Ask,
+            rows(&ladder.asks, asks_to, step),
+            asks_to,
+            up,
+        ),
     ];
-    let biggest = (sides.iter().flat_map(|(_, (rows, _))| rows.values()))
+    let biggest = (sides.iter().flat_map(|(_, rows, ..)| rows.values()))
         .max()
         .copied()
         .unwrap_or_default();
+    let muted = |alpha| Ink::Token(Token::TextMuted, alpha);
     let mut prims = Vec::new();
-    for (side, (rows, end)) in &sides {
+    for (side, rows, known_to, past) in &sides {
         let ink =
             heat_fill_parts(inputs.style, *side, BAR_HEAT, BAR_HEAT).map(|([r, g, b], alpha)| {
                 Ink::Rgba(PremultipliedRgba::from_rgb(r, g, b).gamma_multiply(alpha))
             });
         for (price, size) in rows {
             let share = normalized_area_size(*size, biggest);
-            // Ordered on screen, not by price: an inverted scale turns them over.
-            let (a, b) = (y(price + step), y(*price));
-            if !a.is_finite() || !b.is_finite() {
-                continue;
-            }
-            let bar = FlowRect {
-                left,
-                top: a.min(b),
-                right: left + share * room,
-                bottom: a.max(b),
-            }
-            .intersect(strip);
-            if let Some(ink) = ink.filter(|_| bar.is_positive()) {
-                let bounds = [bar.left, bar.top, bar.right, bar.bottom];
-                prims.push(ScenePrim::Rect(bounds, 0.0, ink));
-            }
+            let bar = boxed([y(price + step), y(*price)], left, left + share * room);
+            prims.extend(
+                ink.zip(bar)
+                    .map(|(ink, bar)| ScenePrim::Rect(bar, 0.0, ink)),
+            );
         }
-        if let Some(end) = end.map(y).filter(|end| end.is_finite()) {
-            prims.push(ScenePrim::Dashed(
-                vec![[left, end], [strip.right, end]],
-                Stroke {
-                    width: 1.0,
-                    ink: Ink::Token(Token::TextMuted, STRIP_BORDER_ALPHA),
-                },
-                3.0,
-                3.0,
-            ));
-        }
+        let Some(end) = known_to.map(y).filter(|end| end.is_finite()) else {
+            continue;
+        };
+        // An end off the strip leaves all of it unknown, or none.
+        let from = end.clamp(strip.top, strip.bottom);
+        let unknown = boxed([from, *past], strip.left, strip.right);
+        prims.extend(unknown.map(|area| ScenePrim::Rect(area, 0.0, muted(UNKNOWN_ALPHA))));
+        prims.push(ScenePrim::Dashed(
+            vec![[left, end], [strip.right, end]],
+            Stroke {
+                width: 1.0,
+                ink: muted(STRIP_BORDER_ALPHA),
+            },
+            3.0,
+            3.0,
+        ));
     }
-    prims
+    let levels = !ladder.bids.is_empty() || !ladder.asks.is_empty();
+    let caption = (biggest.is_zero() && levels).then_some("zoom in to read");
+    (caption, prims)
 }
 
 #[cfg(test)]

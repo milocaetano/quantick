@@ -723,6 +723,21 @@ pub fn project_live_folded(
     events.retain(|event| floor.shows(event));
     let dropped_liquidity_events =
         cap_reductions(&mut events, config.max_visible_cells, cap_fields);
+    // On a candle beside a native tape, as the settled half draws it there.
+    let alone: Option<Vec<u64>> = native.is_some().then(|| {
+        let alone = events.iter().filter(|event| floor.shows_unmatched(event));
+        let mut ids: Vec<u64> = alone.map(|event| event.event_id).collect();
+        ids.sort_unstable();
+        ids
+    });
+    let mut liquidity_events =
+        event_primitives(events, timeline, prices, settled.effective_grouping);
+    if let Some(alone) = alone {
+        for event in &mut liquidity_events {
+            let shown = alone.binary_search(&event.event_id).is_ok();
+            event.on_candles = shown.then_some(LiquidityEvidence::DepthOnly);
+        }
+    }
     let (prints_scale, slots_scale) = SizeScale::of(history, dots.is_some());
     let (mut marks, floored) = refine_tier(
         tier,
@@ -820,7 +835,7 @@ pub fn project_live_folded(
     let marks = LiveMarks {
         aggressions: tape_marks,
         tape_facts,
-        liquidity_events: event_primitives(events, timeline, prices, settled.effective_grouping),
+        liquidity_events,
         dropped_liquidity_events,
         folded_aggressions,
         floored_quantity,
@@ -924,11 +939,17 @@ impl<'a> ReductionFloor<'a> {
     }
 
     fn shows(&mut self, event: &LiquidityEvent) -> bool {
-        let config = self.history.config();
         match event.evidence {
-            LiquidityEvidence::AggressionAligned => return config.show_aligned_depletion,
-            LiquidityEvidence::DepthOnly if !config.show_unattributed_reductions => return false,
-            LiquidityEvidence::DepthOnly => {}
+            LiquidityEvidence::AggressionAligned => self.history.config().show_aligned_depletion,
+            LiquidityEvidence::DepthOnly => self.shows_unmatched(event),
+        }
+    }
+
+    /// Whether `event` is drawn with no print matched to it.
+    fn shows_unmatched(&mut self, event: &LiquidityEvent) -> bool {
+        let config = self.history.config();
+        if !config.show_unattributed_reductions {
+            return false;
         }
         if !(event.full_removal || event.fraction >= config.min_unattributed_reduction) {
             return false;
@@ -1020,6 +1041,7 @@ fn event_primitive(event: LiquidityEvent, x: f64, y0: f64, y1: f64) -> Liquidity
         matched_quantity: event.matched_quantity,
         matched_fraction: event.matched_fraction,
         evidence: event.evidence,
+        on_candles: Some(event.evidence),
         x,
         y0,
         y1,

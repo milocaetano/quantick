@@ -22,6 +22,7 @@ fn ladder(bids: &[(&str, &str)], asks: &[(&str, &str)]) -> BookLadder {
         best_ask: asks.first().copied(),
         bids,
         asks,
+        known_to: [None; 2],
     }
 }
 

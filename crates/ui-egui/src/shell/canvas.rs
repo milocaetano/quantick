@@ -409,8 +409,7 @@ fn draw_flow_header(
         ui,
         strip,
         None,
-        theme::get(ui.ctx()).flow_gear_ink(),
-        None,
+        PaneButton::Menu(theme::get(ui.ctx()).flow_gear_ink()),
         (tab_id, chrome.surfaces),
     );
     apply_flow_intent(tab, intent, chrome);
@@ -522,8 +521,7 @@ fn draw_time_header(
         ui,
         strip,
         Some(slot),
-        theme::get(ui.ctx()).text_muted(),
-        None,
+        PaneButton::Menu(theme::get(ui.ctx()).text_muted()),
         (tab_id, surfaces),
     );
     if indicators {
@@ -538,16 +536,20 @@ fn header_drag(tab: &mut Tab, ui: &egui::Ui, strip: egui::Rect, seat: Option<usi
     }
 }
 
-/// The ⋯ at `strip`'s right end for the chart `seat` shows (`None`: the
-/// flow), while the canvas holds it; with `corner`, its pane's id and time row,
-/// the corner button of the chart whose whole area `strip` is.
+/// A chart's ⋯ in an ink, or its pane's corner button: that pane's id and time row.
+enum PaneButton {
+    Menu(egui::Color32),
+    Corner(u64, PixelRect),
+}
+
+/// `button` for the chart `seat` shows (`None`: the flow), while the canvas holds
+/// it: the ⋯ at `strip`'s right end, or the corner button of the area `strip`.
 fn menu_button(
     tab: &mut Tab,
     ui: &egui::Ui,
     strip: egui::Rect,
     seat: Option<usize>,
-    ink: egui::Color32,
-    corner: Option<(u64, PixelRect)>,
+    button: PaneButton,
     (tab_id, surfaces): (u64, &mut crate::surfaces::Surfaces),
 ) {
     let canvas = &mut tab.canvas;
@@ -558,11 +560,14 @@ fn menu_button(
             |_, session| {
                 let chart = (slot, &canvas.model.state);
                 let menus = &mut tab.ui.menus;
-                if let Some((pane, time)) = corner {
-                    let at = (strip, pane, time);
-                    crate::pane_menu::corner_button(ui, at, chart, menus, ink, session);
-                } else {
-                    crate::pane_menu::button(ui, strip, chart, menus, ink, session);
+                match button {
+                    PaneButton::Corner(pane, time) => {
+                        let at = (strip, pane, time);
+                        crate::pane_menu::corner_button(ui, at, chart, menus, session);
+                    }
+                    PaneButton::Menu(ink) => {
+                        crate::pane_menu::button(ui, strip, chart, menus, ink, session);
+                    }
                 }
             },
         );
@@ -726,9 +731,9 @@ fn draw_panes(
         let (frame, seat) = (&pane.frame, side.checked_sub(1));
         let time = frame.lane_time_strip.or(frame.time_strip);
         if let Some((area, time)) = frame.area.zip(time) {
-            let (corner, ink) = (Some((pane.id, time)), theme::get(ui.ctx()).text_muted());
+            let button = PaneButton::Corner(pane.id, time);
             let at = (tab_id, &mut *window.surfaces);
-            menu_button(tab, ui, area.egui(), seat, ink, corner, at);
+            menu_button(tab, ui, area.egui(), seat, button, at);
         }
     }
     edits

@@ -167,15 +167,16 @@ impl PaperArbitration<'_> {
     }
 }
 
-/// Whether `pos` lands on a layer capsule floating over the chart.
+/// Whether `pos` lands on a layer capsule floating over the chart, or where a
+/// side column shows its close mark.
 pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
-    let mut capsules = areas.capsules.iter().flatten();
+    let mut capsules = areas.capsules.iter().flatten().chain(&areas.close_marks);
     capsules.any(|rect| rect.contains(pos))
 }
 
 /// Pixels inside a band that belong to the pane's own chrome rather than
 /// to its canvas: the collapse chevron, the divider grab band, the layer
-/// capsules and the part of the plot a closed price axis is scaled from.
+/// capsules, the side columns' close marks and the part of the plot a closed price axis is scaled from.
 ///
 /// A drawing gesture never takes them. egui hands an overlapping rect to
 /// whoever registers last, and both of those register after the canvas —

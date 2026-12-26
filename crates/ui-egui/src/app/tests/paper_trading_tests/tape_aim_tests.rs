@@ -438,6 +438,25 @@ fn the_lane_divider_resizes_under_an_armed_ticket_and_over_a_line() {
     }
 }
 
+/// A side column's close mark is chrome: under an armed ticket a click on it
+/// takes the column away and rests nothing.
+#[test]
+fn a_columns_close_mark_places_no_order() {
+    let mut h = tape_app(TapeMode::Chart);
+    switch_layer(h.state_mut(), ChartLayer::LiveStrip, true);
+    step_with(&mut h, [vec![], vec![]]);
+    let places = |app: &QuantickApp| app.active_tab().flow_pane.frame.column_places.clone();
+    let place = *places(h.state()).last().expect("the candle column");
+    let mark = quantick_chart::side_columns::close_mark(place.rect).expect("room for it");
+    let at = mark.egui().center();
+    arm(h.state_mut(), Side::Sell);
+    step_events(&mut h, vec![egui::Event::PointerMoved(at)]);
+    click_with(&mut h, at, egui::Modifiers::NONE);
+    h.step();
+    assert_eq!(resting(h.state()), [], "the mark is no place for an order");
+    assert!(places(h.state()).is_empty(), "the column is gone");
+}
+
 /// A closed side's rail is chrome like the divider: Shift on it rests
 /// nothing. Closed candles leave the aim the tape, and a closed tape leaves
 /// it the candles, each resting at the pointer's price.

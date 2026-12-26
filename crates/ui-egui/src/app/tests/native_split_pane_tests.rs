@@ -486,9 +486,11 @@ fn candles_only_time_labels_stand_under_their_bars() {
         })
         .collect();
     assert!(!labels.is_empty(), "the strip writes its clock");
-    // The bars' own stretch: the strip's captions stand off to the left of it.
-    let first_bar = bars[0] - px_per_bar;
-    let labels: Vec<f32> = labels.into_iter().filter(|x| *x >= first_bar).collect();
+    // The bars' own stretch: the strip's captions stand off to the left of it,
+    // and "+ columns" to its right.
+    let door = frame.column_row.as_ref().expect("the columns' door").door;
+    let own = bars[0] - px_per_bar..door.left;
+    let labels: Vec<f32> = labels.into_iter().filter(|x| own.contains(x)).collect();
     assert!(!labels.is_empty(), "a label stands under the bars");
     for x in labels {
         let nearest = bars

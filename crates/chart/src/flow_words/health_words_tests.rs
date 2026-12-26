@@ -22,6 +22,7 @@ fn book_health_names_the_ladder_only_while_one_is_published() {
         best_ask: None,
         bids: vec![level(100, 3)],
         asks: Vec::new(),
+        known_to: [None; 2],
     }));
     let words = BookHealthWords::of(&published);
     let now = words.book_now.unwrap();
