@@ -121,3 +121,61 @@ fn a_drawn_depth_only_reduction_holds_still_through_live_frames() {
         "a drawn reduction changed rows at one zoom"
     );
 }
+
+/// A mark on the candles stays as it was first drawn there, through the tape
+/// leaving its bar and the settled half taking the bar over.
+#[test]
+fn a_mark_on_the_candles_never_changes() {
+    let mut session = session(2, false, 15_000);
+    session.engine.view.leaves_tape_marks = true;
+    let mut now_ms = session.latest_ms;
+    let mut settled_at = now_ms;
+    let mut drawn = BTreeMap::new();
+    let (mut changed, mut gone, mut left_the_tape) = (vec![], vec![], 0);
+    for index in 0..FRAMES {
+        now_ms += FRAME_MS;
+        if session.latest_ms + UPDATE_MS <= now_ms {
+            session.latest_ms = now_ms - DELTA_MS;
+            session.delta();
+        }
+        let age = if now_ms - settled_at >= SETTLED_MS {
+            settled_at = now_ms;
+            SettledAge::Due
+        } else {
+            SettledAge::Recent
+        };
+        let ask = live_request(&session, now_ms);
+        let frame = session.engine.project(&ask, age).expect("a frame");
+        let projection = &frame.projection;
+        let map = MarketTransform::on_clock(projection, frame.live_edge, frame.slot_count)
+            .carrying_to_now(projection);
+        let tape_x = (frame.slot_count - 1) as f64 / frame.slot_count as f64;
+        let mut now = BTreeMap::new();
+        for event in projection.liquidity_events.iter() {
+            if map.point(event.x).is_none_or(|x| x >= tape_x - 1e-9) {
+                continue;
+            }
+            left_the_tape += usize::from(event.on_candles != Some(event.evidence));
+            if let Some(evidence) = event.on_candles {
+                let mark = (evidence, event.timestamp_ms, [event.y0, event.y1]);
+                now.insert(event.event_id, mark);
+            }
+        }
+        let on_screen_ms = ask.closed[0].open_time;
+        for (id, before) in &drawn {
+            let (_, at_ms, _) = *before;
+            if at_ms < on_screen_ms {
+                continue;
+            }
+            match now.get(id) {
+                Some(after) if after == before => {}
+                Some(_) => changed.push((index, *id)),
+                None => gone.push((index, *id)),
+            }
+        }
+        drawn = now;
+    }
+    assert_eq!((gone, changed), (vec![], vec![]), "marks gone and changed");
+    assert!(!drawn.is_empty(), "the candles drew marks");
+    assert!(left_the_tape > 0, "a matched mark left the tape");
+}

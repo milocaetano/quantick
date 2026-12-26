@@ -464,6 +464,7 @@ fn event(event_id: u64, x: f64, evidence: LiquidityEvidence) -> LiquidityEventPr
         matched_quantity: Decimal::ZERO,
         matched_fraction: 0.0,
         evidence,
+        on_candles: Some(evidence),
         x,
         y0: 0.4,
         y1: 0.6,
@@ -734,6 +735,30 @@ fn an_aligned_bite_on_the_trail_keeps_its_hole_at_every_zoom() {
             let row = format!("{minutes} min, {px_per_bar} px a bar, {fraction} eaten");
             assert_width(&row, painted, Some(expected));
         }
+    }
+}
+
+/// A bite the closed bars beside the tape do not keep cuts its hole on the
+/// tape alone, wherever the clock slid it.
+#[test]
+fn a_bite_only_the_tape_keeps_cuts_no_hole_on_the_candles() {
+    let style = OrderflowRenderStyle {
+        depth_layer: true,
+        lane_depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1_200.0, 400.0), &viewport, 1, 0, 2, 600.0);
+    for (x, holes) in [(0.1, 0), (0.7, 1)] {
+        let mut projection = projection();
+        projection.liquidity_events = vec![LiquidityEventPrimitive {
+            on_candles: None,
+            ..event(1, x, LiquidityEvidence::AggressionAligned)
+        }]
+        .into();
+        let marks = marks_on_a_tape(1, 600.0);
+        let scene = liquidity_events(frame(&projection, layout, &style), &[], marks);
+        assert_eq!(quad_rects(&scene).len(), holes, "at {x}");
     }
 }
 
