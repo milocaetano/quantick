@@ -20,8 +20,6 @@
 //! clock (see [`clock`]); everything below it stays clock-free. `README.md`
 //! states the rule in full.
 
-mod invariant;
-
 pub mod binance;
 #[cfg(test)]
 mod binance_admission_tests;

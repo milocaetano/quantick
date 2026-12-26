@@ -12,7 +12,7 @@
 //! opens a fresh socket and starts a new generation, so consumers can render a
 //! visible data-quality gap rather than carrying stale liquidity forward.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::collections::VecDeque;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -460,7 +460,7 @@ async fn bridge_snapshot(
             Ok(SyncApplyOutcome::Applied {
                 bridged_snapshot: false,
                 ..
-            }) => crate::invariant::broken(
+            }) => quantick_engine::invariant::broken(
                 "awaiting-bridge phase must mark its first apply as a bridge",
             ),
             Err(DepthApplyError::Gap { .. }) => {

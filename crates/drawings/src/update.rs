@@ -2,11 +2,11 @@
 //! pane's marks, answering the [`DrawingEffect`]s only the window can carry
 //! out: a toast, a strategy that rode a removed mark, a confirmation.
 
-use crate::invariant::Invariant;
 use crate::{
     ChartPoint, DeleteOutcome, DrawingAuthor, DrawingBand, DrawingId, DrawingTool, Drawings,
     NewDrawing,
 };
+use quantick_engine::invariant::Invariant;
 
 /// One finished mark an operator places whole: every anchor already
 /// resolved against the pane, the look it opens with, and who placed it.

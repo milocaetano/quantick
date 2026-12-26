@@ -2,11 +2,11 @@
 //! object already on the chart is re-anchored, translated or shifted. The
 //! collection and its undo history live in [`super::collection`].
 
-use crate::invariant::Invariant;
 use crate::{
     ChartPoint, Drawing, DrawingBand, DrawingPayload, DrawingScope, DrawingTool, Drawings,
     Duplicated, NewDrawing,
 };
+use quantick_engine::invariant::Invariant;
 // Named only by the test-side placement shorthands below.
 #[cfg(any(test, feature = "test-support"))]
 use crate::DrawingStyle;

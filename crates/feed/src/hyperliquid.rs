@@ -6,7 +6,7 @@
 //! `l2Book` connection publishes the visible 20-level book through the same
 //! neutral [`DepthEvent`] channel Binance and MetaTrader use.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::ops::ControlFlow;
 
 use tokio::{

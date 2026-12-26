@@ -6,7 +6,7 @@
 //! same plugin (e.g. `"cedro-crystal"`) multiplex onto **one** supervised
 //! plugin process, and automatically shuts it down when the last tab closes.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};

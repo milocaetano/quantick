@@ -19,12 +19,12 @@ use quantick_control_host::{
     projection::{ProjectionRegistry, ProjectionRegistryError},
     wire::CanvasLayoutDto,
 };
-use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::workspace::{
     CanvasView, LayoutTabSnapshot, MODULE_ID, SCHEMA_VERSION, SCOPE_ID,
     SPLIT_FRACTION_DECIMAL_PLACES, WorkspacePane, WorkspaceSnapshot, WorkspaceTab,
 };
 use quantick_engine::civil::TzOffset;
+use quantick_engine::invariant::Invariant as _;
 use quantick_session::HistorySettings;
 use quantick_sources::history_reach::HistoryReach;
 use quantick_stores::workspaces::WorkspaceBookStore;

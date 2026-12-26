@@ -29,9 +29,9 @@ use quantick_chart::indicator_registry::{IndicatorHost, IndicatorRegistry, TabSl
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};
 use quantick_chart::indicator_style::{PlotOverride, StyleOverride};
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
-use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::native_indicator as wire;
+use quantick_engine::invariant::Invariant as _;
 use quantick_indicators::script_runtime::is_javascript;
 use quantick_indicators::{InputSpec, InputValue, carry_by_name};
 use quantick_stores::indicator_state::{SavedInputExt as _, SavedPlotStyleExt as _};
@@ -620,7 +620,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 IndicatorEdit::Hidden(owner)
             }
             wire::Prepared::Remove => IndicatorEdit::Remove(owner),
-            wire::Prepared::Add(_) => quantick_control_wire::held::broken("add dispatched above"),
+            wire::Prepared::Add(_) => quantick_engine::invariant::broken("add dispatched above"),
         };
         self.apply(edit);
         Ok(slot.0)

@@ -16,7 +16,7 @@ use quantick_control_host::authority::CAPABILITY_VERSION;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::held::Invariant as _;
+use quantick_engine::invariant::Invariant as _;
 
 /// One registered call, named with the input it decodes.
 pub struct CommandId<I> {

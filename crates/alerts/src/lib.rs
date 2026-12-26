@@ -3,7 +3,6 @@
 
 pub mod book;
 pub mod input;
-mod invariant;
 pub mod observer;
 pub mod operators;
 pub mod sound;

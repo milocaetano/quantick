@@ -1,6 +1,6 @@
 //! Discoverable editor choices; target compatibility has one domain owner.
-use crate::invariant::Invariant;
 use crate::spec::{Operator, OperatorDescriptor, TargetKind};
+use quantick_engine::invariant::Invariant;
 
 const LINE: &[TargetKind] = &[TargetKind::Value, TargetKind::Line];
 const COMPARE: &[TargetKind] = &[TargetKind::Value, TargetKind::Line, TargetKind::Rectangle];

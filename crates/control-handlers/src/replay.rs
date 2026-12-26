@@ -12,7 +12,7 @@
 //! Rate class: a human or an agent rehearsing a session. Never per trade.
 
 pub mod wire;
-use quantick_control_wire::held::Invariant as _;
+use quantick_engine::invariant::Invariant as _;
 use std::path::{Path, PathBuf};
 
 use quantick_control::wire::canonical_f32;
