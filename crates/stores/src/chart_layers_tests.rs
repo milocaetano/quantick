@@ -76,6 +76,15 @@ fn the_shipped_default_parses_and_opens_the_flow_layers() {
             layer.id()
         );
     }
+    // And nothing else: reading drops a layer that is unknown or saved
+    // elsewhere without a word.
+    let file: toml::Table = toml::from_str(EMBEDDED_DEFAULT).unwrap();
+    for id in file["layers"].as_table().unwrap().keys() {
+        assert!(
+            ChartLayer::from_id(id).is_some_and(ChartLayer::persisted),
+            "config/chart-layers.toml names {id}, which it does not save"
+        );
+    }
     assert!(
         !shipped.contains_key(&ChartLayer::LaneMarks),
         "the preset is the lane marks' only home"
