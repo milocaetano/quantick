@@ -66,8 +66,8 @@ pub struct TabSettingsSnapshot {
     /// The lights as saved with the tab, whatever the theme paints.
     #[serde(default)]
     pub lights_saved: bool,
-    /// The help popup, what each mark means, is open; it paints while the
-    /// flow pane is on screen.
+    /// The help popup, what each mark means, is open; hiding the flow pane
+    /// closes it.
     #[serde(default)]
     pub help_open: bool,
 }

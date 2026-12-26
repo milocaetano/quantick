@@ -613,7 +613,7 @@ fn draw_panes(
             Some(slot) => rects.context_charts.get(slot).is_some_and(Option::is_some),
         };
         if !drawn {
-            pane.frame.clear_hidden();
+            pane.clear_hidden();
         }
     }
     // Context panes carry addresses `1..`, the flow pane `0` — the order
