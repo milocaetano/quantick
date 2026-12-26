@@ -166,12 +166,12 @@ fn full_bar() -> ScriptBook {
         })
         .collect();
     ScriptBook {
-        events: Ok(BookEvents {
+        events: Ok(Arc::new(BookEvents {
             truncated: true,
             bucket: 0.5,
             precision: 0.1,
             list,
-        }),
+        })),
         ..observed()
     }
 }
@@ -211,6 +211,35 @@ fn a_full_bar_of_events_fits_the_scripts_budget_closed_and_forming() {
     };
     assert_eq!(row(2), expected);
     assert_eq!(row(3), [-1.0, 0.0, 0.0, 0.0, 0.0], "unknown, never empty");
+}
+
+/// The states a script that names only `book` reads when it is reloaded over
+/// 80 busy bars, beside `other`.
+fn states_after_a_reload(other: Option<&str>) -> Vec<f64> {
+    let load = |source| {
+        Box::new(JsIndicator::load(crate::scripts::script_runtime(), source).expect("loads"))
+    };
+    let mut host = IndicatorHost::new();
+    let id = host.add(load(SCRIPT));
+    if let Some(other) = other {
+        host.add(load(other));
+    }
+    for at in 0..80 {
+        let mut bar = FootprintBar::from(flat_bar(at * 1_000, at * 1_000 + 999));
+        bar.flow.book = Book::Given(Arc::new(full_bar()));
+        host.push_closed_bar(&bar);
+    }
+    assert!(host.replace(id, load(SCRIPT)));
+    assert!(host.error(id).is_none(), "{:?}", host.error(id));
+    let plots = host.plots(id).expect("hosted");
+    (0..80).map(|at| plots.value(PlotId::new(0), at)).collect()
+}
+
+#[test]
+fn a_script_reads_its_older_books_after_a_reload_whatever_its_neighbour_names() {
+    let alone = states_after_a_reload(None);
+    assert_eq!(alone, [0.0; 80], "every bar observed");
+    assert_eq!(states_after_a_reload(Some(EVENTS)), alone);
 }
 
 /// A bar with every kind of data at its cap.
@@ -303,7 +332,7 @@ fn a_script_reads_each_event_as_the_contract_names_it() {
         side: Side::Sell,
     };
     let book = ScriptBook {
-        events: Ok(BookEvents {
+        events: Ok(Arc::new(BookEvents {
             truncated: false,
             bucket: 1.0,
             precision: 0.1,
@@ -312,7 +341,7 @@ fn a_script_reads_each_event_as_the_contract_names_it() {
                 event(1_500, 100.0, true, depth(true, Some(0.0))),
                 event(1_600, 101.0, false, depth(false, None)),
             ],
-        }),
+        })),
         ..observed()
     };
     let mut probe = JsIndicator::load(crate::scripts::script_runtime(), SHAPE).expect("loads");

@@ -15,7 +15,7 @@ fn event(time_ms: i64, tied: bool, kind: BookEventKind) -> BookEvent {
 fn flow(events: Result<BookEvents, EventsMissing>) -> BarFlow {
     BarFlow {
         book: Book::Given(Arc::new(ScriptBook {
-            events,
+            events: events.map(Arc::new),
             ..ScriptBook::state_only(BookState::Observed, true)
         })),
         ..BarFlow::default()
@@ -83,14 +83,14 @@ fn a_bar_with_no_events_says_why() {
 
 #[test]
 fn a_feed_that_lost_trades_or_may_have_takes_the_events_and_nothing_else() {
-    let checked = |events, gap| {
+    let checked = |events: Result<BookEvents, EventsMissing>, gap| {
         let book = ScriptBook {
-            events,
+            events: events.map(Arc::new),
             ..ScriptBook::state_only(BookState::Observed, true)
         };
         let mut checked = book.clone();
         checked.check_trade_feed(gap);
-        let events = checked.events.clone();
+        let events = (checked.events.clone()).map(Arc::unwrap_or_clone);
         let rest = ScriptBook {
             events: book.events.clone(),
             ..checked
@@ -139,9 +139,9 @@ fn a_script_that_names_only_the_book_reads_no_events() {
 
 #[test]
 fn a_forming_bar_reads_the_same_to_a_script_that_names_only_the_book() {
-    let forming = |events| BarFlow {
+    let forming = |events: Result<BookEvents, EventsMissing>| BarFlow {
         book: Book::Given(Arc::new(ScriptBook {
-            events,
+            events: events.map(Arc::new),
             ..ScriptBook::state_only(BookState::Pending, false)
         })),
         ..BarFlow::default()

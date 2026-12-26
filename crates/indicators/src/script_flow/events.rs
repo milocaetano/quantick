@@ -1,9 +1,9 @@
 //! `data: ["events"]`: the bar's trades and recorded depth changes one by
 //! one, as `book.events`. Naming it names `book` too.
 //!
-//! The list is by time and never market order: the streams share no sequence
-//! number. `book.events` is `null` where either stream was not recorded for
-//! the whole bar, and `book.eventsMissing` says why.
+//! The list is in the store's own order: by time, never market order
+//! (`quantick_orderflow_core::bar_book`). `book.events` is `null` where either
+//! stream was not recorded for the whole bar; `book.eventsMissing` says why.
 
 use std::sync::Arc;
 

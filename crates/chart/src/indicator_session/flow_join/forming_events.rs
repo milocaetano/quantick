@@ -133,7 +133,7 @@ fn full(book: &ScriptBook) -> bool {
 /// A forming bar's facts: its events and nothing else.
 fn pending(events: Result<BookEvents, EventsMissing>) -> ScriptBook {
     ScriptBook {
-        events,
+        events: events.map(Arc::new),
         ..ScriptBook::state_only(BookState::Pending, false)
     }
 }
@@ -147,7 +147,8 @@ fn joined(before: Option<Known>, asked: &Asked, answer: Answer) -> Known {
     let before = before.filter(|_| asked.from_ms > asked.span.time.start);
     match (&mut events, before) {
         (Ok(events), Some(before)) => {
-            if let Ok(mut earlier) = Arc::unwrap_or_clone(before.book).events {
+            if let Ok(earlier) = Arc::unwrap_or_clone(before.book).events {
+                let mut earlier = Arc::unwrap_or_clone(earlier);
                 let settled = (earlier.list).partition_point(|event| event.time_ms < asked.from_ms);
                 earlier.list.truncate(settled);
                 earlier.list.append(&mut events.list);

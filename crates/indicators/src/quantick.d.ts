@@ -212,9 +212,9 @@ type BookEvent =
  *   what happened first.
  * - **Not every book update.** A bucket (`bucket` wide) is listed when its
  *   total appears, vanishes or moves by more than `precision`, a fraction of
- *   the larger, since its last listed size. Smaller moves are not recorded; one
- *   that empties and refills in one millisecond is listed once, with its last
- *   size, and not at all where that is the size it had.
+ *   the larger, since its last listed size. Smaller moves are not recorded.
+ *   A bucket that empties and refills in one millisecond does not list the
+ *   emptying, nor the refill where that is the size it had.
  * - **Changes only.** The book at the open is `book.open`, which already holds
  *   what changed in the open's own millisecond: such a change is not listed,
  *   but still makes that millisecond's trades `tied`.
@@ -288,18 +288,22 @@ declare const book: {
    */
   readonly events: BookEvents | null;
   /**
-   * Why `events` is `null`; `null` when there is a list.
+   * Why `events` is `null`; `null` when there is a list. A bar the trade
+   * feed lost data in reads `"trades_lost"` before any other reason, except
+   * where the feed has no book or the chart has dropped the bar's facts.
    *
    * - `"not_named"`: `data` does not name `"events"`, or this is the declaring
    *   run;
    * - `"trades_lost"`: the trade feed lost data in the time the bar answers
-   *   for, so trades are missing;
-   * - `"trades_unknown"`: the bar is older than the feed gaps the chart still
-   *   remembers: whether trades were lost is not known;
+   *   for, so trades are missing; a loss the feed does not report cannot be
+   *   seen here;
+   * - `"trades_unknown"`: whether trades were lost is not known: a venue
+   *   candle, or a bar older than the feed gaps the chart still remembers;
    * - `"prints_off"`: trades were not recorded for the whole bar;
    * - `"pending"`: the events had not arrived for the whole bar, or on the
    *   forming bar none had yet; an armed alarm or strategy reads it on every
-   *   bar;
+   *   bar, and a forming bar does on a feed with no book;
+   * - `"evicted"`: also where the chart kept the bar's book but not its events;
    * - else the book has no whole record of the bar, as `BookState` says.
    */
   readonly eventsMissing:

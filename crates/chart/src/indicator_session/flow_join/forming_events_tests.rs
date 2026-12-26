@@ -347,7 +347,7 @@ fn facts(book: &Book) -> ScriptBook {
 /// All a forming bar may carry beside its events.
 fn forming_facts(events: Result<BookEvents, EventsMissing>) -> ScriptBook {
     ScriptBook {
-        events,
+        events: events.map(Arc::new),
         ..ScriptBook::state_only(BookState::Pending, false)
     }
 }

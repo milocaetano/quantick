@@ -219,7 +219,7 @@ pub fn bar_book(
     let events = (caps.events)
         .filter(|_| {
             let known = |through| through >= close - 1;
-            meta.complete_through_ms.is_some_and(known) && !lost_prints(&print_gaps, open, close)
+            meta.complete_through_ms.is_some_and(known) && !lost_prints(&print_gaps, &(open..close))
         })
         .map(|cap| events::events(read, open, open..close, &prices, cap));
     let span = Span::new(&meta, prices);
@@ -296,7 +296,7 @@ pub fn forming_book(
     };
     let arrived = (meta.complete_through_ms).map_or(i64::MIN, |through| through.saturating_add(1));
     let until = time.end.min(arrived);
-    let events = (from_ms < until && !lost_prints(&covered.print_gaps, time.start, until))
+    let events = (from_ms < until && !lost_prints(&covered.print_gaps, &(time.start..until)))
         .then(|| events::events(read, time.start, from_ms..until, prices, cap));
     BarBook {
         events,
@@ -370,9 +370,11 @@ fn covered(
     })
 }
 
-/// Whether some print of `[open, close)` was not recorded.
-fn lost_prints(print_gaps: &[BarGap], open: i64, close: i64) -> bool {
-    (print_gaps.iter()).any(|gap| gap.from_ms < close && gap.to_ms.is_none_or(|to| to > open))
+/// Whether `gaps` say that some print of `time` was not recorded.
+#[must_use]
+pub fn lost_prints(gaps: &[BarGap], time: &Range<i64>) -> bool {
+    (gaps.iter().filter(|gap| gap.stream == GapStream::Prints))
+        .any(|gap| gap.from_ms < time.end && gap.to_ms.is_none_or(|to| to > time.start))
 }
 
 /// The base buckets a price range covers.

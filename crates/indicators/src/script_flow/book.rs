@@ -13,7 +13,7 @@ use super::{BarFlow, BookEvents, EventsMissing, Kind};
 
 /// The most book facts a host keeps for the bars it replays into a script
 /// added later. Past it the oldest read `evicted` until a rebuild reads them
-/// again from the book.
+/// again from the book: their events first, then the rest.
 pub const MAX_KEPT_BOOK_BYTES: usize = 8 * 1024 * 1024;
 
 pub(super) const KIND: Kind = Kind {
@@ -178,7 +178,7 @@ pub struct ScriptBook {
     pub drops: Option<Vec<BookDrop>>,
     /// The bar's events, or why they are not known. Never read by a script
     /// that does not name `events`.
-    pub events: Result<BookEvents, EventsMissing>,
+    pub events: Result<Arc<BookEvents>, EventsMissing>,
     pub gaps: Vec<BookGap>,
     pub levels_truncated: bool,
     pub drops_truncated: bool,
@@ -246,7 +246,7 @@ impl ScriptBook {
         std::mem::size_of::<Self>()
             + (levels(&self.open) + levels(&self.close)) * std::mem::size_of::<BookLevel>()
             + drops * std::mem::size_of::<BookDrop>()
-            + self.events.as_ref().map_or(0, BookEvents::bytes)
+            + self.events.as_ref().map_or(0, |events| events.bytes())
             + self.gaps.len() * std::mem::size_of::<BookGap>()
     }
 
@@ -300,11 +300,15 @@ impl ScriptBook {
     }
 }
 
-/// The book facts a host keeps under [`MAX_KEPT_BOOK_BYTES`], oldest dropped
-/// first: a running sum, so a bar costs the same however long the session.
+/// The book facts a host keeps under [`MAX_KEPT_BOOK_BYTES`]: a running sum,
+/// so a bar costs the same however long the session. The oldest events go
+/// first, and a whole book only once no events are left: it is dropped when it
+/// would be without them, whatever another script names.
 #[derive(Debug, Default)]
 pub(crate) struct KeptBooks {
     bytes: usize,
+    /// Every bar before it holds no events.
+    events_from: usize,
     /// Every bar before it holds no facts.
     from: usize,
 }
@@ -330,6 +334,15 @@ impl KeptBooks {
     }
 
     fn trim(&mut self, bars: &mut [impl AsMut<Book>]) {
+        while self.bytes > MAX_KEPT_BOOK_BYTES && self.events_from < bars.len() {
+            if let Book::Given(book) = bars[self.events_from].as_mut()
+                && let Ok(events) = &book.events
+            {
+                self.bytes = self.bytes.saturating_sub(events.bytes());
+                Arc::make_mut(book).events = Err(EventsMissing::Book(BookState::Evicted));
+            }
+            self.events_from += 1;
+        }
         while self.bytes > MAX_KEPT_BOOK_BYTES && self.from < bars.len() {
             let book = bars[self.from].as_mut();
             if let Book::Given(given) = book {

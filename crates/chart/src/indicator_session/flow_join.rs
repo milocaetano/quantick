@@ -271,9 +271,8 @@ fn give(bar: &mut FootprintBar, book: Option<Arc<ScriptBook>>) {
         let time = span(bar).time;
         Arc::new(ScriptBook::worker_down(time.start, time.end))
     });
-    if bar.flow.gap != Some(false) {
-        Arc::make_mut(&mut book).check_trade_feed(bar.flow.gap);
-    }
+    // Built for this bar alone, so nothing is copied.
+    Arc::make_mut(&mut book).check_trade_feed(bar.flow.gap);
     bar.flow.book = Book::Given(book);
 }
 
@@ -321,7 +320,7 @@ pub(crate) fn script_book(answer: &BarBookAnswer, span: &BarSpan) -> ScriptBook 
         open: snapshot(&book.open).filter(|_| open_known),
         close: snapshot(&book.close).filter(|_| close_known),
         drops,
-        events: script_events(answer, span),
+        events: script_events(answer, span).map(Arc::new),
         gaps: (book.gaps.iter()).map(gap).collect(),
         levels_truncated: book.levels_truncated,
         drops_truncated: book.drops_truncated,
@@ -345,14 +344,10 @@ fn script_events(answer: &BarBookAnswer, span: &BarSpan) -> Result<BookEvents, E
     use core::BookState::{Held, Observed, Pending};
     let book = &answer.book;
     let Some(events) = &book.events else {
-        let time = &span.time;
-        let unprinted = (book.gaps.iter()).any(|gap| {
-            gap.stream == GapStream::Prints
-                && gap.from_ms < time.end
-                && gap.to_ms.is_none_or(|to| to > time.start)
-        });
         return Err(match book.state {
-            Observed | Held | Pending if unprinted => EventsMissing::PrintsOff,
+            Observed | Held | Pending if core::lost_prints(&book.gaps, &span.time) => {
+                EventsMissing::PrintsOff
+            }
             Observed | Held => EventsMissing::Book(BookState::Pending),
             state => EventsMissing::Book(book_state(state)),
         });

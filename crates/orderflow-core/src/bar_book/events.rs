@@ -8,9 +8,9 @@
 //!   None of it depends on how the streams arrived.
 //! - A depth change is a cut in the store's runs: a bucket's new total once
 //!   it moved past [`FlowReadMeta::depth_precision`](crate::flow_read::FlowReadMeta::depth_precision),
-//!   appeared or vanished. Smaller moves are not recorded, and a bucket that
-//!   emptied and filled again at one instant is its last total, once: no
-//!   change at all where that is the total it had.
+//!   appeared or vanished. Smaller moves are not recorded. A bucket refilled
+//!   at the instant it emptied is only its refill, and no change at all where
+//!   that is the total it had.
 //! - The book at the open is not a change: what changed at the open's own
 //!   instant is already in [`BarBook::open`](super::BarBook::open), and only
 //!   marks that instant's prints as tied.
