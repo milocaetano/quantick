@@ -67,8 +67,8 @@ fn a_two_line_price_tag_claims_its_second_row() {
     let (label, second) = (14.0_f32, 12.0_f32);
     // The chip spans 392..420: the price's 14 px row, the 12 px line
     // under it, a pixel of padding each end.
-    let one_line = || price_tag_claims(400.0, None);
-    let two_lines = || price_tag_claims(400.0, Some(second));
+    let one_line = || price_tag_claims(400.0, label, None, 600.0);
+    let two_lines = || price_tag_claims(400.0, label, Some(second), 600.0);
     assert!(
         !claimed(424.0, label, label, one_line()),
         "the price's own row alone misses the second line"

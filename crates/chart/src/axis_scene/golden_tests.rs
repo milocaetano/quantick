@@ -197,7 +197,7 @@ fn a_progress_line_too_wide_for_the_gutter_is_set_smaller() {
         edge: None,
     };
     assert_golden(
-        &price_tag(500.0, 120.0, tag, &FixedMeasure),
+        &price_tag(500.0, [120.0, CHART.bottom], tag, &FixedMeasure),
         &[
             "rect 503,113.5 561,134.5 r2 #010203ff",
             "text \"104.00\" 506,114.5 TopLeft ChartAxis@11 #fafafaff",
@@ -652,5 +652,81 @@ fn a_closed_axis_number_reads_on_the_ground_it_stands_on() {
                 assert!(plate[3] - plate[1] > height);
             }
         }
+    }
+}
+
+/// No price tag hangs into the time row under its plot: on the plot's last rows
+/// it stands with its foot on the last one, its line still at its price, and a tag
+/// that fits is not moved.
+#[test]
+fn a_price_tag_on_the_last_rows_stops_at_the_plots_foot() {
+    let theme = dark();
+    let candles = CandlePreset::OrderFlow.style();
+    let progress = Some(BarProgressReading::Remaining {
+        length_ms: 60_000,
+        remaining_ms: 40_000,
+    });
+    for scale in [scale(), scale().with_tag_room(-60.0)] {
+        let axis = axis(&scale);
+        let close = |price: i64| quantick_engine::Bar {
+            close: Decimal::new(price, 1),
+            ..bar(104, 104)
+        };
+        let last = |price, progress| {
+            last_price(
+                &axis,
+                &close(price),
+                progress,
+                &candles,
+                &theme,
+                &FixedMeasure,
+            )
+        };
+        let color = PremultipliedRgba::from_rgb(240, 180, 60);
+        let level = AxisLevel {
+            y: 299.0,
+            price: 100.0,
+            color,
+        };
+        let pointer = crate::pointer_compass::readout(Some([250.0, 299.0]), CHART, &scale, None)
+            .expect("over the chart");
+        for (tag, prims, foot) in [
+            ("one line", last(1000, None), CHART.bottom),
+            ("two lines", last(1000, progress), CHART.bottom),
+            ("two that nearly fit", last(1005, progress), CHART.bottom),
+            (
+                "two that fit",
+                last(1010, progress),
+                270.0 + 5.5 + 10.0 + 1.0,
+            ),
+            (
+                "the crosshair's",
+                crosshair(&axis, [250.0, 299.0], &theme, &theme, &FixedMeasure),
+                CHART.bottom,
+            ),
+            (
+                "a drawing's",
+                level_tags(&axis, [level], &theme, &FixedMeasure),
+                CHART.bottom,
+            ),
+            (
+                "the pointer's",
+                crate::pointer_compass::price_mark(500.0, &pointer, &theme, &FixedMeasure),
+                CHART.bottom,
+            ),
+        ] {
+            let ends = prims.iter().find_map(|prim| match prim {
+                ScenePrim::Rect(plate, ..) => Some(plate[3]),
+                ScenePrim::Plate(plate, _, _, edge) => {
+                    Some(plate[3] + edge.map_or(0.0, |edge| edge.width / 2.0))
+                }
+                _ => None,
+            });
+            assert_eq!(ends.expect("a tag"), foot, "{tag}: {prims:?}");
+        }
+        let ScenePrim::Dashed(line, ..) = &last(1000, progress)[0] else {
+            panic!("the last price's line first");
+        };
+        assert_eq!(line[1], [500.0, 300.0], "the line stays at its price");
     }
 }

@@ -127,59 +127,167 @@ fn the_list_hangs_into_the_canvas_from_every_edge() {
     }
 }
 
-/// The corner button is offered only under the pointer, presses the row that
-/// changes the chart's size, and stands in the corner beside the time row and
-/// under the plot, beside an open price axis or a closed one: never on a time
-/// label, an order's tag or its cancel mark. A price tag that hangs from the
-/// plot's last row into that corner takes the button away.
-#[test]
-fn the_corner_button_gives_way_to_every_tag() {
-    let preset = quantick_workspace::canvas::preset("time+flow").expect("a shipped preset");
-    let mut state = CanvasState::from_preset(preset);
-    let slot = state.panes()[0].0;
-    let pane = [10.0, 20.0, 810.0, 620.0];
-    let plot_foot = 598.0;
-    let row = |right: f32| PixelRect {
-        left: 10.0,
-        top: plot_foot,
+const PANE: [f32; 4] = [10.0, 20.0, 810.0, 620.0];
+const PLOT_FOOT: f32 = 596.0;
+
+/// The time row of [`PANE`] ending at `right`.
+fn time_row(right: f32) -> PixelRect {
+    PixelRect {
+        left: PANE[0],
+        top: PLOT_FOOT,
         right,
-        bottom: 620.0,
+        bottom: PANE[3],
+    }
+}
+
+fn split() -> (CanvasState, PaneSlot) {
+    let preset = quantick_workspace::canvas::preset("time+flow").expect("a shipped preset");
+    let state = CanvasState::from_preset(preset);
+    let slot = state.panes()[0].0;
+    (state, slot)
+}
+
+/// The box every prim of `prims` stands in.
+fn hull(prims: &[ScenePrim]) -> [f32; 4] {
+    let boxes = prims.iter().map(|prim| match prim {
+        ScenePrim::Rect(bounds, ..) | ScenePrim::Plate(bounds, ..) => *bounds,
+        other => panic!("plain boxes only: {other:?}"),
+    });
+    let join = |a: [f32; 4], b: [f32; 4]| {
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]
     };
-    let crosses =
-        |a: [f32; 4], b: [f32; 4]| a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
-    // The axis, its time row's end and where its price tags stand.
-    for (axis, time_right, tags) in [
-        ("open", 746.0, [752.0, 798.0]),
-        ("narrow", 775.0, [778.0, 810.0]),
-        ("closed", 788.0, [756.0, 805.0]),
+    boxes.reduce(join).expect("something painted")
+}
+
+fn crosses(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
+}
+
+/// The corner button is offered only under the pointer and presses the row that
+/// changes the chart's size. Its plate stands on one spot, five points in from
+/// the pane's edge and on the time labels' row, whatever is beside it: a time
+/// chart's axis open or closed, or an order flow's. No time label and no price
+/// tag, down to a price on the plot's last row, shares a pixel with it.
+#[test]
+fn the_corner_button_stands_on_one_spot_clear_of_labels_and_tags() {
+    use quantick_chart::axis_scene::{AxisLevel, PriceAxis, level_tags};
+    use quantick_chart::flow_geometry::FlowRect;
+    use quantick_chart::price_view::PriceView;
+    let (mut state, slot) = split();
+    // Where the time row ends beside each axis, and whether the axis is open.
+    for (axis, time_right, open) in [
+        ("time chart, open", 746.0, true),
+        ("order flow, open", 700.0, true),
+        ("closed", PANE[2] - CORNER_PX, false),
     ] {
-        let time = row(time_right);
-        let offer = |over| corner_button(pane, time, over, slot, &state);
+        let time = time_row(time_right);
+        let offer = |over| corner_button(PANE, time, over, slot, &state);
         assert_eq!(offer(false), None, "{axis}: the pointer is elsewhere");
         let button = offer(true).expect(axis);
-        assert_eq!(button.cell, [time_right, plot_foot, 810.0, 620.0], "{axis}");
         assert_eq!(button.item, PaneMenuItem::Maximize, "{axis}");
+        assert_eq!(button.cell, [780.0, PLOT_FOOT, 810.0, 620.0], "{axis}");
+        let plate = hull(&button.prims(false, false, 1.0));
+        assert_eq!(plate, [783.0, 598.0, 805.0, 616.0], "{axis}");
         let labels = [time.left, time.top, time.right, time.bottom];
         assert!(!crosses(button.cell, labels), "{axis}: the time labels");
-        // Tags of one and of two lines, down the plot to a price on its last row.
-        for height in [16.0, 29.0] {
-            for y in 0..=30 {
-                let top = plot_foot - y as f32 - 8.0;
-                let tag = [tags[0], top, tags[1], top + height];
-                let covered = crosses(button.cell, tag);
-                assert_eq!(button.gives_way(tag), covered, "{axis}: {tag:?}");
-            }
+
+        let mut view = PriceView::default();
+        view.set_axis_open(open);
+        view.measure_inside_tags(&quantick_appearance::AxisMetrics::default());
+        let scale = view.scale((100.0, 110.0), PANE[1], PLOT_FOOT);
+        let axis_x = if open { time_right } else { PANE[2] - 5.0 };
+        let price_axis = PriceAxis {
+            chart: FlowRect {
+                left: PANE[0],
+                top: PANE[1],
+                right: axis_x,
+                bottom: PLOT_FOOT,
+            },
+            axis_x,
+            scale: &scale,
+        };
+        for above in 0..=20 {
+            let y = PLOT_FOOT - above as f32;
+            let level = AxisLevel {
+                y,
+                price: scale.price_at(y),
+                color: quantick_appearance::PremultipliedRgba::from_rgb(240, 180, 60),
+            };
+            let theme = quantick_appearance::ResolvedTheme::default();
+            let tag = level_tags(&price_axis, [level], &theme, &FixedMeasure);
+            let tag = hull(&tag[..1]);
+            assert!(!crosses(button.cell, tag), "{axis}: {tag:?} {above} up");
         }
-        // An order's tag and its cancel mark stay inside the plot, so the button
-        // stands, and a press on them is never the button's.
-        let order = [600.0, plot_foot - 20.0, 810.0, plot_foot];
-        assert!(!crosses(button.cell, order) && !button.gives_way(order));
-        let background = [time_right, 20.0, 810.0, 620.0];
-        assert!(!button.gives_way(background), "{axis}: the axis's ground");
     }
-    let full = corner_button(pane, row(805.0), true, slot, &state);
+    let full = corner_button(PANE, time_row(805.0), true, slot, &state);
     assert_eq!(full, None, "no corner left free, no button");
     (state.maximize(slot)).expect("a docked chart fills the canvas");
-    let restore = corner_button(pane, row(746.0), true, slot, &state);
+    let restore = corner_button(PANE, time_row(746.0), true, slot, &state);
     assert_eq!(restore.expect("maximized").item, PaneMenuItem::Restore);
+}
+
+/// On any screen the plate and its brackets stand on whole device pixels, with
+/// as much plate on one side of the brackets as on the other.
+#[test]
+fn the_corner_button_is_sharp_and_even_at_every_scale() {
+    let (mut state, slot) = split();
+    for item in [PaneMenuItem::Maximize, PaneMenuItem::Restore] {
+        if item == PaneMenuItem::Restore {
+            (state.maximize(slot)).expect("a docked chart fills the canvas");
+        }
+        let button = corner_button(PANE, time_row(746.0), true, slot, &state).expect("offered");
+        assert_eq!(button.item, item);
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
+            let prims = button.prims(false, false, scale);
+            assert_eq!(prims.len(), 9, "a plate and two arms a corner");
+            let pixels = |bounds: [f32; 4]| bounds.map(|at| at * scale);
+            for prim in &prims {
+                for at in pixels(hull(std::slice::from_ref(prim))) {
+                    assert!((at - at.round()).abs() < 1e-3, "{item:?} at {scale}: {at}");
+                }
+            }
+            let (plate, glyph) = (pixels(hull(&prims[..1])), pixels(hull(&prims[1..])));
+            let gap = |side: usize| (glyph[side] - plate[side]).abs();
+            assert!((gap(0) - gap(2)).abs() < 1e-3, "{item:?} at {scale}");
+            assert!((gap(1) - gap(3)).abs() < 1e-3, "{item:?} at {scale}");
+            assert!(gap(1) >= 2.0, "{item:?} at {scale}: {plate:?} {glyph:?}");
+        }
+    }
+}
+
+/// The brackets read on their plate at rest, under the pointer and pressed, in
+/// both themes, and each state looks its own.
+#[test]
+fn the_corner_button_reads_in_both_themes() {
+    use quantick_appearance::contrast::contrast_ratio;
+    use quantick_appearance::{LIGHT, ResolvedTheme};
+    let (state, slot) = split();
+    let button = corner_button(PANE, time_row(746.0), true, slot, &state).expect("offered");
+    let looks = [(false, false), (true, false), (true, true)];
+    let painted = looks.map(|(hovered, pressed)| button.prims(hovered, pressed, 1.0));
+    let token = |prim: &ScenePrim| match prim {
+        ScenePrim::Rect(_, _, Ink::Token(token, _)) => *token,
+        other => panic!("a themed box: {other:?}"),
+    };
+    for (look, first) in painted
+        .iter()
+        .zip([Token::TagBg, Token::Accent, Token::Accent])
+    {
+        assert_eq!(token(&look[0]), first);
+        let [.., plate, _, _, _, _, _, _, _, bracket] = &look[..] else {
+            panic!("a plate under eight arms: {look:?}");
+        };
+        for theme in [
+            ResolvedTheme::default(),
+            ResolvedTheme::parse(LIGHT).expect("the bundled light theme"),
+        ] {
+            let ratio = contrast_ratio(theme.color(token(plate)), theme.color(token(bracket)));
+            assert!(ratio >= 4.5, "{first:?}, dark {}: {ratio}", theme.dark);
+        }
+    }
 }

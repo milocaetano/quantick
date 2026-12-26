@@ -188,6 +188,7 @@ impl ChartPane {
         let AxisChips {
             compass,
             price: price_claims,
+            last_price,
             time: time_chip,
         } = self.axis_claims(&frame, &pointer_scale, chrome);
         // Share the levels between grid claims and gutter marks; retain the allocation.
@@ -317,8 +318,13 @@ impl ChartPane {
         self.frame.bands = carved;
         super::lane_rail::paint_lane_rail(self, painter, chart_rect);
         let numbers = crate::scene_painter::reserve(painter);
-        let (hud_anchor, chips) =
-            self.paint_paper(&frame, layout.areas.price_gutter, scales, chrome);
+        let (hud_anchor, chips) = self.paint_paper(
+            &frame,
+            layout.areas.price_gutter,
+            scales,
+            last_price,
+            chrome,
+        );
         self.paper_hud_anchor = hud_anchor.map(|(rect, scale)| (pixel_rect(rect), scale));
         let heights = claims.heights().chain(chips.iter().copied());
         self.paint_strip_numbers(&frame, axis_x, area, heights, numbers);
@@ -696,6 +702,7 @@ impl ChartPane {
         frame: &DrawFrame<'_>,
         gutter: egui::Rect,
         scales: [PriceScale; 2],
+        reserved_chip_y: Option<f32>,
         chrome: &mut PaneChrome<'_>,
     ) -> (Option<(egui::Rect, PriceScale)>, Vec<f32>) {
         let (mut hud_anchor, mut chip_rows) = (None, Vec::new());
@@ -703,14 +710,6 @@ impl ChartPane {
             return (hud_anchor, chip_rows);
         }
         let chart_rect = frame.chart_rect;
-        // The last-price chip's row, which the paper chips dodge: at the instant
-        // a market order fills the entry *is* the last price, and two chips on
-        // one pixel mangle the only persistent position statement.
-        let last = (frame.partial.or_else(|| frame.closed.last()))
-            .filter(|_| self.layer_visible(ChartLayer::LastPrice, chrome.style));
-        let reserved_chip_y = last
-            .and_then(|bar| last_price_row(flow_rect(chart_rect), &frame.scale, bar))
-            .map(|(_, y)| y);
         // Tags anchor in the band the input pass tests their ✕ against.
         let candles = crate::bands::drawing_area(chart_rect, self.frame.candles_right);
         // Hover affordances paint only on the pane whose pointer feeds the paper input, and
@@ -828,14 +827,15 @@ impl ChartPane {
         let (history_strip, _) = split_time_strip(areas.time_strip, self.frame.lane_divider_x);
         // Every claim below repeats its painter's own gate: a claim for a chip
         // that is not drawn is a round number silently missing from the axis.
-        let on_axis = |y: f32| (chart_rect.y_range().contains(y)).then_some(y);
         let axes = theme::axes(painter.ctx());
         let measure = FontMeasure(painter.ctx(), &axes);
+        let chart = flow_rect(chart_rect);
+        let tag = |y, two_lines| pointer_compass::tag_claims(chart, y, two_lines, &measure);
         let mut price_claims = super::price_axis::AxisClaims::new();
         let mut time_chip = None;
         if let Some(compass) = compass.as_ref() {
             if compass.price {
-                price_claims.extend(on_axis(compass.readout.position[1]));
+                price_claims.extend(tag(compass.readout.position[1], false));
             }
             if compass.time {
                 let strip = flow_rect(history_strip);
@@ -849,26 +849,29 @@ impl ChartPane {
             && self.layer_visible(ChartLayer::Crosshair, chrome.style)
             && let Some(pointer) = self.hover_pos.filter(|at| chart_rect.contains(pos(*at)))
         {
-            price_claims.extend(on_axis(pointer.y));
+            price_claims.extend(tag(pointer.y, false));
         }
         // The market's own chip, on the row it is drawn at and on none while it
         // is panned out of view. A chip carrying the forming bar's progress
         // grows down a row, and claims it.
+        let mut last_price = None;
         if self.layer_visible(ChartLayer::LastPrice, chrome.style)
             && let Some(bar) = partial.or_else(|| closed.last())
-            && let Some((_, y)) = last_price_row(flow_rect(chart_rect), &scale, bar)
+            && let Some((_, y)) = last_price_row(chart, &scale, bar)
         {
             let progress = chrome
                 .price_tag
                 .reading(|at| self.series.state.bar_progress_at(at));
-            let second = progress.map(|_| pointer_compass::second_line_height(&measure));
-            price_claims.extend(quantick_chart::price_tag::price_tag_claims(y, second));
+            let mut rows = tag(y, progress.is_some()).peekable();
+            last_price = rows.peek().copied();
+            price_claims.extend(rows);
         }
         let paper = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
         price_claims.extend((chrome.paper.lock_mark_rows(scale)).filter(|_| paper));
         AxisChips {
             compass,
             price: price_claims,
+            last_price,
             time: time_chip,
         }
     }

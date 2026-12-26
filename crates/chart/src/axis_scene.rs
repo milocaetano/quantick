@@ -11,7 +11,7 @@ use crate::candle_pixels::crisp_or_point as crisp;
 use crate::constants::{AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX};
 use crate::flow_geometry::FlowRect;
 use crate::geometry::{PriceScale, nice_ticks};
-use crate::price_tag::{self, claimed, price_text};
+use crate::price_tag::{self, TAG_PAD_Y_PX, claimed, price_text};
 use crate::style::{CandleStyle, ChartStyle};
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Inheritance, PremultipliedRgba, ResolvedTheme, Token};
@@ -31,9 +31,6 @@ pub const LAST_PRICE_DASH_PX: f32 = 4.0;
 
 /// See [`LAST_PRICE_DASH_PX`].
 pub const LAST_PRICE_GAP_PX: f32 = 4.0;
-
-/// Padding above and below a tag's text, in pixels.
-const TAG_PAD_Y_PX: f32 = 1.0;
 
 /// Corner radius of a tag.
 const TAG_ROUNDING: f32 = 2.0;
@@ -260,7 +257,7 @@ pub fn last_price(
         inside,
         edge: None,
     };
-    price_tag_into(&mut prims, axis_x, y, tag, measure);
+    price_tag_into(&mut prims, axis_x, [y, chart.bottom], tag, measure);
     prims
 }
 
@@ -300,7 +297,7 @@ pub fn crosshair(
         edge: None,
     };
     let tag = tag.beside(scale, axes, axes.color(Token::TextPrimary));
-    price_tag_into(&mut prims, axis_x, y, tag, measure);
+    price_tag_into(&mut prims, axis_x, [y, chart.bottom], tag, measure);
     prims
 }
 
@@ -340,7 +337,13 @@ pub fn level_tags(
             edge: None,
         };
         let tag = tag.beside(axis.scale, surface, surface.legible_drawing(level.color));
-        price_tag_into(&mut prims, axis.axis_x, level.y, tag, measure);
+        price_tag_into(
+            &mut prims,
+            axis.axis_x,
+            [level.y, axis.chart.bottom],
+            tag,
+            measure,
+        );
     }
     prims
 }
@@ -383,20 +386,27 @@ impl Tag {
 /// Write one value onto the price axis at height `y`: a chip carrying the
 /// tag's text, the price centred on `y` and the chip growing down for a
 /// second line. A second line too wide for the gutter is set smaller. Beside a
-/// closed gutter the chip ends at the axis instead of starting there.
+/// closed gutter the chip ends at the axis instead of starting there. It stands
+/// higher where it would hang past `foot`, the last row of its plot: the time row
+/// under it belongs to the times.
 ///
 /// The one owner of where a price sits on this axis: the last-price chip,
 /// the crosshair's tag, a drawing's and the pointer's all come through here.
-pub fn price_tag(axis_x: f32, y: f32, tag: Tag, measure: &dyn TextMeasure) -> Vec<ScenePrim> {
+pub fn price_tag(
+    axis_x: f32,
+    [y, foot]: [f32; 2],
+    tag: Tag,
+    measure: &dyn TextMeasure,
+) -> Vec<ScenePrim> {
     let mut prims = Vec::new();
-    price_tag_into(&mut prims, axis_x, y, tag, measure);
+    price_tag_into(&mut prims, axis_x, [y, foot], tag, measure);
     prims
 }
 
 fn price_tag_into(
     prims: &mut Vec<ScenePrim>,
     axis_x: f32,
-    y: f32,
+    [y, foot]: [f32; 2],
     tag: Tag,
     measure: &dyn TextMeasure,
 ) {
@@ -419,6 +429,13 @@ fn price_tag_into(
     } else {
         axis_x + AXIS_LABEL_GAP_PX
     };
+    // Half the edge is painted outside the plate it outlines.
+    let edge = tag.edge.map(|ink| Stroke {
+        width: 1.0,
+        ink: Ink::Rgba(ink),
+    });
+    let foot = foot - edge.map_or(0.0, |edge| edge.width / 2.0);
+    let y = price_tag::tag_row(y, height, size[1] + pad[1], foot);
     let at = [left, y - height / 2.0];
     let min = [at[0] - pad[0], at[1] - pad[1]];
     let chip = [
@@ -429,16 +446,8 @@ fn price_tag_into(
     ];
     if tag.fill.a() > 0 {
         let fill = Ink::Rgba(tag.fill);
-        prims.push(match tag.edge {
-            Some(edge) => {
-                let ink = Ink::Rgba(edge);
-                ScenePrim::Plate(
-                    chip,
-                    [TAG_ROUNDING; 4],
-                    fill,
-                    Some(Stroke { width: 1.0, ink }),
-                )
-            }
+        prims.push(match edge {
+            Some(_) => ScenePrim::Plate(chip, [TAG_ROUNDING; 4], fill, edge),
             None => ScenePrim::Rect(chip, TAG_ROUNDING, fill),
         });
     }

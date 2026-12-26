@@ -34,6 +34,9 @@ pub fn last_price_rgb(theme: &ResolvedTheme, candles: &CandleStyle, up: bool) ->
 /// Padding either side of a tag's text, in pixels.
 pub const TAG_PAD_X_PX: f32 = 3.0;
 
+/// Padding above and below a tag's text, in pixels.
+pub(crate) const TAG_PAD_Y_PX: f32 = 1.0;
+
 /// What stays blank between the widest tag and the pane's edge, in pixels: a
 /// selected pane's 3 px border is painted over it, and the tag may not touch it.
 pub const TAG_EDGE_PX: f32 = 5.0;
@@ -306,11 +309,26 @@ pub fn time_claimed(chip: Option<TimeChip>, at: f32, label: f32) -> bool {
     chip.is_some_and(|chip| claimed(at, label, chip.width, [chip.centre]))
 }
 
-/// The rows a price tag at `y` takes on the axis, as label-sized claims: its
-/// price, and `second_line` below it the line it carries, if any — which
-/// covers the chip's grown bottom, since a label stands aside within a label.
-pub fn price_tag_claims(y: f32, second_line: Option<f32>) -> impl Iterator<Item = f32> {
-    std::iter::once(y).chain(second_line.map(|height| y + height))
+/// The row a price tag `height` tall in all, its price's row `label` of it,
+/// stands on for a price at `y`: that price's own, or higher where the tag would
+/// hang past `foot`, the last row of the plot it belongs to.
+#[must_use]
+pub fn tag_row(y: f32, label: f32, height: f32, foot: f32) -> f32 {
+    y.min(foot - (height - label / 2.0))
+}
+
+/// The rows a price tag at `y` takes on the axis of a plot ending at `foot`, as
+/// `label`-sized claims: its price, and `second` below it the line it carries, if
+/// any, which covers the chip's grown bottom, since a label stands aside within a
+/// label.
+pub fn price_tag_claims(
+    y: f32,
+    label: f32,
+    second: Option<f32>,
+    foot: f32,
+) -> impl Iterator<Item = f32> {
+    let y = tag_row(y, label, label + second.unwrap_or(0.0) + TAG_PAD_Y_PX, foot);
+    std::iter::once(y).chain(second.map(|height| y + height))
 }
 
 /// The size a tag's second line is set at: [`SECOND_LINE_PX`], smaller in
