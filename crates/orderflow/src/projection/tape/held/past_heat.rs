@@ -877,8 +877,9 @@ impl Placement {
 /// ([`PastHeat::lead_ms`]) for a tape showing `window_ms`, read from the
 /// history alone, as the held tape's is out of the chunks it shares with the
 /// live lane (`past_book.rs`).
+#[cfg(test)]
 #[must_use]
-pub fn project_past_heat(
+pub(crate) fn project_past_heat(
     history: &LiquidityHistory,
     blocks: (i64, i64),
     lead: (i64, bool),

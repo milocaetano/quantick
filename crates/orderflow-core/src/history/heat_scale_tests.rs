@@ -557,10 +557,10 @@ fn a_wide_row_is_ranked_among_rows_of_as_many_levels() {
     assert_eq!(scale.row_band(wall, 50), 16);
 }
 
-/// The log's revision moves exactly when a step comes or goes, so a band
-/// coloured on it may be kept while the revision stands.
+/// A step comes only past the hysteresis, and goes only when no instant from
+/// the cutoff on reads it.
 #[test]
-fn the_revision_moves_only_when_a_step_comes_or_goes() {
+fn a_step_comes_past_the_hysteresis_and_goes_when_unread() {
     fn scale(maximum: i64) -> HeatScale {
         HeatScale::pinned(maximum.into(), 1.0, OWN_RAMP_HEAT_PROFILE.band_ranks).unwrap()
     }
@@ -591,8 +591,8 @@ fn the_revision_moves_only_when_a_step_comes_or_goes() {
     ];
     let mut log = HeatScaleLog::default();
     for (case, change, moves) in changes {
-        let before = log.revision();
+        let before = log.steps.steps().count();
         change(&mut log);
-        assert_eq!(log.revision() != before, moves, "{case}");
+        assert_eq!(log.steps.steps().count() != before, moves, "{case}");
     }
 }
