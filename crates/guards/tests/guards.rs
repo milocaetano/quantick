@@ -1,146 +1,40 @@
-//! The registered repository guards, as the tests CI runs.
+//! The guards command: it fails when a guard finds something, and its report
+//! can be trusted.
 //!
-//! Each is a thin shell over the library: the logic, its rationale and its
-//! unit tests live in the module the failure names, and this file exists so
-//! `cargo test --workspace` fails on a violation exactly as it did when these
-//! were three files under `crates/ui-egui/tests/`. Nothing about the enforcement
-//! moved — only the four minutes of `quantick-ui-egui` that used to stand between
-//! an author and the answer.
+//! No test here judges this repository's tree: `cargo run -p quantick-guards`
+//! does, in CI's `gate` job. Each rule's own tests sit
+//! beside it in `src/`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use quantick_guards::{GUARDS, remedies, workspace_root};
+use std::process::Command;
 
-/// The guards this file tests, in the order the tests below declare them.
-///
-/// Indexed by the tests rather than written beside them, so the drift check
-/// cannot be satisfied by appending a name. A contributor who adds a guard and
-/// only edits this list gets a compile error at the index that has no test,
-/// instead of a green suite over a guard CI never runs — which is the failure
-/// the check exists to prevent, and which a hand-kept list of names invites by
-/// making "add the string" the obvious fix.
-const TESTED: [&str; 12] = [
-    "size",
-    "language",
-    "encoding",
-    "cycle",
-    "generated",
-    "scratch",
-    "graph",
-    "headless",
-    "app-lines",
-    "durable-write",
-    "panic-hygiene",
-    "docking",
-];
+use quantick_guards::{report, size, workspace_root};
 
-/// Run one named guard and fail with everything it found.
-fn assert_clean(name: &str) {
-    let guard = GUARDS
-        .iter()
-        .find(|guard| guard.name == name)
-        .unwrap_or_else(|| panic!("`{name}` is a registered guard"));
-    let violations = (guard.check)(&workspace_root());
-    assert!(
-        violations.is_empty(),
-        "{name} guard: {} finding(s)\n{}\n\n{}",
-        violations.len(),
-        violations
-            .iter()
-            .map(|f| f.line.as_str())
-            .collect::<Vec<_>>()
-            .join("\n"),
-        remedies(&violations).join("\n\n")
-    );
-}
-
+/// The command is what fails a pull request, so a finding must reach its exit
+/// code, and a guard that found something must not stop the ones after it: an
+/// empty tree has findings from the first guard and from the last.
 #[test]
-fn no_production_file_passes_the_line_ban() {
-    assert_clean(TESTED[0]);
-}
-
-#[test]
-fn tracked_files_are_written_in_english() {
-    assert_clean(TESTED[1]);
-}
-
-#[test]
-fn sources_are_utf8_without_a_bom_or_mojibake() {
-    assert_clean(TESTED[2]);
-}
-
-/// The registry is what the binary and these tests share; a guard added to
-/// one and forgotten in the other would run in the command and never in CI,
-/// which is the failure mode that looks green.
-#[test]
-fn every_guard_in_the_registry_has_a_test_here() {
-    let missing: Vec<&str> = GUARDS
-        .iter()
-        .map(|guard| guard.name)
-        .filter(|name| !TESTED.contains(name))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "guards with no test in this file: {missing:?} — each would run in the binary and never \
-         in CI. Widening TESTED alone will not do: its length is fixed and every slot is indexed \
-         by a #[test] above, so the next guard needs the next test."
-    );
-}
-
-/// The one this repository learned the hard way twice: a refactor that
-/// welds two modules into a cycle leaves fmt, clippy, the build and the
-/// whole suite green. This is the test that stops being green.
-#[test]
-fn no_crate_holds_a_module_cycle() {
-    assert_clean(TESTED[3]);
-}
-
-/// The generated indexes — the capability inventory and the hook registry —
-/// must still say what the code says. A hand edit to either, a capability
-/// registered without regenerating, a hook read without being declared, or a
-/// relative Markdown link to a missing file, fails here.
-#[test]
-fn the_generated_indexes_match_the_code_they_describe() {
-    assert_clean(TESTED[4]);
-}
-
-/// The one that keeps a red honest: a test naming its own temporary folder
-/// after a process id inherits a reused id's leftovers and fails on the
-/// previous run's files, while leaving the folder behind for ever. Neither
-/// half is visible to fmt, clippy, the build or the suite.
-#[test]
-fn no_test_mints_a_temporary_path_outside_its_scratch_module() {
-    assert_clean(TESTED[5]);
-}
-
-/// The UI crate's production lines and test lines stay under their recorded caps.
-#[test]
-fn the_ui_crate_stays_within_its_absolute_ceilings() {
-    assert_clean(TESTED[8]);
-}
-
-/// No production file returns a `Result<_, String>` or declares an inline
-/// `#[cfg(test)] mod x { .. }`.
-#[test]
-fn no_file_holds_a_string_error_or_an_inline_test_module() {
-    assert_clean(TESTED[10]);
-}
-
-/// The ways around the docking shape and the fields of `QuantickApp` do not grow.
-#[test]
-fn the_ways_around_the_docking_shape_do_not_grow() {
-    assert_clean(TESTED[11]);
+fn the_command_fails_and_names_each_guard_that_found_something() {
+    let empty = scratch_dir::ScratchDir::new("guards-over-empty-tree");
+    let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
+        .env("QUANTICK_GUARDS_ROOT", empty.path())
+        .output()
+        .expect("the guards binary runs");
+    let findings = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{findings}");
+    for guard in ["docking: ", "generated: "] {
+        assert!(
+            findings.lines().any(|line| line.starts_with(guard)),
+            "no `{guard}` in:\n{findings}"
+        );
+    }
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
 //
-// The guard tests above ask whether the repository is within its ceilings.
-// These ask whether the report describing it can be trusted to say the same
-// thing twice, and whether its hand-written counting rule — a site that
-// survives into production source — counts what the mission said it should.
-
-use std::process::Command;
-
-use quantick_guards::{report, size};
+// These ask whether the report can be trusted to say the same thing twice, and
+// whether its hand-written counting rule (a site that survives into production
+// source) counts what it should.
 
 /// The property the whole report rests on: a site inside a test module is not
 /// a site the repository still carries. Counting it would score the branch
@@ -330,27 +224,4 @@ fn run_report() -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("the report is UTF-8")
-}
-
-/// The one-way crate graph. It once lived in one crate's `tests/`,
-/// where it ran only when a session happened to be building that crate — so
-/// the check that answers "did I just add a reverse edge?" was the most expensive question in the repository to ask.
-#[test]
-fn the_crate_graph_runs_one_way() {
-    assert_clean(TESTED[6]);
-}
-
-/// Everything below the shell layer stays headless. Enforced by nothing at all until
-/// this guard, which is how `quantick-orderflow` was extracted *as a headless
-/// crate* carrying `Instant::now()` with fmt, clippy, the build and the whole
-/// suite green.
-#[test]
-fn the_crates_below_app_stay_headless() {
-    assert_clean(TESTED[7]);
-}
-
-/// The trader's files are replaced through `durable_file`, or signed for.
-#[test]
-fn the_traders_files_are_written_through_the_durable_helper() {
-    assert_clean(TESTED[9]);
 }
