@@ -363,18 +363,12 @@ fn a_broken_file_that_cannot_be_kept_aside_is_not_replaced_and_still_said() {
 
     hosted.handle.set_rules(profile()).expect("valid rules");
     hosted.save();
-    let LockRulesState::Unreadable { reason, .. } = hosted.handle.rules_file() else {
-        panic!("still unreadable: {:?}", hosted.handle.rules_file());
-    };
+    let reason = hosted.handle.report().not_saved.rules.expect("said");
     assert!(
-        reason.ends_with("could not be kept aside to be replaced: ")
-            || reason.contains("; it could not be kept aside to be replaced: "),
-        "the first reason, then why it stays: {reason}"
+        reason.contains(": it could not be kept aside to be replaced: "),
+        "{reason}"
     );
-    assert!(
-        hosted.handle.restorable().is_none(),
-        "no copy was ever kept, and none appears"
-    );
+    assert_eq!(hosted.handle.report().rules, profile(), "in use");
     assert!(home.rules.is_dir(), "nothing replaced it");
     assert!(home.set_aside().is_empty());
 }
@@ -400,31 +394,40 @@ fn a_second_broken_file_at_the_same_time_never_overwrites_the_first() {
     assert_eq!(read(&second).expect("kept"), "[stop]\nenabled = 1\n");
 }
 
+/// The file can be kept aside, but the write over it is refused: the rules
+/// are in use, said, tried again, and the broken file is copied once.
 #[test]
-fn rules_that_cannot_be_written_over_the_broken_file_leave_it_said() {
-    let home = Home::new("trading-lock-not-written");
-    std::fs::write(&home.rules, BROKEN).expect("broken by hand");
-    let hosted = home.open();
-    hosted.handle.tell(at(5), today(), ClockTime::hm(9, 0));
-    // The file can be kept aside, but the durable write over it cannot
-    // stage its temporary file.
-    refuse_writes(&home.rules);
+fn rules_refused_over_a_broken_file_are_said_until_a_later_write_lands() {
+    for again in [Again::DayChange, Again::SameRules, Again::Exit] {
+        let home = Home::new("trading-lock-not-written");
+        std::fs::write(&home.rules, BROKEN).expect("broken by hand");
+        let hosted = home.open();
+        hosted.handle.tell(at(5), today(), ClockTime::hm(9, 0));
+        let staged = refuse_writes(&home.rules);
+        hosted.handle.set_rules(profile()).expect("valid rules");
+        hosted.save();
+        try_again(&hosted, again);
 
-    hosted.handle.set_rules(profile()).expect("valid rules");
-    hosted.save();
-    let LockRulesState::Unreadable { reason, .. } = hosted.handle.rules_file() else {
-        panic!("still unreadable: {:?}", hosted.handle.rules_file());
-    };
-    assert!(
-        reason.ends_with("; the rules could not be written over it"),
-        "{reason}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(&home.rules).expect("still there"),
-        BROKEN,
-        "nothing replaced it"
-    );
-    assert_eq!(home.set_aside().len(), 1, "but it is kept aside");
+        let report = hosted.handle.report();
+        assert_eq!(report.rules, profile(), "{again:?}: in use");
+        assert_eq!(report.rules_file, LockRulesState::Read);
+        let why = report.not_saved.rules.expect("said");
+        assert!(
+            why.starts_with(&home.rules.display().to_string())
+                && why.contains("; the file there does not read: ")
+                && why.contains("line 2"),
+            "{again:?}: {why}"
+        );
+        let left = std::fs::read_to_string(&home.rules).expect("still there");
+        assert_eq!(left, BROKEN, "nothing replaced it");
+        assert_eq!(home.set_aside().len(), 1, "{again:?}: kept aside once");
+
+        std::fs::remove_dir_all(&staged).expect("writes go again");
+        try_again(&hosted, again);
+        assert!(!hosted.handle.files_fault(), "{again:?}: the notice goes");
+        assert_eq!(store::load_rules(&home.rules), profile(), "{again:?}");
+        assert_eq!(home.set_aside().len(), 1, "{again:?}: kept aside once");
+    }
 }
 
 #[test]
@@ -592,3 +595,6 @@ fn a_tripped_day_the_disk_refuses_is_said_and_a_later_write_keeps_the_lock() {
         assert!(locked(&home.open()), "{again:?}: a restart keeps the lock");
     }
 }
+
+#[path = "unread_day_tests.rs"]
+mod unread_day_tests;

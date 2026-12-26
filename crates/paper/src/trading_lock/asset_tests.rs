@@ -131,7 +131,7 @@ fn lock_now_refuses_that_asset_in_any_mode_and_survives_a_restart() {
         mode: LockMode::Warn,
         ..LockRules::default()
     };
-    let mut after = TradingLock::new(warn, store::load_day(&day_path));
+    let mut after = TradingLock::new(warn, store::read_day(&day_path).expect("reads"));
     after.tell(at(5), today(), ClockTime::hm(9, 0));
     after.set_rules(LockRules::default()).expect("an edit");
     let entry = flat_entry(1, None);

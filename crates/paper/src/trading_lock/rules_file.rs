@@ -9,7 +9,8 @@
 //! [`super::store`] keeps a copy of the last rules that read; restoring it
 //! ([`TradingLock::restore_last_good`]) puts the trader's own rules back,
 //! today's too unless that loosens them, so an agent may ask for it. Any
-//! set replaces the broken file, which the store keeps aside first.
+//! set replaces the broken file, which the store keeps aside first; while
+//! the disk refuses that, the new rules are in use and said as [`NotSaved`].
 
 use crate::error::PaperError;
 use schemars::JsonSchema;
@@ -46,7 +47,7 @@ pub enum LockRulesState {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, JsonSchema)]
 #[schemars(inline)]
 pub struct NotSaved {
-    /// A restart brings the old rules back.
+    /// A restart loses these rules.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules: Option<String>,
     /// A restart forgets today's unsaved losses and locks.
@@ -94,13 +95,6 @@ impl TradingLock {
         (self.rules_file != LockRulesState::Read)
             .then_some(self.last_good.as_ref())
             .flatten()
-    }
-
-    /// The file at `path` still does not read: replacing it failed for
-    /// `reason`. The next set tries again.
-    pub(super) fn unreadable_still(&mut self, path: String, reason: String) {
-        let last_good = self.last_good.take();
-        self.unreadable(path, reason, last_good);
     }
 
     /// The next save writes again what the disk refused.

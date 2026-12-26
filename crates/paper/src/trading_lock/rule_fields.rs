@@ -260,6 +260,22 @@ impl LockRules {
         })
     }
 
+    /// Take each number of a rule on `other` that this lets more through by,
+    /// or whose rule is off here.
+    pub(super) fn take_tighter_numbers(&mut self, other: &Self) {
+        let own = self.clone();
+        for field in &RULE_FIELDS {
+            let looser = field.value(&own).cmp(&field.value(other)) == field.looser;
+            if other.is_on(field.rule) && (looser || !own.is_on(field.rule)) {
+                match field.access {
+                    Access::Decimal(get, set) => set(self, get(other)),
+                    Access::Count(get, set) => set(self, get(other)),
+                    Access::Clock(get, set) => set(self, get(other)),
+                }
+            }
+        }
+    }
+
     /// Put the shipped number in the place of each one, an asset's included,
     /// that the lock cannot compute with; whether there was any.
     pub(super) fn replace_too_large(&mut self) -> bool {

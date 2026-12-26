@@ -5,6 +5,7 @@ use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use super::unread_day::Counted;
 use super::{ClockTime, LockDay, LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
 use crate::route::Route;
 
@@ -127,8 +128,26 @@ struct PositionMark {
 }
 
 impl RouteDay {
+    /// Count `counted` at `now_ms` under `rules`.
+    pub(super) fn count(&mut self, rules: &LockRules, counted: &Counted, now_ms: i64) {
+        match counted {
+            Counted::Close(trade) => self.record(rules, trade, now_ms),
+            // Never the losing run.
+            Counted::Points(points) => self.count_points(rules, *points),
+        }
+    }
+
+    /// Whatever stands against entries on `other` stands here too.
+    pub(super) fn keep_locks_of(&mut self, other: Self) {
+        self.pause_until_ms = self.pause_until_ms.max(other.pause_until_ms);
+        self.locked = self.locked.take().or(other.locked);
+        self.flattened = self.flattened.take().or(other.flattened);
+        self.cutoff = self.cutoff.take().or(other.cutoff);
+        self.manual |= other.manual;
+    }
+
     /// Count one close; a partial exit is one too, so count positions by `PositionMark`.
-    pub(super) fn record(&mut self, rules: &LockRules, trade: &ClosedTrade, now_ms: i64) {
+    fn record(&mut self, rules: &LockRules, trade: &ClosedTrade, now_ms: i64) {
         self.count_points(rules, trade.pnl_points);
         self.count_streak(trade);
         let pause = &rules.pause;
@@ -142,7 +161,7 @@ impl RouteDay {
         }
     }
 
-    pub(super) fn count_points(&mut self, rules: &LockRules, pnl: Decimal) {
+    fn count_points(&mut self, rules: &LockRules, pnl: Decimal) {
         self.net_points += pnl;
         if pnl < Decimal::ZERO {
             self.gross_loss_points -= pnl;
