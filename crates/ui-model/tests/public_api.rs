@@ -270,7 +270,6 @@ impl Pane {
             gestures: &mut self.gestures,
             price_view: &mut self.price_view,
             series: self.series.read(&self.spec),
-            drawings_key: None,
         }
     }
 }
