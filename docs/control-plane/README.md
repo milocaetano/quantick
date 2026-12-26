@@ -9,7 +9,7 @@ to honour.
 - The capability inventory, the UI behaviour matrix and the retry matrix are
   rendered from the registry [on demand](#on-demand-outputs), never committed.
 - [Control contract](control-contract.md) fixes identifier, schema, revision,
-  authority, limit, tool-surface, determinism, and trade-annotation rules.
+  authority, limit, tool-surface, and determinism rules.
 - [Published schema compatibility](published-schema-compatibility.md)
   pins released schemas against same-version breaks.
 - [Text notes](text-notes.md) explains chosen sizes, chart zoom and persistence.
@@ -59,8 +59,8 @@ adapter embeds stay committed, and `released/` holds the frozen baselines the
 compatibility gate compares against.
 
 **Wire rules — the contract is authoritative.** Identifier grammar, schema
-shape, revision and cursor semantics, the authority boundary, limits,
-determinism, and the trade-annotation rules belong to [control
+shape, revision and cursor semantics, the authority boundary, limits, and
+determinism belong to [control
 contract](control-contract.md) and the ADRs in this directory. Code that
 disagrees with the contract is a bug in the code. A breaking change is a
 reviewed contract change with a capability version bump and a schema snapshot

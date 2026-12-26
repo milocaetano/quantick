@@ -1,15 +1,13 @@
 # Observer profile threat model
 
-**Status:** Accepted for implementation
-
-**Date:** 2026-08-19
-
 **Scope:** The local `observer` profile, the instance descriptor, the in-app
 gateway, `quantick-mcp`, semantic snapshots, events, attention state, and
 in-memory evidence resources.
 
-This threat model does not authorize cockpit, paper, or live actions. Each
-later authority tier must extend this document before it ships.
+The annotator and cockpit profiles also ship, each behind its own grant
+([control contract](control-contract.md#7-effects-permissions-and-profiles)).
+This document does not analyse them (section 11). No connection can be granted
+the trader profile.
 
 ## 1. Security objectives
 
@@ -295,13 +293,16 @@ client immediately. Closing Quantick also revokes access. A suspected token
 leak is handled by disable and re-enable, which creates a new token and
 descriptor.
 
-## 11. Deferred threat-model extensions
+## 11. Not covered here
 
-Before the corresponding tier ships, this document must be extended for:
+Shipped, with no threat analysis in this document:
 
 - annotate actions and replay control traces;
-- cockpit state loss, filesystem import/export, and confirmation;
-- paper orders, strategies, idempotency, and risk-reducing exceptions;
+- cockpit state loss, filesystem import/export, and confirmation.
+
+Not open to any connection; each needs its analysis here first:
+
+- orders, strategies, idempotency, and risk-reducing exceptions;
 - any Streamable HTTP or remote transport;
 - broker credentials, live orders, account data, and emergency controls.
 
