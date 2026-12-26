@@ -1,9 +1,8 @@
 //! The widget panes, docked as floating windows over the chart. Each pane is
 //! one [`WIDGET_SURFACES`] line: its id, header title, the feed capability
 //! it needs and its headless scene builder. The shared scene painter draws
-//! every scene, the control plane opens, closes and reads them, and
-//! `QUANTICK_WIDGETS=<id,...>` opens them for a capture. The "+" menu
-//! adopts this list later.
+//! every scene, and the control plane opens, closes and reads them. The "+"
+//! menu adopts this list later.
 
 use std::collections::BTreeMap;
 
@@ -39,8 +38,6 @@ const GAP: f32 = 12.0;
 pub(crate) struct WidgetSurfaces {
     deck: WidgetDeck,
     sizes: BTreeMap<&'static str, (f32, f32)>,
-    #[cfg(any(feature = "harness", test))]
-    hooked: bool,
 }
 
 /// Lend `run` what the panes read from the active tab, and its market.
@@ -91,8 +88,6 @@ pub(crate) fn draw(
     tabs: &mut ArrangementHost,
     reads: (&AppConfig, TzOffset),
 ) -> Vec<&'static str> {
-    #[cfg(any(feature = "harness", test))]
-    surfaces.apply_hook();
     let (open, mut closed) = (surfaces.deck.open_ids(), Vec::new());
     if open.is_empty() {
         return closed;
@@ -198,20 +193,3 @@ impl WidgetSurfaces {
         })
     }
 }
-
-#[cfg(any(feature = "harness", test))]
-impl WidgetSurfaces {
-    /// Open what `QUANTICK_WIDGETS` lists, once, on the first frame.
-    fn apply_hook(&mut self) {
-        if !std::mem::replace(&mut self.hooked, true) {
-            let ids = quantick_feed::hooks::captured::var("QUANTICK_WIDGETS").unwrap_or_default();
-            self.deck.open_listed(&WIDGET_SURFACES, &ids);
-        }
-    }
-}
-
-#[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks![
-    /// `=<ids>`: opens these widget panes
-    "QUANTICK_WIDGETS"
-];

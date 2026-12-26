@@ -3,6 +3,7 @@ use crate::paint_test_support::painted_text_center;
 use super::*;
 use crate::panel_test_support::TestPass as _;
 use crate::surfaces::Surfaces;
+use quantick_control_wire::notify::AgentPopup;
 
 fn frame(
     registry: &mut Surfaces,

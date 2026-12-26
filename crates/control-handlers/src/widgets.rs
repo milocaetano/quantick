@@ -195,16 +195,6 @@ impl WidgetDeck {
         open
     }
 
-    /// Open every pane a comma-separated `list` names that `registry`
-    /// knows; the rest open nothing.
-    pub fn open_listed(&mut self, registry: &'static [WidgetSpec], list: &str) {
-        for id in list.split(',').map(str::trim) {
-            if let Ok(spec) = find(registry, id) {
-                self.set_open(spec.id, true);
-            }
-        }
-    }
-
     #[must_use]
     pub fn is_open(&self, id: &str) -> bool {
         self.open.contains(&id)
