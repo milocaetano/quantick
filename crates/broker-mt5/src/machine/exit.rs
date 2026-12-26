@@ -507,7 +507,7 @@ impl BrokerCore {
             !left.is_zero()
         });
         if request.is_none() && filled < quantity {
-            self.note_guess();
+            self.nameless = true;
         }
     }
 

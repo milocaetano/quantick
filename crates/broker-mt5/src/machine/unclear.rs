@@ -52,9 +52,6 @@ pub(super) struct SentClose {
     /// Its order ended in the last state read, whose position may be from
     /// before its last fill: the next one's is not.
     ended: bool,
-    /// A deal with no name was counted for a close while this one was open: it
-    /// may be another's.
-    guessed: bool,
 }
 
 impl SentClose {
@@ -84,7 +81,6 @@ impl BrokerCore {
             listed: false,
             filled: false,
             ended: false,
-            guessed: false,
         };
         self.closes.insert(self.next_request, sent);
     }
@@ -248,12 +244,11 @@ impl BrokerCore {
     }
 
     /// Whether an order nobody knows the fate of may take any of the position,
-    /// or the one shown may be behind the deals read.
+    /// or the one shown may be behind the deals read, or what the closes cover
+    /// is a guess.
     fn size_in_doubt(&self) -> bool {
-        let here = self.view_key();
-        let guessed = |sent: &SentClose| sent.guessed && sent.of == here;
         self.in_doubt().next().is_some()
-            || self.closes.values().any(guessed)
+            || self.nameless
             || self.deals.reread.is_some()
             || self.deals.relisted
             || (self.torn_since.is_some() && !self.torn)
@@ -339,6 +334,7 @@ impl BrokerCore {
         if let Some(filled) = filled.filter(|_| !sent.took) {
             sent.left = sent.left.saturating_sub(*filled);
             sent.took = true;
+            self.nameless = true;
         }
         if sent.left <= Decimal::ZERO {
             self.closes.remove(&number);
@@ -361,15 +357,7 @@ impl BrokerCore {
             .filter(|sent| sent.of == here && sent.side == side && sent.ticket.is_none());
         if let (Some(sent), None) = (may_be.next(), may_be.next()) {
             sent.count(deal.ticket, quantity);
-            self.note_guess();
-        }
-    }
-
-    /// What the closes sent here still cover is a guess from now on.
-    pub(super) fn note_guess(&mut self) {
-        let here = self.view_key();
-        for sent in self.closes.values_mut().filter(|sent| sent.of == here) {
-            sent.guessed = true;
+            self.nameless = true;
         }
     }
 

@@ -873,4 +873,22 @@ fn a_guessed_fill_leaves_no_part_free() {
     assert_eq!(desk.unclear().len(), 1, "one of 2 is left");
     assert_eq!(desk.press(false), warned());
     assert_eq!(desk.press(true), second());
+
+    // Nor once that close is settled: the guess may have been wrong.
+    let mut desk = part_lost(5, 1);
+    desk.fill("", 1);
+    assert_eq!(desk.unclear(), Vec::<String>::new());
+    desk.venue.close(CloseAmount::Partial(dec(1)));
+    desk.note_sent();
+    assert_eq!(desk.press(false), warned());
+
+    // The deal came before the answer that gives its order.
+    let mut desk = part_lost(5, 2);
+    desk.venue.close(CloseAmount::Partial(dec(2)));
+    desk.note_sent();
+    desk.fill("", 1);
+    let first = desk.closes[0].clone();
+    desk.bridge.push(&reply(&first, 10009, "done", 501));
+    desk.venue.poll();
+    assert_eq!(desk.press(false), warned());
 }
