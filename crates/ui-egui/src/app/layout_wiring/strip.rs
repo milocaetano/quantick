@@ -111,7 +111,7 @@ fn pane_strip_actions(
         );
         let id = format!("layout_strip.{}", strip.pane);
         menus
-            .publish(id, *name, rect, Some(OPEN_STRIP_CAPABILITY_ID))
+            .publish(id, name, rect, Some(OPEN_STRIP_CAPABILITY_ID))
             .selected = foot.open;
         addressed.extend(dialogs.model_state.take_strip(strip.at, actions));
     }
