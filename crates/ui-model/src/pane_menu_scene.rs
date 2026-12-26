@@ -105,8 +105,8 @@ impl CornerButton {
         // Whole pixels either side of the brackets: every extent of one parity.
         let even = |extent: f32, like: f32| extent - (extent - like).rem_euclid(2.0);
         let [_, top, right, bottom] = self.cell;
-        let width = px(PLATE_PX[0]);
-        let height = even(px(PLATE_PX[1]), width);
+        let height = px(PLATE_PX[1]);
+        let width = even(px(PLATE_PX[0]), height);
         let right = px(right - TAG_EDGE_PX);
         let left = right - width;
         let top = (f32::midpoint(top, bottom) * pixels_per_point - height / 2.0).round();
