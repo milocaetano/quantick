@@ -4,6 +4,7 @@
 //! so an answer that got lost is never taken for a refusal, and nothing is
 //! sent twice.
 
+use crate::error::ModelError;
 use quantick_paper::trading_lock::LockHandle;
 
 /// What the window says before the reason of a refused Save.
@@ -21,14 +22,14 @@ pub const RESTORE_UNREAD: &str =
 pub enum Change {
     Done,
     /// Nothing changed, and why.
-    Refused(String),
+    Refused(ModelError),
     /// An error came back, yet the lock changed.
     Unread,
 }
 
 impl Change {
     /// Run `send` once and read from `lock` whether it changed anything.
-    pub fn of(lock: &LockHandle, send: impl FnOnce() -> Result<(), String>) -> Self {
+    pub fn of(lock: &LockHandle, send: impl FnOnce() -> Result<(), ModelError>) -> Self {
         let before = lock.report();
         match send() {
             Ok(()) => Self::Done,

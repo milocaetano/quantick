@@ -7,6 +7,7 @@ use quantick_paper::trading_lock::{
 };
 
 use super::*;
+use crate::error::ModelError;
 
 /// 09:00 at -03:00 on 2026-12-03.
 const OPEN_MS: i64 = 1_764_763_200_000;
@@ -34,8 +35,9 @@ fn lock(rules: &LockRules, sim: &str) -> LockHandle {
 }
 
 /// The trader's own set, as the app answers it.
-fn set(lock: &LockHandle, rules: LockRules) -> Result<(), String> {
-    lock.set_rules(rules).map_err(|error| error.to_string())
+fn set(lock: &LockHandle, rules: LockRules) -> Result<(), ModelError> {
+    lock.set_rules(rules)
+        .map_err(|error| ModelError::invalid(error.to_string()))
 }
 
 fn view(rules: &LockRules, sim: &str) -> Option<DayView> {
@@ -403,7 +405,7 @@ fn the_card_shows_the_accounts_asset_under_its_own_rules_and_a_traders_lock() {
 /// Standard under edit, sent by `send`: whether it saved, the form after,
 /// and the lock.
 fn sent(
-    send: impl FnOnce(&LockHandle, LockRules) -> Result<(), String>,
+    send: impl FnOnce(&LockHandle, LockRules) -> Result<(), ModelError>,
 ) -> (bool, RulesForm, LockHandle) {
     let lock = lock(&LockRules::default(), "");
     let mut form = RulesForm::open(&lock);
@@ -420,7 +422,7 @@ fn sent(
 
 #[test]
 fn a_refused_save_keeps_what_was_typed_and_says_why_until_the_next_edit() {
-    let (saved, form, lock) = sent(|_, _| Err("the app said no".to_owned()));
+    let (saved, form, lock) = sent(|_, _| Err(ModelError::host("the app said no")));
     assert!(!saved);
     assert_eq!(
         form.error.as_deref(),
@@ -452,7 +454,7 @@ fn an_answer_that_did_not_read_shows_the_rules_the_lock_holds() {
     let (saved, form, lock) = sent(|lock, mut rules| {
         rules.max_size.contracts = 4.into();
         set(lock, rules)?;
-        Err("the answer does not decode".to_owned())
+        Err(ModelError::host("the answer does not decode"))
     });
     assert!(!saved, "the window stays, and says so");
     assert_eq!(form.error.as_deref(), Some(SAVE_UNREAD));
@@ -464,12 +466,12 @@ fn an_answer_that_did_not_read_shows_the_rules_the_lock_holds() {
 fn a_restore_is_judged_by_the_lock_not_by_the_answer() {
     let standard = Preset::Standard.rules(LockMode::Refuse);
     let restore = |lock: &LockHandle| set(lock, standard.clone());
-    let unread = || Err("the answer does not decode".to_owned());
+    let unread = || Err(ModelError::host("the answer does not decode"));
     let lock = || lock(&LockRules::default(), "");
     let (done, refused, lost) = (lock(), lock(), lock());
     assert_eq!(Change::of(&done, || restore(&done)), Change::Done);
-    let change = Change::of(&refused, || Err("no".to_owned()));
-    assert_eq!(change, Change::Refused("no".to_owned()));
+    let change = Change::of(&refused, || Err(ModelError::host("no")));
+    assert_eq!(change, Change::Refused(ModelError::host("no")));
     let change = Change::of(&lost, || restore(&lost).and_then(|()| unread()));
     assert_eq!(change, Change::Unread);
 }

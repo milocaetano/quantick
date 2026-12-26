@@ -8,6 +8,7 @@ use quantick_paper::error::PaperError;
 use quantick_paper::route::Actor;
 use quantick_paper::trading_lock::Preset;
 use quantick_ui_model::discipline::{self, Change, Part, RulesForm, Tone};
+use quantick_ui_model::error::ModelError;
 
 use crate::app::{GatewayPort as _, QuantickApp};
 use quantick_control_handlers::{notify, trade_lock};
@@ -66,13 +67,15 @@ fn send(
     window: &mut QuantickApp,
     call: Invoke,
     by_hand: impl FnOnce() -> Result<(), PaperError>,
-) -> Result<(), String> {
+) -> Result<(), ModelError> {
     let access = window.gateway_slot().as_ref();
     if access.is_some_and(|access| access.seat().identity().is_some()) {
         let answer = window.as_window().invoke(call);
-        return answer.map(drop).map_err(|refused| refused.message);
+        return answer
+            .map(drop)
+            .map_err(|refused| ModelError::host(refused.message));
     }
-    by_hand().map_err(|error| error.to_string())
+    by_hand().map_err(|error| ModelError::invalid(error.to_string()))
 }
 
 /// The unreadable-rules banner; Restore is `trade.lock.restore_last_good`.

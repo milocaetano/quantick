@@ -257,7 +257,7 @@ impl RulesForm {
     pub fn save(
         &mut self,
         lock: &LockHandle,
-        send: impl FnOnce(LockRules) -> Result<(), String>,
+        send: impl FnOnce(LockRules) -> Result<(), ModelError>,
     ) -> bool {
         let rules = match self.rules() {
             Ok(rules) => rules,
