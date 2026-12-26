@@ -76,6 +76,10 @@ enum Step {
     Hang(usize),
     Withhold(bool),
     Kill(bool),
+    /// The own position line stops reading, or reads again.
+    Garble(bool),
+    /// The terminal cannot list the account, or can again.
+    ListsFail(bool),
 }
 
 fn press() -> impl Strategy<Value = Step> {
@@ -164,6 +168,14 @@ fn take(desk: &mut Desk, step: Step) {
             filled,
             same,
         } => desk.drop_link(executed, filled, same),
+        Step::Garble(on) => {
+            desk.exchange.garbled = on.then(|| ("volume", serde_json::json!("two")));
+            desk.pump(100);
+        }
+        Step::ListsFail(on) => {
+            (desk.exchange.logged_out, desk.exchange.lists_fail) = (on, on);
+            desk.pump(100);
+        }
         Step::Hang(reached) => desk.hang(reached),
         Step::Withhold(on) => desk.exchange.withhold = on,
         Step::Kill(on) => {
@@ -211,6 +223,7 @@ fn session(start: i64, steps: &[Step], after: &[Step]) -> Result<(), String> {
     for press in 0..8 {
         if press == 4 {
             desk.exchange.answers.clear();
+            desk.exchange.garbled = None;
         }
         flatten(&mut desk)?;
         if press == 0 {
@@ -244,7 +257,8 @@ fn session(start: i64, steps: &[Step], after: &[Step]) -> Result<(), String> {
             return Ok(());
         }
         let said = desk.exit_said();
-        let shown = desk.shown() == desk.exchange.net && !crossed;
+        let known = desk.shown() == desk.exchange.net || desk.venue.position_unknown();
+        let shown = known && !crossed;
         if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));
         }
@@ -358,6 +372,26 @@ fn whatever_the_kill_switch_does_the_last_flatten_ends_flat() {
     ];
     let step = prop_oneof![4 => press(), 4 => market(), 2 => kill];
     sessions(step, None);
+}
+
+/// And the own position line reads or not, the lists fail or not, while
+/// orders, fills, unclear answers and the link go on; the last Flatten may
+/// find it unread.
+#[test]
+fn whatever_does_not_read_the_last_flatten_ends_flat() {
+    let unread = || {
+        prop_oneof![
+            3 => any::<bool>().prop_map(Step::Garble),
+            1 => any::<bool>().prop_map(Step::ListsFail),
+        ]
+    };
+    let calm = prop_oneof![4 => press(), 1 => limit(), 4 => market(), 3 => unread()];
+    sessions(calm, None);
+    let rough = prop_oneof![
+        4 => press(), 4 => market(), 3 => unread(), 2 => link(), 2 => unsure(), 1 => stops()
+    ];
+    let after = prop_oneof![4 => market(), 2 => unread(), 1 => link(), 1 => unsure()].boxed();
+    sessions(rough, Some(after));
 }
 
 /// Found by the property above: deals listed late, then a half-read fill that
