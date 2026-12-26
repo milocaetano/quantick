@@ -79,6 +79,7 @@ async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
         ohlcv_tx,
         ohlcv_task: Some(tokio::spawn(std::future::pending())),
         ever_connected: true,
+        opening: false,
         capabilities,
         http: BinanceHttp::with_market_base(BinanceMarket::UsdM, "http://127.0.0.1:1"),
         klines: BinanceKlineHttp::for_market(BinanceMarket::UsdM),

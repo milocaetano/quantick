@@ -52,9 +52,16 @@ fn response(status: &str, body: &str) -> String {
 
 /// The newest page: aggregate ids 1000..2000, one print each.
 fn opening_page() -> String {
-    let rows: Vec<_> = (1000..2000)
+    page_of(1_000..2_000)
+}
+
+fn page_of(ids: std::ops::Range<u64>) -> String {
+    let rows: Vec<_> = ids
         .map(|id| {
-            format!(r#"{{"a":{id},"p":"81200.10","q":"0.001","f":1,"l":1,"T":{id}000,"m":false}}"#)
+            format!(
+                r#"{{"a":{id},"p":"81200.10","q":"0.001","f":1,"l":1,"T":{},"m":false}}"#,
+                id * 1_000
+            )
         })
         .collect();
     response("200 OK", &format!("[{}]", rows.join(",")))
@@ -73,23 +80,37 @@ async fn read_request(socket: &mut TcpStream) -> String {
     String::from_utf8_lossy(&request).into_owned()
 }
 
-/// A REST venue answering every aggTrades request by whether it pages back:
-/// the opening page without a `fromId`, `older` with one.
-async fn rest_venue(older: String) -> (String, JoinHandle<()>) {
+/// A REST venue answering each aggTrades request from its `fromId`.
+async fn venue(serve: impl Fn(Option<u64>) -> String + Send + 'static) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
         while let Ok((mut socket, _)) = listener.accept().await {
             let request = read_request(&mut socket).await;
-            let answer = if request.contains("fromId=") {
-                older.clone()
-            } else {
-                opening_page()
-            };
-            let _ = socket.write_all(answer.as_bytes()).await;
+            let from = request.split("fromId=").nth(1).map(|rest| {
+                let digits = rest.split(|c: char| !c.is_ascii_digit()).next();
+                digits.unwrap().parse().unwrap()
+            });
+            let _ = socket.write_all(serve(from).as_bytes()).await;
         }
     });
     (url, server)
+}
+
+/// The opening page without a `fromId`, `older` with one.
+async fn rest_venue(older: String) -> (String, JoinHandle<()>) {
+    venue(move |from| from.map_or_else(opening_page, |_| older.clone())).await
+}
+
+/// A venue holding ids up to `last`, whose newest page ends at 1999: what
+/// traded after it is served by id only. `None` refuses every page by id.
+async fn paged_venue(last: Option<u64>) -> (String, JoinHandle<()>) {
+    venue(move |from| match (from, last) {
+        (None, _) => opening_page(),
+        (Some(from), Some(last)) => page_of(from..(from + 1_000).min(last + 1)),
+        (Some(_), None) => response("500 Internal Server Error", ""),
+    })
+    .await
 }
 
 /// A trade socket that never prints: its first connection closes when
@@ -235,6 +256,8 @@ impl Host {
             match timeout(WAIT, self.events.recv()).await.unwrap() {
                 Some(FeedEvent::Live(trade)) => tape.push(trade.agg_id),
                 Some(FeedEvent::Continuity(event)) => integrity.observe(event),
+                // The venue's own reads land whenever they answer.
+                Some(FeedEvent::PriceDecimals(_) | FeedEvent::DayReference(_)) => {}
                 _ => panic!("the live tape carries prints and their anomalies"),
             }
         }
@@ -303,7 +326,13 @@ fn history_run(held: &[Trade]) -> Campaign {
 
 #[tokio::test]
 async fn the_retention_boundary_withdraws_paging_and_ends_history_exhausted() {
-    let (rest_url, rest) = rest_venue(response("400 Bad Request", HISTORY_EXPIRED)).await;
+    // The opening's nine pages reach 12000; nothing older is retained.
+    let (rest_url, rest) = venue(|from| match from {
+        None => page_of(20_000..21_000),
+        Some(from) if from >= 12_000 => page_of(from..from + 1_000),
+        Some(_) => response("400 Bad Request", HISTORY_EXPIRED),
+    })
+    .await;
     let (drop_first, first_dropped) = oneshot::channel();
     let (url, socket) = quiet_socket(first_dropped).await;
     let mut host = Host::start(BinanceMarket::UsdM, rest_url, url);
@@ -408,7 +437,10 @@ async fn a_failed_history_fetch_is_logged_and_answered_with_an_empty_page() {
         log.contains("load older failed"),
         "the failure is logged: {log}"
     );
-    assert!(log.contains("429"), "with the venue's status: {log}");
+    assert!(
+        log.contains("rate limited"),
+        "with the venue's answer: {log}"
+    );
     host.stop().await;
     socket.abort();
     rest.abort();
@@ -456,4 +488,48 @@ async fn a_too_old_execution_is_logged_and_left_off_the_tape_without_an_offline_
     host.stop().await;
     socket.abort();
     rest.abort();
+}
+
+/// What traded between the opening page and the first live print is read by id
+/// and handed over as history, so the chart opens with no gap. A venue that
+/// does not return it leaves the gap marked, never silent.
+#[tokio::test]
+async fn the_hole_before_the_first_live_print_is_filled_or_marked() {
+    for (case, last, opening, filled, missing) in [
+        ("recovered", Some(2_006), 0..2_000, 2_000..2_005, 0),
+        ("part recovered", Some(2_002), 0..2_000, 2_000..2_003, 2),
+        ("refused", None, 1_000..2_000, 0..0, 5),
+    ] {
+        let (rest_url, rest) = paged_venue(last).await;
+        let (go, gone) = oneshot::channel();
+        let (url, socket) = printing_socket(gone, vec![2_005, 2_006]).await;
+        let mut host = Host::start(BinanceMarket::Spot, rest_url, url);
+        let ids = |trades: &[Trade]| trades.iter().map(|t| t.agg_id).collect::<Vec<_>>();
+        let held = host.backfill().await;
+        assert_eq!(ids(&held), opening.collect::<Vec<_>>(), "{case}");
+        go.send(()).unwrap();
+        let (mut history, mut tape) = (Vec::new(), Vec::new());
+        let mut integrity = FeedIntegrity::default();
+        while tape.last() != Some(&2_006) {
+            match timeout(WAIT, host.events.recv()).await.unwrap() {
+                Some(FeedEvent::Refilled(trades)) => {
+                    assert!(
+                        tape.is_empty(),
+                        "{case}: history comes before the live tape"
+                    );
+                    history.extend(ids(&trades));
+                }
+                Some(FeedEvent::Live(trade)) => tape.push(trade.agg_id),
+                Some(FeedEvent::Continuity(event)) => integrity.observe(event),
+                Some(FeedEvent::PriceDecimals(_) | FeedEvent::DayReference(_)) => {}
+                _ => panic!("{case}: unexpected event"),
+            }
+        }
+        assert_eq!(history, filled.collect::<Vec<_>>(), "{case}");
+        assert_eq!(tape, [2_005, 2_006], "{case}");
+        assert_eq!(integrity.missing_messages, missing, "{case}");
+        host.stop().await;
+        socket.abort();
+        rest.abort();
+    }
 }
