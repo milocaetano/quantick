@@ -187,6 +187,8 @@ fn a_refused_save_or_validation_start_fails_without_publishing() {
         let editor = host.state.editor();
         let shown = editor.diagnostics.as_deref();
         assert_eq!(shown, Some(diagnostic), "row {diagnostic}");
+        let typed = closes("Edited", 2);
+        assert_eq!(editor.text(), typed, "row {diagnostic}: the draft stays");
         assert!(
             !host.calls.iter().any(|call| call.starts_with("publish")),
             "row {diagnostic}"

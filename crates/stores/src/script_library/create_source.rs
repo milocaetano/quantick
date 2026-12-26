@@ -2,7 +2,7 @@ use super::{
     MAX_SOURCE_BYTES, ScriptDocument, ScriptEntry, ScriptLibrary, ScriptOrigin, script_title,
 };
 use crate::StoreError;
-use std::io::Write;
+use std::{io::Write, path::Path};
 
 impl ScriptLibrary {
     /// Publish a complete new `.js` file without replacing another
@@ -39,8 +39,10 @@ impl ScriptLibrary {
             file.sync_all()
         })();
         drop(file);
-        let published = written.and_then(|()| std::fs::hard_link(&staging, &path));
-        let _ = std::fs::remove_file(staging);
+        let published = written.and_then(|()| publish(&staging, &path));
+        if published.is_err() {
+            let _ = std::fs::remove_file(staging);
+        }
         published.map_err(|e| StoreError::io("Cannot create strategy", e))?;
         self.entries.push(ScriptEntry {
             name: id.into(),
@@ -53,6 +55,17 @@ impl ScriptLibrary {
             read_only: false,
         })
     }
+}
+
+/// Move the synced `staging` to the new name `path`, reserved first so a
+/// script that appeared meanwhile is refused, never replaced. Not a hard link:
+/// once its other name is deleted, Windows Defender can hold the new script
+/// for seconds, and its first save fails with "access denied".
+fn publish(staging: &Path, path: &Path) -> std::io::Result<()> {
+    drop(std::fs::File::create_new(path)?);
+    std::fs::rename(staging, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(path);
+    })
 }
 
 #[cfg(test)]

@@ -78,3 +78,29 @@ fn a_pine_file_is_refused_with_the_way_out_on_load_and_on_save() {
     assert_eq!(kept, "plot(close)\n");
     assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
 }
+
+/// Another program holds the script open, which Windows answers with "access
+/// denied": the save says so and changes nothing.
+#[cfg(windows)]
+#[test]
+fn a_save_over_a_held_script_keeps_the_old_file_and_leaves_no_other() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const READ_AND_WRITE_BUT_NOT_DELETE: u32 = 3;
+    let directory = crate::scratch::ScratchDir::new("held");
+    let mut library = ScriptLibrary::open(&directory);
+    let mut copy = library.copy("rsi.js", "mine.js").unwrap();
+    let old = std::mem::replace(&mut copy.source, "plot(close[0])".into());
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(READ_AND_WRITE_BUT_NOT_DELETE)
+        .open(directory.join("mine.js"))
+        .unwrap();
+    let error = library.save(&copy).unwrap_err().to_string();
+    assert!(error.contains("cannot replace script"), "{error}");
+    let on_file = std::fs::read_to_string(directory.join("mine.js")).unwrap();
+    assert_eq!(on_file, old);
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
+    drop(held);
+    library.save(&copy).unwrap();
+    assert_eq!(ScriptLibraryPort::read(&library, "mine.js").unwrap(), copy);
+}
