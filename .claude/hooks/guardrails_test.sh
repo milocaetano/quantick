@@ -452,6 +452,61 @@ gh pr merge 42 --admin' \
         pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "No agent merges to main by hand"
 done
 
+# A `<<` that may be no heredoc hides no line: a shift, a here-string, a
+# heredoc without its end line, or a shift whose operand is a later line.
+for opener in 'git commit -m "$((1<<2))"' 'git commit -m "$(( 1 << 2 ))"' \
+    'git commit -m "$(( (1) + (x << 2) ))"' '(( x << 2 ))' 'if (( x << 2 )); then :; fi' \
+    'a[1<<2]=3' 'echo ${x:1<<2}' 'cat <<< hi' 'git commit -m "$(cat <<< hi)"' \
+    "git commit -F - <<'EOF'
+fix: thing" \
+    'git commit -m "$(cat <<EOF
+fix: thing
+EOF)"' \
+    "git commit -F - <<'EOF'
+it's \"
+EOF
+git commit -m \"\$((1<<2))\""; do
+    run "no line is skipped after: $opener" \
+        pr-gate "$(json_cmd "$root/wt" "$opener
+gh pr merge 7 --admin")" deny
+done
+run "a line that ends a false heredoc hides no merge" \
+    pr-gate "$(json_cmd "$root/wt" 'git commit -m "$((1<<x))"
+gh pr merge 7 --admin
+x')" deny "No agent merges to main by hand"
+run "a quote opened below a shift hides no merge" \
+    pr-gate "$(json_cmd "$root/wt" 'git commit -m "$((1<<x))"
+echo "
+x
+"; gh pr merge 7 --admin')" deny
+for opener in 'git commit -m "$((1<<2))"' "git commit -m \"\$(let 'x=1<<2'; echo \$x)\""; do
+    run "a shift hides no force-push: $opener" \
+        pr-gate "$(json_cmd "$root/wt" "$opener
+git push --force")" deny "No force-push"
+done
+shift_in_quotes="git commit -m \"\$(let 'x=1<<2')\""
+for rest in '
+echo ok; gh pr merge 7 --admin' "
+git commit -m 'a b'
+gh pr merge 7 --admin" "
+git commit -m 'a b'
+git push --force" "; git commit -m 'a b'; gh pr merge 7 --admin"; do
+    run "a shift in single quotes hides nothing after it: $rest" \
+        pr-gate "$(json_cmd "$root/wt" "$shift_in_quotes$rest")" deny
+done
+for end in "'EOF'" EOF; do
+    run "a heredoc message ended by $end stays a message" \
+        pr-gate "$(json_cmd "$root/wt" "git commit -F - <<$end
+fix: don't merge
+gh pr merge 7 --admin
+EOF")" silent
+done
+run "a heredoc message after closed arithmetic stays a message" \
+    pr-gate "$(json_cmd "$root/wt" "echo \$((1<<2)) \"\$((1+(2)))\" && git commit -F - <<'EOF'
+fix: thing
+gh pr merge 7 --admin
+EOF")" silent
+
 # Found by the independent test agent: gh takes flags between `pr` and its
 # subcommand, and `xargs` hides the subcommand.
 for spelling in 'gh pr -R o/r merge 42 --squash' 'gh pr --repo=o/r merge 42 --squash'; do
