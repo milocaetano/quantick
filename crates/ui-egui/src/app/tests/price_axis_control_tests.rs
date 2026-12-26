@@ -211,9 +211,7 @@ fn the_time_axis_reset_call_matches_the_strip_double_click_and_reads_it_back() {
         |axis: &str| json!({"tab_id": tab_id, "pane_id": pane_id.to_string(), "axis": axis});
     let (candles, _) = unkeyed_call(&mut app, &mut client, RESET, payload("candles"));
     let spacing = success_result(&candles)["viewport"]["pixels_per_bar"].clone();
-    // The read rounds to six places.
-    let read: f32 = spacing.as_str().unwrap().parse().unwrap();
-    assert!((read - opened).abs() < 1e-5, "{read} for {opened}");
+    assert_eq!(spacing.as_str().unwrap().parse::<f32>().unwrap(), opened);
     assert_ne!(
         app.active_tab().tape().live_lane_window(),
         window,

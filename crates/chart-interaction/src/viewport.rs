@@ -35,8 +35,8 @@ pub const MIN_PX_PER_BAR: f32 = 1.0;
 /// workspace, which keeps no zoom of its own.
 pub const DEFAULT_PX_PER_BAR: f32 = 8.0;
 /// Pixels per bar a new order-flow pane opens on: the trades loaded at the
-/// opening fill a maximised pane, and one screen shows the recent swings.
-pub const FLOW_OPENING_PX_PER_BAR: f32 = 16.0 / 3.0;
+/// opening fill a maximised pane, and the footprint still draws its marks.
+pub const FLOW_OPENING_PX_PER_BAR: f32 = 6.0;
 /// Widest a candle slot can be, in pixels (max zoom-in).
 ///
 /// Sized for the footprint's widest style at the latest the trader can ask
