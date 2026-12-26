@@ -351,6 +351,40 @@ fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
     assert_eq!(bars(&refilled), bars(&continuous), "the bars too");
 }
 
+/// Opening pages, the trades read by id behind them and the live tape cut the
+/// same bars as the same trades all heard live, under every rule.
+#[test]
+fn an_opening_cuts_the_bars_the_live_tape_cuts() {
+    use quantick_engine::ImbalanceUnit;
+    let whole = prints(1..=9_300);
+    for spec in [
+        BarSpec::Tick(50),
+        BarSpec::Time(60_000),
+        BarSpec::Volume(Decimal::from(37)),
+        BarSpec::Dollar(Decimal::from(5_000)),
+        BarSpec::Imbalance(ImbalanceUnit::Trades, 50),
+    ] {
+        let cut = |events: Vec<FeedEvent>| {
+            let mut tab = tab();
+            tab.flow_pane.set_spec(spec);
+            tab.flow_pane.reset_series();
+            tab.port.events.extend(events);
+            drain_at_refill_now(&mut tab);
+            let state = &tab.flow_pane.series.state;
+            assert_eq!(state.trades().len(), whole.len(), "{spec:?}");
+            (state.bars().to_vec(), state.partial().cloned())
+        };
+        let live = cut(vec![FeedEvent::LiveBatch(whole.clone())]);
+        assert!(!live.0.is_empty(), "{spec:?} cuts bars");
+        let opened = cut(vec![
+            FeedEvent::Backfilled(whole[..9_000].to_vec()),
+            FeedEvent::Refilled(whole[9_000..9_020].to_vec()),
+            FeedEvent::LiveBatch(whole[9_020..].to_vec()),
+        ]);
+        assert_eq!(opened, live, "{spec:?}");
+    }
+}
+
 /// The decimals belong to the market, said or seen: a feed respawned on the
 /// same one keeps them, another symbol, venue or a recording's end starts them over.
 #[test]
