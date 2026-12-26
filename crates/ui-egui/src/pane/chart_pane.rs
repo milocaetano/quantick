@@ -298,6 +298,15 @@ impl ChartPane {
         self.presentation.footprint.config.set_own(config);
     }
 
+    /// Leave nothing of a pane that is off the canvas: its last draw, and the
+    /// help popup that hung from its band.
+    pub(crate) fn clear_hidden(&mut self) {
+        self.frame.clear_hidden();
+        if let Some(view) = &mut self.orderflow {
+            view.settings_panel.set_help(false);
+        }
+    }
+
     /// An egui interaction id scoped to this pane.
     pub(super) fn interaction_id(&self, name: &'static str) -> egui::Id {
         egui::Id::unique((name, self.id))

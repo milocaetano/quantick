@@ -8,7 +8,7 @@ Load only relevant `.agents/skills/` adapters.
 
 ## The map
 
-`crates/` workspace. Ranks: `RANK` in `guards/src/graph.rs`.
+`crates/` workspace. Ranks and every other per-crate fact: `RANK` in `guards/src/graph.rs`.
 
 | Crate | What it owns |
 | --- | --- |

@@ -218,7 +218,7 @@ pub struct HeatmapConfig {
     pub show_depth: bool,
     /// Whether the resting-liquidity heat cells are drawn, under the master switch
     /// [`show_depth`](Self::show_depth).
-    /// Display-only; each `show_*` flag matches one legend entry.
+    /// Display-only; each `show_*` flag matches one row of the pane's help.
     pub show_liquidity: bool,
     /// Whether buy-side aggression bubbles are drawn. Refines
     /// [`show_aggressions`](Self::show_aggressions), the layer's master switch.
@@ -244,8 +244,6 @@ pub struct HeatmapConfig {
     pub min_unattributed_pull_share: f32,
     /// Maximum temporal distance for compatible aggression evidence.
     pub liquidity_correlation_ms: i64,
-    /// Whether the renderer should show its visual legend.
-    pub show_legend: bool,
     pub palette: theme::PaletteChoice,
     /// Maximum number of closed RLE runs retained. Active levels are separate.
     pub max_history_runs: usize,
@@ -304,7 +302,6 @@ impl Default for HeatmapConfig {
             min_unattributed_reduction: 0.5,
             min_unattributed_pull_share: 0.25,
             liquidity_correlation_ms: capture.liquidity_correlation_ms,
-            show_legend: true,
             palette: theme::PaletteChoice::Inherited,
             max_history_runs: capture.max_history_runs,
             max_history_bytes: capture.max_history_bytes,

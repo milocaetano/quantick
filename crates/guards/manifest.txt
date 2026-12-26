@@ -60,20 +60,3 @@ crates/shell-runtime/src/paper_account/export.rs fs::write the timestamped CSV e
 # An entry is `<path> <identifier> <reason>`; the rule is in crates/guards/src/headless.rs.
 crates/script-lint/src/lib.rs std::thread::scope the parser recurses once per level of nesting; the caller joins this one thread before it returns, so only the stack differs from a plain call
 crates/script-lint/src/lib.rs std::thread::Builder the parser recurses once per level of nesting; the caller joins this one thread before it returns, so only the stack differs from a plain call
-
-[single-consumer]
-# Crates with exactly one consumer, signed for: `<crate> <reason>`, no count.
-# The rule is in crates/guards/src/graph.rs.
-
-shell-runtime consumed by `ui-egui` only; the shell layer's non-egui runtime (worker spawns, sound, the wall clock, OS file dialogs, the journal and replay homes). Its second consumer is the next shell.
-script-js consumed by `shell-runtime` only; the QuickJS engine behind `strategy`'s `ScriptRuntime` port, restricted by `CONSUMED_ONLY_BY` because QuickJS is C and never builds for wasm32. One consumer is the design: the shell injects the engine, the core keeps the port.
-gateway consumed by `shell-runtime` only; the loopback control listener and threads the shell runtime hosts behind `ControlAccess`, restricted to `SHELL_LAYER` by `CONSUMED_ONLY_BY`. One consumer is the design: only the shell runtime opens sockets.
-# Each venue below is an adapter the feed host runs behind `FeedEvent`, and
-# feeds never depend on each other. One consumer is the design: the feed host
-# is the only runtime a venue may run in.
-feed-binance consumed by `feed` only; a venue adapter, as above.
-feed-hyperliquid consumed by `feed` only; a venue adapter, as above.
-feed-mt5 consumed by `feed` only; a venue adapter, as above.
-feed-plugin consumed by `feed` only; out-of-process provider plugin host, as above.
-broker-mt5 consumed by `feed` only; the MetaTrader execution venue, built behind the trading connector port beside the bridge process the feed host runs. One consumer is the design, as for the venues above.
-

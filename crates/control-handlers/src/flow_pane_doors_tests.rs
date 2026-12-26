@@ -8,14 +8,14 @@ use crate::orderflow::OrderflowEngine;
 #[test]
 fn the_config_doors_read_and_write_the_one_config() {
     let mut pane = pane();
-    let shown = !ConfigDoor::config(&pane).show_legend;
+    let shown = !ConfigDoor::config(&pane).show_gaps;
     assert!(ConfigDoor::edit_config(&mut pane, &mut |config| {
-        config.show_legend = shown;
+        config.show_gaps = shown;
     }));
-    assert_eq!(ConfigDoor::config(&pane).show_legend, shown);
+    assert_eq!(ConfigDoor::config(&pane).show_gaps, shown);
     assert_eq!(OrderflowEngine::config(&pane), ConfigDoor::config(&pane));
     assert!(
-        !ConfigDoor::edit_config(&mut pane, &mut |config| config.show_legend = shown),
+        !ConfigDoor::edit_config(&mut pane, &mut |config| config.show_gaps = shown),
         "a write that changes nothing commits nothing"
     );
     assert!(

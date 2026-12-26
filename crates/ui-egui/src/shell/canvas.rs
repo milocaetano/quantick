@@ -9,7 +9,8 @@
 
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use eframe::egui;
-use quantick_chart::{geometry::PixelRect, pane_header::CapsuleSide, pane_header::PaneIdentity};
+use quantick_chart::geometry::PixelRect;
+use quantick_chart::pane_header::{CapsuleSide, HeaderIntent, PaneIdentity};
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::pane_focus::{
     AimFacts, DrawnPanes, Pass, PressFacts, aim, pin_after, press_focus,
@@ -36,8 +37,9 @@ use crate::theme;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header};
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
-use quantick_ui_model::pane_header::scene::key_states;
+use quantick_ui_model::pane_header::{Intent, scene::key_states};
 use quantick_ui_model::{canvas_chrome_scene, layout_dialogs::handle_row};
+use quantick_workspace::orderflow_panel::PanelControl;
 
 pub(crate) mod tree;
 
@@ -377,10 +379,10 @@ fn draw_flow_header(
             .map(|tape| key_states(&tape.settings_panel))
             .unwrap_or_default(),
     };
-    chrome.surfaces.pane_header.update_scoped(
-        pane.id,
-        quantick_ui_model::pane_header::Intent::Refresh(snapshot),
-    );
+    chrome
+        .surfaces
+        .pane_header
+        .update_scoped(pane.id, Intent::Refresh(snapshot));
     chrome.surfaces.pane_header.scoped(pane.id).1.salt = pane.id;
     let ctx = ui.ctx().clone();
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(strip));
@@ -399,6 +401,9 @@ fn draw_flow_header(
         .1
         .painted
         .clone();
+    let close = Intent::Request(HeaderIntent::SetKey(PanelControl::Help, false));
+    let closed = crate::flow_help::show(ui, pane).then_some(close);
+    let closed = crate::pane_header::resolve(chrome.surfaces, pane.id, closed);
     menu_button(
         tab,
         ui,
@@ -409,6 +414,7 @@ fn draw_flow_header(
         (tab_id, chrome.surfaces),
     );
     apply_flow_intent(tab, intent, chrome);
+    apply_flow_intent(tab, closed, chrome);
 }
 
 /// The flow pane's side headers: its own bars and indicators button, its layer
@@ -430,10 +436,10 @@ fn draw_flow_sides(
             link: tab.core.connection.spoken_link(tab.core.now.wall_ms),
         };
         let pane = &mut tab.flow_pane;
-        chrome.surfaces.pane_header.update_scoped(
-            pane.id,
-            quantick_ui_model::pane_header::Intent::RefreshFlow(pane.flow_header_state()),
-        );
+        chrome
+            .surfaces
+            .pane_header
+            .update_scoped(pane.id, Intent::RefreshFlow(pane.flow_header_state()));
         let (intent, indicators) = pane.draw_flow_sides(
             ui,
             row,
@@ -493,10 +499,9 @@ fn draw_time_header(
         });
     let pane = &mut tab.time_panes[slot];
     let snapshot = quantick_ui_model::pane_header::Snapshot::time(pane.core.spec.spec());
-    surfaces.pane_header.update_scoped(
-        pane.core.id,
-        quantick_ui_model::pane_header::Intent::Refresh(snapshot),
-    );
+    surfaces
+        .pane_header
+        .update_scoped(pane.core.id, Intent::Refresh(snapshot));
     let (model, _) = surfaces.pane_header.scoped(pane.core.id);
     let Some(header) = model.header.as_ref() else {
         return;
@@ -608,7 +613,7 @@ fn draw_panes(
             Some(slot) => rects.context_charts.get(slot).is_some_and(Option::is_some),
         };
         if !drawn {
-            pane.frame.clear_hidden();
+            pane.clear_hidden();
         }
     }
     // Context panes carry addresses `1..`, the flow pane `0` — the order

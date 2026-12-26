@@ -13,9 +13,6 @@ use super::IndicatorView;
 
 /// Gap between the pane's corner and the legend, in pixels.
 pub const LEGEND_MARGIN_PX: f32 = 8.0;
-/// Height of one row, in pixels: a small button plus egui's button padding,
-/// which is the tallest widget in the row.
-const ROW_HEIGHT_PX: f32 = 20.0;
 /// Vertical gap between two rows, matching the spacing the frame sets.
 pub const ROW_SPACING_PX: f32 = 3.0;
 /// The frame's own vertical padding, top and bottom.
@@ -66,9 +63,8 @@ pub enum LegendAction {
 /// How far down this legend starts when the position HUD claims the very
 /// corner of *this* pane. Zero anywhere the HUD is not painting.
 ///
-/// One owner for one number: the app places this legend with it, and the pane
-/// stacks the order-flow key below the same corner with it. What it must be
-/// asked is "does the HUD paint here", not "is there a position" — the HUD
+/// What it must be asked is "does the HUD paint here", not "is there a
+/// position" — the HUD
 /// rides the pane that owns order entry, which is the focused one. Ask the
 /// wrong question and a split with a position open moves the overlap to the
 /// other pane rather than removing it: chips that never dropped under a HUD
@@ -79,27 +75,6 @@ pub fn hud_offset_px(hud_paints_here: bool) -> f32 {
     if hud_paints_here { HUD_OFFSET_PX } else { 0.0 }
 }
 
-/// How much of the canvas's top-left corner this legend claims, measured
-/// from the corner itself — its own margin included, zero when it draws
-/// nothing.
-///
-/// Predicted rather than measured, so whoever stacks below it (the order-flow
-/// key) lands correctly on the very first frame instead of printing over a
-/// legend that had not been laid out yet. The app's
-/// `the_predicted_stack_height_covers_what_the_legend_actually_draws` keeps
-/// the prediction honest against the real layout.
-#[must_use]
-pub fn stack_height_px(views: &[IndicatorView], collapsed: bool) -> f32 {
-    if views.is_empty() {
-        return 0.0;
-    }
-    let rows = row_count(views, collapsed) as f32;
-    LEGEND_MARGIN_PX
-        + FRAME_PADDING_Y_PX * 2.0
-        + rows * ROW_HEIGHT_PX
-        + (rows - 1.0) * ROW_SPACING_PX
-}
-
 /// Whether a row keeps its place while the legend is collapsed.
 ///
 /// The exception, and only the exception. A healthy row repeats what the
@@ -108,21 +83,12 @@ pub fn stack_height_px(views: &[IndicatorView], collapsed: bool) -> f32 {
 /// disappearing with its message unread already cost the project once (B1).
 ///
 /// It is written as a predicate over the view, not as a rule the drawing
-/// remembers to apply, because both the painter and [`stack_height_px`] ask
-/// it: there is no code path where the collapse holds power over a broken
+/// remembers to apply, because the painter asks it:
+/// there is no code path where the collapse holds power over a broken
 /// indicator, which is a stronger statement than promising not to hide one.
 #[must_use]
 pub fn survives_collapse(view: &IndicatorView) -> bool {
     view.error.is_some() || view.stale.is_some()
-}
-
-/// How many rows the legend draws — the count puck included, since it is a
-/// row of the same height as any other.
-fn row_count(views: &[IndicatorView], collapsed: bool) -> usize {
-    if !collapsed {
-        return views.len();
-    }
-    1 + views.iter().filter(|view| survives_collapse(view)).count()
 }
 
 /// The rows the fold took off the chart, in the order they were added.

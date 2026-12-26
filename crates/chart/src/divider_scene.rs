@@ -39,7 +39,7 @@ const GAP_MARK_PX: f32 = SEAM_LABEL_PT + SEAM_LABEL_INSET_PX;
 const GAP_CAPTION_ROOM_PX: f32 = 96.0;
 
 /// How far a gap caption stands above the pane's bottom: above the footer and
-/// backfill captions, away from the top overlays and flow legend.
+/// backfill captions, away from the top overlays.
 const GAP_CAPTION_BOTTOM_CLEARANCE_PX: f32 = 3.0 * SEAM_LABEL_PT;
 
 /// Where the pane's bars stand this frame.
