@@ -5,15 +5,19 @@
 //! them into one mesh and a few marks; the per-frame cost is one clip and one
 //! mesh, whatever the book is doing.
 
-use quantick_appearance::color::PremultipliedRgba;
+use std::cmp::Ordering;
+
+use quantick_appearance::color::{PremultipliedRgba, with_opacity};
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, Token};
 use quantick_orderbook::BookSide;
-use quantick_orderflow::config::painting::GAP_HOVER_PX;
+use quantick_orderflow::config::painting::{GAP_EDGE_EPSILON, GAP_HOVER_PX};
 use quantick_orderflow::config::theme::{
     OrderflowRenderStyle, Palette, heat_fill_parts, quantize_heat,
 };
-use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, book_age_caption};
+use quantick_orderflow::projection::{
+    BEFORE_CAPTURE, CARRIED_BOOK_ALPHA, GapMarks, book_age_caption,
+};
 use quantick_orderflow::{HeatmapCell, HeatmapProjection};
 
 use super::strip_glide::StripGlide;
@@ -111,7 +115,7 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     // is cut at it rather than dropped.
     let clip = layout.layer_clip(style.depth_layer, style.lane_depth_layer)?;
     let mut prims = vec![];
-    let mesh = heat_mesh(frame, &style);
+    let mesh = heat_mesh(frame, &style, clip);
     if !mesh.0.is_empty() {
         prims.push(ScenePrim::Quads(mesh));
     }
@@ -155,7 +159,7 @@ pub(super) fn gap_layer(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Opti
 pub(super) fn fading_bands(frame: FlowFrame<'_>) -> Option<SceneLayer> {
     let style = frame.style.sanitized().painting(frame.projection);
     let clip = (frame.layout).layer_clip(style.depth_layer, style.lane_depth_layer)?;
-    let mesh = heat_mesh(frame, &style);
+    let mesh = heat_mesh(frame, &style, clip);
     (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
 }
 
@@ -176,13 +180,16 @@ pub(super) fn arriving_veil(frame: FlowFrame<'_>, weight: f32) -> Option<SceneLa
     (!mesh.0.is_empty()).then(|| layer(clip, vec![ScenePrim::Quads(mesh)]))
 }
 
-/// One mesh of every cell's fill, its glow and the current book's preview.
-fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
+/// How far past the clip a sealed bar's band is still built: more than a
+/// glow and the least height of a row can bring back inside.
+const CLIP_MARGIN_PX: f32 = 8.0;
+
+/// One mesh of the fill, the glow and the current book's preview of every
+/// cell `clip` may show.
+fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle, clip: FlowRect) -> Quads {
     let layout = frame.layout;
     let previews = style.live_lane.forward_book_preview;
     let mut mesh = Quads::default();
-    mesh.0
-        .reserve(frame.projection.heat_cell_count().saturating_mul(2));
     // Only a zoom-out asks where the frame's own bands begin.
     let read_from = layout.transform.opens_before().then(|| {
         (frame.projection.cells.iter())
@@ -195,7 +202,19 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         unpainted.rest();
     }
     let mut rows = vec![];
-    for cell in frame.projection.heat_cells() {
+    let meets = |a: f32, b: f32, low: f32, high: f32| {
+        a.max(b) >= low - CLIP_MARGIN_PX && a.min(b) <= high + CLIP_MARGIN_PX
+    };
+    let slot_shown = |(x0, x1)| meets(layout.x(x0), layout.x(x1), clip.left, clip.right);
+    let row_side = |(y0, y1)| {
+        let (top, bottom) = (layout.y_unclamped(y0), layout.y_unclamped(y1));
+        if meets(top, bottom, clip.top, clip.bottom) {
+            Ordering::Equal
+        } else {
+            top.total_cmp(&clip.top)
+        }
+    };
+    for cell in (frame.projection).shown_heat_cells(slot_shown, row_side) {
         let cell = cell.as_ref();
         push_heat_cell(
             &mut mesh,
@@ -372,8 +391,23 @@ fn level_seam(rect: FlowRect) -> Option<FlowRect> {
     })
 }
 
+/// The opacity, of 255, of the line where the book starts.
+const BOOK_START_OPACITY: u8 = 110;
+
+/// The one mark where the book starts: a thin line down `pane` at `x`.
+pub(super) fn start_line(
+    x: f32,
+    pane: FlowRect,
+    palette: &Palette<PremultipliedRgba>,
+) -> ScenePrim {
+    let ink = with_opacity(palette.muted_text, BOOK_START_OPACITY);
+    ScenePrim::Segment([[x, pane.top], [x, pane.bottom]], stroke(1.0, ink))
+}
+
 /// The coverage gaps: a fill, a dashed boundary each side, and the reason
-/// beside the pointer over one.
+/// beside the pointer over one. The stretch before the first book keeps the
+/// pane's own background, and on the tape one line stands where the book
+/// starts; the candles' line is [`super::uncovered::book_start_line`]'s.
 fn gaps(
     prims: &mut Vec<ScenePrim>,
     frame: FlowFrame<'_>,
@@ -389,10 +423,25 @@ fn gaps(
     let mut cluster: Option<GapCluster> = None;
     // The reasons, drawn over every mark.
     let mut words = Vec::new();
+    let mut say_at = |rect: FlowRect, over: bool, reason: &str| {
+        if let Some([x, y]) = pointer
+            && (rect.left..=rect.right).contains(&x)
+            && (rect.top..=rect.bottom).contains(&y)
+            && (over || rect.right - x <= GAP_HOVER_PX)
+        {
+            let label = quantick_orderflow::projection::gap_label(reason);
+            let at = [x - GAP_HOVER_PX, y - GAP_HOVER_PX];
+            let ink = palette.muted_text;
+            text_with_shadow(&mut words, at, Align::BottomRight, label, ink);
+        }
+    };
+    // Where the stretch before the first book ends on the tape: several gaps
+    // may cover it, and only the last one ends at the book.
+    let mut book_from: Option<f32> = None;
     for gap in shifted {
         // Same two questions the reductions answer, and for the same reason: a
         // coverage gap explains a hole in the *book*, so it belongs to the pane
-        // that draws one, and `show_gaps` reached only the legend until now.
+        // that draws one, so `show_gaps` alone does not decide.
         let lead = layout.tape_x(|tape| tape.lead_px(gap.lead_span));
         let pane_draws_book = if lead.is_some() || layout.in_lane(gap.x0) {
             style.lane_depth_layer
@@ -412,6 +461,22 @@ fn gaps(
         }
         .intersect(pane);
         if !rect.is_positive() {
+            continue;
+        }
+        if gap.reason == BEFORE_CAPTURE {
+            // No fill says it, so the pointer does.
+            say_at(rect, true, &gap.reason);
+            // One that ends on the tape may start among the candles.
+            let rect = rect.intersect(layout.lane_rect());
+            if rect.is_positive() {
+                // Open to the end, no book has started.
+                let end = if gap.x1 < 1.0 {
+                    rect.right
+                } else {
+                    f32::INFINITY
+                };
+                book_from = Some(book_from.map_or(end, |x| x.max(end)));
+            }
             continue;
         }
         // Against its own pane, not the chart: a gap cut short by the divider
@@ -478,24 +543,15 @@ fn gaps(
             }
         }
         // The marks carry no words; the reason reads beside the pointer over one.
-        if let Some([x, y]) = pointer
-            && (rect.left..=rect.right).contains(&x)
-            && (rect.top..=rect.bottom).contains(&y)
-            && (marks.fill || rect.right - x <= GAP_HOVER_PX)
-        {
-            let label = quantick_orderflow::projection::gap_label(&gap.reason);
-            let at = [x - GAP_HOVER_PX, y - GAP_HOVER_PX];
-            text_with_shadow(
-                &mut words,
-                at,
-                Align::BottomRight,
-                label,
-                palette.muted_text,
-            );
-        }
+        say_at(rect, marks.fill, &gap.reason);
     }
     if let Some(done) = cluster {
         done.close(prims, boundary);
+    }
+    let lane = layout.lane_rect();
+    let on_lane = |x: &f32| *x > lane.left && lane.right - x >= GAP_EDGE_EPSILON;
+    if let Some(x) = book_from.filter(on_lane) {
+        prims.push(start_line(x, lane, &palette));
     }
     prims.append(&mut words);
 }

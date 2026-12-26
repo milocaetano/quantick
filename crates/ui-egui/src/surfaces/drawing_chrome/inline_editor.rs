@@ -45,7 +45,7 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
     // laid-out pane and no bar to place at, and a hook that fired once into
     // that would photograph nothing at all.
     let mut ask = DrawingChromeAsk {
-        #[cfg(any(feature = "drawing-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         place_text_note: chrome.state().scenario.note_requested(),
         ..DrawingChromeAsk::default()
     };

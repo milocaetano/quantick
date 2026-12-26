@@ -14,7 +14,7 @@ impl super::View<Model> for View {
     fn id(&self) -> &'static str {
         "chart-settings"
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         let on = |name: &str| quantick_feed::hooks::captured::var(name).is_some_and(|value| value == "1");
         let tab = if on("QUANTICK_FOOTPRINT_PANEL") {
@@ -96,5 +96,12 @@ pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
         quantick_ui_model::HostEffect::ChartSettings(effects),
     )
 }
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_STYLE_PANEL", "QUANTICK_FOOTPRINT_PANEL"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: chart settings open on Candles (presets, Reset, body, colours, **the gap between
+    /// candles**, outline, wicks, canvas); also a double click on the candles
+    "QUANTICK_STYLE_PANEL",
+    /// `=1`: chart settings open on Footprint (style, band fineness, **the detail-zoom slider**,
+    /// imbalance thresholds, POC/badges, cluster knobs)
+    "QUANTICK_FOOTPRINT_PANEL"
+];

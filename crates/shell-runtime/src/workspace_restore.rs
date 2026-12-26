@@ -4,6 +4,7 @@
 //! the shell lends the spawn, and the plan check and the adopt stay here.
 
 use quantick_chart::state::BarConfiguration;
+use quantick_chart_interaction::viewport::DEFAULT_PX_PER_BAR;
 use quantick_session::pane_layers::FlowLayers;
 use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 use quantick_session::tab_shell::TabShell;
@@ -160,6 +161,9 @@ where
                             time: saved.time_legend_collapsed,
                         },
                     );
+                    // A saved pane opens as it always has; without this line it
+                    // takes a new pane's spacing.
+                    (tab.flow_pane.model.viewport).open_at_px_per_bar(DEFAULT_PX_PER_BAR);
                     tab.set_opening_layouts(saved.flow_layout, &saved.context_layouts);
                     tab.restore_candle_styles(&saved.candle_styles);
                     tab.link.arm_auto_roll(&tab.core.symbol);

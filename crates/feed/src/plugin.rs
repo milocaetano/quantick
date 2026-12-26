@@ -19,7 +19,8 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 
 use crate::{
-    FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target, unsplit_latency,
+    DEFAULT_BACKFILL_TARGET, FeedCommand, FeedHandle, fixed_capabilities, initial_backfill_target,
+    unsplit_latency,
 };
 use quantick_sources::config::ProviderKind;
 use quantick_sources::feed_event::FeedNotice;
@@ -115,7 +116,7 @@ pub fn spawn(
     let manifest_owned = manifest.clone();
     let install_dir_owned = install_dir.to_path_buf();
     let symbol_owned = symbol.to_string();
-    let backfill = initial_backfill_target();
+    let backfill = initial_backfill_target(DEFAULT_BACKFILL_TARGET);
 
     plugin_runtime().spawn(async move {
         let subscription =
@@ -196,7 +197,7 @@ pub fn spawn_with_hub(symbol: &str, hub: &PluginSessionHub) -> FeedHandle {
 
     let hub = hub.clone();
     let symbol_owned = symbol.to_string();
-    let backfill = initial_backfill_target();
+    let backfill = initial_backfill_target(DEFAULT_BACKFILL_TARGET);
 
     let spawn_bridge = async move {
         let subscription = match hub.subscribe(&symbol_owned, Some(backfill)) {

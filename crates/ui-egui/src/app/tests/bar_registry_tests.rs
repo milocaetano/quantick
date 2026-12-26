@@ -1,6 +1,7 @@
 //! Admitted control calls and UI commands converge at the headless owner.
 use super::*;
 use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
 
 #[test]
@@ -100,7 +101,7 @@ fn bar_registry_commands_match_admitted_remote_changes_and_refuse_missing_inputs
         app.active_tab_mut().apply_spec_changes();
         let expected =
             quantick_engine::fixture::write_bars(app.active_tab().flow_pane.series.state.bars());
-        app.active_tab_mut().flow_pane.set_spec(BarSpec::Tick(50));
+        app.active_tab_mut().flow_pane.set_spec(TICK.of(50));
         let response = remote_bar_call(
             &mut app,
             &ctx,
@@ -524,10 +525,13 @@ fn the_bar_switch_hand_call_recuts_its_pane_and_toasts_a_refusal() {
         tab: u64::MAX,
         ..request
     };
-    app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
-        hand: vec![request.call(), gone.call()],
-        ..Default::default()
-    });
+    frame_calls::apply_late_effects(
+        &mut app,
+        quantick_ui_model::late_effects::LateEffects {
+            hand: vec![request.call(), gone.call()],
+            ..Default::default()
+        },
+    );
     assert_eq!(
         app.active_tab().pane(PaneSide::Time(0)).series.state.spec(),
         &request.config

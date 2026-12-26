@@ -32,8 +32,6 @@ pub struct PaneFrame {
     pub lane_divider_x: Option<f32>,
     /// Where the candles ended last frame: the divider, or a closed tape's rail.
     pub candles_right: Option<f32>,
-    /// Actual visible legend footprint, published by its painter for chrome placement.
-    pub flow_legend: Option<PixelRect>,
     /// Actual indicator legend footprint, published before floating chrome.
     pub indicator_legend: Option<PixelRect>,
     /// The canvas the last draw used. Published for the same reason the divider
@@ -123,7 +121,6 @@ impl Default for PaneFrame {
             axis_metrics: Default::default(),
             lane_divider_x: None,
             candles_right: None,
-            flow_legend: None,
             indicator_legend: None,
             chart_rect: None,
             area: None,
@@ -154,7 +151,6 @@ impl PaneFrame {
         self.header_controls.clear();
         self.lane_divider_x = None;
         self.candles_right = None;
-        self.flow_legend = None;
         self.indicator_legend = None;
         self.chart_rect = None;
         self.area = None;

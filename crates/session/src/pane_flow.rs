@@ -370,7 +370,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Squeeze the frame's bubble budget through the field the projection reads. The scripted way
     /// to reach a folded frame, which needs a tape dense enough to exhaust the budget and so cannot
     /// otherwise be arranged.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn set_primitive_budget(&mut self, budget: usize) {
         if budget == 0 || self.config.max_aggression_primitives == budget {
             return;
@@ -609,7 +609,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// Hold what a launch hook asks for this run ([`RunHold`]); never filed.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn hold_for_run(
         &mut self,
         hold: impl FnOnce(&mut quantick_stores::bubble_asset_store::RunHold),
@@ -814,7 +814,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// than forging the caption, so the axis reports the age it genuinely observes. Bars,
     /// indicators and the simulator are fed upstream and untouched, which is the contrast under
     /// test.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn set_starve_tape_after_ms(&mut self, after_ms: i64) {
         self.starve_tape_after_ms = Some(after_ms.max(0));
     }

@@ -9,7 +9,7 @@ use crate::pane_stack::TabPane;
 use crate::tab_shell::TabShell;
 use std::ops::DerefMut;
 
-#[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+#[cfg(any(feature = "harness", feature = "test-support", test))]
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_workspace::canvas::CanvasRect;
 use quantick_workspace::canvas_layout::CanvasLayout;
@@ -128,7 +128,7 @@ impl TabCanvas {
     /// carries its indicators and its drawings across too; writing
     /// `pane.layout` under a standing pane would leave the field disagreeing
     /// with what that chart is showing.
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn set_opening_layout(
         &mut self,
         side: PaneSide,

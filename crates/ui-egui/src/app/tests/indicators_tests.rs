@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_stores::indicator_state::SavedPlotStyleExt;
 
 fn selected_cvd_line() -> (AppHarness, usize, egui::Pos2) {
@@ -576,7 +577,7 @@ fn the_settings_hook_finds_indicators_on_the_flow_pane_while_the_time_pane_has_f
     app.chrome
         .harness
         .arm_settings_autostart(0, crate::indicator_panel::SettingsTab::Style);
-    app.service_indicator_requests();
+    frame_calls::service_indicator_requests(app);
 
     let dialog = app
         .surfaces
@@ -633,7 +634,7 @@ fn legend_actions_land_on_their_own_pane_not_the_focused_one() {
         PaneSide::Time(0),
         crate::indicator_legend::LegendAction::ToggleHidden(slot),
     );
-    app.service_indicator_requests();
+    frame_calls::service_indicator_requests(app);
     assert!(
         app.active_tab()
             .time_pane()
@@ -701,18 +702,16 @@ fn the_second_context_pane_takes_focus_bars_and_indicators() {
     let pane = app.active_tab_mut().focused_pane_mut();
     pane.spec
         .update(
-            quantick_engine::bar_selection::SelectionCommand::Select(
-                crate::state::BarKind::Time.label(),
-            ),
+            quantick_engine::bar_selection::SelectionCommand::Select(TIME.id),
             quantick_engine::bar_selection::BarInputAvailability::ALL,
         )
         .unwrap();
-    pane.spec.retain(crate::state::BarSpec::Time(900_000));
+    pane.spec.retain(TIME.of(900_000));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
     assert_eq!(
         app.active_tab().pane(PaneSide::Time(1)).series.state.spec(),
-        &BarSpec::Time(900_000),
+        &TIME.of(900_000),
         "the bar rule changed on the bottom chart"
     );
     assert_eq!(

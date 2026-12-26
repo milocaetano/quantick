@@ -133,27 +133,24 @@ impl PaperTrading {
     /// constructor no longer knows how any of them are made.
     #[must_use]
     pub fn with_trades_dir(dir: PathBuf) -> Self {
-        #[cfg_attr(
-            not(any(feature = "scenario-harness", test)),
-            allow(clippy::let_and_return)
-        )]
+        #[cfg_attr(not(any(feature = "harness", test)), allow(clippy::let_and_return))]
         let host = Self {
             paper: TabPaper::new(crate::paper_account::with_trades_dir(dir)),
             report_window: crate::paper_report::ReportWindow::default(),
         };
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         let host = host.with_launch_hooks();
         host
     }
 
     /// Arm the report window's wheel probe (`QUANTICK_REPORT_SCROLL`).
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn arm_report_scroll_probe(&mut self, value: &str) {
         self.report_window.arm_scroll_probe(value);
     }
 
     /// Feed the armed wheel probe's input for this frame.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn push_report_scroll_probe(&mut self, input: &mut eframe::egui::RawInput) {
         self.report_window
             .push_scroll_probe(&self.paper.account().report, input);
@@ -163,7 +160,7 @@ impl PaperTrading {
     /// bracket, the forced previews, the order ladder demo, the strategy
     /// editor and the ruler notches. Compiled only with the scenario harness
     /// (or under test).
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn with_launch_hooks(mut self) -> Self {
         let var = quantick_feed::hooks::captured::var;
         let on = |name| var(name).is_some_and(|value| value == "1");
@@ -227,12 +224,53 @@ fn test_scratch_dir() -> PathBuf {
     crate::scratch::thread_dir("paper-host").join(NEXT.fetch_add(1, Ordering::Relaxed).to_string())
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 quantick_feed::hooks::declare_hooks![
+    /// `=<buy|sell>[@<0..1>]`: the cmd-trading preview painted with nobody at the keyboard: the
+    /// dashed line out to the axis, the side/kind/qty label riding beside the cursor and the gutter
+    /// price chip. The held modifier is one input a capture run cannot supply (the ParkedHand rule)
+    /// — and since the label follows the pointer, so is the pointer's **x**: `buy@0.15` parks the
+    /// aim a sixth of the way in, `sell@0.9` next to the axis, and a bare `buy` keeps the old
+    /// mid-band park. A stated fraction wins over a real pointer that happens to be over the
+    /// window; the y still comes from the real hand when there is one. A forced aim **paints but
+    /// never places** — a run with nobody at the keyboard is holding no modifier, so a stray click
+    /// during one must not write orders into a journal, and no hand cursor is shown for it. Needs
+    /// prints on the tape for a mark — pair with a live feed or `QUANTICK_PAPER_DEMO=1`.
     "QUANTICK_CMD_PREVIEW",
+    /// `=<rungs>`: rests 1–4 rungs on the **first print**, each a buy limit below and a sell limit
+    /// above the mark at 6 bp × rung, so an order tag stays on screen whichever way the tape moves
+    /// (the demo's own order sits too far out to photograph). Placement is
+    /// `quantick_paper::account::capture_orders`'s. Pair with `QUANTICK_PAPER_ORDER_HOVER=1`;
+    /// `QUANTICK_TRADES_DIR` at scratch.
     "QUANTICK_PAPER_ORDERS",
+    /// `=1`: dresses every `QUANTICK_PAPER_ORDERS` rung with a stop and target 15 bp either side of
+    /// its own price: a working order's dashed **bracket** legs, chips and `SL`/`TP` tags, which a
+    /// script cannot drag into being (ParkedHand). With `QUANTICK_PAPER_ORDER_HOVER=1` one capture
+    /// holds every bracket state.
     "QUANTICK_PAPER_ORDER_BRACKET",
+    /// `=1`: every resting order's in-plot tag in its **open** form (`#3 BUY LMT 2 @ 95.0` with the
+    /// ✕), and every bracket leg's; also the lock marks' plates and tags. At rest each tag is a
+    /// compact pill and only opens under the pointer, so the full statement is otherwise
+    /// unreachable from a scripted run (ParkedHand). Pair with `QUANTICK_PAPER_ORDERS`. Since the
+    /// bracket work it also **parks a hand** on the first order line the pane can show, because the
+    /// `SL`/`TP` handles are drawn only where a pointer actually is. Why a capture can show tags
+    /// but no handles: the parked hand only lands on the pane that *takes* paper input — the one
+    /// under the pointer, else the focused one — so the handles need that pane's price range to
+    /// contain an order. On BTCUSDT the flow pane autoscales to ~5 bp while `QUANTICK_PAPER_ORDERS`
+    /// rests its first rung at 6 bp, which puts the order just outside it; the context pane's wider
+    /// range shows it. There is no hook for *which* pane is focused, so this is the one state here
+    /// still easier to reach with a real pointer than without.
     "QUANTICK_PAPER_ORDER_HOVER",
+    /// `=<notches>`: how many notches the paper ruler stands from the aim, at most 200: the stop
+    /// distance `QUANTICK_PAPER_RISK` sizes from. Unset or unreadable leaves it at 0
     "QUANTICK_PAPER_RULER_TICKS",
+    /// `=1`: the **exit-strategy editor** open on the first frame: the list of named ladders on the
+    /// left, the open one's rungs (share %, gain, loss in ticks) on the right, and the line that
+    /// says why an unfinished ladder cannot be used. It is a window, drawn from the app's own frame
+    /// rather than from the Trading tab that opens it, so this hook reaches it whatever the dock is
+    /// showing and whether it is showing at all — which is also why it is a window in the first
+    /// place. Reaching it by hand needs a click on `Edit…` in the ticket, which a scripted run has
+    /// no hand for (the ParkedHand rule). Pair with `QUANTICK_PAPER_STATE` at a scratch path: the
+    /// editor saves on close, and a capture must not rewrite the trader's own ladders.
     "QUANTICK_PAPER_STRATEGY_EDITOR"
 ];

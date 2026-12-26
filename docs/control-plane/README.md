@@ -9,7 +9,7 @@ to honour.
 - The capability inventory, the UI behaviour matrix and the retry matrix are
   rendered from the registry [on demand](#on-demand-outputs), never committed.
 - [Control contract](control-contract.md) fixes identifier, schema, revision,
-  authority, limit, tool-surface, determinism, and trade-annotation rules.
+  authority, limit, tool-surface, and determinism rules.
 - [Published schema compatibility](published-schema-compatibility.md)
   pins released schemas against same-version breaks.
 - [Text notes](text-notes.md) explains chosen sizes, chart zoom and persistence.
@@ -29,7 +29,7 @@ made this section worth rewriting.
 **What is registered — the code is authoritative.** Which capabilities exist,
 what each one is called, which permissions it demands, which version it
 carries, which `QUANTICK_*` hooks the application reads: the registry in
-`crates/ui-egui/src/control/` and the hook specs beside their own definition sites
+`crates/control-handlers/src/` and the hook specs beside their own definition sites
 are the answer, and a document that disagrees is stale by definition, not a
 document the code owes a reconciliation to. Nothing here may be read as a
 statement of what has shipped.
@@ -42,10 +42,9 @@ are output, not files: a running instance serves each call's schemas through
 the behaviour rows, the app's operability test checks that every behaviour the
 interface registers has a row naming a registered capability, and
 `cargo test -p quantick-control-handlers --lib -- retry_matrix` refuses a
-retry row whose policy, read, scope or field disagrees with the registry. The
-[hook document](../ui-harness/hook-prose.md) is written by hand, and
-`cargo test -p quantick-guards` fails when its names and the `declare_hooks!`
-lists differ.
+retry row whose policy, read, scope or field disagrees with the registry.
+Launch hooks are described in their `declare_hooks!` rows; a harness build's
+`--dump-hook-registry` prints them.
 
 ### On-demand outputs
 
@@ -59,8 +58,8 @@ adapter embeds stay committed, and `released/` holds the frozen baselines the
 compatibility gate compares against.
 
 **Wire rules — the contract is authoritative.** Identifier grammar, schema
-shape, revision and cursor semantics, the authority boundary, limits,
-determinism, and the trade-annotation rules belong to [control
+shape, revision and cursor semantics, the authority boundary, limits, and
+determinism belong to [control
 contract](control-contract.md) and the ADRs in this directory. Code that
 disagrees with the contract is a bug in the code. A breaking change is a
 reviewed contract change with a capability version bump and a schema snapshot
@@ -75,5 +74,5 @@ diff, in that order — never a code change the documents catch up with later.
   schema snapshot diff.
 - A transport or trust-boundary change requires a new ADR and an updated
   threat model.
-- A new action must appear in the capability registry, and the inventory in
-  this directory is regenerated from it — never hand-edited into agreement.
+- A new action must appear in the capability registry; the inventory is
+  rendered from it, never hand-edited.

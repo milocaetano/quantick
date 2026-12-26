@@ -3,8 +3,10 @@
 //! arrangement adapter tests' recording fake and its feeds a fake spawn that
 //! counts what it was asked to start.
 
-use quantick_chart::state::{BarConfiguration, BarSpec};
+use quantick_chart::state::BarConfiguration;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_chart_interaction::viewport::{DEFAULT_PX_PER_BAR, FLOW_OPENING_PX_PER_BAR};
+use quantick_engine::bar_registry::definitions::{DOLLAR, TICK};
 use quantick_engine::civil::TzOffset;
 use quantick_session::tab::test_support::FakePort;
 use quantick_stores::config::{AppConfig, DeclaredLayout, ProviderKind};
@@ -88,7 +90,7 @@ fn saved_tabs_open_in_order_on_spawned_feeds_with_the_saved_focus() {
     );
     assert_eq!(desk.tabs.active_index(), 1, "the focus the file saved");
     let flow = &desk.tabs[1].flow_pane;
-    assert_eq!(flow.series.state.spec(), &BarSpec::Tick(9));
+    assert_eq!(flow.series.state.spec(), &TICK.of(9));
 }
 
 /// The bar selectors read the pane's own fields, so a restored rule moves the
@@ -104,8 +106,8 @@ fn a_restored_bar_rule_moves_the_selector_that_edits_it() {
         None,
     ));
     let pane = &desk.tabs[0].flow_pane;
-    assert_eq!(pane.series.state.spec(), &BarSpec::Tick(377));
-    let rule: BarConfiguration = BarSpec::Tick(377).into();
+    assert_eq!(pane.series.state.spec(), &TICK.of(377));
+    let rule: BarConfiguration = TICK.of(377);
     assert_eq!(pane.spec.retained("tick"), &rule, "the selector moved");
     assert_eq!(pane.spec.selected_id(), "tick");
 }
@@ -158,6 +160,11 @@ fn the_recent_list_is_checked_against_the_disk() {
 #[test]
 fn a_restored_workspace_puts_the_tab_and_chrome_back() {
     let mut desk = Desk::new();
+    let spacing = desk.tabs[0].flow_pane.model.viewport.px_per_bar();
+    assert_eq!(
+        spacing, FLOW_OPENING_PX_PER_BAR,
+        "a new flow pane's spacing"
+    );
     let saved = SavedTab {
         split_fraction: Some(0.4),
         focus: Some(SavedFocus::Flow),
@@ -179,7 +186,11 @@ fn a_restored_workspace_puts_the_tab_and_chrome_back() {
     assert_eq!(tab.canvas.layout, CanvasLayout::TimeAndFlow);
     assert!((tab.canvas.split_fraction - 0.4).abs() < f32::EPSILON);
     assert_eq!(tab.focused_side(), PaneSide::Flow, "the saved focus");
-    let dollars = BarSpec::Dollar(rust_decimal::Decimal::from(250_000));
+    assert_eq!(
+        tab.flow_pane.model.viewport.px_per_bar(),
+        DEFAULT_PX_PER_BAR
+    );
+    let dollars = DOLLAR.of(rust_decimal::Decimal::from(250_000));
     assert_eq!(tab.flow_pane.series.state.spec(), &dollars);
     assert!(tab.link.auto_roll.armed_for("TESTUSDT"));
     assert_eq!(desk.tz, TzOffset::new(330));

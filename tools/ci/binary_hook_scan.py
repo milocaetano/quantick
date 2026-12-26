@@ -3,9 +3,10 @@
 
 The shipped bytes, not the source. A default `cargo build --workspace` has
 just produced `target/debug/quantick-app` and nothing has rebuilt it with a
-feature, so every `QUANTICK_*` name the harness registry lists must be absent
+feature, so every harness `QUANTICK_*` name the source declares must be absent
 from it, and the composition root's own declared configuration must be present
-— the control that proves the scan can see a name at all.
+— the control that proves the scan can see a name at all. No description may be
+in it either: the text belongs to harness builds.
 
 This used to be a heredoc inside `ci.yml` that called `re.search` once per
 registry name. That is one pass over a half-gigabyte binary per name, and the
@@ -18,8 +19,10 @@ one-pass form and the per-name lookbehind accept exactly the same names.
 """
 
 import pathlib
-import re
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import hook_declarations  # noqa: E402  (sibling script, not a package)
 
 PREFIX = b"QUANTICK_"
 # The character class the old per-name pattern used on both sides.
@@ -31,8 +34,8 @@ NAME_BYTES = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
 PROSE_ONLY = frozenset({"QUANTICK_LOAD_OLDER"})
 
 DEFAULT_BINARY = pathlib.Path("target/debug/quantick-app")
-DEFAULT_LAUNCH = pathlib.Path("crates/ui-egui/src/launch.rs")
-DEFAULT_REGISTRY = pathlib.Path("docs/ui-harness/hook-prose.md")
+# The composition root: its hooks are operator configuration, in every build.
+LAUNCH = "crates/ui-egui/src/launch.rs"
 
 
 def boundary_names(binary):
@@ -62,48 +65,44 @@ def boundary_names(binary):
     return found
 
 
-def declared_configuration(launch_source):
-    """The `QUANTICK_*` names the composition root declares as configuration."""
-    declared = launch_source[launch_source.index("declare_hooks![") :]
-    return set(re.findall(r"QUANTICK_[A-Z0-9_]+", declared[: declared.index("];")]))
+def verdict(binary, declarations):
+    """Return `(configuration, hooks, missing, present, described)`.
 
-
-def registry_hooks(registry_source, configuration):
-    """The harness hooks the registry lists, minus the configuration names."""
-    hooks = {
-        name
-        for line in registry_source.splitlines()
-        if line.startswith("| `QUANTICK_")
-        for name in re.findall(r"QUANTICK_[A-Z0-9_]+", line.split(" | ")[0])
-    }
-    return hooks - configuration
-
-
-def verdict(binary, launch_source, registry_source):
-    """Return `(configuration, hooks, missing, present)` for these inputs."""
-    configuration = declared_configuration(launch_source)
-    hooks = registry_hooks(registry_source, configuration)
+    `described` looks for the longest line of each configuration hook's
+    description: those rows alone are compiled into a default build.
+    """
+    configuration = {hook.name for hook in declarations if hook.owner == LAUNCH}
+    hooks = {hook.name for hook in declarations} - configuration
     names = boundary_names(binary)
     missing = sorted(name for name in configuration if name.encode() not in binary)
     present = sorted((hooks - PROSE_ONLY) & names)
-    return configuration, hooks, missing, present
+    described = sorted(
+        hook.name
+        for hook in declarations
+        if hook.owner == LAUNCH and max(hook.lines, key=len).encode() in binary
+    )
+    return configuration, hooks, missing, present, described
 
 
 def main():
-    configuration, hooks, missing, present = verdict(
-        DEFAULT_BINARY.read_bytes(),
-        DEFAULT_LAUNCH.read_text(encoding="utf-8"),
-        DEFAULT_REGISTRY.read_text(encoding="utf-8"),
+    configuration, hooks, missing, present, described = verdict(
+        DEFAULT_BINARY.read_bytes(), hook_declarations.workspace()
     )
     if not configuration or missing:
         print(f"configuration missing from the binary: {missing}", file=sys.stderr)
         return 1
+    if not hooks:
+        print("no harness hook declaration was found to scan for", file=sys.stderr)
+        return 1
     if present:
         print(f"harness hooks in the default binary: {present}", file=sys.stderr)
         return 1
+    if described:
+        print(f"hook descriptions in the default binary: {described}", file=sys.stderr)
+        return 1
     print(
         f"{len(configuration)} configuration names present, "
-        f"{len(hooks)} harness hooks absent"
+        f"{len(hooks)} harness hooks and every description absent"
     )
     return 0
 

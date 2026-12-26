@@ -1,6 +1,7 @@
 use super::*;
 use crate::event_test_support::pointer_button;
 use crate::scene_painter::flow_rect;
+use quantick_engine::bar_registry::definitions::TICK;
 
 /// The invariant the whole feature rests on: a band's drawings are
 /// projected through the range its *curve* was drawn with, which is the
@@ -342,7 +343,7 @@ fn the_axis_menu_switches_the_price_tag_progress() {
 /// at the mirror of the price under the pointer.
 #[test]
 fn the_price_band_scale_turns_over_with_the_chart() {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     pane.frame.auto_range = Some((100.0, 110.0));
     let areas = test_areas(&pane, TEST_PLOT);
     let upright = crate::bands::BandGeometry {

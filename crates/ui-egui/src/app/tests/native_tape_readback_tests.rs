@@ -194,18 +194,6 @@ fn summary_marks(output: &egui::FullOutput) -> Vec<egui::Shape> {
         .collect()
 }
 
-/// Every other disc a frame painted left of `x`: the candles' own per-print
-/// bubbles, and whatever the frame draws there with them switched off.
-fn other_discs_left_of(output: &egui::FullOutput, x: f32) -> usize {
-    let summary = summary_marks(output);
-    output
-        .shapes
-        .iter()
-        .filter(|shape| matches!(&shape.shape, egui::Shape::Circle(disc) if disc.center.x < x))
-        .filter(|shape| !summary.contains(&shape.shape))
-        .count()
-}
-
 fn regional_colours(app: &QuantickApp, context: bool) -> [egui::Color32; 2] {
     regional_colours_at_opacity(app, if context { 0.12 } else { 0.65 })
 }
@@ -430,7 +418,7 @@ fn assert_regional_circles(
 }
 
 /// The layer call, published execution facts and one regional paint agree.
-/// Hiding Tape leaves FLOW active; disabling native mode restores ordinary bubbles.
+/// Hiding Tape leaves FLOW active; disabling native mode takes it down.
 #[test]
 fn the_bubbles_switch_publishes_regional_flow_independently_of_tape_visibility() {
     let ctx = egui::Context::default();
@@ -531,29 +519,11 @@ fn the_bubbles_switch_publishes_regional_flow_independently_of_tape_visibility()
     set_layer(&mut app, &mut cockpit, "tape_chart", true);
     set_layer(&mut app, &mut cockpit, "native_tape", false);
     set_layer(&mut app, &mut cockpit, "tape_chart", false);
-    app.active_tab_mut()
-        .flow_pane
-        .model
-        .viewport
-        .set_px_per_bar(8.0);
-    let ordinary_off = flushed_frame(&mut app, &ctx);
-    let right = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_rect
-        .unwrap()
-        .egui()
-        .right();
-    let ordinary_off = other_discs_left_of(&ordinary_off, right);
-    set_layer(&mut app, &mut cockpit, "bubbles", true);
+    let layer = set_layer(&mut app, &mut cockpit, "bubbles", true);
+    assert_eq!(layer["effective"], true, "{layer}");
     let ordinary = flushed_frame(&mut app, &ctx);
     assert_eq!(flow_snapshot(&mut app, &mut observer), Value::Null);
     assert!(regional_circles_with_colours(&app, &ordinary, &regional_colours).is_empty());
-    assert!(
-        other_discs_left_of(&ordinary, right) > ordinary_off,
-        "explicitly disabling native mode restores ordinary bubbles"
-    );
     disable_test_gateway(&mut app, &ctx);
 }
 

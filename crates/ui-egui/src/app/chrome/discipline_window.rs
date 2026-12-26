@@ -14,7 +14,7 @@ use quantick_shell_runtime::hand_calls::{Hand as _, toast_refusal};
 
 /// `QUANTICK_DISCIPLINE=card` and `QUANTICK_WINDOW`'s windows, before the
 /// toolbar draws so the card paints this frame.
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(in crate::app) fn harness(window: &mut impl GatewayPort, ctx: &egui::Context) {
     let calls = window.workspace_calls().bound();
     if calls.chrome.harness.take_discipline_card() {

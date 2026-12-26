@@ -91,7 +91,7 @@ impl super::View<Model> for View {
             ctx.memory_mut(|memory| memory.surrender_focus(query_id));
         }
     }
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         quantick_feed::hooks::captured::var("QUANTICK_BAR_SWITCH")
             .filter(|query| !query.is_empty())
@@ -183,8 +183,12 @@ pub(crate) fn effects(request: Option<BarSwitchRequest>) -> SurfaceResponse {
     }
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_BAR_SWITCH"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=<digits>[letter]`: the **quick bar switch** over the focused chart, `<digits>` typed.
+    /// Sends `Intent::Open`, as the keystroke does
+    "QUANTICK_BAR_SWITCH"
+];
 
 #[cfg(test)]
 #[path = "tests/bar_switch.rs"]

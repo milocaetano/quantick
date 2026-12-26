@@ -2,6 +2,7 @@ use super::bare_canvas::bare_app_with_history;
 use super::minimised_tests::hidden_tick;
 use super::*;
 use crate::panel_test_support::TestPass as _;
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use quantick_shell_runtime::workspace_picker::WorkspacePick;
 /// The whole point of the feature, end to end inside a running app:
 /// export a cockpit, change it, open the file back, and the cockpit the
@@ -158,7 +159,7 @@ fn parking_the_properties_popup_autosaves_it_to_the_workspace() {
     let tabs_when_saved = ui_state::load(h.state().runtime.workspace.files.ui_state_path()).tabs;
     // Drift away from the saved cockpit, the way a session does — a bar
     // rule, which is recorded per tab, so a full capture would show here.
-    (h.state_mut().active_tab_mut().flow_pane).set_spec(BarSpec::Tick(500));
+    (h.state_mut().active_tab_mut().flow_pane).set_spec(TICK.of(500));
     h.step();
     place_drawing(&mut h, "horizontal-line", &[egui::pos2(700.0, 300.0)]);
 
@@ -242,7 +243,7 @@ fn a_restored_workspace_puts_the_window_back() {
     let tab = app.active_tab();
     assert_eq!(
         tab.time_pane().map(|pane| *pane.series.state.spec()),
-        Some(BarSpec::Time(300_000).into()),
+        Some(TIME.of(300_000)),
         "and the time pane on its saved interval, not the header default"
     );
     assert!(
@@ -311,7 +312,7 @@ fn an_idle_frame_commit_allocates_nothing() {
     let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
         let before = crate::work_meter::tally();
         for _ in 0..1000 {
-            app.maintain_workspace(ctx);
+            frame_calls::maintain_workspace(&mut app, ctx);
         }
         let work = crate::work_meter::tally().since(before);
         assert_eq!(work.allocs, 0);

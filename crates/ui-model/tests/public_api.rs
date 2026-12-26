@@ -10,13 +10,14 @@ use quantick_backpressure::worker::test_threads::TestThreads;
 use quantick_chart::indicator_registry::IndicatorRegistry;
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_series::PaneSeriesRead;
-use quantick_chart::state::{BarSpec, ChartState, SpecSelector};
+use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{MenuIntent, Model, PaneSide};
 use quantick_chart_interaction::pane_menu::{Entry, Kind, describe};
 use quantick_drawings::gesture::PaneGestures;
 use quantick_drawings::{DrawingTool, Drawings, NullPresetHost};
 use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::{ChartLayer, LayerActions, LayerState};
 use quantick_paper::PaperAccount;
 use quantick_session::pane_flow::OrderflowPane;
@@ -69,15 +70,7 @@ impl Desk {
         };
         let dir = thread_dir("public-api-tab");
         let (feed, symbol) = ("binance".into(), "TESTUSDT".into());
-        let mut tab = Tab::new(
-            10,
-            feed,
-            symbol,
-            BarSpec::Tick(50),
-            FakePort::default(),
-            dir,
-            now,
-        );
+        let mut tab = Tab::new(10, feed, symbol, TICK.of(50), FakePort::default(), dir, now);
         tab.time_panes.push(TestPane::time(11, 60_000));
         let mut tabs = Arrangement::new(WORKSPACE, TabId(TAB), tab);
         let mut store = LayoutStore::new(LayoutBook::starter(Vec::new()), "unused".into(), false);

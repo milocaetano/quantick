@@ -451,8 +451,8 @@ fn the_ceiling_counts_the_shell_layer_once() {
         ["engine", "shell-runtime"],
         "a layer of `ui-egui` alone would count the runtime"
     );
-    assert_eq!(SHELL_LAYER, ["ui-egui", "shell-runtime"]);
-    let both: Vec<String> = links_outside_the_layer(&manifests, SHELL_LAYER)
+    assert_eq!(shell_layer(), ["ui-egui", "shell-runtime"]);
+    let both: Vec<String> = links_outside_the_layer(&manifests, &shell_layer())
         .into_iter()
         .collect();
     assert_eq!(both, ["engine", "feed"], "the layer counts as one crate");
@@ -530,7 +530,7 @@ fn a_feature_list_is_read_however_it_is_spaced() {
 
 #[test]
 fn no_crate_is_ranked_twice() {
-    let mut names: Vec<&str> = RANK.iter().map(|(name, _)| *name).collect();
+    let mut names: Vec<&str> = names(|_| true);
     names.sort_unstable();
     let ranked = names.len();
     names.dedup();
@@ -626,19 +626,15 @@ fn a_path_dependency_outside_the_workspace_crates_is_a_finding() {
 
 // --- Single-consumer crates, signed for ---------------------------------------
 
-/// [`workspace`] with the exemption file beside it.
-fn signed_workspace(crates: &[(&str, String)], exemptions: &str) -> ScratchDir {
+/// [`workspace`] over owned manifests.
+fn owned_workspace(crates: &[(&str, String)]) -> ScratchDir {
     let crates: Vec<(&str, &str)> = crates.iter().map(|(n, body)| (*n, body.as_str())).collect();
-    let root = workspace("single-consumer", &crates);
-    fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
-    crate::guard_manifest::write_section(
-        root.path(),
-        EXEMPTIONS_FILE,
-        EXEMPTIONS_SECTION,
-        exemptions,
-    )
-    .expect("exemptions are writable");
-    root
+    workspace("single-consumer", &crates)
+}
+
+/// A row signing for `name`.
+const fn signed(name: &'static str) -> Crate {
+    Crate::new(name, 0, Unscanned, Native).one_consumer("the venue host")
 }
 
 fn uses(names: &[&str]) -> String {
@@ -659,8 +655,8 @@ fn consumer_graph() -> Vec<(&'static str, String)> {
 #[test]
 fn a_crate_with_one_consumer_and_no_exemption_fails() {
     let crates = consumer_graph();
-    let root = signed_workspace(&crates, "");
-    let found = lines(&unsigned_consumers(root.path()));
+    let root = owned_workspace(&crates);
+    let found = lines(&unsigned_consumers(root.path(), &[]));
     assert_eq!(
         found, "  crates/feed: its only consumer is `ui-egui`, and it is not exempt",
         "leaves and multi-consumer crates are not findings"
@@ -672,7 +668,7 @@ fn a_crate_with_one_consumer_and_no_exemption_fails() {
 }
 
 /// How exemptions and dependency tables decide, one row per case: what the
-/// `backtest` manifest adds, the exemption file, and every line that must be
+/// `backtest` manifest adds, the signed rows, and every line that must be
 /// reported — none for a clean row. A dev-dependency cannot buy the second
 /// consumer; a target-specific one is shipped and can.
 #[test]
@@ -681,40 +677,29 @@ fn exemptions_and_consumer_tables_decide_as_signed() {
     let dev = format!("\n[dev-dependencies]\n{feed}");
     let target = format!("\n[target.'cfg(windows)'.dependencies]\n{feed}");
     let only = "crates/feed: its only consumer is `ui-egui`";
-    let rows: [(&str, &str, &str, &[&str]); 7] = [
-        ("signed exemption", "", "# note\nfeed the venue host\n", &[]),
-        (
-            "no reason",
-            "",
-            "feed\n",
-            &[":2: exempts feed with no reason", only],
-        ),
-        (
-            "duplicate",
-            "",
-            "feed a\nfeed b\n",
-            &["already exempt on line 2"],
-        ),
+    let rows: [(&str, &str, &[Crate], &[&str]); 5] = [
+        ("signed exemption", "", &[signed("feed")], &[]),
         (
             "gained a consumer",
             &feed,
-            "feed the venue host\n",
-            &["feed has 2 consumers — delete the line"],
+            &[signed("feed")],
+            &["feed has 2 consumers — delete its `one_consumer`"],
         ),
         (
             "missing crate",
             "",
-            "feed a\ngone b\n",
+            &[signed("feed"), signed("gone")],
             &["gone is not a crate under crates/"],
         ),
-        ("dev-dependency", &dev, "", &[only]),
-        ("target-specific dependency", &target, "", &[]),
+        ("dev-dependency", &dev, &[], &[only]),
+        ("target-specific dependency", &target, &[], &[]),
     ];
     for (name, extra, exemptions, expected) in rows {
         let mut crates = consumer_graph();
         crates[1].1.push_str(extra);
         let found = lines(&unsigned_consumers(
-            signed_workspace(&crates, exemptions).path(),
+            owned_workspace(&crates).path(),
+            exemptions,
         ));
         assert_eq!(found.is_empty(), expected.is_empty(), "{name}: {found}");
         for line in expected {
@@ -964,13 +949,13 @@ fn a_consumer_counts_in_every_manifest_shape() {
     for (shape, root_manifest, extra) in shapes {
         let mut crates = consumer_graph();
         crates[1].1.push_str(&extra);
-        let root = signed_workspace(&crates, "");
+        let root = owned_workspace(&crates);
         if !root_manifest.is_empty() {
             fs::write(root.join("Cargo.toml"), root_manifest)
                 .expect("the root manifest is writable");
         }
         assert_eq!(
-            lines(&unsigned_consumers(root.path())),
+            lines(&unsigned_consumers(root.path(), &[])),
             "",
             "{shape}: feed has two consumers"
         );

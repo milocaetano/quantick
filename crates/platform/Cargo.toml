@@ -33,14 +33,15 @@ libc = { workspace = true }
 rodio = { workspace = true }
 # The Win32 window, subclass, version and `MessageBeep` calls. Other targets
 # link nothing: every function here is a no-op, `None` or a refusal there.
-# The five areas beyond the workspace union are this crate's alone; Gdi names
+# The six areas beyond the workspace union are this crate's alone; Gdi names
 # the monitors a popped-out chart is saved on, WindowsProgramming a thread's
-# cycle count.
+# cycle count, KeyboardAndMouse whether a key is down.
 windows-sys = { workspace = true, features = [
     "Wdk_System_SystemServices",
     "Win32_Graphics_Gdi",
     "Win32_System_SystemInformation",
     "Win32_System_WindowsProgramming",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
 ] }
 

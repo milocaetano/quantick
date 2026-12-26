@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::sync::Arc;
 
 use rust_decimal::Decimal;
@@ -30,6 +31,7 @@ fn tile(slot: (f64, f64), stretch: f64, cells: Vec<HeatmapCell>) -> HeatTile {
     HeatTile {
         slot,
         stretch,
+        summary: false,
         cells: Arc::new(cells),
     }
 }
@@ -109,5 +111,78 @@ impl SettledProjection {
             }
         }
         joined
+    }
+}
+
+/// Beside a tape equal bands of neighbouring bars paint as one, and over
+/// every bar the bands shown are its own, in its own order, a row or a bar
+/// without a band included.
+#[test]
+fn joined_bands_paint_over_each_bar_what_its_tile_holds() {
+    const BARS: usize = 12;
+    const ROWS: usize = 9;
+    let grouping = EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, Decimal::ONE);
+    let mut projection = HeatmapProjection::empty(true, grouping);
+    let slot = |bar: usize| (bar as f64 / 13.0, (bar + 1) as f64 / 13.0);
+    let bands = |bar: usize| {
+        let rows = (0..ROWS).filter(|row| bar != 5 && !(row + bar / 4).is_multiple_of(5));
+        let band = |row: usize| HeatmapCell {
+            // Up the prices, as a tile lists them.
+            y0: (ROWS - 1 - row) as f64 / ROWS as f64,
+            y1: (ROWS - row) as f64 / ROWS as f64,
+            side: [RestingSide::Bid, RestingSide::Ask][usize::from(row > 4)],
+            intensity: [0.2, 0.7][(bar / 3 + row) % 2],
+            ..cell(0.0, 1.0)
+        };
+        // Both sides rest in the row the price is in.
+        let ask = |row: usize| (row == 4).then_some((RestingSide::Ask, row));
+        rows.flat_map(|row| [Some((band(row).side, row)), ask(row)])
+            .flatten()
+            .map(|(side, row)| HeatmapCell { side, ..band(row) })
+            .collect()
+    };
+    projection.tiles = Arc::new(
+        (0..BARS)
+            .map(|bar| tile(slot(bar), 1.0, bands(bar)))
+            .collect(),
+    );
+    // The rows at either end of the prices are off the pane.
+    let row_side = |(y0, _): (f64, f64)| match y0 {
+        y0 if y0 < 0.1 => Ordering::Less,
+        y0 if y0 > 0.8 => Ordering::Greater,
+        _ => Ordering::Equal,
+    };
+    let over = |bands: Vec<HeatmapCell>, bar: usize| {
+        let (left, right) = slot(bar);
+        let bands = bands.into_iter();
+        let bands = bands.filter(|band| band.x0 <= left && band.x1 >= right);
+        let seen = bands.map(|band| (band.y0.to_bits(), band.side, band.intensity));
+        seen.collect::<Vec<_>>()
+    };
+    let each: Vec<_> = (projection.heat_cells().map(Cow::into_owned))
+        .filter(|band| row_side((band.y0, band.y1)).is_eq())
+        .collect();
+    let shown = |projection: &HeatmapProjection| {
+        let bands = projection.shown_heat_cells(|_| true, row_side);
+        bands.map(Cow::into_owned).collect::<Vec<_>>()
+    };
+    // Tiles in no price order lose no band, a tape's marks on them or not.
+    let mut shuffled = projection.clone();
+    shuffled.live_now_x = Some(1.0);
+    for tile in Arc::make_mut(&mut shuffled.tiles) {
+        Arc::make_mut(&mut tile.cells).sort_by_key(|band| band.intensity.to_bits());
+    }
+    assert_eq!(shown(&shuffled).len(), each.len(), "bands in no order");
+    for tile in Arc::make_mut(&mut projection.tiles) {
+        tile.summary = true;
+    }
+    let joined = shown(&projection);
+    assert!(joined.len() < each.len() / 2, "{} bands", joined.len());
+    for bar in 0..BARS {
+        assert_eq!(
+            over(joined.clone(), bar),
+            over(each.clone(), bar),
+            "bar {bar}"
+        );
     }
 }

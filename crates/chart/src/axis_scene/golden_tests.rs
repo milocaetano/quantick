@@ -5,6 +5,7 @@
 use super::*;
 use crate::candle_pixels::crisp_line;
 use crate::constants::TIME_LABEL_FONT_PX;
+use crate::flow_scene::uncovered::BookStart;
 use crate::price_tag::TimeChip;
 use crate::style::CandlePreset;
 use crate::time_marks::{MarkWeight, TimeMark};
@@ -365,7 +366,21 @@ fn time_strip_rules_its_top_and_steps_its_labels_aside_for_the_chip() {
         "text \"09:30\" 60,311 Centre ChartAxis@11.5 AxisInk*1",
         "text \"10:30\" 340,311 Centre ChartAxis@11.5 AxisInk*1",
     ];
-    for (theme, ppp, expected) in [(dark(), 1.0, dark_strip), (light(), 1.25, light_strip)] {
+    // The book's start is named under its line, inside the candles; the label
+    // it would run into stands aside, and it stands aside for the chip.
+    let named: &[&str] = &[
+        "segment 0,300 500,300 w1 #1b202ba6",
+        "segment 340,300 340,306 w1 TextMuted*1",
+        "text \"book from 00:00:07\" 335,311 Centre ChartAxis@10 TextMuted*1",
+        "text \"09:30\" 60,311 Centre ChartAxis@10 TextMuted*1",
+    ];
+    let start = |x| Some(BookStart { x, from_ms: 7_000 });
+    for (theme, ppp, expected, book) in [
+        (dark(), 1.0, dark_strip, None),
+        (light(), 1.25, light_strip, None),
+        (dark(), 1.0, named, start(340.0)),
+        (dark(), 1.0, dark_strip, start(205.0)),
+    ] {
         let prims = time_strip(
             &TimeStrip {
                 strip,
@@ -373,6 +388,9 @@ fn time_strip_rules_its_top_and_steps_its_labels_aside_for_the_chip() {
                 chips,
                 style: &style,
                 pixels_per_point: ppp,
+                candles_right: 380.0,
+                book,
+                tz: quantick_engine::civil::TzOffset::new(0),
             },
             &theme,
             &FixedMeasure,

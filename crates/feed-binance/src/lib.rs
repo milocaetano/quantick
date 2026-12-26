@@ -15,13 +15,14 @@ pub mod backfill;
 pub mod depth;
 pub mod klines;
 pub mod market;
+mod quiet;
 pub mod reconnect;
 pub mod stream;
 pub mod wire;
 
 pub use backfill::{
-    AggTradeSource, BackfillBatch, BinanceHttp, FeedError, backfill, backfill_before,
-    backfill_before_with_boundary, backfill_with_boundary,
+    AggTradeSource, BackfillBatch, BinanceHttp, FeedError, MAX_PAGE_LIMIT, backfill,
+    backfill_before, backfill_before_with_boundary, backfill_with_boundary, fetch_missing,
 };
 pub use klines::{
     BinanceKlineHttp, KLINE_INTERVAL_1D, KLINE_INTERVAL_1M, Kline, KlineHistory, KlineSource,

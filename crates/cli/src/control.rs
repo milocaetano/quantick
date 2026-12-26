@@ -20,8 +20,6 @@ use quantick_chart::style::ChartStyle;
 use quantick_control::annotation::PaneSideDto;
 use quantick_control::id::{InstanceId, SnapshotScopeId};
 use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
-use quantick_control::wire::WireU64;
-use quantick_control::wire::canonical_decimal;
 use quantick_control_handlers::OpenTabs;
 use quantick_control_handlers::TabDirectory;
 use quantick_control_handlers::chart::{
@@ -34,7 +32,6 @@ use quantick_control_host::projection::ProjectionRegistry;
 use quantick_control_wire::chart::{BarProvenanceContext, ViewportSnapshot};
 use quantick_control_wire::layers::LayerSnapshot;
 use quantick_stores::config::AppConfig;
-use rust_decimal::Decimal;
 
 use crate::replay::{Played, play};
 use crate::{CliError, refuse};
@@ -136,23 +133,7 @@ impl ChartPaneSource for Host {
         None
     }
     fn viewport(&self) -> ViewportSnapshot {
-        ViewportSnapshot {
-            geometry_available: false,
-            visible_start_slot: WireU64::new(0),
-            visible_end_slot_exclusive: WireU64::new(0),
-            pixels_per_bar: canonical_decimal(Decimal::ZERO),
-            right_edge_bar: canonical_decimal(Decimal::ZERO),
-            follows_live: false,
-            price_auto_fit: false,
-            price_axis_inverted: false,
-            price_axis_flip_on_drag: None,
-            price_axis_open: None,
-            trades: None,
-            price_follows_live: None,
-            price_range: None,
-            chart_width_px: None,
-            tape: None,
-        }
+        ViewportSnapshot::unavailable()
     }
     fn history_paging(&self) -> bool {
         false

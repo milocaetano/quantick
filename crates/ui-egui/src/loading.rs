@@ -52,22 +52,29 @@ pub fn reduced_motion() -> bool {
     *READ.get_or_init(|| hooked_reduced_motion() || quantick_platform::system_reduced_motion())
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 fn hooked_reduced_motion() -> bool {
     quantick_feed::hooks::captured::var("QUANTICK_REDUCED_MOTION").as_deref() == Some("1")
 }
 
-#[cfg(not(any(feature = "scenario-harness", test)))]
+#[cfg(not(any(feature = "harness", test)))]
 fn hooked_reduced_motion() -> bool {
     false
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_REDUCED_MOTION", "QUANTICK_FEED_PRESS_AT"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: **reduced motion**: the overlay's mark and every pulse stand still, as with Windows
+    /// client-area animation off. Read once at startup
+    "QUANTICK_REDUCED_MOTION",
+    /// `=<seconds>`: one press on **Reconnect**, that long after launch: the attempt state after a
+    /// real stall
+    "QUANTICK_FEED_PRESS_AT"
+];
 
 /// Whether `QUANTICK_FEED_PRESS_AT=<seconds>` is due: the press on Reconnect a
 /// capture has no pointer for, once per run.
-#[cfg(feature = "scenario-harness")]
+#[cfg(feature = "harness")]
 pub fn reconnect_press_due(now_ms: i64) -> bool {
     static START: OnceLock<i64> = OnceLock::new();
     static PRESSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

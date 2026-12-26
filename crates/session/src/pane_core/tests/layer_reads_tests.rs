@@ -4,8 +4,8 @@
 use quantick_chart::indicator_session::IndicatorSource;
 use quantick_chart::indicator_views::{MAX_PANES, PaneSizing};
 use quantick_chart::live_strip::LIVE_STRIP_WIDTH_PX;
-use quantick_chart::state::BarSpec;
 use quantick_chart::style::ChartStyle;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::ConfigDoor;
 use quantick_sources::config::FeedCapabilities;
@@ -14,7 +14,7 @@ use crate::pane_stack::TabPane;
 use crate::tab::test_support::TestPane;
 
 fn flow_pane() -> TestPane {
-    TestPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned())
+    TestPane::flow(1, TICK.of(50), "TESTUSDT".to_owned())
 }
 
 /// A feed that prints traded volume but captures no book.

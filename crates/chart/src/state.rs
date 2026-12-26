@@ -6,14 +6,13 @@
 //! ends and live data begins so the two can be labelled honestly.
 
 use crate::bar_progress::BarProgressReading;
-pub use quantick_engine::ImbalanceUnit;
 use quantick_engine::trade_tape::TradeTape;
 use quantick_engine::{
     Bar, BarBuilder, BarBuilderDiagnostics, BarFootprint, DealSample, PriceGrid, Trade,
 };
 /// The bar vocabulary lives in the engine, one definition for the chart, the
-/// backtest and the bot; re-exported here with the imbalance unit beside it.
-pub use quantick_engine::{BarKind, BarSpec, MAX_TIME_INTERVAL_MS, MIN_TIME_INTERVAL_MS};
+/// backtest and the bot.
+pub use quantick_engine::{MAX_TIME_INTERVAL_MS, MIN_TIME_INTERVAL_MS};
 use rust_decimal::Decimal;
 
 use crate::footprint_series::{self, FootprintSeries, fold_print, seed_deal_counter};
@@ -49,7 +48,7 @@ pub use quantick_engine::bar_selection::BarSelection as SpecSelector;
 pub use quantick_engine::bar_registry::TIME_INTERVAL_DRAG_SPEED;
 
 /// The bars derived from the retained trade stream, plus the backfill/live
-/// boundary, for the currently selected [`BarSpec`].
+/// boundary, for the currently selected [`BarConfiguration`].
 pub struct ChartState {
     spec: BarConfiguration,
     /// O(1) identity of the current temporal bar partition.

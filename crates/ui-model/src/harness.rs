@@ -6,8 +6,7 @@
 //! between two clicks, a page of older history asked for. It is how
 //! `ui-harness` — and through it its QA pass and `trader-ux-review` — sees the
 //! application at all. None of it is state the chart trades on, so the module
-//! compiles only with `scenario-harness` (or under test); `drawing-harness`
-//! builds it for the [`demo`] prefix its stagers share.
+//! compiles only with `harness` (or under test).
 //!
 //! # Contract
 //!
@@ -30,7 +29,7 @@
 //! # Adding a hook
 //!
 //! One field on [`HookValues`], one line in [`HookValues::capture`], one
-//! accessor, a name in [`HOOKS`] and a row in `docs/ui-harness/hook-prose.md`.
+//! accessor and a described row in this file's `declare_hooks!`.
 //! A hook that belongs to a surface rather than to the window parses itself
 //! beside that surface instead. A window needs no hook of its own:
 //! `QUANTICK_WINDOW` opens any row of the windows table.
@@ -46,7 +45,6 @@ use quantick_sources::history_reach::CampaignEnd;
 use crate::indicator_settings::SettingsTab;
 
 pub mod demo;
-#[cfg(any(feature = "scenario-harness", test))]
 pub mod strategy_demo;
 
 /// Horizontal point inside the candle canvas that leaves room for a submenu.
@@ -840,25 +838,186 @@ pub fn window_hook(
 }
 
 quantick_operability::declare_hooks![
+    /// `=1`: opens the focused pane's bars menu, including disabled entries
     "QUANTICK_BARS_MENU",
+    /// `=<px>`: Scripted **pixels per bar** on the first visible context candle pane beside a
+    /// tape-only flow pane; otherwise on flow. Clamped to gesture bounds 1–256. One bar stays one
+    /// candle: `1` fits 1600 bars in 1600 px. Default **ladder** LOD, whole px: ≥79 Detailed
+    /// (78.3), 39–78 Compact (38.3), 12–38 Profile, 6–11 Marks, <6 Off; `cluster` ≥145 (144.5),
+    /// ≥104 sans total (103.8); `*_from_px` move, `detail_scale` multiplies. The 256 px ceiling
+    /// reaches the widest style even at maximum `detail_scale`.
     "QUANTICK_CANDLE_WIDTH",
+    /// `=axis`: the **price axis's own context menu** (the Inverted chart toggle, and the pointer
+    /// compass's price half), via the same scripted right-click path as `chart`/`tape` — the click
+    /// lands on the gutter rect the draw published (`price_gutter`), never on a guessed pixel.
+    /// `scale` is an alias.
+    /// `=time`: the **time axis's own context menu** (the pointer compass's time half), the gutter
+    /// menu's twin. Lands on the *candles'* segment of the bottom strip, published as `time_strip`
+    /// — past the lane divider the strip is the tape's rolling window and carries no menu. `clock`
+    /// is an alias.
+    /// `=<chart|chart-layers|tape|indicator>`: opens the named pane's right-click menu through
+    /// `raw_input_hook`; `indicator` targets the first non-price pane, and unavailable or unknown
+    /// targets open nothing.
     "QUANTICK_CONTEXT_MENU",
+    /// `=on|off|menu`: a default build takes REC from the feed config. drives the REC control; pair
+    /// with `QUANTICK_DEALS_DIR`
     "QUANTICK_DEAL_RECORDING",
+    /// `=card|window`: the day card or the Discipline window, once; needs a rule on
+    /// (`QUANTICK_TRADING_LOCK`)
     "QUANTICK_DISCIPLINE",
+    /// `=1`: candle footprint layer (per-price sell×buy ladder in the candles; detail follows zoom
+    /// — pair with `QUANTICK_CANDLE_WIDTH` to reach each level)
     "QUANTICK_FOOTPRINT_AUTOSTART",
+    /// `=<ending>`: the **outcome** note of a History run, in the loading lane where the spinner
+    /// was. Named by the ending's log token and resolved through `CampaignEnd::from_action`:
+    /// `reach_met`, `already_loaded`, `venue_exhausted`, `page_budget_spent`, `print_budget_spent`,
+    /// `memory_ceiling`, `nothing_coming_back`, `nothing_charted`, `cancelled`, `request_refused`.
+    /// Raised through `Tab::raise_history_note` with the ending's real sentence
+    /// (`ReachOutcome::sentence`) from the chart's oldest print, so the picture is the one a real
+    /// run gives. Every ending has words: a run never ends silent. An unknown token raises no note
+    /// rather than the wrong one
     "QUANTICK_HISTORY_NOTE",
+    /// `=<index>[:<tab>]`: the indicator settings dialog open at launch, on the indicator at
+    /// `index` among the focused pane's views in add order, and on `inputs` (default) or `style`.
+    /// Pair with `QUANTICK_INDICATORS_AUTOSTART=1` — `0:inputs` reaches the EMA's parameters,
+    /// `1:style` the CVD pane's per-plot colour and width. Nonsense is refused rather than guessed,
+    /// so a typo yields no dialog instead of a capture of the wrong tab. In the app this dialog is
+    /// opened by double-clicking the indicator — the legend row, the pane header, a collapsed
+    /// pane's strip, or the plotted line itself — none of which a scripted run can perform.
     "QUANTICK_INDICATOR_SETTINGS",
+    /// `=<index>`: enables the guide for non-price indicator `index`.
     "QUANTICK_INDICATOR_MOUSE_LINE",
+    /// `=1`: **layout picker** held open under the capsule's miniature on the first drawn frame;
+    /// `pick=<preset id>` shows it after that pick; `focus=`, `hover=` or `press=<preset id>` puts
+    /// that state on that cell. One-shot
     "QUANTICK_LAYOUT_PICKER",
+    /// `=<pages>`: the toolbar's History button **pressed** (its main click: the tab's last target,
+    /// Yesterday until set — see `QUANTICK_HISTORY_REACH`), that many times, once the chart has
+    /// bars to page back from. Goes through `Tab::request_older_history`, the main click's own
+    /// path, so a hooked run drives the queue, the run, the loading button and the note. **One
+    /// hooked press is one run**, not one page: it waits until the run and its rebuild end before
+    /// pressing again. Waits up to `LOAD_OLDER_HOOK_FRAMES` (~10 s) for a first block, then gives
+    /// up and logs `LOAD_OLDER_AUTOSTART_GAVE_UP`. On MetaTrader it needs a bridge that declares
+    /// `history_paging`; on a feed that cannot page the button never takes a press.
+    /// While a run pages the chart holds still and the button is the cancel (a click or Esc stops
+    /// the run and keeps what arrived), so a capture mid-run photographs the loading label and the
+    /// unchanged bars; the rebuild lands once, when the run ends. A press during the opening fill
+    /// reads `Queued <target>… ✕` until the fill ends
     "QUANTICK_LOAD_OLDER",
+    /// `=<spans>`: the history menu's `+ older candles` entry **pressed**, that many times, once
+    /// the opening span has landed. A chart now opens on one week of venue candles
+    /// (`TIME_HISTORY_SPAN_MS`) and reaches the quarter a week at a time, so "what does a deep
+    /// chart look like" is a state no capture reaches without a hand on the menu. Sends
+    /// `Act::LoadOlderCandles`, the act the menu entry's `feed.candles.load_older` runs, so a
+    /// hooked run drives the loading indicator and the prepend too. One span per frame, and it
+    /// waits: the tab serves one candle request at a time. Spends `LOAD_OLDER_CANDLES_HOOK_FRAMES`
+    /// (~60 s at 60 fps) across the whole run — much larger than the trade twin's, because a span
+    /// is several slices of several pages and the reach is documented in thirteen of them — and
+    /// every waiting frame costs a tick, so a venue that never answers gives up and logs
+    /// `LOAD_OLDER_CANDLES_AUTOSTART_GAVE_UP` with the reason rather than hanging the run. The
+    /// trade twin is `QUANTICK_LOAD_OLDER` — two records, two capabilities, two hooks: a feed can
+    /// serve candle history without paging its tape
     "QUANTICK_LOAD_OLDER_CANDLES",
+    /// `=theme`: Opens `⋮` → Settings, then the Display section's Theme choice, through real button
+    /// press/release events. `theme-dark` and `theme-light` continue by clicking the actual choice
+    /// and saving it. `SCRIPTED_MENU_PRESS` records each named target and its painted hit position.
+    /// Use an isolated `QUANTICK_THEME` file and sibling `.choice.toml`; `theme` leaves the chooser
+    /// visible for custom-label and selection inspection.
+    /// `=window`: the `⋮` window menu open on the first drawn frame (Save desk, Export, Import,
+    /// Open recent, Show where it's saved). The hook clicks the button's own rect through the app's
+    /// input path (`raw_input_hook`), as `QUANTICK_CONTEXT_MENU` does. See `QUANTICK_MENU=history`
+    /// below for the history group; an unknown token opens nothing.
+    /// `=history`: Opens the toolbar's history caret via real press/release on its painted
+    /// rectangle, exposing reach chips, time span, page size and backfill counts. A feed without
+    /// paging has no caret; unknown tokens open nothing.
     "QUANTICK_MENU",
+    /// `=<px>`: Scripted candle drag on the same pane as `QUANTICK_CANDLE_WIDTH`, reapplied every
+    /// frame. Negative moves candles left; `-9000` reaches the forward projection margin, a window
+    /// of empty canvas for channels/Fibonacci extensions. Positive walks back through history.
+    /// These hooks expose both states for screenshots.
     "QUANTICK_PAN_PX",
+    /// `=<fx>,<fy>`: the **mouse parked over the candles**, both values fractions of the **flow**
+    /// pane's candle area (the pane `QUANTICK_CONTEXT_MENU` also aims at, so the two hooks agree
+    /// about which canvas they mean) (`0.5,0.5` its middle, `0.99,0.5` out in the projection margin
+    /// past the newest bar). Everything that exists only while a pointer is over the chart — the
+    /// pointer compass's two axis tags, the crosshair, every hover readout — is otherwise invisible
+    /// to anything but a hand on the mouse. Fractions, not pixels, so the aim survives a new window
+    /// size, lane divider or indicator band. Delivered as a real `PointerMoved` through
+    /// `raw_input_hook`, re-issued every frame, so the chart does with it what it does with a
+    /// trader's own mouse. A malformed value is logged (`POINTER_HOOK_REJECTED`) and ignored, never
+    /// silently defaulted
     "QUANTICK_POINTER",
+    /// `=<n>`: the replay seek, scripted: once the session has closed `n` round trips, the
+    /// transport's own **Restart** is pressed. The recording starts over, the trades stay in the
+    /// ledger (they happened) and their fills are now at instants no bar on screen covers — the one
+    /// state where a closed-trade mark can be asked to paint against a tape that has not reached
+    /// it, and the state the marks used to stack up in. Needs a recording playing
+    /// (`QUANTICK_REPLAY_DIR` + `QUANTICK_REPLAY_AUTOSTART=1`) and trades to close
+    /// (`QUANTICK_PAPER_DEMO=1` + `QUANTICK_TRADES_DIR` at scratch); on a live feed there is no
+    /// timeline to seek and the hook simply waits. Consumed once
     "QUANTICK_REPLAY_RESTART_AFTER",
+    /// `=1`: a named rectangle over the recent tape (spanning past the newest bar) with a force-bar
+    /// strategy armed on it — the on-chart state badge, in `armed`. The rectangle covers the
+    /// chart's middle on purpose: pair with `QUANTICK_CONTEXT_MENU=chart` and the scripted
+    /// right-click lands *on* it, opening the per-drawing menu (name, rename, the strategy seat,
+    /// lock/hide/delete) instead of the bare layer menu.
+    /// `=popup`: the same rectangle with the **arming dialog** open over it — preset picker, side,
+    /// quantity, the force band, the projection multipliers, re-arm, save-preset. The form is the
+    /// surface a screenshot of "how do I configure the bot" needs.
+    /// `=alarm`: the arming dialog with its **alarm section unfolded** — the checkbox, the
+    /// on-close/share choice and its share spinner, the once-per-bar/cooldown choice and its
+    /// seconds, the sound picker — grouped *system* / *standard alarms* / *nature alarms*, with its
+    /// Test button — the **stop after N s** cut under it, and alarm-only. The scene picks a library
+    /// clip (`cuckoo`) with the cut ticked, so the row that exists only for a clip is on screen.
+    /// The section folds itself away while the checkbox is clear (right for a trader, useless for a
+    /// capture), so `popup` alone can never photograph it; the scene also picks the share gate
+    /// *and* the cooldown, so the controls that exist only under a choice are all on screen
+    /// at once.
+    /// `=alarm-sounds`: the same dialog with the **sound picker dropped open** — the three headings
+    /// (*system*, *standard alarms*, *nature alarms*) and every sound under them, the current one
+    /// lit. A combo's list exists only while it is open and opening it is a click, so this is the
+    /// only way a capture sees the grouping at all; the scene opens the popup through egui's own
+    /// `Popup::open_id` on the frame the dialog appears, on the id `ComboBox` derives for it
+    /// (`surfaces/strategy_popup.rs`, `alarm_controls`) — if a capture shows the picker closed,
+    /// that derivation is the first suspect, and the first click elsewhere closes it as it would
+    /// for a trader.
+    /// `=alarm-badge`: an **alarm-only** instance armed on the region wearing a standing `signal
+    /// (preview)` mark — the badge that says "this places nothing" and the provisional label
+    /// together. Both are states a real tape reaches only when a force bar happens to be
+    /// half-formed, which no capture can wait for, so the scene stages the mark rather than hoping
+    /// for one. The drawing is left **unselected** on purpose: placing one selects it, and a
+    /// selection raises the context bar across the region's top edge, which is exactly where the
+    /// badge paints. **Caveat for photography**: the badge paints at the region's top-left corner
+    /// and is not clamped into view, while the shared demo region is ±3 % of price — far wider than
+    /// the few hundred points a tick chart shows — so at the default zoom that corner, and with it
+    /// the badge, sits off the top of the canvas. The hook reaches the *state* (assert it through
+    /// the instance, or pan to the corner); it does not frame the badge on its own.
+    /// `=ended-badge`: an armed instance whose region's drawn span no longer reaches the next bar —
+    /// the badge clause `region ended — stretch it right`. A live tape reaches it only by walking
+    /// past a hand-drawn right edge, which is minutes of market a capture cannot wait out, so the
+    /// scene performs the drag: it pulls the demo band's anchors behind the tape and lets the badge
+    /// answer. Deliberately **not** a staged state — the instance stays armed and its alarm stays
+    /// live, so the menu's Re-arm reads exactly as it does on a real chart. Same framing caveat as
+    /// `alarm-badge`: the badge paints at the region's top-left corner, off-canvas at the default
+    /// zoom.
+    /// `=paused-badge`: an armed instance whose region lost its footing on the series
+    /// (`off_series`) — the badge clause saying the bot is paused and why. A real chart reaches it
+    /// only through a re-cut that strands an anchor, which nothing scripted can provoke on cue.
+    /// Same framing caveat as `alarm-badge`
     "QUANTICK_STRATEGY_DEMO",
+    /// `=1`: a venue candle prefix in front of the bars cut from prints, delivered through the
+    /// feed's own reply path — the finished seam divider, deterministic and with no venue involved.
+    /// The seam otherwise needs a real venue to serve a real quarter of history, which no scripted
+    /// capture can wait on.
+    /// `=partial`: the same prefix with the run left open: the mid-load frame progressive delivery
+    /// exists to produce — part of the history drawn, the "loading venue history" indicator still
+    /// up. It lasts a few seconds once, at a moment nothing controls, so this hook is the only way
+    /// to photograph it
     "QUANTICK_VENUE_HISTORY_DEMO",
+    /// `=<id>[,<id>]`: `window.open`'s ids, once
     "QUANTICK_WINDOW",
+    /// `=toolbar`: the window menu hung from the toolbar's `≡`, its submenus opening rightwards and
+    /// `≡` pressed
     "QUANTICK_WINDOW_MENU",
 ];
 

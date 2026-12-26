@@ -4,9 +4,9 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 
-use quantick_chart::state::BarSpec;
 use quantick_drawings::DrawingId;
 use quantick_engine::Trade;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::ohlcv::{OHLCV_BASE_INTERVAL_MS, OhlcvSlice};
 
@@ -46,7 +46,7 @@ impl Owners {
         let prints: Vec<Trade> = (0..=9 * 60)
             .map(|minute| trade(20 * DAY + 9 * HOUR + minute * MINUTE))
             .collect();
-        let mut flow = ChartPane::flow(1, BarSpec::Tick(1_000), String::new());
+        let mut flow = ChartPane::flow(1, TICK.of(1_000), String::new());
         let mut context = vec![ChartPane::time(2, interval_ms)];
         for pane in std::iter::once(&mut flow).chain(&mut context) {
             pane.ingest_backfill(&prints);

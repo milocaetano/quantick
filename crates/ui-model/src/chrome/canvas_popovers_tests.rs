@@ -1,5 +1,6 @@
 use super::*;
 use crate::Model as _;
+use quantick_engine::bar_registry::definitions::TICK;
 #[test]
 fn canvas_popovers_have_one_owner_across_toolbar_refresh() {
     use crate::chrome_toolbar as toolbar;
@@ -23,10 +24,7 @@ fn canvas_popovers_have_one_owner_across_toolbar_refresh() {
         market: ('B', "Fixture".into()),
         replay: None,
         deal_recording: None,
-        focused_bars: <&quantick_engine::bar_registry::BarDefinition>::from(
-            quantick_engine::BarKind::Tick,
-        )
-        .default_config(),
+        focused_bars: TICK.default_config(),
         history: toolbar::HistoryButton {
             main: Default::default(),
             status: quantick_sources::history_run::RunStatus::Idle,

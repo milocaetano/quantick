@@ -3465,7 +3465,6 @@ dependencies = [
  "quantick-replay",
  "quantick-session",
  "quantick-stores",
- "rust_decimal",
  "serde_json",
  "thiserror 2.0.19",
 ]

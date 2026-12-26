@@ -1,7 +1,7 @@
 //! The addressed pane, resolved for the calls that act on it: the pane
 //! `quantick_control_handlers::addressed_pane::AddressedPanePort` lends, whose
 //! axis, marks, bubble and tape doors are control-handlers' `pane_doors`.
-use crate::app::{GatewayPort, TabsPort};
+use crate::app::GatewayPort;
 use crate::pane::ChartPane;
 use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_handlers::tab_index;
@@ -11,7 +11,7 @@ pub(super) fn invalid(error: impl ToString) -> ControlError {
 }
 
 /// The pane a call names, on the tab it names.
-pub(super) fn pane<P: TabsPort + GatewayPort + ?Sized>(
+pub(super) fn pane<P: GatewayPort + ?Sized>(
     app: &mut P,
     tab_id: WireU64,
     pane_id: WireU64,

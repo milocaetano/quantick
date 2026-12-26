@@ -15,8 +15,7 @@
 # is named here, because a job nothing requires is a job that can be dropped
 # without anyone noticing.
 # `guardrails_test.sh` fails when a name here has no job in ci.yml, and
-# `tools/ci/windows_test_coverage.py` fails when the test jobs of
-# either platform stop covering each workspace crate exactly once.
+# `tools/ci/run_job_tests.py` gives each crate one test job per platform.
 #
 # Draft pushes run only `gate`, so the other jobs are *skipped* on them.
 # A skipped run carries no verdict and is ignored rather than counted as

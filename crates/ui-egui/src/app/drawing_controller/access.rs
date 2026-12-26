@@ -88,13 +88,7 @@ impl DrawingReadAccess<'_> {
             chart_area: pane.frame.chart_area.map(EguiRect::egui),
             focused_chart_area: self.focused().frame.chart_area.map(EguiRect::egui),
             candles_right: pane.frame.candles_right,
-            legends: pane
-                .frame
-                .flow_legend
-                .into_iter()
-                .chain(pane.frame.indicator_legend)
-                .map(EguiRect::egui)
-                .reduce(|a, b| a.union(b)),
+            legends: pane.frame.indicator_legend.map(EguiRect::egui),
             auto_range: pane.frame.auto_range,
             press_pick: pane.gestures.press_pick,
             text_spacing: self.text_spacing(store.selected().and_then(|i| store.items().get(i))),
@@ -160,7 +154,7 @@ impl<'a> DrawingAccess<'a> {
     pub(super) fn retime_selected(&mut self) {
         self.pane_mut().retime_selected();
     }
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(super) fn text_note_point(
         &self,
         chrome: &mut crate::surfaces::drawing_chrome::DrawingChromeSurface,

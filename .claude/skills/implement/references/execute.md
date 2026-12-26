@@ -10,7 +10,6 @@ Count tool calls since start or handoff: at ~40 on a >8-file plan or ~150k conte
    The base must contain each `After:` PR's merge, not be its branch; else stop `BLOCKED`.
    Reuse a task worktree only if owner, branch, base and status fit; else create one from the pinned base.
    Preserve unrelated changes; run tools in its directory.
-   Declare the tier there: `echo "$(git branch --show-current) implement" > "$(git rev-parse --absolute-git-dir)/mission-tier"`.
 2. **Build:** first find the owning module, its types, contracts and tests; reuse what the dependency graph lets you import, never mirror it, and delete what the change replaces.
    Owner command and result types are the wire types; a DTO only where the wire must differ.
    New state and decisions go in a headless crate outside `ui-egui`, with their tests; in `ui-egui` a feature adds only an owner field holding that state, one-line calls into it, and egui painting and input.

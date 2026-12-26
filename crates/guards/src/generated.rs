@@ -1,12 +1,9 @@
-//! The guard that keeps the hook document and the code that reads hooks equal, and Markdown links
-//! resolving.
+//! The guard that keeps every hook the code reads declared, and Markdown links resolving.
 //!
-//! # Hooks: one hand-written document, checked against the code
+//! # Hooks
 //!
-//! `docs/ui-harness/hook-prose.md` is written by hand and nothing is generated from it; this guard
-//! keeps its names and the `declare_hooks!` lists equal. Hooks are checked in three directions, not
-//! two: a `QUANTICK_*` the application **reads** must also be declared, because a new read that
-//! declares nothing and is described nowhere would leave both sets agreeing.
+//! A `QUANTICK_*` the application **reads** must have a `declare_hooks!` row. The row carries the
+//! hook's description, and the macro refuses one without, so nothing here compares the two.
 //!
 //! # Links
 //!
@@ -21,9 +18,6 @@ use crate::lex;
 use crate::walk::{self, Links, Missed};
 
 mod links;
-
-/// The hand-written hook document, one row per hook.
-pub const PROSE_PATH: &str = "docs/ui-harness/hook-prose.md";
 
 /// Scan the native capture sites, feed hooks and headless consumers of
 /// captured scenario inputs. The application's registry covers all three.
@@ -44,24 +38,12 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-const REMEDY_HOOKS: &str = "Every `QUANTICK_*` the application reads owes a \
-     `declare_hooks!` entry beside the read and a row in \
-     docs/ui-harness/hook-prose.md, and nothing else may claim to be a hook. \
-     Fix whichever half is wrong. A variable under the prefix that is genuinely not a launch hook goes on `NOT_HOOKS` in \
-     crates/ui-egui/src/hooks.rs, with the reason.";
+const REMEDY_HOOKS: &str = "Every `QUANTICK_*` the application reads owes a described \
+     `declare_hooks!` row beside the read. A variable under the prefix that is genuinely not a \
+     launch hook goes on `NOT_HOOKS` in crates/ui-egui/src/hooks.rs, with the reason.";
 
-/// The source reads, the declarations and the hand-written document must name the same set. A row
-/// naming a variable nothing reads makes a capture run look like a broken surface rather than a
-/// typo.
+/// Every name the source reads must be declared.
 fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
-    let Ok(prose) = std::fs::read_to_string(root.join(PROSE_PATH)) else {
-        findings.push(Finding::new(
-            format!("{PROSE_PATH}: missing — the hook document is not there"),
-            REMEDY_HOOKS,
-        ));
-        return;
-    };
-
     let allowed = not_hooks(root);
     if allowed.is_empty() {
         findings.push(Finding::new(
@@ -71,42 +53,16 @@ fn check_hooks(root: &Path, findings: &mut Vec<Finding>) {
             REMEDY_HOOKS,
         ));
     }
-    let described: BTreeSet<String> = hook_names(&prose);
     let (sources, missed) = hook_sources(root);
     findings.extend(missed.iter().map(Missed::finding));
     let declared = declared_hooks(&sources);
 
-    for (name, site) in &declared {
-        if !described.contains(name) && !allowed.contains(name) {
-            findings.push(Finding::new(
-                format!(
-                    "{site}: `{name}` is declared as a hook but {PROSE_PATH} never mentions it"
-                ),
-                REMEDY_HOOKS,
-            ));
-        }
-    }
-    // The direction that closes the loop: without it a *new* read declares nothing, is described
-    // nowhere, and both comparisons above stay silent.
     for (name, site) in read_hooks(&sources) {
         if !declared.contains_key(&name) && !allowed.contains(&name) {
             findings.push(Finding::new(
                 format!(
                     "{site}: `{name}` is read by the application but no `declare_hooks!` \
                      declares it — it would reach no registry and no reader"
-                ),
-                REMEDY_HOOKS,
-            ));
-        }
-    }
-
-    for name in &described {
-        if !declared.contains_key(name) && !allowed.contains(name) {
-            findings.push(Finding::new(
-                format!(
-                    "{PROSE_PATH}: `{name}` is described but no `declare_hooks!` in {} \
-                     declares it — a capture setting it would reach nothing",
-                    HOOK_SOURCE_DIRS.join(", ")
                 ),
                 REMEDY_HOOKS,
             ));

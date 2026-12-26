@@ -36,7 +36,7 @@ fn a_switch_keeps_drawings_with_each_market() {
     let bars = app.active_tab().flow_pane.spec.spec();
 
     let intent = switch_to(app, "ETHUSDT", None);
-    app.apply_palette_intent(intent);
+    frame_calls::apply_palette_intent(app, intent);
     h.step();
     let app = h.state_mut();
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
@@ -45,7 +45,8 @@ fn a_switch_keeps_drawings_with_each_market() {
         "B has none of A's"
     );
 
-    app.apply_palette_intent(switch_to(app, "TESTUSDT", None));
+    let intent = switch_to(app, "TESTUSDT", None);
+    frame_calls::apply_palette_intent(app, intent);
     h.step();
     let app = h.state_mut();
     assert_eq!(app.active_tab().core.active.1, "TESTUSDT");
@@ -56,7 +57,8 @@ fn a_switch_keeps_drawings_with_each_market() {
     );
     assert_eq!(app.active_tab().flow_pane.spec.spec(), bars);
 
-    app.apply_palette_intent(switch_to(app, "ETHUSDT", Some("tick:7")));
+    let intent = switch_to(app, "ETHUSDT", Some("tick:7"));
+    frame_calls::apply_palette_intent(app, intent);
     let bars = app.active_tab().flow_pane.spec.spec();
     assert_eq!(bars.to_config_string(), "tick:7");
 }
@@ -72,7 +74,7 @@ fn the_palette_focuses_an_open_tab_by_hand_with_agent_access_off() {
     assert_ne!(app.runtime.tabs.active_id(), tab_id);
     show_home(app.as_window()).unwrap();
     let focus = PaletteIntent::Focus { tab_id, symbol };
-    app.apply_palette_intent(focus.clone());
+    frame_calls::apply_palette_intent(&mut app, focus.clone());
     assert!(!app.chrome.title_bar.surface.is_home());
     assert_eq!(app.runtime.tabs.active_id(), tab_id);
 
@@ -82,7 +84,7 @@ fn the_palette_focuses_an_open_tab_by_hand_with_agent_access_off() {
         present(&mut app, window);
         show_home(app.as_window()).unwrap();
     }
-    app.apply_palette_intent(focus);
+    frame_calls::apply_palette_intent(&mut app, focus);
     for (window, home) in [(WindowId::ROOT, false), (moved.destination, true)] {
         present(&mut app, window);
         assert_eq!(app.chrome.title_bar.surface.is_home(), home, "{window:?}");
@@ -140,7 +142,7 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
         from_symbol: "TESTUSDT".to_owned(),
     };
     app.apply_toolbar_action(ToolbarAction::SwitchMarket);
-    app.apply_palette_intent(roll());
+    frame_calls::apply_palette_intent(&mut app, roll());
     let symbol = &app.active_tab().core.active.1;
     assert_eq!(symbol, "TESTUSDT", "the roll refused");
     let refusal = (app.surfaces.market_palette.model_state.open.as_ref())
@@ -152,7 +154,7 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
     evt_tx.try_send(FeedEvent::Live(trade(5))).unwrap();
     app.active_tab_mut().drain_feed(tab_id);
     assert!(app.active_tab().paper.is_flat(), "the position closed");
-    app.apply_palette_intent(roll());
+    frame_calls::apply_palette_intent(&mut app, roll());
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT", "flat, it rolled");
     let open = app.surfaces.market_palette.model_state.is_open();
     assert!(!open, "a roll closes the palette");

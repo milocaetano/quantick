@@ -2,10 +2,10 @@
 //! and how a split's venue prefix meets the bars the tape built.
 
 use quantick_chart::loading::LoadingTask;
-use quantick_chart::state::BarSpec;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{ChartPoint, DrawingTool};
+use quantick_engine::bar_registry::definitions::{DOLLAR, IMBALANCE, TICK, TIME, VOLUME};
 use quantick_sources::config::{
     BackfillState, FeedCapabilities, MetaTraderSettings, ProviderKind, TapeBackfill,
 };
@@ -138,7 +138,7 @@ fn history_tab() -> TestTab {
         }),
         ..FakePort::default()
     });
-    tab.flow_pane.spec.retain(BarSpec::Tick(1));
+    tab.flow_pane.spec.retain(TICK.of(1));
     tab.apply_spec_changes();
     let trades = (0..200)
         .map(|minute: i64| {
@@ -349,6 +349,39 @@ fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
     assert!(expected.0 > 0, "the test chart draws the FLOW layer");
     assert_eq!(flow(&mut refilled), expected, "FLOW across the hole");
     assert_eq!(bars(&refilled), bars(&continuous), "the bars too");
+}
+
+/// Opening pages, the trades read by id behind them and the live tape cut the
+/// same bars as the same trades all heard live, under every rule.
+#[test]
+fn an_opening_cuts_the_bars_the_live_tape_cuts() {
+    let whole = prints(1..=9_300);
+    for spec in [
+        TICK.of(50),
+        TIME.of(60_000),
+        VOLUME.of(Decimal::from(37)),
+        DOLLAR.of(Decimal::from(5_000)),
+        IMBALANCE.of(50),
+    ] {
+        let cut = |events: Vec<FeedEvent>| {
+            let mut tab = tab();
+            tab.flow_pane.set_spec(spec);
+            tab.flow_pane.reset_series();
+            tab.port.events.extend(events);
+            drain_at_refill_now(&mut tab);
+            let state = &tab.flow_pane.series.state;
+            assert_eq!(state.trades().len(), whole.len(), "{spec:?}");
+            (state.bars().to_vec(), state.partial().cloned())
+        };
+        let live = cut(vec![FeedEvent::LiveBatch(whole.clone())]);
+        assert!(!live.0.is_empty(), "{spec:?} cuts bars");
+        let opened = cut(vec![
+            FeedEvent::Backfilled(whole[..9_000].to_vec()),
+            FeedEvent::Refilled(whole[9_000..9_020].to_vec()),
+            FeedEvent::LiveBatch(whole[9_020..].to_vec()),
+        ]);
+        assert_eq!(opened, live, "{spec:?}");
+    }
 }
 
 /// The decimals belong to the market, said or seen: a feed respawned on the

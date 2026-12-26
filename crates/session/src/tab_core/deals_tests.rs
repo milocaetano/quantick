@@ -1,5 +1,5 @@
-use quantick_chart::state::BarSpec;
 use quantick_engine::DealSample;
+use quantick_engine::bar_registry::definitions::{TICK, TRADES};
 use quantick_replay::recorder::{DealRecorder, DealRecordingAction, RecState};
 
 use super::{DealOutcome, TabDeals, chip};
@@ -23,9 +23,9 @@ fn reading(time_ms: i64, session_deals: u64) -> DealSample {
 /// A flow pane on ticks and two context charts, the first cutting by deals.
 fn panes() -> (ChartPane, Vec<ChartPane>) {
     let mut deal_pane = ChartPane::time(200, MINUTE_MS);
-    deal_pane.set_spec(BarSpec::Trades(20));
+    deal_pane.set_spec(TRADES.of(20));
     (
-        ChartPane::flow(1, BarSpec::Tick(50), String::new()),
+        ChartPane::flow(1, TICK.of(50), String::new()),
         vec![deal_pane, ChartPane::time(201, MINUTE_MS)],
     )
 }
@@ -141,7 +141,7 @@ fn the_chip_is_unsupported_over_a_replay() {
     let dir = ScratchDir::new("deals-tab-chip");
     let mut rec = recorder(&dir, false);
     rec.start(NEXT_MORNING_MS);
-    let mut flow = ChartPane::flow(1, BarSpec::Trades(20), String::new());
+    let mut flow = ChartPane::flow(1, TRADES.of(20), String::new());
     let live = chip(&rec, &flow, false, None).expect("a trades pane has a chip");
     assert_eq!(live.tone, RecState::Recording);
     let replayed = chip(&rec, &flow, true, None).expect("a trades pane has a chip");
@@ -151,7 +151,7 @@ fn the_chip_is_unsupported_over_a_replay() {
         "{}",
         replayed.text
     );
-    flow.set_spec(BarSpec::Tick(50));
+    flow.set_spec(TICK.of(50));
     assert_eq!(
         chip(&rec, &flow, true, None),
         None,

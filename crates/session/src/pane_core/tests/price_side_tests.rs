@@ -1,7 +1,7 @@
 //! Which side's price axis each reader of the pane gets.
 
-use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::pane::Intent;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_orderflow::{ConfigDoor, LaneSide};
 
 use crate::pane_stack::TabPane;
@@ -11,7 +11,7 @@ const TRAIL: Option<LaneSide> = Some(LaneSide::Trail);
 const TAPE: Option<LaneSide> = Some(LaneSide::Tape);
 
 fn flow_pane(tape_only: bool) -> TestPane {
-    let mut pane = TestPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = TestPane::flow(1, TICK.of(50), "TESTUSDT".to_owned());
     let flow = pane.orderflow.as_mut().expect("a flow pane");
     flow.edit_config(&mut |config| {
         config.live_lane.set_tape_only(tape_only);

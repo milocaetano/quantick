@@ -1,7 +1,7 @@
 //! An additive package: no edits to built-in identities, policy or dispatch.
 use super::*;
 use crate::{pane::ChartPane, style::ChartStyle};
-use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::LayerActions;
 use quantick_layers::{
     LayerDescriptor, LayerScope, LayerSource, LayerState, Persistence, Requirement,
@@ -29,7 +29,7 @@ const PACKAGE: Package = Package {
     contributions: &[],
 };
 fn installed() -> ChartPane {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(100), "TEST".to_owned());
+    let mut pane = ChartPane::flow(1, TICK.of(100), "TEST".to_owned());
     install(&mut pane);
     pane
 }
@@ -44,7 +44,7 @@ fn new_package_reaches_production_discovery_operation_and_persistence() {
     let mut pane = installed();
     let style = ChartStyle::default();
     let catalog = pane.layers.registry();
-    assert_eq!(catalog.layers().len(), 27);
+    assert_eq!(catalog.layers().len(), 26);
     let discovered = catalog.resolve("test_probe").unwrap();
     assert_eq!(discovered.label(), "Probe");
     assert!(!pane.layer_visible(discovered, &style));

@@ -1,6 +1,5 @@
 //! Native targets for transient scenario commands.
 use super::GatewayPort;
-#[cfg(any(feature = "scenario-harness", test))]
 use crate::paper_report::ReportHarness;
 use quantick_stores::indicator_state::SavedKind;
 use quantick_ui_model::launch_scenario::{self, Op};

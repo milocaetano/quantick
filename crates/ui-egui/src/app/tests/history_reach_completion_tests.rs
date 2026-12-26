@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_sources::history_reach::HistoryReach;
 
 const SESSION_PRINTS: u64 = 1_000_000;
@@ -25,7 +26,7 @@ fn one_press_of_yesterday_reaches_the_previous_open_on_a_million_print_tape() {
     let mut config = app.tab_reads().config().clone();
     config.feeds[0].provider = ProviderKind::MetaTrader;
     let tab = app.active_tab_mut();
-    tab.flow_pane.spec.retain(BarSpec::Tick(1000));
+    tab.flow_pane.spec.retain(TICK.of(1000));
     tab.apply_spec_changes();
     // Today is session 2; the live edge sits at its last print.
     let edge = 3 * SESSION_PRINTS;

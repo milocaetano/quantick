@@ -16,16 +16,16 @@ pub(crate) use super::workspace_runtime::WorkspaceRuntime;
 pub(crate) use app_adapter::close_widget;
 pub(crate) use chrome_reads::{ChromeDrawn, ChromeReads};
 pub(crate) use quantick_shell_runtime::health::HealthReads;
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) use seat::ControlLaunch;
 pub(super) use seat::ControlState;
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) use seat::HOOKS;
 #[cfg(test)]
 pub(super) use seat::LaunchScenarios;
 #[cfg(test)]
 pub(crate) use seat::control_quick_range;
-#[cfg(any(feature = "control-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(super) use seat::{CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, NotificationStep};
 pub(crate) use views::{TabReads, TabsMut};
 
@@ -36,17 +36,11 @@ use quantick_shell_runtime::hand_calls::{Hand, HandResult};
 
 /// The window as the gateway holds it: every family at once, `'static`
 /// because the projection registry is keyed on the type it reads.
-pub(crate) type ControlWindow = dyn ControlPort;
+pub(crate) type ControlWindow = dyn GatewayPort;
 
 /// The gateway's access seat over this window.
 pub(crate) type ControlAccess =
     quantick_shell_runtime::control_hosting::gateway::ControlAccess<ControlWindow>;
-
-/// Every family together — what the gateway itself needs to dispatch any
-/// capability. Handlers never take this; they name their families.
-pub(crate) trait ControlPort: TabsPort + ChromePort + HealthPort + GatewayPort {}
-
-impl<T> ControlPort for T where T: TabsPort + ChromePort + HealthPort + GatewayPort + ?Sized {}
 
 impl Hand for ControlWindow {
     fn invoke(&mut self, call: Invoke) -> HandResult {
@@ -60,7 +54,7 @@ pub(crate) trait TabsPort {
 }
 
 /// The window's tab directory, which every tab-scoped family resolves by.
-impl quantick_control_handlers::TabDirectory for dyn ControlPort {
+impl quantick_control_handlers::TabDirectory for ControlWindow {
     fn active_tab_index(&self) -> usize {
         self.tab_reads().tabs().active_index()
     }
@@ -87,7 +81,9 @@ pub(crate) trait HealthPort {
 
 /// The gateway's own seat on the window, and the doors every in-window
 /// caller (the hotkey, the launch hooks, the tests) invokes an action by.
-pub(crate) trait GatewayPort {
+/// It brings every family, since the gateway dispatches any capability; name
+/// the narrower ports where they are enough.
+pub(crate) trait GatewayPort: TabsPort + ChromePort + HealthPort {
     /// Where the gateway lives between calls: taken out for the length of
     /// one action, so the action can borrow the window.
     fn gateway_slot(&mut self) -> &mut Option<ControlAccess>;
@@ -99,7 +95,7 @@ pub(crate) trait GatewayPort {
     fn workspace_calls(&mut self) -> WorkspaceCalls<'_>;
     /// Export and import by path, past the dialog no scripted run can drive:
     /// no registered call takes a path, by design.
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn workspace_file(&mut self) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_>;
     /// Tabs and panes, changed: the tab or pane an action targets, built by
     /// the owners [`Self::workspace_calls`] lends.
@@ -155,7 +151,7 @@ pub(crate) trait GatewayPort {
 
     /// A hook's action as an agent, `origin` saying which kind of hook, its
     /// failure reported where a scripted run sees it: nothing else would.
-    #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn run_hook_action(
         &mut self,
         call: Invoke,

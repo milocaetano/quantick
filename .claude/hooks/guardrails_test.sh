@@ -7,11 +7,8 @@
 #
 #   sh .claude/hooks/guardrails_test.sh
 #
-# Hermetic, with one stated exception: the hook cases build throwaway git repos
-# under a temp dir and remove them, but the final block reads this repository's
-# own instruction files, because the agreement between the script's tier file
-# and the prose that tells an agent to write it is itself under test.
-# That block is marked where it starts.
+# The hook cases build throwaway git repos under a temp dir and remove them.
+# The blocks after `repo_root` is set read this repository's own files.
 #
 # POSIX sh, no jq, so it runs under Git Bash on Windows and dash in CI.
 
@@ -20,12 +17,8 @@ set -u
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 GUARDRAILS="$script_dir/guardrails.sh"
 
-# Which copy of the script `run` invokes. The real one, except in the blocks
-# that have to control what `full_ci.sh` answers: the gate finds that sibling
-# beside itself, so the only way to stub it without teaching the script an env
-# override -- a switch whose whole purpose would be to turn the gate off -- is
-# to run a copy from a directory the fixture owns. The copy is `cp`ed from
-# the real file, so nothing here tests a script that is not the shipped one.
+# Which copy of the script `run` invokes: the real one, except where the
+# fixture's own main checkout must be the one its rules protect.
 GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 
 passed=0
@@ -35,24 +28,6 @@ failed=0
 # spawn its way through a case; the deadline's own case sets 1.
 QUANTICK_GATE_DEADLINE=50
 export QUANTICK_GATE_DEADLINE
-
-# The tier file name, read out of guardrails.sh rather than written here.
-# Restating it would make this suite a second source of truth for it, and a
-# test that agrees with itself about a renamed file proves nothing. Empty means
-# the constant moved, which is a failure loud enough to stop: every tier case
-# below would otherwise pass vacuously.
-tier_file_name=$(sed -n 's/^TIER_FILE_NAME="\([^"]*\)".*/\1/p' "$GUARDRAILS")
-
-# Loud, and deliberately not fatal. Stopping here would hide whatever else a
-# rename broke behind one line of output. The substitutes keep every later case
-# running and failing honestly: a file name nothing will ever match. `set_tier`
-# must never be handed an empty name - it would build a path ending in a bare
-# slash.
-if [ -z "$tier_file_name" ]; then
-    printf 'FAIL the tier file name is not readable from guardrails.sh\n'
-    failed=$((failed + 1))
-    tier_file_name="mission-tier-unreadable"
-fi
 
 # --- fixture ----------------------------------------------------------------
 
@@ -82,7 +57,6 @@ git -C "$root/wt" add -A
 git -C "$root/wt" commit -qm "second"
 
 head_sha=$(git -C "$root/wt" rev-parse HEAD)
-wt_git_dir=$(git -C "$root/wt" rev-parse --absolute-git-dir)
 
 # --- harness ----------------------------------------------------------------
 
@@ -160,27 +134,6 @@ run() {
     fi
 
     passed=$((passed + 1))
-}
-
-# set_tier <worktree> <tier, or empty to remove the declaration>. Takes the
-# worktree rather than its git dir, because the declaration now names the
-# branch it belongs to and only the worktree knows which that is. The file name
-# comes from the script, so a rename there fails the suite here rather than
-# leaving it testing a file nothing reads.
-set_tier() {
-    set_tier_git_dir=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)
-    if [ -z "$set_tier_git_dir" ]; then
-        printf 'FAIL set_tier could not resolve a git dir for %s\n' "$1"
-        failed=$((failed + 1))
-        return
-    fi
-
-    if [ -z "$2" ]; then
-        rm -f "$set_tier_git_dir/$tier_file_name"
-    else
-        printf '%s %s\n' "$(git -C "$1" rev-parse --abbrev-ref HEAD)" "$2" \
-            > "$set_tier_git_dir/$tier_file_name"
-    fi
 }
 
 json_path() { printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$1"; }
@@ -327,13 +280,13 @@ judge Bash "$mainco" silent "" \
     "rm -f \$(ls logs/*.log); python login.py cedro.txt" "sed -i s/a/b/ /tmp/t/quantick-real.toml"
 
 judge PowerShell "$wt" deny "through the Bash tool" \
-    "Set-Location $wt; gh pr merge 42 --auto --squash --match-head-commit $head_sha" "GH.exe pr ready 42" \
+    "Set-Location $wt; gh pr merge 42 --auto --squash --match-head-commit $head_sha" "GH.exe pr merge 42" \
     "gh api -X PUT repos/o/r/pulls/1/merge" "git push -u origin feat/x" "& 'git' -C 'C:\\a b' push --force" \
     "Start-Process git -ArgumentList 'push','--force'" "git commit --no-verify -m x" "git commit -nF msg.txt" \
     "git commit -am \"fix(engine): a; b\" -n" "git -C \"\$(git rev-parse --show-toplevel)\" push --force" "git -C (Get-Location) push" \
     "git -C \${wt} push" "git reset --hard" "git clean -fd" "git checkout -- ." "git restore ."
 judge PowerShell "$wt" silent "" \
-    "git status; git log -n 5" "git commit -m 'fix(ui): a push button'; git log -n 3" "gh pr view 42 --json state" "gh pr checks 42 --watch" "gh pr create --fill" \
+    "git status; git log -n 5" "git commit -m 'fix(ui): a push button'; git log -n 3" "gh pr view 42 --json state" "gh pr checks 42 --watch" "gh pr create --fill" "gh pr ready 42" \
     "git stash push" "git checkout feat/x" "Get-ChildItem C:\\src\\quantick"
 judge PowerShell "$wt" deny "trading in" \
     "# it's frozen<NL>Stop-Process -Name quantick* -Force" "Write-Host \"\$(Stop-Process -Name quantick-app)\"" "Stop-Process -Name quantick* -Force" "Get-Process quantick-app | Stop-Process" "(Get-Process quantick*).Kill()" \
@@ -358,84 +311,22 @@ GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 
 # --- pr-gate ----------------------------------------------------------------
 #
-# Creating a PR is free; `gh pr ready` wants full CI at the exact head, and a
-# merge is only head-pinned auto-merge.
-#
-# These cases run a copy of the script from a fixture directory, because the
-# gate resolves `full_ci.sh` beside itself and its verdict has to be controlled
-# without reaching GitHub. `fullci` in that directory is what the stub answers
-# (`green` when absent); the real script's own cases run further down against a
-# fake `gh`.
-mkdir -p "$root/hooks"
-cp "$GUARDRAILS" "$root/hooks/guardrails.sh"
-cat > "$root/hooks/full_ci.sh" <<'STUB'
-#!/bin/sh
-case "$(cat "$(dirname "$0")/fullci" 2>/dev/null || printf 'green\n')" in
-    green) exit 0 ;;
-    unavailable) echo 'GitHub could not list the ci check runs.' >&2; exit 2 ;;
-    *) echo 'No ci run has a verdict at the fixture head.' >&2; exit 1 ;;
-esac
-STUB
-chmod +x "$root/hooks/full_ci.sh"
-set_full_ci() { printf '%s\n' "$1" > "$root/hooks/fullci"; }
-
-GUARDRAILS_UNDER_TEST="$root/hooks/guardrails.sh"
-
+# Creating a PR and marking it ready are free; a merge is only head-pinned
+# auto-merge.
 for client in Bash exec_command; do
-    for free in "cargo test --workspace" "gh pr create --fill" "gh pr create --draft --fill" "gh pr ready 42"; do
+    for free in "cargo test --workspace" "gh pr create --fill" "gh pr create --draft --fill" \
+        "gh pr ready 42" "gh pr ready" "gh pr ready 42 --undo" "cd $root/wt && gh pr ready 42" "gh pr create --draft --fill && gh pr ready"; do
         run "$client runs freely: $free" \
             pr-gate "$(json_bash "$root/wt" "$free" "$client")" silent
     done
 done
 
-# Draft pushes run only `gate`, so readiness is where full CI is owed.
-set_full_ci missing
-run "gh pr ready is denied without full CI at the exact head" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" deny "Full final-head CI gates"
-run "the full-CI denial names the label that runs it" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" deny "gh pr edit 42 --add-label full-ci"
-# An immediate main merge is refused whatever CI says, so its denial never
-# suggests waiting for CI and retrying.
-run "an immediate main merge without full CI is refused, not told to wait" \
+run "an immediate main merge is refused" \
     pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges to main by hand"
-set_full_ci unavailable
-run "an unreadable full-CI verdict asks rather than passes" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" ask "unknown is not green"
-mv "$root/hooks/full_ci.sh" "$root/hooks/full_ci.sh.away"
-run "a gate with no full_ci.sh beside it asks rather than passes" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" ask "full_ci.sh is not beside the gate"
-mv "$root/hooks/full_ci.sh.away" "$root/hooks/full_ci.sh"
-set_full_ci green
-
-# The `cd <worktree> &&` prefix an agent needs to reach its worktree is read for
-# the pinned forms only. On a main-based branch it changes nothing: the ready
-# case still passes on full CI, and an immediate merge is still refused.
-run "a cd prefix leaves a main-based ready where it was" \
-    pr-gate "$(json_bash "$root/wt" "cd $root/wt && gh pr ready 42")" silent
-
 run "a cd prefix does not make an immediate main merge the agent's" \
     pr-gate "$(json_bash "$root/wt" "cd $root/wt && gh pr merge 42 --squash")" deny "No agent merges to main by hand"
-
-# The PR number is named, never guessed: full CI and the integration checks are
-# read for one PR, and a guess would read another's.
-run "gh pr ready naming no PR is denied" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready")" deny "Name the PR number explicitly"
-
-# Two bare numbers and the operand cannot be told from a flag's value.
-run "two bare numbers are an ambiguous PR, not a guess" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 306 42")" deny "Name the PR number explicitly"
-
-# A compound line is judged by its strictest command.
-run "a draft create beside a ready is judged as the ready" \
-    pr-gate "$(json_bash "$root/wt" "gh pr create --draft --fill && gh pr ready")" deny "Name the PR number explicitly"
-
-# The PR number is a whole word. Reading a digit run out of a filename made
-# `--body-file notes2.md 42` name PR 2, and the full-CI denial names the PR it
-# read.
-set_full_ci missing
-run "a digit inside a filename is not the PR number" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready --body-file notes2.md 42")" deny "gh pr edit 42 --add-label full-ci"
-set_full_ci green
+run "a ready beside a merge is judged as the merge" \
+    pr-gate "$(json_bash "$root/wt" "gh pr ready 42 && gh pr merge 42 --squash")" deny "No agent merges to main by hand"
 
 # --- pr-gate: every spelling that runs the gated command --------------------
 #
@@ -496,22 +387,16 @@ for message in \
         pr-gate "$(json_bash "$root/wt" "$message")" silent
 done
 
-# `gh api` reaches the merge and ready endpoints with none of the flags the
+# `gh api` reaches the merge endpoint with none of the flags the
 # gate reads, so it never carries them. Reads stay ungated.
 for api in \
     "gh api -X PUT repos/o/r/pulls/42/merge" \
-    "gh api --method PATCH repos/o/r/pulls/42 -F draft=false" \
-    "gh api -X PATCH repos/o/r/pulls/42 --input body.json" \
-    "gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {pullRequestId: 1}) { clientMutationId } }'" \
     "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: 1}) { clientMutationId } }'" \
     "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: 1}) { clientMutationId } }'" \
     "gh api graphql -f query='mutation { enqueuePullRequest(input: {pullRequestId: 1}) { clientMutationId } }'" \
     "gh api graphql --input q.json" \
     "gh api graphql -F query=@merge.graphql" \
     "gh api -XPUT repos/o/r/pulls/42/merge" \
-    "gh api repos/o/r/pulls/42 -X PATCH --field draft=false" \
-    "gh api repos/o/r/pulls/42 -X PATCH --raw-field 'draft=false'" \
-    "gh api repos/o/r/pulls/42 -X PATCH -f draft=false" \
     "bash -c 'gh api -X PUT repos/o/r/pulls/42/merge'"; do
     run "gh api cannot ship a PR: $api" \
         pr-gate "$(json_bash "$root/wt" "$api")" deny "gh api"
@@ -519,9 +404,10 @@ done
 for api in \
     "gh api repos/o/r/pulls/42" \
     "gh api repos/o/r/pulls/42 --jq .draft" \
+    "gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {pullRequestId: 1}) { clientMutationId } }'" \
     "gh api repos/o/r/pulls/42/merge" \
     "gh api repos/o/r/pulls/42/comments -f body=draft"; do
-    run "gh api reads are not gated: $api" \
+    run "gh api that ships nothing is not gated: $api" \
         pr-gate "$(json_bash "$root/wt" "$api")" silent
 done
 
@@ -628,12 +514,14 @@ done
 run "an unrecognised mention of a gated call asks" \
     pr-gate "$(json_cmd "$root/wt" 'echo "gh pr merge 42"')" ask "cannot tell"
 run "an unrecognised gated call beside a gated statement is refused" \
-    pr-gate "$(json_cmd "$root/wt" 'gh pr create --draft --fill; echo "gh pr ready 42"')" deny "Run the gated command alone"
+    pr-gate "$(json_cmd "$root/wt" 'gh pr create --draft --fill; echo "gh pr merge 42"')" deny "Run the gated command alone"
 for beside in 'gh pr new --fill && echo "gh pr merge 42"' \
     'gh pr create --title x --body "$(gh pr merge 42 --admin)"' \
     'gh pr create --title x --body "$(gh api -X PUT repos/o/r/pulls/42/merge)"' \
-    'gh pr create --fill; git commit -m "`gh pr ready 42`"'; do
-    run "a create carries no gated call: $beside" \
+    'gh pr create --fill; git commit -m "`gh pr merge 42`"' \
+    'gh pr ready 42; echo "gh pr merge 42"' 'gh pr ready 42; gh mm 42' \
+    'gh pr ready "$(gh pr merge 42 --admin)"'; do
+    run "a create or a ready carries no gated call: $beside" \
         pr-gate "$(json_cmd "$root/wt" "$beside")" deny "Run the gated command alone"
 done
 run "a create may read GitHub for its body" \
@@ -682,57 +570,8 @@ else
     failed=$((failed + 1))
 fi
 
-# --- pr-gate: the implement tier --------------------------------------------
-#
-# An `implement` branch goes ready without the full-CI check; any other wants
-# it. With full CI missing, a ready tells the two apart.
-GUARDRAILS_UNDER_TEST="$root/hooks/guardrails.sh"
-set_full_ci missing
-set_tier "$root/wt" implement
-run "an implement branch goes ready without full CI" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 7")" silent
-run "an implement branch never merges to main by hand" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 7 --squash")" deny "No agent merges to main by hand"
-
-# The payload's cwd is the session's and resets between calls; every agent
-# command reaches its worktree with a leading `cd`. Judging cwd alone made the
-# gate read the main checkout no matter which branch was being shipped.
-run "a leading cd sends the gate to the worktree" \
-    pr-gate "$(json_bash "$root/mainco" "cd $root/wt && gh pr ready 7")" silent
-run "without a cd the gate judges the session cwd" \
-    pr-gate "$(json_bash "$root/mainco" "gh pr ready 7")" deny "Full final-head CI gates"
-
-# A declaration belongs to the branch that made it. The first version of the
-# tier file stored the word alone, and a worktree reused for a second branch
-# inherited a tier it never declared.
-git -C "$root/wt" checkout -q -b feat/inherits
-run "a second branch in the same worktree does not inherit the tier" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 7")" deny "Full final-head CI gates"
-git -C "$root/wt" checkout -q feat/x
-
-# A detached head names no branch. `rev-parse --abbrev-ref` prints the literal
-# `HEAD` there, and without the guard a declaration made while detached matches
-# every future detached checkout in this worktree.
-git -C "$root/wt" checkout -q --detach
-printf 'HEAD implement\n' > "$wt_git_dir/$tier_file_name"
-run "a tier declared while detached declares nothing" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 7")" deny "Full final-head CI gates"
-git -C "$root/wt" checkout -q feat/x
-
-# One field is the format that caused the inheritance, so it is refused.
-printf 'implement\n' > "$wt_git_dir/$tier_file_name"
-run "a tier file naming no branch declares nothing" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 7")" deny "Full final-head CI gates"
-
-set_tier "$root/wt" "implementish"
-run "an unrecognised tier is no tier" \
-    pr-gate "$(json_bash "$root/wt" "gh pr ready 7")" deny "Full final-head CI gates"
-set_tier "$root/wt" ""
-set_full_ci green
-
-# A copy of the gate and a `gh` that answers `pr view` from the fixture,
-# sleeping first when the fixture holds `slow`.
-GUARDRAILS_UNDER_TEST="$root/hooks/guardrails.sh"
+# A `gh` that answers `pr view` from the fixture, sleeping first when the
+# fixture holds `slow`.
 mkdir -p "$root/bin" "$root/grant"
 cat > "$root/bin/gh" <<'STUB'
 #!/bin/sh
@@ -756,62 +595,61 @@ main_tip=$(git -C "$root/wt" rev-parse origin/main)
 main_identity() {
     printf '%s feat/x %s OPEN %s false\n' "$1" "$2" "$3" > "$root/grant/identity"
 }
-for tier in "" implement; do
-    set_tier "$root/wt" "$tier"
-    main_identity main "$head_sha" false
-    for allowed in \
-        "gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
-        "gh pr merge 42 --auto --squash --match-head-commit $head_sha" \
-        "gh pr merge 42 --squash --match-head-commit '$head_sha' --auto" \
-        "gh pr merge 42 --auto --squash --match-head-commit $head_sha 2>&1" \
-        "gh pr merge 42 --auto --squash --match-head-commit $head_sha 2>&1 | tail -5" \
-        "gh pr merge 42 --auto --squash --match-head-commit $head_sha | tail -n 20" \
-        "cd $root/wt && gh pr merge 42 --auto --squash --match-head-commit $head_sha 2>&1 | tail" \
-        "cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
-        run "tier '$tier' enables head-pinned auto-merge into main: $allowed" \
-            pr-gate "$(json_bash "$root/wt" "$allowed")" silent
-    done
-    for refused in \
-        "gh pr merge 42 --merge --match-head-commit $head_sha" \
-        "gh pr merge 42 --squash" \
-        "gh pr merge 42 --auto --merge" \
-        "gh pr merge 42 --auto --match-head-commit $head_sha" \
-        "gh pr merge 42 --auto --rebase --match-head-commit $head_sha" \
-        "gh pr merge 42 --auto --merge --match-head-commit $main_tip" \
-        "gh pr merge 42 --auto --squash --squash --match-head-commit $head_sha" \
-        "gh pr merge --auto --merge --match-head-commit $head_sha" \
-        "gh pr merge 42 --admin --merge" \
-        "gh pr merge 42 --auto --merge --match-head-commit $head_sha --admin" \
-        "gh pr merge 42 --auto --merge --match-head-commit $head_sha --no-verify" \
-        "gh pr merge 42 --auto --squash --match-head-commit \$(git rev-parse HEAD)" \
-        "gh pr merge 42 --auto --squash --match-head-commit \`git rev-parse HEAD\`" \
-        "gh pr merge 42 --auto --merge --match-head-commit $head_sha --repo o/r" \
-        "gh pr -R o/r merge 42 --auto --merge --match-head-commit $head_sha" \
-        "gh pr merge 42 --auto --merge --match-head-commit $head_sha && echo x" \
-        "gh pr merge 42 --auto --merge --match-head-commit $head_sha; echo x" \
-        "gh pr merge 42 --auto --merge --match-head-commit $head_sha | sh" \
-        "gh pr merge 42 --auto --merge --match-head-commit $head_sha | tail -5; echo x" \
-        "cd $root/wt && cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
-        "gh pr edit 42 --base main && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
-        run "tier '$tier' refuses into main: $refused" \
-            pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges to main by hand"
-    done
-    main_identity feature/demo "$head_sha" false
-    run "tier '$tier' auto-merge refuses a PR into another base" \
-        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
-    main_identity main "$main_tip" false
-    run "tier '$tier' auto-merge refuses a PR at another head" \
-        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
-    main_identity main "$head_sha" true
-    run "tier '$tier' auto-merge refuses a draft PR" \
-        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
-    main_identity main "$head_sha" false
-    set_full_ci missing
-    run "tier '$tier' auto-merge leaves full CI to the ruleset's ci-ok" \
-        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" silent
-    set_full_ci green
+main_identity main "$head_sha" false
+for allowed in \
+    "gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
+    "gh pr merge 42 --auto --squash --match-head-commit $head_sha" \
+    "gh pr merge 42 --squash --match-head-commit '$head_sha' --auto" \
+    "gh pr merge 42 --auto --squash --match-head-commit $head_sha 2>&1" \
+    "gh pr merge 42 --auto --squash --match-head-commit $head_sha 2>&1 | tail -5" \
+    "gh pr merge 42 --auto --squash --match-head-commit $head_sha | tail -n 20" \
+    "cd $root/wt && gh pr merge 42 --auto --squash --match-head-commit $head_sha 2>&1 | tail" \
+    "cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
+    run "enables head-pinned auto-merge into main: $allowed" \
+        pr-gate "$(json_bash "$root/wt" "$allowed")" silent
 done
-set_tier "$root/wt" ""
+for refused in \
+    "gh pr merge 42 --merge --match-head-commit $head_sha" \
+    "gh pr merge 42 --squash" \
+    "gh pr merge 42 --auto --merge" \
+    "gh pr merge 42 --auto --match-head-commit $head_sha" \
+    "gh pr merge 42 --auto --rebase --match-head-commit $head_sha" \
+    "gh pr merge 42 --auto --merge --match-head-commit $main_tip" \
+    "gh pr merge 42 --auto --squash --squash --match-head-commit $head_sha" \
+    "gh pr merge --auto --merge --match-head-commit $head_sha" \
+    "gh pr merge 42 --admin --merge" \
+    "gh pr merge 42 --auto --merge --match-head-commit $head_sha --admin" \
+    "gh pr merge 42 --auto --merge --match-head-commit $head_sha --no-verify" \
+    "gh pr merge 42 --auto --squash --match-head-commit \$(git rev-parse HEAD)" \
+    "gh pr merge 42 --auto --squash --match-head-commit \`git rev-parse HEAD\`" \
+    "gh pr merge 42 --auto --merge --match-head-commit $head_sha --repo o/r" \
+    "gh pr -R o/r merge 42 --auto --merge --match-head-commit $head_sha" \
+    "gh pr merge 42 --auto --merge --match-head-commit $head_sha && echo x" \
+    "gh pr merge 42 --auto --merge --match-head-commit $head_sha; echo x" \
+    "gh pr merge 42 --auto --merge --match-head-commit $head_sha | sh" \
+    "gh pr merge 42 --auto --merge --match-head-commit $head_sha | tail -5; echo x" \
+    "cd $root/wt && cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
+    "gh pr edit 42 --base main && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
+    run "refuses into main: $refused" \
+        pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges to main by hand"
+done
+main_identity feature/demo "$head_sha" false
+run "auto-merge refuses a PR into another base" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
+main_identity main "$main_tip" false
+run "auto-merge refuses a PR at another head" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
+main_identity main "$head_sha" true
+run "auto-merge refuses a draft PR" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
+main_identity main "$head_sha" false
+
+# The payload's cwd is the session's; a leading `cd` names the directory the
+# gate judges.
+run "a leading cd sends the gate to the worktree" \
+    pr-gate "$(json_bash "$root/mainco" "cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha")" silent
+run "without a cd the gate judges the session cwd" \
+    pr-gate "$(json_bash "$root/mainco" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "No agent merges to main by hand"
 
 # The harness lets a command through when a hook outlives its timeout, so a
 # deep check past the gate's own deadline is refused, never passed.
@@ -823,7 +661,6 @@ QUANTICK_GATE_DEADLINE=50
 rm -f "$root/grant/slow"
 unset QUANTICK_GRANT_FIXTURE
 PATH=$grant_path
-GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 
 # Only `gh pr` or `gh api` reach the deep check; a quote or `$` alone does not.
 run "a command naming no gh pr or gh api exits early" \
@@ -832,13 +669,11 @@ run "a command naming no gh pr or gh api exits early" \
 # The blocks below read the repository the script sits in, not a fixture.
 repo_root=$(CDPATH='' cd -- "$script_dir/../.." && pwd)
 
-# --- full_ci.sh and ci.yml must name the same jobs and label ----------------
+# --- full_ci.sh and ci.yml must name the same jobs --------------------------
 #
-# Another boundary nothing type-checks, read from this repository for the same
-# reason as the tier file below: full_ci.sh requires check runs by job name, and
-# ci.yml gives those names and reads the `full-ci` label the gate's denial
-# tells an agent to add. Rename a job on one side only and every ready flip is
-# refused for a check that can never exist.
+# full_ci.sh requires check runs by job name, and ci.yml gives those names.
+# Rename a job on one side only and `ci-ok` waits for a check that can never
+# exist.
 workflow="$repo_root/.github/workflows/ci.yml"
 full_ci_checks=$(sed -n "s/^FULL_CI_CHECKS='\([^']*\)'.*/\1/p" "$script_dir/full_ci.sh")
 if [ -z "$full_ci_checks" ]; then
@@ -853,13 +688,6 @@ for check in $full_ci_checks; do
         failed=$((failed + 1))
     fi
 done
-if grep -q "'full-ci'" "$workflow" && grep -q 'add-label full-ci' "$GUARDRAILS"; then
-    passed=$((passed + 1))
-else
-    printf 'FAIL the full-ci label named in the gate denial is not the one ci.yml reads\n'
-    failed=$((failed + 1))
-fi
-
 # --- Claude and Codex must expose the same repository workflows ------------
 
 skill_parity() {
@@ -997,36 +825,9 @@ else
     done
 fi
 
-# --- the gate and the implement skill must write the same tier file --------
-#
-# A boundary nothing type-checks: guardrails.sh reads the tier file, the
-# `implement` skill writes it, and the README documents it.
-# Rename the file or reorder its fields on one side only and a goal declares a
-# tier the gate never sees - and nothing says so. Pinned on the whole recording
-# command: the branch first, then `implement`, into the file the gate reads.
-
-tier_snippet='echo "$(git branch --show-current) implement" > "$(git rev-parse --absolute-git-dir)/'"$tier_file_name"'"'
-for doc in .claude/hooks/README.md .claude/skills/implement/references/execute.md; do
-    if [ ! -f "$repo_root/$doc" ]; then
-        printf 'FAIL %s is checked for the tier-recording command but does not exist\n' "$doc"
-        failed=$((failed + 1))
-    elif grep -qF -- "$tier_snippet" "$repo_root/$doc"; then
-        passed=$((passed + 1))
-    else
-        printf 'FAIL %s does not write the tier file in the branch-first format the gate parses\n' "$doc"
-        failed=$((failed + 1))
-    fi
-done
-
-# --- report -----------------------------------------------------------------
-
-
-
-
-
 # --- full_ci.sh: the verdict itself ------------------------------------------
 #
-# The gates above stub this script; these cases run the real one against a
+# These cases run the real script against a
 # fake `gh` that answers the check-runs query with what the script's own jq
 # filter would print for the check named in the URL. The filter itself was
 # checked against GitHub when it was written: it keeps GitHub Actions runs,

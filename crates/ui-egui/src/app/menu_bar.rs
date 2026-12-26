@@ -31,6 +31,7 @@ pub(in crate::app) use menus::{MenuDoor, WindowMenuState};
 mod commands;
 mod help_window;
 mod menus;
+pub(in crate::app) mod order_keys;
 mod workspace_dialogs;
 mod workspace_rows;
 

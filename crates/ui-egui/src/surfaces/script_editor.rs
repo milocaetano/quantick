@@ -26,17 +26,21 @@ pub(crate) struct View {
     colours: SourceColours,
     /// The source's layout, in its colours.
     coloured: LayoutJob,
-    /// The characters a clicked problem selects next frame.
-    goto: Option<std::ops::Range<usize>>,
     /// The keys taken this frame, for the panel to read.
     captured: Option<HeldKeys>,
+    pub windows: egui::ViewportIdMap<Window>,
+}
+/// What one market window keeps of the panel from one of its frames to the next.
+#[derive(Default)]
+pub(crate) struct Window {
+    /// The characters a clicked problem selects next frame.
+    goto: Option<std::ops::Range<usize>>,
     /// Keys left for the next frame, so that they act in the order typed.
     later: Vec<egui::Event>,
     painted: Option<Painted>,
 }
 /// The panel as last painted.
 struct Painted {
-    viewport: egui::ViewportId,
     pass: u64,
     panel: egui::Response,
     /// Its widgets, resize edge included, by their order in the panel's layer.
@@ -48,14 +52,14 @@ impl super::View<Model> for View {
     fn capture_keyboard(&mut self, state: &State, ctx: &egui::Context) {
         // Keys no panel read last frame are stale, never replayed.
         self.captured = None;
-        let mut events = std::mem::take(&mut self.later);
-        let Some(painted) = &self.painted else {
+        let window = self.window(ctx);
+        let mut events = std::mem::take(&mut window.later);
+        let Some(painted) = &window.painted else {
             return;
         };
         let panel = &painted.panel;
-        let on_screen = state.editor().document.is_some()
-            && painted.viewport == ctx.viewport_id()
-            && painted.pass + 1 >= ctx.cumulative_pass_nr();
+        let on_screen =
+            state.editor().document.is_some() && painted.pass + 1 >= ctx.cumulative_pass_nr();
         // egui drops the focus on Esc before this runs; that Esc is the panel's.
         let focused = focused_among(ctx, panel.layer_id, &painted.widgets)
             .or(painted.focused.then_some(true));
@@ -78,6 +82,13 @@ impl super::View<Model> for View {
 }
 
 impl View {
+    fn window(&mut self, ctx: &egui::Context) -> &mut Window {
+        self.windows.entry(ctx.viewport_id()).or_default()
+    }
+    /// Forget every window but the `open` ones.
+    pub fn keep_windows(&mut self, open: &[egui::ViewportId]) {
+        self.windows.retain(|id, _| open.contains(id));
+    }
     fn panel(
         &mut self,
         session: &mut UpdateSession<'_, Model>,
@@ -117,7 +128,7 @@ impl View {
             let field = egui::TextEdit::load_state(ctx, source_id).unwrap_or_default();
             let range = field.cursor.char_range().unwrap_or_default();
             let at = range.primary.index.0.min(range.secondary.index.0);
-            self.goto = state.problems().jump(&self.source, at, step);
+            self.window(ctx).goto = state.problems().jump(&self.source, at, step);
         }
         let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
         // Each width mode keeps its own stored width.
@@ -190,7 +201,7 @@ impl View {
                             egui::RichText::new(&row.text).color(tones[usize::from(row.error)]);
                         let label = egui::Label::new(text).sense(egui::Sense::click());
                         if ui.add(label).clicked() {
-                            self.goto = state.problems().caret(index, &self.source);
+                            self.window(ctx).goto = state.problems().caret(index, &self.source);
                         }
                     }
                 });
@@ -198,17 +209,18 @@ impl View {
         });
         crate::dock::note_panel(ctx, id, shown.response.rect);
         let widgets = first..count();
-        self.painted = Some(Painted {
-            viewport: ctx.viewport_id(),
+        let window = self.window(ctx);
+        window.painted = Some(Painted {
             pass: ctx.cumulative_pass_nr(),
             panel: shown.response,
             focused: focused_among(ctx, layer, &widgets) == Some(true),
             widgets,
         });
+        let waiting = !window.later.is_empty() || window.goto.is_some();
         if owns {
             drop(hold_keys(ctx));
         }
-        if editor.validation_pending() || !self.later.is_empty() || self.goto.is_some() {
+        if editor.validation_pending() || waiting {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         for intent in intents {
@@ -220,7 +232,7 @@ impl View {
     /// reads this frame; whether the text changed. Each key is one undo step.
     fn edit(&mut self, ctx: &egui::Context, id: egui::Id, events: &mut Vec<egui::Event>) -> bool {
         let (keys, later) = take_keys(events, edit_key);
-        self.later = later;
+        self.window(ctx).later = later;
         let mut field = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
         let range = field.cursor.char_range().unwrap_or_default();
         let (anchor, cursor) = (range.secondary.index.0, range.primary.index.0);
@@ -250,7 +262,7 @@ impl View {
         (id, problems): (egui::Id, &Problems),
         edited: bool,
     ) -> bool {
-        let goto = self.goto.take();
+        let goto = self.window(ui.ctx()).goto.take();
         let scroll = edited || goto.is_some();
         if let Some(span) = goto {
             let mut field = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();

@@ -13,6 +13,7 @@ use quantick_control::error::ControlError;
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::strategy_describe::{DescribeOwner, StrategyDescribe};
 use quantick_control_wire::strategy_describe::Status;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_feed as feed;
 use quantick_ui_model::strategy_describe::{Command, Intent};
 use tokio::sync::mpsc;
@@ -54,7 +55,7 @@ impl FakeWindow {
             0,
             FAKE_FEED_ID.to_owned(),
             FAKE_SYMBOL.to_owned(),
-            crate::state::BarSpec::Tick(50),
+            TICK.of(50),
             quantick_feed::FeedHandle {
                 events,
                 book_events,

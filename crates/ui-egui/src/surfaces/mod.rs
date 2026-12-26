@@ -59,7 +59,7 @@ pub(crate) struct SurfaceEnv<'a> {
     pub alerts: Option<&'a quantick_alerts::AlertBook>,
     pub alert_error: Option<&'a quantick_alerts::AlertError>,
     pub alert_context: Option<&'a alerts::Context>,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub picker_pane_id: u64,
     /// The frame's clock reading, passed in rather than sampled, so a surface
     /// that expires on a deadline stays as testable as the engine is.
@@ -217,7 +217,7 @@ impl ViewContext<'_> {
 /// Time-dependent views include the supplied time in their intent.
 pub(crate) trait View<M: quantick_ui_model::Model> {
     fn capture_keyboard(&mut self, _state: &M::State, _ctx: &egui::Context) {}
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<M::Intent> {
         None
     }
@@ -321,7 +321,7 @@ macro_rules! register_surfaces {
         pub(crate) struct Surfaces {
             $(pub $field: Adapter<quantick_ui_model::$model::Model, $view::View>,)*
             pub widgets: crate::widget_surfaces::WidgetSurfaces,
-            #[cfg(any(feature = "scenario-harness", test))]
+            #[cfg(any(feature = "harness", test))]
             hooks_applied: bool,
             #[cfg(test)]
             phase_trace: Option<Vec<(&'static str, &'static str)>>,
@@ -331,7 +331,7 @@ macro_rules! register_surfaces {
                 Self {
                     $($field: Adapter::new(Default::default(), $effects).in_slots(&[quantick_ui_model::Slot::$slot $(, quantick_ui_model::Slot::$additional_slot)*]),)*
                     widgets: Default::default(),
-                    #[cfg(any(feature = "scenario-harness", test))]
+                    #[cfg(any(feature = "harness", test))]
                     hooks_applied: false,
                     #[cfg(test)]
                     phase_trace: None,
@@ -377,7 +377,7 @@ macro_rules! register_surfaces {
             pub fn draw_slot(&mut self, slot: quantick_ui_model::Slot, target: &mut ViewContext<'_>, env: &SurfaceEnv<'_>) -> SurfaceResponse {
                 let mut response = SurfaceResponse::default();
                 if matches!(slot, quantick_ui_model::Slot::LeadingOverlay | quantick_ui_model::Slot::Overlay) {
-                    #[cfg(any(feature = "scenario-harness", test))]
+                    #[cfg(any(feature = "harness", test))]
                     if !self.hooks_applied {
                         self.hooks_applied = true;
                         $(if self.$field.supports_pass(quantick_ui_model::Slot::LeadingOverlay) {
@@ -412,11 +412,11 @@ macro_rules! register_surfaces {
             /// capture of that frame shows a window the palette was meant to cover:
             /// a state the application would never reach on its own.
             pub fn hooks_pending(&self) -> bool {
-                #[cfg(any(feature = "scenario-harness", test))]
+                #[cfg(any(feature = "harness", test))]
                 {
                     !self.hooks_applied
                 }
-                #[cfg(not(any(feature = "scenario-harness", test)))]
+                #[cfg(not(any(feature = "harness", test)))]
                 {
                     false
                 }

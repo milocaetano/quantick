@@ -1,6 +1,6 @@
 //! Paints a pane's chrome: the bars control and indicators button every pane
 //! carries, the flow pane's band (the mark, a rule and the Trail and Tape keys on
-//! the left; the status and the gear on the right), its two side headers, and the
+//! the left; the status, the help and the gear on the right), its two side headers, and the
 //! capsule docked in a header. What they say and what a press asks for are
 //! `quantick_chart`'s call; this file holds the shapes and the pointer.
 
@@ -16,9 +16,8 @@ use quantick_chart::pane_header::{
     CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide, FlowHeaderState, GEAR_END_PX,
     GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, HeaderControl, HeaderIntent, HeaderWidths,
     INDICATORS_LABEL, LayerToggle, PaneHeader, SEGMENT_GAP_PX, SEGMENT_GLYPH_PX, SEGMENT_HEIGHT_PX,
-    SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment, flow_controls_px, flow_fit, keys_after_gear_px,
-    mark_px, sample_fraction, sample_value_text, section_layer, segment_px, side_word,
-    side_words_px,
+    SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment, flow_controls_px, flow_fit, mark_px, more_keys_px,
+    sample_fraction, sample_value_text, section_layer, segment_px, side_word, side_words_px,
 };
 use quantick_engine::bar_selection::{BarInputAvailability, BarSelection};
 use quantick_orderflow::LaneSide;
@@ -48,7 +47,7 @@ const TIP_WIDTH_PX: f32 = 300.0;
 
 /// What the header painted this frame, in reading order: the scene reads it,
 /// so it lists a control only while a hand can reach it.
-pub type PaintedControls = SmallVec<[(HeaderControl, egui::Rect); LayerToggle::ALL.len() + 7]>;
+pub type PaintedControls = SmallVec<[(HeaderControl, egui::Rect); LayerToggle::ALL.len() + 8]>;
 
 /// The rule closing the strip against the chart below it.
 pub fn paint_rule(ui: &egui::Ui, strip: egui::Rect) {
@@ -117,7 +116,7 @@ pub fn draw_marked(
     let inner = inner.with_min_x((inner.left() + FRAME_PX).min(inner.right()));
     let keys = header_scene::band_keys(row.keys, &palette.resolved);
     let key_count = keys.clone().count();
-    let after_gear_px = keys_after_gear_px(key_count);
+    let more_px = more_keys_px(key_count);
     let bare_controls_px = row.flow.map_or(0.0, |_| flow_controls_px(key_count));
     let word_widths = [LaneSide::Trail, LaneSide::Tape].map(|side| {
         let word = row
@@ -162,7 +161,7 @@ pub fn draw_marked(
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         left += mark_px(size[0]) + GROUP_GAP_PX;
     }
-    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX + after_gear_px);
+    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX + more_px);
     if let Some(dots) = row.chip.as_ref().filter(|_| fit.chip) {
         let ink = palette.flow_ink();
         loading::draw_chip(ui, chip_right, strip, dots, fit.chip_words, ink);
@@ -180,7 +179,7 @@ pub fn draw_marked(
         let room = inner.with_min_x(left);
         side_control(&band, room, salt, segments, words, painted, &mut intent);
         let height = palette.layout(SEGMENT_HEIGHT_PX);
-        let mut key_left = inner.right() - after_gear_px - GEAR_KEY_PX;
+        let mut key_left = inner.right() - more_px - GEAR_KEY_PX;
         for key in keys {
             let rect = key_rect(key_left, GEAR_KEY_PX, inner, height);
             key_left = rect.right() + SEGMENT_GAP_PX;
@@ -476,12 +475,18 @@ fn clipped_child(
     child
 }
 
-/// The tape's seam: a dashed line at the last print, and its plated lines after it.
-pub fn draw_tape_seam(ui: &egui::Ui, side: egui::Rect, x: f32, lines: [Option<&str>; 2]) {
+/// The tape's seam ([`quantick_chart::market_fold::seam_scene`]), clipped to its side.
+pub fn draw_tape_seam(
+    ui: &egui::Ui,
+    side: egui::Rect,
+    x: f32,
+    link: Option<quantick_chart::connection_state::Link>,
+    lines: [Option<&str>; 2],
+) {
     let palette = theme::get(ui.ctx());
     let bounds = [side.left(), side.top(), side.right(), side.bottom()];
     let measure = FontMeasure(ui.ctx(), &palette);
-    let prims = quantick_chart::market_fold::seam_scene(x, bounds, lines, &measure);
+    let prims = quantick_chart::market_fold::seam_scene(x, bounds, link, lines, &measure);
     let painter = ui.painter().with_clip_rect(side);
     scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
 }

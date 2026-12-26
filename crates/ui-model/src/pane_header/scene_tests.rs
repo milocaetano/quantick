@@ -112,7 +112,14 @@ fn bars_control_double_strikes_at_rest_and_single_strikes_while_rebuilding() {
 
 #[test]
 fn bare_key_emits_well_and_centred_glyph() {
-    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", true, false, false, 1.0);
+    let prims = bare_key(
+        [100.0, 4.0, 124.0, 26.0],
+        "B",
+        (true, false),
+        false,
+        Token::FlowGearInk,
+        1.0,
+    );
     assert_golden(
         &prims,
         &[
@@ -124,14 +131,20 @@ fn bare_key_emits_well_and_centred_glyph() {
 }
 
 #[test]
-fn the_band_ends_on_the_gear_then_the_lamp_and_each_press_asks_for_its_flip() {
+fn the_band_ends_on_the_help_the_gear_and_the_lamp_and_each_press_asks_for_its_flip() {
     let [light, dark] = [false, true].map(ResolvedTheme::bundled);
     let mut panel = OrderFlowPanel::default();
     panel.open_on(None);
     let keys: Vec<_> = band_keys(key_states(&panel), light).collect();
-    let [(gear, open), (lamp, lit)] = keys[..] else {
-        panic!("two keys: {keys:?}");
+    let [(help, told), (gear, open), (lamp, lit)] = keys[..] else {
+        panic!("three keys: {keys:?}");
     };
+    assert_eq!((help.control, help.name), (PanelControl::Help, HELP_NAME));
+    assert!(!told && help.sunk(true));
+    assert_eq!(
+        help.click(told),
+        HeaderIntent::SetKey(PanelControl::Help, true)
+    );
     assert_eq!((gear.control, gear.name), (PanelControl::Gear, GEAR_NAME));
     assert!(open && gear.sunk(open));
     assert_eq!(
@@ -156,6 +169,10 @@ fn the_band_ends_on_the_gear_then_the_lamp_and_each_press_asks_for_its_flip() {
         key.prims(on, rect, key.sunk(on), false, 1.0)
     };
     assert_golden(
+        &paint(help, false),
+        &["text \"\\u{e3e8}\" 10,10 Centre Body@14 FlowKeyUnlitInk*1"],
+    );
+    assert_golden(
         &paint(gear, true),
         &[
             "rect 0,0 20,20 r3 FlowKeyDown*1",
@@ -173,19 +190,36 @@ fn the_band_ends_on_the_gear_then_the_lamp_and_each_press_asks_for_its_flip() {
     );
     panel.close();
     panel.set_lights(true);
-    assert_eq!(key_states(&panel), [false, true]);
+    assert_eq!(key_states(&panel), [false, false, true]);
     // A one-ground theme has no lamp.
     let offered: Vec<_> = band_keys(key_states(&panel), dark)
         .map(|(key, on)| (key.control, on))
         .collect();
-    assert_eq!(offered, [(PanelControl::Gear, false)]);
+    assert_eq!(
+        offered,
+        [(PanelControl::Help, false), (PanelControl::Gear, false)]
+    );
 }
 
 #[test]
 fn a_lit_bare_key_is_its_glyph_alone_in_the_lamps_yellow() {
-    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, true, 1.0);
+    let prims = bare_key(
+        [100.0, 4.0, 124.0, 26.0],
+        "B",
+        (false, false),
+        true,
+        Token::FlowGearInk,
+        1.0,
+    );
     assert_golden(&prims, &["text \"B\" 112,15 Centre Body@14 #ffc83dff"]);
-    let unlit = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, false, 1.0);
+    let unlit = bare_key(
+        [100.0, 4.0, 124.0, 26.0],
+        "B",
+        (false, false),
+        false,
+        Token::FlowGearInk,
+        1.0,
+    );
     assert_golden(&unlit, &["text \"B\" 112,15 Centre Body@14 FlowGearInk*1"]);
 }
 

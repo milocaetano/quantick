@@ -71,6 +71,8 @@ pub struct State {
     model: core::QuickRangeModel,
     side: Option<PaneSide>,
     look: Option<NewDrawing>,
+    /// The launch hook holds this range: no real button does, so none ends it.
+    staged: bool,
 }
 
 fn anchor(point: ChartPoint) -> core::Anchor {
@@ -123,6 +125,13 @@ impl State {
         if let Some(context) = self.model.context() {
             self.model
                 .observe(Event::PaneRemoved(context.owner.pane), context);
+        }
+    }
+
+    fn button_up(&mut self, tab: u64) {
+        if !self.staged {
+            let context = self.model.context().unwrap_or_default();
+            self.model.observe(Event::ButtonUp(tab), context);
         }
     }
 
@@ -222,6 +231,7 @@ impl State {
         let reset = self.model.context() == Some(owner.context()) && self.model.view().is_none();
         if reset {
             self.side = Some(owner.side);
+            self.staged = false;
         }
         reset
     }
@@ -261,6 +271,8 @@ pub enum Intent {
     ApplyLaunch,
     StageDemo(Staging),
     Reconcile(Option<Owner>),
+    /// The secondary button is up in the window showing this tab.
+    ButtonUp(u64),
     Selection {
         tab: u64,
         selected: Option<core::Selection>,
@@ -300,6 +312,7 @@ pub fn update(state: &mut State, intent: Intent) -> super::DrawingChromeAsk {
         }
         Intent::StageDemo(staging) => state.stage_demo(staging),
         Intent::Reconcile(owner) => state.reconcile(owner),
+        Intent::ButtonUp(tab) => state.button_up(tab),
         Intent::Selection { tab, selected } => state.note_selection(tab, selected),
         Intent::Press {
             owner,

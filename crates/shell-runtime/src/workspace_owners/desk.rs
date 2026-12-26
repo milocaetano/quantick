@@ -1,13 +1,13 @@
 //! The desk over the workspace's tabs: the `desk.*` acts, the Settings rows
 //! (`settings.*`) and each tab's deal recorder (`feed.deal_recording.set`)
 //! land here. The one painted thing they reach, the Settings window a
-//! `settings.open` brings up, is the window's [`DeskChrome`].
+//! `settings.open` brings up, is the window's [`WindowChrome`].
 
 use quantick_control_handlers::deal_recorder::{DealRecorder, DealRecordingPort};
 use quantick_control_handlers::desk::DeskOwner;
 use quantick_control_handlers::settings::SettingsOwner;
 use quantick_control_wire::settings_sections::{
-    DeskAct, SettingSwitch, SettingsAct, SettingsReadings, SettingsSection,
+    DeskAct, SettingSwitch, SettingsAct, SettingsReadings,
 };
 use quantick_orderflow::ConfigDoor;
 use quantick_session::tab_shell::TabShell;
@@ -15,17 +15,10 @@ use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::settings_window::shown_switches;
 use quantick_workspace::workspace_commit::DeskWrite;
 
-use super::{ThemeChrome, WorkspaceOwners};
+use super::{ThemeChrome, WindowChrome, WorkspaceOwners};
 use crate::arrangement_adapter::ArrangementChrome;
 use crate::deal_recording;
 use crate::workspace_picker;
-
-/// What the desk owner needs of the window's painted chrome.
-pub trait DeskChrome {
-    /// Bring the Settings window up on `section`, on the window that last
-    /// held Settings or Help, else the main window.
-    fn open_settings(&mut self, section: SettingsSection);
-}
 
 /// Every value a Settings row shows, and the row acts, on the workspace.
 impl<S: TabShell + 'static, C: ThemeChrome> SettingsOwner for WorkspaceOwners<'_, S, C>
@@ -77,7 +70,7 @@ impl<'a, S: TabShell + 'static, C> From<WorkspaceOwners<'a, S, C>>
     for Option<Box<dyn DeskOwner + 'a>>
 where
     S::Flow: ConfigDoor,
-    C: DeskChrome + ThemeChrome + ArrangementChrome<S> + 'a,
+    C: WindowChrome<S> + ThemeChrome + ArrangementChrome<S> + 'a,
 {
     fn from(owners: WorkspaceOwners<'a, S, C>) -> Self {
         Some(Box::new(owners))
@@ -88,7 +81,7 @@ where
 impl<S: TabShell + 'static, C> DeskOwner for WorkspaceOwners<'_, S, C>
 where
     S::Flow: ConfigDoor,
-    C: DeskChrome + ThemeChrome + ArrangementChrome<S>,
+    C: WindowChrome<S> + ThemeChrome + ArrangementChrome<S>,
 {
     fn act(&mut self, act: DeskAct) -> bool {
         match act {

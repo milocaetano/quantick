@@ -29,6 +29,7 @@ mod dock;
 mod drawings;
 mod feed_notice;
 mod floating_panes;
+mod flow_help;
 mod footprint_panel;
 mod harness;
 mod hooks;
@@ -82,7 +83,7 @@ mod statusbar;
 mod store_home;
 mod strategy_anchors;
 mod strategy_desk;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 mod stress_input;
 mod surfaces;
 mod tabstrip;
