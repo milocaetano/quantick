@@ -382,6 +382,9 @@ impl Mark {
         if self.dashed || hovered {
             let price = self.prices.axis(self.price);
             let font = FontSpec::monospace(LABEL_PX);
+            // Never into the time row under the plot, as no price tag hangs there.
+            let half = fonts.size(&price, font).y / 2.0 + PLATE_PAD_Y_PX;
+            let y = y.min(frame.scale.rows().1 - half);
             if frame.scale.inside_tags().is_some() {
                 let left = axis_right - fonts.size(&price, font).x - 2.0 * PLATE_PAD_X_PX;
                 self.outlined().plate(scene, left, y, &price, font, fonts);

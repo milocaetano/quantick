@@ -217,17 +217,12 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
         let frame = &app.active_tab().flow_pane.frame;
         let area = frame.area.unwrap().egui();
         let plot = frame.chart_area.unwrap().egui();
-        let (mut stood, mut gave_way) = (0, 0);
         for up in 0..40 {
             let at = egui::pos2(plot.center().x, plot.bottom() - up as f32);
             let onto = vec![egui::Event::PointerMoved(at)];
             run_frame_with_events(&mut app, &ctx, onto);
             let out = run_frame(&mut app, &ctx);
-            let Some(button) = drawn(&app, &id) else {
-                gave_way += 1;
-                continue;
-            };
-            stood += 1;
+            let button = drawn(&app, &id).unwrap_or_else(|| panic!("{open} {up}: no button"));
             assert_eq!(button.max, area.max, "{open}: the corner");
             for shape in &out.shapes {
                 let seen = shape
@@ -246,7 +241,6 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
                 );
             }
         }
-        assert!(stood > 20 && gave_way > 0, "{open}: {stood} {gave_way}");
 
         let orders = |app: &QuantickApp| app.active_tab().paper.working_orders().len();
         let mode = |app: &QuantickApp| app.active_tab().canvas.state.mode(slot);

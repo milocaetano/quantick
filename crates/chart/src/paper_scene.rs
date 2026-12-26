@@ -281,9 +281,11 @@ impl<'a> PaperScene<'a> {
         (fill, ink, border): (PremultipliedRgba, PremultipliedRgba, Option<Stroke>),
     ) {
         let chart = self.frame.chart;
-        let chip_y = (self.desk.chip_y)(y, self.frame.reserved_chip_y, chart.top, chart.bottom);
-        self.chip_rows.push(chip_y);
         let [width, height] = self.measure.measure(text, FontRole::Monospace, TAG_FONT_PT);
+        // Never into the time row under the plot, as no price tag hangs there.
+        let chip_y = (self.desk.chip_y)(y, self.frame.reserved_chip_y, chart.top, chart.bottom)
+            .min(chart.bottom - height / 2.0 - 1.0);
+        self.chip_rows.push(chip_y);
         let text_x = if self.frame.inside {
             self.frame.axis_x - 3.0 - width
         } else {

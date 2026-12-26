@@ -196,6 +196,16 @@ fn beside_a_closed_axis_the_plate_ends_at_the_strip_outlined() {
         "the price is not filled with the mark's colour"
     );
     assert!(words.right < price.left, "{words:?} {price:?}");
+    // On the plot's last row the plate stands whole in it, over the time row.
+    let low = view.scale((171_970.0, 172_800.0), CHART.min.y, CHART.max.y);
+    let drawn = scene(&paper, &low, Some(Px::new(GUTTER.min.x - 8.0, CHART.max.y)));
+    let foot = (drawn.shapes.iter())
+        .filter_map(|shape| match shape {
+            MarkShape::Rect { rect, .. } if rect.right == GUTTER.min.x => Some(rect.bottom),
+            _ => None,
+        })
+        .fold(f32::MIN, f32::max);
+    assert_eq!(foot, CHART.max.y);
     let [(_, tick, _, _)] = ticks(&drawn)[..] else {
         panic!("one tick")
     };

@@ -5,6 +5,7 @@
 use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
 use quantick_appearance::{FontFamily, FontRole, Token};
 use quantick_chart::geometry::PixelRect;
+use quantick_chart::price_tag::TAG_EDGE_PX;
 use quantick_workspace::canvas::{CanvasState, PaneMenuItem, PaneSlot, pane_menu};
 
 /// Hover patch corner radius shared by the ⋯ door, menu rows and strip restore.
@@ -64,15 +65,23 @@ pub fn menu_button(rect: [f32; 4], highlighted: bool, glyph: &str, ink: Ink) -> 
 
 /// The room a chart's time row leaves at its pane's bottom-right corner, where
 /// nothing of the chart is laid out, whatever the width of its price axis.
-pub const CORNER_PX: f32 = 22.0;
-/// The tallest a price tag of two lines stands; what is taller is a background.
-const TAG_MAX_PX: f32 = 64.0;
+pub const CORNER_PX: f32 = 30.0;
+/// The corner button's plate, and the radius it shares with the price tags.
+const PLATE_PX: [f32; 2] = [22.0, 18.0];
+const PLATE_ROUNDING_PX: f32 = 2.0;
+/// The plate's edge under the pointer.
+const PLATE_EDGE_PX: f32 = 1.0;
+/// The brackets on the plate: their box, one arm and its stroke.
+const BRACKETS_PX: f32 = 12.0;
+const BRACKET_ARM_PX: f32 = 4.0;
+const BRACKET_STROKE_PX: f32 = 1.5;
 
 /// The button at a chart's bottom-right corner, as [`corner_button`] offers it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CornerButton {
-    /// `[left, top, right, bottom]`: beside the time row and under the plot, so
-    /// never over a time label, an order's tag or its cancel mark.
+    /// `[left, top, right, bottom]`, all of it pressed: beside the time row and
+    /// under the plot, so never over a time label, a price tag, an order's tag
+    /// or its cancel mark.
     pub cell: [f32; 4],
     /// The menu row it presses.
     pub item: PaneMenuItem,
@@ -81,17 +90,68 @@ pub struct CornerButton {
 }
 
 impl CornerButton {
+    /// The plate and its brackets, on whole device pixels: the plate ends where
+    /// the price tags do and is centred on the time labels' row. It wears what
+    /// the crosshair's price tag does, edged under the pointer and filled while
+    /// `pressed`.
     #[must_use]
-    pub fn prims(&self, hovered: bool, glyph: &str, ink: Ink) -> Vec<ScenePrim> {
-        menu_button(self.cell, hovered, glyph, ink)
-    }
-
-    /// Whether the button gives way to what is `drawn` there: a price tag on the
-    /// plot's last rows, which hangs into the corner.
-    #[must_use]
-    pub fn gives_way(&self, drawn: [f32; 4]) -> bool {
-        let ([left, top, right, _], [l, t, r, b]) = (self.cell, drawn);
-        l < right && r > left && t < top && b > top && b - t <= TAG_MAX_PX
+    pub fn prims(&self, hovered: bool, pressed: bool, pixels_per_point: f32) -> Vec<ScenePrim> {
+        let px = |points: f32| (points * pixels_per_point).round();
+        let least = |points: f32| px(points).max(1.0);
+        let rect = |[left, top, right, bottom]: [f32; 4], radius: f32, ink: Token| {
+            let bounds = [left, top, right, bottom].map(|at| at / pixels_per_point);
+            ScenePrim::Rect(bounds, radius.max(0.0), ink.into())
+        };
+        // Whole pixels either side of the brackets: every extent of one parity.
+        let even = |extent: f32, like: f32| extent - (extent - like).rem_euclid(2.0);
+        let [_, top, right, bottom] = self.cell;
+        let width = px(PLATE_PX[0]);
+        let height = even(px(PLATE_PX[1]), width);
+        let right = px(right - TAG_EDGE_PX);
+        let left = right - width;
+        let top = (f32::midpoint(top, bottom) * pixels_per_point - height / 2.0).round();
+        let plate = [left, top, right, top + height];
+        let (fill, ink) = if pressed {
+            (Token::Accent, Token::ChipInk)
+        } else {
+            (Token::TagBg, Token::CrosshairInk)
+        };
+        let mut prims = Vec::with_capacity(10);
+        if hovered && !pressed {
+            let edge = least(PLATE_EDGE_PX);
+            let within = [left + edge, top + edge, right - edge, top + height - edge];
+            prims.push(rect(plate, PLATE_ROUNDING_PX, Token::Accent));
+            let radius = PLATE_ROUNDING_PX - edge / pixels_per_point;
+            prims.push(rect(within, radius, fill));
+        } else {
+            prims.push(rect(plate, PLATE_ROUNDING_PX, fill));
+        }
+        let size = even(px(BRACKETS_PX), width);
+        let (arm, stroke) = (px(BRACKET_ARM_PX), least(BRACKET_STROKE_PX));
+        let at = [left + (width - size) / 2.0, top + (height - size) / 2.0];
+        // Each corner's two arms meet at the box's own corner, or to restore at
+        // the end nearest its middle.
+        let bend = if self.item == PaneMenuItem::Restore {
+            arm - stroke
+        } else {
+            0.0
+        };
+        for far in [[false, false], [true, false], [false, true], [true, true]] {
+            for [w, h] in [[arm, stroke], [stroke, arm]] {
+                let from = |side: usize, extent: f32| {
+                    let inset = if extent < arm { bend } else { 0.0 };
+                    let near = if far[side] {
+                        size - extent - inset
+                    } else {
+                        inset
+                    };
+                    at[side] + near
+                };
+                let (x, y) = (from(0, w), from(1, h));
+                prims.push(rect([x, y, x + w, y + h], 0.0, ink));
+            }
+        }
+        prims
     }
 }
 
@@ -106,15 +166,14 @@ pub fn corner_button(
     slot: PaneSlot,
     state: &CanvasState,
 ) -> Option<CornerButton> {
-    let cell = [time.right, time.top, pane[2], pane[3]];
-    if !pointer_over || cell[2] - cell[0] < CORNER_PX - 0.5 {
+    if !pointer_over || pane[2] - time.right < CORNER_PX - 0.5 {
         return None;
     }
     let item = pane_menu(state, slot)
         .into_iter()
         .find(|item| matches!(item, PaneMenuItem::Maximize | PaneMenuItem::Restore))?;
     Some(CornerButton {
-        cell,
+        cell: [pane[2] - CORNER_PX, time.top, pane[2], pane[3]],
         item,
         id: format!("pane_corner.{slot}"),
     })
