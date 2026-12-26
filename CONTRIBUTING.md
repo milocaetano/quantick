@@ -62,6 +62,16 @@ Crate names are the folder names with a `quantick-` prefix. Unit tests sit besid
 
 Quantick is a workspace of small crates in [`crates/`](crates/). One rule shapes it: **a higher crate may use a lower one, never the reverse**, and the guards enforce it. Each crate's rank is `RANK` in [`crates/guards/src/graph.rs`](crates/guards/src/graph.rs); [AGENTS.md](AGENTS.md) says what each crate owns.
 
+## Where to change X
+
+A feature docks at a port, and [the files it touches](docs/architecture/docking-shape.md#what-each-addition-costs) depend on the kind; [new-extension](.claude/skills/new-extension/SKILL.md) has the port for each. Three places it does not cover:
+
+| To change | Go to |
+| --- | --- |
+| A toolbar button | a `ToolbarAction` and the call it sends in `crates/ui-model/src/chrome/toolbar.rs` ([how it runs](docs/architecture/docking-shape.md)), the button in `crates/ui-egui/src/toolbar.rs`, its key in the call's `BEHAVIOURS` row in `crates/control-handlers` |
+| A trading-lock rule | `crates/paper/src/trading_lock.rs` and its numbers in `trading_lock/rule_fields.rs` |
+| Painting | a headless scene in `crates/chart/src/*_scene.rs` emitting `appearance::scene::ScenePrim`; `crates/ui-egui/src/scene_painter.rs` blits it; colours in `crates/appearance/themes/dark.toml` |
+
 ## Your first change: add an indicator
 
 A bundled script is a new file plus one registration line; [other additions touch more](docs/architecture/docking-shape.md#what-each-addition-costs). Scripts are JavaScript only ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)), so a JavaScript indicator is the smallest real change:
@@ -70,7 +80,7 @@ A bundled script is a new file plus one registration line; [other additions touc
 2. Add one `(name, include_str!(...))` pair to `EMBEDDED_SCRIPTS` in `crates/stores/src/script_library/catalog.rs`. The menu title comes from the script's `indicator("...")` line.
 3. Run `cargo test -p quantick-stores`, then `cargo run --release -p quantick-ui-egui` and add it from the **INDICATORS** menu; the `script.check` call reports a script's errors by line.
 
-Every other kind of feature (bar type, native indicator, feed, UI surface, control call) has its port in [new-extension](.claude/skills/new-extension/SKILL.md). If no port fits, say so in the PR rather than editing across the app.
+If no port fits your feature, say so in the PR rather than editing across the app.
 
 ## Making a change
 

@@ -1,10 +1,10 @@
 # Documentation index
 
-Start at [onboarding.md](onboarding.md). Each document here describes the code as it is today; finished plans, audits and evidence live in git history. Contributors also read [`../CONTRIBUTING.md`](../CONTRIBUTING.md); an AI agent starts at [`../AGENTS.md`](../AGENTS.md).
+Start at [`../CONTRIBUTING.md`](../CONTRIBUTING.md). Each document here describes the code as it is today; finished plans, audits and evidence live in git history. An AI agent starts at [`../AGENTS.md`](../AGENTS.md).
 
 | Area | Documents |
 | --- | --- |
-| Building and changing the code | [`onboarding.md`](onboarding.md), [`architecture.md`](architecture.md), [`glossary.md`](glossary.md), [`handover.md`](handover.md), [`dev-machine.md`](dev-machine.md), [ADRs](architecture/decisions/) |
+| Building and changing the code | [`architecture.md`](architecture.md), [`glossary.md`](glossary.md), [`handover.md`](handover.md), [`dev-machine.md`](dev-machine.md), [ADRs](architecture/decisions/) |
 | Working with agents | [`agentic-development.md`](agentic-development.md), [`ui-harness/hook-prose.md`](ui-harness/hook-prose.md), [`ui-harness/report-scroll.md`](ui-harness/report-scroll.md) |
 | Control plane and MCP | [`control-plane/README.md`](control-plane/README.md) (its own index); core wire schemas in [`../schemas/control/`](../schemas/control/) |
 | Feeds, replay and plugins | [`plugins/PROTOCOL.md`](plugins/PROTOCOL.md), [`design/deal-recording.md`](design/deal-recording.md), [`market-replay.md`](market-replay.md), [`liquidity-map.md`](liquidity-map.md) |
