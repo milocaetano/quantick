@@ -2,6 +2,7 @@
 //! what they fold from it.
 use super::*;
 use quantick_control_handlers::chart::tab_pane::bar_snapshot;
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use quantick_engine::time_bucket::{DAY_MS, WEEK_MS};
 
 /// Every queued candle request as `(interval_ms, span_ms, slice_ms)`.
@@ -40,7 +41,7 @@ fn set_time_pane(app: &mut QuantickApp, interval_ms: i64) {
     let tab = app.active_tab_mut();
     tab.pane_mut(PaneSide::Time(0))
         .spec
-        .retain(crate::state::BarSpec::Time(interval_ms));
+        .retain(TIME.of(interval_ms));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
 }
@@ -74,7 +75,7 @@ fn push_feed_app_restoring(
         test_config(),
         "binance",
         "TESTUSDT",
-        BarSpec::Tick(1),
+        TICK.of(1),
         FeedHandle {
             events: evt_rx,
             book_events: book_rx,
@@ -275,7 +276,7 @@ fn the_control_plane_sets_and_refuses_calendar_intervals() {
     app.active_tab_mut().apply_spec_changes();
     assert_eq!(
         app.active_tab().pane(PaneSide::Time(0)).series.state.spec(),
-        &BarSpec::Time(month)
+        &TIME.of(month)
     );
     let weekly = app
         .control_action(
@@ -333,7 +334,7 @@ fn venue_then_prints<'a>(
     parts: impl IntoIterator<Item = &'a quantick_engine::Bar>,
     interval_ms: i64,
 ) -> quantick_engine::Bar {
-    let mut prints = crate::state::ChartState::new(BarSpec::Time(interval_ms));
+    let mut prints = crate::state::ChartState::new(TIME.of(interval_ms));
     prints.ingest_backfill(&seam_day_trades());
     let raw = prints
         .bars()

@@ -20,7 +20,7 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
 use crate::owner_fault::OwnerFault;
 use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
-use quantick_chart::state::{BarConfiguration, BarKind, SpecSelector};
+use quantick_chart::state::{BarConfiguration, SpecSelector};
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::registry::IdempotencyPolicy::{self, Optional};
 use quantick_control::{
@@ -36,6 +36,7 @@ use quantick_control_wire::readback::{
     EVERY_OPTIONAL_TEST, Expect, Readback, UNKNOWN_OUTCOME_TEST, snapshot,
 };
 use quantick_control_wire::{chart, workspace};
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_workspace::canvas_layout::{self, LayoutPreset};
 use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
@@ -824,7 +825,7 @@ impl<H: Lend<Layouts> + ?Sized> Call<H> for IntervalInput {
                 "this tab has no context chart at address {pane}"
             )));
         };
-        let changed = bars.retained(BarKind::Time) != &asked;
+        let changed = bars.retained(TIME.id) != &asked;
         bars.update(
             quantick_engine::bar_selection::SelectionCommand::Replace(asked),
             quantick_engine::bar_selection::BarInputAvailability::PRINTS,

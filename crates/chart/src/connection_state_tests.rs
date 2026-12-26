@@ -1,5 +1,6 @@
 use super::*;
 use crate::loading::LoadingTracker;
+use quantick_engine::bar_registry::definitions::TICK;
 
 const FEED: &str = "Binance";
 const LOST: &str = "book lost · if it stays, open this market in a new tab";
@@ -527,7 +528,7 @@ fn the_seam_says_the_overlays_headline_and_only_when_closed() {
 #[test]
 fn a_blip_neither_blinks_the_seam_nor_rewinds_a_live_tape() {
     let held = |run: &Run| {
-        let mut state = crate::state::ChartState::new(quantick_engine::BarSpec::Tick(100));
+        let mut state = crate::state::ChartState::new(TICK.of(100));
         state.ingest_live(&quantick_engine::Trade {
             agg_id: 1,
             timestamp_ms: 100_000,

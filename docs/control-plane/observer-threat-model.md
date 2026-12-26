@@ -1,15 +1,13 @@
 # Observer profile threat model
 
-**Status:** Accepted for implementation
-
-**Date:** 2026-08-19
-
 **Scope:** The local `observer` profile, the instance descriptor, the in-app
 gateway, `quantick-mcp`, semantic snapshots, events, attention state, and
 in-memory evidence resources.
 
-This threat model does not authorize cockpit, paper, or live actions. Each
-later authority tier must extend this document before it ships.
+The annotator and cockpit profiles also ship, each behind its own grant
+([control contract](control-contract.md#7-effects-permissions-and-profiles)).
+This document does not analyse them (section 11). No connection can be granted
+the trader profile.
 
 ## 1. Security objectives
 
@@ -256,7 +254,7 @@ that wants the observer profile needs its own line here.
 | O-21 | Client keeps reading after revocation | Connection generation bound to token; close sockets; cancel waiters; clear resources | Mid-request and parked-wait revocation tests |
 | O-22 | Market-data volume or licensing is exceeded | Visible-window default, pagination, rate limits, no automatic full-history dump | Page-limit and rate tests |
 | O-23 | Client spoofs a human or another agent in audit records | Gateway constructs actor context after authentication; client controls only self-declared name and optional reason | Actor-field injection and cross-connection attribution tests |
-| O-24 | Observer telemetry or audit traffic evicts user marks and domain events | Separate bounded control audit storage; only semantic transitions enter the event journal; repetitive operational events are coalesced | Flood audit and reconnect telemetry, then prove a retained mark remains readable |
+| O-24 | Observer telemetry or audit traffic evicts user marks and domain events | Operational records go to the structured log; only semantic transitions enter the event journal | Flood audit and reconnect telemetry, then prove a retained mark remains readable |
 | O-25 | Attention, selection, scene, or evidence references bypass a denied module scope | Intersect the reference scope with every target scope; return only a redacted presence marker when any required scope is absent | Cross-scope cursor, selection, scene, mark, and evidence fixtures |
 
 ## 9. Security invariants
@@ -295,15 +293,19 @@ client immediately. Closing Quantick also revokes access. A suspected token
 leak is handled by disable and re-enable, which creates a new token and
 descriptor.
 
-## 11. Deferred threat-model extensions
+## 11. Not covered here
 
-Before the corresponding tier ships, this document must be extended for:
+Shipped, with no threat analysis in this document:
 
-- annotate actions and replay control traces;
+- annotate actions, `strategy.provider`, and replay control traces;
 - cockpit state loss, filesystem import/export, and confirmation;
-- paper orders, strategies, idempotency, and risk-reducing exceptions;
+- arming and disarming strategies, and idempotency.
+
+Not open to any connection; each needs its analysis here first:
+
+- the `trade` permission: orders and risk-reducing exceptions;
 - any Streamable HTTP or remote transport;
-- broker credentials, live orders, account data, and emergency controls.
+- broker credentials, live orders, and emergency controls.
 
 ## References
 

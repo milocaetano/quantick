@@ -10,11 +10,14 @@
 //! real implementation, exercised by an `#[ignore]`d live test.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
+use std::time::Duration;
 
 use quantick_engine::Trade;
 use tracing::{debug, info, instrument, warn};
 
 use crate::BinanceMarket;
+use crate::quiet::{self, DEFAULT_RETRY_WAIT, Refused};
 use crate::wire::{self, AggTrade, MapError};
 
 /// Binance's public REST base URL.
@@ -40,11 +43,11 @@ pub enum FeedError {
     /// [`crate::klines::fetch_history`], which honours it.
     RateLimited {
         /// The `Retry-After` the venue named, when it named one.
-        retry_after: Option<std::time::Duration>,
+        retry_after: Option<Duration>,
     },
     /// The trade websocket delivered no frame at all for this long, so it is
     /// treated as dead and reconnected.
-    IdleTimeout(std::time::Duration),
+    IdleTimeout(Duration),
 }
 
 impl std::fmt::Display for FeedError {
@@ -69,6 +72,40 @@ impl std::fmt::Display for FeedError {
 }
 
 impl std::error::Error for FeedError {}
+
+/// How many times one page may be retried after a rate-limit refusal.
+///
+/// Small on purpose. A 429 that survives three honoured `Retry-After` waits is
+/// not a blip, and the useful response then is to hand back what was collected
+/// and say how far it reached — not to keep a chart waiting on a venue that
+/// has already said no three times.
+pub(crate) const MAX_PAGE_RETRIES: u32 = 3;
+
+/// Longest a `Retry-After` will be honoured before it is treated as a refusal.
+///
+/// Binance answers an IP ban (418) with waits measured in minutes. Sleeping
+/// through one would look identical to a hung chart from the outside.
+pub(crate) const MAX_RETRY_WAIT: Duration = Duration::from_secs(10);
+
+impl FeedError {
+    /// How long to wait before retry number `attempt`; `None` when the error
+    /// is no rate limit, or the venue has said no for good.
+    pub(crate) fn retry_wait(&self, attempt: u32) -> Option<Duration> {
+        let Self::RateLimited { retry_after } = self else {
+            return None;
+        };
+        let wait = retry_after.unwrap_or(DEFAULT_RETRY_WAIT);
+        (attempt <= MAX_PAGE_RETRIES && wait <= MAX_RETRY_WAIT).then_some(wait)
+    }
+}
+
+impl From<Refused> for FeedError {
+    fn from(refused: Refused) -> Self {
+        FeedError::RateLimited {
+            retry_after: refused.retry_after,
+        }
+    }
+}
 
 impl From<MapError> for FeedError {
     fn from(e: MapError) -> Self {
@@ -158,6 +195,7 @@ impl AggTradeSource for BinanceHttp {
         from_id: Option<u64>,
         limit: u32,
     ) -> Result<Vec<AggTrade>, FeedError> {
+        quiet::may_ask(&self.base_url)?;
         let limit = limit.min(MAX_PAGE_LIMIT);
         let url = format!("{}{}/aggTrades", self.base_url, self.market.rest_prefix());
         let mut query: Vec<(&str, String)> = vec![
@@ -176,6 +214,7 @@ impl AggTradeSource for BinanceHttp {
             .send()
             .await
             .map_err(|e| FeedError::Http(e.to_string()))?;
+        quiet::heed(&self.base_url, &resp)?;
         let status = resp.status();
         let body = resp
             .text()
@@ -243,9 +282,8 @@ pub async fn backfill_before<S: AggTradeSource>(
     )
 }
 
-/// Recover the retained suffix of an expired page. Probes stay in the known
-/// page's ID interval (at most ten binary probes for a 1000-ID page). Every
-/// unrelated failure propagates; it is never labelled as a retention limit.
+/// The page from `from`, or what is retained of it once it expired, with
+/// whether it did.
 async fn older_page<S: AggTradeSource>(
     source: &S,
     symbol: &str,
@@ -253,10 +291,21 @@ async fn older_page<S: AggTradeSource>(
     before: u64,
 ) -> Result<(Vec<AggTrade>, bool), FeedError> {
     match source.fetch(symbol, Some(from), MAX_PAGE_LIMIT).await {
-        Ok(page) => return Ok((page, false)),
-        Err(FeedError::HistoryExpired) => {}
-        Err(error) => return Err(error),
+        Ok(page) => Ok((page, false)),
+        Err(FeedError::HistoryExpired) => retained_page(source, symbol, from, before).await,
+        Err(error) => Err(error),
     }
+}
+
+/// Recover the retained suffix of an expired page. Probes stay in the known
+/// page's ID interval (at most ten binary probes for a 1000-ID page). Every
+/// unrelated failure propagates; it is never labelled as a retention limit.
+async fn retained_page<S: AggTradeSource>(
+    source: &S,
+    symbol: &str,
+    from: u64,
+    before: u64,
+) -> Result<(Vec<AggTrade>, bool), FeedError> {
     let mut invalid = from;
     let mut valid = before.saturating_sub(1);
     if valid <= invalid {
@@ -281,16 +330,86 @@ async fn older_page<S: AggTradeSource>(
     Ok((retained, true))
 }
 
+/// How long an older page may take; a slower one is given up, so it never
+/// keeps the chart from opening on the newest one.
+const PAGE_WAIT: Duration = Duration::from_secs(4);
+
+/// The page from `from`, or an error once [`PAGE_WAIT`] is over.
+async fn bounded_page<S: AggTradeSource>(
+    source: &S,
+    symbol: &str,
+    from: u64,
+) -> Result<Vec<AggTrade>, FeedError> {
+    tokio::time::timeout(PAGE_WAIT, source.fetch(symbol, Some(from), MAX_PAGE_LIMIT))
+        .await
+        .unwrap_or_else(|_| Err(FeedError::Http("aggTrades page timed out".to_owned())))
+}
+
+/// The most recent page, asked again after the wait the venue names when it
+/// refuses: without it the chart has no past at all.
+async fn newest_page<S: AggTradeSource>(
+    source: &S,
+    symbol: &str,
+) -> Result<Vec<AggTrade>, FeedError> {
+    let mut attempt = 0;
+    loop {
+        let error = match source.fetch(symbol, None, MAX_PAGE_LIMIT).await {
+            Err(error @ FeedError::RateLimited { .. }) => error,
+            answer => return answer,
+        };
+        attempt += 1;
+        let Some(wait) = error.retry_wait(attempt) else {
+            return Err(error);
+        };
+        warn!(target: "quantick::feed", symbol, attempt, wait_ms = wait.as_millis() as u64,
+            "the venue asked us to slow down");
+        tokio::time::sleep(wait).await;
+    }
+}
+
+/// The trades with ids in `missing`, ascending. A failure ends the read: what
+/// came before it is returned, and the caller marks what is still missing.
+pub async fn fetch_missing<S: AggTradeSource>(
+    source: &S,
+    symbol: &str,
+    missing: Range<u64>,
+) -> Vec<Trade> {
+    let mut trades: Vec<Trade> = Vec::new();
+    let mut from = missing.start;
+    while from < missing.end {
+        let page = bounded_page(source, symbol, from).await.and_then(|page| {
+            let wanted = (page.iter()).filter(|t| (from..missing.end).contains(&t.agg_id));
+            Ok(wanted
+                .map(AggTrade::to_trade)
+                .collect::<Result<Vec<_>, _>>()?)
+        });
+        match page {
+            Ok(page) => {
+                let Some(last) = page.last() else { break };
+                from = last.agg_id + 1;
+                trades.extend(page);
+            }
+            Err(error) => {
+                warn!(target: "quantick::feed", symbol, %error, from, to = missing.end,
+                    "missing trades not recovered");
+                break;
+            }
+        }
+    }
+    trades
+}
+
 /// Backfill the most recent `target` trades for `symbol`, ascending by agg_id.
 ///
 /// Pages backward from the newest batch, deduping by `agg_id` (a [`BTreeMap`]
 /// keeps the merge ordered and deterministic), until `target` trades are
 /// collected or the earliest available trade is reached. Returns fewer than
-/// `target` if the symbol has less history.
+/// `target` if the symbol has less history, or if an older page failed or was
+/// refused: the trades kept have no hole, and *load older* asks for the rest.
 ///
 /// # Errors
 ///
-/// Returns [`FeedError`] on any fetch/decode/map failure. Mapping fails fast: a
+/// Returns [`FeedError`] when the newest page fails, or on a mapping failure: a
 /// malformed price is surfaced, never silently dropped (data-honesty rule).
 #[instrument(target = "quantick::feed", skip(source), fields(pages = tracing::field::Empty))]
 pub async fn backfill_with_boundary<S: AggTradeSource>(
@@ -303,30 +422,64 @@ pub async fn backfill_with_boundary<S: AggTradeSource>(
     let mut retention_limited = false;
 
     // Newest batch first (no from_id => most recent trades).
-    let newest = source.fetch(symbol, None, MAX_PAGE_LIMIT).await?;
+    let newest = newest_page(source, symbol).await?;
     pages += 1;
     for t in newest {
         collected.insert(t.agg_id, t);
     }
 
-    // Page backward until we have enough or run out of history.
-    while collected.len() < target {
+    // The older pages are asked side by side: ids are consecutive, so each
+    // page's start is known, and the chart waits for one trip, not one each.
+    let page = u64::from(MAX_PAGE_LIMIT);
+    let mut ended = false;
+    while !ended && collected.len() < target {
         let Some(&earliest) = collected.keys().next() else {
             break; // nothing at all was returned
         };
         if earliest == 0 {
             break; // reached the very first trade
         }
-        let from = earliest.saturating_sub(u64::from(MAX_PAGE_LIMIT));
-        let (batch, limited) = older_page(source, symbol, from, earliest).await?;
-        retention_limited |= limited;
-        pages += 1;
+        let wanted = ((target - collected.len()) as u64).div_ceil(page);
+        let ends = (0..wanted)
+            .map(|back| earliest.saturating_sub(back * page))
+            .take_while(|&end| end > 0);
+        let answers = futures_util::future::join_all(ends.map(|end| async move {
+            let from = end.saturating_sub(page);
+            (from, end, bounded_page(source, symbol, from).await)
+        }))
+        .await;
         let before = collected.len();
-        for t in batch {
-            collected.entry(t.agg_id).or_insert(t);
+        // Newest first, so what is kept has no hole in it.
+        for (from, end, answer) in answers {
+            pages += 1;
+            let answer = match answer {
+                Err(FeedError::HistoryExpired) => {
+                    ended = true;
+                    retained_page(source, symbol, from, end).await
+                }
+                answer => answer.map(|page| (page, false)),
+            };
+            let (batch, limited) = answer.unwrap_or_else(|error| {
+                warn!(target: "quantick::feed", symbol, %error, held = collected.len(),
+                    "an older page failed; opening on the trades already held");
+                ended = true;
+                (Vec::new(), false)
+            });
+            retention_limited |= limited;
+            // A page short of the trades held would leave a hole below them.
+            ended |= batch.last().is_none_or(|last| last.agg_id + 1 < end);
+            if ended && !limited {
+                break;
+            }
+            for t in batch {
+                collected.entry(t.agg_id).or_insert(t);
+            }
+            if ended {
+                break;
+            }
         }
-        if retention_limited || collected.len() == before {
-            debug!(target: "quantick::feed", "no new trades from page; stopping backfill");
+        if collected.len() == before {
+            debug!(target: "quantick::feed", "no new trades from pages; stopping backfill");
             break; // no progress; avoid looping forever
         }
     }

@@ -1,5 +1,5 @@
 //! Runtime-owned launch scenario operations executed on [`WorkspaceRuntime`].
-#![cfg(any(feature = "scenario-harness", test))]
+#![cfg(any(feature = "harness", test))]
 
 use quantick_chart::indicator_session::IndicatorSource;
 use quantick_session::tab_shell::TabShell;

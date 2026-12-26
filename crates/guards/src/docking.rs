@@ -3,8 +3,9 @@
 //!
 //! Two checks, each over a way around that shape the tree still holds an example of. A
 //! [`COUNTED`] way may not grow past its cap in the manifest's `[docking]` section; the uses left
-//! are kept on purpose, for the reasons in that document. A [`BANNED`] token may not appear in its
-//! folder's production code outside the files its ban excepts.
+//! are kept on purpose, for the reasons in that document. The fields of `QuantickApp` are counted
+//! with them, because state kept there is a capability docked nowhere. A [`BANNED`] token may not
+//! appear in its folder's production code outside the files its ban excepts.
 //!
 //! Comments and literal contents are masked before matching, so a doc comment naming a token is
 //! never a finding.
@@ -21,8 +22,10 @@ use crate::walk::{self, Links, Missed};
 /// What the guard asks for when a count grew.
 pub const REMEDY: &str = "A way around the docking shape grew. Dock the capability as a `Call` \
     bound `H: Lend<F>`, and have the UI invoke it by its `CommandId` instead of adding a host \
-    trait or a `HostEffect` arm. An architecture move that needs one more edits its number in the \
-    [docking] section of crates/guards/manifest.txt, in its own PR, with a comment saying why.";
+    trait or a `HostEffect` arm. A `QuantickApp` field is one too: keep the state with \
+    its owner, in a crate below `ui-egui`, and reach it through a port. \
+    docs/architecture/docking-shape.md shows how. An architecture move that needs one more edits \
+    its number in the [docking] section of crates/guards/manifest.txt, in its own PR, with a comment saying why.";
 
 /// What the guard asks for when the section cannot be read as data.
 pub const SECTION_REMEDY: &str = "The [docking] section of crates/guards/manifest.txt could not \
@@ -42,9 +45,10 @@ pub const POLICY: Policy = Policy {
 type Counted = (&'static str, &'static str, fn(&[u8]) -> usize);
 
 /// Every counted way, in report order.
-const COUNTED: [Counted; 2] = [
+const COUNTED: [Counted; 3] = [
     ("host_trait", HANDLERS, host_traits),
     ("host_effect_arm", "crates/", host_effect_arms),
+    ("quantick_app_field", "crates/ui-egui/src/", app_fields),
 ];
 
 const HANDLERS: &str = "crates/control-handlers/src/";
@@ -133,6 +137,39 @@ fn host_effect_arms(text: &[u8]) -> usize {
                 .is_some_and(|line| line.windows(2).any(|pair| pair == b"=>"))
         })
         .count()
+}
+
+/// The fields of `struct QuantickApp`: each lone `:` in its body outside any
+/// inner bracket. A field under a `#[cfg]` counts.
+fn app_fields(text: &[u8]) -> usize {
+    lex::words(text, "struct")
+        .map(|at| lex::skip_space(text, at + "struct".len()))
+        .filter(|at| {
+            let name = text[*at..].split(|b| !lex::is_ident(*b)).next();
+            name == Some(b"QuantickApp".as_slice())
+        })
+        .filter_map(|at| {
+            let open = at + text[at..].iter().position(|b| matches!(b, b'{' | b';'))?;
+            Some(&text[open + 1..lex::closing(text, open)?])
+        })
+        .map(|body| {
+            let (mut depth, mut fields) = (0usize, 0);
+            for (at, byte) in body.iter().enumerate() {
+                match byte {
+                    b'(' | b'[' | b'{' => depth += 1,
+                    b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+                    b':' if depth == 0
+                        && body.get(at + 1) != Some(&b':')
+                        && (at == 0 || body[at - 1] != b':') =>
+                    {
+                        fields += 1;
+                    }
+                    _ => {}
+                }
+            }
+            fields
+        })
+        .sum()
 }
 
 /// One pass over the production tree: each counted way's total, the bans

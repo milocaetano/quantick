@@ -160,7 +160,7 @@ impl<'a> DrawingAccess<'a> {
     pub(super) fn retime_selected(&mut self) {
         self.pane_mut().retime_selected();
     }
-    #[cfg(any(feature = "drawing-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(super) fn text_note_point(
         &self,
         chrome: &mut crate::surfaces::drawing_chrome::DrawingChromeSurface,

@@ -1,4 +1,5 @@
 use super::*;
+use tokio::time::Instant;
 
 /// An in-memory source that mimics Binance's `aggTrades` paging semantics.
 struct FakeSource {
@@ -197,5 +198,158 @@ async fn live_backfill_returns_ordered_trades() {
     assert!(!trades.is_empty());
     for pair in trades.windows(2) {
         assert!(pair[1].agg_id > pair[0].agg_id);
+    }
+}
+
+/// [`FakeSource`] whose request at `refused` answers `error`, counting requests.
+struct Refusing {
+    source: FakeSource,
+    refused: Option<u64>,
+    answer: Result<Vec<AggTrade>, FeedError>,
+    times: std::cell::Cell<u32>,
+    asked: std::cell::Cell<u32>,
+}
+
+impl AggTradeSource for Refusing {
+    async fn fetch(
+        &self,
+        symbol: &str,
+        from_id: Option<u64>,
+        limit: u32,
+    ) -> Result<Vec<AggTrade>, FeedError> {
+        self.asked.set(self.asked.get() + 1);
+        if from_id == self.refused && self.times.get() > 0 {
+            self.times.set(self.times.get() - 1);
+            return self.answer.clone();
+        }
+        self.source.fetch(symbol, from_id, limit).await
+    }
+}
+
+fn refusing(refused: Option<u64>, times: u32, retry_after: u64) -> Refusing {
+    Refusing {
+        source: FakeSource::with_count(20_000),
+        refused,
+        answer: Err(FeedError::RateLimited {
+            retry_after: Some(Duration::from_secs(retry_after)),
+        }),
+        times: std::cell::Cell::new(times),
+        asked: std::cell::Cell::new(0),
+    }
+}
+
+fn ids(trades: &[Trade]) -> Vec<u64> {
+    trades.iter().map(|trade| trade.agg_id).collect()
+}
+
+#[tokio::test]
+async fn nine_pages_cost_nine_requests_and_leave_no_hole() {
+    let source = refusing(None, 0, 1);
+    let trades = backfill(&source, "BTCUSDT", 9_000).await.unwrap();
+    assert_eq!(ids(&trades), (11_001..=20_000).collect::<Vec<_>>());
+    assert_eq!(source.asked.get(), 9);
+}
+
+/// A refused or empty older page is not asked for again: the opening keeps the
+/// newer trades, which have no hole, and drops what came back from behind it.
+#[tokio::test]
+async fn a_refused_older_page_keeps_the_newer_ones_whole() {
+    let refused = refusing(Some(16_001), 1, 1);
+    let empty = Refusing {
+        answer: Ok(Vec::new()),
+        ..refusing(Some(16_001), 1, 1)
+    };
+    for source in [refused, empty] {
+        let batch = backfill_with_boundary(&source, "BTCUSDT", 9_000)
+            .await
+            .unwrap();
+        assert_eq!(ids(&batch.trades), (17_001..=20_000).collect::<Vec<_>>());
+        assert!(
+            !batch.retention_limited,
+            "older trades can still be asked for"
+        );
+        assert_eq!(source.asked.get(), 9);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_newest_page_waits_as_the_venue_asks_and_gives_up_on_a_ban() {
+    for (case, times, retry_after, asked, waited) in [
+        ("asked twice to wait", 2, 3, 3, 6),
+        ("refused every time", 9, 1, 4, 3),
+        ("a ban longer than the cap", 1, 60, 1, 0),
+    ] {
+        let source = refusing(None, times, retry_after);
+        let start = Instant::now();
+        let answer = backfill(&source, "BTCUSDT", 1_000).await;
+        assert_eq!(answer.is_ok(), times == 2, "{case}");
+        assert_eq!(source.asked.get(), asked, "{case}");
+        assert_eq!(start.elapsed().as_secs(), waited, "{case}");
+    }
+}
+
+#[tokio::test]
+async fn missing_trades_are_read_by_id_across_pages() {
+    let source = refusing(None, 0, 1);
+    let trades = fetch_missing(&source, "BTCUSDT", 5_000..7_500).await;
+    assert_eq!(ids(&trades), (5_000..7_500).collect::<Vec<_>>());
+    let source = refusing(Some(6_000), 1, 1);
+    let trades = fetch_missing(&source, "BTCUSDT", 5_000..7_500).await;
+    assert_eq!(
+        ids(&trades),
+        (5_000..6_000).collect::<Vec<_>>(),
+        "a refusal keeps what came before it"
+    );
+}
+
+/// After a refusal nothing is sent to that host until the longest wait named
+/// is over: not by the refused client, and not by the candle or book clients.
+#[tokio::test]
+async fn a_refusal_silences_every_client_of_the_host() {
+    use crate::depth::{BinanceDepthHttp, DepthSnapshotSource as _};
+    use crate::klines::{BinanceKlineHttp, KlineSource as _};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    for status in ["429 Too Many Requests", "418 I'm a teapot"] {
+        let venue = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", venue.local_addr().unwrap());
+        let http = BinanceHttp::with_base_url(base.clone());
+        let server = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            for _ in 0..2 {
+                let (mut socket, _) = venue.accept().await.unwrap();
+                let _ = socket.read(&mut [0; 4096]).await.unwrap();
+                asked.push(socket);
+            }
+            for (mut socket, wait) in asked.into_iter().zip([30, 1]) {
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\nRetry-After: {wait}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                socket.write_all(answer.as_bytes()).await.unwrap();
+            }
+            // The listener is gone: a third request could only fail to connect.
+        });
+        let ask = || http.fetch("BTCUSDT", None, 1);
+        let refused = tokio::join!(ask(), ask());
+        server.await.unwrap();
+        let limited = |answer: &Result<Vec<AggTrade>, FeedError>| {
+            matches!(answer, Err(FeedError::RateLimited { .. }))
+        };
+        assert!(limited(&refused.0) && limited(&refused.1), "{refused:?}");
+        let Err(FeedError::RateLimited {
+            retry_after: Some(left),
+        }) = ask().await
+        else {
+            panic!("{status}: the refused client is held back");
+        };
+        assert!(left > Duration::from_secs(10), "{status}: {left:?} left");
+        let klines = BinanceKlineHttp::with_base_url(base.clone());
+        let candles = klines.fetch("BTCUSDT", "1m", 0, 1, 1).await;
+        assert!(
+            matches!(candles, Err(FeedError::RateLimited { .. })),
+            "{candles:?}"
+        );
+        let depth = BinanceDepthHttp::with_base_url(base);
+        let book = depth.fetch_depth("BTCUSDT", 5).await.unwrap_err();
+        assert!(book.to_string().contains("rate limited"), "{book}");
     }
 }

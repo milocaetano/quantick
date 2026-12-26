@@ -427,7 +427,7 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// See [`PaneStackMut::pane_with_strategies`].
-    #[cfg(any(feature = "scenario-harness", feature = "test-support", test))]
+    #[cfg(any(feature = "harness", feature = "test-support", test))]
     pub fn pane_with_strategies(
         &mut self,
         side: PaneSide,

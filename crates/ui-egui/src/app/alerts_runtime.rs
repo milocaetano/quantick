@@ -3,7 +3,7 @@
 //! notices land on, the dock it reveals, and the manager panel it paints
 //! after the dock.
 use quantick_control_wire::alerts::DrawingSelector;
-use quantick_shell_runtime::alerts_host::{AlertChrome, context};
+use quantick_shell_runtime::alerts_host::{RequestAdapter, context};
 use quantick_shell_runtime::metrics::instant_now;
 use quantick_ui_model::alerts::requests;
 
@@ -33,26 +33,14 @@ pub(super) fn notify(
     }
 }
 
-/// The window's side of an alert request over its layout adapter and dock.
-type RequestAdapter<'a> = quantick_shell_runtime::alerts_host::RequestAdapter<
-    'a,
-    crate::shell::EguiShell,
-    super::layout_wiring::LayoutLender<'a>,
-    DockLender<'a>,
->;
-
-/// The dock an alert request reveals, borrowed for one request.
-struct DockLender<'a>(&'a mut crate::surfaces::dock::DockSurface);
-
-impl AlertChrome for DockLender<'_> {
-    fn reveal_dock(&mut self) {
-        self.0.reveal_collapsed();
-    }
-}
-
+/// The window's side of an alert request over its layout adapter and dock,
+/// beside the alert surface's model.
 fn request_adapter(
     wiring: super::indicator_wiring::IndicatorWiring<'_>,
-) -> (RequestAdapter<'_>, &mut quantick_ui_model::alerts::State) {
+) -> (
+    impl requests::RequestHost,
+    &mut quantick_ui_model::alerts::State,
+) {
     let surfaces = wiring.surfaces;
     let chrome = super::layout_wiring::LayoutLender {
         drawing_chrome: &mut surfaces.drawing_chrome,
@@ -60,9 +48,10 @@ fn request_adapter(
         dialogs: &mut surfaces.layout_dialogs,
         indicator_settings: &mut surfaces.indicator_settings,
     };
+    let dock = &mut surfaces.dock;
     let host = RequestAdapter {
         layout: quantick_shell_runtime::workspace_owners::layout_adapter(wiring.runtime, chrome),
-        dock: DockLender(&mut surfaces.dock),
+        reveal_dock: move || dock.reveal_collapsed(),
     };
     (host, &mut surfaces.alerts.model_state)
 }

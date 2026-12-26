@@ -76,7 +76,7 @@ pub struct FeedConfig {
     #[serde(default)]
     pub default_layout: Option<DeclaredLayout>,
     /// The bar spec a tab on this feed opens on, as `kind:parameter` (`time:1m`,
-    /// `tick:50`, `imbalance:volume:500`, ...; see `quantick_chart::state::BarSpec::parse`).
+    /// `tick:50`, `imbalance:volume:500`, ...; see `quantick_engine::bar_registry::BarRegistry::parse`).
     /// When [`default_layout`](Self::default_layout) shows a time pane and this names a
     /// time spec, that pane opens on its interval too. Absent, the factory spec.
     #[serde(default)]

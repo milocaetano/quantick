@@ -10,8 +10,8 @@
 #
 # Stages: `cargo fmt` (plus the macro-generated modules it cannot reach);
 # `quantick-guards`; `cargo clippy` and `cargo test` on the crates the diff from the
-# merge base with origin/main can affect (tools/ci/affected_crates.py, the
-# selection the draft CI job uses); then `tools/wait_ci.sh` on this HEAD, which
+# merge base with origin/main can affect (tools/ci/affected_crates.py);
+# then `tools/wait_ci.sh` on this HEAD, which
 # must be pushed (a draft without the `full-ci` label is red by design). CI
 # runs only when the local stages pass. Full logs stay in a
 # temporary directory whose path is printed first; the verdict names every failing test, so the

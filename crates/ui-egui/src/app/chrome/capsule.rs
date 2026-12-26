@@ -59,13 +59,13 @@ pub(in crate::app) fn settle(
     let viewport = ctx.viewport_id();
     app.chrome.capsule = rects;
     app.chrome.window_menu.toolbar_door = door;
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     if app.chrome.harness.take_window_menu_toolbar() {
         app.chrome.window_menu.open_from_toolbar();
     }
     let mut workspace_clicked = false;
     let mut rest = Vec::new();
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     if let Some(hook) = app.chrome.harness.take_layout_picker() {
         let now_ms = layout_popover::now_ms(ctx);
         let stage = quantick_ui_model::canvas_popovers::Intent::StageLayout;

@@ -2,6 +2,7 @@ use super::*;
 use crate::event_test_support::{key_press, pointer_button};
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
+use quantick_engine::bar_registry::definitions::TICK;
 
 fn test_capsule() -> quantick_ui_model::chrome_toolbar::Capsule {
     quantick_ui_model::chrome_toolbar::Capsule {
@@ -248,10 +249,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                             hover: "Replaying a recorded session".to_owned(),
                         }),
                         deal_recording: None,
-                        focused_bars: <&quantick_engine::bar_registry::BarDefinition>::from(
-                            quantick_engine::BarKind::Tick,
-                        )
-                        .default_config(),
+                        focused_bars: TICK.default_config(),
                         history: HistoryButton {
                             main: HistoryReach::default(),
                             status: RunStatus::Idle,
@@ -304,10 +302,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     market: ('B', "US500 \u{b7} MetaTrader 5".to_owned()),
                     replay: None,
                     deal_recording: None,
-                    focused_bars: <&quantick_engine::bar_registry::BarDefinition>::from(
-                        quantick_engine::BarKind::Tick,
-                    )
-                    .default_config(),
+                    focused_bars: TICK.default_config(),
                     history: HistoryButton {
                         main: HistoryReach::default(),
                         status: RunStatus::Idle,
@@ -408,10 +403,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     market: ('B', "BTCUSDT \u{b7} Binance".to_owned()),
                     replay: None,
                     deal_recording: None,
-                    focused_bars: <&quantick_engine::bar_registry::BarDefinition>::from(
-                        quantick_engine::BarKind::Tick,
-                    )
-                    .default_config(),
+                    focused_bars: TICK.default_config(),
                     history: HistoryButton {
                         main: HistoryReach::default(),
                         status: RunStatus::Idle,

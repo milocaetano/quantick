@@ -39,7 +39,7 @@ const GAP: f32 = 12.0;
 pub(crate) struct WidgetSurfaces {
     deck: WidgetDeck,
     sizes: BTreeMap<&'static str, (f32, f32)>,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     hooked: bool,
 }
 
@@ -91,7 +91,7 @@ pub(crate) fn draw(
     tabs: &mut ArrangementHost,
     reads: (&AppConfig, TzOffset),
 ) -> Vec<&'static str> {
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     surfaces.apply_hook();
     let (open, mut closed) = (surfaces.deck.open_ids(), Vec::new());
     if open.is_empty() {
@@ -199,7 +199,7 @@ impl WidgetSurfaces {
     }
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 impl WidgetSurfaces {
     /// Open what `QUANTICK_WIDGETS` lists, once, on the first frame.
     fn apply_hook(&mut self) {
@@ -210,5 +210,8 @@ impl WidgetSurfaces {
     }
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_WIDGETS"];
+#[cfg(any(feature = "harness", test))]
+quantick_feed::hooks::declare_hooks![
+    /// `=<ids>`: opens these widget panes
+    "QUANTICK_WIDGETS"
+];

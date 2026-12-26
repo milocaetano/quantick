@@ -3,7 +3,8 @@
 //! so a rename inside the crate does not touch this file.
 
 use quantick_chart::state::ChartState;
-use quantick_engine::{BarSpec, Side, Trade};
+use quantick_engine::bar_registry::definitions::TICK;
+use quantick_engine::{Side, Trade};
 use quantick_session::series::PaneSeries;
 use quantick_session::tab_core::{Now, Selection, TabCore};
 use quantick_sources::config::ProviderKind;
@@ -46,7 +47,7 @@ fn config() -> AppConfig {
 /// and the seventh print opens the third.
 #[test]
 fn live_prints_close_tick_bars_in_order_and_leave_one_forming() {
-    let mut series = PaneSeries::new(ChartState::new(BarSpec::Tick(3)));
+    let mut series = PaneSeries::new(ChartState::new(TICK.of(3)));
     let prints = [
         print(1, 100, 1, Side::Buy),
         print(2, 102, 2, Side::Sell),
@@ -92,7 +93,7 @@ fn live_prints_close_tick_bars_in_order_and_leave_one_forming() {
 #[test]
 fn the_same_prints_give_the_same_bars() {
     let run = || {
-        let mut series = PaneSeries::new(ChartState::new(BarSpec::Tick(2)));
+        let mut series = PaneSeries::new(ChartState::new(TICK.of(2)));
         for id in 1..=9 {
             series.ingest_live(&print(id, 100 + (id % 3) as i64, 1, Side::Buy));
         }

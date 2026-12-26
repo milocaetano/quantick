@@ -62,7 +62,7 @@ One layer switch from a pane's menu, line numbers at `d951514d0`:
 
 The hand, MCP and a replay share it from `invoke_local_action` on: an agent's request enters at `gateway.rs:335`, after its permission check, and a replayed trace at `local_action.rs:55`.
 
-**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`, the only line this prints: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Other `impl` headers name `Lend` only as a bound. On 2026-12-25, of the traits declared in production code, 168 have one production impl, and tests implement 123 of those; in `control-handlers`, 68 and 60. Of those 68, `shell-runtime` and `ui-egui` implement 41, for types `control-handlers` cannot name. It implements the other 27 itself: 22 have a fake that runs a handler without a window or a session tab, and `Aliased`, `IndicatorOwner`, `StandardHost`, `TradeDesk` and `WorkerReadPort` name a set of bounds or hide a type parameter. A file counts as test code by its path, so an inline `#[cfg(test)]` item counts as production. To count them again, from the repository root:
+**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`, the only line this prints: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Other `impl` headers name `Lend` only as a bound. On 2026-12-26, of the traits declared in production code, 163 have one production impl, and tests implement 123 of those; in `control-handlers`, 68 and 60. Of those 68, `shell-runtime` and `ui-egui` implement 41, for types `control-handlers` cannot name. It implements the other 27 itself: 22 have a fake that runs a handler without a window or a session tab, and `Aliased`, `IndicatorOwner`, `StandardHost`, `TradeDesk` and `WorkerReadPort` name a set of bounds or hide a type parameter. A file counts as test code by its path, so an inline `#[cfg(test)]` item counts as production. To count them again, from the repository root:
 
 ```sh
 git ls-files 'crates/*.rs' | perl -ne '
@@ -78,7 +78,7 @@ END { for $c ("", "control-handlers/") {
   printf "implemented there too %d\n", scalar grep { $at{$_} =~ /control-handlers/ } @one }'
 ```
 
-**Launch hooks.** At `6c455343d`, 165 `QUANTICK_*` names are declared with `declare_hooks!`. The 14 in `ui-egui/src/launch.rs` are operator settings that every build reads; the other 151 exist only in harness builds, for scripted captures. 14 of the 151 run a registered call as an agent, through `run_hook_action`: 12 as `Op::Call` in `ui-model/src/launch_scenario.rs`, and `QUANTICK_CONTROL_ANNOTATE` and `QUANTICK_CONTROL_NOTIFY`. Others act as the hand, among them `QUANTICK_CONTROL_MARK`, `QUANTICK_CANVAS_ACTS`, `QUANTICK_WINDOW`, `QUANTICK_DISCIPLINE=window`, `QUANTICK_STRATEGY_DESCRIBE` and a row picked by `QUANTICK_PANE_MENU`. `QUANTICK_CONTROL_EVIDENCE` runs a registered read. Most others set a path, a fault, a budget, scripted input or what the first frames show; [hook-prose.md](../ui-harness/hook-prose.md) describes each.
+**Launch hooks.** At `6c455343d`, 165 `QUANTICK_*` names are declared with `declare_hooks!`. The 14 in `ui-egui/src/launch.rs` are operator settings that every build reads; the other 151 exist only in harness builds, for scripted captures. 14 of the 151 run a registered call as an agent, through `run_hook_action`: 12 as `Op::Call` in `ui-model/src/launch_scenario.rs`, and `QUANTICK_CONTROL_ANNOTATE` and `QUANTICK_CONTROL_NOTIFY`. Others act as the hand, among them `QUANTICK_CONTROL_MARK`, `QUANTICK_CANVAS_ACTS`, `QUANTICK_WINDOW`, `QUANTICK_DISCIPLINE=window`, `QUANTICK_STRATEGY_DESCRIBE` and a row picked by `QUANTICK_PANE_MENU`. `QUANTICK_CONTROL_EVIDENCE` runs a registered read. Most others set a path, a fault, a budget, scripted input or what the first frames show; each row describes its hook.
 
 ## One path from the hand
 
@@ -111,7 +111,7 @@ Some acts stay on an owner, for one of two reasons. Either no exact call exists:
 
 ## What is converted
 
-Every family. The guard needs no list of families or handler files, so a new file is held to the same rules with no row to add. It caps host traits in `control-handlers` and `HostEffect` arms, and refuses each token in `BANNED` in one folder's production code, outside the few files that ban excepts.
+Every family. The guard needs no list of families or handler files, so a new file is held to the same rules with no row to add. It caps host traits in `control-handlers`, `HostEffect` arms and the fields of `QuantickApp`, and refuses each token in `BANNED` in one folder's production code, outside the few files that ban excepts.
 
 The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOnly`): a rerun must not place his practice again. Nor does placing, sizing or folding a chart, or loading older candles, by hand, which never left one. An agent's are recorded.
 

@@ -22,7 +22,7 @@ build dependencies, transitively. `quantick-guards` always runs: its tests are
 repository-wide ratchets that read files no crate graph reaches.
 
 This is a selection, not the verdict. Full CI still runs everything before a
-PR can be made ready; see .claude/hooks/README.md.
+PR can merge; see .claude/hooks/README.md.
 """
 
 import argparse

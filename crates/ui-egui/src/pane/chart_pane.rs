@@ -26,11 +26,12 @@ use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
 use crate::plot_area::{PlotAreas, plot_split_with_metrics};
 use crate::scene_painter::{EguiRect, flow_rect, pixel_rect};
-use crate::state::{BarConfiguration, BarSpec};
+use crate::state::BarConfiguration;
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::indicator_views::PaneSizing;
+use quantick_engine::bar_registry::definitions::TIME;
 use quantick_feed::worker_threads::OsThreads;
 use quantick_stores::config::FeedCapabilities;
 
@@ -103,7 +104,7 @@ impl TabPane for ChartPane {
         Self::new(id, spec.into(), Some(OrderflowView::new(symbol)))
     }
     fn time(id: u64, interval_ms: i64) -> Self {
-        Self::new(id, BarSpec::Time(interval_ms.max(1)), None)
+        Self::new(id, TIME.of(interval_ms.max(1)), None)
     }
     fn reset_series_with(&mut self, keep_readings: bool) {
         self.core.reset_series_with(keep_readings);
@@ -345,7 +346,7 @@ impl ChartPane {
         areas
     }
 
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn first_indicator_pane_center(&self) -> Option<egui::Pos2> {
         self.frame
             .bands
@@ -532,12 +533,12 @@ impl ChartPane {
         // A drawing tool consumes the *primary button*, not the chart: pan, wheel zoom, pane
         // dividers and collapse chevrons keep working while one is armed (audit S2).
         let placement_id = self.interaction_id("drawing_placement");
-        #[cfg(any(feature = "drawing-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         let hand = self
             .gestures
             .parked_hand
             .map(|hand| (hand.constrain, hand.position));
-        #[cfg(not(any(feature = "drawing-harness", test)))]
+        #[cfg(not(any(feature = "harness", test)))]
         let hand: Option<(quantick_drawings::Constrain, quantick_drawings::Px)> = None;
         let options = gesture::PlacementOptions {
             tool: chrome
@@ -651,7 +652,7 @@ impl ChartPane {
 
     /// Where the chart-layer submenu button was painted — see
     /// [`PaneContextMenu::chart_layers_center`].
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(crate) fn chart_layers_menu_center(&self) -> Option<egui::Pos2> {
         self.context_menu.chart_layers_center()
     }

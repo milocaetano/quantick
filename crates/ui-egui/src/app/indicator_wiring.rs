@@ -15,7 +15,7 @@ use smallvec::SmallVec;
 pub(crate) struct IndicatorWiring<'a> {
     pub(super) runtime: &'a mut WorkspaceRuntime,
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
-    #[cfg(any(feature = "scenario-harness", test))]
+    #[cfg(any(feature = "harness", test))]
     pub(super) harness: &'a mut crate::harness::Harness,
 }
 
@@ -65,7 +65,7 @@ impl IndicatorWiring<'_> {
     pub(super) fn service_indicator_requests(
         &mut self,
     ) -> Vec<quantick_control_wire::command::Invoke> {
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         {
             let tab_id = self.runtime.tabs.active_id();
             let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
@@ -85,7 +85,7 @@ impl IndicatorWiring<'_> {
                 self.harness.settings_autostart_opened();
             }
         }
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         if let Some(index) = self.harness.indicator_mouse_line() {
             let flow = &self.runtime.active_tab().flow_pane;
             let target = flow
@@ -105,7 +105,7 @@ impl IndicatorWiring<'_> {
     }
 
     pub(super) fn draw_indicator_surfaces(&mut self, ctx: &egui::Context) {
-        #[cfg(any(feature = "scenario-harness", test))]
+        #[cfg(any(feature = "harness", test))]
         {
             let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
             if let Some(intent) = self.runtime.indicators.first_editable(

@@ -3,12 +3,13 @@ use super::*;
 use crate::PxRect;
 use crate::chart::PriceScale;
 use quantick_chart::indicator_views::IndicatorViews;
-use quantick_chart::state::{BarSpec, ChartState, SpecSelector};
+use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_chart_interaction::viewport::Viewport;
+use quantick_engine::bar_registry::definitions::TICK;
 
 fn with_projection(test: impl FnOnce(&DrawingProjection<'_>, &Bands)) {
-    let spec = SpecSelector::new(BarSpec::Tick(10));
-    let mut state = ChartState::new(BarSpec::Tick(10));
+    let spec = SpecSelector::new(TICK.of(10));
+    let mut state = ChartState::new(TICK.of(10));
     for agg_id in 0..10 {
         state.ingest_live(&quantick_engine::Trade {
             agg_id,
@@ -402,8 +403,8 @@ fn shared_threshold_and_missing_tick_instant_emit_no_fabricated_edit() {
 
 #[test]
 fn shared_release_keeps_the_press_owner_even_when_the_pick_changes() {
-    let spec = SpecSelector::new(BarSpec::Tick(10));
-    let state = ChartState::new(BarSpec::Tick(10));
+    let spec = SpecSelector::new(TICK.of(10));
+    let state = ChartState::new(TICK.of(10));
     let viewport = Viewport::new();
     let indicators = IndicatorViews::new();
     let projection = DrawingProjection {

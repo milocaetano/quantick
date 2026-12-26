@@ -8,35 +8,35 @@
 //! each, reading at most one hook and either doing its one thing against the
 //! active tab or returning. Neither sees the window: the frame hands them the
 //! tabs and the config and posts whatever they hand back.
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use eframe::egui;
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use crate::harness::Harness;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use crate::loading::LoadingTask;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use crate::pane::ChartPane;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use crate::scene_painter::EguiRect;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use crate::shell::Tab;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_stores::config::AppConfig;
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_replay::clock::ReplayControl;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_replay::clock::ReplayTransport as _;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_sources::history_reach::ReachOutcome;
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use quantick_ui_model::harness::{
     ContextMenuPane, HISTORY_NOTE_HOOK_FRAMES, LOAD_OLDER_CANDLES_HOOK_FRAMES,
     LOAD_OLDER_HOOK_FRAMES,
 };
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 use super::arrangement_host::ArrangementHost;
 
 pub(super) use quantick_alerts::delivery::AlertState;
@@ -44,7 +44,7 @@ pub(super) use quantick_alerts::delivery::AlertState;
 /// Where a scripted right-click should land to reach `pane`'s menu on
 /// `flow`, the active tab's flow pane: `quantick_ui_model`'s rule over the
 /// geometry its draw published.
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 pub(crate) fn context_menu_point(pane: ContextMenuPane, flow: &ChartPane) -> Option<egui::Pos2> {
     let frame = &flow.frame;
     let [x, y] = quantick_ui_model::harness::context_menu_point(
@@ -60,13 +60,13 @@ pub(crate) fn context_menu_point(pane: ContextMenuPane, flow: &ChartPane) -> Opt
     Some(egui::pos2(x, y))
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 fn active_with_id(tabs: &mut ArrangementHost) -> (u64, &mut Tab) {
     let index = tabs.active_index();
     (tabs.id_at(index), tabs.runtime_mut(index))
 }
 
-#[cfg(any(feature = "scenario-harness", test))]
+#[cfg(any(feature = "harness", test))]
 impl Harness {
     /// Where `QUANTICK_POINTER` puts the mouse this frame, in window points.
     ///

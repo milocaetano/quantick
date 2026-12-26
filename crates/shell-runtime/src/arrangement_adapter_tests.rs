@@ -6,9 +6,10 @@
 
 use std::time::Instant;
 
-use quantick_chart::state::{BarConfiguration, BarSpec};
+use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_engine::civil::TzOffset;
 use quantick_layers::ChartLayer;
 use quantick_session::HistorySettings;
@@ -151,7 +152,7 @@ impl Desk {
             pane_ids.alloc(),
             feed,
             symbol,
-            BarSpec::Tick(50),
+            TICK.of(50),
             port,
             trades.clone(),
             now(),
@@ -249,7 +250,7 @@ fn an_adopted_market_opens_active_on_its_own_ids_and_the_bar_beside_it() {
         "the chip is labelled"
     );
 
-    desk.adopt("ETHUSDT", Some(BarSpec::Tick(77).into()));
+    desk.adopt("ETHUSDT", Some(TICK.of(77)));
     assert_eq!(desk.spec(2), "tick:77", "an asked bar wins");
     assert_eq!(desk.tabs.active_index(), 2);
 }
@@ -374,15 +375,9 @@ fn a_focus_leaves_home_and_a_closed_tab_takes_no_bar() {
     desk.adapter().focus_tab(0);
     assert!(!desk.surface.is_home());
     assert_eq!(desk.tabs.active_index(), 0);
-    assert!(
-        desk.adapter()
-            .set_flow_bar(99, BarSpec::Tick(9).into())
-            .is_err()
-    );
+    assert!(desk.adapter().set_flow_bar(99, TICK.of(9)).is_err());
     let id = desk.tabs.id_at(1);
-    desk.adapter()
-        .set_flow_bar(id, BarSpec::Tick(9).into())
-        .unwrap();
+    desk.adapter().set_flow_bar(id, TICK.of(9)).unwrap();
     assert_eq!(desk.spec(1), "tick:9");
 }
 

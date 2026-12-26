@@ -1,4 +1,5 @@
 use super::*;
+use quantick_engine::bar_registry::definitions::TICK;
 
 fn profile_app() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     let (mut app, events, commands, _book) = test_app();
@@ -6,7 +7,7 @@ fn profile_app() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
     for layer in [ChartLayer::LiveStrip, ChartLayer::TapeChart] {
         pane.set_layer_visible(layer, false, &mut Default::default());
     }
-    pane.spec.retain(crate::state::BarSpec::Tick(1));
+    pane.spec.retain(TICK.of(1));
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut().apply_spec_changes();
     app.active_tab_mut()

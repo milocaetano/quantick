@@ -39,6 +39,17 @@ pub(crate) struct BinanceContinuity {
 }
 
 impl BinanceContinuity {
+    /// The ids between the newest trade seen and `trade`, when any are missing.
+    pub(crate) fn missing_before(&self, trade: &Trade) -> Option<std::ops::Range<u64>> {
+        let missing = self.highest_id? + 1..trade.agg_id;
+        (!missing.is_empty()).then_some(missing)
+    }
+
+    /// Whether `trade` is past everything seen.
+    pub(crate) fn is_newer(&self, trade: &Trade) -> bool {
+        self.highest_id.is_none_or(|highest| trade.agg_id > highest)
+    }
+
     #[inline]
     pub(crate) fn observe(&mut self, trade: &Trade) -> Option<FeedContinuity> {
         let got = trade.agg_id;

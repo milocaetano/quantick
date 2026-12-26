@@ -44,8 +44,9 @@ use quantick_chart::geometry::tape_price_window;
 use quantick_chart::price_view::PriceView;
 use quantick_chart::state::ChartState;
 use quantick_chart::viewport::Viewport;
+use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_engine::fixture::parse_trades;
-use quantick_engine::{Bar, BarSpec, Side, Trade};
+use quantick_engine::{Bar, Side, Trade};
 use quantick_orderbook::DepthEvent;
 use quantick_orderflow::book_worker::SettledCadence;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
@@ -608,7 +609,7 @@ impl Pane {
             LANE_WIDTH_PX.to_bits(),
             "both modes draw the tape on the same band"
         );
-        let spec = BarSpec::parse(BARS).expect("the flow pane's bars");
+        let spec = BUILTIN_BARS.parse(BARS).expect("the flow pane's bars");
         Self {
             view,
             state: ChartState::new(spec),

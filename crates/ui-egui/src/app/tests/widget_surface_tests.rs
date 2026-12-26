@@ -3,6 +3,7 @@
 use super::asset_bubbles_tests::shipped_config;
 use super::*;
 use quantick_control_wire::local_invoke::ActionOrigin;
+use quantick_engine::bar_registry::definitions::TICK;
 use quantick_layers::OrderflowSwitch;
 use quantick_orderbook::{BookCoverage, BookLevel, BookSnapshot};
 use serde_json::{Value, json};
@@ -11,13 +12,7 @@ use serde_json::{Value, json};
 fn live_btc_tab() -> QuantickApp {
     quantick_stores::home::next_test_home();
     let (feed, mut ends) = stub_feed();
-    let mut app = QuantickApp::new(
-        shipped_config(),
-        "binance",
-        "BTCUSDT",
-        BarSpec::Tick(50),
-        feed,
-    );
+    let mut app = QuantickApp::new(shipped_config(), "binance", "BTCUSDT", TICK.of(50), feed);
     let level = |price: i64, size: i64| BookLevel::new(price.into(), size.into()).unwrap();
     let tape = app.active_tab_mut().tape_mut();
     tape.switch_layer(OrderflowSwitch::Depth, true);

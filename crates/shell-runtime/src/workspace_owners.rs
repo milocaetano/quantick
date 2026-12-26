@@ -7,7 +7,7 @@
 //! the market palette and the active tab's canvas (`window`), and the
 //! indicators, scripts and source editor (`indicators`). They reach the
 //! window only through its chrome ports ([`LayoutChrome`],
-//! [`ArrangementChrome`], [`TradingChrome`], [`ThemeChrome`], [`DeskChrome`],
+//! [`ArrangementChrome`], [`TradingChrome`], [`ThemeChrome`],
 //! [`WindowChrome`], [`HandChrome`]); the window lends them, with the few
 //! fields of its own a desk write records, and converts its calls into these owners.
 
@@ -70,7 +70,6 @@ mod indicators;
 mod style;
 mod trading;
 mod window;
-pub use desk::DeskChrome;
 pub use indicators::{ScriptEditorHost, apply_indicator_edit, apply_settings_change};
 pub use style::{ThemeChrome, sync_appearance};
 pub use trading::TradingChrome;

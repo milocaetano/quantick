@@ -1,8 +1,9 @@
 //! Binance backend for the feed bridge.
 //!
-//! A background thread runs a tokio runtime that first backfills recent history
-//! over REST, then streams live trades (with reconnect + gap detection). Both
-//! flow to the UI as [`FeedEvent`]s; the UI's [`FeedCommand`]s (e.g. "load older
+//! A background thread runs a tokio runtime that reads recent history over REST
+//! while the live stream starts, closes the hole between the two by trade id,
+//! then streams live trades (with reconnect + gap detection). All of it
+//! flows to the UI as [`FeedEvent`]s; the UI's [`FeedCommand`]s (e.g. "load older
 //! history") are serviced between live trades.
 
 use crate::invariant::Invariant;
@@ -17,13 +18,13 @@ use tracing::{error, info, warn};
 
 use quantick_engine::Trade;
 use quantick_feed_binance::{
-    BinanceHttp, BinanceKlineHttp, BinanceMarket, KLINE_INTERVAL_1D, agg_trade_url,
+    BinanceHttp, BinanceKlineHttp, BinanceMarket, KLINE_INTERVAL_1D, MAX_PAGE_LIMIT, agg_trade_url,
     backfill_before_with_boundary, backfill_with_boundary,
     depth::{
         BinanceDepthHttp, DepthEvent, DepthSessionConfig, DepthSnapshotSource as _,
         MAX_DEPTH_LIMIT, run_depth_with_reconnect,
     },
-    fetch_history, run_with_reconnect,
+    fetch_history, fetch_missing, run_with_reconnect,
 };
 use quantick_sources::reconnect::Backoff;
 use quantick_sources::trade_admission::{RecentTradeIds, TradeAdmission};
@@ -39,6 +40,10 @@ use quantick_sources::feed_event::{FeedEvent, FeedNotice};
 
 /// Default number of REST depth levels requested per side.
 const DEFAULT_BOOK_DEPTH: u16 = 1_000;
+
+/// Trades the chart opens on: nine request pages, 180 candles of 50 trades. Nine pages weigh 36 of the
+/// 6,000 a minute Spot allows, and 180 of the 2,400 USD-M does.
+const OPENING_PRINTS: usize = 9 * MAX_PAGE_LIMIT as usize;
 
 /// Depth events are independent from the established trade channel.
 const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
@@ -123,27 +128,30 @@ pub(crate) async fn feed_task(
         idle_timeout,
     } = source;
     let market = http.market();
-    // 1. Backfill recent history so the chart opens populated. Remember the
-    //    earliest agg_id so we can page further back on demand.
+    // 1. The live stream starts beside the history pages and waits in its
+    //    channel, so little or nothing trades unheard between the two.
+    let (live_tx, mut live_rx) = mpsc::channel::<Trade>(4096);
+    let (connected_tx, mut connected_rx) = watch::channel(false);
+    let reconnect = tokio::spawn(async move {
+        run_with_reconnect(&url, &live_tx, &connected_tx, backoff, idle_timeout).await;
+    });
+
+    // 2. Recent history, so the chart opens populated. Remember the earliest
+    //    agg_id so we can page further back on demand.
     let mut continuity = crate::continuity::BinanceContinuity::default();
     let mut admission = RecentTradeIds::default();
     let ControlFlow::Continue((earliest_id, history_retention_limited)) =
         initial_backfill(&http, &symbol, &tx, &mut admission, &mut continuity).await
     else {
+        reconnect.abort();
         return; // UI gone
     };
     if history_retention_limited {
         withdraw_paging(&capabilities, &symbol);
     }
 
-    // 2. Stream live trades on top, reconnecting as needed. run_with_reconnect
-    //    speaks Trade; the loop below tags each as a live FeedEvent and, in the
-    //    same select, services UI commands between trades.
-    let (live_tx, mut live_rx) = mpsc::channel::<Trade>(4096);
-    let (connected_tx, mut connected_rx) = watch::channel(false);
-    let reconnect = tokio::spawn(async move {
-        run_with_reconnect(&url, &live_tx, &connected_tx, backoff, idle_timeout).await;
-    });
+    // 3. The loop below tags each live trade and, in the same select, services
+    //    UI commands between trades.
     // Candle history runs off this loop, not inside it. A week is ~11
     // sequential pages and a trader paging back through a quarter asks for
     // thirteen such runs — seconds on a good day, far longer against a venue
@@ -197,6 +205,7 @@ pub(crate) async fn feed_task(
         continuity,
         admission,
         ever_connected: false,
+        opening: true,
     };
 
     loop {
@@ -248,7 +257,7 @@ async fn initial_backfill(
     admission: &mut RecentTradeIds,
     continuity: &mut crate::continuity::BinanceContinuity,
 ) -> ControlFlow<(), (Option<u64>, bool)> {
-    let target = initial_backfill_target();
+    let target = initial_backfill_target(OPENING_PRINTS);
     match backfill_with_boundary(http, symbol, target).await {
         Ok(batch) => {
             let retention_limited = batch.retention_limited;
@@ -299,6 +308,8 @@ struct BinanceLoop {
     continuity: crate::continuity::BinanceContinuity,
     admission: RecentTradeIds,
     ever_connected: bool,
+    /// No live trade has followed the opening history yet.
+    opening: bool,
 }
 
 impl BinanceLoop {
@@ -329,10 +340,20 @@ impl BinanceLoop {
     /// transport is up and the tape keeps moving, while every Attention is
     /// drawn as the chart not being fed and stands stall detection down.
     async fn on_trade(&mut self, trade: Trade) -> ControlFlow<()> {
+        if self.opening {
+            if !self.continuity.is_newer(&trade) {
+                // The stream started before the history was read. This print is
+                // held already, or older than the chart: *load older* reads it.
+                return ControlFlow::Continue(());
+            }
+            self.opening = false;
+            self.close_opening_hole(&trade).await?;
+        }
+        let admission = self.admission.observe(trade.agg_id);
         if let Some(event) = self.continuity.observe(&trade) {
             send_or_break(&self.tx, FeedEvent::Continuity(event)).await?;
         }
-        match self.admission.observe(trade.agg_id) {
+        match admission {
             TradeAdmission::Accept => {}
             TradeAdmission::Duplicate => return ControlFlow::Continue(()),
             TradeAdmission::TooOld => {
@@ -344,6 +365,30 @@ impl BinanceLoop {
             }
         }
         send_or_break(&self.tx, FeedEvent::Live(trade)).await // UI gone
+    }
+
+    /// Fetch by id what traded between the opening history and `next`, the
+    /// first live trade past it. They reach the chart as history. What the
+    /// venue does not return stays missing, and `next` marks it as a gap.
+    async fn close_opening_hole(&mut self, next: &Trade) -> ControlFlow<()> {
+        let missing = self.continuity.missing_before(next);
+        let Some(missing) = missing.filter(|ids| ids.end - ids.start <= OPENING_PRINTS as u64)
+        else {
+            return ControlFlow::Continue(());
+        };
+        let trades = fetch_missing(&self.http, &self.symbol, missing.clone()).await;
+        info!(target: "quantick::app", symbol = self.symbol, from = missing.start,
+            to = missing.end, fetched = trades.len(), "opening hole read");
+        for trade in &trades {
+            self.admission.observe(trade.agg_id);
+            if let Some(event) = self.continuity.observe(trade) {
+                send_or_break(&self.tx, FeedEvent::Continuity(event)).await?;
+            }
+        }
+        if trades.is_empty() {
+            return ControlFlow::Continue(());
+        }
+        send_or_break(&self.tx, FeedEvent::Refilled(trades)).await
     }
 
     async fn on_link(&mut self, connected: bool) -> ControlFlow<()> {

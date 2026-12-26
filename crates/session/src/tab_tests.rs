@@ -6,8 +6,8 @@ use super::test_support::{TestPane, TestTab, tab};
 use super::*;
 use crate::session_tests::{MINUTE, candle, trade};
 use quantick_chart::geometry::PixelRect;
-use quantick_chart::state::BarSpec;
 use quantick_engine::DEFAULT_TIME_INTERVAL_MS;
+use quantick_engine::bar_registry::definitions::{TICK, TIME};
 use quantick_sources::feed_event::FeedEvent;
 use quantick_stores::config::DeclaredLayout;
 use quantick_workspace::canvas::CanvasRect;
@@ -225,17 +225,10 @@ mod collapse_path_tests {
         build_pending(&mut tab, &config);
         build_pending(&mut tab, &config);
         assert_eq!(tab.time_panes.len(), 2, "both charts were built");
+        assert_eq!(tab.time_panes[0].spec.retained(TIME.id), &TIME.of(60_000));
         assert_eq!(
-            tab.time_panes[0]
-                .spec
-                .retained(quantick_chart::state::BarKind::Time),
-            &quantick_chart::state::BarSpec::Time(60_000)
-        );
-        assert_eq!(
-            tab.time_panes[1]
-                .spec
-                .retained(quantick_chart::state::BarKind::Time),
-            &quantick_chart::state::BarSpec::Time(900_000),
+            tab.time_panes[1].spec.retained(TIME.id),
+            &TIME.of(900_000),
             "the bottom chart opened on the interval the file kept for it"
         );
         assert_eq!(
@@ -478,12 +471,11 @@ fn a_declared_layout_opens_on_its_interval_with_the_flow_chart_focused() {
         assert_eq!(tab.canvas.layout, layout, "{declared:?}");
         assert_eq!(tab.focused_side(), focused, "{declared:?}: focus");
         let opened = tab.time_pane().map(|time| *time.series.state.spec());
-        let wanted: Option<BarConfiguration> =
-            (layout.shows_time()).then(|| BarSpec::Time(interval_ms).into());
+        let wanted: Option<BarConfiguration> = (layout.shows_time()).then(|| TIME.of(interval_ms));
         assert_eq!(opened, wanted, "{declared:?}: the context chart's interval");
         assert_eq!(
             tab.flow_pane.series.state.spec(),
-            &BarSpec::Tick(50),
+            &TICK.of(50),
             "{declared:?}"
         );
     }
@@ -542,13 +534,13 @@ fn the_focused_panes_selector_recuts_only_that_pane() {
     tab.set_layout(CanvasLayout::Time);
     let flow_spec = *tab.flow_pane.series.state.spec();
     let pane = tab.focused_pane_mut();
-    let time = SelectionCommand::Select(quantick_chart::state::BarKind::Time.label());
+    let time = SelectionCommand::Select(TIME.id);
     pane.spec.update(time, BarInputAvailability::ALL).unwrap();
-    pane.spec.retain(BarSpec::Time(5 * MINUTE));
+    pane.spec.retain(TIME.of(5 * MINUTE));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
     let recut = tab.time_panes[0].series.state.spec();
-    assert_eq!(recut, &BarSpec::Time(5 * MINUTE), "the chart on screen");
+    assert_eq!(recut, &TIME.of(5 * MINUTE), "the chart on screen");
     assert_eq!(
         tab.flow_pane.series.state.spec(),
         &flow_spec,

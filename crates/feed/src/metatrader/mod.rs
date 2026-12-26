@@ -99,7 +99,24 @@ use latency::neutral_latency;
 use report::{bind_failure_notice, log_status, session_capabilities};
 
 #[cfg(any(test, feature = "harness"))]
-quantick_operability::declare_hooks!["QUANTICK_FAKE_LATENCY_SPLIT"];
+quantick_operability::declare_hooks![
+    /// `=<arrival>,<source>,<transport>,<hop>`: a **late tape that knows who is late**: the status
+    /// bar's tape cell replaces the word `arrival` with the guilty hop's name (`MT5 18112 ms`) and
+    /// the hover carries the numbers behind it. Milliseconds and one word, e.g.
+    /// `18112,17980,132,MT5`. The hop must be a name the feed can really report — `MT5` or
+    /// `quantick`, resolved through `LatencyHop::ALL` — so a capture can never claim a state the
+    /// system has no way to produce. The name only shows above `HIGH_LAG_MS` (5 s), so a value
+    /// under that photographs the healthy cell instead. It drives the readout through the feed's
+    /// own latency port and **forges no measurement**: `Tab::trade_arrival_ms`,
+    /// `APP_HIGH_TRADE_LAG` and the control feed scope are untouched, so a capture run's logs stay
+    /// distinguishable from a real outage. The state it draws exists only while a real venue is
+    /// running badly — no setting reaches it and no recording has it, since a replay has no chain
+    /// to attribute — so without this hook the cell, its hop name and its whole hover breakdown are
+    /// invisible to anything but a human waiting for a bad day. A malformed value is logged
+    /// (`FAKE_LATENCY_SPLIT_REJECTED`, which lists the names it would have accepted) and ignored,
+    /// never silently defaulted: a typo must not photograph the wrong state and call it a pass
+    "QUANTICK_FAKE_LATENCY_SPLIT"
+];
 
 /// Depth events are independent from the established trade channel. Sized like
 /// the Binance backend's: a B3 book republishes far faster than the UI drains,

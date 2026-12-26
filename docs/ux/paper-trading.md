@@ -104,9 +104,8 @@ Top to bottom, grouped by the §3.2 question each block answers:
 
 Painted between the drawings layer and the last-price line, so simulated
 orders read above user annotations but never hide the market itself. All
-lines span the chart width and end in a gutter chip (the third instance of
-the `draw_last_price` chip geometry, so prices never disagree about their
-pixel).
+lines span the chart width and end in a gutter chip, in the last price's chip
+geometry, so prices never disagree about their pixel.
 
 Every one of them spans the *whole* width, the live tape lane included.
 That lane is the widest thing on a flow chart and it sits between the

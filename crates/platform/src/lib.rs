@@ -3,7 +3,8 @@
 //! such a window; [`dialog`] shows each on its own thread. The sound device
 //! is the other native surface the shell layer needs: [`sound`] beeps and plays clips.
 //! [`ClientProbe`] reads the root window's client area and [`folders`] names
-//! the user's well-known folders. [`thread_cpu_time`] reads how long another
+//! the user's well-known folders. [`letter_held`] reads one key.
+//! [`thread_cpu_time`] reads how long another
 //! thread has run.
 //!
 //! `CLAUDE.md` keeps native APIs out of every crate below the shell layer; this crate is
@@ -23,6 +24,7 @@ pub mod dialog;
 mod dpi;
 mod exposed;
 pub mod folders;
+mod held_key;
 mod monitors;
 mod motion;
 mod pump;
@@ -31,6 +33,7 @@ mod thread_time;
 
 pub use client_area::ClientProbe;
 pub use exposed::{window_at, window_title};
+pub use held_key::letter_held;
 pub use monitors::{monitor_at, monitors};
 pub use motion::system_reduced_motion;
 pub use pump::HiddenRootPump;

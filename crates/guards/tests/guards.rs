@@ -18,7 +18,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 14] = [
+const TESTED: [&str; 12] = [
     "size",
     "language",
     "encoding",
@@ -27,11 +27,9 @@ const TESTED: [&str; 14] = [
     "scratch",
     "graph",
     "headless",
-    "extension-boundary",
     "app-lines",
     "durable-write",
     "panic-hygiene",
-    "ui-tests",
     "docking",
 ];
 
@@ -114,29 +112,23 @@ fn no_test_mints_a_temporary_path_outside_its_scratch_module() {
     assert_clean(TESTED[5]);
 }
 
-/// The UI crate's production lines stay under the recorded cap.
+/// The UI crate's production lines and test lines stay under their recorded caps.
 #[test]
-fn the_ui_crate_stays_within_its_absolute_ceiling() {
-    assert_clean(TESTED[9]);
+fn the_ui_crate_stays_within_its_absolute_ceilings() {
+    assert_clean(TESTED[8]);
 }
 
 /// No production file returns a `Result<_, String>` or declares an inline
 /// `#[cfg(test)] mod x { .. }`.
 #[test]
 fn no_file_holds_a_string_error_or_an_inline_test_module() {
-    assert_clean(TESTED[11]);
+    assert_clean(TESTED[10]);
 }
 
-/// The UI crate's test code stays under the recorded cap.
-#[test]
-fn the_ui_crate_test_code_stays_within_its_ceilings() {
-    assert_clean(TESTED[12]);
-}
-
-/// The ways around the docking shape do not grow.
+/// The ways around the docking shape and the fields of `QuantickApp` do not grow.
 #[test]
 fn the_ways_around_the_docking_shape_do_not_grow() {
-    assert_clean(TESTED[13]);
+    assert_clean(TESTED[11]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
@@ -233,7 +225,7 @@ fn the_report_is_byte_identical_across_runs() {
     );
 }
 
-/// `crate.lines.ui-egui` is the number the `app-lines` cap holds: one
+/// `crate.lines.ui-egui` is the number the `app-lines` production cap holds: one
 /// definition of the size of the UI crate, not two that can drift.
 #[test]
 fn the_report_row_is_the_number_the_app_lines_cap_holds() {
@@ -243,7 +235,10 @@ fn the_report_row_is_the_number_the_app_lines_cap_holds() {
         .find_map(|line| line.strip_prefix("crate.lines.ui-egui\t"))
         .expect("the row is printed");
     let measured = quantick_guards::app_lines::measured(&workspace_root());
-    assert_eq!(Ok(row.to_owned()), measured.map(|lines| lines.to_string()));
+    assert_eq!(
+        Ok(row.to_owned()),
+        measured.map(|[production, _]| production.1.to_string())
+    );
 }
 
 /// The single-consumer list is printed, not only counted: every crate the
@@ -357,10 +352,5 @@ fn the_crates_below_app_stay_headless() {
 /// The trader's files are replaced through `durable_file`, or signed for.
 #[test]
 fn the_traders_files_are_written_through_the_durable_helper() {
-    assert_clean(TESTED[10]);
-}
-
-#[test]
-fn protected_root_shapes_and_implementation_caps_hold() {
-    assert_clean(TESTED[8]);
+    assert_clean(TESTED[9]);
 }

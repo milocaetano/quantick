@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use quantick_control_wire::command::Invoke;
-use quantick_engine::BarKind;
+use quantick_engine::bar_registry::definitions::TRADES;
 use quantick_replay::recorder::{self, DealRecorder};
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
@@ -61,7 +61,7 @@ pub fn show_as_trades<S: TabShell>(tabs: &Arrangement<Tab<S>>) -> Invoke {
     BarSwitchRequest {
         tab: tabs.active_id(),
         side: tab.focused_side(),
-        config: *tab.focused_pane().spec.retained(BarKind::Trades),
+        config: *tab.focused_pane().spec.retained(TRADES.id),
     }
     .call()
 }

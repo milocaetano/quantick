@@ -128,7 +128,7 @@ fn toolrail_multi_event_frame_preserves_effect_order() {
         !app.surfaces.toolrail.magnet(),
         "a queued magnet request is unconfirmed"
     );
-    app.settle_drawing_rail(response);
+    frame_calls::settle_drawing_rail(&mut app, response);
     assert_eq!(
         app.surfaces.toolrail.take_magnet_request(),
         None,
