@@ -131,6 +131,7 @@ fn a_mark_on_the_candles_never_changes() {
     let mut now_ms = session.latest_ms;
     let mut settled_at = now_ms;
     let mut drawn = BTreeMap::new();
+    // Every event of the last frame but those a candle hid: one of those showing is late.
     let mut in_frame: Vec<u64> = vec![];
     let (mut changed, mut gone, mut late, mut left_the_tape) = (vec![], vec![], vec![], 0);
     for index in 0..FRAMES {
@@ -152,6 +153,7 @@ fn a_mark_on_the_candles_never_changes() {
             .carrying_to_now(projection);
         let tape_x = (frame.slot_count - 1) as f64 / frame.slot_count as f64;
         let mut now = BTreeMap::new();
+        let mut hidden = vec![];
         for event in projection.liquidity_events.iter() {
             if map.point(event.x).is_none_or(|x| x >= tape_x - 1e-9) {
                 continue;
@@ -163,6 +165,8 @@ fn a_mark_on_the_candles_never_changes() {
                 if index > 0 && !in_frame.contains(&event.event_id) {
                     late.push((index, event.event_id));
                 }
+            } else {
+                hidden.push(event.event_id);
             }
         }
         let on_screen_ms = ask.closed[0].open_time;
@@ -180,6 +184,7 @@ fn a_mark_on_the_candles_never_changes() {
         drawn = now;
         let events = projection.liquidity_events.iter();
         in_frame = events.map(|event| event.event_id).collect();
+        in_frame.retain(|id| !hidden.contains(id));
     }
     let none = (vec![], vec![], vec![]);
     assert_eq!((gone, changed, late), none, "marks gone, changed and late");
