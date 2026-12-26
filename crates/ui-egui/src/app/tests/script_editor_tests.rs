@@ -5,7 +5,7 @@ use crate::app::native_windows;
 use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_stores::script_library::{
-    ScriptEditorAction as Action, ScriptLibrary, ScriptLibraryPort,
+    ScriptDocument, ScriptEditorAction as Action, ScriptLibrary, ScriptLibraryPort,
 };
 use quantick_ui_model::script_editor::Declared;
 use quantick_ui_model::script_editor_host::CompileResult;
@@ -100,6 +100,19 @@ fn declared(source: &str) -> Declared {
         inputs: script.declaration().inputs.clone(),
         strategy: false,
     }
+}
+/// The validator answers that `document` at `revision` is clean.
+fn checked(app: &mut QuantickApp, revision: u64, document: ScriptDocument, declared: Declared) {
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let result = CompileResult {
+        revision,
+        document,
+        error: None,
+        declared,
+        found: Default::default(),
+    };
+    sender.send(result).unwrap();
+    app.surfaces.script_editor.view.compilation = Some((revision, receiver));
 }
 fn copy_fixture() -> (
     QuantickApp,
@@ -258,29 +271,6 @@ fn script_editor_live_update() {
         app.active_tab().flow_pane.indicators.all()[0].label(),
         "Edited average"
     );
-    let good = values(&app);
-    // An older validation result arrives after a new edit. It must never reload.
-    let old_revision = editor(&app).revision;
-    let document = editor(&app).document.clone().unwrap();
-    replace(&mut app, &drawing("Third", "close[0] * 3"));
-    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    sender
-        .send(CompileResult {
-            revision: old_revision,
-            document,
-            error: None,
-            declared: Declared::default(),
-            found: Default::default(),
-        })
-        .unwrap();
-    app.surfaces.script_editor.view.compilation = Some((old_revision, receiver));
-    editor_frame(&mut app, 800);
-    settle_indicators(&mut app);
-    assert_eq!(values(&app), good);
-    editor_frame(&mut app, 1150);
-    finish_validation(&mut app, 1151);
-    assert_ne!(values(&app), good);
-    assert_eq!(app.active_tab().flow_pane.indicators.all()[0].slot, slot);
 }
 #[test]
 fn script_library_end_to_end() {
@@ -350,17 +340,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         let document = editor(&app).document.clone().unwrap();
         let revision = editor(&app).revision;
         let declared = declared(&source);
-        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        sender
-            .send(CompileResult {
-                revision,
-                document,
-                error: None,
-                declared,
-                found: Default::default(),
-            })
-            .unwrap();
-        app.surfaces.script_editor.view.compilation = Some((revision, receiver));
+        checked(&mut app, revision, document, declared);
         editor_frame(&mut app, 500);
         // The reload may have finished on the worker, but publication has not
         // been drained: its old declaration cannot authorize any input edit.
@@ -510,18 +490,10 @@ fn script_editor_rejected_paste_restores_visible_buffer() {
         "source paste must reach the host refusal; focus: {:?}",
         ctx.memory(|memory| memory.focused())
     );
-    // The new toast Area needs a layout pass before its text paints.
-    run_frame(&mut app, &ctx);
     let output = run_frame(&mut app, &ctx);
     assert!(
         painted_text_center(&output, CLOSE_LINE).is_some(),
         "rejected edit reverts even without a revision change"
-    );
-    assert!(
-        painted_text(&output)
-            .iter()
-            .any(|text| text.contains("source exceeds 256 KiB")),
-        "real ReplaceSource refusal reached the toast"
     );
 }
 

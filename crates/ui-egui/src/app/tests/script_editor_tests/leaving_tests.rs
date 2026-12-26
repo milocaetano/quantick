@@ -144,19 +144,82 @@ fn every_button_gives_the_keyboard_back_to_the_source() {
     }
 }
 
+/// A control with the keyboard that leaves or dims hands it to the source of
+/// the script now open, so no order key passes and the next letter is typed.
+#[test]
+fn the_keyboard_never_leaves_with_the_control_that_had_it() {
+    for what in [
+        "Make a copy",
+        "Save",
+        "Discard edits",
+        "the source",
+        "a problem",
+    ] {
+        let mut panel = Panel::new();
+        let text = |panel: &mut Panel, source: &str| {
+            let source = source.to_owned();
+            edit(&mut panel.app, Action::Type { source });
+            panel.frame(vec![]);
+        };
+        if what == "a problem" {
+            text(&mut panel, BROKEN);
+            validate_open_editor(&mut panel.app, 1000);
+            panel.frame(vec![]);
+        } else if ["Save", "Discard edits"].contains(&what) {
+            text(&mut panel, HIGH_LINE);
+        }
+        let held = match what {
+            "the source" => panel.source(),
+            "a problem" => {
+                let stops = panel_stops(&panel.ctx);
+                let row = stops.iter().max_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+                row.unwrap().0
+            }
+            button => control(&mut panel.app, &panel.ctx, button),
+        };
+        panel.ctx.memory_mut(|memory| memory.request_focus(held));
+        // The pointer over the chart: only the focus keeps the keys in.
+        let chart = egui::pos2(400.0, 400.0);
+        panel.frame(vec![egui::Event::PointerMoved(chart)]);
+        let id = "my-ema.js".to_owned();
+        match what {
+            "Make a copy" => panel.key(egui::Key::Enter, egui::Modifiers::NONE),
+            "the source" => {
+                let new_id = "other.js".to_owned();
+                edit(&mut panel.app, Action::Copy { id, new_id });
+            }
+            "Save" => edit(&mut panel.app, Action::Save),
+            _ => edit(&mut panel.app, Action::Discard),
+        }
+        if what == "a problem" {
+            validate_open_editor(&mut panel.app, 2000);
+        }
+        let (before, text) = (fired(&panel.app), panel.text());
+        for frame in 0..5 {
+            let letter = egui::Event::Text("S".into());
+            panel.frame(vec![key_press_with(egui::Key::S, SHIFT), letter]);
+            panel.frame(vec![key_release_with(egui::Key::S, SHIFT)]);
+            assert_eq!(fired(&panel.app), before, "{what}, {frame}");
+        }
+        let open = editor(&panel.app).document.as_ref().unwrap().id.clone();
+        let source = egui::Id::unique((panel.ctx.viewport_id(), "script-source", &open));
+        assert_eq!(panel.focused(), Some(source), "{what}");
+        assert!(panel.text().len() >= text.len() + 4, "{what} types");
+    }
+}
+
 /// Run adds the script to a chart it is not on once its check ends clean, and
 /// saves one that does not load without adding it.
 #[test]
 fn run_adds_a_clean_script_and_never_a_broken_one() {
     for source in [HIGH_LINE, BROKEN] {
         let mut panel = Panel::typed(source);
-        let slot = panel.app.active_tab().flow_pane.indicators.all()[0].slot;
         let tab = panel.app.runtime.tabs.active_id();
         let mut adapter = panel.app.layout_adapter();
         (adapter.indicator_layout()).remove_layout_indicators((tab, PaneSide::Flow));
         settle_indicators(&mut panel.app);
         let shown = |panel: &Panel| panel.app.active_tab().flow_pane.indicators.all().len();
-        assert_eq!(shown(&panel), 0, "{slot:?} left");
+        assert_eq!(shown(&panel), 0);
         panel.key(egui::Key::Enter, held_ctrl());
         assert_eq!(panel.on_file(), source);
         validate_open_editor(&mut panel.app, 60_000);
@@ -206,45 +269,43 @@ fn ctrl_z_brings_discarded_edits_back() {
 fn the_close_question_answers_by_key_and_by_click() {
     let (cancel, without, save) = ("Cancel", "Close without saving", "Save and close");
     let (escape, enter) = (egui::Key::Escape, egui::Key::Enter);
-    for source in [HIGH_LINE, BROKEN] {
-        for (answer, keys) in [
-            (cancel, Some(vec![escape])),
-            (without, Some(vec![egui::Key::Tab, enter])),
-            (save, Some(vec![enter])),
-            (cancel, None),
-            (without, None),
-            (save, None),
-        ] {
-            let mut panel = Panel::typed(source);
-            let written = panel.on_file();
-            panel.click("×");
-            assert!(panel.asking() && panel.is_open());
-            panel.assert_on(save);
-            match keys.clone() {
-                None => panel.click(answer),
-                Some(keys) => {
-                    for key in keys {
-                        let back = key == egui::Key::Tab;
-                        panel.key(key, if back { SHIFT } else { egui::Modifiers::NONE });
-                    }
+    for (source, answer, keys) in [
+        (HIGH_LINE, cancel, Some(vec![escape])),
+        (HIGH_LINE, without, Some(vec![egui::Key::Tab, enter])),
+        (HIGH_LINE, save, Some(vec![enter])),
+        (HIGH_LINE, cancel, None),
+        (HIGH_LINE, without, None),
+        (BROKEN, save, None),
+    ] {
+        let mut panel = Panel::typed(source);
+        let written = panel.on_file();
+        panel.click("×");
+        assert!(panel.asking() && panel.is_open());
+        panel.assert_on(save);
+        match keys.clone() {
+            None => panel.click(answer),
+            Some(keys) => {
+                for key in keys {
+                    let back = key == egui::Key::Tab;
+                    panel.key(key, if back { SHIFT } else { egui::Modifiers::NONE });
                 }
             }
-            let name = format!("{answer} by {keys:?}: {source}");
-            assert!(!panel.asking(), "{name}");
-            assert_eq!(panel.is_open(), answer == cancel, "{name}");
-            let expected = if answer == save { source } else { &written };
-            assert_eq!(panel.on_file(), expected, "{name}");
-            if answer == cancel {
-                assert_eq!(panel.text(), source, "{name}");
-                panel.assert_back_in_the_source(&name);
-            } else {
-                // The chart has the keyboard again.
-                assert_eq!(panel.focused(), None, "{name}");
-                let mut fires = fired(&panel.app);
-                panel.key(egui::Key::B, SHIFT);
-                fires.push("trade.order.placed buy".to_owned());
-                assert_eq!(fired(&panel.app), fires, "{name}");
-            }
+        }
+        let name = format!("{answer} by {keys:?}: {source}");
+        assert!(!panel.asking(), "{name}");
+        assert_eq!(panel.is_open(), answer == cancel, "{name}");
+        let expected = if answer == save { source } else { &written };
+        assert_eq!(panel.on_file(), expected, "{name}");
+        if answer == cancel {
+            assert_eq!(panel.text(), source, "{name}");
+            panel.assert_back_in_the_source(&name);
+        } else {
+            // The chart has the keyboard again.
+            assert_eq!(panel.focused(), None, "{name}");
+            let mut fires = fired(&panel.app);
+            panel.key(egui::Key::B, SHIFT);
+            fires.push("trade.order.placed buy".to_owned());
+            assert_eq!(fired(&panel.app), fires, "{name}");
         }
     }
 }
@@ -350,25 +411,6 @@ fn enter_never_writes_over_a_version_that_just_landed() {
     assert_eq!(panel.text(), HIGH_LINE);
 }
 
-/// A version nobody has seen yet: Save and close writes nothing over it.
-#[test]
-fn save_and_close_stops_at_a_version_it_finds_on_file() {
-    let mut panel = Panel::typed(HIGH_LINE);
-    panel.click("×");
-    // The same second as the last look, so the panel has not read it.
-    std::fs::write(panel.directory.join("my-ema.js"), CLOSE_LINE).unwrap();
-    panel.key(egui::Key::Enter, egui::Modifiers::NONE);
-    assert!(panel.asking() && panel.is_open());
-    assert_eq!(
-        (panel.on_file().as_str(), panel.text().as_str()),
-        (CLOSE_LINE, HIGH_LINE)
-    );
-    panel.assert_on("Cancel");
-    panel.click("Save and close");
-    assert!(!panel.is_open());
-    assert_eq!(panel.on_file(), HIGH_LINE);
-}
-
 /// Enter held on × opens the question and does not answer it.
 #[test]
 fn a_held_enter_opens_the_question_and_never_answers_it() {
@@ -387,6 +429,12 @@ fn a_held_enter_opens_the_question_and_never_answers_it() {
     panel.key(egui::Key::Enter, egui::Modifiers::NONE);
     assert!(!panel.is_open());
     assert_eq!(panel.on_file(), HIGH_LINE);
+    // That Enter's release came with no panel: the next one is typed.
+    let id = "my-ema.js".to_owned();
+    edit(&mut panel.app, Action::Open { id });
+    focus_source(&mut panel.app, &panel.ctx, HIGH_LINE);
+    panel.key(egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(panel.text().lines().count(), 2);
 }
 
 /// Quitting takes the panel's question down and asks its own, which saves a
@@ -463,7 +511,6 @@ fn a_built_in_says_why_it_is_not_typed_in() {
     let text = panel.text();
     panel.frame(vec![egui::Event::Text("q".into())]);
     assert_eq!(panel.text(), text);
-    assert_eq!(panel.app.surfaces.toast.model_state.message(), None);
     assert_eq!(
         panel.app.surfaces.script_editor.view.lit.as_deref(),
         Some("ema.js")

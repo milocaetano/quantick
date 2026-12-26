@@ -46,6 +46,8 @@ pub(crate) struct Window {
     /// Keys left for the next frame, so that they act in the order typed.
     later: Vec<egui::Event>,
     painted: Option<Painted>,
+    /// The source field it last painted.
+    source: Option<egui::Id>,
     /// The question's button the keyboard was given to.
     asked: Option<usize>,
     /// Enter or Space pressed a button and is still down: its repeats press
@@ -87,6 +89,8 @@ impl super::View<Model> for View {
             ctx.input_mut(|input| input.events.extend(kill));
             events.extend(typed);
             self.captured = Some((events, keys));
+        } else if ctx.input(|input| input.events.iter().any(releases_button)) {
+            window.holding = false;
         }
     }
 }
@@ -130,6 +134,10 @@ impl View {
         let source_id = source_id(ctx.viewport_id(), &document.id);
         let question = state.question(charts);
         let owns = self.captured.is_some();
+        let let_go = self.let_go(ctx);
+        if question.is_none() {
+            self.keep_focus(ctx, source_id, let_go, false);
+        }
         let mut changed = false;
         if let Some((mut events, keys)) = self.captured.take() {
             self.window(ctx).drop_repeats(&mut events);
@@ -298,7 +306,10 @@ impl View {
         window.holding |= (acted || closes) && pressed;
         if (acted && start.is_none()) || (window.asked.is_some() && start.is_none()) {
             ctx.memory_mut(|memory| memory.request_focus(source_id));
+        } else if start.is_none() {
+            self.keep_focus(ctx, source_id, let_go, true);
         }
+        let window = self.window(ctx);
         window.asked = start;
         window.painted = Some(Painted {
             pass: ctx.cumulative_pass_nr(),
@@ -315,6 +326,49 @@ impl View {
         }
         for intent in intents {
             session.update(intent);
+        }
+    }
+
+    /// Whether the trader may move the keyboard out of the panel: Esc, Tab
+    /// or the pointer.
+    fn let_go(&self, ctx: &egui::Context) -> bool {
+        let leaves = |event: &egui::Event| {
+            matches!(
+                event,
+                egui::Event::Key {
+                    key: egui::Key::Escape | egui::Key::Tab,
+                    pressed: true,
+                    ..
+                }
+            )
+        };
+        let typed = self.captured.as_ref();
+        typed.is_some_and(|(events, _)| events.iter().any(leaves))
+            || ctx.input(|input| input.pointer.any_pressed() || input.pointer.any_released())
+    }
+
+    /// Give the source the keyboard when the control that had it is gone or
+    /// dimmed, or was another script's source: unless the trader `let_go`, no
+    /// order key passes for it. Asked before the panel paints and after.
+    fn keep_focus(&mut self, ctx: &egui::Context, source: egui::Id, let_go: bool, after: bool) {
+        let window = self.window(ctx);
+        let before = window.source.replace(source);
+        let last = window.painted.as_ref();
+        let last = last.filter(|last| last.pass + 1 >= ctx.cumulative_pass_nr());
+        let lost = match ctx.memory(|memory| memory.focused()) {
+            None => last.is_some_and(|last| last.focused) && !let_go,
+            Some(id) if before == Some(id) && id != source => true,
+            // The pass ends without it: egui drops the focus then.
+            Some(id) => {
+                let unpainted = ctx.viewport(|now| now.this_pass.widgets.order(id).is_none());
+                let ours = last.is_some_and(|last| {
+                    focused_among(ctx, last.panel.layer_id, &last.widgets) == Some(true)
+                });
+                after && unpainted && ours && !let_go
+            }
+        };
+        if lost {
+            ctx.memory_mut(|memory| memory.request_focus(source));
         }
     }
 
@@ -465,16 +519,9 @@ impl Window {
     /// is released.
     fn drop_repeats(&mut self, events: &mut Vec<egui::Event>) {
         events.retain(|event| {
-            let button = matches!(
-                event,
-                egui::Event::Key {
-                    key: egui::Key::Enter | egui::Key::Space,
-                    ..
-                }
-            );
             let pressed = presses_button(event);
             let dropped = self.holding && (pressed || *event == egui::Event::Text(" ".into()));
-            self.holding &= !button || pressed;
+            self.holding &= !releases_button(event);
             !dropped
         });
     }
@@ -487,6 +534,18 @@ fn presses_button(event: &egui::Event) -> bool {
         egui::Event::Key {
             key: egui::Key::Enter | egui::Key::Space,
             pressed: true,
+            ..
+        }
+    )
+}
+
+/// Enter or Space up.
+fn releases_button(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::Key {
+            key: egui::Key::Enter | egui::Key::Space,
+            pressed: false,
             ..
         }
     )

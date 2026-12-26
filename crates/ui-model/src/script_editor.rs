@@ -73,6 +73,8 @@ enum Settling {
 enum Said {
     Saved,
     Discarded,
+    /// An edit came before the check Run waited for.
+    RunStopped,
 }
 /// The charts running the open script.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -210,6 +212,10 @@ impl State {
             });
             let old = charts.kept_old;
             parts.extend((old > 0).then(|| format!("{} kept the old version.", charts_named(old))));
+        }
+        if said == Some(Said::RunStopped) {
+            let stopped = "Not added to the chart: edited before its check ended.";
+            parts.push(stopped.to_owned());
         }
         parts.join(" ")
     }
@@ -430,7 +436,15 @@ fn settled(
             state.problems = Problems::default();
         }
         // The question was asked about another text.
-        Settling::Edit => state.leaving = false,
+        Settling::Edit => {
+            state.leaving = false;
+            // The next check is of the draft, not of the saved text.
+            let stopped = std::mem::take(&mut state.run_waits)
+                || matches!(state.said, Some((_, Said::RunStopped)));
+            if stopped {
+                state.said = Some((editor.revision, Said::RunStopped));
+            }
+        }
         Settling::Save { dirty } => match &result {
             Ok(document) => {
                 // A Save that found the file already written must leave that
