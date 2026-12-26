@@ -43,6 +43,7 @@ fn run_child(data: &Path, ending: &str) -> Output {
         .env("QUANTICK_DATA_DIR", data)
         .env_remove("RUST_LOG")
         .env_remove("NO_COLOR")
+        .env_remove("RUST_BACKTRACE")
         .output()
         .unwrap()
 }
