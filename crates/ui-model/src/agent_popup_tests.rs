@@ -63,6 +63,11 @@ fn an_exit_not_sent_stays_said_until_it_is_dismissed() {
     let _ = hold(EXIT_NOT_SENT, "the close", false);
     let (_, shown) = hold("Lock", "closed", true);
     assert_eq!(shown, "fired\nthe close\nstill open\nAgain.\nclosed");
+    let (title, _) = hold(POSITION_TURNED, "short", false);
+    assert_eq!(title, POSITION_TURNED);
+    let (title, shown) = hold(EXIT_NOT_SENT, "the stop", false);
+    assert_eq!(title, POSITION_TURNED, "the worse one leads");
+    assert!(shown.ends_with("closed\nshort\nthe stop"), "{shown}");
     Model::update(&mut state, Intent::Dismiss);
     assert!(state.pending().is_none());
 }

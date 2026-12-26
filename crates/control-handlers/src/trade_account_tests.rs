@@ -472,6 +472,46 @@ impl PaperOwner for LiveWindow {
     }
 }
 
+/// Over a close with no answer the named flatten answers why nothing went, and
+/// the call after that answer sends another close.
+#[test]
+fn a_flatten_over_an_unclear_close_answers_before_it_sends() {
+    use quantick_trading::{OrderIntent, TradeMode, broker::UNCLEAR_CLOSE};
+    let dir = crate::scratch::ScratchDir::new("handler-unclear-close");
+    let mut account = quantick_paper::PaperAccount::with_trades_dir(dir.path().join("paper"));
+    account.set_symbol("WINZ26");
+    let (venue, script) = quantick_paper::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    let print = |agg_id| quantick_engine::Trade {
+        agg_id,
+        timestamp_ms: 1_000,
+        price: rust_decimal::Decimal::from(100),
+        quantity: rust_decimal::Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    account.on_trade(&print(1));
+    let long = OrderIntent::market(quantick_engine::Side::Buy, rust_decimal::Decimal::ONE);
+    account.venue_mut().submit(long);
+    account.on_trade(&print(2));
+    account.poll_broker(1_000);
+    script.borrow_mut().unclear = vec!["s1-2".to_owned()];
+    let mut window = crate::test_support::DeskWindow::new(account);
+    let mut access = FakeAccess::with_budget(0);
+    let agent = FakeWindow::assistant();
+    let mut call = |window: &mut crate::test_support::DeskWindow| {
+        run_call::<crate::trade::FlattenPosition, _>(window, &mut access, &agent, &json!({}))
+            .expect("an answer, not an error")
+    };
+    let first = call(&mut window);
+    assert_eq!(first["accepted"], false, "{first}");
+    let why = first["rejected_because"].as_str().expect("a reason");
+    assert!(why.contains(UNCLEAR_CLOSE), "{why}");
+    window.desk.tell_broker_time(1_016);
+    let second = call(&mut window);
+    assert_eq!(second["accepted"], true, "{second}");
+    assert_eq!(script.borrow().by_hand, [false, true]);
+}
+
 #[test]
 fn the_traders_ack_through_the_call_names_the_revision_it_read() {
     use crate::trade_reconcile::Ack;

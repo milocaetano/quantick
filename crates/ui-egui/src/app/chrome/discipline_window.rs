@@ -1,14 +1,18 @@
 //! The Discipline window: presets, each rule's switch and number, the loss
-//! basis, the mode, and Save. The draft and its save are
-//! `quantick_ui_model::discipline::RulesForm`'s, which edits through the
-//! lock's one edit (`trade.lock.set` runs the same); this file paints it.
+//! basis, the mode, and Save. The draft and what an answer makes of it are
+//! `quantick_ui_model::discipline::RulesForm`'s; this file paints it and
+//! sends its calls.
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_paper::trading_lock::{LockRules, Preset};
-use quantick_ui_model::discipline::{self, Part, RulesForm, Tone};
+use quantick_paper::error::PaperError;
+use quantick_paper::route::Actor;
+use quantick_paper::trading_lock::Preset;
+use quantick_ui_model::discipline::{self, Change, Part, RulesForm, Tone};
+use quantick_ui_model::error::ModelError;
 
 use crate::app::{GatewayPort as _, QuantickApp};
-use quantick_control_handlers::trade_lock;
+use quantick_control_handlers::{notify, trade_lock};
+use quantick_control_wire::command::Invoke;
 use quantick_control_wire::windows::DISCIPLINE;
 use quantick_shell_runtime::hand_calls::{Hand as _, toast_refusal};
 
@@ -25,60 +29,104 @@ pub(in crate::app) fn harness(window: &mut QuantickApp, ctx: &egui::Context) {
     }
 }
 
-/// Open on the next session's rules once asked, paint the window and keep
-/// what its Save asked for. Lock now and Save are the hand's
-/// `trade.lock.lock_now` and `trade.lock.set`, so they journal alike; without
-/// control access the form saves through the lock itself.
+/// Open on the next session's rules once asked, paint the window and send
+/// what its Lock now and Save asked for as the hand's `trade.lock.lock_now`
+/// and `trade.lock.set`.
 pub(in crate::app) fn settle(window: &mut QuantickApp, ctx: &egui::Context) {
     if window.chrome.windows.remove(DISCIPLINE) {
         window.chrome.discipline = Some(RulesForm::open(&window.runtime.lock.handle));
     }
     unreadable(window, ctx);
-    let rules = draw(&mut window.chrome.discipline, ctx);
-    let form = window.chrome.discipline.as_mut();
-    if form.is_some_and(|form| std::mem::take(&mut form.lock_now)) {
+    let save = draw(&mut window.chrome.discipline, ctx);
+    let Some(mut form) = window.chrome.discipline.take() else {
+        return;
+    };
+    if std::mem::take(&mut form.edited) {
+        window.chrome.restore_refused = None;
+    }
+    if std::mem::take(&mut form.lock_now) {
         let answer = window.as_window().invoke(trade_lock::lock_now());
         _ = toast_refusal(window.as_window(), answer);
     }
-    let Some(rules) = rules else {
-        return;
-    };
-    let called = window
-        .as_window()
-        .invoke(trade_lock::set_rules(rules))
-        .is_ok();
-    let (form, lock) = (&mut window.chrome.discipline, &window.runtime.lock.handle);
-    if called || form.as_mut().is_some_and(|form| form.save(lock)) {
-        *form = None;
+    let lock = window.runtime.lock.handle.clone();
+    let saved = save
+        && form.save(&lock, |rules| {
+            let call = trade_lock::set_rules(rules.clone());
+            send(window, call, || lock.set_rules(rules))
+        });
+    if !saved {
+        window.chrome.discipline = Some(form);
     }
+}
+
+/// Send `call` as the trader's hand. Only a window with no control access to
+/// send it through runs `by_hand` on the lock instead: a refusal is final.
+/// That way leaves no journal row, for the journal and the name it signs
+/// with are the control access's own.
+fn send(
+    window: &mut QuantickApp,
+    call: Invoke,
+    by_hand: impl FnOnce() -> Result<(), PaperError>,
+) -> Result<(), ModelError> {
+    let access = window.gateway_slot().as_ref();
+    if access.is_some_and(|access| access.seat().identity().is_some()) {
+        let answer = window.as_window().invoke(call);
+        return answer
+            .map(drop)
+            .map_err(|refused| ModelError::host(refused.message));
+    }
+    by_hand().map_err(|error| ModelError::invalid(error.to_string()))
 }
 
 /// The unreadable-rules banner; Restore is `trade.lock.restore_last_good`.
 fn unreadable(window: &mut QuantickApp, ctx: &egui::Context) {
     let lock = window.runtime.lock.handle.clone();
+    let refused = &mut window.chrome.restore_refused;
     let Some(banner) = discipline::UnreadableBanner::read(&lock) else {
+        *refused = None;
         return;
     };
     let area = egui::Area::new(egui::Id::unique("lock-unreadable"));
     let area = area.anchor(egui::Align2::CENTER_TOP, [0.0, 96.0]);
-    let [restore, settings] = area.show(ctx, |ui| banner_body(ui, &banner)).inner;
-    let called = restore && window.as_window().invoke(trade_lock::restore()).is_ok();
-    if restore && !called {
-        _ = lock.restore_last_good(quantick_paper::route::Actor::Trader);
+    let shown = area.show(ctx, |ui| banner_body(ui, &banner, refused.as_deref()));
+    let [restore, settings] = shown.inner;
+    if restore {
+        let change = Change::of(&lock, || {
+            send(window, trade_lock::restore(), || {
+                lock.restore_last_good(Actor::Trader)
+            })
+        });
+        if change == Change::Unread {
+            notify::toast(window.as_window(), discipline::RESTORE_UNREAD.to_owned());
+        }
+        let chrome = &mut window.chrome;
+        if let Change::Refused(why) = change {
+            chrome.restore_refused = Some(format!("{}: {why}", discipline::NOT_RESTORED));
+        } else if let Some(form) = &mut chrome.discipline {
+            form.error = None;
+        }
     }
     if settings {
         window.chrome.discipline = Some(RulesForm::open(&lock));
     }
 }
 
-/// The banner's words on the locked red; which of its actions was pressed.
-fn banner_body(ui: &mut egui::Ui, banner: &discipline::UnreadableBanner) -> [bool; 2] {
+/// The banner's words on the locked red, and why the last Restore was
+/// refused; which of its actions was pressed.
+fn banner_body(
+    ui: &mut egui::Ui,
+    banner: &discipline::UnreadableBanner,
+    refused: Option<&str>,
+) -> [bool; 2] {
     use discipline::unreadable::{RESTORE, SETTINGS};
     let [r, g, b] = Tone::Locked.rgb(ui.visuals().dark_mode).unwrap_or_default();
     let frame = egui::Frame::popup(ui.style()).fill(egui::Color32::from_rgb(r, g, b));
     let ink = egui::Color32::WHITE;
     let body = frame.show(ui, |ui| {
         ui.label(egui::RichText::new(&banner.text).strong().color(ink));
+        if let Some(refused) = refused {
+            ui.label(egui::RichText::new(refused).color(ink));
+        }
         ui.horizontal(|ui| {
             let restore = banner.restore && ui.button(RESTORE).clicked();
             [restore, ui.button(SETTINGS).clicked()]
@@ -87,10 +135,12 @@ fn banner_body(ui: &mut egui::Ui, banner: &discipline::UnreadableBanner) -> [boo
     body.inner.inner
 }
 
-/// Paint the window while `window` holds its draft; the rules a Save asks
-/// for, once they read, for the caller to keep.
-fn draw(window: &mut Option<RulesForm>, ctx: &egui::Context) -> Option<LockRules> {
-    let form = window.as_mut()?;
+/// Paint the window while `window` holds its draft; `true` when Save was
+/// pressed.
+fn draw(window: &mut Option<RulesForm>, ctx: &egui::Context) -> bool {
+    let Some(form) = window else {
+        return false;
+    };
     let (mut open, mut save) = (true, false);
     egui::Window::new("Discipline")
         .open(&mut open)
@@ -99,14 +149,8 @@ fn draw(window: &mut Option<RulesForm>, ctx: &egui::Context) -> Option<LockRules
         .show(ctx, |ui| save = paint(ui, form));
     if !open {
         *window = None;
-        return None;
     }
-    if !save {
-        return None;
-    }
-    form.rules()
-        .map_err(|error| form.error = Some(error.to_string()))
-        .ok()
+    save
 }
 
 /// The form; `true` when Save was pressed.
@@ -144,11 +188,16 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
                     Part::Words(words) => _ = ui.label(words),
                     Part::Number(field) => {
                         let edit = egui::TextEdit::singleline(form.text_mut(field));
-                        ui.add(edit.desired_width(56.0));
+                        if ui.add(edit.desired_width(56.0)).changed() {
+                            form.touched();
+                        }
                     }
                     Part::Basis => basis(ui, form),
                     Part::Flag(key, words) => {
-                        _ = form.flag_mut(key).map(|on| ui.checkbox(on, words))
+                        let flag = form.flag_mut(key);
+                        if flag.is_some_and(|on| ui.checkbox(on, words).changed()) {
+                            form.touched();
+                        }
                     }
                 }
             }

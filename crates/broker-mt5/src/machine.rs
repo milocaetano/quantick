@@ -22,6 +22,7 @@ mod exit;
 mod kill;
 mod left;
 mod reread;
+mod unclear;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -270,6 +271,8 @@ pub struct BrokerCore {
     /// An exit not finished yet ([`exit`]).
     exit: Option<exit::WaitingExit>,
     loose: exit::Loose,
+    /// Closes sent and not settled, by request ([`unclear`]).
+    closes: BTreeMap<u64, unclear::SentClose>,
     /// New orders nobody knows the fate of.
     doubts: DoubtLedger,
     /// The last state carried a deal and the position from before it: the
@@ -447,6 +450,7 @@ impl BrokerCore {
             close_tickets: BTreeSet::new(),
             exit: None,
             loose: exit::Loose::default(),
+            closes: BTreeMap::new(),
             doubts: DoubtLedger::default(),
             torn: false,
             torn_since: None,
@@ -751,6 +755,7 @@ impl BrokerCore {
 
     fn send_close(&mut self, position: u64, side: Side, volume: Decimal) {
         let of = self.view_key();
+        self.note_close(side, volume, of.clone());
         self.queue(
             Pending::Close { side, volume, of },
             &Request::Close { position, volume },

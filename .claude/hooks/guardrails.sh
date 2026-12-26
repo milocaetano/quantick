@@ -837,6 +837,10 @@ api_ships_pr() {
 # `--admin` and `--no-verify` among them, is refused.
 pinned_auto_merge() {
     [ -n "$2" ] || return 1
+    # On the whole command, before `sed` reads it by line and drops the rest:
+    # one line, and nothing the shell would run inside the `cd` directory.
+    case "$1" in *"
+"* | *[\$\`\(]*) return 1 ;; esac
     pin=$(bare_statement "$1" |
         sed 's/[[:space:]]*\(2>&1[[:space:]]*\)\{0,1\}|[[:space:]]*tail\([[:space:]]\{1,\}-n\{0,1\}[[:space:]]*-\{0,1\}[0-9]\{1,\}\)\{0,1\}[[:space:]]*$//; s/[[:space:]]\{1,\}2>&1[[:space:]]*$//')
     case "$pin" in
@@ -972,7 +976,6 @@ pr_gate_deep() {
     fi
 
     dir=$(effective_dir "$command" "$(normalize_path "$(json_string_field cwd)")")
-    [ -d "$dir" ] || exit 0
     gate_head=$(git -C "$dir" rev-parse HEAD 2>/dev/null)
 
     # No agent merges to `main` by hand: after handoff it enables auto-merge

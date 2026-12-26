@@ -40,6 +40,10 @@ pub(crate) fn note(
     let now = surface.view.time(now);
     surface.update(Intent::Note { message: message.into(), now });
 }
+pub(crate) fn warn(surface: &mut ToastSurface, message: String, now: Instant) {
+    let now = surface.view.time(now);
+    surface.update(Intent::Warn { message: message.into(), now });
+}
 pub(crate) fn note_with_undo(
     surface: &mut ToastSurface,
     message: impl Into<Cow<'static, str>>,

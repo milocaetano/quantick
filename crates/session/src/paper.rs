@@ -265,6 +265,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.core_mut().take_toast()
     }
 
+    /// The window painted the toast that says `message`.
+    pub fn toast_painted(&mut self, message: &str) {
+        self.core_mut().toast_painted(message);
+    }
+
     /// Rest a limit/stop entry at `raw_price` with the ticket's quantity
     /// and offsets; answers whether the simulator accepted it, and toasts
     /// the ticket's complaint when an offset does not parse.

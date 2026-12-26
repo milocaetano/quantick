@@ -566,6 +566,10 @@ offsets; `Shift+R` reverses; `Shift+F` flattens (close + cancel all);
 down while any text field owns the keyboard — a capital letter typed into
 a symbol box must never become an order.
 
+On a broker, a flatten pressed while an earlier close got no answer sends
+nothing and says so; pressed again within 10 seconds of that warning, it
+sends one more close. Nothing sends that second close by itself.
+
 The pane's right-click menu (on the pane that owns order entry) starts with
 anchored VWAP, then groups display switches under the right-opening **chart
 layers** submenu. Its **trade** section keeps market orders out of the pointer

@@ -15,12 +15,14 @@ use quantick_paper::trading_lock::{
     EditTakesEffect, LockMode, LockReport, LockRule, LockRules, LossBasis, RouteLockView,
 };
 
+mod change;
 mod form;
 pub mod unreadable;
 
 #[cfg(test)]
 mod tests;
 
+pub use change::{Change, NOT_RESTORED, NOT_SAVED, RESTORE_UNREAD, SAVE_UNREAD};
 pub use form::{Part, RuleRow, RulesForm};
 pub use unreadable::UnreadableBanner;
 

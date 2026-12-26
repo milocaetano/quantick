@@ -165,10 +165,6 @@ impl<S: TabShell> Tab<S> {
         let act = Act::LoadOlderCandles { tab_id };
         bus::carry_out(&mut TabBus { tab: self }, judged, act).sent
     }
-    /// Shorthand for a test that only needs the yes/no.
-    pub fn can_load_older_candles(&self, capabilities: FeedCapabilities) -> bool {
-        self.older_candles(capabilities).is_available()
-    }
     pub fn ingest_live_trade_test_order(
         &mut self,
         trade: &Trade,

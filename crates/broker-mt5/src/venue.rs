@@ -259,6 +259,14 @@ impl BrokerVenue for Mt5Venue {
         self.core.exit_waits()
     }
 
+    fn unclear_closes(&self) -> Vec<String> {
+        self.core.unclear_closes()
+    }
+
+    fn flatten_by_hand(&mut self, again: bool) -> Vec<VenueEvent> {
+        self.write(|core| core.flatten_by_hand(again))
+    }
+
     fn state_reads(&self) -> u64 {
         self.core.state_reads()
     }

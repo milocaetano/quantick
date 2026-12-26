@@ -89,8 +89,8 @@ The caller decides what becomes of the answer, and the code shows which it chose
 
 - **The trader is told.** `run_all` runs calls and toasts each refusal. `toast_refusal` does the same for one answer, for a caller that also uses it.
 - **The caller stays silent.** It writes `_ = window.invoke(call)`. Most toolbar buttons, the trade buttons and keys (the desk toasts its own refusal), replay transport, the palette's shortcuts and Esc on a running history drop the answer, refusal included. Silence is a choice at that call, not something the entry does.
-- **Another place shows it.** The alert editor shows its own refusal, and the Settings window's theme menu keeps one that `settings_call` also toasts; the mark logs its own.
-- **The act happens another way.** When Save or Restore in the discipline window is refused, the window applies it to the lock directly and shows no toast.
+- **Another place shows it.** The alert editor shows its own refusal, and the Settings window's theme menu keeps one that `settings_call` also toasts; the mark logs its own; the discipline window shows why a Save or Restore was refused, and saves nothing.
+- **There is no access to call through.** With control access not installed, or without an identity, the discipline window applies Save and Restore to the lock itself, with no journal row.
 
 The other names a reader meets are not second paths:
 

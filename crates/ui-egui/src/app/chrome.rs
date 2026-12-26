@@ -46,6 +46,8 @@ pub(super) struct ChromeState {
     pub(super) history_menu_rect: Option<egui::Rect>,
     /// The Discipline window's draft, while the window is up.
     pub(super) discipline: Option<quantick_ui_model::discipline::RulesForm>,
+    /// Why the last Restore of the lock's rules was refused.
+    pub(super) restore_refused: Option<String>,
     /// The windows asked open, until each one's painter takes its ask.
     pub(super) windows: std::collections::BTreeSet<&'static str>,
     /// The window this app is drawing into, kept so the health summary can
@@ -74,6 +76,7 @@ impl ChromeState {
             window_menu: Default::default(),
             history_menu_rect: None,
             discipline: None,
+            restore_refused: None,
             windows: Default::default(),
             surface: None,
         }
