@@ -33,6 +33,7 @@ mod constants;
 mod flow_execution;
 pub use flow_execution::FlowExecutionSnapshot;
 
+use quantick_chart::footprint_legend::FootprintWords;
 use quantick_control::{
     annotation::PaneSideDto,
     id::{ModuleId, SnapshotScopeId},
@@ -99,6 +100,7 @@ pub struct PaneOrderflowRevisionKey {
     pub footprint_visible: bool,
     pub footprint_overridden: bool,
     pub footprint_setup: String,
+    pub footprint_words: Option<FootprintWords>,
     pub engine: Option<EngineRevisionKey>,
 }
 
@@ -250,6 +252,17 @@ pub struct PaneFootprintSnapshot {
     /// window's shared one.
     pub overridden: bool,
     pub setup: FootprintSetupSnapshot,
+    /// What the layer drew on its last frame, in one line: the level or the
+    /// columns, how far to zoom for numbers, the price a row stands for, the
+    /// filters in force and what they left out. The chart does not write it.
+    /// Absent while the layer is off or before it draws.
+    #[serde(default)]
+    pub legend: Option<String>,
+    /// What the pane's warning mark says, a line per note: rows or zones left
+    /// out, coarser bars hidden, another style drawn than the one asked for.
+    /// Absent while there is no mark.
+    #[serde(default)]
+    pub warning: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -851,6 +864,8 @@ pub trait OrderflowPane {
     fn footprint_overridden(&self) -> bool;
     /// The footprint setup in force on the pane: its own, else the window's.
     fn footprint_config(&self) -> &FootprintConfig;
+    /// What the footprint layer said of the last frame it drew.
+    fn footprint_words(&self) -> Option<&FootprintWords>;
     /// The opening-scale rule, as the bubble scope reports it.
     fn opening_scale(&self) -> OpeningScaleSnapshot;
     /// How old the tab's tape is at `now_ms`, `None` on a replay.
@@ -908,7 +923,7 @@ where
         module_id.clone(),
         SCHEMA_VERSION,
         "Footprint",
-        "Reports whether the candle footprint layer is drawn and the setup it is drawn with.",
+        "Reports whether the candle footprint layer is drawn, the setup it is drawn with, and what its last frame shows and leaves out.",
         &["observe", "observe.orderflow", "observe.chart"],
         |app: &H, context| project_footprint(app.workspace_reads(), context),
     )?;
@@ -983,6 +998,7 @@ fn revision<P: OrderflowPort + ?Sized>(
                     footprint_visible: pane.footprint_visible(),
                     footprint_overridden: pane.footprint_overridden(),
                     footprint_setup: format!("{:?}", pane.footprint_config()),
+                    footprint_words: pane.footprint_words().cloned(),
                     engine: pane.engine().map(|view| {
                         let (status, _ladder, grouping, gaps) = view.book();
                         EngineRevisionKey::from_config(view.config(), status, grouping)
@@ -1062,12 +1078,15 @@ fn project_footprint<P: OrderflowPort + ?Sized>(
             tab_id: WireU64::new(tab_id),
             panes: panes
                 .iter()
-                .map(|entry| PaneFootprintSnapshot {
+                .map(|entry| (entry, entry.pane.footprint_words()))
+                .map(|(entry, words)| PaneFootprintSnapshot {
                     pane_id: WireU64::new(entry.pane.pane_id()),
                     side: entry.side,
                     visible: entry.pane.footprint_visible(),
                     overridden: entry.pane.footprint_overridden(),
                     setup: entry.pane.footprint_config().into(),
+                    legend: words.map(|words| words.legend.clone()),
+                    warning: words.and_then(|words| words.warning.clone()),
                 })
                 .collect(),
         }),

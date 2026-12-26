@@ -13,7 +13,6 @@ fn facts() -> LegendFacts<'static> {
         min_qty: Decimal::ZERO,
         heat_cells: false,
         aggregated_any: false,
-        side_inferred: false,
         plate_over_map: false,
         capped: false,
         zone_cap: None,
@@ -45,5 +44,48 @@ fn a_hand_over_and_the_filters_are_spoken() {
         text,
         "footprint · cluster → bidask · sell|buy · rows 10 · min qty 20 \
              · map hidden behind the bars · strongest 24 zones"
+    );
+}
+
+/// The mark is lit by missing data and a swapped style, never by a setting's
+/// steady effect, routine words or `auto` doing what it was asked to.
+#[test]
+fn only_missing_data_or_a_swapped_style_warns() {
+    let quiet = [
+        facts(),
+        LegendFacts {
+            plate_over_map: true,
+            debug: Some(" · [w20]"),
+            ..facts()
+        },
+        LegendFacts {
+            requested_style: "auto",
+            drawn_style: "bidask",
+            ..facts()
+        },
+        LegendFacts {
+            requested_style: "cluster",
+            drawn_style: "bidask",
+            level: DetailLevel::Marks,
+            ..facts()
+        },
+    ];
+    for facts in quiet {
+        assert_eq!(warning_text(&facts), None, "{facts:?}");
+    }
+    let lit = LegendFacts {
+        capped: true,
+        aggregated_any: true,
+        zone_cap: Some(24),
+        requested_style: "cluster",
+        drawn_style: "bidask",
+        ..facts()
+    };
+    assert_eq!(
+        warning_text(&lit).expect("four notes"),
+        "Footprint cut short: too many rows for one screen\n\
+         Footprint hidden on bars with coarser rows\n\
+         Only the strongest 24 zones are marked\n\
+         Footprint style at this zoom: cluster → bidask"
     );
 }

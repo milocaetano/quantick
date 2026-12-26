@@ -118,10 +118,10 @@ fn style_section(ui: &mut egui::Ui, config: &mut FootprintConfig) -> bool {
             // Said here, not only in the hover: a trader who has just
             // picked this style is no longer hovering over it, and
             // getting a different style than the one selected — with
-            // only a legend line to explain it — reads as a bug.
+            // only a small mark to explain it — reads as a bug.
             ui.label(
                 egui::RichText::new(
-                    "three numbers a row needs a wide candle: below about 126 px this draws \"both sides\" instead, and the chart legend names both",
+                    "three numbers a row needs a wide candle: below about 126 px this draws \"both sides\" instead, and a warning mark at the chart's foot says so",
                 )
                 .font(palette.body_font(10.5))
                 .color(palette.text_muted()),
@@ -162,8 +162,7 @@ fn rows_section(ui: &mut egui::Ui, config: &mut FootprintConfig) -> bool {
         )
         .on_hover_text(
             "the shortest a profile band can be before neighbouring prices \
-             merge into one band. Lower = more, thinner bands; the legend \
-             always names the price one row stands for",
+             merge into one band. Lower = more, thinner bands",
         )
         .changed();
     let numbers = ui
@@ -199,8 +198,7 @@ fn detail_section(ui: &mut egui::Ui, config: &mut FootprintConfig) -> bool {
              lower = narrower candles, crowded; \
              higher = wider candles, roomier. High values can push the full \
              ladder to the deepest zoom; summary numbers still follow \
-             \"summary numbers from px\". The legend says how much wider to \
-             zoom whenever numbers are not showing yet",
+             \"summary numbers from px\"",
         )
         .changed();
     let mut entry = |px: &mut f32, range, text, hover| {
@@ -282,8 +280,7 @@ fn imbalance_section(ui: &mut egui::Ui, config: &mut FootprintConfig) -> bool {
             .on_hover_text(
                 "the minimum size difference an imbalance needs. Auto reads \
                  the tape itself (p60 of per-row volume over the newest \
-                 closed bars, shown in the layer legend); untick to pin a \
-                 number",
+                 closed bars); untick to pin a number",
             )
             .changed()
         {

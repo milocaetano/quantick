@@ -17,6 +17,7 @@ use quantick_chart::axis_scene::LastPrice;
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::price_tag::RowChip;
+use quantick_ui_model::layout_button::Foot;
 
 use crate::bands::Bands;
 
@@ -70,6 +71,8 @@ pub struct PaneFrame {
     pub lane_time_strip: Option<PixelRect>,
     /// The newest close as this frame shows it; `None` with its layer off.
     pub last_price: Option<LastPrice>,
+    /// How much of the time row the layout button takes at its left end, set as it is drawn.
+    pub button_px: f32,
     /// The automatic tape window at the last draw — the recent bars' typical
     /// duration. Only the menu reads it, and only to state what "follows the
     /// bars" currently amounts to; the drawing itself is handed the resolved
@@ -105,10 +108,29 @@ pub struct PaneFrame {
 }
 
 impl PaneFrame {
-    /// What the last price leaves of a `strip` of the time row to its other marks.
+    /// What the layout button and the last price leave of a `strip` of the time row to its
+    /// other marks.
     pub(super) fn time_text(&self, strip: egui::Rect) -> FlowRect {
         let chip = self.last_price.as_ref().and_then(|last| last.chip.as_ref());
-        RowChip::beside(chip, crate::scene_painter::flow_rect(strip))
+        RowChip::beside(
+            chip,
+            crate::scene_painter::flow_rect(self.past_button(strip)),
+        )
+    }
+
+    /// `strip`, a part of the time row, from where the layout button ends.
+    pub(super) fn past_button(&self, strip: egui::Rect) -> egui::Rect {
+        let free = (self.area).map_or(strip.left(), |area| area.left + self.button_px);
+        strip.with_min_x(free.clamp(strip.left(), strip.right().max(strip.left())))
+    }
+
+    /// What the layout button is placed by, once the pane was drawn.
+    pub(crate) fn foot(&self) -> Option<Foot> {
+        Some(Foot {
+            pane: self.area?,
+            plot: self.chart_rect?,
+            time: self.time_strip,
+        })
     }
 }
 
@@ -132,6 +154,7 @@ impl Default for PaneFrame {
             time_strip: None,
             lane_time_strip: None,
             last_price: None,
+            button_px: 0.0,
             lane_reference_ms: None,
             auto_range: None,
             flip_span: None,

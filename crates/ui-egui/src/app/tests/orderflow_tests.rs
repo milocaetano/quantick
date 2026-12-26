@@ -308,12 +308,13 @@ fn the_footprint_says_how_much_further_to_zoom() {
         .visible = true;
 
     let opening = painted_text(&run_frame(&mut app, &ctx));
+    let footprint = &app.active_tab().flow_pane.presentation.footprint;
+    let said = &footprint.lod.words.as_ref().expect("the layer drew").legend;
     assert!(
-        opening
-            .iter()
-            .any(|text| text.contains("numbers at") && text.contains("this width")),
-        "the default zoom says how far off the numbers are: {opening:?}"
+        said.contains("numbers at") && said.contains("this width"),
+        "the default zoom says how far off the numbers are: {said}"
     );
+    assert!(!opening.contains(said), "read, not painted");
 }
 
 /// Exercise the canvas wheel path as well as the LOD resolver: four inward
@@ -335,22 +336,23 @@ fn the_canvas_wheel_reverses_the_footprint_on_the_first_outward_step() {
     run_frame(&mut app, &ctx);
 
     let wheel = |delta| wheel_at(egui::pos2(700.0, 450.0), delta);
+    let said = |app: &QuantickApp| {
+        let words = &app.active_tab().flow_pane.presentation.footprint.lod.words;
+        words.as_ref().expect("the layer drew").legend.clone()
+    };
     for step in 1..=5 {
-        let texts = painted_text(&run_frame_with_events(&mut app, &ctx, wheel(40.0)));
-        let expected = if step == 5 { "profile" } else { "marks" };
+        run_frame_with_events(&mut app, &ctx, wheel(40.0));
+        let (said, expected) = (said(&app), if step == 5 { "profile" } else { "marks" });
         assert!(
-            texts
-                .iter()
-                .any(|text| text.contains("footprint") && text.contains(expected)),
-            "wheel step {step} should show {expected}: {texts:?}"
+            said.contains(expected),
+            "wheel step {step} should show {expected}: {said}"
         );
     }
-    let texts = painted_text(&run_frame_with_events(&mut app, &ctx, wheel(-40.0)));
+    run_frame_with_events(&mut app, &ctx, wheel(-40.0));
+    let said = said(&app);
     assert!(
-        texts
-            .iter()
-            .any(|text| text.contains("footprint") && text.contains("marks")),
-        "one outward wheel step restores Marks: {texts:?}"
+        said.contains("marks"),
+        "one outward wheel step restores Marks: {said}"
     );
 }
 

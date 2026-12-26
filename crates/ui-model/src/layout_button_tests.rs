@@ -1,0 +1,160 @@
+//! Where the layout button stands, how its name is cut and how each state looks.
+use super::*;
+use quantick_appearance::contrast::contrast_ratio;
+use quantick_appearance::scene::Ink;
+use quantick_appearance::{LIGHT, ResolvedTheme};
+
+/// Every letter half as wide as its size.
+struct Half;
+impl TextMeasure for Half {
+    fn measure(&self, text: &str, _: FontRole, size: f32) -> [f32; 2] {
+        [text.chars().count() as f32 * size * 0.5, size]
+    }
+}
+
+const SCALES: [f32; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
+
+fn rect(left: f32, top: f32, right: f32, bottom: f32) -> PixelRect {
+    PixelRect {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+
+/// A pane `wide` whose candles share the time row with nothing.
+fn foot(wide: f32) -> Foot {
+    Foot {
+        pane: rect(10.0, 0.0, 10.0 + wide, 426.0),
+        plot: rect(10.0, 0.0, wide - 40.0, 300.0),
+        time: Some(rect(10.0, 400.0, wide - 20.0, 426.0)),
+    }
+}
+
+fn button(foot: Foot, name: &str, scale: f32) -> LayoutButton {
+    LayoutButton::at(foot, name, true, (scale, 1.0), &Half)
+}
+
+/// On the time row of its pane, not of its plot, 5 pt in, as tall as the maximize
+/// button and on its rows, every edge on a whole device pixel.
+#[test]
+fn the_button_mirrors_the_maximize_button_across_the_time_row() {
+    use crate::pane_menu_scene::CornerButton;
+    use quantick_workspace::canvas::PaneMenuItem;
+    let at = foot(800.0);
+    for scale in SCALES {
+        let button = button(at, "Layout 1", scale);
+        let [left, top, right, bottom] = button.rect;
+        assert!((left - 15.0).abs() <= 0.5 / scale + 1e-3, "{scale}: {left}");
+        assert!(
+            (right - left - 73.5).abs() <= 1.5,
+            "{scale}: {}",
+            right - left
+        );
+        let mark = button.mark.expect("marked");
+        for edge in button.rect.into_iter().chain(mark) {
+            let pixel = edge * scale;
+            assert!((pixel - pixel.round()).abs() < 1e-2, "{scale}: {edge}");
+        }
+        let corner = CornerButton {
+            cell: [780.0, 400.0, 810.0, 426.0],
+            item: PaneMenuItem::Maximize,
+            id: String::new(),
+        };
+        let plate = &corner.prims(false, false, scale)[0];
+        let ScenePrim::Rect([_, high, _, low], ..) = plate else {
+            panic!("a plate: {plate:?}");
+        };
+        assert!((top - high).abs() < 1e-3 && (bottom - low).abs() < 1e-3);
+        assert!((mark[0] - right - 4.0).abs() <= 0.5 / scale + 1e-3);
+        assert!((mark[2] - mark[0] - (bottom - top)).abs() < 1e-3, "square");
+        assert!((button.takes(at.pane) - (mark[2] + 4.0 - 10.0)).abs() < 1e-3);
+    }
+}
+
+/// The name is cut at two fifths of the pane and never past 140 pt, whole in the
+/// hover text; under 160 pt only the icon is left.
+#[test]
+fn a_long_name_is_cut_and_a_narrow_pane_shows_the_icon() {
+    let long = "Abertura WIN com fluxo e volume";
+    for wide in [200.0, 250.0, 340.0, 2_000.0] {
+        let button = button(foot(wide), long, 1.0);
+        let taken = button.rect[2] - button.rect[0];
+        assert!(taken <= (wide * 0.4).min(140.0) + 1.0, "{wide}: {taken}");
+        let name = button.name.as_ref().expect("a start of the name");
+        assert!(name.ends_with('…') && long.starts_with(name.trim_end_matches('…')));
+        assert_eq!(
+            button.hover_text(long, "Layouts"),
+            format!("{long}\nLayouts")
+        );
+    }
+    let icon = button(foot(159.0), "Layout 1", 1.0);
+    assert_eq!((icon.name.as_ref(), icon.cut), (None, true));
+    assert_eq!(icon.rect[2] - icon.rect[0], 22.0);
+    let whole = button(foot(800.0), "Layout 1", 1.0);
+    assert_eq!(whole.name.as_deref(), Some("Layout 1"));
+    assert_eq!(whole.hover_text("Layout 1", "Layouts"), "Layouts");
+}
+
+/// Candles squeezed beside a tape keep the room of their jump-to-live chip; a pane
+/// whose candles are closed has none to keep.
+#[test]
+fn the_name_leaves_the_live_chip_its_room() {
+    let squeezed = |right: f32| Foot {
+        time: Some(rect(10.0, 400.0, right, 426.0)),
+        ..foot(800.0)
+    };
+    for right in [130.0, 150.0, 170.0] {
+        let button = button(squeezed(right), "Layout 1", 1.0);
+        assert!(button.rect[2] <= right - 68.0 + 1.0, "{right}: {button:?}");
+    }
+    let closed = button(squeezed(10.0), "Layout 1", 1.0);
+    assert_eq!(closed.name.as_deref(), Some("Layout 1"));
+}
+
+#[test]
+fn without_a_time_row_the_button_stands_in_the_plots_corner() {
+    let foot = Foot {
+        time: None,
+        ..foot(800.0)
+    };
+    let [left, top, _, bottom] = button(foot, "Layout 1", 1.0).rect;
+    assert_eq!([left, top, bottom], [14.0, 278.0, 296.0]);
+}
+
+/// It looks pressable with no pointer near: the plate has an edge that stands out of
+/// the row, the hand changes it, and open it is filled. Every state reads.
+#[test]
+fn every_state_reads_and_looks_its_own_in_both_themes() {
+    let button = button(foot(800.0), "Layout 1", 1.0);
+    let token = |prim: &ScenePrim| match prim {
+        ScenePrim::Rect(_, _, Ink::Token(token, _)) => *token,
+        ScenePrim::FixedText(run) => match run.ink {
+            Ink::Token(token, _) => token,
+            other => panic!("a themed ink: {other:?}"),
+        },
+        other => panic!("a box or words: {other:?}"),
+    };
+    let tokens = |prims: Vec<ScenePrim>| prims.iter().map(token).collect::<Vec<_>>();
+    let rest = tokens(button.prims(false, false, "i"));
+    let hover = tokens(button.prims(true, false, "i"));
+    let open = tokens(button.prims(true, true, "i"));
+    let ink = Token::CrosshairInk;
+    assert_eq!(rest, [Token::TextMuted, Token::TagBg, ink, ink]);
+    assert_eq!(hover, [Token::Accent, Token::TagBg, ink, ink]);
+    assert_eq!(open, [Token::Accent, Token::ChipInk, Token::ChipInk]);
+    assert_eq!(tokens(button.mark_prims("!")), [Token::TagBg, Token::Amber]);
+    let light = ResolvedTheme::parse(LIGHT).expect("the bundled light theme");
+    for theme in [ResolvedTheme::default(), light] {
+        for (ground, ink, least) in [
+            (Token::TagBg, Token::CrosshairInk, 4.5),
+            (Token::Accent, Token::ChipInk, 4.5),
+            (Token::TagBg, Token::Amber, 3.0),
+            (Token::Canvas, Token::TextMuted, 3.0),
+        ] {
+            let ratio = contrast_ratio(theme.color(ground), theme.color(ink));
+            assert!(ratio >= least, "{ink:?} on {ground:?}: {ratio}");
+        }
+    }
+}

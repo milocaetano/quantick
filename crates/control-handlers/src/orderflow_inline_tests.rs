@@ -21,6 +21,7 @@ struct Fake {
     config: HeatmapConfig,
     status: Option<CaptureStatus>,
     footprint: FootprintConfig,
+    words: Option<FootprintWords>,
     gaps: Vec<GapPrimitive>,
     held: Cell<Option<i64>>,
     panel: OrderFlowPanel,
@@ -73,6 +74,9 @@ impl OrderflowPane for Fake {
     }
     fn footprint_config(&self) -> &FootprintConfig {
         &self.footprint
+    }
+    fn footprint_words(&self) -> Option<&FootprintWords> {
+        self.words.as_ref()
     }
     fn opening_scale(&self) -> OpeningScaleSnapshot {
         OpeningScaleSnapshot::default()
@@ -141,6 +145,29 @@ fn the_heatmap_scope_carries_the_book_held() {
     assert_eq!(heatmap_state(&port).book_held_at_unix_ms, None);
     port.held.set(Some(5_000));
     assert_eq!(heatmap_state(&port).book_held_at_unix_ms, Some(5_000));
+}
+
+/// The line the chart does not write is read here whole, its warning beside it.
+#[test]
+fn the_footprint_scope_carries_what_the_last_frame_said() {
+    let mut port = fake();
+    let context = CaptureContext {
+        captured_at_unix_ms: 0,
+    };
+    let read = |port: &Fake| {
+        let mut read = project_footprint(port, context).tabs.remove(0);
+        let pane = read.panes.remove(0);
+        (pane.legend, pane.warning)
+    };
+    assert_eq!(read(&port), (None, None));
+    let before = revision(&port);
+    port.words = Some(FootprintWords {
+        legend: "footprint · marks".to_owned(),
+        warning: Some("Only the strongest 24 zones are marked".to_owned()),
+    });
+    let words = port.words.clone().expect("just set");
+    assert_eq!(read(&port), (Some(words.legend), words.warning));
+    assert!(revision(&port) != before);
 }
 
 /// Each footprint style crosses under the name the schema declares, beside

@@ -1,23 +1,93 @@
-//! The layout label at a chart's foot and the strip it opens, wired to the
+//! The layout button in a chart's time row and the strip it opens, wired to the
 //! window. When the strip opens and closes is `quantick_ui_model::layout_dialogs`'.
 
 use super::layout_foot as foot;
 use super::*;
-use crate::scene_painter::premultiplied;
 use quantick_control_handlers::layout::LayoutOwner as _;
 
-/// Two docked charts each rest their label on their own foot.
+/// Two docked charts each show their button in their own time row, off their plot, and
+/// the row's words start after it.
 #[test]
-fn each_docked_chart_shows_its_label_at_its_own_foot() {
+fn each_docked_chart_shows_its_button_in_its_own_time_row() {
     let (h, _commands) = split_harness(200);
-    let charts = [PaneSide::Flow, PaneSide::Time(0)].map(|side| {
-        let chart = h.state().active_tab().pane(side).frame.chart_rect;
-        let (chart, label) = (chart.expect("a chart"), foot(&h, side).rect);
-        assert_eq!(label.left_bottom(), egui::pos2(chart.left, chart.bottom));
-        assert!(label.right() <= chart.right, "{side:?}: {label:?}");
-        chart
-    });
-    assert!(charts[1].right <= charts[0].left, "{charts:?}");
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        let frame = &h.state().active_tab().pane(side).frame;
+        let area = frame.area.expect("drawn").egui();
+        let row = frame.time_strip.expect("a time row").egui();
+        let button = foot(&h, side).rect;
+        let row = row.with_max_y(area.bottom());
+        assert!(row.contains_rect(button), "{side:?}: {button:?} in {row:?}");
+        // On whole device pixels, so half a point off at most.
+        let inset = button.left() - area.left();
+        assert!((inset - 5.0).abs() <= 0.5, "{side:?}: {inset}");
+        assert_eq!(area.left() + frame.button_px, button.right() + 4.0);
+        let words = h
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.visual_bounding_rect()),
+                _ => None,
+            });
+        let crossed = words.filter(|at| row.intersects(*at) && button.intersects(*at));
+        assert!(
+            crossed.clone().all(|at| button.contains_rect(at)),
+            "{side:?}"
+        );
+        assert_eq!(crossed.count(), 2, "its icon and its name, {side:?}");
+    }
+}
+
+/// The mark stands beside the button only while the footprint leaves data out, and the
+/// read says the same words; the routine line is read and never painted.
+#[test]
+fn the_warning_mark_follows_what_the_footprint_leaves_out() {
+    let (mut h, _commands) = split_harness(200);
+    let mark = |h: &AppHarness| {
+        let icon = egui_phosphor::regular::WARNING;
+        let shapes = h.output().shapes.iter();
+        let mut words = shapes.filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == icon => Some(text.pos),
+            _ => None,
+        });
+        words.next()
+    };
+    (h.state_mut()
+        .active_tab_mut()
+        .flow_pane
+        .presentation
+        .footprint)
+        .visible = true;
+    h.run_steps(2);
+    let words = |h: &AppHarness| {
+        let footprint = &h.state().active_tab().flow_pane.presentation.footprint;
+        footprint.lod.words.clone().expect("the layer drew")
+    };
+    assert!(words(&h).legend.starts_with("footprint · "));
+    assert_eq!((words(&h).warning, mark(&h)), (None, None));
+
+    // The cluster at a width that cannot write its three columns draws another style.
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
+    let config = quantick_stores::footprint_config::FootprintConfig {
+        style: quantick_stores::footprint_config::FootprintStyle::Cluster,
+        ..Default::default()
+    };
+    pane.presentation.footprint.config.set_own(Some(config));
+    pane.model.viewport.set_px_per_bar(40.0);
+    h.run_steps(3);
+    let warning = words(&h).warning.expect("a swapped style");
+    assert!(warning.contains("cluster → bidask"), "{warning}");
+    let (at, button) = (mark(&h).expect("lit"), foot(&h, PaneSide::Flow).rect);
+    assert!(at.x > button.right() && button.y_range().contains(at.y));
+
+    (h.state_mut()
+        .active_tab_mut()
+        .flow_pane
+        .presentation
+        .footprint)
+        .visible = false;
+    h.run_steps(2);
+    assert_eq!(mark(&h), None, "off with its layer");
 }
 
 /// The strip opens over the chart, whose rectangle never changes, from the
@@ -30,8 +100,7 @@ fn the_strip_opens_over_the_chart_and_escape_closes_it() {
     let label = foot(&h, side);
     let before = chart(&h).expect("a chart");
     assert!(!label.selected);
-    assert_eq!(label.rect.bottom(), before.bottom, "above the time axis");
-    assert_eq!(label.rect.left(), before.left, "at the info line's start");
+    assert!(label.rect.top() > before.bottom, "under the plot");
 
     for by_key in [false, true] {
         if by_key {
@@ -48,6 +117,15 @@ fn the_strip_opens_over_the_chart_and_escape_closes_it() {
         step_with(&mut h, [vec![key_press(egui::Key::Escape)], vec![]]);
         assert!(!foot(&h, side).selected, "by key {by_key}");
         assert_eq!(foot(&h, side).rect, label.rect, "by key {by_key}");
+    }
+    for selected in [true, false] {
+        click_at(&mut h, label.rect.center());
+        h.run_steps(30);
+        assert_eq!(
+            foot(&h, side).selected,
+            selected,
+            "a second click closes it"
+        );
     }
 }
 
@@ -93,28 +171,25 @@ fn a_pick_switches_the_pane_and_leaves_the_chart_no_click() {
     assert_eq!((after.label, after.selected), (first, false));
 
     let plot = h.state().active_tab().pane(side).frame.chart_rect;
-    let beside = plot.expect("a chart").egui().center().x;
-    click_at(&mut h, egui::pos2(beside, label.rect.center().y));
+    let above = plot.expect("a chart").egui().bottom() - 10.0;
+    click_at(&mut h, egui::pos2(label.rect.center().x, above));
     assert_eq!(chart(&h).0, before.0 + 1, "the chart takes the armed click");
 }
 
-/// Each label is in its own plot's ink: under the light theme the order-flow
-/// plot is still dark, and the window's ink cannot be read there.
+/// A drag begun on the button zooms no time axis, one begun beside it does.
 #[test]
-fn the_label_reads_on_the_dark_order_flow_plot_of_the_light_theme() {
-    use quantick_appearance::{Builtin::Light, contrast::contrast_ratio};
+fn a_drag_on_the_button_leaves_the_time_axis_alone() {
     let (mut h, _commands) = split_harness(200);
-    (h.state_mut().runtime.appearance.apply_builtin(Light, false)).expect("bundled");
-    h.run_steps(3);
-    for side in [PaneSide::Flow, PaneSide::Time(0)] {
-        let label = foot(&h, side).rect;
-        let ink = (h.output().shapes.iter()).find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if label.contains(text.pos) => Some(text.fallback_color),
-            _ => None,
-        });
-        let ground = h.state().active_tab().pane(side).palette(&h.ctx).canvas();
-        let [ink, ground] = [ink.expect("the label's text"), ground].map(premultiplied);
-        let ratio = contrast_ratio(ink, ground);
-        assert!(ratio >= 4.5, "{side:?}: {ratio}");
-    }
+    let side = h.state().active_tab().focused_side();
+    let view = |h: &AppHarness| {
+        let pane = h.state().active_tab().pane(side);
+        pane.model.viewport.gesture_fingerprint()
+    };
+    let button = foot(&h, side).rect.center();
+    let before = view(&h);
+    drag_on(&mut h, button, button + egui::vec2(60.0, 0.0));
+    assert_eq!(view(&h), before);
+    let beside = button + egui::vec2(120.0, 0.0);
+    drag_on(&mut h, beside, beside + egui::vec2(60.0, 0.0));
+    assert_ne!(view(&h), before);
 }

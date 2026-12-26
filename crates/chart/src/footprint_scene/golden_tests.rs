@@ -46,11 +46,11 @@ fn two_bars() -> Vec<BarFootprint> {
 
 /// The paint list of the fixed scene at `style` and `candle_width`.
 fn paint(style: FootprintStyle, candle_width: f32) -> Vec<ScenePrim> {
-    paint_beside(0.0, style, candle_width)
+    said(style, candle_width).0
 }
 
-/// [`paint`] beside a layout label `legend_inset` wide.
-fn paint_beside(legend_inset: f32, style: FootprintStyle, candle_width: f32) -> Vec<ScenePrim> {
+/// [`paint`] and the legend line the layer left for the read.
+fn said(style: FootprintStyle, candle_width: f32) -> (Vec<ScenePrim>, String) {
     let theme = ResolvedTheme::default();
     let bars = two_bars();
     let scale = PriceScale::from_range(100.0, 110.0, 0.0, 300.0);
@@ -68,7 +68,6 @@ fn paint_beside(legend_inset: f32, style: FootprintStyle, candle_width: f32) -> 
             right: 500.0,
             bottom: 300.0,
         },
-        legend_inset,
         scale: &scale,
         footprints: &bars,
         first_state_slot: 0,
@@ -78,7 +77,6 @@ fn paint_beside(legend_inset: f32, style: FootprintStyle, candle_width: f32) -> 
         x_center: &x_center,
         half: candle_width / 2.0,
         candle_width,
-        side_inferred: false,
         depth_visible: false,
         pixels_per_point: 1.0,
         config: &config,
@@ -88,7 +86,9 @@ fn paint_beside(legend_inset: f32, style: FootprintStyle, candle_width: f32) -> 
         debug: false,
         sink: Sink::default(),
     };
-    build_layer(&frame, &mut FootprintLod::default())
+    let mut lod = FootprintLod::default();
+    let prims = build_layer(&frame, &mut lod);
+    (prims, lod.words.expect("the layer drew").legend)
 }
 
 fn kind(prim: &ScenePrim) -> &'static str {
@@ -123,9 +123,9 @@ fn counts(prims: &[ScenePrim]) -> [usize; 3] {
 }
 
 /// Zoomed out to a 6 px candle the layer paints no cell and no digit: a POC line
-/// per bar (a casing stroke under the line) and the legend naming the level.
+/// per bar (a casing stroke under the line).
 #[test]
-fn a_low_detail_scene_paints_the_poc_lines_and_the_legend() {
+fn a_low_detail_scene_paints_the_poc_lines() {
     let prims = paint(FootprintStyle::Split, 6.0);
     assert_eq!(
         dump(&prims),
@@ -134,27 +134,42 @@ fn a_low_detail_scene_paints_the_poc_lines_and_the_legend() {
             "segment [[197.0, 165.0], [203.0, 165.0]] w1.5",
             "segment [[206.0, 225.0], [212.0, 225.0]] w3.5",
             "segment [[206.0, 225.0], [212.0, 225.0]] w1.5",
-            "text [6.0, 283.5] TopLeft \"footprint \u{b7} marks \u{b7} numbers at 6.4\u{d7} this width \u{b7} rows 1 \u{b7} min qty 1\"",
         ]
     );
 }
 
-/// The legend line starts after the pane's layout label; nothing else moves.
+/// The legend is said, not painted: whole in the read, no word of it on the chart.
 #[test]
-fn the_legend_starts_after_the_layout_label() {
-    let mut beside = dump(&paint_beside(80.0, FootprintStyle::Split, 6.0));
-    let mut alone = dump(&paint(FootprintStyle::Split, 6.0));
-    let (moved, legend) = (beside.pop().unwrap(), alone.pop().unwrap());
-    assert_eq!(moved, legend.replace("[6.0,", "[86.0,"));
-    assert_eq!(beside, alone);
+fn the_legend_is_said_and_never_painted() {
+    for (style, width, legend) in [
+        (
+            FootprintStyle::Split,
+            6.0,
+            "footprint \u{b7} marks \u{b7} numbers at 6.4\u{d7} this width \u{b7} rows 1 \u{b7} min qty 1",
+        ),
+        (
+            FootprintStyle::Ladder,
+            90.0,
+            "footprint \u{b7} sell|buy \u{b7} rows 1 \u{b7} min qty 1",
+        ),
+        (
+            FootprintStyle::Cluster,
+            160.0,
+            "footprint \u{b7} bid\u{d7}ask|total \u{b7} rows 1 \u{b7} min qty 1 \u{b7} heat: cell volume vs the screen",
+        ),
+    ] {
+        let (prims, words) = said(style, width);
+        assert_eq!(words, legend);
+        assert!(!dump(&prims).iter().any(|line| line.contains("footprint")));
+    }
 }
 
 /// The sell|buy ladder at 90 px: per bar a plate and spine, then each row's two
-/// numbers with the imbalanced cell washed, the extreme badge and the legend.
+/// numbers with the imbalanced cell washed, and the extreme badge.
 #[test]
-fn a_ladder_scene_paints_the_plate_rows_badge_and_legend() {
+fn a_ladder_scene_paints_the_plate_rows_and_badge() {
     let prims = paint(FootprintStyle::Ladder, 90.0);
-    assert_eq!(counts(&prims), [9, 2, 12]);
+    assert_eq!(counts(&prims), [9, 2, 11]);
     assert_eq!(
         dump(&prims),
         [
@@ -182,7 +197,6 @@ fn a_ladder_scene_paints_the_plate_rows_badge_and_legend() {
             "text [337.0, 195.0] Left \"4\"",
             "rect [194.5, 271.5, 205.5, 284.5] r2",
             "text [197.5, 273.0] TopLeft \"9\"",
-            "text [6.0, 283.5] TopLeft \"footprint \u{b7} sell|buy \u{b7} rows 1 \u{b7} min qty 1\"",
         ]
     );
 }
@@ -192,8 +206,8 @@ fn a_ladder_scene_paints_the_plate_rows_badge_and_legend() {
 #[test]
 fn a_cluster_scene_paints_three_boxed_columns_per_row() {
     let prims = paint(FootprintStyle::Cluster, 160.0);
-    assert_eq!(prims.len(), 72);
-    assert_eq!(counts(&prims), [48, 9, 15]);
+    assert_eq!(prims.len(), 71);
+    assert_eq!(counts(&prims), [48, 9, 14]);
     let lines = dump(&prims);
     // The first bar's box: fill, then its outline, at the bar's x and the rows' y.
     assert_eq!(lines[0], "rect [134.0, 120.0, 279.0, 210.0] r2");
@@ -210,9 +224,5 @@ fn a_cluster_scene_paints_three_boxed_columns_per_row() {
     }
     // Bar two's box starts one slot later.
     assert!(lines.contains(&"rect [374.0, 180.0, 519.0, 240.0] r2".to_owned()));
-    assert_eq!(lines[lines.len() - 2], "text [197.5, 273.0] TopLeft \"9\"");
-    assert_eq!(
-        lines[lines.len() - 1],
-        "text [6.0, 283.5] TopLeft \"footprint \u{b7} bid\u{d7}ask|total \u{b7} rows 1 \u{b7} min qty 1 \u{b7} heat: cell volume vs the screen\""
-    );
+    assert_eq!(lines[lines.len() - 1], "text [197.5, 273.0] TopLeft \"9\"");
 }

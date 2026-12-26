@@ -27,13 +27,14 @@ pub(super) struct CanvasInput<'r> {
 
 impl ChartPane {
     /// Tell the pane what the trader's hand does on it. A floating chart or widget,
-    /// its layout strip and its corner button are places of their own, no dialog.
+    /// its layout strip, and the two buttons in its corners, are places of their own, no dialog.
     pub(super) fn take_the_hand(&mut self, ui: &egui::Ui, area: egui::Rect) {
         let ctx = ui.ctx();
         let mark = |layer: egui::Id| layer.with("chart");
         let here = ui.layer_id().id;
         ctx.data_mut(|data| data.insert_temp(mark(here), true));
-        let chrome = [("layout_foot", self.id), ("pane_corner", self.id)].map(egui::Id::unique);
+        let chrome = ["layout_foot", "layout_button", "pane_corner"]
+            .map(|name| egui::Id::unique((name, self.id)));
         let elsewhere = |id: egui::Id| {
             let chart = ctx.data(|data| data.get_temp::<bool>(mark(id)).is_some());
             id != here && (chart || chrome.contains(&id) || crate::widget_surfaces::is_window(id))

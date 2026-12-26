@@ -29,7 +29,7 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::flow_geometry::FlowRect;
-use crate::footprint_legend::{LegendFacts, legend_text};
+use crate::footprint_legend::{FootprintWords, LegendFacts};
 use crate::footprint_lod::typography::FootprintText;
 use crate::footprint_lod::{DetailLevel, GROUP_SNAP, height_to_split, with_poc_floor};
 use crate::footprint_projection::{
@@ -56,25 +56,21 @@ mod sink;
 mod tests;
 
 /// Hard cap of painted cells per frame, the heatmap's own budget: beyond it
-/// the layer stops and the legend says "capped" instead of eating the frame.
+/// the layer stops and warns that it did instead of eating the frame.
 const CELL_BUDGET: usize = 12_000;
 
 /// Most stacked-zone marks on one screen. Beyond it only the tallest stacks
-/// survive and the legend discloses the filter — a mark that always appears
+/// survive and the layer warns of the filter — a mark that always appears
 /// has stopped being a signal.
 const MAX_ZONE_MARKS: usize = 24;
 
-/// How far above the chart's bottom edge the per-bar delta totals sit —
-/// clear of the legend line below them.
+/// How far above the chart's bottom edge the per-bar delta totals sit.
 const TOTALS_STRIP_OFFSET_Y: f32 = 22.0;
 
 /// Everything one frame of the layer needs, borrowed from the pane's draw.
 /// Coordinates are the window's points; [`build_layer`] fills [`Self::sink`].
 pub struct LayerFrame<'a> {
     pub chart_rect: FlowRect,
-    /// The width at the chart's foot the pane's layout label takes: the legend
-    /// line starts after it.
-    pub legend_inset: f32,
     pub scale: &'a PriceScale,
     /// Closed ladders, indexed by state-bar index (global slot minus the
     /// venue prefix — prefix candles have no tape and draw no footprint).
@@ -89,10 +85,6 @@ pub struct LayerFrame<'a> {
     pub x_center: &'a dyn Fn(usize) -> f32,
     pub half: f32,
     pub candle_width: f32,
-    /// Whether this feed *infers* the aggressor side (MT5 tick rule, replays
-    /// of it). A layer whose entire content is buyer-vs-seller carries the
-    /// label itself; the status bar's note is not enough here.
-    pub side_inferred: bool,
     /// Whether the depth map is on underneath. The plate covers it inside the
     /// bars, and a map with holes in it that nothing explains reads as a map
     /// that lost data.
@@ -115,19 +107,19 @@ pub struct LayerFrame<'a> {
     pub sink: Sink,
 }
 
-/// The layer and its legend as a paint list. `lod` is the pane's sticky level
-/// state.
+/// The layer as a paint list; what it says of itself goes to
+/// [`FootprintLod::words`]. `lod` is the pane's sticky level state.
 ///
 /// One frame is three steps, each a value of its own: resolve what the zoom
 /// supports ([`LayerPlan`]), fix this frame's display grid and thresholds
 /// ([`LayerPass`]), then paint in order — the zone washes under the cells,
-/// the bars, the delta strip, and last the [`Legend`] saying what was drawn.
+/// the bars, the delta strip, and last the [`Legend`]'s words on what was drawn.
 pub fn build_layer(frame: &LayerFrame<'_>, lod: &mut FootprintLod) -> Vec<ScenePrim> {
     let plan = LayerPlan::resolve(frame, lod);
     if plan.level == DetailLevel::Off {
-        // Nothing to compute and nothing to draw — but the legend still
-        // explains the silence, or an enabled layer reads as broken.
-        plan.into_legend(1, Decimal::ZERO, None).draw(frame);
+        // Nothing to compute and nothing to draw — but the words still
+        // explain the silence, or an enabled layer reads as broken.
+        lod.words = Some(plan.into_legend(1, Decimal::ZERO, None).words(frame));
         return frame.sink.take();
     }
     let pass = LayerPass::new(frame, &plan, lod);
@@ -141,7 +133,7 @@ pub fn build_layer(frame: &LayerFrame<'_>, lod: &mut FootprintLod) -> Vec<SceneP
     legend.aggregated_any = ladders.aggregated_any;
     legend.capped = cells_left == 0;
     legend.zones_dropped = zones_dropped;
-    legend.draw(frame);
+    lod.words = Some(legend.words(frame));
     frame.sink.take()
 }
 
@@ -468,9 +460,9 @@ impl<'p, 'f> LayerPass<'p, 'f> {
     }
 }
 
-/// What the legend line says about this frame: the level and style drawn,
+/// What the layer says about this frame: the level and style drawn,
 /// the effective row grouping, the imbalance floor, and each honesty note a
-/// pass raised along the way. Built by the frame, painted last.
+/// pass raised along the way.
 struct Legend {
     level: DetailLevel,
     style: FootprintStyle,
@@ -489,7 +481,7 @@ struct Legend {
 }
 
 impl Legend {
-    fn draw(self, frame: &LayerFrame<'_>) {
+    fn words(self, frame: &LayerFrame<'_>) -> FootprintWords {
         let Self {
             level,
             style,
@@ -502,7 +494,7 @@ impl Legend {
             zones_dropped,
             debug,
         } = self;
-        let text = legend_text(&LegendFacts {
+        FootprintWords::of(&LegendFacts {
             requested_style: frame.config.style.id(),
             drawn_style: style.id(),
             detailed_legend: style.detailed_legend(),
@@ -514,26 +506,10 @@ impl Legend {
             min_qty,
             heat_cells: style == FootprintStyle::Cluster,
             aggregated_any,
-            side_inferred: frame.side_inferred,
             plate_over_map: frame.depth_visible && style.plate() == StylePlate::Casing,
             capped,
             zone_cap: zones_dropped.then_some(MAX_ZONE_MARKS),
             debug: debug.as_deref(),
-        });
-        // Bottom-left: the top-left is the bubbles legend's home, and that panel
-        // paints an opaque background *after* this layer — a legend carrying the
-        // rows' meaning must not live under someone else's paint.
-        let font = (FontRole::ChartLabel, 10.5);
-        let [_, height] = frame.measure.measure(&text, font.0, font.1);
-        frame.sink.text(
-            [
-                frame.chart_rect.left + 6.0 + frame.legend_inset,
-                frame.chart_rect.bottom - 6.0 - height,
-            ],
-            Align::TopLeft,
-            text,
-            font,
-            Token::TextMuted,
-        );
+        })
     }
 }
