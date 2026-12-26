@@ -22,7 +22,7 @@ name: CI
 #   windows     The orderflow and local transport tests on Windows.
 #   windows-heavy-tests, windows-tests, windows-app-tests
 #               The rest of the Windows workspace tests.
-#               tools/ci/windows_test_coverage.py checks both splits.
+#               tools/ci/run_job_tests.py lists which job tests which crate.
 #   ci-ok       The one required check. Always runs, waits on every job above
 #               and passes only if none failed and full CI is proven at this head.
 #
@@ -186,7 +186,7 @@ jobs:
       - name: Fuzz targets type-check
         run: cargo check --manifest-path fuzz/Cargo.toml --target-dir target/fuzz
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-broker-mt5
+        run: python3 tools/ci/run_job_tests.py
 
   # Explains, when classify chose prose or reused, why no Rust job ran.
   rust-skip:
@@ -220,8 +220,6 @@ jobs:
       - name: Python tooling lint
         run: pipx run ruff check --select F tools/ bridge/mt5/
       - uses: ./.github/actions/rust-setup
-      - name: Test coverage of the job split
-        run: python3 tools/ci/windows_test_coverage.py
       # The default profile, not the CI one: the next step scans the binary, and
       # unoptimised code still names the hooks the compiler otherwise drops.
       - name: Build
@@ -229,7 +227,7 @@ jobs:
       - name: Default binary names no harness hook
         run: python3 tools/ci/binary_hook_scan.py
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow
+        run: python3 tools/ci/run_job_tests.py
 
   # Every workspace test on Linux but those `ci`, `gate` and `harness` take.
   linux-tests:
@@ -240,7 +238,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/rust-setup
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-broker-mt5 --exclude quantick-ui-egui --exclude quantick-drawings
+        run: python3 tools/ci/run_job_tests.py
 
   # The app and drawings tests on Linux, built with the harness, then the
   # capture binary. The feature hides no test; windows-app-tests runs the app's
@@ -256,7 +254,7 @@ jobs:
           save-cache: "true"
           verbose-toolchain: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui -p quantick-drawings --features quantick-ui-egui/harness,quantick-drawings/harness
+        run: python3 tools/ci/run_job_tests.py
       - name: Build the capture binary
         run: cargo build --config tools/ci/test-profile.toml -p quantick-ui-egui --features harness
 
@@ -277,9 +275,9 @@ jobs:
           cache-key: windows-transport
           save-cache: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-orderflow -p quantick-control-local
+        run: python3 tools/ci/run_job_tests.py
 
-  # Windows tests for the feed and chart crates plus three small ones; tools/ci/windows_test_coverage.py proves the split misses no crate.
+  # Windows tests for the feed and chart crates and a few small ones.
   windows-heavy-tests:
     needs: classify
     if: *full-ci
@@ -294,9 +292,9 @@ jobs:
           cache-key: windows-heavy-tests
           save-cache: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-chart -p quantick-indicators -p quantick-workspace -p quantick-guards -p quantick-feed -p quantick-feed-binance -p quantick-feed-hyperliquid -p quantick-feed-mt5 -p quantick-feed-plugin
+        run: python3 tools/ci/run_job_tests.py
 
-  # Windows tests for every crate the other three Windows jobs leave out.
+  # Windows tests for every crate that run_job_tests.py gives no other Windows job.
   windows-tests:
     needs: classify
     if: *full-ci
@@ -312,9 +310,9 @@ jobs:
           save-cache: "true"
           verbose-toolchain: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-ui-egui --exclude quantick-orderflow --exclude quantick-chart --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5 --exclude quantick-feed-plugin --exclude quantick-stores --exclude quantick-control-local --exclude quantick-control-handlers
+        run: python3 tools/ci/run_job_tests.py
 
-  # Windows tests for the app crate, control handlers and stores. The app's dependency tree holds nearly every
+  # Windows tests for the app crate and a few small ones. The app's dependency tree holds nearly every
   # other crate's plus the GUI stack; release.yml restores the cache it writes.
   windows-app-tests:
     needs: classify
@@ -330,7 +328,7 @@ jobs:
           cache-key: windows
           save-cache: "true"
       - name: Test
-        run: cargo test --config tools/ci/test-profile.toml -p quantick-ui-egui -p quantick-control-handlers -p quantick-stores
+        run: python3 tools/ci/run_job_tests.py
 
   # The one required check: fails if any needed job failed, then verifies full CI at this head.
   ci-ok:
