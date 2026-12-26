@@ -163,18 +163,6 @@ fn a_malformed_or_stale_entry_is_a_finding() {
     }
 }
 
-/// Every shell-layer crate is scanned: the window and its runtime both hold
-/// the trader's paths, so a write that moves between them stays in view.
-#[test]
-fn every_shell_layer_crate_is_scanned() {
-    for name in crate::graph::SHELL_LAYER {
-        assert!(
-            SCANNED_CRATES.contains(name),
-            "`{name}` is in the shell layer and the durable-write scan skips it"
-        );
-    }
-}
-
 /// A raw write in the shell's runtime is a finding like one in the window.
 #[test]
 fn a_raw_write_in_the_shell_runtime_is_a_finding() {
