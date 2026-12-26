@@ -633,6 +633,49 @@ for refused in \
     run "refuses into main: $refused" \
         pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges to main by hand"
 done
+# One line and one merge: nothing shares a command with the pinned form.
+pinned="gh pr merge 42 --auto --squash --match-head-commit $head_sha"
+in_wt="cd $root/wt && $pinned"
+for refused in \
+    "gh pr merge 42 --admin\\n$in_wt" \
+    "gh pr merge 42 --admin\\r\\n$in_wt" \
+    "gh pr merge 42 --admin\\n\\n  $in_wt" \
+    "$in_wt\\ngh pr merge 42 --admin" \
+    "$in_wt\\r\\ngh pr merge 42 --admin" \
+    "$pinned\\ngh pr merge 42 --admin" \
+    "$pinned\\n$in_wt" \
+    "echo x\\n$in_wt" \
+    "\\n$in_wt" \
+    "$in_wt\\necho x" \
+    "$in_wt\\n. /tmp/x" \
+    "$in_wt \\\\\\n --admin" \
+    "git commit -m \\\"a\\n$in_wt\\n\\\"; gh pr merge 42 --admin" \
+    "git commit -m 'a\\n$in_wt\\n'; gh pr merge 42 --admin" \
+    "gh pr merge 42 --admin --body 'a\\n$in_wt\\n'" \
+    "gh pr merge 42 --admin <<'EOF'\\n$in_wt\\nEOF" \
+    "bash <<'EOF'\\ngh pr merge 42 --admin\\n$in_wt\\nEOF" \
+    "gh pr merge 42 --admin; $in_wt" \
+    "gh pr merge 42 --admin && $in_wt" \
+    "gh pr merge 42 --admin || $in_wt" \
+    "gh pr merge 42 --admin | $in_wt" \
+    "gh pr merge 42 --admin & $in_wt" \
+    "$in_wt; gh pr merge 42 --admin" \
+    "$in_wt && gh pr merge 42 --admin" \
+    "$in_wt || gh pr merge 42 --admin" \
+    "$in_wt | gh pr merge 42 --admin" \
+    "$in_wt & gh pr merge 42 --admin" \
+    "$in_wt --admin" \
+    "$in_wt --disable-auto" \
+    "cd \$(gh\${IFS}pr\${IFS}merge\${IFS}42) && $pinned" \
+    "cd \`x\` && $pinned" \
+    "cd <(x) && $pinned"; do
+    run "refuses beside the pinned merge: $refused" \
+        pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges to main by hand"
+done
+run "a commit message with a pinned merge on its own line stays a message" \
+    pr-gate "$(json_bash "$root/wt" "git commit -F - <<'EOF'\\nfix: thing\\n$in_wt\\nEOF")" silent
+run "a merge from a directory that is not there is refused" \
+    pr-gate "$(json_bash "$root/none" "gh pr merge 42 --admin")" deny "No agent merges to main by hand"
 main_identity feature/demo "$head_sha" false
 run "auto-merge refuses a PR into another base" \
     pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"

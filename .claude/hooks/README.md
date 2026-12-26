@@ -30,8 +30,8 @@ sha, compound) is refused, as are `gh api` merges.
 The pinned merge is read after stripping **one** leading `cd <dir> &&` (a
 directory without spaces), the directory the gate judges, and a trailing
 `2>&1` or `| tail [-n] [-N]`; its flags may come in any order and the sha may
-be quoted. A second `cd`, `;`, `||`, `$`, another pipe or any other word is
-refused.
+be quoted. A line break, a second `cd`, `;`, `||`, `$`, another pipe or any
+other word is refused.
 
 The PowerShell tool's text is matched, not parsed: `gh pr merge`, a
 writing `gh api`, `git push` and the git commands below are denied there in
@@ -104,7 +104,10 @@ program read from a file, a command word built at run time, aliases and
 functions defined earlier in the session (`git -c alias.*` too), and a misread
 inside a `git` statement's own text; text piped into a
 shell or interpreter (`echo … | sh`, `python -c`) is caught only by the
-flattened scan. The gate is a guard rail, not a security boundary; GitHub's
+flattened scan. Known and still open: a merge in a `$( )` or backtick inside a
+`git` command's quotes or an unquoted here-document body, and one after a
+comment in backticks (`` echo `# x`; gh pr merge 42 ``).
+The gate is a guard rail, not a security boundary; GitHub's
 protections own enforcement. `worktree-guard` likewise does not see writes
 driven from a shell.
 
