@@ -5,6 +5,7 @@ use eframe::egui;
 use quantick_ui_model::toast::{Intent, Model, State};
 use std::borrow::Cow;
 use std::time::Instant;
+const ID: &str = "toast";
 const BOTTOM_MARGIN_PX: f32 = 44.0;
 pub(crate) type ToastSurface = super::Adapter<Model, View>;
 #[derive(Default)]
@@ -57,9 +58,6 @@ pub(crate) fn effects(effect: quantick_ui_model::toast::Effects) -> SurfaceRespo
     SurfaceResponse::effect_if(!effect.undo_drawing.is_empty(), super::HostEffect::Toast(effect))
 }
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "toast"
-    }
     #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
         let now = self.time(env.now);
@@ -102,11 +100,10 @@ impl super::View<Model> for View {
         let message = state.message()?;
         let offers_undo = state.offers_undo();
         let palette = theme::get(target.context());
-        let id = self.id();
         let mut undo_clicked = false;
         #[cfg(test)]
         let mut undo_rect = None;
-        egui::Area::new(egui::Id::unique(id))
+        egui::Area::new(egui::Id::unique(ID))
             .anchor(
                 egui::Align2::CENTER_BOTTOM,
                 egui::vec2(0.0, -BOTTOM_MARGIN_PX),

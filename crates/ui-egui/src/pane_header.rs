@@ -841,9 +841,6 @@ pub(crate) struct View {
     pub painted: PaintedControls,
 }
 impl crate::surfaces::View<quantick_ui_model::pane_header::Model> for View {
-    fn id(&self) -> &'static str {
-        "pane-header"
-    }
     fn paint(
         &mut self,
         state: &quantick_ui_model::pane_header::State,

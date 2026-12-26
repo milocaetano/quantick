@@ -221,7 +221,6 @@ pub(crate) trait View<M: quantick_ui_model::Model> {
     fn apply_env_hook(&mut self, _env: &SurfaceEnv<'_>) -> Option<M::Intent> {
         None
     }
-    fn id(&self) -> &'static str;
     /// Default single-stage views keep their existing input path. Interactive
     /// editors may emit bounded updates before painting dependent widgets.
     fn paint_updated(

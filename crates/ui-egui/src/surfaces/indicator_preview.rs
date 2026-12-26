@@ -4,6 +4,7 @@ use crate::theme;
 use eframe::egui;
 use quantick_ui_model::indicator_preview::{Intent, Model, State, Target};
 
+const ID: &str = "indicator-preview-watermark";
 const WATERMARK_TOP_OFFSET_PX: f32 = 34.0;
 const WATERMARK_FONT_PX: f32 = 13.0;
 const WATERMARK_TEXT: &str = "PREVIEW — settings not applied";
@@ -12,10 +13,6 @@ const WATERMARK_TEXT: &str = "PREVIEW — settings not applied";
 pub(crate) struct View;
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "indicator-preview-watermark"
-    }
-
     #[cfg(any(feature = "harness", test))]
     fn apply_env_hook(&mut self, _: &SurfaceEnv<'_>) -> Option<Intent> {
         Some(Intent::Force(
@@ -65,7 +62,7 @@ impl super::View<Model> for View {
         // A label-only layer introduces no pointer hit-test rectangle.
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Middle,
-            egui::Id::unique(self.id()),
+            egui::Id::unique(ID),
         ));
         let prims = quantick_appearance::chrome_scene::preview_watermark(
             crate::scene_painter::boxed(rect),

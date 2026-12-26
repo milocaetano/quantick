@@ -11,9 +11,6 @@ pub(crate) struct View {
     pub popovers: Option<quantick_ui_model::canvas_popovers::Projection>,
 }
 impl crate::surfaces::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "toolbar"
-    }
     fn paint(
         &mut self,
         state: &State,

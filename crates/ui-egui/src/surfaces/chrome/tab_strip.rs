@@ -7,9 +7,6 @@ pub(crate) struct View {
     pub root: Option<std::sync::Arc<crate::theme::Palette>>,
 }
 impl crate::surfaces::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "tab_strip"
-    }
     fn paint(
         &mut self,
         state: &State,

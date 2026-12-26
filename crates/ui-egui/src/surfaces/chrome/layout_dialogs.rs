@@ -4,11 +4,7 @@ pub(crate) type LayoutDialogsSurface = crate::surfaces::Adapter<Model, View>;
 #[derive(Default)]
 pub(crate) struct LayoutDialogsView;
 pub(crate) use LayoutDialogsView as View;
-impl crate::surfaces::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "layout_dialogs"
-    }
-}
+impl crate::surfaces::View<Model> for View {}
 pub(crate) fn effects(effect: Effects) -> crate::surfaces::SurfaceResponse {
     crate::surfaces::SurfaceResponse {
         model_effects: vec![quantick_ui_model::HostEffect::LayoutDialogs(effect)],

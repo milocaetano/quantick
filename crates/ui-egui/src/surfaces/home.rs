@@ -12,10 +12,6 @@ use quantick_ui_model::home::{Effects, Intent, Model, State};
 pub(crate) struct View;
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "home"
-    }
-
     fn paint(
         &mut self,
         _: &State,

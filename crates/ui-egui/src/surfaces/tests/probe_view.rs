@@ -33,9 +33,6 @@ impl View {
     }
 }
 impl crate::surfaces::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "probe"
-    }
     fn apply_env_hook(&mut self, _: &SurfaceEnv<'_>) -> Option<i64> {
         self.hook_intent.take()
     }

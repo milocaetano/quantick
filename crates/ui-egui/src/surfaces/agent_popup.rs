@@ -8,6 +8,7 @@ use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use crate::theme;
 use quantick_ui_model::agent_popup::{Intent, Model, State};
 
+const ID: &str = "agent_popup";
 /// How far below the top edge the assistant's popup opens, clear of the menu
 /// row and the toolbar.
 const TOP_MARGIN_PX: f32 = 96.0;
@@ -21,9 +22,6 @@ const SPACING_PX: f32 = 6.0;
 pub(crate) struct View;
 
 impl super::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "agent_popup"
-    }
     fn paint(
         &mut self,
         state: &State,
@@ -32,7 +30,6 @@ impl super::View<Model> for View {
     ) -> Option<Intent> {
         let ctx = target.context();
         let palette = theme::get(ctx);
-        let id = self.id();
         let mut open = true;
         let mut dismissed = false;
         // Borrowed, never cloned, for the reason the toast gives beside its own
@@ -43,7 +40,7 @@ impl super::View<Model> for View {
         {
             let popup = state.pending()?;
             egui::Window::new(&popup.title)
-                .id(egui::Id::unique(id))
+                .id(egui::Id::unique(ID))
                 .open(&mut open)
                 .collapsible(false)
                 .resizable(false)

@@ -118,9 +118,6 @@ struct FakeView {
     actions: Vec<ScriptEditorAction>,
 }
 impl crate::surfaces::View<Model> for FakeView {
-    fn id(&self) -> &'static str {
-        "fake-script-editor"
-    }
     fn paint(
         &mut self,
         _: &State,

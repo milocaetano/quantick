@@ -13,9 +13,6 @@ pub(crate) struct View {
     panes: Vec<egui::Rect>,
 }
 impl crate::surfaces::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "window_menu"
-    }
     fn paint(
         &mut self,
         state: &State,

@@ -26,9 +26,6 @@ pub(crate) struct View {
     pub kebab_pressed: bool,
 }
 impl crate::surfaces::View<Model> for View {
-    fn id(&self) -> &'static str {
-        "title_bar"
-    }
     fn paint(
         &mut self,
         state: &State,

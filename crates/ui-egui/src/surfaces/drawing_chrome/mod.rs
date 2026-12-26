@@ -268,9 +268,6 @@ impl super::View<quantick_ui_model::drawing_chrome::Model> for View {
         }
         super::SurfaceResponse::default()
     }
-    fn id(&self) -> &'static str {
-        "drawing_chrome"
-    }
 }
 pub(crate) fn effects(effects: DrawingChromeAsk) -> super::SurfaceResponse {
     if effects == DrawingChromeAsk::default() {

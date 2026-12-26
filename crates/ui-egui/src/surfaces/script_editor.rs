@@ -76,9 +76,6 @@ impl super::View<Model> for View {
             self.captured = Some((events, keys));
         }
     }
-    fn id(&self) -> &'static str {
-        "script-editor"
-    }
 }
 
 impl View {
