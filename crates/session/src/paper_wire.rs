@@ -11,7 +11,7 @@ use quantick_paper::desk::PositionActions;
 use quantick_paper::format::PositionSummary;
 use quantick_trading::{
     ActionEntryKind, ActionSide, Bracket, EntryKind, OrderId, OrderIntent, POSITION_UNKNOWN,
-    VenueEvent,
+    VenueEvent, VenueNotice,
 };
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
@@ -367,6 +367,9 @@ pub struct TradeResult {
     /// The venue's own words when it did not. Absent when it did.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rejected_because: Option<String>,
+    /// What else the venue said of it, such as a part that still waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// The order this call is about, once the venue has named it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub order_id: Option<u64>,
@@ -472,9 +475,17 @@ impl TradeResult {
             VenueEvent::Cancelled { order, .. } => Some(order.id.0),
             _ => None,
         });
+        let said: Vec<_> = (events.iter())
+            .filter_map(|event| match event {
+                VenueEvent::Notice(VenueNotice::Acknowledged { .. }) => None,
+                VenueEvent::Notice(notice) => Some(notice.to_string()),
+                _ => None,
+            })
+            .collect();
         Self {
             accepted: rejected_because.is_none(),
             rejected_because,
+            note: (!said.is_empty()).then(|| said.join(". ")),
             order_id,
             working_orders: account
                 .working_orders()

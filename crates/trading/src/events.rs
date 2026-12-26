@@ -7,6 +7,9 @@ use crate::fill::Fill;
 use crate::order::{EntryKind, Order, OrderId};
 use crate::position::ClosedTrade;
 
+/// How every sentence ends that lets the next flatten send another close.
+pub const FLATTEN_AGAIN: &str = "flatten again to send another";
+
 /// Why an order was removed without filling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CancelReason {
@@ -452,6 +455,9 @@ pub enum VenueNotice {
     /// A close the broker accepted before the account's deals were read, whose
     /// result they do not surely say: it may be on no round trip or day.
     CloseNotCounted,
+    /// A flatten closes `closing`, and leaves `covered` to earlier closes that
+    /// may still fill.
+    ClosedBeside { closing: Decimal, covered: Decimal },
     /// A second close was sent over one that may still fill.
     SecondClose,
     /// A close filled over what was open: `quantity` on `side` is open now.
@@ -547,6 +553,17 @@ impl std::fmt::Display for VenueNotice {
             }
             Self::CloseNotCounted => f.write_str(
                 "the result of a close may NOT be counted, nor be in the day's loss: it could not be read for certain from the account's deals - check the terminal",
+            ),
+            Self::ClosedBeside { closing, covered } if covered.is_zero() => write!(
+                f,
+                "closing {}; an earlier close got no answer and may still fill",
+                closing.normalize()
+            ),
+            Self::ClosedBeside { closing, covered } => write!(
+                f,
+                "closing {}; {} more is waiting on an earlier close with no answer - {FLATTEN_AGAIN}",
+                closing.normalize(),
+                covered.normalize()
             ),
             Self::SecondClose => f.write_str(
                 "a second close was sent - the first may still fill too, check the terminal",

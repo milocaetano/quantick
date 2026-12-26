@@ -1,7 +1,8 @@
 //! The closes sent, each kept by its request until it is settled: by an answer
 //! that says it did not go out, by its deals, or by its order's end. One that
 //! nothing else here follows is unclear: it may still fill, and beside a second
-//! close it would open the other side. Time settles nothing.
+//! close it would open the other side. Time settles nothing. What no close
+//! covers can go at once: with all of them filled it ends flat.
 //!
 //! Only a flatten pressed by hand asks here. The kill switch, the trading
 //! lock, Close and Reverse do not.
@@ -10,10 +11,10 @@ use std::collections::BTreeSet;
 
 use quantick_engine::Side;
 use quantick_trading::broker::UNCLEAR_CLOSE;
-use quantick_trading::{VenueEvent, VenueNotice};
+use quantick_trading::{Position, VenueEvent, VenueNotice};
 use rust_decimal::Decimal;
 
-use super::exit::{Unsettled, is_whole, unsure};
+use super::exit::{Unsettled, WaitingExit, is_whole, unsure};
 use super::left::AssetKey;
 use super::{BrokerCore, CLOSE_PENDING, ORDER_CROSSES, accepted};
 use crate::wire::{self, DealLine, Reply, State};
@@ -21,6 +22,16 @@ use crate::wire::{self, DealLine, Reply, State};
 /// How a close's order ends with nothing more to fill. `filled` waits for one
 /// of its deals.
 const DEAD: [&str; 4] = ["canceled", "expired", "rejected", "partial"];
+
+/// A flatten waiting over closes that were unclear at its press.
+#[derive(Debug)]
+pub(super) struct Over {
+    /// The position's side then.
+    side: Side,
+    closes: BTreeSet<u64>,
+    /// What of them ended without filling: a hand presses again for it.
+    unfilled: Decimal,
+}
 
 #[derive(Debug)]
 pub(super) struct SentClose {
@@ -86,8 +97,21 @@ impl BrokerCore {
             .collect()
     }
 
+    /// What no close on its way covers of `open`. The requests `beside` cover
+    /// nothing. A close is counted by its record, less what its deals took.
+    fn uncovered(&self, open: &Position, beside: &[u64]) -> Decimal {
+        let here = self.view_key();
+        (self.closes.iter())
+            .filter(|(number, sent)| {
+                sent.of == here && sent.side != open.side && !beside.contains(number)
+            })
+            .fold(self.surely_held(open), |left, (_, sent)| {
+                left.saturating_sub(sent.left)
+            })
+    }
+
     /// See [`quantick_trading::BrokerVenue::flatten_by_hand`].
-    pub fn flatten_by_hand(&mut self, again: bool) -> Vec<VenueEvent> {
+    pub fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent> {
         if let Some(sentence) = self.write_block() {
             return Self::blocked(sentence);
         }
@@ -98,44 +122,142 @@ impl BrokerCore {
             let events = self.flatten();
             if let Some(exit) = &mut self.exit {
                 exit.by_hand = by_hand;
-                exit.unclear |= !unclear.is_empty();
+                exit.unclear = !unclear.is_empty();
+                exit.over = None;
             }
             return events;
         }
-        if !again {
-            return Self::blocked(UNCLEAR_CLOSE);
+        let beside: Vec<u64> = (unclear.iter().copied())
+            .filter(|number| beside.contains(&self.request_id(*number)))
+            .collect();
+        let all_answered = beside.len() == unclear.len();
+        let (Some(open), Some(ticket)) = (self.book.position().cloned(), self.position_ticket)
+        else {
+            // With no size to go by, anything still followed is in the way.
+            let followed = |sent: &Unsettled| sent.request.is_none_or(|of| !beside.contains(&of));
+            if !all_answered {
+                return Self::blocked(UNCLEAR_CLOSE);
+            } else if let Some(sent) = self.unsettled().find(followed) {
+                return Self::blocked(if sent.is_order() {
+                    ORDER_CROSSES
+                } else {
+                    CLOSE_PENDING
+                });
+            }
+            self.answered_again();
+            let mut events = self.close_whatever_is_open();
+            events.push(VenueEvent::Notice(VenueNotice::SecondClose));
+            return events;
+        };
+        let closing = self.uncovered(&open, &beside);
+        // An order nobody knows the fate of may take any of it.
+        let doubted = beside.is_empty() && self.in_doubt().next().is_some();
+        if closing <= Decimal::ZERO || doubted {
+            return Self::blocked(if all_answered {
+                CLOSE_PENDING
+            } else {
+                UNCLEAR_CLOSE
+            });
+        }
+        if beside.is_empty() {
+            return self.close_uncovered(&open, ticket, closing, unclear);
         }
         // Sized before the cancels: they reach the terminal first.
-        let sized = match (self.book.position(), self.position_ticket) {
-            (Some(open), Some(ticket)) => {
-                let free = self.free_beside(open, &unclear);
-                Some((ticket, open.side.opposite(), free))
-            }
-            _ => None,
-        };
-        // With no size to go by, anything still followed is in the way.
-        let followed = |sent: &Unsettled| sent.request.is_none_or(|of| !unclear.contains(&of));
-        let held = match sized {
-            Some((.., free)) => free <= Decimal::ZERO,
-            None => self.unsettled().any(|sent| followed(&sent)),
-        };
-        if held {
-            let order = (self.unsettled()).any(|sent| !sent.close && sent.request.is_none());
-            return Self::blocked(if order { ORDER_CROSSES } else { CLOSE_PENDING });
+        let free = closing.saturating_sub(self.orders_against(&open));
+        if free <= Decimal::ZERO {
+            return Self::blocked(ORDER_CROSSES);
         }
-        if let Some(exit) = &mut self.exit {
-            exit.unclear = true;
-        }
-        self.cancel_resting();
-        let mut events = match sized {
-            Some((ticket, side, volume)) => {
-                self.send_close(ticket, side, volume);
-                self.say_if_changing()
-            }
-            None => self.close_whatever_is_open(),
-        };
+        self.answered_again();
+        self.send_close(ticket, open.side.opposite(), free);
+        let mut events = self.say_if_changing();
         events.push(VenueEvent::Notice(VenueNotice::SecondClose));
         events
+    }
+
+    /// The first press: close what no close covers, at once but for what an
+    /// order may still take. That part alone waits for the order.
+    fn close_uncovered(
+        &mut self,
+        open: &Position,
+        ticket: u64,
+        closing: Decimal,
+        unclear: Vec<u64>,
+    ) -> Vec<VenueEvent> {
+        // Before it is sized: a target may fill before its cancel.
+        self.cancel_resting();
+        let free = closing.saturating_sub(self.orders_against(open));
+        let free = free.max(Decimal::ZERO);
+        if !free.is_zero() {
+            self.send_close(ticket, open.side.opposite(), free);
+        }
+        let waits = self.torn || self.unsettled().any(|sent| sent.is_order());
+        let before = self.exit.as_ref();
+        // Another's waiting exit stays that one's.
+        if before.map_or(waits, |exit| exit.by_hand) {
+            let sent = before.map_or(Decimal::ZERO, |exit| exit.sent);
+            let sent = sent.saturating_add(free);
+            let mut exit = WaitingExit::pressed_at(self.silence.clock, sent);
+            (exit.by_hand, exit.unclear) = (true, true);
+            exit.over = Some(Over {
+                side: open.side,
+                closes: unclear.iter().copied().collect(),
+                unfilled: Decimal::ZERO,
+            });
+            self.exit = Some(exit);
+            self.exit_takes_orders();
+        }
+        let covers = (unclear.iter())
+            .filter_map(|number| self.closes.get(number))
+            .filter(|sent| sent.side != open.side)
+            .fold(Decimal::ZERO, |sum, sent| sum.saturating_add(sent.left));
+        let covered = covers.min(self.surely_held(open).saturating_sub(closing));
+        let mut events = self.say_if_changing();
+        events.push(VenueEvent::Notice(VenueNotice::ClosedBeside {
+            closing,
+            covered,
+        }));
+        events
+    }
+
+    /// What the orders on their way may take off `open`.
+    fn orders_against(&self, open: &Position) -> Decimal {
+        (self.unsettled())
+            .filter(|sent| sent.is_order() && sent.side != open.side)
+            .fold(Decimal::ZERO, |sum, sent| sum.saturating_add(sent.left))
+    }
+
+    /// A second press is on its way: nothing of the first one follows it.
+    fn answered_again(&mut self) {
+        if let Some(exit) = &mut self.exit {
+            exit.unclear = true;
+            exit.over = None;
+        }
+        self.cancel_resting();
+    }
+
+    /// Send the rest of a flatten pressed `over` unclear closes, less their
+    /// share, filled or not. `false` if the position turned: nothing is sent.
+    pub(super) fn finish_over(&mut self, over: &Over) -> bool {
+        let (Some(open), Some(ticket)) = (self.book.position().cloned(), self.position_ticket)
+        else {
+            return false;
+        };
+        if open.side != over.side {
+            return false;
+        }
+        let rest = self.uncovered(&open, &[]).saturating_sub(over.unfilled);
+        if rest > Decimal::ZERO {
+            self.send_close(ticket, open.side.opposite(), rest);
+        }
+        true
+    }
+
+    /// Close `number` is over with `left` of it not filled.
+    fn ended_unfilled(&mut self, number: u64, left: Decimal) {
+        let over = self.exit.as_mut().and_then(|exit| exit.over.as_mut());
+        if let Some(over) = over.filter(|over| over.closes.contains(&number)) {
+            over.unfilled = over.unfilled.saturating_add(left);
+        }
     }
 
     /// The close sent here that `deal` names or is of the order of.
@@ -159,7 +281,9 @@ impl BrokerCore {
     /// received, it is settled; a ticket is what its deals are known by.
     pub(super) fn close_answered(&mut self, number: u64, reply: &Reply) {
         if reply.unknown || !(accepted(reply.retcode) || unsure(reply)) {
-            self.closes.remove(&number);
+            if let Some(sent) = self.closes.remove(&number) {
+                self.ended_unfilled(number, sent.left);
+            }
             return;
         }
         let Some(sent) = self.closes.get_mut(&number).filter(|_| reply.order != 0) else {
@@ -215,6 +339,7 @@ impl BrokerCore {
             })
             .collect();
         let flat = self.position_ticket.is_none();
+        let mut unfilled = Vec::new();
         self.closes.retain(|number, sent| {
             if sent.of != here {
                 return true;
@@ -240,7 +365,13 @@ impl BrokerCore {
             }
             // No fill takes a close of all of it to zero.
             let over = sent.took && (sent.filled || (flat && is_whole(sent.left)));
+            if dead {
+                unfilled.push((*number, sent.left));
+            }
             !dead && !over && sent.left > Decimal::ZERO
         });
+        for (number, left) in unfilled {
+            self.ended_unfilled(number, left);
+        }
     }
 }

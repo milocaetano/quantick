@@ -15,6 +15,7 @@ use quantick_trading::reconcile::{Mismatch, ORDER_IN_DOUBT};
 use quantick_trading::{
     AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
     Order, OrderId, OrderIntent, POSITION_UNKNOWN, RejectReason, TradingVenue, VenueEvent,
+    VenueNotice,
 };
 use rust_decimal::Decimal;
 
@@ -61,6 +62,8 @@ pub struct Script {
     /// The closes with no answer, and what each flatten by hand said of `again`.
     pub unclear: Vec<String>,
     pub by_hand: Vec<bool>,
+    /// What a first flatten closes and leaves covered; with none it is refused.
+    pub free_part: Option<(Decimal, Decimal)>,
     /// An exit waits for an order on its way.
     pub exit_waits: bool,
     /// The account named has nothing open: another login than the fills'.
@@ -271,10 +274,15 @@ impl BrokerVenue for FakeBroker {
     fn unclear_closes(&self) -> Vec<String> {
         self.script.borrow().unclear.clone()
     }
-    fn flatten_by_hand(&mut self, again: bool) -> Vec<VenueEvent> {
-        let unclear = !self.script.borrow().unclear.is_empty();
-        self.script.borrow_mut().by_hand.push(again);
-        if unclear && !again {
+    fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent> {
+        let warned = |close: &String| !beside.contains(close);
+        let first = self.script.borrow().unclear.iter().any(warned);
+        self.script.borrow_mut().by_hand.push(!beside.is_empty());
+        if first && let Some((closing, covered)) = self.script.borrow().free_part {
+            let notice = VenueNotice::ClosedBeside { closing, covered };
+            return vec![VenueEvent::Notice(notice)];
+        }
+        if first {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(UNCLEAR_CLOSE))];
         }
         self.flatten()

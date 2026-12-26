@@ -77,7 +77,7 @@ fn the_second_press_counts_once_the_warning_was_painted() {
 #[test]
 fn a_warning_that_no_longer_fits_asks_again() {
     type Change = fn(&mut PaperAccount, &Rc<RefCell<Script>>);
-    let cases: [(&str, bool, Change); 9] = [
+    let cases: [(&str, bool, Change); 8] = [
         ("nothing changed", true, |_, _| {}),
         ("the last moment", true, |account, _| {
             account.poll_broker(NOW + WARNING_HOLDS_MS - 1);
@@ -87,9 +87,6 @@ fn a_warning_that_no_longer_fits_asks_again() {
         }),
         ("the clock went back", false, |account, _| {
             account.poll_broker(NOW - 1);
-        }),
-        ("a new unclear close", false, |_, script| {
-            script.borrow_mut().unclear.push("s1-3".to_owned());
         }),
         ("the link was lost", false, |account, script| {
             let lost = VenueEvent::Notice(VenueNotice::LinkLost);
@@ -118,6 +115,45 @@ fn a_warning_that_no_longer_fits_asks_again() {
         account.flatten_by_hand();
         assert_eq!(presses(&script), [counts], "{case}");
     }
+}
+
+/// The next press goes beside the closes warned of only: a new one is warned
+/// of in its turn.
+#[test]
+fn a_new_unclear_close_needs_its_own_warning() {
+    let dir = ScratchDir::new("unclear-close-new");
+    let (mut account, script) = unclear(&dir);
+    account.flatten_by_hand();
+    let warning = account.take_toast().expect("a warning");
+    account.toast_painted(&warning);
+    script.borrow_mut().unclear.push("s1-3".to_owned());
+    account.flatten_by_hand();
+    assert_eq!(account.take_toast(), Some(warning));
+    assert_eq!(script.borrow().flattens, 0);
+}
+
+/// Part closed, part waiting: one toast says both, and it is a warning too.
+#[test]
+fn a_part_closed_says_what_still_waits() {
+    let dir = ScratchDir::new("unclear-close-part");
+    let (mut account, script) = unclear(&dir);
+    script.borrow_mut().free_part = Some((Decimal::ONE, Decimal::ONE));
+    account.flatten_by_hand();
+    let said = account.take_toast().expect("a warning");
+    assert_eq!(
+        said,
+        "REAL: closing 1; 1 more is waiting on an earlier close with no answer - flatten again to send another"
+    );
+    account.toast_painted(&said);
+    account.flatten_by_hand();
+    assert_eq!(presses(&script), [false, true]);
+    // Nothing covered: said, and no press is asked for.
+    script.borrow_mut().free_part = Some((Decimal::ONE, Decimal::ZERO));
+    account.flatten_by_hand();
+    let said = account.take_toast().expect("a toast");
+    account.toast_painted(&said);
+    account.flatten_by_hand();
+    assert_eq!(presses(&script), [false, false]);
 }
 
 /// An agent reads its answer, not the screen: a call of the same tick is no

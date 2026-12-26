@@ -151,7 +151,7 @@ pub(super) fn settle_paper_panels_where(
 ) {
     let (watched, background) = frame_upkeep::settle_paper(tabs, include);
     for message in [background, watched].into_iter().flatten() {
-        if message.ends_with(quantick_paper::account::UNCLEAR_CLOSE) {
+        if message.ends_with(quantick_paper::account::FLATTEN_AGAIN) {
             crate::surfaces::toast::warn(toast, message, now);
         } else {
             crate::surfaces::toast::note(toast, message, now);

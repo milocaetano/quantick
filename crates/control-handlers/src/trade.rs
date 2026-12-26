@@ -691,7 +691,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for FlattenPosition {
             id: FLATTEN_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Go flat: close the position and cancel every working order",
-            description: "Exits the open position at the next print and removes every working order, in one call, so the account is never half-flat between two calls. Risk-reducing: it only ever takes exposure off. Flat with nothing working, it changes nothing. On a broker, while an earlier close got no answer, the first call sends nothing and is not accepted, with that reason; a second call within 10 seconds of that answer sends one more close, and if both fill the other side opens.",
+            description: "Exits the open position at the next print and removes every working order, in one call, so the account is never half-flat between two calls. Risk-reducing: it only ever takes exposure off. Flat with nothing working, it changes nothing. On a broker, while an earlier close got no answer, the first call closes only what that close does not cover and says in `note` what still waits, or is not accepted, with the reason, when it covers everything; a second call within 10 seconds of that answer sends one more close for the rest, and if both fill the other side opens.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "Names no order and no size: it flattens whatever the account holds when it lands, so a caller working from a stale read still ends flat.",

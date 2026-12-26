@@ -1,15 +1,16 @@
-//! A flatten pressed over a close nobody answered: the first press sends
-//! nothing and warns, the next one sends another close.
+//! A flatten pressed over a close nobody answered: the first press closes what
+//! that close does not cover and warns of the rest, the next one sends another
+//! close for it.
 //!
-//! Two presses are two only when they are the same hand's, the first one's
-//! warning was painted (or, for an agent, answered) before the second, and no
-//! other close became unclear between them. The warning holds for
+//! Two presses are two only when they are the same hand's and the first one's
+//! warning was painted (or, for an agent, answered) before the second, which
+//! goes beside the closes it warned about and no other. The warning holds for
 //! [`WARNING_HOLDS_MS`] on the symbol and account it was given for, and ends
 //! with the link. What is unclear is the venue's to say
 //! ([`quantick_trading::BrokerVenue::unclear_closes`]).
 
 use quantick_trading::broker::UNCLEAR_CLOSE;
-use quantick_trading::{RejectReason, TradeOrigin, VenueEvent, VenueNotice};
+use quantick_trading::{FLATTEN_AGAIN, RejectReason, TradeOrigin, VenueEvent, VenueNotice};
 
 use super::PaperAccount;
 use crate::route::AccountKey;
@@ -33,6 +34,8 @@ struct Warned {
     /// The closes it warned about.
     closes: Vec<String>,
     at_ms: i64,
+    /// The toast that says it.
+    toast: String,
     /// The trader had it on screen.
     painted: bool,
 }
@@ -67,7 +70,7 @@ impl PaperAccount {
         let closes = broker.map_or_else(Vec::new, |broker| broker.unclear_closes());
         let account = broker.and_then(|broker| broker.account().map(AccountKey::of));
         let (now_ms, hand) = (self.asked_flatten.now_ms, &self.asked_flatten.hand);
-        let again = (self.asked_flatten.warned.as_ref()).is_some_and(|warned| {
+        let answered = (self.asked_flatten.warned.as_ref()).filter(|warned| {
             let waited = now_ms.saturating_sub(warned.at_ms);
             let told = match hand {
                 TradeOrigin::Trader => warned.painted,
@@ -78,26 +81,34 @@ impl PaperAccount {
                 && (0..WARNING_HOLDS_MS).contains(&waited)
                 && warned.symbol == self.symbol
                 && warned.account == account
-                && closes.iter().all(|close| warned.closes.contains(close))
         });
-        let events = self.venue.flatten_by_hand(again);
-        let refused = events.iter().find_map(|event| match event {
-            VenueEvent::Rejected(reason) => Some(reason),
+        let beside = answered.map_or(&[][..], |warned| &warned.closes);
+        let events = self.venue.flatten_by_hand(beside);
+        let warning = events.iter().find_map(|event| match event {
+            VenueEvent::Rejected(reason @ RejectReason::Blocked(UNCLEAR_CLOSE)) => {
+                Some(reason.to_string())
+            }
+            VenueEvent::Notice(notice @ VenueNotice::ClosedBeside { .. }) => {
+                Some(notice.to_string()).filter(|said| said.ends_with(FLATTEN_AGAIN))
+            }
             _ => None,
         });
-        match refused {
-            Some(RejectReason::Blocked(UNCLEAR_CLOSE)) => {
+        let refused = (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+        match warning {
+            Some(said) => {
+                let word = self.route_kind().word();
                 self.asked_flatten.warned = Some(Warned {
                     hand: self.asked_flatten.hand.clone(),
                     symbol: self.symbol.clone(),
                     account,
                     closes,
                     at_ms: now_ms,
+                    toast: format!("{word}: {said}"),
                     painted: false,
                 });
             }
             // Nothing went out: the warning still stands.
-            Some(_) => {}
+            None if refused => {}
             None => self.asked_flatten.warned = None,
         }
         self.handle_events(events.clone());
@@ -106,10 +117,9 @@ impl PaperAccount {
 
     /// The window painted `message`. A toast still waiting is not on screen.
     pub fn toast_painted(&mut self, message: &str) {
-        let word = self.route_kind().word();
         if let Some(warned) = &mut self.asked_flatten.warned
             && self.outbox.toast.is_none()
-            && message == format!("{word}: {UNCLEAR_CLOSE}")
+            && message == warned.toast
         {
             warned.painted = true;
         }

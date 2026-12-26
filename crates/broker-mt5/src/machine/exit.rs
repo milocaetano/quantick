@@ -23,7 +23,7 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS, accepted};
+use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS, accepted, unclear};
 use crate::wire::{DealLine, KILL_HALTED, OrderLine, Reply, Request};
 
 /// The volume of a flatten of a position that could not be read: more than
@@ -49,21 +49,41 @@ pub(super) struct WaitingExit {
     /// The last told time at which the account could be traded.
     seen: Option<i64>,
     /// What was sent of it so far.
-    sent: Decimal,
+    pub(super) sent: Decimal,
     /// Only a hand's flatten waits: it never goes out over an unclear close.
     pub(super) by_hand: bool,
     /// A close was already unclear at a press of it.
     pub(super) unclear: bool,
+    /// Pressed over unclear closes: their share is not this exit's to send.
+    pub(super) over: Option<unclear::Over>,
+}
+
+impl WaitingExit {
+    pub(super) fn pressed_at(now: Option<i64>, sent: Decimal) -> Self {
+        Self {
+            pressed: now,
+            seen: now,
+            sent,
+            ..Self::default()
+        }
+    }
 }
 
 /// One order or close that may still change the position by `left`.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Unsettled {
     pub(super) side: Side,
-    left: Decimal,
+    pub(super) left: Decimal,
     pub(super) close: bool,
     /// The close's request, while no ticket names it.
     pub(super) request: Option<u64>,
+}
+
+impl Unsettled {
+    /// An order, not a close by any answer.
+    pub(super) fn is_order(&self) -> bool {
+        !self.close && self.request.is_none()
+    }
 }
 
 impl Unsettled {
@@ -170,21 +190,20 @@ impl BrokerCore {
     /// What can leave `open` now, whatever the unsettled orders do. Beside a
     /// torn read the smaller of the two positions is the sure one.
     pub(super) fn free_to_close(&self, open: &Position) -> Decimal {
-        self.free_beside(open, &[])
+        (self.unsettled())
+            .filter(|sent| sent.side != open.side || is_whole(sent.left))
+            .fold(self.surely_held(open), |free, sent| {
+                free.saturating_sub(sent.left)
+            })
     }
 
-    /// The same, as if the closes of the requests `beside` were never sent.
-    pub(super) fn free_beside(&self, open: &Position, beside: &[u64]) -> Decimal {
-        let held = if self.torn {
+    pub(super) fn surely_held(&self, open: &Position) -> Decimal {
+        if self.torn {
             let booked = super::signed(open.side, self.recon.booked);
             open.quantity.min(booked).max(Decimal::ZERO)
         } else {
             open.quantity
-        };
-        (self.unsettled())
-            .filter(|sent| sent.request.is_none_or(|of| !beside.contains(&of)))
-            .filter(|sent| sent.side != open.side || is_whole(sent.left))
-            .fold(held, |free, sent| free.saturating_sub(sent.left))
+        }
     }
 
     /// The position as shown, bought positive.
@@ -242,16 +261,12 @@ impl BrokerCore {
         let sent = part.map_or(Decimal::ZERO, |(.., volume)| volume);
         let now = self.silence.clock;
         let Some(exit) = &mut self.exit else {
-            self.exit = Some(WaitingExit {
-                pressed: now,
-                seen: now,
-                sent,
-                ..WaitingExit::default()
-            });
+            self.exit = Some(WaitingExit::pressed_at(now, sent));
             return vec![VenueEvent::Notice(VenueNotice::ExitWaits)];
         };
         exit.sent += sent;
         exit.by_hand = false;
+        exit.over = None;
         (exit.pressed, exit.seen) = (now, now);
         if part.is_none() {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(EXIT_WAITS))];
@@ -326,6 +341,14 @@ impl BrokerCore {
             exit.quiet_at = None;
             exit.doubt = true;
             return Vec::new();
+        }
+        if let (true, false, Some(over)) = (open, unknown, exit.over.take()) {
+            let mut events = Vec::new();
+            if !self.finish_over(&over) {
+                self.drop_exit(&mut events);
+            }
+            self.exit = None;
+            return events;
         }
         if (unknown && !exit.orders) || (open && exit.by_hand && (exit.unclear || unclear)) {
             // A Close has no size now, as when it is pressed. Over an unclear

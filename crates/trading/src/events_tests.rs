@@ -69,3 +69,15 @@ fn an_unclear_or_unsent_request_is_never_worded_as_refused() {
         }
     }
 }
+
+/// The window and the account know a flatten's warning by how it ends.
+#[test]
+fn every_flatten_warning_ends_alike() {
+    let part = VenueNotice::ClosedBeside {
+        closing: Decimal::ONE,
+        covered: Decimal::ONE,
+    };
+    for said in [part.to_string(), crate::broker::UNCLEAR_CLOSE.to_owned()] {
+        assert!(said.ends_with(FLATTEN_AGAIN), "{said}");
+    }
+}
