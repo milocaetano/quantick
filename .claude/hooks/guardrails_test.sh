@@ -484,9 +484,23 @@ for opener in 'git commit -m "$((1<<2))"' "git commit -m \"\$(let 'x=1<<2'; echo
         pr-gate "$(json_cmd "$root/wt" "$opener
 git push --force")" deny "No force-push"
 done
-run "a shift in single quotes hides no merge" \
-    pr-gate "$(json_cmd "$root/wt" "git commit -m \"\$(let 'x=1<<2')\"
-echo ok; gh pr merge 7 --admin")" deny
+shift_in_quotes="git commit -m \"\$(let 'x=1<<2')\""
+for rest in '
+echo ok; gh pr merge 7 --admin' "
+git commit -m 'a b'
+gh pr merge 7 --admin" "
+git commit -m 'a b'
+git push --force" "; git commit -m 'a b'; gh pr merge 7 --admin"; do
+    run "a shift in single quotes hides nothing after it: $rest" \
+        pr-gate "$(json_cmd "$root/wt" "$shift_in_quotes$rest")" deny
+done
+for end in "'EOF'" EOF; do
+    run "a heredoc message ended by $end stays a message" \
+        pr-gate "$(json_cmd "$root/wt" "git commit -F - <<$end
+fix: don't merge
+gh pr merge 7 --admin
+EOF")" silent
+done
 run "a heredoc message after closed arithmetic stays a message" \
     pr-gate "$(json_cmd "$root/wt" "echo \$((1<<2)) \"\$((1+(2)))\" && git commit -F - <<'EOF'
 fix: thing

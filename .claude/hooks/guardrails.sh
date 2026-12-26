@@ -422,9 +422,9 @@ shell_statements() {
                 if (c ~ /[ \t\n;&|<>()]/) break
                 dw = dw c
             }
-            # An end word whose quote never closes swallowed the lines below.
-            if (q != "") { doubt = 1; if (strict) return i + 2 }
             dw = unquote(dw)
+            # An end word that is no plain word may have swallowed commands.
+            if (q != "" || dw ~ /[^A-Za-z0-9_.-]/) { doubt = 1; if (strict) return i + 2 }
             if (dw != "") {
                 hdn[depth]++
                 delim[depth, hdn[depth]] = dw; dstrip[depth, hdn[depth]] = ds
