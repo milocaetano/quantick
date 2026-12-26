@@ -1,5 +1,7 @@
 //! C3-C7: the UI and gateway share source persistence and the reload adapter.
+use super::market_windows_tests::viewport_input;
 use super::*;
+use crate::app::native_windows;
 use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_stores::script_library::{
@@ -7,7 +9,11 @@ use quantick_stores::script_library::{
 };
 use quantick_ui_model::script_editor::Declared;
 use quantick_ui_model::script_editor_host::CompileResult;
-use std::time::Duration;
+use quantick_workspace::arrangement::{
+    TabId,
+    windows::{TransferTarget, WindowId},
+};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 fn editor(app: &QuantickApp) -> &quantick_stores::script_editor::ScriptEditor {
     app.surfaces.script_editor.model_state.editor()
@@ -1006,4 +1012,248 @@ fn the_shortcuts_are_back_once_the_panel_lets_the_keyboard_go() {
             assert_eq!(fired(&app), expected, "{key:?} after {leaving}");
         }
     }
+}
+
+/// The app with the panel open in two market windows, each with its own tab.
+/// The second paints inside the first one's pass, as the desktop shell runs it.
+struct TwoWindows {
+    app: QuantickApp,
+    ctx: egui::Context,
+    windows: [WindowId; 2],
+    child: Rc<RefCell<(Sent, Option<Painted>)>>,
+    directory: crate::scratch::ScratchDir,
+    _feeds: (mpsc::Receiver<FeedCommand>, TabEnds),
+}
+/// What reaches one window: whether it is the desktop's focused one, its events
+/// and the control to give the focus.
+type Sent = (bool, Vec<egui::Event>, Option<egui::Id>);
+/// What one window's pass left: its paint, the panel's controls and its focus.
+struct Painted {
+    output: egui::FullOutput,
+    stops: Vec<(egui::Id, egui::Rect)>,
+    focused: Option<egui::Id>,
+}
+fn paint_window(
+    ctx: &egui::Context,
+    window: WindowId,
+    (active, events, focus): Sent,
+    mut paint: impl FnMut(&mut egui::Ui),
+) -> Painted {
+    let mut input = viewport_input(window, 1.0, egui::Pos2::ZERO, events);
+    for info in input.viewports.values_mut() {
+        info.focused = Some(active);
+    }
+    let (mut stops, mut focused) = (vec![], None);
+    let output = ctx.test_pass(input, |ctx| {
+        // What the last pass laid out, once there was one.
+        if ctx.cumulative_pass_nr() > 1 {
+            stops = panel_stops(ctx);
+        }
+        if let Some(id) = focus {
+            ctx.memory_mut(|memory| memory.request_focus(id));
+        }
+        ctx.root_ui(&mut paint);
+        focused = ctx.memory(|memory| memory.focused());
+    });
+    Painted {
+        output,
+        stops,
+        focused,
+    }
+}
+impl TwoWindows {
+    fn new(source: &str) -> Self {
+        let ctx = egui::Context::default();
+        let (mut app, directory, commands) = copy_fixture();
+        compile_edit(&mut app, source, 0);
+        let other = open_second_tab(&mut app, &ctx, "ETHUSDT");
+        let moved = TabId(app.runtime.tabs.id_at(1));
+        let tabs = &mut app.runtime.tabs;
+        let second = tabs.transfer_tab(moved, TransferTarget::NewWindow, 0);
+        let second = second.unwrap().destination;
+        let child = Rc::<RefCell<(Sent, Option<Painted>)>>::default();
+        let shared = Rc::clone(&child);
+        ctx.set_embed_viewports(false);
+        egui::Context::set_immediate_viewport_renderer(move |ctx, mut viewport| {
+            let sent = std::mem::take(&mut shared.borrow_mut().0);
+            let painted = paint_window(ctx, second, sent, |ui| (viewport.viewport_ui_cb)(ui));
+            shared.borrow_mut().1 = Some(painted);
+        });
+        let mut two = Self {
+            app,
+            ctx,
+            windows: [WindowId::ROOT, second],
+            child,
+            directory,
+            _feeds: (commands, other),
+        };
+        for _ in 0..3 {
+            two.frame(0, vec![], None);
+        }
+        two
+    }
+    /// One frame of the app, which paints both windows: `events` reach window
+    /// `at` alone, where `focus` takes the keyboard. What `at` painted.
+    fn frame(&mut self, at: usize, events: Vec<egui::Event>, focus: Option<egui::Id>) -> Painted {
+        let mut sent = [Sent::default(), Sent::default()];
+        sent[at] = (true, events, focus);
+        let [root, child] = sent;
+        self.child.borrow_mut().0 = child;
+        let (app, now) = (&mut self.app, frame_instant(&self.ctx));
+        let root = paint_window(&self.ctx, WindowId::ROOT, root, |ui| {
+            app.draw_frame(ui, now)
+        });
+        let child = self.child.borrow_mut().1.take();
+        if at == 0 {
+            root
+        } else {
+            child.expect("the second window paints")
+        }
+    }
+    /// The panel's control in window `at` that paints `text`.
+    fn control(&mut self, at: usize, text: &str) -> egui::Id {
+        let painted = self.frame(at, vec![], None);
+        let point = painted_text_center(&painted.output, text).expect("the panel paints it");
+        let under = painted.stops.iter().rfind(|(_, rect)| rect.contains(point));
+        under.unwrap_or_else(|| panic!("{text} takes the focus")).0
+    }
+    /// Window `at` shows the home surface.
+    fn is_home(&mut self, at: usize) -> bool {
+        native_windows::present(&mut self.app, self.windows[at]);
+        self.app.chrome.title_bar.surface.is_home()
+    }
+}
+
+/// Whichever of two windows has the keyboard, any focused control of its panel
+/// keeps every shortcut of the app out but the kill switch. The other window,
+/// where nothing is focused, answers them as before.
+#[test]
+fn a_focused_panel_keeps_shortcuts_out_with_two_windows_open() {
+    let (shift, ctrl) = (egui::Modifiers::SHIFT, held_ctrl());
+    let quiet = [
+        (egui::Key::B, shift),
+        (egui::Key::S, shift),
+        (egui::Key::R, shift),
+        (egui::Key::F, shift),
+        (egui::Key::X, shift),
+        (egui::Key::R, ctrl),
+        (egui::Key::L, ctrl),
+        (egui::Key::Num1, ctrl),
+    ];
+    let kill = (egui::Key::K, ctrl | shift);
+    for at in [0, 1] {
+        let mut two = TwoWindows::new("indicator(\"Line\"); plot(missing);");
+        let stops = two.frame(at, vec![], None).stops;
+        assert!(stops.len() > 5, "the source and the buttons: {stops:?}");
+        let mut expected = fired(&two.app);
+        for (id, rect) in stops {
+            for (key, held) in quiet.into_iter().chain([kill]) {
+                let name = format!("window {at}: {key:?} {held:?} on the control at {rect:?}");
+                two.frame(at, vec![], Some(id));
+                let painted = two.frame(at, vec![key_press_with(key, held)], None);
+                assert_eq!(painted.focused, Some(id), "{name}");
+                two.frame(at, vec![], None);
+                expected.extend(((key, held) == kill).then(|| "trade.kill.tripped ".to_owned()));
+                assert_eq!(fired(&two.app), expected, "{name}");
+                assert!(!two.is_home(at), "{name}");
+            }
+        }
+    }
+    for at in [0, 1] {
+        let mut two = TwoWindows::new(CLOSE_LINE);
+        let source = two.control(1 - at, CLOSE_LINE);
+        two.frame(1 - at, vec![], Some(source));
+        let mut expected = fired(&two.app);
+        for (key, held, event) in [
+            (egui::Key::B, shift, "trade.order.placed buy"),
+            (egui::Key::S, shift, "trade.order.placed sell"),
+            (egui::Key::L, ctrl, "window.surface.acted "),
+        ] {
+            two.frame(at, vec![key_press_with(key, held)], None);
+            two.frame(at, vec![], None);
+            expected.push(event.to_owned());
+            assert_eq!(fired(&two.app), expected, "window {at}: {key:?}");
+        }
+        two.frame(at, vec![key_press_with(egui::Key::Num1, ctrl)], None);
+        assert!(two.is_home(at) && !two.is_home(1 - at), "window {at}");
+    }
+}
+
+/// With two windows open the source answers its own keys in the one that has
+/// the focus, in the order typed, and Ctrl+Enter runs it.
+#[test]
+fn the_source_answers_its_own_keys_with_two_windows_open() {
+    let written = "plot(close[0]) // (";
+    for at in [0, 1] {
+        let mut two = TwoWindows::new(written);
+        let source = two.control(at, written);
+        // egui keeps Tab for a field from the pass after it got the focus.
+        for _ in 0..2 {
+            two.frame(at, vec![], Some(source));
+        }
+        let typed = vec![
+            key_press(egui::Key::End),
+            key_press(egui::Key::Enter),
+            egui::Event::Text("a".into()),
+            key_press(egui::Key::Tab),
+        ];
+        two.frame(at, typed, None);
+        two.frame(at, vec![], None);
+        let painted = two.frame(at, vec![], None);
+        assert_eq!(painted.focused, Some(source), "window {at}");
+        let text = format!("{written}\n    a   ");
+        assert_eq!(editor(&two.app).text(), text, "window {at}");
+        let source = HIGH_LINE.to_owned();
+        edit(&mut two.app, Action::Type { source });
+        validate_open_editor(&mut two.app, 60_000);
+        two.frame(at, vec![], None);
+        let run = key_press_with(egui::Key::Enter, held_ctrl());
+        two.frame(at, vec![run], None);
+        let on_file = std::fs::read_to_string(two.directory.join("my-ema.js")).unwrap();
+        assert_eq!(on_file, HIGH_LINE, "window {at}: Ctrl+Enter runs");
+    }
+}
+
+/// A problem clicked in one window is selected there, not in the next window
+/// to paint.
+#[test]
+fn a_clicked_problem_is_selected_in_its_own_window() {
+    for at in [0, 1] {
+        let mut two = TwoWindows::new("indicator(\"Line\"); plot(missing);");
+        let rows = two.app.surfaces.script_editor.model_state.problems().rows();
+        let row = rows[0].text.clone();
+        let source = two.control(at, "indicator(\"Line\"); plot(missing);");
+        let painted = two.frame(at, vec![], None);
+        let point = painted_text_center(&painted.output, &row).expect("the problem paints");
+        for pressed in [true, false] {
+            two.frame(at, press_at(point, pressed), None);
+        }
+        assert_eq!(two.frame(1 - at, vec![], None).focused, None, "window {at}");
+        let focused = two.frame(at, vec![], None).focused;
+        assert_eq!(focused, Some(source), "window {at}");
+    }
+}
+
+/// A window that closes with its panel focused leaves nothing behind: the panel
+/// forgets it, and the shortcuts work in the window that stays.
+#[test]
+fn a_closed_window_leaves_no_hold_on_the_keyboard() {
+    let mut two = TwoWindows::new(CLOSE_LINE);
+    let source = two.control(1, CLOSE_LINE);
+    two.frame(1, vec![], Some(source));
+    let remembered = |two: &TwoWindows| {
+        let known = &two.app.surfaces.script_editor.view.windows;
+        two.windows
+            .map(|window| known.contains_key(&native_windows::viewport(window)))
+    };
+    assert_eq!(remembered(&two), [true, true]);
+    two.app.runtime.tabs.close_window(two.windows[1]).unwrap();
+    run_frame(&mut two.app, &two.ctx);
+    assert_eq!(remembered(&two), [true, false]);
+    let mut expected = fired(&two.app);
+    let buy = key_press_with(egui::Key::B, egui::Modifiers::SHIFT);
+    run_frame_with_events(&mut two.app, &two.ctx, vec![buy]);
+    run_frame(&mut two.app, &two.ctx);
+    expected.push("trade.order.placed buy".to_owned());
+    assert_eq!(fired(&two.app), expected);
 }

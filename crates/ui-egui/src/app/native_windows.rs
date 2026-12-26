@@ -224,6 +224,8 @@ pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     native.positions.retain(|id, _| live.window(*id).is_some());
     native.observed.retain(|id, _| live.window(*id).is_some());
     native.placements.retain(|id, _| live.window(*id).is_some());
+    let open: Vec<_> = live.windows().iter().map(|w| viewport(w.id)).collect();
+    app.surfaces.script_editor.view.keep_windows(&open);
 }
 
 /// The close or switch prompt in the `focused` window, which takes every key: the answer given.
