@@ -18,31 +18,38 @@ fn a_leg_tag_says_what_it_is_and_what_it_is_worth() {
     let stop = Decimal::from(95);
     let pnl = PnlReader::plain().of("WIN$N");
     assert_eq!(
-        leg_tag_text(&paint, stop, false, false, pnl, Prices::default()),
+        leg_tag_text(&paint, stop, false, false, pnl, (Prices::default(), true)),
         "SL -5 pts × 1"
     );
     assert_eq!(
-        leg_tag_text(&paint, stop, true, false, pnl, Prices::default()),
+        leg_tag_text(&paint, stop, true, false, pnl, (Prices::default(), true)),
         "SL -5 pts × 1"
     );
     // Between two ticks the axis chip rounds, so the tag says the price.
     let between = Decimal::new(975, 1);
     assert_eq!(
-        leg_tag_text(&paint, between, false, false, pnl, Prices::default()),
+        leg_tag_text(
+            &paint,
+            between,
+            false,
+            false,
+            pnl,
+            (Prices::default(), true)
+        ),
         "SL @ 97.5 -2.5 pts × 1"
     );
     assert_eq!(
-        leg_tag_text(&paint, stop, true, true, pnl, Prices::default()),
+        leg_tag_text(&paint, stop, true, true, pnl, (Prices::default(), true)),
         "SL -5 pts × 1 · R:R 2"
     );
     paint.owner = BracketTarget::Order(OrderId(3));
     paint.pending = true;
     assert_eq!(
-        leg_tag_text(&paint, stop, false, false, pnl, Prices::default()),
+        leg_tag_text(&paint, stop, false, false, pnl, (Prices::default(), true)),
         "#3 SL -5 pts × 1"
     );
     assert_eq!(
-        leg_tag_text(&paint, stop, true, false, pnl, Prices::default()),
+        leg_tag_text(&paint, stop, true, false, pnl, (Prices::default(), true)),
         "#3 SL -5 pts × 1 · on fill"
     );
 }
@@ -258,16 +265,23 @@ fn the_aim_says_what_each_leg_is_worth_and_never_its_price() {
         quantity: quantity.map(Decimal::from),
     };
     assert_eq!(
-        aim_leg_text(&aim(Leg::TakeProfit, 210_215, Some(1)), None, true, pnl),
+        aim_leg_text(
+            &aim(Leg::TakeProfit, 210_215, Some(1)),
+            None,
+            None,
+            true,
+            pnl
+        ),
         "TP +92.00 BRL · +460 pts × 1 · 1:1"
     );
     assert_eq!(
-        aim_leg_text(&aim(Leg::StopLoss, 209_295, Some(1)), None, true, pnl),
+        aim_leg_text(&aim(Leg::StopLoss, 209_295, Some(1)), None, None, true, pnl),
         "SL -92.00 BRL · -460 pts × 1 · 1:1"
     );
     assert_eq!(
         aim_leg_text(
             &aim(Leg::TakeProfit, 210_215, Some(2)),
+            None,
             Some("2"),
             false,
             pnl
@@ -276,9 +290,20 @@ fn the_aim_says_what_each_leg_is_worth_and_never_its_price() {
         "a rung is worth its own slice, and names it"
     );
     assert_eq!(
-        aim_leg_text(&aim(Leg::TakeProfit, 210_215, None), None, true, pnl),
+        aim_leg_text(&aim(Leg::TakeProfit, 210_215, None), None, None, true, pnl),
         "TP · 1:1",
         "no size to read, no worth to invent"
+    );
+    assert_eq!(
+        aim_leg_text(
+            &aim(Leg::TakeProfit, 210_215, Some(1)),
+            Some("210215"),
+            None,
+            false,
+            pnl
+        ),
+        "TP @ 210215 +92.00 BRL · +460 pts × 1",
+        "its price, where the axis is closed"
     );
 }
 

@@ -289,6 +289,18 @@ fn paper_chips_dodge_the_last_price_chip_never_the_line() {
     );
     // Never dodged out of the pane.
     assert_eq!(dodged_chip_y(398.0, Some(399.0), 0.0, 400.0), 383.0);
+    // Under a last price near the pane's foot no chip stands whole: it goes up.
+    assert_eq!(
+        dodged_chip_y(398.0, Some(380.0), 0.0, 400.0),
+        398.0,
+        "already clear"
+    );
+    for y in [385.0, 390.0, 395.0] {
+        assert_eq!(
+            dodged_chip_y(y, Some(385.0), 0.0, 400.0),
+            385.0 - CHIP_CLEAR_PX
+        );
+    }
 }
 
 /// A band too short to hold a tag is reachable — `split_panes` carves

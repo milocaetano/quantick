@@ -1,16 +1,16 @@
 //! Native targets for transient scenario commands.
-use super::GatewayPort;
+use crate::app::{GatewayPort as _, QuantickApp};
 use crate::paper_report::ReportHarness;
 use quantick_stores::indicator_state::SavedKind;
 use quantick_ui_model::launch_scenario::{self, Op};
 use quantick_workspace::canvas_layout::CanvasLayout;
 use std::path::Path;
 
-pub(super) struct Desk<'a, D>(pub &'a mut D);
+pub(super) struct Desk<'a>(pub &'a mut QuantickApp);
 
-impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
+impl launch_scenario::Desk for Desk<'_> {
     fn flow_address(&mut self) -> (u64, u64) {
-        let runtime = self.0.workspace_calls().bound().runtime;
+        let runtime = &self.0.runtime;
         (runtime.tabs.active_id(), runtime.active_tab().flow_pane.id)
     }
     fn has_layout(&mut self, name: &str) -> bool {
@@ -23,8 +23,6 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
     }
     fn has_script(&mut self, name: &str) -> bool {
         self.0
-            .workspace_calls()
-            .bound()
             .runtime
             .indicators
             .script_library
@@ -32,30 +30,22 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
             .is_some()
     }
     fn canvas_layout(&mut self) -> CanvasLayout {
-        self.0
-            .workspace_calls()
-            .bound()
-            .runtime
-            .active_tab()
-            .canvas
-            .layout
+        self.0.active_tab().canvas.layout
     }
     fn workspace_menu(&mut self, value: &str) -> bool {
-        let owners = self.0.workspace_calls().bound();
-        owners
-            .chrome
+        let app = &mut *self.0;
+        app.chrome
             .window_menu
             .tab_workspace
-            .stage(owners.runtime.tabs.active_id(), value)
+            .stage(app.runtime.tabs.active_id(), value)
     }
     fn apply(&mut self, op: Op) {
         let desk = &mut *self.0;
-        let owners = desk.workspace_calls().bound();
-        let Some(op) = quantick_shell_runtime::launch_ops::apply_runtime_op(owners.runtime, op)
+        let Some(op) = quantick_shell_runtime::launch_ops::apply_runtime_op(&mut desk.runtime, op)
         else {
             return;
         };
-        let runtime = owners.runtime;
+        let runtime = &mut desk.runtime;
         let tz = runtime.tz;
         let tab = runtime.active_tab_mut();
         match op {
@@ -65,28 +55,19 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
                     quantick_control_wire::local_invoke::ActionOrigin::LaunchHook,
                 );
             }
-            Op::PaneLayouts(names) => desk
-                .workspace_calls()
-                .bound()
-                .layout()
-                .apply_pane_layouts_hook(&names),
+            Op::PaneLayouts(names) => desk.layout_adapter().apply_pane_layouts_hook(&names),
             Op::RenameLayout => {
                 let active = runtime.layout_state().focused_pane_layout();
-                desk.workspace_calls()
-                    .bound()
-                    .layout()
-                    .begin_layout_rename(active);
+                desk.layout_adapter().begin_layout_rename(active);
             }
             Op::DeleteLayout => {
                 let active = runtime.layout_state().focused_pane_layout();
                 _ = desk
-                    .workspace_calls()
-                    .bound()
-                    .layout()
+                    .layout_adapter()
                     .apply_strip_action(crate::layout_strip::StripAction::Delete(active));
             }
             Op::Script(name) => add_script(desk, name),
-            Op::Dock(name) => owners.surfaces.dock.open_tab(name),
+            Op::Dock(name) => desk.surfaces.dock.open_tab(name),
             Op::Report => report_op(tab, |report, env| report.autostart_report(env)),
             Op::ReportScroll(value) => tab.paper.arm_report_scroll_probe(&value),
             Op::Calendar(days) => {
@@ -97,14 +78,17 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
             Op::FoldLedger => report_op(tab, |report, env| report.autostart_folded_days(tz, env)),
             Op::ReportList(open) => tab.paper.account_mut().report.set_report_list_open(open),
             Op::PaneMenu(intent) => {
-                owners
-                    .surfaces
+                desk.surfaces
                     .remove_chart
                     .update_scoped(runtime.tabs.active_id(), intent);
             }
-            Op::Export(path) => desk.workspace_file().export_workspace_to(Path::new(&path)),
+            // By path, past the dialog no scripted run can drive: no registered
+            // call takes a path, by design.
+            Op::Export(path) => desk
+                .workspace_bundle_adapter()
+                .export_workspace_to(Path::new(&path)),
             Op::Import(path) => desk
-                .workspace_file()
+                .workspace_bundle_adapter()
                 .import_workspace_from(Path::new(&path)),
             Op::Bubbles
             | Op::Invert
@@ -130,18 +114,16 @@ fn report_op(
     op(report, &env);
 }
 
-fn add_script(desk: &mut impl GatewayPort, name: String) {
-    let runtime = desk.workspace_calls().bound().runtime;
+fn add_script(desk: &mut QuantickApp, name: String) {
+    let runtime = &desk.runtime;
     let tab = runtime.tabs.active_id();
     let side = runtime.active_tab().focused_side();
     if let Some(slot) = desk
-        .workspace_calls()
-        .bound()
-        .layout()
+        .layout_adapter()
         .indicator_layout()
         .add((tab, side), &SavedKind::Script { name })
     {
-        let runtime = desk.workspace_calls().bound().runtime;
+        let runtime = &mut desk.runtime;
         if let Some(pane) = runtime.tabs.by_id(tab).map(|at| at.pane(side).id) {
             let slot = quantick_chart::indicator_registry::TabSlot {
                 workspace: runtime.id(),

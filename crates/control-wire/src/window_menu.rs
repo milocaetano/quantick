@@ -7,8 +7,8 @@
 //! window are [`crate::windows::WINDOWS`]'s, listed where an
 //! [`Item::Windows`] stands.
 
-use crate::held::Invariant as _;
 use crate::windows::MenuSection;
+use quantick_engine::invariant::Invariant as _;
 use quantick_stores::save_effects::{OnPanes, SaveEffects};
 use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
 

@@ -3,7 +3,8 @@
 //!
 //! The pill says what the leg is and what it is worth (`SL -77.29`), not its
 //! price (the gutter chip's job) unless that stands between two ticks, which the
-//! chip rounds (`SL @ 167607.5 -5`). The ✕ waits for the pointer: a stop cleared
+//! chip rounds (`SL @ 167607.5 -5`), or no chip writes it: beside a closed axis
+//! the open form does. The ✕ waits for the pointer: a stop cleared
 //! by one stray press beside the axis is protection lost. A leg on an unfilled
 //! order names its order (`#1 SL -5`), since two resting orders' legs are
 //! otherwise identical and proximity lies, and paints as an outlined ghost,
@@ -46,8 +47,8 @@ pub struct LegPaint {
 
 /// The words on a leg's tag. At rest: the order's id while unfilled, the leg,
 /// and its worth in the ticket's leading figure (`#1 SL -5 pts × 1`,
-/// `TP +2.00 BRL`). Open or `dragging`: `on fill` after it, and the R:R while it
-/// drags.
+/// `TP +2.00 BRL`). Open or `dragging`: `on fill` after it, the R:R while it
+/// drags, and its price unless a chip `on_axis` writes it.
 #[must_use]
 pub fn leg_tag_text(
     paint: &LegPaint,
@@ -55,7 +56,7 @@ pub fn leg_tag_text(
     open: bool,
     dragging: bool,
     pnl: SymbolPnl<'_>,
-    prices: Prices,
+    (prices, on_axis): (Prices, bool),
 ) -> String {
     let owner = match (paint.owner_ref, paint.owner) {
         (Some(ticket), _) => format!("#{ticket} "),
@@ -65,7 +66,8 @@ pub fn leg_tag_text(
     let at = signed_points(paint.side, paint.reference, shown, paint.quantity);
     let figure = pnl.reader.compact(pnl.symbol, at, paint.quantity);
     let full = prices.order(shown);
-    let price = if full == prices.axis(shown) {
+    let told = on_axis || !(open || dragging);
+    let price = if told && full == prices.axis(shown) {
         String::new()
     } else {
         format!(" @ {full}")
@@ -101,10 +103,19 @@ pub struct AimLeg {
 /// (`TP +92.00 BRL · +460 pts × 1`). `slice` names a ladder rung's part (`all`
 /// for the rest); `even` closes with the ruler's `1:1`. With no size, only the
 /// word stands: a worth for a size nobody can send is a number the trader
-/// would act on.
+/// would act on. `price` follows the word where no chip on the axis writes it.
 #[must_use]
-pub fn aim_leg_text(aim: &AimLeg, slice: Option<&str>, even: bool, pnl: SymbolPnl<'_>) -> String {
+pub fn aim_leg_text(
+    aim: &AimLeg,
+    price: Option<&str>,
+    slice: Option<&str>,
+    even: bool,
+    pnl: SymbolPnl<'_>,
+) -> String {
     let mut text = aim.leg.word().to_owned();
+    if let Some(price) = price {
+        text.push_str(&format!(" @ {price}"));
+    }
     if let Some(quantity) = aim.quantity {
         let at = signed_points(aim.side, aim.entry, aim.level, quantity);
         text.push(' ');

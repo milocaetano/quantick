@@ -280,6 +280,10 @@ pub struct LiquidityEventPrimitive {
     pub matched_fraction: f32,
     /// Available factual evidence without a causal label.
     pub evidence: LiquidityEvidence,
+    /// The evidence it is drawn with once it stands on a candle; `None` draws
+    /// none there. Beside a native tape closed bars match no reduction with a
+    /// print, so one matched on the tape leaves its match there.
+    pub on_candles: Option<LiquidityEvidence>,
     /// Normalized horizontal observation coordinate.
     pub x: f64,
     /// Normalized top of the affected visual price range.

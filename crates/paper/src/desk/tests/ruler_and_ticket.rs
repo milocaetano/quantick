@@ -376,7 +376,7 @@ fn a_leg_tag_reads_the_figure_the_ticket_leads_with() {
             false,
             false,
             reader.of("WINV26"),
-            Prices::default()
+            (Prices::default(), true)
         ),
         format!("SL {compact}")
     );

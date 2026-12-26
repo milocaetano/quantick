@@ -1,6 +1,6 @@
 //! Decimal geometry uses the control plane's canonical string representation.
-use crate::held::Invariant as _;
 use quantick_control::wire::CanonicalDecimal;
+use quantick_engine::invariant::Invariant as _;
 use quantick_stores::chart_style::StyleFile;
 use serde_json::Value;
 

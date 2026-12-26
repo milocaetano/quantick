@@ -5,8 +5,8 @@ use crate::call::{Call, CallCx, CallSpec};
 use crate::lend::Lend;
 use quantick_control::wire::canonical_f32;
 use quantick_control::{error::ControlError, wire::WireU64};
-use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES;
+use quantick_engine::invariant::Invariant as _;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 
 use super::{Layouts, RESIZE_PAIR, ResizePairInput, ResizePairResult, tab_at, tab_index};

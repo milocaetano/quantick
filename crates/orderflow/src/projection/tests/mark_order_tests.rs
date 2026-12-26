@@ -109,6 +109,7 @@ fn reduction(step: u64) -> LiquidityEventPrimitive {
         } else {
             LiquidityEvidence::DepthOnly
         },
+        on_candles: None,
         x: step as f64,
         y0: 0.0,
         y1: 1.0,

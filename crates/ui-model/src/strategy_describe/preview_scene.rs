@@ -3,7 +3,7 @@
 
 use quantick_appearance::Token;
 use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
-use quantick_control_wire::held::Invariant as _;
+use quantick_engine::invariant::Invariant as _;
 use quantick_engine::Side;
 use rust_decimal::prelude::ToPrimitive;
 

@@ -6,7 +6,7 @@
 //! flows to the UI as [`FeedEvent`]s; the UI's [`FeedCommand`]s (e.g. "load older
 //! history") are serviced between live trades.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::ops::ControlFlow;
 use std::time::Duration;
 

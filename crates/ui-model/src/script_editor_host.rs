@@ -88,12 +88,12 @@ pub fn apply(
                 match effect {
                     Effect::ObserveSaved(document) => host.observe_saved(&document),
                     Effect::ActionResult(result) => return result,
-                    _ => quantick_control_wire::held::broken("action settlement effect"),
+                    _ => quantick_engine::invariant::broken("action settlement effect"),
                 }
             }
         }
     }
-    quantick_control_wire::held::broken("synchronous editor action result")
+    quantick_engine::invariant::broken("synchronous editor action result")
 }
 
 /// Run `intent` and carry out its effects until none is left.
@@ -139,7 +139,7 @@ pub fn settle(host: &mut impl EditorHost, intent: Intent) {
                         error: error.to_string(),
                     })
             }
-            _ => quantick_control_wire::held::broken("validation effect route"),
+            _ => quantick_engine::invariant::broken("validation effect route"),
         };
         if let Some(intent) = next {
             settle(host, intent);

@@ -27,7 +27,6 @@ use quantick_shell_runtime::store_home::restore_money;
 pub(crate) mod alerts_runtime;
 mod arrangement_adapter;
 pub(crate) mod canvas_wiring;
-mod workspace_calls;
 mod workspace_runtime;
 use quantick_shell_runtime::workspace_runtime::FIRST_TAB_ID;
 #[cfg(test)]
@@ -131,49 +130,25 @@ fn layout_lender(surfaces: &mut crate::surfaces::Surfaces) -> layout_wiring::Lay
     }
 }
 
-fn layout_adapter<'a>(
-    runtime: &'a mut workspace_runtime::WorkspaceRuntime,
-    surfaces: &'a mut crate::surfaces::Surfaces,
-) -> layout_wiring::LayoutAdapter<'a> {
-    quantick_shell_runtime::workspace_owners::layout_adapter(runtime, layout_lender(surfaces))
-}
-
-impl<'a> workspace_calls::WorkspaceCalls<'a> {
-    pub(super) fn reborrow(&mut self) -> workspace_calls::WorkspaceCalls<'_> {
-        workspace_calls::WorkspaceCalls {
-            runtime: self.runtime,
-            presentation: self.presentation,
-            chrome: self.chrome,
-            pane_ids: self.pane_ids,
-            config: self.config,
-            added_symbols: self.added_symbols,
-            control: self.control,
-            surfaces: self.surfaces,
-            health: self.health,
-            drawings: self.drawings,
-            audio: self.audio,
-        }
+impl GatewayPort for QuantickApp {
+    fn gateway_slot(&mut self) -> &mut Option<control_host::ControlAccess> {
+        &mut self.control.control_access
     }
-
-    pub(super) fn into_bundle_adapter(self) -> arrangement_adapter::WorkspaceBundleAdapter<'a> {
-        self.owners().into_bundle()
+    fn as_window(&mut self) -> &mut ControlWindow {
+        self
     }
-
-    pub(super) fn into_layout(self) -> layout_wiring::LayoutAdapter<'a> {
-        let runtime = self.runtime.bound_mut(&self.presentation.binding);
-        layout_adapter(runtime, self.surfaces)
+    fn workspace(&self) -> &workspace_runtime::WorkspaceRuntime {
+        self.runtime.bound(&self.presentation.binding)
     }
-
-    /// The owners that paint nothing, over the same workspace, bound.
-    pub(crate) fn owners(self) -> workspace_calls::WorkspaceOwners<'a> {
-        workspace_calls::WorkspaceOwners {
+    fn owners(&mut self) -> arrangement_adapter::WorkspaceOwners<'_> {
+        arrangement_adapter::WorkspaceOwners {
             runtime: self.runtime.bound_mut(&self.presentation.binding),
-            config: self.config,
-            added_symbols: self.added_symbols,
+            config: &mut self.config,
+            added_symbols: &mut self.added_symbols,
             presets: &mut self.drawings.presets,
             layers: crate::pane::registered_layers,
             spawn: arrangement_adapter::spawn_feed,
-            pane_ids: self.pane_ids,
+            pane_ids: &mut self.pane_ids,
             record_deals: &mut self.chrome.record_deals,
             strip: &mut self.chrome.title_bar.surface,
             replay: &self.surfaces.replay_browser.model_state,
@@ -199,49 +174,13 @@ impl<'a> workspace_calls::WorkspaceCalls<'a> {
                 alerts: &mut self.surfaces.alerts,
                 popup: &mut self.surfaces.agent_popup,
                 describe: &mut self.surfaces.strategy_describe,
-                audio: self.audio,
+                audio: &mut self.audio,
                 seat: &mut self.control.control_access,
                 context: self.presentation.context.as_ref(),
                 #[cfg(any(feature = "harness", test))]
                 harness: &self.chrome.harness,
             },
         }
-    }
-
-    /// The same owners reborrowed, for a call that keeps the lent calls.
-    pub(crate) fn owners_mut(&mut self) -> workspace_calls::WorkspaceOwners<'_> {
-        self.reborrow().owners()
-    }
-}
-
-impl GatewayPort for QuantickApp {
-    fn gateway_slot(&mut self) -> &mut Option<control_host::ControlAccess> {
-        &mut self.control.control_access
-    }
-    fn as_window(&mut self) -> &mut ControlWindow {
-        self
-    }
-    fn workspace(&self) -> &workspace_runtime::WorkspaceRuntime {
-        self.runtime.bound(&self.presentation.binding)
-    }
-    fn workspace_calls(&mut self) -> workspace_calls::WorkspaceCalls<'_> {
-        workspace_calls::WorkspaceCalls {
-            runtime: &mut self.runtime,
-            presentation: &self.presentation,
-            chrome: &mut self.chrome,
-            pane_ids: &mut self.pane_ids,
-            config: &mut self.config,
-            added_symbols: &mut self.added_symbols,
-            control: &mut self.control,
-            surfaces: &mut self.surfaces,
-            health: &mut self.health,
-            drawings: &mut self.drawings,
-            audio: &mut self.audio,
-        }
-    }
-    #[cfg(any(feature = "harness", test))]
-    fn workspace_file(&mut self) -> arrangement_adapter::WorkspaceBundleAdapter<'_> {
-        self.workspace_bundle_adapter()
     }
 }
 

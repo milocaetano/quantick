@@ -71,7 +71,7 @@ impl AlertBook {
                         id,
                         expected_revision,
                     } => (*id, *expected_revision),
-                    _ => crate::invariant::broken("branch ruled out by an earlier match"),
+                    _ => quantick_engine::invariant::broken("branch ruled out by an earlier match"),
                 };
                 if let AlertCommand::Edit { spec, .. } = &command {
                     self.validate(spec)?;
@@ -108,7 +108,9 @@ impl AlertBook {
                                 entry.saved.last_fired_session_ms = None;
                                 entry.saved.last_fired_utc_ms = None;
                             }
-                            _ => crate::invariant::broken("branch ruled out by an earlier match"),
+                            _ => quantick_engine::invariant::broken(
+                                "branch ruled out by an earlier match",
+                            ),
                         }
                         entry.saved.revision = revision;
                         entry.clear();

@@ -37,8 +37,8 @@ pub struct TimeStrip<'a> {
     pub strip: FlowRect,
     /// The labels, as `time_marks::strip_marks` laid them out.
     pub marks: &'a [TimeMark],
-    /// The pointer's chip, which a label stands aside for.
-    pub chip: Option<TimeChip>,
+    /// The pointer's chip and the last price's, which a label stands aside for.
+    pub chips: [Option<TimeChip>; 2],
     pub style: &'a ChartStyle,
     pub pixels_per_point: f32,
     /// Where the candles end; the strip past it is the tape's.
@@ -53,7 +53,7 @@ const BOOK_TICK_PX: f32 = 6.0;
 
 /// The strip's top rule and its labels, centred on their marks, and the time
 /// the book starts under its line. A label that would share pixels with that
-/// time or with the pointer's chip is left out, the time only for the chip.
+/// time or with a chip is left out, the time only for a chip.
 pub fn time_strip(
     strip: &TimeStrip<'_>,
     theme: &ResolvedTheme,
@@ -78,7 +78,8 @@ pub fn time_strip(
         let (first, last) = (area.left + width / 2.0, right - width / 2.0);
         let centre = start.x.min(last).max(first);
         let chip = TimeChip { centre, width };
-        let fits = first <= last && !time_claimed(strip.chip, centre, width);
+        let claimed = |chip: &Option<TimeChip>| time_claimed(*chip, centre, width);
+        let fits = first <= last && !strip.chips.iter().any(claimed);
         fits.then_some((start.x, words, chip))
     });
     if let Some((x, words, chip)) = &book {
@@ -95,7 +96,8 @@ pub fn time_strip(
     let named = book.map(|(_, _, chip)| chip);
     for mark in strip.marks {
         let label = measure.measure(&mark.text, FontRole::ChartAxis, size)[0];
-        if time_claimed(strip.chip, mark.x, label) || time_claimed(named, mark.x, label) {
+        let claimed = |chip: &Option<TimeChip>| time_claimed(*chip, mark.x, label);
+        if strip.chips.iter().chain([&named]).any(claimed) {
             continue;
         }
         prims.push(text(

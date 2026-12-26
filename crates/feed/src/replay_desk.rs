@@ -10,7 +10,7 @@
 //! [`SessionLoader`] is the **My sessions** half's: it reads the picked
 //! recording off disk on its own thread and hands it over once.
 
-use crate::invariant::Invariant;
+use quantick_engine::invariant::Invariant;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};

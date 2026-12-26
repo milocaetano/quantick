@@ -1,8 +1,6 @@
 //! Deterministic interaction owners, driven by supplied chart facts.
 //! Rendering, transport admission and drawing-store mutation belong to callers.
 
-mod invariant;
-
 pub mod annotation;
 mod constants;
 pub mod drawing_commands;

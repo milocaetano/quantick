@@ -173,14 +173,13 @@ pub(crate) fn button(
 }
 
 /// Paints the corner button [`pane_menu_scene::corner_button`] offers in `area`, for the chart
-/// `pane` with its `time` row there, unless a price tag drawn in this layer hangs into it. It has
-/// a layer of its own, as the layout label has: no press on it reaches the chart.
+/// `pane` with its `time` row there. It has a layer of its own, as the layout label has: no press
+/// on it reaches the chart.
 pub(crate) fn corner_button(
     ui: &egui::Ui,
     (area, pane, time): (Rect, u64, PixelRect),
     (slot, state): (PaneSlot, &CanvasState),
     menus: &mut PaneMenus,
-    ink: Color32,
     session: &mut UpdateSession<'_, Model>,
 ) {
     let (ctx, palette) = (ui.ctx(), theme::get(ui.ctx()));
@@ -190,18 +189,6 @@ pub(crate) fn corner_button(
     let over = over.is_some_and(|layer| layer == ui.layer_id() || layer.id == id);
     let offer = pane_menu_scene::corner_button(boxed(area), time, over, slot, state);
     let Some(button) = offer else { return };
-    let tag = |drawn: &egui::epaint::ClippedShape| {
-        matches!(drawn.shape, egui::Shape::Rect(_) | egui::Shape::Text(_))
-            && button.gives_way(boxed(
-                (drawn.shape.visual_bounding_rect()).intersect(drawn.clip_rect),
-            ))
-    };
-    let chart = |layers: &egui::layers::GraphicLayers| {
-        (layers.get(ui.layer_id())).is_some_and(|list| list.all_entries().any(tag))
-    };
-    if ctx.graphics(chart) {
-        return;
-    }
     let ([left, top, right, bottom], item) = (button.cell, button.item);
     let cell = Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom));
     let layer = (egui::Area::new(id).order(egui::Order::Background)).fixed_pos(cell.min);
@@ -211,7 +198,8 @@ pub(crate) fn corner_button(
         if response.clicked() {
             session.update(Intent::Pick(slot, item));
         }
-        let prims = button.prims(response.hovered(), glyph(item), premultiplied(ink).into());
+        let (hovered, pressed) = (response.hovered(), response.is_pointer_button_down_on());
+        let prims = button.prims(hovered, pressed, ctx.pixels_per_point());
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         response.on_hover_text(item.label());
@@ -337,7 +325,7 @@ fn popup(
     }
 }
 
-/// The icon a menu item wears, on its row and on the corner button.
+/// The icon a menu item wears on its row.
 fn glyph(item: Item) -> &'static str {
     match item {
         Item::Minimize => icons::MINUS,

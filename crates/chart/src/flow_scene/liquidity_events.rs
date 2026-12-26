@@ -219,7 +219,15 @@ impl<'a> EventPass<'a> {
             } else {
                 style.depth_layer
             };
-            let depth_only = matches!(event.evidence, LiquidityEvidence::DepthOnly);
+            let evidence = if on_tape {
+                Some(event.evidence)
+            } else {
+                event.on_candles
+            };
+            let Some(evidence) = evidence else {
+                continue;
+            };
+            let depth_only = matches!(evidence, LiquidityEvidence::DepthOnly);
             let kind_shown = if depth_only {
                 style.show_unattributed
             } else {

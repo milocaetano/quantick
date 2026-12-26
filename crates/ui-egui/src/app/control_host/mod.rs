@@ -29,7 +29,7 @@ pub(crate) use seat::control_quick_range;
 pub(super) use seat::{CONTROL_EVIDENCE_HOOK_FRAMES, EvidenceStep, NotificationStep};
 pub(crate) use views::{TabReads, TabsMut};
 
-use super::workspace_calls::WorkspaceCalls;
+use super::arrangement_adapter::{ArrangementAdapter, WorkspaceBundleAdapter, WorkspaceOwners};
 use quantick_control_wire::command::Invoke;
 use quantick_control_wire::local_invoke::ActionOrigin::Human;
 use quantick_shell_runtime::hand_calls::{Hand, HandResult};
@@ -45,6 +45,15 @@ pub(crate) type ControlAccess =
 impl Hand for ControlWindow {
     fn invoke(&mut self, call: Invoke) -> HandResult {
         self.control_action(call.id, call.version, Human, call.input)
+    }
+}
+
+/// The window's write lend, over the workspace it shows: the one `Lend`
+/// blanket (lend.rs) lends each family its part.
+impl quantick_control_handlers::lend::WorkspaceLender for ControlWindow {
+    type Calls<'a> = WorkspaceOwners<'a>;
+    fn calls(&mut self) -> WorkspaceOwners<'_> {
+        self.owners()
     }
 }
 
@@ -91,45 +100,36 @@ pub(crate) trait GatewayPort: TabsPort + ChromePort + HealthPort {
     fn as_window(&mut self) -> &mut ControlWindow;
     /// The workspace this window shows, to read: its layouts and its book.
     fn workspace(&self) -> &WorkspaceRuntime;
-    /// The desk, book, layout, paper and route owners, lent for one act.
-    fn workspace_calls(&mut self) -> WorkspaceCalls<'_>;
-    /// Export and import by path, past the dialog no scripted run can drive:
-    /// no registered call takes a path, by design.
-    #[cfg(any(feature = "harness", test))]
-    fn workspace_file(&mut self) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_>;
-    /// Tabs and panes, changed: the tab or pane an action targets, built by
-    /// the owners [`Self::workspace_calls`] lends.
+    /// The owners that paint nothing, over the bound workspace, lent for one act.
+    fn owners(&mut self) -> WorkspaceOwners<'_>;
+    /// Tabs and panes, changed: the tab or pane an action targets.
     fn tabs_mut(&mut self) -> TabsMut<'_> {
-        self.workspace_calls().tabs_mut()
+        let owners = self.owners();
+        let runtime = owners.runtime;
+        let reach = &mut runtime.history.history_reach;
+        TabsMut::new(&mut runtime.tabs, owners.config, reach)
     }
-    /// The chart-layer owner the calls lend.
+    /// The chart-layer owner.
     fn layers(
         &mut self,
     ) -> quantick_shell_runtime::layer_wiring::LayerWiring<'_, crate::shell::EguiShell> {
-        self.workspace_calls().layers()
+        let owners = self.owners();
+        quantick_shell_runtime::layer_wiring::LayerWiring::of(owners.runtime, owners.chart_settings)
     }
-    fn workspace_bundle_adapter(
-        &mut self,
-    ) -> super::arrangement_adapter::WorkspaceBundleAdapter<'_> {
-        self.workspace_calls().into_bundle_adapter()
+    fn workspace_bundle_adapter(&mut self) -> WorkspaceBundleAdapter<'_> {
+        self.owners().into_bundle()
     }
-    fn arrangement_adapter(&mut self) -> super::arrangement_adapter::ArrangementAdapter<'_> {
-        self.workspace_calls().into_bundle_adapter().arrangement
+    fn arrangement_adapter(&mut self) -> ArrangementAdapter<'_> {
+        self.workspace_bundle_adapter().arrangement
     }
     fn layout_adapter(&mut self) -> super::layout_wiring::LayoutAdapter<'_> {
-        self.workspace_calls().into_layout()
-    }
-    fn indicator_wiring(&mut self) -> super::indicator_wiring::IndicatorWiring<'_> {
-        self.workspace_calls().bound().into_wiring()
-    }
-    /// The indicator owners the control calls land on, over the bound workspace.
-    #[cfg(test)]
-    fn indicator_owners(&mut self) -> super::workspace_calls::WorkspaceOwners<'_> {
-        self.workspace_calls().owners()
+        let owners = self.owners();
+        let chrome = owners.chrome.layout;
+        quantick_shell_runtime::workspace_owners::layout_adapter(owners.runtime, chrome)
     }
     /// Run one desk write over the live window; `true` once it reached the disk.
     fn commit_desk(&mut self, write: quantick_workspace::workspace_commit::DeskWrite) -> bool {
-        self.workspace_calls().commit_desk(write)
+        self.owners().commit_desk(write)
     }
 
     /// Invoke one registered control action from inside the application,

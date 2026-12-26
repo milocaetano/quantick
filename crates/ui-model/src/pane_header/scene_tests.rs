@@ -225,6 +225,11 @@ fn a_lit_bare_key_is_its_glyph_alone_in_the_lamps_yellow() {
 
 #[test]
 fn the_size_value_and_layer_hover_pin_shapes() {
+    assert_golden(&[sample_off([20.0, 14.0])], &["ring 20,14 r6 w1.2 Off*1"]);
+    assert_golden(
+        &[sample_dot([20.0, 14.0], 1.0)],
+        &["circle 20,14 r5.181818 TextPrimary*1"],
+    );
     assert_golden(
         &sample_value([10.0, 2.0, 30.0, 22.0], 24.0, "1.5x", &FixedMeasure),
         &[

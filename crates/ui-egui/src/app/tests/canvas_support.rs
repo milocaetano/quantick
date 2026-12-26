@@ -512,7 +512,7 @@ pub(super) fn journal_kinds(app: &QuantickApp) -> Vec<String> {
 pub(super) fn press_settings(app: &mut QuantickApp, action: SettingsAction) {
     match action.invoke() {
         Some(call) => _ = settings_call(app.as_window(), call),
-        None => settle(&mut app.workspace_calls(), &Default::default(), action),
+        None => settle(app, &Default::default(), action),
     }
 }
 

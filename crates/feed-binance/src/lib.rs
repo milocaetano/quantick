@@ -9,8 +9,6 @@
 //! populated. The live WebSocket stream and reconnect handling build on top in
 //! later milestones.
 
-mod invariant;
-
 pub mod backfill;
 pub mod depth;
 pub mod klines;
