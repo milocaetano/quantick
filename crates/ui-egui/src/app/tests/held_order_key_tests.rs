@@ -7,6 +7,7 @@ use quantick_paper::fake_broker::{Script, TradeMode, broker};
 
 use super::*;
 use crate::app::menu_bar::order_keys::OrderKeys;
+use crate::scratch::ScratchDir;
 
 const SHIFT: egui::Modifiers = egui::Modifiers::SHIFT;
 
@@ -20,11 +21,16 @@ struct Held {
     ctx: egui::Context,
     script: Option<Rc<RefCell<Script>>>,
     prints: u64,
+    _journal: ScratchDir,
 }
 
 impl Held {
     fn new(route: Option<TradeMode>) -> Self {
         let (mut app, _commands) = app_with_history(40);
+        // One folder down, so the broker's sibling `real-trades` is this test's.
+        let journal = ScratchDir::new("held-order-key");
+        let trades = journal.path().join("trades");
+        app.active_tab_mut().paper.redirect_history_dir(trades);
         let script = route.map(|mode| {
             let (venue, script) = broker(mode);
             app.active_tab_mut().paper.core_mut().attach_broker(venue);
@@ -36,6 +42,7 @@ impl Held {
             ctx,
             script,
             prints: 1_000_000,
+            _journal: journal,
         };
         held.print();
         held.app
