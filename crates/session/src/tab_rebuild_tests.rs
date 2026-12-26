@@ -87,6 +87,26 @@ fn a_deal_count_change_recuts_the_bars() {
     );
 }
 
+/// Another timeframe is fitted anew, whatever scale the old bars were read
+/// on; bars rebuilt on the same rule keep his.
+#[test]
+fn only_a_new_bar_spec_fits_the_price_again() {
+    let mut tab = tab_with_history(200);
+    assert!(tab.flow_pane.price_view.set_manual_range(10.0, 20.0));
+    let reason = quantick_strategy::DisarmReason::TimelineReset;
+    tab.recut_pane_with(0, reason, |pane| pane.rebuild_bars());
+    assert_eq!(tab.flow_pane.price_view.manual_range(), Some((10.0, 20.0)));
+
+    tab.flow_pane.model.candles_px = 1_000.0;
+    assert!(!tab.flow_pane.live_frame(false, 600.0).room);
+    assert!(tab.set_pane_bar_spec(0, TICK.of(50)).unwrap());
+    assert!(tab.flow_pane.price_view.is_auto());
+    assert!(
+        tab.flow_pane.live_frame(false, 600.0).room,
+        "four bars leave room for history"
+    );
+}
+
 #[test]
 fn a_still_moving_selector_keeps_deferring_the_rebuild() {
     let mut tab = tab();

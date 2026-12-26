@@ -18,6 +18,7 @@ const LIVE: LiveFrame = LiveFrame {
     view: 0,
     bars: 500,
     oldest: None,
+    room: false,
 };
 const BUSY: LiveFrame = LiveFrame { busy: true, ..LIVE };
 
@@ -408,6 +409,43 @@ fn history_filling_a_past_view_is_fitted() {
         ..LIVE
     };
     assert!(!pane.view.follow(None, FRAME, centred));
+}
+
+/// Older bars that come while the pane shows live are fitted once when they
+/// fill room it had; a full pane, or the market alone, changes nothing.
+#[test]
+fn history_filling_a_live_pane_is_fitted_once() {
+    let wide = (0.0, 2_000.0);
+    let cases = [
+        ("room filled", true, -200, wide),
+        ("a full pane", false, -200, FRAME),
+        ("no history", true, 0, FRAME),
+        ("history cut short", true, 200, FRAME),
+    ];
+    for (name, room, oldest, fitted) in cases {
+        let mut pane = Pane {
+            view: PriceView::new(),
+            now: 0.0,
+        };
+        let opened = LiveFrame {
+            oldest: Some(0),
+            room,
+            ..LIVE
+        };
+        pane.frame(1_000.0, FRAME, opened);
+        let filled = LiveFrame {
+            oldest: Some(oldest),
+            ..LIVE
+        };
+        for _ in 0..200 {
+            pane.frame(1_000.0, wide, filled);
+        }
+        assert_eq!(pane.range(), fitted, "{name}");
+        for _ in 0..200 {
+            pane.frame(1_000.0, (-5_000.0, 5_000.0), filled);
+        }
+        assert_eq!(pane.range(), fitted, "{name}: once");
+    }
 }
 
 /// The held fit is the same on the bars' axis and on the native tape's, whose
