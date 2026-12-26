@@ -46,5 +46,6 @@ impl State {
         if request.ready {
             self.release(owner);
         }
+        self.staged = true;
     }
 }

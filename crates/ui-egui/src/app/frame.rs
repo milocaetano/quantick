@@ -77,6 +77,11 @@ pub(super) fn paint(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     let mut scratch = FrameScratch::default();
     let mut tail = Some(FrameTailPlan::stages());
     app.health.window_began(window);
+    // On the release's own frame the chart still settles the range.
+    if !ui.input(|input| input.pointer.secondary_down() || input.pointer.secondary_released()) {
+        let tab = app.runtime.tabs.active_id();
+        app.surfaces.drawing_chrome.quick_range().button_up(tab);
+    }
     for stage in FramePlan::stages_in(StageScope::Window) {
         if app.runtime.tabs.windows().window(window).is_none() {
             break;
