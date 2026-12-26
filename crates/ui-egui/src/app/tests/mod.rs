@@ -180,6 +180,7 @@ mod title_bar_tests;
 mod toolrail_tests;
 mod unlisted_roll_tests;
 mod venue_stays_independent_tests;
+mod zz_lock_accounts_tests;
 mod widget_surface_tests;
 mod window_capture_tests;
 mod worker_progress_tests;

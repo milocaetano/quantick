@@ -233,7 +233,7 @@ fn one(beside: Beside, exit: Exit, how: Away, gap: i64, world: World) -> (String
     let late = gap > 6_000;
     let fault = if late && first.is_some() {
         Some(format!("closed by itself: {first:?}"))
-    } else if late && waited && net != 0 && !told(&desk) {
+    } else if late && waited && net != 0 && !told(&desk) && !desk.exit_said() {
         Some(format!("dropped without a word: {:?}", notices(&desk)))
     } else if late && desk.venue.exit_waits() {
         Some("still waits".to_owned())

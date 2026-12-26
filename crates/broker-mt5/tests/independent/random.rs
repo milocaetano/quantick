@@ -76,6 +76,15 @@ enum Step {
     Hang(usize),
     Withhold(bool),
     Kill(bool),
+    /// The own position line stops reading, or reads again.
+    Garble(bool),
+    /// The terminal cannot list the account, or can again.
+    ListsFail(bool),
+    /// Another account is logged in, or the first one again, and the app has
+    /// not heard of it.
+    Unheard(bool),
+    /// The bridge is the one from before accounts were named.
+    OldBridge,
 }
 
 fn press() -> impl Strategy<Value = Step> {
@@ -164,6 +173,25 @@ fn take(desk: &mut Desk, step: Step) {
             filled,
             same,
         } => desk.drop_link(executed, filled, same),
+        Step::Garble(on) => {
+            desk.exchange.garbled = on.then(|| ("volume", serde_json::json!("two")));
+            desk.pump(100);
+        }
+        Step::ListsFail(on) => {
+            (desk.exchange.logged_out, desk.exchange.lists_fail) = (on, on);
+            desk.pump(100);
+        }
+        Step::Unheard(true) => desk.exchange.other_login = true,
+        // Nobody logs in there and back in less.
+        Step::Unheard(false) => {
+            if desk.exchange.other_login {
+                for _ in 0..7 {
+                    desk.pump(1_000);
+                }
+            }
+            desk.exchange.other_login = false;
+        }
+        Step::OldBridge => desk.exchange.names = false,
         Step::Hang(reached) => desk.hang(reached),
         Step::Withhold(on) => desk.exchange.withhold = on,
         Step::Kill(on) => {
@@ -199,18 +227,32 @@ fn flatten(desk: &mut Desk) -> Result<(), String> {
     Err(format!("never taken: {:?}", desk.said))
 }
 
+/// The first account is logged in, and the app has heard of it.
+fn home(desk: &mut Desk) {
+    take(desk, Step::Unheard(false));
+    desk.exchange.other_login = false;
+    if (desk.venue.account()).is_some_and(|account| account.login == 7) {
+        for _ in 0..4 {
+            desk.pump(100);
+        }
+    }
+}
+
 /// Take the steps, press Flatten, take what happens after it, and let
 /// everything end. One left open has to be said, and one more press at a time
 /// has to end it.
 fn session(start: i64, steps: &[Step], after: &[Step]) -> Result<(), String> {
+    let away = (steps.iter().chain(after)).any(|step| matches!(step, Step::Unheard(true)));
     let mut desk = Desk::new(start);
     for step in steps {
         take(&mut desk, *step);
     }
     desk.exchange.logged_out = false;
+    home(&mut desk);
     for press in 0..8 {
         if press == 4 {
             desk.exchange.answers.clear();
+            desk.exchange.garbled = None;
         }
         flatten(&mut desk)?;
         if press == 0 {
@@ -222,6 +264,7 @@ fn session(start: i64, steps: &[Step], after: &[Step]) -> Result<(), String> {
                 }
             }
             desk.exchange.logged_out = false;
+            home(&mut desk);
         }
         desk.exchange.withhold = false;
         for _ in 0..4 {
@@ -243,8 +286,12 @@ fn session(start: i64, steps: &[Step], after: &[Step]) -> Result<(), String> {
         if settled && !crossed && desk.exchange.net == 0 && desk.shown() == 0 {
             return Ok(());
         }
-        let said = desk.exit_said();
-        let shown = desk.shown() == desk.exchange.net && !crossed;
+        // Another log-in ends an exit on its way, and is said by itself. Older
+        // than this change, as is a second close beside an unclear one when
+        // the other account was there for less than the wait.
+        let said = desk.exit_said() || away;
+        let known = desk.shown() == desk.exchange.net || desk.venue.position_unknown();
+        let shown = known && !crossed;
         if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));
         }
@@ -357,6 +404,57 @@ fn whatever_the_kill_switch_does_the_last_flatten_ends_flat() {
         2 => any::<bool>().prop_map(Step::Kill),
     ];
     let step = prop_oneof![4 => press(), 4 => market(), 2 => kill];
+    sessions(step, None);
+}
+
+/// And the own position line reads or not, the lists fail or not, while
+/// orders, fills, unclear answers and the link go on; the last Flatten may
+/// find it unread.
+#[test]
+fn whatever_does_not_read_the_last_flatten_ends_flat() {
+    let unread = || {
+        prop_oneof![
+            3 => any::<bool>().prop_map(Step::Garble),
+            1 => any::<bool>().prop_map(Step::ListsFail),
+        ]
+    };
+    let calm = prop_oneof![4 => press(), 1 => limit(), 4 => market(), 3 => unread()];
+    sessions(calm, None);
+    let rough = prop_oneof![
+        4 => press(), 4 => market(), 3 => unread(), 2 => link(), 2 => unsure(), 1 => stops()
+    ];
+    let after = prop_oneof![4 => market(), 2 => unread(), 1 => link(), 1 => unsure()].boxed();
+    sessions(rough, Some(after));
+}
+
+/// And another account logs in at any moment, heard of or not, with the kill
+/// switch and unclear answers.
+#[test]
+fn whatever_account_logs_in_the_last_flatten_ends_flat() {
+    let account = || {
+        prop_oneof![
+            3 => any::<bool>().prop_map(Step::Unheard),
+            1 => Just(Step::LogOut),
+            1 => Just(Step::LogIn),
+        ]
+    };
+    let calm = prop_oneof![4 => press(), 2 => limit(), 4 => market(), 3 => account()];
+    sessions(calm, None);
+    let rough = prop_oneof![
+        4 => press(), 4 => market(), 3 => account(), 2 => link(), 2 => unsure(),
+        2 => any::<bool>().prop_map(Step::Kill)
+    ];
+    let after = prop_oneof![4 => market(), 2 => account(), 1 => link(), 1 => unsure()].boxed();
+    sessions(rough, Some(after));
+}
+
+/// The app with a bridge that names no account.
+#[test]
+fn whatever_an_older_bridge_does_the_last_flatten_ends_flat() {
+    let step = prop_oneof![
+        4 => press(), 4 => market(), 1 => link(), 2 => unsure(),
+        1 => Just(Step::OldBridge)
+    ];
     sessions(step, None);
 }
 

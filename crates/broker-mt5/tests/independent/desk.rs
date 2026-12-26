@@ -24,7 +24,7 @@ fn venue_config(tag: &str) -> BrokerConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
     Close,
     Flatten,
@@ -42,6 +42,17 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(net: i64) -> Self {
+        let desk = Self::over(net, None);
+        assert_eq!(desk.shown(), net);
+        desk
+    }
+
+    /// The own position line does not read from the first state on.
+    pub fn garbled(net: i64, garbled: (&'static str, serde_json::Value)) -> Self {
+        Self::over(net, Some(garbled))
+    }
+
+    fn over(net: i64, garbled: Option<(&'static str, serde_json::Value)>) -> Self {
         let (link, bridge) = FakeBridge::new();
         let venue = Mt5Venue::new(venue_config(TAG), Box::new(link));
         bridge.connect("bridge-1");
@@ -51,12 +62,12 @@ impl Desk {
             now: START,
             said: Vec::new(),
         };
+        desk.exchange.garbled = garbled;
         desk.poll();
         for _ in 0..3 {
             desk.pump(100);
         }
         assert!(desk.venue.core().write_block().is_none(), "ready to trade");
-        assert_eq!(desk.shown(), net);
         desk
     }
 
@@ -245,7 +256,13 @@ impl Desk {
             | VenueEvent::Rejected(RejectReason::Unclear { request, .. }) => {
                 matches!(request, VenueRequest::Close | VenueRequest::Cancel)
             }
-            VenueEvent::Notice(VenueNotice::ExitDropped | VenueNotice::ExitCut { .. }) => true,
+            VenueEvent::Notice(
+                VenueNotice::ExitDropped
+                | VenueNotice::ExitCut { .. }
+                | VenueNotice::OtherAccount { exit: true, .. }
+                | VenueNotice::CancelNotSent { .. },
+            )
+            | VenueEvent::Rejected(RejectReason::KillCloses) => true,
             _ => false,
         };
         self.close_refused() || self.said_changing() || self.said.iter().any(of_exit)
