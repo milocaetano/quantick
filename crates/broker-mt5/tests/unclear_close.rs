@@ -1,12 +1,13 @@
 //! A close nobody answered may still fill. A flatten pressed by hand over it
-//! sends nothing until it is pressed again, and never later by itself.
+//! closes only what it does not cover until it is pressed again, and never
+//! more later by itself.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;
 
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
-use quantick_broker_mt5::machine::{CLOSE_PENDING, STALE_AFTER_MS};
+use quantick_broker_mt5::machine::{CLOSE_PENDING, EXIT_WAITS_MS, STALE_AFTER_MS};
 use quantick_engine::Side;
 use quantick_trading::broker::UNCLEAR_CLOSE;
 use quantick_trading::{
@@ -104,7 +105,8 @@ impl Desk {
     }
 
     fn press(&mut self, again: bool) -> (Vec<VenueEvent>, usize) {
-        let events = self.venue.flatten_by_hand(again);
+        let beside = if again { self.unclear() } else { Vec::new() };
+        let events = self.venue.flatten_by_hand(&beside);
         (events, self.note_sent())
     }
 
@@ -261,7 +263,7 @@ fn a_partial_fill_leaves_the_rest_unclear() {
     desk.fill("s1-2", 1);
     assert_eq!(desk.press(false), warned());
     let volume = |desk: &mut Desk| {
-        desk.venue.flatten_by_hand(true);
+        desk.venue.flatten_by_hand(&desk.venue.unclear_closes());
         let sent = desk.bridge.take_sent();
         sent.last().map(|line| line["volume"].clone())
     };
@@ -339,7 +341,7 @@ fn only_a_flatten_by_hand_asks() {
     let mut desk = Desk::long(2);
     desk.venue.submit(OrderIntent::market(Side::Buy, dec(1)));
     desk.venue.flatten();
-    desk.venue.flatten_by_hand(false);
+    desk.venue.flatten_by_hand(&[]);
     desk.note_sent();
     desk.wait(3 * STALE_AFTER_MS);
     assert_eq!(
@@ -357,7 +359,7 @@ fn a_flatten_beside_a_target_closes_the_rest() {
     let mut desk = Desk::long(3);
     let target = order(620, "sell", "limit", 1, PRICE + 500, MAGIC);
     desk.state(Snapshot::new().order(target));
-    desk.venue.flatten_by_hand(false);
+    desk.venue.flatten_by_hand(&[]);
     let sent = desk.bridge.take_sent();
     let ids: Vec<_> = (sent.iter())
         .map(|line| line["id"].as_str().unwrap().to_owned())
@@ -389,7 +391,7 @@ fn a_waiting_flatten_closes_a_turn_of_answered_closes() {
     let close = desk.closes[0].clone();
     desk.bridge.push(&reply(&close, 10009, "done", 501));
     desk.venue.poll();
-    desk.venue.flatten_by_hand(false);
+    desk.venue.flatten_by_hand(&[]);
     let cancel = desk.bridge.take_sent();
     let id = cancel[0]["id"].as_str().unwrap();
     desk.bridge.push(&reply(id, 10036, "filled", 0));
@@ -420,11 +422,14 @@ fn a_second_press_leaves_nothing_to_go_by_itself() {
     let mut desk = Desk::long(3);
     let target = || Snapshot::new().order(order(620, "sell", "limit", 1, PRICE + 500, MAGIC));
     desk.state(target());
-    desk.venue.flatten_by_hand(false);
+    desk.venue.flatten_by_hand(&[]);
     let cancel = desk.bridge.take_sent();
     desk.closes
         .push(cancel[1]["id"].as_str().unwrap().to_owned());
-    assert_eq!(desk.press(false), warned());
+    let (closing, covered) = (dec(1), dec(2));
+    let part = VenueNotice::ClosedBeside { closing, covered };
+    let said = vec![VenueEvent::Notice(part)];
+    assert_eq!(desk.press(false), (said, 0), "the target's part waits");
     assert_eq!(desk.press(true), second());
     let id = cancel[0]["id"].as_str().unwrap();
     desk.bridge.push(&reply(id, 10009, "done", 620));
@@ -489,7 +494,7 @@ fn the_second_press_is_not_held_by_a_resting_order() {
     desk.venue.close(CloseAmount::All);
     desk.bridge.take_sent();
     assert_eq!(desk.press(false), warned());
-    desk.venue.flatten_by_hand(true);
+    desk.venue.flatten_by_hand(&desk.venue.unclear_closes());
     let sent = desk.bridge.take_sent();
     let kinds: Vec<_> = sent.iter().map(|line| line["type"].clone()).collect();
     assert_eq!(kinds, ["cancel", "close"]);
@@ -500,4 +505,477 @@ fn the_second_press_is_not_held_by_a_resting_order() {
     desk.venue.poll();
     assert_eq!(desk.press(false), warned());
     assert_eq!(desk.press(true), (blocked(CLOSE_PENDING), 0));
+}
+
+/// Long `net` with a close of `part` sent and never answered.
+fn part_lost(net: i64, part: i64) -> Desk {
+    let mut desk = Desk::long(net);
+    desk.venue.close(CloseAmount::Partial(dec(part)));
+    assert_eq!(desk.note_sent(), 1);
+    desk
+}
+
+/// The one close `desk` sends now, and what it says of the rest.
+fn first_press(desk: &mut Desk) -> (i64, i64, String) {
+    let events = desk.venue.flatten_by_hand(&[]);
+    let sent = desk.bridge.take_sent();
+    let closes: Vec<_> = sent.iter().filter(|l| l["type"] == "close").collect();
+    let ([close], [VenueNotice::ClosedBeside { closing, covered }]) =
+        (&closes[..], &notices(&events)[..])
+    else {
+        panic!("{sent:?} {events:?}");
+    };
+    assert_eq!(close["volume"], json!(closing.to_string()));
+    let whole = |quantity: &rust_decimal::Decimal| i64::try_from(*quantity).unwrap();
+    let id = close["id"].as_str().unwrap().to_owned();
+    desk.closes.push(id.clone());
+    (whole(closing), whole(covered), id)
+}
+
+/// "Close 50%", then Flatten: the free half goes at once, answered or not,
+/// and one press never ends short, whichever fills first or never.
+#[test]
+fn the_first_press_closes_what_no_close_covers() {
+    for wait in [0, STALE_AFTER_MS + 2_000] {
+        for (order, end) in [([0, 1], 0), ([1, 0], 0)] {
+            let mut desk = part_lost(2, 1);
+            desk.wait(wait);
+            let (closing, covered, _) = first_press(&mut desk);
+            assert_eq!((closing, covered), (1, 1), "{wait}");
+            let closes = desk.closes.clone();
+            for index in order {
+                desk.wait(2 * STALE_AFTER_MS);
+                desk.fill(&closes[index], 1);
+            }
+            desk.wait(4 * STALE_AFTER_MS);
+            assert_eq!((desk.net, desk.closes.len()), (end, 2));
+            assert_eq!(desk.unclear(), Vec::<String>::new());
+        }
+        // Refused after the free part went out: a hand presses for it.
+        let mut desk = part_lost(2, 1);
+        desk.wait(wait);
+        let (.., free) = first_press(&mut desk);
+        let first = desk.closes[0].clone();
+        desk.bridge.push(&reply(&first, 10006, "rejected", 0));
+        desk.venue.poll();
+        desk.bridge.push(&reply(&free, 10009, "done", 502));
+        desk.fill(&free, 1);
+        desk.wait(4 * STALE_AFTER_MS);
+        assert_eq!((desk.net, desk.closes.len()), (1, 2), "never by itself");
+        assert_eq!(desk.press(false), (Vec::new(), 1));
+    }
+}
+
+/// The second press goes beside the close it was warned of, and no other.
+#[test]
+fn the_second_press_closes_only_the_part_warned_of() {
+    let mut desk = part_lost(3, 1);
+    let lost = desk.closes.clone();
+    assert_eq!(first_press(&mut desk).0, 2);
+    let events = desk.venue.flatten_by_hand(&lost);
+    assert_eq!(notices(&events), [VenueNotice::SecondClose]);
+    let sent = desk.bridge.take_sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["volume"], json!("1"), "not beside the free part's");
+}
+
+#[test]
+fn a_partial_fill_or_an_add_leaves_the_exact_free_part() {
+    // Three of four closing, one of them filled: two still covered.
+    let mut desk = part_lost(4, 3);
+    desk.fill("s1-2", 1);
+    let (closing, covered, _) = first_press(&mut desk);
+    assert_eq!((closing, covered), (1, 2));
+
+    // All covered, then one more bought: the next first press closes that one.
+    let mut desk = Desk::lost(2);
+    assert_eq!(desk.press(false), warned());
+    desk.net = 3;
+    desk.deals += 1;
+    let add = deal(desk.deals, 900, POSITION, "buy", "in", "client", 1, PRICE);
+    desk.state(Snapshot::new().deal(add));
+    desk.state(Snapshot::new());
+    let (closing, covered, free) = first_press(&mut desk);
+    assert_eq!((closing, covered), (1, 2));
+    desk.fill("s1-2", 2);
+    desk.fill(&free, 1);
+    assert_eq!(desk.net, 0);
+}
+
+/// Beside an own sell nobody knows the fate of, no part is surely free.
+#[test]
+fn an_order_in_doubt_leaves_no_part_free() {
+    let mut desk = Desk::long(3);
+    desk.venue.submit(OrderIntent::market(Side::Sell, dec(1)));
+    desk.venue.close(CloseAmount::Partial(dec(1)));
+    desk.note_sent();
+    desk.wait(2 * STALE_AFTER_MS);
+    assert_eq!(desk.press(false), warned());
+}
+
+/// A lock's flatten that joins the hand's takes it over whole, as ever.
+#[test]
+fn another_flatten_that_joins_takes_the_covered_part_too() {
+    let mut desk = part_lost(3, 1);
+    let target = order(620, "sell", "limit", 1, PRICE + 500, MAGIC);
+    desk.state(Snapshot::new().order(target));
+    desk.venue.flatten_by_hand(&[]);
+    desk.venue.flatten();
+    let sent = desk.bridge.take_sent();
+    let id = |at: usize| sent[at]["id"].as_str().unwrap().to_owned();
+    desk.bridge.push(&reply(&id(0), 10009, "done", 620));
+    desk.bridge.push(&reply("s1-2", 10006, "rejected", 0));
+    desk.venue.poll();
+    let free = desk.sold(&id(1), 1);
+    desk.state(Snapshot::new().deal(free).closed(620, "canceled"));
+    desk.wait(4 * STALE_AFTER_MS);
+    let rest = desk.closes[1].clone();
+    desk.fill(&rest, 2);
+    assert_eq!(desk.net, 0, "all that was left");
+}
+
+/// A position that cannot be read has no part known to be free.
+#[test]
+fn an_unknown_quantity_only_warns() {
+    let mut desk = part_lost(2, 1);
+    let mut held = position(POSITION, "buy", 2, PRICE, MAGIC);
+    held["volume"] = json!("?");
+    desk.bridge.push(&Snapshot::new().position(held).line());
+    desk.venue.poll();
+    assert!(desk.venue.position_unknown());
+    assert_eq!(desk.press(false), warned());
+}
+
+/// What a target may still take waits for its cancel, less the covered part.
+#[test]
+fn the_part_a_target_holds_goes_once_it_is_cancelled() {
+    for refused in [false, true] {
+        let mut desk = part_lost(3, 1);
+        let target = order(620, "sell", "limit", 1, PRICE + 500, MAGIC);
+        desk.state(Snapshot::new().order(target));
+        desk.venue.flatten_by_hand(&[]);
+        let sent = desk.bridge.take_sent();
+        let kinds: Vec<_> = sent.iter().map(|line| line["type"].clone()).collect();
+        assert_eq!(kinds, ["cancel", "close"]);
+        assert_eq!(sent[1]["volume"], json!("1"));
+        let id = |at: usize| sent[at]["id"].as_str().unwrap().to_owned();
+        desk.bridge.push(&reply(&id(0), 10009, "done", 620));
+        desk.bridge.push(&reply(&id(1), 10009, "done", 501));
+        if refused {
+            desk.bridge.push(&reply("s1-2", 10006, "rejected", 0));
+        }
+        desk.venue.poll();
+        let free = desk.sold(&id(1), 1);
+        desk.state(Snapshot::new().deal(free).closed(620, "canceled"));
+        desk.wait(4 * STALE_AFTER_MS);
+        assert_eq!(desk.closes.len(), 2, "one more, not the covered one");
+        let rest = desk.closes[1].clone();
+        desk.fill(&rest, 1);
+        if refused {
+            assert_eq!(desk.net, 1, "a hand presses again for it");
+        } else {
+            desk.fill("s1-2", 1);
+            assert_eq!(desk.net, 0);
+        }
+        desk.wait(4 * STALE_AFTER_MS);
+        assert_eq!(desk.closes.len(), 2);
+    }
+}
+
+/// Long `net` with a target of one, a close of one lost, and the first press
+/// done: the ids of the cancel and of the free part's close.
+fn pressed_beside_a_target(net: i64) -> (Desk, String, String) {
+    let mut desk = part_lost(net, 1);
+    desk.state(Snapshot::new().order(target()));
+    desk.venue.flatten_by_hand(&[]);
+    let sent = desk.bridge.take_sent();
+    let id = |at: usize| sent[at]["id"].as_str().unwrap().to_owned();
+    (desk, id(0), id(1))
+}
+
+fn target() -> Value {
+    order(620, "sell", "limit", 1, PRICE + 500, MAGIC)
+}
+
+/// The position is read before the ended orders: a close that ended in a state
+/// may have a fill its position does not show.
+#[test]
+fn a_close_that_just_ended_still_covers_its_part() {
+    for end in ["filled", "canceled", "partial"] {
+        let mut desk = part_lost(5, 1);
+        desk.venue.close(CloseAmount::Partial(dec(3)));
+        desk.note_sent();
+        let second = desk.closes[1].clone();
+        desk.bridge.push(&reply(&second, 10009, "done", 501));
+        desk.fill(&second, 1);
+        // One more filled after the position was read.
+        desk.state(Snapshot::new().closed(501, end));
+        let (closing, ..) = first_press(&mut desk);
+        assert_eq!(closing, 1, "{end}: 4 shown, 2 may be gone, 1 covered");
+        let part = desk.sold(&second, 1);
+        desk.state(Snapshot::new().deal(part));
+        let (free, lost) = (desk.closes[2].clone(), desk.closes[0].clone());
+        desk.fill(&free, 1);
+        desk.fill(&lost, 1);
+        desk.wait(4 * STALE_AFTER_MS);
+        assert!(desk.net >= 0, "{end}: {}", desk.net);
+    }
+}
+
+/// Nor does the waiting rest go out on such a state.
+#[test]
+fn the_waiting_rest_is_sized_by_a_position_read_after_every_end() {
+    let (mut desk, cancel, free) = pressed_beside_a_target(3);
+    desk.bridge.push(&reply(&cancel, 10009, "done", 620));
+    desk.bridge.push(&reply(&free, 10009, "done", 501));
+    desk.venue.poll();
+    // The free part and the covered one filled after the position was read.
+    let covered = desk.closes[0].clone();
+    desk.bridge.push(&reply(&covered, 10009, "done", 502));
+    desk.venue.poll();
+    desk.state(
+        Snapshot::new()
+            .closed(501, "canceled")
+            .closed(502, "canceled"),
+    );
+    assert_eq!(desk.note_sent(), 0, "not on this position");
+    let mut late = desk.sold(&covered, 1);
+    late["order"] = json!(502);
+    let part = desk.sold(&free, 1);
+    desk.state(Snapshot::new().deal(part).deal(late));
+    desk.wait(4 * STALE_AFTER_MS);
+    let rest = desk.closes[1..].to_vec();
+    assert_eq!(rest.len(), 1, "the target's part");
+    desk.fill(&rest[0], 1);
+    assert_eq!(desk.net, 0);
+}
+
+/// An order that may still fill keeps the rest from going out at all.
+#[test]
+fn the_waiting_rest_never_goes_beside_an_order_that_may_fill() {
+    // The cancel refused or never answered, the target still listed.
+    for refused in [true, false] {
+        let (mut desk, cancel, free) = pressed_beside_a_target(3);
+        if refused {
+            desk.bridge.push(&reply(&cancel, 10018, "closed", 0));
+        }
+        desk.bridge.push(&reply(&free, 10009, "done", 501));
+        desk.venue.poll();
+        let part = desk.sold(&free, 1);
+        desk.state(Snapshot::new().deal(part).order(target()));
+        for _ in 0..4 * STALE_AFTER_MS / 1_000 {
+            desk.now += 1_000;
+            desk.venue.tick(desk.now);
+            desk.state(Snapshot::new().order(target()));
+            desk.note_sent();
+        }
+        assert_eq!(desk.closes.len(), 1, "refused {refused}");
+        assert!(!desk.venue.exit_waits(), "dropped, and said");
+    }
+    // A sell of its own whose answer never came.
+    let mut desk = part_lost(3, 1);
+    desk.venue.submit(OrderIntent::market(Side::Sell, dec(1)));
+    assert_eq!(desk.press(false).1, 1);
+    desk.wait(4 * STALE_AFTER_MS);
+    assert_eq!(desk.closes.len(), 2, "nothing more by itself");
+}
+
+/// A cancelled target may have filled in part: until the position is read
+/// again, a press leaves that part out.
+#[test]
+fn a_target_just_cancelled_still_covers_its_part() {
+    let (mut desk, cancel, _) = pressed_beside_a_target(4);
+    desk.bridge.push(&reply(&cancel, 10009, "done", 620));
+    desk.venue.poll();
+    let events = desk.venue.flatten_by_hand(&[]);
+    assert_eq!(desk.note_sent(), 0, "{events:?}");
+}
+
+/// A flatten of a size not read covers whatever turns out to be open, on
+/// either side.
+#[test]
+fn a_close_of_all_of_it_covers_either_side() {
+    let (venue, bridge) = connected();
+    let mut desk = Desk {
+        venue,
+        bridge,
+        net: 0,
+        now: 0,
+        deals: 9_000,
+        closes: Vec::new(),
+    };
+    let mut held = position(POSITION, "sell", 2, PRICE, MAGIC);
+    held["volume"] = json!("?");
+    desk.state(Snapshot::new().position(held));
+    assert_eq!(desk.press(false).1, 1);
+    desk.net = -2;
+    desk.state(Snapshot::new());
+    assert!(desk.venue.position().is_some());
+    assert_eq!(desk.press(false), warned());
+}
+
+/// A close that ended with nothing filled was said to have: its part waits
+/// for a hand, not for the app.
+#[test]
+fn the_part_of_a_close_that_ended_is_never_sent_again_by_itself() {
+    let mut desk = part_lost(4, 1);
+    desk.venue.close(CloseAmount::Partial(dec(2)));
+    desk.note_sent();
+    let second = desk.closes[1].clone();
+    desk.bridge.push(&reply(&second, 10009, "done", 501));
+    desk.venue.poll();
+    desk.state(Snapshot::new().closed(501, "canceled"));
+    let (closing, covered, _) = first_press(&mut desk);
+    assert_eq!((closing, covered), (1, 1));
+    desk.wait(4 * STALE_AFTER_MS);
+    assert_eq!(desk.closes.len(), 3, "nothing more by itself");
+}
+
+/// After a log-in the deals are read again. Until then the position shown may
+/// be from before a fill whose close is settled.
+#[test]
+fn a_press_while_the_deals_are_read_again_only_warns() {
+    let mut desk = part_lost(5, 1);
+    desk.venue.close(CloseAmount::Partial(dec(3)));
+    desk.note_sent();
+    let second = desk.closes[1].clone();
+    desk.venue.tick(100);
+    let out = Snapshot::new().account(Value::Null);
+    desk.bridge.push(&out.line());
+    desk.venue.poll();
+    desk.bridge.take_sent();
+    // The position from before the fill, the deal after it.
+    let held = position(POSITION, "buy", 5, PRICE, MAGIC);
+    let filled = desk.sold(&second, 3);
+    let half_read = Snapshot::new().position(held).deal(filled);
+    desk.bridge.push(&half_read.line());
+    desk.venue.poll();
+    let watches = desk.bridge.take_sent();
+    desk.venue.tick(100 + EXIT_WAITS_MS);
+    assert_eq!(desk.unclear(), [desk.closes[0].clone()]);
+    assert_eq!(desk.press(false), warned());
+    for id in support::ids(&watches) {
+        desk.bridge.push(&reply(&id, 10009, "done", 0));
+    }
+    desk.venue.poll();
+    assert_eq!(desk.press(false), warned(), "answered, not read yet");
+    desk.state(Snapshot::new());
+    let (closing, covered, _) = first_press(&mut desk);
+    assert_eq!((closing, covered), (1, 1), "of the 2 left");
+}
+
+/// A broker that keeps no comment: whose fill it was is a guess, and no part
+/// is sized by one.
+#[test]
+fn a_guessed_fill_leaves_no_part_free() {
+    let mut desk = part_lost(5, 2);
+    desk.fill("", 1);
+    assert_eq!(desk.unclear().len(), 1, "one of 2 is left");
+    assert_eq!(desk.press(false), warned());
+    assert_eq!(desk.press(true), second());
+
+    // Nor once that close is settled: the guess may have been wrong.
+    let mut desk = part_lost(5, 1);
+    desk.fill("", 1);
+    assert_eq!(desk.unclear(), Vec::<String>::new());
+    desk.venue.close(CloseAmount::Partial(dec(1)));
+    desk.note_sent();
+    assert_eq!(desk.press(false), warned());
+
+    // The deal came before the answer that gives its order.
+    let mut desk = part_lost(5, 2);
+    desk.venue.close(CloseAmount::Partial(dec(2)));
+    desk.note_sent();
+    desk.fill("", 1);
+    let first = desk.closes[0].clone();
+    desk.bridge.push(&reply(&first, 10009, "done", 501));
+    desk.venue.poll();
+    assert_eq!(desk.press(false), warned());
+}
+
+/// A Close pressed while the hand's flatten waits leaves it the hand's: the
+/// covered part is not sent by the app. Nor when the Close came first.
+#[test]
+fn a_close_pressed_beside_a_waiting_flatten_sends_no_covered_part() {
+    for close_first in [false, true] {
+        let mut desk = part_lost(3, 1);
+        let resting = desk.closes[0].clone();
+        desk.bridge.push(&reply(&resting, 10009, "done", 501));
+        desk.venue.poll();
+        let listed = || order(501, "sell", "market", 1, PRICE, MAGIC);
+        if close_first {
+            desk.venue.submit(OrderIntent::market(Side::Buy, dec(1)));
+            desk.venue.close(CloseAmount::All);
+        } else {
+            desk.press(false);
+            desk.venue.close(CloseAmount::Partial(dec(1)));
+        }
+        desk.note_sent();
+        assert_eq!(desk.closes.len(), 2, "the free part went out");
+        for _ in 0..7 {
+            desk.now += 1_000;
+            desk.venue.tick(desk.now);
+            desk.state(Snapshot::new().order(listed()));
+            desk.note_sent();
+        }
+        desk.press(false);
+        let sent = desk.closes.len();
+        let part = desk.sold(&resting, 1);
+        desk.state(Snapshot::new().deal(part));
+        desk.wait(4 * STALE_AFTER_MS);
+        assert_eq!(desk.closes.len(), sent, "close first: {close_first}");
+        let late = desk.closes[1].clone();
+        desk.fill(&late, 2);
+        assert_eq!(desk.net, 0);
+    }
+}
+
+/// Accepted without a ticket and listed under its name, a close is counted
+/// once: the free part goes at once.
+#[test]
+fn a_close_listed_with_no_ticket_answered_is_counted_once() {
+    let mut desk = part_lost(6, 3);
+    let first = desk.closes[0].clone();
+    desk.bridge.push(&reply(&first, 10009, "done", 0));
+    desk.venue.poll();
+    desk.venue.close(CloseAmount::Partial(dec(2)));
+    desk.note_sent();
+    let mut line = order(501, "sell", "market", 3, PRICE, MAGIC);
+    line["comment"] = json!(first);
+    for _ in 0..2 {
+        desk.state(Snapshot::new().order(line.clone()));
+    }
+    let (closing, covered, _) = first_press(&mut desk);
+    assert_eq!((closing, covered), (1, 2));
+}
+
+/// A nameless fill that may be of two closes is nobody's: the rest that waits
+/// is dropped, and that is said.
+#[test]
+fn a_fill_that_is_nobodys_never_ends_the_wait_unsaid() {
+    let mut desk = part_lost(4, 1);
+    let first = desk.closes[0].clone();
+    desk.bridge.push(&reply(&first, 10009, "done", 0));
+    desk.venue.poll();
+    desk.venue.close(CloseAmount::Partial(dec(2)));
+    desk.note_sent();
+    let second = desk.closes[1].clone();
+    desk.bridge.push(&reply(&second, 10012, "timeout", 0));
+    desk.venue.poll();
+    desk.state(Snapshot::new().order(order(501, "sell", "market", 1, PRICE, MAGIC)));
+    let (events, sent) = desk.press(false);
+    let part = VenueNotice::ClosedBeside {
+        closing: dec(1),
+        covered: dec(2),
+    };
+    assert_eq!((notices(&events), sent), (vec![part], 0));
+    let mut said = notices(&desk.fill("", 1));
+    for _ in 0..4 * STALE_AFTER_MS / 1_000 {
+        desk.now += 1_000;
+        said.extend(notices(&desk.venue.tick(desk.now)));
+        said.extend(notices(&desk.state(Snapshot::new())));
+        desk.note_sent();
+    }
+    assert_eq!(desk.closes.len(), 2);
+    assert!(said.contains(&VenueNotice::ExitDropped), "{said:?}");
 }

@@ -510,6 +510,12 @@ fn a_flatten_over_an_unclear_close_answers_before_it_sends() {
     let second = call(&mut window);
     assert_eq!(second["accepted"], true, "{second}");
     assert_eq!(script.borrow().by_hand, [false, true]);
+    // Part of it closed: accepted, and the answer says what still waits.
+    script.borrow_mut().free_part = Some((1.into(), 1.into()));
+    let part = call(&mut window);
+    assert_eq!(part["accepted"], true, "{part}");
+    let note = part["note"].as_str().expect("a note");
+    assert!(note.starts_with("closing 1; 1 more is waiting"), "{note}");
 }
 
 #[test]

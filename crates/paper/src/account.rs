@@ -40,6 +40,7 @@ pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED};
 pub use orders::STRATEGIES_SIM_ONLY;
 pub use other_account::{EXIT_NOT_SENT, POSITION_TURNED};
+pub use quantick_trading::FLATTEN_AGAIN;
 pub use quantick_trading::broker::UNCLEAR_CLOSE;
 pub use risk::RiskRefusal;
 pub use ticket_edit::{MoneyEdit, RiskEdit, RiskEditText};
@@ -475,7 +476,7 @@ impl PaperAccount {
     /// Post an acknowledgement to the one outbox slot ([`AccountResponse::toast`]);
     /// this module owns no lane and no clock.
     pub fn set_toast(&mut self, message: String) {
-        self.outbox.toast = Some(message);
+        self.outbox.toast = Some(self.with_warning(message));
     }
 
     /// The acknowledgement waiting, if any, left where it is.

@@ -273,6 +273,9 @@ pub struct BrokerCore {
     loose: exit::Loose,
     /// Closes sent and not settled, by request ([`unclear`]).
     closes: BTreeMap<u64, unclear::SentClose>,
+    /// A deal with no name may be a close's: this broker keeps none, and from
+    /// here on whose fill it was is a guess.
+    nameless: bool,
     /// New orders nobody knows the fate of.
     doubts: DoubtLedger,
     /// The last state carried a deal and the position from before it: the
@@ -451,6 +454,7 @@ impl BrokerCore {
             exit: None,
             loose: exit::Loose::default(),
             closes: BTreeMap::new(),
+            nameless: false,
             doubts: DoubtLedger::default(),
             torn: false,
             torn_since: None,
@@ -770,6 +774,9 @@ impl BrokerCore {
         if self.exit_must_wait() {
             let events = self.exit_in_parts();
             self.exit_takes_orders();
+            if let Some(exit) = &mut self.exit {
+                (exit.by_hand, exit.over) = (false, None);
+            }
             return events;
         }
         self.close_whatever_is_open()

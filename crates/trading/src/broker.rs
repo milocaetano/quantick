@@ -97,7 +97,8 @@ impl AccountFacts {
     }
 }
 
-/// Why a first flatten over a close with no answer sends nothing.
+/// Why a first flatten sends nothing: closes with no answer cover it all.
+/// Ends in [`crate::FLATTEN_AGAIN`].
 pub const UNCLEAR_CLOSE: &str = "nothing was sent: an earlier close got no answer and may still fill - flatten again to send another";
 
 /// Whether the link to the broker is up.
@@ -190,7 +191,7 @@ pub struct KillBridge {
 /// #   fn closes_in_flight(&self) -> usize { todo!() }
 /// #   fn exit_waits(&self) -> bool { todo!() }
 /// #   fn unclear_closes(&self) -> Vec<String> { todo!() }
-/// #   fn flatten_by_hand(&mut self, _: bool) -> Vec<VenueEvent> { todo!() }
+/// #   fn flatten_by_hand(&mut self, _: &[String]) -> Vec<VenueEvent> { todo!() }
 /// #   fn state_reads(&self) -> u64 { todo!() }
 /// #   fn is_read(&self) -> bool { todo!() }
 /// #   fn readout(&self, _: &str) -> SymbolReadout { todo!() }
@@ -249,7 +250,7 @@ pub struct KillBridge {
 /// #   fn closes_in_flight(&self) -> usize { todo!() }
 /// #   fn exit_waits(&self) -> bool { todo!() }
 /// #   fn unclear_closes(&self) -> Vec<String> { todo!() }
-/// #   fn flatten_by_hand(&mut self, _: bool) -> Vec<VenueEvent> { todo!() }
+/// #   fn flatten_by_hand(&mut self, _: &[String]) -> Vec<VenueEvent> { todo!() }
 /// #   fn state_reads(&self) -> u64 { todo!() }
 /// #   fn is_read(&self) -> bool { todo!() }
 /// #   fn readout(&self, _: &str) -> SymbolReadout { todo!() }
@@ -308,11 +309,13 @@ pub trait BrokerVenue: TradingVenue {
     /// unseen, by request: no answer, deal or order state settled them.
     fn unclear_closes(&self) -> Vec<String>;
 
-    /// [`TradingVenue::flatten`] as a hand presses it. With something open and
-    /// any [`Self::unclear_closes`], it sends nothing and is refused with
-    /// [`UNCLEAR_CLOSE`]; `again`, it sends one close beside them. What waits of
-    /// it is never sent later over an unclear close.
-    fn flatten_by_hand(&mut self, again: bool) -> Vec<VenueEvent>;
+    /// [`TradingVenue::flatten`] as a hand presses it. Over any
+    /// [`Self::unclear_closes`] it closes only what no close on its way covers,
+    /// and says [`VenueNotice::ClosedBeside`]; with nothing such, or a position
+    /// that cannot be read, it is refused with [`UNCLEAR_CLOSE`]. The closes in
+    /// `beside` cover nothing: their warning was answered. What they covered is
+    /// never sent by itself later.
+    fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent>;
 
     /// How many states of the watched symbol the broker sent so far: another
     /// number means that the position was read again.

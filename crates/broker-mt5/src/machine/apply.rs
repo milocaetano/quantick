@@ -278,6 +278,7 @@ impl BrokerCore {
             }
             Pending::Cancel { id, reason } if ok => {
                 if let Some(order) = self.remove_own(id) {
+                    self.note_cancelled(&order);
                     events.push(VenueEvent::Cancelled { order, reason });
                 }
             }
@@ -389,6 +390,7 @@ impl BrokerCore {
         }
         if self.account.is_some() {
             self.loose.unread_closes.clear();
+            self.loose.just_cancelled.clear();
             // Beside no account, a list says nothing: what was read last stays.
             self.foreign = ForeignExposure::default();
             self.apply_positions(&state.positions);
@@ -877,6 +879,7 @@ impl BrokerCore {
                 continue;
             };
             if let Some(order) = self.remove_own(id) {
+                self.note_cancelled(&order);
                 self.cancel_on_ack.remove(&id);
                 events.push(VenueEvent::Cancelled {
                     order,

@@ -217,7 +217,7 @@ impl Venues {
 
     /// [`BrokerVenue::flatten_by_hand`] on the venue shown; the simulator loses
     /// no answer.
-    pub(super) fn flatten_by_hand(&mut self, again: bool) -> Vec<VenueEvent> {
+    pub(super) fn flatten_by_hand(&mut self, beside: &[String]) -> Vec<VenueEvent> {
         if let Some(why) = self.waits() {
             return standby_refusal(why);
         }
@@ -228,7 +228,7 @@ impl Venues {
         if let Some(refused) = broker.refused() {
             return refused;
         }
-        let events = broker.venue.flatten_by_hand(again);
+        let events = broker.venue.flatten_by_hand(beside);
         broker.keep(events)
     }
 
