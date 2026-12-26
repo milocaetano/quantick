@@ -107,12 +107,12 @@ fn a_side_sums_its_rows_and_is_known_to_where_a_row_may_go_on() {
             [Some("99"), Some("102")],
         ),
         (
-            "a price past that end is known at its touch",
+            "a price past that end is known to the other touch",
             risen,
             None,
             "0.1",
             ran,
-            [Some("99"), Some("104")],
+            [Some("99"), Some("103")],
         ),
         (
             "a snapshot that came whole has no end",

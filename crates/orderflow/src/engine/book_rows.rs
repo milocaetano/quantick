@@ -51,9 +51,9 @@ impl BookRows {
         let single = tick.is_some_and(|tick| step <= tick);
         let (bids, asks) = (book.bids(), book.asks());
         let [last_bid, last_ask] = book.known_ends();
-        // A price that ran past the end leaves its side known only at the touch.
-        let last_bid = last_bid.map(|end| bids.keys().next_back().map_or(end, |&bid| end.min(bid)));
-        let last_ask = last_ask.map(|end| asks.keys().next().map_or(end, |&ask| end.max(ask)));
+        // No side rests past the other's touch, however far the price ran.
+        let last_bid = last_bid.map(|end| asks.keys().next().map_or(end, |&ask| end.min(ask)));
+        let last_ask = last_ask.map(|end| bids.keys().next_back().map_or(end, |&bid| end.max(bid)));
         Some(Self {
             step,
             sides: [
