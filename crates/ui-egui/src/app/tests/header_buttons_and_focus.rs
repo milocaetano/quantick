@@ -92,6 +92,17 @@ fn each_pane_header_drives_its_own_pane_and_leaves_focus_alone() {
     let at = flow_control(h.state(), layer(LayerToggle::Heatmap)).center();
     secondary_click(&mut h, at);
     assert_eq!(h.state().active_tab().focus, PaneSide::Flow);
+
+    // The trail's footprint glyph: a click switches the flow pane's footprint,
+    // and a right click focuses the chart its settings edit.
+    let shown = on(h.state(), ChartLayer::Footprint);
+    click_flow(&mut h, layer(LayerToggle::Footprint));
+    assert_ne!(on(h.state(), ChartLayer::Footprint), shown, "its click");
+    h.state_mut().active_tab_mut().focus = PaneSide::Time(0);
+    h.step();
+    let at = flow_control(h.state(), layer(LayerToggle::Footprint)).center();
+    secondary_click(&mut h, at);
+    assert_eq!(h.state().active_tab().focus, PaneSide::Flow);
 }
 
 /// A press on the header is the header's: an armed drawing tool places no anchor
@@ -150,6 +161,28 @@ fn a_press_on_the_header_stays_in_the_header() {
         on(h.state(), ChartLayer::Bubbles),
         shown,
         "a drag is no click"
+    );
+    // The sample beside the glyph: its own drag, and a double click back to 1x.
+    // Out of the drag's click sequence, so the double click below is one.
+    h.run_steps(30);
+    let dot = flow_control(h.state(), HeaderControl::Sample(BubbleSample::Tape)).center();
+    slow_drag(&mut h, dot, dot - egui::vec2(30.0, 40.0));
+    assert!((size(h.state(), BubbleScaleTarget::Tape) - 2.0).abs() < 0.01);
+    assert!((size(h.state(), BubbleScaleTarget::Candle) - 2.0).abs() < 0.01);
+    h.run_steps(30);
+    slow_drag(&mut h, dot, dot + egui::vec2(0.0, 39.0));
+    let near_one = size(h.state(), BubbleScaleTarget::Tape);
+    assert!(
+        (near_one - 1.025).abs() < 0.01 && near_one != 1.0,
+        "the sample's drag catches on nothing: {near_one}"
+    );
+    h.run_steps(30);
+    click_at(&mut h, dot);
+    click(&mut h, dot);
+    assert_eq!(
+        size(h.state(), BubbleScaleTarget::Tape),
+        1.0,
+        "a double click resets"
     );
     let sample = flow_control(h.state(), layer(LayerToggle::TapeBubbles)).center();
     let view = flow_control(h.state(), TAPE).center();
@@ -239,9 +272,7 @@ fn the_view_keys_reach_the_focused_flow_pane_alone() {
         LayerToggle::Footprint,
     ];
     let painted = |app: &QuantickApp| {
-        // The footprint has a key and the layer menu, and no glyph on the trail.
-        [toggles[0], toggles[1]]
-            .map(|toggle| control_rect(app, PaneSide::Flow, layer(toggle)).is_some())
+        toggles.map(|toggle| control_rect(app, PaneSide::Flow, layer(toggle)).is_some())
     };
     let states = |app: &QuantickApp| toggles.map(|toggle| on(app, toggle.layer()));
     set_view(&mut h, LaneView::Beside);
@@ -249,7 +280,7 @@ fn the_view_keys_reach_the_focused_flow_pane_alone() {
     set_view(&mut h, LaneView::TapeOnly);
     assert_eq!(
         painted(h.state()),
-        [false; 2],
+        [false; 3],
         "no candles, no glyphs for them"
     );
     for key in [egui::Key::B, egui::Key::F] {
@@ -269,7 +300,7 @@ fn the_view_keys_reach_the_focused_flow_pane_alone() {
         );
     }
     set_view(&mut h, LaneView::Beside);
-    assert_eq!(painted(h.state()), [true; 2], "the glyphs return");
+    assert_eq!(painted(h.state()), [true; 3], "the glyphs return");
     assert_eq!(states(h.state()), kept, "and the look");
     chord(&mut h, egui::Key::B, egui::Modifiers::CTRL);
     assert_ne!(

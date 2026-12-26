@@ -154,6 +154,8 @@ fn sample_drag_is_scoped_and_reuses_the_press_origin() {
         started,
         dragged: !ended,
         up_px,
+        reset: false,
+        catch: true,
         ended,
     };
     Model::update(&mut first, gesture(1.0, true, 0.0, false));
@@ -225,6 +227,8 @@ fn a_dragged_bubbles_glyph_sizes_its_bubbles_and_catches_on_one() {
                 started: true,
                 dragged: true,
                 up_px,
+                reset: false,
+                catch: true,
                 ended: true,
             },
         );
@@ -234,6 +238,33 @@ fn a_dragged_bubbles_glyph_sizes_its_bubbles_and_catches_on_one() {
         );
         assert!(!effects.focus);
     }
+}
+
+/// The sample's own gestures: its drag never catches on `1x`, and its double
+/// click returns to `1x` from anywhere.
+#[test]
+fn a_sample_drags_without_a_catch_and_a_double_click_returns_to_one() {
+    let mut state = State::default();
+    let gesture = |scale, up_px, reset: bool| Intent::SampleGesture {
+        sample: BubbleSample::Candle,
+        scale,
+        started: !reset,
+        dragged: !reset,
+        up_px,
+        reset,
+        catch: false,
+        ended: !reset,
+    };
+    let request = |state: &mut State, intent| Model::update(state, intent).request;
+    assert_eq!(
+        request(&mut state, gesture(1.0, 1.25, false)),
+        Some(HeaderIntent::SetSample(BubbleSample::Candle, 1.03125))
+    );
+    assert_eq!(
+        request(&mut state, gesture(2.5, 0.0, true)),
+        Some(HeaderIntent::SetSample(BubbleSample::Candle, 1.0))
+    );
+    assert_eq!(request(&mut state, gesture(1.0, 0.0, true)), None);
 }
 
 #[test]
@@ -372,6 +403,20 @@ fn the_scene_rows_of_glyphs_samples_window_and_panel() {
         let call = "layers.visibility.set";
         assert_eq!(row, ("Tape L2", SceneRoleDto::Toggle, on, None, call, None));
     }
+    let row = scene_row(
+        HeaderControl::Sample(BubbleSample::Tape),
+        None,
+        |_| unreachable!(),
+        unreached,
+    );
+    assert_eq!(
+        (row.0, row.1, row.4),
+        (
+            "Bubble size on the tape",
+            SceneRoleDto::Action,
+            "orderflow.bubbles.size.set"
+        )
+    );
     let row = scene_row(
         HeaderControl::TapeWindow,
         None,

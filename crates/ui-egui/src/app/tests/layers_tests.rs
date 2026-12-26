@@ -746,6 +746,7 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
     let listed: Vec<String> = scene_control_ids(&observer_scene(&app))
         .into_iter()
         .filter_map(|id| id.strip_prefix(&prefix).map(str::to_owned))
+        .filter(|id| !id.starts_with("sample."))
         .collect();
     assert_eq!(
         listed,
@@ -756,6 +757,7 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
             "settings",
             "layer.bubbles",
             "layer.heatmap",
+            "layer.footprint",
             "tape.window",
             "layer.tape_bubbles",
             "layer.tape_heatmap",

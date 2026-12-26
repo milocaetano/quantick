@@ -5,7 +5,7 @@
 //! `quantick-orderflow` and `quantick-workspace`'s `orderflow_panel`.
 use super::candle_aggression::context_harness;
 use super::*;
-use quantick_chart::pane_header::{HeaderControl, LayerToggle};
+use quantick_chart::pane_header::{BubbleSample, HeaderControl, LayerToggle};
 use quantick_control_wire::bubble_scale::BubbleScaleTarget;
 use quantick_control_wire::orderflow_settings::{
     CLOSE_CAPABILITY_ID, OPEN_CAPABILITY_ID, SECTION_CAPABILITY_ID,
