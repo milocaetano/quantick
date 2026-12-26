@@ -86,6 +86,15 @@ pub fn footprint_preset(captured: impl Fn(&str) -> Option<OsString>) -> PathBuf 
 /// files lives in it: the window's one store path function.
 pub type TraderFiles = (bool, fn(&str) -> PathBuf);
 
+/// The paper settings at `path`, after telling the trader when a newer build
+/// wrote them; [`quantick_paper::state::save`] never writes over that file.
+#[must_use]
+pub fn load_paper_state(path: &Path) -> quantick_paper::state::PaperState {
+    use quantick_paper::state;
+    quantick_stores::versioned_store::keep_if_newer(path, "Paper settings", state::FORMAT_VERSION);
+    state::load(path)
+}
+
 /// The declared instrument money, the catalog (the shipped `instruments`
 /// under the trader's own file) and the stored P&L display an account opens
 /// with. A `scratch` run reads only the shipped catalog and fetches no rates:
@@ -117,3 +126,7 @@ pub fn open_trading_lock(
     let [rules, day] = [store::RULES_FILE, store::DAY_FILE].map(path);
     store::HostedLock::open(rules, day)
 }
+
+#[cfg(test)]
+#[path = "store_home_tests.rs"]
+mod tests;
