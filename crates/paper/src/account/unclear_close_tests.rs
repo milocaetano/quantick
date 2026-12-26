@@ -83,7 +83,7 @@ fn the_second_press_counts_once_the_warning_was_painted() {
 #[test]
 fn a_warning_that_no_longer_fits_asks_again() {
     type Change = fn(&mut PaperAccount, &Rc<RefCell<Script>>);
-    let cases: [(&str, bool, Change); 9] = [
+    let cases: [(&str, bool, Change); 10] = [
         ("nothing changed", true, |_, _| {}),
         ("the last moment", true, |account, _| {
             account.poll_broker(NOW + WARNING_HOLDS_MS - 1);
@@ -105,6 +105,10 @@ fn a_warning_that_no_longer_fits_asks_again() {
         }),
         ("a note in its words", false, |account, _| {
             account.toast_painted(ToastKind::Note, &format!("REAL: {UNCLEAR_CLOSE}"));
+        }),
+        ("a background chart's warning", false, |account, _| {
+            let words = format!("WDOZ26 \u{b7} REAL: {UNCLEAR_CLOSE}");
+            account.toast_painted(ToastKind::FlattenAgain, &words);
         }),
         ("another symbol", false, |account, _| {
             account.set_symbol("WDOZ26");
