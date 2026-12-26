@@ -221,7 +221,12 @@ impl PriceView {
             self.follow.left(auto, price);
             return;
         };
-        fit.growing |= (!frame.live || fit.room) && fit.oldest != frame.oldest;
+        fit.growing |= if frame.live {
+            let bars = fit.oldest.zip(frame.oldest);
+            fit.room && bars.is_some_and(|(held, came)| came < held)
+        } else {
+            fit.oldest != frame.oldest
+        };
         (fit.oldest, fit.room) = (frame.oldest, frame.room);
         fit.easing = false;
         if !fit.growing || frame.busy || (frame.live && self.follow.is_waiting()) {

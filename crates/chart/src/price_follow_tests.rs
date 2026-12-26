@@ -420,6 +420,7 @@ fn history_filling_a_live_pane_is_fitted_once() {
         ("room filled", true, -200, wide),
         ("a full pane", false, -200, FRAME),
         ("no history", true, 0, FRAME),
+        ("history cut short", true, 200, FRAME),
     ];
     for (name, room, oldest, fitted) in cases {
         let mut pane = Pane {
