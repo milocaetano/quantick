@@ -80,10 +80,7 @@ fn starring_from_the_flyout_pins_without_arming_or_closing() {
     open_flyout(&mut rail, &mut drawings, &ctx, screen, members);
 
     let star = rail
-        .view
-        .flyout_star_rects
-        .iter()
-        .find_map(|(tool, rect)| (*tool == members[1]).then_some(*rect))
+        .flyout_star_rect(members[1])
         .expect("every flyout row carries a star");
     let asked = click_at(&mut rail, &mut drawings, &ctx, screen, star.center());
 

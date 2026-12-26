@@ -2,10 +2,21 @@ use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
-/// A star toggled by hand: the rail's effect, settled as its frame stage does.
-fn star(app: &mut QuantickApp) {
-    let response = app.surfaces.toolrail.toggle_favorite(starrable_tool());
-    frame_calls::settle_drawing_rail(app, response);
+/// The trader's click on the tool's star, through whole app frames: the last
+/// one is the frame that sees the click.
+fn click_star(app: &mut QuantickApp, ctx: &egui::Context) {
+    use quantick_ui_model::tool_rail::Intent;
+    let tool = starrable_tool();
+    let family = tool.family().expect("the tool sits in a family").id;
+    let toolrail = &mut app.surfaces.toolrail;
+    toolrail.update(Intent::RequestFlyout(family.to_owned()));
+    // egui sizes a new area invisibly on its first frame; the next one places it.
+    for _ in 0..3 {
+        run_frame(app, ctx);
+    }
+    let star = app.surfaces.toolrail.flyout_star_rect(tool);
+    let at = star.expect("the open flyout draws the star").center();
+    click_chart(app, ctx, at);
 }
 
 /// A star clicked is a star kept, on the frame it was clicked. Waiting for
@@ -21,8 +32,7 @@ fn starring_and_unstarring_a_tool_reach_the_disk_on_the_spot() {
         .files
         .set_ui_state_path(scratch_ui_state("star-written"));
     for (row, written) in [("star", vec!["measure".to_owned()]), ("unstar", Vec::new())] {
-        star(&mut app);
-        run_frame(&mut app, &ctx);
+        click_star(&mut app, &ctx);
         assert_eq!(
             ui_state::load(app.runtime.workspace.files.ui_state_path()).favorite_tools,
             written,
@@ -43,8 +53,7 @@ fn the_next_session_opens_on_the_stars_the_last_one_left() {
         .workspace
         .files
         .set_ui_state_path(scratch_ui_state("star-next-session"));
-    star(&mut app);
-    run_frame(&mut app, &ctx);
+    click_star(&mut app, &ctx);
 
     // A second session reading the same file, restoring as startup does.
     let (mut next, _commands) = app_with_history(50);
@@ -277,8 +286,8 @@ fn launch_case(case: &str, env: Env, workspace: Workspace) {
     }
     let path = scratch_ui_state(&format!("launch-favorites-{case}"));
     app.runtime.workspace.files.set_ui_state_path(path.clone());
-    star(&mut app);
-    run_frame(&mut app, &ctx);
+    let response = app.surfaces.toolrail.toggle_favorite(starrable_tool());
+    frame_calls::settle_drawing_rail(&mut app, response);
     assert_eq!(path.exists(), !staged, "only ordinary stars reach disk");
     if path.exists() {
         assert_eq!(

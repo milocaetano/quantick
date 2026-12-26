@@ -34,6 +34,8 @@ pub(crate) trait ToolRailTestExt {
         manager_open: &mut bool,
         asked: &mut Vec<Effect>,
     );
+    /// The star of `tool`'s row in the open flyout, as the last frame drew it.
+    fn flyout_star_rect(&self, tool: DrawingTool) -> Option<egui::Rect>;
     fn launch_pending_for_test(&self) -> (Option<f32>, Option<&str>);
     fn launch_draw_for_test(&mut self, ctx: &egui::Context, size: egui::Vec2);
     fn launch_rendered_for_test(&self) -> (bool, f32, Option<&str>);
@@ -75,6 +77,11 @@ impl ToolRailTestExt for ToolRail {
                 })
             },
         );
+    }
+
+    fn flyout_star_rect(&self, tool: DrawingTool) -> Option<egui::Rect> {
+        let mut stars = self.view.flyout_star_rects.iter();
+        stars.find_map(|(drawn, rect)| (*drawn == tool).then_some(*rect))
     }
 
     /// Read the launch request before the real draw is allowed to consume it.

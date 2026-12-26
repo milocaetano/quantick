@@ -143,10 +143,17 @@ fn a_workspace_save_carries_the_pick_that_was_made() {
     );
 }
 
-/// The folder and the day-before tick one browser pass asked for are both on
-/// disk when it settles, beside each other.
+/// One browser pass settles its action first, then the folder, then the
+/// day-before tick, and both choices are on disk beside each other.
 #[test]
-fn a_replay_folder_and_a_day_before_tick_reach_the_disk_on_the_spot() {
+fn a_replay_pass_opens_then_saves_the_folder_then_the_day_before_tick() {
+    use super::control_hook_wiring_tests::RecordedEvents;
+    use tracing_subscriber::prelude::*;
+    const ORDER: [&str; 3] = [
+        "REPLAY_OPENED",
+        "REPLAY_FOLDER_REMEMBERED",
+        "REPLAY_DAY_BEFORE_REMEMBERED",
+    ];
     let (mut app, _evt, _cmd, _book) = test_app();
     let path = scratch_ui_state("replay-choices");
     app.runtime.workspace.files.set_ui_state_path(path.clone());
@@ -155,7 +162,23 @@ fn a_replay_folder_and_a_day_before_tick_reach_the_disk_on_the_spot() {
         day_before_change: Some(false),
         ..Default::default()
     };
-    frame_calls::settle_replay_browser(&mut app, (None, asked));
+    let session = quantick_replay::Session::from_text(
+        std::path::Path::new("WINJ26_2026-03-16.csv"),
+        "# quantick,csv,1\n# symbol=WINJ26\n# timezone=-03:00\n\
+         Date,Time,Price,Volume,Side\n2026-03-16,10:01:08.000,182035,12,B\n",
+        quantick_replay::ParseOptions::default(),
+    )
+    .expect("fixture session parses");
+    let open = crate::replay_view::ReplayAction::Open(Box::new(quantick_feed::ReplayRequest {
+        session: std::sync::Arc::new(session),
+        options: quantick_feed::ReplayOptions::default(),
+    }));
+    let recorded = RecordedEvents::default();
+    let subscriber = tracing_subscriber::registry().with(recorded.clone());
+    tracing::subscriber::with_default(subscriber, || {
+        frame_calls::settle_replay_browser(&mut app, (Some(open), asked));
+    });
+    assert_eq!(recorded.order_of(&ORDER), ORDER);
     let file = ui_state::load(&path);
     assert_eq!(file.replay_folder.as_deref(), Some("D:/tape"));
     assert_eq!(file.replay_day_before, Some(false));
