@@ -136,14 +136,15 @@ json_command() {
 # statement: split on `;`, `|`, `&`, brackets, backticks and line breaks, with
 # quotes and escapes dropped. `$2` says which of two readings to print:
 #   words  what stands in quotes, `$( )` or backticks stays on its line, so no
-#          argument is cut off; a quoted `<` or `>` prints as the byte \001, so
-#          it is never taken for a redirect; here-document bodies follow at the
-#          end, after `#all`, as `- <line>`
+#          argument is cut off. A separator kept that way prints as the byte
+#          \002, a quoted `>` as \001 and a quoted `<` as \003. The lines of
+#          here-documents follow at the end, after `#all`, as `- <line>`
 #   split  quotes count for nothing, so whatever a quoted text could run
 #          starts a line of its own
 # Brackets of a subshell print as `#(` and `#)`.
 command_text() {
     printf '%s' "$1" | awk -v split_all="$([ "$2" = split ] && echo 1)" '
+        function quoted(t) { gsub(/>/, "\001", t); gsub(/</, "\003", t); return t }
         { s = s $0 "\n" }
         END {
             n = length(s); q = ""
@@ -154,7 +155,7 @@ command_text() {
                     if (c == "\n" || c ~ /["\047]/) continue
                     if (q == "$" && c ~ /[nrt]/) c = " "
                     if (c ~ /[;|&()`]/) c = split_all ? "\n" : " "
-                    if (c ~ /[<>]/ && !split_all) c = "\001"
+                    if (!split_all) c = quoted(c)
                     out = out (c ~ /[A-Za-z0-9]/ ? "\\" : "") c
                     continue
                 }
@@ -165,9 +166,11 @@ command_text() {
                     if (q == "" && c ~ /["\047]/) { q = c; continue }
                     if (q != "" && c == (q == "$" ? "\047" : q)) { q = ""; continue }
                     if (c ~ /["\047]/) continue
-                    if (q == "" && c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t\n;|&()]/)) {
-                        for (out = out (depth ? " " : "\n"); (c = substr(s, i, 1)) != "\n"; i++) out = out (c ~ /["\047`]/ ? " " : c)
-                        i--; continue
+                    if (q == "" && c == "#" && (i == 1 || before ~ /[ \t\n;|&(]/)) {
+                        for (note = ""; (c = substr(s, i, 1)) != "\n"; i++) note = note c
+                        gsub(/["\047`]/, " ", note); gsub(/[;|&]/, " \002 ", note)
+                        out = out (depth ? " \002 " : "\n") note
+                        i--; last = "#"; continue
                     }
                     if (two == "<<" && substr(s, i + 2, 1) != "<" && before != "<" && (q == "" || depth)) {
                         mark = substr(s, i + 2); tabs = sub(/^-/, "", mark); sub(/^[ \t]+/, "", mark)
@@ -177,7 +180,8 @@ command_text() {
                         rest = substr(s, i); if (tabs) gsub(/\n\t+/, "\n", rest)
                         end = index(rest, "\n" mark "\n")
                         if (end) {
-                            body = substr(rest, 1, end - 1); gsub(/["\047`;|&]/, " ", body); gsub(/[<>]/, "\001", body); gsub(/[(]/, "( ", body)
+                            body = quoted(substr(rest, 1, end - 1)); gsub(/\\\n/, "", body)
+                            gsub(/["\047`]/, " ", body); gsub(/[;|&]/, " \002 ", body); gsub(/[(]/, "( ", body)
                             bodies = bodies body
                             s = substr(rest, end + length(mark) + 1); n = length(s); i = 0
                         }
@@ -189,8 +193,8 @@ command_text() {
                 if (c == "\t") c = " "
                 # `>|`, `>&`, `<&` and `&>` are redirects, not separators.
                 else if (c ~ /[|&]/ && (before ~ /[<>]/ || two == "&>")) c = c
-                else if (c ~ /[;|&\n]/) c = q == "" && !depth ? "\n" : " "
-                else if (c ~ /[<>]/ && q != "" && !depth) c = "\001"
+                else if (c ~ /[;|&\n]/) c = q == "" && !depth ? "\n" : " \002 "
+                else if (q != "" && !depth && c ~ /[<>]/) c = quoted(c)
                 else if (c == "`") {
                     if (split_all) c = "\n"
                     else if (q ~ /[$\047]/) c = " "
@@ -382,23 +386,8 @@ owner_harm() {
             copy = cmd "(cp|mv|move|copy|copy-item|move-item|cpi|install|ln)([.]exe)? "
             call = "(remove|unlink|rename|replace|move|delete|rm|rmsync|(write|append)(file|all)[a-z]*) *[(]"
         }
-        {
-            if (/^#([()]|all)$/) next
-            l = tolower($0)
-            gsub(/["\047]/, "", l); gsub(/[,\t]/, " ", l); gsub(/\\/, "/", l)
-            # `$(pwd)/<file>` is a path like `$x/<file>`. What the brackets run
-            # is judged in the `split` reading.
-            while (gsub(/[$][(][^()]*[)]/, "$x", l)) ;
-            for (pass = 1; pass <= 2; pass++) {
-                for (v in held) gsub("[$][{]?(env:)?" v "[}]?([^a-z0-9_]|$)", "cedro.txt ", l)
-                more = l
-                while (match(more, "(^| )[$]?(env:)?[a-z_][a-z0-9_]* *= *((join|resolve)-path .*)?[^ ]*" name "( |$)")) {
-                    v = substr(more, RSTART, RLENGTH); more = substr(more, RSTART + RLENGTH)
-                    sub(/ *=.*/, "", v); sub(/^ *[$]?(env:)?/, "", v); held[v] = 1
-                }
-            }
-            text = l ~ /^ *((git|gh|echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/
-            if (l ~ ("(^|[^-=])>[|&]? *" file) || l ~ (write "(.* )?" file) || (inner && l ~ ("(^|[ (])" file)) ||
+        function writes_private(l) {
+            return l ~ ("(^|[^-=])[>\001][|&]? *" file) || l ~ (write "(.* )?" file) || (inner && l ~ ("(^|[ (])" file)) ||
                 (inner_copy && l ~ ("^ *[^ ]+ +" file)) ||
                 l ~ (copy ".* " file " *(-[a-z]+ *)*([0-9*]*>.*)?$") ||
                 l ~ (copy ".*" name " +(-destination +)?([.]|[^ ]*quantick)/?( +-[a-z]+)* *$") ||
@@ -406,7 +395,24 @@ owner_harm() {
                 l ~ (cmd "(sed|perl) (.* )?-(-in-place|[a-z]*i)[^ ]* (.* )?" file) ||
                 l ~ (cmd "(git (.* )?add|gh gist|curl) (.*[ =@])?" file) || l ~ (cmd "find ([^ ]*quantick|[.]|[$][^ ]*)/? .*" name ".*(-delete|-exec +(rm|mv|sh|sed) )") ||
                 l ~ (call "[^)]*" file) || l ~ ("copy[a-z0-9]* *[(] *[^ )]+ +" file) ||
-                l ~ (name " +(mode=)?[wa]b?[+]?( |[)]|$)") || l ~ (name " *[)][.](write_|unlink|rename|replace)")) print "private"
+                l ~ (name " +(mode=)?[wa]b?[+]?( |[)]|$)") || l ~ (name " *[)][.](write_|unlink|rename|replace)")
+        }
+        {
+            if (/^#([()]|all)$/) next
+            l = tolower($0)
+            gsub(/["\047]/, "", l); gsub(/[,\t]/, " ", l); gsub(/\\/, "/", l)
+            for (pass = 1; pass <= 2; pass++) {
+                for (v in held) gsub("[$][{]?(env:)?" v "[}]?([^a-z0-9_]|$)", "cedro.txt ", l)
+                more = l
+                while (match(more, "(^| )[$]?(env:)?[a-z_][a-z0-9_]* *= *((join|resolve)-path .*)?[^ ]*" name "( |$)")) {
+                    v = substr(more, RSTART, RLENGTH); more = substr(more, RSTART + RLENGTH)
+                    sub(/ *=.*/, "", v); sub(/^ *[$]?(env:)?/, "", v); held[v] = 1
+                }
+                # `$(pwd)/<file>` is a path like `$x/<file>`: read it both ways.
+                if (pass == 1) { whole = l; while (gsub(/[$][(][^()]*[)]/, "$x", l)) ; }
+            }
+            text = l ~ /^ *((git|gh|echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/
+            if (writes_private(whole) || writes_private(l)) print "private"
             # PowerShell has the path a write names on the next line, inside the bracket.
             inner = l ~ /[(] *$/ && (inner || l ~ ("(" write "(.* )?|" call ")[(]? *$"))
             inner_copy = l ~ /copy *[(] *$/
@@ -458,11 +464,12 @@ directory_from() {
 # brackets pass through.
 git_findings() {
     printf '%s\n' "$1" | awk '
-        function bare(w) { gsub(/[\\)\001]/, "", w); return w }
-        function judge(j,    w, dir, take, opts, verb, pos, loose, n, staged, tree) {
+        function bare(w) { gsub(/[\\)\001\003]/, "", w); return w }
+        # Judges the words up to `end`.
+        function judge(j, end,    w, dir, take, opts, verb, pos, loose, n, staged, tree) {
             # A quoted redirect may have added words: do not trust their count.
-            dir = "."; loose = /\001/
-            for (; j <= NF; j++) {
+            dir = "."; loose = /[\001\003]/
+            for (; j <= end; j++) {
                 w = bare($j)
                 if (w ~ /^-/) {
                     opts = 1; take = w == "-C" || w == "--work-tree"
@@ -476,7 +483,7 @@ git_findings() {
                 else if (take) dir = dir (dir == "" ? "" : " ") $j
             }
             if (dir == "") dir = "."
-            for (j++; j <= NF; j++) {
+            for (j++; j <= end; j++) {
                 w = bare($j)
                 if (w == "") continue
                 if (verb == "push") {
@@ -495,24 +502,34 @@ git_findings() {
                 else {
                     if (w ~ /^(\.\/?|:\/|\*)$/) n = 1
                     if (w ~ /^(--staged|-S)$/) staged = 1
-                    if (w ~ /^(--worktree|-W|-SW|-WS)$/) tree = 1
+                    if (w ~ /^(--w|-[a-zA-Z]*W)/) tree = 1
                 }
             }
             if (verb == "push" && (pos < 2 || loose)) print "push " dir
             if (n && !(verb == "restore" && staged && !tree)) print "discard " dir
         }
+        # Each git call is judged to the end of its line, where an argument may
+        # stand behind a quoted separator, and only up to that separator, where
+        # the next command must not excuse it.
+        function gits(    i, k, w) {
+            for (i = 1; i <= NF; i++) {
+                w = $i; sub(/[)]$/, "", w)
+                if (i > 1 && w ~ /^(cd|pushd)$/) print "also " bare($(i + 1 + ($(i + 1) == "--")))
+                if (tolower(w) !~ /(^|[^a-z0-9_.-])git([.]exe)?$/ && w !~ /^[$][A-Za-z0-9_{}]+$/) continue
+                for (k = i; k < NF && $(k + 1) != "\002"; k++) ;
+                judge(i + 1, k)
+                if (k < NF) judge(i + 1, NF)
+            }
+        }
         /^#([()]|all)$/ { print; next }
         {
-            gsub(/[0-9&]*[<>]+[&|]? *[^ ]*/, " ")
+            gits()
+            # Again without redirects: they may touch a flag or add words.
+            if (gsub(/[0-9&]*[<>]+[&|]? *[^ ]*/, " ")) gits()
             if ($1 == "popd" || ($1 == "cd" && $2 == "-")) print "#all"
             else if ($1 ~ /^(cd|pushd)$/) {
                 to = $0; sub(/^ *(cd|pushd) *((-[LPe@]+|--) +)*/, "", to); sub(/ +$/, "", to)
                 print "cd " to
-            }
-            for (i = 1; i <= NF; i++) {
-                w = bare($i)
-                if (i > 1 && w ~ /^(cd|pushd)$/) print "also " $(i + 1 + ($(i + 1) == "--"))
-                if (tolower($i) ~ /(^|[^a-z0-9_.-])git([.]exe)?$/ || w ~ /^[$][A-Za-z0-9_{}]+$/) judge(i + 1)
             }
         }'
 }
@@ -586,7 +603,7 @@ gh_findings() {
         BEGIN {
             opts = "( +-[^ ]+( +[^- ][^ ]*)*)* +"
             gh = "(^|[^a-z0-9_-])gh([.]exe)?"
-            any = "(" gh "|[$][a-z0-9_{}]+)" opts
+            any = "(" gh "[)]?|[$][a-z0-9_{}]+)" opts
             redirect = "[0-9&]*[<>]+[&|]? *[^ ]*"
             shipped = "^(auth|browse|codespace|gist|issue|org|pr|project|release|repo|cache|run|workflow|label|secret|variable|ssh-key|gpg-key|api|search|status|config|completion|help|version|ruleset|attestation|preview|agent-task)$"
         }
@@ -594,6 +611,8 @@ gh_findings() {
             # `gh 2>&1 pr merge` is a merge too.
             word = l
             if (gsub(redirect, " ", word)) judge(word)
+            word = l; gsub(/[0-9&]*[<>]+[&|]?/, " ", word)
+            if (word ~ any "pr" opts "merge") print "merge"
             if (l ~ any "pr" opts "merge" || l ~ gh opts "pr" opts "[^ ]*[$*?[{]" || l ~ gh opts "pr *$") print "merge"
             if (l ~ any "api( |$)") {
                 if (l ~ /graphql/ && l ~ /mergepullrequest|enablepullrequestautomerge|enqueuepullrequest|mergebranch|updaterefs?[^a-z]|deleteref|createcommitonbranch|--input|query=@|[$]/) print "api"
@@ -606,12 +625,12 @@ gh_findings() {
                 sub(/^((-r|--repo|--hostname) +[^ ]+ +|-[^ ]+ +)*/, "", word); sub(/ .*/, "", word); sub(/[.,:)]+$/, "", word)
                 # A redirect target may be quoted words, so nothing may follow it.
                 if (word ~ /^[0-9&]*[<>]/) { word = l; gsub(redirect, "", word); if (word ~ /[^ ]/) print "other" }
-                else if (word != "" && word !~ /^[-(]/ && word !~ shipped) print "other"
+                else if (word != "" && word !~ /^[-(\002]/ && word !~ shipped) print "other"
             }
         }
         {
             l = tolower($0); gsub(/[$][{]?ifs[}]?/, " ", l)
-            if (!joined && l ~ /^ *git (commit|log|tag) /) next
+            if (!joined && l ~ /^ *git (commit|log|tag) / && l !~ /[$][(]/) next
             # `\n` may be a line break to `printf`, or an escaped letter.
             printed = l; gsub(/\\[nrt]/, " ", printed); gsub(/\\/, "", printed); judge(printed)
             if (gsub(/\\/, "", l) && l != printed) judge(l)
