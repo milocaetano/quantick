@@ -1,7 +1,7 @@
 //! Synchronous restore sequencing. The temporary stale-ID worklist is a
 //! command batch, not a second editable live order.
 use super::*;
-use quantick_engine::invariant::Invariant;
+use crate::invariant::Invariant;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestoreMode {

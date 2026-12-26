@@ -1,6 +1,6 @@
 //! Revert: put a tab back on its workspace as saved, and take that back.
 use super::{TabWorkspace, WorkspaceBook, WorkspaceRecipe, WorkspaceRefusal};
-use quantick_engine::invariant::Invariant;
+use crate::invariant::Invariant;
 
 /// The edits a revert dropped, held for [`WorkspaceBook::undo_revert`] while
 /// the tab stays on `workspace` and `workspace` still reads `base`: a save

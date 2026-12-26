@@ -1,9 +1,9 @@
 //! The complete, validated starting point of a new workspace.
 use super::{WorkspaceBook, WorkspaceRefusal};
 use crate::canvas::{CanvasState, presets::timeframes_with};
+use crate::invariant::Invariant;
 use crate::workspace_colour::WorkspaceColour;
 use crate::workspace_recipe::{DeclaredLayout, PaneRecipe, WorkspaceRecipe};
-use quantick_engine::invariant::Invariant;
 
 pub const DEFAULT_TIMEFRAME_MS: u64 = 300_000;
 

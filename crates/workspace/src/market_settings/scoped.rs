@@ -1,7 +1,7 @@
 //! Drawing ownership and write preferences, independent of saved arrangements.
 use super::{DrawingKey, MarketKey, MarketSettings, PaneRole};
+use crate::invariant::Invariant;
 use crate::layout_document::{LayoutBook, LayoutId};
-use quantick_engine::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

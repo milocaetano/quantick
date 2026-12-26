@@ -3,8 +3,8 @@
 
 use super::{LayoutPreset, PaneKind};
 use crate::canvas::{CanvasState, Seats};
+use crate::invariant::Invariant;
 use crate::workspace_recipe::{DeclaredLayout, WorkspaceRecipe};
-use quantick_engine::invariant::Invariant;
 
 /// How many charts a tab's canvas shows for its market (§11), and which.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -8,9 +8,9 @@ use super::{
     CreateOutcome, DEFAULT_WORKSPACE, DeleteOutcome, MAX_WORKSPACE_NAME, SaveOutcome, TabWorkspace,
     Unsynced, WorkspaceBook, WorkspaceRefusal, clean,
 };
+use crate::invariant::Invariant;
 use crate::workspace_colour::{ColourTaken, WorkspaceColour};
 use crate::workspace_recipe::WorkspaceRecipe;
-use quantick_engine::invariant::Invariant;
 
 /// How long a delete can be undone, in milliseconds.
 pub const UNDO_WINDOW_MS: i64 = 10_000;

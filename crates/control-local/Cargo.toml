@@ -9,8 +9,6 @@ publish.workspace = true
 
 [dependencies]
 quantick-control = { path = "../control" }
-# `invariant`, the shared unwrap that names what it relies on.
-quantick-engine = { path = "../engine" }
 # Platform-private runtime directory lookup (ADR 0001 §4). Path lookup only;
 # no path is ever invented when the platform reports none.
 dirs = { workspace = true }

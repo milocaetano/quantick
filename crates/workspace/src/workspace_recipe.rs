@@ -18,7 +18,7 @@
 //! reaches another tab until Save to.
 use crate::canvas::{CanvasState, PaneKind, PaneTree, Seats, preset, shown_seats};
 use crate::indicator_document::SavedIndicator;
-use quantick_engine::invariant::Invariant;
+use crate::invariant::Invariant;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

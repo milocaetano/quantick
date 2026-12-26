@@ -1,5 +1,5 @@
 use super::{Bundle, BundleStore, FORMAT_VERSION, SectionError, merge_local_keys};
-use quantick_engine::invariant::Invariant;
+use crate::invariant::Invariant;
 use std::collections::VecDeque;
 
 /// Private progress; only consuming typed replies can reach an install receipt.

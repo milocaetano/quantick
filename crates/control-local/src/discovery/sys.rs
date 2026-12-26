@@ -45,7 +45,7 @@ use windows_sys::Win32::{
 };
 
 use super::{DiscoveryError, WINDOWS_MIN_SID_BYTES};
-use quantick_engine::invariant::Invariant;
+use crate::invariant::Invariant;
 
 /// A validated security identifier, copied out of OS memory at its exact
 /// length.

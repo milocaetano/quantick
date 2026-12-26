@@ -3546,7 +3546,6 @@ version = "0.1.0"
 dependencies = [
  "dirs",
  "quantick-control",
- "quantick-engine",
  "quantick-test-support",
  "rustix 1.1.6",
  "serde_json",

@@ -4,7 +4,7 @@ use crate::arrangement::{
     TabId,
     windows::{TabDrag, TabWindows, TransferResult, TransferTarget, WindowError, WindowId},
 };
-use quantick_engine::invariant::Invariant;
+use crate::invariant::Invariant;
 
 impl<R> Arrangement<R> {
     /// The ids of every presented runtime, the strip's first.
