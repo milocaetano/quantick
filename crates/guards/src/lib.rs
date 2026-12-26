@@ -1,7 +1,8 @@
 //! Repository guards for the things the compiler cannot see: each rule here can break while fmt,
 //! clippy, build and the whole suite stay green.
 //!
-//! [`GUARDS`] is the registry, and the only list the binary and the tests read. *Rule* means a
+//! [`GUARDS`] is the registry. The binary runs it over the repository, in CI's `gate`
+//! job; no test repeats that run. *Rule* means a
 //! violation is a finding and there is no number to negotiate; a rule's section holds its signed
 //! exceptions. *Cap* is a recorded number with
 //! room above the tree, never raised, except a docking count, which an architecture move may edit.

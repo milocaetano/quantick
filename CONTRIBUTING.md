@@ -52,8 +52,8 @@ Save it as `quantick.toml` in the folder you run from, or point `QUANTICK_CONFIG
 ```sh
 cargo test -p quantick-engine                  # one crate
 cargo test -p quantick-engine bar_registry     # one crate, tests matching a name
-cargo test --workspace                         # everything
-cargo run -p quantick-guards                   # the repository rules
+cargo test --workspace                         # every test
+cargo run -p quantick-guards                   # the repository rules; `cargo test` does not check them
 ```
 
 Crate names are the folder names with a `quantick-` prefix. Unit tests sit beside the code in `*_tests.rs` files; larger flows are in a crate's `tests/` folder.

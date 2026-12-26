@@ -18,8 +18,8 @@ selects
     the directory (see `needles`; `hits` says which mentions count);
 
 and then every crate that depends on a selected one, through normal, dev or
-build dependencies, transitively. `quantick-guards` always runs: its tests are
-repository-wide ratchets that read files no crate graph reaches.
+build dependencies, transitively. `quantick-guards` always runs: some of
+its tests read files no crate graph reaches.
 
 This is a selection, not the verdict. Full CI still runs everything before a
 PR can merge; see .claude/hooks/README.md.
@@ -143,7 +143,7 @@ def affected(changed, packages, referrers):
     selected = reverse_closure(select(changed, packages, referrers), packages)
     for name in ALWAYS:
         if name in packages:
-            selected.setdefault(name, "always runs: repository-wide ratchets")
+            selected.setdefault(name, "always runs: its tests read files no crate graph reaches")
     return selected
 
 

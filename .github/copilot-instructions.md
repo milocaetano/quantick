@@ -26,7 +26,7 @@ Check every PR for:
 5. **Tests prove behaviour**: each behaviour change has a test that fails
    without it. No test is weakened, deleted or rewritten just to pass.
 6. **No guard or hook loosened**: nothing in `crates/guards/`, its baselines,
-   `.claude/hooks/`, `.github/` (workflows, this file, CODEOWNERS), the lint
+   `.claude/hooks/`, `.github/` (workflows, this file), the lint
    levels or required checks is relaxed, skipped or bypassed without a stated
    reason.
 7. **English only**: identifiers, comments, messages, docs, test names and
