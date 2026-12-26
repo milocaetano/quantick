@@ -4,6 +4,7 @@
 //! up as a diff of this file and not as a pixel hunt.
 use super::*;
 use crate::candle_pixels::crisp_line;
+use crate::constants::TIME_LABEL_FONT_PX;
 use crate::price_tag::TimeChip;
 use crate::style::CandlePreset;
 use crate::time_marks::{MarkWeight, TimeMark};
@@ -760,6 +761,11 @@ fn a_closed_gutter_writes_the_last_price_in_the_time_row() {
         assert_eq!(chip(&scale(), 0.0), None, "the open gutter has its tag");
         let full = chip(&closed, 0.0).expect("room for all of it");
         assert_eq!(texts(&full), ["105.00", "00:40"]);
+        let on_the_labels_line = |prim: &ScenePrim| match prim {
+            ScenePrim::Text(run) => (run.at[1], run.size) == (311.0, TIME_LABEL_FONT_PX),
+            _ => true,
+        };
+        assert!(full.prims.iter().all(on_the_labels_line));
         let [left, top, right, bottom] = full.bounds;
         assert_eq!((top, bottom, right), (301.0, 319.0, 474.0));
         let beside = RowChip::beside(Some(&full), row(0.0));

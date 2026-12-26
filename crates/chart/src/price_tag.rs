@@ -3,7 +3,9 @@
 //! ask for, and the size a price tag's second line is set at so the chip stays
 //! inside it. The host lays the text out and paints; nothing here measures a
 //! glyph.
-use crate::constants::{AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, FOLLOW_QUIET_SECONDS};
+use crate::constants::{
+    AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, FOLLOW_QUIET_SECONDS, TIME_LABEL_FONT_PX,
+};
 use crate::flow_geometry::FlowRect;
 use crate::geometry::PriceScale;
 use crate::style::CandleStyle;
@@ -182,16 +184,18 @@ impl RowChip {
         measure: &dyn TextMeasure,
     ) -> Option<Self> {
         let right = ((row.right - ROW_CHIP_EDGE_PX) * scale).round() / scale;
-        let sized = |text: String, size: f32| {
+        // One size, the time labels' own: two sizes on one line round to two feet.
+        let size = TIME_LABEL_FONT_PX;
+        let sized = |text: String| {
             let width = measure.measure(&text, FontRole::ChartAxis, size)[0];
-            (text, size, width)
+            (text, width)
         };
-        let price = sized(price, AXIS_LABEL_FONT_PX);
-        let least = 2.0 * TAG_PAD_X_PX + price.2;
+        let price = sized(price);
+        let least = 2.0 * TAG_PAD_X_PX + price.1;
         let room = right - row.left;
-        let progress = (progress.map(|text| sized(text, SECOND_LINE_PX)))
-            .filter(|(_, _, width)| least + ROW_CHIP_GAP_PX + width <= room);
-        let width = least + (progress.as_ref()).map_or(0.0, |(_, _, w)| w + ROW_CHIP_GAP_PX);
+        let progress =
+            (progress.map(sized)).filter(|(_, width)| least + ROW_CHIP_GAP_PX + width <= room);
+        let width = least + (progress.as_ref()).map_or(0.0, |(_, w)| w + ROW_CHIP_GAP_PX);
         if width > room {
             return None;
         }
@@ -200,7 +204,7 @@ impl RowChip {
         let bounds = [left, top, right, bottom];
         let ink = Ink::Rgba(ink);
         let y = f32::midpoint(row.top, row.bottom);
-        let run = |x: f32, align, (text, size, _): (String, f32, f32)| {
+        let run = |x: f32, align, (text, _): (String, f32)| {
             ScenePrim::Text(TextRun {
                 at: [x, y],
                 text,
