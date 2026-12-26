@@ -136,6 +136,8 @@ pub(super) struct Loose {
     /// Accepted and resting tickets the last state did not list, and since
     /// when: one may have filled with its deal still to come.
     absent: std::collections::BTreeMap<u64, Option<i64>>,
+    /// Orders cancelled since the position was read: it may lack a last fill.
+    pub(super) just_cancelled: Vec<Unsettled>,
     /// An exit dropped while nothing could be pressed: said again on return.
     dropped: Option<VenueNotice>,
 }
@@ -236,6 +238,13 @@ impl BrokerCore {
         }
     }
 
+    /// `order` is cancelled; what it filled before may not be read yet.
+    pub(super) fn note_cancelled(&mut self, order: &Order) {
+        let left = self.ids.left.get(&order.id).copied().unwrap_or_default();
+        let most = left.max(order.quantity);
+        (self.loose.just_cancelled).push(Unsettled::order(order.side, most));
+    }
+
     /// Cancel `id`, which the broker just listed, if a Flatten waits.
     pub(super) fn cancel_late(&mut self, id: OrderId) {
         if self.exit.as_ref().is_some_and(|exit| exit.orders) {
@@ -316,6 +325,7 @@ impl BrokerCore {
         let (reads, swept) = (self.state_reads, self.sweeps_here());
         let (open, unknown) = (self.may_be_open(), self.position_unknown());
         let unclear = self.unclear().next().is_some();
+        let once_more = self.reads_once_more();
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
@@ -340,6 +350,9 @@ impl BrokerCore {
             // the exit is still here.
             exit.quiet_at = None;
             exit.doubt = true;
+            return Vec::new();
+        }
+        if open && once_more && exit.over.is_some() {
             return Vec::new();
         }
         if let (true, false, Some(over)) = (open, unknown, exit.over.take()) {

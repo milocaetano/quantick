@@ -48,6 +48,9 @@ pub(super) struct SentClose {
     listed: bool,
     /// Its order ended filled: the bridge may have sent less than was asked.
     filled: bool,
+    /// Its order ended in the last state read, whose position may be from
+    /// before its last fill: the next one's is not.
+    ended: bool,
 }
 
 impl SentClose {
@@ -56,6 +59,11 @@ impl SentClose {
             self.left = self.left.saturating_sub(quantity);
             self.took = true;
         }
+    }
+
+    /// The side of a close of all of it is not known for sure.
+    fn takes_off(&self, open: &Position) -> bool {
+        self.side != open.side || is_whole(self.left)
     }
 }
 
@@ -71,6 +79,7 @@ impl BrokerCore {
             took: false,
             listed: false,
             filled: false,
+            ended: false,
         };
         self.closes.insert(self.next_request, sent);
     }
@@ -81,6 +90,7 @@ impl BrokerCore {
         let followed = |number: u64, sent: &SentClose| {
             let ticket = sent.ticket.as_ref();
             sent.listed
+                || sent.ended
                 || ticket.is_some_and(|ticket| self.closing.contains_key(ticket))
                 || (self.loose.unticketed.iter()).any(|(of, ..)| *of == number)
         };
@@ -103,7 +113,7 @@ impl BrokerCore {
         let here = self.view_key();
         (self.closes.iter())
             .filter(|(number, sent)| {
-                sent.of == here && sent.side != open.side && !beside.contains(number)
+                sent.of == here && sent.takes_off(open) && !beside.contains(number)
             })
             .fold(self.surely_held(open), |left, (_, sent)| {
                 left.saturating_sub(sent.left)
@@ -150,8 +160,7 @@ impl BrokerCore {
             return events;
         };
         let closing = self.uncovered(&open, &beside);
-        // An order nobody knows the fate of may take any of it.
-        let doubted = beside.is_empty() && self.in_doubt().next().is_some();
+        let doubted = beside.is_empty() && self.size_in_doubt();
         if closing <= Decimal::ZERO || doubted {
             return Self::blocked(if all_answered {
                 CLOSE_PENDING
@@ -190,7 +199,8 @@ impl BrokerCore {
         if !free.is_zero() {
             self.send_close(ticket, open.side.opposite(), free);
         }
-        let waits = self.torn || self.unsettled().any(|sent| sent.is_order());
+        let orders = self.unsettled().any(|sent| sent.is_order());
+        let waits = self.torn || orders || self.reads_once_more();
         let before = self.exit.as_ref();
         // Another's waiting exit stays that one's.
         if before.map_or(waits, |exit| exit.by_hand) {
@@ -208,7 +218,7 @@ impl BrokerCore {
         }
         let covers = (unclear.iter())
             .filter_map(|number| self.closes.get(number))
-            .filter(|sent| sent.side != open.side)
+            .filter(|sent| sent.takes_off(open))
             .fold(Decimal::ZERO, |sum, sent| sum.saturating_add(sent.left));
         let covered = covers.min(self.surely_held(open).saturating_sub(closing));
         let mut events = self.say_if_changing();
@@ -222,8 +232,25 @@ impl BrokerCore {
     /// What the orders on their way may take off `open`.
     fn orders_against(&self, open: &Position) -> Decimal {
         (self.unsettled())
+            .chain(self.loose.just_cancelled.iter().copied())
             .filter(|sent| sent.is_order() && sent.side != open.side)
             .fold(Decimal::ZERO, |sum, sent| sum.saturating_add(sent.left))
+    }
+
+    /// Whether an order nobody knows the fate of may take any of the position,
+    /// or the one shown may be behind the deals read.
+    fn size_in_doubt(&self) -> bool {
+        self.in_doubt().next().is_some()
+            || self.deals.reread.is_some()
+            || (self.torn_since.is_some() && !self.torn)
+    }
+
+    /// Whether an order or a close ended since the position was read: its last
+    /// fill may be missing there.
+    pub(super) fn reads_once_more(&self) -> bool {
+        let here = self.view_key();
+        let ended = |sent: &SentClose| sent.ended && sent.of == here;
+        !self.loose.just_cancelled.is_empty() || self.closes.values().any(ended)
     }
 
     /// A second press is on its way: nothing of the first one follows it.
@@ -236,13 +263,16 @@ impl BrokerCore {
     }
 
     /// Send the rest of a flatten pressed `over` unclear closes, less their
-    /// share, filled or not. `false` if the position turned: nothing is sent.
+    /// share, filled or not. `false` if the position turned, or something may
+    /// still take of it: nothing is sent.
     pub(super) fn finish_over(&mut self, over: &Over) -> bool {
         let (Some(open), Some(ticket)) = (self.book.position().cloned(), self.position_ticket)
         else {
             return false;
         };
-        if open.side != over.side {
+        // A cancel the broker refused or never answered leaves its order.
+        let rests = (self.working.iter()).any(|order| order.side != open.side);
+        if open.side != over.side || rests || self.size_in_doubt() {
             return false;
         }
         let rest = self.uncovered(&open, &[]).saturating_sub(over.unfilled);
@@ -364,11 +394,18 @@ impl BrokerCore {
                 }
             }
             // No fill takes a close of all of it to zero.
-            let over = sent.took && (sent.filled || (flat && is_whole(sent.left)));
-            if dead {
-                unfilled.push((*number, sent.left));
+            let whole = sent.took && flat && is_whole(sent.left);
+            if whole || sent.left <= Decimal::ZERO {
+                return false;
             }
-            !dead && !over && sent.left > Decimal::ZERO
+            if sent.ended {
+                if !sent.filled {
+                    unfilled.push((*number, sent.left));
+                }
+                return false;
+            }
+            sent.ended = dead || (sent.took && sent.filled);
+            true
         });
         for (number, left) in unfilled {
             self.ended_unfilled(number, left);
