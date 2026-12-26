@@ -4,7 +4,7 @@
 #[path = "../../../../broker-mt5/tests/support/exchange.rs"]
 pub(super) mod exchange;
 
-use exchange::{Exchange, MAGIC, OTHER, SYMBOL};
+use exchange::{Answer, Exchange, MAGIC, OTHER, SYMBOL};
 use quantick_broker_mt5::fake::FakeBridge;
 use quantick_broker_mt5::{BrokerConfig, Mt5Venue};
 use quantick_engine::Side;
@@ -27,6 +27,13 @@ pub(super) struct Day {
 impl Day {
     /// REAL armed on WIN, long 2; the other chart shows WDO, long `other`.
     pub(super) fn long(other: i64) -> Self {
+        let mut day = Self::of(2, other, false);
+        assert!(day.at(WIN).position_summary().is_some());
+        day
+    }
+
+    /// The same, or armed on another login, flat, this one never read.
+    fn of(net: i64, other: i64, other_login: bool) -> Self {
         let dir = ScratchDir::new("venue-stays-independent");
         let (link, bridge) = FakeBridge::new();
         let config = BrokerConfig {
@@ -37,7 +44,8 @@ impl Day {
         };
         let venue = Box::new(Mt5Venue::new(config, Box::new(link)));
         bridge.connect("bridge-1");
-        let mut exchange = Exchange::new(bridge, 2, "real");
+        let mut exchange = Exchange::new(bridge, net, "real");
+        exchange.other_login = other_login;
         exchange.other_net = other;
         let charts = Charts::new(dir.path(), &[SYMBOL, OTHER], venue);
         let mut day = Self {
@@ -51,7 +59,6 @@ impl Day {
         day.pump(1);
         day.charts.print(WIN, 10_000);
         day.charts.print(WDO, 5_000);
-        assert!(day.at(WIN).position_summary().is_some());
         day
     }
 
@@ -117,4 +124,51 @@ fn an_exit_left_half_way_keeps_its_tab_and_reaches_the_day_by_itself() {
     assert_eq!(day.at(WIN).leave_block(), None);
     day.show(WIN);
     day.is(-2_000, "once");
+}
+
+/// The close of an account whose deals are not read yet times out and fills:
+/// the lock counts the loss at the first read, before an entry can go out.
+#[test]
+fn a_loss_closed_without_a_clear_answer_before_the_first_read_reaches_the_lock() {
+    for leaves in [false, true] {
+        let mut day = Day::of(2, 0, true);
+        day.exchange.names = true;
+        day.exchange.other_login = false;
+        // The bridge is asked for the deals again and does not answer yet.
+        for _ in 0..4 {
+            day.exchange.state();
+            day.charts.frame();
+        }
+        assert!(day.charts.arm_real(), "the change of account disarmed");
+        assert!(day.at(WIN).position_summary().is_some(), "shown, not read");
+        day.exchange.answers.push_back(Answer::Timeout(Some(0)));
+        let _ = day.at(WIN).flatten();
+        if leaves {
+            day.exchange.other_login = true;
+            day.exchange.state();
+            day.charts.frame();
+            day.exchange.other_login = false;
+        } else {
+            day.exchange.accept_at_most(2);
+        }
+        day.exchange.accept();
+        day.exchange.price = 9_000;
+        // Sent and filled between two states.
+        day.exchange.mute = true;
+        day.exchange.state();
+        day.exchange.mute = false;
+        day.exchange.fill_all();
+        let (made, log) = (day.exchange.realised, &day.exchange.log);
+        assert_eq!(made, Decimal::from(-2_000), "{leaves}: {log:?}");
+        day.pump(4);
+        day.is(-2_000, "counted");
+        day.charts.print(WIN, 9_000);
+        // Looking at another account left REAL disarmed: armed again, it locks.
+        assert!(!leaves || day.charts.arm_real());
+        let entry = OrderIntent::market(Side::Buy, Decimal::ONE);
+        let entered = day.at(WIN).try_place_intent(entry);
+        assert!(entered.is_err(), "locked, {leaves}");
+        day.pump(4);
+        day.is(-2_000, "once");
+    }
 }

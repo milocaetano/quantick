@@ -68,6 +68,7 @@ impl BrokerCore {
         let read = self.state_reads != reads;
         events.extend(self.finish_exit(read));
         events.extend(read.then(|| self.say_dropped()).flatten());
+        events.extend(self.say_left_unread());
         events
     }
 
@@ -381,15 +382,14 @@ impl BrokerCore {
         } else if baseline {
             self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
             // History, but for an exit sent before this read.
-            let mut news: Vec<_> = state.deals.iter().collect();
-            news.retain(|deal| self.is_unread_close(deal));
-            uncounted = self.close_not_counted(&state.deals);
+            let news;
+            (news, uncounted) = self.unread_deals(&state.deals);
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
         if self.account.is_some() {
-            self.loose.unread_closes.clear();
+            self.closes_read();
             self.loose.just_cancelled.clear();
             // Beside no account, a list says nothing: what was read last stays.
             self.foreign = ForeignExposure::default();
@@ -561,7 +561,6 @@ impl BrokerCore {
             .known_account
             .as_ref()
             .is_some_and(|known| !known.same_account(&facts));
-        let uncounted = changed && self.leaves_unread_close();
         if changed {
             self.drop_exit(events);
             events.extend(self.cancels_not_sent());
@@ -577,7 +576,6 @@ impl BrokerCore {
         if !facts.margin_mode.nets() && (changed || !was_refused) {
             events.push(VenueEvent::Notice(VenueNotice::AccountRefused(NOT_NETTING)));
         }
-        events.extend(uncounted.then_some(NOT_COUNTED));
         self.known_account = Some(facts.clone());
         self.account = Some(facts);
         changed
@@ -1034,6 +1032,8 @@ impl BrokerCore {
         {
             let points = signed_points(side.opposite(), open, price, rest);
             events.push(unattributed(deal, side, rest, price, Some(points)));
+        } else if rest > Decimal::ZERO && is_own_close {
+            events.extend(self.say_unpriced(deal));
         }
         if rest >= quantity {
             return;

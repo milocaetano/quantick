@@ -546,6 +546,206 @@ fn an_exit_left_before_the_first_read_is_said_to_be_uncounted() {
     }
 }
 
+/// How the bridge answers a close sent before the first read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Answered {
+    Code(i64, u64),
+    /// Another bridge process comes instead: nobody will.
+    Never,
+}
+
+impl Answered {
+    fn give(self, bridge: &FakeBridgeHandle, close: &str) {
+        match self {
+            Self::Code(code, ticket) => bridge.push(&reply(close, code, "answer", ticket)),
+            Self::Never => {
+                bridge.disconnect();
+                bridge.connect("bridge-2");
+            }
+        }
+    }
+}
+
+const TOLD: VenueEvent = VenueEvent::Notice(VenueNotice::CloseNotCounted);
+
+fn told(events: &[VenueEvent]) -> usize {
+    events.iter().filter(|said| **said == TOLD).count()
+}
+
+/// The exit's own deal, by the order `700`.
+fn fill(name: Option<&str>) -> Value {
+    let line = deal(903, 700, 501, "sell", "out", "expert", 2, 124_900);
+    name.map_or(line.clone(), |id| named(line, id))
+}
+
+/// The first full read, with a deal from before the session.
+fn first_read(bridge: &FakeBridgeHandle, watches: Vec<String>, deals: Vec<Value>) -> Value {
+    for id in watches {
+        bridge.push(&json!({"type": "reply", "id": id, "retcode": null}));
+    }
+    let old = deal(850, 450, 401, "sell", "out", "expert", 1, 124_000);
+    let mut read = on(SYMBOL).deal(old).deal(entry());
+    read.deals.extend(deals);
+    read.line()
+}
+
+/// An answer that says nothing sure, or none at all, loses no result: the
+/// close's deals are booked once at the first read, or the trader is told.
+#[test]
+fn an_exit_with_no_clear_answer_before_the_first_read_is_counted_or_said() {
+    let (sure, unsure) = (Answered::Code(10009, 700), Answered::Code(10012, 0));
+    let by_ticket = Answered::Code(10012, 700);
+    let mut wrong = Vec::new();
+    for (case, answered, pushed_early, wait, has_name, booked, said) in [
+        ("unclear", unsure, false, 0, true, -200, 0),
+        ("given up on", unsure, false, STALE_AFTER_MS, true, -200, 0),
+        ("pushed early", unsure, true, 0, true, -200, 0),
+        ("never answered", Answered::Never, false, 0, true, -200, 0),
+        ("no name", unsure, false, 0, false, 0, 1),
+        ("never, no name", Answered::Never, false, 0, false, 0, 1),
+        ("a ticket", by_ticket, false, 0, false, -200, 0),
+        ("a ticket, early", by_ticket, true, 0, false, -200, 0),
+        ("accepted", sure, false, STALE_AFTER_MS, false, -200, 0),
+    ] {
+        let (mut venue, bridge, watches, close) = flattened_before_the_first_read(LOGIN);
+        answered.give(&bridge, &close);
+        venue.poll();
+        let filled = fill(has_name.then_some(close.as_str()));
+        if pushed_early {
+            bridge.push(&on(SYMBOL).deal(filled.clone()).line());
+            venue.poll();
+        }
+        if answered != Answered::Never {
+            // Unlisted for as long as anything is waited for.
+            for ms in [0, wait] {
+                venue.tick(100 + EXIT_WAITS_MS + ms);
+                bridge.push(&on(SYMBOL).line());
+                venue.poll();
+            }
+        }
+        let unread = venue.readout(SYMBOL).exit_unread;
+        let read = first_read(&bridge, watches, vec![filled]);
+        bridge.push(&read);
+        let first = venue.poll();
+        bridge.push(&read);
+        let again = venue.poll();
+        let got = (points(&first), told(&first), unread);
+        if got != (dec(booked), said, Fact::Yes)
+            || (points(&again), told(&again)) != (dec(0), 0)
+            || venue.readout(SYMBOL).exit_unread != Fact::No
+        {
+            wrong.push(format!("{case}: {got:?}, then {again:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// One that did not fill is not said to be missing, and counts if it does.
+#[test]
+fn an_unclear_exit_filled_after_the_first_read_is_counted_then() {
+    let (mut venue, bridge, watches, close) = flattened_before_the_first_read(LOGIN);
+    bridge.push(&reply(&close, 10012, "timeout", 0));
+    let mut read = first_read(&bridge, watches, Vec::new());
+    read["positions"] = json!([position(501, "buy", 2, 125_000, MAGIC)]);
+    bridge.push(&read);
+    let events = venue.poll();
+    assert_eq!((points(&events), told(&events)), (dec(0), 0));
+    bridge.push(&on(SYMBOL).deal(fill(Some(&close))).line());
+    let events = venue.poll();
+    assert_eq!((points(&events), told(&events)), (dec(-200), 0));
+}
+
+/// Left before its answer came: said once when it comes, unless it was
+/// refused, and counted once if the trader comes back.
+#[test]
+fn an_exit_answered_after_leaving_is_said_and_counted_on_return() {
+    let sure = Answered::Code(10009, 700);
+    let mut wrong = Vec::new();
+    for symbol in [true, false] {
+        for (answered, has_name, said, booked) in [
+            (sure, false, 1, -200),
+            (Answered::Code(10009, 0), true, 1, -200),
+            (Answered::Code(10009, 0), false, 1, 0),
+            (Answered::Code(10012, 0), true, 1, -200),
+            (Answered::Never, true, 1, -200),
+            (Answered::Code(10018, 0), true, 0, 0),
+        ] {
+            let (mut venue, bridge, _, close) = flattened_before_the_first_read(LOGIN);
+            let away = if symbol { OTHER } else { SYMBOL };
+            let login = LOGIN + u64::from(!symbol);
+            let there = Snapshot {
+                symbol: away.into(),
+                ..by(login)
+            };
+            let mut events = venue.set_symbol(away);
+            bridge.push(&there.line());
+            events.extend(venue.poll());
+            let early = told(&events);
+            answered.give(&bridge, &close);
+            events = venue.poll();
+            bridge.push(&there.line());
+            events.extend(venue.poll());
+            let late = told(&events);
+
+            bridge.take_sent();
+            events = venue.set_symbol(SYMBOL);
+            if !symbol {
+                bridge.push(&on(SYMBOL).line());
+                events.extend(venue.poll());
+            }
+            let deals = if said == 0 {
+                Vec::new()
+            } else {
+                vec![fill(has_name.then_some(close.as_str()))]
+            };
+            let read = first_read(&bridge, ids(&bridge.take_sent()), deals);
+            bridge.push(&read);
+            events.extend(venue.poll());
+            bridge.push(&read);
+            events.extend(venue.poll());
+            let got = (early, late, points(&events), told(&events));
+            if got != (0, said, dec(booked), 0) {
+                wrong.push(format!("{answered:?} {has_name} {symbol}: {got:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// A position whose price was never read has no result to count: said once,
+/// however the close is known and whenever its deal comes.
+#[test]
+fn an_exit_of_a_position_with_no_price_is_said_once() {
+    let mut held = position(501, "buy", 2, 125_000, MAGIC);
+    held["price_open"] = json!("?");
+    for answered in [Answered::Code(10009, 700), Answered::Code(10012, 700)] {
+        for late in [false, true] {
+            let (mut venue, bridge, watches, close) = flattened_unread(LOGIN, held.clone());
+            answered.give(&bridge, &close);
+            let deals = if late { Vec::new() } else { vec![fill(None)] };
+            let read = first_read(&bridge, watches, deals);
+            bridge.push(&read);
+            let mut events = venue.poll();
+            assert_eq!(told(&events), usize::from(!late), "{answered:?} {late}");
+            bridge.push(&on(SYMBOL).deal(fill(None)).line());
+            events.extend(venue.poll());
+            assert_eq!(told(&events), 1, "{answered:?} {late}: {events:?}");
+            assert_eq!(points(&events), dec(0), "{answered:?} {late}");
+        }
+    }
+}
+
+/// Another account's old deal may have the ticket of a close sent on this one.
+#[test]
+fn a_ticket_of_another_account_is_not_the_exits() {
+    let (mut venue, bridge, _, close) = flattened_before_the_first_read(LOGIN);
+    bridge.push(&reply(&close, 10009, "Request executed", 700));
+    venue.poll();
+    let history = by(LOGIN + 1).deal(entry()).deal(fill(None));
+    let events = log_in(&mut venue, &bridge, &history);
+    assert_eq!((points(&events), told(&events)), (dec(0), 1));
+}
+
 /// An account read before, logged out and in again: a close accepted before
 /// its deals are read is unread until then, and nothing else is.
 #[test]
