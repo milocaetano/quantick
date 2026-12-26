@@ -3531,7 +3531,6 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "quantick-control",
- "quantick-engine",
  "quantick-test-support",
  "rust_decimal",
  "schemars",
@@ -3720,7 +3719,6 @@ dependencies = [
  "quantick-control-host",
  "quantick-control-local",
  "quantick-control-wire",
- "quantick-engine",
  "quantick-gateway",
  "serde_json",
  "thiserror 2.0.19",
@@ -3906,7 +3904,6 @@ dependencies = [
  "quantick-engine",
  "quantick-indicators",
  "quantick-layers",
- "quantick-operability",
  "quantick-orderbook",
  "quantick-orderflow",
  "quantick-paper",
@@ -3985,7 +3982,6 @@ name = "quantick-sources"
 version = "0.1.0"
 dependencies = [
  "quantick-engine",
- "quantick-operability",
  "quantick-plugin-protocol",
  "rust_decimal",
  "serde",
