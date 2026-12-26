@@ -131,7 +131,8 @@ fn a_mark_on_the_candles_never_changes() {
     let mut now_ms = session.latest_ms;
     let mut settled_at = now_ms;
     let mut drawn = BTreeMap::new();
-    let (mut changed, mut gone, mut left_the_tape) = (vec![], vec![], 0);
+    let mut in_frame: Vec<u64> = vec![];
+    let (mut changed, mut gone, mut late, mut left_the_tape) = (vec![], vec![], vec![], 0);
     for index in 0..FRAMES {
         now_ms += FRAME_MS;
         if session.latest_ms + UPDATE_MS <= now_ms {
@@ -159,6 +160,9 @@ fn a_mark_on_the_candles_never_changes() {
             if let Some(evidence) = event.on_candles {
                 let mark = (evidence, event.timestamp_ms, [event.y0, event.y1]);
                 now.insert(event.event_id, mark);
+                if index > 0 && !in_frame.contains(&event.event_id) {
+                    late.push((index, event.event_id));
+                }
             }
         }
         let on_screen_ms = ask.closed[0].open_time;
@@ -174,8 +178,11 @@ fn a_mark_on_the_candles_never_changes() {
             }
         }
         drawn = now;
+        let events = projection.liquidity_events.iter();
+        in_frame = events.map(|event| event.event_id).collect();
     }
-    assert_eq!((gone, changed), (vec![], vec![]), "marks gone and changed");
+    let none = (vec![], vec![], vec![]);
+    assert_eq!((gone, changed, late), none, "marks gone, changed and late");
     assert!(!drawn.is_empty(), "the candles drew marks");
     assert!(left_the_tape > 0, "a matched mark left the tape");
 }
