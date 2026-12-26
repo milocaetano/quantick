@@ -42,10 +42,9 @@ are output, not files: a running instance serves each call's schemas through
 the behaviour rows, the app's operability test checks that every behaviour the
 interface registers has a row naming a registered capability, and
 `cargo test -p quantick-control-handlers --lib -- retry_matrix` refuses a
-retry row whose policy, read, scope or field disagrees with the registry. The
-[hook document](../ui-harness/hook-prose.md) is written by hand, and
-`cargo test -p quantick-guards` fails when its names and the `declare_hooks!`
-lists differ.
+retry row whose policy, read, scope or field disagrees with the registry.
+Launch hooks are described in their `declare_hooks!` rows; a harness build's
+`--dump-hook-registry` prints them.
 
 ### On-demand outputs
 

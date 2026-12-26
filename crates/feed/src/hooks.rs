@@ -2,7 +2,7 @@
 //! `QUANTICK_*` nothing declares.
 //! `quantick-ui-egui`'s `hooks` module owns the `OWNERS` table — read it first.
 //! It is also the window's surface for declaring hooks: `HookSpec`,
-//! `declare_hooks!`, `CapturedInputs`, `catalog` and `names` are defined in
+//! `declare_hooks!`, `CapturedInputs`, `catalog`, `names` and `registry` are defined in
 //! `quantick-operability`, below this crate and the headless launch scenario,
 //! and `quantick-ui-egui` declares its hooks through this module.
 
@@ -15,7 +15,7 @@ mod staged_broker;
 pub use staged_broker::staged_broker;
 
 pub use quantick_operability::declare_hooks;
-pub use quantick_operability::hooks::{CapturedInputs, HookSpec, catalog, names};
+pub use quantick_operability::hooks::{CapturedInputs, HookSpec, catalog, names, registry};
 
 /// The `QUANTICK_*` names in `environment` that nothing declares and no
 /// `exempt` row excuses, sorted and unique. The environment is an iterator

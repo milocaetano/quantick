@@ -227,4 +227,8 @@ pub(crate) fn effects(effect: Effects) -> SurfaceResponse {
     SurfaceResponse { model_effects }
 }
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_STRATEGY_DESCRIBE"];
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: Opens the strategy conversation through the same gated intent as Panels when the
+    /// configured provider is available.
+    "QUANTICK_STRATEGY_DESCRIBE"
+];

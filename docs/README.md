@@ -5,7 +5,7 @@ Start at [`../CONTRIBUTING.md`](../CONTRIBUTING.md). Each document here describe
 | Area | Documents |
 | --- | --- |
 | Building and changing the code | [`architecture.md`](architecture.md), [`glossary.md`](glossary.md), [`handover.md`](handover.md), [`dev-machine.md`](dev-machine.md), [ADRs](architecture/decisions/) |
-| Working with agents | [`agentic-development.md`](agentic-development.md), [`ui-harness/hook-prose.md`](ui-harness/hook-prose.md), [`ui-harness/report-scroll.md`](ui-harness/report-scroll.md) |
+| Working with agents | [`agentic-development.md`](agentic-development.md), [`ui-harness/report-scroll.md`](ui-harness/report-scroll.md) |
 | Control plane and MCP | [`control-plane/README.md`](control-plane/README.md) (its own index); core wire schemas in [`../schemas/control/`](../schemas/control/) |
 | Feeds, replay and plugins | [`plugins/PROTOCOL.md`](plugins/PROTOCOL.md), [`design/deal-recording.md`](design/deal-recording.md), [`market-replay.md`](market-replay.md), [`liquidity-map.md`](liquidity-map.md) |
 | Scripting and indicators | [`indicators/library-editor.md`](indicators/library-editor.md), [`strategy-describe.md`](strategy-describe.md) |

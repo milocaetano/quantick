@@ -368,4 +368,10 @@ impl QuickRange<'_> {
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_QUICK_RANGE_DEMO"];
+quantick_feed::hooks::declare_hooks![
+    /// `=<active|ready|future>[@<kind>[:<n>]]`: stages a range, no drawing: `active` holds it,
+    /// `ready` shows its bar, `future` ends past the tape, `=1` is `ready`; `@kind` stages it on
+    /// that indicator pane (ordinal `n`, default 0), none if absent or collapsed; unknown values do
+    /// nothing
+    "QUANTICK_QUICK_RANGE_DEMO"
+];

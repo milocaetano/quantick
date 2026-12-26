@@ -50,7 +50,7 @@ pub(crate) fn show(ui: &egui::Ui, pane: &ChartPane) -> bool {
         .width(WIDTH_PX)
         .accessible_name(HELP_NAME)
         .show(|ui| {
-            let room = ctx.content_rect().bottom() - door.bottom() - EDGE_PX;
+            let room = (ctx.content_rect().bottom() - door.bottom() - EDGE_PX).max(0.0);
             // An area offers only its default height; the window has more.
             ui.set_max_height(room);
             egui::ScrollArea::vertical()

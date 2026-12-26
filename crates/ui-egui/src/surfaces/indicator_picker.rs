@@ -255,7 +255,11 @@ fn draw_active(ui: &mut egui::Ui, entries: &[ActiveEntry], intents: &mut Vec<Int
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_INDICATOR_PICKER"];
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: Open the centered searchable indicator library on the focused chart at launch, through
+    /// the toolbar surface owner.
+    "QUANTICK_INDICATOR_PICKER"
+];
 
 pub(crate) fn effects(effects: Vec<Effect>) -> SurfaceResponse {
     SurfaceResponse::effect_if(

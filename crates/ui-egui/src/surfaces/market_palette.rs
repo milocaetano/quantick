@@ -292,7 +292,15 @@ impl super::View<Model> for View {
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_MARKET_PALETTE"];
+quantick_feed::hooks::declare_hooks![
+    /// `=<query>`: the **Open a market palette** over the chart at launch, with `<query>` in its
+    /// field (`1` for an empty field): the Recent or Start here group and one group per venue when
+    /// empty, one Markets group when typed, the no-match heading and its add rows when nothing
+    /// matches, the Bars and Workspace selectors and the primary label. Behind the tab strip's `+`
+    /// (or Ctrl+T), which a scripted run cannot press; `market.palette.open` opens the same palette
+    /// live
+    "QUANTICK_MARKET_PALETTE"
+];
 
 #[cfg(test)]
 #[path = "market_palette_tests.rs"]

@@ -324,7 +324,17 @@ pub fn draw_popup(
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_FEED_POPUP"];
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: the **recovery popup** the status word opens: the headline, the next step, `Reconnect`
+    /// and `Reload` (the one that fixes this stall filled, the other beside it) and the caption
+    /// saying what Reload costs. Pair it with `QUANTICK_FEED_STALL` — the popup draws only while
+    /// there is an offline report to draw, and a popup about a healthy feed is a thing the
+    /// application must never show, so the hook shows nothing on its own. It stands in for the
+    /// click and for nothing else: what opens is the popup a click opens, from the same report,
+    /// closing the same ways. Read once at startup, so a run that goes on to click the chip is not
+    /// fighting an environment variable
+    "QUANTICK_FEED_POPUP"
+];
 
 #[cfg(test)]
 mod tests;

@@ -211,4 +211,7 @@ impl WidgetSurfaces {
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_WIDGETS"];
+quantick_feed::hooks::declare_hooks![
+    /// `=<ids>`: opens these widget panes
+    "QUANTICK_WIDGETS"
+];

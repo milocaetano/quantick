@@ -96,7 +96,13 @@ pub(crate) fn effects((): ()) -> SurfaceResponse {
 }
 
 #[cfg(any(feature = "harness", test))]
-quantick_feed::hooks::declare_hooks!["QUANTICK_AGENT_POPUP"];
+quantick_feed::hooks::declare_hooks![
+    /// `=1`: the **assistant's popup** on screen at launch. The real one arrives over the control
+    /// plane from a connected assistant (`quantick_notify`), so a capture with no agent attached
+    /// cannot raise one, and this is the only way to photograph the window, its attribution line
+    /// and its Dismiss button. Sends `Intent::Show`, the intent that shows a notification
+    "QUANTICK_AGENT_POPUP"
+];
 
 #[cfg(test)]
 #[path = "agent_popup/tests.rs"]
