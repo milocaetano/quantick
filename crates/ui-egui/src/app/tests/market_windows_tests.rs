@@ -6,7 +6,7 @@ use quantick_workspace::arrangement::{
     windows::{TransferTarget, WindowId},
 };
 
-fn viewport_input(
+pub(super) fn viewport_input(
     id: WindowId,
     scale: f32,
     origin: egui::Pos2,
