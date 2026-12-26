@@ -125,7 +125,7 @@ fn joined_bands_paint_over_each_bar_what_its_tile_holds() {
     let mut projection = HeatmapProjection::empty(true, grouping);
     let slot = |bar: usize| (bar as f64 / 13.0, (bar + 1) as f64 / 13.0);
     let bands = |bar: usize| {
-        let rows = (0..ROWS).filter(|row| bar != 5 && (row + bar / 4) % 5 != 0);
+        let rows = (0..ROWS).filter(|row| bar != 5 && !(row + bar / 4).is_multiple_of(5));
         let band = |row: usize| HeatmapCell {
             // Up the prices, as a tile lists them.
             y0: (ROWS - 1 - row) as f64 / ROWS as f64,
@@ -135,7 +135,7 @@ fn joined_bands_paint_over_each_bar_what_its_tile_holds() {
             ..cell(0.0, 1.0)
         };
         // Both sides rest in the row the price is in.
-        let ask = |row: usize| (row == 4).then(|| (RestingSide::Ask, row));
+        let ask = |row: usize| (row == 4).then_some((RestingSide::Ask, row));
         rows.flat_map(|row| [Some((band(row).side, row)), ask(row)])
             .flatten()
             .map(|(side, row)| HeatmapCell { side, ..band(row) })
