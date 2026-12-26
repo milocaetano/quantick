@@ -106,8 +106,12 @@ inside a `git` statement's own text; text piped into a
 shell or interpreter (`echo … | sh`, `python -c`) is caught only by the
 flattened scan. Known and still open: a merge in a `$( )` or backtick inside a
 `git` command's quotes or an unquoted here-document body, one after a
-comment in backticks (`` echo `# x`; gh pr merge 42 ``), and one after both a
-shift and a real here-document that an earlier unclosed `[` puts in doubt.
+comment in backticks (`` echo `# x`; gh pr merge 42 ``); and a merge or
+force-push after a `<<` that is only text inside a quoted `$( )` when its next
+word is also a later line, or after both a shift and a real here-document put
+in doubt by an earlier unclosed `[`, `((` or `${` or by an end word that is not
+plain. Such a doubt also refuses a commit message that has a gated command in
+its here-document: use a plain end word such as `EOF`, in a call of its own.
 The gate is a guard rail, not a security boundary; GitHub's
 protections own enforcement. `worktree-guard` likewise does not see writes
 driven from a shell.
