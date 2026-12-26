@@ -16,6 +16,7 @@ use quantick_control_handlers::{
     workspace_book::{self, Journal},
 };
 use quantick_control_wire::recovery::RecoveryResult;
+use quantick_paper::account::AccountNotice;
 use quantick_session::{
     pane_live_trade::PrintPaper,
     paper::TabPaper,
@@ -119,7 +120,7 @@ pub fn settle_panel(paper: &mut TabPaper<PaperAccount>) {
 pub fn settle_paper<S>(
     tabs: &mut Arrangement<Tab<S>>,
     include: impl Fn(u64) -> bool,
-) -> (Option<String>, Option<String>)
+) -> (Option<AccountNotice>, Option<AccountNotice>)
 where
     S: TabShell<Desk: PrintPaper<Account = PaperAccount>>,
 {
@@ -130,8 +131,8 @@ where
         .filter(|(_, (id, _))| include(*id))
         .filter_map(|(index, (_, tab))| {
             settle_panel(&mut tab.paper);
-            let message = tab.paper.take_toast()?;
-            Some((index, tab.core.symbol.as_str(), message))
+            let notice = tab.paper.take_notice()?;
+            Some((index, tab.core.symbol.as_str(), notice))
         });
     pick_settlement(active, settled)
 }

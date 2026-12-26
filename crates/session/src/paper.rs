@@ -25,7 +25,7 @@ use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::geometry::PriceScale;
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
-use quantick_paper::account::{AccountEnv, TimelineReset};
+use quantick_paper::account::{AccountEnv, AccountNotice, TimelineReset, ToastKind};
 use quantick_paper::desk::geometry::{self, Bounds, Point};
 use quantick_paper::desk::{CmdTradingSettings, Desk, PriceAxis, TradeBar};
 use quantick_paper::format::PositionSummary;
@@ -261,13 +261,19 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     }
 
     /// Take the acknowledgement waiting to be shown, once.
-    pub fn take_toast(&mut self) -> Option<String> {
-        self.core_mut().take_toast()
+    pub fn take_notice(&mut self) -> Option<AccountNotice> {
+        self.core_mut().take_notice()
     }
 
-    /// The window painted the toast that says `message`.
-    pub fn toast_painted(&mut self, message: &str) {
-        self.core_mut().toast_painted(message);
+    /// The words of [`Self::take_notice`] alone, for a test.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn take_toast(&mut self) -> Option<String> {
+        self.take_notice().map(|notice| notice.words)
+    }
+
+    /// The window painted `words` as a toast of `kind`.
+    pub fn toast_painted(&mut self, kind: ToastKind, words: &str) {
+        self.core_mut().toast_painted(kind, words);
     }
 
     /// Rest a limit/stop entry at `raw_price` with the ticket's quantity

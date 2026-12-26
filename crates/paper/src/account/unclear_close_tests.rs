@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use quantick_engine::{Side, Trade};
+use quantick_trading::broker::UNCLEAR_CLOSE;
 use quantick_trading::{OrderIntent, TradeMode};
 use rust_decimal::Decimal;
 
@@ -39,12 +40,16 @@ fn unclear(dir: &ScratchDir) -> (PaperAccount, Rc<RefCell<Script>>) {
     (account, script)
 }
 
+fn painted(account: &mut PaperAccount, shown: &AccountNotice) {
+    account.toast_painted(shown.kind, &shown.words);
+}
+
 /// What a window does once a frame: paint what it holds, then take the next.
-fn frame(account: &mut PaperAccount, screen: &mut Option<String>, now_ms: i64) {
-    if let Some(message) = screen.as_deref() {
-        account.toast_painted(message);
+fn frame(account: &mut PaperAccount, screen: &mut Option<AccountNotice>, now_ms: i64) {
+    if let Some(shown) = screen {
+        painted(account, shown);
     }
-    *screen = account.take_toast().or(screen.take());
+    *screen = account.take_notice().or(screen.take());
     account.poll_broker(now_ms);
 }
 
@@ -62,7 +67,8 @@ fn the_second_press_counts_once_the_warning_was_painted() {
     account.flatten_by_hand();
     assert_eq!(presses(&script), [false, false], "not on screen yet");
     frame(&mut account, &mut screen, NOW + 16);
-    assert_eq!(screen, Some(format!("REAL: {UNCLEAR_CLOSE}")));
+    let shown = screen.as_ref().map(|shown| shown.words.clone());
+    assert_eq!(shown, Some(format!("REAL: {UNCLEAR_CLOSE}")));
     account.flatten_by_hand();
     assert_eq!(presses(&script), [false], "taken and not painted");
     frame(&mut account, &mut screen, NOW + 32);
@@ -77,7 +83,7 @@ fn the_second_press_counts_once_the_warning_was_painted() {
 #[test]
 fn a_warning_that_no_longer_fits_asks_again() {
     type Change = fn(&mut PaperAccount, &Rc<RefCell<Script>>);
-    let cases: [(&str, bool, Change); 8] = [
+    let cases: [(&str, bool, Change); 10] = [
         ("nothing changed", true, |_, _| {}),
         ("the last moment", true, |account, _| {
             account.poll_broker(NOW + WARNING_HOLDS_MS - 1);
@@ -97,6 +103,13 @@ fn a_warning_that_no_longer_fits_asks_again() {
             script.borrow_mut().login = Some(7);
             account.poll_broker(NOW + 16);
         }),
+        ("a note in its words", false, |account, _| {
+            account.toast_painted(ToastKind::Note, &format!("REAL: {UNCLEAR_CLOSE}"));
+        }),
+        ("a background chart's warning", false, |account, _| {
+            let words = format!("WDOZ26 \u{b7} REAL: {UNCLEAR_CLOSE}");
+            account.toast_painted(ToastKind::FlattenAgain, &words);
+        }),
         ("another symbol", false, |account, _| {
             account.set_symbol("WDOZ26");
         }),
@@ -108,8 +121,8 @@ fn a_warning_that_no_longer_fits_asks_again() {
         let dir = ScratchDir::new("unclear-close-fits");
         let (mut account, script) = unclear(&dir);
         account.flatten_by_hand();
-        let warning = account.take_toast().expect("a warning");
-        account.toast_painted(&warning);
+        let warning = account.take_notice().expect("a warning");
+        painted(&mut account, &warning);
         change(&mut account, &script);
         presses(&script);
         account.flatten_by_hand();
@@ -124,11 +137,11 @@ fn a_new_unclear_close_needs_its_own_warning() {
     let dir = ScratchDir::new("unclear-close-new");
     let (mut account, script) = unclear(&dir);
     account.flatten_by_hand();
-    let warning = account.take_toast().expect("a warning");
-    account.toast_painted(&warning);
+    let warning = account.take_notice().expect("a warning");
+    painted(&mut account, &warning);
     script.borrow_mut().unclear.push("s1-3".to_owned());
     account.flatten_by_hand();
-    assert_eq!(account.take_toast(), Some(warning));
+    assert_eq!(account.take_notice(), Some(warning));
     assert_eq!(script.borrow().flattens, 0);
 }
 
@@ -139,19 +152,19 @@ fn a_part_closed_says_what_still_waits() {
     let (mut account, script) = unclear(&dir);
     script.borrow_mut().free_part = Some((Decimal::ONE, Decimal::ONE));
     account.flatten_by_hand();
-    let said = account.take_toast().expect("a warning");
+    let said = account.take_notice().expect("a warning");
     assert_eq!(
-        said,
+        said.words,
         "REAL: closing 1; 1 more is waiting on an earlier close with no answer - flatten again to send another"
     );
-    account.toast_painted(&said);
+    painted(&mut account, &said);
     account.flatten_by_hand();
     assert_eq!(presses(&script), [false, true]);
     // Nothing covered: said, and no press is asked for.
     script.borrow_mut().free_part = Some((Decimal::ONE, Decimal::ZERO));
     account.flatten_by_hand();
-    let said = account.take_toast().expect("a toast");
-    account.toast_painted(&said);
+    let said = account.take_notice().expect("a toast");
+    painted(&mut account, &said);
     account.flatten_by_hand();
     assert_eq!(presses(&script), [false, false]);
 }
@@ -170,14 +183,14 @@ fn the_fill_of_the_free_part_keeps_the_warning_on_screen() {
     account.set_toast("REAL closed: LONG 1 for 0 pts".to_owned());
     frame(&mut account, &mut screen, NOW + 200);
     assert_eq!(
-        screen.as_deref(),
+        screen.as_ref().map(|shown| shown.words.as_str()),
         Some(
             "REAL closed: LONG 1 for 0 pts - an earlier close may still fill: flatten again to send another"
         )
     );
     frame(&mut account, &mut screen, NOW + 216);
     // Another window's notice took the slot: warn again.
-    account.toast_painted("SIM: something else");
+    account.toast_painted(ToastKind::Note, "SIM: something else");
     account.flatten_by_hand();
     frame(&mut account, &mut screen, NOW + 232);
     frame(&mut account, &mut screen, NOW + 248);

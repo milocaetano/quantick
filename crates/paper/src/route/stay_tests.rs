@@ -572,3 +572,37 @@ fn a_position_stays_in_view_while_its_account_cannot_be_read() {
         );
     }
 }
+
+/// Two charts can say the same warning. It counts for the chart on screen,
+/// whichever raised it, and even if that chart's own was never painted.
+#[test]
+fn the_same_warning_from_another_chart_counts_for_this_one() {
+    for painted_here in [true, false] {
+        let (mut desk, mut tabs, script) = win_and_wdo();
+        go_long(tabs.active());
+        script.borrow_mut().open_on = vec!["WINZ26".to_owned(), "WDOZ26".to_owned()];
+        script.borrow_mut().unclear = vec!["s1-2".to_owned()];
+        desk.frame(&mut tabs, LIVE, 2_000);
+        let press = |desk: &mut BrokerDesk, tabs: &mut Tabs, tab, now_ms| {
+            show(desk, tabs, tab, now_ms);
+            show(desk, tabs, tab, now_ms + 16);
+            tabs.active().take_toast();
+            tabs.active().flatten_by_hand();
+            tabs.active().take_notice().expect("a warning")
+        };
+        let win = press(&mut desk, &mut tabs, 1, 3_000);
+        if painted_here {
+            tabs.active().toast_painted(win.kind, &win.words);
+        }
+        let wdo = press(&mut desk, &mut tabs, 2, 4_000);
+        assert_eq!(win, wdo, "the same words");
+        tabs.active().toast_painted(wdo.kind, &wdo.words);
+        show(&mut desk, &mut tabs, 1, 5_000);
+        show(&mut desk, &mut tabs, 1, 5_016);
+        tabs.active().toast_painted(wdo.kind, &wdo.words);
+        tabs.active().flatten_by_hand();
+        let presses = script.borrow().by_hand.clone();
+        assert_eq!(presses, [false, false, true], "painted: {painted_here}");
+        assert_eq!(script.borrow().flattens, 1);
+    }
+}
