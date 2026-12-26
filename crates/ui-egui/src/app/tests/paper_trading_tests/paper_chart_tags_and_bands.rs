@@ -232,6 +232,8 @@ fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
                 let near = button.intersect(seen);
                 let words = match &shape.shape {
                     egui::Shape::Text(text) => text.galley.text().parse::<f64>().is_ok(),
+                    // Whole inside the button is its own plate.
+                    egui::Shape::Rect(_) if button.contains_rect(seen) => false,
                     egui::Shape::Rect(_) => seen.height() < 40.0 && seen.width() < 120.0,
                     _ => false,
                 };
