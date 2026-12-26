@@ -69,6 +69,9 @@ pub const CORNER_PX: f32 = 30.0;
 /// The corner button's plate, and the radius it shares with the price tags.
 const PLATE_PX: [f32; 2] = [22.0, 18.0];
 const PLATE_ROUNDING_PX: f32 = 2.0;
+/// How far the time labels' digits stand above the middle of their row: the line
+/// they are centred by keeps room under them for tails no digit has.
+const DIGITS_RISE_PX: f32 = 0.7;
 /// The plate's edge under the pointer.
 const PLATE_EDGE_PX: f32 = 1.0;
 /// The brackets on the plate: their box, one arm and its stroke.
@@ -91,7 +94,7 @@ pub struct CornerButton {
 
 impl CornerButton {
     /// The plate and its brackets, on whole device pixels: the plate ends where
-    /// the price tags do and is centred on the time labels' row. It wears what
+    /// the price tags do and is centred on the time labels' digits. It wears what
     /// the crosshair's price tag does, edged under the pointer and filled while
     /// `pressed`.
     #[must_use]
@@ -109,7 +112,8 @@ impl CornerButton {
         let width = even(px(PLATE_PX[0]), height);
         let right = px(right - TAG_EDGE_PX);
         let left = right - width;
-        let top = (f32::midpoint(top, bottom) * pixels_per_point - height / 2.0).round();
+        let middle = f32::midpoint(top, bottom) - DIGITS_RISE_PX;
+        let top = (middle * pixels_per_point - height / 2.0).round();
         let plate = [left, top, right, top + height];
         let (fill, ink) = if pressed {
             (Token::Accent, Token::ChipInk)

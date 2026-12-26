@@ -192,7 +192,7 @@ fn the_corner_button_stands_on_one_spot_clear_of_labels_and_tags() {
         assert_eq!(button.item, PaneMenuItem::Maximize, "{axis}");
         assert_eq!(button.cell, [780.0, PLOT_FOOT, 810.0, 620.0], "{axis}");
         let plate = hull(&button.prims(false, false, 1.0));
-        assert_eq!(plate, [783.0, 599.0, 805.0, 617.0], "{axis}");
+        assert_eq!(plate, [783.0, 598.0, 805.0, 616.0], "{axis}");
         let labels = [time.left, time.top, time.right, time.bottom];
         assert!(!crosses(button.cell, labels), "{axis}: the time labels");
 
