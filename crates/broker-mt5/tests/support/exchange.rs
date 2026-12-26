@@ -38,6 +38,8 @@ pub struct Queued {
     pub left: i64,
     pub kind: String,
     pub close: bool,
+    /// The request its deals name.
+    name: Option<String>,
 }
 
 pub struct Exchange {
@@ -56,6 +58,8 @@ pub struct Exchange {
     pub other_login: bool,
     /// The newest deals are not in the terminal's list yet.
     pub withhold: bool,
+    /// The broker keeps the request's name on its deals.
+    pub names: bool,
     /// What the account holds on the other asset, never traded here.
     pub other_net: i64,
     /// Average entry, and the points every close made: what a day must count.
@@ -71,7 +75,7 @@ pub struct Exchange {
     tickets: u64,
     /// Sent and not read by the bridge yet.
     inbox: VecDeque<Value>,
-    late: Vec<(i64, i64, bool)>,
+    late: Vec<(i64, i64, bool, Option<String>)>,
     cache: BTreeMap<String, Value>,
     deals: Vec<Value>,
     deals_sent: usize,
@@ -93,6 +97,7 @@ impl Exchange {
             logged_out: false,
             other_login: false,
             withhold: false,
+            names: false,
             other_net: 0,
             average: Decimal::from(10_000),
             realised: Decimal::ZERO,
@@ -229,11 +234,13 @@ impl Exchange {
         } else {
             -volume
         };
+        let name = request["id"].as_str().filter(|_| self.names);
+        let name = name.map(str::to_owned);
         match self.answers.pop_front().unwrap_or(Answer::Accept) {
             Answer::Accept => {
                 self.log.push(format!("{kind} {signed}"));
                 let order = request["kind"].as_str().unwrap_or("market").to_owned();
-                Self::done(self.enqueue(signed, close, order))
+                Self::done(self.enqueue(signed, close, order, name))
             }
             Answer::Refuse => {
                 self.log.push(format!("{kind} {signed} refused"));
@@ -248,20 +255,21 @@ impl Exchange {
                     .push(format!("{kind} {signed} timeout {goes_out:?}"));
                 self.excused = true;
                 if let Some(after) = goes_out {
-                    self.late.push((self.now + after, signed, close));
+                    self.late.push((self.now + after, signed, close, name));
                 }
                 json!({"retcode": 10012, "comment": "Request timed out", "order": 0})
             }
         }
     }
 
-    fn enqueue(&mut self, left: i64, close: bool, kind: String) -> u64 {
+    fn enqueue(&mut self, left: i64, close: bool, kind: String, name: Option<String>) -> u64 {
         let ticket = self.ticket();
         self.queue.push(Queued {
             ticket,
             left,
             kind,
             close,
+            name,
         });
         ticket
     }
@@ -298,10 +306,11 @@ impl Exchange {
             ticket,
             left,
             close,
+            name,
             ..
         } = self.queue[at].clone();
         let part = left.signum() * left.abs().min(most);
-        self.deal(ticket, part, "expert", close);
+        self.deal(ticket, part, "expert", close, name);
         self.queue[at].left -= part;
         if self.queue[at].left == 0 {
             self.queue.remove(at);
@@ -315,7 +324,7 @@ impl Exchange {
         }
     }
 
-    fn deal(&mut self, order: u64, signed: i64, reason: &str, close: bool) {
+    fn deal(&mut self, order: u64, signed: i64, reason: &str, close: bool, name: Option<String>) {
         let before = self.net;
         self.net += signed;
         let size = Decimal::from(signed.abs());
@@ -355,7 +364,7 @@ impl Exchange {
             "ticket": deal, "order": order, "position_id": self.position,
             "side": if signed > 0 { "buy" } else { "sell" }, "entry": entry,
             "reason": reason, "volume": signed.abs().to_string(),
-            "price": self.price.to_string(), "magic": MAGIC, "time_msc": 0,
+            "price": self.price.to_string(), "magic": MAGIC, "time_msc": 0, "comment": name,
         }));
     }
 
@@ -364,7 +373,7 @@ impl Exchange {
         if self.net != 0 {
             self.excused = true;
             let ticket = self.ticket();
-            self.deal(ticket, -self.net, "sl", false);
+            self.deal(ticket, -self.net, "sl", false, None);
         }
     }
 
@@ -381,12 +390,12 @@ impl Exchange {
     pub fn state(&mut self) {
         let due: Vec<_> = (self.late.iter())
             .filter(|(at, ..)| *at <= self.now)
-            .copied()
+            .cloned()
             .collect();
         self.late.retain(|(at, ..)| *at > self.now);
-        for (_, signed, close) in due {
+        for (_, signed, close, name) in due {
             self.log.push(format!("late {signed}"));
-            self.enqueue(signed, close, "market".to_owned());
+            self.enqueue(signed, close, "market".to_owned(), name);
         }
         let orders = self.queue.clone();
         self.push_state((self.net, self.position, self.average), &orders);
