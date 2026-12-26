@@ -73,7 +73,11 @@ pub(super) fn handle(pane: &mut ChartPane, ui: &egui::Ui, chrome: &mut PaneChrom
             &pane.frame.column_places,
         )
         .unwrap_or_default();
-        crate::menus::from_door(&door, |ui| {
+        // The columns move the door as they come and go; the list stays put.
+        if !egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&door)) {
+            pane.frame.column_list = door.rect;
+        }
+        crate::menus::from_door(&door, pane.frame.column_list, |ui| {
             super::axes_and_panes::axis_menu(pane, ui, &entries, chrome);
         });
     }
@@ -120,7 +124,6 @@ pub(super) fn paint(pane: &ChartPane, painter: &egui::Painter) {
     let place = (frame.column_places.iter()).find(|place| place.column.layer == layer);
     if let Some(mark) = place.and_then(|place| close_mark(place.rect)) {
         let prims = side_columns::close_mark_prims(mark, on_mark);
-        let palette = theme::get(painter.ctx());
-        paint_prims(painter, egui::Pos2::ZERO, &prims, &palette);
+        paint_prims(painter, egui::Pos2::ZERO, &prims, &axes);
     }
 }

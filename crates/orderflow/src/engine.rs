@@ -12,6 +12,7 @@ use rust_decimal::Decimal;
 use crate::{HeatmapConfig, LiquidityHistory};
 
 mod auto_base;
+mod book_rows;
 mod frame;
 mod ingest;
 mod live_tape;
@@ -27,6 +28,7 @@ mod sides;
 mod stats;
 use stats::ProjectionStats;
 
+pub use book_rows::{BookRows, SideRows};
 use frame::typical_bar_ms;
 pub use frame::{ProjectionLayout, ProjectionRequest, SideRequests, VisibleOrderflow};
 pub use project::SettledAge;

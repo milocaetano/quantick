@@ -2,11 +2,7 @@
 //!
 //! One bar per row of the depth map's own price step, from the left edge, on
 //! the bubbles' square-root area rule against the biggest row in the column.
-//! Only published levels are drawn. Where a side is known only to a price, a
-//! line marks it, the prices past it are shaded, and a last row that may be
-//! cut there is left out.
-use std::collections::BTreeMap;
-
+//! Prices a side's book does not reach are shaded past a line at its end.
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
@@ -15,9 +11,9 @@ use quantick_appearance::{FontRole, PremultipliedRgba, Token};
 use quantick_layers::{
     ChartLayer, LayerDescriptor, LayerScope, LayerSource, Persistence, Requirement,
 };
-use quantick_orderbook::{BookLevel, BookSide};
+use quantick_orderbook::BookSide;
 use quantick_orderflow::config::theme::heat_fill_parts;
-use quantick_orderflow::engine::{BookLadder, CaptureStatus};
+use quantick_orderflow::engine::{BookRows, CaptureStatus};
 use quantick_orderflow::projection::normalized_area_size;
 
 use super::{ColumnInputs, SideColumn};
@@ -60,36 +56,10 @@ const LAYER: LayerDescriptor = LayerDescriptor {
     projection_demand: false,
 };
 
-/// One side's rows at `step`, by lower price edge, without the one the side's
-/// `known_to` price falls in, since more may rest there past it. Where every
-/// level has a row to itself a row is one level, so that one stays, shaded
-/// past its known end like the rest.
-fn rows(
-    levels: &[BookLevel],
-    known_to: Option<Decimal>,
-    step: Decimal,
-) -> BTreeMap<Decimal, Decimal> {
-    let row = |price: Decimal| (price / step).floor() * step;
-    let mut rows = BTreeMap::new();
-    for level in levels {
-        *rows.entry(row(level.price())).or_insert(Decimal::ZERO) += level.quantity();
-    }
-    if let Some(price) = known_to.filter(|_| rows.len() < levels.len()) {
-        rows.remove(&row(price));
-    }
-    rows
-}
-
 fn scene(inputs: &ColumnInputs<'_>) -> [SceneLayer; 2] {
     let published = inputs.facts.published;
     let live = matches!(published.status, CaptureStatus::Live { .. });
-    let ladder = published.ladder.as_deref().filter(|_| live);
-    let step = inputs
-        .facts
-        .frame
-        .map_or(published.base_price_grouping, |frame| {
-            frame.effective_grouping.bucket_width
-        });
+    let book = published.rows.as_deref().filter(|_| live);
     let strip = inputs.rect;
     let mut frame = vec![
         ScenePrim::Rect(
@@ -105,14 +75,10 @@ fn scene(inputs: &ColumnInputs<'_>) -> [SceneLayer; 2] {
             },
         ),
     ];
-    let (caption, bars) = match ladder {
-        Some(ladder) if step > Decimal::ZERO => bars(inputs, ladder, step),
-        _ => (Some("no live book"), Vec::new()),
-    };
-    if let Some(caption) = caption {
+    if book.is_none() {
         frame.push(ScenePrim::Text(TextRun {
             at: [f32::midpoint(strip.left, strip.right), strip.top + 10.0],
-            text: caption.to_owned(),
+            text: "no live book".to_owned(),
             ink: Ink::Token(Token::TextMuted, 0.6),
             align: Align::Centre,
             font: FontRole::ChartLabel,
@@ -128,17 +94,13 @@ fn scene(inputs: &ColumnInputs<'_>) -> [SceneLayer; 2] {
         SceneLayer {
             clip: Some(strip),
             axes: false,
-            prims: bars,
+            prims: book.map_or_else(Vec::new, |book| bars(inputs, book)),
         },
     ]
 }
 
-/// The bars, and what to say where levels rest in view but no whole row does.
-fn bars(
-    inputs: &ColumnInputs<'_>,
-    ladder: &BookLadder,
-    step: Decimal,
-) -> (Option<&'static str>, Vec<ScenePrim>) {
+/// The bars, and what of the column each side's book does not reach.
+fn bars(inputs: &ColumnInputs<'_>, book: &BookRows) -> Vec<ScenePrim> {
     // The strip runs down to the time row, beside panes whose heights are not
     // prices; the scale's own rows are.
     let (top, bottom) = inputs.scale.rows();
@@ -148,7 +110,7 @@ fn bars(
         ..inputs.rect
     });
     if !strip.is_positive() {
-        return (None, Vec::new());
+        return Vec::new();
     }
     let left = strip.left + STRIP_ROW_INSET_PX;
     let room = (strip.right - left) * HISTOGRAM_MAX_HALF_FRAC;
@@ -165,7 +127,6 @@ fn bars(
         let drawn = a.is_finite() && b.is_finite() && rect.is_positive();
         drawn.then_some([rect.left, rect.top, rect.right, rect.bottom])
     };
-    let [bids_to, asks_to] = ladder.known_to;
     // Bids run down the price axis and asks up it, so past a side's end is
     // where a price without bound that way lands.
     let (down, up) = if inputs.scale.is_inverted() {
@@ -173,45 +134,33 @@ fn bars(
     } else {
         (strip.bottom, strip.top)
     };
-    let sides = [
-        (
-            BookSide::Bid,
-            rows(&ladder.bids, bids_to, step),
-            bids_to,
-            down,
-        ),
-        (
-            BookSide::Ask,
-            rows(&ladder.asks, asks_to, step),
-            asks_to,
-            up,
-        ),
-    ];
-    let biggest = (sides.iter().flat_map(|(_, rows, ..)| rows.values()))
+    let [bids, asks] = &book.sides;
+    let sides = [(BookSide::Bid, bids, down), (BookSide::Ask, asks, up)];
+    let biggest = (sides.iter())
+        .flat_map(|(_, side, _)| side.rows.iter().map(|(_, size)| *size))
         .max()
-        .copied()
         .unwrap_or_default();
     let muted = |alpha| Ink::Token(Token::TextMuted, alpha);
     let mut prims = Vec::new();
-    for (side, rows, known_to, past) in &sides {
+    for (side, read, past) in sides {
         let ink =
-            heat_fill_parts(inputs.style, *side, BAR_HEAT, BAR_HEAT).map(|([r, g, b], alpha)| {
+            heat_fill_parts(inputs.style, side, BAR_HEAT, BAR_HEAT).map(|([r, g, b], alpha)| {
                 Ink::Rgba(PremultipliedRgba::from_rgb(r, g, b).gamma_multiply(alpha))
             });
-        for (price, size) in rows {
+        for (price, size) in &read.rows {
             let share = normalized_area_size(*size, biggest);
-            let bar = boxed([y(price + step), y(*price)], left, left + share * room);
+            let bar = boxed([y(price + book.step), y(*price)], left, left + share * room);
             prims.extend(
                 ink.zip(bar)
                     .map(|(ink, bar)| ScenePrim::Rect(bar, 0.0, ink)),
             );
         }
-        let Some(end) = known_to.map(y).filter(|end| end.is_finite()) else {
+        let Some(end) = read.known_to.map(y).filter(|end| end.is_finite()) else {
             continue;
         };
         // An end off the strip leaves all of it unknown, or none.
         let from = end.clamp(strip.top, strip.bottom);
-        let unknown = boxed([from, *past], strip.left, strip.right);
+        let unknown = boxed([from, past], strip.left, strip.right);
         prims.extend(unknown.map(|area| ScenePrim::Rect(area, 0.0, muted(UNKNOWN_ALPHA))));
         if (strip.top..=strip.bottom).contains(&end) {
             prims.push(ScenePrim::Dashed(
@@ -225,9 +174,7 @@ fn bars(
             ));
         }
     }
-    let levels = !ladder.bids.is_empty() || !ladder.asks.is_empty();
-    let caption = (biggest.is_zero() && levels).then_some("zoom in to read");
-    (caption, prims)
+    prims
 }
 
 #[cfg(test)]

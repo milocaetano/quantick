@@ -74,6 +74,8 @@ pub struct PaneFrame {
     pub column_row: Option<quantick_chart::side_columns::ColumnRow>,
     /// What of the columns the pointer is over this frame.
     pub(super) column_hover: super::side_columns::Hover,
+    /// Where the door stood when it opened the columns' list.
+    pub(super) column_list: egui::Rect,
     /// The newest close as this frame shows it; `None` with its layer off.
     pub last_price: Option<LastPrice>,
     /// The automatic tape window at the last draw — the recent bars' typical
@@ -140,6 +142,7 @@ impl Default for PaneFrame {
             column_places: Vec::new(),
             column_row: None,
             column_hover: Default::default(),
+            column_list: egui::Rect::NOTHING,
             last_price: None,
             lane_reference_ms: None,
             auto_range: None,

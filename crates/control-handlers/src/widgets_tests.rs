@@ -26,7 +26,6 @@ fn ladder() -> BookLadder {
         best_ask: None,
         bids: Vec::new(),
         asks: Vec::new(),
-        known_to: [None; 2],
     }
 }
 

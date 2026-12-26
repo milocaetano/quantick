@@ -211,17 +211,6 @@ pub(super) fn request(bars: &[Bar], price_range: (f64, f64)) -> ProjectionReques
 /// A book with `levels_per_side` one-unit-spaced levels on each side:
 /// bids ending at 999, asks starting at 1 001.
 fn dense_snapshot(generation: u64, levels_per_side: usize) -> DepthEvent {
-    let coverage = BookCoverage::Limited {
-        levels_per_side: 1_000,
-    };
-    dense_snapshot_covering(generation, levels_per_side, coverage)
-}
-
-fn dense_snapshot_covering(
-    generation: u64,
-    levels_per_side: usize,
-    coverage: BookCoverage,
-) -> DepthEvent {
     let bids = (0..levels_per_side)
         .map(|i| {
             BookLevel::new(Decimal::from(999) - Decimal::from(i), Decimal::from(i + 1)).unwrap()
@@ -242,7 +231,14 @@ fn dense_snapshot_covering(
         observed_at_ms: 1_100,
         effective_at_ms: 999,
         price_step: None,
-        snapshot: BookSnapshot::new(10, bids, asks, coverage),
+        snapshot: BookSnapshot::new(
+            10,
+            bids,
+            asks,
+            BookCoverage::Limited {
+                levels_per_side: 1_000,
+            },
+        ),
     }
 }
 
@@ -303,17 +299,6 @@ fn the_ladder_clips_to_the_view_but_keeps_the_raw_touch() {
         vec![Decimal::from(1_001), Decimal::from(1_002)]
     );
 
-    // Rows of 4 stand on 996 and 1 000: the row the view's edge cuts keeps every level in it.
-    engine.stats.effective_grouping = Decimal::from(4);
-    engine.note_price_window((997.5, 1_002.5));
-    let ladder = engine.published().ladder.expect("ladder");
-    assert_eq!(ladder.bids.len(), 4);
-    assert_eq!(
-        prices(&ladder.asks),
-        [1_001, 1_002, 1_003].map(Decimal::from)
-    );
-    engine.stats.effective_grouping = Decimal::ONE;
-
     // A window entirely below the spread shows only bids, yet the touch
     // is still reported from the whole book — the strip needs it to say
     // "best ask is above the view".
@@ -339,33 +324,6 @@ fn the_ladder_clips_to_the_view_but_keeps_the_raw_touch() {
     let ladder = engine.published().ladder.expect("ladder");
     assert_eq!(ladder.bids.len(), 4);
     assert_eq!(ladder.asks.len(), 4);
-}
-
-/// A cut ladder and a source that shows only part of its book both end a side
-/// before the book does; a whole book in reach has no such end.
-#[test]
-fn the_ladder_says_the_price_each_side_is_known_to() {
-    let [bid, ask] = [999 - 127, 1_001 + 127].map(Decimal::from);
-    let window = BookCoverage::Window { levels_per_side: 4 };
-    for (levels, coverage, known_to) in [
-        (
-            LADDER_LEVELS_PER_SIDE + 2,
-            BookCoverage::Full,
-            [Some(bid), Some(ask)],
-        ),
-        (LADDER_LEVELS_PER_SIDE, BookCoverage::Full, [None; 2]),
-        (
-            4,
-            window,
-            [996, 1_004].map(|price| Some(Decimal::from(price))),
-        ),
-    ] {
-        let mut engine = BookEngine::new("BTCUSDT");
-        engine.set_enabled(true, 1);
-        engine.handle_depth_event(dense_snapshot_covering(1, levels, coverage));
-        let ladder = engine.published().ladder.expect("ladder");
-        assert_eq!(ladder.known_to, known_to, "{levels} levels, {coverage:?}");
-    }
 }
 
 #[test]

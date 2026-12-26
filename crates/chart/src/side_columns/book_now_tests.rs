@@ -3,7 +3,7 @@ use crate::geometry::PriceScale;
 use crate::side_columns::ColumnFacts;
 use quantick_engine::test_support::dec;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, ThemeBubbleRgb};
-use quantick_orderflow::engine::BookPublished;
+use quantick_orderflow::engine::{BookPublished, SideRows};
 use std::sync::Arc;
 
 const RECT: FlowRect = FlowRect {
@@ -14,29 +14,26 @@ const RECT: FlowRect = FlowRect {
     bottom: 500.0,
 };
 
-fn level(price: Decimal, size: &str) -> BookLevel {
-    BookLevel::new(price, dec(size)).expect("a valid level")
+/// One side's rows, `(lower price, size)`, known to `known_to`.
+fn side(rows: &[(&str, &str)], known_to: Option<&str>) -> SideRows {
+    SideRows {
+        rows: rows
+            .iter()
+            .map(|(row, size)| (dec(row), dec(size)))
+            .collect(),
+        known_to: known_to.map(dec),
+    }
 }
 
-fn side(levels: &[(&str, &str)]) -> Vec<BookLevel> {
-    (levels.iter())
-        .map(|(price, size)| level(dec(price), size))
-        .collect()
-}
-
-fn published(bids: Vec<BookLevel>, asks: Vec<BookLevel>) -> BookPublished {
+fn published(sides: [SideRows; 2]) -> BookPublished {
     BookPublished {
         status: CaptureStatus::Live {
             generation: 1,
             last_update_id: 1,
         },
-        base_price_grouping: Decimal::ONE,
-        ladder: Some(Arc::new(BookLadder {
-            best_bid: bids.first().copied(),
-            best_ask: asks.first().copied(),
-            bids,
-            asks,
-            known_to: [None; 2],
+        rows: Some(Arc::new(BookRows {
+            step: Decimal::ONE,
+            sides,
         })),
         ..BookPublished::initial()
     }
@@ -92,115 +89,88 @@ fn draw(published: &BookPublished, inverted: bool) -> Drawn {
 }
 
 #[test]
-fn each_row_sums_the_levels_resting_in_it_and_the_biggest_reaches_furthest() {
-    let book = published(
-        side(&[("99.5", "3"), ("99.0", "1"), ("98.0", "1")]),
-        side(&[("101.0", "16")]),
-    );
+fn each_row_stands_at_its_price_and_the_biggest_reaches_furthest() {
+    let book = published([
+        side(&[("99", "4"), ("98", "1")], None),
+        side(&[("101", "16")], None),
+    ]);
     let room = (RECT.width() - STRIP_ROW_INSET_PX) * HISTOGRAM_MAX_HALF_FRAC;
-    let (caption, bars, shaded, lines) = draw(&book, false);
-    assert_eq!((caption, shaded, lines), (None, vec![], vec![]));
-    let spans: Vec<_> = bars
-        .iter()
-        .map(|(top, bottom, _)| (*top, *bottom))
-        .collect();
-    assert_eq!(spans, [(220.0, 240.0), (200.0, 220.0), (160.0, 180.0)]);
-    let shares: Vec<_> = bars.iter().map(|(.., length)| length / room).collect();
-    for (share, expected) in shares.into_iter().zip([0.25, 0.5, 1.0]) {
-        assert!((share - expected).abs() < 1e-4, "{share} for {expected}");
+    // The bids' two rows, then the ask's.
+    let upright = [(200.0, 220.0), (220.0, 240.0), (160.0, 180.0)];
+    let turned = [(180.0, 200.0), (160.0, 180.0), (220.0, 240.0)];
+    for (inverted, rows) in [(false, upright), (true, turned)] {
+        let (caption, bars, shaded, lines) = draw(&book, inverted);
+        assert_eq!((caption, shaded, lines), (None, vec![], vec![]));
+        assert_eq!(bars.len(), rows.len());
+        for ((bar, row), share) in bars.iter().zip(rows).zip([0.5, 0.25, 1.0]) {
+            assert_eq!((bar.0, bar.1), row, "inverted: {inverted}");
+            assert!((bar.2 / room - share).abs() < 1e-4, "{} of {room}", bar.2);
+        }
     }
-    let (_, turned, ..) = draw(&book, true);
-    assert_eq!(
-        (turned[2].0, turned[2].1),
-        (220.0, 240.0),
-        "over an inverted axis"
-    );
 }
 
 #[test]
 fn a_book_that_is_not_live_says_so_and_draws_no_size() {
-    let mut book = published(side(&[("99", "3")]), side(&[("101", "2")]));
+    let mut book = published([side(&[("99", "3")], Some("99")), SideRows::default()]);
     book.status = CaptureStatus::Disconnected {
         error_class: "test",
     };
-    let words = Some("no live book".to_owned());
-    assert_eq!(draw(&book, false), (words.clone(), vec![], vec![], vec![]));
+    let mute = (Some("no live book".to_owned()), vec![], vec![], vec![]);
+    assert_eq!(draw(&book, false), mute);
     book.status = CaptureStatus::Live {
         generation: 1,
         last_update_id: 1,
     };
-    book.ladder = None;
-    assert_eq!(draw(&book, false), (words, vec![], vec![], vec![]));
+    book.rows = None;
+    assert_eq!(draw(&book, false), mute);
 }
 
 #[test]
-fn past_the_price_a_side_is_known_to_the_column_is_shaded_and_no_cut_row_drawn() {
-    let split = side(&[("99.5", "3"), ("98.5", "1"), ("98.0", "1")]);
-    let alone = side(&[("99", "3"), ("98", "1")]);
-    let one_row = side(&[("98.5", "1"), ("98.0", "1")]);
-    // (what, bids, known to, inverted) to (bars, shaded, line, caption)
-    for (what, bids, known_to, inverted, bars, shaded, line, caption) in [
+fn the_prices_a_side_does_not_reach_are_shaded() {
+    // (what, bids known to, asks known to, inverted) to (shaded, lines)
+    for (what, bids, asks, inverted, shaded, lines) in [
         (
-            "a cut row goes",
-            &split,
-            "98.0",
-            false,
-            1,
-            [240.0, 400.0],
-            vec![240.0],
+            "under the bids",
+            Some("98"),
             None,
+            false,
+            vec![[240.0, 400.0]],
+            vec![240.0],
         ),
         (
-            "a row of one level stays",
-            &alone,
-            "98",
-            false,
-            2,
-            [240.0, 400.0],
-            vec![240.0],
+            "over the asks",
             None,
-        ),
-        (
-            "over an inverted axis",
-            &alone,
-            "98",
-            true,
-            2,
-            [0.0, 160.0],
+            Some("102"),
+            false,
+            vec![[0.0, 160.0]],
             vec![160.0],
+        ),
+        (
+            "turned over",
+            Some("98"),
             None,
+            true,
+            vec![[0.0, 160.0]],
+            vec![160.0],
         ),
         (
-            "no whole row",
-            &one_row,
-            "98.0",
+            "bids ending above the view",
+            Some("120"),
+            None,
             false,
-            0,
-            [240.0, 400.0],
-            vec![240.0],
-            Some("zoom in to read"),
-        ),
-        (
-            "an end above the view",
-            &vec![],
-            "120",
-            false,
-            0,
-            [0.0, 400.0],
+            vec![[0.0, 400.0]],
             vec![],
+        ),
+        (
+            "bids reaching past the view",
+            Some("80"),
             None,
+            false,
+            vec![],
+            vec![],
         ),
     ] {
-        let mut book = published(bids.clone(), vec![]);
-        let mut ladder = book.ladder.as_deref().cloned().expect("a ladder");
-        ladder.known_to = [Some(dec(known_to)), None];
-        book.ladder = Some(Arc::new(ladder));
-        let drawn = draw(&book, inverted);
-        assert_eq!(drawn.0.as_deref(), caption, "{what}");
-        assert_eq!(
-            (drawn.1.len(), drawn.2, drawn.3),
-            (bars, vec![shaded], line),
-            "{what}"
-        );
+        let drawn = draw(&published([side(&[], bids), side(&[], asks)]), inverted);
+        assert_eq!((drawn.2, drawn.3), (shaded, lines), "{what}");
     }
 }

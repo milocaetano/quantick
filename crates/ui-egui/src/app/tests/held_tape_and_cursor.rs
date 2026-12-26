@@ -190,8 +190,14 @@ fn the_column_list_and_the_close_mark_switch_the_columns() {
         .find(|(text, _)| text == "book now")
         .unwrap_or_else(|| panic!("the list names every column: {texts:?}"));
     click(&mut app, *tick);
-    settle(&mut app);
+    let ticked = painted_texts_at(&settle(&mut app));
     assert_eq!(names(&app), ["book now", "candle"]);
+    let still = |(text, at): &(String, egui::Pos2)| text == "book now" && at == tick;
+    assert!(ticked.iter().any(still), "the list stays under the pointer");
+    let row = app.active_tab().flow_pane.frame.column_row.clone();
+    click(&mut app, row.expect("a door").door.egui().center());
+    let shut = painted_texts_at(&settle(&mut app));
+    assert!(!shut.iter().any(still), "a second click shuts it: {shut:?}");
 
     let place = app.active_tab().flow_pane.frame.column_places[1];
     let mark = quantick_chart::side_columns::close_mark(place.rect)

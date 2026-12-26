@@ -1,11 +1,12 @@
 //! Read-only views of the engine: health counters, the published snapshot and its bounded ladder.
-use std::ops::Bound;
 use std::sync::Arc;
 
-use quantick_orderbook::{BookCoverage, BookLevel};
+use quantick_orderbook::BookLevel;
 use rust_decimal::Decimal;
 
-use super::{BookEngine, BookLadder, BookPublished, LADDER_LEVELS_PER_SIDE, OrderflowHealth};
+use super::{
+    BookEngine, BookLadder, BookPublished, BookRows, LADDER_LEVELS_PER_SIDE, OrderflowHealth,
+};
 use crate::HistoryStatus;
 
 impl BookEngine {
@@ -89,8 +90,17 @@ impl BookEngine {
             past_tape: self.view.held.as_ref().map(|held| Arc::clone(held.shown())),
             tape_retained_from_ms: self.history.tape_retained_from_ms(),
             ladder: self.ladder(),
+            rows: self.book_rows().map(Arc::new),
             rebuilds: Arc::new(self.rebuilds.clone()),
         }
+    }
+
+    /// The book in view by the depth map's rows, while that map is shown.
+    fn book_rows(&self) -> Option<BookRows> {
+        let book = self.history.book();
+        let shown = self.config.depth_visible() && book.is_initialized();
+        let step = self.stats.effective_grouping;
+        shown.then(|| BookRows::of(book, self.view.price_window, step))?
     }
 
     /// Cut the bounded ladder for [`Self::published`]: the best-first levels
@@ -105,49 +115,43 @@ impl BookEngine {
             return None;
         }
         let book = self.history.book();
-        // Whole rows: a level under the view's edge counts in the row the edge cuts.
-        let row = self.stats.effective_grouping;
-        let (low, high) = match self.view.price_window {
-            Some((low, high)) if row > Decimal::ZERO => (
-                Bound::Included((low / row).floor() * row),
-                Bound::Excluded(((high / row).floor() + Decimal::ONE) * row),
+        // Book levels were validated on ingestion, so this cannot fail; `filter_map` is
+        // just the non-panicking way to say so.
+        let level =
+            |(&price, &quantity): (&Decimal, &Decimal)| BookLevel::new(price, quantity).ok();
+        let (bids, asks): (Vec<BookLevel>, Vec<BookLevel>) = match self.view.price_window {
+            Some((low, high)) => (
+                book.bids()
+                    .range(low..=high)
+                    .rev()
+                    .take(LADDER_LEVELS_PER_SIDE)
+                    .filter_map(level)
+                    .collect(),
+                book.asks()
+                    .range(low..=high)
+                    .take(LADDER_LEVELS_PER_SIDE)
+                    .filter_map(level)
+                    .collect(),
             ),
-            Some((low, high)) => (Bound::Included(low), Bound::Included(high)),
-            None => (Bound::Unbounded, Bound::Unbounded),
+            None => (
+                book.bids()
+                    .iter()
+                    .rev()
+                    .take(LADDER_LEVELS_PER_SIDE)
+                    .filter_map(level)
+                    .collect(),
+                book.asks()
+                    .iter()
+                    .take(LADDER_LEVELS_PER_SIDE)
+                    .filter_map(level)
+                    .collect(),
+            ),
         };
-        let whole = book.coverage() == Some(BookCoverage::Full);
-        let (bids, bids_to) = nearest(
-            book.bids().range((low, high)).rev(),
-            book.bids().keys().next().filter(|_| !whole),
-        );
-        let (asks, asks_to) = nearest(
-            book.asks().range((low, high)),
-            book.asks().keys().next_back().filter(|_| !whole),
-        );
         Some(Arc::new(BookLadder {
             best_bid: book.best_bid(),
             best_ask: book.best_ask(),
             bids,
             asks,
-            known_to: [bids_to, asks_to],
         }))
     }
-}
-
-/// The first [`LADDER_LEVELS_PER_SIDE`] of a side's `levels`, best first, and
-/// the price that side is known to: the last one taken where more follow, else
-/// the `furthest` the source reports.
-fn nearest<'a>(
-    mut levels: impl Iterator<Item = (&'a Decimal, &'a Decimal)>,
-    furthest: Option<&Decimal>,
-) -> (Vec<BookLevel>, Option<Decimal>) {
-    // Validated on ingestion, so no level is dropped here.
-    let near: Vec<_> = (levels.by_ref().take(LADDER_LEVELS_PER_SIDE))
-        .filter_map(|(&price, &quantity)| BookLevel::new(price, quantity).ok())
-        .collect();
-    let cut = levels
-        .next()
-        .and_then(|_| near.last())
-        .map(|level| level.price());
-    (near, cut.or(furthest.copied()))
 }
