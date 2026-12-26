@@ -46,6 +46,9 @@ pub struct TimeStrip<'a> {
     /// Where the book starts, which the strip names, and the zone it is in.
     pub book: Option<BookStart>,
     pub tz: TzOffset,
+    /// Where other words of the candles' row begin, which every label here
+    /// stands left of.
+    pub reserved_from: Option<f32>,
 }
 
 /// The book-start tick's height.
@@ -71,10 +74,11 @@ pub fn time_strip(
     let ink = axis_ink(theme);
     let size = time_label_size(theme);
     let y = (area.top + area.bottom) / 2.0;
+    let end = strip.reserved_from.unwrap_or(f32::INFINITY);
     let book = strip.book.and_then(|start| {
         let words = format!("book from {}", fmt_time(start.from_ms, strip.tz));
         let width = measure.measure(&words, FontRole::ChartAxis, LANE_AXIS_FONT_PX)[0];
-        let right = strip.candles_right.min(area.right);
+        let right = strip.candles_right.min(area.right).min(end);
         let (first, last) = (area.left + width / 2.0, right - width / 2.0);
         let centre = start.x.min(last).max(first);
         let chip = TimeChip { centre, width };
@@ -95,7 +99,10 @@ pub fn time_strip(
     let named = book.map(|(_, _, chip)| chip);
     for mark in strip.marks {
         let label = measure.measure(&mark.text, FontRole::ChartAxis, size)[0];
-        if time_claimed(strip.chip, mark.x, label) || time_claimed(named, mark.x, label) {
+        if time_claimed(strip.chip, mark.x, label)
+            || time_claimed(named, mark.x, label)
+            || mark.x + label / 2.0 > end
+        {
             continue;
         }
         prims.push(text(

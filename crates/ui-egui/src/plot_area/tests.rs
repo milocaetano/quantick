@@ -1,6 +1,6 @@
 use super::*;
-use crate::live_strip::LIVE_STRIP_WIDTH_PX;
 use quantick_chart::indicator_views::{MAX_PANES, PaneSizing};
+use quantick_chart::side_columns::candle::LIVE_STRIP_WIDTH_PX;
 
 /// A 1000 by 600 plot with a live strip this wide and `panes` indicator panes.
 fn split(live_strip_width: f32, panes: usize) -> PlotAreas {

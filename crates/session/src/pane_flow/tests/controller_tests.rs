@@ -4,7 +4,7 @@
 use super::super::*;
 use super::{pane_on, print_pane_on};
 use quantick_backpressure::worker::test_threads::TestThreads;
-use quantick_chart::live_strip;
+use quantick_chart::side_columns::candle;
 use quantick_layers::OrderflowSwitch;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::engine::CaptureStatus;
@@ -967,7 +967,7 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
         "the strip reads the clusters the hidden bubbles would have drawn"
     );
     assert!(
-        !live_strip::aggression_rows(
+        !candle::aggression_rows(
             &frame.projection.aggressions,
             900,
             frame.projection.candles_hold_every_print(),
@@ -1048,7 +1048,7 @@ fn volume_dots_leave_the_live_strip_totals_alone() {
         project(&mut view);
         view.flush_for_test();
         let frame = project(&mut view).expect("the strip's frame");
-        let rows = live_strip::aggression_rows(
+        let rows = candle::aggression_rows(
             &frame.projection.aggressions,
             1_000,
             frame.projection.candles_hold_every_print(),
@@ -1068,8 +1068,7 @@ fn volume_dots_leave_the_live_strip_totals_alone() {
     // being 0.4 of a dot.
     let (coarse, _, _) = strip(true, dot_px / 10.0);
     let level = tick * Decimal::from(5);
-    let sum = |rows: &[live_strip::HistogramRow],
-               side: fn(&live_strip::HistogramRow) -> Decimal| {
+    let sum = |rows: &[candle::HistogramRow], side: fn(&candle::HistogramRow) -> Decimal| {
         rows.iter().map(side).sum::<Decimal>()
     };
     assert_eq!(
@@ -1084,7 +1083,7 @@ fn volume_dots_leave_the_live_strip_totals_alone() {
     );
     for row in &coarse {
         assert_eq!(row.price_span, level, "one row per level: {row:?}");
-        let inside = |fine: &&live_strip::HistogramRow| {
+        let inside = |fine: &&candle::HistogramRow| {
             fine.price_bucket >= row.price_bucket
                 && fine.price_bucket < row.price_bucket + row.price_span
         };

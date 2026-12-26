@@ -40,7 +40,7 @@ pub(in crate::pane) struct FlowPass<'a> {
 pub(in crate::pane) struct StripPass<'a> {
     pub owner: &'a mut OrderflowView,
     pub painter: &'a egui::Painter,
-    pub rect: egui::Rect,
+    pub places: &'a [quantick_chart::side_columns::ColumnPlace],
     pub scale: &'a PriceScale,
     pub background: egui::Color32,
     pub partial_time: Option<i64>,
@@ -73,12 +73,11 @@ fn aggressions(p: &mut FlowPass<'_>) {
     );
 }
 fn strip(p: &mut StripPass<'_>) {
-    p.owner.draw_live_strip(
+    p.owner.draw_columns(
         p.painter,
-        p.rect,
+        p.places,
         p.scale,
         p.background,
-        p.partial_time,
-        p.forming,
+        (p.partial_time, p.forming),
     );
 }

@@ -88,6 +88,8 @@ impl ChartPane {
             .indicators
             .label_volume(chrome.capabilities.traded_volume);
         let layout = self.lay_out(area, chrome.capabilities);
+        let strip = (layout.as_ref()).and_then(|layout| layout.areas.live_strip);
+        super::side_columns::lay_out(self, strip, painter.ctx(), chrome.capabilities);
         let axes = theme::axes(painter.ctx());
         let gutter_and_strip = self
             .frame
@@ -303,6 +305,7 @@ impl ChartPane {
         flow.strip(
             self.core.orderflow.as_mut(),
             &frame,
+            &self.frame.column_places,
             self.core.series.state.partial_footprint(),
         );
 
@@ -956,6 +959,7 @@ impl ChartPane {
             viewport: &frame.view,
             series: self.series_read(),
             book,
+            reserved_from: self.frame.column_row.as_ref().map(|row| row.door.left),
         }
     }
 
@@ -1032,6 +1036,7 @@ impl ChartPane {
         }
         self.time_strip(frame, chrome, time_chip, book)
             .paint(time_marks);
+        super::side_columns::paint(self, painter);
     }
 
     /// Where the display day turns in view, or `None` with the separator

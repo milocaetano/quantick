@@ -162,6 +162,8 @@ pub enum ContextMenuPane {
     Time,
     /// The first expanded non-price indicator band.
     Indicator,
+    /// "+ columns" in the time row: the side columns' own list.
+    Columns,
 }
 
 impl ContextMenuPane {
@@ -175,6 +177,7 @@ impl ContextMenuPane {
             "axis" | "scale" => Some(Self::Axis),
             "time" | "clock" => Some(Self::Time),
             "indicator" | "study" => Some(Self::Indicator),
+            "columns" => Some(Self::Columns),
             _ => None,
         }
     }
@@ -734,6 +737,8 @@ pub struct MenuTargets {
     pub price_gutter: Option<PixelRect>,
     pub time_strip: Option<PixelRect>,
     pub indicator_center: Option<[f32; 2]>,
+    /// "+ columns" as the draw wrote it.
+    pub columns_door: Option<PixelRect>,
     pub chart: Option<PixelRect>,
     pub lane_divider_x: Option<f32>,
 }
@@ -750,6 +755,7 @@ pub fn context_menu_point(pane: ContextMenuPane, at: MenuTargets) -> Option<[f32
         ContextMenuPane::Axis => at.price_gutter.map(center),
         ContextMenuPane::Time => at.time_strip.map(center),
         ContextMenuPane::Indicator => at.indicator_center,
+        ContextMenuPane::Columns => at.columns_door.map(center),
         ContextMenuPane::Chart | ContextMenuPane::Tape => {
             let chart = at.chart?;
             let (min, size) = ([chart.left, chart.top], [chart.width(), chart.height()]);
@@ -858,6 +864,7 @@ quantick_operability::declare_hooks![
     /// `=<chart|chart-layers|tape|indicator>`: opens the named pane's right-click menu through
     /// `raw_input_hook`; `indicator` targets the first non-price pane, and unavailable or unknown
     /// targets open nothing.
+    /// `=columns`: the side columns' list, on "+ columns" in the time row.
     "QUANTICK_CONTEXT_MENU",
     /// `=on|off|menu`: a default build takes REC from the feed config. drives the REC control; pair
     /// with `QUANTICK_DEALS_DIR`

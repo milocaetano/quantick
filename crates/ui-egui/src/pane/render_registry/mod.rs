@@ -81,6 +81,7 @@ impl RenderRegistry {
         let mut layers: Vec<_> = packages
             .iter()
             .flat_map(|package| package.layers.iter().copied())
+            .chain(quantick_chart::side_columns::extension_layers())
             .collect();
         // Preserve the published menu order; independent extensions follow it.
         layers.sort_by_key(|layer| {

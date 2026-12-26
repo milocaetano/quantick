@@ -11,10 +11,11 @@
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::price_view::PriceView;
+use quantick_chart::side_columns::{self, COLUMNS, ColumnPlace, SideColumn};
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{DrawingFact, Model};
 use quantick_chart_interaction::pane_menu::{
-    ChipFact, DrawingMenuFact, Entry, Facts, IndicatorFact, Kind, ObjectFact, PlaceFact,
+    ChipFact, DrawingMenuFact, Entry, Facts, IndicatorFact, Kind, LayerFact, ObjectFact, PlaceFact,
     StrategyFact, TapeFact, Trace, bar_progress_entry, inverted_entry, layer_entry,
     pane_choice_entry, pane_switch_entry,
 };
@@ -68,6 +69,7 @@ pub fn facts<F: FlowLayers>(read: &PaneMenuRead<'_, F>, model: &Model) -> Facts 
             .rows(false, read.capabilities, read.style)
             .into_iter()
             .chain(read.layers.rows(true, read.capabilities, read.style))
+            .filter(|row| !side_columns::listed_alone(row.layer))
             .collect(),
         flow_opening: read.flow_opening,
         flow_settings: read.flow_settings,
@@ -243,6 +245,35 @@ pub fn time_axis_entries<F: FlowLayers>(
         capabilities,
         style,
     ))]
+}
+
+/// The column list's rows, each switching its column's layer as the layer
+/// menu does; a ticked column the pane had no room for says so. `None` while
+/// this source fills no column.
+pub fn column_entries<F: FlowLayers>(
+    layers: &PaneLayerRead<'_, F>,
+    capabilities: FeedCapabilities,
+    style: &ChartStyle,
+    places: &[ColumnPlace],
+) -> Option<Vec<Entry>> {
+    let rows =
+        (COLUMNS.iter()).map(|column| (column, layers.row(column.layer, capabilities, style)));
+    let rows: Vec<_> = rows.collect();
+    let any = rows.iter().any(|(_, row)| row.blocked.is_none());
+    any.then(|| {
+        let entry = |(column, row): (&SideColumn, LayerFact)| {
+            let placed = places.iter().any(|place| place.column.layer == row.layer);
+            let cramped = row.visible && row.blocked.is_none() && !placed;
+            let mut entry = layer_entry(row);
+            entry.label = if cramped {
+                format!("{} (no room)", column.name)
+            } else {
+                column.name.to_owned()
+            };
+            entry
+        };
+        rows.into_iter().map(entry).collect()
+    })
 }
 
 #[cfg(test)]

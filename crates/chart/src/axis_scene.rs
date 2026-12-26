@@ -19,6 +19,7 @@ use quantick_appearance::{color, contrast};
 use rust_decimal::prelude::ToPrimitive as _;
 
 mod time;
+pub(crate) use time::LANE_AXIS_FONT_PX;
 pub use time::{LaneAxis, TimeStrip, lane_axis, time_label_size, time_strip};
 
 /// Alpha of the last-price line: legible at a glance without competing with a
@@ -480,7 +481,7 @@ fn label_size(theme: &ResolvedTheme, reference: f32, fixed: Option<f32>) -> f32 
 }
 
 /// Light themes write axis labels in their own ink; Dark keeps `text_muted`.
-fn axis_ink(theme: &ResolvedTheme) -> Ink {
+pub(crate) fn axis_ink(theme: &ResolvedTheme) -> Ink {
     Ink::from(axis_token(theme))
 }
 

@@ -16,9 +16,9 @@ use quantick_chart::indicator_session::{
     IndicatorCommand, IndicatorSource, IndicatorWorker, SlotId,
 };
 use quantick_chart::indicator_views::{IndicatorViews, MAX_PANES, PaneSizing};
-use quantick_chart::live_strip::LIVE_STRIP_WIDTH_PX;
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::price_view::PriceView;
+use quantick_chart::side_columns;
 use quantick_chart::state::{BarConfiguration, ChartState, SpecSelector};
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::Model;
@@ -881,9 +881,9 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
         view
     }
 
-    /// Width reserved for the live strip this frame. The aggression histogram runs on the trade
-    /// stream every source provides (replay included), so without book data the strip degrades to
-    /// that histogram alone. No tape, or the tape alone, has no strip: it is the trail's (§11).
+    /// Width reserved for the side columns this frame. The candle column's histogram runs on the
+    /// trade stream every source provides (replay included), so without book data that column
+    /// degrades to the histogram alone. No tape, or the tape alone, has no strip: it is the trail's (§11).
     pub fn live_strip_width(&self, capabilities: FeedCapabilities) -> f32 {
         // Both halves of the strip come from the source: resting depth and the aggressions landing
         // into it. A source producing neither fills none of it, and the band would be an empty rect
@@ -898,15 +898,13 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
     /// The strip the trail carries beside the tape in either view: tape only measures the
     /// beside view it returns to with it.
     pub fn beside_strip_width(&self, capabilities: FeedCapabilities) -> f32 {
-        let (layer, facts) = (
-            ChartLayer::LiveStrip,
-            self.layer_read().facts(Some(capabilities)),
-        );
-        if LayerState::effective(layer, self.layers.requested(layer), facts) {
-            LIVE_STRIP_WIDTH_PX
-        } else {
-            0.0
-        }
+        side_columns::width(self.shown_columns(capabilities))
+    }
+
+    /// Which side columns this pane shows, by their layers.
+    pub fn shown_columns(&self, capabilities: FeedCapabilities) -> impl Fn(ChartLayer) -> bool {
+        let facts = self.layer_read().facts(Some(capabilities));
+        move |layer| LayerState::effective(layer, self.layers.requested(layer), facts)
     }
 }
 

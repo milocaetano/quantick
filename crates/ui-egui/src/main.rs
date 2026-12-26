@@ -18,7 +18,7 @@ mod boot;
 use quantick_chart::geometry as chart;
 #[cfg(test)]
 use quantick_chart::work_meter;
-use quantick_chart::{indicator_style, live_strip, price_view, state, style, viewport};
+use quantick_chart::{indicator_style, price_view, state, style, viewport};
 mod bands;
 mod candle_style_window;
 mod canvas_layout;

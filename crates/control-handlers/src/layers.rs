@@ -175,6 +175,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {
+        id: "layer.column.toggle",
+        title: "Show or hide a side column from \"+ columns\" or its close mark; the candle column is the live_strip layer",
+        keys: &[],
+        mapping: Mapping::Capabilities(&["layers.visibility.set"]),
+    },
+    UiBehaviour {
         id: "layer.footprint.toggle",
         title: "Switch the candle footprint on or off",
         keys: &[(Source::LayerToggle, "Footprint")],
