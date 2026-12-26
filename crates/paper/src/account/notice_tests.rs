@@ -1,13 +1,10 @@
 //! Every sentence a broker event leaves for the trader, and what it asks.
 
 use quantick_engine::Side;
-use quantick_trading::broker::UNCLEAR_CLOSE;
-use quantick_trading::{
-    FLATTEN_AGAIN, OrderId, RejectReason, TradeMode, VenueEvent, VenueNotice, VenueRequest,
-    VenueText,
-};
+use quantick_trading::{FLATTEN_AGAIN, OrderId, TradeMode, VenueEvent, VenueRequest, VenueText};
 use rust_decimal::Decimal;
 
+use super::*;
 use crate::account::{EXIT_NOT_SENT, POSITION_TURNED, PaperAccount};
 use crate::fake_broker::broker;
 use crate::scratch::ScratchDir;
@@ -114,7 +111,13 @@ fn said(event: VenueEvent) -> (Option<String>, Option<String>) {
     account.take_toast();
     account.handle_events(vec![event]);
     let popup = account.take_lock_close().map(|popup| popup.title);
-    (account.take_toast(), popup)
+    let toast = account.take_notice().map(|notice| {
+        let asks = notice.words.ends_with(FLATTEN_AGAIN);
+        let kind = notice.kind == ToastKind::FlattenAgain;
+        assert_eq!(kind, asks, "{notice:?}");
+        notice.words
+    });
+    (toast, popup)
 }
 
 #[test]

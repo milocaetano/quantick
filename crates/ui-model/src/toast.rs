@@ -1,10 +1,12 @@
 //! Deterministic acknowledgement arbitration; time is supplied in nanoseconds.
+use quantick_paper::account::{AccountNotice, ToastKind};
 use std::borrow::Cow;
 /// The panes an Undo restores, each as (stable tab id, side).
 pub type Panes = Vec<(u64, quantick_chart_interaction::pane::PaneSide)>;
 const WINDOW: i128 = 8_000_000_000;
 #[derive(Debug, PartialEq)]
 struct Pending {
+    kind: ToastKind,
     message: Cow<'static, str>,
     shown_at: i128,
     /// The panes (tab id, side) the Undo this note offers restores; empty when it offers none.
@@ -18,6 +20,10 @@ pub struct State {
 impl State {
     pub fn message(&self) -> Option<&str> {
         self.pending.as_ref().map(|p| p.message.as_ref())
+    }
+    /// What is on screen, for the account whose warning it may be.
+    pub fn shown(&self) -> Option<(ToastKind, &str)> {
+        self.pending.as_ref().map(|p| (p.kind, p.message.as_ref()))
     }
     pub fn offers_undo(&self) -> bool {
         self.pending.as_ref().is_some_and(|p| !p.undo.is_empty())
@@ -66,6 +72,7 @@ impl crate::Model for Model {
                     state.deferred = Some(message);
                 } else {
                     state.pending = Some(Pending {
+                        kind: ToastKind::Note,
                         message,
                         shown_at: now,
                         undo: Vec::new(),
@@ -75,6 +82,7 @@ impl crate::Model for Model {
             Intent::Warn { message, now } => {
                 state.deferred = None;
                 state.pending = Some(Pending {
+                    kind: ToastKind::FlattenAgain,
                     message,
                     shown_at: now,
                     undo: Vec::new(),
@@ -83,6 +91,7 @@ impl crate::Model for Model {
             Intent::NoteWithUndo { message, now, panes } => {
                 state.deferred = None;
                 state.pending = Some(Pending {
+                    kind: ToastKind::Note,
                     message,
                     shown_at: now,
                     undo: panes,
@@ -100,6 +109,7 @@ impl crate::Model for Model {
                     && let Some(message) = state.deferred.take()
                 {
                     state.pending = Some(Pending {
+                        kind: ToastKind::Note,
                         message,
                         shown_at: now,
                         undo: Vec::new(),
@@ -116,7 +126,7 @@ impl crate::Model for Model {
 }
 /// Choose which settled paper acknowledgements reach the one toast slot.
 ///
-/// `settled` yields `(tab index, symbol, message)` and is drained in full,
+/// `settled` yields `(tab index, symbol, notice)` and is drained in full,
 /// so a caller may settle each tab lazily inside it. Returns
 /// `(watched, background)`: the `active` tab's message as raised, and the
 /// first other tab's prefixed by its market. The interpunct is the window's
@@ -124,15 +134,16 @@ impl crate::Model for Model {
 /// second one would read as two labels.
 pub fn pick_settlement<'a>(
     active: usize,
-    settled: impl IntoIterator<Item = (usize, &'a str, String)>,
-) -> (Option<String>, Option<String>) {
+    settled: impl IntoIterator<Item = (usize, &'a str, AccountNotice)>,
+) -> (Option<AccountNotice>, Option<AccountNotice>) {
     let mut watched = None;
     let mut background = None;
-    for (index, symbol, message) in settled {
+    for (index, symbol, mut notice) in settled {
         if index == active {
-            watched = Some(message);
+            watched = Some(notice);
         } else if background.is_none() {
-            background = Some(format!("{symbol} · {message}"));
+            notice.words = format!("{symbol} · {}", notice.words);
+            background = Some(notice);
         }
     }
     (watched, background)

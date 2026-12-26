@@ -588,18 +588,18 @@ fn the_same_warning_from_another_chart_counts_for_this_one() {
             show(desk, tabs, tab, now_ms + 16);
             tabs.active().take_toast();
             tabs.active().flatten_by_hand();
-            tabs.active().take_toast().expect("a warning")
+            tabs.active().take_notice().expect("a warning")
         };
         let win = press(&mut desk, &mut tabs, 1, 3_000);
         if painted_here {
-            tabs.active().toast_painted(&win);
+            tabs.active().toast_painted(win.kind, &win.words);
         }
         let wdo = press(&mut desk, &mut tabs, 2, 4_000);
         assert_eq!(win, wdo, "the same words");
-        tabs.active().toast_painted(&wdo);
+        tabs.active().toast_painted(wdo.kind, &wdo.words);
         show(&mut desk, &mut tabs, 1, 5_000);
         show(&mut desk, &mut tabs, 1, 5_016);
-        tabs.active().toast_painted(&wdo);
+        tabs.active().toast_painted(wdo.kind, &wdo.words);
         tabs.active().flatten_by_hand();
         let presses = script.borrow().by_hand.clone();
         assert_eq!(presses, [false, false, true], "painted: {painted_here}");
