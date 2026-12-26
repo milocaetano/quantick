@@ -44,7 +44,7 @@ fn emit(rendered: Result<String, impl std::fmt::Display>) {
 /// here rather than from a separate tool, because the registries they describe
 /// are private to this binary — `crates/ui-egui` has no library target, so no
 /// `examples/` binary and no sibling crate can reach them the way
-/// `crates/control/examples/export_schemas.rs` reaches the wire schemas.
+/// `crates/control/tests/schema_snapshots.rs` reaches the wire schemas.
 ///
 /// Returns whether the argument named a dump, so `main` can exit before
 /// touching a config file or a display.
