@@ -7,7 +7,7 @@ use quantick_chart::indicator_views::IndicatorView;
 use quantick_control_wire::script_editor::NumericValue;
 use quantick_indicators::InputValue;
 use quantick_stores::script_editor::ScriptEditor;
-use quantick_stores::script_library::{ScriptEditorAction, ScriptLibrary};
+use quantick_stores::script_library::{ScriptEditorAction, ScriptLibrary, ScriptLibraryPort};
 use quantick_ui_model::Model as _;
 use quantick_ui_model::indicator_settings::{Change, Effects, Intent, Model, State};
 use quantick_ui_model::script_editor::{Charts, State as EditorState};
@@ -69,15 +69,19 @@ fn tape(closes: &[i64], prints: u64) -> Vec<quantick_engine::Trade> {
 /// `line.js` holding [`FIRST`], added to the flow pane of the active tab as
 /// the picker adds it, so every pane on that layout runs it.
 fn desk_running() -> Desk {
+    desk_running_file("line.js")
+}
+
+fn desk_running_file(name: &str) -> Desk {
     let mut desk = Desk::new();
     let library = desk.dir.join("indicators");
     std::fs::create_dir_all(&library).unwrap();
-    std::fs::write(library.join("line.js"), FIRST).unwrap();
+    std::fs::write(library.join(name), FIRST).unwrap();
     desk.runtime.indicators.script_library = ScriptLibrary::open(&library);
     desk.adapter().maintain_layouts();
     fill(&mut desk, 0);
     let index = (desk.runtime.indicators.script_library)
-        .index_of("line.js")
+        .index_of(name)
         .unwrap();
     let edit = crate::indicator_ops::add_library_script_at(&mut desk.runtime, index);
     desk.adapter().apply_indicator_edit(edit.expect("attached"));
@@ -154,6 +158,26 @@ fn reopened(desk: &mut Desk) -> Vec<InputValue> {
     adapter.indicator_layout().remove_layout_indicators(at);
     adapter.indicator_layout().materialise(at, &set);
     view(desk, 0, at.1).input_values.clone()
+}
+
+/// A script goes by its file name, a chart opened later included, and draws
+/// under its own title; the lists show neither path nor suffix.
+#[test]
+fn script_titles_preserve_identity() {
+    let name = "legacy_signal.JS";
+    let mut desk = desk_running_file(name);
+    reopened(&mut desk);
+    for side in [FLOW, PaneSide::Time(1)] {
+        let view = view(&mut desk, 0, side);
+        assert_eq!(view.label(), "first", "the script's own title");
+        assert_eq!(view.kind.as_ref(), "script.legacy_signal.JS");
+    }
+    let library = &desk.runtime.indicators.script_library;
+    let document = ScriptLibraryPort::read(library, name).unwrap();
+    assert_eq!((&*document.id, &*document.title), (name, "legacy signal"));
+    let listed = quantick_stores::indicator_picker::Picker::default().entries(library.entries());
+    let suffix = |name: &str| name.to_ascii_lowercase().ends_with(".js");
+    assert!(listed.iter().all(|entry| !suffix(&entry.name)));
 }
 
 /// A plot changed and saved draws its new values at once on every pane of
@@ -410,6 +434,7 @@ fn a_save_from_the_panel_reloads_every_chart_by_name() {
         commit_on(&mut desk, FLOW, &[7, 3]);
         assert_eq!(drawn(&mut desk, FLOW), [37.0, 67.0, 97.0]);
         assert_eq!(drawn(&mut desk, CONTEXT), [2107.0, 2407.0]);
+        let slot = view(&mut desk, 0, FLOW).slot;
         let (mut state, mut compilation) = (EditorState::default(), None);
         let epoch = Instant::now();
         let mut host = host!(desk, state, compilation);
@@ -427,7 +452,9 @@ fn a_save_from_the_panel_reloads_every_chart_by_name() {
 
         let expected = [3, 1000, 7].map(InputValue::Int);
         let reads = |desk: &mut Desk| {
-            assert_eq!(view(desk, 0, FLOW).input_values, expected);
+            let flow = view(desk, 0, FLOW);
+            assert_eq!(flow.input_values, expected);
+            assert_eq!((flow.label(), flow.slot), ("reordered", slot));
             assert_eq!(view(desk, 0, CONTEXT).input_values, expected);
             assert_eq!(drawn(desk, FLOW), [1037.0, 1067.0, 1097.0]);
             assert_eq!(drawn(desk, CONTEXT), [3107.0, 3407.0]);
