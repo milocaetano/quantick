@@ -8,38 +8,10 @@ use std::fmt;
 /// Why a guard step could not finish.
 #[derive(Debug)]
 pub enum GuardError {
-    /// A file system call failed: `<subject>: <operating system message>`.
-    Io {
-        /// The path, or the thing being done to it.
-        subject: String,
-        /// The operating system's failure.
-        source: std::io::Error,
-    },
     /// A file could not be read: `<subject> is unreadable: <message>`.
     Unreadable {
         /// The path that could not be read.
         subject: String,
-        /// The operating system's failure.
-        source: std::io::Error,
-    },
-    /// A file in a walk could not be read: `<subject>: could not be read: <message>`.
-    CouldNotRead {
-        /// The path, as a walk's report line indents it.
-        subject: String,
-        /// The operating system's failure.
-        source: std::io::Error,
-    },
-    /// A file could not be written: `<subject> is unwritable: <message>`.
-    Unwritable {
-        /// The path that could not be written.
-        subject: String,
-        /// The operating system's failure.
-        source: std::io::Error,
-    },
-    /// A program could not be started: `<program> could not be run: <message>`.
-    Unrunnable {
-        /// The program that was to run.
-        program: String,
         /// The operating system's failure.
         source: std::io::Error,
     },
@@ -62,25 +34,9 @@ pub enum GuardError {
 }
 
 impl GuardError {
-    /// A file system failure on `subject`.
-    pub fn io(subject: impl fmt::Display, source: std::io::Error) -> Self {
-        Self::Io {
-            subject: subject.to_string(),
-            source,
-        }
-    }
-
     /// `subject` could not be read.
     pub fn unreadable(subject: impl fmt::Display, source: std::io::Error) -> Self {
         Self::Unreadable {
-            subject: subject.to_string(),
-            source,
-        }
-    }
-
-    /// `subject` could not be written.
-    pub fn unwritable(subject: impl fmt::Display, source: std::io::Error) -> Self {
-        Self::Unwritable {
             subject: subject.to_string(),
             source,
         }
@@ -116,15 +72,7 @@ impl GuardError {
 impl fmt::Display for GuardError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Io { subject, source } => write!(f, "{subject}: {source}"),
             Self::Unreadable { subject, source } => write!(f, "{subject} is unreadable: {source}"),
-            Self::CouldNotRead { subject, source } => {
-                write!(f, "{subject}: could not be read: {source}")
-            }
-            Self::Unwritable { subject, source } => write!(f, "{subject} is unwritable: {source}"),
-            Self::Unrunnable { program, source } => {
-                write!(f, "{program} could not be run: {source}")
-            }
             Self::Located { at, reason } => write!(f, "{at}: {reason}"),
             Self::Scoped { scope, source } => write!(f, "{scope}: {source}"),
             Self::Invalid(reason) => f.write_str(reason),
@@ -135,11 +83,7 @@ impl fmt::Display for GuardError {
 impl std::error::Error for GuardError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Io { source, .. }
-            | Self::Unreadable { source, .. }
-            | Self::Unwritable { source, .. }
-            | Self::CouldNotRead { source, .. }
-            | Self::Unrunnable { source, .. } => Some(source),
+            Self::Unreadable { source, .. } => Some(source),
             Self::Scoped { source, .. } => Some(source.as_ref()),
             Self::Located { .. } | Self::Invalid(_) => None,
         }
