@@ -57,8 +57,8 @@ pub(crate) trait FirstDifference {
     fn first_difference(&self, other: &Self) -> Option<&'static str>;
 }
 
-/// Every field by name, in declaration order: the destructuring has no `..`,
-/// so a field added to a struct does not compile until its row names it too.
+/// Every field by name: the destructuring has no `..`, so a field added to
+/// a struct does not compile until its row names it too.
 macro_rules! exact_fields {
     ($($ty:ident { $($field:ident),+ $(,)? })+) => {$(
         impl $crate::config::exact::FirstDifference for $ty {

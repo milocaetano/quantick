@@ -468,8 +468,8 @@ fn only_a_native_tape_of_volume_dots_draws_prints_immediately() {
 #[test]
 fn each_visual_reset_keeps_the_other_layer_and_the_panes_mode() {
     let mut edited = HeatmapConfig::default();
-    edited.enabled = true;
     test_support::flip_a_switch(&mut edited);
+    edited.enabled = true;
     edited.opacity = 0.3;
     edited.bubble_cluster_ms += 100;
     edited.volume_dots.enabled = true;
