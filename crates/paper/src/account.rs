@@ -26,6 +26,7 @@ mod broker_log;
 mod capture_orders;
 mod journal;
 mod lock;
+mod notice;
 mod orders;
 mod other_account;
 mod readout;
@@ -38,9 +39,9 @@ pub use auto_flatten::LockCloseNotice;
 pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
 pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED};
+pub use notice::{AccountNotice, ToastKind};
 pub use orders::STRATEGIES_SIM_ONLY;
 pub use other_account::{EXIT_NOT_SENT, POSITION_TURNED};
-pub use quantick_trading::FLATTEN_AGAIN;
 pub use quantick_trading::broker::UNCLEAR_CLOSE;
 pub use risk::RiskRefusal;
 pub use ticket_edit::{MoneyEdit, RiskEdit, RiskEditText};
@@ -109,7 +110,7 @@ pub struct AccountResponse {
     /// The acknowledgement waiting to be shown, if there is one.
     ///
     /// One slot on purpose: a queue would change which message a trader sees.
-    pub toast: Option<String>,
+    pub toast: Option<AccountNotice>,
     /// A venue close attempted to change the journal since the host last asked.
     ///
     /// Raised for each Closed event journaled by [`PaperAccount::handle_events`]
@@ -474,19 +475,31 @@ impl PaperAccount {
     }
 
     /// Post an acknowledgement to the one outbox slot ([`AccountResponse::toast`]);
-    /// this module owns no lane and no clock.
+    /// this module owns no lane and no clock. A [`ToastKind::Note`]: a
+    /// broker's notice or refusal goes through [`Self::say`] with its own kind.
     pub fn set_toast(&mut self, message: String) {
-        self.outbox.toast = Some(self.with_warning(message));
+        self.say(ToastKind::Note, message);
+    }
+
+    fn say(&mut self, kind: ToastKind, words: String) {
+        self.outbox.toast = Some(self.with_warning(AccountNotice { kind, words }));
     }
 
     /// The acknowledgement waiting, if any, left where it is.
     #[must_use]
     pub fn peek_toast(&self) -> Option<&String> {
-        self.outbox.toast.as_ref()
+        self.outbox.toast.as_ref().map(|notice| &notice.words)
     }
 
-    pub fn take_toast(&mut self) -> Option<String> {
+    /// The acknowledgement waiting, once, with its kind.
+    pub fn take_notice(&mut self) -> Option<AccountNotice> {
         self.outbox.toast.take()
+    }
+
+    /// The words of [`Self::take_notice`] alone, for a test.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn take_toast(&mut self) -> Option<String> {
+        self.take_notice().map(|notice| notice.words)
     }
 
     /// Whether a close was journaled since the last ask, clearing the flag.
@@ -833,14 +846,16 @@ impl PaperAccount {
             match event {
                 VenueEvent::Rejected(reason) => {
                     let leaves = self.refusal_leaves(&reason);
-                    self.set_toast(format!("{word}: {reason}{leaves}"));
+                    let kind = ToastKind::of_refusal(&reason);
+                    self.say(kind, format!("{word}: {reason}{leaves}"));
                 }
                 VenueEvent::BracketDropped { reason } => {
-                    self.set_toast(format!("{word}: dropped at the fill - {reason}"));
+                    let kind = ToastKind::of_refusal(&reason);
+                    self.say(kind, format!("{word}: dropped at the fill - {reason}"));
                 }
                 VenueEvent::Notice(notice) => {
                     if !matches!(notice, quantick_trading::VenueNotice::Acknowledged { .. }) {
-                        self.set_toast(format!("{word}: {notice}"));
+                        self.say(ToastKind::of_notice(&notice), format!("{word}: {notice}"));
                     }
                 }
                 VenueEvent::Filled(fill) => {

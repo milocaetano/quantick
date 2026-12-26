@@ -70,7 +70,7 @@ fn an_unclear_or_unsent_request_is_never_worded_as_refused() {
     }
 }
 
-/// The window and the account know a flatten's warning by how it ends.
+/// Both warnings of a flatten ask for the next press in the same words.
 #[test]
 fn every_flatten_warning_ends_alike() {
     let part = VenueNotice::ClosedBeside {

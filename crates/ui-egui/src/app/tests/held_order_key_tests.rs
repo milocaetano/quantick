@@ -212,6 +212,41 @@ fn the_warning_is_shown_over_an_undo() {
     assert_eq!(script.borrow().by_hand, [false, true]);
 }
 
+/// Only what asks for another flatten takes an Undo off the screen.
+#[test]
+fn a_broker_notice_waits_behind_an_undo_unless_it_asks_for_a_press() {
+    use quantick_trading::{RejectReason, VenueEvent, VenueNotice};
+    let one = rust_decimal::Decimal::ONE;
+    let beside = |covered| {
+        VenueEvent::Notice(VenueNotice::ClosedBeside {
+            closing: one,
+            covered,
+        })
+    };
+    for (event, covers) in [
+        (VenueEvent::Notice(VenueNotice::LinkLost), false),
+        (VenueEvent::Rejected(RejectReason::KillCloses), false),
+        (beside(rust_decimal::Decimal::ZERO), false),
+        (beside(one), true),
+        (
+            VenueEvent::Rejected(RejectReason::Blocked(UNCLEAR_CLOSE)),
+            true,
+        ),
+    ] {
+        let mut held = Held::new(Some(TradeMode::Real));
+        held.frame(Vec::new());
+        let now = quantick_shell_runtime::metrics::instant_now();
+        let panes = vec![(1, quantick_chart_interaction::pane::PaneSide::Flow)];
+        crate::surfaces::toast::note_with_undo(&mut held.app.surfaces.toast, "Deleted", now, panes);
+        let account = held.app.active_tab_mut().paper.core_mut();
+        account.handle_events(vec![event.clone()]);
+        held.frame(Vec::new());
+        let toast = &held.app.surfaces.toast.model_state;
+        assert_eq!(toast.offers_undo(), !covers, "{event:?}");
+        assert_eq!(toast.message() != Some("Deleted"), covers, "{event:?}");
+    }
+}
+
 /// A key held since before the window opened or was first shown.
 #[test]
 fn an_order_key_held_before_the_first_pass_sends_nothing() {

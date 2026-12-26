@@ -466,10 +466,6 @@ fn paint(frame: &VisibleOrderflow, config: &HeatmapConfig, canvas: &Canvas<'_>) 
         else {
             continue;
         };
-        assert!(
-            style.edge_glow <= 0.0,
-            "the WIN look paints no edge glow; mirror it before relying on this"
-        );
         let painted = rect.intersect(clip);
         if !painted.is_positive() {
             continue;

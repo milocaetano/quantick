@@ -178,15 +178,20 @@ fn settlement_pick_keeps_the_watched_message_and_names_the_first_background_mark
             Some("ETHUSDT · SIM: a"),
         ),
     ];
+    // The watched tab warns, the others only tell: neither takes the other's kind.
+    let kind = |index| if index == 1 { ToastKind::FlattenAgain } else { ToastKind::Note };
     for (name, settled, watched, background) in rows {
         let mut drained = 0;
         let iter = settled.iter().map(|&(index, symbol, message)| {
             drained += 1;
-            (index, symbol, message.to_owned())
+            let words = message.to_owned();
+            (index, symbol, AccountNotice { kind: kind(index), words })
         });
         let (got_watched, got_background) = pick_settlement(1, iter);
-        assert_eq!(got_watched.as_deref(), watched, "{name}: watched");
-        assert_eq!(got_background.as_deref(), background, "{name}: background");
+        let said = |index, words: Option<&str>| words.map(|words| (kind(index), words.to_owned()));
+        let got = |notice: Option<AccountNotice>| notice.map(|notice| (notice.kind, notice.words));
+        assert_eq!(got(got_watched), said(1, watched), "{name}: watched");
+        assert_eq!(got(got_background), said(0, background), "{name}: background");
         assert_eq!(drained, settled.len(), "{name}: every tab is settled");
     }
 }
@@ -231,4 +236,21 @@ fn only_a_toast_with_something_to_press_takes_the_pointer() {
     assert!(!state.takes_pointer());
     undo_note(&mut state, "Line deleted.", 0);
     assert!(state.takes_pointer());
+}
+
+/// A warning takes the slot at once, with what waited, and holds it as long as
+/// any toast.
+#[test]
+fn a_warning_covers_an_undo_and_lasts_one_window() {
+    let mut state = State::default();
+    undo_note(&mut state, "Line deleted.", 0);
+    note(&mut state, "SIM: waiting", MS);
+    let message = "REAL: press again".into();
+    Model::update(&mut state, Intent::Warn { message, now: 2 * MS });
+    assert_eq!(state.shown(), Some((ToastKind::FlattenAgain, "REAL: press again")));
+    assert!(!state.offers_undo());
+    tick(&mut state, WINDOW + MS);
+    assert_eq!(state.message(), Some("REAL: press again"));
+    tick(&mut state, WINDOW + 2 * MS);
+    assert_eq!(state.message(), None, "what waited is gone too");
 }
