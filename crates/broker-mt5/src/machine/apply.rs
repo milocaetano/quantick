@@ -926,6 +926,8 @@ impl BrokerCore {
             return;
         };
         let is_close = self.close_tickets.contains(&deal.order);
+        // Before the deal is taken off what follows its close.
+        let was_unclear = self.is_unclear_close(deal);
         *self.recon.filled.entry(deal.order).or_default() += quantity;
         if let Some(Closing { left, .. }) = self.closing.get_mut(&deal.order) {
             // Only what this deal filled stops closing: the rest of a
@@ -1077,7 +1079,10 @@ impl BrokerCore {
                 side,
                 quantity,
             }));
-            if self.exit.as_ref().is_some_and(|exit| exit.by_hand) {
+            // A flatten still waiting would correct it; that is the hand's to ask.
+            let waits =
+                |exit: &super::exit::WaitingExit| exit.by_hand && (exit.unclear || was_unclear);
+            if self.exit.as_ref().is_some_and(waits) {
                 self.drop_exit(events);
             }
         }

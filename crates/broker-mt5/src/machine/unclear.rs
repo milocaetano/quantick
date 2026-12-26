@@ -135,11 +135,21 @@ impl BrokerCore {
         events
     }
 
-    /// Whether `deal` names a close sent here, or is of its order.
-    pub(super) fn is_sent_close(&self, deal: &DealLine) -> bool {
+    /// The close sent here that `deal` names or is of the order of.
+    fn sent_close(&self, deal: &DealLine) -> Option<u64> {
         let named = self.named_by(deal);
-        named.is_some_and(|number| self.closes.contains_key(&number))
-            || (self.closes.values()).any(|sent| sent.ticket == Some(deal.order))
+        (self.closes.iter())
+            .find(|(number, sent)| named == Some(**number) || sent.ticket == Some(deal.order))
+            .map(|(number, _)| *number)
+    }
+
+    pub(super) fn is_sent_close(&self, deal: &DealLine) -> bool {
+        self.sent_close(deal).is_some()
+    }
+
+    pub(super) fn is_unclear_close(&self, deal: &DealLine) -> bool {
+        let sent = self.sent_close(deal);
+        sent.is_some() && self.unclear().any(|number| Some(number) == sent)
     }
 
     /// The bridge answered request `number`, in time or not. Refused or never

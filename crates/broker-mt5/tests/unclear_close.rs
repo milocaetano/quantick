@@ -377,6 +377,43 @@ fn a_flatten_beside_a_target_closes_the_rest() {
     assert_eq!(desk.unclear(), Vec::<String>::new());
 }
 
+/// Nor is a turn with nothing lost the hand's to answer again: the flatten it
+/// pressed still waits, and closes what the target and the close opened.
+#[test]
+fn a_waiting_flatten_closes_a_turn_of_answered_closes() {
+    let mut desk = Desk::long(2);
+    let target = || order(620, "sell", "limit", 2, PRICE + 500, MAGIC);
+    desk.state(Snapshot::new().order(target()));
+    desk.venue.close(CloseAmount::All);
+    desk.note_sent();
+    let close = desk.closes[0].clone();
+    desk.bridge.push(&reply(&close, 10009, "done", 501));
+    desk.venue.poll();
+    desk.venue.flatten_by_hand(false);
+    let cancel = desk.bridge.take_sent();
+    let id = cancel[0]["id"].as_str().unwrap();
+    desk.bridge.push(&reply(id, 10036, "filled", 0));
+    desk.net = 0;
+    let hit = deal(
+        8_000,
+        620,
+        POSITION,
+        "sell",
+        "out",
+        "expert",
+        2,
+        PRICE + 500,
+    );
+    desk.state(Snapshot::new().deal(hit).closed(620, "filled"));
+    let said = notices(&desk.fill(&close, 2));
+    assert!(
+        matches!(said[..], [VenueNotice::CloseTurned { .. }]),
+        "{said:?}"
+    );
+    desk.wait(2 * STALE_AFTER_MS);
+    assert_eq!(desk.closes.len(), 2, "the flatten still closes");
+}
+
 /// Pressed while flat, a flatten waits; the late fill it waited for drops it.
 #[test]
 fn a_flatten_pressed_while_flat_never_corrects_the_late_fill() {
