@@ -11,3 +11,5 @@ The rules called `app` (now `ui-egui`) a thin shell but pinned all non-egui wiri
 - A guard bans the UI toolkit in `shell-runtime` (`headless::UI_TOOLKIT`).
 - The runtime is a library the shell calls once per frame; it may spawn workers behind channels but never owns the drain or order-routing loop, and the lock handle stays single-threaded.
 - `durable-write` scans every shell-layer crate.
+
+Since 2026-12-15: `Tab` is in `crates/session/src/tab.rs`. Since 2026-12-26: `SHELL_LAYER` is gone; the `Window` and `ShellRuntime` kinds on the `RANK` rows in `crates/guards/src/graph.rs` say who is in the shell layer.

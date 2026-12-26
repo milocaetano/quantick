@@ -29,7 +29,7 @@ made this section worth rewriting.
 **What is registered — the code is authoritative.** Which capabilities exist,
 what each one is called, which permissions it demands, which version it
 carries, which `QUANTICK_*` hooks the application reads: the registry in
-`crates/ui-egui/src/control/` and the hook specs beside their own definition sites
+`crates/control-handlers/src/` and the hook specs beside their own definition sites
 are the answer, and a document that disagrees is stale by definition, not a
 document the code owes a reconciliation to. Nothing here may be read as a
 statement of what has shipped.
@@ -74,5 +74,5 @@ diff, in that order — never a code change the documents catch up with later.
   schema snapshot diff.
 - A transport or trust-boundary change requires a new ADR and an updated
   threat model.
-- A new action must appear in the capability registry, and the inventory in
-  this directory is regenerated from it — never hand-edited into agreement.
+- A new action must appear in the capability registry; the inventory is
+  rendered from it, never hand-edited.
