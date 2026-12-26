@@ -216,7 +216,7 @@ type Breaker = fn(&mut LockRules);
 
 #[test]
 fn a_number_the_rules_cannot_hold_is_refused_and_changes_nothing() {
-    let cases: [(&str, Breaker, &str); 9] = [
+    let cases: [(&str, Breaker, &str); 11] = [
         (
             "contract margin",
             |rules| rules.daily_loss.contract_margin_points = Decimal::ZERO,
@@ -246,6 +246,20 @@ fn a_number_the_rules_cannot_hold_is_refused_and_changes_nothing() {
             "limit",
             |rules| rules.daily_loss.limit_points = Decimal::from(-5),
             "the day loss limit must be above 0 pts, not -5",
+        ),
+        (
+            "a limit the day cannot be computed with",
+            |rules| rules.daily_loss.limit_points = Decimal::MAX,
+            "the day loss limit must be at most 1000000000000 pts, not 79228162514264337593543950335",
+        ),
+        (
+            "an asset's own overshoot",
+            |rules| {
+                let mut win = LockRules::default();
+                win.auto_flatten.overshoot_points = Decimal::MAX;
+                rules.assets.insert("WIN".to_owned(), win);
+            },
+            "the auto-flatten overshoot must be at most 1000000000000 pts, not 79228162514264337593543950335",
         ),
         (
             "stop",

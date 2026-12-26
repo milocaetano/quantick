@@ -47,7 +47,9 @@ fn budget_size(loss: &LossRule, left: Decimal) -> Decimal {
     if left < loss.final_contract_points || margin <= Decimal::ZERO {
         return Decimal::ZERO;
     }
-    (left / margin).floor().max(Decimal::ONE)
+    // A margin so small that the size overflows caps nothing.
+    left.checked_div(margin)
+        .map_or(Decimal::MAX, |size| size.floor().max(Decimal::ONE))
 }
 
 /// What stands against any entry while too little of the limit is left
