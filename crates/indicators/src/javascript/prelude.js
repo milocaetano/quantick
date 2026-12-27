@@ -811,6 +811,7 @@ function __stops(why, fields) {
     __trap = {};
     for (const key of keys) Object.defineProperty(__trap, key, stop);
     for (let at = 0; at < __WINDOW; at++) Object.defineProperty(__trap, at, stop);
+    Object.setPrototypeOf(__trap, __guard(Object));
   }
   const value = Object.create(__trap);
   __missing.set(value, why);
@@ -818,25 +819,121 @@ function __stops(why, fields) {
   return value;
 }
 
+// The prelude's alone: a script has no `Proxy`.
+const __Proxy = Proxy;
+delete globalThis.Proxy;
+
+// Each part of the question and the name a script reads it by.
+const __named = new Map();
+let __listGuard = null;
+let __partGuard = null;
+
+// Where a read that finds nothing ends: the prototype of each part of the
+// question. A field a part does not have stops the script, and one it has
+// never comes this far, so it costs nothing.
+function __guard(type) {
+  return new __Proxy(Object.create(type.prototype), {
+    get(own, key, part) {
+      return typeof key === "symbol" || key in own ? Reflect.get(own, key, part) : __noField(key, part);
+    },
+  });
+}
+
+// A text, a number or a boolean of the question is a plain value with no
+// prototype of its own, so the guard goes behind every one the script reads.
+function __guardValues() {
+  const guard = __guard(Object);
+  for (const type of [String, Number, Boolean]) Object.setPrototypeOf(type.prototype, guard);
+}
+
+function __noField(key, part) {
+  // How a script asks whether a fact is known, and what JSON.stringify() asks for.
+  if (key === "unknown" || key === "toJSON") return undefined;
+  const plain = part === null || typeof part !== "object";
+  const list = typeof part === "string" || Array.isArray(part);
+  const why = __missing.get(part);
+  if (/^-?\d+$/.test(key)) {
+    // An item before the first or past the last is none, as in any list.
+    if (list) return undefined;
+    if (why !== undefined) __fail(why);
+  }
+  const name = plain ? "a " + typeof part + " (" + String(part).slice(0, 40) + ")" : __named.get(part);
+  if (name === undefined) return why === undefined ? undefined : __fail(why);
+  const says = name + " has no `" + key.slice(0, 40) + "`";
+  if (Array.isArray(part) && part.length > 0 && Object.hasOwn(part[0], key)) {
+    __fail(says + ": it is a list, so read an item of it, such as " + name + "[0]." + key);
+  }
+  // A question's part answers by its fields, a list or a plain value by what JavaScript gives it.
+  const own = plain || list ? [] : Object.keys(part).filter((field) => field !== "0" && field !== "unknown");
+  if (name === "ask.bars") __fail(says + ": it has only the timeframes lock() names in `bars`: " + own.join(", "));
+  const given = plain || list ? Object.getOwnPropertyNames(plain ? Object(part).constructor.prototype : Array.prototype) : [];
+  const near = __nearest(key, [...own, ...given, "unknown"]);
+  const has = own.length === 0 ? "" : "; it has " + own.join(", ");
+  __fail(says + (near === null ? "" : ": the nearest name is `" + near + "`") + has);
+}
+
+// The one of `names` a misspelt `key` most likely meant, or `null`. A name `key`
+// starts goes first (`stop` is `stops`, not `step`), and a short word with
+// another letter is another word: `size` is not `side`.
+function __nearest(key, names) {
+  let fewest = Math.max(1, Math.floor((key.length + 1) / 3)) + 1;
+  let nearest = null;
+  if (key.length > 24) return nearest;
+  for (const name of names) {
+    if (Math.abs(name.length - key.length) >= fewest) continue;
+    const [wrote, meant] = [key.toLowerCase(), name.toLowerCase()];
+    const letters = (word) => [...word].sort().join("");
+    if (key.length <= 4 && name.length === key.length && letters(wrote) !== letters(meant)) continue;
+    const slips = __slips(wrote, meant) - (meant.startsWith(wrote) ? 0.5 : 0);
+    if (slips < fewest) [fewest, nearest] = [slips, name];
+  }
+  return nearest;
+}
+
+// How many letters to add, drop, change or swap with the next to turn `a` into `b`.
+function __slips(a, b) {
+  let before = [];
+  let row = Array.from({ length: b.length + 1 }, (_, at) => at);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) next[j] = Math.min(next[j], before[j - 2] + 1);
+    }
+    before = row;
+    row = next;
+  }
+  return row[b.length];
+}
+
 // A fact the host does not know: `{ unknown: why }`, and `__stops` for the rest.
 function __unknown(name, { unknown, fields }) {
   const why = name + " is not known: " + unknown + ". Check " + name + ".unknown before using it";
   const fact = __stops(why, fields);
   fact.unknown = unknown;
+  __named.set(fact, name);
   return Object.freeze(fact);
 }
 
-// The question as the script reads it: read-only, `name` naming each part.
+// The question as the script reads it: read-only, `name` naming each part, and
+// a field it does not have stopping the script.
 function __facts(name, value) {
+  __listGuard ??= __guard(Array);
+  __partGuard ??= __guard(Object);
+  return __part(name, value);
+}
+
+function __part(name, value) {
   if (value === null || typeof value !== "object") return value;
   if (value.unknown !== undefined) return __unknown(name, value);
   for (const key of Object.keys(value)) {
     if (value[key] === null || typeof value[key] !== "object") continue;
     const plain = !Array.isArray(value) && /^[a-z]\w*$/i.test(key);
     const inner = Array.isArray(value) ? "[" + key + "]" : plain ? "." + key : "[" + JSON.stringify(key) + "]";
-    value[key] = __facts(name + inner, value[key]);
+    value[key] = __part(name + inner, value[key]);
   }
-  return Object.freeze(value);
+  __named.set(value, name);
+  return Object.freeze(Object.setPrototypeOf(value, Array.isArray(value) ? __listGuard : __partGuard));
 }
 
 // The answer as `[kind, ...]` for the host, which checks the numbers and the
@@ -848,23 +945,31 @@ function __answered(answer) {
     const what = answer === null ? "null" : Array.isArray(answer) ? "a list" : "a " + typeof answer;
     return ["fault", "the lock answered " + what + say];
   }
-  if (typeof answer.then === "function") return ["fault", "the lock answered a promise" + say];
+  if ("then" in answer && typeof answer.then === "function") return ["fault", "the lock answered a promise" + say];
   const keys = Object.keys(answer).sort();
-  const { warn, refuse, trim, reason } = answer;
   const text = (key, value) =>
     typeof value === "string" ? null : ["fault", "the lock's `" + key + "` must be a sentence, not " + (value === null ? "null" : typeof value)];
   switch (keys.join()) {
     case "warn":
-      return text("warn", warn) ?? ["warn", warn];
+      return text("warn", answer.warn) ?? ["warn", answer.warn];
     case "refuse":
-      return text("refuse", refuse) ?? ["refuse", refuse];
-    case "reason,trim":
+      return text("refuse", answer.refuse) ?? ["refuse", answer.refuse];
+    case "reason,trim": {
+      const { trim, reason } = answer;
       if (typeof trim !== "number" && typeof trim !== "string") {
         return ["fault", "the lock's `trim` must be the quantity to send, a number or decimal text"];
       }
       return text("reason", reason) ?? ["trim", String(trim), reason];
+    }
   }
-  return ["fault", "the lock answered { " + keys.slice(0, 8).join(", ") + " }" + say];
+  const told = "the lock answered { " + keys.slice(0, 8).join(", ") + " }";
+  const words = ["warn", "trim", "reason", "refuse"];
+  for (const key of keys) {
+    const near = words.includes(key) ? null : __nearest(key, words);
+    // The host finds the line that writes `key`.
+    if (near !== null) return ["fault", told + ": the nearest name to `" + key + "` is `" + near + "`" + say, key];
+  }
+  return ["fault", told + say];
 }
 
 // One question to a lock. The host loads the script again for each, so nothing
@@ -873,6 +978,7 @@ function __quantickAsk(input) {
   __values = input.inputs;
   __declared = { kind: "lock", data: [] };
   __onlyTheQuestion();
+  __guardValues();
   __quantickBody();
   if (__lockAnswer === null) __fail("lock() was not called: call it at the top of the script, outside any if");
   return __answered(__lockAnswer(__facts("ask", input.ask)));

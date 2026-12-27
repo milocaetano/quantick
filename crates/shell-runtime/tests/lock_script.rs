@@ -4,13 +4,13 @@
 
 #![allow(clippy::expect_used, clippy::panic)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::{Bar, Side};
 use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{
     AskKind, BarsRead, JS_LOCK, JsError, JsIndicator, JsScript, LockAnswer, LockAsk, LockBar,
-    LockDay, LockOrder, LockPosition, LockScript, LockStop, Missing,
+    LockDay, LockOrder, LockPosition, LockScript, LockStop, Missing, Samples,
 };
 use quantick_shell_runtime::scripts::script_runtime;
 use quantick_strategy::script::Script;
@@ -386,6 +386,7 @@ fn a_fact_that_is_not_known_stops_a_lock_that_uses_it() {
         ("ask.price[0] === '9'", "ask.price"),
         ("ask.position.toString() === ''", "ask.position"),
         ("ask.orders[499]", "ask.orders"),
+        ("ask.orders[700]", "ask.orders"),
         ("Object.values(ask.orders).length > 1", "ask.orders"),
         (
             "[ask.orders].flat().some((order) => order.quantity > 1)",
@@ -614,7 +615,13 @@ fn an_answer_that_is_none_of_the_four_is_a_fault() {
             &two,
             "answered { refuse, warn }",
         ),
-        ("{ deny: 'a' }", &two, "answered { deny }"),
+        ("{ deny: 'a' }", &two, "answered { deny };"),
+        (
+            "{ trim: 1, reasn: 'a' }",
+            &two,
+            "line 1: the lock answered { reasn, trim }: the nearest name to `reasn` is `reason`;",
+        ),
+        ("ask.day", &two, "answered { best, date"),
         ("{}", &two, "answered {  }"),
         ("null", &two, "answered null"),
         ("false", &two, "answered a boolean"),
@@ -637,6 +644,252 @@ fn an_answer_that_is_none_of_the_four_is_a_fault() {
     }
     let long = ask("lock('t', {}, () => ({ refuse: 'é'.repeat(5000) }));", &two);
     assert_eq!(told(long), format!("refuse: {}…", "é".repeat(200)));
+}
+
+/// A name the question does not have stops the lock at its line, wherever it is
+/// read, and says the nearest one it has.
+#[test]
+fn a_misspelt_field_stops_a_lock_and_names_the_nearest() {
+    let known = holding(buy(1, 100), 1, 100);
+    let known = LockAsk {
+        orders: Ok(vec![LockOrder {
+            side: Side::Buy,
+            quantity: Decimal::ONE,
+            price: Ok(points(99_900)),
+            stops: Vec::new(),
+        }]),
+        ..known
+    };
+    let lost = LockAsk {
+        price: Err(Missing::new("the reason")),
+        position: Err(Missing::new("the reason")),
+        orders: Err(Missing::new("the reason")),
+        ..known.clone()
+    };
+    let rows = [
+        (
+            "ask.quantiy > 5",
+            &known,
+            "ask has no `quantiy`: the nearest name is `quantity`; it has bars, closing",
+        ),
+        ("ask.Side === 'buy'", &known, "nearest name is `side`"),
+        ("ask.colour", &known, "ask has no `colour`; it has bars"),
+        (
+            "ask.position?.qantity > 5",
+            &known,
+            "ask.position has no `qantity`: the nearest name is `quantity`",
+        ),
+        (
+            "(({ quantiy = 0 }) => quantiy > 5)(ask)",
+            &known,
+            "`quantity`",
+        ),
+        (
+            "ask.position.stops[0].prize > 5",
+            &known,
+            "ask.position.stops[0] has no `prize`: the nearest name is `price`",
+        ),
+        (
+            "ask.orders.some((order) => order.quantiy > 5)",
+            &known,
+            "ask.orders[0] has no `quantiy`",
+        ),
+        (
+            "ask.orders.lenght > 5",
+            &known,
+            "ask.orders has no `lenght`: the nearest name is `length`",
+        ),
+        (
+            "ask.orders.price > 5",
+            &known,
+            "ask.orders has no `price`: it is a list, so read an item of it, such as ask.orders[0].price",
+        ),
+        (
+            "ask.day.loosingStreak > 5",
+            &known,
+            "nearest name is `losingStreak`",
+        ),
+        (
+            "ask.bars['1m'].map((bar) => bar.hihg)[0] > 5",
+            &known,
+            "ask.bars[\"1m\"][0] has no `hihg`: the nearest name is `high`",
+        ),
+        (
+            "ask.bars['5m']?.length > 5",
+            &known,
+            "ask.bars has no `5m`: it has only the timeframes lock() names in `bars`: 1m",
+        ),
+        (
+            "ask.price.value > 5",
+            &known,
+            "a string (100000) has no `value`",
+        ),
+        (
+            "ask.time.valeu > 5",
+            &known,
+            "a number (330000) has no `valeu`",
+        ),
+        (
+            "ask.price.unknwon",
+            &lost,
+            "ask.price has no `unknwon`: the nearest name is `unknown`",
+        ),
+        (
+            "ask.position.qantity > 5",
+            &lost,
+            "ask.position has no `qantity`: the nearest name is `quantity`",
+        ),
+        ("ask.orders.lenght > 5", &lost, "ask.orders has no `lenght`"),
+    ];
+    for (used, question, expected) in rows {
+        let source = format!(
+            "lock('misspelt', {{ bars: {{ '1m': 5 }} }}, (ask) => {{\n  if ({used}) return {{ refuse: 'over' }};\n}});"
+        );
+        let error = ask(&source, question).expect_err(used);
+        assert_eq!(
+            (error.code, error.line),
+            ("JS_THROWN", Some(2)),
+            "{used}: {error}"
+        );
+        assert!(error.message.contains(expected), "{used}: {error}");
+    }
+
+    // A short word with another letter is another word, and a start goes first.
+    for (field, said) in [("size", "no `size`; it has"), ("stop", "is `stops`")] {
+        let source = format!("lock('t', {{}}, (ask) => {{ ask.{field}; }});");
+        let error = ask(&source, &known).expect_err(field);
+        assert!(error.message.contains(said), "{field}: {error}");
+    }
+
+    // Asked on purpose, or a script's own: nothing stops.
+    let fine = [
+        "'quantiy' in ask || Object.hasOwn(ask, 'quantiy')",
+        "ask.position.unknown || ask.stops.unknown || ask.price.unknown",
+        "ask.orders[7]?.quantity || ask.price[40] || ask.orders[-1]",
+        "({ ...ask }).quantiy",
+        "ask.bars['1m'].filter((bar) => bar.gap).quantiy",
+        "!JSON.stringify(ask).includes('WINZ26')",
+        "!ask.hasOwnProperty('kind') || !(ask.orders instanceof Array) || !Array.isArray(ask.orders)",
+        "ask.orders.concat([1]).length !== 2 || ask.orders.slice().flat().length !== 1",
+        "(() => { for (const key in ask.orders) if (key !== '0') return true; })()",
+        "Number(ask.price.replace('100000', '1').trim()) !== 1 || ask.time.toFixed(0) !== '330000'",
+        "Array.from(ask.price).length !== 6 || `${ask.orders}` === ''",
+    ];
+    for used in fine {
+        let source = format!(
+            "lock('fine', {{ bars: {{ '1m': 5 }} }}, (ask) => {{ if ({used}) return {{ refuse: 'over' }}; }});"
+        );
+        assert_eq!(told(ask(&source, &known)), "nothing", "{used}");
+    }
+    let answer = "lock('t', {}, (ask) => {\n  // refues: is misspelt\n  if (ask.quantity > 5) return { warn: 'x' };\n  return { refues: 'no' };\n});";
+    assert_eq!(
+        told(ask(answer, &known)),
+        "fault JS_LOCK_ANSWER line 4: the lock answered { refues }: the nearest name to `refues` is `refuse`; answer nothing, { warn }, { trim, reason } or { refuse }"
+    );
+}
+
+/// What `script.check` asks: every kind of order on both sides, then each fact
+/// left out; a fact used unchecked is told apart from a fault of the script.
+#[test]
+fn the_samples_reach_each_branch_and_tell_what_stops_a_lock() {
+    let asked = |source: &str| load(source).ask_samples();
+    let faults = |samples: &Samples| -> Vec<String> {
+        let faults = samples.asked.iter().filter(|one| one.unchecked.is_none());
+        let faults = faults.filter_map(|one| Some(one.answer.as_ref().err()?.to_string()));
+        faults.collect()
+    };
+    let candle = asked(CANDLE_RISK);
+    assert_eq!((faults(&candle).len(), candle.left), (0, 0), "{candle:?}");
+    assert!(candle.asked.iter().all(|one| one.unchecked.is_none()));
+    let known: Vec<_> = (candle.asked.iter())
+        .map(|one| one.question.as_str())
+        .filter(|question| !question.contains("not known"))
+        .collect();
+    assert_eq!(
+        known,
+        [
+            "buy entry, flat",
+            "sell entry, flat",
+            "buy entry, adding",
+            "sell entry, adding",
+            "buy entry, against the position",
+            "sell entry, against the position",
+            "buy reprice, flat",
+            "sell reprice, flat",
+            "buy order_stop moved away, flat",
+            "sell order_stop moved away, flat",
+            "buy order_stop taken off, flat",
+            "sell order_stop taken off, flat",
+            "buy position_stop moved away",
+            "sell position_stop moved away",
+            "buy position_stop taken off",
+            "sell position_stop taken off",
+        ]
+    );
+    // Misspelt where only one kind, side or position leads.
+    for branch in [
+        "ask.kind === 'position_stop' && ask.side === 'sell'",
+        "ask.kind === 'order_stop' && ask.stops.length === 0",
+        "ask.kind === 'position_stop' && ask.stops.length === 0",
+        "ask.kind === 'position_stop' && ask.side === 'buy' && ask.stops[0]?.price - ask.position.stops[0].price < 0",
+        "ask.kind === 'position_stop' && ask.side === 'sell' && ask.stops[0]?.price - ask.position.stops[0].price > 0",
+        "ask.kind === 'reprice'",
+        "ask.position.side === 'buy' && ask.side === 'sell'",
+        "ask.position.side === 'flat'",
+        "ask.day.unknown",
+        "ask.orders.some((order) => order.price.unknown)",
+        "ask.bars['1m'].unknown && ask.position.side === 'sell'",
+    ] {
+        let source = format!(
+            "lock('t', {{ bars: {{ '1m': 5 }} }}, (ask) => {{\n  if ({branch} && ask.quantiy > 5) return {{ refuse: 'no' }};\n}});"
+        );
+        let found = faults(&asked(&source));
+        assert!(!found.is_empty(), "{branch}");
+        assert!(
+            (found.iter()).all(|fault| fault.starts_with("JS_THROWN line 2: ")
+                && fault.contains("the nearest name is `quantity`")),
+            "{branch}: {found:?}"
+        );
+    }
+    let unchecked = |source: &str| {
+        let samples = asked(source);
+        assert_eq!(faults(&samples), [""; 0], "{source}");
+        let facts = samples.asked.into_iter().filter_map(|one| one.unchecked);
+        facts
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
+    let every = "lock('t', { bars: { '1m': 5, '5m': 2 } }, (ask) => { [ask.price, ask.step, ask.last, ask.time, ask.closing, ask.day.date, ask.position.side, ask.orders.length, ask.bars['1m'][0].low, ask.bars['5m'][0].low].map(String); ask.position.stops.length; ask.orders.map((order) => order.price - 1); });";
+    assert_eq!(
+        unchecked(every),
+        [
+            "bars[\"1m\"]",
+            "bars[\"5m\"]",
+            "closing",
+            "day",
+            "last",
+            "orders",
+            "orders[0].price",
+            "position",
+            "position.stops",
+            "price",
+            "step",
+            "time"
+        ]
+    );
+    let own = "lock('t', {}, (ask) => { if (ask.last.unknown) throw new Error('no last: ' + ask.last.unknown); });";
+    assert_eq!(unchecked(own), ["last"], "stopped by its own hand");
+    let runaway = asked("lock('t', {}, (ask) => { while (ask.kind === 'entry') {} });");
+    assert_eq!(runaway.asked.len(), 1, "one that hangs is asked no more");
+    assert!(runaway.left > 0);
+    // Of many timeframes only the first eight are left out, one at a time.
+    let count = |frames: u32| {
+        let frames: String = (1..=frames).map(|at| format!("'{at}s': 1, ")).collect();
+        let source = format!("lock('t', {{ bars: {{ {frames} }} }}, () => {{}});");
+        asked(&source).asked.len()
+    };
+    assert_eq!(count(59), count(8));
 }
 
 /// Nothing a script keeps, by any road, reaches the next question.
@@ -873,13 +1126,23 @@ fn a_lock_is_refused_wherever_a_script_over_bars_is_loaded() {
 #[test]
 #[ignore = "a measurement; prints its numbers"]
 fn measure_one_question() {
-    let mut lock = load(CANDLE_RISK);
+    let started = std::time::Instant::now();
+    let asked = load(CANDLE_RISK).ask_samples().asked.len();
+    println!("{asked} samples: {} ms", started.elapsed().as_millis());
     let known = holding(buy(1, 100), 1, 400);
     let lost = LockAsk {
         position: Err(Missing::new("the broker cannot say")),
         ..buy(2, 250)
     };
-    for (row, question) in [("known", &known), ("position not known", &lost)] {
+    let bars = (0..500).map(|at| candle(at, 99_900, 100_001, at == 499));
+    let long = with_candles(known.clone(), bars.collect());
+    let most = CANDLE_RISK.replace("\"1m\": 5", "\"1m\": 500");
+    for (row, source, question) in [
+        ("known", CANDLE_RISK, &known),
+        ("position not known", CANDLE_RISK, &lost),
+        ("500 bars", &most, &long),
+    ] {
+        let mut lock = load(source);
         let (mut asks, mut loads) = (Vec::new(), Vec::new());
         for _ in 0..5_000 {
             let start = std::time::Instant::now();

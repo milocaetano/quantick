@@ -31,7 +31,7 @@ use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, jo
 use quantick_control_wire::script::{SCRIPT, SCRIPT_MAX_BYTES, SCRIPT_PERMISSIONS};
 use quantick_drawings::DrawingId;
 use quantick_engine::Side;
-use quantick_indicators::javascript::{JS_LOCK, LockDeclaration, LockScript, TEMPLATES};
+use quantick_indicators::javascript::{JS_LOCK, LockAnswer, LockScript, TEMPLATES};
 use quantick_indicators::script_runtime::{CONTRACT, is_javascript};
 use quantick_script_lint::{Diagnostic, Severity};
 use quantick_session::script_draft::{self, Diagnostic as DraftDiagnostic, DraftInput, PlotStats};
@@ -201,10 +201,21 @@ pub struct LockReads {
     pub bars: u32,
 }
 
+/// One thing a lock said, and every sample question it said it to.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SampleAnswer {
+    /// `nothing`, `warn: why`, `trim 1: why`, `refuse: why` or
+    /// `fault CODE line N: what`.
+    pub answer: String,
+    /// Such as `buy entry, flat, price not known`.
+    pub questions: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CheckResult {
-    /// True when the script loaded, ran on every bar and reading it found no
-    /// error.
+    /// True when the script loaded, ran on every bar, or answered every sample
+    /// question of a lock, and reading it found no error. A fact in
+    /// `unchecked` alone leaves it true.
     pub ok: bool,
     /// Each problem as `CODE line N: what. Fix: how.`, those found by
     /// reading the source (`JS_CHECK`) before those of the run.
@@ -220,6 +231,14 @@ pub struct CheckResult {
     pub inputs: Vec<String>,
     /// The bars a lock reads, by timeframe; empty for every other role.
     pub reads: Vec<LockReads>,
+    /// What a lock said to the sample questions, each distinct answer once;
+    /// empty for every other role.
+    #[serde(default)]
+    pub answers: Vec<SampleAnswer>,
+    /// The facts that stop a lock when they are not known, because it uses
+    /// them without checking `.unknown`; such as `price` or `bars["1m"]`.
+    #[serde(default)]
+    pub unchecked: Vec<String>,
     /// Closed bars it ran over, oldest first, at most 500.
     pub bars: u32,
     pub plots: Vec<PlotSummary>,
@@ -309,7 +328,7 @@ where
 }
 
 const STEPS: [&str; 4] = [
-    "script.check: run the source over the chart's bars; fix every error it names",
+    "script.check: run the source over the chart's bars, or ask a lock() sample questions about orders; fix every error it names",
     "script.save: keep it as a .js file, role indicator, alarm or strategy",
     "script.enable: arm an alarm or strategy by file name, with its repeat rule",
     "strategy.script.list: read what is armed",
@@ -323,7 +342,7 @@ impl<H: ?Sized> Call<H> for ApiInput {
         id: API_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Read the script contract",
-        description: "Answers quantick.d.ts, the contract every JavaScript indicator, alarm and strategy is written against (Pine's names in plain JavaScript: indicator(), input.*, close[0], plot, alert, ta.*), one template per role that can be saved, and the calls that take a script from text to armed: script.check, script.save, script.enable. Changes nothing.",
+        description: "Answers quantick.d.ts, the contract every JavaScript indicator, alarm, strategy and lock is written against (Pine's names in plain JavaScript: indicator(), input.*, close[0], plot, alert, ta.*), one template per role that can be saved, and the calls that take a script from text to armed: script.check, script.save, script.enable. Changes nothing.",
         permissions: &["observe"],
         stale_input_safety: None,
         posture: READ,
@@ -361,7 +380,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
         id: CHECK_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Check a script on the chart",
-        description: "Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). A lock() is loaded and its bars answered in reads, but it is asked about no order and runs over no bars. Also reads the source without running it and answers diagnostics: every syntax error and unknown name, with line, column, end, severity (error or warning) and message (the first 100); an error among them makes ok false and is listed first in errors. Changes nothing.",
+        description: "Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). A lock() runs over no bars: it is asked sample questions with its inputs at their defaults (entry, reprice, a stop moved away or taken off; buy and sell; flat and holding; then a new order and the position's moved stop with one fact not known at a time), and answers says what it told each; a fault, such as a misspelt field, makes ok false and is in errors, and unchecked names the facts that stop it when they are not known. Also reads the source without running it and answers diagnostics: every syntax error and unknown name, with line, column, end, severity (error or warning) and message (the first 100); an error among them makes ok false and is listed first in errors. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,
@@ -394,7 +413,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
         let answer = match (checked, tab.runtime) {
             (Err(errors), Some(runtime)) if errors.iter().any(|error| error.code == JS_LOCK) => {
                 match LockScript::load(runtime, &input.source) {
-                    Ok(lock) => lock_checked(lock.declaration()),
+                    Ok(mut lock) => lock_checked(&mut lock),
                     Err(error) => refused(&[error.into()], 0),
                 }
             }
@@ -420,6 +439,8 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
                     }),
                     inputs: checked.inputs,
                     reads: Vec::new(),
+                    answers: Vec::new(),
+                    unchecked: Vec::new(),
                     bars,
                     plots: checked.plots.into_iter().map(PlotSummary::from).collect(),
                     rings,
@@ -477,6 +498,8 @@ fn refused(errors: &[DraftDiagnostic], bars: u32) -> CheckResult {
         declared: None,
         inputs: Vec::new(),
         reads: Vec::new(),
+        answers: Vec::new(),
+        unchecked: Vec::new(),
         bars,
         plots: Vec::new(),
         rings: 0,
@@ -485,24 +508,71 @@ fn refused(errors: &[DraftDiagnostic], bars: u32) -> CheckResult {
     }
 }
 
-/// A lock that loaded: what it declares, over no bars.
-fn lock_checked(lock: &LockDeclaration) -> CheckResult {
+/// A lock that loaded: what it declares, and what it says to the sample
+/// questions.
+fn lock_checked(lock: &mut LockScript) -> CheckResult {
+    let samples = lock.ask_samples();
+    let (mut answers, mut unchecked): (Vec<SampleAnswer>, Vec<String>) = Default::default();
+    let mut faults: Vec<DraftDiagnostic> = Vec::new();
+    let asked = samples.asked.len();
+    for sample in samples.asked {
+        let answer = match &sample.answer {
+            Ok(answer) => told(answer),
+            Err(fault) => format!("fault {fault}"),
+        };
+        match (sample.unchecked, sample.answer) {
+            (Some(fact), _) if !unchecked.contains(&fact) => unchecked.push(fact),
+            (None, Err(fault)) => {
+                let fault = fault.into();
+                if !faults.contains(&fault) {
+                    faults.push(fault);
+                }
+            }
+            _ => {}
+        }
+        match answers.iter_mut().find(|said| said.answer == answer) {
+            Some(said) => said.questions.push(sample.question),
+            None => answers.push(SampleAnswer {
+                answer,
+                questions: vec![sample.question],
+            }),
+        }
+    }
+    let mut summary = format!("asked {asked} sample questions");
+    if samples.left > 0 {
+        summary += &format!("; the last fault ended it with {} left", samples.left);
+    }
+    if !unchecked.is_empty() {
+        let facts = unchecked.join(", ");
+        summary += &format!("; stops when these are not known: {facts}. Check .unknown of each");
+    }
+    let declared = lock.declaration();
     CheckResult {
-        ok: true,
-        errors: Vec::new(),
-        title: Some(lock.title.clone()),
+        ok: faults.is_empty(),
+        title: Some(declared.title.clone()),
         declared: Some(ScriptRole::Lock),
-        inputs: (lock.inputs.iter())
+        inputs: (declared.inputs.iter())
             .map(|spec| spec.name().to_owned())
             .collect(),
-        reads: (lock.reads.iter())
+        reads: (declared.reads.iter())
             .map(|read| LockReads {
                 timeframe: read.timeframe.clone(),
                 bars: u32::try_from(read.bars).unwrap_or(u32::MAX),
             })
             .collect(),
-        summary: "loaded; a lock answers when it is asked about an order".to_owned(),
-        ..refused(&[], 0)
+        answers,
+        unchecked,
+        summary,
+        ..refused(&faults, 0)
+    }
+}
+
+fn told(answer: &LockAnswer) -> String {
+    match answer {
+        LockAnswer::Nothing => "nothing".to_owned(),
+        LockAnswer::Warn(why) => format!("warn: {why}"),
+        LockAnswer::Trim { quantity, reason } => format!("trim {quantity}: {reason}"),
+        LockAnswer::Refuse(why) => format!("refuse: {why}"),
     }
 }
 

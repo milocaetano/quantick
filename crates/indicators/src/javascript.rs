@@ -61,12 +61,14 @@ mod detached;
 #[cfg(test)]
 mod flow_tests;
 mod lock;
+mod lock_sample;
 mod warm_up;
 pub use detached::{Detached, Progress};
 pub use lock::{
     AskKind, BarsRead, Fact, JS_LOCK, LockAnswer, LockAsk, LockBar, LockDay, LockDeclaration,
     LockOrder, LockPosition, LockScript, LockStop, Missing,
 };
+pub use lock_sample::{Sampled, Samples};
 pub use warm_up::{WarmingUp, Warmth};
 
 /// The work one bar may spend. QuickJS polls its fuel once every ten
@@ -167,12 +169,17 @@ impl fmt::Display for JsError {
     }
 }
 
+/// The code of a script that threw.
+const JS_THROWN: &str = "JS_THROWN";
+
 /// How to fix an error of stable `code`, as one sentence.
 #[must_use]
 pub fn fix(code: &str) -> &'static str {
     match code {
         "JS_SYNTAX" => "close every bracket, brace and quote on that line, as plain JavaScript",
-        "JS_THROWN" => "guard the value that line reads, for example with isNaN() before using it",
+        JS_THROWN => {
+            "correct the name that line reads, or guard its value, for example with isNaN() before using it"
+        }
         "JS_DECLARATION" => {
             "call indicator(title), strategy(title) or lock(title, reads, answer) once, before any other call"
         }

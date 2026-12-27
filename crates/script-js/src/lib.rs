@@ -4,7 +4,8 @@
 //!
 //! - Each loaded script gets its own engine runtime, so its memory cap and its
 //!   fuel are its own.
-//! - The context is built without `Date`, `Performance` and `WeakRef`.
+//! - The context is built without `Date`, `Performance` and `WeakRef`. `Proxy`
+//!   is there for the host prelude, which takes it away from the script.
 //! - **A script never has a promise.** QuickJS turns a spent limit inside
 //!   promise code into a rejection and runs on, and without the promise type an
 //!   `async` function ends the process. So a source with `async`, `await` or
@@ -44,7 +45,7 @@ use std::rc::Rc;
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use rquickjs::allocator::{Allocator, RustAllocator};
 use rquickjs::context::intrinsic::{
-    Eval, Json, MapSet, Promise, RegExp, RegExpCompiler, TypedArrays,
+    Eval, Json, MapSet, Promise, Proxy, RegExp, RegExpCompiler, TypedArrays,
 };
 use rquickjs::{Context, Ctx, Function, Runtime, Value};
 
@@ -112,6 +113,7 @@ impl QuickJs {
             RegExp,
             Json,
             MapSet,
+            Proxy,
             TypedArrays,
             Promise,
         )>(&runtime)
