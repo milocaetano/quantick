@@ -32,7 +32,7 @@ The first build is long, because the workspace has many crates and a large graph
 cargo run --release -p quantick-ui-egui
 ```
 
-The window opens on Binance's public `BTCUSDT` feed; no account or key is needed. To open on another market, or to use your own list of feeds, give it a config file. This one offers two Binance symbols:
+The window opens on Binance's public `BTCUSDT` feed; no account or key is needed. On Windows a release build has no console, so read its log in `Documents/Quantick/logs`; without `--release` the log also shows in the terminal. To open on another market, or to use your own list of feeds, give it a config file. This one offers two Binance symbols:
 
 ```toml
 default_feed = "binance"

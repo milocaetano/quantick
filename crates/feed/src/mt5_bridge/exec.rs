@@ -222,7 +222,8 @@ impl ExecBridge {
         let halt_file = (settings.halt_file.iter())
             .flat_map(|path| [std::ffi::OsStr::new("--halt-file"), path.as_os_str()]);
         for candidate in interpreter_candidates(program) {
-            let spawned = Command::new(&candidate)
+            let mut command = Command::new(&candidate);
+            command
                 .args(&args)
                 .arg("--host")
                 .arg("127.0.0.1")
@@ -238,8 +239,9 @@ impl ExecBridge {
                 // the terminal gave (a refusal's retcode, its comment, the
                 // request it answered), and a traceback says why it died.
                 .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn();
+                .stderr(Stdio::piped());
+            quantick_feed_plugin::hide_console(&mut command);
+            let spawned = command.spawn();
             match spawned {
                 Ok(mut child) => {
                     relay_output(child.stdout.take(), symbol);
