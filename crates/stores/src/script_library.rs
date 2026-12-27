@@ -6,7 +6,7 @@
 //! window reloads a loaded file-backed script when its mtime changes.
 
 use crate::StoreError;
-use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, is_javascript};
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, is_javascript, not_javascript};
 use std::path::{Path, PathBuf};
 
 mod catalog;
@@ -230,17 +230,7 @@ impl ScriptLibrary {
         let entry = self.entries.get(index)?;
         Some(match &entry.origin {
             ScriptOrigin::Embedded(source) => Ok((*source).to_owned()),
-            ScriptOrigin::File(path) => persistence::read_source(path).inspect_err(|error| {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "SCRIPT_FILE_UNREADABLE",
-                    path = %path.display(),
-                    %error,
-                    action = "script_not_loaded",
-                    "cannot read a script of the library"
-                );
-            }),
+            ScriptOrigin::File(path) => persistence::read_source(path),
         })
     }
 
@@ -270,6 +260,8 @@ impl ScriptLibrary {
                 format!("{name} was a built-in indicator and has been removed from the library")
             } else if is_pine(name) {
                 format!("{name}: {NOT_JAVASCRIPT}")
+            } else if !is_javascript(name) {
+                not_javascript(name)
             } else {
                 format!("{name} is not in the script library")
             },

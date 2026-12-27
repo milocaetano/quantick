@@ -167,7 +167,9 @@ pub fn accepted(spec: &InputSpec) -> String {
         } => number("a number", *min, *max, options),
         InputSpec::Bool { .. } => "true or false".to_owned(),
         InputSpec::Color { .. } => "red, green, blue and opacity, each 0 to 255".to_owned(),
-        InputSpec::Str { options, .. } if options.is_empty() => "a text".to_owned(),
+        InputSpec::Str { options, .. } if options.is_empty() => {
+            "a text of at most 256 bytes".to_owned()
+        }
         InputSpec::Str { options, .. } => listed(options),
         InputSpec::Source { .. } => listed(&SourceId::ALL.map(|source| source.as_str())),
     };

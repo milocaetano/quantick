@@ -197,7 +197,6 @@ fn an_agent_watches_a_lock_and_reads_what_it_would_have_said_across_a_restart() 
             json!({ name: times("-1") }),
             "it takes a number of 0 or more",
         ),
-        (json!({ name: 2 }), r#"{"type": "float", "value": "2.5"}"#),
     ] {
         let input = json!({ "script": "range.js", "values": values });
         let (refused, _) = host.call("inputs.set", &input).expect_err(why);
@@ -319,7 +318,7 @@ fn a_call_that_cannot_be_carried_out_says_why() {
         (
             "watch",
             json!({ "script": "chart.js" }),
-            "indicator(). Fix: ",
+            "indicator(). Fix: open with one of",
         ),
         (
             "watch",

@@ -26,7 +26,7 @@ use quantick_control_host::authority::{Posture, READ, STRATEGY_MODULE_ID, Spec};
 use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
-use quantick_indicators::script_runtime::{is_javascript, not_javascript};
+use quantick_indicators::script_runtime::is_javascript;
 use quantick_session::script_strategies::{
     ArmSpec, OrderQuantity, ScriptArm, ScriptPlacement, ScriptReading, ScriptRuntime, SignalAction,
     SignalOrder,
@@ -417,7 +417,7 @@ pub(crate) fn load_source(folder: Option<&str>, name: &str) -> Result<String, Co
         LoadedScript::Read { text, .. } => Ok(text),
         LoadedScript::Unreadable { message, .. } => Err(invalid(message)),
         LoadedScript::Missing { message } => Err(invalid(match read {
-            _ if !is_javascript(name) => not_javascript(name),
+            _ if !is_javascript(name) => message,
             Err(folder) => format!("{message}; {folder}; strategy.script.list names the folder"),
             Ok(_) => format!("{message}; strategy.script.list names what is"),
         })),

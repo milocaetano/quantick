@@ -109,11 +109,6 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
     type Answer = wire::WatchedLock;
     const SPEC: CallSpec = journaled(wire::INPUTS, wire::INPUTS_EVENT_KIND);
 
-    fn undecoded(mut refusal: ControlError) -> ControlError {
-        refusal.message += r#"; write each value with its type, such as {"script": "x.js", "values": {"Most points": {"type": "float", "value": "2.5"}}}"#;
-        refusal
-    }
-
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,

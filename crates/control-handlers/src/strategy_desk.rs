@@ -890,7 +890,9 @@ pub fn send<H: StrategyDeskHost + ?Sized>(
         }
         DeskOutcome::Save { name, source } => {
             if !quantick_indicators::script_runtime::is_javascript(&name) {
-                return Err(invalid(quantick_session::script_strategies::NOT_JAVASCRIPT));
+                return Err(invalid(
+                    quantick_indicators::script_runtime::not_javascript(&name),
+                ));
             }
             let folder = Path::new(library.unwrap_or(DEFAULT_LIBRARY));
             let saved = ScriptLibrary::open(folder).save_as(&name, &source);

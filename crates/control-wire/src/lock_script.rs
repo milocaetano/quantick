@@ -84,7 +84,7 @@ crate::define_capability! {
     spec: INPUTS = {
         module: TRADE_MODULE_ID,
         title: "Set a watched lock script's inputs",
-        description: "Sets inputs of one watched lock script by the names trade.lock.script.watch and .answers list, kept across restarts. Used from the next order asked about; an order that already went is not asked again. An unknown name, or a value of another type or outside the input's limits, is refused and nothing changes. Journaled as trade.lock.script.inputs_changed.",
+        description: "Sets inputs of one watched lock script by the names trade.lock.script.watch and .answers list with what each takes, a value written with its type, such as {\"Most points\": {\"type\": \"float\", \"value\": \"40\"}}; kept across restarts. Used from the next order asked about; an order that already went is not asked again. An unknown name, or a value of another type or outside the input's limits, is refused and nothing changes. Journaled as trade.lock.script.inputs_changed.",
         permissions: SCRIPT_PERMISSIONS,
         stale_input_safety: Some("The call names the values it wants; repeating it leaves the same ones."),
         posture: SCRIPT,
