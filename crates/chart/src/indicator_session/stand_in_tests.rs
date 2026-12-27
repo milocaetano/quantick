@@ -133,6 +133,12 @@ fn a_file_draws_unless_it_fails_and_a_good_version_stands_by() {
         ("broken, no copy", BROKEN, None, ("mine.js", false, true)),
         ("throws, no copy", &throws, None, ("throws", false, true)),
         (
+            "broken, and the copy throws",
+            BROKEN,
+            Some(&throws_too),
+            ("mine.js", false, true),
+        ),
+        (
             "both throw",
             &throws,
             Some(&throws_too),
@@ -153,7 +159,7 @@ fn a_file_draws_unless_it_fails_and_a_good_version_stands_by() {
         assert_eq!(kept, clean, "{case}: only a clean file is worth keeping");
         assert_eq!(
             chart.session.live_instances(),
-            usize::from(case != "broken, no copy")
+            usize::from(expected.0 != "mine.js")
         );
     }
 }
@@ -196,29 +202,60 @@ fn mending_the_file_removes_the_mark() {
     assert_eq!(chart.check(), Some(&FileCheck::RanClean(mended)));
 }
 
-/// A version that ran clean over the history and fails later, on a live bar,
-/// shows its error: an older one never takes over while the chart runs. It
-/// stays the version kept, since it is the last that ran clean.
+/// The bars closing from `low` to `high`, replayed from scratch.
+fn replay(low: i64, high: i64) -> IndicatorCommand {
+    IndicatorCommand::Rebuild(bars(low..=high).into_iter().map(Into::into).collect(), None)
+}
+
+/// A file that fails on a live bar stops with its error, and no older version
+/// takes over while it runs; the next replay has the bar in its history, and
+/// gives way as any failed replay does.
 #[test]
-fn a_file_that_throws_on_a_live_bar_stops_with_its_error() {
+fn a_file_that_throws_on_a_live_bar_stops_until_the_next_replay() {
     let file = closes_up_to("newer", 3, HIGH);
     let mut chart = Chart::started(&file, Some(&closes("old", 2)));
     assert_eq!(chart.shows(), ("newer", false, false));
     chart.send(vec![live()]);
     assert_eq!(chart.shows(), ("newer", false, true));
-    let rebuilt = bars(101..=HIGH + 1).into_iter().map(Into::into).collect();
-    chart.send(vec![IndicatorCommand::Rebuild(rebuilt, None)]);
-    assert_eq!(chart.shows(), ("newer", false, true), "nor on a replay");
-    assert_eq!(chart.check(), Some(&FileCheck::RanClean(file)));
+    assert_eq!(chart.check(), Some(&FileCheck::RanClean(file.clone())));
+    chart.send(vec![replay(101, HIGH + 1)]);
+    assert_eq!(chart.shows(), ("old", true, false));
+
+    let mut chart = Chart::started(&file, None);
+    chart.send(vec![live()]);
+    chart.send(vec![replay(101, HIGH + 1)]);
+    assert_eq!(chart.shows(), ("newer", false, true), "nothing stands by");
+}
+
+/// Older history arrives after newer: the file runs clean over the first piece
+/// and fails on a later one, then runs again over bars it can read.
+#[test]
+fn the_file_is_judged_again_on_every_replay() {
+    let (file, old) = (closes_up_to("newer", 3, 200), closes("old", 2));
+    let mut chart = Chart::started(&file, Some(&old));
+    assert_eq!(chart.shows(), ("newer", false, false));
+    for _ in 0..2 {
+        chart.send(vec![replay(199, 201)]);
+        assert_eq!(chart.shows(), ("old", true, false));
+        let Some(FileCheck::StoodIn { older, .. }) = chart.check() else {
+            panic!("the host is told");
+        };
+        assert_eq!(older, &old, "the version to keep");
+        chart.send(vec![replay(101, 200)]);
+        assert_eq!(chart.shows(), ("newer", false, false));
+        assert_eq!(chart.check(), Some(&FileCheck::RanClean(file.clone())));
+    }
 }
 
 #[test]
 fn a_strategy_is_never_replaced_by_an_older_source_nor_kept() {
     let old = closes("old", 2);
     let cut_short = "strategy (\"half done\"";
+    let renamed = "const s = strategy;\ns(\"half done\"";
     for (case, file, good) in [
         ("strategy that throws", BREAKS.source, old.as_str()),
         ("strategy that does not load", cut_short, &old),
+        ("strategy by another name", renamed, &old),
         ("older strategy", BROKEN, STEADY.source),
     ] {
         let chart = Chart::started(file, Some(good));
@@ -227,7 +264,7 @@ fn a_strategy_is_never_replaced_by_an_older_source_nor_kept() {
     }
     let chart = Chart::started(STEADY.source, None);
     assert_eq!(chart.shows(), ("Steady rise", false, false));
-    assert_eq!(chart.check(), None, "no copy of a strategy is offered");
+    assert_eq!(chart.check(), Some(&FileCheck::Strategy), "none is kept");
 }
 
 #[test]
@@ -251,4 +288,28 @@ fn an_unread_file_gives_way_with_its_reason() {
     chart.send(vec![chart.stand_by(&closes("old", 2)), history()]);
     assert_eq!(chart.shows(), ("old", true, false));
     assert_eq!(chart.view().stale.as_deref(), Some("mine.js: not text"));
+}
+
+/// The older version took the slot before any bar came, then fails over them
+/// too: the error shown is the file's, not the older version's, and it draws
+/// again over bars it can read.
+#[test]
+fn an_older_version_that_fails_leaves_the_file_its_own_error() {
+    let old = closes_up_to("old", 2, HIGH);
+    for (file, reason) in [
+        (BROKEN.to_owned(), "JS_SYNTAX"),
+        (closes_up_to("newer", 3, 1), "too high"),
+    ] {
+        let mut chart = Chart::started(&file, Some(&old));
+        for _ in 0..2 {
+            assert_eq!(chart.shows(), ("old", true, false));
+            chart.send(vec![replay(101, HIGH + 1)]);
+            let view = chart.view();
+            assert_eq!(view.stale, None);
+            let error = view.error.as_ref().expect("the file's error");
+            assert!(error.message.contains(reason), "{}", error.message);
+            assert_ne!(view.descriptor.title, "old");
+            chart.send(vec![history()]);
+        }
+    }
 }

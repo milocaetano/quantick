@@ -22,39 +22,39 @@ fn settle(desk: &mut Desk) {
     watch(desk);
 }
 
-/// Quit and start again: only the saved set and the files outlive it. The
-/// scripts load before any history does, as at a real start.
-fn restart(desk: &mut Desk) {
-    open_again(desk, false);
-}
-
-/// Every chart opened again from the saved set and the files alone, the
-/// bars there before the scripts when `history_first`.
-fn open_again(desk: &mut Desk, history_first: bool) {
+/// Quit, leaving only the saved set and the files, and start with workers that
+/// have nothing yet.
+fn quit(desk: &mut Desk) -> Vec<SavedIndicator> {
     let set = saved_set(desk);
     let tab = desk.runtime.tabs.active_id();
-    for side in [FLOW, CONTEXT] {
-        (desk.adapter().indicator_layout()).remove_layout_indicators((tab, side));
-    }
     desk.runtime.indicators.input_orders = Default::default();
     desk.runtime.indicators.script_library = ScriptLibrary::open(&desk.dir.join("indicators"));
     for side in [FLOW, CONTEXT] {
+        (desk.adapter().indicator_layout()).remove_layout_indicators((tab, side));
         let pane = desk.runtime.tabs.runtime_mut(0).pane_mut(side);
         pane.indicator_worker = crate::indicator_worker::spawn();
-        let closed = pane.series.state.bars().iter();
-        let bars = closed.cloned().map(Into::into).collect();
-        let history = IndicatorCommand::Backfilled(bars);
-        let mut waits = None;
-        if history_first {
-            pane.indicator_worker.send(history);
-        } else {
-            waits = Some(history);
-        }
-        (desk.adapter().indicator_layout()).materialise((tab, side), &set);
-        if let Some(history) = waits {
-            let pane = desk.runtime.tabs.runtime_mut(0).pane_mut(side);
-            pane.indicator_worker.send(history);
-        }
+    }
+    set
+}
+
+fn show(desk: &mut Desk, side: PaneSide, set: &[SavedIndicator]) {
+    let at = (desk.runtime.tabs.active_id(), side);
+    desk.adapter().indicator_layout().materialise(at, set);
+}
+
+fn history(desk: &mut Desk, side: PaneSide) {
+    let pane = desk.runtime.tabs.runtime_mut(0).pane_mut(side);
+    let closed = pane.series.state.bars().iter();
+    let bars = closed.cloned().map(Into::into).collect();
+    (pane.indicator_worker).send(IndicatorCommand::Backfilled(bars));
+}
+
+/// Quit and start again: the scripts load before any history does.
+fn restart(desk: &mut Desk) {
+    let set = quit(desk);
+    for side in [FLOW, CONTEXT] {
+        show(desk, side, &set);
+        history(desk, side);
     }
     settle(desk);
 }
@@ -141,11 +141,32 @@ plot(close[0] * scale + length, \"p\");
     restart(&mut desk);
     assert_eq!(view(&mut desk, 0, FLOW).descriptor.title, "first");
     assert!(view(&mut desk, 0, FLOW).stale.is_some());
-    commit_on(&mut desk, FLOW, &[7, 2]);
-    assert_eq!(drawn(&mut desk, FLOW), [27.0, 47.0, 67.0]);
-    let shown = view(&mut desk, 0, FLOW);
-    assert_eq!(shown.descriptor.title, "picky");
-    assert_eq!(shown.stale, None);
+    // Tried in the settings form, then put back: only the last is kept.
+    for (length, title) in [(7, "picky"), (0, "first"), (3, "picky")] {
+        try_on_flow(&mut desk, &[length, 2]);
+        let expected = [20, 40, 60].map(|twice| (twice + length) as f64);
+        assert_eq!(drawn(&mut desk, FLOW), expected);
+        let shown = view(&mut desk, 0, FLOW);
+        assert_eq!(shown.descriptor.title, title);
+        assert_eq!(shown.stale.is_some(), title == "first");
+        settle(&mut desk);
+    }
+    // The other chart still draws the older one, so it is the one kept.
+    restart(&mut desk);
+    assert_eq!(view(&mut desk, 0, FLOW).descriptor.title, "first");
+}
+
+/// The settings form shows `values` on the flow chart, nothing applied yet.
+fn try_on_flow(desk: &mut Desk, values: &[i64]) {
+    let mut owners = desk.runtime.indicators.registry.script_slots("line.js");
+    let target = owners.find(|owner| owner.side == FLOW).expect("running");
+    drop(owners);
+    let change = Change::Inputs {
+        target,
+        values: values.iter().copied().map(InputValue::Int).collect(),
+        commit: false,
+    };
+    assert!(apply_settings_change(&desk.runtime, change).is_none());
 }
 
 /// Opened again over history already there, as when the layout changes: a file
@@ -160,10 +181,53 @@ fn a_file_that_fails_with_the_saved_inputs_gives_way_on_a_running_chart() {
     settle(&mut desk);
     std::fs::write(file(&desk), &picky).unwrap();
     for _ in 0..2 {
-        open_again(&mut desk, true);
+        let set = quit(&mut desk);
+        for side in [FLOW, CONTEXT] {
+            history(&mut desk, side);
+            show(&mut desk, side, &set);
+        }
+        settle(&mut desk);
         assert_eq!(drawn(&mut desk, FLOW), [29.0, 49.0, 69.0]);
         let shown = view(&mut desk, 0, FLOW);
         assert_eq!(shown.descriptor.title, "first");
         assert!(shown.stale.as_ref().unwrap().contains("too long"));
     }
+}
+
+/// One chart answers, and the app keeps what it ran, before the other has its
+/// history: the version the later chart needs is still there next time.
+#[test]
+fn a_chart_that_answers_late_still_finds_its_version_next_time() {
+    let mut desk = desk_left_with(THROWS_ON_CONTEXT.as_bytes());
+    let kept = desk.dir.join("indicators/last-good/line.js");
+    for _ in 0..2 {
+        let set = quit(&mut desk);
+        for side in [FLOW, CONTEXT] {
+            show(&mut desk, side, &set);
+        }
+        history(&mut desk, FLOW);
+        settle(&mut desk);
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), THROWS_ON_CONTEXT);
+        history(&mut desk, CONTEXT);
+        settle(&mut desk);
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), FIRST);
+        assert_eq!(drawn(&mut desk, CONTEXT), FIRST_ON_CONTEXT);
+        assert!(view(&mut desk, 0, CONTEXT).stale.is_some());
+    }
+}
+
+/// An indicator that became a strategy: once that ran, whatever happens to the
+/// file, the indicator it was never comes back.
+#[test]
+fn a_script_that_became_a_strategy_never_goes_back() {
+    let strategy = "const kind = strategy;\nkind(\"mine\");\nplot(close[0], \"p\");\n";
+    let mut desk = desk_left_with(strategy.as_bytes());
+    restart(&mut desk);
+    assert_eq!(drawn(&mut desk, FLOW), [10.0, 20.0, 30.0]);
+    let kept = desk.dir.join("indicators/last-good/line.js");
+    assert!(!kept.exists());
+    std::fs::write(file(&desk), [0xff, 0xfe, 0x00]).unwrap();
+    restart(&mut desk);
+    let shown = view(&mut desk, 0, FLOW);
+    assert!(shown.error.is_some() && shown.stale.is_none());
 }

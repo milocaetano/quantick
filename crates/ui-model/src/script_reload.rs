@@ -18,6 +18,7 @@ use quantick_chart::indicator_views::IndicatorViews;
 use quantick_indicators::javascript::JsScript;
 use quantick_indicators::script_runtime::{ScriptRuntime, is_javascript};
 use quantick_indicators::{InputSpec, InputValue, bind_by_name};
+use quantick_stores::StoreError;
 use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
 use quantick_stores::script_library::{ScriptDocument, ScriptLibrary};
 use quantick_workspace::layout_store::LayoutStore;
@@ -211,7 +212,7 @@ fn settle_checks(manager: &mut IndicatorManager, panes: &mut impl IndicatorPanes
                 continue;
             };
             checked.insert(index);
-            if let Some(FileCheck::StoodIn { declared }) = pane.views.file_check(slot) {
+            if let Some(FileCheck::StoodIn { declared, .. }) = pane.views.file_check(slot) {
                 let name = &manager.script_library.entries()[index].name;
                 tracing::warn!(target: "quantick::app", schema_version = 1_u8,
                     event_code = "INDICATOR_LAST_GOOD_SHOWN", script = %name, tab = owner.tab,
@@ -232,27 +233,49 @@ fn settle_checks(manager: &mut IndicatorManager, panes: &mut impl IndicatorPanes
     }
 }
 
-/// Keep the source every chart following library entry `index` ran clean. One
-/// that failed on a chart is not kept: that chart still draws the version
-/// before it, and must find it after a restart.
+/// Keep the source every chart that answered ran clean. Where one chart draws
+/// an older version, keep that one: the chart must find it after a restart, and
+/// a chart that answered sooner may have replaced it. A strategy keeps none, nor
+/// what the script was before it became one.
 fn keep_last_good(manager: &IndicatorManager, panes: &impl IndicatorPanes, index: usize) {
     let watching = manager.registry.watching(index);
-    let mut checks = watching.filter_map(|owner| {
+    let checks = watching.filter_map(|owner| {
         let pane = panes.pane((owner.tab, owner.side))?;
         pane.views.file_check(owner.slot)
     });
-    let Some(FileCheck::RanClean(source)) = checks.next() else {
-        return;
-    };
-    if !checks.all(|check| matches!(check, FileCheck::RanClean(other) if other == source)) {
+    let checks: Vec<&FileCheck> = checks.collect();
+    let library = &manager.script_library;
+    if checks.contains(&&FileCheck::Strategy) {
+        report_not_kept(manager, index, library.forget_last_good(index));
         return;
     }
-    if let Err(error) = manager.script_library.keep_last_good(index, source) {
+    let older = checks.iter().find_map(|check| match check {
+        FileCheck::StoodIn { older, .. } => Some(older),
+        FileCheck::RanClean(_) | FileCheck::Strategy => None,
+    });
+    let source = match (older, checks.as_slice()) {
+        (Some(older), _) => older,
+        (None, [first @ FileCheck::RanClean(source), rest @ ..])
+            if rest.iter().all(|check| check == first) =>
+        {
+            source
+        }
+        _ => return,
+    };
+    report_not_kept(
+        manager,
+        index,
+        library.keep_last_good(index, source).map(drop),
+    );
+}
+
+fn report_not_kept(manager: &IndicatorManager, index: usize, done: Result<(), StoreError>) {
+    if let Err(error) = done {
         tracing::warn!(target: "quantick::app", schema_version = 1_u8,
             event_code = "INDICATOR_LAST_GOOD_NOT_KEPT",
             script = %manager.script_library.entries()[index].name, error = %error,
             action = "older_copy_stays",
-            "cannot keep the last good version of an indicator script");
+            "cannot update the last good version kept of an indicator script");
     }
 }
 

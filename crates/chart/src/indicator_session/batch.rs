@@ -75,7 +75,7 @@ impl<'s> Applying<'s> {
         match command {
             IndicatorCommand::Backfilled(bars) => {
                 self.session.host.rebuild(&bars, None);
-                self.session.stand_in_for_failed(effects);
+                self.session.settle_after_replay(effects);
                 self.rebuilt = true;
                 self.partial = None;
             }
@@ -89,7 +89,7 @@ impl<'s> Applying<'s> {
             }
             IndicatorCommand::Rebuild(bars, partial) => {
                 self.session.host.rebuild(&bars, partial.as_ref());
-                self.session.stand_in_for_failed(effects);
+                self.session.settle_after_replay(effects);
                 self.rebuilt = true;
                 self.partial = None;
             }

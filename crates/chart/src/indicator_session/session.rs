@@ -40,9 +40,9 @@ pub(crate) struct SlotMirror {
     pub(crate) objects_revision: u64,
     /// The order-flow data kinds last told to the UI (none at first).
     pub(crate) reads: Vec<&'static str>,
-    /// The last good version, waiting for the file to fail over the history.
+    /// The last good version, for when the file fails over the history.
     pub(crate) standby: Option<IndicatorSource>,
-    /// The file's version an older one stands in for, when it loads.
+    /// The file's version an older one stands in for.
     pub(crate) failed: Option<FailedFile>,
     /// Whether the host was told that this load ran clean over the history.
     pub(crate) proved: bool,
@@ -50,10 +50,11 @@ pub(crate) struct SlotMirror {
     pub(crate) stood_in: Option<FileCheck>,
 }
 
-/// The file's version that failed over the history, while an older one draws.
+/// The file's version that failed, while an older one draws.
 pub(crate) struct FailedFile {
     pub(crate) source: IndicatorSource,
-    pub(crate) inputs: Vec<InputSpec>,
+    /// `None` when it does not load.
+    pub(crate) inputs: Option<Vec<InputSpec>>,
     pub(crate) values: Vec<InputValue>,
 }
 
@@ -194,6 +195,8 @@ impl IndicatorSession {
                 }
             }
         }
+        // The file may run with other values and fail with these.
+        self.stand_in(slot, effects);
     }
     pub(crate) fn reload(
         &mut self,

@@ -80,10 +80,15 @@ impl IndicatorCommand {
 pub enum FileCheck {
     /// This source ran over every bar without a fault.
     RanClean(String),
-    /// The file is broken and an older version draws. `declared` is what the
+    /// The file is a strategy: no version of it is kept, nor an older one.
+    Strategy,
+    /// The file is broken and the source `older` draws. `declared` is what the
     /// file's own inputs are, which its saved values are ordered by; `None`
     /// when it does not load.
-    StoodIn { declared: Option<Vec<InputSpec>> },
+    StoodIn {
+        older: String,
+        declared: Option<Vec<InputSpec>>,
+    },
 }
 
 /// Delta events back to the UI. Bounded cost per event: only [`Rebuilt`]

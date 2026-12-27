@@ -761,6 +761,10 @@ impl Indicator for JsIndicator {
         &self.descriptor
     }
 
+    fn is_strategy(&self) -> bool {
+        self.script.declaration().kind == ScriptKind::Strategy
+    }
+
     fn reads(&self, kind: &str) -> bool {
         self.script.reads(kind)
     }

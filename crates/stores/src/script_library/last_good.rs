@@ -66,6 +66,20 @@ impl ScriptLibrary {
             .map_err(|e| StoreError::io(format!("cannot write {}", path.display()), e))?;
         Ok(true)
     }
+
+    /// Drop the copy kept of entry `index`, if any.
+    ///
+    /// # Errors
+    ///
+    /// The copy could not be removed.
+    pub fn forget_last_good(&self, index: usize) -> Result<(), StoreError> {
+        let Some(path) = self.last_good_path(index).filter(|path| path.exists()) else {
+            return Ok(());
+        };
+        crate::versioned_store::guard(&path)
+            .and_then(|()| std::fs::remove_file(&path))
+            .map_err(|e| StoreError::io(format!("cannot remove {}", path.display()), e))
+    }
 }
 
 #[cfg(test)]

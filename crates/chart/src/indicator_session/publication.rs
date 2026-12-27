@@ -82,7 +82,7 @@ pub(crate) fn publish_deltas(
             None => mirror.error_reported = false,
         }
         let clean = replayed && rows > 0 && host.error(host_id).is_none();
-        if let Some(check) = mirror.due_check(clean) {
+        if let Some(check) = mirror.due_check(clean, host.is_strategy(host_id)) {
             effects.event(IndicatorEvent::Checked { slot, check });
         }
 

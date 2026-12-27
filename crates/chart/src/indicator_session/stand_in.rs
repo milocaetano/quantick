@@ -2,20 +2,27 @@
 //!
 //! Contract: the host lends a slot the last version that ran clean
 //! ([`IndicatorCommand::StandBy`](super::IndicatorCommand::StandBy)). It takes
-//! the slot only when the file does not load, or fails while replaying the
-//! chart's history, and is then shown stale with the file's error. It never
-//! takes over from a file that ran clean and failed later on a live bar, and
-//! never stands in for a script that may be a strategy.
+//! the slot when the file does not load, or fails while replaying the chart's
+//! history, and is shown stale with the file's error. History arrives in
+//! pieces, oldest last, so a file that ran clean so far may still fail: the
+//! older version keeps standing by, and every full replay tries the file
+//! again. An older version that fails too gives the slot back, so the error shown
+//! is the file's own. A failure on a live bar stops the file with its error until the next
+//! replay. No version ever stands in for a script that may be a strategy.
 
 use super::session::{FailedFile, SlotMirror};
 use super::{FileCheck, IndicatorSession, IndicatorSource, SessionEffects, SlotId};
 use quantick_indicators::{InputSpec, InputValue, carry_by_name};
 
-/// Whether `text` calls `strategy(`, read as text because it may not load. A
-/// comment saying so counts too: the error is then shown, never an old order rule.
+/// Whether `text` may be a strategy, read as text because it may not load: it
+/// calls `strategy(`, or names it and never calls `indicator(`. In doubt the
+/// error is shown, never an older order rule.
 fn may_be_strategy(text: &str) -> bool {
-    let mut calls = text.match_indices("strategy");
-    calls.any(|(at, word)| text[at + word.len()..].trim_start().starts_with('('))
+    let calls = |name: &str| {
+        let mut named = text.match_indices(name);
+        named.any(|(at, _)| text[at + name.len()..].trim_start().starts_with('('))
+    };
+    calls("strategy") || (text.contains("strategy") && !calls("indicator"))
 }
 
 fn script_text(source: &IndicatorSource) -> Option<&str> {
@@ -28,16 +35,19 @@ fn script_text(source: &IndicatorSource) -> Option<&str> {
 impl SlotMirror {
     /// What the host has not been told about the slot's file. `clean`: the
     /// instance just replayed at least one bar without a fault, which is said
-    /// once per load, and the version standing by is then dropped.
-    pub(crate) fn due_check(&mut self, clean: bool) -> Option<FileCheck> {
+    /// once per load.
+    /// A strategy is told apart as soon as it loads.
+    pub(crate) fn due_check(&mut self, clean: bool, strategy: bool) -> Option<FileCheck> {
         if let Some(stood_in) = self.stood_in.take() {
             return Some(stood_in);
         }
-        if !clean || self.stale.is_some() || self.proved {
+        if !(clean || strategy) || self.stale.is_some() || self.proved {
             return None;
         }
         self.proved = true;
-        self.standby = None;
+        if strategy {
+            return Some(FileCheck::Strategy);
+        }
         script_text(&self.source).map(|text| FileCheck::RanClean(text.to_owned()))
     }
 }
@@ -65,12 +75,17 @@ impl IndicatorSession {
         }
     }
 
-    /// After a replay: every file that failed gives way to its last good version.
-    pub(crate) fn stand_in_for_failed(&mut self, effects: &mut impl SessionEffects) {
-        let waiting = self.slots.iter().filter(|(_, m)| m.standby.is_some());
-        let slots: Vec<SlotId> = waiting.map(|(slot, _)| *slot).collect();
+    /// After a full replay: a file that failed before takes its slot back if it
+    /// runs now, and one that failed now gives way.
+    pub(crate) fn settle_after_replay(&mut self, effects: &mut impl SessionEffects) {
+        let two = |mirror: &SlotMirror| mirror.failed.is_some() || mirror.standby.is_some();
+        let slots = self.slots.iter().filter(|(_, mirror)| two(mirror));
+        let slots: Vec<SlotId> = slots.map(|(slot, _)| *slot).collect();
         for slot in slots {
-            self.stand_in(slot, effects);
+            if !self.take_back(slot, effects) {
+                self.give_up(slot, effects);
+                self.stand_in(slot, effects);
+            }
         }
     }
 
@@ -89,6 +104,7 @@ impl IndicatorSession {
                 Ok(_) => return,
                 Err(error) => (error.to_string(), None),
             },
+            Some(id) if host.is_strategy(id) => return,
             Some(id) => {
                 let (Some(error), Some(running)) = (host.error(id), host.descriptor(id)) else {
                     return;
@@ -113,6 +129,9 @@ impl IndicatorSession {
         let Ok(older) = good.build_with(Some(&values), effects) else {
             return;
         };
+        if older.is_strategy() {
+            return;
+        }
         let values = older.input_values();
         match mirror.host_id {
             Some(id) => {
@@ -134,14 +153,18 @@ impl IndicatorSession {
         };
         let source = std::mem::replace(&mut mirror.source, good);
         let file_values = std::mem::replace(&mut mirror.values, values);
-        mirror.failed = declared.clone().map(|inputs| FailedFile {
+        mirror.failed = Some(FailedFile {
             source,
-            inputs,
+            inputs: declared.clone(),
             values: file_values,
         });
         mirror.stale = Some(failure);
         mirror.resync();
-        mirror.stood_in = Some(FileCheck::StoodIn { declared });
+        mirror.proved = false;
+        mirror.stood_in = script_text(&mirror.source).map(|text| FileCheck::StoodIn {
+            older: text.to_owned(),
+            declared,
+        });
     }
 
     /// `values`, just edited under the inputs `declared` (none: in the file's
@@ -155,29 +178,78 @@ impl IndicatorSession {
         effects: &mut impl SessionEffects,
     ) -> Result<(), Option<Vec<InputSpec>>> {
         let mirror = self.slots.get_mut(&slot).ok_or(None)?;
-        let id = mirror.host_id.ok_or(None)?;
         let file = mirror.failed.as_mut().ok_or(None)?;
+        let inputs = file.inputs.as_ref().ok_or(None)?;
         let from = match declared {
-            [] => file.inputs.clone(),
+            [] => inputs.clone(),
             _ => declared.to_vec(),
         };
         let current: Vec<_> = file.values.iter().cloned().map(Some).collect();
-        file.values = carry_by_name(&from, values, &file.inputs, &current);
-        let retried = file.source.build_with(Some(&file.values), effects);
-        let Ok(indicator) = retried else {
-            return Err(Some(from));
+        file.values = carry_by_name(&from, values, inputs, &current);
+        if self.take_back(slot, effects) {
+            return Ok(());
+        }
+        Err(Some(from))
+    }
+
+    /// The older version fails over these bars too: the slot shows its file's
+    /// own error, and the older version waits for the next replay.
+    fn give_up(&mut self, slot: SlotId, effects: &mut impl SessionEffects) {
+        let Some(mirror) = self.slots.get_mut(&slot) else {
+            return;
+        };
+        let Some(id) = mirror.host_id.filter(|id| self.host.error(*id).is_some()) else {
+            return;
+        };
+        let Some(file) = mirror.failed.take() else {
+            return;
+        };
+        mirror.stood_in = None;
+        let failure = mirror.stale.take().unwrap_or_default();
+        mirror.standby = Some(std::mem::replace(&mut mirror.source, file.source));
+        mirror.resync();
+        if file.inputs.is_some() {
+            mirror.values = file.values;
+            if let Ok(indicator) = mirror.source.build_with(Some(&mirror.values), effects) {
+                self.host.replace(id, indicator);
+            }
+            return;
+        }
+        self.host.remove(id);
+        mirror.host_id = None;
+        // Published here, as at the first load: there is no instance to publish.
+        (mirror.synced, mirror.error_reported) = (true, true);
+        let title = mirror.source.fallback_title();
+        for event in super::unloaded_script_events(slot, title, failure) {
+            effects.event(event);
+        }
+    }
+
+    /// Give the slot back to its file when that now runs over the history; the
+    /// version that stood in stands by again.
+    fn take_back(&mut self, slot: SlotId, effects: &mut impl SessionEffects) -> bool {
+        let Some(mirror) = self.slots.get_mut(&slot) else {
+            return false;
+        };
+        let loads = |file: &&FailedFile| file.inputs.is_some();
+        let (Some(id), Some(file)) = (mirror.host_id, mirror.failed.as_ref().filter(loads)) else {
+            return false;
+        };
+        let Ok(indicator) = file.source.build_with(Some(&file.values), effects) else {
+            return false;
         };
         let values = indicator.input_values();
         if self.host.replace_if_sound(id, indicator).is_err() {
-            return Err(Some(from));
+            return false;
         }
         if let Some(file) = mirror.failed.take() {
-            mirror.source = file.source;
+            mirror.standby = Some(std::mem::replace(&mut mirror.source, file.source));
         }
         mirror.values = values;
         mirror.stale = None;
+        mirror.stood_in = None;
         mirror.resync();
-        Ok(())
+        true
     }
 }
 
