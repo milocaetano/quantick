@@ -4,6 +4,7 @@
 //! is [`crate::workspace_sync`]'s or the book's. Nothing here touches a file:
 //! a write the upkeep calls for comes back as [`UpkeepSave`].
 
+use crate::indicator_document::SavedIndicator;
 use crate::market_settings::DrawingKey;
 use crate::market_settings_store::MarketSettingsStore;
 use crate::workspace_book::{DEFAULT_WORKSPACE, SeedTab, WorkspaceBook};
@@ -224,7 +225,17 @@ fn settle<H: TabRecipeHost + ?Sized>(host: &mut H, id: u64) {
     book.settle_tab(id, &live);
     sync.settle(id, live);
     sync.note_signal(id, signal);
-    if let Some(state) = book.tab_state(id) {
+    if let (Some(state), Some(copy)) = (book.tab_state(id), book.tab_copy(id)) {
+        let saved = book.recipe(state.workspace);
+        let mut others = book.tabs_on(state.workspace);
+        others.retain(|other| *other != id);
+        // Another tab there holds `set` as an edit of that pane.
+        let edited = |pane: usize, set: &[SavedIndicator]| {
+            saved.is_some_and(|saved| saved.for_pane(pane).0 != set)
+                && (others.iter().filter_map(|other| book.tab_copy(*other)))
+                    .any(|held| held.for_pane(pane).0 == set)
+        };
+        sync.note_joined(id, copy, edited);
         sync.settled_on(id, state.workspace);
     }
 }
@@ -290,7 +301,8 @@ pub fn apply_pending_recipes<H: TabRecipeHost + ?Sized>(host: &mut H) {
 /// heal beside it marks no one), the sets shown are that edit, the
 /// workspace's, and
 /// every one of them holds it ([`WorkspaceBook::hold_shown`]): each reads
-/// held, a save from any writes it, and a discard on one takes it from all.
+/// held, a save from any writes it, and a discard on one takes it from all;
+/// a pane that only joined another's set keeps its own.
 /// With no edit held a landing's heal stays out of every copy.
 fn share_shown_sets<H: TabRecipeHost + ?Sized>(host: &mut H, landed: u64) {
     let book = host.recipe_book().0;
@@ -309,10 +321,10 @@ fn share_shown_sets<H: TabRecipeHost + ?Sized>(host: &mut H, landed: u64) {
             continue;
         };
         let (book, sync) = host.recipe_book_mut();
-        if held {
-            book.hold_shown(tab, &live);
-        }
         sync.reread(tab, live, signal);
+        if let Some(shown) = sync.shown(tab).filter(|_| held) {
+            book.hold_shown(tab, &shown);
+        }
     }
 }
 
@@ -367,13 +379,12 @@ pub fn tab_holdings<'a>(
 }
 
 /// Before a save: the tab's copy takes the indicator sets its panes showed
-/// when last read, so a save writes what every tab on the workspace shows, a
-/// set healed on landing included, and nothing else of the copy moves. A
-/// heal alone never reaches a recipe this way: autosave and a flush write a
-/// tab only once its copy differs.
+/// when last read, so a save writes what every tab on the workspace shows, and
+/// nothing else of the copy moves. A pane that shows the set of one it shares
+/// a layout with, and was not edited since, keeps the set it was saved with.
 pub fn take_shown_sets(book: &mut WorkspaceBook, sync: &TabRecipeSync, tab: u64) {
     if let Some(shown) = sync.shown(tab).filter(|_| !sync.is_pending(tab)) {
-        book.take_sets(tab, shown);
+        book.take_sets(tab, &shown);
     }
 }
 

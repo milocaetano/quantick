@@ -5,6 +5,7 @@
 //! recipe is still on its way to a tab whose panes are not built yet, and whether
 //! what a tab shows now is an edit. Headless: the window reads its panes and
 //! carries out the answers.
+use crate::indicator_document::SavedIndicator;
 use crate::layout_commit::LAYOUTS_SAVE_DEBOUNCE;
 use crate::workspace_recipe::WorkspaceRecipe;
 use std::collections::BTreeMap;
@@ -62,6 +63,52 @@ struct SeenTab {
     signal: Option<u64>,
     /// The workspace the tab settled on, once told.
     on: Option<String>,
+    /// By pane: the set its copy named when it landed on another pane's, as
+    /// panes on one layout do; `None` where it shows its own, or was edited.
+    joined: Vec<Option<Vec<SavedIndicator>>>,
+}
+
+impl SeenTab {
+    /// The tab reads as `live`. A pane stays joined until its set moves, or
+    /// the last pane writing that set does. A pane only hidden with its chart
+    /// waits; where charts came or went, another bar rule tells another chart.
+    fn read(&mut self, live: WorkspaceRecipe) {
+        let recounted = self.last.panes.len() != live.panes.len();
+        let hidden = live.panes.len() < self.baseline.panes.len();
+        for (index, pane) in live.panes.iter().enumerate().take(self.joined.len()) {
+            let was = self.last.panes.get(index).filter(|_| recounted);
+            let same_chart = was.is_none_or(|was| was.bars == pane.bars);
+            let unmoved = pane.indicators == self.baseline.for_pane(index).0;
+            if !(same_chart && unmoved && (hidden || self.mated(&live, index))) {
+                self.joined[index] = None;
+            }
+        }
+        self.last = live;
+    }
+
+    /// Whether the pane at `index` still shows in `shown` the set it landed
+    /// on, beside a pane that writes that set as its own.
+    fn mated(&self, shown: &WorkspaceRecipe, index: usize) -> bool {
+        let set = self.baseline.for_pane(index).0;
+        let writes = |from: usize| !matches!(self.joined.get(from), Some(Some(_)));
+        let mut panes = shown.panes.iter().enumerate();
+        shown.for_pane(index).0 == set
+            && panes.any(|(from, pane)| from != index && writes(from) && pane.indicators == set)
+    }
+
+    /// `shown` with its own set on each pane still joined.
+    fn unjoined(&self, mut shown: WorkspaceRecipe) -> WorkspaceRecipe {
+        let mated: Vec<bool> = (0..shown.panes.len())
+            .map(|index| self.mated(&shown, index))
+            .collect();
+        let panes = shown.panes.iter_mut().zip(&self.joined).zip(mated);
+        for ((pane, own), _) in panes.filter(|(_, mated)| *mated) {
+            if let Some(own) = own {
+                pane.indicators.clone_from(own);
+            }
+        }
+        shown
+    }
 }
 
 /// The window's side of the book, kept apart from the recipes: none of it is
@@ -97,17 +144,50 @@ impl TabRecipeSync {
             .filter_map(|(tab, (workspace, _))| Some((*tab, workspace.as_deref()?)))
     }
 
-    /// What the tab showed when it was last read.
+    /// What the tab showed when it was last read, as its copy is to hold it:
+    /// a pane that only joined another's set on landing keeps its own.
     #[must_use]
-    pub fn shown(&self, tab: u64) -> Option<&WorkspaceRecipe> {
-        self.seen.get(&tab).map(|seen| &seen.last)
+    pub fn shown(&self, tab: u64) -> Option<WorkspaceRecipe> {
+        let seen = self.seen.get(&tab)?;
+        Some(seen.unjoined(seen.last.clone()))
+    }
+
+    /// `live` read as [`Self::shown`] reads what the tab last showed.
+    #[must_use]
+    pub fn unjoined(&self, tab: u64, live: WorkspaceRecipe) -> WorkspaceRecipe {
+        match self.seen.get(&tab) {
+            Some(seen) => seen.unjoined(live),
+            None => live,
+        }
+    }
+
+    /// The tab just settled holding `copy`: note each pane that shows the set
+    /// `copy` names for another pane instead of its own. `edited`: the set
+    /// shown on that pane is another tab's held edit, so it is no join.
+    pub fn note_joined(
+        &mut self,
+        tab: u64,
+        copy: &WorkspaceRecipe,
+        edited: impl Fn(usize, &[SavedIndicator]) -> bool,
+    ) {
+        let Some(seen) = self.seen.get_mut(&tab) else {
+            return;
+        };
+        let (shown, count) = (&seen.last, seen.last.panes.len().min(copy.panes.len()));
+        let own = |index: usize| shown.for_pane(index).0 == copy.for_pane(index).0;
+        let joined = |index: usize| {
+            let set = shown.for_pane(index).0;
+            let mated = (0..count).any(|from| own(from) && copy.for_pane(from).0 == set);
+            (!own(index) && mated && !edited(index, set)).then(|| copy.for_pane(index).0.to_vec())
+        };
+        seen.joined = (0..count).map(joined).collect();
     }
 
     /// The tab was read again, showing `live` with change signal `signal`,
     /// and that is no edit: a landing on another tab repainted it.
     pub fn reread(&mut self, tab: u64, live: WorkspaceRecipe, signal: u64) {
         if let Some(seen) = self.seen.get_mut(&tab) {
-            seen.last = live;
+            seen.read(live);
             seen.signal = Some(signal);
         }
     }
@@ -211,6 +291,7 @@ impl TabRecipeSync {
                 last: live,
                 signal: None,
                 on: None,
+                joined: Vec::new(),
             },
         );
     }
@@ -256,7 +337,8 @@ impl TabRecipeSync {
 
     /// What the tab shows now, against its held `copy`: the copy to record if
     /// that is an edit. A layer or a pane setting the copy leaves open stays
-    /// open while it reads as it did when the recipe settled.
+    /// open while it reads as it did when the recipe settled, and a pane
+    /// [`Self::note_joined`] noted keeps its own set.
     pub fn observe(
         &mut self,
         tab: u64,
@@ -270,8 +352,8 @@ impl TabRecipeSync {
         if seen.last == live {
             return None;
         }
-        seen.last = live.clone();
-        let mut edit = live;
+        seen.read(live.clone());
+        let mut edit = seen.unjoined(live);
         let baseline = &seen.baseline;
         for (index, pane) in edit.panes.iter_mut().enumerate() {
             let (kept, base) = (copy.panes.get(index), baseline.panes.get(index));

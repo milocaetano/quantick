@@ -90,6 +90,109 @@ fn a_set_healed_on_landing_is_no_edit() {
     assert!(sync.take_due(later).is_empty(), "nothing to write through");
 }
 
+/// A pane that landed on another's set keeps its own through edits that move
+/// no indicator, a chart hidden, shown again or added included. Once a set
+/// moves, or another chart takes its place, what it shows is what it holds.
+/// Each pane is its bar rule and its set; each row is read in order.
+#[test]
+fn a_joined_pane_keeps_its_own_set_until_an_indicator_moves() {
+    type Panes = &'static [(&'static str, &'static str)];
+    let recipe = |panes: Panes, split: f32| WorkspaceRecipe {
+        split_fraction: Some(split),
+        panes: (panes.iter())
+            .map(|(bars, id)| PaneRecipe {
+                bars: Some((*bars).to_owned()),
+                indicators: vec![native(id)],
+                ..PaneRecipe::default()
+            })
+            .collect(),
+        ..WorkspaceRecipe::default()
+    };
+    const LANDED: Panes = &[("tick:50", "cvd"), ("time:60000", "cvd")];
+    const SAVED: Panes = &[("tick:50", "cvd"), ("time:60000", "ema")];
+    let rows: [(&str, &[Panes], Panes); 8] = [
+        ("another edit", &[LANDED], SAVED),
+        (
+            "its bar rule",
+            &[&[("tick:50", "cvd"), ("time:300000", "cvd")]],
+            &[("tick:50", "cvd"), ("time:300000", "ema")],
+        ),
+        (
+            "hidden, then shown",
+            &[&[("tick:50", "cvd")], LANDED],
+            SAVED,
+        ),
+        (
+            "a chart added",
+            &[&[("tick:50", "cvd"), ("time:60000", "cvd"), ("time:1", "cvd")]],
+            &[("tick:50", "cvd"), ("time:60000", "ema"), ("time:1", "cvd")],
+        ),
+        (
+            "the other pane moved",
+            &[&[("tick:50", "rsi"), ("time:60000", "cvd")]],
+            &[("tick:50", "rsi"), ("time:60000", "cvd")],
+        ),
+        (
+            "both moved and back",
+            &[&[("tick:50", "rsi"), ("time:60000", "rsi")], LANDED],
+            LANDED,
+        ),
+        (
+            "edited while hidden",
+            &[
+                &[("tick:50", "cvd")],
+                &[("tick:50", "rsi"), ("time:60000", "rsi")],
+            ],
+            &[("tick:50", "rsi"), ("time:60000", "rsi")],
+        ),
+        (
+            "another chart in its place",
+            &[
+                &[("tick:50", "cvd"), ("time:60000", "cvd"), ("time:1", "cvd")],
+                &[("tick:50", "cvd"), ("time:1", "cvd")],
+            ],
+            &[("tick:50", "cvd"), ("time:1", "cvd")],
+        ),
+    ];
+    for (row, reads, held) in rows {
+        let mut sync = TabRecipeSync::default();
+        let mut copy = recipe(SAVED, 0.5);
+        sync.settle(1, recipe(LANDED, 0.5));
+        sync.note_joined(1, &copy, |_, _| false);
+        for live in reads {
+            if let Some(edit) = sync.observe(1, recipe(live, 0.4), &copy) {
+                copy = edit.with_unshown_of(&copy);
+            }
+        }
+        assert_eq!(copy.panes, recipe(held, 0.4).panes, "{row}");
+        assert_eq!(sync.shown(1).unwrap().panes, copy.panes, "{row}");
+    }
+}
+
+/// The pane whose own set the others show is hidden: what is left shows that
+/// set alone and holds it, until the pane is back.
+#[test]
+fn a_joined_pane_left_alone_holds_what_it_shows_until_its_mate_returns() {
+    let recipe = |sets: &[&[&str]]| WorkspaceRecipe {
+        panes: (sets.iter())
+            .map(|set| PaneRecipe {
+                indicators: set.iter().map(|id| native(id)).collect(),
+                ..PaneRecipe::default()
+            })
+            .collect(),
+        ..WorkspaceRecipe::default()
+    };
+    let fuller: &[&str] = &["cvd", "rsi"];
+    let copy = recipe(&[&["ema"], fuller]);
+    let mut sync = TabRecipeSync::default();
+    sync.settle(1, recipe(&[fuller, fuller]));
+    sync.note_joined(1, &copy, |_, _| false);
+    let alone = sync.observe(1, recipe(&[fuller]), &copy).unwrap();
+    assert_eq!(alone, recipe(&[fuller]));
+    let back = sync.observe(1, recipe(&[fuller, fuller]), &alone).unwrap();
+    assert_eq!(back, copy);
+}
+
 #[test]
 fn a_change_after_settling_is_an_edit_once() {
     let mut sync = TabRecipeSync::default();
