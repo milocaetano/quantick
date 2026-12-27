@@ -92,7 +92,7 @@ fn a_kept_lock_that_no_longer_loads_stays_and_says_so() {
 }
 
 #[test]
-fn an_engine_with_no_core_holds_the_launch_once_and_loses_nothing() {
+fn an_engine_with_no_core_holds_the_launch_twice_and_loses_nothing() {
     let (_dir, path) = file("watched-no-core");
     let lock = |script: &str, source: &str| SavedLock {
         script: script.to_owned(),
@@ -100,16 +100,16 @@ fn an_engine_with_no_core_holds_the_launch_once_and_loses_nothing() {
         inputs: vec![SavedInput::from_value(&InputValue::Int(7))],
     };
     let (kept, _) = WatchedLocksFile::open(&path);
-    kept.save(&[lock("a.js", NO_CORE), lock("b.js", REFUSES)])
+    kept.save(&[NO_CORE, NO_CORE, REFUSES].map(|source| lock(source, source)))
         .expect("saves");
     let engine = Engine::new();
     let mut locks = WatchedLocks::new(LockWatch::new(engine, Instant::now));
     locks.open(&path);
-    assert_eq!(engine.loads.load(Ordering::Relaxed), 1);
+    assert_eq!(engine.loads.load(Ordering::Relaxed), 2);
     assert!(locks.broken().all(|(_, fault)| fault.code == NOT_RUN));
-    assert_eq!(locks.broken().count(), 2);
+    assert_eq!(locks.broken().count(), 3);
 
-    let again = locks.watch("b.js", REFUSES).expect("a lock");
+    let again = locks.watch(REFUSES, REFUSES).expect("a lock");
     assert_eq!(again.inputs, [InputValue::Int(7)], "the inputs it had");
 }
 

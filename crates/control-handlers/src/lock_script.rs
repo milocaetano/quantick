@@ -121,7 +121,7 @@ impl<H: Lend<LockScripts> + ?Sized> Call<H> for InputsInput {
         let LockDesk { locks, library } = host.lend();
         let lock = (locks.watch.locks().iter())
             .find(|lock| lock.script == input.script)
-            .ok_or_else(|| refused(WatchRefusal::NotWatched(input.script.clone())))?;
+            .ok_or_else(|| refused(locks.unlisted(&input.script)))?;
         let declared = &lock.declaration.inputs;
         let mut values = lock.inputs.clone();
         for (name, value) in &input.values {

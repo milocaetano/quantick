@@ -336,8 +336,13 @@ fn a_call_that_cannot_be_carried_out_says_why() {
     assert!(problem.contains("newer quantick"), "{problem}");
     let refused = host.call("watch", &json!({ "script": "range.js" }));
     assert_eq!(refused.expect_err("kept"), (problem.clone(), false));
-    let stop = host.call("stop", &json!({ "script": "range.js" }));
-    assert_eq!(stop.expect_err("it may hold it").0, problem);
+    for (call, input) in [
+        ("stop", json!({ "script": "range.js" })),
+        ("inputs.set", json!({ "script": "range.js", "values": {} })),
+    ] {
+        let refused = host.call(call, &input).expect_err("the file may hold it");
+        assert_eq!(refused, (problem.clone(), false), "{call}");
+    }
     let kept = std::fs::read_to_string(home.join(FILE)).expect("there");
     assert_eq!(kept, "version = 9\n");
 }

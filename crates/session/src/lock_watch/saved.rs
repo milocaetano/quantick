@@ -26,7 +26,7 @@ pub enum WatchRefusal {
     Script(#[from] JsError),
     #[error("{MAX_WATCHED} locks are watched already; stop one first")]
     TooMany,
-    #[error("no lock that loads is watched as {0}")]
+    #[error("no lock that loads is watched as {0}; trade.lock.script.answers lists them")]
     NotWatched(String),
     #[error("the watched locks have no file to be kept in")]
     NoFile,
@@ -55,24 +55,35 @@ impl WatchedLocks {
     }
 
     /// Watch again the locks kept at `path`, and keep every change there. Once
-    /// the engine has no thread or core for one, the rest are not tried: each
-    /// would hold the launch for as long.
+    /// the engine ran neither of two in a row, the rest are not tried: each
+    /// could hold the launch for as long.
     pub fn open(&mut self, path: &Path) {
         let (file, locks) = WatchedLocksFile::open(path);
         self.file = Some(file);
-        let mut starved: Option<JsError> = None;
+        let mut not_run = 0;
         for saved in locks {
-            let loaded = match &starved {
-                Some(error) => Err(error.clone()),
-                None => self.watch.load(&saved.script, &saved.source),
+            let loaded = if not_run < 2 {
+                self.watch.load(&saved.script, &saved.source)
+            } else {
+                Err(JsError {
+                    code: NOT_RUN,
+                    line: None,
+                    message: "not tried, as the script engine ran neither of the two before it"
+                        .to_owned(),
+                })
             };
             match loaded {
                 Ok(mut lock) => {
                     take_inputs(&mut lock, &saved);
                     self.watch.put(lock);
+                    not_run = 0;
                 }
                 Err(error) => {
-                    starved = (error.code == NOT_RUN).then(|| error.clone());
+                    not_run = if error.code == NOT_RUN {
+                        not_run + 1
+                    } else {
+                        0
+                    };
                     tracing::warn!(
                         target: "quantick::app",
                         schema_version = 1_u8,
@@ -137,11 +148,10 @@ impl WatchedLocks {
         let before = kept.len();
         kept.retain(|kept| kept.script != script);
         if kept.len() == before {
-            // A list that was not read may hold it.
-            if let Some(refusal) = self.file.as_ref().and_then(WatchedLocksFile::refusal) {
-                return Err(refusal.into());
-            }
-            return Ok(false);
+            return match self.unlisted(script) {
+                WatchRefusal::NotWatched(_) => Ok(false),
+                refusal => Err(refusal),
+            };
         }
         self.save(&kept)?;
         self.broken.retain(|(broken, _)| broken.script != script);
@@ -164,11 +174,19 @@ impl WatchedLocks {
         let row = (self.watch.locks().iter())
             .position(|lock| lock.script == script)
             .and_then(|at| kept.get_mut(at))
-            .ok_or_else(|| WatchRefusal::NotWatched(script.to_owned()))?;
+            .ok_or_else(|| self.unlisted(script))?;
         row.inputs = inputs.iter().map(SavedInput::from_value).collect();
         self.save(&kept)?;
         (self.watch.set_inputs(script, inputs))
             .ok_or_else(|| WatchRefusal::NotWatched(script.to_owned()))
+    }
+
+    /// Why no lock that loads is found as `script`: a list that was not read
+    /// may hold it.
+    #[must_use]
+    pub fn unlisted(&self, script: &str) -> WatchRefusal {
+        (self.file.as_ref().and_then(WatchedLocksFile::refusal))
+            .map_or_else(|| WatchRefusal::NotWatched(script.to_owned()), Into::into)
     }
 
     /// The list as it is kept: the ones that load, then the broken ones.
