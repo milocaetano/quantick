@@ -8,7 +8,7 @@
 //!   no answer, fault or delay reaches one.
 //! - **Asked elsewhere.** The script is loaded and asked on a job the engine
 //!   detaches, one at a time; [`LockWatch::tick`] starts it and takes what it
-//!   answered, and never waits. Only [`LockWatch::watch`] loads it on the
+//!   answered, and never waits. Only [`LockWatch::load`] loads it on the
 //!   caller's thread, as every call that takes a script does, to refuse one
 //!   that is no lock.
 //! - **As it stood.** [`LockAsks::take`] runs before the next print is folded
@@ -29,6 +29,7 @@
 
 pub mod bars;
 pub mod facts;
+pub mod saved;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -177,17 +178,17 @@ impl LockWatch {
         &self.locks
     }
 
-    /// Watch `source`, known as `script`, from the next tick on, with every
-    /// input at its default; one watched under that name already is replaced.
+    /// `source`, to be known as `script`, with every input at its default; not
+    /// watched yet.
     ///
     /// # Errors
     ///
-    /// Why it does not load as a `lock()`; nothing changes then.
-    pub fn watch(&mut self, script: &str, source: &str) -> Result<&WatchedLock, JsError> {
+    /// Why it does not load as a `lock()`.
+    pub fn load(&self, script: &str, source: &str) -> Result<WatchedLock, JsError> {
         let declaration = LockScript::load(self.runtime, source)?
             .declaration()
             .clone();
-        let lock = WatchedLock {
+        Ok(WatchedLock {
             script: script.to_owned(),
             source: source.into(),
             inputs: (declaration.inputs.iter())
@@ -195,14 +196,27 @@ impl LockWatch {
                 .collect(),
             declaration,
             timeouts: 0,
-        };
-        let at = self.at(script).unwrap_or(self.locks.len());
+        })
+    }
+
+    /// Watch `lock` from the next tick on; one watched under its name already
+    /// is replaced.
+    pub fn put(&mut self, lock: WatchedLock) -> &WatchedLock {
+        let at = self.at(&lock.script).unwrap_or(self.locks.len());
         if at == self.locks.len() {
             self.locks.push(lock);
         } else {
             self.locks[at] = lock;
         }
-        Ok(&self.locks[at])
+        &self.locks[at]
+    }
+
+    /// Ask `script` with `inputs` from the next job on; `None` when it is not
+    /// watched.
+    pub fn set_inputs(&mut self, script: &str, inputs: Vec<InputValue>) -> Option<&WatchedLock> {
+        let at = self.at(script)?;
+        self.locks[at].inputs = inputs;
+        Some(&self.locks[at])
     }
 
     /// Stop watching `script`; whether it was watched. Its answers stay.

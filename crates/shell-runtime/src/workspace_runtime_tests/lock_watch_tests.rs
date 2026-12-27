@@ -78,7 +78,9 @@ fn account(desk: &mut Desk) -> &mut PaperAccount {
 /// Watch `source`, waiting out the scripts an earlier one left stuck.
 fn watch(desk: &mut Desk, source: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
-    while let Err(error) = desk.runtime.lock_watch.watch("watched.js", source) {
+    let file = desk.dir.join(quantick_stores::watched_locks::FILE);
+    desk.runtime.watched_locks.open(&file);
+    while let Err(error) = desk.runtime.watched_locks.watch("watched.js", source) {
         assert!(Instant::now() < deadline, "{source}: {error}");
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -195,7 +197,7 @@ fn account_of(desk: &Desk) -> &PaperAccount {
 /// Drain until `count` answers are in.
 fn answered(desk: &mut Desk, count: usize) {
     let deadline = Instant::now() + Duration::from_secs(60);
-    while desk.runtime.lock_watch.after(0).count() < count {
+    while desk.runtime.watched_locks.watch.after(0).count() < count {
         assert!(Instant::now() < deadline, "no answer came");
         desk.runtime.drain_tabs(&test_config());
         std::thread::sleep(Duration::from_millis(1));
@@ -217,7 +219,13 @@ fn no_watched_lock_changes_an_order_a_message_or_the_day() {
                 Ok(answer) => format!("{answer:?}"),
                 Err(fault) => fault.code.to_owned(),
             };
-            let all: Vec<String> = desk.runtime.lock_watch.after(0).map(said).collect();
+            let all: Vec<String> = desk
+                .runtime
+                .watched_locks
+                .watch
+                .after(0)
+                .map(said)
+                .collect();
             let as_expected = all.iter().any(|said| said.starts_with(expected));
             assert!(as_expected, "{name} on {route:?}: {all:?}");
         }
@@ -232,7 +240,7 @@ fn a_strategys_order_is_asked_on_the_print_that_sent_it() {
     arm(&mut desk);
     live(&mut desk, 9..=11);
     answered(&mut desk, 1);
-    let answers = desk.runtime.lock_watch.after(0);
+    let answers = desk.runtime.watched_locks.watch.after(0);
     let told: Vec<String> = answers
         .map(|answered| {
             let Ok(LockAnswer::Refuse(why)) = &answered.answer else {

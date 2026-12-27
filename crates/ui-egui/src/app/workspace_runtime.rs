@@ -26,7 +26,9 @@ pub(super) fn open(
     let sidecar = crate::store_home::path(quantick_paper::state::STATE_FILE);
     lock.adopt_retired_risk_lock(crate::paper_state::load(&sidecar).risk_per_trade_lock);
     let opening = (trades_dir, reach_span_minutes);
-    let runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, config);
+    let mut runtime = WorkspaceRuntime::new(tab, home, layouts, opening, lock, config);
+    let watched = crate::store_home::path(quantick_stores::watched_locks::FILE);
+    runtime.watched_locks.open(&watched);
     // Only a capture build stages the account route.
     #[cfg(any(feature = "harness", test))]
     let runtime = WorkspaceRuntime {

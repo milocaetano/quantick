@@ -58,7 +58,7 @@ pub struct Target {
     pub tab_id: WireU64,
     pub pane_id: WireU64,
 }
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(
     tag = "type",
     content = "value",

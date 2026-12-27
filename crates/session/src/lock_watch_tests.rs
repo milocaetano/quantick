@@ -17,14 +17,14 @@ use super::*;
 use crate::tab::test_support::{TestTab, tab};
 
 /// Refuses with the newest one-minute close it was shown.
-const REFUSES: &str = "lock refuses";
+pub(super) const REFUSES: &str = "lock refuses";
 /// Runs out of time on every question.
 const HANGS: &str = "lock hangs";
 /// The engine has no thread for it.
 const STARVES: &str = "lock starves";
 
 #[derive(Default)]
-struct Engine {
+pub(super) struct Engine {
     jobs: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
     loads: AtomicU32,
 }
@@ -43,7 +43,7 @@ impl ScriptRuntime for Engine {
 }
 
 impl Engine {
-    fn new() -> &'static Self {
+    pub(super) fn new() -> &'static Self {
         Box::leak(Box::default())
     }
     /// Run the jobs detached so far; how many there were.
@@ -75,6 +75,14 @@ impl Script for Lock {
         let close = &input["ask"]["bars"]["1m"][0]["close"];
         let most = &input["inputs"]["Most"];
         Ok(json!(["refuse", format!("close {close} most {most}")]))
+    }
+}
+
+impl LockWatch {
+    /// Load `source` and watch it at once.
+    fn watch(&mut self, script: &str, source: &str) -> Result<&WatchedLock, JsError> {
+        let lock = self.load(script, source)?;
+        Ok(self.put(lock))
     }
 }
 

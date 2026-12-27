@@ -65,6 +65,7 @@ macro_rules! control_families {
             launch_values { wire: [], handlers: [], actions: [] }
             layers { wire: [readbacks], handlers: [pub layers], actions: [register], ui: BEHAVIOURS }
             layout { wire: [handler_readbacks: layout], handlers: [pub layout], actions: [register], ui: BEHAVIOURS }
+            lock_script { wire: [readbacks], handlers: [pub lock_script], actions: [register] }
             market_palette { wire: [readbacks], handlers: [pub market_palette], actions: [register], ui: BEHAVIOURS }
             market_switch { wire: none, handlers: [pub market_switch], actions: [] }
             market_tab { wire: none, handlers: [pub market_tab], actions: [] }
