@@ -103,7 +103,7 @@ sudo apt-get update
 sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 ```
 
-A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. CI builds and tests Linux and Windows; macOS is untested. On Windows a release build opens no console: its log is in `Documents/Quantick/logs`.
+A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. CI builds and tests Linux and Windows; macOS is untested. On Windows a release build opens no console: its log is in `Documents/Quantick/logs`. To capture its version in Windows PowerShell 5.1, pipe it: `$version = .\quantick-app.exe --version | Out-String`.
 
 If no data arrives (Binance refuses some countries), open on Hyperliquid, in PowerShell:
 
