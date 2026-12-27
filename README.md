@@ -105,7 +105,17 @@ sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev 
 
 A native window (it needs a graphical display) opens on Binance's public `BTCUSDT` feed. CI builds and tests Linux and Windows; macOS is untested. On Windows a release build opens no console: its log is in `Documents/Quantick/logs`.
 
-If no data arrives (Binance refuses some countries), open on Hyperliquid: set `QUANTICK_DEFAULT_FEED` to `hyperliquid` and `QUANTICK_DEFAULT_SYMBOL` to `BTC`.
+If no data arrives (Binance refuses some countries), open on Hyperliquid, in PowerShell:
+
+```powershell
+$env:QUANTICK_DEFAULT_FEED="hyperliquid"; $env:QUANTICK_DEFAULT_SYMBOL="BTC"; cargo run --release -p quantick-ui-egui
+```
+
+or in sh:
+
+```sh
+QUANTICK_DEFAULT_FEED=hyperliquid QUANTICK_DEFAULT_SYMBOL=BTC cargo run --release -p quantick-ui-egui
+```
 
 To connect an agent: `cargo build --release -p quantick-mcp`, then `target/release/quantick-mcp setup --client claude` (or `codex`) prints the registration command; enable **window menu > Settings > Local agent access** in the app.
 
