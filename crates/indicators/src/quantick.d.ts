@@ -432,8 +432,22 @@ declare const ta: {
  * `==` between two facts, `switch`, `includes`, a `Set`, `typeof`,
  * `Array.isArray`, `Number.isFinite` and the like, `Object.keys`,
  * `JSON.stringify` with a list of names, `new Array(fact)`, `flat`, which keeps
- * an unknown list as one item, and `if (fact)`. Nor can a name this file does not have, which is
- * `undefined`, or an item past the first 500. Do not decide with those alone.
+ * an unknown list as one item, and `if (fact)`. Nor can an item past the first
+ * 500. Do not decide with those alone.
+ *
+ * **Names it does not have.** Reading a field that `ask`, or a part of it,
+ * does not have stops the lock too, naming the nearest one it has: a misspelt
+ * name never reads as nothing to say. So does one a text or a number does not
+ * have, such as `ask.price.value`. `"name" in ask` asks without reading, an
+ * item past the end of a list is `undefined`, and `.unknown` is on all of them.
+ * What the script builds itself is its own: `{ ...ask }` answers `undefined`.
+ *
+ * **Checking one.** `script.check` asks it sample questions with its inputs at
+ * their defaults: a new order, a moved order and a moved stop, buy and sell,
+ * flat and holding; then a new order and the position's moved stop with one
+ * fact not known at a time (of the timeframes, the first 8). It answers what the lock said to each, and which facts stop it when
+ * they are not known. The figures are made up: it shows that the lock answers,
+ * not that its rule is right, and a line no sample reaches is not checked.
  */
 declare function lock(
   title: string,
@@ -522,7 +536,7 @@ type Ask = {
   /**
    * Each timeframe named in `bars`, with exactly as many bars as asked, newest
    * first, the forming one included. While there are fewer it is not known.
-   * All timeframes together hold at most 500 bars. One not named is `undefined`.
+   * All timeframes together hold at most 500 bars. Reading one not named stops the lock.
    */
   readonly bars: { readonly [timeframe: string]: Known<readonly LockBar[]> };
 };

@@ -7,7 +7,8 @@ use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, Scr
 use serde_json::{Value, json};
 
 /// An engine that declares what the source names: `strategy("` a strategy,
-/// `lock("Ring"` a lock of five one-minute bars, else an indicator; `const = ;` does not parse and `throw` throws on every
+/// `lock("Ring"` a lock of five one-minute bars, which refuses every order, or
+/// throws at `// boom`, else an indicator; `const = ;` does not parse and `throw` throws on every
 /// bar, both on the wrapped body's line 3 (the source's line 2). `crawl` takes
 /// a whole bar's fuel for each bar and throws on its 30th. Only the shell
 /// links the real one.
@@ -48,7 +49,7 @@ impl ScriptRuntime for Engine {
         let kind = if source.contains("strategy(\"") {
             "strategy"
         } else if source.contains("lock(\"Ring\"") {
-            "lock"
+            return Ok(Box::new(Declared("lock", source.contains("// boom"))));
         } else {
             "indicator"
         };
@@ -57,7 +58,19 @@ impl ScriptRuntime for Engine {
 }
 
 impl Script for Declared {
-    fn call(&mut self, hook: &str, _: &Value, _: u64) -> Result<Value, ScriptFault> {
+    fn call(&mut self, hook: &str, input: &Value, _: u64) -> Result<Value, ScriptFault> {
+        if hook == "__quantickAsk" {
+            let ask = &input["ask"];
+            let why = match ask["price"]["unknown"].as_str() {
+                Some(why) => format!("ask.price is not known: {why}"),
+                None if self.1 => "boom".to_owned(),
+                None => return Ok(json!(["refuse", ask["side"]])),
+            };
+            return Err(ScriptFault::Thrown {
+                message: why,
+                lines: vec![3],
+            });
+        }
         if self.1 && hook == "__quantickRun" {
             return Err(ScriptFault::Thrown {
                 message: "boom".into(),
@@ -345,7 +358,8 @@ fn a_replacing_save_that_fails_is_refused_with_its_line_and_writes_nothing() {
     }
 }
 
-/// A lock is loaded, not run: the check answers what it declares. Saving one
+/// The check answers what a lock declares and what it said to the samples, each
+/// answer once; a fault that is not a fact left out is an error. Saving one
 /// under another role is refused, and nothing is written.
 #[test]
 fn a_check_reads_a_lock_and_no_role_saves_one() {
@@ -360,6 +374,29 @@ fn a_check_reads_a_lock_and_no_role_saves_one() {
     assert_eq!(checked["declared"], "lock");
     assert_eq!(checked["reads"], json!([{"timeframe": "1m", "bars": 5}]));
     assert_eq!(checked["bars"], 0);
+    let answers = checked["answers"].as_array().expect("answers");
+    let said: Vec<_> = answers.iter().map(|one| &one["answer"]).collect();
+    assert_eq!(
+        said[..2],
+        [&json!("refuse: buy"), &json!("refuse: sell")],
+        "{checked}"
+    );
+    assert_eq!(answers[0]["questions"][0], "buy entry, flat");
+    assert_eq!((said.len(), &checked["unchecked"]), (3, &json!(["price"])));
+    let summary = checked["summary"].as_str().expect("a summary");
+    assert!(
+        summary.contains("stops when these are not known: price"),
+        "{summary}"
+    );
+    let input = json!({ "source": format!("{source}\n// boom") });
+    let faulty = call(docked::<CheckInput, _>(), &mut window, &mut access, input).expect("checks");
+    assert_eq!(faulty["ok"], false, "{faulty}");
+    let errors = faulty["errors"].as_array().expect("errors");
+    let error = errors.last().and_then(Value::as_str).expect("an error");
+    assert!(
+        error.starts_with("JS_THROWN line 2: script threw: boom"),
+        "{error}"
+    );
     for role in ["indicator", "alarm", "strategy"] {
         let input = json!({"name": "x.js", "source": source, "role": role});
         let refused = call(docked::<SaveInput, _>(), &mut window, &mut access, input);

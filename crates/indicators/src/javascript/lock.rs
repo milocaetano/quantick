@@ -12,6 +12,8 @@
 //! - **A fact the host does not know says why** ([`Missing`]), never 0 or an
 //!   empty list. Using it unchecked stops the script, so it is a fault and
 //!   never an order let go. Fewer bars than the lock asked for are such a fact.
+//! - **A field the question does not have stops the script** too, naming the
+//!   nearest one it has, so a misspelt name never reads as nothing to say.
 //! - **Prices and quantities are decimal text**, as a strategy's position is.
 //! - **Anything else it answers is a fault** ([`JsError`]): the host decides
 //!   what a fault does to the order.
@@ -295,7 +297,28 @@ impl LockScript {
         let answered = engine
             .call(ASK, &input, BAR_FUEL)
             .map_err(|fault| short(error(&fault, self.lines)))?;
-        answer(&answered, ask).map_err(short)
+        answer(&answered, ask).map_err(|mut fault| {
+            // A misspelt word of the answer comes third, after "fault" and why.
+            let word = answered.get(2).and_then(Value::as_str);
+            if answered.get(0).and_then(Value::as_str) == Some("fault") {
+                fault.line = word.and_then(|word| self.line_writing(word));
+            }
+            short(fault)
+        })
+    }
+
+    /// The script's first line that writes the field `word: ...`.
+    fn line_writing(&self, word: &str) -> Option<usize> {
+        let writes = |line: &str| {
+            line.match_indices(word).any(|(at, _)| {
+                let after = line[at + word.len()..].trim_start_matches(['"', '\'']);
+                let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.');
+                !line[..at].ends_with(part) && after.trim_start().starts_with(':')
+            })
+        };
+        // The wrapper opens with a line of its own.
+        let mut body = self.source.lines().skip(1).take(self.lines);
+        body.position(writes).map(|at| at + 1)
     }
 
     fn ask_json(&self, ask: &LockAsk) -> Value {
@@ -462,7 +485,7 @@ fn answer(answered: &Value, ask: &LockAsk) -> Result<LockAnswer, JsError> {
             quantity: trimmed(quantity, ask)?,
             reason: sentence("reason", reason)?,
         }),
-        Some(["fault", why]) => Err(faulted(*why)),
+        Some(["fault", why] | ["fault", why, _]) => Err(faulted(*why)),
         _ => Err(faulted(
             "the host prelude answered in a shape the host does not read",
         )),
