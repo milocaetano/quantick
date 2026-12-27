@@ -86,7 +86,9 @@ class Place:
         with self:
             # One may have come, sent a close and gone since the last look.
             self.learn()
-            self.write(self.said(self.read().get("sent", 0.0)))
+            self.write(self.said(self.read().get("sent", 0.0), works=True))
+            if not self.mine(self.read()):
+                raise Over  # nothing can be written here
         return True
 
     def open(self, who: tuple) -> None:
@@ -109,9 +111,9 @@ class Place:
             if self.stuck is None or self.stuck[1] != said:
                 self.stuck = now, said
             elif now - self.stuck[0] >= base.UNSEEN_REST_S:
-                if not end(said):
+                if not end(*said.get("works", (0, 0))):
                     raise OSError("another bridge hangs and could not be ended")
-                log("EXEC_KILL_SWITCH_STUCK_BRIDGE_ENDED", pid=said["pid"])
+                log("EXEC_KILL_SWITCH_STUCK_BRIDGE_ENDED", pid=said["works"][0])
                 self.stuck = None
                 continue
             if now >= deadline:
@@ -162,13 +164,16 @@ class Place:
         try:
             said = json.loads(self.raw())
             whole = {key: int(said[key]) for key in ("pid", "started")}
+            whole["works"] = [int(part) for part in said["works"]]
             return {**whole, **{key: float(said[key]) for key in ("sent", "at")}}
         except (ValueError, TypeError, LookupError, OverflowError):
             return {}
 
-    def said(self, sent: float) -> bytes:
-        """This process, when a close was last sent, and that it still works."""
-        return json.dumps({**self.me, "sent": sent, "at": time.time()}).encode()
+    def said(self, sent: float, works: bool = False) -> bytes:
+        """This process, when a close was last sent, and which bridge left behind
+        `works` here, last seen now: the only one another may have to end."""
+        who = list(self.me.values()) if works else self.read().get("works", [0, 0])
+        return json.dumps({**self.me, "sent": sent, "at": time.time(), "works": who}).encode()
 
     def write(self, text: bytes) -> None:
         """A file that cannot be written holds no close back."""
@@ -272,18 +277,19 @@ def started(process: object = None) -> int:
     return times[0].value
 
 
-def end(said: dict) -> bool:
-    """End the process that wrote `said`. Only on Windows, as the terminal."""
-    if os.name != "nt" or not said:
+def end(pid: int, since: int) -> bool:
+    """End the process `pid` that started at `since`. Only on Windows, as the
+    terminal."""
+    if os.name != "nt" or not pid:
         return False
     windows = ctypes.WinDLL("kernel32")
     windows.OpenProcess.restype = ctypes.c_void_p
     # To end it, to ask when it started, to wait for its end.
-    process = ctypes.c_void_p(windows.OpenProcess(0x0001 | 0x1000 | 0x100000, False, said["pid"]))
+    process = ctypes.c_void_p(windows.OpenProcess(0x0001 | 0x1000 | 0x100000, False, pid))
     if not process:
         return False
     try:
-        same = started(process) == said["started"]
+        same = started(process) == since
         return bool(same and windows.TerminateProcess(process, 1) and windows.WaitForSingleObject(process, 1000) == 0)
     finally:
         windows.CloseHandle(process)

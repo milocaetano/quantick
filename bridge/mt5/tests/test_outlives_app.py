@@ -260,6 +260,33 @@ def resumed_while_the_old_ones_close_is_on_its_way():
     app.die()
 
 
+def freeze_between_locks(desk, pid):
+    """Where it holds the next bridge up for nothing."""
+    look = leftover.Place()
+    look.open((desk.account["login"], desk.account["server"], MAGIC))
+    while not freeze(pid) and not look.lock(leftover.SLOTS_AT):
+        freeze(pid, thaw=True)
+        time.sleep(0.02)
+    os.close(look.file)
+
+
+def the_next_quantick_dies_too_beside_one_that_hangs():
+    """The last bridge ends the one that hangs, not itself, which wrote last."""
+    desk = a_desk()
+    old = left_behind(desk)
+    freeze_between_locks(desk, old)
+    app = App(desk).meet()
+    let_fill(desk)
+    wait_for(desk.flat, "its close")
+    with desk.lock:
+        desk.net["WINZ26"], desk.refuses = 2.0, True
+    app.die()
+    time.sleep(0.2)
+    let_fill(desk)
+    wait_for(desk.flat, "flat")
+    check("by the later one, and the other is gone", {pid for pid, _ in closes(desk)} == {app.bridge} and old not in desk.connected, desk.sent)
+
+
 def one_left_behind_that_hangs(sending, thaws):
     """It keeps nobody waiting for longer than its own close may take."""
     desk = a_desk(0.3, WINZ26=2.0)
@@ -276,7 +303,7 @@ def one_left_behind_that_hangs(sending, thaws):
         let_fill(desk)
         wait_for(lambda: frozen, "it to hang")
     else:
-        freeze(old)
+        freeze_between_locks(desk, old)
         let_fill(desk)
     since = time.monotonic()
     app = App(desk).meet()
@@ -422,7 +449,7 @@ def a_quantick_that_lives_for_a_moment_beside_one_left_behind():
     """It closes and is gone before the one left behind looks again."""
     desk = a_desk(0.5)
     old = left_behind(desk)
-    freeze(old)
+    freeze_between_locks(desk, old)
     let_fill(desk)
     app = App(desk).meet()
     wait_for(lambda: closes(desk), "its close")
@@ -596,7 +623,7 @@ def test_a_file_that_cannot_be_written_holds_no_close_back():
 
 CASES = [
     (a_resume_right_after_a_refused_close_leaves_nothing_behind,), (one_bridge_alone_waits_for_a_close_asked_for_no_longer_than_before,),
-    (an_app_that_takes_its_secret_along_as_it_crashes,), (without_a_usable_file_all_is_as_before,), *((a_damaged_file_says_nothing, text) for text in (b'{"sent": [', b'{"pid": 1, "started": 1, "sent": "x", "at": 0}', b"x" * 4000)),
+    (an_app_that_takes_its_secret_along_as_it_crashes,), (without_a_usable_file_all_is_as_before,), *((a_damaged_file_says_nothing, text) for text in (b'{"sent": [', b'{"pid": 1, "started": 1, "sent": "x", "at": 0, "works": [1, 1]}', b"x" * 4000)),
     (latched_it_flattens_then_ends,), (not_latched_it_ends_at_once,), (the_price_bridge_ends_with_the_app,),
     (one_whose_output_nobody_reads_goes_on_and_ends_though_the_app_lives,), (a_resume_ends_it_and_leaves_the_position,),
     (a_terminal_that_is_gone_ends_it,), (it_waits_for_the_other_account_the_halt_names,), (crash_after_crash_leaves_one,),
@@ -614,7 +641,7 @@ CASES = [
 ]
 if os.name == "nt":
     # Elsewhere there is no terminal, and one that hangs is not ended.
-    CASES += [(one_left_behind_that_hangs, True, False), (two_left_behind, True)]
+    CASES += [(the_next_quantick_dies_too_beside_one_that_hangs,), (one_left_behind_that_hangs, True, False), (two_left_behind, True)]
 if os.name == "nt" and shutil.which("py"):
     CASES += [(started_through_the_launcher, True), (started_through_the_launcher, False), (closing_the_app_ends_it, "py")]
 
