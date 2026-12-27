@@ -118,8 +118,8 @@ pub(super) fn judge_entry(
     trim.map_or(Verdict::Pass, |note| Verdict::Trim { to: quantity, note })
 }
 
-/// The lock's word on a working entry's new stop: the stop rules alone, at
-/// its whole size. What stands against new entries and the size never ask,
+/// The lock's word on a working entry's or the position's new stop: the stop
+/// rules alone, at its whole size. What stands against new entries and the size never ask,
 /// so a day locked by a pause or its loss judges the stop all the same.
 pub(super) fn judge_stop(
     rules: &LockRules,

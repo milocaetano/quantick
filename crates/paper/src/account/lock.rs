@@ -6,16 +6,19 @@
 //! the account trades; every close is counted as it is journaled. An order
 //! that only reduces the position, a close and a cancel never ask; what a
 //! close on its way takes off is gone for that, so an opposite order beside one
-//! that may open the other side asks as the entry it is. A
-//! protective-leg edit asks only when it loosens: a working entry's new stop
-//! is judged by the stop rules alone when it is removed or moved farther
-//! from the order's price (`PaperAccount::lock_rebracket`), and the open
-//! position's from its average entry, set as one bracket from the card or a
-//! chart drag of its legs (`PaperAccount::lock_position_stop`) or a ladder's
-//! own stop moved by its price (`PaperAccount::lock_moved_leg`); a tighter
-//! stop and a target never ask, so no pause or day loss stands in the way
-//! of protection. An entry over the size the lock
-//! allows goes at that size ([`Admit`]); a working order's reprice cannot
+//! that may open the other side asks as the entry it is.
+//!
+//! A protective-leg edit asks only when it loosens, and then the stop rules
+//! alone: no pause or day loss stands in the way of protection. A working
+//! entry's stop is measured from the order's price
+//! (`PaperAccount::lock_rebracket`), the open position's from its average
+//! entry: set as one bracket from the card or a chart drag of its legs
+//! (`PaperAccount::lock_position_stop`), or a ladder's own stop moved by its
+//! price (`PaperAccount::lock_moved_leg`). A tighter stop and a target never
+//! ask.
+//!
+//! An entry over the size the lock allows goes at that size ([`Admit`]); a
+//! working order's reprice cannot
 //! change its size, so it is refused instead. The account tells the lock its
 //! open result through its seat before every judgement and on every print
 //! and poll (`auto_flatten.rs`).

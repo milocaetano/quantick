@@ -456,6 +456,42 @@ fn a_rung_moved_behind_a_whole_stop_is_judged_at_the_whole_stop() {
     assert!(!events.is_empty(), "{:?}", account.take_toast());
 }
 
+/// Long 2 with 20 points left for the day: 9 points away fits, 11 does not.
+#[test]
+fn a_ladders_stop_moved_farther_is_held_to_what_is_left_of_the_day() {
+    let dir = ScratchDir::new("account-lock-ladder-day");
+    let mut rules = LockRules::default();
+    rules.daily_loss.enabled = true;
+    rules.daily_loss.limit_points = Decimal::from(20);
+    rules.daily_loss.contract_margin_points = Decimal::ONE;
+    rules.daily_loss.final_contract_points = Decimal::ONE;
+    rules.auto_flatten.overshoot_points = Decimal::ZERO;
+    let (mut account, _lock) = account_under(&dir, rules);
+    let long = OrderIntent::market(Side::Buy, Decimal::TWO);
+    let long = long.with_bracket(held_ladder(Side::Buy, 1, true));
+    account.try_place_intent(long).expect("it fits");
+    account.on_trade(&print(1, 100));
+    let mut legs = account.working_orders().iter();
+    let leg = legs.find(|leg| leg.price == Some(Decimal::from(95)));
+    let id = leg.expect("the farther stop").id;
+    for (to, goes) in [(91, true), (92, true), (89, false), (96, true)] {
+        let events = account.amend_order_price(id, Decimal::from(to));
+        assert_eq!(!events.is_empty(), goes, "{to}: {:?}", account.take_toast());
+    }
+}
+
+/// Beside a ladder an opposite entry already working still counts.
+#[test]
+fn beside_a_ladder_opposite_orders_go_for_what_they_leave_together() {
+    for (second, goes) in [(2, true), (3, false)] {
+        let dir = ScratchDir::new("account-lock-ladder-together");
+        let ladder = held_ladder(Side::Buy, 2, true);
+        let mut account = four_held(&dir, LockMode::Refuse, Side::Buy, false, ladder);
+        assert!(RESTING(&mut account, Side::Sell, 2), "it only reduces");
+        assert_eq!(NAMED(&mut account, Side::Sell, second), goes, "{second}");
+    }
+}
+
 /// The size rule counts what an order leaves open, never the ladder it closes.
 #[test]
 fn a_ladder_is_turned_around_at_the_size_allowed() {
