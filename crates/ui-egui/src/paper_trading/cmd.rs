@@ -16,7 +16,7 @@ use crate::theme;
 /// The step field's width, the longest text it shows whole, and the room a
 /// longer one gets beside itself.
 const STEP_FIELD_PX: f32 = 52.0;
-const STEP_TEXT_PX: f32 = 40.0;
+const STEP_TEXT_PX: f32 = 36.0;
 const STEP_FIELD_PAD_PX: f32 = 24.0;
 
 /// The cmd-trading block of the ticket. Returns whether anything changed,

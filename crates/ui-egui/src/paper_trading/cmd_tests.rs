@@ -44,7 +44,9 @@ fn step_field(price: &str, typed: &str, whole: &str) -> (bool, f32) {
         let (elided, size) = (text.galley.elided, text.galley.size());
         eprintln!("{whole}: elided {elided}, galley {size:?}, text {at:?}, clip {clip:?}");
     }
-    (read, find("pts").1.pos.x - find("Step").1.pos.x)
+    // A wrapped row's labels share one `pos`; where they are painted differs.
+    let left = |label| find(label).1.visual_bounding_rect().left();
+    (read, left("pts") - left("Step"))
 }
 
 /// The step reads whole at eight decimals, typed or hinted, and a short one
@@ -52,9 +54,12 @@ fn step_field(price: &str, typed: &str, whole: &str) -> (bool, f32) {
 #[test]
 fn the_step_field_grows_only_for_a_step_it_would_cut() {
     let (_, usual) = step_field("138000", "5", "5");
+    assert!(usual > STEP_FIELD_PX, "the field stands between the labels");
     for (price, typed, whole, grows) in [
         ("138000", "", "10", false),
         ("0.512", "0.005", "0.005", false),
+        ("51.234", "", "0.005", false),
+        ("5.1234", "", "0.0005", true),
         ("0.00180026", "", "0.0000001", true),
         ("0.00180026", "0.00000025", "0.00000025", true),
     ] {
