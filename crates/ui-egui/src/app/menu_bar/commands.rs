@@ -20,7 +20,7 @@ use quantick_shell_runtime::layout_adapter::open_strip_call;
 use crate::layout_strip::StripAction;
 use quantick_layers::ChartLayer;
 
-use super::order_keys::{hear_order_keys, set_order_keys_aside, take_order_press};
+use super::order_keys::{hear_order_keys, is_new_press, set_order_keys_aside, take_order_press};
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,
     PAPER_BUY_SHORTCUT, PAPER_CANCEL_SHORTCUT, PAPER_FLATTEN_SHORTCUT, PAPER_KILL_SHORTCUT,
@@ -123,18 +123,23 @@ pub(super) fn read_shortcuts(
     }
     let pressed =
         |shortcut: &egui::KeyboardShortcut| ctx.input_mut(|input| input.consume_shortcut(shortcut));
+    // Shift and a letter held from an order: Ctrl added is no press of these.
+    let pressed_anew = |shortcut: &egui::KeyboardShortcut| {
+        let new = is_new_press(ctx, shortcut.logical_key);
+        pressed(shortcut) && new
+    };
     let menu = pressed(&WINDOW_MENU_SHORTCUT);
     commands.extend(menu.then_some(MenuCommand::ToggleWindowMenu));
     let settings = pressed(&SETTINGS_SHORTCUT);
     commands.extend(settings.then(|| MenuCommand::settings(SettingsSection::Display)));
-    let mut read = |shortcut, command| commands.extend(pressed(shortcut).then_some(command));
     let replay = WindowAct::Open(quantick_control_wire::windows::REPLAY_BROWSER);
-    read(&REPLAY_SHORTCUT, MenuCommand::window(replay));
-    read(&DOCK_SHORTCUT, MenuCommand::window(WindowAct::ToggleDock));
+    commands.extend(pressed(&REPLAY_SHORTCUT).then(|| MenuCommand::window(replay)));
+    let dock = pressed_anew(&DOCK_SHORTCUT);
+    commands.extend(dock.then(|| MenuCommand::window(WindowAct::ToggleDock)));
     if chart_on_screen && !ctx.egui_wants_keyboard_input() {
         for layer in [ChartLayer::Bubbles, ChartLayer::Footprint] {
             let binding = crate::chart_layers::shortcuts::binding(layer);
-            let toggle = binding.is_some_and(|shortcut| pressed(&shortcut));
+            let toggle = binding.is_some_and(|shortcut| pressed_anew(&shortcut));
             commands.extend(toggle.then_some(MenuCommand::ToggleLayer(layer)));
         }
     }
@@ -166,10 +171,10 @@ pub(super) fn read_shortcuts(
     commands.extend(legend.then(|| MenuCommand::window(WindowAct::ToggleLegend)));
     let mark = pressed(&crate::surfaces::access_panel::MARK_SHORTCUT);
     commands.extend(mark.then_some(MenuCommand::TakeMark));
-    let save = pressed(&SAVE_WORKSPACE_SHORTCUT);
+    let save = pressed_anew(&SAVE_WORKSPACE_SHORTCUT);
     commands.extend(save.then(|| MenuCommand::Invoke(desk::save())));
     // After the desk's Ctrl+Shift+S: a logical match ignores an extra Shift.
-    let save_to = chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT);
+    let save_to = chart_on_screen && pressed_anew(&SAVE_TO_WORKSPACE_SHORTCUT);
     commands.extend(save_to.then_some(MenuCommand::Workspace(WorkspaceCommand::SaveTo)));
     commands.extend(kill);
     // Trading hotkeys, swallowed only while no text field owns the

@@ -1,9 +1,11 @@
-//! The order keys: which presses of them act, however long they are held.
+//! The order keys, and the letters that arm a tool: which presses of them act,
+//! however long they are held.
 //!
 //! egui's own repeat mark is not enough: `quantick_ui_model::key_presses` says why
 //! and decides which press is new; this file hands it the window's events.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use eframe::egui;
 use quantick_ui_model::key_presses::{KeyHeard, KeyPresses};
@@ -31,9 +33,14 @@ fn button_keys() -> [egui::Key; 2] {
 }
 
 /// Every key heard.
-fn watched() -> Vec<egui::Key> {
-    [order_keys().as_slice(), &button_keys()].concat()
-}
+static WATCHED: LazyLock<Vec<egui::Key>> = LazyLock::new(|| {
+    let tools = quantick_drawings::DRAWING_TOOLS.into_iter();
+    let letters = tools.filter_map(|tool| crate::drawings::shortcut_key(tool.shortcut()?));
+    let mut keys: Vec<_> = letters.chain(order_keys()).chain(button_keys()).collect();
+    keys.sort_unstable();
+    keys.dedup();
+    keys
+});
 
 /// Whether the keyboard has `key` down now, whichever window has the focus.
 fn physically_held(key: egui::Key) -> bool {
@@ -76,7 +83,7 @@ impl egui::Plugin for OrderKeys {
         let Some(presses) = self.windows.get_mut(&input.viewport_id) else {
             return;
         };
-        let watched = watched();
+        let watched = &*WATCHED;
         let heard = input.events.iter().filter_map(|event| match event {
             egui::Event::Key { key, .. } if !watched.contains(key) => None,
             egui::Event::Key {
@@ -93,7 +100,7 @@ impl egui::Plugin for OrderKeys {
             egui::Event::WindowFocused(false) => Some(KeyHeard::FocusLost),
             _ => None,
         });
-        presses.hear(heard, &watched, self.held);
+        presses.hear(heard, watched, self.held);
     }
 }
 
@@ -101,7 +108,7 @@ impl egui::Plugin for OrderKeys {
 pub(in crate::app) fn hear_order_keys(ctx: &egui::Context) {
     let keys = ctx.plugin_or_default::<OrderKeys>();
     let (keys, window) = (&mut *keys.lock(), ctx.viewport_id());
-    let first = || KeyPresses::new(&watched(), keys.held);
+    let first = || KeyPresses::new(&WATCHED, keys.held);
     keys.windows.entry(window).or_insert_with(first);
 }
 
@@ -143,6 +150,17 @@ pub(in crate::app) fn set_order_keys_aside(ctx: &egui::Context) {
             presses.set_aside(&down);
         }
     });
+}
+
+/// Whether a press of a watched `key` this pass is new, not the repeat of one
+/// held since before a question or a focus change.
+pub(in crate::app) fn is_new_press(ctx: &egui::Context, key: egui::Key) -> bool {
+    let window = ctx.viewport_id();
+    let heard = ctx.with_plugin(|keys: &mut OrderKeys| {
+        let presses = keys.windows.get(&window);
+        presses.is_none_or(|presses| presses.is_new(key))
+    });
+    heard.unwrap_or(true)
 }
 
 /// Consumes an order key however it is held; answers whether this pass has a

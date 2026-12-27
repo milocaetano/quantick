@@ -251,13 +251,15 @@ fn a_broker_notice_waits_behind_an_undo_unless_it_asks_for_a_press() {
     }
 }
 
-/// A key held since before the window opened or was first shown.
+/// A key held since before the window opened or was first shown: no tool either.
 #[test]
 fn an_order_key_held_before_the_first_pass_sends_nothing() {
     for key in ORDER_KEYS {
         let mut held = Held::new(None);
         held.ctx.add_plugin(OrderKeys::new(|_| true));
         held.frame(Vec::new());
+        run_frame_with_events(&mut held.app, &held.ctx, vec![key_press(key)]);
+        assert_eq!(held.app.surfaces.toolrail.tool(), Tool::Pointer, "{key:?}");
         assert_eq!(held.commands(repeats(key)), 0, "{key:?}");
     }
 }

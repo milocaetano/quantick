@@ -771,34 +771,28 @@ fn layer_shortcuts_toggle_candles_without_toggling_the_dock() {
     let (mut app, _events, _commands, _book) = test_app();
     let ctx = egui::Context::default();
     let dock = app.surfaces.dock.visible();
+    let ctrl = egui::Modifiers::CTRL;
+    let send = |app: &mut QuantickApp, event| {
+        run_frame_with_events(app, &ctx, vec![event]);
+    };
+    run_frame(&mut app, &ctx);
     for (key, layer) in [
         (egui::Key::B, ChartLayer::Bubbles),
         (egui::Key::F, ChartLayer::Footprint),
     ] {
         let before = layer_on(&app, layer);
-        run_frame_with_events(
-            &mut app,
-            &ctx,
-            vec![key_press_with(key, egui::Modifiers::CTRL)],
-        );
-        assert_eq!(layer_on(&app, layer), !before);
-        assert_eq!(app.surfaces.dock.visible(), dock);
-        run_frame_with_events(
-            &mut app,
-            &ctx,
-            vec![key_press_with(key, egui::Modifiers::CTRL)],
-        );
-        assert_eq!(layer_on(&app, layer), before);
+        for now in [!before, before] {
+            send(&mut app, key_press_with(key, ctrl));
+            assert_eq!(layer_on(&app, layer), now);
+            send(&mut app, key_press_with(key, ctrl));
+            assert_eq!(layer_on(&app, layer), now, "{key:?}: its repeat");
+            assert_eq!(app.surfaces.dock.visible(), dock);
+            send(&mut app, key_release_with(key, ctrl));
+        }
     }
     let bubbles = layer_on(&app, ChartLayer::Bubbles);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![key_press_with(
-            egui::Key::B,
-            egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
-        )],
-    );
+    let both = ctrl | egui::Modifiers::SHIFT;
+    send(&mut app, key_press_with(egui::Key::B, both));
     assert_eq!(app.surfaces.dock.visible(), !dock);
     assert_eq!(layer_on(&app, ChartLayer::Bubbles), bubbles);
 }

@@ -99,14 +99,25 @@ pub fn restore(
     workspace
 }
 
+/// Whether one of `tabs` that can open is on the market of `parked`, which then
+/// stays parked.
+fn shows(tabs: &[SavedTab], parked: &SavedTab) -> bool {
+    let rules = &quantick_engine::bar_registry::BUILTIN_BARS;
+    let market = |tab: &&SavedTab| tab.feed == parked.feed && tab.symbol == parked.symbol;
+    (tabs.iter().filter(market)).any(|tab| rules.parse(&tab.flow_bars).is_ok())
+}
+
 /// One line naming the tabs that wait for a market the configuration does not
 /// offer, startup and bookmarks together, grouped by feed: `None` when none wait.
+/// One parked behind an open tab on its market is not named.
 #[must_use]
 pub fn parked_notice(workspace: &Workspace) -> Option<String> {
     let mut by_feed = std::collections::BTreeMap::<&str, usize>::new();
-    let bookmarks = workspace.saved.iter().flat_map(|entry| &entry.parked);
-    for tab in workspace.parked.iter().chain(bookmarks) {
-        *by_feed.entry(tab.feed.as_str()).or_default() += 1;
+    let bookmarks = workspace.saved.iter().map(|one| (&one.tabs, &one.parked));
+    for (tabs, parked) in bookmarks.chain([(&workspace.tabs, &workspace.parked)]) {
+        for tab in parked.iter().filter(|tab| !shows(tabs, tab)) {
+            *by_feed.entry(tab.feed.as_str()).or_default() += 1;
+        }
     }
     let parts: Vec<String> = by_feed
         .into_iter()
@@ -186,11 +197,11 @@ fn lift_starred_tools(raw: &mut toml::Table) {
 }
 
 /// Park every tab `config` can no longer open and reopen every parked one it
-/// offers again, drop a tab whose bar rule no control could produce, bring the
-/// survivors' values back inside their controls' domains, and return an
-/// active-tab index that still points at one of them. Shared by the startup and
-/// every named arrangement. Parked tabs are kept verbatim, so a restore that
-/// changes nothing writes them back byte for byte.
+/// offers again and no tab here shows, drop a tab whose bar rule no control could
+/// produce, bring the survivors' values back inside their controls' domains, and
+/// return the index of the tab that was active, or of the next one kept. Shared
+/// by the startup and every named arrangement. Parked tabs are kept verbatim, so
+/// a restore that changes nothing writes them back byte for byte.
 pub fn filter_tabs(
     tabs: &mut Vec<SavedTab>,
     parked: &mut Vec<SavedTab>,
@@ -203,7 +214,8 @@ pub fn filter_tabs(
             .feed(&tab.feed)
             .is_some_and(|feed| feed.symbols.contains(&tab.symbol))
     };
-    let (back, waiting): (Vec<_>, Vec<_>) = std::mem::take(parked).into_iter().partition(offered);
+    let (back, waiting): (Vec<_>, Vec<_>) =
+        (std::mem::take(parked).into_iter()).partition(|tab| offered(tab) && !shows(tabs, tab));
     for tab in &back {
         tracing::info!(
             target: "quantick::app",
@@ -219,7 +231,11 @@ pub fn filter_tabs(
     tabs.extend(back);
     let before = tabs.len();
     let mut kept = Vec::with_capacity(before);
-    for tab in std::mem::take(tabs) {
+    let mut active = active_tab;
+    for (at, tab) in std::mem::take(tabs).into_iter().enumerate() {
+        if at == active_tab {
+            active = kept.len();
+        }
         if !offered(&tab) {
             tracing::info!(
                 target: "quantick::app",
@@ -250,7 +266,6 @@ pub fn filter_tabs(
     }
     *tabs = kept;
     if tabs.len() != before {
-        // A dropped tab shifts the strip under the saved index; the clamp below fixes it.
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
@@ -273,7 +288,7 @@ pub fn filter_tabs(
             tab.time_bars = None;
         }
     }
-    active_tab.min(tabs.len().saturating_sub(1))
+    active.min(tabs.len().saturating_sub(1))
 }
 
 /// Parse a workspace file, reporting why it is not one: the bundle import gate.
