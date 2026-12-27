@@ -228,10 +228,15 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
         egui::Id::unique("close"),
         "and the prompt stays on top"
     );
-    prompt.enter = None;
-    let mut input = egui::RawInput::default();
-    input.events.push(key_press(egui::Key::Enter));
-    let _ = ctx.test_pass(input, |ctx| assert_eq!(ask(ctx, &prompt), None));
+    for enter in [Some(1), None] {
+        prompt.enter = enter;
+        let mut input = egui::RawInput::default();
+        input.events.push(key_press(egui::Key::Enter));
+        let _ = ctx.test_pass(input, |ctx| {
+            crate::question_keys::hold(ctx, true);
+            assert_eq!(ask(ctx, &prompt), enter);
+        });
+    }
 }
 
 /// egui 0.38's `lost_focus` holds for two passes; [`lost_focus`] reports the

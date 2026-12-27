@@ -140,13 +140,17 @@ fn a_held_order_key_sends_once_until_it_is_pressed_again() {
 /// egui forgets the keys held down on both: the prompt takes the keyboard every
 /// pass, and a window that loses the focus hears no release.
 #[test]
-fn a_held_order_key_stays_held_under_a_prompt_and_across_a_focus_change() {
+fn a_held_order_key_stays_held_through_a_prompt_and_across_a_focus_change() {
     for key in ORDER_KEYS {
         let mut held = Held::new(Some(TradeMode::Real));
         super::script_editor_tests::ask_to_switch(&mut held.app);
         held.frame(Vec::new());
-        assert_eq!(held.commands([press(key)]), 1, "{key:?}: under a prompt");
-        assert_eq!(held.commands(repeats(key)), 0, "{key:?}: under a prompt");
+        assert_eq!(held.commands([press(key)]), 0, "{key:?}: under a prompt");
+        held.frame(vec![key_press(egui::Key::Escape)]);
+        assert!(!held.app.chrome.window_menu.tab_workspace.asking());
+        assert_eq!(held.commands(repeats(key)), 0, "{key:?}: after the prompt");
+        let again = [release(key), press(key)];
+        assert_eq!(held.commands(again), 1, "{key:?}: pressed again");
 
         for (down, presses) in [(true, 0), (false, 1)] {
             let mut held = Held::new(Some(TradeMode::Real));

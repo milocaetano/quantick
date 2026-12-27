@@ -279,7 +279,8 @@ impl<'a> IconButton<'a> {
 }
 
 /// Paint `prompt` centred over a scrim, above every overlay (a drawing's bar
-/// too), buttons right, Enter's in the accent; Esc and Enter press theirs.
+/// too), buttons right, Enter's in the accent; Esc and Enter press theirs, and
+/// nothing painted after it hears a key.
 pub fn ask(ctx: &egui::Context, prompt: &quantick_session::prompt::Prompt) -> Option<usize> {
     ask_noting(ctx, prompt, &mut |_, _| {})
 }
@@ -295,6 +296,7 @@ pub(crate) fn ask_noting(
         ctx.content_rect(),
         None,
     );
+    crate::question_keys::give_back(ctx);
     let palette = theme::get(ctx);
     let scrim = egui::Area::new(id.with("scrim")).order(egui::Order::Tooltip);
     scrim.fixed_pos(screen.min).show(ctx, |ui| {
@@ -342,13 +344,15 @@ pub(crate) fn ask_noting(
         ctx.move_to_top(shown.response.layer_id);
     }
     let pressed = |key| ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
-    if crate::popup::take_escape(ctx, id) || pressed(egui::Key::Escape) {
+    let answer = if crate::popup::take_escape(ctx, id) || pressed(egui::Key::Escape) {
         Some(prompt.escape)
     } else if pressed(egui::Key::Enter) {
         prompt.enter
     } else {
         chosen
-    }
+    };
+    drop(hold_keys(ctx));
+    answer
 }
 
 /// The one inline confirm row: the question, Keep in the accent as the modal

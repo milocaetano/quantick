@@ -18,11 +18,9 @@ use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_shell_runtime::layout_adapter::open_strip_call;
 
 use crate::layout_strip::StripAction;
-use crate::surfaces::Surfaces;
-use crate::widgets::{hold_keys, release_keys};
 use quantick_layers::ChartLayer;
 
-use super::order_keys::{hear_order_keys, take_order_press};
+use super::order_keys::{hear_order_keys, set_order_keys_aside, take_order_press};
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,
     PAPER_BUY_SHORTCUT, PAPER_CANCEL_SHORTCUT, PAPER_FLATTEN_SHORTCUT, PAPER_KILL_SHORTCUT,
@@ -104,23 +102,23 @@ impl MenuCommand {
 ///
 /// `chart_on_screen` is false while Home covers the canvas: what would change a
 /// chart or trade from it stands down, because a trader cannot see what those
-/// keys did. Nothing else in the window depends on them. Under a close or switch
-/// `prompt` only the trading keys are read, unless a surface has the keys.
+/// keys did. Nothing else in the window depends on them. While the app is
+/// `asking` a question no key is read but the kill switch: the question gets
+/// the rest ([`crate::question_keys`]).
 pub(super) fn read_shortcuts(
     ctx: &egui::Context,
-    prompt: Option<&mut Surfaces>,
+    asking: bool,
     context_column: bool,
     chart_on_screen: bool,
     commands: &mut Vec<MenuCommand>,
 ) {
     hear_order_keys(ctx);
-    // First, so a surface that leaves the kill switch key in the frame, as
-    // the script source does, never reads as one that took no key.
     let kill = ctx.input_mut(|input| input.consume_shortcut(&PAPER_KILL_SHORTCUT));
-    let trip = || MenuCommand::Invoke(trade_kill::trip());
-    let prompted = prompt.is_some();
-    if prompt.is_some_and(|surfaces| surface_has_keys(surfaces, ctx)) {
-        commands.extend(kill.then(trip));
+    let kill = kill.then(|| MenuCommand::Invoke(trade_kill::trip()));
+    crate::question_keys::hold(ctx, asking);
+    if asking {
+        set_order_keys_aside(ctx);
+        commands.extend(kill);
         return;
     }
     let pressed =
@@ -173,10 +171,7 @@ pub(super) fn read_shortcuts(
     // After the desk's Ctrl+Shift+S: a logical match ignores an extra Shift.
     let save_to = chart_on_screen && pressed(&SAVE_TO_WORKSPACE_SHORTCUT);
     commands.extend(save_to.then_some(MenuCommand::Workspace(WorkspaceCommand::SaveTo)));
-    if prompted {
-        commands.clear();
-    }
-    commands.extend(kill.then(trip));
+    commands.extend(kill);
     // Trading hotkeys, swallowed only while no text field owns the
     // keyboard. Market entries use the ticket's quantity and offsets,
     // exactly like the toolbar buttons they twin. A held key sends once,
@@ -189,22 +184,10 @@ pub(super) fn read_shortcuts(
             (PAPER_REVERSE_SHORTCUT, trade::reverse()),
             (PAPER_FLATTEN_SHORTCUT, trade::flatten()),
         ] {
-            let sends = take_order_press(ctx, &shortcut);
+            let sends = take_order_press(ctx, &shortcut, false);
             commands.extend(sends.then_some(MenuCommand::Trade(call)));
         }
-        let cancel = pressed(&PAPER_CANCEL_SHORTCUT);
+        let cancel = take_order_press(ctx, &PAPER_CANCEL_SHORTCUT, true);
         commands.extend(cancel.then(|| MenuCommand::Trade(trade_position::cancel_all())));
     }
-}
-
-/// Whether a surface takes this pass's keys when no prompt is up; they stay in `ctx`.
-fn surface_has_keys(surfaces: &mut Surfaces, ctx: &egui::Context) -> bool {
-    let keys = hold_keys(ctx);
-    release_keys(ctx, keys.clone());
-    surfaces.capture_keyboard(ctx);
-    let taken = hold_keys(ctx).0.is_empty();
-    // Nothing is left to take now, so each surface lets its hold go.
-    surfaces.capture_keyboard(ctx);
-    release_keys(ctx, keys);
-    taken
 }

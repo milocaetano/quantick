@@ -222,6 +222,7 @@ pub(crate) fn os_window(
                 .show(child, |ui| draw(ui));
             return WindowEvents::default();
         }
+        crate::question_keys::follow(child);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(theme::get(child).chrome()))
             .show(child, |ui| draw(ui));
