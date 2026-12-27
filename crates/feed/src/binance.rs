@@ -400,6 +400,20 @@ impl BinanceLoop {
         send_or_break(&self.notice_tx, notice).await
     }
 
+    /// Page older from the chart's oldest print. This session's opening may
+    /// start earlier, but the chart dropped that part as already covered. A
+    /// boundary the opening met below the chart leaves trades to page there.
+    fn page_from(&mut self, oldest_id: u64) {
+        let opened_at = self.earliest_id.replace(oldest_id);
+        if self.history_retention_limited && opened_at.is_some_and(|id| id < oldest_id) {
+            self.history_retention_limited = false;
+            self.capabilities.send_modify(|caps| {
+                caps.history_paging = true;
+                caps.history_boundary = None;
+            });
+        }
+    }
+
     async fn on_command(&mut self, cmd: Option<FeedCommand>) -> ControlFlow<()> {
         let book = Slot::observe(self.book_capture.as_ref().map(|t| t.handle.is_finished()));
         let ohlcv = Slot::observe(self.ohlcv_task.as_ref().map(JoinHandle::is_finished));
@@ -493,6 +507,7 @@ impl BinanceLoop {
             CommandPlan::StopBook { reason } => {
                 stop_book_capture(&mut self.book_capture, &self.symbol, reason).await;
             }
+            CommandPlan::PageFrom { oldest_id } => self.page_from(oldest_id),
             CommandPlan::Ignore => {}
             // UI dropped the command sender: it's gone.
             CommandPlan::Shutdown => return ControlFlow::Break(()),

@@ -228,6 +228,9 @@ pub struct ResumeSeam {
     pub held_at_last: usize,
     /// The oldest print held, UTC ms: where a *load older* pages from.
     pub oldest_ms: i64,
+    /// Its id, for a venue whose ids last across sessions (Binance) to page
+    /// from; `None` when the feed that built the seam numbers its own prints.
+    pub oldest_id: Option<u64>,
 }
 
 impl ResumeSeam {
@@ -240,10 +243,12 @@ impl ResumeSeam {
             .rev()
             .take_while(|trade| trade.timestamp_ms == last_ms)
             .count();
+        let oldest = tape.first()?;
         Some(Self {
             last_ms,
             held_at_last,
-            oldest_ms: tape.first()?.timestamp_ms,
+            oldest_ms: oldest.timestamp_ms,
+            oldest_id: Some(oldest.agg_id),
         })
     }
 }

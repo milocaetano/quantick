@@ -26,6 +26,11 @@ pub const BINANCE_REST_BASE: &str = "https://api.binance.com";
 /// Binance caps `limit` on `aggTrades` at 1000.
 pub const MAX_PAGE_LIMIT: u32 = 1000;
 
+/// How long one request may take: the newest page and the search for the first
+/// retained one hold the chart's opening, and a stalled request would hold it
+/// forever.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Something went wrong fetching or decoding feed data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FeedError {
@@ -211,6 +216,7 @@ impl AggTradeSource for BinanceHttp {
             .client
             .get(&url)
             .query(&query)
+            .timeout(REQUEST_TIMEOUT)
             .send()
             .await
             .map_err(|e| FeedError::Http(e.to_string()))?;

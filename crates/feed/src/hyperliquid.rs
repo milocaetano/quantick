@@ -331,7 +331,8 @@ impl HyperliquidLoop {
             CommandPlan::StopBook { reason } => {
                 stop_book_capture(&mut self.book_capture, &self.symbol, reason).await;
             }
-            CommandPlan::Ignore => {}
+            // No history to page.
+            CommandPlan::PageFrom { .. } | CommandPlan::Ignore => {}
             CommandPlan::Shutdown => return ControlFlow::Break(()),
         }
         ControlFlow::Continue(())

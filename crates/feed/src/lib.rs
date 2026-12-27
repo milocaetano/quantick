@@ -79,7 +79,8 @@ pub enum FeedCommand {
     LoadOlder { count: usize },
     /// The chart this fresh feed now serves already holds prints up to the seam:
     /// a feed that can refill a reconnect hole starts from there instead of
-    /// from an empty chart. Ignored by feeds that cannot.
+    /// from an empty chart, and Binance pages older from the chart's oldest
+    /// print, not from its own opening. Ignored by feeds that can do neither.
     ResumeAfter(ResumeSeam),
     /// Enable or disable synchronized order-book capture.
     SetBookCapture {
