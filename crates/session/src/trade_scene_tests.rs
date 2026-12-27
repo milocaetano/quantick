@@ -8,6 +8,7 @@ use rust_decimal::Decimal;
 
 use crate::trade_scene::{ShownTrade, TradeAxes, TradeFrame, shown_trades, trade_scene};
 use quantick_chart_interaction::trade_display::{TradeDisplay, TradeScope};
+use quantick_paper::format::Prices;
 use quantick_paper::report::chart_trades::ChartPick;
 use quantick_paper::report::sessions::{SessionKey, TradeRef};
 use quantick_paper::report::{HistoryRow, SessionSource};
@@ -78,6 +79,16 @@ fn painted_shown(
     pointer: Option<[f32; 2]>,
     slot_at_time: impl Fn(i64) -> Option<usize>,
 ) -> Painted {
+    painted_priced(trades, pointer, slot_at_time, Prices::default())
+}
+
+/// [`painted_shown`] on a market whose axis writes `prices`.
+fn painted_priced(
+    trades: &[ShownTrade<'_>],
+    pointer: Option<[f32; 2]>,
+    slot_at_time: impl Fn(i64) -> Option<usize>,
+    prices: Prices,
+) -> Painted {
     let theme = ResolvedTheme::default();
     let scale = PriceScale::from_range(80.0, 120.0, 0.0, 400.0);
     let frame = TradeFrame {
@@ -92,6 +103,7 @@ fn painted_shown(
         pointer,
         tz: TzOffset::default(),
         pnl: quantick_paper::pnl::PnlReader::plain().of("WINV26"),
+        prices,
         theme: &theme,
     };
     let x_at_slot = |slot: usize| ((slot % 100) as f32) * 4.0;
@@ -172,6 +184,41 @@ fn a_hovered_mark_speaks_the_ledgers_words() {
         "and tells the exit reason: {:?}",
         out.texts
     );
+}
+
+/// The tooltip writes its prices in the axis's decimals, so two close fills
+/// stay two prices, and a whole-point market reads without decimals.
+#[test]
+fn a_hovered_mark_writes_its_prices_in_the_axis_decimals() {
+    for (decimals, entry, exit, route) in [
+        (
+            8,
+            "100.00123456",
+            "100.0012432",
+            "100.00123456 → 100.00124320",
+        ),
+        (0, "100", "105", "100 → 105"),
+        (0, "100.125", "105", "100.12 → 105"),
+    ] {
+        let closed = ClosedTrade {
+            entry_price: entry.parse().unwrap(),
+            exit_price: exit.parse().unwrap(),
+            ..trade(10, 20, 5)
+        };
+        let shown = [ShownTrade {
+            trade: &closed,
+            journaled: false,
+        }];
+        let slot_at_time = |ms: i64| usize::try_from(ms / 1000).ok();
+        let out = painted_priced(
+            &shown,
+            Some([41.0, 202.0]),
+            slot_at_time,
+            Prices { decimals },
+        );
+        let tooltip = out.texts.join(" ");
+        assert!(tooltip.contains(&format!("· {route} ·")), "{tooltip}");
+    }
 }
 
 /// The covered trade's geometry, pinned: the rule below removes marks
@@ -283,6 +330,7 @@ fn a_trade_with_no_x_paints_nothing() {
         pointer: None,
         tz: TzOffset::default(),
         pnl: quantick_paper::pnl::PnlReader::plain().of("WINV26"),
+        prices: Prices::default(),
         theme: &theme,
     };
     let slot_at_time = |ms: i64| usize::try_from(ms / 1000).ok();
