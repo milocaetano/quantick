@@ -980,8 +980,8 @@ fn the_kill_switch_connects_by_itself_and_only_while_it_is_on() {
 
     let script = wiring.borrow().script.clone().expect("built");
     for (now_ms, link, revived) in [
-        (90_000, LinkState::Up, 2),
-        (90_001, LinkState::NeverConnected, 3),
+        (60_001, LinkState::Up, 2),
+        (60_002, LinkState::NeverConnected, 3),
     ] {
         host.now_ms = now_ms;
         script.borrow_mut().link = Some(link);

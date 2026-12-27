@@ -266,6 +266,12 @@ impl BrokerSession {
                 return;
             }
         };
+        let link = self.desk.venue(host).map(|venue| venue.link_state());
+        if link == Some(LinkState::Up) {
+            // Lost after this, it is asked for at once.
+            self.revived_ms = None;
+            return;
+        }
         if self
             .revived_ms
             .is_some_and(|at| now_ms.saturating_sub(at) < every)
@@ -279,9 +285,7 @@ impl BrokerSession {
         let Some(account) = home.or(account.filter(|_| killed)) else {
             return;
         };
-        match self.desk.venue(host).map(|venue| venue.link_state()) {
-            // Lost after this, it is asked for at once.
-            Some(LinkState::Up) => self.revived_ms = None,
+        match link {
             Some(_) => self.desk.connector.revive(account.symbol()),
             None if killed => self.ensure_venue(host),
             None => {}
