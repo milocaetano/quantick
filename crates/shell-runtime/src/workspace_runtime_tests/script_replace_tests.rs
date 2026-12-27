@@ -829,4 +829,10 @@ fn the_charts_that_kept_the_old_version_are_counted_by_their_marks() {
         assert_eq!(focused.charts("line.js"), charts, "{source}");
         assert_eq!(focused.charts("other.js"), Charts::default());
     }
+    view(&mut desk, 0, FLOW).error = Some(quantick_indicators::EvalError {
+        bar_index: 0,
+        message: "line 1: no".to_owned(),
+    });
+    let charts = focused_editor_pane(&desk.runtime).charts("line.js");
+    assert_eq!((charts.on, charts.kept_old, charts.stopped), (3, 0, 1));
 }

@@ -564,27 +564,48 @@ fn the_close_question_carries_out_each_answer() {
     }
 }
 
-/// No chart keeps an older version of a strategy, nor of a script that already
-/// stopped on all of them: neither the footer nor the question says so.
+/// The question says what a save would do, the footer what the charts do: only
+/// they tell whether the save reached them.
 #[test]
-fn a_broken_source_with_no_older_version_is_said_to_stop() {
-    for (strategy, charts, stops) in [
-        (true, ON_TWO, true),
-        (false, on(2, 0, 2), true),
-        (false, on(2, 1, 1), false),
-        (false, ON_TWO, false),
+fn a_broken_source_is_said_to_stop_or_stay_as_its_charts_do() {
+    let stops = "It stops on its charts.";
+    let keeps = "Charts keep the last version that worked.";
+    let doubt = "A strategy stops on its charts. An indicator keeps the last version that worked.";
+    for (was, text, charts, asked) in [
+        (true, "strategy(", ON_TWO, stops),
+        (false, "plot(", ON_TWO, keeps),
+        (false, "strategy(", ON_TWO, doubt),
+        (true, "plot(", ON_TWO, doubt),
+        (
+            false,
+            "plot(",
+            on(2, 1, 1),
+            "Charts still running it keep the last version that worked.",
+        ),
+        (
+            false,
+            "plot(",
+            on(2, 0, 2),
+            "It stays stopped on its charts.",
+        ),
     ] {
-        let (mut state, mut library) = typed_and_checked("plot(open)", Some("line 1: no"));
-        state.strategy = Some(strategy);
-        let does = if stops {
-            "It stops on its charts."
-        } else {
-            "Charts keep the last version that worked."
-        };
-        assert_eq!(state.at_stake(charts), ["It has 1 error.", does]);
-        action(&mut state, &mut library, ScriptEditorAction::Save);
-        let footer = format!("Saved with 1 error. {does}");
-        assert_eq!(state.footer(charts), footer);
+        let (mut state, _) = typed_and_checked(text, Some("line 1: no"));
+        state.strategy = Some(was);
+        assert_eq!(state.at_stake(charts), ["It has 1 error.", asked]);
+    }
+    let one = "The last version that worked stays on 1 chart. Stopped with an error on 1 chart.";
+    for (charts, footer) in [
+        (ON_TWO, keeps),
+        (on(2, 1, 1), one),
+        (on(2, 0, 2), "Stopped with an error on 2 charts."),
+    ] {
+        for strategy in [false, true] {
+            let (mut state, mut library) = typed_and_checked("strategy(", Some("line 1: no"));
+            state.strategy = Some(strategy);
+            action(&mut state, &mut library, ScriptEditorAction::Save);
+            let footer = format!("Saved with 1 error. {footer}");
+            assert_eq!(state.footer(charts), footer);
+        }
     }
 }
 

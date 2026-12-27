@@ -56,7 +56,7 @@ impl State {
         let on = charts.on;
         if let Some(errors) = self.errors() {
             lines.push(format!("It has {errors}."));
-            lines.extend(self.broken_on(charts));
+            lines.extend(self.saved_broken(charts).map(str::to_owned));
         } else if on > 0 {
             lines.push(format!("Saving updates {}.", charts_named(on)));
         }
