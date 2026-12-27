@@ -771,9 +771,15 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    the position stays the same. On a netting account it is kept for the symbol, so a
    position turned by a late fill waits too; on a hedging account for each
    position. While a close is listed no other goes out beside it, also when its
-   cancel is refused. Right before each close the position is read again: gone,
-   it is skipped; smaller, the close is. A `close` quantick asked for, also
-   just before the halt, is waited for in the same way.
+   cancel is refused. A listed close may rest for 3 seconds, counted again from
+   each fill. After that it is taken for stuck, as the rest of a part fill can
+   be, and cancelled every second until it leaves the list. It may have been
+   only slow: the next one for that position may rest for 12 seconds, and each
+   after it for 48, so a broker that needs longer than that never fills one. A
+   new position starts at 3 seconds again, and so does a bridge that starts.
+   Right before each close the position is read again: gone, it is skipped;
+   smaller, the close is. A `close` quantick asked for, also just before the
+   halt, is waited for in the same way.
    A close on its way is remembered across a `resume` and repeated halts, so
    the next halt waits for it too, but not to close a position opened since. A
    limit or stop order still listed 3 seconds after its cancel was taken holds

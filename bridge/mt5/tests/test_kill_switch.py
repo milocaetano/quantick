@@ -1087,13 +1087,20 @@ def test_an_order_still_listed_after_its_cancel_was_taken_does_not_hold_the_clos
 
 class Resting(SlowNetting):
     """Closes rest listed until they fill, `delay` seconds each in turn; a
-    cancel is answered done and changes nothing."""
+    cancel is answered done and changes nothing, or, with `cancels`, takes the
+    close away that many seconds later, unless it filled first."""
 
-    def __init__(self, *delays):
+    def __init__(self, *delays, cancels=None):
         super().__init__(0)
         self.delays, self.next, self.taken = list(delays), 500, []
+        self.cancels, self.ends = cancels, []
 
     def tell(self, second):
+        for at, line in [end for end in self.ends if end[0] <= second]:
+            self.ends.remove((at, line))
+            if line in self.orders and line.until > at:
+                self.orders.remove(line)
+                self.due.remove(line.fill)
         super().tell(second)
         self.orders = [o for o in self.orders if o.until > second]
 
@@ -1104,8 +1111,10 @@ class Resting(SlowNetting):
             self.taken.append((self.second, trade["volume"]))
             super().order_send(trade)
             line = order(self.next, kind=trade["type"])
-            line.until = self.second + self.delay
+            line.until, line.fill, line.comment = self.second + self.delay, self.due[-1], trade.get("comment", "")
             self.orders = [*self.orders, line]
+        elif self.cancels is not None:
+            self.ends += [(self.second + self.cancels, o) for o in self.orders if o.ticket == trade["order"]]
         return ns(retcode=10009, comment="", order=self.next, deal=0, volume=0.0, price=0.0)
 
 
@@ -1116,6 +1125,63 @@ def test_a_close_that_rests_and_is_not_known_any_more_still_holds_the_next():
     broker = Resting(12, 1)
     pressed(broker, {0: [a_close("c", "1"), a_close("d", "1")], 1: [HALT]})
     check("closed in two parts, then halted: no third", broker.taken == [(0, 1.0), (0, 1.0)] and broker.net == 0, broker.taken)
+
+
+def test_a_listed_close_that_is_only_slow_gets_to_fill_and_a_stuck_one_is_replaced():
+    never = 999
+    for name, delays, taken, slowly in (
+        ("3 s", [3] * 9, [0], [0]),
+        ("8 s", [8] * 9, [0, 6], [0, 8]),
+        ("15 s", [15] * 9, [0, 6, 21], [0, 8]),
+        ("30 s", [30] * 9, [0, 6, 21], [0, 8, 25]),
+        ("the first is stuck", [never, 1], [0, 6], [0, 8]),
+        ("three are stuck", [never] * 3 + [1], [0, 6, 21, 72], [0, 8, 25, 78]),
+        ("all are stuck: from 48 s on the wait grows no more", [never] * 9, [0, 6, 21, 72, 123], [0, 8, 25, 78]),
+    ):
+        for cancels, expected in ((0, taken), (2.5, slowly)):
+            broker = Resting(*delays, cancels=cancels)
+            pressed(broker, {0: [HALT]}, 130)
+            check(f"{name}, a cancel takes {cancels} s: when each close goes", [at for at, _ in broker.taken] == expected, broker.taken)
+            check(f"{name}, a cancel takes {cancels} s: never turned", broker.net == (2.0 if delays[-1] == never else 0), broker.net)
+
+
+def test_the_longer_wait_ends_with_the_position_and_not_with_a_refusal():
+    broker = Resting(999, 999, 1, 999, 1, cancels=0)
+    tell = broker.tell
+    broker.tell = lambda second: (setattr(broker, "net", 2.0) if second == 30 else None, tell(second))
+    pressed(broker, {0: [HALT]}, 60)
+    gaps = [b[0] - a[0] for a, b in zip(broker.taken, broker.taken[1:])]
+    check("a new position's first close waits 3 s again", len(gaps) == 4 and gaps[3] == gaps[0] and broker.net == 0, broker.taken)
+    broker, refused = Resting(999, 999, 999, cancels=0), []
+    real = broker.order_send
+
+    def order_send(trade):
+        if trade["action"] == 1 and len(broker.taken) == 1 and not refused:
+            refused.append(broker.second)
+            return ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
+        return real(trade)
+
+    broker.order_send = order_send
+    pressed(broker, {0: [HALT]}, 30)
+    check("a refusal between two closes shortens no wait", len(broker.taken) == 3 and broker.taken[2][0] - broker.taken[1][0] >= 12, broker.taken)
+
+
+def test_a_close_beside_a_listed_one_is_refused_until_that_is_gone():
+    for half in (2, 8, 9, 14, 30):
+        broker = Resting(999, 13, cancels=2.5)
+        replies = pressed(broker, {0: [HALT], half: [a_close()]})
+        check(f"asked for after {half / 2} s", replies["c"].get("code") == "kill.halted" and broker.net == 0 and len(broker.taken) == 2, (replies["c"], broker.taken))
+
+
+def test_a_close_a_bridge_before_left_listed_is_known_to_the_next():
+    old = ns(**vars(order(900, kind=1)), comment=kill_module.COMMENT, until=0.5)
+    for name, fills, taken in (("filled as it was cancelled", True, []), ("cancelled", False, [(2.0, 2.0)])):
+        broker = Resting(1)
+        broker.orders = [old]
+        # Off the list from 0.5 on, the position shows the fill from 1.5 on.
+        broker.due = [(1.5, -2.0)] if fills else []
+        pressed(broker, {0: [HALT]}, 12)
+        check(name, broker.taken == taken and broker.net == 0, (broker.taken, broker.net))
 
 
 def test_what_a_resume_leaves_behind_ends_with_the_position():
