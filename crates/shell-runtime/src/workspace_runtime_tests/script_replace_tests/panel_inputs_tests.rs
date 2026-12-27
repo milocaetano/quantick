@@ -102,10 +102,14 @@ fn a_changed_declaration_is_set_only_once_checked_and_running() {
         bench.assert_shut("Factor");
         bench.settle();
         let values = bench.setting("Factor", 4).expect("checked and running");
-        assert_eq!(values[1], InputValue::Int(4));
+        // The first input was never set: the edit carries its new default.
+        let seventeen = match length.contains("float") {
+            true => InputValue::Float(17.0),
+            false => InputValue::Int(17),
+        };
+        assert_eq!(values, [seventeen, InputValue::Int(4)]);
         let read = bench.read().numeric_inputs;
         assert_eq!(read[1].value, NumericValue::Int(5));
-        // The first input was never set, so it takes its new default.
         let expected = FLOW_CLOSES.map(|close| (close * 17 * 5) as f64);
         assert_eq!(drawn(&mut bench.desk, FLOW), expected);
     }
