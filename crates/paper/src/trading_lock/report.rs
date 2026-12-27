@@ -7,8 +7,8 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    Flattened, LockDay, LockHandle, LockRefusal, LockRule, LockRules, LockRulesState, NotSaved,
-    ROUTES, RouteAsset, RouteDay, budget, fmt,
+    Flattened, LockHandle, LockRefusal, LockRule, LockRules, LockRulesState, NotSaved, ROUTES,
+    RouteAsset, RouteDay, Today, budget, fmt,
 };
 
 // Its docs are published in `trade.lock.set`'s descriptor, which is near its
@@ -153,15 +153,15 @@ impl LockHandle {
         let day = (lock.day.as_ref()).filter(|_| lock.dated);
         let day = day.ok_or(DayUnknown::NotTold)?;
         Ok(AssetDay {
-            session_date: day.session_date.clone(),
-            ledger: day.ledger(at).cloned().unwrap_or_default(),
+            session_date: day.kept.session_date().to_owned(),
+            ledger: day.kept.ledger(at).cloned().unwrap_or_default(),
         })
     }
 }
 
 pub(super) fn of(
     wanted: &LockRules,
-    day: Option<&LockDay>,
+    day: Option<&Today>,
     today: bool,
     now_ms: i64,
     told: &BTreeMap<u64, String>,
@@ -169,7 +169,7 @@ pub(super) fn of(
 ) -> LockReport {
     let rules = day.map_or(wanted, |day| &day.rules);
     let empty = RouteDay::default();
-    let keys = (day.into_iter().flat_map(|day| day.routes.keys())).chain(told.values());
+    let keys = (day.into_iter().flat_map(|day| day.kept.routes().keys())).chain(told.values());
     let keys: BTreeSet<&str> = keys.map(String::as_str).collect();
     let mut routes = Vec::new();
     for route in ROUTES {
@@ -184,7 +184,7 @@ pub(super) fn of(
             .map(|asset| {
                 let at = RouteAsset { route, asset };
                 let rules = rules.for_asset(asset);
-                let ledger = day.and_then(|day| day.ledger(at)).unwrap_or(&empty);
+                let ledger = day.and_then(|day| day.kept.ledger(at)).unwrap_or(&empty);
                 let breach = day.and_then(|day| day.breach(at, rules, now_ms));
                 route_view(at, rules, ledger, breach, now_ms, open(at))
             })
@@ -199,7 +199,7 @@ pub(super) fn of(
         routes.extend(rows);
     }
     LockReport {
-        session_date: day.map(|day| day.session_date.clone()),
+        session_date: day.map(|day| day.kept.session_date().to_owned()),
         rules: rules.clone(),
         next_rules: (wanted != rules).then(|| wanted.clone()),
         edit_takes_effect: if today {

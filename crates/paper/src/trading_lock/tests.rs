@@ -570,7 +570,8 @@ mod asset_tests;
 fn a_losing_run_is_read_before_fees_and_ends_with_the_session_date() {
     let streak = |lock: &TradingLock| {
         let day = lock.day.as_ref().expect("a day runs");
-        day.ledger(Route::Sim.into())
+        day.kept
+            .ledger(Route::Sim.into())
             .map_or(0, |ledger| ledger.losing_streak)
     };
     let mut rules = only(LockRule::Pause);

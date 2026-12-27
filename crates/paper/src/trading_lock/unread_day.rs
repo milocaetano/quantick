@@ -16,7 +16,7 @@ use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
 use super::store;
-use super::{ClockTime, LockDay, RouteAsset, TradingLock};
+use super::{ClockTime, LockDay, Today, TradingLock};
 use crate::error::PaperError;
 
 /// What a route's ledger counts.
@@ -101,12 +101,13 @@ impl TradingLock {
 
     /// `saved` read late: count on it what was counted since the start. The
     /// stricter of each rule and every lock of both days stand.
-    fn resume(&mut self, mut saved: LockDay, waits: bool) {
+    fn resume(&mut self, saved: LockDay, waits: bool) {
         let since = self.since.take().unwrap_or_default();
         self.day_unread = None;
         self.changed = true;
+        let mut saved = Today::from(saved);
         if let Some(day) = self.day.take() {
-            if saved.session_date < day.session_date {
+            if *saved.kept.session_date() < *day.kept.session_date() {
                 self.day = Some(day);
                 return;
             }
@@ -114,14 +115,9 @@ impl TradingLock {
             for (key, counted, now_ms, time) in since {
                 // The cutoff was judged at every tell before this.
                 saved.trip_cutoff(time);
-                let rules = saved.rules.for_asset(RouteAsset::asset_of(&key)).clone();
-                let ledger = saved.routes.entry(key).or_default();
-                ledger.count(&rules, &counted, now_ms);
+                saved.count(&key, &counted, now_ms);
             }
-            for (key, ledger) in day.routes {
-                saved.routes.entry(key).or_default().keep_locks_of(ledger);
-            }
-            saved.killed |= day.killed;
+            saved.kept.keep_locks_of(day.kept);
         }
         self.wait |= waits;
         self.day = Some(saved);

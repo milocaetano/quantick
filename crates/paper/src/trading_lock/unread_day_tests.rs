@@ -117,9 +117,10 @@ fn every_lock_of_either_day_stands_after_they_are_joined() {
         ("day limit", |lock| lose(lock, 0, 1300)),
         ("kill switch", |lock| lock.trip_day().expect("dated")),
         ("trader's lock", |lock| {
-            let at = Route::Sim.into();
+            let at = RouteAsset::from(Route::Sim);
             let mut lock = lock.0.borrow_mut();
-            lock.day.as_mut().expect("a day").ledger_mut(at).manual = true;
+            let day = lock.day.as_mut().expect("a day");
+            day.kept.lock(&at.key(), DayLock::Manual);
             lock.changed = true;
         }),
         ("auto-flatten", |lock| {

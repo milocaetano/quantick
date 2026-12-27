@@ -124,8 +124,8 @@ fn an_edit_applies_today_only_while_quiet_and_flat() {
     let three = flat_entry(3, Some(100));
     for (name, happen, seat, quiet) in cases {
         let mut before = lock_on(LockRules::default());
-        happen(before.day.as_mut().expect("today was told"));
-        let day = before.day.clone().expect("today was told");
+        let mut day = before.take_changed().expect("today was told");
+        happen(&mut day);
         // At the edit, and when the app starts on the saved day.
         let edited = LockHandle::new(TradingLock::new(LockRules::default(), Some(day.clone())));
         edited.tell(at(30), today(), ClockTime::hm(9, 0));
@@ -185,7 +185,7 @@ fn close_on(day: &mut LockDay, route: &str, pnl: i64) {
         .find(|kind| kind.id() == route)
         .expect("a route");
     lock.record_close(route, &closed(at(1), 1, pnl));
-    *day = lock.day.expect("today was told");
+    *day = lock.take_changed().expect("a close");
 }
 #[test]
 fn a_loosening_edit_never_unlocks_today() {

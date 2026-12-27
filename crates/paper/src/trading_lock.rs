@@ -1,7 +1,7 @@
 //! The trading lock: the trader's day discipline, judged before any order
 //! that would open or grow exposure, on SIM, DEMO and REAL alike.
 //!
-//! Owner of the rules, the per-route day ledger and the judgement. Four
+//! Owner of the rules and the judgement; the day is [`crate::kept_day`]'s. Four
 //! rules, each switched on by the trader and all off as shipped: a largest
 //! position ([`SizeRule`]), a daily loss limit counted net, gross or as the
 //! fall from the day's best ([`LossRule`]), a pause after consecutive losing
@@ -27,7 +27,7 @@
 //!   [`TradingLock::set_rules`] (`edit.rs`); an agent's set that loosens
 //!   today's rules waits for the next session date even on a quiet day
 //!   ([`TradingLock::set_rules_by`]).
-//! - The day ledger is the lock's own ([`store::DAY_FILE`]), fed close by
+//! - The day's ledger has its own file ([`store::DAY_FILE`]), fed close by
 //!   close as the account journals them. It is never derived from the
 //!   editable trade CSVs, so editing or deleting history rows changes
 //!   nothing here; it survives a restart through [`store`].
@@ -60,6 +60,7 @@ use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::kept_day::{DayLock, KeptDay};
 use crate::route::{AccountKey, Actor, Route};
 
 mod budget;
@@ -75,7 +76,7 @@ mod unread_day;
 #[cfg(test)]
 mod tests;
 
-pub use day::{Flattened, RouteAsset, RouteDay};
+pub use crate::kept_day::{Flattened, RouteAsset, RouteDay};
 pub use edit::Preset;
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use report::{AssetDay, DayUnknown, EditTakesEffect, LockReport, RouteLockView};
@@ -83,6 +84,7 @@ pub use rule_fields::{RULE_FIELDS, RuleField};
 pub use rules_file::{LockRulesState, NotSaved};
 pub use unread_day::{DayRead, DayRetry};
 
+use day::Today;
 use unread_day::{Counted, Since};
 
 /// Every route a day is kept for, in the order the read lists them.
@@ -483,7 +485,8 @@ pub struct Entry {
     pub stop_points: Option<Decimal>,
 }
 
-/// One session date's rules in force and each route's ledger.
+/// One session date as its file holds it ([`store::DAY_FILE`]): the rules in
+/// force and each route's ledger.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LockDay {
@@ -492,25 +495,13 @@ pub struct LockDay {
     /// The rules frozen at the day's first activity.
     pub rules: LockRules,
     /// By route and asset ([`RouteAsset::key`]: `real:WIN`); a bare route
-    /// id is a ledger from before assets ([`LockDay::ledger`]).
+    /// id is a ledger from before assets.
     #[serde(default)]
     pub routes: BTreeMap<String, RouteDay>,
     /// The kill switch tripped this session date: no entry on any route or
     /// asset until the next one, whatever clears it ([`TradingLock::trip_day`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub killed: bool,
-}
-
-impl LockDay {
-    /// Nothing happened yet on any route: no close, no fired auto-flatten,
-    /// no losing run. The lock adds that no position is held
-    /// ([`TradingLock::adopt_while_quiet`]).
-    #[must_use]
-    pub fn quiet(&self) -> bool {
-        self.routes
-            .values()
-            .all(|route| *route == RouteDay::default())
-    }
 }
 
 /// The lock's own close on a broker route ([`TradingLock::followed_close`]),
@@ -557,7 +548,7 @@ pub struct DueAccount {
 #[derive(Debug, Default)]
 pub struct TradingLock {
     wanted: LockRules,
-    day: Option<LockDay>,
+    day: Option<Today>,
     now_ms: i64,
     /// The local time of day told with `now_ms`.
     time: ClockTime,
@@ -614,7 +605,7 @@ impl TradingLock {
     pub fn new(wanted: LockRules, day: Option<LockDay>) -> Self {
         Self {
             wanted,
-            day,
+            day: day.map(Today::from),
             now_ms: 0,
             time: ClockTime::default(),
             changed: false,
@@ -647,7 +638,7 @@ impl TradingLock {
     /// The day is quiet, every seat told and none holds a position: an edit
     /// that does not wait as an agent's loosening is today's.
     fn quiet_now(&self) -> bool {
-        self.day.as_ref().is_none_or(LockDay::quiet)
+        self.day.as_ref().is_none_or(|day| day.kept.quiet())
             && self.live.iter().all(|seat| self.told.contains_key(seat))
             && self.open.is_empty()
     }
@@ -676,7 +667,7 @@ impl TradingLock {
         self.time = time;
         self.dated = true;
         let iso = date.iso();
-        if self.day.as_ref().is_some_and(|day| day.session_date >= iso) {
+        if (self.day.as_ref()).is_some_and(|day| *day.kept.session_date() >= *iso) {
             if !self.live.is_empty() {
                 self.adopt_while_quiet();
             }
@@ -688,11 +679,9 @@ impl TradingLock {
             self.day_unread = None;
             self.since = None;
         }
-        self.day = Some(LockDay {
-            session_date: iso,
+        self.day = Some(Today {
             rules: self.wanted.clone(),
-            routes: BTreeMap::new(),
-            killed: false,
+            kept: KeptDay::new(iso),
         });
         self.due.clear();
         self.sent.clear();
@@ -712,10 +701,10 @@ impl TradingLock {
         let Some(day) = &mut self.day else {
             return;
         };
-        let rules = day.rules.for_asset(at.asset).clone();
-        day.ledger_mut(at).count(&rules, &counted, self.now_ms);
+        let key = at.key();
+        day.count(&key, &counted, self.now_ms);
         if let Some(since) = &mut self.since {
-            since.push((at.key(), counted, self.now_ms, self.time));
+            since.push((key, counted, self.now_ms, self.time));
         }
         self.changed = true;
         self.trip_cutoff();
@@ -746,9 +735,9 @@ impl TradingLock {
         };
         let rules = day.rules.for_asset(at.asset);
         let empty = RouteDay::default();
-        let ledger = day.ledger(at).unwrap_or(&empty);
+        let ledger = day.kept.ledger(at).unwrap_or(&empty);
         let open = self.open_points(at);
-        if day.killed {
+        if day.kept.killed() {
             let sentence = "kill switch tripped today - no entries until the next session".into();
             return Verdict::Refuse(LockRefusal {
                 rule: LockRule::Manual,
@@ -780,7 +769,7 @@ impl TradingLock {
             return Verdict::Pass;
         };
         let empty = RouteDay::default();
-        let ledger = day.ledger(at).unwrap_or(&empty);
+        let ledger = day.kept.ledger(at).unwrap_or(&empty);
         let rules = day.rules.for_asset(at.asset);
         budget::judge_stop(rules, ledger, self.open_points(at), entry)
     }
@@ -804,16 +793,22 @@ impl TradingLock {
         let open = self.open_points(at);
         let now_ms = self.now_ms;
         let day = self.day.as_mut()?;
-        let rules = day.rules.for_asset(at.asset).clone();
+        let rules = day.rules.for_asset(at.asset);
         // A route's day is kept only once something happened on it.
-        let mut ledger = day.ledger(at).cloned().unwrap_or_default();
-        let fired = budget::fire(&rules, &mut ledger, open, now_ms)?;
-        *day.ledger_mut(at) = ledger;
+        let empty = RouteDay::default();
+        let ledger = day.kept.ledger(at).unwrap_or(&empty);
+        let loss_points = budget::flattens_at(rules, ledger, open)?;
+        let sentence = day::flatten_sentence(rules, loss_points, day::CLOSING);
+        let fired = Flattened {
+            at_ms: now_ms,
+            loss_points,
+        };
+        day.kept.lock(&at.key(), DayLock::AutoFlatten(fired));
         if rules.mode == LockMode::Refuse {
             self.due.insert(at.key(), now_ms);
         }
         self.changed = true;
-        Some(fired)
+        Some(sentence)
     }
 
     /// When `route`'s auto-flatten fired in this run, while it is due: the
@@ -883,8 +878,7 @@ impl TradingLock {
         let day = (self.day.as_mut())
             .filter(|_| dated)
             .ok_or_else(|| PaperError::refused("no session date is told yet - nothing to lock"))?;
-        let ledger = day.ledger_mut(at);
-        self.changed |= !std::mem::replace(&mut ledger.manual, true);
+        self.changed |= day.kept.lock(&at.key(), DayLock::Manual);
         Ok(())
     }
 
@@ -897,7 +891,7 @@ impl TradingLock {
     pub fn trip_day(&mut self) -> Result<(), PaperError> {
         let day = (self.day.as_mut()).filter(|_| self.dated);
         let day = day.ok_or_else(|| PaperError::refused("no session date is told yet"))?;
-        self.changed |= !std::mem::replace(&mut day.killed, true);
+        self.changed |= day.kept.kill();
         Ok(())
     }
 
@@ -905,7 +899,7 @@ impl TradingLock {
     /// entry until the next one also once it is off ([`Self::trip_day`]).
     #[must_use]
     pub fn tripped_today(&self) -> bool {
-        self.day.as_ref().is_some_and(|day| day.killed)
+        self.day.as_ref().is_some_and(|day| day.kept.killed())
     }
 
     /// The day as a caller reads it.
@@ -951,7 +945,7 @@ impl TradingLock {
         let rules = self.day.as_ref().map_or(&self.wanted, |day| &day.rules);
         let empty = RouteDay::default();
         let ledger = (self.day.as_ref())
-            .and_then(|day| day.ledger(at))
+            .and_then(|day| day.kept.ledger(at))
             .unwrap_or(&empty);
         mark::of(
             at.route.id(),
@@ -965,7 +959,7 @@ impl TradingLock {
     /// The day to save, once after each change.
     pub fn take_changed(&mut self) -> Option<LockDay> {
         std::mem::take(&mut self.changed)
-            .then(|| self.day.clone())
+            .then(|| self.day.as_ref().map(Today::saved))
             .flatten()
     }
 
