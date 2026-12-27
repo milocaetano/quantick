@@ -74,6 +74,36 @@ endpoint='https:\\user@host/v1'",
 }
 
 #[test]
+fn plain_http_is_accepted_only_for_this_computer() {
+    let refusal = "Use HTTPS for the strategy_describe endpoint; plain HTTP is only for localhost, 127.0.0.1 or [::1]";
+    for (endpoint, accepted) in [
+        ("http://localhost/v1", true),
+        ("HTTP://LocalHost:11434/v1", true),
+        ("http://127.0.0.1:8080/v1", true),
+        ("http://127.0.0.1", true),
+        ("http://[::1]/v1", true),
+        ("http://[::1]:8080/v1", true),
+        ("https://api.example.com/v1", true),
+        ("https://192.168.0.10:8443/v1", true),
+        ("http://api.example.com/v1", false),
+        ("http://192.168.0.10:8080/v1", false),
+        ("http://localhost.example.com/v1", false),
+        ("http://127.0.0.1.example.com/v1", false),
+        ("http://example.com/localhost", false),
+        ("http://example.com?localhost", false),
+        ("http://localhost\\t.example.com/v1", false),
+        ("http:///example.com/v1", false),
+        ("http://[::2]:8080/v1", false),
+    ] {
+        let decided = decide(&format!(
+            "{ENABLED}key='fixture-credential'\nendpoint=\"{endpoint}\""
+        ));
+        let expected = if accepted { None } else { Some(refusal) };
+        assert_eq!(decided.err(), expected, "{endpoint}");
+    }
+}
+
+#[test]
 fn a_disabled_or_keyless_section_is_off_without_refusal() {
     let disabled: Settings = toml::from_str("enabled=false\nprovider='other'").unwrap();
     let off = plan(disabled, |_| {
