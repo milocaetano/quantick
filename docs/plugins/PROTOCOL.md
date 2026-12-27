@@ -11,7 +11,7 @@ JSON (NDJSON).
 - **Framing**: UTF-8 NDJSON — one complete JSON object per line, terminated by
   `\n` (`0x0A`). Empty lines are ignored.
 - **Authentication**: Quantick generates a per-run random secret and writes it
-  to a private, owner-readable file whose path is passed via `--secret-file`.
+  to a file whose path is passed via `--secret-file` (permissions below).
   The plugin reads the secret and includes it in its initial `hello` frame.
   Connections with a missing or mismatched secret are closed immediately.
 - **Data honesty**: Prices and quantities are exact decimal values (serialized
