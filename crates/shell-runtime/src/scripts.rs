@@ -51,6 +51,10 @@ const MAX_ABANDONED: usize = 4;
 
 static ABANDONED: AtomicUsize = AtomicUsize::new(0);
 
+/// The same count for the watched lock scripts, held to [`MAX_ABANDONED`] on
+/// its own: one that hangs never stops an alarm or a strategy from loading.
+static LOCKS_ABANDONED: AtomicUsize = AtomicUsize::new(0);
+
 /// A script thread's state.
 const RUNNING: u8 = 0;
 const ABANDONED_BY_TAB: u8 = 1;
@@ -65,12 +69,21 @@ type Answer = Result<Value, ScriptFault>;
 /// The engine alarms, strategies and indicators run their JavaScript on.
 #[must_use]
 pub fn script_runtime() -> &'static dyn ScriptRuntime {
-    &Deadlined
+    static SCRIPTS: Deadlined = Deadlined(&ABANDONED);
+    &SCRIPTS
+}
+
+/// The engine watched lock scripts run on: the same one, its stuck scripts
+/// counted apart from every other's.
+#[must_use]
+pub fn lock_script_runtime() -> &'static dyn ScriptRuntime {
+    static LOCKS: Deadlined = Deadlined(&LOCKS_ABANDONED);
+    &LOCKS
 }
 
 /// QuickJS, each script on its own thread, every load and call under
-/// [`DEADLINE`].
-struct Deadlined;
+/// [`DEADLINE`], and where those that missed it are counted.
+struct Deadlined(&'static AtomicUsize);
 
 fn host(message: String) -> ScriptFault {
     ScriptFault::Host { message }
@@ -78,7 +91,8 @@ fn host(message: String) -> ScriptFault {
 
 impl ScriptRuntime for Deadlined {
     fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
-        if ABANDONED.load(Ordering::SeqCst) >= MAX_ABANDONED {
+        let abandoned = self.0;
+        if abandoned.load(Ordering::SeqCst) >= MAX_ABANDONED {
             return Err(host(format!(
                 "{MAX_ABANDONED} scripts that ran out of time are still stopping"
             )));
@@ -87,15 +101,16 @@ impl ScriptRuntime for Deadlined {
         let (requests, inbox) = mpsc::channel();
         let (outbox, answers) = mpsc::channel();
         let source = source.to_owned();
-        let thread_state = Arc::clone(&state);
+        let ends = Ends(Arc::clone(&state), abandoned);
         let thread = thread::Builder::new()
             .name("script".to_owned())
-            .spawn(move || serve(&source, limits, thread_state, &inbox, &outbox))
+            .spawn(move || serve(&source, limits, ends, &inbox, &outbox))
             .map_err(|error| host(format!("the script's thread did not start: {error}")))?;
         let mut script = OnItsThread {
             requests: Ok(requests),
             answers,
             state,
+            abandoned,
             thread,
             fuel: limits.fuel.max(1),
         };
@@ -128,11 +143,10 @@ impl ScriptRuntime for Deadlined {
 fn serve(
     source: &str,
     limits: ScriptLimits,
-    state: Arc<AtomicU8>,
+    ends: Ends,
     inbox: &Receiver<Request>,
     outbox: &Sender<Answer>,
 ) {
-    let ends = Ends(state);
     let stop_state = Arc::clone(&ends.0);
     let stop = move || stop_state.load(Ordering::SeqCst) == ABANDONED_BY_TAB;
     match QuickJs::load_until(source, limits, stop) {
@@ -155,12 +169,12 @@ fn serve(
 
 /// Marks the script thread ended when it returns or panics, and counts it
 /// down if the tab abandoned it.
-struct Ends(Arc<AtomicU8>);
+struct Ends(Arc<AtomicU8>, &'static AtomicUsize);
 
 impl Drop for Ends {
     fn drop(&mut self) {
         if self.0.swap(ENDED, Ordering::SeqCst) == ABANDONED_BY_TAB {
-            ABANDONED.fetch_sub(1, Ordering::SeqCst);
+            self.1.fetch_sub(1, Ordering::SeqCst);
         }
     }
 }
@@ -173,6 +187,8 @@ struct OnItsThread {
     requests: Result<Sender<Request>, ScriptFault>,
     answers: Receiver<Answer>,
     state: Arc<AtomicU8>,
+    /// Where the thread is counted once it is abandoned.
+    abandoned: &'static AtomicUsize,
     thread: JoinHandle<()>,
     /// The load's fuel: a call given n times it gets n [`DEADLINE`]s.
     fuel: u64,
@@ -247,7 +263,7 @@ impl OnItsThread {
     fn abandon(&self) {
         // Counted before the thread can see the flag, so its count down never
         // comes first.
-        ABANDONED.fetch_add(1, Ordering::SeqCst);
+        self.abandoned.fetch_add(1, Ordering::SeqCst);
         let flagged = self.state.compare_exchange(
             RUNNING,
             ABANDONED_BY_TAB,
@@ -255,7 +271,7 @@ impl OnItsThread {
             Ordering::SeqCst,
         );
         if flagged.is_err() {
-            ABANDONED.fetch_sub(1, Ordering::SeqCst);
+            self.abandoned.fetch_sub(1, Ordering::SeqCst);
         }
     }
 }

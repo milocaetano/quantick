@@ -32,6 +32,7 @@ pub mod feed_state;
 mod history_chrome;
 pub mod live_sync;
 pub mod live_trade;
+pub mod lock_watch;
 pub mod manage_workspaces;
 pub mod market;
 mod native;

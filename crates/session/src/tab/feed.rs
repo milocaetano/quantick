@@ -9,6 +9,7 @@
 //! and a live venue take the same path through it.
 
 use quantick_drawings::DrawingId;
+use std::borrow::BorrowMut as _;
 use std::time::Instant;
 
 use quantick_chart_interaction::live_trade_plan::{LiveTradePlan, LiveTradeStage};
@@ -375,6 +376,8 @@ impl<S: TabShell> Tab<S> {
         observer: &mut dyn crate::pane_alerts::Observer,
     ) {
         super::alerts::observe_alert_lifecycle(self, observer);
+        // What was pressed since the last drain, before a print is folded in.
+        self.take_lock_questions();
         self.drain_frame_with_stages(tab_id, config, policy, TabDrainPlan::stages(), observer);
         super::alerts::observe_alert_lifecycle(self, observer);
         let offline = self.core.connection.is_offline();
@@ -559,6 +562,17 @@ impl<S: TabShell> Tab<S> {
             drawings_key: |pane| pane.layout.drawings_key.as_ref(),
         };
         (core.market).execute_live_trade(trade, stages, &mut owners, now_ms);
+        // What the strategies sent on this print, before the next one.
+        self.take_lock_questions();
+    }
+
+    /// Keep what the account's orders ask the watched locks, beside the prints
+    /// the flow chart holds now; nothing while none is watched.
+    fn take_lock_questions(&mut self) {
+        let account = self.paper.account_mut().borrow_mut();
+        let chart = &self.flow_pane.series.state;
+        let replay = self.link.replay.is_some();
+        self.core.lock_asks.take(account, chart, replay);
     }
 
     /// Drain a bounded number of synchronized depth events. The separate

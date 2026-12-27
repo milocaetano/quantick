@@ -15,6 +15,7 @@ use quantick_paper::PaperAccount;
 use quantick_paper::route::{BrokerSession, RouteCall, Staged};
 use quantick_paper::trading_lock::store::HostedLock;
 use quantick_paper::trading_lock::{DayRead, DayRetry};
+use quantick_session::lock_watch::LockWatch;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::config::AppConfig;
@@ -73,6 +74,8 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub lock: HostedLock,
     /// Its saved day read again, while it does not read.
     pub lock_day: LatestRead<DayRetry>,
+    /// The lock scripts asked about each order after it went, and their answers.
+    pub lock_watch: LockWatch,
     /// What a capture staged for the route.
     pub stage: RouteStage,
     /// Where this run's cockpit lives.
@@ -146,6 +149,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             broker: broker_session(config, path),
             lock,
             lock_day: LatestRead::default(),
+            lock_watch: LockWatch::new(crate::scripts::lock_script_runtime(), instant_now),
             stage: |_, _| Some((None, None)),
             home,
         }
@@ -180,6 +184,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             let account = BorrowMut::<PaperAccount>::borrow_mut(tab.paper.account_mut());
             account.set_trading_lock(lock.clone());
             account.set_lock_asset(&asset);
+            account.record_lock_questions(self.lock_watch.watching());
             let before = tab.link.live_trades;
             let policy = self.history.policy(self.tz, tab_id == active);
             // Told when its own drain begins, not at the tick's start: the
@@ -192,8 +197,10 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             // The drain's end, read once: each live print it carried records
             // its drain time.
             tab.link.end_drain(wall_clock_ms());
+            self.lock_watch.hear(&mut tab.core.lock_asks);
             trades += tab.link.live_trades - before;
         }
+        self.lock_watch.tick(now);
         self.hidden.prepare(&mut self.tabs, now);
         self.alerts.end_frame();
         self.paper_settings().share_pending();
