@@ -33,6 +33,8 @@ pub enum PromptKey {
 impl Prompt {
     /// Read `keys` in order, `marked` being the button Tab marked before them:
     /// the button marked now, and the one Enter pressed.
+    /// Shift+Tab with no safe answer marks the last button, usually the acting
+    /// one: mind that before asking about an order here.
     #[must_use]
     pub fn keyed(
         &self,
