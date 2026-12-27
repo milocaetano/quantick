@@ -60,6 +60,8 @@ def a_folder():
 def again(s):
     """The next pass, as if the retry pause had run out."""
     s.kill.next_sweep_at = 0.0
+    for close in s.kill.closing.values():
+        close.gone = min(close.gone, kill_module.time.monotonic())
     s.pump()
 
 
@@ -855,6 +857,150 @@ def test_quantick_and_the_sweep_never_close_the_same_position_twice():
             check(f"{name}, filled after {delay} s: closed once", sent == [2.0] and broker.net == 0, (sent, broker.net))
             if broker.sent[0]["comment"] == kill_module.COMMENT and delay > 1:
                 check("the refusal says so", replies["c"].get("code") == "kill.halted" and "not executed" in replies["c"]["error"], replies["c"])
+
+
+RESUME = {"type": "resume", "id": "r"}
+
+
+def test_a_close_on_its_way_is_remembered_across_a_resume_and_repeated_halts():
+    again_at = lambda *halves: {half: [{**HALT, "id": f"h-{half}"}] for half in halves}  # noqa: E731
+    for name, presses in (
+        ("halt, resume, halt", {0: [HALT], 1: [RESUME], **again_at(2)}),
+        ("all in one pass", {0: [HALT], 1: [RESUME, {**HALT, "id": "h-2"}]}),
+        ("twice", {0: [HALT], 1: [RESUME, {**HALT, "id": "h-2"}], 2: [RESUME, {**HALT, "id": "h-3"}]}),
+        ("a halt every half second", again_at(*range(8))),
+        ("a close, a halt, a resume, a halt", {0: [a_close(), HALT], 1: [RESUME], **again_at(2)}),
+    ):
+        # Off the list, a fill shows within a second: later, one is sent again.
+        for delay, listed in ((0.5, ()), (1.5, ()), (2.5, ()), (1.0, (0.5,)), (1.5, (0.5, 1.0)), (2.0, (0.5, 1.0, 1.5))):
+            broker = SlowNetting(delay)
+            real = broker.tell
+
+            def tell(second, broker=broker, real=real, listed=listed):
+                real(second)
+                broker.orders = [order(501, kind=1)] if second in listed and broker.net else []
+
+            broker.tell = tell
+            replies = pressed(broker, presses)
+            sent = [t.get("volume") for t in broker.sent]
+            check(f"{name}, filled after {delay} s, listed at {listed}: closed once", sent == [2.0] and broker.net == 0, (broker.sent, replies))
+
+
+def test_a_second_halt_waits_for_no_close_that_is_over():
+    def told(broker, at):
+        """The seconds in which something was sent."""
+        real = broker.order_send
+        broker.order_send = lambda trade: at.append((broker.second, trade["position"])) or real(trade)
+        return broker
+
+    at = []
+    broker = told(SlowNetting(0.5), at)
+    # Flat at 0.5; a new position is opened by 1.0.
+    tell = broker.tell
+    broker.tell = lambda second: tell(second) if second != 1.0 else (setattr(broker, "net", -2.0), tell(second))
+    pressed(broker, {0: [HALT], 1: [RESUME], 2: [{**HALT, "id": "h-2"}]})
+    check("a new position is closed at once", at == [(0, 77), (1.0, 78)] and broker.net == 0, at)
+
+    at = []
+    broker = told(SlowNetting(99), at)
+    pressed(broker, {0: [HALT], 1: [RESUME], 6: [{**HALT, "id": "h-2"}]}, seconds=4)
+    check("one that never filled is over after 3 s", at == [(0, 77), (3.0, 77)], at)
+
+    at = []
+    broker = told(SlowNetting(0.5), at)
+    real = broker.order_send
+    broker.order_send = lambda trade: real(trade) and ns(retcode=10018, comment="", order=0, deal=0, volume=0.0, price=0.0)
+    broker.tell = lambda second: broker.due.clear() or setattr(broker, "second", second)
+    pressed(broker, {0: [HALT], 1: [RESUME], 2: [{**HALT, "id": "h-2"}]}, seconds=3)
+    check("a sure refusal holds nothing back", at == [(0, 77), (1.0, 77), (2.0, 77)], at)
+
+
+def test_an_order_still_listed_after_its_cancel_was_taken_does_not_hold_the_close_for_good():
+    for taken in ([True] * 99, [True, False] * 50):
+        broker = SlowNetting(0.5)
+        broker.orders, cancels, closes = [order(601)], [], []
+        answers, real = iter(taken), broker.order_send
+
+        def order_send(trade, broker=broker, real=real, answers=answers, cancels=cancels, closes=closes):
+            if trade["action"] != kill_module.const(broker, "TRADE_ACTION_REMOVE", 8):
+                closes.append(broker.second)
+                return real(trade)
+            cancels.append(broker.second)
+            return ns(retcode=10009 if next(answers) else 10013, comment="", order=0, deal=0, volume=0.0, price=0.0)
+
+        broker.order_send = order_send
+        # Pressed again and again, that is no reason to be faster.
+        pressed(broker, {half: [{**HALT, "id": f"h-{half}"}] for half in range(4)}, seconds=8)
+        check("cancelled again every second", len(cancels) >= 7, cancels)
+        check("closed once, 3 s after the first", closes == [3.0] or closes == [3.5], closes)
+
+
+class Resting(SlowNetting):
+    """Closes rest listed until they fill, `delay` seconds each in turn; a
+    cancel is answered done and changes nothing."""
+
+    def __init__(self, *delays):
+        super().__init__(0)
+        self.delays, self.next, self.taken = list(delays), 500, []
+
+    def tell(self, second):
+        super().tell(second)
+        self.orders = [o for o in self.orders if o.until > second]
+
+    def order_send(self, trade):
+        if trade["action"] == 1:
+            self.delay = self.delays.pop(0) if self.delays else 0.5
+            self.next += 1
+            self.taken.append((self.second, trade["volume"]))
+            super().order_send(trade)
+            line = order(self.next, kind=trade["type"])
+            line.until = self.second + self.delay
+            self.orders = [*self.orders, line]
+        return ns(retcode=10009, comment="", order=self.next, deal=0, volume=0.0, price=0.0)
+
+
+def test_a_close_that_rests_and_is_not_known_any_more_still_holds_the_next():
+    broker = Resting(12)
+    pressed(broker, {0: [a_close()], 8: [HALT]})
+    check("pressed, halted after 4 s: closed once", broker.taken == [(0, 2.0)] and broker.net == 0, broker.taken)
+    broker = Resting(12, 1)
+    pressed(broker, {0: [a_close("c", "1"), a_close("d", "1")], 1: [HALT]})
+    check("closed in two parts, then halted: no third", broker.taken == [(0, 1.0), (0, 1.0)] and broker.net == 0, broker.taken)
+
+
+def test_what_a_resume_leaves_behind_ends_with_the_position():
+    elsewhere = {"login": 1, "server": "Elsewhere"}
+    broker = SlowNetting(99)
+    replies = pressed(broker, {0: [HALT], 1: [RESUME, {**HALT, "id": "h-2", "accounts": [elsewhere]}], 2: [a_close("c")], 7: [a_close("d")]}, seconds=5)
+    check("a close by hand is refused beside the sweep's", "already closing" in replies["c"].get("error", ""), replies["c"])
+    check("but no longer than that one may take", replies["d"]["retcode"] == 10009, replies["d"])
+
+    s = latched_session(FakeBroker(), None)
+    key = (1, "x", False, SYMBOL, 0)
+    s.kill.closing[key] = kill_module.Close(0, (0, 2.0), 0.0, tries=4, position=77, resumed=True)
+    s.kill.asked((key, (0, 2.0), 78), 10009, 0)
+    check("a new position's close does not wait as long as the last one's", s.kill.closing[key].tries == 1, s.kill.closing)
+
+
+def test_a_slow_cancel_is_no_order_that_stays():
+    broker = SlowNetting(0.5)
+    broker.orders = [order(601), order(602, OTHER)]
+    clock, closes = [0.0], []
+
+    def order_send(trade):
+        clock[0] += 4
+        closes.append(trade["action"])
+        return ns(retcode=10009, comment="", order=0, deal=0, volume=0.0, price=0.0)
+
+    broker.order_send = order_send
+    s = latched_session(broker, None)
+    real, kill_module.time = kill_module.time, ns(monotonic=lambda: 1_000.0 + clock[0])
+    try:
+        s.answer(HALT)
+        s.kill.sweep(broker)
+        check("nothing is closed before the lists were read again", closes == [8, 8], closes)
+    finally:
+        kill_module.time = real
 
 
 def test_a_close_quantick_asked_for_holds_back_only_the_sweep_and_not_for_long():
