@@ -73,6 +73,8 @@ tracing = { workspace = true }
 [dev-dependencies]
 # The indicator worker's flush the worker tests wait on.
 quantick-chart = { path = "../chart", features = ["test-support"] }
+# The flat bars the indicator worker tests feed.
+quantick-engine = { path = "../engine", features = ["test-support"] }
 # The library golden the JavaScript twins answer to.
 quantick-indicators = { path = "../indicators", features = ["test-support"] }
 # `sound::decodes`, which the shipped-clip test runs over the library.
