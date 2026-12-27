@@ -342,6 +342,8 @@ struct KillSwitch {
     latched: bool,
     /// The bridge answered a resume as cleared since the last halt.
     resume_answered: bool,
+    /// Why it refused the last resume.
+    kept: Option<String>,
     /// The last halt's request number: an older resume's answer is stale.
     halted_from: u64,
     /// The bridge's answer to the last halt: whether it wrote its halt file.
@@ -792,6 +794,7 @@ impl BrokerCore {
     /// side; a link that is down is asked when it is back.
     pub fn halt(&mut self) -> Vec<VenueEvent> {
         self.kill.latched = true;
+        self.kill.kept = None;
         if std::mem::take(&mut self.kill.resume_answered) {
             // Cleared, only no state said so yet: those accounts are not meant.
             self.kill.accounts.clear();
@@ -815,6 +818,7 @@ impl BrokerCore {
         if let Some(sentence) = self.write_block() {
             return Self::blocked(sentence);
         }
+        self.kill.kept = None;
         self.queue(Pending::Resume, &Request::Resume);
         Vec::new()
     }
@@ -1174,6 +1178,7 @@ impl BrokerCore {
             held_here: self.account.is_some() && self.kill.held_here,
             open_elsewhere: self.open_elsewhere(),
             late: self.kill.latched && self.sweep_late(),
+            kept: self.kill.kept.clone(),
         }
     }
 

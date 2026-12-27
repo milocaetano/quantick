@@ -93,6 +93,15 @@ impl KillNotice {
         }
     }
 
+    /// With what became of the last clear.
+    pub(super) fn with_clear(mut self, words: Option<&str>) -> Self {
+        if let Some(words) = words {
+            self.sentence.push(' ');
+            self.sentence.push_str(words);
+        }
+        self
+    }
+
     /// The notice on the chart of `view`; `None` while the kill switch is off.
     /// `tripped` holds every simulator; `venue` may be latched on its own.
     pub(super) fn read(

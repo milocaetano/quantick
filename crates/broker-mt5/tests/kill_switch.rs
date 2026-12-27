@@ -9,8 +9,8 @@ use quantick_broker_mt5::LinkState;
 use quantick_broker_mt5::machine::STALE_AFTER_MS;
 use quantick_engine::Side;
 use quantick_trading::{
-    Bracket, BracketTarget, CloseAmount, ExitReason, FillRole, OrderIntent, RejectReason,
-    TradingVenue, VenueEvent, VenueNotice,
+    Bracket, BracketTarget, BrokerVenue, CloseAmount, ExitReason, FillRole, OrderIntent,
+    RejectReason, TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::{Value, json};
 use support::{MAGIC, Snapshot, connected, deal, dec, only, order, position, with_stops};
@@ -145,11 +145,14 @@ fn a_halt_goes_out_at_once_and_a_resume_clears_only_once_a_state_confirms() {
         "error": "the halt file could not be removed: still halted",
     }));
     venue.poll();
+    let why = "the halt file could not be removed: still halted";
+    assert_eq!(venue.kill_bridge().kept.as_deref(), Some(why));
     bridge.push(&halted(&Snapshot::new(), false));
     venue.poll();
     assert!(venue.halted());
 
     venue.resume();
+    assert_eq!(venue.kill_bridge().kept, None, "asked again");
     let id = only(&bridge.take_sent(), "resume")["id"].clone();
     bridge.push(&halted(&Snapshot::new(), false));
     venue.poll();

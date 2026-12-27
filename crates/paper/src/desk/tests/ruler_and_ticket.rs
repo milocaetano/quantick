@@ -289,6 +289,21 @@ fn the_trade_bar_says_why_it_is_locked_and_keeps_faces_short() {
     assert!(!reason.contains("first print"), "{reason}");
 }
 
+/// On a day it did not trip on, and with no trading lock at all: the latch
+/// alone holds the entries, so the buttons say so.
+#[test]
+fn the_kill_switch_holds_the_trade_bar_without_a_day_lock() {
+    let dir = ScratchDir::new("desk-kill");
+    let mut account = marked_account(&dir);
+    let desk = Desk::default();
+    assert_eq!(desk.trade_bar(&account, "").blocked, None);
+    account.halt_all();
+    let why = "the kill switch is on - no entries until it is cleared";
+    assert_eq!(desk.trade_bar(&account, "").blocked.as_deref(), Some(why));
+    let reverse = desk.position_actions(&account).reverse_block;
+    assert_eq!(reverse.as_deref(), Some(why));
+}
+
 /// The editor opens on the armed strategy, follows the list through an
 /// add and a delete, and saves once, on close.
 #[test]

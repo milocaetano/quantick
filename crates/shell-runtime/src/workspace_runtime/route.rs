@@ -29,10 +29,9 @@ pub fn broker_session(config: &AppConfig, path: fn(&str) -> PathBuf) -> BrokerSe
     let mut mt5 = config.broker.metatrader.clone();
     (mt5.halt_file).get_or_insert_with(|| path(quantick_paper::trading_lock::store::HALT_FILE));
     let allow_agent_orders = mt5.allow_agent_orders;
-    // A halt file the bridge left: the simulators start latched too.
-    let tripped = (mt5.halt_file.as_deref()).is_some_and(std::path::Path::exists);
+    let halt_file = mt5.halt_file.clone();
     let connector = quantick_feed::mt5_bridge::exec::Mt5Connector::new(mt5);
-    BrokerSession::new(Box::new(connector), allow_agent_orders).tripped(tripped)
+    BrokerSession::new(Box::new(connector), allow_agent_orders).halt_file(halt_file)
 }
 
 impl<S: TabShell> super::WorkspaceRuntime<S> {

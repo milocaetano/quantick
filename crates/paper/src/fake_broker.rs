@@ -61,6 +61,10 @@ pub struct Script {
     /// Every halt pressed, and whether a resume is refused.
     pub halts: u32,
     pub refuses_resume: bool,
+    /// A resume is sent and goes no further until a poll finds this set.
+    pub clears: Option<bool>,
+    /// Every halt and resume, by the name given here, in one shared list.
+    pub heard: (&'static str, Rc<RefCell<Vec<String>>>),
     /// The closes with no answer, and what each flatten by hand said of `again`.
     pub unclear: Vec<String>,
     pub by_hand: Vec<bool>,
@@ -83,6 +87,13 @@ pub struct Script {
     /// What it answers about a symbol in place of the three lists above.
     pub readouts: BTreeMap<String, SymbolReadout>,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
+}
+
+impl Script {
+    fn hear(&self, what: &str) {
+        let (name, heard) = &self.heard;
+        heard.borrow_mut().push(format!("{what} {name}"));
+    }
 }
 
 struct FakeBroker {
@@ -141,11 +152,16 @@ impl TradingVenue for FakeBroker {
     }
     fn halt(&mut self) -> Vec<VenueEvent> {
         self.script.borrow_mut().halts += 1;
+        self.script.borrow().hear("halt");
         self.sim.halt()
     }
     fn resume(&mut self) -> Vec<VenueEvent> {
         if self.script.borrow().refuses_resume {
             return vec![VenueEvent::Rejected(RejectReason::Blocked("link down"))];
+        }
+        self.script.borrow().hear("resume");
+        if self.script.borrow().clears == Some(false) {
+            return Vec::new();
         }
         self.sim.resume()
     }
@@ -205,6 +221,9 @@ impl BrokerVenue for FakeBroker {
         {
             let mut script = self.script.borrow_mut();
             script.state_reads += u64::from(!script.silent);
+            if script.clears.take_if(|clears| *clears).is_some() {
+                let _ = self.sim.resume();
+            }
         }
         let print = self.script.borrow_mut().poll_print.take();
         let mut events = print.map_or_else(Vec::new, |print| self.fill_print(&print));

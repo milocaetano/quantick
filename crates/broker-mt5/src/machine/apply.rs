@@ -340,7 +340,13 @@ impl BrokerCore {
                     self.follow_unticketed(number, side, volume);
                 }
             }
-            Pending::Cancel { .. } | Pending::Close { .. } | Pending::Resume => {
+            Pending::Resume => {
+                if number >= self.kill.halted_from {
+                    self.kill.kept = Some(reply.error.clone().unwrap_or_default());
+                }
+                events.push(VenueEvent::Rejected(refusal));
+            }
+            Pending::Cancel { .. } | Pending::Close { .. } => {
                 events.push(VenueEvent::Rejected(refusal));
             }
         }

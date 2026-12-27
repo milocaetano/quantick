@@ -276,13 +276,12 @@ impl Venues {
         self.sim.as_mut()
     }
 
-    /// Latch (`on`) or clear the simulator and the broker venue, routed or
-    /// parked; only the shown venue's answer comes back.
-    fn kill(&mut self, on: bool) -> Vec<VenueEvent> {
-        let flip = |venue: &mut dyn TradingVenue| if on { venue.halt() } else { venue.resume() };
+    /// Latch the simulator and the broker venue, routed or parked; only the
+    /// shown venue's answer comes back.
+    fn kill(&mut self) -> Vec<VenueEvent> {
         let shown = self.broker_shown();
-        let sim = flip(self.sim.as_mut());
-        let broker = self.broker.as_mut().map(|broker| flip(broker));
+        let sim = self.sim.halt();
+        let broker = self.broker.as_mut().map(TradingVenue::halt);
         broker.filter(|_| shown).unwrap_or(sim)
     }
 
@@ -472,13 +471,30 @@ impl PaperAccount {
         let _ = self.told_lock();
     }
 
-    /// Latch (`on`) or clear the kill switch on every venue this account
-    /// holds. Answers whether a venue refused it (a broker's clear, link down).
-    pub fn halt_all(&mut self, on: bool) -> bool {
-        let events = self.venue.kill(on);
-        let refused = (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+    /// Latch the kill switch on every venue this account holds.
+    pub fn halt_all(&mut self) {
+        let events = self.venue.kill();
         self.handle_events(events);
+    }
+
+    /// Ask the broker venue, if it is here, to clear its kill switch. Answers
+    /// whether it refused (its link is down). The simulator stays latched.
+    pub(crate) fn clear_broker_halt(&mut self) -> bool {
+        let shown = self.venue.broker_shown();
+        let events = (self.venue.broker.as_mut()).map_or_else(Vec::new, TradingVenue::resume);
+        let refused = (events.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
+        if shown {
+            self.handle_events(events);
+        }
         refused
+    }
+
+    /// Clear the simulator's kill switch alone.
+    pub(crate) fn clear_sim_halt(&mut self) {
+        let events = self.venue.sim.resume();
+        if !self.venue.broker_shown() {
+            self.handle_events(events);
+        }
     }
 
     /// Latch the simulator alone: on a broker, a halt is a press.

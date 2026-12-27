@@ -147,6 +147,9 @@ pub struct KillBridge {
     /// What the sweep closes is still open long after it should be.
     #[serde(default)]
     pub late: bool,
+    /// Why the bridge did not clear it when last asked.
+    #[serde(default)]
+    pub kept: Option<String>,
 }
 
 /// A [`TradingVenue`] backed by a broker account: the order port plus the
