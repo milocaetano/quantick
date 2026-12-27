@@ -12,7 +12,12 @@ next to the exe to replace the built-in one) into a zip and a per-user installer
 **draft** GitHub Release named after the tag. Nothing is published until a human does it.
 
 Dry run: `gh workflow run release.yml` does the same without a tag or a release, and keeps the files for three days as
-the run's `windows-release` artifact.
+the run's `windows-release` and `windows-symbols` artifacts.
+
+The draft also carries `quantick-<version>-symbols.zip`, that build's `.pdb` files, for maintainers. Unpacked beside
+that release's `quantick-app.exe` they put function names in any crash report it writes from then on. For a report a
+user already sent, whose frames are bare addresses, run `cdb -z quantick-app.exe -y .` there: `x quantick_app!*run_files::stamp`
+gives an address to use in `ln <that address> + <frame address> - <the report's "stamp function at">`, which names the frame.
 
 1. Tag an up-to-date `main` whose CI is green with `v` plus the version in `Cargo.toml` (the workflow refuses a tag that is
    not on `main` or has no green `ci-ok`, or another version): `git tag v0.1.0 origin/main`, then

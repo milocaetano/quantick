@@ -56,7 +56,48 @@ jobs:
         env:
           RUSTFLAGS: -C target-feature=+crt-static
           QUANTICK_GIT_COMMIT: ${{ github.sha }}
+          # Enough to name the frames of a crash report, in .pdb files beside the executables.
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
         run: cargo build --release --locked -p quantick-ui-egui -p quantick-mcp
+      - name: Set the symbols apart
+        # In their own folder, so neither the zip nor the installer holds them.
+        shell: pwsh
+        run: |
+          $pdbs = "target/release/quantick_app.pdb", "target/release/quantick_mcp.pdb"
+          foreach ($pdb in $pdbs) {
+            $size = (Get-Item $pdb).Length
+            if ($size -lt 256KB) { throw "$pdb holds only $size bytes" }
+          }
+          New-Item -ItemType Directory -Path symbols | Out-Null
+          Compress-Archive -Path $pdbs -DestinationPath "symbols/quantick-$env:VERSION-symbols.zip"
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+      - name: Accept the licences deny.toml accepts
+        shell: python
+        run: |
+          import json, os, pathlib, tomllib
+
+          deny = tomllib.loads(pathlib.Path("deny.toml").read_text(encoding="utf-8"))
+          settings = pathlib.Path("tools/release/about.toml").read_text(encoding="utf-8")
+          accepted = "accepted = " + json.dumps(deny["licenses"]["allow"]) + "\n"
+          pathlib.Path(os.environ["RUNNER_TEMP"], "about.toml").write_text(accepted + settings, encoding="utf-8")
+      - name: Write the third-party notices
+        # From the app, whose dependencies include those of quantick-mcp; the
+        # check below fails if either binary links a crate the file leaves out.
+        shell: pwsh
+        run: |
+          cargo about generate --locked --fail --config "$env:RUNNER_TEMP/about.toml" --manifest-path "$PWD/crates/ui-egui/Cargo.toml" --output-file THIRD-PARTY-NOTICES tools/release/notices.hbs
+          if ($LASTEXITCODE -ne 0) { throw "cargo-about refused a dependency's licence" }
+
+          $tree = cargo tree --locked -p quantick-ui-egui -p quantick-mcp --target x86_64-pc-windows-msvc --edges "normal,no-proc-macro" --prefix none
+          if ($LASTEXITCODE -ne 0) { throw "cargo tree failed" }
+          $linked = foreach ($line in $tree) {
+            if ($line -match "^(?!quantick-)(\S+) v(\S+)") { "- $($Matches[1]) $($Matches[2]): https://crates.io/crates/$($Matches[1])/$($Matches[2])" }
+          }
+          if (-not $linked) { throw "cargo tree listed no dependency" }
+          $notices = Get-Content THIRD-PARTY-NOTICES
+          $missing = $linked | Sort-Object -Unique | Where-Object { $_ -cnotin $notices }
+          if ($missing) { throw "no licence text for: $($missing | Out-String)" }
       - name: Package the zip
         # The app looks for bridge/mt5 and tools/mt5 beside its executable.
         shell: pwsh
@@ -65,7 +106,7 @@ jobs:
           foreach ($folder in "dist", "$out/bridge/mt5", "$out/tools/mt5", "$out/licenses/ubuntu-fonts", "$out/licenses/egui-fonts", "$out/licenses/egui-phosphor") {
             New-Item -ItemType Directory -Path $folder | Out-Null
           }
-          Copy-Item target/release/quantick-app.exe, target/release/quantick-mcp.exe, LICENSE, README.md "$out/"
+          Copy-Item target/release/quantick-app.exe, target/release/quantick-mcp.exe, LICENSE, THIRD-PARTY-NOTICES, README.md "$out/"
           Copy-Item crates/ui-egui/config/feeds.toml "$out/quantick.example.toml"
           Copy-Item bridge/mt5/*.py, bridge/mt5/*.mq5, bridge/mt5/*.md "$out/bridge/mt5/"
           Copy-Item tools/mt5/export_session.py "$out/tools/mt5/"
@@ -94,7 +135,7 @@ jobs:
           Expand-Archive "dist/$env:PACKAGE.zip" unzipped
           $root = "unzipped/$env:PACKAGE"
           $expected = @(
-            "quantick-app.exe", "quantick-mcp.exe", "quantick.example.toml", "LICENSE", "README.md"
+            "quantick-app.exe", "quantick-mcp.exe", "quantick.example.toml", "LICENSE", "THIRD-PARTY-NOTICES", "README.md"
             "bridge\mt5\PROTOCOL.md", "bridge\mt5\QuantickBridge.mq5", "bridge\mt5\README.md"
             "tools\mt5\export_session.py"
             "licenses\ubuntu-fonts\COPYRIGHT.txt", "licenses\ubuntu-fonts\UFL.txt"
@@ -105,6 +146,7 @@ jobs:
           $expected += Get-ChildItem bridge/mt5/*.py | ForEach-Object { "bridge\mt5\$($_.Name)" }
           $different = Compare-Object $expected @(Get-ChildItem $root -Recurse -File -Name)
           if ($different) { throw "the zip does not hold the expected files (=> extra, <= missing): $($different | Out-String)" }
+          if (Get-ChildItem $root -Recurse -File -Filter *.pdb) { throw "the zip holds symbol files" }
 
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
@@ -113,6 +155,9 @@ jobs:
             if (-not ($imports -match "^\s*kernel32\.dll")) { throw "dumpbin listed no imports for $exe" }
             $runtime = $imports -match "^\s*(vcruntime|msvcp)"
             if ($runtime) { throw "$exe needs the VC++ runtime: $runtime" }
+            # A backtrace finds the symbols by the file name the executable records.
+            $pdb = $exe.Replace("-", "_").Replace(".exe", ".pdb")
+            if (-not ((& $dumpbin /nologo /headers "$root/$exe") -match [regex]::Escape($pdb))) { throw "$exe does not name $pdb" }
           }
 
           $printed = & "$root/quantick-app.exe" --version
@@ -130,6 +175,7 @@ jobs:
           $installed = @(Get-ChildItem $folder -Recurse -File -Name | Where-Object { $_ -notlike "unins*" })
           $different = Compare-Object @(Get-ChildItem $env:PACKAGE -Recurse -File -Name) $installed
           if ($different) { throw "the installed files are not the packaged ones (=> extra, <= missing): $($different | Out-String)" }
+          if ($installed -like "*.pdb") { throw "the installer holds symbol files" }
           if (-not (Test-Path $entry)) { throw "no uninstall entry for this user" }
           if (-not (Test-Path $shortcut)) { throw "no Start-menu shortcut" }
           $startIn = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).WorkingDirectory
@@ -145,6 +191,14 @@ jobs:
         with:
           name: windows-release
           path: dist
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+      - name: Keep the symbols
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-symbols
+          path: symbols
           if-no-files-found: error
           retention-days: 3
           overwrite: true
@@ -165,6 +219,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: windows-release
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-symbols
           path: dist
       - name: Draft release
         shell: bash
