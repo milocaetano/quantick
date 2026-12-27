@@ -256,6 +256,18 @@ impl ResumeSeam {
             oldest_id: Some(oldest.agg_id),
         })
     }
+
+    /// The same seam with `oldest` as the oldest print held: older pages the
+    /// chart accepted and has not put on its tape yet are held too, and must
+    /// not be asked for again.
+    #[must_use]
+    pub fn reaching_back_to(self, oldest: &Trade) -> Self {
+        Self {
+            oldest_ms: oldest.timestamp_ms,
+            oldest_id: Some(oldest.agg_id),
+            ..self
+        }
+    }
 }
 
 #[cfg(test)]
