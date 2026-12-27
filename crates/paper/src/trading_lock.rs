@@ -78,7 +78,7 @@ mod tests;
 pub use day::{Flattened, RouteAsset, RouteDay};
 pub use edit::Preset;
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
-pub use report::{EditTakesEffect, LockReport, RouteLockView};
+pub use report::{AssetDay, DayUnknown, EditTakesEffect, LockReport, RouteLockView};
 pub use rule_fields::{RULE_FIELDS, RuleField};
 pub use rules_file::{LockRulesState, NotSaved};
 pub use unread_day::{DayRead, DayRetry};

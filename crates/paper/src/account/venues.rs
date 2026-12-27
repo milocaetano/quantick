@@ -167,7 +167,7 @@ impl Venues {
     }
 
     /// Why the chart stands by for a broker route armed elsewhere, if it does.
-    fn standing_by(&self) -> Option<&'static str> {
+    pub(super) fn standing_by(&self) -> Option<&'static str> {
         self.standby.filter(|_| !self.broker_shown())
     }
 

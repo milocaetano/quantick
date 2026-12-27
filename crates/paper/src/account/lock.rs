@@ -19,10 +19,12 @@
 
 use quantick_engine::Side;
 use quantick_engine::display::display_decimal;
-use quantick_trading::{Bracket, ClosedTrade, OrderId, TradeMode};
+use quantick_trading::{
+    Bracket, BracketTarget, ClosedTrade, ExitPart, Order, OrderId, OrderRole, TradeMode,
+};
 use rust_decimal::Decimal;
 
-use super::{AccountEnv, PaperAccount, RiskRefusal};
+use super::{AccountEnv, LockQuestion, PaperAccount, QuestionKind, RiskRefusal};
 use crate::route::Route;
 use crate::trading_lock::{
     Entry, LockHandle, LockMarks, LockMode, LockRefusal, LockSeat, MarkBasis, MarkDisplay,
@@ -68,6 +70,8 @@ pub(super) struct Admit {
     /// A trim to say, or a warn-mode breach.
     note: Option<LockRefusal>,
     trimmed: bool,
+    /// What a script lock would be asked, while the account records it.
+    question: Option<Box<LockQuestion>>,
 }
 
 impl Admit {
@@ -76,6 +80,16 @@ impl Admit {
             quantity,
             note: None,
             trimmed: false,
+            question: None,
+        }
+    }
+
+    /// This word on a reversal that is only the close it still is: a close
+    /// asks nothing.
+    pub(super) fn without_question(self) -> Self {
+        Self {
+            question: None,
+            ..self
         }
     }
 }
@@ -209,12 +223,26 @@ impl PaperAccount {
         let (Some(open), Some(quantity)) = (self.venue().position(), quantity) else {
             return true;
         };
-        open.side == side || quantity + self.pending(side, except) > open.quantity
+        open.side == side || quantity + self.pending(side, except, |_| true) > open.quantity
     }
 
     /// The lock's word on an order of `quantity` on `side` at `reference`,
     /// protected by `bracket`. One that only reduces always goes.
     pub(super) fn lock_entry(
+        &self,
+        side: Side,
+        quantity: Decimal,
+        reference: Decimal,
+        bracket: &Bracket,
+    ) -> LockGate {
+        let mut admit = self.judge_new(side, quantity, reference, bracket)?;
+        let sizes = (quantity, admit.quantity);
+        admit.question = self.lock_question(QuestionKind::Entry, side, sizes, reference, bracket);
+        Ok(admit)
+    }
+
+    /// [`Self::lock_entry`] for an order only looked at: no question is built.
+    fn judge_new(
         &self,
         side: Side,
         quantity: Decimal,
@@ -252,7 +280,7 @@ impl PaperAccount {
                 (quantity, bracket)
             }
         };
-        let admit = self.lock_entry(side, quantity, price, &bracket).ok()?;
+        let admit = self.judge_new(side, quantity, price, &bracket).ok()?;
         Some((admit.quantity, bracket))
     }
 
@@ -267,7 +295,7 @@ impl PaperAccount {
             return Ok(Admit::whole(Decimal::ZERO));
         };
         let stop = stop_points(&order.bracket, Away::Around(price));
-        let admit = self.judge_entry(order.side, order.quantity, Some(id), stop)?;
+        let mut admit = self.judge_entry(order.side, order.quantity, Some(id), stop)?;
         match admit.note {
             Some(note) if admit.trimmed => Err(LockRefusal {
                 rule: note.rule,
@@ -278,8 +306,44 @@ impl PaperAccount {
                     note.sentence,
                 ),
             }),
-            _ => Ok(admit),
+            _ if order.is_protective() => {
+                admit.question = self.moved_stop_question(order, price);
+                Ok(admit)
+            }
+            _ => {
+                admit.question = self.lock_question(
+                    QuestionKind::Reprice(id),
+                    order.side,
+                    (order.quantity, admit.quantity),
+                    price,
+                    &order.bracket,
+                );
+                Ok(admit)
+            }
         }
+    }
+
+    /// The question of a ladder's own stop moved to `price`, when that is
+    /// farther on the position's loss side; the lock itself judges no such
+    /// move by the stop rules.
+    fn moved_stop_question(&self, leg: &Order, price: Decimal) -> Option<Box<LockQuestion>> {
+        let open = self.venue().position()?;
+        let away = Away::Losing(open.side, open.avg_price);
+        if leg.role != OrderRole::StopLoss || away.of(price) <= away.of(leg.price?) {
+            return None;
+        }
+        let part = ExitPart {
+            quantity: Some(leg.quantity),
+            stop_loss: Some(price),
+            take_profit: None,
+        };
+        self.lock_question(
+            QuestionKind::StopLoosened(BracketTarget::Order(leg.id)),
+            open.side,
+            (leg.quantity, leg.quantity),
+            open.avg_price,
+            &Bracket::ladder(&[part]).ok()?,
+        )
     }
 
     /// The lock's word on giving working order `id` `bracket`: when it
@@ -299,36 +363,47 @@ impl PaperAccount {
             return Ok(Admit::whole(order.quantity));
         }
         let stop = stop_points(bracket, Away::Around(reference));
-        let Some((lock, entry)) = self.growing_entry(order.side, order.quantity, Some(id), stop)
-        else {
-            return Ok(Admit::whole(order.quantity));
+        let entry = self.growing_entry(order.side, order.quantity, Some(id), stop);
+        let mut admit = match entry {
+            Some((lock, entry)) => gate(order.quantity, lock.judge_stop(self.lock_at(), &entry))?,
+            None => Admit::whole(order.quantity),
         };
-        gate(order.quantity, lock.judge_stop(self.lock_at(), &entry))
+        admit.question = self.lock_question(
+            QuestionKind::StopLoosened(BracketTarget::Order(id)),
+            order.side,
+            (order.quantity, admit.quantity),
+            reference,
+            bracket,
+        );
+        Ok(admit)
     }
 
-    /// The lock's word on giving the open position the stop `stop_loss`:
+    /// The lock's word on giving the open position the stop of `bracket`:
     /// when it loosens what guards it now (a ladder's legs included), the
     /// new stop judged by the stop rules alone at the position's whole size,
     /// as the entry it was. Both are measured on the loss side of the
     /// average entry, so a stop trailed past it risks nothing and one
     /// flipped back to the loss side asks. A tighter stop and a stop where
     /// there was none never ask; flat, nothing does.
-    pub(super) fn lock_position_stop(&self, stop_loss: Option<Decimal>) -> LockGate {
+    pub(super) fn lock_position_stop(&self, bracket: &Bracket) -> LockGate {
         let Some(open) = self.venue().position() else {
             return Ok(Admit::whole(Decimal::ZERO));
         };
         let (quantity, away) = (open.quantity, Away::Losing(open.side, open.avg_price));
-        let to = Bracket::whole(stop_loss, None);
+        let to = Bracket::whole(bracket.stop_loss(), None);
         // A whole stop the position holds covers every rung; without one,
         // the rungs are what guards it.
         let from = match open.stop_loss {
             Some(_) => Bracket::whole(open.stop_loss, None),
             None => self.position_bracket(open),
         };
-        let loosening = loosens(&from, &to, away);
-        let lock = self.told_lock().filter(|_| loosening);
+        let question = self.position_stop_question(bracket);
+        let lock = self.told_lock().filter(|_| loosens(&from, &to, away));
         let Some(lock) = lock else {
-            return Ok(Admit::whole(quantity));
+            return Ok(Admit {
+                question,
+                ..Admit::whole(quantity)
+            });
         };
         let entry = Entry {
             quantity,
@@ -337,7 +412,39 @@ impl PaperAccount {
             exposure: quantity,
             stop_points: stop_points(&to, away),
         };
-        gate(quantity, lock.judge_stop(self.lock_at(), &entry))
+        let admit = gate(quantity, lock.judge_stop(self.lock_at(), &entry))?;
+        Ok(Admit { question, ..admit })
+    }
+
+    /// A strategy's edit of the open position's bracket: the lock never judges
+    /// it, and a loosened stop still raises its question.
+    pub(super) fn strategy_bracket(&self, bracket: &Bracket) -> Admit {
+        Admit {
+            question: self.position_stop_question(bracket),
+            ..Admit::whole(Decimal::ZERO)
+        }
+    }
+
+    /// The question of giving the open position `bracket`, when that loosens
+    /// its stop. Measured from the stops working, as a bracket holds no more
+    /// than [`quantick_trading::MAX_EXIT_PARTS`] of them.
+    fn position_stop_question(&self, bracket: &Bracket) -> Option<Box<LockQuestion>> {
+        let open = (self.venue().position()).filter(|_| self.lock_questions.on)?;
+        let away = Away::Losing(open.side, open.avg_price);
+        let legs = self.venue().working_orders().iter();
+        let stops = legs.filter(|leg| leg.role == OrderRole::StopLoss);
+        let farthest = (stops.filter_map(|leg| leg.price)).max_by_key(|stop| away.of(*stop));
+        let from = Bracket::whole(open.stop_loss.or(farthest), None);
+        if !loosens(&from, &Bracket::whole(bracket.stop_loss(), None), away) {
+            return None;
+        }
+        self.lock_question(
+            QuestionKind::StopLoosened(BracketTarget::Position),
+            open.side,
+            (open.quantity, open.quantity),
+            open.avg_price,
+            bracket,
+        )
     }
 
     fn judge_entry(
@@ -374,7 +481,8 @@ impl PaperAccount {
         let reducing = open
             .filter(|open| open.side != side)
             .map_or(Decimal::ZERO, |open| {
-                (open.quantity - self.pending(side, except)).clamp(Decimal::ZERO, quantity)
+                (open.quantity - self.pending(side, except, |_| true))
+                    .clamp(Decimal::ZERO, quantity)
             });
         let entry = Entry {
             quantity,
@@ -403,7 +511,11 @@ impl PaperAccount {
 
     /// Post a trim or a warn-mode breach after the order went, over its fill
     /// toast: the one slot shows the newest, and the lock's word is the news.
+    /// The order's question, if it raised one, is queued here too.
     pub(super) fn say_lock_note(&mut self, admit: &Admit) {
+        if let Some(question) = &admit.question {
+            self.queue_lock_question(question);
+        }
         if let Some(note) = &admit.note {
             let word = self.route_kind().word();
             let lead = if admit.trimmed { "" } else { "lock warning - " };
@@ -415,7 +527,7 @@ impl PaperAccount {
     /// every other order on that side working or in flight — `except` the
     /// one being judged — filled before it.
     fn exposure_after(&self, side: Side, quantity: Decimal, except: Option<OrderId>) -> Decimal {
-        let filled = quantity + self.pending(side, except);
+        let filled = quantity + self.pending(side, except, |_| true);
         match self.venue().position() {
             Some(open) if open.side == side => open.quantity + filled,
             Some(open) => (filled - open.quantity).max(Decimal::ZERO),
@@ -423,9 +535,14 @@ impl PaperAccount {
         }
     }
 
-    /// The quantity of every order on `side` working or in flight, but
-    /// `except`.
-    fn pending(&self, side: Side, except: Option<OrderId>) -> Decimal {
+    /// The quantity of every order on `side` working or in flight that
+    /// `counts`, but `except`.
+    pub(super) fn pending(
+        &self,
+        side: Side,
+        except: Option<OrderId>,
+        counts: fn(&Order) -> bool,
+    ) -> Decimal {
         let venue = self.venue();
         let mut in_flight = Vec::new();
         venue.in_flight_entries(&mut in_flight);
@@ -433,9 +550,9 @@ impl PaperAccount {
             .into_iter()
             .filter_map(|id| venue.in_flight_entry(id));
         (venue.working_orders().iter().chain(in_flight))
-            .filter(|order| order.side == side && Some(order.id) != except)
+            .filter(|order| order.side == side && Some(order.id) != except && counts(order))
             .map(|order| order.quantity)
-            .sum()
+            .fold(Decimal::ZERO, Decimal::saturating_add)
     }
 }
 
@@ -443,9 +560,9 @@ fn gate(quantity: Decimal, verdict: Verdict) -> LockGate {
     match verdict {
         Verdict::Pass => Ok(Admit::whole(quantity)),
         Verdict::Trim { to, note } => Ok(Admit {
-            quantity: to,
             note: Some(note),
             trimmed: true,
+            ..Admit::whole(to)
         }),
         Verdict::Warn(warning) => Ok(Admit {
             note: Some(warning),
@@ -470,9 +587,9 @@ impl Away {
     /// How many points `stop` risks per contract.
     fn of(self, stop: Decimal) -> Decimal {
         match self {
-            Self::Around(reference) => (reference - stop).abs(),
-            Self::Losing(Side::Buy, entry) => (entry - stop).max(Decimal::ZERO),
-            Self::Losing(Side::Sell, entry) => (stop - entry).max(Decimal::ZERO),
+            Self::Around(reference) => reference.saturating_sub(stop).abs(),
+            Self::Losing(Side::Buy, entry) => entry.saturating_sub(stop).max(Decimal::ZERO),
+            Self::Losing(Side::Sell, entry) => stop.saturating_sub(entry).max(Decimal::ZERO),
         }
     }
 }

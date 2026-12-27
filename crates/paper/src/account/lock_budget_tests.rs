@@ -676,3 +676,6 @@ mod other_account_tests;
 
 #[path = "position_unknown_tests.rs"]
 mod position_unknown_tests;
+
+#[path = "lock_question_tests.rs"]
+mod lock_question_tests;
