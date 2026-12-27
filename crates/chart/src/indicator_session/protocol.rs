@@ -50,6 +50,10 @@ pub enum IndicatorCommand {
         source: IndicatorSource,
         values: Vec<InputValue>,
     },
+    /// Lend a slot the last version of its script that ran clean over a
+    /// chart's history. It draws, marked stale, only while the slot's file does
+    /// not load or fails over this chart's history.
+    StandBy { slot: SlotId, good: IndicatorSource },
     /// Drop a slot.
     Remove(SlotId),
 }
@@ -68,6 +72,23 @@ impl IndicatorCommand {
             None => Self::Reload { slot, source },
         }
     }
+}
+
+/// What replaying the chart's history said about a slot's file, for the host,
+/// which owns the files and the saved settings.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FileCheck {
+    /// This source ran over every bar without a fault.
+    RanClean(String),
+    /// The file is a strategy: no version of it is kept, nor an older one.
+    Strategy,
+    /// The file is broken and the source `older` draws. `declared` is what the
+    /// file's own inputs are, which its saved values are ordered by; `None`
+    /// when it does not load.
+    StoodIn {
+        older: String,
+        declared: Option<Vec<InputSpec>>,
+    },
 }
 
 /// Delta events back to the UI. Bounded cost per event: only [`Rebuilt`]
@@ -130,6 +151,8 @@ pub enum IndicatorEvent {
         slot: SlotId,
         kinds: Vec<&'static str>,
     },
+    /// What replaying the history said about the slot's file: once per load.
+    Checked { slot: SlotId, check: FileCheck },
 }
 
 /// The superseding rule for commands parked behind a full queue: `newer`

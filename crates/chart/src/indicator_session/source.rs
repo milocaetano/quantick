@@ -16,7 +16,7 @@ pub enum BuildError {
 }
 
 /// What to instantiate behind a slot.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum IndicatorSource {
     /// A native, by its catalog id, with the input values it was restored
     /// with — empty meaning "whatever the native declares".
@@ -35,6 +35,13 @@ pub enum IndicatorSource {
     /// the engine the shell lends ([`SessionEffects::javascript`]); any other
     /// is refused ([`NOT_JAVASCRIPT`]).
     Script { name: String, text: String },
+    /// A script whose file could not be read, why, and what is legible of it:
+    /// it never builds.
+    Unread {
+        name: String,
+        message: String,
+        legible: String,
+    },
 }
 
 /// Saved values that were all readable, in the cell form
@@ -144,6 +151,9 @@ impl IndicatorSource {
             IndicatorSource::Script { name, .. } => {
                 Err(BuildError::Script(format!("{name}: {NOT_JAVASCRIPT}")))
             }
+            IndicatorSource::Unread { name, message, .. } => {
+                Err(BuildError::Script(format!("{name}: {message}")))
+            }
         }
     }
 
@@ -166,7 +176,9 @@ impl IndicatorSource {
     pub fn kind_id(&self) -> String {
         match self {
             IndicatorSource::Native { id, .. } => id.clone(),
-            IndicatorSource::Script { name, .. } => Self::script_kind_id(name),
+            IndicatorSource::Script { name, .. } | IndicatorSource::Unread { name, .. } => {
+                Self::script_kind_id(name)
+            }
         }
     }
 
@@ -186,7 +198,9 @@ impl IndicatorSource {
                 || id.clone(),
                 |entry| entry.build_with(values).descriptor().title.clone(),
             ),
-            IndicatorSource::Script { name, .. } => name.clone(),
+            IndicatorSource::Script { name, .. } | IndicatorSource::Unread { name, .. } => {
+                name.clone()
+            }
         }
     }
 }
