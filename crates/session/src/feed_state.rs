@@ -180,8 +180,10 @@ pub struct FeedState {
     pub seams: TimelineSeams,
     /// Cumulative source-message integrity; gaps alone are a bounded view.
     pub feed_integrity: FeedIntegrity,
-    /// State reported by the live trade transport, independent from how often
-    /// that market prints and from the last observed arrival latency.
+    /// State last reported by the live trade transport, independent from how
+    /// often that market prints and from the last observed arrival latency.
+    /// It outlives the feed: a reader that says it uses [`Self::connected`]
+    /// or [`Self::connection_word`].
     pub feed_connection: FeedConnectionState,
     /// What the running feed can really do, as last told.
     pub feed_capabilities: FeedCapabilities,
@@ -442,6 +444,27 @@ impl FeedState {
             self.connection_since_ms = now_ms;
         }
         self.connected_once |= state == FeedConnectionState::Connected;
+    }
+
+    /// Whether the live session is gone. A recording has no connection to end.
+    fn ended(&self) -> bool {
+        self.ended_reported && self.replay.is_none()
+    }
+
+    /// Whether the transport is up on a feed that has not ended.
+    #[must_use]
+    pub fn connected(&self) -> bool {
+        self.feed_connection == FeedConnectionState::Connected && !self.ended()
+    }
+
+    /// The transport's state in one wire word; `ended` once the feed is gone.
+    #[must_use]
+    pub fn connection_word(&self) -> &'static str {
+        if self.ended() {
+            "ended"
+        } else {
+            self.feed_connection.word()
+        }
     }
 
     /// This tab's judgement about a feed that has stopped delivering, or
