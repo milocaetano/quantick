@@ -326,9 +326,9 @@ pub async fn fetch_history(
 ) -> Result<CandleHistory, CandleError> {
     let coin = coin.to_uppercase();
     debug!(target: "quantick::feed", coin, url, from_ms, to_ms, "opening a candle socket");
-    let (mut socket, _response) = tokio_tungstenite::connect_async(url)
+    let mut socket = crate::connect::connect(url)
         .await
-        .map_err(|error| CandleError::Transport(error.to_string()))?;
+        .map_err(CandleError::Transport)?;
 
     let mut bars: BTreeMap<i64, Bar> = BTreeMap::new();
     let mut cursor = from_ms;

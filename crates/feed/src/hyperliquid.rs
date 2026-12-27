@@ -29,7 +29,7 @@ use crate::venue_loop::{
     send_or_break,
 };
 use quantick_sources::config::ProviderKind;
-use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap, FeedNotice};
+use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedNotice};
 
 const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
 const FEED_EVENT_CHANNEL_CAPACITY: usize = 4_096;
@@ -207,13 +207,12 @@ impl HyperliquidLoop {
         send_or_break(&self.tx, event).await // UI gone
     }
 
-    /// Put one venue batch on the tape, after the gap a reconnect may have left
-    /// before it: how many trades are missing there is unknown.
+    /// Put one venue batch on the tape, after the gaps where trades may be
+    /// missing around it: how many is unknown.
     async fn on_batch(&mut self, batch: MappedBatch) -> ControlFlow<()> {
         let trades = batch.trades;
-        if let (Some(from_ms), Some(next)) = (batch.loss_since_ms, trades.first()) {
-            let to_ms = next.timestamp_ms;
-            let lost = FeedContinuity::unrecorded(FeedGap { from_ms, to_ms });
+        for gap in batch.losses {
+            let lost = FeedContinuity::unrecorded(gap);
             send_or_break(&self.tx, FeedEvent::Continuity(lost)).await?;
         }
         let is_recovery = self.recovery_pending;

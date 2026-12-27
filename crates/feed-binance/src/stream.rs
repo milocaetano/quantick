@@ -68,9 +68,9 @@ pub async fn run_agg_trade_stream(
     idle_timeout: Duration,
 ) -> Result<u64, FeedError> {
     info!(target: "quantick::feed", url, "connecting aggTrade websocket");
-    let (mut ws, _resp) = tokio_tungstenite::connect_async(url)
+    let mut ws = crate::connect::connect(url)
         .await
-        .map_err(|e| FeedError::Http(e.to_string()))?;
+        .map_err(FeedError::Http)?;
     let _ = connected.send(true);
     info!(target: "quantick::feed", url, "aggTrade websocket connected");
 

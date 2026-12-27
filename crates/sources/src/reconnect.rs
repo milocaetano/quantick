@@ -17,6 +17,11 @@ pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 30;
 /// already a dead feed, and a bound keeps the deadline arithmetic finite.
 pub const MAX_IDLE_TIMEOUT_SECS: u64 = 3_600;
 
+/// How long one connection attempt (name lookup, TCP, TLS and the websocket
+/// upgrade) may take before it fails and the reconnect loop tries again. Long
+/// enough for a slow link: a shorter one would never let it connect.
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Exponential backoff with equal jitter, deterministic given a seed.
 ///
 /// Delay for attempt `n` is `min(base * 2^n, max)`, then jittered into

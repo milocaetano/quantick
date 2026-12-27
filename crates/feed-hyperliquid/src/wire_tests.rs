@@ -100,11 +100,91 @@ fn a_new_connection_marks_loss_unless_it_overlaps_the_tape() {
         let mut mapper = TradeMapper::new("BTC");
         mapper.resume();
         let first = mapper.map_batch(page(&[1, 2]));
-        assert_eq!(first.loss_since_ms, None, "{row}: a first connection");
+        assert!(first.losses.is_empty(), "{row}: a first connection");
         mapper.resume();
         let marks: Vec<_> = (batches.iter())
-            .map(|ids| mapper.map_batch(page(ids)).loss_since_ms)
+            .map(|ids| {
+                let losses = mapper.map_batch(page(ids)).losses;
+                losses.first().map(|gap| gap.from_ms)
+            })
             .collect();
         assert_eq!(marks, expected, "{row}");
     }
+}
+
+/// A row that cannot be read marks the stretch between the trades around it,
+/// once, and nothing else. Each batch is `(time, readable)`; the tape starts at
+/// 10 ms.
+#[test]
+fn an_unreadable_row_marks_the_trades_around_it_once() {
+    let bad = |at: i64| (at, false);
+    let good = |at: i64| (at, true);
+    let rows = [
+        ("no bad row", vec![vec![good(11), good(12)]], vec![]),
+        (
+            "between two trades",
+            vec![vec![good(11), bad(12), bad(13), good(14), good(15)]],
+            vec![(11, 14)],
+        ),
+        (
+            "two stretches",
+            vec![vec![bad(11), good(12), bad(13), good(14)]],
+            vec![(10, 12), (12, 14)],
+        ),
+        (
+            "told with the next trade",
+            vec![vec![bad(11)], vec![], vec![good(12)], vec![good(13)]],
+            vec![(10, 12)],
+        ),
+        (
+            "sent again by a reconnect",
+            vec![vec![bad(11), good(12)], vec![good(10), bad(11), good(13)]],
+            vec![(10, 12)],
+        ),
+        (
+            "sent again at the tape's own time",
+            vec![vec![bad(10)], vec![good(10)], vec![bad(10)], vec![good(11)]],
+            vec![(10, 10)],
+        ),
+        (
+            "older than the tape, as a late trade",
+            vec![vec![bad(9)], vec![good(11)]],
+            vec![],
+        ),
+    ];
+    for (row, batches, expected) in rows {
+        let mut mapper = TradeMapper::new("BTC");
+        let first = vec![raw(8, 8, "?"), raw(10, 10, "B")];
+        let opening = mapper.map_batch(first);
+        assert!(opening.losses.is_empty(), "{row}: no tape yet");
+        let mut losses = Vec::new();
+        for batch in batches {
+            mapper.resume();
+            // The held trade opens each batch: no reconnect loses anything.
+            let held = std::iter::once(raw(10, 10, "B"));
+            let sent = batch.into_iter().map(|(at, readable)| {
+                let tid = at as u64 + 100;
+                if readable {
+                    raw(tid + 100, at, "B")
+                } else {
+                    raw(tid, at, "?")
+                }
+            });
+            let mapped = mapper.map_batch(held.chain(sent).collect());
+            losses.extend((mapped.losses.iter()).map(|gap| (gap.from_ms, gap.to_ms)));
+        }
+        assert_eq!(losses, expected, "{row}");
+    }
+}
+
+/// Another coin's row is not a trade this tape lacks.
+#[test]
+fn another_coins_row_marks_nothing() {
+    let mut mapper = TradeMapper::new("BTC");
+    mapper.map_batch(vec![raw(1, 1_000, "B")]);
+    let mut other = raw(2, 1_001, "B");
+    other.coin = "ETH".to_owned();
+    let batch = mapper.map_batch(vec![other, raw(3, 1_002, "B")]);
+    assert_eq!(batch.errors.len(), 1);
+    assert!(batch.losses.is_empty());
 }

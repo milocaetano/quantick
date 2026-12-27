@@ -266,10 +266,9 @@ async fn offline_session(available: bool, refetch: bool) {
 const IDLE: Duration = Duration::from_secs(30);
 
 /// A socket that completes the handshake and then never reads or writes again
-/// ends the session, so the reconnect loop resynchronizes the book. Nothing is
-/// in flight once the clock is all that moves, so the paused clock cannot
-/// outrun the peer.
-#[tokio::test(start_paused = true)]
+/// ends the session, so the reconnect loop resynchronizes the book. The clock
+/// is paused only once connected, so it cannot outrun the peer's handshake.
+#[tokio::test]
 async fn a_silent_book_ends_its_session() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
@@ -285,14 +284,14 @@ async fn a_silent_book_ends_its_session() {
         available: true,
         refetch: false,
     };
-    let (events, _rx) = tokio::sync::mpsc::channel(16);
+    let (events, mut rx) = tokio::sync::mpsc::channel(16);
     let config = DepthSessionConfig {
         snapshot_limit: 100,
         idle_timeout: IDLE,
         ..DepthSessionConfig::default()
     };
     let mut synchronized = false;
-    let result = run_depth_session(
+    let session = run_depth_session(
         &url,
         "BTCUSDT",
         &source,
@@ -300,11 +299,59 @@ async fn a_silent_book_ends_its_session() {
         config,
         1,
         &mut synchronized,
-    )
-    .await;
+    );
+    let pause_once_connected = async {
+        while let Some(event) = rx.recv().await {
+            let DepthEvent::Status { status, .. } = event else {
+                continue;
+            };
+            if matches!(status, DepthStatus::Buffering { .. }) {
+                break;
+            }
+        }
+        tokio::time::pause();
+    };
+    let (result, ()) = tokio::join!(session, pause_once_connected);
     assert_eq!(result, Err(DepthSessionError::IdleTimeout(IDLE)));
     assert_eq!(result.unwrap_err().error_class(), "idle_timeout");
     server.abort();
+}
+
+/// A server that takes the TCP connection and never answers the websocket
+/// upgrade ends the generation, so the reconnect loop starts another.
+#[tokio::test(start_paused = true)]
+async fn a_server_that_never_answers_the_upgrade_ends_the_generation() {
+    // Never accepted: the system completes the TCP connection by itself.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let source = FakeSnapshotSource {
+        tcp_accepted: Arc::default(),
+        metadata_calls: Arc::default(),
+        snapshot_calls: Arc::default(),
+        available: true,
+        refetch: false,
+    };
+    let (events, _rx) = tokio::sync::mpsc::channel(16);
+    let config = DepthSessionConfig::default();
+    let mut synchronized = false;
+    let session = run_depth_session(
+        &url,
+        "BTCUSDT",
+        &source,
+        &events,
+        config,
+        1,
+        &mut synchronized,
+    );
+    let result = tokio::time::timeout(Duration::from_secs(3_600), session)
+        .await
+        .expect("connecting has a limit");
+    assert_eq!(
+        result,
+        Err(DepthSessionError::Transport(
+            "no connection after 30 s".into()
+        ))
+    );
 }
 
 /// A book with no updates whose peer answers pings stays connected for ten
