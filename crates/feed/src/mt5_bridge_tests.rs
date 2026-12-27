@@ -290,6 +290,142 @@ fn a_silent_exit_still_gets_a_reason_and_a_step() {
     assert!(next_step.contains("MetaTrader 5"), "step: {next_step}");
 }
 
+fn words(line: &str) -> Vec<String> {
+    line.split_whitespace().map(str::to_owned).collect()
+}
+
+#[test]
+fn a_bridge_command_splits_into_flags_script_and_arguments() {
+    for (line, flags, script, rest) in [
+        ("a/b.py", "", "a/b.py", ""),
+        (
+            "C:/a/b.py --verbose -3 x",
+            "",
+            "C:/a/b.py",
+            "--verbose -3 x",
+        ),
+        ("-3 b.py", "-3", "b.py", ""),
+        ("-3.12-64 -u -B b.py --x", "-3.12-64 -u -B", "b.py", "--x"),
+        (
+            "-V:Astral/CPython3.12 b.py",
+            "-V:Astral/CPython3.12",
+            "b.py",
+            "",
+        ),
+        ("-X dev -W ignore b.py", "-X dev -W ignore", "b.py", ""),
+        ("-uX dev b.py", "-uX dev", "b.py", ""),
+        ("-Xdev -Wignore b.py", "-Xdev -Wignore", "b.py", ""),
+        (
+            "--check-hash-based-pycs never b.py",
+            "--check-hash-based-pycs never",
+            "b.py",
+            "",
+        ),
+    ] {
+        assert_eq!(
+            split_bridge_arguments(&words(line)),
+            Some((&*words(flags), script, &*words(rest))),
+            "{line}"
+        );
+    }
+    for line in [
+        "",
+        "-3",
+        "-X dev",
+        "-W",
+        "-m bridge b.py",
+        "-Im bridge b.py",
+        "-c code b.py",
+        "-ccode b.py",
+        "- b.py",
+        "-- b.py",
+        "--unknown value b.py",
+    ] {
+        assert_eq!(split_bridge_arguments(&words(line)), None, "{line}");
+    }
+}
+
+/// Supervision with no bridge and no clock cache, for `settings`.
+fn supervision(settings: &MetaTraderSettings, notices: mpsc::Sender<FeedNotice>) -> Supervision {
+    Supervision {
+        symbol: "WINQ26".to_string(),
+        endpoint: settings.endpoint_for("WINQ26"),
+        clock_cache_dir: None,
+        connected: Arc::new(AtomicBool::new(false)),
+        notices,
+        latch: Arc::new(NoticeLatch::default()),
+    }
+}
+
+fn settings_running(command: Vec<String>) -> MetaTraderSettings {
+    MetaTraderSettings {
+        listen_addr: "127.0.0.1:9100".to_string(),
+        bridge_autostart: true,
+        bridge_command: command,
+        ..MetaTraderSettings::default()
+    }
+}
+
+#[tokio::test]
+async fn the_launch_puts_the_flags_before_the_resolved_script() {
+    let tree = TempTree::new("launch");
+    let absolute = tree.file("bridge.py").to_string_lossy().into_owned();
+    // Any file of this crate stands in for a script found from the working
+    // directory.
+    let relative = "src/mt5_bridge.rs";
+    let found = resolve_script(relative, &default_search_roots())
+        .expect("tests run in the crate's folder")
+        .to_string_lossy()
+        .into_owned();
+    for (program, flags, script, resolved, rest) in [
+        ("python", "", relative, &found, ""),
+        ("python", "", &*absolute, &absolute, "--verbose"),
+        ("py", "-3", relative, &found, ""),
+        ("py", "-3 -X dev", &*absolute, &absolute, "--verbose"),
+    ] {
+        let line = |script: &str| {
+            let mut line = words(flags);
+            line.push(script.to_owned());
+            line.extend(words(rest));
+            line
+        };
+        let mut command = vec![program.to_owned()];
+        command.extend(line(script));
+        let row = command.join(" ");
+        let settings = settings_running(command);
+        let (tx, _rx) = mpsc::channel(4);
+        let sup = supervision(&settings, tx);
+        let launcher = BridgeLauncher::prepare(&settings, &sup)
+            .await
+            .unwrap_or_else(|| panic!("{row}: a launch"));
+        assert_eq!(launcher.candidates[0], program, "{row}");
+        let built = launcher.command(program);
+        assert_eq!(built.as_std().get_program(), program, "{row}");
+        let mut expected = line(resolved);
+        expected.extend(words("--symbol WINQ26 --host 127.0.0.1 --port 9100"));
+        let args: Vec<_> = built
+            .as_std()
+            .get_args()
+            .map(|arg| arg.to_string_lossy())
+            .collect();
+        assert_eq!(args, expected, "{row}");
+    }
+}
+
+#[tokio::test]
+async fn a_command_that_names_no_script_is_refused() {
+    let settings = settings_running(words("python -m bridge"));
+    let (tx, mut rx) = mpsc::channel(4);
+    let sup = supervision(&settings, tx);
+    assert!(BridgeLauncher::prepare(&settings, &sup).await.is_none());
+    let notice = rx.try_recv().ok();
+    assert_eq!(sup.latch.held(), notice, "it stays up");
+    let Some(FeedNotice::Attention { headline, .. }) = notice else {
+        panic!("expected an attention notice");
+    };
+    assert_eq!(headline, "The MetaTrader bridge command names no script");
+}
+
 #[tokio::test]
 async fn a_missing_script_is_reported_before_anything_is_launched() {
     // The setup failure that needs no Python, no terminal and no port: the
@@ -298,31 +434,19 @@ async fn a_missing_script_is_reported_before_anything_is_launched() {
     // there.
     let tree = TempTree::new("supervised-missing");
     let absolute = tree.0.join("quantick_bridge.py");
-    for (row, script, searched) in [
-        ("relative", "definitely/not/here/quantick_bridge.py", true),
-        ("absolute", &*absolute.to_string_lossy(), false),
+    let nowhere = "definitely/not/here/quantick_bridge.py";
+    for (row, start, script, searched) in [
+        ("relative", "python", nowhere, true),
+        ("after a flag", "py -3", nowhere, true),
+        ("absolute", "python", &*absolute.to_string_lossy(), false),
     ] {
         let (tx, mut rx) = mpsc::channel(4);
-        let latch = Arc::new(NoticeLatch::default());
-        let settings = MetaTraderSettings {
-            listen_addr: "127.0.0.1:9100".to_string(),
-            bridge_autostart: true,
-            bridge_command: vec!["python".to_string(), script.to_string()],
-            ..MetaTraderSettings::default()
-        };
-        let endpoint = settings.endpoint_for("WINQ26");
-        supervise(
-            settings,
-            Supervision {
-                symbol: "WINQ26".to_string(),
-                endpoint,
-                clock_cache_dir: None,
-                connected: Arc::new(AtomicBool::new(false)),
-                notices: tx,
-                latch: Arc::clone(&latch),
-            },
-        )
-        .await;
+        let mut command = words(start);
+        command.push(script.to_owned());
+        let settings = settings_running(command);
+        let sup = supervision(&settings, tx);
+        let latch = Arc::clone(&sup.latch);
+        supervise(settings, sup).await;
 
         let notice = rx.recv().await;
         assert_eq!(latch.held(), notice, "{row}: it stays up");
@@ -338,7 +462,7 @@ async fn a_missing_script_is_reported_before_anything_is_launched() {
         };
         assert_eq!(headline, "The MetaTrader bridge script was not found");
         for part in [
-            script,
+            &*format!("Looked for {script}"),
             "bridge/mt5 beside the app",
             "press Reconnect,",
             "restart quantick.",
