@@ -29,6 +29,8 @@ windows-sys = { workspace = true }
 [dev-dependencies]
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
+# A socket that is bound without listening, which std cannot make.
+tokio = { workspace = true }
 
 [lints]
 workspace = true
