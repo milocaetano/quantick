@@ -2,6 +2,8 @@
 //! a fact that is not known never reads as allowed, nothing is remembered from
 //! one question to the next, and only a place that takes a lock loads one.
 
+#![allow(clippy::expect_used, clippy::panic)]
+
 use std::collections::BTreeMap;
 
 use quantick_engine::{Bar, Side};
@@ -154,7 +156,7 @@ fn the_candle_risk_lock_answers_its_table() {
     assert_eq!(
         inputs,
         [
-            ("Contracts", InputValue::Int(2)),
+            ("Contracts in the total", InputValue::Int(2)),
             ("Most points, each contract", InputValue::Float(250.0)),
             ("Most points, a single contract", InputValue::Float(400.0)),
         ]
@@ -201,6 +203,26 @@ fn the_candle_risk_lock_answers_its_table() {
         side: Side::Sell,
         ..holding(buy(quantity, 300), 1, 100)
     };
+    let sell_resting = |question: LockAsk| LockAsk {
+        orders: Ok(vec![LockOrder {
+            side: Side::Sell,
+            quantity: Decimal::ONE,
+            price: Ok(points(100_600)),
+            stops: vec![LockStop {
+                quantity: Decimal::ONE,
+                price: points(100_700),
+            }],
+        }]),
+        ..question
+    };
+    let closing = |closing| LockAsk {
+        closing,
+        ..LockAsk {
+            side: Side::Sell,
+            ..holding(buy(1, 450), 1, 100)
+        }
+    };
+    let far = "refuse: risk too high: the stop is 450 points away, over 400 for a single contract";
     let four: Vec<_> = (2..6)
         .map(|at| candle(at, 99_900, 100_001, at == 5))
         .collect();
@@ -285,6 +307,35 @@ fn the_candle_risk_lock_answers_its_table() {
             "refuse: the open position has contracts without a stop",
         ),
         ("only closing", reversing(1), "nothing"),
+        (
+            "only closing, past the candles",
+            LockAsk {
+                price: Ok(points(101_000)),
+                ..reversing(1)
+            },
+            "nothing",
+        ),
+        ("a close already on its way", closing(Ok(1)), far),
+        (
+            "closes on their way not known",
+            closing(Err(Missing::new("no link"))),
+            far,
+        ),
+        (
+            "another order may close it first",
+            sell_resting(closing(Ok(0))),
+            "refuse: risk too high: the stop is 450 points away and only 400 points are left of 500",
+        ),
+        (
+            "an order of the other side changes nothing",
+            sell_resting(buy(1, 450)),
+            far,
+        ),
+        (
+            "nor for two",
+            sell_resting(buy(2, 251)),
+            "trim 1: the stop is 251 points away: sending 1 of 2",
+        ),
         (
             "closing 1 and opening 2",
             reversing(3),
@@ -716,6 +767,18 @@ fn a_lock_that_does_not_load_says_why() {
         (
             "lock('x', {}, (ask) => { ask.quantity = 1; });",
             "read-only",
+        ),
+        (
+            "lock('x', {}, (ask) => { ta.crossover([ask.quantity, 1], 2); });",
+            "holds decimal text",
+        ),
+        (
+            "lock('x', {}, () => { ta.atr(5); });",
+            "ta.atr() is not for a lock",
+        ),
+        (
+            "lock('x', {}, () => { if (barstate.isconfirmed) return; });",
+            "barstate is not for a lock",
         ),
         (
             "lock('x', {}, (ask) => { ta.lowest([ask.quantity], 1); });",

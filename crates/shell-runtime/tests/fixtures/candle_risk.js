@@ -7,7 +7,21 @@ lock("Candle risk", { bars: { "1m": 5 } }, (ask) => {
   }
   const buy = ask.side === "buy";
   const candles = ask.bars["1m"];
-  for (const [what, fact] of [["price", ask.price], ["position", ask.position], ["orders", ask.orders], ["candles", candles]]) {
+  if (ask.position.unknown) return { refuse: `cannot measure the risk, position not known: ${ask.position.unknown}` };
+
+  // Contracts that only close the position risk nothing, unless something
+  // else on its way may close them first.
+  const held = Number(ask.position.quantity);
+  const opposite = held > 0 && ask.position.side !== ask.side;
+  let closes = 0;
+  if (opposite && !ask.orders.unknown && !ask.closing.unknown && ask.closing === 0) {
+    const ahead = ask.orders.filter((order) => order.side === ask.side).reduce((sum, order) => sum + Number(order.quantity), 0);
+    closes = Math.min(Math.max(held - ahead, 0), Number(ask.quantity));
+  }
+  const opens = Number(ask.quantity) - closes;
+  if (opens === 0) return;
+
+  for (const [what, fact] of [["price", ask.price], ["orders", ask.orders], ["candles", candles]]) {
     if (fact.unknown) return { refuse: `cannot measure the risk, ${what} not known: ${fact.unknown}` };
   }
 
@@ -18,13 +32,6 @@ lock("Candle risk", { bars: { "1m": 5 } }, (ask) => {
   const away = buy ? price - stop : stop - price;
   if (away <= 0) return { refuse: `the price is already past ${stop}, the stop of the last ${candles.length} candles` };
 
-  // Contracts that only close the position risk nothing.
-  const held = Number(ask.position.quantity);
-  const opposite = held > 0 && ask.position.side !== ask.side;
-  const closes = opposite ? Math.min(held, Number(ask.quantity)) : 0;
-  const opens = Number(ask.quantity) - closes;
-  if (opens === 0) return;
-
   let used = 0;
   if (held > 0 && !opposite) {
     if (ask.position.stops.unknown) return { refuse: `the stop of the open position is not known: ${ask.position.stops.unknown}` };
@@ -32,7 +39,8 @@ lock("Candle risk", { bars: { "1m": 5 } }, (ask) => {
     if (risk === null) return { refuse: "the open position has contracts without a stop" };
     used += risk;
   }
-  for (const order of ask.orders.filter((order) => order.side === ask.side)) {
+  const adding = ask.orders.filter((order) => order.side === ask.side);
+  for (const order of adding) {
     if (order.price.unknown) return { refuse: `an order on its way has no known price: ${order.price.unknown}` };
     const risk = riskOf(buy, Number(order.price), Number(order.quantity), order.stops);
     if (risk === null) return { refuse: "a resting order has contracts without a stop" };
@@ -40,7 +48,7 @@ lock("Candle risk", { bars: { "1m": 5 } }, (ask) => {
   }
 
   const total = contracts * most;
-  const alone = used === 0 && (held === 0 || opposite) && ask.orders.length === 0;
+  const alone = used === 0 && (held === 0 || opposite) && adding.length === 0;
   const fits = (quantity) => (alone && quantity === 1 ? away <= mostAlone : used + quantity * away <= total);
   for (let quantity = opens; quantity >= 1; quantity--) {
     if (!fits(quantity)) continue;
@@ -51,7 +59,9 @@ lock("Candle risk", { bars: { "1m": 5 } }, (ask) => {
   return { refuse: `risk too high: the stop is ${away} points away and only ${Math.max(total - used, 0)} points are left of ${total}` };
 });
 
-const contracts = input.int("Contracts", 2, { min: 1 });
+// How many contracts at the full distance the total holds, not a cap on their
+// number.
+const contracts = input.int("Contracts in the total", 2, { min: 1 });
 const most = input.float("Most points, each contract", 250, { min: 0 });
 const mostAlone = input.float("Most points, a single contract", 400, { min: 0 });
 

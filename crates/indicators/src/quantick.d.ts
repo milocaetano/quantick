@@ -406,7 +406,7 @@ declare const ta: {
  * each question then calls it once. It keeps nothing between questions: the
  * script starts afresh for each, so the same question gives the same answer.
  * A lock reads its question and its `input.*` only. It has no series, state,
- * position, fills, plots, drawings or alerts of its own, and no `ta.ema`,
+ * position, fills, plots, drawings, alerts or `barstate`, and no `ta.ema`,
  * `ta.rsi`, `ta.atr` or `ta.macd`; `ta.lowest` and the other window helpers
  * take a list of numbers.
  *
@@ -425,8 +425,10 @@ declare const ta: {
  * **Facts that are not known.** Any field typed `Known<T>` may be
  * `{ unknown: "why" }` instead, never 0 or an empty list: check `.unknown`
  * first. Calculating with it, or reading a field or an item of it, stops the
- * lock with a sentence that names it, which is a fault. `===`, `typeof` and
- * `if (fact)` cannot stop it, so do not decide with them alone.
+ * lock with a sentence that names it, which is a fault. `===`, `typeof`,
+ * `Array.isArray`, `Object.keys` and `if (fact)` cannot stop it, nor can a name
+ * this file does not have, which reads as `undefined`: do not decide with them
+ * alone.
  */
 declare function lock(
   title: string,
@@ -446,7 +448,7 @@ type LockAnswer =
   | { refuse: string };
 
 /** A fact, or why it is not known. A known one has no `unknown`. */
-type Known<T> = T | { readonly unknown: string };
+type Known<T> = (T & { readonly unknown?: undefined }) | { readonly unknown: string };
 
 /** The contracts one stop closes, and where. */
 type Stop = { readonly quantity: Decimal; readonly price: Decimal };
@@ -515,7 +517,7 @@ type Ask = {
   /**
    * Each timeframe named in `bars`, with exactly as many bars as asked, newest
    * first, the forming one included. While there are fewer it is not known.
-   * All timeframes together hold at most 500 bars.
+   * All timeframes together hold at most 500 bars. One not named is `undefined`.
    */
   readonly bars: { readonly [timeframe: string]: Known<readonly LockBar[]> };
 };

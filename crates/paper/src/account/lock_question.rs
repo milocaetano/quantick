@@ -34,28 +34,20 @@ pub const MAX_LOCK_QUESTIONS: usize = 64;
 /// reads after "is not known: ".
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Unknown {
-    /// No price was seen yet.
     #[error("no price was seen yet")]
     NoPrice,
-    /// The broker lists a position that could not be read.
     #[error("the broker lists a position that could not be read")]
     PositionUnreadable,
-    /// The broker shows it only as it was read last.
     #[error("the broker shows it only as it was last read, not as it stands now")]
     OnlyLastRead,
-    /// The broker cannot say: no link, or reconnecting.
     #[error("the broker cannot say now, as it is not connected")]
     BrokerCannotSay,
-    /// An order sent to the broker got no clear answer and may be live.
     #[error("an order sent to the broker got no clear answer and may be live")]
     OrderInDoubt,
-    /// The host named no asset yet.
     #[error("the chart has named no asset yet")]
     NoAsset,
-    /// The account answers to no trading lock, which keeps the day.
     #[error("this account has no trading lock, which keeps the day")]
     NoTradingLock,
-    /// The trading lock does not know the day.
     #[error("{0}")]
     Day(DayUnknown),
 }

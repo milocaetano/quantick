@@ -508,6 +508,7 @@ function barcolor(color) {
 
 const barstate = Object.freeze({
   get isconfirmed() {
+    __barsOnly("barstate");
     return !__preview;
   },
 });
@@ -537,10 +538,17 @@ function alert(message, options) {
   if (!__declaring) __alerts.push([message, side]);
 }
 
+// Refuses a lock's decimal text, which compares letter by letter: "99" is
+// above "100".
+function __numbers(name, source) {
+  if (__declared !== null && __declared.kind === "lock" && Array.isArray(source) && source.some((value) => typeof value !== "number")) {
+    __fail("ta." + name + ": the source holds decimal text; turn each value into a number with Number()");
+  }
+}
+
 function __length(name, source, length, most) {
   if (!Array.isArray(source)) __fail("ta." + name + "(source, length): the source must be a series such as close");
-  // Two texts compare letter by letter: "99" is above "100".
-  if (typeof source[0] === "string") __fail("ta." + name + ": the source holds decimal text; turn each value into a number with Number()");
+  __numbers(name, source);
   // A read past the source's end would be `undefined`, not `NaN`.
   most = Math.min(most, source.length - (__WINDOW - most));
   if (!Number.isInteger(length) || length < 1 || length > most) {
@@ -568,6 +576,7 @@ function __recursiveLength(name, length) {
 // This call's carried numbers, `size` of them, NaN at first. The calls must
 // come in the order of the declaring run, each with the lengths it first had.
 function __slot(name, lengths, size) {
+  __barsOnly("ta." + name + "()");
   const at = __slotAt++;
   if (__declaring) {
     __slotKinds.push(name);
@@ -675,9 +684,11 @@ const ta = Object.freeze({
     return best;
   },
   crossover(a, b) {
+    for (const side of [a, b]) __numbers("crossover", side);
     return __at(a, 0) > __at(b, 0) && __at(a, 1) <= __at(b, 1);
   },
   crossunder(a, b) {
+    for (const side of [a, b]) __numbers("crossunder", side);
     return __at(a, 0) < __at(b, 0) && __at(a, 1) >= __at(b, 1);
   },
   change(source, length = 1) {

@@ -323,7 +323,7 @@ impl<H: ?Sized> Call<H> for ApiInput {
         id: API_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Read the script contract",
-        description: "Answers quantick.d.ts, the contract every JavaScript indicator, alarm and strategy is written against (Pine's names in plain JavaScript: indicator(), input.*, close[0], plot, alert, ta.*), one template per role, and the calls that take a script from text to armed: script.check, script.save, script.enable. Changes nothing.",
+        description: "Answers quantick.d.ts, the contract every JavaScript indicator, alarm and strategy is written against (Pine's names in plain JavaScript: indicator(), input.*, close[0], plot, alert, ta.*), one template per role that can be saved, and the calls that take a script from text to armed: script.check, script.save, script.enable. Changes nothing.",
         permissions: &["observe"],
         stale_input_safety: None,
         posture: READ,
