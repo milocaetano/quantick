@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use quantick_engine::{Bar, Side};
 use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{
-    AskKind, BarsRead, JS_LOCK, JsError, JsIndicator, JsScript, LockAnswer, LockAsk, LockBar,
-    LockDay, LockOrder, LockPosition, LockScript, LockStop, Missing, Samples,
+    AskKind, BarsRead, JS_LOCK, JsError, JsIndicator, JsScript, LOCK_TEMPLATE, LockAnswer, LockAsk,
+    LockBar, LockDay, LockOrder, LockPosition, LockScript, LockStop, Missing, Samples,
 };
 use quantick_shell_runtime::scripts::script_runtime;
 use quantick_strategy::script::Script;
@@ -785,6 +785,31 @@ fn a_misspelt_field_stops_a_lock_and_names_the_nearest() {
     assert_eq!(
         told(ask(answer, &known)),
         "fault JS_LOCK_ANSWER line 4: the lock answered { refues }: the nearest name to `refues` is `refuse`; answer nothing, { warn }, { trim, reason } or { refuse }"
+    );
+}
+
+/// The template an agent starts from faults at no sample, checks every fact it
+/// uses, and shows the sending of fewer contracts and a refusal.
+#[test]
+fn the_lock_template_answers_every_sample() {
+    let samples = load(LOCK_TEMPLATE).ask_samples();
+    assert_eq!(samples.left, 0);
+    let said: BTreeSet<String> = (samples.asked.into_iter())
+        .map(|one| told(one.answer))
+        .collect();
+    assert_eq!(
+        said.iter().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "nothing",
+            "refuse: the last candles are not known: script.check left it out",
+            "refuse: the price is not known: script.check left it out",
+            "trim 1: the stop is 50 points away, over 40: only 1 goes",
+        ]
+    );
+    let far = told(ask(LOCK_TEMPLATE, &buy(1, 81)));
+    assert_eq!(
+        far,
+        "refuse: risk too high: the stop is 81 points away, over 80"
     );
 }
 

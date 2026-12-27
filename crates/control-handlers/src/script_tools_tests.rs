@@ -2,19 +2,22 @@ use super::*;
 use crate::script_strategy::tests::{Window, call, window};
 use crate::strategy_desk::tests::docked;
 use crate::test_support::FakeAccess;
-use quantick_indicators::javascript::TEMPLATES;
+use quantick_indicators::javascript::{LOCK_TEMPLATE, TEMPLATES};
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use serde_json::{Value, json};
 
 /// An engine that declares what the source names: `strategy("` a strategy,
-/// `lock("Ring"` a lock of five one-minute bars, which refuses every order, or
-/// throws at `// boom`, else an indicator; `const = ;` does not parse and `throw` throws on every
+/// `lock("Ring"` a lock of five one-minute bars, which refuses every order,
+/// throws at `// boom` or says nothing at `// mute`, else an indicator; `const = ;` does not parse and `throw` throws on every
 /// bar, both on the wrapped body's line 3 (the source's line 2). `crawl` takes
 /// a whole bar's fuel for each bar and throws on its 30th. Only the shell
 /// links the real one.
 pub(crate) struct Engine;
 
 struct Declared(&'static str, bool);
+
+/// The lock that says nothing.
+const MUTE: &str = "mute lock";
 
 /// The `crawl` script; its state is the bars it has run.
 struct Slow;
@@ -46,7 +49,9 @@ impl ScriptRuntime for Engine {
         if source.contains("crawl;") {
             return Ok(Box::new(Slow));
         }
-        let kind = if source.contains("strategy(\"") {
+        let kind = if source.contains("// mute") {
+            MUTE
+        } else if source.contains("strategy(\"") {
             "strategy"
         } else if source.contains("lock(\"Ring\"") {
             return Ok(Box::new(Declared("lock", source.contains("// boom"))));
@@ -59,6 +64,9 @@ impl ScriptRuntime for Engine {
 
 impl Script for Declared {
     fn call(&mut self, hook: &str, input: &Value, _: u64) -> Result<Value, ScriptFault> {
+        if hook == "__quantickAsk" && self.0 == MUTE {
+            return Ok(json!(["nothing"]));
+        }
         if hook == "__quantickAsk" {
             let ask = &input["ask"];
             let why = match ask["price"]["unknown"].as_str() {
@@ -78,7 +86,7 @@ impl Script for Declared {
             });
         }
         Ok(json!({
-            "declared": {"kind": self.0, "title": "Ring", "overlay": false, "bars": [["1m", 5]]},
+            "declared": {"kind": if self.0 == MUTE { "lock" } else { self.0 }, "title": "Ring", "overlay": false, "bars": [["1m", 5]]},
             "inputs": [],
             "plots": [],
         }))
@@ -127,6 +135,51 @@ fn the_api_answers_the_contract_and_one_template_per_role() {
     );
 }
 
+/// Version 2: without a kind the list of kinds and no contract; with one, its
+/// own contract and template.
+#[test]
+fn the_api_lists_the_kinds_then_answers_one() {
+    let ask = |input: Value| {
+        let (mut window, mut access) = (window(), FakeAccess::default());
+        call(
+            docked::<api::KindInput, _>(),
+            &mut window,
+            &mut access,
+            input,
+        )
+        .expect("reads")
+    };
+    let index = ask(json!({}));
+    let kinds: Vec<&Value> = (index["kinds"].as_array().expect("kinds").iter())
+        .map(|one| &one["kind"])
+        .collect();
+    assert_eq!(kinds, ["indicator", "alarm", "strategy", "lock"]);
+    assert_eq!(
+        (&index["contract"], &index["template"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert!(index.to_string().len() < 1_000, "short: {index}");
+    let calls = [
+        ("indicator", "script.save", "declare const close"),
+        ("alarm", "script.enable", "declare function alert"),
+        ("strategy", "script.enable", "declare const position"),
+        ("lock", "trade.lock.script.watch", "declare function lock"),
+    ];
+    for (kind, next, name) in calls {
+        let one = ask(json!({ "kind": kind }));
+        let text = |field: &str| one[field].as_str().expect(field).to_owned();
+        assert_eq!(one["kinds"][0]["kind"], kind);
+        assert!(text("contract").contains(name), "{kind}");
+        let written = if kind == "lock" {
+            LOCK_TEMPLATE
+        } else {
+            template(kind)
+        };
+        assert_eq!(text("template"), written);
+        assert!(one["steps"].to_string().contains(next), "{kind}");
+    }
+}
+
 /// What each call refuses before it touches a library or a chart.
 #[test]
 fn save_and_enable_refuse_what_they_cannot_take() {
@@ -150,9 +203,11 @@ fn save_and_enable_refuse_what_they_cannot_take() {
             "only an indicator attaches",
         ),
         (
-            "a lock",
-            refusal::<SaveInput>(json!({"name": "x.js", "source": source, "role": "lock"})),
-            "a lock cannot be saved yet",
+            "a lock asked to attach",
+            refusal::<SaveInput>(
+                json!({"name": "x.js", "source": source, "role": "lock", "attach": true}),
+            ),
+            "watch a lock with trade.lock.script.watch",
         ),
         (
             "a window with no engine",
@@ -362,7 +417,7 @@ fn a_replacing_save_that_fails_is_refused_with_its_line_and_writes_nothing() {
 /// answer once; a fault that is not a fact left out is an error. Saving one
 /// under another role is refused, and nothing is written.
 #[test]
-fn a_check_reads_a_lock_and_no_role_saves_one() {
+fn a_check_reads_a_lock_and_no_other_role_saves_one() {
     let scratch = crate::scratch::ScratchDir::new("script-lock");
     let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
     window.close_a_bar();
@@ -403,6 +458,53 @@ fn a_check_reads_a_lock_and_no_role_saves_one() {
         let message = refused.expect_err(role).message;
         assert!(message.starts_with("JS_LOCK: "), "{role}: {message}");
     }
+    assert!(window.indicators.written.is_empty());
+}
+
+/// A save asks a lock what the check does: one that faults is refused with its
+/// line and writes nothing, one that never speaks is kept with a warning that
+/// names it, and none is armed.
+#[test]
+fn a_lock_is_saved_after_the_sample_questions_and_armed_nowhere() {
+    let scratch = crate::scratch::ScratchDir::new("script-save-lock");
+    let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
+    let source = "lock(\"Ring\", { bars: { \"1m\": 5 } }, (ask) => {});";
+    let mut save = |name: &str, source: &str| {
+        let input = json!({"name": name, "source": source, "role": "lock"});
+        call(docked::<SaveInput, _>(), &mut window, &mut access, input)
+    };
+    let rows = [
+        (format!("{source}\n// boom"), "JS_THROWN line 2"),
+        ("lock(\"Ring\");\nconst = ;".to_owned(), "JS_SYNTAX line 2"),
+        ("indicator(\"x\");".to_owned(), "opens with indicator()"),
+    ];
+    for (faulty, says) in rows {
+        let message = save("bad.js", &faulty).expect_err(says).message;
+        assert!(
+            message.contains(says) && message.contains(". Fix: "),
+            "{message}"
+        );
+        assert!(!scratch.path().join("bad.js").exists(), "{says}");
+    }
+    let saved = save("ring.js", source).expect("saves");
+    assert_eq!(
+        (&saved["library"], &saved["title"]),
+        (&json!("strategies"), &json!("Ring"))
+    );
+    let summary = |saved: &Value| saved["summary"].as_str().expect("a summary").to_owned();
+    assert!(!summary(&saved).contains("WARNING"), "{saved}");
+    let unchecked = "stops when these are not known: price";
+    assert!(summary(&saved).contains(unchecked), "{saved}");
+    let kept = std::fs::read_to_string(scratch.path().join("ring.js")).expect("kept");
+    assert_eq!(kept, source);
+    let taken = save("ring.js", source).expect_err("taken").message;
+    assert!(taken.contains("already exists"), "{taken}");
+    let mute = save("mute.js", &format!("{source}\n// mute")).expect("saves");
+    assert!(
+        summary(&mute).contains("WARNING: \"Ring\" said nothing to any of them"),
+        "{mute}"
+    );
+    assert!(window.strategies.script_readings().is_empty());
     assert!(window.indicators.written.is_empty());
 }
 

@@ -52,9 +52,30 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-/// The contract JavaScript indicators, alarms and strategies are written
+/// The contract JavaScript indicators, alarms, strategies and locks are written
 /// against, as a TypeScript declaration file.
 pub const CONTRACT: &str = include_str!("quantick.d.ts");
+
+/// The headings [`CONTRACT`] is cut at, in the order they come.
+const EVERY_KIND: &str = "// Every kind of script.\n";
+const OVER_BARS: &str = "// A script over bars.\n";
+const A_LOCK: &str = "// A lock.\n";
+
+/// [`CONTRACT`] without what only a lock reads.
+#[must_use]
+pub fn bars_contract() -> &'static str {
+    CONTRACT.split(A_LOCK).next().unwrap_or(CONTRACT)
+}
+
+/// What a `lock()` reads of [`CONTRACT`]: the part every kind shares, then its
+/// own.
+#[must_use]
+pub fn lock_contract() -> String {
+    let after = |text: &'static str, heading| text.split_once(heading).map_or(text, |cut| cut.1);
+    let shared = after(CONTRACT, EVERY_KIND).split(OVER_BARS).next();
+    let shared = shared.unwrap_or_default();
+    format!("{EVERY_KIND}{shared}{A_LOCK}{}", after(CONTRACT, A_LOCK))
+}
 
 /// How much a script may spend. The host picks the numbers; an engine
 /// enforces them.

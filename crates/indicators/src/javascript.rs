@@ -68,7 +68,7 @@ pub use lock::{
     AskKind, BarsRead, Fact, JS_LOCK, LockAnswer, LockAsk, LockBar, LockDay, LockDeclaration,
     LockOrder, LockPosition, LockScript, LockStop, Missing, QUESTION_LIMIT, ask_together,
 };
-pub use lock_sample::{Sampled, Samples};
+pub use lock_sample::{SAMPLE_FIGURES, Sampled, Samples};
 pub use warm_up::{WarmingUp, Warmth};
 
 /// The work one bar may spend. QuickJS polls its fuel once every ten
@@ -178,13 +178,13 @@ pub fn fix(code: &str) -> &'static str {
     match code {
         "JS_SYNTAX" => "close every bracket, brace and quote on that line, as plain JavaScript",
         JS_THROWN => {
-            "correct the name that line reads, or guard its value, for example with isNaN() before using it"
+            "correct the name that line reads, or guard its value before using it: isNaN() for a number of a bar, .unknown for a fact of a lock's question"
         }
         "JS_DECLARATION" => {
             "call indicator(title), strategy(title) or lock(title, reads, answer) once, before any other call"
         }
         JS_LOCK => {
-            "open it with indicator(title) or strategy(title); script.check is what reads a lock"
+            "open it with indicator(title) or strategy(title), or save it with role lock and watch it with trade.lock.script.watch"
         }
         lock::JS_LOCK_READS => {
             "name each timeframe as a chart does and how many bars, such as { bars: { \"1m\": 5 } }"
@@ -193,7 +193,7 @@ pub fn fix(code: &str) -> &'static str {
             "answer nothing, { warn }, { trim, reason } or { refuse }, each with a sentence"
         }
         "JS_OUT_OF_FUEL" | "JS_OUT_OF_TIME" => {
-            "do less work per bar: loop over at most a few hundred bars and keep sums in state"
+            "do less work per bar, or per question of a lock: loop over at most a few hundred bars, and keep sums over bars in state"
         }
         "JS_OUT_OF_MEMORY" => "keep less in state: store numbers, not growing arrays",
         "JS_BAD_VALUE" => "pass numbers, strings and plain objects only",
@@ -211,6 +211,9 @@ pub const TEMPLATES: [(&str, &str); 3] = [
     ("alarm", include_str!("javascript/templates/alarm.js")),
     ("strategy", include_str!("javascript/templates/strategy.js")),
 ];
+
+/// The template of a `lock()`, which no place that takes [`TEMPLATES`] loads.
+pub const LOCK_TEMPLATE: &str = include_str!("javascript/templates/lock.js");
 
 /// One loaded script and its window.
 pub struct JsScript {
