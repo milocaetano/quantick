@@ -145,11 +145,13 @@ impl<S: TabShell> Tab<S> {
             recording,
             reading,
         } = S::open(feed);
+        let mut paper = S::desk(trades_dir);
+        paper.account_mut().borrow_mut().set_feed(&feed_id);
         Self {
             link: FeedState::new(recording, reading, S::hooks(), now.wall_ms),
             port,
             loading,
-            paper: S::desk(trades_dir),
+            paper,
             flow_pane: S::Pane::flow(flow_pane_id, spec, symbol.clone()),
             core: TabCore::new(feed_id, symbol, now),
             time_panes: Vec::new(),
