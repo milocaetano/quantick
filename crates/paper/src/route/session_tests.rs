@@ -971,11 +971,22 @@ fn the_kill_switch_connects_by_itself_and_only_while_it_is_on() {
     session.frame(&mut host);
     assert_eq!(wiring.borrow().built, 0, "broker routes are off");
     host.source = LIVE;
-    for (now_ms, revived) in [(0, 0), (1_000, 0), (2_000, 1), (3_999, 1), (4_000, 2)] {
+    for (now_ms, revived) in [(0, 0), (29_999, 0), (30_000, 1), (59_999, 1), (60_000, 2)] {
         host.now_ms = now_ms;
         session.frame(&mut host);
         let wiring = wiring.borrow();
         assert_eq!((wiring.built, wiring.revived), (1, revived), "{now_ms}");
+    }
+
+    let script = wiring.borrow().script.clone().expect("built");
+    for (now_ms, link, revived) in [
+        (90_000, LinkState::Up, 2),
+        (90_001, LinkState::NeverConnected, 3),
+    ] {
+        host.now_ms = now_ms;
+        script.borrow_mut().link = Some(link);
+        session.frame(&mut host);
+        assert_eq!(wiring.borrow().revived, revived, "lost, at once: {now_ms}");
     }
 
     let (mut session, wiring) = self::session(Some(TradeMode::Demo), None);

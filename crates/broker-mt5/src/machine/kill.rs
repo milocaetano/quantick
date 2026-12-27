@@ -67,7 +67,7 @@ impl BrokerCore {
 
     /// Not once a resume is answered.
     fn ask_halt(&mut self) {
-        if self.kill.latched && !self.kill.resume_answered && !self.incompatible {
+        if self.kill.latched && self.kill.resume_answered.is_none() && !self.incompatible {
             let accounts = self.kill.accounts.clone();
             self.queue(Pending::Halt, &Request::Halt { accounts });
         }
@@ -83,9 +83,8 @@ impl BrokerCore {
             for account in &state.halted_on {
                 self.halt_covers(account.clone());
             }
-        } else if self.kill.resume_answered {
+        } else if self.kill.resume_answered.take().is_some() {
             self.kill.latched = false;
-            self.kill.resume_answered = false;
             self.kill.first_login = false;
             self.kill.accounts.clear();
         }

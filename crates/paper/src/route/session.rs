@@ -107,6 +107,10 @@ pub struct BrokerSession {
 /// milliseconds: a bridge that will not start is not relaunched every frame.
 pub(super) const REVIVE_EVERY_MS: i64 = 2_000;
 
+/// How often the kill switch alone does: it may stay on all night beside a
+/// terminal that is closed.
+const HALTED_REVIVE_EVERY_MS: i64 = 30_000;
+
 /// How long a clear may go unanswered before the trader is told.
 const CLEAR_ANSWER_MS: i64 = 5_000;
 
@@ -250,34 +254,37 @@ impl BrokerSession {
 
     /// While the route reconnects, ask the connector to restart what the
     /// link needs, at most every [`REVIVE_EVERY_MS`]. The kill switch also
-    /// starts it: its bridge goes on closing, and says what is open.
+    /// starts it, less often: its bridge goes on closing, and says what is open.
     fn revive(&mut self, host: &dyn RouteHost, now_ms: i64) {
         let account = host.account(host.active_tab());
         let killed = self.killed && account.is_some_and(|account| !account.symbol().is_empty());
-        if self.desk.route().reconnecting_since().is_none() && !killed {
-            self.revived_ms = None;
-            return;
-        }
+        let every = match self.desk.route().reconnecting_since() {
+            Some(_) => REVIVE_EVERY_MS,
+            None if killed => HALTED_REVIVE_EVERY_MS,
+            None => {
+                self.revived_ms = None;
+                return;
+            }
+        };
         if self
             .revived_ms
-            .is_some_and(|at| now_ms.saturating_sub(at) < REVIVE_EVERY_MS)
+            .is_some_and(|at| now_ms.saturating_sub(at) < every)
         {
             return;
         }
         self.revived_ms = Some(now_ms);
-        if killed && self.desk.home_account(host).is_none() {
-            return self.ensure_venue(host);
-        }
         // The venue's own account, not the active chart's: the trader may
         // have switched tabs while the link was down.
-        let Some(account) = self.desk.home_account(host) else {
+        let home = self.desk.home_account(host);
+        let Some(account) = home.or(account.filter(|_| killed)) else {
             return;
         };
-        if account
-            .broker()
-            .is_some_and(|venue| venue.link_state() != LinkState::Up)
-        {
-            self.desk.connector.revive(account.symbol());
+        match self.desk.venue(host).map(|venue| venue.link_state()) {
+            // Lost after this, it is asked for at once.
+            Some(LinkState::Up) => self.revived_ms = None,
+            Some(_) => self.desk.connector.revive(account.symbol()),
+            None if killed => self.ensure_venue(host),
+            None => {}
         }
     }
 

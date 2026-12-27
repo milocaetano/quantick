@@ -340,8 +340,8 @@ struct KillSwitch {
     held_here: bool,
     /// Latched by a halt, a state or a refusal; cleared by a state after an answered resume.
     latched: bool,
-    /// The bridge answered a resume as cleared since the last halt.
-    resume_answered: bool,
+    /// The resume the bridge answered as cleared since the last halt.
+    resume_answered: Option<u64>,
     /// Why it refused the last resume.
     kept: Option<String>,
     /// The last halt's request number: an older resume's answer is stale.
@@ -795,7 +795,7 @@ impl BrokerCore {
     pub fn halt(&mut self) -> Vec<VenueEvent> {
         self.kill.latched = true;
         self.kill.kept = None;
-        if std::mem::take(&mut self.kill.resume_answered) {
+        if self.kill.resume_answered.take().is_some() {
             // Cleared, only no state said so yet: those accounts are not meant.
             self.kill.accounts.clear();
             self.kill.first_login = false;
